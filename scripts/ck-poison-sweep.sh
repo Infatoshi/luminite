@@ -29,7 +29,7 @@ one() {
 	local r=$1 line sl
 	"$W/scripts/tape-replay.sh" "$W" "$r" --set ck_poison="$POISON" > "$O/$r.log" 2>&1
 	line=$(grep -m1 -E '^(PASS|FAIL|UNIMPLEMENTED)' "$O/$r.log" | cut -c1-120)
-	case "$line" in PASS*) return;; esac
+	case "$line" in PASS*) rm -f "$O/$r.log"; return;; esac
 	sl="$O/$r.sl"
 	STATELOG="$sl" "$W/scripts/tape-replay.sh" "$W" "$r" --set ck_poison="$POISON" > "$O/$r.sl.log" 2>&1
 	{

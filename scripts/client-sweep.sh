@@ -18,7 +18,8 @@
 # FORCE=1 ignores the cache.
 set -u
 L=/home/infatoshi/dev/luminite
-CM=$L/out/client-mod
+CM=$L/out/client-mod          # client work dir: tml build, runs, logs
+CMS=$(cd "$(dirname "$0")/../cs/client-mod" && pwd)  # client mod sources and tools
 D=$L/out/cs/statelog-dev
 OUT=${1:-/home/infatoshi/dev/luminite-lanes/out-client-sweep}
 mkdir -p "$OUT/cache" "$OUT/rows"
@@ -30,8 +31,8 @@ export MIN_FREE_GB=${MIN_FREE_GB:-24}
 h() { md5sum "$@" 2>/dev/null | md5sum | cut -c1-12; }
 ORACLE_H=$(h $L/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0/tModLoader.dll)
 CLIENT_H=$(h $CM/tml/src/tModLoader/Terraria/bin/Release/net8.0/tModLoader.dll)
-TOOLS_H=$(h $CM/scripts/run.sh $CM/scripts/analyze.sh $CM/scripts/rngcmp.py $CM/scripts/firstdiv.py \
-	$CM/scripts/lightlog.py $CM/scripts/$IGNORE $CM/scripts/ignore-client-statics.re "$0")
+TOOLS_H=$(h $CMS/run.sh $CMS/analyze.sh $CMS/rngcmp.py $CMS/firstdiv.py \
+	$CMS/lightlog.py $CMS/$IGNORE $CMS/ignore-client-statics.re "$0")
 
 ticks_of() { grep -o '"ticks_run": [0-9]*' "$1/statelog/statelog.json" 2>/dev/null | grep -o '[0-9]*$'; }
 
@@ -45,16 +46,16 @@ run_one() {
 		sed 's/$/  (cached)/' "$cache" > "$OUT/rows/$r"; return
 	fi
 	n=cs-$r; nt=$(ticks_of "$R"); t0=$SECONDS
-	( cd $CM && TIMEOUT=$(( nt / 6 + 900 )) $D/slot.sh scripts/run.sh $n $R > logs/$n.out 2>&1 )
+	( cd $CM && TIMEOUT=$(( nt / 6 + 900 )) $D/slot.sh $CMS/run.sh $n $R > logs/$n.out 2>&1 )
 	ct=$(ticks_of "$CM/runs/$n")
 	if [ "${ct:-0}" != "$nt" ]; then
 		row="incomplete client ran ${ct:-0} of $nt ticks ($(tail -n 1 $CM/logs/$n.out))"
 	else
-		( cd $CM && scripts/analyze.sh $n $R/statelog > /dev/null )
+		( cd $CM && $CMS/analyze.sh $n $R/statelog > /dev/null )
 		rng=$(grep -m1 '^first in-update difference' $CM/logs/an-$n-rng.txt | sed 's/.*: //')
-		lines=$(cd $CM && IGNORE=$IGNORE python3 - $n <<'PY'
+		lines=$(cd $CM && IGNORE=$IGNORE CMS=$CMS python3 - $n <<'PY'
 import os, re, sys
-pat = re.compile("|".join(l.strip() for l in open("scripts/" + os.environ["IGNORE"]) if l.strip()))
+pat = re.compile("|".join(l.strip() for l in open(os.environ["CMS"] + "/" + os.environ["IGNORE"]) if l.strip()))
 for line in open(f"logs/an-{sys.argv[1]}-fd.txt"):
     f = line.split()
     if len(f) >= 4 and f[0].startswith("t") and f[0][1:].isdigit() and not pat.search(f[3].replace("[*]", "[0]")):
@@ -64,7 +65,7 @@ PY
 		light=""; tol=0
 		if [ -f "$R/statelog/light.zst" ] && [ -f "$CM/runs/$n/statelog/light.zst" ]; then
 			for s in S P B; do
-				out=$(cd $CM && uv run -q --no-project --with zstandard --with numpy python scripts/lightlog.py diff $R/statelog runs/$n/statelog --stage $s --show 1)
+				out=$(cd $CM && uv run -q --no-project --with zstandard --with numpy python $CMS/lightlog.py diff $R/statelog runs/$n/statelog --stage $s --show 1)
 				bad=$(echo "$out" | sed -n 's/^records differing: //p')
 				tol=$(( tol + $(echo "$out" | sed -n 's/^cosmetic-stream light tolerance: \([0-9]*\).*/\1/p' | head -1 | grep . || echo 0) ))
 				[ "${bad:-0}" != 0 ] && [ -z "$light" ] && light="light $s: $bad records differ; $(echo "$out" | grep -m1 "tick" | cut -c1-120)"

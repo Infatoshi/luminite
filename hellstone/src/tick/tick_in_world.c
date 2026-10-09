@@ -1,6 +1,7 @@
 /* Full Main.DoUpdateInWorld and the action-tape apply.
  * Oracle: Main.cs 15222-15528, LuminiteTickTape.cs ApplyAction. */
 
+#include "terraria/tick_worldgen.h"
 #include "terraria/tick_driver.h"
 #include "terraria/world/ambient_wind.h"
 
@@ -200,7 +201,20 @@ void tr_player_update_biomes_tail(tr_tick_player_t *p)
     }
 }
 
+static int run_in_world(tr_tick_sim_t *sim);
+
 int tr_tick_run_in_world(tr_tick_sim_t *sim)
+{
+    int rc;
+
+    /* Every tile write this tick marks its chunk dirty (tick_worldgen.c). */
+    tr_tick_dirty_bind(sim);
+    rc = run_in_world(sim);
+    tr_tick_dirty_unbind();
+    return rc;
+}
+
+static int run_in_world(tr_tick_sim_t *sim)
 {
     int32_t i;
     int32_t n;
@@ -401,6 +415,12 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
     sim->world.npc_tax_collector = 0;
     update_found_active_npcs(sim);
     /* FixExploitManEaters.Update clears an unbound list. */
+    /* BestiaryTracker.Sights.ScanWorldForFinds Main.cs 15303 (netMode != 1). */
+    if (sim->world.net_mode != 1) {
+        rc = tr_bestiary_scan_world_for_finds(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     if (sim->world.npc_off_set_delay_time > 0)
         sim->world.npc_off_set_delay_time--;

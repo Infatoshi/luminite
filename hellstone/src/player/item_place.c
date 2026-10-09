@@ -486,6 +486,137 @@ static int paint_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t color,
     return TR_TICK_OK;
 }
 
+static tr_ck_value_t s_coating_items[2];
+
+static int set_coating_colors(tr_tick_sim_t *sim, const uint8_t old[2][3], int nold)
+{
+    /* WorldGen._coatingColors is a static List<Color> the checkpoint keeps
+     * (WorldGen.cs 29777-29790): Clear, then the tile's coatings. */
+    tr_ck_field_t *f = NULL;
+    tr_ck_value_t *list;
+    int k;
+
+    for (k = 0; k < TR_TICK_BIN_SECTION_COUNT && !f; k++)
+        f = tr_ck_section_field_fast(&sim->ck->bin_section[k], "WorldGen._coatingColors");
+    if (!f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "WorldGen._coatingColors missing");
+    list = &f->value;
+    if (list->kind != TR_CK_KIND_LIST)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "WorldGen._coatingColors kind %d",
+                                (int)list->kind);
+    for (k = 0; k < nold; k++) {
+        memset(&s_coating_items[k], 0, sizeof(s_coating_items[k]));
+        s_coating_items[k].kind = TR_CK_KIND_COLOR;
+        s_coating_items[k].u.color.r = old[k][0];
+        s_coating_items[k].u.color.g = old[k][1];
+        s_coating_items[k].u.color.b = old[k][2];
+        s_coating_items[k].u.color.a = 255;
+    }
+    list->n = nold;
+    list->u.seq.items = nold > 0 ? s_coating_items : NULL;
+    sim->world.world_gen_coating_colors = nold;
+    return TR_TICK_OK;
+}
+
+static int coat_effect(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t id,
+                       const uint8_t old[2][3], int nold)
+{
+    /* WorldGen.paintCoatEffect WorldGen.cs 29811-29828; coatingColor 29764
+     * (1: 235,170,255; 2: 180,245,255; else Transparent). */
+    int i;
+    int rc;
+
+    for (i = 0; i < 10; i++) {
+        int32_t ds = 6000;
+        uint8_t r = 0, g = 0, b = 0, a = 0;
+        if (id == 1) {
+            r = 235; g = 170; b = 255; a = 255;
+        } else if (id == 2) {
+            r = 180; g = 245; b = 255; a = 255;
+        }
+        if (id == 0 && nold > 0) {
+            int32_t k = tr_rng_next_max(&sim->main_rand, nold, 29816u);
+            r = old[k][0]; g = old[k][1]; b = old[k][2]; a = 255;
+        }
+        rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16, 143, 0.0f, 0.0f, 50,
+                             r, g, b, a, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->gen_rand, 2, TR_PLACE_PAINT_EFFECT) == 0) {
+            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            (void)tr_npc_dust_scale_mul(sim, ds, 1.2f);
+        } else {
+            (void)tr_npc_dust_scale_mul(sim, ds, 0.5f);
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int coat_tile_or_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t id,
+                             int wall, int *ok)
+{
+    /* WorldGen.paintCoatTile / paintCoatWall WorldGen.cs 29849-29921;
+     * coatingColors 29777-29790. */
+    uint8_t *vis;
+    uint8_t fb = wall ? TR_VIS_WALL_FULLBRIGHT : TR_VIS_TILE_FULLBRIGHT;
+    uint8_t inv = wall ? TR_VIS_WALL_INVISIBLE : TR_VIS_TILE_INVISIBLE;
+    uint8_t old[2][3];
+    int nold = 0;
+    int reframe = 0;
+    int rc;
+
+    *ok = 0;
+    if (!tile_in(sim, x, y))
+        return TR_TICK_OK;
+    if (wall ? tile_wall(sim, x, y) == 0 : !tile_active(sim, x, y))
+        return TR_TICK_OK;
+    vis = &sim->ck->world.visibility[tile_id(sim, x, y)];
+    if (*vis & fb) {
+        old[nold][0] = 235; old[nold][1] = 170; old[nold][2] = 255;
+        nold++;
+    }
+    if (*vis & inv) {
+        old[nold][0] = 180; old[nold][1] = 245; old[nold][2] = 255;
+        nold++;
+    }
+    rc = set_coating_colors(sim, (const uint8_t (*)[3])old, nold);
+    if (rc != TR_TICK_OK)
+        return rc;
+    switch (id) {
+    case 0:
+        if (!(*vis & fb) && !(*vis & inv))
+            return TR_TICK_OK;
+        *vis = (uint8_t)(*vis & ~(fb | inv));
+        reframe = 1;
+        break;
+    case 1:
+        if (*vis & fb)
+            return TR_TICK_OK;
+        *vis = (uint8_t)(*vis | fb);
+        break;
+    case 2:
+        if (*vis & inv)
+            return TR_TICK_OK;
+        *vis = (uint8_t)(*vis | inv);
+        reframe = 1;
+        break;
+    default:
+        return TR_TICK_OK;
+    }
+    tr_tick_mark_tile_dirty(sim->ck, x, y);
+    if (reframe) {
+        rc = wall ? tr_tick_square_wall_frame_reset(sim, x, y, 0)
+                  : tr_tick_square_tile_frame_reset(sim, x, y, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    rc = coat_effect(sim, x, y, id, (const uint8_t (*)[3])old, nold);
+    if (rc != TR_TICK_OK)
+        return rc;
+    *ok = 1;
+    return TR_TICK_OK;
+}
+
 static tr_tick_item_t *find_paint_or_coating(tr_tick_player_t *p)
 {
     int32_t i;
@@ -528,9 +659,21 @@ static int try_painting(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "selectedItem out of range Player.cs:34546");
     held = &p->inventory[p->selected_item];
-    if (paint->paint_coating != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyCoating Player.cs:34558");
+    if (paint->paint_coating != 0) {
+        /* Player.ApplyCoating Player.cs 34562-34583. */
+        rc = coat_tile_or_wall(sim, x, y, paint->paint_coating, painting_a_wall, &ok);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (ok) {
+            consume_paint_item(paint);
+            if (apply_anim) {
+                rc = apply_item_time_mul(p, held, painting_a_wall ? p->wall_speed
+                                                                  : p->tile_speed);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
     if (paint->paint == 0)
         return TR_TICK_OK;
     if (painting_a_wall) {
@@ -752,18 +895,36 @@ static int valid_tile_for_replacement(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     if (type_cut(sim, occ))
         return TR_TICK_OK;
-    if (tr_tile_sets_platforms(occ) && occ == create)
-        return TR_TICK_OK;
-    if (tr_tile_sets_torch(occ) && tr_tile_sets_torch(create))
-        return TR_TICK_OK;
-    if (tr_tile_sets_campfire(occ) && tr_tile_sets_campfire(create))
-        return TR_TICK_OK;
-    if (tr_tile_sets_basic_chest(occ) && tr_tile_sets_basic_chest(create))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ValidTileForReplacement chest Player.cs:33049");
-    if (tr_tile_sets_basic_dresser(occ) && tr_tile_sets_basic_dresser(create))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ValidTileForReplacement dresser Player.cs:33056");
+    {
+        /* Player.cs 33035-33058: same-kind replacement by style. */
+        int32_t ofx = 0;
+        int32_t ofy = 0;
+        if (tile_in(sim, tx, ty)) {
+            size_t oid = tile_id(sim, tx, ty);
+            ofx = (int32_t)sim->ck->world.state[oid].frame_x;
+            ofy = (int32_t)sim->ck->world.state[oid].frame_y;
+        }
+        if (tr_tile_sets_platforms(occ) && occ == create) {
+            *out = ofy != style * 18;
+            return TR_TICK_OK;
+        }
+        if (tr_tile_sets_torch(occ) && tr_tile_sets_torch(create)) {
+            *out = occ != create || ofy != style * 22;
+            return TR_TICK_OK;
+        }
+        if (tr_tile_sets_campfire(occ) && tr_tile_sets_campfire(create)) {
+            *out = occ != create || ofx / 54 != style;
+            return TR_TICK_OK;
+        }
+        if (tr_tile_sets_basic_chest(occ) && tr_tile_sets_basic_chest(create)) {
+            *out = ofx / 36 == style ? occ != create : 1;
+            return TR_TICK_OK;
+        }
+        if (tr_tile_sets_basic_dresser(occ) && tr_tile_sets_basic_dresser(create)) {
+            *out = ofx / 54 == style ? occ != create : 1;
+            return TR_TICK_OK;
+        }
+    }
     rope_occ = 0;
     if (type_rope(sim, occ)) {
         if (create != 314 && !tr_tile_sets_platforms(create))
@@ -1561,6 +1722,45 @@ static int place_paint_roller(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int scraper_long_moss(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *it,
+                             int32_t x, int32_t y)
+{
+    /* Player.PlaceThing_PaintScrapper_LongMoss Player.cs 34448-34490. */
+    int32_t frame_x;
+    int32_t slot = 0;
+    int rc;
+
+    if (tile_type(sim, x, y) != 184)
+        return TR_TICK_OK;
+    p->cursor_item_icon_enabled = 1;
+    if (!(p->item_time == 0 && p->item_animation > 0 && p->control_use_item))
+        return TR_TICK_OK;
+    frame_x = (int32_t)sim->ck->world.state[tile_id(sim, x, y)].frame_x;
+    rc = tr_tick_kill_tile(sim, x, y);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tile_active(sim, x, y))
+        return TR_TICK_OK;
+    rc = apply_item_time_mul(p, it, 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_rng_next_max(&sim->main_rand, 9, 34465u) == 0) {
+        int32_t type = 4349 + frame_x / 22;
+        switch (frame_x / 22) {
+        case 6: type = 4377; break;
+        case 7: type = 4378; break;
+        case 8: type = 4389; break;
+        case 9: type = 5127; break;
+        case 10: type = 5128; break;
+        default: break;
+        }
+        rc = tr_item_new_item(sim, x * 16, y * 16, 16, 16, type, 1, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int place_paint_scrapper(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 const tr_tick_item_t *it)
 {
@@ -1585,41 +1785,44 @@ static int place_paint_scrapper(tr_tick_sim_t *sim, tr_tick_player_t *p,
         ? 1 : 0;
     vis_wall = ((vis & TR_VIS_WALL_INVISIBLE) || (vis & TR_VIS_WALL_FULLBRIGHT))
         ? 1 : 0;
+    /* TryScrapping (34492-34505), then LongMoss (34444). */
     if (!((tile_wall(sim, tx, ty) > 0
            && (wall_color(sim, tx, ty) > 0 || vis_wall))
           || (tile_active(sim, tx, ty)
-              && (tile_color(sim, tx, ty) > 0 || vis_tile)))) {
-        if (tile_type(sim, tx, ty) == 184)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED PlaceThing_PaintScrapper_LongMoss Player.cs:34444");
-        return TR_TICK_OK;
-    }
+              && (tile_color(sim, tx, ty) > 0 || vis_tile))))
+        return scraper_long_moss(sim, p, it, tx, ty);
     p->cursor_item_icon_enabled = 1;
     if (!(p->item_time == 0 && p->item_animation > 0 && p->control_use_item))
-        return TR_TICK_OK;
+        return scraper_long_moss(sim, p, it, tx, ty);
+    /* Player.cs 34496-34499. */
     rc = paint_tile(sim, tx, ty, 0, &hit);
     if (rc != TR_TICK_OK)
         return rc;
-    if (hit)
-        return apply_item_time_mul(p, it, p->tile_speed);
-    /* paintCoatTile(0) stays fail-closed if coatings remain. */
-    vis = sim->ck->world.visibility[tile_id(sim, tx, ty)];
-    if ((vis & (TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT)) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED paintCoatTile Player.cs:34496");
+    if (!hit) {
+        rc = coat_tile_or_wall(sim, tx, ty, 0, 0, &hit);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (hit) {
+        rc = apply_item_time_mul(p, it, p->tile_speed);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return scraper_long_moss(sim, p, it, tx, ty);
+    }
     rc = paint_wall(sim, tx, ty, 0, &hit);
     if (rc != TR_TICK_OK)
         return rc;
-    if (hit)
-        return apply_item_time_mul(p, it, p->wall_speed);
-    vis = sim->ck->world.visibility[tile_id(sim, tx, ty)];
-    if ((vis & (TR_VIS_WALL_INVISIBLE | TR_VIS_WALL_FULLBRIGHT)) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED paintCoatWall Player.cs:34498");
-    if (tile_type(sim, tx, ty) == 184)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED PlaceThing_PaintScrapper_LongMoss Player.cs:34444");
-    return TR_TICK_OK;
+    if (!hit) {
+        rc = coat_tile_or_wall(sim, tx, ty, 0, 1, &hit);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (hit) {
+        rc = apply_item_time_mul(p, it, p->wall_speed);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return scraper_long_moss(sim, p, it, tx, ty);
 }
 
 static int place_lock_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,

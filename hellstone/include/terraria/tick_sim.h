@@ -86,6 +86,23 @@ typedef struct tr_tick_sim {
     char str_buf[TR_TICK_SIM_STR_BYTES];
     int32_t gen_rand_seed;
     int32_t last_seed;
+    /* Main.BestiaryTracker (schema-skipped as presentation; checked through
+     * the oracle's aux.jsonl hash, src/npc/bestiary.c). Credit ids are
+     * pointers into k_npc_credit_id; the sets keep insertion order (C#
+     * HashSet enumeration order without removals). */
+    struct {
+        int32_t kill_n;
+        const char *kill_id[768];
+        int32_t kill_count[768];
+        int32_t sight_n;
+        const char *sight_id[768];
+        int32_t chat_n;
+        const char *chat_id[768];
+        int32_t seen_net_n;
+        int32_t seen_net_id[768];
+        int32_t hitbox_n;
+        int32_t hitbox[TR_TICK_SIM_PLAYER_CAP][4];
+    } bestiary;
     /* Player.talkNPC is schema-skipped (compiler-generated backing field).
      * GetUninitializedObject restore leaves the int at 0. tick_accept may
      * override via talk_npc. */
@@ -114,6 +131,22 @@ typedef struct tr_tick_sim {
      * (Projectile.TML.cs 93, 119-137). A restored projectile reads 0, the
      * Default class the step harness assigns; SetDefaults and
      * ApplyStatsFromSource fill them for projectiles spawned in the run. */
+    /* Mount._mountSpecificData DrillMountData (Mount.cs 19-49), schema-
+     * skipped: has = 0 is the null a restored mount reads. */
+    struct {
+        int has;
+        float diode_rotation_target;
+        float diode_rotation;
+        float outer_ring_rotation;
+        struct {
+            int16_t x;
+            int16_t y;
+            int32_t cooldown;
+            int32_t last_purpose;
+        } beams[8];
+        int32_t beam_cooldown;
+        tr_tick_vec2_t crosshair;
+    } mount_drill[TR_TICK_SIM_PLAYER_CAP];
     int8_t proj_damage_class[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t proj_original_crit[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t proj_original_armor_pen[TR_TICK_SIM_PROJECTILE_CAP];
@@ -121,6 +154,25 @@ typedef struct tr_tick_sim {
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */
     float player_crit_bonus[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.damageData[].damage StatModifier (DamageClassData.cs), schema-
+     * skipped: set = 0 reads as StatModifier.Default; ResetEffects sets it
+     * (src/player/attack_speed.c). */
+    struct {
+        float additive;
+        float multiplicative;
+        float flat;
+        float base;
+        int set;
+    } player_damage[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.arrowDamage / bulletDamage / specialistDamage StatModifiers
+     * (Player.cs 1644-1646), reset in ResetEffects (Player.cs 15639). */
+    struct {
+        float additive;
+        float multiplicative;
+        float flat;
+        float base;
+        int set;
+    } player_ammo_damage[TR_TICK_SIM_PLAYER_CAP][3];
     /* Player.honeyCombItem / starCloakItem (unbound Item references): the
      * equipped item type, 0 for null. ResetEffects clears both
      * (Player.cs 15614, 15914). */

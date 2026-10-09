@@ -4,6 +4,7 @@
 #include "terraria/projectile/projectile.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/numeric.h"
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/projectile_defaults.h"
 
@@ -171,7 +172,14 @@ int tr_projectile_new_supported_type(int32_t type)
     /* AI_001 hostile shots: Goblin Archer arrow 81 and Greek Skeleton
      * javelin 508 (NPC.cs 45093-45137), flaming arrow 82, Spiked Ice Slime
      * spike 174 (NPC.cs 46011). */
-    if (type == 38 || type == 44 || type == 110 || type == 180 || type == 240 || type == 594 || type == 681 || type == 682 || type == 672 || type == 673 || type == 674 || type == 713 || type == 662 || type == 671 || type == 675 || type == 676 || type == 683 || type == 685 || type == 686 || type == 687 || type == 326 || type == 327 || type == 328 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
+    if (type == 38 || type == 44 || type == 110 || type == 180 || type == 240 || type == 594 || type == 681 || type == 682 || type == 672 || type == 673 || type == 674 || type == 713 || type == 662 || type == 671 || type == 675 || type == 676 || type == 683 || type == 685 || type == 686 || type == 687 || type == 326 || type == 327 || type == 328 || type == 329 || type == 345 || type == 346 || type == 347 || type == 1001
+        /* Wired devices (Wiring.cs): cannon 162, snowball launcher 166,
+         * firework launchers 167-170 and 415-418, fountains 419-422,
+         * confetti 733. */
+        || type == 162 || type == 166 || (type >= 167 && type <= 170)
+        || (type >= 415 && type <= 422) || type == 733
+        /* Gun and dart ammo: 242 high velocity, 265 / 355 darts. */
+        || type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819 || (type >= 424 && type <= 426) || type == 645 || type == 189 || type == 316 || type == 444 || type == 304 || type == 305 || type == 94 || type == 496 || type == 851 || type == 951 || type == 190 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
         || type == 257 || type == 508)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
@@ -191,6 +199,15 @@ int tr_projectile_new_supported_type(int32_t type)
     if (tr_projectile_style62_supported_type(type))
         return 1;
     if (tr_projectile_style156_supported_type(type))
+        return 1;
+    /* Stardust Dragon segments 625-628 from ItemCheck_Shoot (Player.cs 40427-40471). */
+    if (tr_projectile_style121_supported_type(type))
+        return 1;
+    /* DD2 sentries from ItemCheck_Shoot (Player.cs 40819-40855): flameburst
+     * 663/665/667, ballista 677-679, lightning aura 688-690, explosive trap
+     * 691-693. */
+    if (tr_projectile_style130_supported_type(type) || tr_projectile_style134_supported_type(type)
+        || tr_projectile_style137_supported_type(type) || tr_projectile_style138_supported_type(type))
         return 1;
     /* Flails (15), spears (19), whips (165): ItemCheck_Shoot default arm. */
     if (tr_projectile_style15_supported_type(type) || tr_projectile_style19_supported_type(type)
@@ -409,6 +426,13 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     proj->scale = tr_projectile_defaults_scale(type);
     /* SetDefaults rolls scale, then SetDefaults_End multiplies width/height.
      * Projectile.cs 2883 / 8629 / 9071. Body size is 20 for 221 and 977. */
+    if (type == 1001) {
+        /* Headless Horseman pumpkin. Projectile.cs 8901-8910, then
+         * SetDefaults_End (9071-9072) scales the 26x26 body. */
+        proj->scale = 1.0f + (float)tr_rng_next_max(&sim->main_rand, 51, 8908u) * 0.01f;
+        proj->width = (int32_t)(26.0f * proj->scale);
+        proj->height = (int32_t)(26.0f * proj->scale);
+    }
     if (type == 221 || type == 977) {
         uint32_t site = (type == 221) ? 2883u : 8629u;
         proj->scale = 1.0f
@@ -627,9 +651,18 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     if (type > 0 && type < TR_PROJ_SETS_COUNT) {
         if (tr_proj_sets_needs_uuid(type))
             proj->proj_u_uid = proj->identity;
-        if (tr_proj_sets_stardust_dragon(type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented StardustDragon NewProjectile Projectile.cs 9236");
+        if (tr_proj_sets_stardust_dragon(type)) {
+            /* Projectile.cs 9236-9240: ai[0] slot index becomes the parent's UUID. */
+            int32_t pi = tr_f32_to_i32(proj->ai[0]);
+            int32_t num2;
+
+            if (pi < 0 || pi >= TR_TICK_SIM_PROJECTILE_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "StardustDragon ai[0] index Projectile.cs 9237");
+            num2 = sim->projectiles[pi].proj_u_uid;
+            if (num2 >= 0)
+                proj->ai[0] = (float)num2;
+        }
         if (owner == sim->world.my_player && tr_proj_sets_is_agolf_ball(type)
             && damage <= 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

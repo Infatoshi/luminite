@@ -208,6 +208,105 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         p->buff_time[idx] = 10;
         return TR_TICK_OK;
     }
+    case 321:
+        /* Player.cs 8171-8180. */
+        tr_player_crit_add(sim, p, 1, 10.0f); /* allCrit */
+        tr_player_damage_add(sim, p, 6, 10.0f / 100.0f); /* minionDamage */
+        return TR_TICK_OK;
+    case 7:
+        /* Magic Power Player.cs:8196. */
+        tr_player_damage_add(sim, p, 5, 0.2f);
+        return TR_TICK_OK;
+    case 16:
+        /* Archery Player.cs 8227-8231. */
+        p->archery = 1;
+        tr_player_ammo_damage_mul(sim, p, 0, 1.1f);
+        return TR_TICK_OK;
+    case 117:
+        /* Wrath Player.cs:8407. */
+        tr_player_damage_add(sim, p, 1, 0.1f);
+        return TR_TICK_OK;
+    case 148: {
+        /* Feral Bite Player.cs 9277-9303. */
+        p->rabid = 1;
+        if (tr_rng_next_max(&sim->main_rand, 1200, 9279u) == 0) {
+            static const int32_t k_buff[6] = { 22, 23, 31, 32, 33, 35 };
+            static const float k_mul[6] = { 3.0f, 0.75f, 1.5f, 3.5f, 5.0f, 1.0f };
+            int32_t num22 = tr_rng_next_max(&sim->main_rand, 6, 9280u);
+            float num23 = (float)tr_rng_next_range(&sim->main_rand, 60, 100, 9281u) * 0.01f;
+            int rc = tr_player_add_buff(sim, p, k_buff[num22],
+                                        (int32_t)(60.0f * num23 * k_mul[num22]), 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        tr_player_damage_add(sim, p, 1, 0.2f);
+        return TR_TICK_OK;
+    }
+    case 29:
+        /* Clairvoyance Player.cs 9694-9698. */
+        tr_player_crit_add(sim, p, 5, 2.0f);
+        tr_player_damage_add(sim, p, 5, 0.05f);
+        p->stat_mana_max2 += 20;
+        p->mana_cost -= 0.02f;
+        return TR_TICK_OK;
+    case 28:
+        /* Werewolf Player.cs 9700-9713. */
+        if (!sim->world.day_time && p->wolf_acc && !p->merman) {
+            p->life_regen++;
+            p->were_wolf = 1;
+            tr_player_crit_add(sim, p, 2, 2.0f);
+            tr_player_damage_add(sim, p, 2, 0.051f);
+            tr_player_attack_speed_add(sim, p, 2, 0.051f);
+            tr_player_defense_add(sim, p, 3);
+            p->move_speed += 0.05f;
+        } else {
+            tr_player_del_buff(p, idx);
+            (*j)--;
+        }
+        return TR_TICK_OK;
+    case 25:
+        /* Tipsy Player.cs 9721-9726. */
+        p->tipsy = 1;
+        tr_player_defense_add(sim, p, -4);
+        tr_player_crit_add(sim, p, 2, 2.0f);
+        tr_player_damage_add(sim, p, 2, 0.1f);
+        tr_player_attack_speed_add(sim, p, 2, 0.1f);
+        return TR_TICK_OK;
+    case 26:
+    case 206:
+    case 207: {
+        /* Well Fed / Plenty Satisfied / Exquisitely Stuffed Player.cs
+         * 9728-9789. minionKB (GetKnockback Summon) is not stored. */
+        int32_t lv = type == 26 ? 0 : (type == 206 ? 1 : 2);
+        static const int32_t k_def[3] = { 2, 3, 4 };
+        static const float k_crit[3] = { 2.0f, 3.0f, 4.0f };
+        static const float k_dmg[3] = { 0.05f, 0.075f, 0.1f };
+        static const float k_move[3] = { 0.2f, 0.3f, 0.4f };
+        static const float k_pick[3] = { 0.05f, 0.1f, 0.15f };
+        p->well_fed = 1;
+        tr_player_defense_add(sim, p, k_def[lv]);
+        tr_player_crit_add(sim, p, 1, k_crit[lv]);
+        tr_player_damage_add(sim, p, 1, k_dmg[lv]);
+        tr_player_attack_speed_add(sim, p, 2, k_dmg[lv]);
+        p->move_speed += k_move[lv];
+        p->pick_speed -= k_pick[lv];
+        return TR_TICK_OK;
+    }
+    case 333:
+    case 334: {
+        /* Hungry / Starving Player.cs 9791-9830. */
+        int lv = type == 334;
+        if (lv)
+            p->starving = 1;
+        else
+            p->hungry = 1;
+        tr_player_defense_add(sim, p, lv ? -4 : -2);
+        tr_player_crit_add(sim, p, 1, lv ? -4.0f : -2.0f);
+        tr_player_damage_add(sim, p, 1, lv ? -0.1f : -0.05f);
+        tr_player_attack_speed_add(sim, p, 2, lv ? -0.1f : -0.05f);
+        p->pick_speed += lv ? 0.15f : 0.05f;
+        return TR_TICK_OK;
+    }
     case 94:
         /* Mana Sickness Player.cs:8446. */
         p->mana_sick = 1;
@@ -228,11 +327,16 @@ static int update_hunger_buffs(tr_tick_sim_t *sim, tr_tick_player_t *p)
     for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
         if (p->buff_type[i] <= 0 || p->buff_time[i] <= 0)
             continue;
-        if (p->buff_type[i] == 332 || p->buff_type[i] == 333
-            || p->buff_type[i] == 334) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateHungerBuffs buffType %d Player.cs:9891",
-                                    (int)p->buff_type[i]);
+        if (p->buff_type[i] == 332 || p->buff_type[i] == 333) {
+            /* Player.cs 9891-9915. The AddBuff of the next stage comes with
+             * EmoteBubble.MakeLocalPlayerEmote, which stays fail-closed. */
+            if (p->buff_time[i] <= 2 && p->who_am_i == sim->world.my_player)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED UpdateHungerBuffs stage change emote Player.cs:9897");
+            if (!sim->world.dont_starve_world)
+                p->buff_time[i] = 0;
+        } else if (p->buff_type[i] == 334 && !sim->world.dont_starve_world) {
+            p->buff_time[i] = 0;
         }
     }
     return TR_TICK_OK;

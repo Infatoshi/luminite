@@ -31,6 +31,11 @@ sync_lane() {
 	# source would still be compiled). Tetra's build output lives in out/.
 	rsync -a --delete --exclude out --exclude .git --exclude '*.o' \
 		"$src/hellstone" "$src/scripts" "$src/verify" "tetra:$LANES_TETRA/$name/"
+	# The real-client harness sources (scripts/client-sweep.sh runs them).
+	if [ -d "$src/cs/client-mod" ]; then
+		ssh tetra "mkdir -p $LANES_TETRA/$name/cs"
+		rsync -a --delete --exclude __pycache__ "$src/cs/client-mod" "tetra:$LANES_TETRA/$name/cs/"
+	fi
 	# What was synced, for run-sweep.sh's header (the Tetra twin's git HEAD
 	# does not move with rsync).
 	{ git -C "$src" rev-parse --short HEAD

@@ -244,7 +244,7 @@ static void limit_point(const tr_tick_player_t *p, float *px, float *py)
     *py = cy + dy * num3;
 }
 
-static int solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w;
     uint16_t t;
@@ -361,9 +361,9 @@ static void find_sentry_resting_spot(tr_tick_sim_t *sim, const tr_tick_player_t 
         break;
     }
     max_y = sim->world.max_tiles_y - 10;
-    while (i < max_y && !solid_tile2(sim, num, i)
-           && !solid_tile2(sim, num - 1, i)
-           && !solid_tile2(sim, num + 1, i))
+    while (i < max_y && !tr_player_solid_tile2(sim, num, i)
+           && !tr_player_solid_tile2(sim, num - 1, i)
+           && !tr_player_solid_tile2(sim, num + 1, i))
         i++;
     i++;
     i--;

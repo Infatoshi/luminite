@@ -623,6 +623,9 @@ static int is_supported_frame_center(int32_t type)
         /* Wiring.cs HitWireSingle ActiveStoneBlock 130 / Inactive 131
          * SquareTileFrame. Generic merge path, not frameImportant. */
         || type == 130 || type == 131
+        /* Conveyor belts 421/422 (Wiring.cs 880 swaps them): generic merge
+         * path plus the HasSlopeFrames branch at WorldGen.cs 63807. */
+        || type == 421 || type == 422
         /* Rope coil PlaceTile SquareTileFrame. WorldGen.cs 61701 tileRope. */
         || tr_tile_sets_main_tile_rope(type);
 }
@@ -1023,6 +1026,135 @@ static int invis_xy(const tr_world_t *w, int32_t x, int32_t y)
     return (w->visibility[tr_tile_id(w, x, y)] & TR_VIS_TILE_INVISIBLE) != 0;
 }
 
+/* WorldGen.cs 63807-63933 HasSlopeFrames branch of TileFrame. The
+ * neighbor values are the merged ones (up == num only for a same-type,
+ * active neighbor); slopes are read from the tiles. */
+static int32_t nb_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return in_array(w, x, y) ? slope_at(w, tr_tile_id(w, x, y)) : 0;
+}
+
+static void slope_frames(const tr_world_t *w, int32_t i, int32_t j, int32_t num,
+                         int32_t num33, int32_t up, int32_t down, int32_t left,
+                         int32_t right, int32_t up_left, int32_t up_right,
+                         int32_t down_left, int32_t down_right, int32_t *rx,
+                         int32_t *ry)
+{
+    int32_t s_up = nb_slope(w, i, j - 1);
+    int32_t s_down = nb_slope(w, i, j + 1);
+    int32_t s_left = nb_slope(w, i - 1, j);
+    int32_t s_right = nb_slope(w, i + 1, j);
+
+    if (num33 == 0) {
+        int flag3 = num == up && (s_up == 1 || s_up == 2);
+        int flag4 = num == left && (s_left == 2 || s_left == 4);
+        int flag5 = num == right && (s_right == 1 || s_right == 3);
+        int flag6 = num == down && (s_down == 3 || s_down == 4);
+        int32_t num34 = 0;
+        int32_t num35 = 0;
+        if (flag3 + flag4 + flag5 + flag6 > 2) {
+            int32_t num36 = (s_up == 1) + (s_right == 1) + (s_down == 4) + (s_left == 4);
+            int32_t num37 = (s_up == 2) + (s_right == 3) + (s_down == 3) + (s_left == 2);
+            if (num36 == num37) {
+                num34 = 2;
+                num35 = 4;
+            } else if (num36 > num37) {
+                int a = num == up_left && nb_slope(w, i - 1, j - 1) == 0;
+                int b = num == down_right && nb_slope(w, i + 1, j + 1) == 0;
+                if (a && b) {
+                    num35 = 4;
+                } else if (b) {
+                    num34 = 6;
+                } else {
+                    num34 = 7;
+                    num35 = 1;
+                }
+            } else {
+                int a = num == up_right && nb_slope(w, i + 1, j - 1) == 0;
+                int b = num == down_left && nb_slope(w, i - 1, j + 1) == 0;
+                if (a && b) {
+                    num35 = 4;
+                    num34 = 1;
+                } else if (b) {
+                    num34 = 7;
+                } else {
+                    num34 = 6;
+                    num35 = 1;
+                }
+            }
+            *rx = (18 + num34) * 18;
+            *ry = num35 * 18;
+        } else {
+            if (flag3 && flag4 && num == down && num == right) {
+                num35 = 2;
+            } else if (flag3 && flag5 && num == down && num == left) {
+                num34 = 1;
+                num35 = 2;
+            } else if (flag5 && flag6 && num == up && num == left) {
+                num34 = 1;
+                num35 = 3;
+            } else if (flag6 && flag4 && num == up && num == right) {
+                num35 = 3;
+            }
+            if (num34 != 0 || num35 != 0) {
+                *rx = (18 + num34) * 18;
+                *ry = num35 * 18;
+            }
+        }
+    }
+    if (num33 >= 2 && (*rx < 0 || *ry < 0)) {
+        int32_t num40 = -1;
+        int32_t num41 = -1;
+        int32_t num42 = -1;
+        int32_t num43 = 0;
+        int32_t num44 = 0;
+        switch (num33) {
+        case 2:
+            num40 = left;
+            num41 = down;
+            num42 = down_left;
+            num43++;
+            break;
+        case 3:
+            num40 = right;
+            num41 = down;
+            num42 = down_right;
+            break;
+        case 4:
+            num40 = left;
+            num41 = up;
+            num42 = up_left;
+            num43++;
+            num44++;
+            break;
+        case 5:
+            num40 = right;
+            num41 = up;
+            num42 = up_right;
+            num44++;
+            break;
+        default:
+            break;
+        }
+        if (num != num40 || num != num41 || num != num42) {
+            if (num == num40 && num == num41) {
+                num43 += 2;
+            } else if (num == num40) {
+                num43 += 4;
+            } else if (num == num41) {
+                num43 += 4;
+                num44 += 2;
+            } else {
+                num43 += 2;
+                num44 += 2;
+            }
+        }
+        *rx = (18 + num43) * 18;
+        *ry = num44 * 18;
+    }
+}
+
+/* WorldGen.cs 61937-62998 grass / GrassSpecial / moss rectangle tables. */
 static void grass_special_frames(int32_t i, int32_t j, int32_t num, int32_t n,
                                int32_t num32, int32_t up, int32_t down,
                                int32_t left, int32_t right, int32_t up_left,
@@ -1253,6 +1385,7 @@ static void grass_special_frames(int32_t i, int32_t j, int32_t num, int32_t n,
     }
 }
 
+/* WorldGen.cs 63010-63805 TileMergeDirt / ChecksForMerge rectangle tables. */
 static void dirt_merge_frames(tr_tile_frame_ctx_t *ctx, int32_t num, int32_t n,
                               int32_t up, int32_t down, int32_t left,
                               int32_t right, int32_t up_left, int32_t up_right,
@@ -3647,6 +3780,9 @@ static int anchor_valid_solid(const tr_world_t *w, int32_t x, int32_t y)
         && !tr_tile_sets_main_tile_no_attach(t) && !half_at(w, id) && slope_at(w, id) == 0;
 }
 
+/* WorldGen.CheckTrapDoor WorldGen.cs 36637-36688 (386 closed 2x2, 387
+ * open 2x1; drop Trap Door item 3239). */
+
 /* WorldGen.CheckTallGate WorldGen.cs 36690-36744 (tiles 388/389: 1x5,
  * CoordinateHeights {18,16,16,16,18}, padding 2, TileObjectData.cs
  * 2101-2140). CheckTileAnchors mode 2 SolidTile (WorldGen.cs 36803). */
@@ -5408,7 +5544,7 @@ static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32
 }
 
 /* Check4x2 bed (79) / bathtub (90) / picnic table (487) drops,
- * WorldGen.cs 32757-32847. Check3x4 101/102/463/617, 35369-35383. */
+ * WorldGen.cs 32626-32847. Check3x4 101/102/463/617, 35369-35383. */
 static int32_t check_4x2_item(int32_t type, int32_t num3)
 {
     static const int16_t k_bed[] = {
@@ -5606,7 +5742,7 @@ static int check_4x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 32734-32853 Check4x2 destroy and drops. */
+    /* WorldGen.cs 32613-32853 Check4x2 destroy and drops. */
     sim->destroy_object = true;
     for (k = num; k < num + 4; k++) {
         for (l = num2; l < num2 + 3; l++) {
@@ -10663,6 +10799,12 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         dirt_merge_frames(ctx, num, n, up, down, left, right, up_left, up_right,
                           down_left, down_right, &rx, &ry);
     }
+
+    /* WorldGen.cs 63807-63933: TileID.Sets.HasSlopeFrames (conveyor belts
+     * 421/422) frame from their neighbors' slopes. */
+    if (tr_tile_sets_has_slope_frames(num))
+        slope_frames(w, i, j, num, block_type_at(w, id), up, down, left, right,
+                     up_left, up_right, down_left, down_right, &rx, &ry);
 
     if (rx < 0 || ry < 0) {
         if (!flag) {

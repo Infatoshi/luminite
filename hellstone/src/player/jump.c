@@ -266,9 +266,7 @@ int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
                 refresh_extra_jumps(p);
 
             if (p->velocity.y == 0.0f || p->sliding || flag) {
-                if (p->mount.active && p->mount.type == 43)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED pogo jump sound Player.cs:17538");
+                /* Pogo stick jump sound (Player.cs:17538) is skipped on dedServ. */
                 p->velocity.y = (0.0f - sim->world.player_jump_speed) * p->grav_dir;
                 p->jump = sim->world.player_jump_height;
                 if (p->portable_stool_info.is_in_use) {

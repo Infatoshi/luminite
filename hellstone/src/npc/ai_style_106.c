@@ -375,7 +375,8 @@ static int spawn_tier3(tr_tick_sim_t *sim, int32_t x, int32_t y)
 #undef C
 #undef NEW
 
-/* DD2Event.Difficulty_1_SpawnMonsterFromGate. DD2Event.cs 853-919. One
+/* DD2Event.SpawnMonsterFromGate's difficulty switch (DD2Event.cs 437-450),
+ * then Difficulty_1_SpawnMonsterFromGate. DD2Event.cs 853-919. One
  * active player, so the per-player scaling loop never runs. Tier 2 and 3
  * stay fail-closed until a fixture reaches them. */
 static int spawn_monster_from_gate(tr_tick_sim_t *sim, int32_t x, int32_t y)
