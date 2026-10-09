@@ -49,6 +49,7 @@ struct tr_ck_value *tr_npc_dust_obj(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_npc_gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                          int32_t type, float scale, int32_t *out_slot);
+int tr_npc_gore_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name, int32_t v);
 int tr_npc_gore_get_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name, float *x,
                          float *y);
 int tr_npc_gore_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name, float x,

@@ -1245,6 +1245,20 @@ int tr_npc_gore_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name, flo
     return TR_TICK_OK;
 }
 
+int tr_npc_gore_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name, int32_t v)
+{
+    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    tr_ck_value_t *fv;
+
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || slot < 0 || slot >= f->value.n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore[%d] missing", (int)slot);
+    fv = ck_obj_field(&f->value.u.seq.items[slot], name);
+    if (!fv || fv->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore[%d].%s", (int)slot, name);
+    fv->u.i32 = v;
+    return TR_TICK_OK;
+}
+
 int tr_npc_gore_new_smoke(tr_tick_sim_t *sim, float x, float y, int32_t type,
                           float dpx, float dpy, float scale, float avx, float avy,
                           float mul)
