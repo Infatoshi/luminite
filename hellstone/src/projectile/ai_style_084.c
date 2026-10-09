@@ -163,28 +163,6 @@ static void vec2_from_elipse(float ang_x, float ang_y, float sz_x, float sz_y,
     *oy = ny * sz_y / 2.0f;
 }
 
-static tr_ck_value_t *dummy_dust_obj(tr_tick_sim_t *sim)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim || !sim->ck)
-        return NULL;
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
-        || arr->n < 6001)
-        return NULL;
-    return &arr->u.seq.items[6000];
-}
-
 static int spray_dust_loop(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                            float tip_x, float tip_y, int times, float dbl_mul,
                            float dbl_add, float dust_scale, uint32_t site)
