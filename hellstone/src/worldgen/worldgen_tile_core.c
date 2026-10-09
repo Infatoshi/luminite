@@ -11267,6 +11267,7 @@ static int place_tile_type_supported(int32_t num)
     case 506:
     case 656:
         return 1;
+    case 504:
     case 213:
     case 353:
     case 365:
@@ -12261,8 +12262,10 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     case 353:
     case 365:
     case 366:
+    case 504:
         /* WorldGen.cs 43604-43609 PlaceTile default branch. Rope coil
-         * tiles 213/353/365/366. Projectile.cs 20265-20305. */
+         * tiles 213/353/365/366. Projectile.cs 20265-20305. Mystic Snake
+         * rope 504 (AI_155_SpawnRopeIn, Projectile.cs 36611). */
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)num;
         break;

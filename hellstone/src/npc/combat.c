@@ -7700,6 +7700,26 @@ int tr_npc_dust_new(tr_tick_sim_t *sim, float x, float y, int32_t width,
                     cr, cg, cb, ca, scale, out_slot);
 }
 
+/* Main.dust[slot].name for a write: a missing object or field is a state
+ * error (a silent no-op would hide a divergence). No checkpoint: no dust. */
+static int dust_field_w(tr_tick_sim_t *sim, int32_t slot, const char *name, int kind,
+                        tr_ck_value_t **out)
+{
+    tr_ck_value_t *obj;
+    tr_ck_value_t *f;
+
+    *out = NULL;
+    if (!sim->ck)
+        return TR_TICK_OK;
+    obj = dust_array_item(sim, slot);
+    f = obj ? ck_obj_field(obj, name) : NULL;
+    if (!f || f->kind != kind)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].%s write", (int)slot,
+                                name);
+    *out = f;
+    return TR_TICK_OK;
+}
+
 int tr_npc_dust_scale_velocity(tr_tick_sim_t *sim, int32_t slot, float mx,
                                float my)
 {
@@ -7708,7 +7728,8 @@ int tr_npc_dust_scale_velocity(tr_tick_sim_t *sim, int32_t slot, float mx,
 
     obj = dust_array_item(sim, slot);
     if (!obj)
-        return TR_TICK_OK;
+        return sim->ck ? tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] missing", (int)slot)
+                       : TR_TICK_OK;
     v = ck_obj_field(obj, "velocity");
     if (!v || v->kind != TR_CK_KIND_VEC2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -7742,7 +7763,8 @@ int tr_npc_dust_mid_center(tr_tick_sim_t *sim, int32_t slot, float cx,
     tr_ck_value_t *v;
 
     if (!obj)
-        return TR_TICK_OK;
+        return sim->ck ? tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] missing", (int)slot)
+                       : TR_TICK_OK;
     v = ck_obj_field(obj, "position");
     if (!v || v->kind != TR_CK_KIND_VEC2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -7768,40 +7790,52 @@ int tr_npc_dust_get_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
 int tr_npc_dust_set_color(tr_tick_sim_t *sim, int32_t slot, const char *name,
                           uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
-    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *f;
+    int rc = dust_field_w(sim, slot, name, TR_CK_KIND_COLOR, &f);
 
-    if (obj)
-        ck_set_color(obj, name, r, g, b, a);
+    if (rc != TR_TICK_OK || !f)
+        return rc;
+    f->u.color.r = r;
+    f->u.color.g = g;
+    f->u.color.b = b;
+    f->u.color.a = a;
     return TR_TICK_OK;
 }
 
 int tr_npc_dust_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          float x, float y)
 {
-    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *f;
+    int rc = dust_field_w(sim, slot, name, TR_CK_KIND_VEC2, &f);
 
-    if (obj)
-        ck_set_vec2(obj, name, x, y);
+    if (rc != TR_TICK_OK || !f)
+        return rc;
+    f->u.vec2.x = x;
+    f->u.vec2.y = y;
     return TR_TICK_OK;
 }
 
 int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
                         float v)
 {
-    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *f;
+    int rc = dust_field_w(sim, slot, name, TR_CK_KIND_F32, &f);
 
-    if (obj)
-        ck_set_f32(obj, name, v);
+    if (rc != TR_TICK_OK || !f)
+        return rc;
+    f->u.f32 = v;
     return TR_TICK_OK;
 }
 
 int tr_npc_dust_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name,
                         int32_t v)
 {
-    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *f;
+    int rc = dust_field_w(sim, slot, name, TR_CK_KIND_I32, &f);
 
-    if (obj)
-        ck_set_i32(obj, name, v);
+    if (rc != TR_TICK_OK || !f)
+        return rc;
+    f->u.i32 = v;
     return TR_TICK_OK;
 }
 
@@ -7884,14 +7918,12 @@ int tr_npc_dust_clone(tr_tick_sim_t *sim, int32_t src, int32_t *out)
 
 int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul)
 {
-    tr_ck_value_t *obj = dust_array_item(sim, slot);
-    tr_ck_value_t *v;
+    tr_ck_value_t *f;
+    int rc = dust_field_w(sim, slot, "scale", TR_CK_KIND_F32, &f);
 
-    if (!obj)
-        return TR_TICK_OK;
-    v = ck_obj_field(obj, "scale");
-    if (v && v->kind == TR_CK_KIND_F32)
-        v->u.f32 *= mul;
+    if (rc != TR_TICK_OK || !f)
+        return rc;
+    f->u.f32 *= mul;
     return TR_TICK_OK;
 }
 
@@ -7908,14 +7940,12 @@ int tr_npc_dust_get_no_gravity(tr_tick_sim_t *sim, int32_t slot)
 
 int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add)
 {
-    tr_ck_value_t *obj = dust_array_item(sim, slot);
-    tr_ck_value_t *v;
+    tr_ck_value_t *f;
+    int rc = dust_field_w(sim, slot, "scale", TR_CK_KIND_F32, &f);
 
-    if (!obj)
-        return TR_TICK_OK;
-    v = ck_obj_field(obj, "scale");
-    if (v && v->kind == TR_CK_KIND_F32)
-        v->u.f32 += add;
+    if (rc != TR_TICK_OK || !f)
+        return rc;
+    f->u.f32 += add;
     return TR_TICK_OK;
 }
 
@@ -7926,7 +7956,8 @@ int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
     tr_ck_value_t *v;
 
     if (!obj)
-        return TR_TICK_OK;
+        return sim->ck ? tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] missing", (int)slot)
+                       : TR_TICK_OK;
     v = ck_obj_field(obj, "velocity");
     if (!v || v->kind != TR_CK_KIND_VEC2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -7943,7 +7974,8 @@ int tr_npc_dust_add_position(tr_tick_sim_t *sim, int32_t slot, float ax,
     tr_ck_value_t *v;
 
     if (!obj)
-        return TR_TICK_OK;
+        return sim->ck ? tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] missing", (int)slot)
+                       : TR_TICK_OK;
     v = ck_obj_field(obj, "position");
     if (!v || v->kind != TR_CK_KIND_VEC2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -7956,10 +7988,12 @@ int tr_npc_dust_add_position(tr_tick_sim_t *sim, int32_t slot, float ax,
 int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          int v)
 {
-    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *f;
+    int rc = dust_field_w(sim, slot, name, TR_CK_KIND_BOOL, &f);
 
-    if (obj)
-        ck_set_bool(obj, name, v);
+    if (rc != TR_TICK_OK || !f)
+        return rc;
+    f->b = v ? 1u : 0u;
     return TR_TICK_OK;
 }
 

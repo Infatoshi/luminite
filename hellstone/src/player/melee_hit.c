@@ -147,6 +147,10 @@ static int ck_set_color(tr_ck_value_t *obj, const char *name,
     return 0;
 }
 
+/* Slot the last NewDust here returned; 6000 (the shared dummy) after an
+ * off-screen-only site. */
+static int32_t s_dust_cur = 6000;
+
 static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
 {
     tr_ck_section_t *sec;
@@ -171,10 +175,11 @@ static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
     if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
+    if (s_dust_cur < 0 || s_dust_cur >= arr->n
+        || arr->u.seq.items[s_dust_cur].kind != TR_CK_KIND_OBJECT)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
+                                "Main.dust[%d] not an object", (int)s_dust_cur);
+    *slot_out = &arr->u.seq.items[s_dust_cur];
     return TR_TICK_OK;
 }
 
@@ -370,6 +375,7 @@ static int dust_dummy_set_color(tr_tick_sim_t *sim, uint8_t r, uint8_t g,
 static int dust_offscreen_or_fail(tr_tick_sim_t *sim, float px, float py,
                                   const char *site)
 {
+    s_dust_cur = 6000;
     if (dust_on_screen_xy(sim, px, py))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "%s", site);
     return TR_TICK_OK;
@@ -1064,10 +1070,36 @@ int tr_player_melee_volcano_hit_flag(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int emit_dust_rect(tr_tick_sim_t *sim, int32_t rx, int32_t ry,
-                          const char *site)
+static int emit_dust_rect(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t rx,
+                          int32_t ry, int32_t rw, int32_t rh, int32_t type, int mode,
+                          int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca,
+                          float scale)
 {
-    return dust_offscreen_or_fail(sim, (float)rx, (float)ry, site);
+    /* Dust.NewDust(itemRectangle, type, speed, alpha, color, scale) through
+     * the shared port; the dust_dummy_* writes that follow go to the slot it
+     * returns. mode: 0 (direction * 2, 0), 1 (velocity * 0.2 + direction * 3,
+     * velocity.Y * 0.2), 2 (0, 0), 3 (velocity). */
+    float sx = 0.0f;
+    float sy = 0.0f;
+
+    switch (mode) {
+    case 0:
+        sx = (float)(p->direction * 2);
+        break;
+    case 1:
+        sx = p->velocity.x * 0.2f + (float)(p->direction * 3);
+        sy = p->velocity.y * 0.2f;
+        break;
+    case 3:
+        sx = p->velocity.x;
+        sy = p->velocity.y;
+        break;
+    default:
+        break;
+    }
+    s_dust_cur = 6000;
+    return tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, type, sx, sy, alpha, cr, cg, cb,
+                           ca, scale, &s_dust_cur);
 }
 
 int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -1081,12 +1113,10 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     /* ItemCheck_EmitUseVisuals Player.cs 37312. Dust.NewDust screen-culls
      * before RNG (Dust.cs 161). Culled writes land on Main.dust[6000]. */
-    (void)rw;
-    (void)rh;
     if (it->type == 989 && tr_rng_next_max(&sim->main_rand, 5, 37314u) == 0) {
-        (void)tr_rng_next_max(&sim->main_rand, 3, 37316u);
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 989 on-screen Player.cs:37328");
+        int32_t r989 = tr_rng_next_max(&sim->main_rand, 3, 37316u);
+        int32_t t989 = r989 == 0 ? 15 : (r989 == 1 ? 57 : 58);
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, t989, 0, 150, 0, 0, 0, 0, 1.3f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_mul_vel(sim, 0.2f);
@@ -1094,9 +1124,9 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
     }
     if (it->type == 2880 && tr_rng_next_max(&sim->main_rand, 2, 37332u) == 0) {
-        (void)tr_rng_next_max(&sim->main_rand, 2, 37333u);
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 2880 on-screen Player.cs:37334");
+        /* Utils.SelectRandom(Main.rand, 226, 229). */
+        int32_t t2880 = tr_rng_next_max(&sim->main_rand, 2, 37333u) == 0 ? 226 : 229;
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, t2880, 0, 150, 0, 0, 0, 0, 1.0f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_mul_vel(sim, 0.2f);
@@ -1108,26 +1138,22 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if ((it->type == 44 || it->type == 45 || it->type == 103 || it->type == 104)
         && tr_rng_next_max(&sim->main_rand, 15, 37339u) == 0) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals night/death on-screen Player.cs:37340");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 14, 0, 150, 0, 0, 0, 0, 1.3f);
         if (rc != TR_TICK_OK)
             return rc;
     }
     if (it->type == 46 && tr_rng_next_max(&sim->main_rand, 15, 37342u) == 0) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 46 on-screen Player.cs:37343");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 14, 0, 150, 0, 0, 0, 0, 1.3f);
         if (rc != TR_TICK_OK)
             return rc;
     }
     if (it->type == 273 || it->type == 675) {
         if (tr_rng_next_max(&sim->main_rand, 5, 37346u) == 0) {
-            rc = emit_dust_rect(sim, rx, ry,
-                                "UNIMPLEMENTED EmitUseVisuals 273/675 dust14 on-screen Player.cs:37347");
+            rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 14, 0, 150, 0, 0, 0, 0, 1.4f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 273/675 dust27 on-screen Player.cs:37349");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 27, 1, 100, 0, 0, 0, 0, 1.2f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_nogravity(sim);
@@ -1138,8 +1164,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
     }
     if (it->type == 723 && tr_rng_next_max(&sim->main_rand, 2, 37355u) == 0) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 723 on-screen Player.cs:37356");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 64, 2, 150, 0, 0, 0, 0, 1.2f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_nogravity(sim);
@@ -1207,16 +1232,14 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     }
     if (it->type == 190) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 190 on-screen Player.cs:37379");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 40, 1, 0, 0, 0, 0, 0, 1.2f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_nogravity(sim);
         if (rc != TR_TICK_OK)
             return rc;
     } else if (it->type == 213 || it->type == 5295) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 213 on-screen Player.cs:37383");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 3, 1, 0, 0, 0, 0, 0, 1.2f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_nogravity(sim);
@@ -1250,8 +1273,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     }
     if (it->type == 122 || it->type == 217) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 122/217 on-screen Player.cs:37396");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 6, 1, 100, 0, 0, 0, 0, 1.9f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_nogravity(sim);
@@ -1259,8 +1281,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
     }
     if (it->type == 155) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 155 on-screen Player.cs:37401");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 172, 1, 100, 0, 0, 0, 0, 0.9f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_nogravity(sim);
@@ -1271,8 +1292,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
     }
     if (it->type == 676 && tr_rng_next_max(&sim->main_rand, 3, 37406u) == 0) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 676 on-screen Player.cs:37407");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 67, 1, 90, 0, 0, 0, 0, 1.5f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_nogravity(sim);
@@ -1288,8 +1308,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
         uint8_t cg;
         uint8_t cb;
 
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 3063 on-screen Player.cs:37413");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 66, 2, 150, 0, 0, 0, 0, 0.85f);
         if (rc != TR_TICK_OK)
             return rc;
         nf = tr_rng_next_double(&sim->main_rand, 37414u);
@@ -1305,8 +1324,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
     }
     if (it->type == 3823) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 3823 on-screen Player.cs:37420");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 6, 1, 100, 0, 0, 0, 0, 0.7f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_nogravity(sim);
@@ -1320,8 +1338,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
     }
     if (it->type == 724 && tr_rng_next_max(&sim->main_rand, 5, 37426u) == 0) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 724 on-screen Player.cs:37427");
+        rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 67, 1, 90, 0, 0, 0, 0, 1.5f);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_dummy_nogravity(sim);
@@ -1353,8 +1370,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             if (rc != TR_TICK_OK)
                 return rc;
             if (tr_rng_next_max(&sim->main_rand, 20, 37437u) == 0) {
-                rc = emit_dust_rect(sim, rx, ry,
-                                    "UNIMPLEMENTED EmitUseVisuals 795-802 extra on-screen Player.cs:37438");
+                rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 115, 1, 140, 0, 0, 0, 0, 0.7f);
                 if (rc != TR_TICK_OK)
                     return rc;
                 rc = dust_dummy_set_pos(sim, loc.x, loc.y);
@@ -1377,8 +1393,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (it->type == 367) {
         if (tr_rng_next_max(&sim->main_rand, 3, 37450u) == 0) {
-            rc = emit_dust_rect(sim, rx, ry,
-                                "UNIMPLEMENTED EmitUseVisuals 367 dust57 on-screen Player.cs:37451");
+            rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 57, 1, 100, 0, 0, 0, 0, 1.1f);
             if (rc != TR_TICK_OK)
                 return rc;
             rc = dust_dummy_nogravity(sim);
@@ -1392,8 +1407,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return rc;
         }
         if (tr_rng_next_max(&sim->main_rand, 4, 37458u) == 0) {
-            rc = emit_dust_rect(sim, rx, ry,
-                                "UNIMPLEMENTED EmitUseVisuals 367 dust43 on-screen Player.cs:37459");
+            rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 43, 2, 254, 0, 0, 0, 0, 0.3f);
             if (rc != TR_TICK_OK)
                 return rc;
             rc = dust_dummy_mul_vel(sim, 0.0f);
@@ -1407,8 +1421,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (p->frost_burn && melee && !it->no_melee && !it->no_use_graphic) {
         /* Player.cs 37511. Next always; Dust culled then dummy writes. */
         if (tr_rng_next_max(&sim->main_rand, 2, 37511u) == 0) {
-            rc = emit_dust_rect(sim, rx, ry,
-                                "UNIMPLEMENTED EmitUseVisuals frost on-screen Player.cs:37512");
+            rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 135, 1, 100, 0, 0, 0, 0, 2.5f);
             if (rc != TR_TICK_OK)
                 return rc;
             rc = dust_dummy_no_gravity_scale_vel(sim, 0.7f, -0.5f, 1.0f);
@@ -1419,8 +1432,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (melee && !it->no_melee && !it->no_use_graphic && p->melee_enchant > 0) {
         if (p->melee_enchant == 1) {
             if (tr_rng_next_max(&sim->main_rand, 3, 37520u) == 0) {
-                rc = emit_dust_rect(sim, rx, ry,
-                                    "UNIMPLEMENTED EmitUseVisuals enchant 1 on-screen Player.cs:37521");
+                rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 171, 2, 100, 0, 0, 0, 0, 1.0f);
                 if (rc != TR_TICK_OK)
                     return rc;
                 rc = dust_dummy_nogravity(sim);
@@ -1435,8 +1447,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         } else if (p->melee_enchant == 2) {
             if (tr_rng_next_max(&sim->main_rand, 2, 37528u) == 0) {
-                rc = emit_dust_rect(sim, rx, ry,
-                                    "UNIMPLEMENTED EmitUseVisuals enchant 2 on-screen Player.cs:37529");
+                rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 75, 1, 100, 0, 0, 0, 0, 2.5f);
                 if (rc != TR_TICK_OK)
                     return rc;
                 rc = dust_dummy_no_gravity_scale_vel(sim, 0.7f, -0.5f, 1.0f);
@@ -1445,8 +1456,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         } else if (p->melee_enchant == 3) {
             if (tr_rng_next_max(&sim->main_rand, 2, 37536u) == 0) {
-                rc = emit_dust_rect(sim, rx, ry,
-                                    "UNIMPLEMENTED EmitUseVisuals enchant 3 on-screen Player.cs:37537");
+                rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 6, 1, 100, 0, 0, 0, 0, 2.5f);
                 if (rc != TR_TICK_OK)
                     return rc;
                 rc = dust_dummy_no_gravity_scale_vel(sim, 0.7f, -0.5f, 1.0f);
@@ -1455,8 +1465,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         } else if (p->melee_enchant == 4) {
             if (tr_rng_next_max(&sim->main_rand, 2, 37545u) == 0) {
-                rc = emit_dust_rect(sim, rx, ry,
-                                    "UNIMPLEMENTED EmitUseVisuals enchant 4 on-screen Player.cs:37546");
+                rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 57, 1, 100, 0, 0, 0, 0, 1.1f);
                 if (rc != TR_TICK_OK)
                     return rc;
                 rc = dust_dummy_nogravity(sim);
@@ -1468,8 +1477,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         } else if (p->melee_enchant == 5) {
             if (tr_rng_next_max(&sim->main_rand, 2, 37553u) == 0) {
-                rc = emit_dust_rect(sim, rx, ry,
-                                    "UNIMPLEMENTED EmitUseVisuals enchant 5 on-screen Player.cs:37554");
+                rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 169, 2, 100, 0, 0, 0, 0, 1.0f);
                 if (rc != TR_TICK_OK)
                     return rc;
                 rc = dust_dummy_add_vel(sim, (float)p->direction, 0.2f);
@@ -1481,8 +1489,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         } else if (p->melee_enchant == 6) {
             if (tr_rng_next_max(&sim->main_rand, 2, 37561u) == 0) {
-                rc = emit_dust_rect(sim, rx, ry,
-                                    "UNIMPLEMENTED EmitUseVisuals enchant 6 on-screen Player.cs:37562");
+                rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 135, 2, 100, 0, 0, 0, 0, 1.0f);
                 if (rc != TR_TICK_OK)
                     return rc;
                 rc = dust_dummy_add_vel(sim, (float)p->direction, 0.2f);
@@ -1498,9 +1505,8 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 int32_t ryv;
                 int32_t rsc;
 
-                (void)tr_rng_next_range(&sim->main_rand, 139, 143, 37570u);
-                rc = emit_dust_rect(sim, rx, ry,
-                                    "UNIMPLEMENTED EmitUseVisuals enchant 7 dust on-screen Player.cs:37571");
+                int32_t t_ench7 = tr_rng_next_range(&sim->main_rand, 139, 143, 37570u);
+                rc = emit_dust_rect(sim, p, rx, ry, rw, rh, t_ench7, 3, 0, 0, 0, 0, 0, 1.2f);
                 if (rc != TR_TICK_OK)
                     return rc;
                 {
@@ -1581,8 +1587,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         } else if (p->melee_enchant == 8) {
             if (tr_rng_next_max(&sim->main_rand, 4, 37589u) == 0) {
-                rc = emit_dust_rect(sim, rx, ry,
-                                    "UNIMPLEMENTED EmitUseVisuals enchant 8 on-screen Player.cs:37590");
+                rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 46, 2, 100, 0, 0, 0, 0, 1.0f);
                 if (rc != TR_TICK_OK)
                     return rc;
                 rc = dust_dummy_nogravity(sim);
@@ -1599,8 +1604,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (p->magma_stone && melee && !it->no_melee && !it->no_use_graphic) {
         if (tr_rng_next_max(&sim->main_rand, 3, 37597u) != 0) {
-            rc = emit_dust_rect(sim, rx, ry,
-                                "UNIMPLEMENTED EmitUseVisuals magma on-screen Player.cs:37598");
+            rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 6, 1, 100, 0, 0, 0, 0, 2.5f);
             if (rc != TR_TICK_OK)
                 return rc;
             rc = dust_dummy_no_gravity_scale_vel(sim, 1.0f, 0.0f, 2.0f);

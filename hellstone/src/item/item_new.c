@@ -113,8 +113,32 @@ int tr_item_set_defaults_in_place(tr_tick_item_t *it, uint32_t id)
     return TR_TICK_OK;
 }
 
+/* Item types SetDefaults'd during the run that carry the TML
+ * consumeAmmoOnFirstShotOnly / consumeAmmoOnLastShotOnly auto-properties.
+ * The checkpoint does not save those properties (a restored item has them
+ * false), so the port cannot tell such a fresh item from a restored one;
+ * Player.IsAmmoFreeThisShot fails closed for these types instead. Reset by
+ * tr_tick_sim_load. */
+static uint8_t s_ammo_prop_fresh[TR_ITEM_DEFAULTS_COUNT];
+
+void tr_item_ammo_prop_fresh_reset(void)
+{
+    memset(s_ammo_prop_fresh, 0, sizeof(s_ammo_prop_fresh));
+}
+
+int tr_item_ammo_prop_fresh(int32_t type)
+{
+    if (type < 0 || type >= TR_ITEM_DEFAULTS_COUNT)
+        return 0;
+    return s_ammo_prop_fresh[type];
+}
+
 int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id)
 {
+    if (id < TR_ITEM_DEFAULTS_COUNT
+        && (tr_item_defaults_consume_ammo_on_first_shot_only(id)
+            || tr_item_defaults_consume_ammo_on_last_shot_only(id)))
+        s_ammo_prop_fresh[id] = 1;
     /* Item.SetDefaults dump. Item.cs 48324. Prefix(0) is a no-op. */
     memset(it, 0, sizeof(*it));
     it->active = tr_item_defaults_active(id) ? 1 : 0;

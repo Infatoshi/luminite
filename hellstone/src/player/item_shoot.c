@@ -232,9 +232,13 @@ static int is_ammo_free(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * auto-properties (Item.TML.cs 112) the checkpoint schema skips, so an
      * item restored from a checkpoint has them false and the oracle
      * consumes ammo on every shot (hv-shoot-1910). Player.cs 44070-44083.
-     * An item SetDefaults'd during the run would have them set; the port
-     * does not track that (Flamethrower 506, Elf Melter 1910, 434, 779,
-     * 4953, 5134). */
+     * An item of such a type SetDefaults'd during the run has them set and
+     * the port cannot tell it apart, so that case fails closed. */
+    if (tr_item_ammo_prop_fresh(t))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED IsAmmoFreeThisShot type %d created mid-run "
+                                "(consumeAmmoOn*ShotOnly) Player.cs:44070",
+                                (int)t);
     if (t == 3475 && tr_rng_next_max(&sim->main_rand, 3, 44087u) != 0)
         flag2 = 1;
     if (t == 3930 && tr_rng_next_max(&sim->main_rand, 2, 44090u) == 0)

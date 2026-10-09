@@ -227,6 +227,14 @@ int tr_mount_try_apply_jump_height(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    int *applied);
 int tr_tick_player_update_minion_target(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_projectile_caches(tr_tick_sim_t *sim, int32_t slot);
+/* Propagate a TR_TICK_* failure from a helper (functions returning int). */
+#define TR_TRY(expr) \
+    do { \
+        int tr_try_rc_ = (expr); \
+        if (tr_try_rc_ != TR_TICK_OK) \
+            return tr_try_rc_; \
+    } while (0)
+
 /* Returns TR_PLAYER_BUFF_HANDLED (-1) when the buff arm ran, TR_TICK_OK when
  * the buff is not a minion/pet buff, else a TR_TICK_ERR_* code. */
 #define TR_PLAYER_BUFF_HANDLED (-1)

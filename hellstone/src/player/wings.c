@@ -388,13 +388,13 @@ static int wav_side(tr_tick_sim_t *sim, const tr_tick_player_t *p, float x, floa
     int rc = wav_dust(sim, x, y, w, h, type, 100, scale, &slot);
     if (rc != TR_TICK_OK)
         return rc;
-    (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-    (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
-    (void)tr_npc_dust_scale_velocity(sim, slot, 0.25f, 0.25f);
+    TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+    TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+    TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.25f, 0.25f));
     if (vdiv == 1.0f)
-        (void)tr_npc_dust_add_velocity(sim, slot, -p->velocity.x, -p->velocity.y);
+        TR_TRY(tr_npc_dust_add_velocity(sim, slot, -p->velocity.x, -p->velocity.y));
     else
-        (void)tr_npc_dust_add_velocity(sim, slot, -(p->velocity.x / vdiv), -(p->velocity.y / vdiv));
+        TR_TRY(tr_npc_dust_add_velocity(sim, slot, -(p->velocity.x / vdiv), -(p->velocity.y / vdiv)));
     return TR_TICK_OK;
 }
 
@@ -413,46 +413,46 @@ static int wing_air_visuals(tr_tick_sim_t *sim, const tr_tick_player_t *p)
                       &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f);
-        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-        (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
-        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+        TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f));
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+        TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
     }
     if (p->wings == 34 && tr_rng_next_max(&sim->main_rand, 2, 24735u) == 0) {
         rc = wav_dust(sim, cx + (float)(p->direction == 1 ? -40 : 4), cy, 30, 30, 261, 50, 0.6f,
                       &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f);
-        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-        (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
-        (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
-        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+        TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f));
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
+        TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
     }
     if (p->wings == 9 && tr_rng_next_max(&sim->main_rand, 2, 24753u) == 0) {
         rc = wav_dust(sim, cx + (float)(p->direction == 1 ? -40 : 4), cy, 30, 30, 6, 200, 2.0f,
                       &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-        (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
-        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
+        TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
     }
     if (p->wings == 6 && tr_rng_next_max(&sim->main_rand, 4, 24764u) == 0) {
         rc = wav_dust(sim, cx + (float)(p->direction == 1 ? -40 : 4), cy, 30, 30, 55, 200, 1.0f,
                       &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
-        (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+        TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
     }
     if (p->wings == 5 && tr_rng_next_max(&sim->main_rand, 3, 24774u) == 0) {
         rc = wav_dust(sim, cx + (float)(p->direction == 1 ? -30 : 6), p->position.y, 18,
                       p->height, 58, 255, 1.2f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
-        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
+        TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
     }
     if (p->wings == 26 || p->wings == 37) {
         int is37 = p->wings == 37;
@@ -482,11 +482,11 @@ static int wing_air_visuals(tr_tick_sim_t *sim, const tr_tick_player_t *p)
                       &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
-        (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+        TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
         if (tr_rng_next_max(&sim->main_rand, 10, 24864u) == 0)
-            (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 2.0f);
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 2.0f));
     }
     if (p->wings == 31)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

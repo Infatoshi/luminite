@@ -751,7 +751,7 @@ static int teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t r
                 sc += 0.25f;
             if (i < 5)
                 sc += 0.25f;
-            (void)tr_npc_dust_set_f32(sim, ds, "scale", sc);
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", sc));
         }
         return TR_TICK_OK;
     case 2:
@@ -763,7 +763,7 @@ static int teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t r
                                  248, 248, 255, 255, 1.2f, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f));
         }
         return TR_TICK_OK;
     default:
