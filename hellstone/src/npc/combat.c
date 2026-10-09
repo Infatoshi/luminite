@@ -481,6 +481,51 @@ enum {
     TR_DUST_NEW_SITE = 161u
 };
 
+static int combat_counterweight(tr_tick_sim_t *sim, int32_t who, float hx, float hy,
+                                int32_t dmg, float kb)
+{
+    /* Player.Counterweight. Player.cs 10090-10129. */
+    tr_tick_player_t *p = &sim->players[who];
+    int32_t i, num = -1, num2 = 0, num3 = 0, slot;
+    float vx, vy, len;
+
+    if (!p->yoyo_glove && p->counter_weight <= 0)
+        return TR_TICK_OK;
+    for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        const tr_tick_projectile_t *q = &sim->projectiles[i];
+
+        if (q->active && q->owner == who) {
+            if (q->counterweight)
+                num3++;
+            else if (q->ai_style == 99) {
+                num2++;
+                num = i;
+            }
+        }
+    }
+    vx = hx - (p->position.x + (float)(p->width / 2));
+    vy = hy - (p->position.y + (float)(p->height / 2));
+    len = (float)sqrt((double)(vx * vx + vy * vy));
+    vx = vx * (1.0f / len) * 16.0f;
+    vy = vy * (1.0f / len) * 16.0f;
+    if (p->yoyo_glove && num2 < 2) {
+        if (num >= 0) {
+            const tr_tick_projectile_t *q = &sim->projectiles[num];
+
+            return tr_projectile_new(sim, p->position.x + (float)(p->width / 2),
+                                     p->position.y + (float)(p->height / 2), vx, vy, q->type,
+                                     q->damage, q->knock_back, who, 1.0f, 0.0f, 0.0f, &slot);
+        }
+    } else if (num3 < num2) {
+        return tr_projectile_new(sim, p->position.x + (float)(p->width / 2),
+                                 p->position.y + (float)(p->height / 2), vx, vy,
+                                 p->counter_weight, (int32_t)((double)dmg * 0.8),
+                                 (kb + 6.0f) / 2.0f, who, num3 > 0 ? 1.0f : 0.0f, 0.0f, 0.0f,
+                                 &slot);
+    }
+    return TR_TICK_OK;
+}
+
 static int combat_supported_proj(int32_t type)
 {
     /* tape-e3 copper shortsword stab 938 (aiStyle 161). Residue fixtures
@@ -522,6 +567,8 @@ static int combat_supported_proj(int32_t type)
         || type == 756
         /* 931: penalty 11069, retarget 11593. */
         || type == 931
+        /* Kraken 534: aiStyle 99 hit arm (10941). */
+        || type == 534
         /* Paintball 587: no Damage arm. */
         || type == 587
         /* 968: Damage num by ai[1] (Projectile.cs 10229). */
@@ -6537,6 +6584,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     float num3;
     float source_mul = s_damage_num; /* SourceDamage *= num. Projectile.cs 10575. */
     float source_base = 0.0f;
+    int yoyo_cut = 0;
 
     owner = proj->owner;
     if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
@@ -6825,6 +6873,40 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->direction = -1;
         }
 
+        if (proj->ai_style == 99) {
+            /* Yoyo hit. Projectile.cs 10941-10960. */
+            float ncx = npc->position.x + (float)(npc->width / 2);
+            float ncy = npc->position.y + (float)(npc->height / 2);
+
+            rc = combat_counterweight(sim, owner, ncx, ncy, proj->damage, proj->knock_back);
+            if (rc != TR_TICK_OK)
+                return rc;
+            proj->direction = ncx < pl->position.x + (float)(pl->width / 2) ? -1 : 1;
+            if (proj->ai[0] >= 0.0f) {
+                float vx = proj->position.x + (float)(proj->width / 2) - ncx;
+                float vy = proj->position.y + (float)(proj->height / 2) - ncy;
+                float len = (float)sqrt((double)(vx * vx + vy * vy));
+                tr_collision_query_t cq99;
+
+                /* Vector2.Normalize. FNA Vector2.cs 712. */
+                vx *= 1.0f / len;
+                vy *= 1.0f / len;
+                proj->velocity.x *= -0.5f;
+                proj->velocity.y *= -0.5f;
+                proj->velocity.x += vx * 16.0f;
+                proj->velocity.y += vy * 16.0f;
+                proj->net_update = 1;
+                proj->local_ai[0] += 20.0f;
+                combat_init_cq(sim, &cq99);
+                if (!tr_collision_can_hit(&cq99, proj->position.x, proj->position.y,
+                                          proj->width, proj->height, pl->position.x,
+                                          pl->position.y, pl->width, pl->height)) {
+                    proj->local_ai[0] += 40.0f;
+                    yoyo_cut = 1;
+                }
+            }
+        }
+
         banner = npc_to_banner(npc_banner_id(npc));
         if (banner < 0) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6844,6 +6926,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             float num19 = 1000.0f;
             float tmul = flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f;
 
+            if (yoyo_cut)
+                num19 = (float)(int32_t)((double)num19 * 0.75); /* 10958 */
             if (proj->type == 1002)
                 num19 /= 2.0f;
             if (proj->type == 482 && (npc->ai_style == 6 || npc->ai_style == 37))

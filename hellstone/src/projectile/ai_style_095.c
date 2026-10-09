@@ -12,6 +12,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -32,62 +33,6 @@ int tr_projectile_style95_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static tr_ck_value_t *dummy_dust(tr_tick_sim_t *sim)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
-    if (!sim || !sim->ck)
-        return NULL;
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
-        return NULL;
-    if (arr->n < 6001)
-        return NULL;
-    return &arr->u.seq.items[6000];
-}
-
 static tr_tick_vec2_t vec_normalize(tr_tick_vec2_t v)
 {
     /* Vector2.Normalize. FNA Vector2.cs 198-203. Zero becomes NaN. */
@@ -101,8 +46,6 @@ int tr_projectile_ai_style_095_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj)
 {
     int n;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
     tr_tick_vec2_t vel;
     float mag;
 
@@ -114,47 +57,31 @@ int tr_projectile_ai_style_095_kill_visuals(tr_tick_sim_t *sim,
                                 (int)proj->type);
     }
 
-    /* Projectile.cs 52967-52978. PlaySound skipped under Main.dedServ.
-     * 25 NewDust calls; off-screen culls before NewDust RNG. Dummy writes
-     * and the three Main.rand draws that build velocity still run. */
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill Dust.NewDust on-screen Projectile.cs 52970");
-    }
-    slot = dummy_dust(sim);
+    /* Projectile.cs 52967-52978. PlaySound skipped under Main.dedServ. */
     for (n = 0; n < 25; n++) {
-        if (slot && slot->kind == TR_CK_KIND_OBJECT) {
-            v = ck_obj_field(slot, "noGravity");
-            if (!v || v->kind != TR_CK_KIND_BOOL)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].noGravity");
-            v->b = 1u;
-            v = ck_obj_field(slot, "position");
-            if (!v || v->kind != TR_CK_KIND_VEC2)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].position");
-            v->u.vec2.x = (v->u.vec2.x + proj->position.x) * 0.5f;
-            v->u.vec2.y = (v->u.vec2.y + proj->position.y) * 0.5f;
-        }
+        int32_t ds = 6000;
+        float px = 0.0f, py = 0.0f;
+        int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 256, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", (px + proj->position.x) / 2.0f,
+                                      (py + proj->position.y) / 2.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
         vel.x = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 52973u);
         vel.y = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 52973u);
         vel = vec_normalize(vel);
         mag = (float)tr_rng_next_range(&sim->main_rand, 1, 30, 52976u) * 0.1f;
-        vel.x *= mag;
-        vel.y *= mag;
-        if (slot && slot->kind == TR_CK_KIND_OBJECT) {
-            v = ck_obj_field(slot, "velocity");
-            if (!v || v->kind != TR_CK_KIND_VEC2)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].velocity");
-            v->u.vec2.x = vel.x;
-            v->u.vec2.y = vel.y;
-            v = ck_obj_field(slot, "alpha");
-            if (!v || v->kind != TR_CK_KIND_I32)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].alpha");
-            v->u.i32 = proj->alpha;
-        }
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x * mag, vel.y * mag);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_i32(sim, ds, "alpha", proj->alpha);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
