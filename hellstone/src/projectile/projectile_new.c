@@ -194,7 +194,7 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Phantasm arrow 631 (AI_122) from Damage phantasmTime (11291). */
         || type == 631
         /* Portal gun bolt 601 (AI_001). */
-        || type == 601
+        || type == 601 || type == 602
         /* Sky Dragon's Fury 707 (AI_140). */
         || type == 707
         /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). */

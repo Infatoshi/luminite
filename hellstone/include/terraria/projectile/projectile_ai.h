@@ -376,6 +376,11 @@ int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * Projectile.cs 27207-27382; Kill 51788-51803. */
 int tr_projectile_ai_style_122(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_140(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Portal Gun (portal.c): 602 aiStyle 114, 601 TryPlacingPortal and Kill. */
+int tr_projectile_ai_style_114(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_try_placing_portal(tr_tick_sim_t *sim, tr_tick_projectile_t *bolt, float vx,
+                                     float vy);
+int tr_projectile_kill_601(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* AI_142 (699) and AI_143 (700); SummonMonkGhast from the 699 hit. */
 int tr_projectile_ai_style_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_summon_monk_ghast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);

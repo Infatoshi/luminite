@@ -421,6 +421,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_122(sim, proj);
     if (proj->ai_style == 140)
         return tr_projectile_ai_style_140(sim, proj);
+    if (proj->ai_style == 114)
+        return tr_projectile_ai_style_114(sim, proj);
     if (proj->ai_style == 142 || proj->ai_style == 143)
         return tr_projectile_ai_style_142(sim, proj);
     if (proj->ai_style == 123)
@@ -4389,6 +4391,12 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708. Type 190 has no Kill visual arm. */
     } else if (tr_projectile_style126_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-654 Kill arm. */
+    } else if (tr_projectile_style114_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57404. No type-602 Kill arm. */
+    } else if (proj->type == 601) {
+        rc = tr_projectile_kill_601(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style142_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-699 / 700 Kill arm. */
     } else if (tr_projectile_style140_supported_type(proj->type)) {
@@ -5310,6 +5318,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style122_supported_type(proj->type)
                    && !tr_projectile_style140_supported_type(proj->type)
                    && !tr_projectile_style142_supported_type(proj->type)
+                   && !tr_projectile_style114_supported_type(proj->type) && proj->type != 601
                    && !tr_projectile_style123_supported_type(proj->type)
                    && !tr_projectile_style126_supported_type(proj->type)
                    && !tr_projectile_style40_supported_type(proj->type)
@@ -6795,11 +6804,18 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->position.x -= proj->velocity.x;
                 proj->position.y -= proj->velocity.y;
             } else if (proj->type == 601) {
-                /* Projectile.cs 14205-14217: PortalHelper.TryPlacingPortal
-                 * spawns the 602 portal; portals then move every entity
-                 * (PortalHelper.TryGoingThroughPortals). */
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented PortalHelper.TryPlacingPortal Projectile.cs 14214");
+                /* Projectile.cs 14205-14217. Sound is presentation. */
+                if (proj->owner == sim->world.my_player) {
+                    rc = tr_projectile_try_placing_portal(sim, proj, last_velocity.x,
+                                                          last_velocity.y);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                proj->position.x += proj->velocity.x;
+                proj->position.y += proj->velocity.y;
+                rc = tr_projectile_kill(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if (proj->type == 1020) {
                 /* Projectile.cs 14198-14203. Bounce 0.25 on the hit axis. */
                 if (proj->velocity.x != last_velocity.x
