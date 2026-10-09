@@ -24,7 +24,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style16_types[] = { 28, 29, 30, 37, 102, 108, 681 };
+static const int32_t k_style16_types[] = { 28, 29, 30, 37, 102, 108, 164, 681 };
 
 int tr_projectile_style16_supported_type(int32_t type)
 {
@@ -176,8 +176,8 @@ int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t 
     } else if (proj->type == 681) {
         tr_projectile_resize(proj, 80, 80);
         proj->knock_back = 8.0f;
-    } else if (proj->type == 108 || proj->type == 102) {
-        /* Projectile.cs 33513-33570. Types 108 and 102 match no resize arm. */
+    } else if (proj->type == 108 || proj->type == 102 || proj->type == 164) {
+        /* Projectile.cs 33513-33570. Types 108, 102 and 164 match no resize arm. */
     } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented PrepareBombToBlow type=%d Projectile.cs 33519",
@@ -321,7 +321,7 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 33574. Firework wet fuse. Supported types skip. */
     /* Projectile.cs 33577-33581. Type 108 increments ai[0] then maybe Kill.
      * Kill does not return from AI_016. */
-    if (proj->type == 108) {
+    if (proj->type == 108 || proj->type == 164) {
         proj->ai[0] += 1.0f;
         if (proj->ai[0] > 3.0f) {
             rc = tr_projectile_kill(sim, proj);

@@ -2231,7 +2231,8 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 56744-56791 and 56815-56867. Sound skipped. NewDust
      * culled. Gore.NewGore runs at netMode 0. */
-    if (proj->type == 28 || proj->type == 30 || proj->type == 37 || proj->type == 102) {
+    if (proj->type == 28 || proj->type == 30 || proj->type == 37 || proj->type == 102
+        || proj->type == 164) {
         /* Projectile.cs 56744-56791 (critters lane: real Dust.NewDust; the
          * dummy 6000 takes the writes off-screen). */
         static const float k_gd[4][2] = { {1.0f, 1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f},
