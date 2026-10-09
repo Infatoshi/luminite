@@ -393,6 +393,16 @@ int tr_npc_target_closest_old_ones(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int f
     return target_closest_old_ones(sim, npc, face);
 }
 
+static int targeting_method(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face)
+{
+    /* nPCTargetingMethod: TargetClosestOldOnesInvasion for the Old One's
+     * Army, else NPCUtils.TargetClosestCommon (TargetClosest). NPC.cs
+     * 47415-47417, NPCUtils.cs 257-260. */
+    if (tr_npc_sets_belongs_to_invasion_old_ones_army(npc->type))
+        return target_closest_old_ones(sim, npc, face);
+    return tr_npc_target_closest(sim, npc, face);
+}
+
 static int target_closest_old_ones(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face)
 {
     /* NPCUtils.TargetClosestOldOnesInvasion. NPCUtils.cs 224-232. */
@@ -1344,7 +1354,7 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (ti < 0 || ti >= TR_TICK_SIM_NPC_CAP || ti >= sim->npc_count)
             return fail_line(sim, 47419);
         if (sim->npcs[ti].type == 548 && sim->npcs[ti].dont_take_damage_from_hostiles) {
-            rc = target_closest_old_ones(sim, npc, 1);
+            rc = targeting_method(sim, npc, 1);
             if (rc != TR_TICK_OK)
                 return rc;
             rc = get_target_data(sim, npc, &target);
@@ -2142,7 +2152,7 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (flag3 && npc->ai[0] > 0.0f) {
         /* NPC.cs 48165-48185: the Ogre's spit and stomp shots. */
         if (flag15) {
-            rc = target_closest_old_ones(sim, npc, 1);
+            rc = targeting_method(sim, npc, 1);
             if (rc != TR_TICK_OK)
                 return rc;
             rc = get_target_data(sim, npc, &target);
@@ -2261,7 +2271,7 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 (void)tr_rng_next_max(&sim->main_rand, num22, 48252u);
             {
                 int had = has_valid_target(sim, npc);
-                rc = target_closest_old_ones(sim, npc, 1);
+                rc = targeting_method(sim, npc, 1);
                 if (rc != TR_TICK_OK)
                     return rc;
                 rc = get_target_data(sim, npc, &target);
@@ -2321,7 +2331,7 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 int flag33 = 1;
 
                 if (flag15) {
-                    rc = target_closest_old_ones(sim, npc, 1);
+                    rc = targeting_method(sim, npc, 1);
                     if (rc != TR_TICK_OK)
                         return rc;
                     rc = get_target_data(sim, npc, &target);
