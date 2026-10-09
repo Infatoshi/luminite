@@ -205,10 +205,14 @@ static int flame_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float loca
         rc = tr_npc_dust_scale_velocity(sim, ds, 1.2f, 1.2f);
     if (rc != TR_TICK_OK)
         return rc;
-    factor = utils_remap(local, 0.0f, 60.0f * 0.75f, 1.0f, 0.1f)
-        * utils_remap(local, 0.0f, 60.0f * 0.1f, 0.1f, 1.0f);
+    /* velocity * 1f * Remap(...) * Remap(...): Vector2 * float left to
+     * right, so each Remap multiplies the vector in turn. */
+    factor = utils_remap(local, 0.0f, 60.0f * 0.75f, 1.0f, 0.1f);
     vx = proj->velocity.x * 1.0f * factor;
     vy = proj->velocity.y * 1.0f * factor;
+    factor = utils_remap(local, 0.0f, 60.0f * 0.1f, 0.1f, 1.0f);
+    vx *= factor;
+    vy *= factor;
     rc = tr_npc_dust_add_velocity(sim, ds, vx, vy);
     /* customData = 1. Projectile.cs 29219. */
     tr_world_dust_custom_set(ds, TR_DUST_CUSTOM_INT1);
