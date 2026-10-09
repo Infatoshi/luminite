@@ -2850,7 +2850,6 @@ static int kill_style195_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int32_t gt;
     int32_t slot;
     tr_ck_value_t *obj;
-    tr_ck_value_t *fade;
 
     /* Projectile.cs 50739-50783. Sound skipped under dedServ. Achievements
      * only when Y is at or above 16*offScreenRange; that branch stays
@@ -2862,36 +2861,49 @@ static int kill_style195_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill Achievements TO_INFINITY_AND_BEYOND Projectile.cs 50740");
     }
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill Dust.NewDust on-screen Projectile.cs 50747");
-    }
+    /* Projectile.cs 50745-50766. NewDustDirect, Color.Transparent. */
     for (n = 0; n < 15; n++) {
-        /* fadeIn = 0; velocity *= 0.5. Projectile.cs 50747-50750. */
-        fade = NULL;
-        {
-            tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-            if (f && (f->value.kind == TR_CK_KIND_ARRAY || f->value.kind == TR_CK_KIND_LIST)
-                && f->value.n >= 6001) {
-                fade = ck_obj_field(&f->value.u.seq.items[6000], "fadeIn");
-                if (fade && fade->kind == TR_CK_KIND_F32)
-                    fade->u.f32 = 0.0f;
-            }
-        }
-        rc = dust_sentinel_mul_vel(sim, 0.5f, 0.5f, 0);
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 0.8f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
         if (rc != TR_TICK_OK)
             return rc;
     }
     for (n = 0; n < 5; n++) {
-        rc = dust_sentinel_mul_vel(sim, 2.5f, 2.5f, 1);
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             228, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.5f, 2.5f);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_sentinel_mul_vel(sim, 2.0f, 2.0f, 1);
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             228, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.1f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc != TR_TICK_OK)
             return rc;
     }
     for (n = 0; n < 3; n++) {
-        rc = dust_sentinel_mul_vel(sim, 2.0f, 2.0f, 1);
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             226, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.1f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc != TR_TICK_OK)
             return rc;
     }
