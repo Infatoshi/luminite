@@ -15,3 +15,4 @@
 0093  tape harness only: npc aim and @T npc[N].life directives (LuminiteTickTape.cs)
 0094  scenario key dd2.difficulty only (LuminiteTickScenario.cs, LuminiteTickOracle.cs key list)
 0096  tape writes aux.jsonl (hashes of skipped-presentation fields at digest ticks), reads only (LuminiteTickTape.cs); oracle-determinism 6 SAME
+0097  tape key torch (Player.controlTorch / SmartSelect trigger), unset on every existing tape (LuminiteTickTape.cs); oracle-determinism 6 SAME
