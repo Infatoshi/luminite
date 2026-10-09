@@ -1645,8 +1645,37 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] type 714 c Projectile.cs 48267");
     if (vector28.x != vector29.x || vector28.y != vector29.y) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_075 type 714 lerp dust Projectile.cs 48273");
+        /* Projectile.cs 48273-48295: three dusts at Lerp(v28, v29, 0.8 / 0.5
+         * / 0.2), velocity = SafeNormalize(v28 - v29) * 2 * -1. */
+        static const float k_t[3] = { 0.8f, 0.5f, 0.2f };
+        float nx = vector28.x - vector29.x, ny = vector28.y - vector29.y;
+        float inv = 1.0f / (float)sqrt((double)(nx * nx + ny * ny));
+        int q;
+
+        nx *= inv;
+        ny *= inv;
+        for (q = 0; q < 3; q++) {
+            tr_tick_vec2_t lp;
+
+            lp.x = vector28.x + (vector29.x - vector28.x) * k_t[q];
+            lp.y = vector28.y + (vector29.y - vector28.y) * k_t[q];
+            rc = new_dust_real(sim, lp, 0, 0, 267, 0.0f, 0.0f, 0, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = dust_dummy_slot(sim, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dvel.x = nx * 2.0f * -1.0f;
+            dvel.y = ny * 2.0f * -1.0f;
+            if (dust_set_vec2(slot, "position", lp) != 0
+                || dust_set_vec2(slot, "velocity", dvel) != 0
+                || dust_set_color(slot, r, g, b, a) != 0
+                || dust_set_f32(slot, "scale", 0.6f) != 0
+                || dust_set_f32(slot, "fadeIn", 0.9f) != 0
+                || dust_set_bool(slot, "noGravity", 1) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Main.dust[6000] type 714 lerp Projectile.cs 48276");
+        }
     }
     return TR_TICK_OK;
 }
