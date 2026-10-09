@@ -8206,3 +8206,52 @@ int tr_npc_combat_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     return hit_effect(sim, npc, 0, 0.0);
 }
+
+/* Utils.PoofOfSmoke Utils.cs 644-658: 3-6 smoke gores and 10 dusts. Each
+ * Main.rand draw sits where C# evaluates it (velocity argument before the
+ * gore type; the dust angle before its speed factor). */
+int tr_npc_poof_of_smoke(tr_tick_sim_t *sim, float px, float py)
+{
+    tr_ck_field_t *f;
+    int32_t num, i;
+    int rc;
+
+    num = tr_rng_next_range(&sim->main_rand, 3, 7, 646u);
+    for (i = 0; i < num; i++) {
+        float a = (float)tr_rng_next_double(&sim->main_rand, 648u) * ((float)3.14159265358979323846 * 2.0f);
+        float vx = (float)cos((double)a) * 2.0f * 0.7f;
+        float vy = (float)sin((double)a) * 0.7f * 0.7f;
+        int32_t gt = tr_rng_next_range(&sim->main_rand, 11, 14, 648u);
+        int32_t slot = 600;
+        rc = gore_new_slot(sim, px, py, vx, vy, gt, 1.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+        if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n) {
+            tr_ck_value_t *obj = &f->value.u.seq.items[slot];
+            float gx, gy;
+            ck_set_f32(obj, "scale", 0.7f);
+            ck_get_vec2(obj, "velocity", &gx, &gy);
+            ck_set_vec2(obj, "velocity", gx * 0.5f, gy * 0.5f);
+        }
+    }
+    for (i = 0; i < 10; i++) {
+        int32_t ds = TR_DUST_DUMMY;
+        float a, m, dx, dy;
+        rc = dust_new(sim, (tr_tick_vec2_t){ px, py }, 14, 14, 16, 0.0f, 0.0f, 100,
+                      0, 0, 0, 0, 1.5f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_add_position(sim, ds, 5.0f, 5.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        a = (float)tr_rng_next_double(&sim->main_rand, 656u) * ((float)3.14159265358979323846 * 2.0f);
+        m = 0.5f + 0.5f * (float)tr_rng_next_double(&sim->main_rand, 656u);
+        dx = (float)cos((double)a) * 2.0f * 0.7f * m;
+        dy = (float)sin((double)a) * 0.7f * 0.7f * m;
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", dx, dy);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}

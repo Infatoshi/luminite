@@ -587,8 +587,10 @@ int tr_tick_time_start_day(tr_tick_sim_t *sim, int *stop_events)
         if (sim->world.snow_moon && sim->world.npc_wave_number >= 15)
             sim->world.force_x_mas_for_today = 1;
     }
-    sim->world.x_mas = 0;
-    sim->world.halloween = 0;
+    /* checkXMas / checkHalloween Main.cs 11746-11774: the calendar date is
+     * neither holiday; forceXMasForToday / forceHalloweenForToday still win. */
+    sim->world.x_mas = sim->world.force_x_mas_for_today ? 1 : 0;
+    sim->world.halloween = sim->world.force_halloween_for_today ? 1 : 0;
     rc = stop_moon_event(sim);
     if (rc != TR_TICK_OK) return rc;
     sim->world.day_time = 1;
