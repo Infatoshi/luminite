@@ -376,6 +376,9 @@ int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * Projectile.cs 27207-27382; Kill 51788-51803. */
 int tr_projectile_ai_style_122(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_140(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* AI_142 (699) and AI_143 (700); SummonMonkGhast from the 699 hit. */
+int tr_projectile_ai_style_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_summon_monk_ghast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* AI_075 held-projectile helpers shared with AI_140. */
 int tr_projectile_held_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl, tr_tick_vec2_t *out);
 float tr_projectile_wrap_angle(float angle);
