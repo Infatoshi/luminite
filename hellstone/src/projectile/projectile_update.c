@@ -4234,34 +4234,6 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             obj = gore_slot_obj(sim, slot);
             gore_mul_vel(obj, 0.3f);
         }
-        if (proj->type == 644) {
-            int32_t ow;
-            int32_t oh;
-            int32_t op;
-            /* Projectile.cs 51864-51882. Rainbow crystal explosion is
-             * presentation dust plus a Damage pulse. */
-            if (dust_on_screen(sim, proj->position)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Kill type=644 Projectile.cs 51864");
-            }
-            (void)tr_rng_next_double(&sim->main_rand, 57450u);
-            (void)tr_rng_next_double(&sim->main_rand, 57450u);
-            (void)tr_rng_next_range(&sim->main_rand, 7, 13, 57451u);
-            if (proj->owner == sim->world.my_player) {
-                proj->friendly = 1;
-                ow = proj->width;
-                oh = proj->height;
-                op = proj->penetrate;
-                tr_projectile_resize(proj, 60, 60);
-                proj->penetrate = -1;
-                proj->max_penetrate = -1;
-                rc = projectile_damage(sim, proj);
-                if (rc != TR_TICK_OK)
-                    return rc;
-                proj->penetrate = op;
-                tr_projectile_resize(proj, ow, oh);
-            }
-        }
         if (proj->type == 836) {
             int n;
             if (dust_on_screen(sim, proj->position)) {
