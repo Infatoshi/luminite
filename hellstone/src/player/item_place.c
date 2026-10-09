@@ -1722,6 +1722,45 @@ static int place_paint_roller(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int scraper_long_moss(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *it,
+                             int32_t x, int32_t y)
+{
+    /* Player.PlaceThing_PaintScrapper_LongMoss Player.cs 34448-34490. */
+    int32_t frame_x;
+    int32_t slot = 0;
+    int rc;
+
+    if (tile_type(sim, x, y) != 184)
+        return TR_TICK_OK;
+    p->cursor_item_icon_enabled = 1;
+    if (!(p->item_time == 0 && p->item_animation > 0 && p->control_use_item))
+        return TR_TICK_OK;
+    frame_x = (int32_t)sim->ck->world.state[tile_id(sim, x, y)].frame_x;
+    rc = tr_tick_kill_tile(sim, x, y);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tile_active(sim, x, y))
+        return TR_TICK_OK;
+    rc = apply_item_time_mul(p, it, 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_rng_next_max(&sim->main_rand, 9, 34465u) == 0) {
+        int32_t type = 4349 + frame_x / 22;
+        switch (frame_x / 22) {
+        case 6: type = 4377; break;
+        case 7: type = 4378; break;
+        case 8: type = 4389; break;
+        case 9: type = 5127; break;
+        case 10: type = 5128; break;
+        default: break;
+        }
+        rc = tr_item_new_item(sim, x * 16, y * 16, 16, 16, type, 1, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int place_paint_scrapper(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 const tr_tick_item_t *it)
 {
@@ -1746,18 +1785,15 @@ static int place_paint_scrapper(tr_tick_sim_t *sim, tr_tick_player_t *p,
         ? 1 : 0;
     vis_wall = ((vis & TR_VIS_WALL_INVISIBLE) || (vis & TR_VIS_WALL_FULLBRIGHT))
         ? 1 : 0;
+    /* TryScrapping (34492-34505), then LongMoss (34444). */
     if (!((tile_wall(sim, tx, ty) > 0
            && (wall_color(sim, tx, ty) > 0 || vis_wall))
           || (tile_active(sim, tx, ty)
-              && (tile_color(sim, tx, ty) > 0 || vis_tile)))) {
-        if (tile_type(sim, tx, ty) == 184)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED PlaceThing_PaintScrapper_LongMoss Player.cs:34444");
-        return TR_TICK_OK;
-    }
+              && (tile_color(sim, tx, ty) > 0 || vis_tile))))
+        return scraper_long_moss(sim, p, it, tx, ty);
     p->cursor_item_icon_enabled = 1;
     if (!(p->item_time == 0 && p->item_animation > 0 && p->control_use_item))
-        return TR_TICK_OK;
+        return scraper_long_moss(sim, p, it, tx, ty);
     /* Player.cs 34496-34499. */
     rc = paint_tile(sim, tx, ty, 0, &hit);
     if (rc != TR_TICK_OK)
@@ -1767,8 +1803,12 @@ static int place_paint_scrapper(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (hit)
-        return apply_item_time_mul(p, it, p->tile_speed);
+    if (hit) {
+        rc = apply_item_time_mul(p, it, p->tile_speed);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return scraper_long_moss(sim, p, it, tx, ty);
+    }
     rc = paint_wall(sim, tx, ty, 0, &hit);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1777,12 +1817,12 @@ static int place_paint_scrapper(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (hit)
-        return apply_item_time_mul(p, it, p->wall_speed);
-    if (tile_type(sim, tx, ty) == 184)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED PlaceThing_PaintScrapper_LongMoss Player.cs:34444");
-    return TR_TICK_OK;
+    if (hit) {
+        rc = apply_item_time_mul(p, it, p->wall_speed);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return scraper_long_moss(sim, p, it, tx, ty);
 }
 
 static int place_lock_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,
