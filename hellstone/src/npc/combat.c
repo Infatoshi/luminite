@@ -545,7 +545,9 @@ static int combat_supported_proj(int32_t type)
         /* Desert Tiger 833-835: no Damage arm. */
         || (type >= 833 && type <= 835)
         /* Tiger pounce 818: num5 1.5x (Projectile.cs 10588). */
-        || type == 818)
+        || type == 818
+        /* Abigail 963: knockback x0.25 (10551), num5 (10594). */
+        || type == 963)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6422,7 +6424,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6704,9 +6706,30 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     num8 = 0;
                 num5 = (float)(int32_t)(num5 * (1.5f + (float)num8 * 0.4f));
             }
-            if (proj->type == 963)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Abigail damage Projectile.cs 10593");
+            if (proj->type == 963) {
+                /* Projectile.cs 10594-10605. CountEnemiesWhoAreImmuneToMeRightNow
+                 * (11971) at the cap returns from Damage(). */
+                int32_t num9 = pl->owned_projectile_counts[970] - 1;
+                int32_t num10, cnt = 0, q;
+                float num11 = sim->world.hard_mode ? 1.3f : 0.55f;
+                const int32_t *imm = proj_npc_immunity_array(sim, proj);
+
+                if (num9 < 0)
+                    num9 = 0;
+                num10 = 3 + num9 / 2;
+                for (q = 0; q < 200; q++) {
+                    if (imm[q] > 0) {
+                        cnt++;
+                        if (cnt >= num10)
+                            break;
+                    }
+                }
+                if (cnt >= num10) {
+                    *flag4 = 0;
+                    return TR_TICK_OK;
+                }
+                num5 = (float)(int32_t)(num5 * (1.0f + (float)num9 * num11));
+            }
             if (num5 != 1000.0f)
                 source_mul *= num5 / 1000.0f;
         }
@@ -6714,6 +6737,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (flag && proj->type == 189 && pl->strong_bees)
             source_base += 5.0f;
         num3 = proj->knock_back;
+        if (proj->type == 963)
+            num3 *= 0.25f; /* Projectile.cs 10551-10552. */
         /* Projectile.cs 10769. NextVector2FromRectangle always runs for flag. */
         if (flag) {
             float pxw = (float)tr_f32_to_i32(npc->position.x)
@@ -7343,6 +7368,14 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 }
             }
             if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 963 && proj->ai[0] >= 2.0f) {
+            /* targetRect.Inflate(30, 30), then myRect.Intersects. Projectile.cs 12358, 12415. */
+            if (!rect_intersects(hx, hy, hw, hh, nx - 30, ny - 30, npc->width + 60,
+                                 npc->height + 60)) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
                 continue;
