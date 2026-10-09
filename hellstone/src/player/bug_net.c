@@ -109,9 +109,12 @@ static int check_catch_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!lava_proof && tr_item_sets_is_lava_bait(n->catch_item))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCatchNPC lava bait Hurt NPC.TML.cs:153");
-    if (n->type == 585 || n->type == 583 || n->type == 584)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCatchNPC fairy ai[2] NPC.TML.cs:161");
+    if (n->type == 585 || n->type == 583 || n->type == 584) {
+        /* A fairy leading to treasure (ai[2] > 1) cannot be caught.
+         * NPC.TML.cs 160-166 (critters lane). */
+        if (n->ai[2] > 1.0f)
+            return TR_TICK_OK;
+    }
     /* CombinedHooks.OnCatchNPC is a no-op with no mods. */
     return tr_npc_catch_npc(sim, npc_slot, p->who_am_i);
 }
