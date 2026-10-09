@@ -1037,6 +1037,19 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 *SC -= 0.0025f;
             }
         } else if (type == 278) {
+            /* Dust.cs 1850-1855: glows in its own colour, scale capped at 1. */
+            float num109 = *SC > 1.0f ? 1.0f : *SC;
+            if (!NL && !NLE) {
+                int rcl;
+                if (!cv || cv->kind != TR_CK_KIND_COLOR)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].color Dust.cs 1855", (int)i);
+                rcl = tr_light_add_pos(sim, *PX, *PY,
+                                       (float)cv->u.color.r / 255.0f * num109,
+                                       (float)cv->u.color.g / 255.0f * num109,
+                                       (float)cv->u.color.b / 255.0f * num109);
+                if (rcl != TR_TICK_OK)
+                    return rcl;
+            }
             if (NG) {
                 VMUL(0.93f);
                 if (*FI == 0.0f)
