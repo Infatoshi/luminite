@@ -1606,20 +1606,69 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
     case 658:
         /* Wiring.cs 1723-1736. */
         return wr_switch_block(sim, i, j, type);
+    case 141: {
+        /* Explosives. Wiring.cs 1741-1744: KillTile(noItem), projectile 108. */
+        int32_t slot = -1;
+        rc = tr_tick_kill_tile_noitem(sim, i, j);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_projectile_new(sim, (float)(i * 16 + 8), (float)(j * 16 + 8), 0.0f, 0.0f,
+                                 108, 500, 10.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    case 210: {
+        /* WorldGen.ExplodeMine WorldGen.cs (fromWiring): projectile 164. */
+        int32_t slot = -1;
+        rc = tr_tick_kill_tile_noitem(sim, i, j);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_projectile_new(sim, (float)(i * 16 + 8), (float)(j * 16 + 8), 0.0f, 0.0f,
+                                 164, 250, 10.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    case 443: {
+        /* Wiring.GeyserTrap Wiring.cs 2521-2543: projectile 654. */
+        int32_t num = wu_frame_x(w, i, j) / 36;
+        int32_t num2 = i - (wu_frame_x(w, i, j) - num * 36) / 18;
+        int32_t slot = -1;
+        float zx, zy, vy;
+        if (!wr_check_mech(sim, num2, j, 200))
+            return TR_TICK_OK;
+        if (num < 2) {
+            zx = (float)(num2 + 1) * 16.0f;
+            zy = (float)j * 16.0f;
+            vy = -8.0f;
+        } else {
+            zx = (float)(num2 + 1) * 16.0f;
+            zy = (float)(j + 1) * 16.0f;
+            vy = 8.0f;
+        }
+        return tr_projectile_new(sim, (float)(int32_t)zx, (float)(int32_t)zy, 0.0f, vy,
+                                 654, 20, 2.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    case 531: {
+        /* Boulder trap. Wiring.cs 1706-1721: projectile 99 under CheckMech 900. */
+        int32_t n126 = wu_frame_x(w, i, j) / 36;
+        int32_t n127 = wu_frame_y(w, i, j) / 54;
+        int32_t n128 = i - (wu_frame_x(w, i, j) - n126 * 36) / 18;
+        int32_t n129 = j - (wu_frame_y(w, i, j) - n127 * 54) / 18;
+        int32_t slot = -1;
+        float vx, vy;
+        if (!wr_check_mech(sim, n128, n129, 900))
+            return TR_TICK_OK;
+        vx = (float)(n128 + 1) * 16.0f;
+        vy = (float)n129 * 16.0f + 28.0f;
+        return tr_projectile_new(sim, (float)(int32_t)vx, (float)(int32_t)vy, 0.0f, 0.0f,
+                                 99, 70, 10.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    }
     case 455:
         /* BirthdayParty.ToggleManualParty Wiring.cs 1738 (netMode 0). */
         sim->world.birthday_party_manual_party = sim->world.birthday_party_manual_party ? 0 : 1;
         return TR_TICK_OK;
     case 137:
-    case 141:
     case 142:
     case 143:
-    case 210:
     case 314:
     case 349:
-    case 443:
     case 506:
-    case 531:
     case 546:
     case 557:
     case 593:
