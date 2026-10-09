@@ -317,8 +317,9 @@ static int fire_minion_shot(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         child->time_left = 300;
     child->net_update = 1;
     if (recoil) {
-        proj->velocity.x -= vel.x / 3.0f;
-        proj->velocity.y -= vel.y / 3.0f;
+        /* velocity -= v / 3f: FNA Vector2 / float is a reciprocal multiply. */
+        proj->velocity.x -= vel.x * (1.0f / 3.0f);
+        proj->velocity.y -= vel.y * (1.0f / 3.0f);
     }
     proj->net_update = 1;
     return TR_TICK_OK;
