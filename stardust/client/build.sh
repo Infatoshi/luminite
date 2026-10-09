@@ -16,7 +16,7 @@ if [ -z "${FAST:-}" ]; then
     python3 "$here/hooks.py" "$ter"
 fi
 cp "$here/LuminiteArena.cs" "$ter/LuminiteArena.cs"
-export PATH=/data/gamer-home-20260916/dotnet:$PATH DOTNET_ROOT=/data/gamer-home-20260916/dotnet
+export PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
 cd "$ter"
 dotnet build -c Release -nologo -v q 2>&1 | tee "$CLIENT_MOD_WORK/logs/arena-build.log" | grep -E " error |Elapsed" | sort -u
 ! grep -q " error " "$CLIENT_MOD_WORK/logs/arena-build.log"
