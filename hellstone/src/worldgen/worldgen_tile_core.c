@@ -592,6 +592,9 @@ static int is_supported_frame_center(int32_t type)
          * already. Pass 49 PlaceTile torch SquareTileFrames the hut shell
          * (WorldGen.cs 9628 / 43254). */
         || type == 45 || type == 119 || type == 120 || type == 175
+        /* BlocksWaterDrawingBehindSelf blocks (glass 54, 328, 459, 541): no
+         * TileFrame arm of their own, the generic merge path. */
+        || type == 54 || type == 328 || type == 459 || type == 541
         || type == 321 || type == 357 || type == 369
         || type == 561 || type == 574 || type == 575 || type == 576
         || type == 577 || type == 578
