@@ -6371,6 +6371,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->type == 308 || proj->type == 377 || proj->type == 966) {
+                /* Sentries: no OnTileCollide action. Projectile.cs 14596. */
             } else if (proj->ai_style == 48) {
                 rc = tr_projectile_ai_style_048_on_tile_collide(sim, proj,
                                                                 last_velocity);
