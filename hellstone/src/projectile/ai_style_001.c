@@ -25,7 +25,58 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 587, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
+
+static int32_t p587_round_even(double x)
+{
+    /* Math.Round(double), MidpointRounding.ToEven. */
+    double fl, frac;
+    int32_t n;
+
+    if (x < 0.0)
+        return -p587_round_even(-x);
+    fl = floor(x);
+    frac = x - fl;
+    n = (int32_t)fl;
+    if (frac > 0.5)
+        return n + 1;
+    if (frac < 0.5)
+        return n;
+    return (n & 1) == 0 ? n : n + 1;
+}
+
+static uint8_t p587_clamp_u8(int32_t v)
+{
+    return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+}
+
+static double p587_hue2rgb(double c, double t1, double t2)
+{
+    /* Main.hue2rgb. Main.cs 41270-41287. */
+    if (c < 0.0)
+        c += 1.0;
+    if (c > 1.0)
+        c -= 1.0;
+    if (6.0 * c < 1.0)
+        return t1 + (t2 - t1) * 6.0 * c;
+    if (2.0 * c < 1.0)
+        return t2;
+    if (3.0 * c < 2.0)
+        return t1 + (t2 - t1) * (2.0 / 3.0 - c) * 6.0;
+    return t1;
+}
+
+void tr_projectile_hsl_full_sat_half_lum(float hue, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    /* Main.hslToRgb(hue, 1f, 0.5f). Main.cs 41242-41267. */
+    double num = (double)hue;
+    double num2 = (double)(0.5f + 1.0f - 0.5f * 1.0f);
+    double t = 2.0 * 0.5 - num2;
+
+    *r = p587_clamp_u8(p587_round_even(p587_hue2rgb(num + 1.0 / 3.0, t, num2) * 255.0));
+    *g = p587_clamp_u8(p587_round_even(p587_hue2rgb(num, t, num2) * 255.0));
+    *b = p587_clamp_u8(p587_round_even(p587_hue2rgb(num - 1.0 / 3.0, t, num2) * 255.0));
+}
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -681,6 +732,67 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         if (proj->ai[1] == 0.0f)
             proj->ai[1] = 1.0f;
+    }
+    if (proj->type == 587) {
+        /* Paintball. Projectile.cs 40034-40063. Sound is presentation. */
+        uint8_t cr, cg, cb;
+
+        tr_projectile_hsl_full_sat_half_lum(proj->ai[1], &cr, &cg, &cb);
+        proj->local_ai[0] += 1.0f;
+        if (!(proj->local_ai[0] < 2.0f)) {
+            if (proj->local_ai[0] == 2.0f) {
+                int k;
+
+                for (k = 0; k < 4; k++) {
+                    int32_t ds = 6000;
+                    float dx, dy, inv;
+
+                    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                         proj->height, 76, proj->velocity.x, proj->velocity.y, 0,
+                                         cr, cg, cb, 200, 1.1f, &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_get_vec2(sim, ds, "position", &dx, &dy);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    dx = (proj->position.x + (float)(proj->width / 2)) - dx;
+                    dy = (proj->position.y + (float)(proj->height / 2)) - dy;
+                    /* Vector2.Normalize: multiply by 1 / Length. */
+                    inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+                    dx *= inv;
+                    dy *= inv;
+                    dx *= -3.0f;
+                    dy *= -3.0f;
+                    dx += proj->velocity.x * 0.5f;
+                    dy += proj->velocity.y * 0.5f;
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", dx, dy);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            } else {
+                int32_t ds = 6000;
+
+                proj->frame++;
+                if (proj->frame > 2)
+                    proj->frame = 0;
+                rc = tr_npc_dust_new(sim, proj->position.x + 4.0f, proj->position.y + 4.0f,
+                                     proj->width - 8, proj->height - 8, 76,
+                                     proj->velocity.x * 0.2f, proj->velocity.y * 0.2f, 0, cr, cg,
+                                     cb, 200, 0.9f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                              proj->position.x + (float)(proj->width / 2),
+                                              proj->position.y + (float)(proj->height / 2));
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", proj->velocity.x * 0.5f,
+                                              proj->velocity.y * 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     }
     if (proj->type == 349) {
         /* Ice Queen's frost wave. Projectile.cs 40065-40084. */
