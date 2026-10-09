@@ -29,6 +29,14 @@ def flat(raw, key):
     except Exception as e:
         out[key] = f"<undecodable {e}>"
     return out
+# Type-aware exceptions (not expressible as a key regex):
+#  - NPC 549 (Eternia Crystal portal) keeps its looping sound's SlotId in
+#    localAI[3] (SoundEngine.PlayTrackedSound(...).ToFloat(), NPC.cs 31936,
+#    31974). The real client has audio, the oracle none; nothing else reads it.
+NPC_KEY = re.compile(r"^co:Main\.npc\[\d+\]$")
+def sound_slot(k, f, fa, fb):
+    return (f == k + ".localAI[3]" and NPC_KEY.match(k) is not None
+            and fa.get(k + ".type") == 549 and fb.get(k + ".type") == 549)
 for ta, tb in zip(ra.ticks(), rb.ticks()):
     t = ta["tick"]
     if t > x.until: break
@@ -59,6 +67,7 @@ for ta, tb in zip(ra.ticks(), rb.ticks()):
             va, vb = fa.get(f, "(absent)"), fb.get(f, "(absent)")
             if va == vb: continue
             if ign and ign.search(f): continue
+            if sound_slot(k, f, fa, fb): continue
             diff_fields.append(f)
             count[f] = count.get(f, 0) + 1
             if f not in first:
