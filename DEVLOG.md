@@ -4597,3 +4597,34 @@ writes the bird into the slot, the client does not, with identical
 Main.rand draws), Main.projectileIdentity of a killed projectile (port -1,
 client 0), an inactive projectile slot's gfxOffY, item[400].whoAmI.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: statelog 5a08f45 merged; pixel policy live in the real client
+
+Merge 5a08f45: slim follow-ups only (SceneMetrics visual-scan fields,
+TR_TRY, fail-closed stubs). Sweep c17 (12 x 128 via slot.sh): 1,536 of
+1,536 clean, 5,440,404 ticks, no stop of either side. gpu_parity (-rdc)
+2,048 of 2,048 identical on both blobs.
+
+Pixel policy (cmpq_px_s1) in the real client (`arena_px=1`): the
+observation reads the client's own lighting engine (LightingEngine.GetColor)
+and entities. The only first-step difference was the light map before the
+first Present: the port starts with empty maps (tr_light_reset), the
+client kept the warmup frames' light; the driver now empties both maps at
+the start (LightingEngine.Clear). 32 episodes, fence 150, battle,
+sampled, seeds 50000-50031: 32 of 32 identical to real_eval --px 1
+(9.344 kills / 1000 steps, 0 deaths, 10.25 taken / ep on both).
+
+The four residual state-log diffs of the vector run, traced: (1) the bird
+is spawned into npc[0] and despawned in both (driver trace: client despawn
+at tick 497, npc 0, type 298); the client's state log does not re-encode
+the inactive slot (its active flag never changed), the port's does. (2)
+projectileIdentity[0,0] = -1 comes from Projectile.Kill of the first
+shortsword stab (both sides write it); the client log carries the old 0
+until its next encode of that array. (3) projectile[0].gfxOffY at tick
+568 is the shortsword stab (938): PlayerDrawLayers.DrawHeldProj copies the
+player's gfxOffY into the held projectile at draw time, a client-draw
+write the port's frame does not have; no AI difference. (4)
+item[400].whoAmI is the NewItem dummy slot, written on the client side
+for one tick; not gameplay.
+<!-- /ai -->
