@@ -11,6 +11,7 @@
 #include "terraria/tile_query.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/collision_query.h"
+#include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
@@ -321,12 +322,66 @@ static int case_spawn_in(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         npc->direction = num17;
         npc->sprite_direction = -npc->direction;
     }
-    if (npc->local_ai[1] == 0.0f && npc->alpha < 100)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_117 spawn dust burst NPC.cs 35143");
-    if (npc->ai[2] > 5.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_117 spawn fade / SolidCollision NPC.cs 35157");
+    if (npc->local_ai[1] == 0.0f && npc->alpha < 100) {
+        /* Spawn burst. NPC.cs 35143-35155. */
+        const int32_t num18 = 36;
+        int32_t l;
+
+        npc->local_ai[1] = 1.0f;
+        for (l = 0; l < num18; l++) {
+            float nx, ny, bx, by, rx, ry, c, sn, v4x, v4y, cx, cy, n4x, n4y;
+            double r;
+            int32_t ds = 6000;
+            int rcb;
+
+            npc->position.x += npc->net_offset.x;
+            npc->position.y += npc->net_offset.y;
+            vec2_normalize(npc->velocity.x, npc->velocity.y, &nx, &ny);
+            bx = nx * ((float)npc->width / 2.0f) * 0.75f * 0.5f;
+            by = ny * (float)npc->height * 0.75f * 0.5f;
+            r = (double)((float)(l - (num18 / 2 - 1)) * (k_pi * 2.0f) / (float)num18);
+            c = (float)cos(r);
+            sn = (float)sin(r);
+            rx = 0.0f + (bx * c - by * sn);
+            ry = 0.0f + (bx * sn + by * c);
+            cx = npc_center_x(npc);
+            cy = npc_center_y(npc);
+            v4x = rx + cx - cx;
+            v4y = ry + cy - cy;
+            rcb = tr_npc_dust_new(sim, rx + cx + v4x, ry + cy + v4y, 0, 0, 5, v4x * 2.0f,
+                                  v4y * 2.0f, 100, 0, 0, 0, 0, 1.4f, &ds);
+            if (rcb == TR_TICK_OK)
+                rcb = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            vec2_normalize(v4x, v4y, &n4x, &n4y);
+            if (rcb == TR_TICK_OK)
+                rcb = tr_npc_dust_set_vec2(sim, ds, "velocity", n4x * 3.0f, n4y * 3.0f);
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            if (rcb != TR_TICK_OK)
+                return rcb;
+        }
+    }
+    if (npc->ai[2] > 5.0f) {
+        /* NPC.cs 35157-35168. */
+        tr_collision_ctx_t ctx;
+        tr_vec2_t pos;
+
+        npc->velocity.y = -2.5f;
+        npc->alpha -= 10;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.world = &sim->ck->world;
+        ctx.max_tiles_x = sim->world.max_tiles_x;
+        ctx.max_tiles_y = sim->world.max_tiles_y;
+        pos.x = npc->position.x;
+        pos.y = npc->position.y;
+        if (tr_collision_solid_collision(&ctx, pos, npc->width, npc->height)) {
+            npc->alpha += 15;
+            if (npc->alpha > 150)
+                npc->alpha = 150;
+        }
+        if (npc->alpha < 0)
+            npc->alpha = 0;
+    }
     npc->ai[2] += 1.0f;
     if (npc->ai[2] >= 50.0f) {
         npc->ai[0] = 0.0f;
