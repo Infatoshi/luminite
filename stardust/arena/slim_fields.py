@@ -300,3 +300,8 @@ WORLD += ["world_gen_no_tile_actions", "world_gen_merge_up", "world_gen_merge_do
 # statelog 0091/0092: the per-frame client clocks and new Player.Update reads.
 WORLD += ["g_fade", "g_fade_dir", "g_fader", "time_for_visual_effects"]
 PLAYER += ["make_strong_bee"]
+# statelog 88aa84c
+PLAYER += ["fart_kart_cloud_delay", "cart_flip"]
+PLAYER += ["projectiles_to_interact_with", "minecart_left", "mana_sick_reduction", "last_boost",
+           "cursor_item_icon_reversed"]
+WORLD += ["dd2_event_arena_hitbox"]

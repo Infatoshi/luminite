@@ -113,6 +113,7 @@ TG_HD static inline void tg_wg_bind(tg_sim_t *sim, tg_wg_t *wg)
     wg->merge_left = g->world_gen_merge_left ? true : false;
     wg->merge_right = g->world_gen_merge_right ? true : false;
     wg->crimson = g->world_gen_crimson ? true : false;
+    wg->main_halloween = g->halloween ? true : false;
     wg->main_world_surface = g->world_surface;
     wg->main_rock_layer = g->rock_layer;
     wg->tile_solid = g->tile_solid;

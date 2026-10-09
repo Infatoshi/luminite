@@ -572,6 +572,7 @@ typedef struct tg_sim_s {
     tg_ck_t *ck;
     tg_tiles_t tiles; /* ck->world plus this env's tile edits (tg_bind_tiles) */
     int32_t in_world_tick; /* 1 inside tg_run_in_world (sim->in_world_tick) */
+    int32_t had_active_interactible_projectile; /* Main.CurrentFrameFlags (sim, schema-skipped) */
     int32_t tgs_tile_reframe_count; /* worldgen_tile_core.c s_tile_reframe_count */
     tg_world_t world;
     tg_player_t players[1];
@@ -598,6 +599,20 @@ typedef struct tg_sim_s {
     int32_t player_honey_comb_item[1];
     int32_t player_star_cloak_item[1];
     int32_t player_equipped_wings[1];
+    int32_t player_star_cloak_override[1][3];
+    /* sim->player_damage / player_ammo_damage StatModifiers and the
+     * projectile damage class / original crit / armor penetration
+     * (tick_sim.h), first TG_PROJECTILE_CAP slots. */
+    struct {
+        float additive;
+        float multiplicative;
+        float flat;
+        float base;
+        int set;
+    } player_damage[1][10], player_ammo_damage[1][3];
+    int8_t proj_damage_class[TG_PROJECTILE_CAP];
+    int32_t proj_original_crit[TG_PROJECTILE_CAP];
+    int32_t proj_original_armor_pen[TG_PROJECTILE_CAP];
     int32_t player_talk_npc[1];
     int32_t film_quick_keys;
     int32_t film_quick_buff_held;
@@ -772,11 +787,18 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->player_talk_npc[0] = s->player_talk_npc[0];
     d->film_quick_keys = s->film_quick_keys;
     d->death_proj_plus1 = s->death_proj_plus1;
+    d->had_active_interactible_projectile = s->had_active_interactible_projectile;
     d->death_proj_player_plus1 = s->death_proj_player_plus1;
     d->tgs_hurt_death_player = -1;
     d->player_honey_comb_item[0] = s->player_honey_comb_item[0];
     d->player_star_cloak_item[0] = s->player_star_cloak_item[0];
     d->player_equipped_wings[0] = s->player_equipped_wings[0];
+    memcpy(d->player_star_cloak_override, s->player_star_cloak_override, sizeof(d->player_star_cloak_override));
+    memcpy(d->player_damage, s->player_damage, sizeof(d->player_damage));
+    memcpy(d->player_ammo_damage, s->player_ammo_damage, sizeof(d->player_ammo_damage));
+    memcpy(d->proj_damage_class, s->proj_damage_class, sizeof(d->proj_damage_class));
+    memcpy(d->proj_original_crit, s->proj_original_crit, sizeof(d->proj_original_crit));
+    memcpy(d->proj_original_armor_pen, s->proj_original_armor_pen, sizeof(d->proj_original_armor_pen));
     d->film_quick_buff_held = s->film_quick_buff_held;
     d->despawn_critters = s->arena_despawn_critters ? 1 : 0;
     /* biomes.c g_tape_sc: no scan has persisted at an episode start (the
@@ -891,6 +913,18 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
         || a->player_star_cloak_item[0] != s->player_star_cloak_item[0]
         || a->player_equipped_wings[0] != s->player_equipped_wings[0]) {
         snprintf(msg, len, "player honey comb / star cloak / equipped wings");
+        return 1;
+    }
+    if (memcmp(a->player_star_cloak_override, s->player_star_cloak_override, sizeof(a->player_star_cloak_override))
+        || memcmp(a->player_damage, s->player_damage, sizeof(a->player_damage))
+        || memcmp(a->player_ammo_damage, s->player_ammo_damage, sizeof(a->player_ammo_damage))) {
+        snprintf(msg, len, "player damage / ammo damage / star cloak overrides");
+        return 1;
+    }
+    if (memcmp(a->proj_damage_class, s->proj_damage_class, sizeof(a->proj_damage_class))
+        || memcmp(a->proj_original_crit, s->proj_original_crit, sizeof(a->proj_original_crit))
+        || memcmp(a->proj_original_armor_pen, s->proj_original_armor_pen, sizeof(a->proj_original_armor_pen))) {
+        snprintf(msg, len, "proj damage class / original crit / armor penetration");
         return 1;
     }
     if (memcmp(a->player_attack_speed, s->player_attack_speed, sizeof(a->player_attack_speed))) {

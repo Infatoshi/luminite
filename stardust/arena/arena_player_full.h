@@ -682,6 +682,104 @@ TG_HD static TG_FN int tr_npc_gore_new_muladd(tg_sim_t *sim, float x, float y, i
     (void)mul; (void)dvx; (void)dvy;
     return tg_gore_new(sim, x, y, type);
 }
+/* statelog 88aa84c combat.c dust / gore helpers on the slim pool. */
+TG_HD static int tr_npc_dust_get_vec2(tg_sim_t *sim, int32_t slot, const char *name, float *x, float *y)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    *x = *y = 0.0f;
+    if (!d)
+        return TG_OK; /* the culled dummy: presentation */
+    if (!tg_strcmp(name, "position")) {
+        *x = d->px;
+        *y = d->py;
+    } else if (!tg_strcmp(name, "velocity")) {
+        *x = d->vx;
+        *y = d->vy;
+    } else {
+        return TG_UNPORTED(sim, 169);
+    }
+    return TG_OK;
+}
+TG_HD static int tr_npc_dust_set_color(tg_sim_t *sim, int32_t slot, const char *name, uint8_t r, uint8_t g,
+                                       uint8_t b, uint8_t a)
+{
+    (void)sim; (void)slot; (void)name; (void)r; (void)g; (void)b; (void)a;
+    return TG_OK; /* colour is presentation */
+}
+TG_HD static int tr_npc_dust_scale_plus(tg_sim_t *sim, int32_t slot, float add)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    if (d)
+        d->scale += add;
+    return TG_OK;
+}
+TG_HD static int tr_npc_dust_scale_mul(tg_sim_t *sim, int32_t slot, float mul)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    if (d)
+        d->scale *= mul;
+    return TG_OK;
+}
+TG_HD static int32_t tr_npc_dust_get_type(tg_sim_t *sim, int32_t slot)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    return d ? d->type : 0;
+}
+TG_HD static tr_ck_value_t *tr_npc_dust_obj(tg_sim_t *sim, int32_t slot)
+{
+    (void)sim; (void)slot;
+    return NULL; /* the slim has no checkpoint tree */
+}
+TG_HD static int tr_npc_dust_clone(tg_sim_t *sim, int32_t src, int32_t *out)
+{
+    *out = src;
+    if (src == TG_DUST_DUMMY)
+        return TG_OK;
+    return TG_UNPORTED(sim, 280); /* Dust.CloneDust of a live slot */
+}
+/* NPC.AI_121_QueenSlime_GetDustColor: the two draws; the colour is
+ * presentation. */
+TG_HD static void tr_npc_queen_slime_dust_color(tg_sim_t *sim, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    (void)tr_rng_next_double(&sim->main_rand, 33307u);
+    (void)tr_rng_next_double(&sim->main_rand, 33308u);
+    *r = *g = *b = 0;
+}
+TG_HD static int tr_npc_gore_new_slot(tg_sim_t *sim, float x, float y, float vx, float vy, int32_t type,
+                                      float scale, int32_t *out_slot)
+{
+    (void)vx; (void)vy; (void)scale;
+    if (out_slot)
+        *out_slot = 600; /* gore slots are presentation (arena_combat.h tg_gore_new) */
+    return tg_gore_new(sim, x, y, type);
+}
+TG_HD static int tr_npc_gore_get_vec2(tg_sim_t *sim, int32_t slot, const char *name, float *x, float *y)
+{
+    (void)sim; (void)slot; (void)name;
+    *x = *y = 0.0f;
+    return TG_OK;
+}
+TG_HD static int tr_npc_gore_set_vec2(tg_sim_t *sim, int32_t slot, const char *name, float x, float y)
+{
+    (void)sim; (void)slot; (void)name; (void)x; (void)y;
+    return TG_OK;
+}
+TG_HD static tr_ck_field_t *tr_ck_section_field_fast(tr_ck_section_t *sec, const char *name)
+{
+    (void)sec; (void)name;
+    return NULL;
+}
+/* DD2Event.FindArenaHitbox: the Old One's Army never runs in the arena. */
+TG_HD static void tr_dd2_find_arena_hitbox(tg_sim_t *sim)
+{
+    tg_fail(sim, TG_ERR_UNPORTED, 1186u);
+}
+TG_HD static tr_ck_value_t *tr_ck_obj_field_fast(tr_ck_value_t *obj, const char *name)
+{
+    (void)obj; (void)name;
+    return NULL;
+}
+
 /* chest.c: Main.chest lookups; the arena has no chests in reach. */
 TG_HD static TG_FN int tr_player_chest_xy(tg_sim_t *sim, int32_t index, int32_t *x, int32_t *y)
 {

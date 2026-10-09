@@ -84,7 +84,7 @@ DEVICE_ROOTS = [
         "tr_tile_sets_falling_block_projectile_falling_projectile_type",
         "tr_tile_sets_falling_block_projectile_falling_projectile_damage",
         "tr_tile_sets_conversion_stone", "tr_tile_sets_boulders", "tr_tile_sets_ash",
-        "tr_tile_sets_all_tiles",
+        "tr_tile_sets_all_tiles", "tr_tile_sets_has_slope_frames",
         # Projectile.Update / Kill
         "tr_tile_sets_tile_cut_ignore_none", "tr_tile_sets_main_tile_solid_top",
         "tr_tile_sets_tile_cut_ignore_ignore_dont_hurt_nature", "tr_tile_sets_main_tile_solid",
@@ -126,6 +126,8 @@ DEVICE_ROOTS = [
         "tr_proj_sets_wind_physics_immunity", "tr_proj_sets_wind_physics_immunity_is_null",
         "tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling",
         "tr_proj_sets_stardust_dragon", "tr_proj_sets_needs_uuid", "tr_proj_sets_is_agravestone",
+        "tr_proj_sets_trail_cache_length", "tr_proj_sets_main_proj_frames",
+        "tr_proj_sets_is_interactable",
     ], "psets_"),
     # Projectile.SetDefaults rows (projectile_new.c apply_set_defaults).
     ("src/tables/projectile_defaults.c", sorted(set(re.findall(
@@ -399,7 +401,8 @@ SIM_LIFT = [
                                    "tr_player_total_use_speed_multiplier",
                                    "tr_player_total_use_time",
                                    "tr_player_total_animation_time",
-                                   "tr_player_total_crit_chance", "tr_player_weapon_crit"], []),
+                                   "tr_player_total_crit_chance", "tr_player_weapon_crit",
+                                   "tr_player_total_damage_apply", "tr_player_damage_mul"], []),
     ("src/player/fall.c", ["tr_player_fall"], []),
     ("src/player/regen.c", ["tr_tick_player_update_life_regen", "tr_tick_player_update_mana_regen"],
      []),
@@ -419,7 +422,9 @@ SIM_LIFT = [
     ("src/player/lava_honey.c", ["tr_player_lava_honey", "tr_player_honey_collision"],
      ["splash_particles"]),
     ("src/player/grapple.c", ["tr_tick_player_grapple_movement"], []),
-    ("src/player/minions.c", ["tr_tick_player_update_minion_target",
+    ("src/player/mount.c", ["tr_mount_allow_direction_change", "tr_mount_type_height_boost"],
+     ["tr_mount_supported"]),
+    ("src/player/minions.c", ["tr_player_update_max_turrets", "tr_tick_player_update_minion_target",
                               "tr_tick_player_update_projectile_caches"], []),
     ("src/player/touch.c", ["tr_tick_player_update_touching_tiles",
                             "tr_tick_player_apply_touch_damage",
@@ -433,7 +438,8 @@ SIM_LIFT = [
       "s_hurt_proj_type": "sim->tgs_hurt_proj_type", "s_hurt_pvp": "sim->tgs_hurt_pvp",
       "s_hurt_death_player": "sim->tgs_hurt_death_player"}),
     ("src/world/pressure_plate.c", ["tr_tick_player_switch_tiles"], ["tr_world_switch_tiles"]),
-    ("src/world/door.c", ["tr_tick_player_look_for_tile_interactions"],
+    ("src/world/door.c", ["tr_tick_player_look_for_tile_interactions",
+                          "tr_player_in_tile_interaction_range"],
      ["tr_tick_mark_tile_dirty", "tr_tick_tile_frame_ex", "tile_interactions_use"]),
     # ItemCheck_ApplyUseStyle / ApplyHoldStyle and Item.GetDrawHitbox (the
     # client's held-item frame); arena_combat.h tg_item_check calls them.
@@ -527,7 +533,7 @@ SIM_LIFT = [
     ("src/worldgen/wall_frame.c",
      ["tr_worldgen_skip_framing_because_of_gen", "tr_worldgen_square_wall_frame"], [], {}, None,
      {"ns": "tgl_wall_frame", "remap": [("tr_worldgen_sim_t", "tg_wg_t", None)]}),
-    ("src/player/equips.c", ["tr_player_worldgen_solid_tile"], []),
+    ("src/player/equips.c", ["tr_player_worldgen_solid_tile", "tr_player_set_item_ref"], []),
     ("src/worldgen/worldgen_tile_rules.c", ["tr_tile_is_stone", "tr_tile_is_ore", "tr_tile_merges"], []),
     ("src/world/tile_fall.c", ["tr_worldgen_spawn_falling_block_projectile"], [],
      {"re:tr_tick_wg_current\\(\\)": "sim->tick"}, None,
@@ -700,6 +706,9 @@ STUB_RULES = [
     (r"tr_projectile_kill_explode_tiles", "FAIL:57000"),
     # WorldGen tile edits not lifted yet (tick_worldgen.c).
     (r"tr_tick_slope_tile", "FAIL:990200"),
+    # Mounts and minecarts: the arena player never mounts.
+    (r"tr_mount_(set|hover)", "FAIL:990210"),
+    (r"tr_minecart_(wheel_sparks|track_rotation|track_collision|on_track|get_on_track)", "FAIL:990211"),
     (r"tr_tick_kill_tile_effect_only", "FAIL:990202"),
     # WorldGen paths a placed block's framing can reach that the arena does
     # not port (KillTile and its drops, multi-tile checks, plants, trees).
@@ -707,14 +716,15 @@ STUB_RULES = [
      r"|check_tree_with_settings|check_underwater_plant|drop_door_item|minecart_frame_track"
      r"|minecart_place_track|new_item_stack|orb_smash_drops|place_bamboo|place_cat_tail"
      r"|place_lily_pad|place_underwater_plant|plantera_bulb_spawn|pot_break|sign_broken"
-     r"|tile_break_item|wall_multitile_drop|add_water)", "WG_FAIL"),
+     r"|tile_break_item|wall_multitile_drop|add_water|weapons_rack_te|tile_break_projectile"
+     r"|smash_altar)", "WG_FAIL"),
     (r"tr_projectile_style(\d+)_\w+", "FAIL"),
     (r"tr_projectile_ai_style_(\d+)(?:_\w+)?", "FAIL"),
 ]
 STUB_HEADERS = ["include/terraria/projectile/projectile.h",
                 "include/terraria/projectile/projectile_ai.h",
                 "include/terraria/projectile/explosion.h",
-                "include/terraria/player/fishing.h",
+                "include/terraria/player/fishing.h", "include/terraria/player/player.h",
                 "include/terraria/tick_worldgen.h"] + sorted(
     os.path.relpath(os.path.join(dp, f), HS) for dp, _, fs in os.walk(os.path.join(HS, "include/terraria"))
     for f in fs if f.startswith("worldgen") and f.endswith(".h"))

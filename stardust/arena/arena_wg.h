@@ -124,6 +124,7 @@ typedef struct {
     bool merge_left;
     bool merge_right;
     bool crimson;
+    bool main_halloween;
     double main_world_surface;
     double main_rock_layer;
     const uint8_t *tile_solid;
