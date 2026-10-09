@@ -749,7 +749,7 @@ static int can_shimmer(tr_tick_sim_t *sim, const tr_tick_item_t *it)
 
     rc = decraft_index_known(sim, eq);
     if (rc != TR_TICK_OK)
-        return -1;
+        return -rc; /* negative: the sim already failed with rc */
     if ((it->type == 1326 || it->type == 779 || it->type == 3031 || it->type == 5364)
         && sim->world.npc_downed_moonlord)
         flag = 1;
@@ -960,7 +960,7 @@ static int item_shimmering(tr_tick_sim_t *sim, tr_tick_item_t *it)
 
     can = can_shimmer(sim, it);
     if (can < 0)
-        return can;
+        return -can;
     if (can) {
         tx = tr_f32_to_i32((it->position.x + (float)(it->width / 2)) / 16.0f);
         ty = tr_f32_to_i32(it->position.y / 16.0f - 1.0f);
