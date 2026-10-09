@@ -1,0 +1,17 @@
+# Oracle strip patches (cs/strip/NNNN-*.patch) that do not change simulation:
+# harness-only changes (tape parsing, logging, tooling) under which every
+# existing recording would record byte-identical. run-sweep.sh and
+# oracle-determinism.sh skip them when they date a recording's level, so a
+# run recorded before one of these is still current and a divergence in it
+# is a FAIL, not "stale".
+#
+# Every new strip patch must be classified when it is installed: add it here
+# only if it is sim-neutral, and show that with
+#   ORACLE_BIN=<candidate build> scripts/oracle-determinism.sh
+# (all SAME) before the swap. A patch not listed counts as changing
+# simulation.
+#
+# number  reason
+0093  tape harness only: npc aim and @T npc[N].life directives (LuminiteTickTape.cs)
+0094  scenario key dd2.difficulty only (LuminiteTickScenario.cs, LuminiteTickOracle.cs key list)
+0096  tape writes aux.jsonl (hashes of skipped-presentation fields at digest ticks), reads only (LuminiteTickTape.cs); oracle-determinism 6 SAME

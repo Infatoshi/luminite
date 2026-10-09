@@ -3994,6 +3994,39 @@ lights; porting `DrawWaterfall` waits until pixel observations need it.
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-08: 0091 and 0092 installed; beach light; one known light tolerance
+
+0091 (client visual-effects clock) and 0092 (tML item damage class after
+restore) are on the live oracle, and the binary from before them is kept as
+`net8.0.pre0091`. Every full-mode run that failed the gate2 sweep on the
+0091 gFader change (161 runs) was re-recorded, plus pf3-acc-honeyballoon-320,
+ev-eclipse-1500 and the 10 client-mode runs that had been unimpl rows. The
+port now covers v3-biome-beach: the surface-water blue term for water style 13
+(TileLightScanner.cs:2264, `Main.rand.NextFloat` on the client frame's
+cosmetic stream) and the jellyfish glow (AI 18, NPC.cs 16441-16452). It
+matches the oracle in state, RNG and all 1500 light maps.
+
+Known tolerance, real client against the oracle: on v3-biome-beach, 158 of
+1500 light maps differ in the blue channel only, on about 15 surface-water
+cells, by at most 0.0105. The field is the light map's blue channel for deep
+surface water (liquid >= 200 while `Main.liquidAlpha[13] > 0`), set to
+`sky_b * 0.175 * (1 + Main.rand.NextFloat() * 0.13) * liquidAlpha[13]`. The
+real client takes that `NextFloat` from the cosmetic stream its whole draw and
+UI share, and the oracle takes it from its own draw step, so the two disagree
+whenever the client's draw makes other draw-time draws first. Nothing in the
+tick reads it. `lightlog.py diff` (and so `lightcheck.sh`) reports such
+records as "cosmetic-stream light tolerance" instead of a diff, but only when
+red and green are identical and every blue difference is within the term's
+range (0.175 * 0.13 = 0.02275). Any other light difference still counts.
+
+The invasion progress bar (`Main.invasionProgress*`: DisplayLeft, Icon, Max,
+NearInvasion, Alpha, Wave) is on the presentation ignore list. The real client
+sets it from `CheckInvasionProgressDisplay` (Main.cs:14783) and
+`DrawInvasionProgress` (Main.cs:41055), which the oracle never runs. Nothing
+in the tick reads it, so it is not worth a strip.
+<!-- /ai -->
+
+<!-- ai: Claude -->
 ## 2026-10-08: client-faithful oracle through 0092, week run clean, whole-cache gate
 
 Oracle strips 0091 (per-frame client clocks: timeForVisualEffects,
@@ -4159,4 +4192,270 @@ final eval score (kills per 1,000 steps): vector 8.94, 8.79, 8.97 (mean
 The difference (-0.09) is inside the seed spread; pixel seed 3 is the low
 outlier. Error rates 0.16-0.26% for all six. Pixels train at about 120K
 steps/s against 188K for vector.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08 early: run-sweep --changed, oracle determinism check
+
+`scripts/run-sweep.sh` now replays with a `--coverage` build of tick_tape
+(about 12% slower) and caches every row in out/cs/statelog-dev/runsweep-cache
+with the SHA-256 of the port files the run executed (objects with nonzero
+gcda counters, plus the headers their .d files name), the build files,
+tests/tick_tape.c and its headers, the compiler version and the run's
+recording stamp (`scripts/run_sweep_cache.py`, `scripts/gcda_touched.py`).
+`--changed` replays only runs whose cached closure, build or recording
+differs and reuses the other rows (secs shown as cN): a run whose executed
+code is unchanged takes the same path, so it cannot reach the changed code.
+Replays are ordered by their last wall time, longest first. Measured on lane
+harness2 (statelog 5308ed7), with other jobs on Tetra: full sweep 593 s
+(coverage build) against 784 s (plain build); on the 632 runs both saw,
+results and first failures are identical. `--changed` with 26 new or
+re-recorded runs took 33 s. A probe edit to src/npc/ai_style_003.c replayed
+exactly the runs that execute it.
+
+`scripts/oracle-determinism.sh [N] [RUN...]` re-records the N (default 5)
+smallest runs recorded on the current strip level and checks them against
+the cached recordings (tape.json records, final section digests without the
+identity, state.zst and events.zst byte for byte, rng.zst values). First run:
+5 of 5 identical (pf2-potion-91, dd491, dd491-inv, pf2-lava-128,
+pf2-eye-160). Meant to run weekly.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: coverage map of the port against the C#
+
+`scripts/coverage-map.py` (about 5 s on Tetra) joins out/csharp/methods.tsv,
+the port's `File.cs:N` / `File.cs N-M` / `File.cs Method` citations, and
+the C functions fixtures execute. run-sweep now also writes
+runsweep-cache/RUN.fns (functions with nonzero gcda counters, named from the
+gcno), so the union stays current under `--changed`. Methods over 200 lines
+(per-type dispatchers such as NPC.VanillaAI_Inner) are split into
+statement and case pieces. Classes: table (replaced by a generated table
+from an oracle dump), exercised, unexercised, fail-closed (only
+UNIMPLEMENTED messages cite it), not-ported. Tick scope is a name-based
+call graph from Main.Update/DoUpdate that skips UI, drawing, audio, net and
+tML infrastructure. First map (656 runs, statelog 5308ed7 plus lane): tick
+scope 260,798 lines, of which table 25.2%, exercised 50.2%, unexercised
+11.0%, fail-closed 1.3%, not ported 12.4%. 21.5% of the lines are in
+ported units that also have an UNIMPLEMENTED site. "Exercised" is
+function-level, and citation line numbers drift by up to about 20 lines.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: coverage work list, harness2 items
+
+Collision.CanHitLine and TupleHitLine were already ported in
+src/collision/collision_query.c (CanHitLine runs in 651 cached runs) but
+cited no C# lines, so the map called them not ported; that file now cites
+them. TupleHitLine is only reached through LaserScan, which no fixture ran.
+Stardust Soldier (NPC 411) now fires StardustSoldierLaser 537 (AI_003
+ranged arm with flag16 and the 120..240 aim window, FindFrame 411, and the
+DespawnEncouragement 411 test, which had `||` where the C# has `&&`). The
+new fixture rf-stardust411-idle (abort mode, idle player) passes 600 ticks
+and runs LaserScan and TupleHitLine. Item.netDefaults is reached in tick
+code only through the legacy weapon rack (tile 334): ported
+CheckWeaponsRack and the KillTile 334 branch, which drops the held item as a
+new Item() with netDefaults and Prefix. The fixture pf3-wrack-160 mines the
+dirt beside a rack with no wall that holds an Iron Broadsword with prefix
+81, and passes. NPC.ScaleStats_ApplyMultiplayerStats is not dead code: in
+single player it runs in expert and master mode with numPlayers 1. It sits
+behind the expert ScaleStats path, which fails closed at NPC.cs 11706, so
+it was left unported.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: NPC hit gate probe
+
+`scripts/gate-probe.sh WORKTREE [RUN-REGEX]` builds tick_tape with
+-DTR_NPC_COMBAT_LANE_PENDING=3 (combat.c admits every type at the
+Projectile.Damage NPC gate, Projectile.cs 10385, and prints the ones its
+allow-list would refuse), replays every cached run and lists each refused
+type with its runs and their result with the gate open. First probe, 667
+runs in 31 min under load: the only refused type any run reaches is
+Stardust Soldier 411 (rf-stardust411), and with the gate open that run
+diverges at the hit (tick 74, one Main.rand draw short), so 411's hit
+effects are not ported yet. No type could be admitted in bulk from existing
+runs. coverage-map.py marks the expert ScaleStats helpers deferred.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: verifying unexercised ported code
+
+coverage-map.py: header comments count for their file (any function of it
+ran), a `.h` comment outside an inline function no longer claims a port, and
+`File.cs Method` names only claim whole methods, not pieces of a split one.
+That moved tick-scope "unexercised" from 10.3% to 8.7% (they were claims,
+not code). `--unexercised N` groups the rest by citing C function.
+run-sweep's cache is now per tree (runsweep-cache/<tree>): trees at other
+commits had been overwriting each other's rows and function lists.
+`scripts/accept-coverage.sh` adds the 2,673 accept confs (all PASS) to the
+executed set as accept--<conf>.fns.
+
+Before/after (tick scope): tape runs only, exercised 49.6% -> 50.3% and
+unexercised 8.7% -> 8.1%; with the accept fixtures, exercised 56.9% and
+unexercised 1.4%. What is left unexercised is mostly worldgen helpers that
+cite tick-reached placement methods, town NPC housing and tree growth.
+
+New fixtures (scen/hv-batch.sh, full mode, 400 ticks): 47 item runs
+(pets, minion staffs, yoyos, spears, flails, whips, kites, light pets,
+walls), hv-butterfly-356 (abort). Clean: butterfly, spears 277/280, yoyo
+3278, kites 4367/4368 (admitted at the ItemCheck_Shoot default arm and in
+NewProjectile, evidence from a -DTR_SHOOT_GATE_PROBE build), wall 1.
+Fixed: KillWall/ReplaceWall dust for walls 1 and 2 assumed Dust.NewDust is
+culled; on screen under the client frame it draws Main.rand (hv-wall-1).
+Found, routed: Player.ItemCheck_EmitHeldItemLight handles only torches and
+silently skips candles, glowsticks, Nebula Arcanum and Nightglow
+(hv-p171-4952, tick 1); Leather Whip WhipPointsForCollision differs in the
+last float bit from tick 3 (hv-whip-4672, gate-probe build); pet items stop
+at the ItemCheck_Shoot pet arm (Player.cs 40476).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: tape NPC aim and life directive (oracle 0093, pending install)
+
+For the critters lane's boss kills. Tapes may aim at an NPC (`npcN` in both
+mouse columns) and set an NPC's life once before a tick
+(`@T npc[N].life = V`); verify/tick/TAPE.md has the rules. The oracle side
+is out/oracle-0093/0093-luminite-tick-tape-npc-aim-life-directive.patch
+(LuminiteTickTape.cs, applies cleanly to the live tree; a build is in
+out/oracle-0093). tests/tick_tape.c reads both. The statelog-dev run.sh
+now takes ORACLE_BIN. fk-eol-kill (Chain Gun aimed at npc0, npc.life 500)
+kills the Empress at tick 1081; fk-golem-kill (`@2 npc[3].life = 100`,
+Chain Gun at the head then the body) kills the head at tick 57 and the body
+at tick 239. Both were recorded with the 0093 test build and must be
+re-recorded once 0093 is installed (out/cs/statelog-dev/tmp/bosskill.sh
+with ORACLE_BIN set to the live bin). The port stops at tick 12 (EoL
+spawn-in dust) and tick 10 (projectile hit on Golem fist 247).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: oracle strip 0093 installed
+
+Before the swap, `ORACLE_BIN=<0093 build> scripts/oracle-determinism.sh`
+re-recorded 5 of 5 cached runs identically. Then 0093 went into the live source
+(git apply), the live bin moved to net8.0.pre0093 with the 0093 build in its
+place, and the patch went to cs/strip on Tetra and the Mac. With the live
+oracle, fk-eol-kill kills the Empress at tick 523 (loot drops) and
+fk-golem-kill kills the head at tick 57 and the body at tick 239; two
+fk-eol-kill recordings had identical tape.json records.
+oracle-determinism.sh takes ORACLE_BIN.
+## 2026-10-08: full-mode tick speed, same results
+
+I profiled `tick_tape` in full mode with `bench=1`, no state log and no light
+log, single thread, under perf on Tetra. Before the change, about 30% of the
+time went to `strcmp` in checkpoint field lookups by name (the 156 static
+copies of the linear `ck_obj_field` / `obj_get` / `ck_find_field` helpers,
+mostly from equips and the 6000-dust loop), and 10 to 20% went to the light
+map blur. There are two fixes, and neither changes a result:
+- Field lookups go through `tr_ck_obj_field_fast` / `tr_ck_section_field_fast`
+  (src/checkpoint/checkpoint.c). A per-thread cache keyed by (object type,
+  name) holds the first-match index, and a hit also needs the same interned
+  name pointer at that index. Objects of one wire type carry the layout's
+  names in layout order, so the index is the same in each; anything else
+  rescans. The dust loop keeps its own per-field hints the same way.
+- `LightMap.Blur` runs on the first read of the map (`tr_light_get_color`,
+  the B light log), not at Present. Present still takes the blur's `NextSeed`,
+  and a scan or clear of the map drops the pending blur. Most frames have no
+  read, so the blur is skipped. The scan itself still runs every frame,
+  because it draws from the cosmetic stream and fails closed on unported
+  tiles.
+
+Interleaved A/B on one pinned core (Tetra was at load 350, so wall times are
+noisy; user instructions are exact):
+fk-eow-gren went from 1,212 to 2,340 simulated ticks/s, with instructions
+from 38.4 G to 26.2 G (both counts include a 1 to 1.6 s load).
+v3-full-day-54000 went from 2,067 to 3,679 to 4,217 ticks/s, with
+instructions from 284.7 G to 134.0 G. Beach and jungle light maps still
+match the oracle exactly. In the whole-cache sweep, every non-clean row
+(new fixtures from other lanes) is identical to the pre-change binary. What
+is left on full-day: the light scan with surface light (about 20%), world
+tile updates and RNG.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: sim-neutral strip patches
+
+scripts/sim-neutral-patches.txt lists the strip patches that do not change
+simulation (0093 so far). run-sweep.sh and oracle-determinism.sh leave them
+out when dating a recording, so a run's level is the newest sim-changing
+patch at or before it. Every new strip patch has to be classified at
+install: listed only if sim-neutral, with an all-SAME
+`ORACLE_BIN=<candidate> scripts/oracle-determinism.sh` before the swap. A
+patch not in the list counts as changing simulation. On 7570a94 the nine
+recordings that had shown as stale since 0093 are FAILs again (wl-1x2,
+wl-2x1, wl-2x2, wl-3x2, wl-3x3, wl-3x4, wl-4x2, wl-movein, hv-p171-4952),
+plus the new wl-2xX: 672 clean, 10 FAIL, 0 stale, 76 unimpl, 1 incomplete
+of 759 in 419 s.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: wiring: levers, doors, dart traps, timers, actuators
+
+src/world/wiring.c now handles the lever (132) in Wiring.HitSwitch,
+WorldGen.CloseDoor from HitWireSingle (with SkipWire while wiring runs,
+tr_wiring_skip_wire, also used by door.c), the dart trap (137, frameY 0,
+PoisonDartTrap 98; other trap styles fail closed), and actuators
+(ActuateForced / DeActive / ReActive; CanKillTile ported for plain blocks,
+the other clauses fail closed). Player.TileInteractionsUse calls HitSwitch
+for 132/136/144 (it had silently ignored them), the timer has its
+mouse-over icon, the Actuator item (849) places actuators, and projectile
+98 has its AI_001, StatusPlayer and Kill arms. Every top-level type
+HitWireSingle handles is ported or fails closed.
+Fixtures (full mode, out/cs/statelog-dev/scen/wire-batch.sh): wire-lever-door
+(the lever opens then closes a door), wire-plate-dart (a pressure plate fires
+a dart into a wall), wire-timer-torch (a 1 s timer toggles a torch for 400
+ticks), wire-actuator (the player places an actuator, the lever actuates
+the block and back). All four are clean, with the wiring functions they target
+executed. Whole cache 716 clean, 0 FAIL; accept 2673/2673.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: DD2 scenario start and tier (oracle strip 0094, installed)
+
+Strip 0094 adds the scenario key `dd2.difficulty=N` (DD2Event.OngoingDifficulty,
+0..3; the key list in LuminiteTickOracle.cs and the setter in
+LuminiteTickScenario.cs). It is sim-neutral: 5 of 5 recordings re-recorded
+byte-identical on the candidate build, so it is listed in
+scripts/sim-neutral-patches.txt. The tier lives in the checkpoint schema,
+so the port needs no loader change. A real start needs no new key: the
+Eternia Crystal Stand (466, 5x4, frames col*18,row*18) placed with `tile=`
+and right-clicked with an Eternia Crystal (3828) in the inventory runs
+Player.TileInteractionsUse -> DD2Event.SummonCrystal. It needs a flat arena
+at least 60 tiles each side (DD2Event.WouldFailSpawningHere). Fixtures:
+dd2-start (full mode; Ongoing true and tier 1 at tick 21) and dd2-t2
+(dd2-w1 with dd2.difficulty=2). The port now fails closed on the stand
+interaction (it had ignored it); dd2-t2 stops at PurgeDD2EnergyCrystals,
+as dd2-w1 does. scen/mk.sh and pf-mk.sh take ORACLE_BIN.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: ck_poison, a detector for stale checkpoint reads
+
+Typed-backed checkpoint values (anything a bind row stores) are refreshed
+from the typed fields only by tr_tick_sim_store, i.e. on digest ticks or
+with the state log on. tick_tape `ck_poison=MASK` calls
+tr_tick_sim_poison before every tick after the first: those values get
+sentinels (ints 0x5A..., floats NaN, bools 0xA5), and each poisoned slot is
+marked dirty so the next store rewrites it. Correct code is unaffected; a
+reader of the checkpoint copy gets garbage and the replay diverges. It works
+with the state log on, which then names the first wrong field. MASK is a
+TR_CK_POISON_* set (1 = all; 2 player fields, 4 player items, 8 NPCs, 16
+projectiles, 32 items, 1 world). After a store, any sentinel left is
+reported as "ck_poison residue". scripts/ck-poison-sweep.sh replays every
+clean cached run with it and prints the first differing fields per run.
+
+Results on 861bc04 + this change (716 clean runs; multi-day runs left
+out):
+- all categories: 313+ runs diverge, 276 first at player equippedWings
+  (UpdateEquips reads armor and wing state from the checkpoint), the rest
+  at other equipment effects (luck bonus, cordage, dash, autoJump,
+  buffImmune, accRunSpeed, run speed), buffTime, and 13 at NPC oldPos.
+- world, NPCs, projectiles, items only (57): 2 runs, both
+  Player.dropItemCheck reading Main.mouseItem from the checkpoint
+  (item_drop.c load_world_item; Main.mouseItem is typed).
+Fixed (shared): NPC trailing modes 4-7 shifted the trail in the checkpoint
+array and copied its prefix back into the typed oldPos, so with the state
+log off any typed write to oldPos[0-9] between stores was lost. The typed
+fields now own entries 0-9 and the checkpoint only the tail (10 and up).
+Whole cache unchanged (716 clean, 0 FAIL).
 <!-- /ai -->

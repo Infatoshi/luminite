@@ -3,6 +3,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/light.h"
 
 #include "terraria/tables/buff.h"
 
@@ -387,8 +388,8 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->slow = 1;
         return TR_TICK_OK;
     case 33:
-        /* Weak Player.cs:9715. meleeDamage is a TML StatModifier and stays
-         * unbound in the typed sim. */
+        /* Weak Player.cs:9715-9718. */
+        tr_player_damage_add(sim, p, 2, -0.051f); /* meleeDamage -= 0.051f */
         tr_player_defense_add(sim, p, -4);
         tr_player_attack_speed_add(sim, p, 2, -0.051f); /* meleeSpeed */
         p->move_speed -= 0.1f;
@@ -469,6 +470,38 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Ironskin Player.cs:8190. */
         tr_player_defense_add(sim, p, 8);
         return TR_TICK_OK;
+    case 62:
+        /* Ice Barrier (Frozen Turtle Shell) Player.cs:8618-8634. */
+        if ((double)p->stat_life <= (double)p->stat_life_max2 * 0.5) {
+            int rc62 = tr_light_add(sim, (int32_t)((p->position.x + (float)(p->width / 2)) / 16.0f),
+                                    (int32_t)((p->position.y + (float)(p->height / 2)) / 16.0f),
+                                    0.1f, 0.2f, 0.45f);
+            if (rc62 != TR_TICK_OK)
+                return rc62;
+            p->ice_barrier = 1;
+            p->endurance += 0.25f;
+            p->ice_barrier_frame_counter++;
+            if (p->ice_barrier_frame_counter > 2) {
+                p->ice_barrier_frame_counter = 0;
+                p->ice_barrier_frame++;
+                if (p->ice_barrier_frame >= 12)
+                    p->ice_barrier_frame = 0;
+            }
+        } else {
+            tr_player_del_buff(p, idx);
+            (*j)--;
+        }
+        return TR_TICK_OK;
+    case 48:
+        /* Honey Player.cs:8270. */
+        p->honey = 1;
+        return TR_TICK_OK;
+    case 308:
+    case 311:
+    case 314:
+        /* Whip speed buffs Player.cs:8291-8299: summonerWeaponSpeedBonus. */
+        tr_player_attack_speed_add(sim, p, 7, type == 311 ? 0.35f : (type == 308 ? 0.25f : 0.12f));
+        return TR_TICK_OK;
     case 194:
         /* Wind Pushed Player.cs:9655. */
         p->wind_pushed = 1;
@@ -479,9 +512,9 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->move_speed *= 1.1f;
         p->sunflower = 1;
         return TR_TICK_OK;
-    case 86: case 87: case 89: case 147: case 157: case 350:
-        /* Water/Peace/Shadow Candle, Cozy Fire, Heart Lamp, Monster Banner:
-         * no UpdateBuffs arm (Player.cs:8140-9620); their effects read
+    case 86: case 87: case 89: case 147: case 157: case 350: case 199:
+        /* Water/Peace/Shadow Candle, Cozy Fire, Heart Lamp, Monster Banner,
+         * Creative Shock (199, the DD2 arena build block): no UpdateBuffs arm (Player.cs:8140-9620); their effects read
          * SceneMetrics directly (regen, spawn zones, banner modifiers). */
         return TR_TICK_OK;
     case 38:

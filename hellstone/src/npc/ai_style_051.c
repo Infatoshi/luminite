@@ -8,6 +8,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -284,10 +285,11 @@ int tr_npc_ai_style_051(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "AI_051 missing player NPC.cs 22576");
 
     /* NPC.cs 22576-22584. Player-dead despawn stays fail-closed. */
-    if (pl->dead)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_051 player dead NPC.cs 22576");
-    if (sim->world.net_mode != 1 && npc->target >= 0 && npc->target < 255) {
+    if (pl->dead) {
+        /* NPC.cs 22576-22579 (critters lane). */
+        flag40 = 1;
+        flag39 = 1;
+    } else if (sim->world.net_mode != 1 && npc->target >= 0 && npc->target < 255) {
         int32_t num773 = 4800;
         if (npc->time_left < sim->world.npc_active_time
             && vec2_distance(npc_center_x(npc), npc_center_y(npc),
@@ -473,9 +475,88 @@ int tr_npc_ai_style_051(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
     }
 
-    /* NPC.cs 22797-22882. Phase 2 tentacles, gore, and spore 265. */
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_051 phase 2 NPC.cs 22797");
+    /* Phase 2. NPC.cs 22797-22882 (critters lane). */
+    {
+        int32_t num795 = 70;
+        int32_t k, slot;
+        npc->defense = 10;
+        if (flag39) {
+            npc->defense *= 4;
+            num795 *= 2;
+        }
+        npc->damage = attack_damage_scaled(npc, (float)num795);
+        if (sim->world.net_mode != 1) {
+            if (npc->local_ai[0] == 1.0f) {
+                int32_t num796 = 8;
+                npc->local_ai[0] = 2.0f;
+                if (sim->world.get_good_world)
+                    num796 += 6;
+                for (k = 0; k < num796; k++) {
+                    rc = tr_npc_new(sim, tr_f32_to_i32(npc_center_x(npc)),
+                                    tr_f32_to_i32(npc_center_y(npc)), 264, npc->who_am_i,
+                                    0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                if (expert_mode(sim))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented AI_051 expert hook tentacles NPC.cs 22818");
+            } else if (expert_mode(sim)) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AI_051 expert tentacle regrow NPC.cs 22829");
+            }
+        }
+        if (npc->local_ai[2] == 0.0f) {
+            static const int32_t k_gore[3] = { 378, 379, 380 };
+            for (k = 0; k < 3; k++) {
+                float gx = npc->position.x
+                    + (float)tr_rng_next_max(&sim->main_rand, npc->width, 22844u);
+                float gy = npc->position.y
+                    + (float)tr_rng_next_max(&sim->main_rand, npc->height, 22844u);
+                rc = tr_npc_gore_new(sim, gx, gy, npc->velocity.x, npc->velocity.y,
+                                     k_gore[k], npc->scale, NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            npc->local_ai[2] = 1.0f;
+        }
+        if (sim->world.net_mode == 1)
+            return TR_TICK_OK;
+        npc->local_ai[1] += 1.0f;
+        if ((double)npc->life < (double)npc->life_max * 0.4) npc->local_ai[1] += 1.0f;
+        if ((double)npc->life < (double)npc->life_max * 0.3) npc->local_ai[1] += 1.0f;
+        if ((double)npc->life < (double)npc->life_max * 0.2) npc->local_ai[1] += 1.0f;
+        if ((double)npc->life < (double)npc->life_max * 0.1) npc->local_ai[1] += 1.0f;
+        if (npc->local_ai[1] >= 350.0f) {
+            float vx = npc->position.x + (float)npc->width * 0.5f;
+            float vy = npc->position.y + (float)npc->height * 0.5f;
+            float dx = pl->position.x + (float)pl->width * 0.5f - vx
+                + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 22870u);
+            float lift = fabsf(dx * 0.2f);
+            float dy = pl->position.y + (float)pl->height * 0.5f - vy
+                + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 22872u);
+            float len;
+            if (dy > 0.0f)
+                lift = 0.0f;
+            dy -= lift;
+            len = (float)sqrt((double)(dx * dx + dy * dy));
+            len = 8.0f / len;
+            dx *= len;
+            dy *= len;
+            rc = tr_npc_new(sim, tr_f32_to_i32(npc_center_x(npc)),
+                            tr_f32_to_i32(npc_center_y(npc)), 265, 0, 0.0f, 0.0f, 0.0f,
+                            0.0f, 255, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                sim->npcs[slot].velocity.x = dx;
+                sim->npcs[slot].velocity.y = dy;
+                sim->npcs[slot].net_update = 1;
+            }
+            npc->local_ai[1] = 0.0f;
+        }
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_find_frame_style51(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

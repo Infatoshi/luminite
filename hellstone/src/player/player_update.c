@@ -15,6 +15,7 @@
  * named phases player.UpdateDead and player.KillMe.
  */
 
+#include "terraria/checkpoint.h"
 #include "terraria/player/player.h"
 
 #include "terraria/item/item.h"
@@ -24,6 +25,126 @@
 #include "terraria/world/pressure_plate.h"
 
 #include <string.h>
+
+
+/* Item.TurnToAir(fullReset: false). Item.cs:50735. */
+static void purge_turn_to_air(tr_tick_item_t *it)
+{
+    it->type = 0;
+    it->stack = 0;
+    it->prefix = 0;
+    it->net_id = 0;
+    it->dye = 0;
+    it->shoot = 0;
+    it->mount_type = -1;
+    it->active = 0;
+}
+
+static tr_ck_value_t *purge_unwrap(tr_ck_value_t *v)
+{
+    while (v && v->kind == TR_CK_KIND_NULLABLE)
+        v = v->u.inner;
+    return v && v->kind == TR_CK_KIND_OBJECT ? v : NULL;
+}
+
+/* The 40-slot loop over Chest.item, Player.cs:25360-25393. */
+static int purge_container(tr_tick_sim_t *sim, tr_ck_value_t *box)
+{
+    tr_ck_value_t *items = box ? tr_ck_obj_field_fast(box, "item") : NULL;
+    int32_t k;
+    int rc;
+
+    if (!items || items->kind != TR_CK_KIND_ARRAY || items->n < 40)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED PurgeDD2EnergyCrystals container Player.cs:25360");
+    for (k = 0; k < 40; k++) {
+        tr_ck_value_t *io = purge_unwrap(&items->u.seq.items[k]);
+        tr_tick_item_t it;
+
+        if (!io)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED PurgeDD2EnergyCrystals chest item Player.cs:25360");
+        rc = tr_tick_sim_load_item_object(sim, io, &it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (it.stack > 0 && it.type == 3822) {
+            purge_turn_to_air(&it);
+            rc = tr_tick_sim_store_item_object(sim, &it, io);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* Player.PurgeDD2EnergyCrystals. Player.cs:25343-25395: Etherian Mana
+ * (3822) in the trash, the mouse item, the inventory and the open bank or
+ * chest turns to air. Banks 1-3 and world chests are read from the
+ * checkpoint tree. */
+static int purge_dd2_energy_crystals(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
+{
+    tr_ck_value_t *trash = NULL;
+    int32_t k;
+    int rc;
+
+    if (sim->ck && sim->ck->players.objects && slot >= 0 && slot < sim->player_count) {
+        tr_ck_value_t *ty;
+
+        trash = purge_unwrap(tr_ck_obj_field_fast(&sim->ck->players.objects[slot], "trashItem"));
+        ty = trash ? tr_ck_obj_field_fast(trash, "type") : NULL;
+        if (!ty || ty->kind != TR_CK_KIND_I32)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED PurgeDD2EnergyCrystals trashItem Player.cs:25345");
+        if (ty->u.i32 == 3822) {
+            tr_tick_item_t t;
+
+            rc = tr_tick_sim_load_item_object(sim, trash, &t);
+            if (rc != TR_TICK_OK)
+                return rc;
+            purge_turn_to_air(&t);
+            rc = tr_tick_sim_store_item_object(sim, &t, trash);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (sim->world.my_player == p->who_am_i && sim->world.mouse_item.type == 3822)
+        purge_turn_to_air(&sim->world.mouse_item);
+    for (k = 0; k < 59; k++) {
+        if (p->inventory[k].stack > 0 && p->inventory[k].type == 3822)
+            purge_turn_to_air(&p->inventory[k]);
+    }
+    if (p->chest == -5) {
+        for (k = 0; k < 40; k++) {
+            if (p->bank4_item[k].stack > 0 && p->bank4_item[k].type == 3822)
+                purge_turn_to_air(&p->bank4_item[k]);
+        }
+    } else if (p->chest == -2 || p->chest == -3 || p->chest == -4 || p->chest > -1) {
+        tr_ck_value_t *box = NULL;
+
+        if (p->chest < 0) {
+            const char *name = p->chest == -2 ? "bank" : p->chest == -3 ? "bank2" : "bank3";
+
+            if (sim->ck && sim->ck->players.objects && slot >= 0 && slot < sim->player_count)
+                box = purge_unwrap(tr_ck_obj_field_fast(&sim->ck->players.objects[slot], name));
+        } else if (sim->ck) {
+            int32_t f;
+
+            for (f = 0; f < sim->ck->bin_section[3].field_count; f++) {
+                tr_ck_field_t *fl = &sim->ck->bin_section[3].fields[f];
+
+                if (fl->name && strcmp(fl->name, "Main.chest") == 0) {
+                    if (fl->value.kind == TR_CK_KIND_ARRAY && p->chest < fl->value.n)
+                        box = purge_unwrap(&fl->value.u.seq.items[p->chest]);
+                    break;
+                }
+            }
+        }
+        rc = purge_container(sim, box);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
 {
@@ -131,19 +252,16 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     p->run_slowdown = 0.2f;
     p->acc_run_speed = p->max_run_speed;
     /* Player.cs:20270. Cart mounts skip clearing onWrongGround. */
-    if (p->mount.active && tr_mount_is_cart(p->mount.type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mount.Cart onWrongGround Player.cs:20270");
-    }
-    p->on_wrong_ground = 0;
+    if (!p->mount.active || !tr_mount_is_cart(p->mount.type))
+        p->on_wrong_ground = 0;
 
     p->held_proj = -1;
     p->instant_movement_accumulated_this_frame.x = 0.0f;
     p->instant_movement_accumulated_this_frame.y = 0.0f;
-    if (p->portal_physics_time > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED PortalPhysicsEnabled Player.cs:20275");
-    }
+    /* PortalPhysicsEnabled: _portalPhysicsTime > 0 && !mount.Active.
+     * Player.cs 2825-2831, 20275-20276. */
+    if (p->portal_physics_time > 0 && !p->mount.active)
+        p->max_fall_speed = 35.0f;
 
     if (p->shimmer_wet || p->shimmering) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -347,11 +465,11 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
         return rc;
     p->who_am_i = i;
     if (p->who_am_i == sim->world.my_player) {
-        /* PurgeDD2EnergyCrystals / TryPortalJumping / doorHelper skipped
-         * when those systems are inactive. Player.cs:20489. */
-        if (sim->world.dd2_event_ongoing) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED PurgeDD2EnergyCrystals Player.cs:20490");
+        /* Player.cs:20489-20490. */
+        if (!sim->world.dd2_event_ongoing) {
+            rc = purge_dd2_energy_crystals(sim, p, i);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         /* doorHelper.Update Player.cs:20494, in-world ticks only (the
          * isolated step fixtures carry no door state). */

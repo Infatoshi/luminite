@@ -70,15 +70,7 @@ static int drink_particle_count(int32_t type)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static int dust_set_pos_vel_fade(tr_ck_value_t *slot, float px, float py,
@@ -252,7 +244,7 @@ static void limit_point(const tr_tick_player_t *p, float *px, float *py)
     *py = cy + dy * num3;
 }
 
-static int solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w;
     uint16_t t;
@@ -369,9 +361,9 @@ static void find_sentry_resting_spot(tr_tick_sim_t *sim, const tr_tick_player_t 
         break;
     }
     max_y = sim->world.max_tiles_y - 10;
-    while (i < max_y && !solid_tile2(sim, num, i)
-           && !solid_tile2(sim, num - 1, i)
-           && !solid_tile2(sim, num + 1, i))
+    while (i < max_y && !tr_player_solid_tile2(sim, num, i)
+           && !tr_player_solid_tile2(sim, num - 1, i)
+           && !tr_player_solid_tile2(sim, num + 1, i))
         i++;
     i++;
     i--;

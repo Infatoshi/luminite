@@ -24,6 +24,10 @@ int tr_tick_square_tile_frame_reset(tr_tick_sim_t *sim, int32_t i, int32_t j,
  * OOB center is a Framing no-op. */
 int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
+/* WorldGen.SquareWallFrame with an explicit resetFrame. WorldGen.cs:59392. */
+int tr_tick_square_wall_frame_reset(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                                    int reset_frame);
+
 /* WorldGen.RangeFrame. WorldGen.cs:59551. */
 int tr_tick_range_frame(tr_tick_sim_t *sim, int32_t start_x, int32_t start_y,
                         int32_t end_x, int32_t end_y);

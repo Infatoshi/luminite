@@ -272,28 +272,12 @@ static void set_immune_time_for_all_types(tr_tick_player_t *p, int32_t time)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
 {
-    int32_t i;
-
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i];
-    }
-    return NULL;
+    return tr_ck_section_field_fast(sec, name);
 }
 
 static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
@@ -1355,6 +1339,72 @@ static int beetle_on_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static void apply_item_source_stats(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                    int32_t slot, int32_t item_type)
+{
+    /* EntitySource_ItemUse_OnHurt: ApplyStatsFromSource item branch
+     * (Projectile.TML.cs 126-137). */
+    tr_tick_item_t it;
+
+    if (slot < 0 || slot >= TR_TICK_SIM_PROJECTILE_CAP)
+        return;
+    memset(&it, 0, sizeof(it));
+    it.type = item_type;
+    it.crit = tr_item_defaults_crit((uint32_t)item_type);
+    sim->projectiles[slot].crit += tr_player_weapon_crit(sim, p, &it);
+    sim->projectiles[slot].armor_penetration
+        += tr_item_defaults_armor_penetration((uint32_t)item_type);
+    if (tr_item_defaults_damage((uint32_t)item_type) >= 0)
+        sim->projectiles[slot].original_damage = tr_item_defaults_damage((uint32_t)item_type);
+}
+
+static int star_cloak_stars(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t w)
+{
+    /* Player.Hurt starCloakItem Player.cs:31826-31862. */
+    int32_t k;
+    int rc;
+
+    for (k = 0; k < 3; k++) {
+        float x = p->position.x + (float)tr_rng_next_range(&sim->main_rand, -400, 400, 31828u);
+        float y = p->position.y - (float)tr_rng_next_range(&sim->main_rand, 500, 800, 31829u);
+        float num16 = p->position.x + (float)(p->width / 2) - x;
+        float num17 = p->position.y + (float)(p->height / 2) - y;
+        float num18;
+        int32_t type = 726;
+        int32_t item = sim->player_star_cloak_item[w];
+        int32_t num19 = 75;
+        int32_t slot = -1;
+
+        num16 += (float)tr_rng_next_range(&sim->main_rand, -100, 101, 31833u);
+        num18 = (float)sqrt((double)(num16 * num16 + num17 * num17));
+        num18 = 23.0f / num18;
+        num16 *= num18;
+        num17 *= num18;
+        if (sim->player_star_cloak_override[w][0] > 0) {
+            item = sim->player_star_cloak_override[w][0];
+            type = 725;
+        }
+        if (sim->player_star_cloak_override[w][1] > 0) {
+            item = sim->player_star_cloak_override[w][1];
+            type = 724;
+        }
+        if (sim->player_star_cloak_override[w][2] > 0) {
+            item = sim->player_star_cloak_override[w][2];
+            type = 723;
+        }
+        if (sim->world.override_for_master_mode)
+            num19 *= 3;
+        else if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+            num19 *= 2;
+        rc = tr_projectile_new(sim, x, y, num16, num17, type, num19, 5.0f, p->who_am_i, 0.0f,
+                               p->position.y, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        apply_item_source_stats(sim, p, slot, item);
+    }
+    return TR_TICK_OK;
+}
+
 static int honey_comb_bees(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t item_type)
 {
     /* Player.Hurt honeyCombItem Player.cs:31865-31892: bees, then Honey. */
@@ -1399,20 +1449,7 @@ static int honey_comb_bees(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t item
                                sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        /* EntitySource_ItemUse_OnHurt: ApplyStatsFromSource item branch
-         * (Projectile.TML.cs 126-137). */
-        if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
-            tr_tick_item_t it;
-            memset(&it, 0, sizeof(it));
-            it.type = item_type;
-            it.crit = tr_item_defaults_crit((uint32_t)item_type);
-            sim->projectiles[slot].crit += tr_player_weapon_crit(sim, p, &it);
-            sim->projectiles[slot].armor_penetration
-                += tr_item_defaults_armor_penetration((uint32_t)item_type);
-            if (tr_item_defaults_damage((uint32_t)item_type) >= 0)
-                sim->projectiles[slot].original_damage
-                    = tr_item_defaults_damage((uint32_t)item_type);
-        }
+        apply_item_source_stats(sim, p, slot, item_type);
     }
     return add_buff(sim, p, 48, 300);
 }
@@ -1426,9 +1463,11 @@ int tr_player_hurt_on_hurt_accessories(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     if (p->who_am_i != sim->world.my_player)
         return TR_TICK_OK;
-    if (sim->player_star_cloak_item[w] > 0 && (cooldown_counter == -1 || cooldown_counter == 1))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt starCloakItem stars Player.cs:31826");
+    if (sim->player_star_cloak_item[w] > 0 && (cooldown_counter == -1 || cooldown_counter == 1)) {
+        int rc = star_cloak_stars(sim, p, w);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (sim->player_honey_comb_item[w] > 0)
         return honey_comb_bees(sim, p, sim->player_honey_comb_item[w]);
     return TR_TICK_OK;

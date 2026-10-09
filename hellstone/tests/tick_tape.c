@@ -18,6 +18,7 @@
 #include <openssl/crypto.h>
 
 #include "terraria/tick_driver.h"
+#include "terraria/npc/npc.h"
 #include "terraria/tick_profile.h"
 #include "terraria/world/ambient_wind.h"
 
@@ -74,6 +75,14 @@ typedef struct {
      * checks every K ticks; those extra stores build the retained pack early,
      * which can hide a lost touch, so K = 1 is the faithful check. */
     int32_t digest_check;
+    /* ck_poison = 1 (debug): before every tick after the first, overwrite
+     * the typed-backed checkpoint values with sentinels (tr_tick_sim_poison).
+     * Stores (digest ticks, the state log) rewrite them first, so correct
+     * code is unaffected; code that reads entity or world state from the
+     * checkpoint objects instead of the typed fields reads garbage and the
+     * replay diverges. Works with the state log on, which names the first
+     * diverging field. */
+    int ck_poison;
     /* draw_trace = 1: record Main.rand and WorldGen.genRand calls without
      * the state log, so a rand_draws failure lists the failing tick's calls
      * (main_draw, gen_draw lines) with their sites. */
@@ -368,6 +377,13 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "draw_trace must be 0 or 1", value);
         c->draw_trace = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "ck_poison") == 0) {
+        /* 1 = everything, else a TR_CK_POISON_* mask (tick_sim.h). */
+        c->ck_poison = atoi(value);
+        if (c->ck_poison == 1)
+            c->ck_poison = TR_CK_POISON_ALL;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "digest_check") == 0) {
@@ -898,7 +914,18 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
             }
         }
     }
-    {
+    if (strncmp(parts[2], "npc", 3) == 0) {
+        /* Oracle 0093: "npcN" in both mouse fields aims at Main.npc[N]. */
+        char *end = NULL;
+        long an = strtol(parts[2] + 3, &end, 10);
+        if (!end || *end != 0 || end == parts[2] + 3 || an < 0 || an >= 200
+            || strcmp(parts[2], parts[3]) != 0) {
+            fprintf(err, "tape line %d has a bad npc aim (npcN in both mouse fields, N 0..199)\n",
+                    line_no);
+            return -1;
+        }
+        line->aim_npc1 = (int32_t)an + 1;
+    } else {
         char *end = NULL;
         long mx = strtol(parts[2], &end, 10);
         if (!end || *end != 0) {
@@ -939,6 +966,63 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
             line->selected_item = (int32_t)sel;
     }
     return 0;
+}
+
+/* Oracle 0093 one-shot harness sets, "@T npc[N].life = V": before tape
+ * tick T (0-based, as action lines) Main.npc[N].life = V; the NPC must be
+ * active. LuminiteTickTape.ParseDirective. */
+enum { TAPE_DIRECTIVE_CAP = 256 };
+static int32_t g_dir_tick[TAPE_DIRECTIVE_CAP];
+static int32_t g_dir_slot[TAPE_DIRECTIVE_CAP];
+static int32_t g_dir_life[TAPE_DIRECTIVE_CAP];
+static int g_dir_n;
+
+static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_no)
+{
+    char buf[256];
+    size_t i;
+    size_t o = 0;
+    long tick;
+    long slot;
+    long life;
+    char *end = NULL;
+    char *q;
+
+    tick = strtol(text + 1, &end, 10);
+    if (!end || end == text + 1 || (*end != ' ' && *end != '\t') || tick < 0) {
+        fprintf(err, "tape line %d: directive must start with @TICK\n", line_no);
+        return -1;
+    }
+    for (i = 0; end[i] && o + 1 < sizeof(buf); i++) {
+        if (end[i] != ' ' && end[i] != '\t')
+            buf[o++] = end[i];
+    }
+    buf[o] = 0;
+    if (strncmp(buf, "npc[", 4) != 0)
+        goto bad;
+    slot = strtol(buf + 4, &q, 10);
+    if (q == buf + 4 || strncmp(q, "].life=", 7) != 0 || slot < 0 || slot >= 200)
+        goto bad;
+    life = strtol(q + 7, &end, 10);
+    if (end == q + 7 || *end != 0 || life < 0 || life > INT32_MAX)
+        goto bad;
+    if (tick >= ticks) {
+        fprintf(err, "tape tick %d is outside ticks=%d\n", (int)tick, (int)ticks);
+        return -1;
+    }
+    if (g_dir_n >= TAPE_DIRECTIVE_CAP) {
+        fprintf(err, "tape line %d: more than %d directives\n", line_no, TAPE_DIRECTIVE_CAP);
+        return -1;
+    }
+    g_dir_tick[g_dir_n] = (int32_t)tick;
+    g_dir_slot[g_dir_n] = (int32_t)slot;
+    g_dir_life[g_dir_n] = (int32_t)life;
+    g_dir_n++;
+    return 0;
+bad:
+    fprintf(err, "tape line %d: only \"@T npc[N].life = V\" directives exist (N 0..199, V >= 0)\n",
+            line_no);
+    return -1;
 }
 
 static int load_actions(const char *path, int32_t ticks, tr_tick_action_t *out,
@@ -985,6 +1069,15 @@ static int load_actions(const char *path, int32_t ticks, tr_tick_action_t *out,
                 p[--n] = 0;
             if (n == 0 || p[0] == '#')
                 continue;
+            if (p[0] == '@') {
+                if (parse_directive(p, ticks, err, line_no) != 0) {
+                    free(seen);
+                    free(by_tick);
+                    fclose(f);
+                    return -1;
+                }
+                continue;
+            }
             if (parse_action_line(p, &a, err, line_no) != 0) {
                 free(seen);
                 free(by_tick);
@@ -1032,6 +1125,155 @@ static int join2(char *dst, size_t cap, const char *a, const char *b)
     if (n < 0 || (size_t)n >= cap)
         return -1;
     return 0;
+}
+
+/* Oracle strip 0096 writes tape/aux.jsonl: per digest tick, a hash of each
+ * field the tick schema skips as presentation but that may be simulation
+ * state (Main.travelShop, sitting/sleeping managers, BestiaryTracker,
+ * LocalGolfState, Dust.customData). The port models none of them, so the
+ * check is: report every field whose oracle hash changed after tick 0, as
+ * "AUX <field> changed by tick N". Outside the root digest; never fails
+ * the run. Returns the number of changed fields. */
+/* Fields the port models, compared at digest ticks against aux.jsonl
+ * (fail on mismatch). The tick-0 hash must be the port's initial (empty)
+ * encoding; when it is not, the oracle started with state the scenario
+ * checkpoint does not carry and the field is not compared. */
+enum { AUX_CAP = 4096 };
+static int32_t g_aux_tick[AUX_CAP];
+static char g_aux_bestiary[AUX_CAP][17];
+static int32_t g_aux_n;
+static int g_aux_bestiary_on;
+
+static void aux_value(const char *line, const char *key, char out[17])
+{
+    char pat[64];
+    const char *p;
+    out[0] = 0;
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    p = strstr(line, pat);
+    if (!p)
+        return;
+    p += strlen(pat);
+    snprintf(out, 17, "%.16s", p);
+}
+
+static void aux_load(const char *tape_dir, const tr_tick_sim_t *sim)
+{
+    char path[TR_TICK_TAPE_PATH];
+    char *buf = NULL;
+    size_t n = 0;
+    char *line;
+    char *save = NULL;
+    char mine[17];
+
+    g_aux_n = 0;
+    g_aux_bestiary_on = 0;
+    if (join2(path, sizeof(path), tape_dir, "aux.jsonl") != 0 || read_all(path, &buf, &n) != 0)
+        return;
+    for (line = strtok_r(buf, "\n", &save); line && g_aux_n < AUX_CAP;
+         line = strtok_r(NULL, "\n", &save)) {
+        long tick = -1;
+        if (json_find_number_at(line, "tick", &tick) != 0)
+            continue;
+        g_aux_tick[g_aux_n] = (int32_t)tick;
+        aux_value(line, "BestiaryTracker", g_aux_bestiary[g_aux_n]);
+        g_aux_n++;
+    }
+    free(buf);
+    if (g_aux_n > 0 && g_aux_tick[0] == 0 && tr_bestiary_aux_hash(sim, mine) == 0) {
+        if (strcmp(mine, g_aux_bestiary[0]) == 0)
+            g_aux_bestiary_on = 1;
+        else
+            fprintf(stderr, "aux: BestiaryTracker starts at %s, not the empty %s; not compared\n",
+                    g_aux_bestiary[0], mine);
+    }
+}
+
+static int aux_check(const tr_tick_sim_t *sim, int32_t tick, FILE *err)
+{
+    int32_t i;
+    char mine[17];
+    if (!g_aux_bestiary_on)
+        return 0;
+    for (i = 0; i < g_aux_n; i++) {
+        if (g_aux_tick[i] != tick)
+            continue;
+        if (tr_bestiary_aux_hash(sim, mine) != 0) {
+            fprintf(err, "FAIL tick=%d aux BestiaryTracker encoding overflow\n", (int)tick);
+            return -1;
+        }
+        if (strcmp(mine, g_aux_bestiary[i]) != 0) {
+            fprintf(err, "FAIL tick=%d aux BestiaryTracker expected=%s actual=%s\n", (int)tick,
+                    g_aux_bestiary[i], mine);
+            return -1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+static int aux_report(const char *tape_dir)
+{
+    char path[TR_TICK_TAPE_PATH];
+    char *buf = NULL;
+    size_t n = 0;
+    char names[16][32];
+    char first[16][24];
+    int changed[16];
+    int nf = 0;
+    int nchanged = 0;
+    int line_no = 0;
+    char *line;
+    char *save = NULL;
+
+    if (join2(path, sizeof(path), tape_dir, "aux.jsonl") != 0 || read_all(path, &buf, &n) != 0)
+        return 0;
+    memset(changed, 0, sizeof(changed));
+    for (line = strtok_r(buf, "\n", &save); line; line = strtok_r(NULL, "\n", &save), line_no++) {
+        long tick = -1;
+        char *q = line;
+        int k = 0;
+        (void)json_find_number_at(line, "tick", &tick);
+        while ((q = strstr(q, "\":\"")) != NULL && k < 16) {
+            char *ks = q;
+            char *ve;
+            char key[32];
+            char val[24];
+            size_t kl;
+            size_t vl;
+            while (ks > line && ks[-1] != '"')
+                ks--;
+            kl = (size_t)(q - ks);
+            ve = strchr(q + 3, '"');
+            if (!ve)
+                break;
+            vl = (size_t)(ve - (q + 3));
+            if (kl >= sizeof(key) || vl >= sizeof(val)) {
+                q = ve;
+                continue;
+            }
+            memcpy(key, ks, kl);
+            key[kl] = 0;
+            memcpy(val, q + 3, vl);
+            val[vl] = 0;
+            if (line_no == 0) {
+                memcpy(names[nf], key, kl + 1);
+                memcpy(first[nf], val, vl + 1);
+                nf++;
+            } else if (k < nf && !changed[k] && strcmp(names[k], key) == 0
+                       && strcmp(first[k], val) != 0
+                       && !(g_aux_bestiary_on && strcmp(key, "BestiaryTracker") == 0)) {
+                changed[k] = 1;
+                nchanged++;
+                printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",
+                       key, tick);
+            }
+            k++;
+            q = ve;
+        }
+    }
+    free(buf);
+    return nchanged;
 }
 
 /* Content-addressed tile chunks for an oracle recapture. write_mutated
@@ -1512,7 +1754,9 @@ static int col_hash_submit(tr_tick_checkpoint_t *ck, int32_t tick, const char *w
     pid_t pid;
     col_hash_job *j = NULL;
 
-    if (!COL_HASH_FORK) {
+    /* No retained pack (prepare_digest fell back to hashing the section
+     * from the tree): the forked hasher would hash stale bytes. */
+    if (!COL_HASH_FORK || !ck->pack_retain_ready) {
         uint8_t col[TR_CK_DIGEST_LEN];
         char got[65];
         if (tr_tick_checkpoint_hash_collections(ck, col) != TR_CK_OK)
@@ -1635,7 +1879,11 @@ static void describe_action(const tr_tick_action_t *a, char *out, size_t cap)
         if (a->hotbar[i])
             o += (size_t)snprintf(out + o, cap - o, "%shotbar%d", o ? "+" : "", i + 1);
     }
-    snprintf(out + o, cap - o, " mouse %d,%d%s%s item %d", (int)a->mouse_x, (int)a->mouse_y,
+    if (a->aim_npc1)
+        o += (size_t)snprintf(out + o, cap - o, " mouse npc%d", (int)a->aim_npc1 - 1);
+    else
+        o += (size_t)snprintf(out + o, cap - o, " mouse %d,%d", (int)a->mouse_x, (int)a->mouse_y);
+    snprintf(out + o, cap - o, "%s%s item %d",
              a->mouse_left ? " L" : "", a->mouse_right ? " R" : "", (int)a->selected_item);
 }
 
@@ -1648,7 +1896,8 @@ static int same_action(const tr_tick_action_t *a, const tr_tick_action_t *b)
         && a->throw_key == b->throw_key && a->mount == b->mount
         && a->mouse_left == b->mouse_left
         && a->mouse_right == b->mouse_right && a->mouse_x == b->mouse_x
-        && a->mouse_y == b->mouse_y && a->selected_item == b->selected_item
+        && a->mouse_y == b->mouse_y && a->aim_npc1 == b->aim_npc1
+        && a->selected_item == b->selected_item
         && memcmp(a->hotbar, b->hotbar, sizeof(a->hotbar)) == 0;
 }
 
@@ -1788,6 +2037,8 @@ int main(int argc, char **argv)
         free(meta.recs);
         return TR_TICK_TAPE_FAIL;
     }
+    memset(&sim->bestiary, 0, sizeof(sim->bestiary));
+    aux_load(cfg.tape_dir, sim);
     /* CaptureCurrent rebuilds identity.json (oracle binary / tick source).
      * Use the tape's captured identity so the root matches that capture. */
     {
@@ -1829,7 +2080,7 @@ int main(int argc, char **argv)
         int32_t ai;
         int aimed = 0;
         for (ai = 0; ai < run_ticks; ai++) {
-            if (actions[ai].mouse_x != 0 || actions[ai].mouse_y != 0) {
+            if (actions[ai].mouse_x != 0 || actions[ai].mouse_y != 0 || actions[ai].aim_npc1) {
                 aimed = 1;
                 break;
             }
@@ -2072,12 +2323,24 @@ worker:
             ioctl(cyc_fd, PERF_EVENT_IOC_ENABLE, 0);
         }
     }
+    int32_t aim_x = INT32_MIN;
+    int32_t aim_y = 0;
+    tr_tick_action_t cur_action;
     for (t = 0; t < run_ticks; t++) {
         const tape_rec *rec = &meta.recs[t];
         uint64_t draws;
         uint64_t state;
         char state_hex[17];
         int32_t tick_number = t + 1;
+
+        if (cfg.ck_poison && t > 0) {
+            rc = tr_tick_sim_poison(sim, &ck, cfg.ck_poison);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d ck_poison rc=%d %s\n", (int)tick_number, rc,
+                        sim->err);
+                goto fail;
+            }
+        }
 
         draws_before = sim->main_rand.draw_count;
         if (rng_out || cfg.draw_trace) {
@@ -2109,8 +2372,48 @@ worker:
         }
         if (cfg.client_ded_world && sim->client.on)
             sim->world.ded_serv = 1;
+        {
+            /* Oracle 0093: directives, then the npc aim, before ApplyAction. */
+            int di;
+            for (di = 0; di < g_dir_n; di++) {
+                char dn[64];
+                if (g_dir_tick[di] != t)
+                    continue;
+                if (g_dir_slot[di] >= sim->npc_count || !sim->npcs[g_dir_slot[di]].active) {
+                    fprintf(stderr, "FAIL tick=%d @%d npc[%d] is not active\n", (int)tick_number,
+                            (int)t, (int)g_dir_slot[di]);
+                    goto fail;
+                }
+                sim->npcs[g_dir_slot[di]].life = g_dir_life[di];
+                if (slog) {
+                    snprintf(dn, sizeof(dn), "npc[%d].life = %d", (int)g_dir_slot[di],
+                             (int)g_dir_life[di]);
+                    tr_tick_statelog_text(slog, tick_number, "harness", dn);
+                }
+            }
+        }
+        if (t == 0)
+            aim_x = INT32_MIN;
+        cur_action = actions[t];
+        if (cur_action.aim_npc1) {
+            /* LuminiteTickTape.ApplyAction 0093: the NPC's Center as it stands
+             * before this tick, (int) truncation; an inactive NPC keeps the
+             * last aim, the first one the player's Center. */
+            int32_t an = cur_action.aim_npc1 - 1;
+            if (an < sim->npc_count && sim->npcs[an].active) {
+                const tr_tick_npc_t *tn = &sim->npcs[an];
+                aim_x = (int32_t)(tn->position.x + (float)(tn->width / 2));
+                aim_y = (int32_t)(tn->position.y + (float)(tn->height / 2));
+            } else if (aim_x == INT32_MIN) {
+                const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+                aim_x = (int32_t)(mp->position.x + (float)(mp->width / 2));
+                aim_y = (int32_t)(mp->position.y + (float)(mp->height / 2));
+            }
+            cur_action.mouse_x = aim_x;
+            cur_action.mouse_y = aim_y;
+        }
         tprof_begin(TPROF_APPLY);
-        rc = tr_tick_apply_action(sim, &actions[t]);
+        rc = tr_tick_apply_action(sim, &cur_action);
         tprof_end(TPROF_APPLY);
         if (rc != TR_TICK_OK) {
             fprintf(stderr, "FAIL tick=%d apply-action %s\n", (int)tick_number,
@@ -2325,7 +2628,12 @@ worker:
                         (int)tick_number, rc, sim->err);
                 goto fail;
             }
+            if (cfg.ck_poison && tr_tick_sim_poison_residue(sim, &ck) > 0)
+                fprintf(stderr, "ck_poison: the store at tick %d left sentinels\n",
+                        (int)tick_number);
             err[0] = 0;
+            if (aux_check(sim, tick_number, stderr) != 0)
+                goto fail;
             tprof_begin(TPROF_DIGEST);
             if (cfg.dump_dir[0] && cfg.dump_tick == tick_number) {
                 if (col_hash_drain_cmp(stderr) != 0)
@@ -2522,6 +2830,8 @@ worker:
     printf("PASS tape=%s ticks=%d wall_s=%.4f ticks_per_second=%.1f\n",
            cfg.tape_dir, (int)run_ticks, elapsed,
            elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0);
+    if (run_ticks == meta.ticks)
+        (void)aux_report(cfg.tape_dir);
     if (cfg.render_dir[0] && run_ticks == meta.ticks) {
         /* The oracle's final checkpoint, tiles only, over the window
          * around player 0 at the last tick. */

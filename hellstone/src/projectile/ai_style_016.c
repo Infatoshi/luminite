@@ -24,7 +24,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style16_types[] = { 28, 29, 30, 37, 102, 108 };
+static const int32_t k_style16_types[] = { 28, 29, 30, 37, 102, 108, 681 };
 
 int tr_projectile_style16_supported_type(int32_t type)
 {
@@ -172,6 +172,9 @@ int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t 
     } else if (proj->type == 30 || proj->type == 397 || proj->type == 517
                || proj->type == 588) {
         tr_projectile_resize(proj, 128, 128);
+        proj->knock_back = 8.0f;
+    } else if (proj->type == 681) {
+        tr_projectile_resize(proj, 80, 80);
         proj->knock_back = 8.0f;
     } else if (proj->type == 108 || proj->type == 102) {
         /* Projectile.cs 33513-33570. Types 108 and 102 match no resize arm. */
@@ -347,6 +350,9 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return rc;
     (void)flag;
 
+    if (proj->type == 681 && proj->local_ai[1] == 0.0f)
+        proj->local_ai[1] = 1.0f; /* Projectile.cs 33738. */
+
     if (proj->type == 102) {
         /* Projectile.cs 33751-33781 (critters lane). Sound is presentation. */
         if (proj->velocity.y > 10.0f)
@@ -386,6 +392,28 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = fuse_dust(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+        if (proj->type == 681) {
+            /* Projectile.cs 34017-34022: NewDustDirect on the returned slot. */
+            int32_t ds = 6000;
+            float ox, oy;
+            int sx = proj->velocity.x > 0.0f ? 1 : proj->velocity.x < 0.0f ? -1 : 0;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         1.0f + (float)tr_rng_next_max(&sim->main_rand, 5,
+                                                                       34019u) * 0.1f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            rot_by((float)(6 * sx), (float)(-(proj->height / 2) - 6), proj->rotation, &ox, &oy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                          proj->position.x + (float)(proj->width / 2) + ox * 1.1f,
+                                          proj->position.y + (float)(proj->height / 2) + oy * 1.1f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
 
     /* Projectile.cs 34025. */

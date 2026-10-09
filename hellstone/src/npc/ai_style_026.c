@@ -5,6 +5,9 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/rng_stream.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/tile_query.h"
 
@@ -29,6 +32,35 @@ static int fail_line(tr_tick_sim_t *sim, int32_t line)
 {
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented AI_026_Unicorns NPC.cs %d", line);
+}
+
+static int expert_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
+    if (sim->world.override_for_expert_mode)
+        return 1;
+    if (sim->world.get_good_world)
+        return 1;
+    return 0;
+}
+
+static int32_t attack_damage_for_projectiles(const tr_tick_sim_t *sim, float normal,
+                                             float expert)
+{
+    /* NPC.GetAttackDamage_ForProjectiles. NPC.cs 1188-1195. */
+    float amount = expert_mode(sim) ? 1.0f : 0.0f;
+
+    return tr_f32_to_i32(normal + (expert - normal) * amount);
+}
+
+static float npc_cx(const tr_tick_npc_t *npc)
+{
+    return npc->position.x + (float)(npc->width / 2);
+}
+
+static float npc_cy(const tr_tick_npc_t *npc)
+{
+    return npc->position.y + (float)(npc->height / 2);
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -234,6 +266,52 @@ int tr_npc_find_frame_style26(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         break;
     case 86:
         rc = find_frame_unicorn(npc, num);
+        break;
+    case 329:
+        /* Hellhound. NPC.cs 56458-56480. */
+        if (npc->velocity.y > 0.0f) {
+            npc->frame.y = num * 3;
+            npc->frame_counter = 0.0;
+        } else if (npc->velocity.y < 0.0f) {
+            npc->frame.y = num * 2;
+            npc->frame_counter = 0.0;
+        } else {
+            npc->sprite_direction = npc->direction;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 0.4f);
+            if (npc->frame_counter > 4.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                if (npc->frame.y > num * 9)
+                    npc->frame.y = num * 2;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 315:
+        /* Headless Horseman. NPC.cs 56525-56545. */
+        if (npc->velocity.y == 0.0f || npc->wet) {
+            if (npc->velocity.x < -1.0f)
+                npc->sprite_direction = -1;
+            else if (npc->velocity.x > 1.0f)
+                npc->sprite_direction = 1;
+            else
+                npc->sprite_direction = npc->direction;
+        }
+        if (npc->velocity.y != 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter >= 8.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y / num > 10)
+                    npc->frame.y = num;
+            }
+        }
+        rc = TR_TICK_OK;
         break;
     case 546:
         /* Tumbleweed has no VanillaFindFrame case; frame is untouched. */
@@ -489,8 +567,68 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (flag4)
             npc->velocity.y = 0.0f;
     }
-    if (type == 315)
-        return fail_line(sim, 46943);
+    if (type == 315) {
+        /* Headless Horseman. NPC.cs 46943-46971. Lighting is presentation. */
+        float cl = npc->local_ai[0];
+        int32_t num5, num6;
+
+        npc->local_ai[0] += 1.0f;
+        if (cl >= 480.0f) {
+            int32_t num4 = npc->target;
+
+            npc->local_ai[0] = 0.0f;
+            if (sim->world.net_mode != 1 && num4 != 255) {
+                /* Main.rand.NextVector2Circular(40, 40): NextVector2Unit() *
+                 * (40, 40) * NextFloat(). Utils.cs. */
+                float a = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 46950u);
+                float ux = (float)cos((double)a), uy = (float)sin((double)a);
+                float f = (float)tr_rng_next_double(&sim->main_rand, 46950u);
+                float px = npc_cx(npc) + ux * 40.0f * f, py = npc_cy(npc) + uy * 40.0f * f;
+                float vy = ((float)tr_rng_next_double(&sim->main_rand, 46950u) * 2.0f - 1.0f) * 3.0f;
+                int32_t dmg = attack_damage_for_projectiles(sim, 40.0f, 30.0f);
+                int32_t ps = 1000;
+
+                rc = tr_projectile_new(sim, px, py, npc->velocity.x, vy, 1001, dmg, 0.0f,
+                                       sim->world.my_player, (float)num4, 0.0f, 0.0f, &ps);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_projectile_from_npc(sim, npc, ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        num5 = npc->frame.h;
+        if (num5 < 1)
+            num5 = 1;
+        num6 = npc->frame.y / num5;
+        if (num6 >= 4 && num6 <= 7) {
+            float bx = npc->position.x + (float)(npc->width / 2) + -30.0f;
+            float by = npc->position.y + (float)npc->height + -8.0f;
+
+            if (tr_rng_next_max(&sim->main_rand, 3, 46963u) != 0) {
+                float fx = (float)tr_rng_next_double(&sim->main_rand, 46964u) * 60.0f;
+                float fy = (float)tr_rng_next_double(&sim->main_rand, 46964u) * 8.0f;
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, bx + fx, by + fy, 0, 0, 6, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                     1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", bx + fx, by + fy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", npc->velocity.x,
+                                              npc->velocity.y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.6f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.1f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
 
     /* NPC.cs 46973-46985. */
     if (npc->position.x == npc->old_position.x
@@ -567,10 +705,15 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 47091-47115. */
     if (npc->ai[3] < (float)num) {
-        if ((type == 329 || type == 315) && !sim->world.pumpkin_moon)
-            return fail_line(sim, 47092);
-        rc = tr_npc_target_closest(sim, npc, 1);
-        if (rc != TR_TICK_OK) return rc;
+        if ((type == 329 || type == 315) && !sim->world.pumpkin_moon) {
+            /* NPC.EncourageDespawn(10). NPC.cs 1439-1445. */
+            if (npc->time_left > 10)
+                npc->time_left = 10;
+            npc->despawn_encouraged = 1;
+        } else {
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK) return rc;
+        }
     } else {
         if (npc->velocity.x == 0.0f) {
             if (npc->velocity.y == 0.0f) {
@@ -601,9 +744,35 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (npc->velocity.x < 0.0f && npc->direction > 0)
                 npc->velocity.x *= 0.95f;
         } else if (type == 329) {
-            return fail_line(sim, 47127);
+            /* NPC.cs 47127-47139. */
+            if (npc->velocity.x > 0.0f && npc->direction < 0)
+                npc->velocity.x *= 0.9f;
+            if (npc->velocity.x < 0.0f && npc->direction > 0)
+                npc->velocity.x *= 0.9f;
+            if (npc->direction > 0 && npc->velocity.x < 3.0f)
+                npc->velocity.x += 0.1f;
+            if (npc->direction < 0 && npc->velocity.x > -3.0f)
+                npc->velocity.x -= 0.1f;
         } else if (type == 315) {
-            return fail_line(sim, 47140);
+            /* NPC.cs 47140-47161. */
+            if (npc->velocity.x > 0.0f && npc->direction < 0)
+                npc->velocity.x *= 0.95f;
+            if (npc->velocity.x < 0.0f && npc->direction > 0)
+                npc->velocity.x *= 0.95f;
+            if (npc->velocity.x < 0.0f - num11 || npc->velocity.x > num11) {
+                if (npc->velocity.y == 0.0f) {
+                    npc->velocity.x *= 0.8f;
+                    npc->velocity.y *= 0.8f;
+                }
+            } else if (npc->velocity.x < num11 && npc->direction == 1) {
+                npc->velocity.x += 0.07f;
+                if (npc->velocity.x > num11)
+                    npc->velocity.x = num11;
+            } else if (npc->velocity.x > 0.0f - num11 && npc->direction == -1) {
+                npc->velocity.x -= 0.07f;
+                if (npc->velocity.x < 0.0f - num11)
+                    npc->velocity.x = 0.0f - num11;
+            }
         } else if (type == 410) {
             return fail_line(sim, 47162);
         } else if (type == 423) {

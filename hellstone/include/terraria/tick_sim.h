@@ -86,6 +86,23 @@ typedef struct tr_tick_sim {
     char str_buf[TR_TICK_SIM_STR_BYTES];
     int32_t gen_rand_seed;
     int32_t last_seed;
+    /* Main.BestiaryTracker (schema-skipped as presentation; checked through
+     * the oracle's aux.jsonl hash, src/npc/bestiary.c). Credit ids are
+     * pointers into k_npc_credit_id; the sets keep insertion order (C#
+     * HashSet enumeration order without removals). */
+    struct {
+        int32_t kill_n;
+        const char *kill_id[768];
+        int32_t kill_count[768];
+        int32_t sight_n;
+        const char *sight_id[768];
+        int32_t chat_n;
+        const char *chat_id[768];
+        int32_t seen_net_n;
+        int32_t seen_net_id[768];
+        int32_t hitbox_n;
+        int32_t hitbox[TR_TICK_SIM_PLAYER_CAP][4];
+    } bestiary;
     /* Player.talkNPC is schema-skipped (compiler-generated backing field).
      * GetUninitializedObject restore leaves the int at 0. tick_accept may
      * override via talk_npc. */
@@ -95,15 +112,75 @@ typedef struct tr_tick_sim {
      * rebuilds it (ResetDamageClassData Player.TML.cs 208). 0 reads as the
      * DamageClassData default 1 (src/player/attack_speed.c). */
     float player_attack_speed[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Main.CurrentFrameFlags.HadAnActiveInteractibleProjectile (static,
+     * schema-skipped): cleared before the projectile loop (Main.cs 15374),
+     * set by Chester / money trough / void lens AI. */
+    int had_active_interactible_projectile;
+    /* Player.piggyBankProjTracker.ProjectileLocalIndex per player (struct,
+     * schema "empty object layout"). The checkpoint restore leaves the
+     * struct at default(TrackedProjectileReference), index 0, so a restored
+     * player tracks projectile slot 0 (IsTracking compares whoAmI only,
+     * TrackedProjectileReference.cs). Clear (index -1) runs in
+     * HandleBeingInChestRange, which a film-controlled player skips
+     * (Player.cs:20543), and in the dresser arm of TileInteractionsUse;
+     * Set only in Main.TryInteractingWithMoneyTrough (a right-click on the
+     * pet while drawing). Zero-initialised with the sim. */
+    int32_t piggy_tracker_index[TR_TICK_SIM_PLAYER_CAP];
+    /* Projectile.DamageType (TML class, schema-skipped) as the vanilla
+     * DamageClass type id, and OriginalCritChance / OriginalArmorPenetration
+     * (Projectile.TML.cs 93, 119-137). A restored projectile reads 0, the
+     * Default class the step harness assigns; SetDefaults and
+     * ApplyStatsFromSource fill them for projectiles spawned in the run. */
+    /* Mount._mountSpecificData DrillMountData (Mount.cs 19-49), schema-
+     * skipped: has = 0 is the null a restored mount reads. */
+    struct {
+        int has;
+        float diode_rotation_target;
+        float diode_rotation;
+        float outer_ring_rotation;
+        struct {
+            int16_t x;
+            int16_t y;
+            int32_t cooldown;
+            int32_t last_purpose;
+        } beams[8];
+        int32_t beam_cooldown;
+        tr_tick_vec2_t crosshair;
+    } mount_drill[TR_TICK_SIM_PLAYER_CAP];
+    int8_t proj_damage_class[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t proj_original_crit[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t proj_original_armor_pen[TR_TICK_SIM_PROJECTILE_CAP];
     /* Player.damageData[].critChance minus its SetDefaultStats value (Generic
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */
     float player_crit_bonus[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.damageData[].damage StatModifier (DamageClassData.cs), schema-
+     * skipped: set = 0 reads as StatModifier.Default; ResetEffects sets it
+     * (src/player/attack_speed.c). */
+    struct {
+        float additive;
+        float multiplicative;
+        float flat;
+        float base;
+        int set;
+    } player_damage[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.arrowDamage / bulletDamage / specialistDamage StatModifiers
+     * (Player.cs 1644-1646), reset in ResetEffects (Player.cs 15639). */
+    struct {
+        float additive;
+        float multiplicative;
+        float flat;
+        float base;
+        int set;
+    } player_ammo_damage[TR_TICK_SIM_PLAYER_CAP][3];
     /* Player.honeyCombItem / starCloakItem (unbound Item references): the
      * equipped item type, 0 for null. ResetEffects clears both
      * (Player.cs 15614, 15914). */
     int32_t player_honey_comb_item[TR_TICK_SIM_PLAYER_CAP];
     int32_t player_star_cloak_item[TR_TICK_SIM_PLAYER_CAP];
+    /* starCloakItem_{starVeil,beeCloak,manaCloak}OverrideItem types
+     * (Player.cs 15915-15917). */
+    int32_t player_star_cloak_override[TR_TICK_SIM_PLAYER_CAP][3];
     /* Player.equippedWings (unbound Item reference) as the item type, 0
      * for null; cleared in ResetEffects and UpdateDead (Player.cs 15902,
      * 14564). */
@@ -136,6 +213,8 @@ typedef struct tr_tick_sim {
      * steps emulate the DamageType NRE wipe at Projectile.cs 13552;
      * in-world tape RepairMinionRuntimeState so Update continues. */
     int in_world_tick;
+    /* Bumped by each tr_tick_sim_store (debug: tick_tape ck_poison). */
+    uint32_t store_epoch;
     /* 1 when PinTickIdentity nulls _projectilesToInteractWith so
      * Player.Update aborts at 21230. Skip ResetEffects writes that
      * only run after that site. */
@@ -205,6 +284,22 @@ void tr_tick_sim_init(tr_tick_sim_t *sim);
 
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
+/* Debug: overwrite every typed-backed checkpoint value of the world and the
+ * active players, NPCs, projectiles and items with sentinels (ints
+ * 0x5A..., floats NaN, bools 0xA5). Code that reads those values from the
+ * checkpoint objects instead of the typed fields then sees garbage; the
+ * next tr_tick_sim_store rewrites them all. */
+enum {
+    TR_CK_POISON_WORLD = 1,
+    TR_CK_POISON_PLAYERS = 2,       /* player fields other than item layouts */
+    TR_CK_POISON_PLAYER_ITEMS = 4,  /* inventory, armor, dye, misc ... */
+    TR_CK_POISON_NPCS = 8,
+    TR_CK_POISON_PROJECTILES = 16,
+    TR_CK_POISON_ITEMS = 32,
+    TR_CK_POISON_ALL = 63
+};
+int tr_tick_sim_poison(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint, int mask);
+int32_t tr_tick_sim_poison_residue(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 
 int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...);
 

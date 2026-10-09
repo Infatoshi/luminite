@@ -234,15 +234,7 @@ static int slope_right(uint8_t s)
 
 static tr_ck_value_t *obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static int store_touched_tiles(tr_tick_sim_t *sim, int32_t slot,
@@ -631,7 +623,7 @@ static int can_tile_hurt(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
         || tr_tile_sets_suffocate((int32_t)type)
         || tr_tile_sets_touch_damage_immediate((int32_t)type) > 0)
         return 1;
-    if (tr_tile_sets_touch_damage_hot((int32_t)type) && !p->fire_walk)
+    if (tr_tile_sets_touch_damage_hot((int32_t)type) && (!p || !p->fire_walk))
         return 1;
     return 0;
 }
@@ -719,6 +711,17 @@ static int hurt_tiles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
         }
     }
     return 0;
+}
+
+int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t width,
+                                   int32_t height)
+{
+    /* Collision.AnyHurtingTiles Collision.cs:2138 (player null). */
+    tr_player_hurt_tile_t ht;
+    tr_vec2_t pos;
+    pos.x = x;
+    pos.y = y;
+    return hurt_tiles(sim, NULL, pos, width, height, &ht);
 }
 
 static int get_hurt_tile(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -991,6 +994,7 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
     tr_vec2_t hit;
     int32_t type;
     int rc;
+    int fast_cart;
 
     /* Player.StickyMovement Player.cs:19049. */
     rc = require_slot(sim, slot, &p);
@@ -998,9 +1002,8 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
         return rc;
     if (p->shimmering)
         return TR_TICK_OK;
-    if (p->mount.type > 0 && tr_mount_is_cart(p->mount.type) && fabsf(p->velocity.x) > 5.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StickyMovement fast cart Player.cs:19055");
+    /* Player.cs:19054: a fast cart tears through cobwebs. */
+    fast_cart = p->mount.type > 0 && tr_mount_is_cart(p->mount.type) && fabsf(p->velocity.x) > 5.0f;
 
     pos.x = p->position.x;
     pos.y = p->position.y;
@@ -1011,7 +1014,7 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
     rc = sticky_tiles(sim, pos, vel, p->width, p->height, &hit);
     if (rc != TR_TICK_OK)
         return rc;
-    if (hit.x == -1.0f && hit.y == -1.0f)
+    if (hit.x == -1.0f || hit.y == -1.0f)
         return TR_TICK_OK;
 
     type = tile_type_at(sim, tr_f32_to_i32(hit.x), tr_f32_to_i32(hit.y));
@@ -1021,7 +1024,7 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
 
         p->sticky_break++;
         lim = tr_rng_next_range(&sim->main_rand, 20, 100, TR_PLAYER_STICKY_BREAK_SITE);
-        if (p->sticky_break > lim) {
+        if (p->sticky_break > lim || fast_cart) {
             int32_t tx;
             int32_t ty;
 
@@ -1035,6 +1038,8 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
         }
     }
 
+    if (fast_cart)
+        return TR_TICK_OK; /* Player.cs:19076 */
     p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
     if (type != TR_TILE_HONEY_BLOCK)
         p->jump = 0;

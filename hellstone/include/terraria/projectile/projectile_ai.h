@@ -367,6 +367,12 @@ int tr_projectile_ai_style_036_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 39 (chained chomper). Projectile.cs
+ * 20503-20706. This lane names Piranha Gun (190).
+ */
+int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 40 (Leaf).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=40
  * method=inline. Projectile.cs 20707-20745 and Kill 54054-54058.
@@ -877,7 +883,36 @@ int tr_projectile_ai_style_131_kill_visuals(tr_tick_sim_t *sim,
  * This lane names Ballista Rod (677), Ballista Cane (678), and Ballista
  * Staff (679). The bolt is type 680.
  */
+/* new Projectile() field initializers (ignoreErrors catch). projectile_update.c. */
+void tr_projectile_construct_new(tr_tick_projectile_t *p);
+/* aiStyle 132 Old One's Army defeat scene (672). ai_style_132.c. */
+int tr_projectile_style132_supported_type(int32_t type);
+int tr_projectile_ai_style_132(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 133 Dark Mage spell marks (673, 674). ai_style_133.c. */
+int tr_projectile_style133_supported_type(int32_t type);
+int tr_projectile_ai_style_133(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_146(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 135 (AI_135_OgreStomp). Projectile.cs
+ * 28638-28640 and body 49428-49526. Critters lane: type 922 (Queen Slime
+ * stomp) only.
+ */
+int tr_projectile_style135_supported_type(int32_t type);
+int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* aiStyle 194 Headless Horseman's pumpkin (1001). ai_style_194.c. */
+int tr_projectile_style194_supported_type(int32_t type);
+int tr_projectile_ai_style_194(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* aiStyle 56 Pumpking's flaming scythe (329). ai_style_056.c. */
+int tr_projectile_style56_supported_type(int32_t type);
+int tr_projectile_ai_style_056(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* aiStyle 136 Betsy's flame breath (687). ai_style_136.c. */
+int tr_projectile_style136_supported_type(int32_t type);
+int tr_projectile_ai_style_136(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 139 (ProjAIStyleID.DD2ExplosiveTrapExplosion).

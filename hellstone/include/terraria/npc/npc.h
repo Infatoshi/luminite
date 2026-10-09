@@ -711,10 +711,19 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 /* Item.NPCtoBanner / BannerToItem. Item.cs 1897 / 1850. */
 int32_t tr_item_npc_to_banner(int32_t npc_id);
 int32_t tr_item_banner_to_item(int32_t banner);
+/* StrikeNPCNoInteraction(9999, 0, 0): an InstantKill hit. */
+int tr_npc_strike_no_interaction_kill(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,
                       int hit_direction, int crit, float knockback,
                       int no_player_interaction);
 int tr_npc_projectile_try_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                               int32_t npc_slot, int *stop_loop);
+
+/* Main.BestiaryTracker (src/npc/bestiary.c). */
+int tr_bestiary_register_kill(tr_tick_sim_t *sim, const tr_tick_npc_t *npc);
+int tr_bestiary_register_chat(tr_tick_sim_t *sim, const tr_tick_npc_t *npc);
+int tr_bestiary_scan_world_for_finds(tr_tick_sim_t *sim);
+/* 16 hex chars of the oracle aux hash of the tracker's encoding. */
+int tr_bestiary_aux_hash(const tr_tick_sim_t *sim, char hex[17]);
 
 #endif

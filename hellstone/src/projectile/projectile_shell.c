@@ -338,6 +338,117 @@ static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Colliding type=%d Projectile.cs 12151",
                                 (int)proj->type);
+    } else if (proj->type == 919 || proj->type == 932) {
+        /* Ethereal lance. Projectile.cs 12276-12287 (critters lane). */
+        float num13 = 40.0f;
+        if (proj->type == 932)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Colliding type=932 Projectile.cs 12276");
+        lw = sim->world.projectile_lance_hitbox_bounds.w;
+        lh = sim->world.projectile_lance_hitbox_bounds.h;
+        if (lw <= 0)
+            lw = 300;
+        if (lh <= 0)
+            lh = 300;
+        lx = tr_f32_to_i32(proj->position.x) - lw / 2;
+        ly = tr_f32_to_i32(proj->position.y) - lh / 2;
+        sim->world.projectile_lance_hitbox_bounds.x = lx;
+        sim->world.projectile_lance_hitbox_bounds.y = ly;
+        dir.x = (float)cos((double)proj->rotation);
+        dir.y = (float)sin((double)proj->rotation);
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        *hit = rect_intersects(lx, ly, lw, lh, px, py, pw, ph)
+            && aabb_line_width((float)px, (float)py, (float)pw, (float)ph, cx - dir.x * num13,
+                               cy - dir.y * num13, cx + dir.x * num13, cy + dir.y * num13, 8.0f);
+        return TR_TICK_OK;
+    } else if (proj->type == 923) {
+        /* Sun dance ray. Projectile.cs 12289-12307 (critters lane). */
+        float num14 = proj->scale * 0.7f;
+        static const float k_len[3] = { 510.0f, 660.0f, 800.0f };
+        static const float k_wid[3] = { 100.0f, 60.0f, 10.0f };
+        int k;
+        dir.x = (float)cos((double)proj->rotation);
+        dir.y = (float)sin((double)proj->rotation);
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        for (k = 0; k < 3; k++) {
+            if (aabb_line_width((float)px, (float)py, (float)pw, (float)ph, cx, cy,
+                                cx + dir.x * proj->scale * k_len[k],
+                                cy + dir.y * proj->scale * k_len[k], num14 * k_wid[k])) {
+                *hit = 1;
+                return TR_TICK_OK;
+            }
+        }
+        *hit = 0;
+        return TR_TICK_OK;
+    } else if (proj->type == 687) {
+        /* Betsy's breath. Projectile.cs 12517-12533. */
+        float num22 = proj->ai[0] / 25.0f, num23 = (proj->ai[0] - 38.0f) / 40.0f;
+
+        if (num22 > 1.0f)
+            num22 = 1.0f;
+        if (num23 < 0.0f)
+            num23 = 0.0f;
+        dir.x = (float)cos((double)proj->rotation);
+        dir.y = (float)sin((double)proj->rotation);
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        *hit = aabb_line_width((float)px, (float)py, (float)pw, (float)ph,
+                               cx + dir.x * 400.0f * num23, cy + dir.y * 400.0f * num23,
+                               cx + dir.x * 400.0f * num22, cy + dir.y * 400.0f * num22,
+                               40.0f * proj->scale);
+        return TR_TICK_OK;
+    } else if (proj->type == 686) {
+        /* Betsy's fireball: only the trail. Projectile.cs 12535-12544. */
+        int32_t j;
+
+        for (j = 0; j < 20; j++) {
+            tr_tick_vec2_t v;
+
+            if (tr_projectile_old_pos_at(sim, proj, j, &v) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Colliding 686 oldPos[%d] Projectile.cs 12536", (int)j);
+            if (v.x == 0.0f && v.y == 0.0f)
+                break;
+            if (rect_intersects(tr_f32_to_i32(v.x), tr_f32_to_i32(v.y), hw, hh, px, py, pw, ph)) {
+                *hit = 1;
+                return TR_TICK_OK;
+            }
+        }
+        *hit = 0;
+        return TR_TICK_OK;
+    } else if (proj->type == 872) {
+        /* Everlasting rainbow trail. Projectile.cs 12313-12326 (critters lane). */
+        int32_t j;
+        for (j = 0; j < 80; j += 2) {
+            tr_tick_vec2_t v;
+            if (tr_projectile_old_pos_at(sim, proj, j, &v) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Colliding 872 oldPos[%d] Projectile.cs 12317", (int)j);
+            if (v.x == 0.0f && v.y == 0.0f)
+                continue;
+            if (rect_intersects(tr_f32_to_i32(v.x), tr_f32_to_i32(v.y), proj->width,
+                                proj->height, px, py, pw, ph)) {
+                *hit = 1;
+                return TR_TICK_OK;
+            }
+        }
+        *hit = 0;
+        return TR_TICK_OK;
+    } else if (proj->type == 871 || proj->type == 927 || proj->type == 974
+               || proj->type == 598 || proj->type == 614 || proj->type == 963
+               || proj->type == 758 || proj->type == 636 || proj->type == 607
+               || proj->type == 661 || proj->ai_style == 137
+               /* 877-879 (jousting lances) take their own branch below first,
+                * as in the C# (Projectile.cs 12250 before 12389). */
+               || (proj->ai_style == 19 && (proj->type < 877 || proj->type > 879))
+               || proj->type == 461 || proj->type == 697 || proj->type == 707
+               || (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type))) {
+        /* Special hitboxes not ported for hostile hits (critters lane). */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Colliding type=%d Projectile.cs 12151",
+                                (int)proj->type);
     } else if (proj->type == 877 || proj->type == 878 || proj->type == 879) {
         /* Projectile.cs 12250-12259. */
         pi = (float)3.14159265358979323846;
@@ -427,12 +538,43 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         return TR_TICK_OK;
     }
     if (proj->type == 467 || proj->type == 581 || proj->type == 687
-        || proj->type == 258 || proj->type == 276
-        || proj->type == 436 || proj->type == 435 || proj->type == 682
-        || proj->type == 437 || proj->type == 348 || proj->type == 349)
+        || proj->type == 436 || proj->type == 435
+        || proj->type == 437)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusPlayer type=%d Projectile.cs 9978",
                                 (int)proj->type);
+    if (proj->type == 348) {
+        /* Ice Queen's frost shard. Projectile.cs 10033-10046. */
+        int brc = tr_player_add_buff(sim, pl, 46,
+                                     tr_rng_next_max(&sim->main_rand, 2, 10034u) == 0 ? 600
+                                                                                      : 300,
+                                     1);
+
+        if (brc != TR_TICK_OK)
+            return brc;
+        if (tr_rng_next_max(&sim->main_rand, 3, 10039u) != 0) {
+            if (tr_rng_next_max(&sim->main_rand, 16, 10040u) == 0)
+                return tr_player_add_buff(sim, pl, 47, 60, 1);
+            if (tr_rng_next_max(&sim->main_rand, 12, 10042u) == 0)
+                return tr_player_add_buff(sim, pl, 47, 40, 1);
+            if (tr_rng_next_max(&sim->main_rand, 8, 10044u) == 0)
+                return tr_player_add_buff(sim, pl, 47, 20, 1);
+        }
+        return TR_TICK_OK;
+    }
+    if (proj->type == 349) {
+        /* Ice Queen's frost wave. Projectile.cs 10049-10054. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 10050u) == 0)
+            return tr_player_add_buff(sim, pl, 46, 600, 1);
+        if (tr_rng_next_max(&sim->main_rand, 2, 10052u) == 0)
+            return tr_player_add_buff(sim, pl, 46, 300, 1);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 687) /* Betsy's breath. Projectile.cs 10005-10006. */
+        return tr_player_add_buff(sim, pl, 24,
+                                  60 * tr_rng_next_range(&sim->main_rand, 7, 11, 10006u), 1);
+    if (proj->type == 682) /* Lightning bug zap. Projectile.cs 10027-10028. */
+        return tr_player_add_buff(sim, pl, 196, 300, 1);
     if (proj->type >= 399 && proj->type <= 402 && !proj->hostile)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusPlayer 399-402 Projectile.cs 10056");
@@ -460,6 +602,23 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         roll = tr_rng_next_max(&sim->main_rand, 3, TR_PROJ_STATUS_PLAYER_SITE);
         if (roll == 0)
             return tr_player_add_buff(sim, pl, 24, 420, 1);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 258) {
+        /* Golem fireball. Projectile.cs 10008-10009 (critters lane). */
+        if (tr_rng_next_max(&sim->main_rand, 2, 10008u) == 0)
+            return tr_player_add_buff(sim, pl,
+                                      24, 60 * tr_rng_next_range(&sim->main_rand, 5, 8, 10009u), 1);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 276) {
+        /* Poison seed. Projectile.cs 10014-10019 (critters lane). */
+        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+            return tr_player_add_buff(sim, pl, 20,
+                                      tr_rng_next_range(&sim->main_rand, 120, 540, 10016u), 1);
+        if (tr_rng_next_max(&sim->main_rand, 2, 10017u) == 0)
+            return tr_player_add_buff(sim, pl, 20,
+                                      tr_rng_next_range(&sim->main_rand, 180, 420, 10018u), 1);
         return TR_TICK_OK;
     }
     if (proj->type == 288) /* Ichor. Projectile.cs 10093-10095 (critters lane). */
@@ -522,8 +681,10 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
             return tr_player_add_buff(sim, pl, 20, 300, 1);
         return TR_TICK_OK;
     }
+    if (proj->type == 98) /* PoisonDartTrap. Projectile.cs 10103-10104. */
+        return tr_player_add_buff(sim, pl, 20, 600, 1);
     if (proj->type == 285 || proj->type == 288 || proj->type == 253
-        || proj->type == 291 || proj->type == 292 || proj->type == 98
+        || proj->type == 291 || proj->type == 292
         || proj->type == 184 || proj->type == 980 || proj->type == 290)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusPlayer type=%d Projectile.cs 9978",
@@ -723,8 +884,7 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
     if (proj->type == 436)
         proj->penetrate--;
     if (proj->type == 681)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage type 681 timeLeft Projectile.cs 11869");
+        proj->time_left = 0; /* Projectile.cs 11869. */
     if (proj->type == 437)
         proj->penetrate--;
     return TR_TICK_OK;

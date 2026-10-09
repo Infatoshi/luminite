@@ -47,6 +47,12 @@ int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul);
 /* Main.dust[slot] in the checkpoint (6000 is the shared dummy). */
 struct tr_ck_value *tr_npc_dust_obj(tr_tick_sim_t *sim, int32_t slot);
 
+int tr_npc_gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                         int32_t type, float scale, int32_t *out_slot);
+int tr_npc_gore_get_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name, float *x,
+                         float *y);
+int tr_npc_gore_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name, float x,
+                         float y);
 int tr_npc_gore_new_smoke(tr_tick_sim_t *sim, float x, float y, int32_t type,
                           float dpx, float dpy, float scale, float avx, float avy,
                           float mul);
@@ -56,6 +62,13 @@ int tr_npc_gore_new_muladd(tr_tick_sim_t *sim, float x, float y, int32_t type,
 int tr_npc_gore_new_flask(tr_tick_sim_t *sim, float x, float y, int32_t type,
                           float dvx, float dvy);
 float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot);
+/* Main.dust[slot].type (6000 is the shared dummy slot). */
+int32_t tr_npc_dust_get_type(tr_tick_sim_t *sim, int32_t slot);
+/* Dust.CloneDust(int). Dust.cs 278-302. Returns the clone slot in *out
+ * (the source itself when it is the 6000 dummy). */
+int tr_npc_dust_clone(tr_tick_sim_t *sim, int32_t src, int32_t *out);
+/* NPC.AI_121_QueenSlime_GetDustColor (two NextFloat draws). */
+void tr_npc_queen_slime_dust_color(tr_tick_sim_t *sim, uint8_t *r, uint8_t *g, uint8_t *b);
 /* Main.dust[slot].noGravity (6000 is the shared dummy slot). */
 int tr_npc_dust_get_no_gravity(tr_tick_sim_t *sim, int32_t slot);
 int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
@@ -77,6 +90,8 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot);
 /* Gore.NewGorePerfect (Gore.cs 1063-1069). */
 int tr_npc_gore_new_perfect(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                             int32_t type, float scale);
+int tr_npc_gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                                 int32_t type, float scale, int32_t *out_slot);
 int tr_npc_gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_slot);
 

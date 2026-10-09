@@ -86,3 +86,16 @@ __attribute__((weak)) int tr_player_altar_tile_use(tr_tick_sim_t *sim,
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented altar tile use without item_check_boss.c");
 }
+
+__attribute__((weak)) int tr_player_dd2_stand_tile_use(tr_tick_sim_t *sim,
+                                                       tr_tick_player_t *p,
+                                                       int32_t my_x, int32_t my_y,
+                                                       int *flag2)
+{
+    (void)p;
+    (void)my_x;
+    (void)my_y;
+    (void)flag2;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented DD2 stand tile use without ai_style_105.c");
+}

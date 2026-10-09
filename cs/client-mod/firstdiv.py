@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""firstdiv.py A B [--ignore RE] [--track RE] [--top N] [--until T]
+Field-level first divergence between two LSL1 state logs (A = oracle).
+For every flattened field that ever differs: first tick, ticks differing,
+and the A/B values at the first tick. --track RE prints the matching
+fields of both logs at every tick where they differ (e.g. player position).
+Keys are compared every tick both logs have re-encoded or carry them."""
+import argparse, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import statelog as sl
+
+ap = argparse.ArgumentParser()
+ap.add_argument("a"); ap.add_argument("b")
+ap.add_argument("--ignore"); ap.add_argument("--track")
+ap.add_argument("--top", type=int, default=80); ap.add_argument("--until", type=int, default=10**9)
+x = ap.parse_args()
+ign = re.compile(x.ignore) if x.ignore else None
+trk = re.compile(x.track) if x.track else None
+ra, rb = sl.Reader(x.a), sl.Reader(x.b)
+sa, sb, ca, cb = {}, {}, {}, {}
+first, count, val = {}, {}, {}
+chunk_first = {}
+memo = {}
+def flat(raw, key):
+    out = {}
+    if raw is None: return out
+    try:
+        sl.flatten(sl.decode(raw), key, out)
+    except Exception as e:
+        out[key] = f"<undecodable {e}>"
+    return out
+for ta, tb in zip(ra.ticks(), rb.ticks()):
+    t = ta["tick"]
+    if t > x.until: break
+    touched = set()
+    for st, tk in ((sa, ta), (sb, tb)):
+        for key, flags, n, body in tk["entries"]:
+            st[key] = sl.apply(st.get(key), flags, n, body); touched.add(key)
+    tch = set()
+    for cs, tk in ((ca, ta), (cb, tb)):
+        for c, flags, n, body in tk["chunks"]:
+            cs[c] = sl.apply(cs.get(c), flags, n, body); tch.add(c)
+    for c in tch:
+        if ca.get(c) != cb.get(c) and c not in chunk_first: chunk_first[c] = t
+    for k in touched:
+        if ign and ign.search(k): continue
+        ra_, rb_ = sa.get(k), sb.get(k)
+        if ra_ == rb_: continue
+        m = memo.get(k)
+        if m is not None and m[0] is ra_ and m[1] is rb_ and not trk:
+            # Same raw pair as the last comparison: same differing fields.
+            for f in m[2]:
+                count[f] = count.get(f, 0) + 1
+            continue
+        fa, fb = flat(ra_, k), flat(rb_, k)
+        diff_fields = []
+        memo[k] = (ra_, rb_, diff_fields)
+        for f in set(fa) | set(fb):
+            va, vb = fa.get(f, "(absent)"), fb.get(f, "(absent)")
+            if va == vb: continue
+            if ign and ign.search(f): continue
+            diff_fields.append(f)
+            count[f] = count.get(f, 0) + 1
+            if f not in first:
+                first[f] = t; val[f] = (va, vb)
+            if trk and trk.search(f):
+                print(f"track t{t} {f}: {sl.fmt(va) if va!='(absent)' else va} -> {sl.fmt(vb) if vb!='(absent)' else vb}")
+groups = {}
+for f in first:
+    g = re.sub(r"\[\d+\]", "[*]", f)
+    groups.setdefault(g, []).append(f)
+print(f"\n{len(first)} fields differ in {len(groups)} groups ([n] -> [*]); first {x.top} groups by first tick:")
+s = lambda v: v if isinstance(v, str) and v.startswith("(") else sl.fmt(v)
+order = sorted(groups, key=lambda g: (min(first[f] for f in groups[g]), g))
+for g in order[:x.top]:
+    fs = groups[g]; f = min(fs, key=lambda f: (first[f], f)); va, vb = val[f]
+    print(f"  t{first[f]:<5d} ticks={max(count[q] for q in fs):<5d} fields={len(fs):<5d} {g}  e.g. {f}: {s(va)[:50]} -> {s(vb)[:50]}")
+if chunk_first:
+    print("tile chunks first differing:", ", ".join(f"{c}@t{t}" for c, t in sorted(chunk_first.items(), key=lambda kv: kv[1])[:20]), f"({len(chunk_first)} chunks)")

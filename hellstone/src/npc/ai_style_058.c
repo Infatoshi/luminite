@@ -8,6 +8,8 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
@@ -110,8 +112,34 @@ static int fire_pumpkin(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "unimplemented SolidTile type NPC.cs 23754");
     if (solid)
         return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Projectile.NewProjectile pumpkin NPC.cs 23767");
+    {
+        /* NPC.cs 23755-23767. */
+        const tr_tick_player_t *pl = (npc->target >= 0 && npc->target < TR_TICK_SIM_PLAYER_CAP)
+            ? &sim->players[npc->target] : NULL;
+        float num912, num913, num914;
+        int32_t ptype, ps = 1000;
+        int rc;
+
+        if (!pl)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_058 target NPC.cs 23755");
+        num912 = pl->position.x + (float)pl->width * 0.5f - vector117_x;
+        num913 = pl->position.y - vector117_y;
+        num912 += (float)tr_rng_next_range(&sim->main_rand, -50, 51, 23757u);
+        num913 += (float)tr_rng_next_range(&sim->main_rand, 50, 201, 23758u);
+        num913 *= 0.2f;
+        num914 = (float)sqrt((double)(num912 * num912 + num913 * num913));
+        num914 = 5.0f / num914;
+        num912 *= num914;
+        num913 *= num914;
+        num912 *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23764u) * 0.01f;
+        num913 *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23765u) * 0.01f;
+        ptype = tr_rng_next_range(&sim->main_rand, 326, 329, 23766u);
+        rc = tr_projectile_new(sim, vector117_x, vector117_y, num912, num913, ptype, 40, 0.0f,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_projectile_from_npc(sim, npc, ps);
+        return rc;
+    }
 }
 
 int tr_npc_ai_style_058(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -169,8 +197,30 @@ int tr_npc_ai_style_058(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     if (npc->ai[0] == 0.0f && sim->world.net_mode != 1) {
         /* NPC.NewNPC two type-328 scythes. NPC.cs 23771-23785. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NewNPC type 328 scythe NPC.cs 23774");
+        int32_t k, sx = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2));
+        int32_t sy = tr_f32_to_i32(npc->position.y) + npc->height / 2;
+
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->ai[0] = 1.0f;
+        for (k = 0; k < 2; k++) {
+            int32_t slot = 200;
+
+            rc = tr_npc_new(sim, sx, sy, 328, npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < 200 && slot < sim->npc_count) {
+                tr_tick_npc_t *h = &sim->npcs[slot];
+
+                h->ai[0] = k == 0 ? -1.0f : 1.0f;
+                h->ai[1] = (float)npc->who_am_i;
+                if (k == 1)
+                    h->ai[3] = 150.0f;
+                h->target = npc->target;
+                h->net_update = 1;
+            }
+        }
     }
 
     ti = npc->target;
@@ -257,8 +307,15 @@ int tr_npc_ai_style_058(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->velocity.x = (npc->velocity.x * 49.0f + num921 * num923) / 50.0f;
         npc->velocity.y = (npc->velocity.y * 49.0f + num922 * num923) / 50.0f;
     } else if (npc->ai[1] == 2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_058 despawn ai[1]==2 NPC.cs 23847");
+        /* NPC.cs 23847-23855. */
+        npc->ai[1] = 3.0f;
+        npc->velocity.y += 0.1f;
+        if (npc->velocity.y < 0.0f)
+            npc->velocity.y *= 0.95f;
+        npc->velocity.x *= 0.95f;
+        if (npc->time_left > 500)
+            npc->time_left = 500;
+        npc->despawn_encouraged = 1;
     }
 
     /* NPC.cs 23857. */

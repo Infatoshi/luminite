@@ -514,6 +514,7 @@ tr_vec2_t tr_collision_advanced_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_
     return result;
 }
 
+/* Collision.SolidCollision(Position, Width, Height). Collision.cs 1840-1869. */
 int tr_collision_solid_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                                  int32_t width, int32_t height)
 {
@@ -1032,6 +1033,7 @@ int tr_collision_is_clear_spot_test(tr_collision_ctx_t *ctx, tr_vec2_t pos,
     return 1;
 }
 
+/* Collision.AnyCollision. Collision.cs 2020-2098. */
 tr_vec2_t tr_collision_any_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                                      tr_vec2_t vel, int32_t width, int32_t height,
                                      int even_actuated)
@@ -1118,6 +1120,8 @@ tr_vec2_t tr_collision_any_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
     return result;
 }
 
+/* Collision.SwitchTiles (the entity-less overload at Collision.cs 2236-2237
+ * forwards here). */
 int tr_collision_switch_tiles(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                               int32_t width, int32_t height, tr_vec2_t old_pos,
                               int32_t obj_type)

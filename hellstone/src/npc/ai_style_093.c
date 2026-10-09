@@ -132,14 +132,7 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 
@@ -321,9 +314,16 @@ int tr_npc_ai_style_093(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     rc = check_cannons(sim, npc, &all_dead);
     if (rc != TR_TICK_OK)
         return rc;
-    if (all_dead)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StrikeNPCNoInteraction AI_093 NPC.cs 30168");
+    if (all_dead) {
+        /* StrikeNPCNoInteraction(9999, 0f, 0): InstantKill. NPC.cs 30168,
+         * 65569-65587. */
+        tr_npc_hit_info_t hit;
+        int32_t dealt = 0;
+
+        memset(&hit, 0, sizeof(hit));
+        hit.instant_kill = 1;
+        return tr_npc_strike_npc_hit(sim, npc->who_am_i, &hit, 0, 1, &dealt);
+    }
 
     /* NPC.cs 30173-30180. */
     if (sim->world.net_mode != 1

@@ -55,12 +55,37 @@ static const char *const k_src =
 static const char *const k_sch =
     "f08cece4b32061b53fad735bbcd16b6f2809768fc5706a76ab483cdce6faf420";
 
-static const char *const k_tmp_dir = "/tmp/luminite-worldgen-accept";
-static const char *const k_tmp_conf = "/tmp/luminite-worldgen-accept/accept-test.conf";
-static const char *const k_fx_dir = "/tmp/luminite-worldgen-accept/fx";
-static const char *const k_fx_sections = "/tmp/luminite-worldgen-accept/fx/sections";
-static const char *const k_fx_man = "/tmp/luminite-worldgen-accept/fx/manifest.json";
-static const char *const k_fx_id = "/tmp/luminite-worldgen-accept/fx/sections/identity.json";
+/* Scratch files under a private mkdtemp per run (set in main), so
+ * concurrent make test runs in other worktrees do not race. */
+static char k_tmp_dir[64];
+static char k_tmp_conf[128];
+static char k_fx_dir[128];
+static char k_fx_sections[128];
+static char k_fx_man[160];
+static char k_fx_id[160];
+
+static int scratch_init(void)
+{
+    snprintf(k_tmp_dir, sizeof(k_tmp_dir), "/tmp/luminite-worldgen-accept-XXXXXX");
+    if (!mkdtemp(k_tmp_dir)) {
+        fprintf(stderr, "FAIL mkdtemp %s\n", k_tmp_dir);
+        return -1;
+    }
+    snprintf(k_tmp_conf, sizeof(k_tmp_conf), "%s/accept-test.conf", k_tmp_dir);
+    snprintf(k_fx_dir, sizeof(k_fx_dir), "%s/fx", k_tmp_dir);
+    snprintf(k_fx_sections, sizeof(k_fx_sections), "%s/fx/sections", k_tmp_dir);
+    snprintf(k_fx_man, sizeof(k_fx_man), "%s/fx/manifest.json", k_tmp_dir);
+    snprintf(k_fx_id, sizeof(k_fx_id), "%s/fx/sections/identity.json", k_tmp_dir);
+    return 0;
+}
+
+static void scratch_remove(void)
+{
+    char cmd[96];
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", k_tmp_dir);
+    if (system(cmd) != 0)
+        fprintf(stderr, "warning: could not remove %s\n", k_tmp_dir);
+}
 
 static const uint64_t k_p003_gen_calls = 96015;
 static const uint64_t k_p003_gen_digest = 0x6696febd4ccafba0ULL;
@@ -1775,6 +1800,9 @@ static int test_missing_sidecar_file(void)
 
 int main(void)
 {
+    if (scratch_init() != 0)
+        return 1;
+    atexit(scratch_remove);
     if (test_unknown_key() != 0)
         return 1;
     if (test_validation_options() != 0)

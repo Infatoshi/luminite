@@ -38,6 +38,11 @@ typedef struct {
     float decay_air, decay_solid;
     tr_light_vec3_t decay_water, decay_honey;
     tr_fast_random_t random;
+    /* Blur deferred until the map is read (tr_light_get_color, light log B):
+     * blur_random is the map's random state the blur would have used; random
+     * has already taken the blur's NextSeed. A scan or clear drops it. */
+    int32_t blur_pending;
+    tr_fast_random_t blur_random;
 } tr_light_map_t;
 
 typedef struct {

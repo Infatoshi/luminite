@@ -16,6 +16,7 @@
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
@@ -91,14 +92,7 @@ static const tr_tick_item_t *held_item(const tr_tick_player_t *p)
 
 static tr_ck_value_t *ck_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_value_t *ck_player(tr_tick_sim_t *sim, int32_t slot)
@@ -267,12 +261,32 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (!can_use)
         return TR_TICK_OK;
     shoot = item->shoot;
-    if (shoot == 73 || shoot == 165 || shoot == 372 || shoot == 652 || shoot == 256
-        || item->type == 3572)
-        return fail_line(sim, "QuickGrapple multi-hook item Player.cs:4415");
-    for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
-        const tr_tick_projectile_t *q = &sim->projectiles[i];
-        if (q->active && q->owner == sim->world.my_player && q->type == shoot && q->ai[0] != 2.0f)
+    if (item->type == 3572)
+        return fail_line(sim, "QuickGrapple Lunar Hook Player.cs:4448");
+    {
+        /* Player.cs 4401-4458: per-hook projectile limits. */
+        int32_t lim = -1;
+        int32_t cnt = 0;
+        if (shoot == 73)
+            lim = 1;
+        else if (shoot == 165)
+            lim = 8;
+        else if (shoot == 372)
+            lim = 2;
+        else if (shoot == 652)
+            lim = 1;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (!q->active || q->owner != sim->world.my_player)
+                continue;
+            if (lim >= 0) {
+                if (q->type == shoot || (shoot == 73 && q->type == 74))
+                    cnt++;
+            } else if (q->type == shoot && q->ai[0] != 2.0f) {
+                return TR_TICK_OK;
+            }
+        }
+        if (lim >= 0 && cnt > lim)
             return TR_TICK_OK;
     }
     rc = update_blacklist_for_grappling(sim, p);
@@ -291,6 +305,35 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
+        }
+    }
+    if (shoot == 256 || shoot == 652) {
+        /* Player.cs 4505-4540: keep at most one older Skeletron Hand / Static hook. */
+        int32_t n9 = 0;
+        int32_t n10 = -1;
+        int32_t n11 = 100000;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == p->who_am_i && q->type == shoot) {
+                n9++;
+                if (q->time_left < n11) {
+                    n10 = i;
+                    n11 = q->time_left;
+                }
+            }
+        }
+        if (n9 > 1 && n10 >= 0) {
+            rc = tr_projectile_kill(sim, &sim->projectiles[n10]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (shoot == 73) {
+        /* Player.cs 4542-4546: the second Dual Hook shot is 74. */
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == p->who_am_i && q->type == 73)
+                shoot = 74;
         }
     }
     cx = p->position.x + (float)p->width * 0.5f;
@@ -852,6 +895,37 @@ static int spawn_fast_run_particles(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return rc;
 }
 
+static int cart_run_sparks(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* HorizontalMovement cart wheel sparks Player.cs 16762-16784; sound
+     * skipped. */
+    float r = p->full_rotation;
+    float ax = fabsf(p->velocity.x);
+    int rc = TR_TICK_OK;
+    if ((double)ax > (double)p->max_run_speed * 0.66) {
+        if (tr_rng_next_max(&sim->main_rand, 2, 16765u) == 0)
+            rc = tr_minecart_wheel_sparks(sim, p, r, p->position.x + p->velocity.x * 0.66f,
+                                          p->position.y + p->velocity.y * 0.66f, p->width, p->height, 1);
+        if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 2, 16768u) == 0)
+            rc = tr_minecart_wheel_sparks(sim, p, r, p->position.x + p->velocity.x * 0.33f,
+                                          p->position.y + p->velocity.y * 0.33f, p->width, p->height, 1);
+        if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 2, 16771u) == 0)
+            rc = tr_minecart_wheel_sparks(sim, p, r, p->position.x, p->position.y, p->width,
+                                          p->height, 1);
+    } else if ((double)ax > (double)p->max_run_speed * 0.33) {
+        if (tr_rng_next_max(&sim->main_rand, 3, 16775u) != 0)
+            rc = tr_minecart_wheel_sparks(sim, p, r, p->position.x + p->velocity.x * 0.5f,
+                                          p->position.y + p->velocity.y * 0.5f, p->width, p->height, 1);
+        if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 3, 16778u) != 0)
+            rc = tr_minecart_wheel_sparks(sim, p, r, p->position.x, p->position.y, p->width,
+                                          p->height, 1);
+    } else {
+        rc = tr_minecart_wheel_sparks(sim, p, r, p->position.x, p->position.y, p->width,
+                                      p->height, 1);
+    }
+    return rc;
+}
+
 static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.HorizontalMovement Player.cs:16687. Mounts fail closed by the
@@ -862,18 +936,31 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
     float num2 = 0.0f;
     int flag3 = 0;
     int turn_ok;
+    int cart;
 
     if (p->chilled)
         p->acc_run_speed = p->max_run_speed;
     if (p->mount.active) {
         int32_t mt = p->mount.type;
-        if (mt == 43 || mt == 9 || tr_mount_is_cart(mt) || mt == 10 || mt == 47
-            || (mt >= 40 && mt <= 42) || mt == 44 || mt == 45 || mt == 14 || mt == 17)
-            return fail_line(sim, "HorizontalMovement mount type Player.cs:16700");
+        (void)mt;
     }
+    cart = p->mount.active && tr_mount_is_cart(p->mount.type);
     flag2 = p->control_left || p->control_right;
     num = (p->acc_run_speed + p->max_run_speed) / 2.0f;
-    turn_ok = p->item_animation == 0 || it->use_turn;
+    if (flag2 && p->mount.active && p->mount.type == 43 && p->velocity.y == 0.0f
+        && !p->control_jump) {
+        /* Pogo stick hop. Player.cs 16697-16707; sound skipped. */
+        float num3 = sim->world.player_jump_speed * p->grav_dir * 0.5f;
+        if (num3 < 2.0f)
+            num3 = 2.0f;
+        num3 += 0.01f;
+        p->velocity.y = 0.0f - num3;
+        p->jump = sim->world.player_jump_height;
+        p->full_rotation = 0.0f;
+        return TR_TICK_OK;
+    }
+    /* Mount.AllowDirectionChange (Scutlix ability cooldown). Player.cs 16692. */
+    turn_ok = (p->item_animation == 0 || it->use_turn) && tr_mount_allow_direction_change(p);
     /* Player.cs:16710-16727. isLockedToATile: sitting or sleeping. */
     if (p->wind_pushed && !(p->sitting.is_sitting || p->sleeping.is_sleeping)
         && !(p->mount.active && p->velocity.y == 0.0f && flag2)) {
@@ -911,33 +998,59 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     }
     if (p->control_left && p->velocity.x > 0.0f - p->max_run_speed) {
-        if (p->velocity.x > p->run_slowdown)
-            p->velocity.x -= p->run_slowdown;
-        p->velocity.x -= p->run_acceleration;
+        if (!cart || p->velocity.y == 0.0f) {
+            if (p->velocity.x > p->run_slowdown)
+                p->velocity.x -= p->run_slowdown;
+            p->velocity.x -= p->run_acceleration;
+        }
         if (p->on_wrong_ground) {
             if (p->velocity.x < 0.0f - p->run_slowdown)
                 p->velocity.x += p->run_slowdown;
             else
                 p->velocity.x = 0.0f;
         }
-        if (!sand_storm(p) && turn_ok)
+        if (cart && !p->on_wrong_ground) {
+            if (p->velocity.x < 0.0f && turn_ok) {
+                p->direction = -1;
+            } else if (p->item_animation <= 0 && p->velocity.y == 0.0f) {
+                int crc = cart_run_sparks(sim, p);
+                if (crc != TR_TICK_OK)
+                    return crc;
+            }
+        } else if (!sand_storm(p) && turn_ok) {
             p->direction = -1;
+        }
     } else if (p->control_right && p->velocity.x < p->max_run_speed) {
-        if (p->velocity.x < 0.0f - p->run_slowdown)
-            p->velocity.x += p->run_slowdown;
-        p->velocity.x += p->run_acceleration;
+        if (!cart || p->velocity.y == 0.0f) {
+            if (p->velocity.x < 0.0f - p->run_slowdown)
+                p->velocity.x += p->run_slowdown;
+            p->velocity.x += p->run_acceleration;
+        }
         if (p->on_wrong_ground) {
             if (p->velocity.x > p->run_slowdown)
                 p->velocity.x -= p->run_slowdown;
             else
                 p->velocity.x = 0.0f;
         }
-        if (!sand_storm(p) && turn_ok)
+        if (cart && !p->on_wrong_ground) {
+            if (p->velocity.x > 0.0f && turn_ok) {
+                p->direction = 1;
+            } else if (p->item_animation <= 0 && p->velocity.y == 0.0f) {
+                int crc = cart_run_sparks(sim, p);
+                if (crc != TR_TICK_OK)
+                    return crc;
+            }
+        } else if (!sand_storm(p) && turn_ok) {
             p->direction = 1;
+        }
     } else if (p->control_left && p->velocity.x > 0.0f - p->acc_run_speed
                && p->dash_delay >= 0) {
-        if (turn_ok)
+        if (cart) {
+            if (p->velocity.x < 0.0f)
+                p->direction = -1;
+        } else if (turn_ok) {
             p->direction = -1;
+        }
         if (p->velocity.y == 0.0f || p->wings_logic > 0 || tr_mount_can_fly(p)) {
             if (p->velocity.x > p->run_slowdown)
                 p->velocity.x -= p->run_slowdown;
@@ -959,8 +1072,13 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     } else if (p->control_right && p->velocity.x < p->acc_run_speed
                && p->dash_delay >= 0) {
-        if (turn_ok)
+        if (cart) {
+            /* Player.cs 16868-16871: -1 as in the C#. */
+            if (p->velocity.x > 0.0f)
+                p->direction = -1;
+        } else if (turn_ok) {
             p->direction = 1;
+        }
         if (p->velocity.y == 0.0f || p->wings_logic > 0 || tr_mount_can_fly(p)) {
             if (p->velocity.x < 0.0f - p->run_slowdown)
                 p->velocity.x += p->run_slowdown;
@@ -980,6 +1098,25 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (frc != TR_TICK_OK)
                 return frc;
         }
+    } else if (cart && fabsf(p->velocity.x) >= 1.0f) {
+        /* Player.cs 16895-16915. */
+        if (p->on_wrong_ground) {
+            if (p->velocity.x > 0.0f) {
+                if (p->velocity.x > p->run_slowdown)
+                    p->velocity.x -= p->run_slowdown;
+                else
+                    p->velocity.x = 0.0f;
+            } else if (p->velocity.x < 0.0f) {
+                if (p->velocity.x < 0.0f - p->run_slowdown)
+                    p->velocity.x += p->run_slowdown;
+                else
+                    p->velocity.x = 0.0f;
+            }
+        }
+        if (p->velocity.x > p->max_run_speed)
+            p->velocity.x = p->max_run_speed;
+        if (p->velocity.x < 0.0f - p->max_run_speed)
+            p->velocity.x = 0.0f - p->max_run_speed;
     } else if (p->velocity.y == 0.0f) {
         if (p->velocity.x > p->run_slowdown)
             p->velocity.x -= p->run_slowdown;
@@ -987,7 +1124,8 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->velocity.x += p->run_slowdown;
         else
             p->velocity.x = 0.0f;
-    } else if (!(p->portal_physics_time > 0)) {
+    } else if (!(p->portal_physics_time > 0 && !p->mount.active)) {
+        /* !PortalPhysicsEnabled, Player.cs 16925 and 2825-2831. */
         if ((double)p->velocity.x > (double)p->run_slowdown * 0.5)
             p->velocity.x -= p->run_slowdown * 0.5f;
         else if ((double)p->velocity.x < (double)(0.0f - p->run_slowdown) * 0.5)
@@ -1005,6 +1143,45 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->velocity.x += num2;
             if (p->velocity.x > num2)
                 p->velocity.x = num2;
+        }
+    }
+    if (p->mount.active) {
+        /* Mount dash ramming. Player.cs 16948-17024. */
+        int32_t mt = p->mount.type;
+        int ok = 1;
+        float rs = tr_mount_run_speed(p, &ok);
+        float ds = tr_mount_dash_speed(p);
+        float ax = fabsf(p->velocity.x);
+        int f4 = mt == 40 || mt == 41 || mt == 42;
+        if (!ok)
+            return fail_line(sim, "mount RunSpeed super cart Mount.cs:307");
+        if (((mt == 10 || mt == 47 || f4) && ax > ds - rs / 2.0f)
+            || (mt == 44 && ax > ds - rs / 4.0f) || (mt == 45 && ax > ds * 0.9f)
+            || ((mt == 14 || mt == 17) && ax > rs / 2.0f)) {
+            /* CollideWithNPCs Player.cs:17214 only acts on an NPC in the ram
+             * rect; fail closed when one could be hit. */
+            int32_t rx = tr_f32_to_i32(p->position.x);
+            int32_t ry = tr_f32_to_i32(p->position.y);
+            int32_t rw = 2;
+            int32_t rh = p->height;
+            int32_t ni;
+            if (p->direction == 1)
+                rx += p->width - 1;
+            rx -= 6;
+            ry -= 12;
+            rw += 12;
+            rh += 24;
+            for (ni = 0; ni < 200 && ni < sim->npc_count; ni++) {
+                const tr_tick_npc_t *n = &sim->npcs[ni];
+                int32_t nx;
+                int32_t ny;
+                if (!n->active || n->dont_take_damage || n->friendly)
+                    continue;
+                nx = tr_f32_to_i32(n->position.x);
+                ny = tr_f32_to_i32(n->position.y);
+                if (rx < nx + n->width && nx < rx + rw && ry < ny + n->height && ny < ry + rh)
+                    return fail_line(sim, "mount dash CollideWithNPCs Player.cs:17214");
+            }
         }
     }
     /* TryUsingDiggerCart needs a mount. MowTheLawn is item 4049. */
@@ -2088,7 +2265,7 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
     return TR_TICK_OK;
 }
 
-static int floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling)
+int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling)
 {
     /* Player.FloorVisuals Player.cs:19792. */
     int32_t num = tr_f32_to_i32((p->position.x + (float)(p->width / 2)) / 16.0f);
@@ -2956,8 +3133,26 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (p->mount.type == 23 || p->mount.type == 45 || p->mount.type == 48)
             p->leg_frame.y = 0;
         if (p->mount.type == 0 && p->velocity.y != 0.0f && p->mount.fly_time > 0
-            && p->jump == 0 && p->control_jump && !tr_mount_can_hover(p))
-            return fail_line(sim, "PlayerFrame mount 0 flight dust Player.cs:29887");
+            && p->jump == 0 && p->control_jump && !tr_mount_can_hover(p)) {
+            /* Rudolph flight dust. Player.cs 29887-29926. */
+            float cxm = p->position.x + (float)(p->width / 2);
+            float offs[2];
+            int di;
+            offs[0] = p->direction > 0 ? -22.0f : -32.0f;
+            offs[1] = p->direction > 0 ? 12.0f : 2.0f;
+            for (di = 0; di < 2; di++) {
+                if (tr_rng_next_max(&sim->main_rand, 4, 29888u) == 0) {
+                    int32_t ds = 6000;
+                    rc = tr_npc_dust_new(sim, cxm + offs[di], p->position.y + (float)p->height - 6.0f,
+                                         20, 10, 64, p->velocity.x * 0.25f, p->velocity.y * 0.25f,
+                                         255, 0, 0, 0, 0, 1.0f, &ds);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    (void)tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+                    (void)tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                }
+            }
+        }
         rc = tr_mount_update_frame(sim, p->who_am_i);
         if (rc != TR_TICK_OK)
             return rc;
@@ -3634,12 +3829,48 @@ static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     }
     sim->world.player_tile_target_x = tx;
     sim->world.player_tile_target_y = ty;
-    /* UpdateNearbyInteractibleProjectilesList Player.cs:19209. The list is
-     * cleared; Main.CurrentFrameFlags is unbound and false on the tape. */
+    /* UpdateNearbyInteractibleProjectilesList Player.cs:19209-19237. */
     if (i == sim->world.my_player) {
+        static tr_ck_value_t s_interact_items[TR_TICK_SIM_PROJECTILE_CAP];
         tr_ck_value_t *lst = ck_field(ck_player(sim, i), "_projectilesToInteractWith");
-        if (lst && (lst->kind == TR_CK_KIND_LIST || lst->kind == TR_CK_KIND_ARRAY))
-            lst->n = 0;
+        int32_t n = 0;
+        if (sim->had_active_interactible_projectile) {
+            float csx = p->position.x + (float)(p->width / 2);
+            float csy = p->position.y + (float)(p->height / 2);
+            int32_t k;
+            for (k = 0; k < 1000 && k < sim->projectile_count; k++) {
+                const tr_tick_projectile_t *q = &sim->projectiles[k];
+                float qx, qy;
+                if (!q->active || q->type < 0 || q->type >= 1022
+                    || !tr_proj_sets_is_interactable(q->type))
+                    continue;
+                /* Rectangle.ClosestPointInRect (Utils.cs 901) on the hitbox. */
+                {
+                    int32_t rl = (int32_t)q->position.x, rt = (int32_t)q->position.y;
+                    int32_t rr = rl + q->width, rb = rt + q->height;
+                    qx = csx;
+                    qy = csy;
+                    if (qx < (float)rl) qx = (float)rl;
+                    if (qx > (float)rr) qx = (float)rr;
+                    if (qy < (float)rt) qy = (float)rt;
+                    if (qy > (float)rb) qy = (float)rb;
+                }
+                if (!tr_player_in_tile_interaction_range(sim, p, (int32_t)(qx / 16.0f),
+                                                         (int32_t)(qy / 16.0f)))
+                    continue;
+                memset(&s_interact_items[n], 0, sizeof(s_interact_items[n]));
+                s_interact_items[n].kind = TR_CK_KIND_I32;
+                s_interact_items[n].u.i32 = k;
+                n++;
+            }
+        }
+        if (lst && (lst->kind == TR_CK_KIND_LIST || lst->kind == TR_CK_KIND_ARRAY)) {
+            lst->n = n;
+            lst->u.seq.items = n ? s_interact_items : NULL;
+            if (lst->u.seq.lengths)
+                lst->u.seq.lengths[0] = n;
+        }
+        p->projectiles_to_interact_with = n;
     }
     /* SmartCursorLookup needs Main.instance.IsActive, false on the
      * dedicated tape. Player.cs:21233. */
@@ -3957,8 +4188,13 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         return rc;
     if (p->shadow_dodge && !p->on_hit_dodge)
         return fail_line(sim, "ClearBuff 59 shadowDodge Player.cs:21447");
-    if (p->max_turrets_old != p->max_turrets)
-        return fail_line(sim, "UpdateMaxTurrets Player.cs:21455");
+    if (p->max_turrets_old != p->max_turrets) {
+        /* Player.cs 21461-21464. */
+        rc = tr_player_update_max_turrets(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->max_turrets_old = p->max_turrets;
+    }
     if (p->shield_raised)
         tr_player_defense_add(sim, p, 20); /* Player.cs:21468 */
     if ((p->merman || p->force_merman) && flag13)
@@ -3972,8 +4208,8 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (held_item(p)->type == 3106 || p->shroomite_stealth || p->set_vortex)
         return fail_line(sim, "stealth arms Player.cs:21476");
     p->stealth = 1.0f;
-    /* manaSick scales magicDamage, a StatModifier in the unbound damageData
-     * (Player.cs:21612); no stored state changes. */
+    if (p->mana_sick) /* Player.cs:21618-21619 */
+        tr_player_damage_mul(sim, p, 5, 1.0f - p->mana_sick_reduction);
     if (p->tile_speed > 3.0f)
         p->tile_speed = 3.0f;
     p->tile_speed = 1.0f / p->tile_speed;
@@ -3996,8 +4232,22 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         if (p->velocity.y == 0.0f && fabsf(p->velocity.x) > 3.0f)
             p->velocity.x /= 2.0f;
     }
-    if (sim->world.dd2_event_ongoing)
-        return fail_line(sim, "DD2Event.FindArenaHitbox Player.cs:21660");
+    if (sim->world.dd2_event_ongoing) {
+        /* Player.cs 21665-21671; ShouldBlockBuilding is ArenaHitbox.Contains
+         * (Center.ToPoint()), DD2Event.cs 645. */
+        const tr_tick_rect_t *ah = &sim->world.dd2_event_arena_hitbox;
+        int32_t cx;
+        int32_t cy;
+        tr_dd2_find_arena_hitbox(sim);
+        cx = tr_f32_to_i32(p->position.x + (float)(p->width / 2));
+        cy = tr_f32_to_i32(p->position.y + (float)(p->height / 2));
+        if (cx >= ah->x && cx < ah->x + ah->w && cy >= ah->y && cy < ah->y + ah->h) {
+            p->no_building = 1;
+            rc = tr_player_add_buff(sim, p, 199, 3, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if ((double)p->pick_speed < 0.3)
         p->pick_speed = 0.3f;
     rc = tr_tick_player_update_life_regen(sim, i);
@@ -4269,11 +4519,40 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (p->rocket_delay > 0)
         return fail_line(sim, "RocketBootVisuals Player.cs:22405");
     if (!flag21) {
-        if (tr_mount_can_hover(p))
-            return fail_line(sim, "mount.Hover Player.cs:22437");
-        if (tr_mount_can_fly(p) && p->control_jump && p->jump == 0)
-            return fail_line(sim, "mount flight Player.cs:22440");
-        if (p->slow_fall && !trying_to_hover_down(p)) {
+        if (tr_mount_can_hover(p)) {
+            rc = tr_mount_hover(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (tr_mount_can_fly(p) && p->control_jump && p->jump == 0) {
+            /* Player.cs 22444-22474; Mount.Flight Mount.cs 2320. */
+            if (p->mount.fly_time > 0) {
+                p->mount.fly_time--;
+                if (trying_to_hover_down(p)) {
+                    p->velocity.y *= 0.9f;
+                    if (p->velocity.y > -1.0f && (double)p->velocity.y < 0.5)
+                        p->velocity.y = 1e-05f;
+                } else {
+                    float num47 = sim->world.player_jump_speed;
+                    if (p->mount.type == 50)
+                        num47 *= 0.5f;
+                    if (p->velocity.y > 0.0f)
+                        p->velocity.y -= 0.5f;
+                    else if ((double)p->velocity.y > (double)(0.0f - num47) * 1.5)
+                        p->velocity.y -= 0.1f;
+                    if (p->velocity.y < (0.0f - num47) * 1.5f)
+                        p->velocity.y = (0.0f - num47) * 1.5f;
+                }
+            } else {
+                p->velocity.y += p->gravity / 3.0f * p->grav_dir;
+                if (p->grav_dir == 1.0f) {
+                    if (p->velocity.y > p->max_fall_speed / 3.0f && !trying_to_hover_down(p))
+                        p->velocity.y = p->max_fall_speed / 3.0f;
+                } else if (p->velocity.y < (0.0f - p->max_fall_speed) / 3.0f
+                           && !trying_to_hover_up(p)) {
+                    p->velocity.y = (0.0f - p->max_fall_speed) / 3.0f;
+                }
+            }
+        } else if (p->slow_fall && !trying_to_hover_down(p)) {
             if (trying_to_hover_up(p))
                 p->gravity = p->gravity / 10.0f * p->grav_dir;
             else
@@ -4560,6 +4839,9 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     int flag27;
     int fall_through;
     int flag30;
+    int flag28;
+    int flag29;
+    int cart;
 
     /* Player.cs:23278. */
     num106 = 1.0f + fabsf(p->velocity.x) / 3.0f;
@@ -4588,7 +4870,8 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     }
     if (p->shimmering)
         return fail_line(sim, "shimmering movement Player.cs:23300");
-    /* Player.cs:23300. Carts fail closed earlier. */
+    /* Player.cs:23306-23318. */
+    cart = p->mount.active && tr_mount_is_cart(p->mount.type);
     {
         int32_t mt = p->mount.type;
         flag27 = mt == 7 || mt == 8 || mt == 12 || mt == 44 || mt == 49;
@@ -4598,7 +4881,7 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     else
         p->sloping = 0;
     if (p->velocity.y == p->gravity
-        && (!p->mount.active || (p->mount.type != 48 && !flag27))) {
+        && (!p->mount.active || (!cart && p->mount.type != 48 && !flag27))) {
         rc = step_down(sim, p, v2(p->velocity.x, p->velocity.y));
         if (rc != TR_TICK_OK)
             return rc;
@@ -4613,7 +4896,7 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             p->velocity.y = vv.y;
         }
     } else if ((p->carpet_frame != -1 || p->velocity.y >= p->gravity) && !p->control_down
-               && !flag27 && p->grappling[0] == -1) {
+               && !cart && !flag27 && p->grappling[0] == -1) {
         tr_vec2_t vv = v2(p->velocity.x, p->velocity.y);
         rc = step_up(sim, p, &vv, 1, p->control_up);
         if (rc != TR_TICK_OK)
@@ -4633,13 +4916,67 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     ignore_plats = 0;
     fall_through = p->control_down;
     if (p->grav_dir == -1.0f
-        || (p->mount.active && (p->mount.type == 12 || p->mount.type == 7 || p->mount.type == 8
+        || (p->mount.active && (cart || p->mount.type == 12 || p->mount.type == 7 || p->mount.type == 8
                                 || p->mount.type == 23 || p->mount.type == 44 || p->mount.type == 48))
         || p->going_down_with_grapple || p->pulley) {
         ignore_plats = 1;
         fall_through = 1;
     }
+    flag28 = p->on_track;
     p->on_track = 0;
+    flag29 = 0;
+    if (cart) {
+        /* Player.cs 23343-23387; sounds skipped. */
+        float num107;
+        uint8_t bits = 0;
+        p->fart_kart_cloud_delay = p->fart_kart_cloud_delay - 1 > 0 ? p->fart_kart_cloud_delay - 1 : 0;
+        num107 = (p->ignore_water || p->merman) ? 1.0f
+            : (p->shimmer_wet ? 0.25f : (p->honey_wet ? 0.25f : (!p->wet ? 1.0f : 0.5f)));
+        p->velocity.x *= num107;
+        p->velocity.y *= num107;
+        rc = tr_minecart_track_collision(sim, p, &p->position.x, &p->position.y, &p->velocity.x,
+                                         &p->velocity.y, &p->last_boost, p->width, p->height,
+                                         p->control_down, p->control_up, p->fall_start2, 0, &bits);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (bits & 1u) {
+            float g = 0.0f;
+            p->on_track = 1;
+            rc = tr_minecart_track_rotation(sim, p, &p->full_rotation,
+                                            p->position.x + p->velocity.x,
+                                            p->position.y + p->velocity.y, p->width, p->height,
+                                            p->control_down, p->control_up, &g);
+            if (rc != TR_TICK_OK)
+                return rc;
+            p->gfx_off_y = g;
+            p->full_rotation_origin.x = (float)(p->width / 2);
+            p->full_rotation_origin.y = (float)p->height;
+        }
+        (void)flag28;
+        if (bits & (1u << 1)) {
+            if (p->control_left || p->control_right)
+                p->cart_flip = p->cart_flip ? 0 : 1;
+            if (p->velocity.x > 0.0f)
+                p->direction = 1;
+            else if (p->velocity.x < 0.0f)
+                p->direction = -1;
+        }
+        p->velocity.x /= num107;
+        p->velocity.y /= num107;
+        if ((bits & (1u << 3)) && p->who_am_i == sim->world.my_player)
+            flag29 = 1;
+        if (bits & (1u << 2)) {
+            int ok = 1;
+            float rs = tr_mount_run_speed(p, &ok);
+            if (!ok)
+                return fail_line(sim, "cartRampTime super cart RunSpeed Mount.cs:307");
+            p->cart_ramp_time = (int32_t)(fabsf(p->velocity.x) / rs * 20.0f);
+        }
+        if (bits & (1u << 4))
+            p->track_boost -= 4.0f;
+        if (bits & (1u << 5))
+            p->track_boost += 4.0f;
+    }
     flag30 = p->who_am_i == sim->world.my_player && !p->mount.active;
     (void)flag30;
     if (p->vortex_debuff)
@@ -4665,8 +5002,13 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             rc = dry_collision(sim, p, fall_through, ignore_plats);
             p->velocity.x = vx;
         }
-        if (rc == TR_TICK_OK && p->mount.active && p->mount.type == 43 && p->velocity.y != 0.0f)
-            return fail_line(sim, "pogo stick DryCollision Player.cs:23419");
+        if (rc == TR_TICK_OK && p->mount.active && p->mount.type == 43 && p->velocity.y != 0.0f) {
+            /* Player.cs 23418-23423. */
+            float vx = p->velocity.x;
+            p->velocity.x = 0.0f;
+            rc = dry_collision(sim, p, fall_through, ignore_plats);
+            p->velocity.x = vx;
+        }
     }
     if (rc != TR_TICK_OK)
         return rc;
@@ -4684,6 +5026,8 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         }
     }
     /* AchievementsHelper.HandleRunning has no tape state. Player.cs:23434. */
+    if (flag29)
+        return fail_line(sim, "Minecart.HitTrackSwitch Wiring.HitSwitch Player.cs:23440");
     if (vector3.x != p->velocity.x) {
         if (vector3.x < 0.0f)
             p->slide_dir = -1;
@@ -4700,7 +5044,7 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             p->jump = 0;
     }
     if (p->velocity.y == 0.0f && p->grappling[0] == -1) {
-        rc = floor_visuals(sim, p, falling);
+        rc = tr_player_floor_visuals(sim, p, falling);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -4825,8 +5169,8 @@ int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t i)
     if (!sim->ck || !sim->ck->world_owned)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Player.Update needs world tiles");
     p = &sim->players[i];
-    if (p->mount.active && (!tr_mount_supported(p->mount.type) || tr_mount_is_cart(p->mount.type)))
-        return fail_line(sim, "Player.Update cart or unported mount Player.cs:20535");
+    if (p->mount.active && !tr_mount_supported(p->mount.type))
+        return fail_line(sim, "Player.Update unported mount Player.cs:20535");
 
     rc = section_pre_input(sim, p, i, &done);
     if (rc != TR_TICK_OK || done)

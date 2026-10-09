@@ -36,54 +36,21 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
 static int selected_item_fields(tr_tick_sim_t *sim, int32_t owner, int32_t selected,
                                 int32_t *item_type, int32_t *item_mana)
 {
-    tr_ck_value_t *pl;
-    tr_ck_value_t *inv;
-    tr_ck_value_t *item;
-    tr_ck_value_t *v;
 
-    /* Player.inventory is captured but not flattened into the typed sim. */
-    if (!sim->ck || !sim->ck->players.objects)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "AI_185 inventory missing Player.TML.cs 559");
     if (owner < 0 || owner >= sim->player_count)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_185 owner=%d Projectile.cs 30029",
                                 (int)owner);
-    pl = &sim->ck->players.objects[owner];
-    inv = ck_obj_field(pl, "inventory");
-    if (!inv || (inv->kind != TR_CK_KIND_ARRAY && inv->kind != TR_CK_KIND_LIST))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "AI_185 inventory not an array Player.TML.cs 559");
-    if (selected < 0 || selected >= inv->n)
+    /* Player.inventory is typed (the checkpoint copy is only repacked for the state log). */
+    if (selected < 0 || selected >= 59)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_185 selectedItem=%d Player.TML.cs 559",
                                 (int)selected);
-    item = &inv->u.seq.items[selected];
-    v = ck_obj_field(item, "type");
-    if (!v || v->kind != TR_CK_KIND_I32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "AI_185 item.type missing Player.TML.cs 533");
-    *item_type = v->u.i32;
-    v = ck_obj_field(item, "mana");
-    if (!v || v->kind != TR_CK_KIND_I32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "AI_185 item.mana missing Player.TML.cs 545");
-    *item_mana = v->u.i32;
+    *item_type = sim->players[owner].inventory[selected].type;
+    *item_mana = sim->players[owner].inventory[selected].mana;
     return TR_TICK_OK;
 }
 

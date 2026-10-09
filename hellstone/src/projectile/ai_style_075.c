@@ -513,15 +513,7 @@ static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out)
@@ -1131,9 +1123,8 @@ static int ai_075_type_633(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     rc = held_item(sim, pl, &it);
     if (rc != TR_TICK_OK)
         return rc;
-    /* GetTotalDamage(Magic).ApplyTo is identity on a default player.
-     * Projectile.cs 47789. */
-    proj->damage = tr_f32_to_i32((float)it->damage);
+    /* GetTotalDamage(Magic).ApplyTo. Projectile.cs 47789. */
+    proj->damage = tr_f32_to_i32(tr_player_total_damage_apply(sim, pl, 5, (float)it->damage));
     proj->ai[0] += 1.0f;
     proj->ai[1] += 1.0f;
     flag8 = 0;

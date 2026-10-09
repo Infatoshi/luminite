@@ -3597,6 +3597,36 @@ done:
     return rc;
 }
 
+/* Encode V into *buf (grown as needed); *len gets the byte count. */
+static int crosscheck_encode(ck_ctx *ctx, uint8_t **buf, size_t *cap,
+                             const tr_ck_value_t *v, size_t *len)
+{
+    for (;;) {
+        bout_t enc;
+        memset(&enc, 0, sizeof(enc));
+        enc.p = *buf;
+        enc.n = *buf ? *cap : 0;
+        enc.ctx = ctx;
+        if (encode_value(&enc, v) == TR_CK_OK) {
+            *len = enc.o;
+            return TR_CK_OK;
+        }
+        if (ctx->err_code != TR_CK_ERR_ARENA)
+            return ctx->err_code;
+        ctx->err_code = TR_CK_OK;
+        if (ctx->err && ctx->err_cap)
+            ctx->err[0] = 0;
+        {
+            size_t ncap = *cap ? *cap * 2 : (size_t)4 << 20;
+            uint8_t *q = (uint8_t *)realloc(*buf, ncap);
+            if (!q)
+                return fail(ctx, TR_CK_ERR_ARENA, "encode scratch alloc");
+            *buf = q;
+            *cap = ncap;
+        }
+    }
+}
+
 static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck, col_pre_fn pre,
                                     void *ud)
 {
@@ -3616,7 +3646,6 @@ static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck, col_p
         int32_t obj_n = 0;
         int32_t n;
         if (pool == PACK_POOL_NONE) {
-            bout_t enc;
             const uint8_t *pb;
             size_t pn = 0;
             if (!collections_field_repack(ck, f))
@@ -3630,16 +3659,13 @@ static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck, col_p
                 tprof_count(TPROF_SLOTS_SPLICED, 1);
                 continue;
             }
-            if (!ck->pack_scratch)
-                return fail(ctx, TR_CK_ERR_ARENA, "collections splice scratch");
-            memset(&enc, 0, sizeof(enc));
-            enc.p = ck->pack_scratch;
-            enc.n = ck->pack_scratch_n;
-            enc.o = 0;
-            enc.ctx = ctx;
-            if (encode_value(&enc, &sec->fields[f].value) != TR_CK_OK)
+            /* The scratch grows to the field: a touched Main.chest (one
+             * placed chest) encodes past the initial 4 MiB, and a failed
+             * splice used to drop the whole retained pack. */
+            if (crosscheck_encode(ctx, &ck->pack_scratch, &ck->pack_scratch_n,
+                                  &sec->fields[f].value, &pn) != TR_CK_OK)
                 return ctx->err_code;
-            if (collections_replace_payload(ctx, ck, f, enc.p, enc.o) != TR_CK_OK)
+            if (collections_replace_payload(ctx, ck, f, ck->pack_scratch, pn) != TR_CK_OK)
                 return ctx->err_code;
             tprof_count(TPROF_SLOTS_SPLICED, 1);
             continue;
@@ -3671,7 +3697,14 @@ int tr_tick_checkpoint_hash_collections(tr_tick_checkpoint_t *ck,
 {
     size_t n;
 
-    if (!ck || !digest || !ck->pack_retain)
+    if (!ck || !digest)
+        return TR_CK_ERR_ARG;
+    if (!ck->pack_retain_ready) {
+        /* prepare_digest fell back to hashing the section from the tree. */
+        memcpy(digest, ck->section_digest[TR_TICK_SEC_COLLECTIONS], TR_CK_DIGEST_LEN);
+        return TR_CK_OK;
+    }
+    if (!ck->pack_retain)
         return TR_CK_ERR_ARG;
     n = ck->pack_retain_n;
     if (ck->col_digest_valid && !ck->col_splice_any) {
@@ -3788,8 +3821,14 @@ static int prepare_digest(tr_tick_checkpoint_t *ck, tr_ck_arena_t *arena,
                 sec->size = ck->pack_retain_n;
                 continue;
             }
+            /* Fall back to hashing the section from the tree. The retained
+             * pack is now stale: hash_collections and the tick_tape hasher
+             * must not use it (pack_retain_ready = 0), and digest_check
+             * reports why the splice failed. */
             ck->pack_retain_ready = 0;
             ck->col_idx_ready = 0;
+            snprintf(ck->col_fallback_err, sizeof(ck->col_fallback_err), "%s",
+                     (err && err_cap && err[0]) ? err : "collections splice failed");
             if (err && err_cap)
                 err[0] = 0;
         }
@@ -3824,35 +3863,6 @@ int tr_tick_checkpoint_prepare_statelog(tr_tick_checkpoint_t *ck,
     return prepare_digest(ck, arena, err, err_cap, 0, NULL, NULL);
 }
 
-/* Encode V into *buf (grown as needed); *len gets the byte count. */
-static int crosscheck_encode(ck_ctx *ctx, uint8_t **buf, size_t *cap,
-                             const tr_ck_value_t *v, size_t *len)
-{
-    for (;;) {
-        bout_t enc;
-        memset(&enc, 0, sizeof(enc));
-        enc.p = *buf;
-        enc.n = *buf ? *cap : 0;
-        enc.ctx = ctx;
-        if (encode_value(&enc, v) == TR_CK_OK) {
-            *len = enc.o;
-            return TR_CK_OK;
-        }
-        if (ctx->err_code != TR_CK_ERR_ARENA)
-            return ctx->err_code;
-        ctx->err_code = TR_CK_OK;
-        if (ctx->err && ctx->err_cap)
-            ctx->err[0] = 0;
-        {
-            size_t ncap = *cap ? *cap * 2 : (size_t)4 << 20;
-            uint8_t *q = (uint8_t *)realloc(*buf, ncap);
-            if (!q)
-                return fail(ctx, TR_CK_ERR_ARENA, "digest_check scratch alloc");
-            *buf = q;
-            *cap = ncap;
-        }
-    }
-}
 
 /* digest_check: after prepare_digest, compare the incremental digest
  * inputs with a full recompute from the live state, to catch a writer that
@@ -3880,6 +3890,13 @@ int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t 
     ctx.err_cap = err_cap;
     if (err && err_cap)
         err[0] = 0;
+    if (ck->col_fallback_err[0]) {
+        rc = fail(&ctx, TR_CK_ERR_HASH,
+                  "collections retained pack dropped (full-section fallback): %s",
+                  ck->col_fallback_err);
+        ck->col_fallback_err[0] = 0;
+        return rc;
+    }
     if (ck->pack_retain_ready && ck->col_idx_ready) {
         sec = &ck->bin_section[3];
         for (f = 0; f < ck->col_nfields && rc == TR_CK_OK; f++) {
@@ -6207,3 +6224,4 @@ int tr_tick_statelog_close(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
     free(log);
     return rc;
 }
+

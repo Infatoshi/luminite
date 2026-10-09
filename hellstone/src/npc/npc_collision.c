@@ -3,6 +3,7 @@
 
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -339,15 +340,7 @@ static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
@@ -887,7 +880,7 @@ static void move_while_wet(tr_tick_npc_t *npc, const tr_collision_ctx_t *ctx,
     npc->position.y += vector.y;
 }
 
-static void tile_collision_params(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+void tr_npc_tile_collision_params(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                   tr_vec2_t *cpos, int32_t *cwidth, int32_t *cheight)
 {
     /* NPC.GetTileCollisionParameters. NPC.cs 75682-75746. */
@@ -982,7 +975,7 @@ static int move_slopes_and_stair(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
         }
     }
-    tile_collision_params(sim, npc, &cpos, &cwidth, &cheight);
+    tr_npc_tile_collision_params(sim, npc, &cpos, &cwidth, &cheight);
     vector.x = npc->position.x - cpos.x;
     vector.y = npc->position.y - cpos.y;
     vel.x = npc->velocity.x;
@@ -1323,7 +1316,7 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented FishTransformationDuringRain Transform 593 NPC.cs 75780");
     }
-    tile_collision_params(sim, npc, &cpos, &cwidth, &cheight);
+    tr_npc_tile_collision_params(sim, npc, &cpos, &cwidth, &cheight);
     old_dry.x = npc->velocity.x;
     old_dry.y = npc->velocity.y;
     vel.x = npc->velocity.x;

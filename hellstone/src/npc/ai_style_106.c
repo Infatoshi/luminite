@@ -9,6 +9,8 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
 
 #include <stdint.h>
 
@@ -78,6 +80,375 @@ static float mathhelper_lerp(float a, float b, float t)
     return a + (b - a) * t;
 }
 
+static int32_t count_npcs(const tr_tick_sim_t *sim, int32_t type)
+{
+    int32_t i, n = sim->npc_count, c = 0;
+
+    /* NPC.CountNPCS. */
+    if (n > 200)
+        n = 200;
+    for (i = 0; i < n; i++)
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            c++;
+    return c;
+}
+
+static int gate_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    int32_t slot = 200;
+
+    return tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+}
+
+#define R(n) (tr_rng_next_max(&sim->main_rand, (n), 1090u) == 0)
+#define C(t) count_npcs(sim, (t))
+#define NEW(t)                                                                  \
+    do {                                                                        \
+        int rc_ = gate_new(sim, x, y, (t));                                     \
+        if (rc_ != TR_TICK_OK)                                                  \
+            return rc_;                                                         \
+    } while (0)
+
+/* DD2Event.Difficulty_2_SpawnMonsterFromGate. DD2Event.cs 1076-1233. One
+ * active player: no scaling loop. */
+static int spawn_tier2(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t wave = sim->world.npc_wave_number;
+    int32_t num = 50, num2 = 5, num3 = 5, num4 = 2, num5 = 8, num6 = 3;
+
+    if (wave > 1)
+        num2 = 8;
+    if (wave > 3)
+        num2 = 10;
+    if (wave > 5)
+        num2 = 12;
+    if (wave > 4)
+        num3 = 7;
+    if (wave > 3)
+        num5 = 12;
+    if (wave > 5)
+        num6 = 5;
+    switch (wave) {
+    case 1:
+        if (R(20) && C(562) < num2)
+            NEW(562);
+        else if (C(553) < num)
+            NEW(553);
+        break;
+    case 2:
+        if (R(3) && C(572) < num5)
+            NEW(572);
+        else if (R(8) && C(562) < num2)
+            NEW(562);
+        else if (C(553) < num)
+            NEW(553);
+        break;
+    case 3:
+        if (R(7) && C(572) < num5) {
+            NEW(572);
+        } else if (R(10) && C(559) < num3) {
+            NEW(559);
+        } else if (R(8) && C(562) < num2) {
+            NEW(562);
+        } else if (C(553) + C(556) < num) {
+            if (R(4))
+                NEW(556);
+            NEW(553);
+        }
+        break;
+    case 4:
+        if (R(10) && C(570) < num6)
+            NEW(570);
+        else if (R(12) && C(559) < num3)
+            NEW(559);
+        else if (R(6) && C(562) < num2)
+            NEW(562);
+        else if (R(3) && C(572) < num5)
+            NEW(572);
+        else if (C(553) < num)
+            NEW(553);
+        break;
+    case 5:
+        if (R(7) && C(570) < num6) {
+            NEW(570);
+        } else if (R(10) && C(559) < num3) {
+            NEW(559);
+        } else if (R(4) && C(572) + C(574) < num5) {
+            if (tr_rng_next_max(&sim->main_rand, 2, 1157u) != 0)
+                NEW(574);
+            else
+                NEW(572);
+        } else if (C(553) + C(556) < num) {
+            if (R(3))
+                NEW(556);
+            NEW(553);
+        }
+        break;
+    case 6:
+        if (R(7) && C(570) < num6) {
+            NEW(570);
+        } else if (R(17) && C(568) < num4) {
+            NEW(568);
+        } else if (R(5) && C(572) + C(574) < num5) {
+            if (R(2))
+                NEW(574);
+            else
+                NEW(572);
+        } else if (R(9) && C(559) < num3) {
+            NEW(559);
+        } else if (R(3) && C(562) < num2) {
+            NEW(562);
+        } else if (C(553) + C(556) < num) {
+            if (tr_rng_next_max(&sim->main_rand, 3, 1190u) != 0)
+                NEW(556);
+            NEW(553);
+        }
+        break;
+    case 7: {
+        int32_t w2 = 0, req = 0, cur = 0;
+        int rc = tr_dd2_get_invasion_status(sim, &w2, &req, &cur, 0, NULL);
+
+        if (rc != TR_TICK_OK)
+            return rc;
+        if ((float)cur > (float)req * 0.1f && count_npcs(sim, 576) == 0) {
+            NEW(576);
+        } else if (R(7) && C(570) < num6) {
+            NEW(570);
+        } else if (R(17) && C(568) < num4) {
+            NEW(568);
+        } else if (R(7) && C(572) + C(574) < num5) {
+            if (R(3))
+                NEW(574);
+            else
+                NEW(572);
+        } else if (R(11) && C(559) < num3) {
+            NEW(559);
+        } else if (C(553) + C(556) < num) {
+            if (R(2))
+                NEW(556);
+            NEW(553);
+        }
+        break;
+    }
+    default:
+        NEW(553);
+        break;
+    }
+    return TR_TICK_OK;
+}
+
+/* DD2Event.Difficulty_3_SpawnMonsterFromGate. DD2Event.cs 1370-1539. */
+static int spawn_tier3(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t wave = sim->world.npc_wave_number;
+    int32_t num = 60, num2 = 7, num3 = 7, num4 = 2, num5 = 12, num6 = 4, num7 = 4;
+
+    if (wave > 1)
+        num2 = 9;
+    if (wave > 3)
+        num2 = 12;
+    if (wave > 5)
+        num2 = 15;
+    if (wave > 4)
+        num3 = 10;
+    if (wave > 5)
+        num4 = 3;
+    if (wave > 3)
+        num5 = 18;
+    if (wave > 5)
+        num6 = 6;
+    switch (wave) {
+    case 1:
+        if (R(18) && C(563) < num2) {
+            NEW(563);
+        } else if (C(554) < num) {
+            if (R(7))
+                NEW(557);
+            NEW(554);
+        }
+        break;
+    case 2:
+        if (R(3) && C(578) < num7) {
+            NEW(578);
+        } else if (R(7) && C(563) < num2) {
+            NEW(563);
+        } else if (R(3) && C(573) < num5) {
+            NEW(573);
+        } else if (C(554) < num) {
+            if (R(4))
+                NEW(557);
+            NEW(554);
+        }
+        break;
+    case 3:
+        if (R(13) && C(571) < num6)
+            NEW(571);
+        else if (R(7) && C(573) < num5)
+            NEW(573);
+        else if (R(10) && C(560) < num3)
+            NEW(560);
+        else if (R(8) && C(563) < num2)
+            NEW(563);
+        else if (C(554) + C(557) < num)
+            NEW(554);
+        break;
+    case 4:
+        if (R(24) && count_npcs(sim, 565) == 0)
+            NEW(565);
+        else if (R(12) && C(571) < num6)
+            NEW(571);
+        else if (R(15) && C(560) < num3)
+            NEW(560);
+        else if (R(7) && C(563) < num2)
+            NEW(563);
+        else if (R(5) && C(573) + C(575) < num5) {
+            if (R(3))
+                NEW(575);
+            else
+                NEW(573);
+        } else if (C(554) < num)
+            NEW(554);
+        break;
+    case 5:
+        if (R(20) && count_npcs(sim, 577) == 0) {
+            NEW(577);
+        } else if (R(17) && C(569) < num4) {
+            NEW(569);
+        } else if (R(8) && C(571) < num6) {
+            NEW(571);
+        } else if (R(7) && C(573) + C(575) < num5) {
+            if (R(4))
+                NEW(575);
+            else
+                NEW(573);
+        } else if (C(554) + C(557) < num) {
+            if (R(3))
+                NEW(557);
+            NEW(554);
+        }
+        break;
+    case 6:
+        if (R(20) && count_npcs(sim, 577) == 0)
+            NEW(577);
+        else if (R(20) && count_npcs(sim, 565) == 0)
+            NEW(565);
+        else if (R(12) && C(571) < num6)
+            NEW(571);
+        else if (R(25) && C(569) < num4)
+            NEW(569);
+        if (R(7) && C(578) < num7) {
+            NEW(578);
+        } else if (R(7) && C(573) + C(575) < num5) {
+            if (R(3))
+                NEW(575);
+            else
+                NEW(573);
+        } else if (R(5) && C(563) < num2) {
+            NEW(563);
+        } else if (C(554) + C(557) < num) {
+            if (R(3))
+                NEW(557);
+            NEW(554);
+        }
+        break;
+    case 7:
+        if (R(20) && C(571) < num6) {
+            NEW(571);
+        } else if (R(17) && C(569) < num4) {
+            NEW(569);
+        } else if (R(10) && C(563) < num2) {
+            NEW(563);
+        } else if (C(554) + C(557) < num) {
+            if (R(5))
+                NEW(557);
+            NEW(554);
+        }
+        break;
+    default:
+        NEW(554);
+        break;
+    }
+    return TR_TICK_OK;
+}
+
+#undef R
+#undef C
+#undef NEW
+
+/* DD2Event.SpawnMonsterFromGate's difficulty switch (DD2Event.cs 437-450),
+ * then Difficulty_1_SpawnMonsterFromGate. DD2Event.cs 853-919. One
+ * active player, so the per-player scaling loop never runs. Tier 2 and 3
+ * stay fail-closed until a fixture reaches them. */
+static int spawn_monster_from_gate(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t wave = sim->world.npc_wave_number;
+    int32_t num = 50, num2 = 6, num3 = 6;
+    int32_t goblins;
+
+    if (sim->world.dd2_event_ongoing_difficulty == 3)
+        return spawn_tier3(sim, x, y);
+    if (sim->world.dd2_event_ongoing_difficulty == 2)
+        return spawn_tier2(sim, x, y);
+    if (wave > 4)
+        num2 = 12;
+    else if (wave > 3)
+        num2 = 8;
+    if (wave > 4)
+        num3 = 8;
+    goblins = count_npcs(sim, 552) + count_npcs(sim, 555);
+    switch (wave) {
+    case 1:
+        if (goblins < num)
+            return gate_new(sim, x, y, 552);
+        return TR_TICK_OK;
+    case 2:
+        if (goblins < num)
+            return gate_new(sim, x, y,
+                            tr_rng_next_max(&sim->main_rand, 7, 878u) != 0 ? 552 : 555);
+        return TR_TICK_OK;
+    case 3:
+        if (tr_rng_next_max(&sim->main_rand, 6, 881u) == 0 && count_npcs(sim, 561) < num2)
+            return gate_new(sim, x, y, 561);
+        if (goblins < num)
+            return gate_new(sim, x, y,
+                            tr_rng_next_max(&sim->main_rand, 5, 884u) != 0 ? 552 : 555);
+        return TR_TICK_OK;
+    case 4:
+        if (tr_rng_next_max(&sim->main_rand, 12, 887u) == 0 && count_npcs(sim, 558) < num3)
+            return gate_new(sim, x, y, 558);
+        if (tr_rng_next_max(&sim->main_rand, 5, 889u) == 0 && count_npcs(sim, 561) < num2)
+            return gate_new(sim, x, y, 561);
+        if (goblins < num)
+            return gate_new(sim, x, y,
+                            tr_rng_next_max(&sim->main_rand, 5, 892u) != 0 ? 552 : 555);
+        return TR_TICK_OK;
+    case 5: {
+        /* GetInvasionStatus: Difficulty_1_GetRequiredWaveKills wave 5. */
+        int32_t required = 140;
+        int32_t current = (int32_t)sim->world.npc_wave_kills;
+
+        if (!sim->world.dd2_event_downed_dark_mage_t1 && current > 139)
+            current = 139;
+        if ((float)current > (float)required * 0.5f && count_npcs(sim, 564) == 0) {
+            int rc = gate_new(sim, x, y, 564);
+
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 10, 901u) == 0 && count_npcs(sim, 558) < num3)
+            return gate_new(sim, x, y, 558);
+        if (tr_rng_next_max(&sim->main_rand, 4, 903u) == 0 && count_npcs(sim, 561) < num2)
+            return gate_new(sim, x, y, 561);
+        if (goblins < num)
+            return gate_new(sim, x, y,
+                            tr_rng_next_max(&sim->main_rand, 4, 906u) != 0 ? 552 : 555);
+        return TR_TICK_OK;
+    }
+    default:
+        return gate_new(sim, x, y, 552);
+    }
+}
+
 int tr_npc_ai_style_106(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t rate;
@@ -118,9 +489,13 @@ int tr_npc_ai_style_106(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                             "unimplemented LaneSpawnRate 0 NPC.cs 31947");
                 if ((int32_t)npc->ai[0] % rate == 0) {
-                    /* DD2Event.SpawnMonsterFromGate. DD2Event.cs 437. */
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented SpawnMonsterFromGate DD2Event.cs 437");
+                    /* DD2Event.SpawnMonsterFromGate(base.Bottom). NPC.cs 31948. */
+                    int rc = spawn_monster_from_gate(
+                        sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                        tr_f32_to_i32(npc->position.y + (float)npc->height));
+
+                    if (rc != TR_TICK_OK)
+                        return rc;
                 }
             }
         }
@@ -147,8 +522,13 @@ int tr_npc_ai_style_106(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->dont_take_damage = 0;
             npc->life = 0;
             /* NPC.checkDead. NPC.cs 31982 / 59362. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented checkDead type 549 NPC.cs 59362");
+            {
+                int rc = tr_npc_check_dead(sim, npc);
+
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            npc->net_update = 1;
         }
     }
     return TR_TICK_OK;

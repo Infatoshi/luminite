@@ -44,7 +44,7 @@ TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/check_3x2.c src/worldgen/grow_tree.c \
 	src/worldgen/minecart_track.c src/worldgen/worldgen_water_plants.c \
 	src/worldgen/worldgen_convert.c
-NPC_TICK_SRCS := src/npc/npc_update.c src/npc/find_frame.c src/npc/find_frame_styles.c src/npc/buffs.c src/npc/npc_shell.c src/npc/ai_style_000.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
+NPC_TICK_SRCS := src/npc/npc_update.c src/npc/bestiary.c src/npc/find_frame.c src/npc/find_frame_styles.c src/npc/buffs.c src/npc/npc_shell.c src/npc/ai_style_000.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
 	src/npc/ai_style_004.c \
 	src/npc/ai_style_003.c src/npc/ai_style_005.c src/npc/ai_style_006.c \
 	src/npc/ai_style_007.c src/npc/town_attack.c src/npc/ai_style_008.c src/npc/ai_style_009.c \
@@ -149,6 +149,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_034.c \
 	src/projectile/ai_style_035.c \
 	src/projectile/ai_style_036.c \
+	src/projectile/ai_style_039.c \
 	src/projectile/ai_style_040.c \
 	src/projectile/ai_style_041.c \
 	src/projectile/ai_style_042.c \
@@ -163,7 +164,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_052.c \
 	src/projectile/ai_style_053.c \
 	src/projectile/ai_style_054.c \
-	src/projectile/ai_style_055.c \
+	src/projectile/ai_style_055.c src/projectile/ai_style_056.c src/projectile/ai_style_194.c \
 	src/projectile/ai_style_057.c \
 	src/projectile/ai_style_058.c \
 	src/projectile/ai_style_059.c \
@@ -199,7 +200,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_121.c \
 	src/projectile/ai_style_124.c \
 	src/projectile/ai_style_130.c \
-	src/projectile/ai_style_131.c src/projectile/ai_style_134.c src/projectile/ai_style_137.c src/projectile/ai_style_139.c \
+	src/projectile/ai_style_131.c src/projectile/ai_style_132.c src/projectile/ai_style_133.c src/projectile/ai_style_134.c src/projectile/ai_style_135.c src/projectile/ai_style_136.c src/projectile/ai_style_137.c src/projectile/ai_style_139.c \
 	src/projectile/ai_style_156.c \
 	src/projectile/ai_style_158.c \
 	src/projectile/ai_style_159.c \
@@ -866,7 +867,16 @@ $(TICK_TAPE_ASAN): tests/tick_tape.c $(TICK_DRIVER_SAN_STAMP) \
 
 test-build: $(TICK_CHECKPOINT_TEST) $(TICK_DRIVER_TEST) $(TICK_SIM_TEST) $(TICK_TAPE)
 
-all: tick-schema-check tick-sim-inc-check
+# all runs the two tick schema checks only when an input changed (the
+# generators, the schema dir, the packed sections, the committed .inc
+# files). `make tick-schema-check tick-sim-inc-check` still forces them.
+TICK_CHECK_STAMP := $(OUT)/stamps/tick-schema-checks.ok
+$(TICK_CHECK_STAMP): $(TICK_GEN) $(TICK_SIM_GEN) $(wildcard $(dir $(TICK_SCHEMA_JSON))*) \
+		$(wildcard $(TICK_PACKED)/*) $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@$(MAKE) --no-print-directory tick-schema-check tick-sim-inc-check
+	@mkdir -p $(@D) && touch $@
+
+all: $(TICK_CHECK_STAMP)
 
 tick-rewrite-check: tick-schema-check tick-sim-inc-check $(TICK_CHECKPOINT_TEST) $(TICK_CHECKPOINT_REWRITE) \
 		$(TICK_CHECKPOINT_REWRITE_ASAN) $(TICK_DRIVER_TEST_ASAN) $(TICK_ACCEPT_ASAN) $(TICK_SIM_TEST_ASAN)

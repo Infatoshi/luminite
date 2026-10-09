@@ -564,7 +564,6 @@ static int is_kill_special_unimp(int32_t type)
     case 471:
     case 475:
     case 520:
-    case 235:
         return 1;
     default:
         return is_blocks_water_draw(type) || is_basic_chest_or_dresser(type);
@@ -2155,7 +2154,7 @@ static int check_breakability(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
         fy = w->state[above].frame_y;
         if ((is_prevents_removal(above_type) && above_type != type)
             || is_locked_door_tile(w, above)
-            || (above_type == 77 && type != 77)
+            || (above_type == 77 && type != 77 && !sim->main_hard_mode)
             || (is_container(above_type) && !is_container(type))) {
             if (is_tree_trunk(above_type)) {
                 if ((fx == 66 && fy >= 0 && fy <= 44)
@@ -2211,8 +2210,21 @@ static int check_breakability(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
             return TR_WG15_OK;
         }
     }
-    if (type == 235)
-        return TR_WG_ERR_UNIMPLEMENTED;
+    if (type == 235) {
+        /* WorldGen.cs 45281-45290: a container on the teleporter keeps it. */
+        int32_t num2 = x - w->state[id].frame_x % 54 / 18;
+        int32_t k;
+        for (k = 0; k < 3; k++) {
+            size_t a;
+            if (!in_world(w, num2 + k, y - 1))
+                return TR_WG_CS_EXCEPTION;
+            a = tr_tile_id(w, num2 + k, y - 1);
+            if (active_at(w, a) && is_container((int32_t)w->tile_type[a])) {
+                *src = 2;
+                return TR_WG15_OK;
+            }
+        }
+    }
     *src = 0;
     return TR_WG15_OK;
 }
@@ -2303,6 +2315,11 @@ static int kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
     default:
         return (!fail) ? 10 : 3;
     }
+}
+
+int tr_worldgen_kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
+{
+    return kill_tile_dust_amount(type, frame_x, fail);
 }
 
 static void kill_tile_make_dust(tr_worldgen_sim_t *sim, int32_t type, int16_t frame_x, int16_t frame_y)
@@ -2607,6 +2624,35 @@ int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                 int32_t width, int32_t height, int32_t type)
 {
     (void)sim; (void)x; (void)y; (void)width; (void)height; (void)type;
+    return TR_WG_OK;
+}
+
+/* Projectile.NewProjectile from a tile break (Check2x2 boulders,
+ * WorldGen.cs 33916-33935). Skipped while gen; tick_worldgen.c is strong. */
+__attribute__((weak))
+int tr_worldgen_tile_break_projectile(tr_worldgen_sim_t *sim, float x, float y,
+                                      int32_t type, int32_t damage, float knock_back)
+{
+    (void)x; (void)y; (void)type; (void)damage; (void)knock_back;
+    return sim && sim->gen ? TR_WG_OK : TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.SmashAltar returns at once while WorldGen.gen (WorldGen.cs
+ * 34130); the tick build supplies the strong definition in tick_worldgen.c. */
+__attribute__((weak))
+int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    (void)i; (void)j;
+    return sim && sim->gen ? TR_WG_OK : TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* TEWeaponsRack at (x, y) for CheckWeaponsRack: 0 when none. Worldgen has
+ * no tile entities; the tick build supplies the strong definition in
+ * tick_worldgen.c. */
+__attribute__((weak))
+int tr_worldgen_weapons_rack_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    (void)sim; (void)x; (void)y;
     return TR_WG_OK;
 }
 

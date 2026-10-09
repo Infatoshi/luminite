@@ -106,9 +106,7 @@ static int drop_selected_item_slot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED inventory[%d] unbound Player.cs:3606",
                                 (int)inv_slot);
-    rc = tr_tick_sim_load_item_object(sim, inv_obj, &dropped);
-    if (rc != TR_TICK_OK)
-        return rc;
+    dropped = p->inventory[inv_slot];
     if (dropped.favorited)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED DropSelectedItem favorited GetItem Player.cs:3609");
@@ -198,9 +196,8 @@ static int drop_item_check(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t play
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED dropItemCheck reforgeItem Player.cs:3537");
 
-    rc = load_world_item(sim, "Main.mouseItem", &mouse);
-    if (rc != TR_TICK_OK)
-        return rc;
+    /* Main.mouseItem is typed (sim->world.mouse_item). */
+    mouse = sim->world.mouse_item;
     if (p->who_am_i == sim->world.my_player) {
         mouse_slot = tr_tick_sim_player_inventory_item(sim, player_slot,
                                                        TR_PLAYER_MOUSE_SLOT);
@@ -221,13 +218,7 @@ static int drop_item_check(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t play
     if (sel < 0 || sel >= TR_PLAYER_INVENTORY_SLOTS)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED selectedItem %d Player.cs:3591", (int)sel);
-    mouse_slot = tr_tick_sim_player_inventory_item(sim, player_slot, sel);
-    if (!mouse_slot)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED inventory[%d] Player.cs:3591", (int)sel);
-    rc = tr_tick_sim_load_item_object(sim, mouse_slot, &selected);
-    if (rc != TR_TICK_OK)
-        return rc;
+    selected = p->inventory[sel];
 
     /* Player.cs:3591 throw path. mouseItem.type is 0 so the mouse-right
      * / !playerInventory clause is false. */

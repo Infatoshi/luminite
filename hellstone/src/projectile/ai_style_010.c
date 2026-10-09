@@ -10,6 +10,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/tick_worldgen.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -68,26 +69,12 @@ static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
 {
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i];
-    }
-    return NULL;
+    return tr_ck_section_field_fast(sec, name);
 }
 
 static int dust_sentinel_mul_vel(tr_tick_sim_t *sim, float sx, float sy,
@@ -222,12 +209,14 @@ static int overlap_break_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->owner != sim->world.my_player || !proj->tile_collide)
         return TR_TICK_OK;
     w = &sim->ck->world;
+    /* C# re-reads position in both loop headers each pass; SlopeTile moves
+     * position.Y up 16 inside the loop. */
+    (void)i1;
+    (void)j1;
     i0 = tr_f32_to_i32(proj->position.x / 16.0f);
-    i1 = tr_f32_to_i32((proj->position.x + (float)proj->width) / 16.0f);
-    j0 = tr_f32_to_i32(proj->position.y / 16.0f);
-    j1 = tr_f32_to_i32((proj->position.y + (float)proj->height) / 16.0f);
-    for (i = i0; i <= i1; i++) {
-        for (j = j0; j <= j1; j++) {
+    for (i = i0; i <= tr_f32_to_i32((proj->position.x + (float)proj->width) / 16.0f); i++) {
+        j0 = tr_f32_to_i32(proj->position.y / 16.0f);
+        for (j = j0; j <= tr_f32_to_i32((proj->position.y + (float)proj->height) / 16.0f); j++) {
             if (!tr_worldgen_in_world(i, j, 0, sim->world.max_tiles_x,
                                       sim->world.max_tiles_y))
                 continue;
@@ -242,8 +231,12 @@ static int overlap_break_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             }
             if (tile_top_slope_at(w, i, j)
                 && !tr_tile_sets_platforms((int32_t)t)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_010 SlopeTile Projectile.cs 41408");
+                /* WorldGen.SlopeTile(i, j) flattens it. Projectile.cs 41408-41412. */
+                int rc = tr_tick_slope_tile(sim, i, j);
+
+                if (rc != TR_TICK_OK)
+                    return rc;
+                proj->position.y -= 16.0f;
             }
         }
     }

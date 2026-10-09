@@ -13,6 +13,9 @@
 
 #include "terraria/player/player.h"
 
+#include "terraria/npc/combat.h"
+#include "terraria/collision_tile.h"
+#include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_defaults.h"
@@ -70,33 +73,16 @@ static int apply_item_time(tr_tick_player_t *p, const tr_tick_item_t *it)
     return TR_TICK_OK;
 }
 
-static int dust_new_dust_culled(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+static int teleportation_potion(tr_tick_sim_t *sim, tr_tick_player_t *p);
+
+static int recall_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, float vx, float vy,
+                       float scale)
 {
-    float num;
-    float left;
-    float top;
-    float right;
-    float bottom;
-    float px;
-    float py;
-
-    /* Dust.NewDust Dust.cs:144. netMode 2 returns before RNG. netMode 0
-     * still culls off-screen without further draws. */
-    if (sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    num = 400.0f * (1.0f - sim->world.dust_d_count);
-    left = sim->world.screen_position.x - num;
-    top = sim->world.screen_position.y - num;
-    right = left + (float)sim->world.screen_width + num * 2.0f;
-    bottom = top + (float)sim->world.screen_height + num * 2.0f;
-    px = p->position.x;
-    py = p->position.y;
-    if (px + 10.0f <= left || px >= right || py + 10.0f <= top || py >= bottom)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED Dust.NewDust on-screen Dust.cs:168");
+    /* Dust.NewDust(position, width, height, 15, vx, vy, 150, default, scale). */
+    int32_t ds = 6000;
+    return tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height, 15, vx, vy,
+                           150, 0, 0, 0, 0, scale, &ds);
 }
-
 
 static const char *sim_str(const tr_tick_sim_t *sim, int32_t idx, int32_t *len)
 {
@@ -511,8 +497,11 @@ static int spawn_recall(tr_tick_sim_t *sim, int32_t slot)
                 + (float)(p->width / 2) - (float)(sim->world.screen_width / 2);
             sim->world.screen_position.y = p->position.y
                 + (float)(p->height / 2) - (float)(sim->world.screen_height / 2);
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Spawn ForceUpdateBiomes Player.cs:31161");
+            /* ForceUpdateBiomes Player.cs:13939: scan, then UpdateBiomes. */
+            rc = tr_player_update_biomes_ex(sim, p, 2);
+            if (rc != TR_TICK_OK)
+                return rc;
+            tr_player_update_biomes_tail(p);
         }
     }
     /* UpdateGraveyard(now: true) Player.cs:31168 / 13917, with the last
@@ -533,7 +522,7 @@ static int recall_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
 
     /* Player.cs 35898. */
     if (tr_rng_next_max(&sim->main_rand, 2, 35899u) == 0) {
-        rc = dust_new_dust_culled(sim, p);
+        rc = recall_dust(sim, p, 0.0f, 0.0f, 1.1f);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -543,7 +532,7 @@ static int recall_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
             return rc;
     } else if (p->item_time == p->item_time_max / 2) {
         for (i = 0; i < 70; i++) {
-            rc = dust_new_dust_culled(sim, p);
+            rc = recall_dust(sim, p, p->velocity.x * 0.5f, p->velocity.y * 0.5f, 1.5f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -554,10 +543,147 @@ static int recall_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
         if (rc != TR_TICK_OK)
             return rc;
         for (i = 0; i < 70; i++) {
-            rc = dust_new_dust_culled(sim, p);
+            rc = recall_dust(sim, p, 0.0f, 0.0f, 1.5f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    }
+    return TR_TICK_OK;
+}
+
+static int cyan_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, float vx, float vy)
+{
+    /* Dust.NewDust(position, width, height, 15, vx, vy, 150, Color.Cyan, 1.2f)
+     * then velocity *= 0.5f. */
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height, 15, vx, vy,
+                             150, 0, 255, 255, 255, 1.2f, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+}
+
+static int recall_potion(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
+                         const tr_tick_item_t *item)
+{
+    /* Recall Potion 2350. Player.cs 36009-36034; sounds skipped on dedServ. */
+    int rc;
+    int32_t i;
+
+    if (p->item_time == 0) {
+        rc = apply_item_time(p, item);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (i = 0; i < 10; i++) {
+            rc = cyan_dust(sim, p, p->velocity.x * 0.2f, p->velocity.y * 0.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (p->item_time == 20) {
+        uint8_t imm;
+        int32_t imm_time;
+        for (i = 0; i < 70; i++) {
+            rc = cyan_dust(sim, p, p->velocity.x * 0.2f, p->velocity.y * 0.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = tr_player_remove_all_grappling_hooks(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        imm = p->immune;
+        imm_time = p->immune_time;
+        rc = spawn_recall(sim, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->immune = imm;
+        p->immune_time = imm_time;
+        for (i = 0; i < 70; i++) {
+            rc = cyan_dust(sim, p, 0.0f, 0.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (p->selected_item >= 0 && p->selected_item < TR_PLAYER_INVENTORY
+            && p->inventory[p->selected_item].stack > 0)
+            p->inventory[p->selected_item].stack--;
+    }
+    return TR_TICK_OK;
+}
+
+static void set_nullable_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                              tr_tick_vec2_t *typed, float x, float y)
+{
+    /* A Nullable<Vector2> player field: the typed copy cannot say "has a
+     * value", so the checkpoint value is set directly as well. */
+    typed->x = x;
+    typed->y = y;
+    if (sim->ck && sim->ck->players.objects && slot >= 0 && slot < sim->ck->players.count) {
+        tr_ck_value_t *f = tr_ck_obj_field_fast(&sim->ck->players.objects[slot], name);
+        if (f && (f->kind == TR_CK_KIND_NULL || f->kind == TR_CK_KIND_VEC2)) {
+            f->kind = TR_CK_KIND_VEC2;
+            f->u.vec2.x = x;
+            f->u.vec2.y = y;
+        }
+    }
+}
+
+static int potion_of_return(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
+                            const tr_tick_item_t *item)
+{
+    /* Potion of Return 4870. Player.cs 36037-36058; sounds skipped. */
+    int rc;
+    int32_t i;
+
+    if (p->item_time == 0) {
+        rc = apply_item_time(p, item);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (i = 0; i < 10; i++) {
+            rc = cyan_dust(sim, p, p->velocity.x * 0.2f, p->velocity.y * 0.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (p->item_time == 20) {
+        for (i = 0; i < 70; i++) {
+            rc = cyan_dust(sim, p, p->velocity.x * 0.2f, p->velocity.y * 0.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (p->who_am_i == sim->world.my_player) {
+            /* DoPotionOfReturnTeleportationAndSetTheComebackPoint. */
+            uint8_t imm;
+            int32_t imm_time;
+            rc = tr_player_remove_all_grappling_hooks(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+            set_nullable_vec2(sim, slot, "PotionOfReturnOriginalUsePosition",
+                              &p->potion_of_return_original_use_position,
+                              p->position.x + (float)(p->width / 2),
+                              p->position.y + (float)p->height);
+            imm = p->immune;
+            imm_time = p->immune_time;
+            if (p->sitting.is_sitting || p->sleeping.is_sleeping)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED PotionOfReturn StopVanityActions Player.cs:27064");
+            p->is_petting_animal = 0;
+            p->is_the_animal_being_pet_small = 0;
+            rc = spawn_recall(sim, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            set_nullable_vec2(sim, slot, "PotionOfReturnHomePosition",
+                              &p->potion_of_return_home_position,
+                              p->position.x + (float)(p->width / 2),
+                              p->position.y + (float)p->height);
+            p->immune = imm;
+            p->immune_time = imm_time;
+        }
+        for (i = 0; i < 70; i++) {
+            rc = cyan_dust(sim, p, 0.0f, 0.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (p->selected_item >= 0 && p->selected_item < TR_PLAYER_INVENTORY
+            && p->inventory[p->selected_item].stack > 0)
+            p->inventory[p->selected_item].stack--;
     }
     return TR_TICK_OK;
 }
@@ -570,11 +696,383 @@ int tr_player_item_check_recall(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (item->type == 678)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED type 678 Player.cs:35811");
+    if (item->type == 2350 && p->item_animation > 0)
+        return recall_potion(sim, p, slot, item);
+    if (item->type == 4870 && p->item_animation > 0)
+        return potion_of_return(sim, p, slot, item);
+    if (item->type == 2351 && p->item_animation > 0) {
+        /* Player.cs 36062-36074. */
+        if (p->item_time == 0)
+            return apply_item_time(p, item);
+        if (p->item_time == 2) {
+            int rc;
+            if (sim->world.net_mode == 0) {
+                rc = teleportation_potion(sim, p);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (p->selected_item >= 0 && p->selected_item < TR_PLAYER_INVENTORY
+                && p->inventory[p->selected_item].stack > 0)
+                p->inventory[p->selected_item].stack--;
+        }
+        return TR_TICK_OK;
+    }
     if (item->type == 4263 || item->type == 5360 || item->type == 4819
-        || item->type == 5361 || item->type == 5359 || item->type == 2350
-        || item->type == 4870 || item->type == 2351 || item->type == 2756)
+        || item->type == 5361 || item->type == 5359
+        || item->type == 2756)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED conch/potion recall Player.cs:35918");
     return TR_TICK_OK;
 }
 
+
+static int teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t rw, int32_t rh,
+                           int32_t style, float mult)
+{
+    /* Main.TeleportEffect Main.cs:11827 (styles 0-3); sounds skipped on
+     * dedServ. */
+    int32_t n;
+    int32_t i;
+    int rc;
+
+    switch (style) {
+    case 0:
+    case 1:
+        n = tr_f32_to_i32((float)(rw * rh / 5) * mult);
+        for (i = 0; i < n; i++) {
+            int32_t ds = 6000;
+            float sc;
+            rc = tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, style == 0 ? 159 : 164,
+                                 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sc = (float)tr_rng_next_range(&sim->main_rand, 20, 70, 11835u) * 0.01f;
+            if (i < 10)
+                sc += 0.25f;
+            if (i < 5)
+                sc += 0.25f;
+            (void)tr_npc_dust_set_f32(sim, ds, "scale", sc);
+        }
+        return TR_TICK_OK;
+    case 2:
+        n = tr_f32_to_i32(50.0f * mult);
+        for (i = 0; i < n; i++) {
+            int32_t ds = 6000;
+            /* Color.GhostWhite (248, 248, 255, 255). */
+            rc = tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, 58, 0.0f, 0.0f, 150,
+                                 248, 248, 255, 255, 1.2f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+        }
+        return TR_TICK_OK;
+    default:
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED TeleportEffect style %d Main.cs:11827",
+                                (int)style);
+    }
+}
+
+int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y, int32_t style)
+{
+    /* Player.Teleport Player.cs (Teleport(Vector2, int, int)). */
+    float num;
+    float num2;
+    float dx;
+    float dy;
+    tr_tick_vec2_t other;
+    int32_t i;
+    int rc;
+
+    if (style == 4 || style == 9)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Teleport style %d portal/pylon", (int)style);
+    p->funkytown_achievement_check_cooldown = 100;
+    p->environment_buff_immunity_timer = 4;
+    if (style != 10) {
+        rc = tr_player_remove_all_grappling_hooks(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* StopVanityActions. */
+    p->is_petting_animal = 0;
+    p->is_the_animal_being_pet_small = 0;
+    if (p->sitting.is_sitting || p->sleeping.is_sleeping)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Teleport StopVanityActions Player.cs:27064");
+    if (p->shimmering || p->shimmer_wet) {
+        p->shimmering = 0;
+        p->shimmer_wet = 0;
+        p->wet = 0;
+        for (i = 0; i < 44; i++) {
+            if (p->buff_type[i] == 353) {
+                tr_player_del_buff(p, i);
+                break;
+            }
+        }
+    }
+    num = 1.0f - p->teleport_time * 0.99f;
+    if (num < 0.01f)
+        num = 0.01f;
+    if (num > 1.0f)
+        num = 1.0f;
+    other = p->position;
+    rc = teleport_effect(sim, tr_f32_to_i32(p->position.x), tr_f32_to_i32(p->position.y),
+                         p->width, p->height, style, num);
+    if (rc != TR_TICK_OK)
+        return rc;
+    dx = p->position.x - x;
+    dy = p->position.y - y;
+    num2 = (float)sqrt((double)(dx * dx + dy * dy));
+    rc = tr_player_update_player_position(sim, p->who_am_i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->position.x = x;
+    p->position.y = y;
+    p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
+    if (p->who_am_i == sim->world.my_player) {
+        int flag = 0;
+        float sw = (float)sim->world.screen_width;
+        float sh = (float)sim->world.screen_height;
+        if (num2 < (float)sqrt((double)(sw * sw + sh * sh)) / 2.0f + 100.0f) {
+            sim->world.camera_lerp = 0.1f;
+            sim->world.camera_lerp_timer = 0;
+            sim->world.camera_lerp_time_toggle = style == 1 ? 10 : 0;
+            sim->world.camera_game_pad_lerp = 0;
+            flag = 1;
+        } else {
+            /* NPC.ResetNetOffsets NPC.cs:73636. */
+            sim->world.npc_off_set_delay_time = 180;
+            for (i = 0; i < sim->npc_count && i < 200; i++) {
+                sim->npcs[i].net_offset.x *= 0.0f;
+                sim->npcs[i].net_offset.y *= 0.0f;
+            }
+            sim->world.black_fade_in = 255;
+            tr_light_clear(sim);
+            sim->world.screen_last_position = sim->world.screen_position;
+            sim->world.screen_position.x = p->position.x + (float)(p->width / 2)
+                - (float)(sim->world.screen_width / 2);
+            sim->world.screen_position.y = p->position.y + (float)(p->height / 2)
+                - (float)(sim->world.screen_height / 2);
+            sim->client.instant_bg_counter = 10;
+            /* ForceUpdateBiomes Player.cs:13939. */
+            rc = tr_player_update_biomes_ex(sim, p, 2);
+            if (rc != TR_TICK_OK)
+                return rc;
+            tr_player_update_biomes_tail(p);
+        }
+        if (num > 0.1f || !flag || style != 0) {
+            if (sim->world.map_time < 5)
+                sim->world.map_time = 5;
+            sim->world.max_q = 1;
+            sim->world.render_now = 1;
+        }
+    }
+    rc = tr_player_update_player_position(sim, p->who_am_i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->available_advanced_shadows_count = 0;
+    for (i = 0; i < 3; i++)
+        update_social_shadow(p);
+    p->old_position.x = p->position.x;
+    p->old_position.y = p->position.y - 1.0f;
+    rc = teleport_effect(sim, tr_f32_to_i32(p->position.x), tr_f32_to_i32(p->position.y),
+                         p->width, p->height, style, num);
+    if (rc != TR_TICK_OK)
+        return rc;
+    (void)other;
+    p->teleport_time = 1.0f;
+    p->teleport_style = style;
+    return TR_TICK_OK;
+}
+
+static void tp_fill_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
+{
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->world = &sim->ck->world;
+    ctx->max_tiles_x = sim->world.max_tiles_x;
+    ctx->max_tiles_y = sim->world.max_tiles_y;
+    ctx->up = sim->world.collision_up ? 1 : 0;
+    ctx->down = sim->world.collision_down ? 1 : 0;
+    ctx->stair = sim->world.collision_stair ? 1 : 0;
+    ctx->stair_fall = sim->world.collision_stair_fall ? 1 : 0;
+    ctx->sloping = sim->world.collision_sloping ? 1 : 0;
+    ctx->honey = sim->world.collision_honey ? 1 : 0;
+    ctx->shimmer = sim->world.collision_shimmer ? 1 : 0;
+}
+
+static void tp_store_ctx(tr_tick_sim_t *sim, const tr_collision_ctx_t *ctx)
+{
+    sim->world.collision_up = ctx->up ? 1 : 0;
+    sim->world.collision_down = ctx->down ? 1 : 0;
+    sim->world.collision_stair = ctx->stair ? 1 : 0;
+    sim->world.collision_stair_fall = ctx->stair_fall ? 1 : 0;
+    sim->world.collision_sloping = ctx->sloping ? 1 : 0;
+    sim->world.collision_honey = ctx->honey ? 1 : 0;
+    sim->world.collision_shimmer = ctx->shimmer ? 1 : 0;
+}
+
+typedef struct {
+    int avoid_lava;
+    int avoid_hurt_tiles;
+    int avoid_any_liquid;
+    int avoid_walls;
+    int mostly_solid_floor;
+    int32_t max_fall;
+    int32_t attempts;
+} tp_settings_t;
+
+static int tp_tile_solid_floor(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    uint16_t t;
+    if (!tile_nactive(sim, x, y))
+        return 0;
+    t = tile_type(sim, x, y);
+    return sim->world.tile_solid[t] && !sim->world.tile_solid_top[t];
+}
+
+static int tp_tile_collision_clear(tr_collision_ctx_t *ctx, const tr_tick_player_t *p,
+                                   tr_vec2_t v, float ox, float oy)
+{
+    /* Collision.TileCollision(vector - d, d, ...) == d. */
+    tr_vec2_t pos;
+    tr_vec2_t d;
+    tr_vec2_t out;
+    d.x = ox;
+    d.y = oy;
+    pos.x = v.x - ox;
+    pos.y = v.y - oy;
+    out = tr_collision_tile_collision(ctx, pos, d, p->width, p->height, 0, 0,
+                                      (int32_t)p->grav_dir);
+    return out.x == d.x && out.y == d.y;
+}
+
+static int check_good_tp_spot(tr_tick_sim_t *sim, tr_tick_player_t *p, int *can_spawn,
+                              int32_t start_x, int32_t range_x, int32_t start_y,
+                              int32_t range_y, const tp_settings_t *st, tr_vec2_t *out)
+{
+    /* Player.CheckForGoodTeleportationSpot. */
+    const tr_world_t *w = &sim->ck->world;
+    tr_collision_ctx_t ctx;
+    int32_t num = 0;
+    int32_t num2 = 0;
+    int32_t num3 = 0;
+    int32_t num4 = p->width;
+    tr_vec2_t v;
+
+    tp_fill_ctx(sim, &ctx);
+    v.x = (float)num2 * 16.0f + (float)(-num4 / 2 + 8);
+    v.y = (float)num3 * 16.0f + (float)(-p->height);
+    while (!*can_spawn && num < st->attempts) {
+        int32_t num6;
+        int32_t i;
+        int32_t j;
+        int32_t num7;
+        int32_t j2;
+        size_t id;
+        uint16_t wall;
+        num++;
+        num2 = start_x + tr_rng_next_max(&sim->main_rand, range_x, 1u);
+        num3 = start_y + tr_rng_next_max(&sim->main_rand, range_y, 2u);
+        if (num2 < 5) num2 = 5;
+        if (num2 > sim->world.max_tiles_x - 5) num2 = sim->world.max_tiles_x - 5;
+        if (num3 < 5) num3 = 5;
+        if (num3 > sim->world.max_tiles_y - 5) num3 = sim->world.max_tiles_y - 5;
+        v.x = (float)num2 * 16.0f + (float)(-num4 / 2 + 8);
+        v.y = (float)num3 * 16.0f + (float)(-p->height);
+        if (tr_collision_solid_collision(&ctx, v, num4, p->height))
+            continue;
+        id = tr_tile_id(w, num2, num3);
+        wall = w->wall_type[id];
+        if ((st->avoid_walls && wall > 0)
+            || (wall == 87 && (double)num3 > sim->world.world_surface
+                && !sim->world.npc_downed_plant_boss)
+            || (wall < 348 && sim->world.wall_dungeon[wall]
+                && (double)num3 > sim->world.world_surface && !sim->world.npc_downed_boss3))
+            continue;
+        num6 = 0;
+        while (num6 < st->max_fall) {
+            tr_vec2_t vel;
+            if (!tile_in_world(sim, num2, num3 + num6))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "CheckForGoodTeleportationSpot tile out of range");
+            v.x = (float)num2 * 16.0f + (float)(-num4 / 2 + 8);
+            v.y = (float)(num3 + num6) * 16.0f + (float)(-p->height);
+            vel.x = p->velocity.x;
+            vel.y = p->velocity.y;
+            (void)tr_collision_slope_collision(&ctx, v, vel, num4, p->height, p->grav_dir, 0);
+            if (!tr_collision_solid_collision(&ctx, v, num4, p->height)) {
+                num6++;
+                continue;
+            }
+            if (tile_nactive(sim, num2, num3 + num6)
+                && sim->world.tile_solid[tile_type(sim, num2, num3 + num6)])
+                break;
+            num6++;
+        }
+        v.y -= 16.0f;
+        i = tr_f32_to_i32(v.x) / 16;
+        j = tr_f32_to_i32(v.y) / 16;
+        num7 = tr_f32_to_i32(v.x + (float)num4 * 0.5f) / 16;
+        j2 = tr_f32_to_i32(v.y + (float)p->height) / 16;
+        if (st->avoid_any_liquid && tile_liquid(sim, num7, j2) > 0)
+            continue;
+        if (st->mostly_solid_floor
+            && (!tp_tile_solid_floor(sim, num7 - 1, j2) || !tp_tile_solid_floor(sim, num7 + 1, j2)))
+            continue;
+        {
+            uint16_t wl = tile_in_world(sim, i, j) ? w->wall_type[tr_tile_id(w, i, j)] : 0;
+            if ((st->avoid_walls && wl > 0)
+                || (st->avoid_any_liquid && tr_collision_wet_collision(&ctx, v, num4, p->height))
+                || (st->avoid_lava && tr_collision_lava_collision(&ctx, v, num4, p->height))
+                || (st->avoid_hurt_tiles
+                    && tr_collision_any_hurting_tiles(sim, v.x, v.y, num4, p->height))
+                || tr_collision_solid_collision(&ctx, v, num4, p->height)
+                || num6 >= st->max_fall - 1)
+                continue;
+        }
+        if (!tp_tile_collision_clear(&ctx, p, v, 16.0f, 0.0f))
+            continue;
+        if (!tp_tile_collision_clear(&ctx, p, v, -16.0f, 0.0f))
+            continue;
+        if (!tp_tile_collision_clear(&ctx, p, v, 0.0f, 16.0f))
+            continue;
+        if (!tp_tile_collision_clear(&ctx, p, v, 0.0f, -16.0f))
+            continue;
+        *can_spawn = 1;
+        num3 += num6;
+        break;
+    }
+    tp_store_ctx(sim, &ctx);
+    *out = v;
+    return TR_TICK_OK;
+}
+
+static int teleportation_potion(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.TeleportationPotion. */
+    tp_settings_t st;
+    int can_spawn = 0;
+    tr_vec2_t v;
+    int rc;
+
+    memset(&st, 0, sizeof(st));
+    st.avoid_lava = 1;
+    st.avoid_hurt_tiles = 1;
+    st.max_fall = 100;
+    st.attempts = 1000;
+    rc = check_good_tp_spot(sim, p, &can_spawn, 100, sim->world.max_tiles_x - 200, 100,
+                            sim->world.max_tiles_y - 200, &st, &v);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!can_spawn) {
+        v.x = p->position.x;
+        v.y = p->position.y;
+    }
+    rc = tr_player_teleport(sim, p, v.x, v.y, 2);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->velocity.x = 0.0f;
+    p->velocity.y = 0.0f;
+    return TR_TICK_OK;
+}

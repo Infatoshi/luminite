@@ -201,9 +201,28 @@ int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
                                         "UNIMPLEMENTED slime mount NPC stomp Player.cs:17380");
         }
     }
-    if (p->mount.active && p->mount.type == 17 && p->velocity.y > 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mount 17 NPC stomp Player.cs:17401");
+    if (p->mount.active && p->mount.type == 17 && p->velocity.y > 0.0f) {
+        /* Player.cs:17401-17425, same stomp box as the slime mount. */
+        int32_t rx = tr_f32_to_i32(p->position.x) - 12;
+        int32_t ry = tr_f32_to_i32(p->position.y) + p->height - 1 - 6;
+        int32_t rw = p->width + 24;
+        int32_t rh = 2 + 12;
+        int32_t n;
+        int32_t cap = sim->npc_count < TR_TICK_SIM_NPC_CAP ? sim->npc_count : TR_TICK_SIM_NPC_CAP;
+        for (n = 0; n < cap && n < 200; n++) {
+            const tr_tick_npc_t *npc = &sim->npcs[n];
+            int32_t nx;
+            int32_t ny;
+            if (!npc->active || npc->dont_take_damage || npc->friendly
+                || npc->immune[slot] != 0)
+                continue;
+            nx = tr_f32_to_i32(npc->position.x);
+            ny = tr_f32_to_i32(npc->position.y);
+            if (rx < nx + npc->width && nx < rx + rw && ry < ny + npc->height && ny < ry + rh)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED mount 17 NPC stomp Player.cs:17401");
+        }
+    }
 
     if (p->control_jump) {
         if (p->sliding)
@@ -247,9 +266,7 @@ int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
                 refresh_extra_jumps(p);
 
             if (p->velocity.y == 0.0f || p->sliding || flag) {
-                if (p->mount.active && p->mount.type == 43)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED pogo jump sound Player.cs:17538");
+                /* Pogo stick jump sound (Player.cs:17538) is skipped on dedServ. */
                 p->velocity.y = (0.0f - sim->world.player_jump_speed) * p->grav_dir;
                 p->jump = sim->world.player_jump_height;
                 if (p->portable_stool_info.is_in_use) {

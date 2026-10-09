@@ -52,3 +52,28 @@ Example: hold right for two ticks, then jump.
 1, right, 0, 0, 0, 0, 0
 2, jump, 0, 0, 0, 0, 0
 ```
+
+<!-- ai: Claude -->
+## NPC aim and harness directives (oracle strip 0093)
+
+`npcN` in both mouse columns (N 0..199) aims at `Main.npc[N].Center` each
+tick: before the tick's input is applied, the mouse is set to
+`(int)Center.X, (int)Center.Y` as the NPC stands then (full mode then
+subtracts `Main.screenPosition` as for numeric mouse values). If the NPC is
+inactive, the last aim is kept; the first fallback is the player's center.
+The input event reads `mouse npcN`.
+
+A line `@T npc[N].life = V` is a one-shot harness set, not input: before tape
+tick T (the same 0-based index as action lines) `Main.npc[N].life = V`. The
+NPC must be active then, or the run fails. It logs a `harness` event. It is
+for kills whose parts spawn during the tape and so cannot be set by the
+scenario (Golem's head, slot 3, spawns on tick 1).
+
+```
+# Golem: head to 100 life, shoot it, then the body
+@2 npc[3].life = 100
+0, hotbar4, npc3, npc3, 0, 0, 3
+4, use, npc3, npc3, 0, 0, 3
+200, use, npc0, npc0, 0, 0, 3
+```
+<!-- /ai -->

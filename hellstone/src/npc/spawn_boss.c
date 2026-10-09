@@ -38,19 +38,6 @@ enum {
     TR_TILE_LIHZAHRD_ALTAR = 237
 };
 
-static int spawn_on_player_type_ok(int32_t type)
-{
-    /* npc-spawn-boss: 4 and 50. world-orb-smash: 13 and 266.
-     * world-boss-night-spawn: 125, 126, 127, 134, 668.
-     * npc-spawn-on-player-bosses: 262 uses the generic search. 245 and 370
-     * have their own switch arms and never reach this whitelist. */
-    return type == TR_NPC_EYE || type == TR_NPC_KING_SLIME
-        || type == TR_NPC_EATER || type == TR_NPC_BRAIN
-        || type == TR_NPC_RETINAZER || type == TR_NPC_SPAZMATISM
-        || type == TR_NPC_PRIME || type == TR_NPC_DESTROYER
-        || type == TR_NPC_DEERCLOPS || type == TR_NPC_PLANTERA;
-}
-
 static const tr_world_t *tiles(const tr_tick_sim_t *sim)
 {
     if (!sim || !sim->ck || !sim->ck->world_owned)
@@ -459,10 +446,7 @@ int tr_npc_spawn_on_player(tr_tick_sim_t *sim, int32_t plr, int32_t type)
          * Chat plus PlaySound; dedServ PlaySound returns before RNG. Culled. */
         return TR_TICK_OK;
     }
-    if (!spawn_on_player_type_ok(type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SpawnOnPlayer type=%d NPC.cs:65040",
-                                (int)type);
+    /* NPC.cs 65040-65163: every other type takes the generic search. */
     if (plr < 0 || plr >= TR_TICK_SIM_PLAYER_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                 "SpawnOnPlayer plr %d NPC.cs:65043", (int)plr);

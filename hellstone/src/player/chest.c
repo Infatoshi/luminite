@@ -21,6 +21,7 @@
 #include "terraria/player/player.h"
 
 #include "terraria/tables/tile_sets.h"
+#include "terraria/tick_checkpoint.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
@@ -601,6 +602,10 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
      * piggyBankProjTracker / voidLensChest are empty object layouts.
      * Clear() is a no-op on the checkpoint; after Clear the oracle index
      * is -1 so the projectile branches are not taken for world chests. */
+    /* piggyBankProjTracker.Clear (Player.cs:24947, 25019); every arm that
+     * keeps chest == -2 fails closed below. */
+    if (p->chest != -2)
+        sim->piggy_tracker_index[slot] = -1;
     if (p->chest != -1) {
         if (p->chest == -2 || p->chest == -3 || p->chest == -4
             || p->chest == -5)
@@ -698,4 +703,186 @@ int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y
     *x = fx->u.i32;
     *y = fy->u.i32;
     return 1;
+}
+
+/* New Chest objects (Chest.AfterPlacement_Hook): Main.chest[num] is null in
+ * the checkpoint, so the object is built in static storage with the field
+ * layout of an existing chest and its items cloned from an existing empty
+ * (new Item()) item. */
+enum { NEW_CHEST_CAP = 8, CHEST_ITEMS = 40, CHEST_FIELDS_CAP = 16, ITEM_FIELDS_CAP = 320 };
+static tr_ck_value_t s_chest_obj[NEW_CHEST_CAP];
+static tr_ck_value_t s_chest_fields[NEW_CHEST_CAP][CHEST_FIELDS_CAP];
+static tr_ck_value_t s_chest_items[NEW_CHEST_CAP][CHEST_ITEMS];
+static tr_ck_value_t s_chest_item_obj[NEW_CHEST_CAP][CHEST_ITEMS];
+static tr_ck_value_t s_chest_item_fields[NEW_CHEST_CAP][CHEST_ITEMS][ITEM_FIELDS_CAP];
+static int32_t s_chest_used;
+static const tr_tick_sim_t *s_chest_owner;
+
+int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
+{
+    /* Chest.FindEmptyChest Chest.cs:748. */
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *arr;
+    int32_t i;
+    int32_t num = -1;
+
+    *out = -1;
+    f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest missing FindEmptyChest");
+    arr = &f->value;
+    for (i = 0; i < 8000 && i < arr->n; i++) {
+        const tr_ck_value_t *obj = unwrap_obj(&arr->u.seq.items[i]);
+        if (obj) {
+            const tr_ck_value_t *fx = obj_field(obj, "x");
+            const tr_ck_value_t *fy = obj_field(obj, "y");
+            if (fx && fy && fx->kind == TR_CK_KIND_I32 && fy->kind == TR_CK_KIND_I32
+                && fx->u.i32 == x && fy->u.i32 == y)
+                return TR_TICK_OK;
+        } else if (num == -1) {
+            num = i;
+        }
+    }
+    *out = num;
+    return TR_TICK_OK;
+}
+
+static int clone_empty_item(tr_tick_sim_t *sim, const tr_ck_value_t *tmpl_elem,
+                            const tr_ck_value_t *tmpl_obj, tr_ck_value_t *dst_elem,
+                            tr_ck_value_t *dst_obj, tr_ck_value_t *dst_fields)
+{
+    if (tmpl_obj->n > ITEM_FIELDS_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED new chest item with %d fields", (int)tmpl_obj->n);
+    static const struct { const char *name; int32_t v; } k_ctor[] = {
+        /* Item instance price fields set by the Item constructor; a restored
+         * (uninitialized) template item reads 0 for them. */
+        { "shadowOrbPrice", 75000 }, { "dungeonPrice", 87500 }, { "queenBeePrice", 100000 },
+        { "hellPrice", 125000 }, { "eclipsePrice", 375000 },
+        { "eclipsePostPlanteraPrice", 500000 }, { "eclipseMothronPrice", 625000 },
+    };
+    int32_t i;
+    size_t k;
+    memcpy(dst_fields, tmpl_obj->u.object.fields, (size_t)tmpl_obj->n * sizeof(*dst_fields));
+    *dst_obj = *tmpl_obj;
+    dst_obj->u.object.fields = dst_fields;
+    for (i = 0; i < tmpl_obj->n; i++) {
+        const char *nm = tmpl_obj->u.object.names[i];
+        if (!nm || dst_fields[i].kind != TR_CK_KIND_I32)
+            continue;
+        for (k = 0; k < sizeof(k_ctor) / sizeof(k_ctor[0]); k++)
+            if (strcmp(nm, k_ctor[k].name) == 0)
+                dst_fields[i].u.i32 = k_ctor[k].v;
+    }
+    if (tmpl_elem->kind == TR_CK_KIND_NULLABLE) {
+        *dst_elem = *tmpl_elem;
+        dst_elem->u.inner = dst_obj;
+    } else {
+        *dst_elem = *dst_obj;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num)
+{
+    /* Chest.AfterPlacement_Hook Chest.cs:797-814 (netMode != 1): new Chest
+     * at (x, y) with 40 new Item(). */
+    tr_ck_field_t *f;
+    tr_ck_value_t *arr;
+    const tr_ck_value_t *tmpl_elem = NULL;
+    const tr_ck_value_t *tmpl = NULL;
+    const tr_ck_value_t *tmpl_item_elem = NULL;
+    const tr_ck_value_t *tmpl_item = NULL;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *fields;
+    int32_t i;
+    int32_t k;
+    int32_t c;
+    int rc;
+
+    if (s_chest_owner != sim) {
+        s_chest_owner = sim;
+        s_chest_used = 0;
+    }
+    f = (tr_ck_field_t *)find_field(&sim->ck->bin_section[3], "Main.chest");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || num < 0 || num >= f->value.n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest slot %d", (int)num);
+    arr = &f->value;
+    /* Template: the first chest, and an empty item from any chest. */
+    for (i = 0; i < arr->n && (!tmpl || !tmpl_item); i++) {
+        const tr_ck_value_t *o = unwrap_obj(&arr->u.seq.items[i]);
+        const tr_ck_value_t *items;
+        if (!o)
+            continue;
+        if (!tmpl) {
+            tmpl = o;
+            tmpl_elem = &arr->u.seq.items[i];
+        }
+        items = obj_field(o, "item");
+        if (!items || items->kind != TR_CK_KIND_ARRAY)
+            continue;
+        for (k = 0; k < items->n && !tmpl_item; k++) {
+            const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[k]);
+            const tr_ck_value_t *t = it ? obj_field(it, "type") : NULL;
+            const tr_ck_value_t *st = it ? obj_field(it, "stack") : NULL;
+            if (t && st && t->kind == TR_CK_KIND_I32 && t->u.i32 == 0
+                && st->kind == TR_CK_KIND_I32 && st->u.i32 == 0) {
+                tmpl_item = it;
+                tmpl_item_elem = &items->u.seq.items[k];
+            }
+        }
+    }
+    if (!tmpl || !tmpl_item)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED new chest: no template chest / empty item");
+    if (s_chest_used >= NEW_CHEST_CAP || tmpl->n > CHEST_FIELDS_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED more than %d placed chests", NEW_CHEST_CAP);
+    c = s_chest_used++;
+    obj = &s_chest_obj[c];
+    fields = s_chest_fields[c];
+    memcpy(fields, tmpl->u.object.fields, (size_t)tmpl->n * sizeof(*fields));
+    *obj = *tmpl;
+    obj->u.object.fields = fields;
+    for (i = 0; i < obj->n; i++) {
+        const char *nm = obj->u.object.names[i];
+        tr_ck_value_t *v = &fields[i];
+        if (!nm)
+            continue;
+        if (strcmp(nm, "x") == 0 && v->kind == TR_CK_KIND_I32) {
+            v->u.i32 = x;
+        } else if (strcmp(nm, "y") == 0 && v->kind == TR_CK_KIND_I32) {
+            v->u.i32 = y;
+        } else if ((strcmp(nm, "frame") == 0 || strcmp(nm, "frameCounter") == 0
+                    || strcmp(nm, "eatingAnimationTime") == 0) && v->kind == TR_CK_KIND_I32) {
+            v->u.i32 = 0;
+        } else if (strcmp(nm, "bankChest") == 0 && v->kind == TR_CK_KIND_BOOL) {
+            v->b = 0;
+        } else if (strcmp(nm, "name") == 0 && v->kind == TR_CK_KIND_STRING) {
+            v->u.str.ptr = "";
+            v->u.str.len = 0;
+        } else if (strcmp(nm, "item") == 0 && v->kind == TR_CK_KIND_ARRAY
+                   && v->n == CHEST_ITEMS) {
+            v->u.seq.items = s_chest_items[c];
+            for (k = 0; k < CHEST_ITEMS; k++) {
+                rc = clone_empty_item(sim, tmpl_item_elem, tmpl_item, &s_chest_items[c][k],
+                                      &s_chest_item_obj[c][k], s_chest_item_fields[c][k]);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED new chest field %s", nm);
+        }
+    }
+    if (tmpl_elem->kind == TR_CK_KIND_NULLABLE) {
+        static tr_ck_value_t s_wrap[NEW_CHEST_CAP];
+        s_wrap[c] = *obj;
+        arr->u.seq.items[num] = *tmpl_elem;
+        arr->u.seq.items[num].u.inner = &s_wrap[c];
+    } else {
+        arr->u.seq.items[num] = *obj;
+    }
+    tr_tick_collections_touch(sim->ck, "Main.chest");
+    return TR_TICK_OK;
 }

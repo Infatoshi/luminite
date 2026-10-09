@@ -166,9 +166,12 @@ int tr_npc_ai_style_052(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* NPC.cs 22885-22891. */
     flag42 = 0;
     flag43 = 0;
-    if (sim->world.npc_plant_boss < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_052 plantBoss<0 StrikeNPCNoInteraction NPC.cs 22887");
+    if (sim->world.npc_plant_boss < 0) {
+        /* NPC.cs 22887-22891 (critters lane). */
+        int rcs = tr_npc_strike_no_interaction_kill(sim, npc);
+        npc->net_update = 1;
+        return rcs;
+    }
 
     plant_i = sim->world.npc_plant_boss;
     if (plant_i < 0 || plant_i >= TR_TICK_SIM_NPC_CAP)

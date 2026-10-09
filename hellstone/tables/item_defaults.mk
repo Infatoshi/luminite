@@ -36,13 +36,19 @@ ITEM_DEFAULTS_TEST_BIN := $(OUT)/tables_item_defaults_test
 
 tables-item_defaults-gen: $(ITEM_DEFAULTS_SRC) $(ITEM_DEFAULTS_HDR)
 
-$(ITEM_DEFAULTS_SRC) $(ITEM_DEFAULTS_HDR): $(ITEM_DEFAULTS_GEN) $(ITEM_DEFAULTS_JSONL)
+$(OUT)/stamps/tables-item_defaults.gen: $(ITEM_DEFAULTS_GEN) $(ITEM_DEFAULTS_JSONL) tools/tables/tablegen.py tools/tables/gen_common.py
 	@mkdir -p src/tables include/terraria/tables
 	$(UV_PYTHON) -B $(ITEM_DEFAULTS_GEN) \
 		--dump $(ITEM_DEFAULTS_JSONL) \
 		--src $(ITEM_DEFAULTS_SRC) \
 		--hdr $(ITEM_DEFAULTS_HDR) \
 		--dump-src $(ITEM_DEFAULTS_DUMP_SRC)
+	@mkdir -p $(@D) && touch $@
+
+# Outputs follow the stamp, so a sync that resets their mtimes does not
+# rerun the generator and rebuild every object that includes the header.
+$(ITEM_DEFAULTS_SRC) $(ITEM_DEFAULTS_HDR): $(OUT)/stamps/tables-item_defaults.gen
+	@test -f $@ || { rm -f $(OUT)/stamps/tables-item_defaults.gen; echo "FAIL $@ missing; rerun make"; exit 1; }
 
 $(ITEM_DEFAULTS_DUMP_BIN): $(ITEM_DEFAULTS_DUMP_SRC) $(ITEM_DEFAULTS_SRC) $(ITEM_DEFAULTS_HDR) $(LIB)
 	@mkdir -p $(OUT)

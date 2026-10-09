@@ -1207,6 +1207,37 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 411:
+        /* VanillaFindFrame Stardust Soldier. NPC.cs 53686-53718: the last
+         * frame while aiming (ai[1] in [120, 240)), else walk frames 2..n-2. */
+        if (npc->ai[1] >= 120.0f && npc->ai[1] < 240.0f) {
+            npc->sprite_direction = -npc->direction;
+            npc->frame.y = num * (sim->world.npc_frame_count[type] - 1);
+            npc->frame_counter = 0.0;
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = -npc->direction;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)fabsf(npc->velocity.x) * 1.0;
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type] - 1)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame.y = num;
+            npc->frame_counter = 0.0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 67:
     case 217:
     case 218:
@@ -1220,6 +1251,123 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->frame.y += num;
             if (npc->frame.y / num >= sim->world.npc_frame_count[type])
                 npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 305:
+    case 306:
+    case 307:
+    case 308:
+    case 309:
+        /* Hopping scarecrows. NPC.cs 55154-55170. */
+        if (npc->velocity.y == 0.0f)
+            npc->sprite_direction = npc->direction;
+        if (npc->velocity.y < -3.0f)
+            npc->frame.y = num * 5;
+        else if (npc->velocity.y <= 0.0f)
+            npc->frame.y = 0;
+        else if (npc->velocity.y < 2.0f)
+            npc->frame.y = num * 3;
+        else
+            npc->frame.y = num;
+        npc->rotation = npc->velocity.x * 0.1f;
+        rc = TR_TICK_OK;
+        break;
+    case 343:
+    case 351:
+        /* Yeti 343 (NPC.cs 57470-57501) and Krampus 351 (57437-57468). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = type == 343 ? num * 2 : 0;
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > (type == 343 ? 6.0 : 8.0)) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            if (npc->velocity.y < 0.0f)
+                npc->frame.y = type == 343 ? 0 : num;
+            else
+                npc->frame.y = num;
+            npc->frame_counter = 0.0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 348:
+        /* Nutcracker. NPC.cs 57867-57892. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+        }
+        if (npc->velocity.y != 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 8;
+        } else if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 6.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 7)
+                npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 349:
+        /* Nutcracker (spinning). NPC.cs 57894-57901. */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 3.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y > num * 7)
+            npc->frame.y = 0;
+        rc = TR_TICK_OK;
+        break;
+    case 350:
+        /* Elf Archer. NPC.cs 57735-57767. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                npc->frame.y = num * (tr_f32_to_i32(npc->ai[2]) - 1);
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 7)
+                    npc->frame.y = num * 7;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += (double)(npc->velocity.x * 1.3f);
+                if (npc->frame_counter > 4.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 7;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 5;
         }
         rc = TR_TICK_OK;
         break;
@@ -1914,71 +2062,53 @@ void tr_npc_trail_reset_ck(tr_tick_sim_t *sim, int32_t slot)
     }
 }
 
-static void trail_shift_vec2(tr_ck_value_t *arr)
+/* Trailing modes 4-7 keep TrailCacheLength positions, which can exceed the
+ * typed old_pos[10] / old_rot[10]. The typed fields own entries 0-9 and the
+ * checkpoint array owns only the tail (10 and up): its copy of the prefix
+ * is refreshed from the typed fields only when the sim is stored, so it is
+ * stale between stores (tick_tape ck_poison). Shift the tail from the typed
+ * prefix, then shift the prefix. */
+static void trail_shift_long(tr_tick_npc_t *npc, tr_ck_value_t *old_pos,
+                             tr_ck_value_t *old_rot, int rot, float hx, float hy)
 {
     int32_t i;
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
-        return;
-    if (!arr->u.seq.items || arr->n <= 1)
-        return;
-    for (i = arr->n - 1; i > 0; i--) {
-        if (arr->u.seq.items[i].kind == TR_CK_KIND_VEC2
-            && arr->u.seq.items[i - 1].kind == TR_CK_KIND_VEC2)
-            arr->u.seq.items[i].u.vec2 = arr->u.seq.items[i - 1].u.vec2;
-    }
-}
 
-static void trail_shift_f32(tr_ck_value_t *arr)
-{
-    int32_t i;
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
-        return;
-    if (!arr->u.seq.items || arr->n <= 1)
-        return;
-    for (i = arr->n - 1; i > 0; i--) {
-        if (arr->u.seq.items[i].kind == TR_CK_KIND_F32
-            && arr->u.seq.items[i - 1].kind == TR_CK_KIND_F32)
-            arr->u.seq.items[i].u.f32 = arr->u.seq.items[i - 1].u.f32;
-    }
-}
-
-static void trail_set_head_vec2(tr_ck_value_t *arr, float x, float y)
-{
-    if (!arr || !arr->u.seq.items || arr->n < 1)
-        return;
-    if (arr->u.seq.items[0].kind == TR_CK_KIND_VEC2) {
-        arr->u.seq.items[0].u.vec2.x = x;
-        arr->u.seq.items[0].u.vec2.y = y;
-    }
-}
-
-static void trail_set_head_f32(tr_ck_value_t *arr, float v)
-{
-    if (!arr || !arr->u.seq.items || arr->n < 1)
-        return;
-    if (arr->u.seq.items[0].kind == TR_CK_KIND_F32)
-        arr->u.seq.items[0].u.f32 = v;
-}
-
-static void trail_copy_prefix(tr_tick_npc_t *npc, tr_ck_value_t *old_pos,
-                             tr_ck_value_t *old_rot, int copy_rot)
-{
-    int32_t i;
-    int32_t n;
-
-    n = 10;
-    if (old_pos && old_pos->n >= 0 && old_pos->n < n)
-        n = old_pos->n;
-    for (i = 0; i < n; i++) {
-        if (old_pos && old_pos->u.seq.items
-            && old_pos->u.seq.items[i].kind == TR_CK_KIND_VEC2) {
-            npc->old_pos[i].x = old_pos->u.seq.items[i].u.vec2.x;
-            npc->old_pos[i].y = old_pos->u.seq.items[i].u.vec2.y;
+    if (old_pos && (old_pos->kind == TR_CK_KIND_ARRAY || old_pos->kind == TR_CK_KIND_LIST)
+        && old_pos->u.seq.items) {
+        for (i = old_pos->n - 1; i >= 10; i--) {
+            if (old_pos->u.seq.items[i].kind != TR_CK_KIND_VEC2)
+                continue;
+            if (i - 1 >= 10) {
+                if (old_pos->u.seq.items[i - 1].kind == TR_CK_KIND_VEC2)
+                    old_pos->u.seq.items[i].u.vec2 = old_pos->u.seq.items[i - 1].u.vec2;
+            } else {
+                old_pos->u.seq.items[i].u.vec2.x = npc->old_pos[i - 1].x;
+                old_pos->u.seq.items[i].u.vec2.y = npc->old_pos[i - 1].y;
+            }
         }
-        if (copy_rot && old_rot && old_rot->u.seq.items && i < old_rot->n
-            && old_rot->u.seq.items[i].kind == TR_CK_KIND_F32)
-            npc->old_rot[i] = old_rot->u.seq.items[i].u.f32;
     }
+    if (rot && old_rot && (old_rot->kind == TR_CK_KIND_ARRAY || old_rot->kind == TR_CK_KIND_LIST)
+        && old_rot->u.seq.items) {
+        for (i = old_rot->n - 1; i >= 10; i--) {
+            if (old_rot->u.seq.items[i].kind != TR_CK_KIND_F32)
+                continue;
+            if (i - 1 >= 10) {
+                if (old_rot->u.seq.items[i - 1].kind == TR_CK_KIND_F32)
+                    old_rot->u.seq.items[i].u.f32 = old_rot->u.seq.items[i - 1].u.f32;
+            } else {
+                old_rot->u.seq.items[i].u.f32 = npc->old_rot[i - 1];
+            }
+        }
+    }
+    for (i = 9; i > 0; i--) {
+        npc->old_pos[i] = npc->old_pos[i - 1];
+        if (rot)
+            npc->old_rot[i] = npc->old_rot[i - 1];
+    }
+    npc->old_pos[0].x = hx;
+    npc->old_pos[0].y = hy;
+    if (rot)
+        npc->old_rot[0] = npc->rotation;
 }
 
 static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -2059,9 +2189,7 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* UpdateNPC_UpdateTrails trailing mode 4. NPC.cs 74075-74082.
          * Lighting.AddLight is presentation (TerraRL_Headless). */
         if (old_pos && old_pos->n > 0) {
-            trail_shift_vec2(old_pos);
-            trail_set_head_vec2(old_pos, hx, hy);
-            trail_copy_prefix(npc, old_pos, NULL, 0);
+            trail_shift_long(npc, old_pos, NULL, 0, hx, hy);
             return TR_TICK_OK;
         }
         for (i = 9; i > 0; i--)
@@ -2075,9 +2203,7 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
          * NPC.cs 74084-74098; mode 5 added by the critters lane.
          * TrailCacheLength can exceed the typed bind cap of 10. */
         if (old_pos && old_pos->n > 0) {
-            trail_shift_vec2(old_pos);
-            trail_set_head_vec2(old_pos, hx, hy);
-            trail_copy_prefix(npc, old_pos, NULL, 0);
+            trail_shift_long(npc, old_pos, NULL, 0, hx, hy);
             return TR_TICK_OK;
         }
         for (i = 9; i > 0; i--)
@@ -2091,11 +2217,7 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
          * TrailCacheLength 20, so the checkpoint array is longer than the
          * typed old_pos[10] prefix. */
         if (old_pos && old_pos->n > 0) {
-            trail_shift_vec2(old_pos);
-            trail_shift_f32(old_rot);
-            trail_set_head_vec2(old_pos, hx, hy);
-            trail_set_head_f32(old_rot, npc->rotation);
-            trail_copy_prefix(npc, old_pos, old_rot, 1);
+            trail_shift_long(npc, old_pos, old_rot, 1, hx, hy);
             return TR_TICK_OK;
         }
         for (i = 9; i > 0; i--) {

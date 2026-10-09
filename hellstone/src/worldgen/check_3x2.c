@@ -388,9 +388,6 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 
     if (type == 77 || type == 488)
         return TR_WG_ERR_UNIMPLEMENTED;
-    /* WorldGen.cs 34655-34657: SmashAltar outside worldgen. */
-    if (type == 26 && !sim->gen)
-        return TR_WG_ERR_UNIMPLEMENTED;
 
     /* WorldGen.cs 34035: capture frameX before KillTile. Type 186 coin
      * drops at 34470 run after the kill; they use genRand even during gen. */
@@ -437,6 +434,14 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (!sim->gen && type == TR_TILE_LARGE_PILE2 && frame_x >= 918 && frame_x <= 970) {
         int32_t item = tr_rng_next_max(&sim->main_rand, 50, 35029u) == 0 ? 4144 : 989;
         rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, item, 1);
+        if (rc < 0)
+            return restore_destroy(sim, rc);
+    }
+
+    /* WorldGen.cs 34655-34657: case 26 SmashAltar, still under
+     * destroyObject. IsGeneratingHardMode is false on the tick. */
+    if (type == 26 && !sim->no_tile_actions) {
+        rc = tr_worldgen_smash_altar(sim, i, j);
         if (rc < 0)
             return restore_destroy(sim, rc);
     }
