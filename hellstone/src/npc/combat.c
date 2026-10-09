@@ -541,7 +541,11 @@ static int combat_supported_proj(int32_t type)
         /* 660: no Damage arm. */
         || type == 660
         /* 642 (11540), 644 (no arm). */
-        || type == 642 || type == 644)
+        || type == 642 || type == 644
+        /* Desert Tiger 833-835: no Damage arm. */
+        || (type >= 833 && type <= 835)
+        /* Tiger pounce 818: num5 1.5x (Projectile.cs 10588). */
+        || type == 818)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6418,7 +6422,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6672,16 +6676,39 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
         /* Projectile.cs 10576-10581, 10643: Stardust Dragon segments scale
          * with the head's size; SourceDamage *= num5 / 1000. */
-        if (proj_type_ok(proj->type) && tr_proj_sets_stardust_dragon(proj->type)) {
-            float value = (proj->scale - 1.0f) * 100.0f;
+        {
             float num5 = 1000.0f;
 
-            if (value < 0.0f)
-                value = 0.0f;
-            if (value > 50.0f)
-                value = 50.0f;
-            num5 = (float)(int32_t)(num5 * (1.0f + value * 0.23f));
-            source_mul *= num5 / 1000.0f;
+            if (proj_type_ok(proj->type) && tr_proj_sets_stardust_dragon(proj->type)) {
+                float value = (proj->scale - 1.0f) * 100.0f;
+
+                if (value < 0.0f)
+                    value = 0.0f;
+                if (value > 50.0f)
+                    value = 50.0f;
+                num5 = (float)(int32_t)(num5 * (1.0f + value * 0.23f));
+            }
+            if (proj_type_ok(proj->type) && tr_proj_sets_storm_tiger(proj->type)) {
+                /* Projectile.cs 10583-10586. */
+                int32_t num7 = pl->owned_projectile_counts[831] - 1;
+
+                if (num7 < 0)
+                    num7 = 0;
+                num5 = (float)(int32_t)(num5 * (1.0f + (float)num7 * 0.4f));
+            }
+            if (proj->type == 818) {
+                /* Projectile.cs 10588-10591. */
+                int32_t num8 = pl->owned_projectile_counts[831] - 1;
+
+                if (num8 < 0)
+                    num8 = 0;
+                num5 = (float)(int32_t)(num5 * (1.5f + (float)num8 * 0.4f));
+            }
+            if (proj->type == 963)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented Abigail damage Projectile.cs 10593");
+            if (num5 != 1000.0f)
+                source_mul *= num5 / 1000.0f;
         }
         /* Projectile.cs 10607-10608: Hive Pack wasps. */
         if (flag && proj->type == 189 && pl->strong_bees)

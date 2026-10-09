@@ -28,7 +28,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style67_types[] = { 393, 394, 395, 500, 653, 951, 1018 };
+static const int32_t k_style67_types[] = { 393, 394, 395, 500, 653, 833, 834, 835, 951, 1018 };
 
 int tr_projectile_style67_supported_type(int32_t type)
 {
@@ -810,6 +810,234 @@ static int cube_update(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static int hitbox_intersects(const tr_tick_projectile_t *p, const tr_tick_npc_t *n)
+{
+    /* Entity.Hitbox.Intersects(npc.Hitbox). */
+    int32_t px = tr_f32_to_i32(p->position.x), py = tr_f32_to_i32(p->position.y);
+    int32_t nx = tr_f32_to_i32(n->position.x), ny = tr_f32_to_i32(n->position.y);
+
+    return px < nx + n->width && nx < px + p->width && py < ny + n->height
+        && ny < py + p->height;
+}
+
+static int tiger_chased(const tr_tick_npc_t *npc)
+{
+    /* NPC.CanBeChasedBy. NPC.cs 73489-73494. ignoreDontTakeDamage is false. */
+    if (!npc->active || !npc->chaseable || npc->life_max <= 5)
+        return 0;
+    if (npc->dont_take_damage || npc->friendly)
+        return 0;
+    return !npc->immortal;
+}
+
+static int tiger_ai5(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t attack_target,
+                     int32_t num, int tiger4)
+{
+    /* Projectile.cs 35276-35335. */
+    const tr_tick_player_t *pl = &sim->players[proj->owner];
+    const tr_tick_npc_t *n;
+    float a, b;
+    int c, in_range;
+    int32_t ptx, pty, num10 = 0, num11;
+    float topx, topy, num16, v5x, v5y, len;
+
+    if (attack_target < 0) {
+        proj->ai[0] = 0.0f;
+        proj->ai[1] = 0.0f;
+        return TR_TICK_OK;
+    }
+    n = &sim->npcs[attack_target];
+    in_range = is_in_range(sim, proj, pl, n, (float)num, &a, &b, &c);
+    if (in_range < 0)
+        return in_range;
+    if (!in_range) {
+        proj->ai[0] = 0.0f;
+        proj->ai[1] = 0.0f;
+        return TR_TICK_OK;
+    }
+    topx = n->position.x + (float)(n->width / 2);
+    topy = n->position.y;
+    ptx = (int32_t)(topx / 16.0f);
+    pty = (int32_t)(topy / 16.0f);
+    num11 = pty;
+    while (num10 < 15) {
+        if (!tile_in(&sim->ck->world, ptx, num11) || tile_active(&sim->ck->world, ptx, num11))
+            break;
+        num10++;
+        num11++;
+    }
+    if (num10 < 15 / 2) {
+        proj->ai[0] = 0.0f;
+        proj->ai[1] = 0.0f;
+        return TR_TICK_OK;
+    }
+    if (hitbox_intersects(proj, n) && proj->velocity.y >= 0.0f) {
+        proj->velocity.y = -8.0f;
+        proj->velocity.x = (float)(proj->direction * 10);
+    }
+    num16 = (float)cos(sim->world.time_for_visual_effects / (double)40.0f * 6.2831854820251465);
+    if (num16 > 0.0f)
+        num16 *= -1.0f;
+    num16 *= 40.0f;
+    topy += num16;
+    v5x = topx - (proj->position.x + (float)(proj->width / 2));
+    v5y = topy - (proj->position.y + (float)(proj->height / 2));
+    len = (float)sqrt((double)(v5x * v5x + v5y * v5y));
+    if (len > 20.0f) {
+        /* SafeNormalize(Vector2.Zero) * 20. */
+        if (len != 0.0f && len == len) {
+            v5x *= 1.0f / len;
+            v5y *= 1.0f / len;
+        } else {
+            v5x = 0.0f;
+            v5y = 0.0f;
+        }
+        v5x *= 20.0f;
+        v5y *= 20.0f;
+    }
+    {
+        /* Utils.MoveTowards(velocity, vector5, 4f). */
+        float dx = v5x - proj->velocity.x, dy = v5y - proj->velocity.y;
+        float dl = (float)sqrt((double)(dx * dx + dy * dy));
+
+        if (dl < 4.0f) {
+            proj->velocity.x = v5x;
+            proj->velocity.y = v5y;
+        } else {
+            if (dl != 0.0f && dl == dl) {
+                dx *= 1.0f / dl;
+                dy *= 1.0f / dl;
+            } else {
+                dx = 0.0f;
+                dy = 0.0f;
+            }
+            proj->velocity.x += dx * 4.0f;
+            proj->velocity.y += dy * 4.0f;
+        }
+    }
+    proj->frame = tiger4 ? 10 : 8;
+    proj->rotation += 0.6f * (float)proj->sprite_direction;
+    return TR_TICK_OK;
+}
+
+static int tiger_special_attack(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                                const tr_tick_player_t *pl, int *out)
+{
+    /* Projectile.AI_067_TigerSpecialAttack. Projectile.cs 34921-34995. */
+    int32_t list[200], cnt = 0, i, j;
+    float list2x[202], list2y[202];
+    int32_t cnt2 = 0;
+    float pcx = pl->position.x + (float)(pl->width / 2);
+    float pcy = pl->position.y + (float)(pl->height / 2);
+    int32_t rx = (int32_t)(pcx - 1600.0f / 2.0f), ry = (int32_t)(pcy - 800.0f / 2.0f);
+    int32_t num = pl->owned_projectile_counts[831] + 1;
+    int32_t n2, n3 = -1, num2 = 0;
+    float cx = proj->position.x + (float)(proj->width / 2);
+    float cy = proj->position.y + (float)(proj->height / 2);
+    float v2x, v2y, num3, num4 = 0.0f;
+    tr_tick_vec2_t lp;
+
+    *out = 0;
+    for (i = 0; i < 200 && i < sim->npc_count; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        int32_t nx = tr_f32_to_i32(n->position.x), ny = tr_f32_to_i32(n->position.y);
+
+        if (tiger_chased(n) && nx < rx + 1600 && rx < nx + n->width && ny < ry + 800
+            && ry < ny + n->height)
+            list[cnt++] = i;
+    }
+    if (cnt == 0)
+        return TR_TICK_OK;
+#define NCX(k) (sim->npcs[k].position.x + (float)(sim->npcs[k].width / 2))
+#define NCY(k) (sim->npcs[k].position.y + (float)(sim->npcs[k].height / 2))
+#define DST(ax, ay, bx, by) ((float)sqrt((double)(((ax) - (bx)) * ((ax) - (bx)) + ((ay) - (by)) * ((ay) - (by)))))
+    j = 0;
+    for (i = 1; i < cnt; i++)
+        if (DST(NCX(list[j]), NCY(list[j]), pcx, pcy) > DST(NCX(list[i]), NCY(list[i]), pcx, pcy))
+            j = i;
+    n2 = list[j];
+    for (i = j; i + 1 < cnt; i++)
+        list[i] = list[i + 1];
+    cnt--;
+    if (cnt > 0) {
+        j = 0;
+        for (i = 1; i < cnt; i++)
+            if (DST(cx, cy, NCX(list[j]), NCY(list[j])) > DST(cx, cy, NCX(list[i]), NCY(list[i])))
+                j = i;
+        n3 = list[j];
+        for (i = j; i + 1 < cnt; i++)
+            list[i] = list[i + 1];
+        cnt--;
+    }
+    if (n3 >= 0) {
+        list2x[cnt2] = NCX(n3);
+        list2y[cnt2++] = NCY(n3);
+    }
+    while (cnt > 0 && cnt2 < num - 1) {
+        int32_t index = tr_rng_next_max(&sim->main_rand, cnt, 34957u);
+        int32_t k = list[index];
+        float m = 4.0f * (float)(num2 + 1);
+
+        list2x[cnt2] = NCX(k) + sim->npcs[k].velocity.x * m;
+        list2y[cnt2++] = NCY(k) + sim->npcs[k].velocity.y * m;
+        for (i = index; i + 1 < cnt; i++)
+            list[i] = list[i + 1];
+        cnt--;
+        num2++;
+    }
+    list2x[cnt2] = NCX(n2);
+    list2y[cnt2++] = NCY(n2);
+    lp.x = list2x[cnt2 - 1] - (float)proj->width / 2.0f;
+    lp.y = list2y[cnt2 - 1] - (float)proj->height / 2.0f;
+    if (solid_collision(sim, lp, proj->width, proj->height)) {
+        list2x[cnt2] = pcx;
+        list2y[cnt2++] = pcy;
+    }
+#undef NCX
+#undef NCY
+#undef DST
+    v2x = cx;
+    v2y = cy;
+    num3 = (float)(20 < 30 / cnt2 ? 20 : 30 / cnt2);
+    for (i = 0; i < cnt2; i++) {
+        float v3x = list2x[i], v3y = list2y[i];
+        float v4x, v4y;
+        double cap;
+        int32_t num6, ps = 1000;
+        size_t pk = (size_t)(proj - sim->projectiles);
+        int rc;
+
+        v3x += v2x < v3x ? 20.0f : -20.0f;
+        v4x = v3x - v2x;
+        v4y = v3y - v2y;
+        cap = 4.0 + ceil((double)((float)sqrt((double)(v4x * v4x + v4y * v4y)) / 50.0f));
+        num6 = (int32_t)((double)num3 < cap ? (double)num3 : cap);
+        if (num6 < 5)
+            num6 = 5;
+        /* NewProjectile(source, position, velocity, ...): X/Y are the position. */
+        rc = tr_projectile_new(sim, v2x, v2y, v4x, v4y, 818, proj->damage, 0.0f, proj->owner,
+                               (0.0f - num4) * 4.0f, (float)(num6 * 4), 0.0f, &ps);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+            sim->projectiles[ps].crit += proj->crit;
+            sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+            sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+            sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+        }
+        v2x = v3x;
+        v2y = v3y;
+        num4 += (float)num6;
+    }
+    proj->position.x = v2x - (float)(proj->width / 2);
+    proj->position.y = v2y - (float)(proj->height / 2);
+    proj->ai[0] = 4.0f;
+    proj->ai[1] = num4;
+    proj->net_update = 1;
+    *out = 1;
+    return TR_TICK_OK;
+}
+
 int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_tick_player_t *pl;
@@ -830,6 +1058,9 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int32_t i;
     int pirate;
     int flinx;
+    int tiger;
+    int tiger4;
+    int flag10;
     int32_t t;
 
     if (!sim || !proj)
@@ -853,6 +1084,8 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     t = proj->type;
     pirate = t == 393 || t == 394 || t == 395;
     flinx = t == 951; /* flag5 */
+    tiger = t == 833 || t == 834 || t == 835; /* flag3 */
+    tiger4 = t == 834 || t == 835; /* flag4 */
     num = 450;
     num2 = 500.0f;
     num3 = 300.0f;
@@ -863,6 +1096,47 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (pl->flinx_minion)
             proj->time_left = 2;
         num = 800;
+    } else if (tiger) {
+        /* Projectile.cs 35034-35081. Lighting is presentation. */
+        if (pl->dead)
+            pl->storm_tiger = 0;
+        if (pl->storm_tiger)
+            proj->time_left = 2;
+        num = 800;
+        if (proj->ai[0] != 4.0f && !(proj->velocity.x == 0.0f && proj->velocity.y == 0.0f)
+            && tr_rng_next_max(&sim->main_rand, 18, 35043u) == 0) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 269, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.005f,
+                                              proj->velocity.y * 0.005f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->owner == sim->world.my_player) {
+            if (proj->local_ai[0] <= 0.0f) {
+                int32_t num5 = t == 834 ? 300 : t == 835 ? 240 : 360;
+
+                if (proj->damage != 0) {
+                    int flag6 = 0;
+
+                    rc = tiger_special_attack(sim, proj, pl, &flag6);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    proj->local_ai[0] = flag6 ? (float)num5 : 10.0f;
+                }
+            } else {
+                proj->local_ai[0] -= 1.0f;
+            }
+        }
     } else if (pirate) {
         /* Projectile.cs 35005, 35024-35031. */
         if (pl->dead)
@@ -880,11 +1154,23 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (*pf)
             proj->time_left = 2;
     }
+    if (tiger && proj->ai[0] == 4.0f) {
+        /* Projectile.cs 35124-35137. */
+        proj->velocity.x = 0.0f;
+        proj->velocity.y = 0.0f;
+        proj->frame = tiger4 ? 11 : 9;
+        proj->ai[1] -= 1.0f;
+        if (!(proj->ai[1] <= 0.0f))
+            return TR_TICK_OK;
+        proj->ai[0] = 0.0f;
+        proj->ai[1] = 0.0f;
+        proj->net_update = 1;
+    }
     num8 = 0;
     num9 = 15;
     attack_target = -1;
     /* flag8 is false for 500/653/1018. Projectile.cs 35241-35243. */
-    flag8 = pirate || flinx;
+    flag8 = pirate || flinx || tiger;
     flag9 = 1;
 
     pcenter = entity_center(pl->position, pl->width, pl->height);
@@ -900,6 +1186,9 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (pirate) {
         vector.x -= (float)((15 + pl->width / 2) * pl->direction);
         vector.x -= (float)(proj->minion_pos * 20 * pl->direction);
+    } else if (tiger) {
+        vector.x -= (float)((15 + pl->width / 2) * pl->direction);
+        vector.x -= (float)(proj->minion_pos * 40 * pl->direction);
     } else if (t == 500) {
         vector.x -= (float)((15 + pl->width / 2) * pl->direction);
         vector.x -= (float)(40 * pl->direction);
@@ -929,13 +1218,24 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         flag9 = 0;
         proj->friendly = 1;
     }
+    flag10 = proj->ai[0] == 5.0f;
+    if (tiger) {
+        /* Projectile.cs 35263-35267. */
+        flag9 = 0;
+        proj->friendly = 1;
+        proj->original_damage = pl->highest_storm_tiger_gem_original_damage;
+    }
     flag11 = proj->ai[0] == 0.0f;
+    if (tiger && flag10)
+        flag11 = 1;
     if (flag11 && flag8) {
         rc = minion_find_target(sim, proj, pl, num, &attack_target);
         if (rc != TR_TICK_OK)
             return rc;
     }
 
+    if (tiger && flag10)
+        return tiger_ai5(sim, proj, attack_target, num, tiger4);
     if (proj->ai[0] == 5.0f)
         return fail_line(sim, 35270);
 
@@ -1008,6 +1308,11 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->rotation = angle_towards(proj->rotation,
                                            proj->rotation + 0.25f * (float)proj->sprite_direction,
                                            0.25f);
+        }
+        if (tiger) {
+            /* Projectile.cs 35427-35433. */
+            proj->frame = tiger4 ? 10 : 8;
+            proj->rotation += 0.6f * (float)proj->sprite_direction;
         }
         if (pirate) {
             /* Pirate frames. Projectile.cs 35405-35416. */
@@ -1118,6 +1423,31 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 proj->ai[1] = (float)num9;
                 proj->net_update = 1;
                 proj->direction = (npc_center.x - center.x > 0.0f) ? 1 : -1;
+            }
+            if (tiger) {
+                /* Projectile.cs 35533-35558. */
+                /* nPC2.Top.ToTileCoordinates(). */
+                int32_t ptx = (int32_t)(npc_center.x / 16.0f);
+                int32_t pty = (int32_t)(npc2->position.y / 16.0f);
+                int32_t num29 = 0, num30 = pty;
+
+                while (num29 < 15) {
+                    if (!tile_in(&sim->ck->world, ptx, num30)
+                        || tile_active(&sim->ck->world, ptx, num30))
+                        break;
+                    num29++;
+                    num30++;
+                }
+                if (num29 >= 15) {
+                    proj->ai[0] = 5.0f;
+                    proj->ai[1] = 0.0f;
+                    proj->net_update = 1;
+                    return TR_TICK_OK;
+                }
+                if (hitbox_intersects(proj, npc2) && proj->velocity.y >= 0.0f) {
+                    proj->velocity.y = -4.0f;
+                    proj->velocity.x = (float)(proj->direction * 10);
+                }
             }
         }
     }
@@ -1237,6 +1567,12 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num35 = 5.5f;
             num36 = 5.5f;
         }
+        if (tiger && attack_target != -1) {
+            /* Projectile.cs 35652-35656. */
+            num34 = 1.0f;
+            num35 = 8.0f;
+            num36 = 8.0f;
+        }
         if (pirate && attack_target != -1) {
             /* Projectile.cs 35640-35644. */
             num34 = 1.0f;
@@ -1283,6 +1619,8 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             /* flag14 is true only for 500 and a touching Flinx here.
              * Projectile.cs 35702-35725. */
             if (t == 500)
+                flag13 = 1;
+            if (tiger && vector13.y < -80.0f) /* Projectile.cs 35717. */
                 flag13 = 1;
             if (flinx && attack_target > -1) {
                 const tr_tick_npc_t *tn = &sim->npcs[attack_target];
@@ -1423,6 +1761,34 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     proj->rotation -= 6.2831855f;
                 proj->frame_counter = 0;
                 proj->frame = 1;
+            }
+        }
+
+        if (tiger) {
+            /* Projectile.cs 35978-36012. */
+            int32_t num52 = tiger4 ? 10 : 8;
+
+            proj->rotation = 0.0f;
+            if (proj->velocity.y == 0.0f) {
+                if (proj->velocity.x == 0.0f) {
+                    proj->frame = 0;
+                    proj->frame_counter = 0;
+                } else if (fabsf(proj->velocity.x) >= 0.5f) {
+                    proj->frame_counter += tr_f32_to_i32(fabsf(proj->velocity.x));
+                    proj->frame_counter++;
+                    if (proj->frame_counter > 10) {
+                        proj->frame++;
+                        proj->frame_counter = 0;
+                    }
+                    if (proj->frame >= num52 || proj->frame < 2)
+                        proj->frame = 2;
+                } else {
+                    proj->frame = 0;
+                    proj->frame_counter = 0;
+                }
+            } else {
+                proj->frame_counter = 0;
+                proj->frame = tiger4 ? 9 : 1;
             }
         }
 
