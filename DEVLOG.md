@@ -4685,6 +4685,10 @@ Fixtures:
   both (panicY 657 -> 652 at tick 9000). The port replay takes 485 s.
 - `wl-liq-stuck` (liquid.cycles=1, 22000 ticks) passes but does NOT reach
   the stuck wipe: the queue drains to about 9400 and stuckCount reaches
-  only 7. The wipe is untested until the harness adds liquid.stuck_count
-  and liquid.stuck_amount keys.
+  only 7.
+- Short fixtures on strip 0105's keys (recorded with the candidate
+  binary): `wl-liq-panic-short` (700 ticks, liquid.panic_counter=3600)
+  enters and leaves panic, and `wl-liq-stuck-short` (500 ticks,
+  liquid.stuck_count=9990, liquid.stuck_amount=24999) runs the wipe
+  (numLiquid 24999 -> 9480). Both pass; the long runs stay as backup.
 <!-- /ai -->
