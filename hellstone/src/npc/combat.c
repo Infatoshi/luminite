@@ -577,6 +577,8 @@ static int combat_supported_proj(int32_t type)
         || type == 661
         /* Nebula Arcanum 634: immune 5 (11395). */
         || type == 634
+        /* 710: num19 x1.5 (10805), BetsySharpnel (11483). 711: StatusNPC 9537. */
+        || type == 710 || type == 711
         /* Paintball 587: no Damage arm. */
         || type == 587
         /* 968: Damage num by ai[1] (Projectile.cs 10229). */
@@ -6469,6 +6471,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             return npc_add_buff(sim, npc, 20, 420);
         return TR_TICK_OK;
     }
+    if (proj->type == 711) /* Projectile.cs 9537-9538. */
+        return npc_add_buff(sim, npc, 203, 600);
     if (proj->type == 706) /* Projectile.cs 9540-9541. */
         return npc_add_buff(sim, npc, 323, 480);
     if (proj->type == 523) /* Projectile.cs 9611-9612. */
@@ -6510,7 +6514,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
-        || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634)
+        || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 710)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6940,6 +6944,31 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             float num19 = 1000.0f;
             float tmul = flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f;
 
+            if (proj->type == 710) {
+                /* Projectile.cs 10805: no solid tile in Searches.Down(12). */
+                const tr_world_t *w710 = &sim->ck->world;
+                int32_t ox = tr_f32_to_i32(proj->position.x + (float)(proj->width / 2)) >> 4;
+                int32_t oy = tr_f32_to_i32(proj->position.y + (float)(proj->height / 2)) >> 4;
+                int32_t k2, found = 0;
+
+                for (k2 = 0; k2 < 12 && oy + k2 < sim->world.max_tiles_y && !found; k2++) {
+                    int32_t ty = oy + k2;
+                    size_t id;
+                    int32_t tt;
+
+                    /* IsSolid: InWorld(x, y, 10), active(), Main.tileSolid. */
+                    if (ox < 10 || ox >= sim->world.max_tiles_x - 10 || ty < 10
+                        || ty >= sim->world.max_tiles_y - 10)
+                        continue;
+                    id = tr_tile_id(w710, ox, ty);
+                    tt = (int32_t)w710->tile_type[id];
+                    if ((w710->state[id].bits & TR_STATE_ACTIVE) && tt >= 0 && tt < 699
+                        && sim->world.tile_solid[tt])
+                        found = 1;
+                }
+                if (!found)
+                    num19 = (float)(int32_t)(num19 * 1.5f);
+            }
             if (yoyo_cut)
                 num19 = (float)(int32_t)((double)num19 * 0.75); /* 10958 */
             if (proj->type == 1002)
@@ -7230,6 +7259,32 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     } else if (proj->penetrate != 1 || proj->applies_immunity_time_on_single_hits) {
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 10;
+    }
+
+    if (proj->type == 710 && proj->ai[1] != -1.0f && proj->owner == sim->world.my_player) {
+        /* BetsySharpnel. Projectile.cs 11483, 38188-38202. */
+        float bnum = 3.14159274f / 4.0f;
+        float bnum3 = (0.0f - bnum * 2.0f) / 4.0f;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t k;
+        size_t pk = (size_t)(proj - sim->projectiles);
+
+        for (k = 0; k < 5; k++) {
+            double r = (double)(bnum + bnum3 * (float)k);
+            float c = (float)cos(r), sn = (float)sin(r);
+            int32_t ps = 1000;
+
+            rc = tr_projectile_new(sim, cx, cy, 0.0f + (0.0f * c - 6.0f * sn),
+                                   0.0f + (0.0f * sn + 6.0f * c), 710, proj->damage,
+                                   proj->knock_back, proj->owner, 0.0f, -1.0f, 0.0f, &ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP)
+                memcpy(sim->projectiles[ps].local_npc_immunity,
+                       sim->projectiles[pk].local_npc_immunity,
+                       sizeof(sim->projectiles[ps].local_npc_immunity));
+        }
     }
 
     if (proj->penetrate > 0 && proj->type != 317 && proj->type != 866) {
@@ -7782,6 +7837,28 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
             int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width,
                                       npc->height)
                 || colliding_rapier(proj, npc, nx, ny);
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 711) {
+            /* Intersects (12415), then oldPos boxes while penetrate != -1
+             * (12546-12554). */
+            int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
+            int32_t q;
+
+            for (q = 0; !hit && proj->penetrate != -1 && q < 20; q++) {
+                tr_tick_vec2_t op;
+
+                if (tr_projectile_old_pos_at(sim, proj, q, &op) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "711 oldPos[%d] Projectile.cs 12547", (int)q);
+                if (op.x == 0.0f && op.y == 0.0f)
+                    break;
+                hit = rect_intersects(tr_f32_to_i32(op.x), tr_f32_to_i32(op.y), hw, hh, nx, ny,
+                                      npc->width, npc->height);
+            }
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;

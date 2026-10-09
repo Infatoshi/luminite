@@ -25,7 +25,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 616, 634, 661, 706, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
 
 static int32_t p587_round_even(double x)
 {
@@ -714,6 +714,40 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->alpha = 0;
     }
 
+    if (proj->type == 710) {
+        /* Betsy's Wrath shrapnel / Aerial Bane arrow. Projectile.cs 39335-39358.
+         * Kill() does not return; the rest of AI_001 still runs. */
+        proj->alpha -= 25;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        if (tr_rng_next_max(&sim->main_rand, 4, 39340u) == 0) {
+            int32_t ds = 6000;
+            int rc = TR_TICK_OK;
+
+            if (tr_rng_next_max(&sim->main_rand, 2, 39342u) == 0) {
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.6f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            }
+            ds = 6000;
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.2f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x, proj->velocity.y);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", proj->ai[1] == -1.0f ? 1.5f : 1.22f);
+            if (rc == TR_TICK_OK && proj->wet)
+                rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (proj->type == 661) {
         /* Projectile.cs 39632-39661. */
         int32_t k;
@@ -1358,12 +1392,36 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             }
         }
     }
-    if (proj->type == 686) {
-        /* Betsy's fireball. Projectile.cs 40309-40333. Sound skipped. */
+    if (proj->type == 686 || proj->type == 711) {
+        /* Betsy's fireball 686 (Projectile.cs 40309-40333) and Betsy's
+         * Wrath 711 (40334-40364). Sound skipped. */
         int rc;
 
-        if (proj->local_ai[0] == 0.0f)
+        if (proj->local_ai[0] == 0.0f) {
             proj->local_ai[0] = 1.0f;
+            if (proj->type == 711) {
+                int32_t k;
+
+                for (k = 0; k < 10; k++) {
+                    int32_t ds = 6000;
+
+                    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                         proj->height, 55, 0.0f, 0.0f, 200, 0, 0, 0, 0, 1.0f,
+                                         &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_mul(sim, ds, 0.65f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.3f,
+                                                      proj->velocity.y * 0.3f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.7f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
         if (proj->ai[0] >= 2.0f) {
             proj->alpha -= 25;
             if (proj->alpha < 0)
@@ -1896,8 +1954,20 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type == 675) {
         /* Projectile.cs 41069: 675 takes no gravity arm. */
-    } else if (proj->type == 686) {
-        /* Betsy's fireball. Projectile.cs 41070-41081. */
+    } else if (proj->type == 710) {
+        /* Projectile.cs 41088-41099. */
+        if (proj->ai[0] >= 0.0f) {
+            proj->ai[0] += 1.0f;
+            if (proj->ai[0] >= 20.0f) {
+                proj->velocity.y += 0.2f;
+                if (proj->velocity.y > 0.0f)
+                    proj->velocity.x *= 0.98f;
+                if (proj->velocity.y > 12.0f)
+                    proj->velocity.y = 12.0f;
+            }
+        }
+    } else if (proj->type == 686 || proj->type == 711) {
+        /* Betsy's fireball / Betsy's Wrath. Projectile.cs 41070-41081. */
         if (proj->ai[0] >= 10.0f)
             proj->velocity.y += 0.1f;
         if (proj->ai[0] >= 20.0f)
@@ -1954,7 +2024,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 41221-41222. */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
             - 3.14159265358979323846f / 2.0f;
-    else if (proj->type == 686)
+    else if (proj->type == 686 || proj->type == 711)
         /* Projectile.cs 41156-41157. */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
             + 3.14159265358979323846f / 2.0f;
