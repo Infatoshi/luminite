@@ -18,7 +18,7 @@
 # FORCE=1 ignores the cache.
 set -u
 L=/home/infatoshi/dev/luminite
-CM=$L/out/client-mod          # client work dir: tml build, runs, logs
+CM=${CLIENT_MOD_WORK:-$L/out/client-mod}          # client work dir: tml build, runs, logs
 CMS=$(cd "$(dirname "$0")/../cs/client-mod" && pwd)  # client mod sources and tools
 D=$L/out/cs/statelog-dev
 OUT=${1:-/home/infatoshi/dev/luminite-lanes/out-client-sweep}
