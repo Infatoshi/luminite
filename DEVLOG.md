@@ -4689,4 +4689,13 @@ Slime Staff drop (site 1309, a 1/10000 roll). train.sh evaluates the last
 checkpoint with real_eval --king 1 on arena-ks, 2,000 steps. The oracle
 fixture scenario arena-ks-o (0105 key npc.unlocked_slime_blue_spawn=1) is
 built for the gate fixtures that follow.
+
+ks_v1 trains at 83-85K steps/s with GPU 2 at 100% and the env rollout at
+99% of the step time (learner 7 ms per epoch): 2,048 envs leave the step
+kernel latency-bound (bench_env, no policy: 0.142M at 1k envs, 0.502M at
+4k). Second run `ks_v1b` on GPU 3 (code-search embed server idle, 1.7 GB):
+the same settings with 16,384 agents, minibatch 32,768 and lr 0.015 as
+the v2a/v3b 32k-agent configs used (no rescaling): 522K steps/s, rollout
+93%, learner 6%. ks_v1 keeps running as the control; the two are compared
+at equal steps.
 <!-- /ai -->
