@@ -22,8 +22,8 @@ ifeq ($(origin WHOLE_LIB),undefined)
 WHOLE_LIB := -Wl,--whole-archive $(LIB) -Wl,--no-whole-archive
 endif
 
-RECIPES_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/recipes.jsonl
-RECIPES_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/manifest.json
+RECIPES_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world_0098/recipes.jsonl
+RECIPES_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world_0098/manifest.json
 RECIPES_GEN := tools/tables/gen_recipes.py
 RECIPES_CHECK := tools/tables/check_recipes.py
 RECIPES_HDR := include/terraria/tables/recipes.h
