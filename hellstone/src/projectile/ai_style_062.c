@@ -22,7 +22,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style62_types[] = { 373, 375, 407, 423, 613 };
+static const int32_t k_style62_types[] = { 373, 375, 407, 423, 613, 963 };
 
 int tr_projectile_style62_supported_type(int32_t type)
 {
@@ -324,6 +324,79 @@ static int fire_minion_shot(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     return TR_TICK_OK;
 }
 
+static float center_now(const tr_tick_projectile_t *p)
+{
+    return p->position.x + (float)(p->width / 2);
+}
+
+static int can_hit_center(tr_tick_sim_t *sim, tr_tick_vec2_t a, tr_tick_vec2_t b)
+{
+    /* Collision.CanHit(a, 1, 1, b, 1, 1). */
+    tr_collision_query_t cq;
+
+    fill_cq(sim, &cq);
+    return tr_collision_can_hit(&cq, a.x, a.y, 1, 1, b.x, b.y, 1, 1);
+}
+
+static int abigail_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 47169-47219. frameCounter++ already ran. */
+    if (proj->ai[0] >= 2.0f) {
+        int32_t num35 = 12;
+
+        if (proj->frame < 8)
+            proj->frame_counter = 0;
+        proj->frame_counter++;
+        proj->frame = proj->frame_counter / num35;
+        if (proj->frame > 6) {
+            proj->frame_counter = 0;
+            proj->frame = 5;
+        }
+        switch (proj->frame) {
+        case 0: case 1: case 2: proj->frame = 8 + proj->frame; break;
+        case 3: case 5: case 7: proj->frame = 11; break;
+        default: proj->frame = 12; break;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 2, 47195u) == 0) {
+            float num36 = 1.1f + (float)tr_rng_next_double(&sim->main_rand, 47196u) * 0.3f;
+            float num37 = 1.4f + (float)tr_rng_next_double(&sim->main_rand, 47197u) * 0.4f;
+            /* NextVector2CircularEdge(w * num36, -h * 0.25 * num36). Utils.cs 762-764. */
+            float a = 0.0f + 6.2831855f * (float)tr_rng_next_double(&sim->main_rand, 47198u);
+            float ex = (float)cos((double)a) * ((float)proj->width * num36);
+            float ey = (float)sin((double)a) * ((0.0f - (float)proj->height) * 0.25f * num36);
+            float num38 = (float)atan2((double)ey, (double)ex) + (float)3.14159265358979323846 / 2.0f;
+            float bx = proj->position.x + (float)(proj->width / 2);
+            float by = proj->position.y + (float)proj->height;
+            int32_t ds = 6000;
+            int rc;
+            float c = (float)cos((double)num38), sn = (float)sin((double)num38);
+
+            rc = tr_npc_dust_new(sim, bx + ex, by + ey, 1, 1, 303, 0.0f, 0.0f, 50, 248, 248, 255,
+                                 255, num37, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                          ex * 0.0125f + (0.0f + (1.0f * c - 0.0f * sn)),
+                                          ey * 0.0125f + (0.0f + (1.0f * sn + 0.0f * c)));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else {
+        if (proj->frame > 7) {
+            proj->frame = 0;
+            proj->frame_counter = 0;
+        }
+        if (proj->frame_counter > 6) {
+            proj->frame_counter = 0;
+            proj->frame++;
+            if (proj->frame > 7)
+                proj->frame = 0;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_tick_player_t *pl;
@@ -368,7 +441,16 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     num3 = 20.0f;
     num4 = 40.0f;
     num5 = 0.69f;
-    /* Type 963 Abigail is not a census type. Projectile.cs 46544. */
+    if (proj->type == 963) {
+        /* Abigail. Projectile.cs 46544-46557. */
+        minion_keep_alive(pl, &pl->abigail_minion, &proj->time_left);
+        proj->original_damage = pl->highest_abigail_counter_original_damage;
+        num2 = (float)(pl->owned_projectile_counts[970] - 1);
+        num3 = fmaxf(4.0f, 18.0f - num2 * 1.75f);
+        num = 1.4f;
+        num4 = fmaxf(5.0f, num4 - num2 * 4.0f);
+        num5 = fminf(1.0f, num5 + num2 * 0.03f);
+    }
 
     if (proj->type == 423)
         num4 = 5.0f;
@@ -450,9 +532,13 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->type == 613)
         num12 = 300.0f;
     num12 = 2000.0f;
+    if (proj->type == 963)
+        num12 = 700.0f;
     flag = 0;
     num13 = -1;
     proj->tile_collide = 1;
+    if (proj->type == 963)
+        proj->tile_collide = 0;
     center = entity_center(proj->position, proj->width, proj->height);
 
     if (proj->type == 407) {
@@ -531,8 +617,10 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 float num17 = vec_dist(tcenter, center);
                 float num18 = num12 * 3.0f;
                 if (num17 < num18 && !flag) {
-                    if (can_hit_line(sim, proj->position, proj->width, proj->height,
-                                     tnpc->position, tnpc->width, tnpc->height)) {
+                    if (proj->type != 963
+                            ? can_hit_line(sim, proj->position, proj->width, proj->height,
+                                           tnpc->position, tnpc->width, tnpc->height)
+                            : can_hit_center(sim, center, tcenter)) {
                         num12 = num17;
                         vector = tcenter;
                         flag = 1;
@@ -554,8 +642,10 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 tcenter = entity_center(nPC2->position, nPC2->width, nPC2->height);
                 num20 = vec_dist(tcenter, center);
                 if (!(num20 >= num12)) {
-                    if (can_hit_line(sim, proj->position, proj->width, proj->height,
-                                     nPC2->position, nPC2->width, nPC2->height)) {
+                    if (proj->type != 963
+                            ? can_hit_line(sim, proj->position, proj->width, proj->height,
+                                           nPC2->position, nPC2->width, nPC2->height)
+                            : can_hit_center(sim, center, tcenter)) {
                         num12 = num20;
                         vector = tcenter;
                         flag = 1;
@@ -567,6 +657,8 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     num21 = 500;
+    if (proj->type == 963)
+        num21 = 800;
     if (flag)
         num21 = 1000;
     if (flag && proj->type == 423)
@@ -585,9 +677,21 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->ai[0] == 1.0f)
         proj->tile_collide = 0;
 
-    flag4 = 0;
-    (void)flag4;
-    /* Type 963 cry / clamp localAI. Projectile.cs 46872-46888. Not census. */
+    flag4 = proj->type == 963;
+    if (flag4) {
+        /* Projectile.cs 46876-46884. Utils.Clamp. */
+        if (proj->ai[0] <= 1.0f && proj->local_ai[1] <= 0.0f) {
+            proj->local_ai[1] = -1.0f;
+        } else {
+            float v = proj->local_ai[1] + 0.05f;
+
+            proj->local_ai[1] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+            if (proj->local_ai[1] == 1.0f)
+                proj->local_ai[1] = -1.0f;
+        }
+    }
+    if (proj->type == 963 && vec_length(proj->velocity) > 0.1f)
+        (void)tr_rng_next_max(&sim->main_rand, 1500, 46887u); /* AbigailCry sound. */
 
     flag5 = 0;
     if (proj->type == 423 || proj->type == 407)
@@ -595,11 +699,19 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     if (proj->ai[0] >= 2.0f) {
         proj->ai[0] += 1.0f;
+        if (flag4)
+            proj->local_ai[1] = proj->ai[0] / num4;
         if (!flag)
             proj->ai[0] += 1.0f;
         if (proj->ai[0] > num4) {
             proj->ai[0] = 0.0f;
             proj->net_update = 1;
+            if (flag && proj->type == 963) {
+                float dx = vector.x - center.x, dy = vector.y - center.y;
+
+                if ((float)sqrt((double)(dx * dx + dy * dy)) < 50.0f)
+                    proj->ai[0] = 2.0f;
+            }
         }
         proj->velocity.x *= num5;
         proj->velocity.y *= num5;
@@ -701,6 +813,22 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             v.y *= num26;
             proj->velocity.x = (proj->velocity.x * num27 + v.x) / (num27 + 1.0f);
             proj->velocity.y = (proj->velocity.y * num27 + v.y) / (num27 + 1.0f);
+        } else if (proj->type == 963) {
+            /* Projectile.cs 46996-47007. */
+            if (num22 < 50.0f) {
+                proj->velocity.x *= 0.5f;
+                proj->velocity.y *= 0.5f;
+                proj->ai[0] = 2.0f;
+                proj->net_update = 1;
+            } else {
+                float num28 = 4.0f + num2 * num;
+                float inv = 1.0f / (num3 + 1.0f);
+
+                v.x *= num28;
+                v.y *= num28;
+                proj->velocity.x = (proj->velocity.x * num3 + v.x) * inv;
+                proj->velocity.y = (proj->velocity.y * num3 + v.y) * inv;
+            }
         } else if (proj->type == 423 || proj->type == 613) {
             if (num22 > 70.0f && num22 < 130.0f) {
                 float num29 = 7.0f;
@@ -750,12 +878,18 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num31 = 15.0f;
         if (proj->type == 407)
             num31 = 9.0f;
+        if (proj->type == 963)
+            num31 *= 0.8f;
         center2 = center;
         pcenter = entity_center(pl->position, pl->width, pl->height);
         v2.x = pcenter.x - center2.x + 0.0f;
         v2.y = pcenter.y - center2.y + -60.0f;
         if (proj->type == 407) {
             v2.x += 0.0f;
+            v2.y += 40.0f;
+        }
+        if (proj->type == 963) {
+            v2.x += (float)(-40 * pl->direction);
             v2.y += 40.0f;
         }
         if (proj->type == 375) {
@@ -791,7 +925,7 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->position.x = pcenter.x - (float)(proj->width / 2);
             proj->position.y = pcenter.y - (float)(proj->width / 2);
         }
-        if (proj->type == 375) {
+        if (proj->type == 375 || proj->type == 963) {
             if (num34 > 10.0f) {
                 v2 = vec_safe_normalize(v2, zero);
                 if (num34 < 50.0f)
@@ -882,6 +1016,11 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->frame > 2)
             proj->frame = 0;
     }
+    if (proj->type == 963) {
+        rc = abigail_frames(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 375) {
         if (proj->frame_counter >= 16)
             proj->frame_counter = 0;
@@ -930,6 +1069,14 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->sprite_direction = (proj->direction = -1);
     else if (proj->velocity.x < 0.0f)
         proj->sprite_direction = (proj->direction = 1);
+    if (proj->type == 963) {
+        /* Projectile.cs 47266-47270. */
+        proj->direction *= -1;
+        proj->sprite_direction = proj->direction;
+        if (!flag && fabsf(proj->velocity.x) < 0.1f)
+            proj->sprite_direction =
+                entity_center(pl->position, pl->width, pl->height).x > center_now(proj) ? 1 : -1;
+    }
 
     if (proj->type == 373) {
         if (proj->ai[1] > 0.0f)

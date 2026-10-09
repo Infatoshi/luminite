@@ -4443,14 +4443,26 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 vel.x *= mag;
                 vel.y *= mag;
             }
-            (void)rng_next_float(sim, 51307u);
-            if (dust_on_screen(sim, pos)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Kill type 818 Projectile.cs 51305");
+            {
+                /* NewDustPerfect(pos, 278, vel, 150, Color.Lerp(White, (255, 215, 0), NextFloat),
+                 * 0.4f).noGravity = true. Projectile.cs 51305-51312. */
+                float lt = rng_next_float(sim, 51307u);
+                int32_t ds = 6000;
+                uint8_t cr = (uint8_t)tr_f32_to_i32(255.0f + ((float)255 - 255.0f) * lt);
+                uint8_t cg = (uint8_t)tr_f32_to_i32(255.0f + ((float)215 - 255.0f) * lt);
+                uint8_t cb = (uint8_t)tr_f32_to_i32(255.0f + ((float)0 - 255.0f) * lt);
+
+                rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, 278, 0.0f, 0.0f, 150, cr, cg, cb,
+                                     255, 0.4f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", pos.x, pos.y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
-            rc = dust_dummy_perfect(sim, pos, vel);
-            if (rc != TR_TICK_OK)
-                return rc;
         }
         for (f = 0.0f; f < 1.0f; f += 0.34f) {
             tr_tick_vec2_t sq;
@@ -4470,14 +4482,26 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 vel.x *= mag;
                 vel.y *= mag;
             }
-            (void)rng_next_float(sim, 51311u);
-            if (dust_on_screen(sim, pos)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Kill type 818 Projectile.cs 51305");
+            {
+                /* NewDustPerfect(pos, 278, vel, 150, Color.Lerp(White, (255, 231, 69), NextFloat),
+                 * 0.7f).noGravity = true. Projectile.cs 51305-51312. */
+                float lt = rng_next_float(sim, 51311u);
+                int32_t ds = 6000;
+                uint8_t cr = (uint8_t)tr_f32_to_i32(255.0f + ((float)255 - 255.0f) * lt);
+                uint8_t cg = (uint8_t)tr_f32_to_i32(255.0f + ((float)231 - 255.0f) * lt);
+                uint8_t cb = (uint8_t)tr_f32_to_i32(255.0f + ((float)69 - 255.0f) * lt);
+
+                rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, 278, 0.0f, 0.0f, 150, cr, cg, cb,
+                                     255, 0.7f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", pos.x, pos.y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
-            rc = dust_dummy_perfect(sim, pos, vel);
-            if (rc != TR_TICK_OK)
-                return rc;
         }
     } else if (tr_projectile_style168_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 857 has no Kill visual arm.

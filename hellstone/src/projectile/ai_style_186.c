@@ -531,8 +531,20 @@ int tr_projectile_ai_style_186(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     if (proj->ai[0] == num - 10.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_186 ai[0]==50 ParticleOrchestrator Projectile.cs 30146");
+        /* Projectile.cs 30146-30161. clientOnly PrincessWeapon spawns. */
+        float num17;
+
+        for (num17 = 0.0f; num17 < 1.0f; num17 += 0.25f) {
+            tr_tick_vec2_t v10 = unit_x_rotated((double)((float)3.14159265358979323846 * 2.0f * num17));
+            tr_tick_vec2_t cc = center_of(proj);
+
+            rc = spawn_princess_weapon(sim, cc, vec_mul(v10, 1.0f), 30151u);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = spawn_princess_weapon(sim, cc, vec_mul(vec_mul(v10, 1.0f), 2.0f), 30156u);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
