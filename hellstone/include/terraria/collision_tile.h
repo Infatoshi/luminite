@@ -35,6 +35,10 @@ typedef struct tr_collision_ctx {
     int sloping;
     int honey;
     int shimmer;
+    /* Optional live Main.tileSolid / tileSolidTop (699 entries). NULL uses
+     * the worldgen dump tables. */
+    const uint8_t *tile_solid;
+    const uint8_t *tile_solid_top;
 } tr_collision_ctx_t;
 
 tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
