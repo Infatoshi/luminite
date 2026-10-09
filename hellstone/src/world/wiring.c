@@ -1625,7 +1625,7 @@ static int wr_misc(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
 }
 
 /* WorldGen.SwitchMB / SwitchFountain / SwitchMonolith WorldGen.cs
- * 36380-36530: frame toggles over the block, then SkipWire while
+ * 36042-36188 (SwitchMB 36042, SwitchMonolith 36080, SwitchFountain 36150): frame toggles over the block, then SkipWire while
  * Wiring.running (SendTileSquare is netMode 0 no-op). */
 static int wr_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
 {
