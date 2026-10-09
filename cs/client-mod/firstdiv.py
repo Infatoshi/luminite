@@ -29,21 +29,33 @@ def flat(raw, key):
     except Exception as e:
         out[key] = f"<undecodable {e}>"
     return out
-# Value-aware exception (not expressible as a key regex): Old One's Army NPCs
-# keep looping-sound handles in localAI as SoundEngine SlotIds reinterpreted
-# as floats (SlotId.ToFloat; NPC.cs 31936/31974 portal 549 localAI[3], 46670
-# Betsy localAI[2], 47641-47667 kobolds localAI[0..1], 47735 wither beast,
-# 49641-49665 wyvern / kobold flyer). The real client has audio and the
-# oracle none, so the handles differ; nothing else reads them. A SlotId is a
-# small packed integer (slot index plus a reuse counter), so its float is
-# below 1e-30 in magnitude (subnormal or just above) for any realistic counter,
-# which a gameplay localAI never holds: an NPC localAI field is skipped only
-# when both values are nonzero and that tiny.
-NPC_LOCALAI = re.compile(r"^co:Main\.npc\[\d+\]\.localAI\[\d\]$")
+# Sound-handle exception (fail-closed: an explicit list, not a key regex).
+# These Old One's Army NPCs keep a looping sound's SoundEngine SlotId in a
+# localAI slot as a float (SlotId.ToFloat). The real client has audio and the
+# oracle none, so the handles differ; nothing else reads them. Skipped only
+# for these (type, localAI index) pairs, and only when both values look like
+# a SlotId float (nonzero, magnitude below 1e-30: a small packed integer).
+SOUND_SLOTS = {
+    (549, 3),               # Eternia Crystal portal, NPC.cs 31936 / 31974
+    (551, 2),               # Betsy, AI_110 NPC.cs 46670
+    (572, 0), (572, 1),     # kobolds, AI_107 NPC.cs 47641-47667
+    (573, 0), (573, 1),
+    (568, 1), (569, 1),     # wither beasts, AI_107 NPC.cs 47735
+    (558, 1), (558, 2),     # wyverns, AI_108 NPC.cs 49641 / 49643
+    (559, 1), (559, 2),
+    (560, 1), (560, 2),
+    (574, 1), (574, 2),     # kobold gliders, AI_108 NPC.cs 49646 / 49665
+    (575, 1), (575, 2),
+}
+NPC_LOCALAI = re.compile(r"^(co:Main\.npc\[\d+\])\.localAI\[(\d)\]$")
 def slot_float(v):
     return isinstance(v, float) and v != 0.0 and abs(v) < 1e-30
 def sound_slot(k, f, fa, fb):
-    return (NPC_LOCALAI.match(f) is not None
+    m = NPC_LOCALAI.match(f)
+    if m is None or m.group(1) != k:
+        return False
+    ta, tb = fa.get(k + ".type"), fb.get(k + ".type")
+    return (ta == tb and (ta, int(m.group(2))) in SOUND_SLOTS
             and slot_float(fa.get(f)) and slot_float(fb.get(f)))
 
 for ta, tb in zip(ra.ticks(), rb.ticks()):
