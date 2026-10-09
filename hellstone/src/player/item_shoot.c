@@ -228,13 +228,17 @@ static int is_ammo_free(tr_tick_sim_t *sim, tr_tick_player_t *p,
     (void)proj_to_shoot;
     *out = 0;
     t = sitem->type;
-    if (tr_item_defaults_consume_ammo_on_first_shot_only((uint32_t)t)
-        && !item_animation_just_started(p)) {
-        *out = 1;
-        return TR_TICK_OK;
-    }
-    /* consumeAmmoOnLastShotOnly is a TML item auto-property and is
-     * schema-skipped, so restore leaves it false. Player.cs 44074. */
+    /* consumeAmmoOnFirstShotOnly and consumeAmmoOnLastShotOnly are TML
+     * auto-properties (Item.TML.cs 112) the checkpoint schema skips, so an
+     * item restored from a checkpoint has them false and the oracle
+     * consumes ammo on every shot (hv-shoot-1910). Player.cs 44070-44083.
+     * An item of such a type SetDefaults'd during the run has them set and
+     * the port cannot tell it apart, so that case fails closed. */
+    if (tr_item_ammo_prop_fresh(t))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED IsAmmoFreeThisShot type %d created mid-run "
+                                "(consumeAmmoOn*ShotOnly) Player.cs:44070",
+                                (int)t);
     if (t == 3475 && tr_rng_next_max(&sim->main_rand, 3, 44087u) != 0)
         flag2 = 1;
     if (t == 3930 && tr_rng_next_max(&sim->main_rand, 2, 44090u) == 0)

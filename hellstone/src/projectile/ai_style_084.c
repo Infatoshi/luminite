@@ -13,9 +13,9 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
-#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -81,8 +81,8 @@ static void vec2_rotated_by(float x, float y, double radians, float *ox, float *
     /* FNA Vector2.RotatedBy(double). */
     float c = (float)cos(radians);
     float s = (float)sin(radians);
-    *ox = 0.0f + (x * c - y * s);
-    *oy = 0.0f + (x * s + y * c);
+    *ox = x * c - y * s;
+    *oy = x * s + y * c;
 }
 
 static float math_helper_lerp(float a, float b, float amount)
@@ -163,29 +163,26 @@ static void vec2_from_elipse(float ang_x, float ang_y, float sz_x, float sz_y,
     *oy = ny * sz_y / 2.0f;
 }
 
-
-
-
-
-
-
-
 static int spray_dust_loop(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                            float tip_x, float tip_y, int times, float dbl_mul,
                            float dbl_add, float dust_scale, uint32_t site)
 {
-    /* Projectile.cs 24174-24181 / 24218-24225 / 24244-24251 (real dust,
-     * critters lane). 455/642 spray dust 229, 461/537 dust 226. */
-    int32_t dt = dbl_mul == 2.0f ? 229 : 226;
-    int i, rc;
+    int i;
+    int rc;
+    /* 455 / 642 spray dust 229; 461 / 537 spray dust 226. */
+    int32_t dtype = (proj->type == 455 || proj->type == 642) ? 229 : 226;
+
     for (i = 0; i < times; i++) {
-        float rot = vec2_to_rotation(proj->velocity.x, proj->velocity.y)
-            + (tr_rng_next_max(&sim->main_rand, 2, site) == 1 ? -1.0f : 1.0f)
-                  * ((float)k_pi() / 2.0f);
-        float m = (float)tr_rng_next_double(&sim->main_rand, site) * dbl_mul + dbl_add;
+        /* Projectile.cs 24175-24180 / 24196-24201 / 24219-24225 / 24246-24251. */
+        float rot = vec2_to_rotation(proj->velocity.x, proj->velocity.y);
+        float mag;
         int32_t ds = 6000;
-        rc = tr_npc_dust_new(sim, tip_x, tip_y, 0, 0, dt, (float)cos((double)rot) * m,
-                             (float)sin((double)rot) * m, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+        rot += (tr_rng_next_max(&sim->main_rand, 2, site) == 1 ? -1.0f : 1.0f)
+            * (k_pi() / 2.0f);
+        mag = (float)tr_rng_next_double(&sim->main_rand, site) * dbl_mul + dbl_add;
+        rc = tr_npc_dust_new(sim, tip_x, tip_y, 0, 0, dtype, (float)cos((double)rot) * mag,
+                             (float)sin((double)rot) * mag, 0, 0, 0, 0, 0, 1.0f, &ds);
         if (rc == TR_TICK_OK)
             rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc == TR_TICK_OK)
@@ -200,26 +197,30 @@ static int smoke_dust_maybe(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                             float tip_x, float tip_y, int32_t max_exclusive,
                             uint32_t site)
 {
-    /* Projectile.cs 24183-24188 (real dust, critters lane). */
     int rc;
-    float t, rx, ry, vx, vy;
+    float t;
+    float rx;
+    float ry;
+    float vx;
+    float vy;
     int32_t ds = 6000;
 
     if (tr_rng_next_max(&sim->main_rand, max_exclusive, site) != 0)
         return TR_TICK_OK;
-    vec2_rotated_by(proj->velocity.x, proj->velocity.y, 1.5707963705062866, &rx, &ry);
     t = (float)tr_rng_next_double(&sim->main_rand, site) - 0.5f;
-    rx = rx * t * (float)proj->width;
-    ry = ry * t * (float)proj->width;
-    rc = tr_npc_dust_new(sim, tip_x + rx - 1.0f * 4.0f, tip_y + ry - 1.0f * 4.0f, 8, 8, 31,
-                         0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+    vec2_rotated_by(proj->velocity.x, proj->velocity.y, 1.5707963705062866,
+                    &rx, &ry);
+    rx *= t * (float)proj->width;
+    ry *= t * (float)proj->width;
+    rc = tr_npc_dust_new(sim, tip_x + rx - 4.0f, tip_y + ry - 4.0f, 8, 8, 31, 0.0f, 0.0f, 100,
+                         0, 0, 0, 0, 1.5f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
-    if (rc != TR_TICK_OK)
-        return rc;
-    vx *= 0.5f;
-    vy *= 0.5f;
-    return tr_npc_dust_set_vec2(sim, ds, "velocity", vx, tr_zero_minus_abs_f(vy));
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, tr_zero_minus_abs_f(vy));
+    return rc;
 }
 
 static int beam_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,

@@ -43,6 +43,10 @@ int tr_item_new_coin(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t stack, int32_t *out_slot);
 int tr_item_set_defaults(tr_tick_item_t *it, int32_t type);
 
+/* A consumeAmmoOn{First,Last}ShotOnly item type was SetDefaults'd this run. */
+int tr_item_ammo_prop_fresh(int32_t type);
+void tr_item_ammo_prop_fresh_reset(void);
+
 /* Item.netDefaults Item.cs 1686-1839 on a new Item(): netIDs -1..-48 are
  * the legacy ore tools and phaseblades (SetDefaults 3480-3521, 3764-3769),
  * a lower one leaves the new Item(), others are SetDefaults(type). */

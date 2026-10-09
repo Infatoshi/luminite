@@ -202,7 +202,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 162 || type == 166 || (type >= 167 && type <= 170)
         || (type >= 415 && type <= 422) || type == 733
         /* Gun and dart ammo: 242 high velocity, 265 / 355 darts. */
-        || type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819 || (type >= 424 && type <= 426) || type == 645 || type == 189 || type == 316 || type == 444 || type == 304 || type == 305 || type == 94 || type == 496 || type == 851 || type == 951 || type == 190 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
+        || type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819 || (type >= 424 && type <= 426) || type == 645 || type == 189 || type == 316 || type == 444 || type == 304 || type == 305 || type == 94 || type == 496 || type == 851 || type == 951 || type == 190 || type == 972 || (type >= 982 && type <= 984) || type == 997 || type == 321 || type == 973 || type == 985 || type == 308 || type == 377 || type == 966 || type == 378 || type == 379 || type == 611 || type == 615 || type == 630 || type == 705 || type == 714 || type == 927
+        /* Remaining hv-shoot projectiles whose AI styles are ported. */
+        || type == 9 || type == 237 || type == 243 || type == 482 || type == 976 || type == 754 || type == 756 || type == 831 || type == 970 || type == 856 || type == 931 || type == 932 || type == 933 || type == 476 || type == 974 || type == 85 || type == 1020 || type == 587 || type == 968 || type == 612 || type == 503 || type == 660 || type == 641 || type == 643 || type == 642 || type == 644 || (type >= 833 && type <= 835) || type == 818 || type == 963 || type == 108 || type == 99 || type == 164 || type == 654 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
         || type == 257 || type == 508)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
@@ -458,8 +460,9 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         proj->width = (int32_t)(26.0f * proj->scale);
         proj->height = (int32_t)(26.0f * proj->scale);
     }
-    if (type == 221 || type == 977) {
-        uint32_t site = (type == 221) ? 2883u : 8629u;
+    if (type == 221 || type == 977 || type == 976) {
+        /* 976: Projectile.cs 8688. */
+        uint32_t site = (type == 221) ? 2883u : type == 976 ? 8688u : 8629u;
         proj->scale = 1.0f
             + (float)tr_rng_next_max(&sim->main_rand, 30, site) * 0.01f;
         proj->width = (int32_t)(20.0f * proj->scale);

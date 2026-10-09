@@ -8,6 +8,7 @@
 #include "terraria/player/player.h"
 #include "terraria/checkpoint.h"
 #include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/rng_stream.h"
 
 #include "terraria/tables/item_sets.h"
@@ -365,8 +366,19 @@ static int use_style_5065(tr_tick_sim_t *sim, tr_tick_player_t *p)
             }
         }
     }
-    if (p->item_animation % 4 == 0)
+    if (p->item_animation % 4 == 0) {
+        /* ParticleOrchestrator.RequestParticleSpawn(clientOnly: true) runs
+         * Spawn_PrincessWeapon (RNG and two dust 267). MovementVector =
+         * vector5 * 0.1 + NextVector2Circular(2, 2) + velocity. Player.cs 42232. */
+        float mvx;
+        float mvy;
         circular(sim, 2.0f, 2.0f, &ox, &oy);
+        mvx = rx * 5.0f * dir * 0.1f + ox + p->velocity.x;
+        mvy = ry * 5.0f * dir * 0.1f + oy + p->velocity.y;
+        rc = tr_projectile_spawn_princess_weapon(sim, v4x, v4y, mvx, mvy);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     return TR_TICK_OK;
 }
 

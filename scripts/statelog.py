@@ -502,9 +502,28 @@ def cmd_diff(args):
     pending = set()
     shown = 0
     ign = re.compile(args.ignore) if args.ignore else None
-    for ta, tb in zip(ra.ticks(), rb.ticks()):
-        if ta["tick"] != tb["tick"]:
-            raise SystemExit(f"tick numbering differs: {ta['tick']} vs {tb['tick']}")
+    def aligned():
+        """Pairs of A and B ticks. A B log that starts later (a tick_tape
+        resume from a snapshot at tick N: its first capture is the whole
+        state after tick N) has A's earlier ticks applied first."""
+        ia, ib = ra.ticks(), rb.ticks()
+        for tb in ib:
+            for ta in ia:
+                if ta["tick"] == tb["tick"]:
+                    yield ta, tb
+                    break
+                if ta["tick"] > tb["tick"]:
+                    raise SystemExit(f"tick numbering differs: {ta['tick']} vs {tb['tick']}")
+                if ta["tick"] == 0:
+                    obs.first_tick(ta["entries"])
+                for key, flags, n, body in ta["entries"]:
+                    sa[key] = apply(sa.get(key), flags, n, body)
+                for c, flags, n, body in ta["chunks"]:
+                    ca[c] = apply(ca.get(c), flags, n, body)
+            else:
+                return
+
+    for ta, tb in aligned():
         if ta["tick"] == 0:
             obs.first_tick(ta["entries"])
         touched_a = set()

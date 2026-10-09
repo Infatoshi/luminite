@@ -12,6 +12,7 @@
 #include "terraria/world/meteor.h"
 #include "terraria/world/invasion_start.h"
 #include "terraria/npc/npc.h"
+#include "terraria/tables/npc_sets.h"
 
 #include "world_update_priv.h"
 
@@ -116,9 +117,21 @@ static tr_ck_value_t *obj_field(tr_ck_value_t *obj, const char *name)
 static int stop_moon_event(tr_tick_sim_t *sim)
 {
     /* Main.stopMoonEvent Main.cs:10003. */
-    if (sim->world.pumpkin_moon || sim->world.snow_moon) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented stopMoonEvent active moon Main.cs:10007");
+    if (sim->world.pumpkin_moon) {
+        sim->world.pumpkin_moon = 0;
+        if (sim->world.net_mode != 1) {
+            sim->world.npc_total_invasion_points = 0.0f;
+            sim->world.npc_wave_kills = 0.0f;
+            sim->world.npc_wave_number = 0;
+        }
+    }
+    if (sim->world.snow_moon) {
+        sim->world.snow_moon = 0;
+        if (sim->world.net_mode != 1) {
+            sim->world.npc_total_invasion_points = 0.0f;
+            sim->world.npc_wave_kills = 0.0f;
+            sim->world.npc_wave_number = 0;
+        }
     }
     return TR_TICK_OK;
 }
@@ -221,15 +234,37 @@ static int set_fire_fly_chance(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+static tr_ck_value_t s_celebrating[3];
+
+/* BirthdayParty.CelebratingNPCs: Clear(), then Add each whoAmI. */
+static int set_celebrating(tr_tick_sim_t *sim, const int32_t *who, int32_t n)
+{
+    tr_ck_value_t *list = world_field(sim, "Terraria.GameContent.Events.BirthdayParty.CelebratingNPCs");
+    int32_t i;
+    if (!list || (list->kind != TR_CK_KIND_LIST && list->kind != TR_CK_KIND_ARRAY))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "BirthdayParty.CelebratingNPCs missing BirthdayParty.cs:14");
+    for (i = 0; i < n; i++) {
+        memset(&s_celebrating[i], 0, sizeof(s_celebrating[i]));
+        s_celebrating[i].kind = TR_CK_KIND_I32;
+        s_celebrating[i].u.i32 = who[i];
+    }
+    list->n = n;
+    if (n > 0)
+        list->u.seq.items = s_celebrating;
+    sim->world.birthday_party_celebrating_npcs = n;
+    return TR_TICK_OK;
+}
+
 static int birthday_check_night(tr_tick_sim_t *sim)
 {
+    int rc;
     /* BirthdayParty.CheckNight BirthdayParty.cs:33. BroadcastText is presentation. */
     if (sim->world.birthday_party_genuine_party) {
         sim->world.birthday_party_genuine_party = 0;
-        if (sim->world.birthday_party_celebrating_npcs > 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented BirthdayParty.CheckNight CelebratingNPCs.Clear BirthdayParty.cs:39");
-        }
+        rc = set_celebrating(sim, NULL, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (sim->world.birthday_party_manual_party)
         sim->world.birthday_party_manual_party = 0;
@@ -241,8 +276,54 @@ static int birthday_check_morning(tr_tick_sim_t *sim)
     /* BirthdayParty.CheckMorning -> NaturalAttempt BirthdayParty.cs:62. */
     if (sim->world.net_mode == 1) return TR_TICK_OK;
     if (!any_npcs_type(sim, 208)) return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented BirthdayParty.NaturalAttempt BirthdayParty.cs:62");
+    if (sim->world.birthday_party_party_days_on_cooldown > 0) {
+        sim->world.birthday_party_party_days_on_cooldown--;
+        return TR_TICK_OK;
+    }
+    if (tr_rng_next_max(&sim->main_rand, sim->world.tenth_anniversary_world ? 7 : 10, 72u) != 0)
+        return TR_TICK_OK;
+    {
+        /* list: CanNPCParty in slot order (BirthdayParty.cs 48-55). */
+        int32_t list[200], keys[200], n = 0, i, j, num = 1, who[3];
+        int32_t cnt = sim->npc_count < 200 ? sim->npc_count : 200;
+        if (cnt > TR_TICK_SIM_NPC_CAP) cnt = TR_TICK_SIM_NPC_CAP;
+        for (i = 0; i < cnt; i++) {
+            const tr_tick_npc_t *np = &sim->npcs[i];
+            if (!np->active || !np->town_npc || np->ai_style == 0 || np->type == 37
+                || np->type == 453 || np->type == 441)
+                continue;
+            if (np->type >= 0 && tr_npc_sets_is_town_pet(np->type))
+                continue;
+            list[n++] = i;
+        }
+        if (n < 5)
+            return TR_TICK_OK;
+        sim->world.birthday_party_genuine_party = 1;
+        sim->world.birthday_party_party_days_on_cooldown =
+            tr_rng_next_range(&sim->main_rand, 5, 11, 85u);
+        sim->world.npc_free_cake = 1;
+        if (tr_rng_next_max(&sim->main_rand, 5, 90u) == 0 && n > 12)
+            num = 3;
+        else if (tr_rng_next_max(&sim->main_rand, 3, 92u) == 0)
+            num = 2;
+        /* list.OrderBy(i => Main.rand.Next()): every key drawn in list order,
+         * then a stable sort (BirthdayParty.cs 98). */
+        for (i = 0; i < n; i++)
+            keys[i] = tr_rng_next(&sim->main_rand, 98u);
+        for (i = 1; i < n; i++) {
+            int32_t kk = keys[i], vv = list[i];
+            for (j = i - 1; j >= 0 && keys[j] > kk; j--) {
+                keys[j + 1] = keys[j];
+                list[j + 1] = list[j];
+            }
+            keys[j + 1] = kk;
+            list[j + 1] = vv;
+        }
+        for (i = 0; i < num; i++)
+            who[i] = list[i];
+        /* BroadcastText, SendData(7) and the achievement are presentation. */
+        return set_celebrating(sim, who, num);
+    }
 }
 
 static int lantern_check_night(tr_tick_sim_t *sim)
@@ -495,20 +576,21 @@ int tr_tick_time_start_day(tr_tick_sim_t *sim, int *stop_events)
     sim->world.check_for_spawns = 0;
     sim->world.time = 0.0;
     sim->world.blood_moon = 0;
-    if (sim->world.net_mode != 1 && (sim->world.pumpkin_moon || sim->world.snow_moon)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented CheckForMoonEventsScoreDisplay Main.cs:9991");
-    }
+    /* CheckForMoonEventsScoreDisplay Main.cs:9988-9997 is a broadcast only. */
     if (sim->world.net_mode != 1) {
+        /* CheckForMoonEventsStartingTemporarySeasons Main.cs:9966-9985;
+         * the broadcasts are presentation. */
         sim->world.force_x_mas_for_today = 0;
         sim->world.force_halloween_for_today = 0;
-        if (sim->world.pumpkin_moon || sim->world.snow_moon) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented CheckForMoonEventsStartingTemporarySeasons Main.cs:9976");
-        }
+        if (sim->world.pumpkin_moon && sim->world.npc_wave_number >= 15)
+            sim->world.force_halloween_for_today = 1;
+        if (sim->world.snow_moon && sim->world.npc_wave_number >= 15)
+            sim->world.force_x_mas_for_today = 1;
     }
-    sim->world.x_mas = 0;
-    sim->world.halloween = 0;
+    /* checkXMas / checkHalloween Main.cs 11746-11774: the calendar date is
+     * neither holiday; forceXMasForToday / forceHalloweenForToday still win. */
+    sim->world.x_mas = sim->world.force_x_mas_for_today ? 1 : 0;
+    sim->world.halloween = sim->world.force_halloween_for_today ? 1 : 0;
     rc = stop_moon_event(sim);
     if (rc != TR_TICK_OK) return rc;
     sim->world.day_time = 1;
@@ -517,10 +599,9 @@ int tr_tick_time_start_day(tr_tick_sim_t *sim, int *stop_events)
     sim->world.moon_phase++;
     if (sim->world.moon_phase >= 8)
         sim->world.moon_phase = 0;
-    if (sim->world.drunk_world && sim->world.net_mode != 1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented drunkWorld crimson flip Main.cs:56735");
-    }
+    if (sim->world.drunk_world && sim->world.net_mode != 1)
+        /* Main.cs 56735: a drunk world alternates its evil each day. */
+        sim->world.world_gen_crimson = sim->world.world_gen_crimson ? 0 : 1;
     if (sim->world.net_mode == 1)
         return TR_TICK_OK;
     if (*stop_events)

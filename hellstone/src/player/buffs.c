@@ -112,6 +112,10 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         /* Mana Regeneration Player.cs:8193. */
         p->mana_regen_buff = 1;
         return TR_TICK_OK;
+    case 13:
+        /* Battle Player.cs:8217. */
+        p->enemy_spawns = 1;
+        return TR_TICK_OK;
     case 90: {
         int rc;
 
@@ -355,8 +359,10 @@ int tr_tick_player_update_buffs(tr_tick_sim_t *sim, int32_t slot)
         return rc;
 
     if (p->soul_drain > 0 && p->who_am_i == sim->world.my_player) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateBuffs soulDrain AddBuff Player.cs:8124");
+        /* Player.cs 8124-8125: Life Drain (Soul Drain item 3006). */
+        rc = tr_player_add_buff(sim, p, 151, 2, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (sim->world.dont_starve_world) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -379,10 +385,10 @@ int tr_tick_player_update_buffs(tr_tick_sim_t *sim, int32_t slot)
          * DelBuff in a debuff arm may decrement j so the compacted slot is
          * visited on the next increment. Player.cs:9859. */
         rc = tr_player_apply_minion_pet_buff(sim, p, &j);
-        if (rc < 0)
-            return rc;
-        if (rc > 0)
+        if (rc == TR_PLAYER_BUFF_HANDLED)
             continue;
+        if (rc != TR_TICK_OK)
+            return rc;
         rc = apply_buff_type(sim, p, &j);
         if (rc != TR_TICK_OK)
             return rc;

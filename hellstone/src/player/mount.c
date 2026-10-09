@@ -880,9 +880,9 @@ static int do_spawn_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 rc = tr_npc_dust_clone(sim, idx, &c2);
                 if (rc != TR_TICK_OK)
                     return rc;
-                (void)tr_npc_dust_set_color(sim, c2, "color", 255, 255, 255, 255);
-                (void)tr_npc_dust_scale_mul(sim, c2, 0.5f);
-                (void)tr_npc_dust_set_i32(sim, c2, "alpha", 0);
+                TR_TRY(tr_npc_dust_set_color(sim, c2, "color", 255, 255, 255, 255));
+                TR_TRY(tr_npc_dust_scale_mul(sim, c2, 0.5f));
+                TR_TRY(tr_npc_dust_set_i32(sim, c2, "alpha", 0));
             }
         }
         return TR_TICK_OK;
@@ -1535,8 +1535,8 @@ static int broom_new_dust_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_
     rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, 43, 0.0f, 0.0f, 254, 255, 255, 0, 255, 0.3f, ds);
     if (rc != TR_TICK_OK)
         return rc;
-    (void)tr_npc_dust_set_vec2(sim, *ds, "position", pos.x, pos.y);
-    (void)tr_npc_dust_set_vec2(sim, *ds, "velocity", 0.0f, 0.0f);
+    TR_TRY(tr_npc_dust_set_vec2(sim, *ds, "position", pos.x, pos.y));
+    TR_TRY(tr_npc_dust_set_vec2(sim, *ds, "velocity", 0.0f, 0.0f));
     return TR_TICK_OK;
 }
 
@@ -1585,10 +1585,10 @@ static int witch_broom_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
             dd.x = pp.x - v11.x;
             dd.y = pp.y - v11.y;
             dd = v2_normalize(dd);
-            (void)tr_npc_dust_set_vec2(sim, ds, "velocity", dd.x * 0.2f, dd.y * 0.2f);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dd.x * 0.2f, dd.y * 0.2f));
         }
-        (void)tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f);
-        (void)tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1);
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
         if (ds != 6000)
             tr_world_dust_custom_set_player(ds, p->who_am_i);
     }
@@ -1626,15 +1626,15 @@ static int witch_broom_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
             {
                 float px = pp.x;
                 float py = pp.y;
-                (void)tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+                TR_TRY(tr_npc_dust_get_vec2(sim, ds, "position", &px, &py));
                 dd.x = px - pos5.x;
                 dd.y = py - pos5.y;
             }
             dd = v2_normalize(dd);
-            (void)tr_npc_dust_set_vec2(sim, ds, "velocity", sp.x * 0.025f + dd.x * 0.5f,
-                                       sp.y * 0.025f + dd.y * 0.5f);
-            (void)tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f);
-            (void)tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", sp.x * 0.025f + dd.x * 0.5f,
+                                       sp.y * 0.025f + dd.y * 0.5f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
         }
     }
     return TR_TICK_OK;
@@ -1860,10 +1860,10 @@ static int golf_wheel_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, float lx, fl
             rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 0.2f + (float)(-p->direction),
-                                   vy * 0.2f + (0.0f - p->grav_dir) * 1.0f);
-        (void)tr_npc_dust_set_vec2(sim, ds, "position", lx, ly);
-        (void)tr_npc_dust_scale_mul(sim, ds, 0.8f);
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 0.2f + (float)(-p->direction),
+                                   vy * 0.2f + (0.0f - p->grav_dir) * 1.0f));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", lx, ly));
+        TR_TRY(tr_npc_dust_scale_mul(sim, ds, 0.8f));
         {
             tr_ck_value_t *o = tr_npc_dust_obj(sim, ds);
             tr_ck_value_t *f = o ? tr_ck_obj_field_fast(o, "fadeIn") : NULL;
@@ -2162,12 +2162,12 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
                 if (rc != TR_TICK_OK)
                     return rc;
                 r1 = (float)tr_rng_next_double(&sim->main_rand, 3140u);
-                (void)tr_npc_dust_set_vec2(sim, ds, "velocity", p->velocity.x * 0.15f, r1 * -2.0f);
-                (void)tr_npc_dust_set_bool(sim, ds, "noLight", 1);
-                (void)tr_npc_dust_set_f32(sim, ds, "scale",
-                                          0.5f + (float)tr_rng_next_double(&sim->main_rand, 3142u) * 0.8f);
-                (void)tr_npc_dust_set_f32(sim, ds, "fadeIn",
-                                          0.5f + (float)tr_rng_next_double(&sim->main_rand, 3143u) * 1.0f);
+                TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", p->velocity.x * 0.15f, r1 * -2.0f));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                                          0.5f + (float)tr_rng_next_double(&sim->main_rand, 3142u) * 0.8f));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                          0.5f + (float)tr_rng_next_double(&sim->main_rand, 3143u) * 1.0f));
             }
             if (p->c_mount == 0) {
                 p->position.x += num2 * 24.0f;
@@ -2199,7 +2199,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
                 return rc;
             dx = cx + num2 * (num4 - 2.0f);
             dy = cy + (num3 - 6.0f + (float)tr_rng_next_double(&sim->main_rand, 3159u) * 12.0f);
-            (void)tr_npc_dust_set_vec2(sim, ds, "position", dx, dy);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", dx, dy));
             vx = dx - vx0;
             vy = dy - vy0;
             /* SafeNormalize(Vector2.Zero). */
@@ -2225,13 +2225,13 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             vy *= len;
             vx *= p->basilisk_charge;
             vy *= p->basilisk_charge;
-            (void)tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
-            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
-            (void)tr_npc_dust_set_bool(sim, ds, "noLight", 1);
-            (void)tr_npc_dust_set_f32(sim, ds, "scale",
-                                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 3169u) * 0.8f);
-            (void)tr_npc_dust_set_f32(sim, ds, "fadeIn",
-                                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 3170u) * 1.0f);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 3169u) * 0.8f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 3170u) * 1.0f));
         }
         break;
     }

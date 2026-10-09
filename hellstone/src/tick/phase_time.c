@@ -130,6 +130,10 @@ static int update_time_rate(tr_tick_sim_t *sim)
         sim->world.day_rate = 60.0;
         sim->world.desired_world_tiles_update_rate = 1.0;
         sim->world.desired_world_events_update_rate = 60.0;
+        /* The arena's ModifyTimeRate hook runs after UpdateTimeRate_Inner
+         * on this path too (Main.cs 5653, oracle 0099). */
+        if (sim->tile_updates_frozen)
+            sim->world.desired_world_tiles_update_rate = 0.0;
         return TR_TICK_OK;
     }
     if (sim->world.game_menu) num = 1;

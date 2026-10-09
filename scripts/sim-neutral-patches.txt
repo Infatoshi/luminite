@@ -15,5 +15,8 @@
 0093  tape harness only: npc aim and @T npc[N].life directives (LuminiteTickTape.cs)
 0094  scenario key dd2.difficulty only (LuminiteTickScenario.cs, LuminiteTickOracle.cs key list)
 0096  tape writes aux.jsonl (hashes of skipped-presentation fields at digest ticks), reads only (LuminiteTickTape.cs); oracle-determinism 6 SAME
+0097  tape key torch (Player.controlTorch / SmartSelect trigger), unset on every existing tape (LuminiteTickTape.cs); oracle-determinism 6 SAME
 0095  scenario builder only: spawned NPCs get the client SetDefaults frame size; tapes replay stored scenarios (8 NPC-restoring runs SAME, out/oracle-determinism/0095-cand)
 0098  dump only: recipes.jsonl gains not_decraftable, decraft_condition_names, custom_shimmer_results (LuminiteDumpWorld.cs); oracle-determinism 5 SAME, liq-shimmer-600 DIFF also on the live binary (recorded 10-06, before 0083)
+0099  tape options arena / arena.fence / arena.battle / arena.tile_updates and the arena despawn hook after NPC.SpawnNPC, all off unless a tape sets them (LuminiteTickTape.cs, Main.cs, LuminiteTickOracle.cs key list); oracle-determinism 6 + 3 named SAME
+0100  scenario key world.drunkWorld / world.drunk_world (Main.drunkWorld), unset on every existing scenario (LuminiteTickScenario.cs, key list); oracle-determinism 2 + 4 named SAME

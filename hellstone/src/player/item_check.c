@@ -190,9 +190,6 @@ static void item_icon_cache_update(tr_tick_sim_t *sim, tr_tick_player_t *p,
     sim->world.item_icon_cache_time = 10;
 }
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos);
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out);
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
 
 static void mouse_world(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                         int32_t *mx, int32_t *my)
@@ -280,18 +277,6 @@ static void wu_set_wire_red(tr_world_t *w, int32_t x, int32_t y, int v)
         w->state[id].bits |= TR_STATE_WIRE_RED;
     else
         w->state[id].bits &= ~TR_STATE_WIRE_RED;
-}
-
-static int dust_write_bool(tr_ck_value_t *slot, const char *name, int v)
-{
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, name);
-    if (!f)
-        return 0;
-    if (f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1 : 0;
-    return 0;
 }
 
 static void fill_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
@@ -560,25 +545,25 @@ static int held_torch_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
         if (tr_rng_next_max(&sim->main_rand, 3, 41227u) != 0)
-            (void)tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+            TR_TRY(tr_npc_dust_set_bool(sim, dslot, "noGravity", 1));
         rc = tr_npc_dust_get_vec2(sim, dslot, "velocity", &vx, &vy);
         if (rc != TR_TICK_OK)
             return rc;
         vx *= 0.3f;
         vy *= 0.3f;
         vy -= 1.5f;
-        (void)tr_npc_dust_set_vec2(sim, dslot, "velocity", vx, vy);
+        TR_TRY(tr_npc_dust_set_vec2(sim, dslot, "velocity", vx, vy));
         rc = tr_npc_dust_get_vec2(sim, dslot, "position", &dx, &dy);
         if (rc != TR_TICK_OK)
             return rc;
         rc = held_rotated_relative_point(sim, p, &dx, &dy);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_vec2(sim, dslot, "position", dx, dy);
+        TR_TRY(tr_npc_dust_set_vec2(sim, dslot, "position", dx, dy));
         if (num3 == 66) {
-            (void)tr_npc_dust_set_color(sim, dslot, "color", (uint8_t)sim->world.disco_r,
-                                        (uint8_t)sim->world.disco_g, (uint8_t)sim->world.disco_b, 255);
-            (void)tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+            TR_TRY(tr_npc_dust_set_color(sim, dslot, "color", (uint8_t)sim->world.disco_r,
+                                        (uint8_t)sim->world.disco_g, (uint8_t)sim->world.disco_b, 255));
+            TR_TRY(tr_npc_dust_set_bool(sim, dslot, "noGravity", 1));
         }
     }
     /* Player.cs 41239 / 41256: the held torch light (only the client frame
@@ -630,21 +615,21 @@ static int held_candle(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t base, fl
         if (rc != TR_TICK_OK)
             return rc;
         if (tr_rng_next_max(&sim->main_rand, 3, site + 1u) != 0)
-            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
         rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
         if (rc != TR_TICK_OK)
             return rc;
         vx *= 0.3f;
         vy *= 0.3f;
         vy -= 1.5f;
-        (void)tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy));
         rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
         if (rc != TR_TICK_OK)
             return rc;
         rc = held_rotated_relative_point(sim, p, &px, &py);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", px, py));
     }
     return held_light(sim, p,
                       p->item_location.x + (p->direction == -1 ? -16.0f : 6.0f) + p->velocity.x,
@@ -742,17 +727,17 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  (float)(p->direction * 2), 0.0f, 150, 0, 0, 0, 0, 1.3f, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_set_vec2(sim, ds, "position", vx, vy);
-            (void)tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
-            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
-            (void)tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
-            (void)tr_npc_dust_add_velocity(sim, ds, p->velocity.x, p->velocity.y);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", vx, vy));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f));
+            TR_TRY(tr_npc_dust_add_velocity(sim, ds, p->velocity.x, p->velocity.y));
             if (tr_rng_next_max(&sim->main_rand, 2, 41422u) == 0) {
                 float rx = 8.0f * (float)tr_rng_next_double(&sim->main_rand, 41423u) + -4.0f;
                 float ry = 8.0f * (float)tr_rng_next_double(&sim->main_rand, 41423u) + -4.0f;
-                (void)tr_npc_dust_add_position(sim, ds, rx, ry);
-                (void)tr_npc_dust_scale_plus(sim, ds,
-                                             (float)tr_rng_next_double(&sim->main_rand, 41424u));
+                TR_TRY(tr_npc_dust_add_position(sim, ds, rx, ry));
+                TR_TRY(tr_npc_dust_scale_plus(sim, ds,
+                                             (float)tr_rng_next_double(&sim->main_rand, 41424u)));
                 if (tr_rng_next_max(&sim->main_rand, 2, 41425u) == 0)
                     tr_world_dust_custom_set_player(ds, p->who_am_i); /* customData = this */
             }
@@ -786,16 +771,16 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  0.3f, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_set_vec2(sim, ds, "position", dpx, dpy);
-            (void)tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", dpx, dpy));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
             if (v3x != 0.0f || v3y != 0.0f) {
                 float dx = dpx - px;
                 float dy = dpy - py;
                 float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
-                (void)tr_npc_dust_set_vec2(sim, ds, "velocity", dx * inv * 0.2f, dy * inv * 0.2f);
+                TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dx * inv * 0.2f, dy * inv * 0.2f));
             }
-            (void)tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f);
-            (void)tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1);
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
             tr_world_dust_custom_set_player(ds, p->who_am_i); /* customData = this */
         }
     }
@@ -1850,19 +1835,12 @@ static int play_instruments(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (sim->world.mouse_left && sim->world.mouse_left_release) {
         if (it->type == 1305) {
             sim->world.music_pitch = instrument_pitch(sim, p);
-        } else if (it->type == 4057 || it->type == 4372 || it->type == 4715
-                   || it->type == 4673) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED PlayInstruments type %d Player.cs:38891",
-                                    (int)it->type);
         }
+        /* 4057 / 4372: PlayGuitarChord (Player.cs 38906-38917) only picks a
+         * sound; sound and NetMessage are culled. */
     }
-    if (it->type == 4715
-        && ((sim->world.mouse_left && sim->world.mouse_left_release)
-            || (p->item_animation == p->item_animation_max
-                && p->item_animation > 0)))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED PlayInstruments type 4715 Player.cs:38929");
+    /* 4715 (Player.cs 38920-38931) PlayGuitarChord and 4673 on a drum set
+     * (38947-38963) PlayDrums: sound only. */
     return TR_TICK_OK;
 }
 
@@ -2294,7 +2272,22 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (p->tool_time < 0)
             p->tool_time = tr_player_total_use_time(sim, p, (float)it->use_time, it);
     }
-    /* ItemCheck_TryDestroyingDrones is a no-op without a drone projectile. */
+    if (it->type == 5451 && p->owned_projectile_counts[1020] > 0 && p->control_use_item
+        && p->item_time == 0 && !p->mouse_interface) {
+        /* ItemCheck_TryDestroyingDrones. Player.cs 37776-37787. */
+        int32_t k;
+
+        for (k = 0; k < 1000 && k < sim->projectile_count; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[k];
+
+            if (q->owner == p->who_am_i && q->type == 1020) {
+                rc = tr_projectile_kill(sim, q);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        p->release_use_item = 0;
+    }
     if (it->pick > 0 || it->axe > 0 || it->hammer > 0 || it->type == 4711) {
         rc = tr_tick_player_item_check_use_mining_tools(sim, p, it);
         if (rc != TR_TICK_OK)
@@ -2376,62 +2369,6 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
     }
     (void)flag;
-    return TR_TICK_OK;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs:161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr = NULL;
-    int32_t i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDustPerfect Dust.cs:100");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *out = &arr->u.seq.items[6000];
     return TR_TICK_OK;
 }
 
@@ -2542,9 +2479,9 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t
                              0.8f + 0.2f * (float)nscale, &ds);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_vec2(sim, ds, "position", pos.x, pos.y);
-        (void)tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y);
-        (void)tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.0f);
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", pos.x, pos.y));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y));
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.0f));
     }
     return TR_TICK_OK;
 }
@@ -2945,31 +2882,21 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (item->type == 65 || item->type == 724 || item->type == 989
                 || item->type == 1226) {
                 int32_t ei;
-                tr_ck_value_t *slot = NULL;
-                tr_tick_vec2_t dpos;
                 int erc;
 
-                /* EmitMaxManaEffect Player.cs 35762. Sound is culled. */
-                dpos.x = p->position.x;
-                dpos.y = p->position.y;
+                /* EmitMaxManaEffect Player.cs 35755-35764. Sound is culled.
+                 * The scale argument draws before NewDust's own RNG. */
                 for (ei = 0; ei < 5; ei++) {
-                    (void)tr_rng_next_range(&sim->main_rand, 20, 26, 35757u);
-                    if (dust_on_screen(sim, dpos))
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "UNIMPLEMENTED EmitMaxManaEffect Dust Player.cs:35762");
-                    erc = dust_dummy_slot(sim, &slot);
+                    int32_t ds = 6000;
+                    float sc = (float)tr_rng_next_range(&sim->main_rand, 20, 26, 35757u) * 0.1f;
+
+                    erc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width,
+                                          p->height, 45, 0.0f, 0.0f, 255, 0, 0, 0, 0, sc, &ds);
                     if (erc != TR_TICK_OK)
                         return erc;
-                    dust_write_bool(slot, "noLight", 1);
-                    dust_write_bool(slot, "noGravity", 1);
-                    {
-                        tr_ck_value_t *vel = ck_obj_field(slot, "velocity");
-
-                        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-                            vel->u.vec2.x *= 0.5f;
-                            vel->u.vec2.y *= 0.5f;
-                        }
-                    }
+                    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+                    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                    TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f));
                 }
             }
         }
@@ -3110,9 +3037,10 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     return rc;
                 p->last_smart_cursor_tool_strategy = tool_strategy;
             } else if (p->non_torch > -1 && p->item_animation == 0) {
-                /* DpadRadial / CircularRadial SelectedItem are -1. Player.cs 14833. */
+                /* DpadRadial / CircularRadial SelectedItem are -1. Player.cs 14845-14849. */
                 p->selected_item = p->non_torch;
                 p->non_torch = -1;
+                p->last_smart_cursor_tool_strategy = -1;
             }
         }
         if (p->selected_item != old_select) {

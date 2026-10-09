@@ -13,6 +13,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -34,61 +35,13 @@ int tr_projectile_style28_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     return tr_ck_obj_field_fast(obj, name);
 }
 
-static tr_ck_value_t *dummy_dust(tr_tick_sim_t *sim)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
-    if (!sim || !sim->ck)
-        return NULL;
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
-        return NULL;
-    if (arr->n < 6001)
-        return NULL;
-    return &arr->u.seq.items[6000];
-}
 
 static void dust_set_no_gravity(tr_ck_value_t *obj)
 {
@@ -134,15 +87,18 @@ static void dust_mul_scale(tr_ck_value_t *obj, float s)
         sc->u.f32 *= s;
 }
 
-static int require_culled_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                               int32_t line)
+static int ai28_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t type,
+                     int32_t alpha, float scale, tr_ck_value_t **out)
 {
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented style 28 Dust.NewDust on-screen Projectile.cs %d",
-                                (int)line);
-    }
-    return TR_TICK_OK;
+    /* Dust.NewDust(position, width, height, type, velocity.X, velocity.Y,
+     * alpha, default, scale); a culled dust writes Main.dust[6000]. */
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, type, proj->velocity.x, proj->velocity.y, alpha, 0,
+                             0, 0, 0, scale, &ds);
+
+    *out = rc == TR_TICK_OK ? tr_npc_dust_obj(sim, ds) : NULL;
+    return rc;
 }
 
 static tr_tick_vec2_t rotated_by_random(tr_tick_sim_t *sim, float x, float y,
@@ -170,6 +126,8 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int n;
     tr_ck_value_t *dust;
     int32_t frames;
+    float sarg = 1.0f;
+    int32_t aarg = 0;
 
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI style 28 has no sim");
@@ -185,11 +143,10 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->local_ai[0] >= 5.0f && (proj->time_left % 3) == 0) {
             proj->local_ai[0] = 5.0f;
             /* Scale argument evaluates before NewDust. Projectile.cs 19555. */
-            (void)tr_rng_next_range(&sim->main_rand, -5, 5, 19555u);
-            rc = require_culled_dust(sim, proj, 19555);
+            sarg = 0.35f + (float)tr_rng_next_range(&sim->main_rand, -5, 5, 19555u) * 0.01f;
+            rc = ai28_dust(sim, proj, 219, 0, sarg, &dust);
             if (rc != TR_TICK_OK)
                 return rc;
-            dust = dummy_dust(sim);
             dust_set_no_gravity(dust);
             dust_set_vel(dust, proj->velocity.x * 1.5f, proj->velocity.y * 1.5f);
         }
@@ -208,12 +165,11 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 19568-19575. Ice Spike. */
     if (proj->type == 177) {
         for (n = 0; n < 3; n++) {
-            (void)tr_rng_next_range(&sim->main_rand, 0, 101, 19570u);
-            (void)tr_rng_next_range(&sim->main_rand, -20, 40, 19570u);
-            rc = require_culled_dust(sim, proj, 19570);
+            aarg = tr_rng_next_range(&sim->main_rand, 0, 101, 19570u);
+            sarg = 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 40, 19570u) * 0.01f;
+            rc = ai28_dust(sim, proj, 137, aarg, sarg, &dust);
             if (rc != TR_TICK_OK)
                 return rc;
-            dust = dummy_dust(sim);
             dust_set_no_gravity(dust);
             dust_mul_vel(dust, 0.3f, 0.3f);
         }
@@ -222,10 +178,9 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 19577-19584. Frost Bolt. */
     if (proj->type == 118) {
         for (n = 0; n < 2; n++) {
-            rc = require_culled_dust(sim, proj, 19579);
+            rc = ai28_dust(sim, proj, 92, 50, 1.2f, &dust);
             if (rc != TR_TICK_OK)
                 return rc;
-            dust = dummy_dust(sim);
             dust_set_no_gravity(dust);
             dust_mul_vel(dust, 0.3f, 0.3f);
         }
@@ -234,10 +189,9 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 19586-19593. Ice Blade / Frozen Bolt / Ice Rod. */
     if (proj->type == 119 || proj->type == 128 || proj->type == 359) {
         for (n = 0; n < 3; n++) {
-            rc = require_culled_dust(sim, proj, 19588);
+            rc = ai28_dust(sim, proj, 92, 50, 1.2f, &dust);
             if (rc != TR_TICK_OK)
                 return rc;
-            dust = dummy_dust(sim);
             dust_set_no_gravity(dust);
             dust_mul_vel(dust, 0.3f, 0.3f);
         }
@@ -246,10 +200,9 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 19595-19602. Frost Hydra blast. */
     if (proj->type == 309) {
         for (n = 0; n < 3; n++) {
-            rc = require_culled_dust(sim, proj, 19597);
+            rc = ai28_dust(sim, proj, 185, 50, 1.2f, &dust);
             if (rc != TR_TICK_OK)
                 return rc;
-            dust = dummy_dust(sim);
             dust_set_no_gravity(dust);
             dust_mul_vel(dust, 0.3f, 0.3f);
         }
@@ -260,10 +213,9 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         for (n = 0; n < 6; n++) {
             int32_t nv;
             int32_t ns;
-            rc = require_culled_dust(sim, proj, 19606);
+            rc = ai28_dust(sim, proj, 106, 100, 1.0f, &dust);
             if (rc != TR_TICK_OK)
                 return rc;
-            dust = dummy_dust(sim);
             dust_set_no_gravity(dust);
             nv = tr_rng_next_max(&sim->main_rand, 4, 19609u);
             dust_mul_vel(dust, 0.1f + (float)nv * 0.1f,
@@ -281,11 +233,10 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->type == 967) {
         for (n = 0; n < 10; n++) {
             tr_tick_vec2_t spun;
-            (void)tr_rng_next_range(&sim->main_rand, -20, 40, 19621u);
-            rc = require_culled_dust(sim, proj, 19621);
+            sarg = 0.4f + (float)tr_rng_next_range(&sim->main_rand, -20, 40, 19621u) * 0.01f;
+            rc = ai28_dust(sim, proj, 219, 0, sarg, &dust);
             if (rc != TR_TICK_OK)
                 return rc;
-            dust = dummy_dust(sim);
             dust_set_no_gravity(dust);
             spun = rotated_by_random(sim, proj->velocity.x * 0.5f,
                                      proj->velocity.y * 0.5f, 0.5, 19623u);

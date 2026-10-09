@@ -251,18 +251,18 @@ static int tsunami_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (rc != TR_TICK_OK)
             return rc;
         if (k % 2 == 0)
-            (void)tr_npc_dust_add_velocity(
-                sim, ds, (float)tr_rng_next_range(&sim->main_rand, 30, 71, 336u) * 0.1f, 0.0f);
+            TR_TRY(tr_npc_dust_add_velocity(
+                sim, ds, (float)tr_rng_next_range(&sim->main_rand, 30, 71, 336u) * 0.1f, 0.0f));
         else
-            (void)tr_npc_dust_add_velocity(
-                sim, ds, -((float)tr_rng_next_range(&sim->main_rand, 30, 71, 338u) * 0.1f), 0.0f);
-        (void)tr_npc_dust_add_velocity(
-            sim, ds, 0.0f, (float)tr_rng_next_range(&sim->main_rand, -10, 31, 340u) * 0.1f);
-        (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
-        (void)tr_npc_dust_scale_plus(
-            sim, ds, (float)tr_rng_next_range(&sim->main_rand, -10, 41, 342u) * 0.01f);
+            TR_TRY(tr_npc_dust_add_velocity(
+                sim, ds, -((float)tr_rng_next_range(&sim->main_rand, 30, 71, 338u) * 0.1f), 0.0f));
+        TR_TRY(tr_npc_dust_add_velocity(
+            sim, ds, 0.0f, (float)tr_rng_next_range(&sim->main_rand, -10, 31, 340u) * 0.1f));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        TR_TRY(tr_npc_dust_scale_plus(
+            sim, ds, (float)tr_rng_next_range(&sim->main_rand, -10, 41, 342u) * 0.01f));
         sc = tr_npc_dust_get_scale(sim, ds) * 0.7f;
-        (void)tr_npc_dust_scale_velocity(sim, ds, sc, sc);
+        TR_TRY(tr_npc_dust_scale_velocity(sim, ds, sc, sc));
         tsunami_vector_rng(sim);
     }
     return TR_TICK_OK;
@@ -278,9 +278,9 @@ static int fart_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
                              p->velocity.y * 0.5f, 100, 0, 0, 0, 0, 1.5f, &ds);
     if (rc != TR_TICK_OK)
         return rc;
-    (void)tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
-    (void)tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * 0.1f), -(p->velocity.y * 0.3f));
-    (void)tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+    TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f));
+    TR_TRY(tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * 0.1f), -(p->velocity.y * 0.3f)));
+    TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f));
     return TR_TICK_OK;
 }
 
@@ -299,15 +299,15 @@ static int tsunami_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
                              &ds);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_scale_plus(
-            sim, ds, (float)tr_rng_next_range(&sim->main_rand, -5, 3, 361u) * 0.1f);
+        TR_TRY(tr_npc_dust_scale_plus(
+            sim, ds, (float)tr_rng_next_range(&sim->main_rand, -5, 3, 361u) * 0.1f));
         if (p->jump <= 0)
-            (void)tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds) * 0.8f);
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds) * 0.8f));
         else
             /* FNA Vector2 / float multiplies by 1 / divider. */
-            (void)tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * (1.0f / 5.0f)),
-                                           -(p->velocity.y * (1.0f / 5.0f)));
-        (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            TR_TRY(tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * (1.0f / 5.0f)),
+                                           -(p->velocity.y * (1.0f / 5.0f))));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
         tsunami_vector_rng(sim);
     }
     return TR_TICK_OK;

@@ -16,7 +16,7 @@
 
 #include <math.h>
 
-static const int32_t k_style2_types[] = { 3, 48, 162, 166, 240, 304, 347, 501 };
+static const int32_t k_style2_types[] = { 3, 48, 162, 166, 240, 304, 347, 501, 968 };
 
 int tr_projectile_style2_supported_type(int32_t type)
 {
@@ -46,6 +46,62 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             * sim->world.wind_physics_strength;
 
     /* Projectile.cs 16725-16758: type 93 dust, 968, 304 localAI. */
+    if (proj->type == 968) {
+        /* Projectile.cs 16733-16752. */
+        if (proj->local_ai[0] == 0.0f) {
+            const tr_tick_player_t *pl = &sim->players[proj->owner];
+            float pvx = pl->velocity.x, pvy = pl->velocity.y;
+            float plen = (float)sqrt((double)(pvx * pvx + pvy * pvy));
+            float t = plen < 0.0f ? 0.0f : plen > 3.0f ? 1.0f : plen / 3.0f;
+            float num2 = 0.0f + (0.5f - 0.0f) * t; /* Utils.Remap(len, 0, 3, 0, 0.5) */
+            float vx = proj->velocity.x, vy = proj->velocity.y;
+            float vlen = (float)sqrt((double)(vx * vx + vy * vy));
+            float nx = 0.0f, ny = 0.0f, bx, by;
+            int i;
+
+            proj->local_ai[0] = 1.0f;
+            if (!(vx == 0.0f && vy == 0.0f) && vx == vx && vy == vy) {
+                nx = vx * (1.0f / vlen);
+                ny = vy * (1.0f / vlen);
+            }
+            bx = proj->position.x + (float)(proj->width / 2) + -8.0f + nx * 25.0f;
+            by = proj->position.y + (float)(proj->height / 2) + -8.0f + ny * 25.0f;
+            for (i = 0; i < 8; i++) {
+                int32_t ds = 6000;
+                float sc = 0.75f + (float)tr_rng_next_double(&sim->main_rand, 16740u) * 0.3f;
+                double rad;
+                float c, sn, wx, wy, dvx, dvy, k;
+                int rc;
+
+                rc = tr_npc_dust_new(sim, bx, by, 16, 16, 31, vx, vy, 50, 0, 0, 0, 0, sc, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                /* (velocity * (0.2f + num2)).RotatedByRandom(0.7) + player.velocity * 0.25f */
+                wx = vx * (0.2f + num2);
+                wy = vy * (0.2f + num2);
+                rad = tr_rng_next_double(&sim->main_rand, 16741u) * 0.699999988079071
+                    - tr_rng_next_double(&sim->main_rand, 16741u) * 0.699999988079071;
+                c = (float)cos(rad);
+                sn = (float)sin(rad);
+                dvx = 0.0f + (wx * c - wy * sn) + pvx * 0.25f;
+                dvy = 0.0f + (wx * sn + wy * c) + pvy * 0.25f;
+                k = 0.0f + (float)tr_rng_next_double(&sim->main_rand, 16743u) * 1.0f;
+                dvx *= k;
+                dvy *= k;
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", dvx, dvy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.1f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_position(sim, ds, -dvx, -dvy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        proj->alpha = proj->alpha - 50 < 0 ? 0 : proj->alpha - 50;
+        proj->frame = tr_f32_to_i32(proj->ai[1]);
+    }
     if (proj->type == 304 && proj->local_ai[0] == 0.0f) {
         /* Projectile.cs 16755-16758. */
         proj->local_ai[0] += 1.0f;

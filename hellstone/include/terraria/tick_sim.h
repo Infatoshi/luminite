@@ -88,16 +88,18 @@ typedef struct tr_tick_sim {
     int32_t last_seed;
     /* Main.BestiaryTracker (schema-skipped as presentation; checked through
      * the oracle's aux.jsonl hash, src/npc/bestiary.c). Credit ids are
-     * pointers into k_npc_credit_id; the sets keep insertion order (C#
-     * HashSet enumeration order without removals). */
+     * indices into k_npc_credit_id (netID + 65 of the first netID with
+     * that id; no pointers, so a tick_tape snapshot restores them); the
+     * sets keep insertion order (C# HashSet enumeration order without
+     * removals). */
     struct {
         int32_t kill_n;
-        const char *kill_id[768];
+        int16_t kill_id[768];
         int32_t kill_count[768];
         int32_t sight_n;
-        const char *sight_id[768];
+        int16_t sight_id[768];
         int32_t chat_n;
-        const char *chat_id[768];
+        int16_t chat_id[768];
         int32_t seen_net_n;
         int32_t seen_net_id[768];
         int32_t hitbox_n;
@@ -256,6 +258,11 @@ typedef struct tr_tick_sim {
      * (CreativePowers.ModifyWorldTileUpdateRate) in UpdateTimeRate: no
      * random tile updates. Off (0) on every verified path. */
     int tile_updates_frozen;
+    /* RL arena option (tick_env --arena 1), off (0) on every verified
+     * path: right after NPC.SpawnNPC, deactivate every NPC with a
+     * catchItem (critters), so a critter never runs AI_007 and never
+     * meets a sword. The spawn's Main.rand draws are kept. */
+    int arena_despawn_critters;
     /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
      * return when all are done (tick_tape sets the state log's pool).
      * NULL runs them in order. Store fingerprints entity slots with it. */

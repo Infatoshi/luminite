@@ -472,9 +472,9 @@ int tr_tick_player_update_mana_regen(tr_tick_sim_t *sim, int32_t slot)
                                      45, 0.0f, 0.0f, 255, 0, 0, 0, 0, sc, &ds);
                 if (rc != TR_TICK_OK)
                     return rc;
-                (void)tr_npc_dust_set_bool(sim, ds, "noLight", 1);
-                (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
-                (void)tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f));
             }
         }
         p->stat_mana = p->stat_mana_max2;

@@ -3,8 +3,11 @@
  * Unreached arms stay fail-closed. Dedicated-server: SoundEngine is a no-op.
  */
 
+#include "terraria/tables/item_sets.h"
+#include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/world/door.h"
+#include "terraria/item/item.h"
 #include "terraria/world/wiring.h"
 
 #include "terraria/player/player.h"
@@ -725,6 +728,36 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->cursor_item_icon_id = num27 < 3 ? 583 + num27 : 4484 + (num27 - 3);
         return TR_TICK_OK;
     }
+    if (type == 440) {
+        /* Gem lock. Player.cs 28469-28502. */
+        static const int16_t k_gem[7] = { 1526, 1524, 1525, 1523, 1522, 1527, 3643 };
+        int32_t n28 = (int32_t)tile_frame_x(w, my_x, my_y) / 54;
+        int32_t n29 = (int32_t)tile_frame_y(w, my_x, my_y) / 54;
+        int32_t n30 = n28 >= 0 && n28 < 7 ? k_gem[n28] : -1;
+        int has = 0, k;
+        if (n30 != -1 && n29 != 1)
+            for (k = 0; k < 58; k++)
+                if (p->inventory[k].type == n30 && p->inventory[k].stack > 0)
+                    has = 1;
+        if (n30 != -1 && (n29 == 1 || has)) {
+            p->no_throw = 2;
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = n30;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 520) {
+        /* Food platter. Player.cs 28520-28528. */
+        int f = tr_worldgen_food_platter_te(NULL, my_x, my_y, 2);
+        if (f < 0)
+            return TR_TICK_ERR_STATE;
+        p->no_throw = 2;
+        if (f > 0) {
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = f - 1;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 209) {
         /* Cannon. Player.cs 27950-27969. */
         int32_t fx = (int32_t)tile_frame_x(w, my_x, my_y);
@@ -758,6 +791,14 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->cursor_item_icon_enabled = 1;
         p->cursor_item_icon_id = tr_music_box_item(139, num18);
         return TR_TICK_OK;
+    }
+    if ((type == 219 || type == 642) && p->selected_item >= 0
+        && p->selected_item < 59
+        && tr_item_sets_extractinator_mode(p->inventory[p->selected_item].type) > -1) {
+        /* Extractinators. Player.cs 27997-28001. */
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = p->inventory[p->selected_item].type;
     }
     if (type == 314 && p->grav_dir == 1.0f) {
         /* Player.cs:28009 minecart track. */
@@ -838,6 +879,44 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
         (void)closed;
+    } else if (type == 440) {
+        /* Gem lock. Player.cs 26269-26318 (netMode 0). */
+        static const int16_t k_gem[7] = { 1526, 1524, 1525, 1523, 1522, 1527, 3643 };
+        int32_t num27 = tile_frame_x(w, my_x, my_y) / 54;
+        int32_t num28 = tile_frame_y(w, my_x, my_y) / 54;
+        int32_t num29 = num27 >= 0 && num27 < 7 ? k_gem[num27] : -1;
+        flag2 = 1;
+        if (num29 != -1) {
+            if (num28 == 0 && p->selected_item != 58) {
+                int32_t k;
+                for (k = 0; k < 58; k++)
+                    if (p->inventory[k].type == num29 && p->inventory[k].stack > 0)
+                        break;
+                if (k < 58) {
+                    /* HasItem, then ConsumeItem (Player.cs 7400): the first stack. */
+                    p->quick_grapple_cooldown = 3;
+                    p->inventory[k].stack--;
+                    if (p->inventory[k].stack <= 0) {
+                        /* Item.SetDefaults() (Player.cs 7417). */
+                        rc = tr_item_set_defaults_in_place(&p->inventory[k], 0);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        /* Item.cs 48331-48334. */
+                        p->inventory[k].player_index_the_item_is_reserved_for =
+                            (sim->world.net_mode == 1 || sim->world.net_mode == 2)
+                                ? 255 : sim->world.my_player;
+                    }
+                    rc = tr_world_toggle_gem_lock(sim, my_x, my_y, 1);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            } else if (num28 == 1) {
+                p->quick_grapple_cooldown = 3;
+                rc = tr_world_toggle_gem_lock(sim, my_x, my_y, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     } else if (type == 10 || type == 11) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED door type=%d not closed/open id Player.cs:26522",

@@ -313,8 +313,13 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     }
 
     if (sim->world.npc_free_cake) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED NPC.freeCake talkNPC Player.cs:20334");
+        /* Player.cs 20334-20338: a talk with the Party Girl hands out cake.
+         * talkNPC lives in sim->player_talk_npc (schema-skipped). */
+        int32_t who = p->who_am_i >= 0 && p->who_am_i < TR_TICK_SIM_PLAYER_CAP
+            ? sim->player_talk_npc[p->who_am_i] : -1;
+        if (who >= 0 && who < TR_TICK_SIM_NPC_CAP && sim->npcs[who].type == 208)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED NPC.freeCake gift Player.cs:20336");
     }
 
     if (p->emote_time > 0)

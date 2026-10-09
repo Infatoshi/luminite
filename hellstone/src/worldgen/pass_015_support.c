@@ -554,8 +554,6 @@ static int is_kill_special_unimp(int32_t type)
     if (type == 484 || type == 138 || type == 165 || type == 664 || type == 665)
         return 0;
     switch (type) {
-    case 128:
-    case 269:
     case 334:
     case 395:
     case 419:
@@ -563,7 +561,6 @@ static int is_kill_special_unimp(int32_t type)
     case 470:
     case 471:
     case 475:
-    case 520:
         return 1;
     default:
         return is_blocks_water_draw(type) || is_basic_chest_or_dresser(type);
@@ -2635,6 +2632,13 @@ int tr_worldgen_tile_break_projectile(tr_worldgen_sim_t *sim, float x, float y,
 {
     (void)x; (void)y; (void)type; (void)damage; (void)knock_back;
     return sim && sim->gen ? TR_WG_OK : TR_WG_ERR_UNIMPLEMENTED;
+}
+
+__attribute__((weak))
+int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int mode)
+{
+    (void)sim; (void)x; (void)y; (void)mode;
+    return TR_WG_OK;
 }
 
 /* WorldGen.SmashAltar returns at once while WorldGen.gen (WorldGen.cs

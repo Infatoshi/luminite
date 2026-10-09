@@ -139,6 +139,87 @@ static int try_growing_abigails_flower(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return TR_TICK_OK;
 }
 
+/* WorldGen.PlacePumpkin WorldGen.cs 37511-37555 (tile 254, 2x2). The cells
+ * are overwritten without KillTile, as in C#. */
+static int place_pumpkin(tr_tick_sim_t *sim, int32_t x, int32_t super_y)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t num = wu_gen(sim, 6, 37514u) * 36;
+    int32_t i, j;
+    int flag = 1;
+
+    if (x < 5 || x > sim->world.max_tiles_x - 5 || super_y < 5
+        || super_y > sim->world.max_tiles_y - 5)
+        return TR_TICK_OK;
+    for (i = x - 1; i < x + 1; i++) {
+        uint16_t bt;
+        for (j = super_y - 1; j < super_y + 1; j++) {
+            uint16_t t = wu_type(w, i, j);
+            if (wu_active(w, i, j) && t != 3 && t != 73 && t != 113 && t != 110
+                && (t != 185 || wu_frame_y(w, i, j) != 0))
+                flag = 0;
+            if (wu_liq(w, i, j) > 0)
+                flag = 0;
+        }
+        bt = wu_type(w, i, super_y + 1);
+        if (!wu_solid_tile(sim, i, super_y + 1)
+            || !(bt == 2 || bt == 477 || bt == 109 || bt == 492)
+            || tr_tile_sets_conversion_golf_grass((int32_t)bt))
+            flag = 0;
+    }
+    if (!flag)
+        return TR_TICK_OK;
+    for (i = 0; i < 2; i++)
+        for (j = 0; j < 2; j++) {
+            int32_t cx = x - 1 + i, cy = super_y - 1 + j;
+            wu_set_active(w, cx, cy, 1);
+            wu_set_type(w, cx, cy, 254);
+            wu_set_frame_x(w, cx, cy, (int16_t)(18 * i));
+            wu_set_frame_y(w, cx, cy, (int16_t)(num + 18 * j));
+        }
+    return TR_TICK_OK;
+}
+
+/* WorldGen.GrowPumpkin WorldGen.cs 37558-37603 (type 254): a whole 2x2 on
+ * grass ages one stage (frameX += 36) up to stage 4. */
+static int grow_pumpkin(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t num = j, num2, num3, num4 = 0, k, l;
+    int flag = 0;
+
+    if (sim->world.world_gen_destroy_object)
+        return TR_TICK_OK;
+    for (num2 = wu_frame_y(w, i, j) / 18; num2 > 1; num2 -= 2)
+        ;
+    num -= num2;
+    num3 = wu_frame_x(w, i, j) / 18;
+    while (num3 > 1) {
+        num3 -= 2;
+        num4++;
+    }
+    num3 = i - num3;
+    if (num4 >= 4)
+        return TR_TICK_OK;
+    for (k = num3; k < num3 + 2; k++) {
+        uint16_t bt;
+        for (l = num; l < num + 2; l++)
+            if (!wu_active(w, k, l) || wu_type(w, k, l) != 254
+                || wu_frame_x(w, k, l) != (k - num3) * 18 + num4 * 36)
+                flag = 1;
+        bt = wu_type(w, k, num + 2);
+        if (!wu_solid_tile(sim, k, num + 2) || !(bt == 2 || bt == 477 || bt == 109 || bt == 492))
+            flag = 1;
+    }
+    if (flag)
+        return TR_TICK_OK;
+    for (k = num3; k < num3 + 2; k++)
+        for (l = num; l < num + 2; l++)
+            if (wu_type(w, k, l) == 254 && wu_active(w, k, l))
+                wu_set_frame_x(w, k, l, (int16_t)(wu_frame_x(w, k, l) + 36));
+    return TR_TICK_OK;
+}
+
 /* WorldGen.CountNearBlocksTypes WorldGen.cs:51405, one type, cap. */
 static int count_near_type(const tr_tick_sim_t *sim, int32_t i, int32_t j,
                            int32_t radius, int cap, uint16_t tile_type)
@@ -1158,8 +1239,21 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
     case 661:
     case 662:
         if (sim->world.halloween && wu_gen(sim, 75, 55042u) == 0
-            && (type == 2 || type == 109))
-            return WU_UNIMP(sim, 55042, "halloween pumpkin");
+            && (type == 2 || type == 109)) {
+            /* WorldGen.cs 55042-55057: fewer than 6 pumpkins nearby. */
+            int32_t a, b, n14 = 0;
+            for (a = i - 100; a < i + 100; a += 2)
+                for (b = j - 100; b < j + 100; b += 2)
+                    if (a > 1 && a < sim->world.max_tiles_x - 2 && b > 1
+                        && b < sim->world.max_tiles_y - 2 && wu_active(w, a, b)
+                        && wu_type(w, a, b) == 254)
+                        n14++;
+            if (n14 < 6) {
+                int rcp = place_pumpkin(sim, i, min_j);
+                if (rcp != TR_TICK_OK)
+                    return rcp;
+            }
+        }
         if (!wu_active(w, i, min_j) && wu_liq(w, i, min_j) == 0) {
             int32_t n17 = -1;
             if (type == 2 && wu_gen(sim, 12, 55061u) == 0) n17 = 3;
@@ -1587,11 +1681,16 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 }
             }
         } else if (type == 254) {
-            if (wu_main(sim, (wu_frame_x(w, i, j) + 10) / 10, 53349u) == 0)
-                return WU_UNIMP(sim, 53350, "GrowPumpkin");
+            if (wu_main(sim, (wu_frame_x(w, i, j) + 10) / 10, 53349u) == 0) {
+                rc = grow_pumpkin(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            }
         } else if (type == 78 || type == 380 || type == 579) {
-            if (!wu_active(w, i, num3) && wu_gen(sim, 2, 53353u) == 0)
-                return WU_UNIMP(sim, 53354, "planter PlaceTile 3");
+            /* Planters grow grass plants. WorldGen.cs 53353-53357. */
+            if (!wu_active(w, i, num3) && wu_gen(sim, 2, 53353u) == 0) {
+                rc = tr_tick_place_tile(sim, i, num3, 3, 1, 0, -1, 0);
+                if (rc != TR_TICK_OK) return rc;
+            }
         } else if (tr_tile_sets_spread_overground((int32_t)type)) {
             tprof_begin(TPROF_GRASS_GROWTH);
             rc = tr_world_update_grass_growth(sim, i, j, num, num2, num3, num4, 0);

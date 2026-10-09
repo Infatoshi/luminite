@@ -626,6 +626,9 @@ static int is_supported_frame_center(int32_t type)
         /* Conveyor belts 421/422 (Wiring.cs 880 swaps them): generic merge
          * path plus the HasSlopeFrames branch at WorldGen.cs 63807. */
         || type == 421 || type == 422
+        /* Grate 546 / closed grate 557 (Wiring.cs 2279 swaps them):
+         * generic block framing. */
+        || type == 546 || type == 557
         /* Rope coil PlaceTile SquareTileFrame. WorldGen.cs 61701 tileRope. */
         || tr_tile_sets_main_tile_rope(type);
 }
@@ -2060,6 +2063,7 @@ int tr_worldgen_smooth_slope(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_OK;
 }
 
+/* WorldGen.GetStalagtiteStyle WorldGen.cs 28308. */
 static int get_stalagtite_style(const tr_world_t *w, int32_t x, int32_t y,
                                 int32_t *style)
 {
@@ -2107,6 +2111,7 @@ static int get_stalagtite_style(const tr_world_t *w, int32_t x, int32_t y,
     }
 }
 
+/* WorldGen.GetDesiredStalagtiteStyle WorldGen.cs 28255. */
 static int get_desired_stalagtite_style(const tr_worldgen_sim_t *sim, int32_t x,
                                         int32_t j, int32_t *desired,
                                         int32_t *height, int32_t *y_out)
@@ -2965,6 +2970,7 @@ static void write_tile_frame(tr_world_t *w, int32_t x, int32_t y, uint16_t type,
     w->state[id].frame_y = fy;
 }
 
+/* WorldGen.PlaceUncheckedStalactite WorldGen.cs 27961-28188. */
 static int place_unchecked_stalactite(tr_worldgen_sim_t *sim, int32_t x,
                                       int32_t y, int prefer_small,
                                       int32_t variation)
@@ -4837,60 +4843,73 @@ static int frame_platform(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 }
 
 /* WorldGen.cs 32375-32445 type-185 Check2x1 drops. Stack Next only. */
-static int check_2x1_drop_185(tr_worldgen_sim_t *sim, int32_t frame_x)
+/* One Check2x1 small-pile (185) drop: the stack is drawn first (genRand,
+ * an argument), then Item.NewItem outside worldgen. WorldGen.cs 32287-32323. */
+static int pile_coin(tr_worldgen_sim_t *sim, int32_t num, int32_t y, int32_t type,
+                     int32_t stack)
 {
+    if (sim->gen)
+        return TR_WG_OK;
+    return tr_worldgen_new_item_stack(sim, num * 16, y * 16, 32, 32, type, stack);
+}
+
+#define RET(x) do { rc = (x); if (rc < 0) return rc; } while (0)
+static int check_2x1_drop_185(tr_worldgen_sim_t *sim, int32_t num, int32_t y, int32_t frame_x)
+{
+    int rc;
     if (frame_x >= 576 && frame_x <= 610) {
-        (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
-        (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
+        RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) != 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) != 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 2, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 2, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 4, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 4, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 5, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 5, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
     }
     if (frame_x >= 612 && frame_x <= 646) {
-        (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 72, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 2, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 72, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 30, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 72, tr_rng_next_range(&sim->gen_rand, 30, 100, SITE_PT_CHECK2X1_DROP)));
     }
     if (frame_x >= 648 && frame_x <= 682) {
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 6, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 73, tr_rng_next_range(&sim->gen_rand, 1, 6, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 2, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 2, 6, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 73, tr_rng_next_range(&sim->gen_rand, 2, 6, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 3, 6, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 73, tr_rng_next_range(&sim->gen_rand, 3, 6, SITE_PT_CHECK2X1_DROP)));
     }
     if (frame_x >= 684 && frame_x <= 718)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 181, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     if (frame_x >= 720 && frame_x <= 754)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 180, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     if (frame_x >= 756 && frame_x <= 790)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 177, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     if (frame_x >= 792 && frame_x <= 826)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 179, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     if (frame_x >= 828 && frame_x <= 862)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 178, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     if (frame_x >= 864 && frame_x <= 898)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 182, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     return TR_WG_OK;
 }
+#undef RET
 
 /* WorldGen.cs 32145-32531 Check2x1. */
 /* Check2x1 drops other than 185. WorldGen.cs 32246-32529. */
@@ -5091,7 +5110,7 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
         }
     }
     if (type == 185) {
-        rc = check_2x1_drop_185(sim, frame_x);
+        rc = check_2x1_drop_185(sim, num, y, frame_x);
         if (rc < 0) {
             sim->destroy_object = false;
             return rc;
@@ -5943,7 +5962,7 @@ int32_t tr_clock_item(int32_t num7)
     return 359;
 }
 
-/* Check2xX drops. WorldGen.cs 27631-27760. 378 (training dummy) also
+/* Check2xX drops. WorldGen.cs 27519-27929. 378 (training dummy) also
  * kills its tile entity and stays fail-closed. */
 static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j,
                           int32_t type, int32_t frame_x, int32_t frame_y)
@@ -9585,6 +9604,99 @@ static int check_projectile_pressure_pad(tr_worldgen_sim_t *sim, int32_t i, int3
     return TR_WG_OK;
 }
 
+/* WorldGen.CheckMan / CheckWoman WorldGen.cs 31629-31734 (128 drops 498,
+ * 269 drops 1989). frameX carries the worn armour slot in hundreds. */
+static int check_mannequin(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num, num2, num3, k, l;
+    int flag = 0;
+    int allow;
+    int rc;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    num = i;
+    num2 = j - w->state[tr_tile_id(w, i, j)].frame_y / 18;
+    for (num3 = w->state[tr_tile_id(w, i, j)].frame_x; num3 >= 100; num3 -= 100)
+        ;
+    while (num3 >= 36)
+        num3 -= 36;
+    num -= num3 / 18;
+    for (k = 0; k <= 1; k++)
+        for (l = 0; l <= 2; l++) {
+            int32_t num6;
+            size_t id;
+            if (!in_array(w, num + k, num2 + l))
+                return TR_WG_CS_EXCEPTION;
+            id = tr_tile_id(w, num + k, num2 + l);
+            for (num6 = w->state[id].frame_x; num6 >= 100; num6 -= 100)
+                ;
+            if (num6 >= 36)
+                num6 -= 36;
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || w->state[id].frame_y != l * 18 || num6 != k * 18)
+                flag = 1;
+        }
+    allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, num, num2 + 3);
+    if (allow < 0)
+        return allow;
+    if (allow) {
+        allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, num + 1, num2 + 3);
+        if (allow < 0)
+            return allow;
+    }
+    if (!allow)
+        flag = 1;
+    if (!flag)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    if (!sim->gen) {
+        rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, type == 128 ? 498 : 1989);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    for (k = 0; k <= 1; k++)
+        for (l = 0; l <= 2; l++) {
+            size_t id = tr_tile_id(w, num + k, num2 + l);
+            if (active_at(w, id) && (int32_t)w->tile_type[id] == type) {
+                rc = tr_worldgen_kill_tile(sim, num + k, num2 + l);
+                if (rc < 0)
+                    return restore_destroy_object(sim, rc);
+            }
+        }
+    return restore_destroy_object(sim, TR_WG_OK);
+}
+
+/* WorldGen.CheckFoodPlatter WorldGen.cs 60228-60250 (520). */
+static int check_food_platter(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int allow;
+    int rc;
+
+    if (!in_array(sim->world, x, y) || sim->destroy_object)
+        return TR_WG_OK;
+    allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, x, y + 1);
+    if (allow < 0)
+        return allow;
+    if (allow)
+        return TR_WG_OK;
+    rc = tr_worldgen_food_platter_te(sim, x, y, 0);
+    if (rc < 0)
+        return rc;
+    sim->destroy_object = true;
+    if (active_at(sim->world, tr_tile_id(sim->world, x, y))
+        && sim->world->tile_type[tr_tile_id(sim->world, x, y)] == 520) {
+        rc = tr_worldgen_kill_tile(sim, x, y);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    rc = tr_worldgen_food_platter_te(sim, x, y, 1);
+    return restore_destroy_object(sim, rc < 0 ? rc : TR_WG_OK);
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -9663,6 +9775,35 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         if (is_platform(num))
             return frame_platform(sim, i, j);
         switch (num) {
+        case 380: {
+            /* Planter box. WorldGen.cs 60573-60622: left/right neighbours,
+             * stone reads as 1, non-solid as none. */
+            int32_t n2 = -1, n3 = -1, fx;
+            if (!in_array(w, i - 1, j - 1) || !in_array(w, i + 1, j + 1))
+                return TR_WG_OK;
+            if (active_at(w, tr_tile_id(w, i - 1, j))) {
+                int32_t t = (int32_t)w->tile_type[tr_tile_id(w, i - 1, j)];
+                n3 = tr_tile_is_stone(t) ? 1 : t;
+            }
+            if (active_at(w, tr_tile_id(w, i + 1, j))) {
+                int32_t t = (int32_t)w->tile_type[tr_tile_id(w, i + 1, j)];
+                n2 = tr_tile_is_stone(t) ? 1 : t;
+            }
+            if (n2 >= 0 && !tr_worldgen_tbl_solid(n2))
+                n2 = -1;
+            if (n3 >= 0 && !tr_worldgen_tbl_solid(n3))
+                n3 = -1;
+            if (n3 == num && n2 == num)
+                fx = 18;
+            else if (n3 == num && n2 != num)
+                fx = 36;
+            else if (n3 != num && n2 == num)
+                fx = 0;
+            else
+                fx = 54;
+            w->state[id].frame_x = (int16_t)fx;
+            return TR_WG_OK;
+        }
         case 5:
             return check_tree(sim, ctx, i, j, 0);
         case 72: {
@@ -9961,6 +10102,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_trap_door(sim, i, j, num);
         case 442:
             return check_projectile_pressure_pad(sim, i, j);
+        case 128:
+        case 269:
+            return check_mannequin(sim, i, j, num);
+        case 520:
+            return check_food_platter(sim, i, j);
         case 464:
         case 466:
             return check_5x4(sim, i, j, num);
@@ -11267,6 +11413,7 @@ static int place_tile_type_supported(int32_t num)
     case 506:
     case 656:
         return 1;
+    case 504:
     case 213:
     case 353:
     case 365:
@@ -12261,8 +12408,10 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     case 353:
     case 365:
     case 366:
+    case 504:
         /* WorldGen.cs 43604-43609 PlaceTile default branch. Rope coil
-         * tiles 213/353/365/366. Projectile.cs 20265-20305. */
+         * tiles 213/353/365/366. Projectile.cs 20265-20305. Mystic Snake
+         * rope 504 (AI_155_SpawnRopeIn, Projectile.cs 36611). */
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)num;
         break;

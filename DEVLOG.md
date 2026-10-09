@@ -3171,6 +3171,101 @@ fighting policy makes the sim about 1.5 to 2 times costlier per step
 about 45k to 18k steps/s as the policy improved.
 
 <!-- ai: Claude -->
+## 2026-10-06: GPU arena (slim tick on CUDA) and PufferLib 5 training
+
+Owner's goal for the night: push the game PufferLib-style on up to two
+reserved GPUs (overnight-compute leases luminite-rl-gpu1 and -gpu2 on
+Tetra, 12:54 am to 10:24 am), with the env and the policy on the GPU,
+good sim-to-real transfer, an answer on SM versus DRAM residency, recipe
+experiments, and an HTML report. Branch rl-gpu (not promoted; it adds
+stardust/arena, stardust/puffer and three observation features in
+hellstone/tests/tick_env.c).
+
+Design. A probe of the real tick showed an arena episode touches Blue
+Slimes, the Copper Shortsword stab (projectile 938), gel, and one tick of
+critter AI before the arena despawns critters, with about 4.2 main_rand
+draws per tick. stardust/arena ports exactly that, three ways:
+- gen_slim.py generates tg_sim_t from tick_sim_layout.inc: the member
+  names and C types of tr_tick_sim_t, only the fields in slim_fields.py
+  (555 per-env fields), plus import and compare code for the harness.
+  Large read-only tables become shared pointers; slot- and
+  player-indexed arrays can be sparse (strict: unkept indices must stay 0,
+  else the tick fails; sink: unread indices dropped).
+- gen_device.py lifts verified hellstone functions (tile and slope
+  collision, wet and lava checks, .NET Random, tile and wall sets)
+  unchanged into __host__ __device__ code.
+- Hand ports on the arena's paths, by three parallel subagent lanes:
+  NPC update (UpdateNPC, AI 1/17/19/24/115, collision, despawn), player,
+  spawn, time and world (SpawnNPC day-surface table, SetDefaults rows for
+  54 net ids, UpdateTime with sandstorm, frozen UpdateWorld, biome scan),
+  and combat (item check, AI 161, Projectile.Damage, StrikeNPC, NPCLoot
+  with banners, NewItem, UpdateItem, GrabItems). Unported branches call
+  TG_UNPORTED (the fail-closed analogue of UNIMPLEMENTED).
+
+Verification. stardust/arena/parity steps the real tick (tick_env's RL
+tick) and the slim tick from the same forked state and seed with the same
+actions, compares every slim field and the full observation after every
+tick, and in --phases mode after each of 14 phases with resync. Final
+set: hunt, mix, random policies, 128 episodes each, 1,469,053 ticks, zero
+divergences; early stops were the real tick's own unported paths (45
+episodes) or slim fail-closed stops (8: antlion sand ball NPC.cs 16648,
+other NPC types 13050). gpu_parity runs the same headers on the GPU
+(nvcc -fmad=false) against the host from the same seeds: 2,048 of 2,048
+envs byte-identical after 4,000 ticks, observations identical. Random
+play: 2.51 kills per 1,000 steps on the real tick (512 episodes) and 2.48
+on the GPU env. Not covered: locomotion is tick_env's RL port (not
+oracle-verified); liquid settling runs on the CPU world but the GPU world
+is read-only (no settling cell near spawn).
+
+Speed. PufferLib 5's native CUDA trainer (~/dev/pufferlib-lum, OpenMP
+linked as libgomp) with the env linked in as a GPU env: 4.0M env steps/s
+training at 32k envs on one RTX PRO 6000, against 25.8k for the Oct 1
+PyTorch trainer; env-only 4.0M steps/s (16M ticks/s) from 65k envs. The
+env is 79% of GPU time in training, the policy 20%. Steps that got there,
+env-only at 16k envs: biome scan as summed-area tables (0.73M to 5.3M),
+slot caps of 8 and sparse arrays (51 KB to 31.5 KB per env), the rapier
+hitbox test before the CanHit ray-walks (1.9M to 3.8M over full
+episodes). L2 persistence (80 MB window) made training slower; more
+DRAM-resident envs beat fewer L2-resident ones because the step kernel is
+latency-bound (11% occupancy, 44 cycles per issued instruction at 32k).
+Tile collision is now 47% of env stalls.
+
+Training (PufferLib 5 defaults won: lr 0.015, MinGRU 128 x 4, horizon
+64, vf 2.0; 32k envs). Observation: three features (offset to the nearest
+monster at any distance) were added because slimes spawn beyond the
+800 px NPC slots; tick_env and the slim observe change identically and
+parity now compares observations. Every recipe and 12+ Protein sweep
+trials plateaued at 4.4 to 4.9 kills per 1,000 steps on the standard
+arena: policies kill 60 to 70% of the about 6 slimes that spawn per
+episode. Unfenced, a policy that sees farther roams into desert and beach
+content the port lacks (21% of real-tick episodes end unported); --fence
+150 (player clamped within 150 tiles of the world spawn, both envs) brings
+that to about 5%. --battle 1 (Player.enemySpawns held on; the in-world
+tick never runs ResetEffects) doubles the supply: random play 2.51 to 3.69
+on the real tick. Battle needed the NPC slot cap raised from 8 to 16.
+Results, pooled kills per 1,000 steps (GPU env at end of training; real
+tick sampled / greedy, 256 episodes):
+- r6 (base, 128x4, 2B): GPU 4.55, real 4.63 / 4.40, 1.2% errors.
+- r10 (fence 150, 128x4, 12B): GPU 4.76, real 4.54 / 4.51, 6%.
+- r13 (fence + Battle, 128x4, 12B, 8 NPC slots): GPU 7.26, real 7.20 / 7.25.
+- r15 (fence + Battle, 256x4, 8B, 16 slots): GPU 7.87, real 7.67 / 7.60,
+  3.1% errors: the best policy; random play there scores 3.69.
+- r14 (fence + Battle, 512x4, 15B): GPU 7.61, real 7.32 / 7.35.
+- r11 / r16 (512x4, 4B, two seeds): real 7.33 / 7.35 sampled.
+- r12 (1024x4, 2B): real 7.14; 1.4M steps/s against 4.4M for 128x4.
+The Oct 1 PyTorch policy re-scored on 256 episodes: 4.77 sampled, 4.73
+greedy (the earlier 5.14 was 128 episodes).
+
+Real-tick evaluation (out/arena/real_eval: forks the real tick per
+episode, CPU forward bit-exact with PufferLib's puffercpu.c, bf16
+emulated) of each run's last checkpoint, 256 episodes, seeds 50000+;
+pooled kills per 1,000 steps. GPU-to-real gaps were 1 to 4%.
+
+Packed tile records for the lifted collision accessors (exact) gave
++1.5%; the env is latency-bound at one thread per env, so the next speedup
+is warp-per-env kernels. Next for the score: more content (night,
+vultures, sand balls). Report: out/reports/2026-10-06-gpu-arena.html.
+Leases released 6:28 am.
 ## 2026-10-06: per-tick state log, full Player.Update oracle mode
 
 Owner's direction after the port coverage audit
@@ -3344,6 +3439,63 @@ Open at the end of the day:
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-06 night: arena v2 (base-v2 scenario, full Player.Update)
+
+Lane `lane/arena` (from arena-v2, then statelog 99a57e9 merged in). The GPU
+arena now runs on the base-v2 scenario (real NPC stats) and the composed,
+oracle-verified Player.Update, so slimes hurt and can kill the player.
+
+- **Scenario:** `TE_DEFAULT_SCENARIO` (base-v2) is the default for
+  tick_env, parity, real_eval and the exported blobs; `--input` overrides.
+- **Real tick:** tick_env `--player-full 1` (default) sets
+  `player_update_full`; RL actions are tape actions (no RL locomotion), the
+  fence clamps after the tick, `--battle` is a Battle buff (port gained
+  UpdateBuffs case 13), `--arena` despawns critters right after SpawnNPC
+  (`sim->arena_despawn_critters`, off on every verified path). An episode
+  ends on the tick the player dies. Port additions found by the arena:
+  light-flicker item visuals (one Next(90, 111)), slime net-id death names.
+- **Slim:** the Player.Update tail is lifted by gen_device.py SIM_LIFT from
+  20 hellstone sources (13k generated lines) instead of hand-ported; the
+  remaining hand code is checkpoint-tree and presentation stand-ins. Also
+  ported for real stats: precise shortsword collision, coin drops and
+  DoCoins, hearts and stars, slime body items, NormalMode NPC scaling, door
+  helper, item SetDefaults rows from the verified tables (blob v2).
+- **Parity (full mode):** hunt, mix and random, 128 episodes each, plain,
+  fence 150, battle, and fence 150 + battle: zero divergences. The death
+  tick compares life and the death flag (the slim's KillMe is terminal).
+  Stops are fail-closed only: vulture hits (10387) and sand balls (16648)
+  unfenced, rain NPCs 224/225 (13050), and the real tick's own tombstone
+  TileObject.Place over piles 185/187 and water spawn table.
+- **Speed (RTX PRO 6000, battle blob):** env-only 3.07M to 1.60M steps/s at
+  32k envs (3.13M to 1.65M at 65k); r15 training recipe 2.9M to 1.5M SPS.
+  sim state 36.3 KB to 47.6 KB per env. CPU real tick about 45 to 125 us
+  per tick.
+- **Random play** on the v2 arena (fence 150 + battle, real tick, 256
+  episodes): 2.67 kills per 1,000 steps (old arena 3.69), deaths in 61% of
+  episodes, 95 damage taken per episode.
+- Inventory observations are now x / (x + k) instead of log1pf, which
+  differed by an ulp between glibc and CUDA once coins dropped.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+### Arena v2 retrain (Stage 3)
+
+r15 recipe (256x4, 32k envs, lr 0.015, horizon 64, r_err 5, fence 150 +
+Battle buff, 8B steps) on the v2 arena, two runs on Tetra GPUs 1 and 3
+(leases luminite-arena-v2-g1/-g3, 21:53 to 23:21), 1.5 to 1.7M SPS, about
+85 minutes each: v2a_r15 as is, v2b_r15_taken with a new r_taken = 0.02
+per point of damage taken (death keeps its -2). Real tick, 256 episodes,
+seeds 50000+, sampled / greedy:
+- v2b_r15_taken: 9.05 / 8.95 kills per 1,000 steps, deaths 0.4% / 0%,
+  18 / 19 damage taken, 999 steps per episode, errors 0% / 0.4%.
+- v2a_r15: 8.71 / 8.47, deaths 1.2% / 0%, 21 / 20 taken, 995 / 1000
+  steps, errors 0.8% / 0%.
+- Random play on v2: 2.67, deaths 61%, 95 taken, 814 steps. Old arena r15
+  (0-damage slimes): 7.67 / 7.60.
+Real-tick checkpoint curves (128 episodes each) climb 8.6 to 8.8 (v2a) and
+8.1 to 9.1 (v2b); damage taken falls 27 to 20 and 56 to 22. GPU-env
+error rate ends at 1 to 2% (vulture hits 10387 and rain NPCs 13050 stop
+slim episodes). GIF: out/arena/v2b_r15_taken.gif (seed 90019, 14 kills).
 ## 2026-10-07 early: real stats everywhere, real-client comparison, arena v2
 
 The oracle now carries strip patches 0081 and 0082. 0081: checkpoint
@@ -3496,6 +3648,108 @@ hunk.
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-07: arena v3, the arena runs as a client (lane/arena)
+
+tick_env, parity and real_eval now run the tick the way the 0083 full
+tapes record it: a single-player client (`--client 1`, default; `--client
+0` is the old dedicated-server identity). The base scenario stays base-v2.
+The slim tick follows:
+- **lifted from hellstone:** the client frame (camera, LightingEngine
+  counter, input releases), weather, wind and clouds, the weather arms, and
+  the use and hold styles;
+- **the SceneMetrics scan** every fourth draw, read from summed-area
+  tables. Parity compares the exported values the tick reads (tile counts
+  27 and 85, shimmer, banners);
+- **on-screen dust:** a Main.dust pool (types 4, 5 and 32), compared slot
+  by slot, plus the live Main.gore count;
+- **buffs:** the SceneMetrics environment buffs (sunflower and the rest);
+- **NPCs:** client FindFrame heights, vulture and umbrella slime combat
+  with drops, gores and banners, and the flying fish AI. Hitting a flying
+  fish fails closed on both sides, because the CPU port does not cover it.
+
+Two parity fixes:
+- The slim now keeps its own copy of the tiles. Before this, a tombstone the
+  real tick placed on its death tick showed up in the slim mid-tick.
+- A fail-closed site reached after KillMe now ends the tick quietly
+  (`TG_DIED`), because the episode ends on that tick anyway.
+
+Parity, 12 variants (hunt, mix and random, each plain, fence 150,
+battle, and fence plus battle; 128 episodes each): 1,488 of 1,536 episodes
+clean over 5.40M ticks, with no divergence. The 48 stops:
+- 28 real: the antlion's on-screen dust (NPC.cs 16687);
+- 15 slim: the water spawn table (62516);
+- 3 slim: an on-screen water splash;
+- 2 real: hitting a flying fish.
+
+gpu_parity on 2048 envs over 4000 ticks is byte-identical (2048/2048) for
+both blobs. The slim sim is 57.4 KB per env (47.6 KB in v2).
+
+Env-only steps/s with bench_env, both runs on GPU 0 back to back:
+
+| Envs | v2 | v3 |
+|---|---|---|
+| 32k | 1.61M | 1.75M |
+| 65k | 1.66M | 1.74M |
+
+A v3 build with the scan switched off (`TG_BENCH_NO_SCAN`, measurement
+only) runs 1.72M and 1.71M. That is within noise of the build with the scan,
+so the scan has no measurable cost. Switching the scan off also changes the
+simulation (biome zones), so the comparison is approximate.
+
+Real-tick evals, 256 episodes at fence 150 with battle:
+- random policy on v3: 2.34 kills per 1000 steps, 57% deaths, 94.6 damage
+  taken, 829 steps per episode (v2: 2.67, 61%, 95.5, 814);
+- the v2b checkpoint on the v3 tick, sampled / greedy: 8.32 / 8.43 kills per
+  1000 steps, 3.1% / 1.2% deaths, 50.5 / 51.0 taken, 4.3% / 7.4% errors
+  (on v2: 9.05 / 8.95).
+
+### Arena v3 retrain (v3b_r15_taken)
+
+The v2b recipe (r15 plus `r_taken` 0.02, fence 150, battle, 256x4, 8B
+steps) on GPU 0 under a lease. The trainer is `puffer_terraria_v3` in
+`~/dev/pufferlib-lum-v2`, and the blob is `out/arena/arena_init_battle_v3.bin`.
+Training ran at 1.5-1.7M SPS, 1h21m, with a training error rate of about
+4-6%.
+
+The final checkpoint on the real tick (256 episodes, sampled / greedy):
+
+| | Kills/1000 | Deaths | Taken | Errors | Steps/ep |
+|---|---|---|---|---|---|
+| v3b | 8.72 / 8.86 | 0% / 0.4% | 13.0 / 12.0 | 5.1% / 3.9% | 983 / 991 |
+| v2b on v2 | 9.05 / 8.95 | 0.4% / 0% | 18.1 / 18.9 | 0% / 0.4% | 999 |
+| random on v3 | 2.34 | 57% | 94.6 | 0% | 829 |
+
+Every v3b error is a gap in the real tick itself:
+- the antlion's on-screen dust (NPC.cs 16687): 10 sampled, 9 greedy;
+- hitting a flying fish: 3 sampled, 1 greedy.
+
+Real-tick checkpoint curve (128 episodes, sampled): kills per 1000 steps go
+from 7.84 at 0.84B steps to 8.87 at 4.2B and 8.85 at 8.0B. Damage taken
+falls from 37.7 to 11.8 over the same span. PufferLib's own end-of-run
+dashboard eval reads 98% errors over 470-step episodes. That does not match
+training or the real tick; most likely it does not use the run's
+`--env.fence`/`--env.init` overrides (not checked).
+
+GIF: `out/arena/v3b_r15_taken.gif`, seed 90008, 13 kills.
+
+### After merging statelog (oracle 0087 client draw statics)
+
+The slim lifts the new client-frame steps unchanged: the cloudAlpha fade
+toward rain, the map timer, renderCount on a camera jump, the black fade and
+the camera modifier stack (one slot kept). It also adds the new Player.Update
+fields and fast-run particles.
+
+The 12-variant parity sweep, now run through `slot.sh`, again shows no
+divergence: 1,488 of 1,536 episodes clean over 5.40M ticks, with the same 48
+stops. gpu_parity is 2048/2048 identical on both blobs. bench_env runs
+1.77M / 1.76M steps/s at 32k / 65k envs.
+
+The v3b checkpoint on the merged real tick: 8.74 / 8.87 kills per 1000 steps,
+0 deaths, 13.0 / 12.0 taken, 5.1% / 4.3% errors. That is the same as before
+the merge, so the run was not repeated.
+<!-- /ai -->
+
+<!-- ai: Claude -->
 ## 2026-10-07: full day clean against the client-faithful oracle
 
 On statelog (cb753fc), the port replays with no divergence against the 0084
@@ -3567,6 +3821,87 @@ antlion on-screen dust (NPC.cs 16687) and flying fish hits.
 Next: the roughly 130 light calls still dropped (dust types, projectiles,
 NPCs, wings); the 2-day and week runs on 0089; hardmode spawn tables;
 accessories.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 afternoon: arena slim water gaps closed, light map merged
+
+The slim (lane/arena) now covers the water content its parity sweep
+stopped on:
+- **SpawnNPC water chain** (NPC.cs 62516-62729): critters, piranha,
+  jellyfish and goldfish, with NPC defaults for those types. The ocean, the
+  beach Angler, jungle frogs and ducks, and bound-NPC rolls fail closed.
+- **water dust:** Dust.dustWater types 33 and 98-105, with their NewDust
+  and UpdateDust arms (alpha is now kept and compared).
+- **water splashes:** player, projectile and NPC.
+
+statelog is merged, with the light map (oracles 0088/0089). The slim treats
+the light map as presentation. Only dust colour arms that the slim does not
+port read it. Main.atmo is kept from the sky update, because weather reads
+it. QuickGrapple fails closed.
+
+Parity, 12 variants, 128 episodes each: 1,501 of 1,536 episodes clean over
+5.42M ticks, with no divergence and no slim stop. All 35 stops are on the
+real side:
+- 28: the antlion's on-screen dust (NPC.cs 16687);
+- 5: drowning bubbles on screen (Player.cs:19429);
+- 2: hitting a flying fish.
+
+gpu_parity is 2048/2048 identical on both blobs. The slim sim is 59.1 KB
+per env, and bench_env runs 1.74M / 1.70M steps/s at 32k / 65k envs.
+
+Real-tick cost of the light map: real_eval with a random policy, 1 worker,
+48 episodes, under load average about 310. 5,265 / 5,258 ticks/s before the
+merge; 3,697 / 1,856 after. That is roughly 1.4x to 2.8x slower per tick
+(noisy under this load).
+
+PufferLib's 98% end-of-run error rate: the eval keeps the run's `--env`
+overrides (same blob, fence 150). Its live dashboard frames count only the
+episodes finished so far, and in a fresh batch those are the early
+stoppers, mostly errors. The finished eval is recorded in the run's log ini
+(v3b: err_rate 0.054, episode_length 986, score 8.53), matching training
+and the real tick. train.sh now copies those recorded values into
+train.log, and its real_eval and eval_ckpts.sh go through `slot.sh`.
+
+PufferLib 5's only policy is a MinGRU stack (the default v3b already uses,
+256x4). There is no LSTM option, so the second architecture is a 512x4
+MinGRU, to train once the npc-combat fixes clear the real-tick errors.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 evening: arena on statelog 045d947, 512x4 retrain
+
+The merged statelog (045d947) fixed the real tick's three arena stops
+(antlion dust, flying fish, drowning bubbles) and added player defense and
+melee speed. The slim follows, in lane/arena:
+- it lifts defense.c, attack_speed.c and Player.ChangeDir, and keeps
+  `player_defense` and `player_attack_speed` (compared), Bast's +5 defense,
+  and attack-speed use and animation times in ItemCheck. Parity checks at
+  start that the player's armor slots are empty (the slim's equips are a
+  no-op);
+- it ports the antlion's sand dust, drowning bubbles (dust 34) and flying
+  fish combat (hit effect, gores 312/313, drop rules 5586-5588).
+
+Parity, 12 variants, 128 episodes each: 1,524 of 1,536 episodes clean over
+5.44M ticks, with no divergence and no real-tick stop. Twelve slim stops
+remain, all on the antlion: its sand-ball projectile (16648, 8) and hitting
+it (10387, 4). gpu_parity is 2048/2048 identical on both blobs. bench_env
+runs 1.84M / 1.82M steps/s at 32k / 65k envs.
+
+Real-tick eval on the merged tick (256 episodes, fence 150, battle, sampled
+/ greedy). v3m_512x4 is the v3b recipe with a 512x4 MinGRU (3.3M
+parameters). It trained 8B steps on GPU 0 in 1h34m at 1.4M SPS:
+
+| | Kills/1000 | Deaths | Taken | Errors | Steps/ep |
+|---|---|---|---|---|---|
+| v3b (256x4) | 8.70 / 8.82 | 0.8% / 0% | 14.0 / 12.2 | 0% / 0% | 999 / 1000 |
+| v3m_512x4 | 8.64 / 8.88 | 0% / 0% | 11.9 / 10.6 | 0% / 0% | 1000 / 1000 |
+
+Kills are the same within noise (standard error about 0.15). The 512x4 net
+takes about 13-15% less damage and did not die in 512 episodes. PufferLib's
+recorded final eval for the run: score 8.61, err_rate 4.9%. The difference
+from the real tick's 0% is the antlion content the slim still fails closed
+on.
 <!-- /ai -->
 
 <!-- ai: Claude -->
@@ -3727,6 +4062,136 @@ jobs with a 16 GB MemAvailable guard.
 
 Next: Plantera, Golem, Fishron, Queen Slime and Empress; a 30-day hardmode
 idle run; the arena tile overlay and on-demand window light.
+
+## 2026-10-07 night: arena slim light map and pixel observation, antlion sand ball
+
+The slim tick can now carry Terraria's light map. A build with
+`-DTG_LIGHT_OBS` lifts light.c (scan, blur, present, per-frame lights),
+SetBackColor, the colour animation and Item.UpdateItem_VisualEffects, keeps
+`sim->light` as the last member of tg_sim_t (59,472 bytes per env becomes
+614,464), and computes a 64x36x3 observation around the player
+(`arena_obs_px.h`: luminance, tile id times light, wall times light). The
+training build keeps none of it. `out/arena/parity_light` (qbl.sh) compares
+the light map and the observation against the real tick every tick: 96 of 96
+episodes clean, 342,676 ticks (hunt fence+battle, mix, random battle, 32
+each). gpu_parity_light: 2,048 of 2,048 envs identical over 4,000 ticks,
+observations identical.
+
+GPU cost on gpu0 (bench_env_light, battle blob): 0.069M, 0.111M, 0.105M
+env steps/s at 8k, 32k, 65k envs (40 GB state at 65k), against 1.884M and
+1.817M at 32k and 65k for the normal build of the same commit (17x). With the observation kernels skipped it is still
+0.112M at 32k, so the cost is the per-tick light scan and blur running on
+one thread per env, not the observation itself.
+
+The 12 antlion stops are all site 16648: the sand ball (projectile 31,
+ai[0] 2) places a sand tile when it dies, a world edit the shared read-only
+GPU world cannot hold. The antlion hit path (10387) is ported. Full sweep
+c11: 1,524 of 1,536 episodes clean, 5,438,629 ticks, no divergence.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: arena tile overlay, sand balls, light on demand, pixel observation
+
+Tiles. Each env carries `sim->tiles`: the shared world plus a 64-record
+overlay of the tiles this episode changed. Every slim tile read and write
+goes through `tg_rd_*` / `tg_wr_*` (gen_device.py rewrites lifted array
+accesses; a write the rewrite misses lands on a const reference and does
+not compile). A full overlay drops records equal to the shared tile, then
+fails closed (site 990002). The biome scan corrects its summed-area tables
+for edited tiles. parity compares every overlay record and a 128x80 window
+around the player each tick, and the whole world (without liquid) at a
+clean end; liquid compares amount and type only, and an edited tile's frame
+variant is not compared (TileFrame's genRand, which the real tick's
+Liquid.UpdateLiquid also draws; gen_rand is imported but not compared).
+
+Sand balls. Projectile.Update, Kill and NewProjectile are now lifted from
+hellstone (projectile_update.c, projectile_new.c, ai_style_010/161.c and
+helpers) instead of the hand-written 938 path; other AI styles are
+generated fail-closed stubs (`STUB_RULES`), `arena_proj.h` holds the slim
+side (dust-dummy and gore no-ops, the splash dust, the dispatcher). The
+antlion fires its ball; the ball's Kill places sand through lifted
+WorldGen.PlaceTile / SquareTileFrame / SpawnFallingBlockProjectile on a
+per-call worldgen binding (`arena_wg.h`) that writes the overlay. Full
+sweep after the statelog 5308ed7 merge (c13): 1,529 of 1,536 episodes
+clean, 5,439,725 ticks, no divergence, no slim stop; the 7 stops are the
+real tick's own AI_010 SlopeTile fail-closed site (Projectile.cs 41408,
+`ai_style_010.c`), which needs a hellstone port. gpu_parity 2,048 of 2,048
+identical on both blobs. The device stack limit is 16 KB (TileFrame's
+reframing recurses). GPU compile time roughly doubled (about 50 min per
+binary under Tetra's load).
+
+Overlay cost (bench_env, battle blob, gpu0, steps/s at 32k / 65k envs, two
+runs each, same session): a7c28f4 (before) 1.885M / 1.817M; 165ff59
+(overlay only) 1.318M / 1.289M; current lane 1.556M / 1.488M (overlay,
+lifted projectiles, world size and tile pack read from `__constant__`).
+ncu on the step kernel: the remaining cost is the per-env overlay count
+read in the collision fast path (`tg_tile_pack_get`), an uncoalesced load
+per tile; the world's pointers and size were the rest.
+
+Light on demand (TG_LIGHT_OBS builds). The tick records each Scan (area,
+scanner seed, the world values TileLightScanner reads, the env's edits)
+and Blur (decays, map seed, per-frame lights, at most 256) instead of
+keeping two 0.5 MB maps; `arena_light.h` rebuilds the active map with the
+lifted scan and blur (light.c lifted twice, the second with the sim type
+remapped to the recorded Scan), one CUDA block per env (`tg_k_obs_px`).
+Margin: a blur value decays by at most 0.9373 per tile and stops below
+0.0185, so it travels 62 tiles from 1.0 and 73 from 2.0; the 64x36 window
+plus that margin covers the whole 131x113 lit area, so the observation
+computes the whole map. parity_light compares the map over the window and
+the observation every tick: 96 of 96 episodes clean, 342,676 ticks.
+gpu_parity_light: 2,048 of 2,048 identical, observation identical.
+
+Pixel observation (`arena_obs_px.h`), 64x36x7: 0.44 x luminance (the
+client lane's fit of drawn frames; sky about 0.45), tile id + 1, wall id,
+hostile NPC life fraction, friendly projectiles, hostile projectiles,
+player, entity hitboxes rasterized onto the tiles they cover. Comparison
+run, same budget and hyperparameters (v3b's, 2,048 agents, 200M steps,
+one seed each, PufferLib final eval score): vector observation 8.64,
+pixels + entities (plus the 11 head and 11 time / inventory scalars, ids
+divided by 700 / 350 for the MLP) 8.75; 187K vs 111K steps/s. The trainer
+caps pixel runs near 2,000 agents: PufferLib's rollout transpose sizes
+T x B x obs in an int.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08 afternoon: arena GPU build in separate units
+
+Where the 50 minutes went (nvcc --time on bench_env, one unit, Tetra at
+load 350-430): cicc 507 s and ptxas 967 s at -O3; -Xptxas -O1 823 s, -O0
+about 530 s. Everything was inlined into one kernel. With __noinline__ on
+the lifted functions (`-DTG_LIFT_ATTR=__noinline__`) cicc drops to 95 s,
+ptxas stays at 600 s.
+
+`stardust/arena/build_rdc.sh MAIN.cu OUT FLAGS` now builds the GPU arena
+as one -rdc unit per lifted hellstone file (gen_device.py writes
+gen_lift/NS.inc; public functions are external under TG_RDC) plus the
+kernel unit, with make -j and ccache, then device-links. Generated files
+are rewritten only when their text changes, so make rebuilds only what
+changed. Measured at load about 370:
+
+| build (bench_env) | cold | lifted-file edit | hand-written header edit |
+|---|---|---|---|
+| single unit -O3 (before) | about 50 min | about 50 min | about 50 min |
+| -rdc -O3 (training) | 98 s | 13 s | 94 s (kernel unit 84 s) |
+| -rdc -O3 + TG_FN / TG_LIFT_ATTR __noinline__ (dev) | 47 s | 13 s | 36 s |
+
+Steps/s at 32k / 65k envs (battle blob, same session): pre-overlay
+a7c28f4 1.876M / 1.803M; -rdc -O3 1.624M / 1.573M; dev build 1.522M /
+1.455M. gpu_parity on the -rdc build: 2,048 of 2,048 identical on both
+blobs. A shared-memory copy of the overlay count during tg_tick (ncu
+attributes most excess global sectors to that read) measured 2-6% slower
+in both builds and is reverted.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08 night: vector vs pixels + entities, 3 seeds
+
+Same hyperparameters (v3b's), 2,048 agents, 1B steps, seeds 1-3, PufferLib
+final eval score (kills per 1,000 steps): vector 8.94, 8.79, 8.97 (mean
+8.90, sd 0.10); pixels + entities 8.98, 8.95, 8.50 (mean 8.81, sd 0.27).
+The difference (-0.09) is inside the seed spread; pixel seed 3 is the low
+outlier. Error rates 0.16-0.26% for all six. Pixels train at about 120K
+steps/s against 188K for vector.
 <!-- /ai -->
 
 <!-- ai: Claude -->
@@ -3993,4 +4458,173 @@ array and copied its prefix back into the typed oldPos, so with the state
 log off any typed write to oldPos[0-9] between stores was lost. The typed
 fields now own entries 0-9 and the checkpoint only the tail (10 and up).
 Whole cache unchanged (716 clean, 0 FAIL).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: resuming long replays from port snapshots
+
+A failing long replay (wl-hm-30day stopped at tick 1,003,437, about 2.5 h in)
+restarted from tick 0 after every fix. tick_tape can now snapshot its own
+state and resume from it.
+
+Workflow:
+1. Record the run with periodic oracle checkpoints: add
+   `checkpoint_every = 100000` to its run.conf (the tape writes
+   `tape/tick-N`). Checkpoints do not perturb the oracle: v3-week-604800-ck
+   (0096) has the same 604,800 RNG records and the same final section digests
+   as v3-week-604800; only the identity section differs (binary hash).
+2. Replay once from tick 0 with snapshots:
+   `scripts/tape-replay.sh W RUN --set snapshot_dir=/home/infatoshi/dev/luminite/out/cs/tick/<name> --set snapshot_every=100000`.
+   Each `D/tick-N` holds the port's checkpoint, `sim.bin` (tr_tick_sim_t:
+   client-frame and ambient-wind RNG streams, lighting, talkNPC, bestiary,
+   damage classes and the rest the checkpoint does not carry) and
+   `snapshot.json`. Snapshots are only written while the replay passes, and
+   each is compared with the oracle's `tape/tick-N` section digests
+   (`oracle_checkpoint=equal`). Keep snapshots on the compressed image
+   (out/cs/tick), about 350 MB each.
+3. After a fix: `--set resume=D/tick-N` replays N+1 on with every check (RNG
+   records, digests, aux hashes; with STATELOG, a state log whose first
+   capture is the state at N, which `scripts/statelog.py diff` aligns).
+   A changed struct layout refuses the snapshot; another tick_tape binary or
+   an unchecked snapshot prints a WARNING (the prefix was not replayed with
+   this code). Lanes resume for fast fix cycles; the integrator gate and
+   final checks still replay from tick 0.
+
+v3-week-604800-ck on 6836738e: full replay with 6 snapshots 314 s, all six
+`equal` to the oracle checkpoints; resume at 300,000 PASS in 183 s, no
+warnings. On v3-week-604800 (no oracle checkpoints): plain 268 s, resume at
+300,000 PASS 142 s.
+
+wl-hm-30day is being re-recorded as runs/wl-hm-30day-ck (checkpoint_every
+100000, about 7 h).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: wl-hm-30day passes all 2,592,000 ticks
+
+The 30-day hardmode idle run (`runs/wl-hm-30day`: hardmode, all mechanical
+bosses down, player sealed in stone) replays clean on lane/world 00f47ead
+(statelog f14e8f9), from tick 0, in 808 s. Fixed along the way:
+
+- tick 656,271, fail-closed: fairy critter (583) HitEffect dust (NPC.cs 66998).
+- tick 764,586, fail-closed: Convert's KillTile was not ported outside
+  worldgen; now a full KillTile with drops (WorldGen.cs 46207).
+- tick 1,003,437, fail-closed: SpawnThingsFromPot hardmode bullets (WorldGen.cs 41444).
+- tick 1,757,018, silent mismatch (rand_draws 363 vs 361): an antlion larva
+  (485) placed on a small coin pile (185) breaks it; the port drew the coin
+  stack sizes but never made the items. Small-pile drops are now Item.NewItem
+  outside worldgen (WorldGen.cs 32287-32323).
+
+The fourth was found only because the replay checks every tick's RNG count.
+Port snapshots every 100,000 ticks are in out/cs/tick/wl-hm30-snap (not
+cross-checked; to be redone from wl-hm-30day-ck).
+
+## 2026-10-09: statelog 88aa84c merged into lane/arena; real-tick evals of the comparison policies
+
+The slim follows 88aa84c with wiring only (damage StatModifiers, star
+cloak overrides, projectile damage class / original crit / armor
+penetration imported and compared; combat.c dust and gore helpers on the
+slim pool; mount, minecart, DD2 arena hitbox and new WorldGen paths fail
+closed). Sweep c15 (12 x 128, through slot.sh, 8 at a time): 1,506 of
+1,536 clean, 5,397,750 ticks. Stops: 22 divergences
+`player.inventory[53].position` (hunt and mix configs): the real
+DoCoins now converts coins with Item.SetDefaults in place
+(coins.c, item_new.c tr_item_set_defaults_in_place keeps position and
+the other entity fields), the slim's tg_c_do_coins still applies fresh
+defaults. 7 slim stops at 990200: the real AI_010 now slopes tiles under
+a sand ball (WorldGen.SlopeTile), which the slim stubs. 1 real-tick stop:
+DropCoins new Item() (Player.cs 44672). gpu_parity (-rdc build): 2,048
+of 2,048 identical on both blobs.
+
+Real tick (CPU, real light map), 256 episodes, fence 150, battle,
+kills per 1,000 steps, sampled / greedy: best vector seed (cmpq_vec_s3)
+8.91 / 9.16; best pixel seed (cmpq_px_s1, real_eval --px 1) 9.03 / 9.06.
+0 errors and 0 deaths in all four. The pixel policy transfers off the
+slim.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+Slim gaps closed (same day): coins reset in place like
+tr_item_set_defaults_in_place; WorldGen.SlopeTile under a sand ball runs
+on the env's overlay with KillTile's effect-only dust (dirt and grass
+dust added to the slim pool). parity treats dust 0 and 2 alike and skips
+an edited tile's frame variant (both from WorldGen._genRand, which the
+real world phase's liquid update also draws). Sweep c16 (12 x 128 via
+slot.sh): 1,520 of 1,536 clean, 5,440,404 ticks, no divergence, no slim
+stop; the 16 stops are the real tick's DropCoins new Item()
+(Player.cs 44672, player lane). gpu_parity 2,048 of 2,048 identical on
+both blobs.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: arena policy live in the real tModLoader client
+
+`stardust/client/` (LuminiteArena.cs, hooks.py, build.sh) plays a
+PufferLib policy inside the client-mod build instead of a tape: tick_env's
+observation and action mapping, the eval_net bf16 forward, tick_env's
+arena edits (cut tiles, Battle buff, frozen tile updates, critter despawn,
+fence) and its per-tick kill / damage tracking, one episode per client
+run. It builds in its own work dir (out/client-arena) from the client
+lane's rebuild.sh plus five hook lines in the copied LuminiteClient.cs.
+The C# forward matches real_eval's logits bit for bit (200 steps); a
+50-step live episode matched real_eval's observations at every step.
+
+Vector seed 3 (cmpq_vec_s3), 32 episodes, fence 150, battle, sampled,
+seeds 50000-50031, same seeds on real_eval: client 9.06 kills / 1000
+steps (sd 2.61), 0 deaths, 9.8 taken / ep, 144 dealt / ep; real tick
+8.88 (sd 1.90), 0 deaths, 12.1 taken, 146 dealt. Paired difference in
+kills per episode +0.19 (se 0.36), in damage taken -2.3 (se 2.2): no
+difference. 2 of 32 episodes are identical end to end; the others
+diverge somewhere past step 50. About 6 minutes per client episode
+(llvmpipe, 4 at a time).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+Client transfer made exact (same day). real_eval --statelog writes
+episode 0's state log; firstdiv against the client's log on seed 50000
+put the first gameplay difference at Main.checkForSpawns: the driver set
+the world tile update rate to 0 at PreUpdateWorld, after UpdateTime had
+already counted toward town NPC spawns (the port zeroes it inside
+UpdateTimeRate; the driver now uses ModifyTimeRate). The critter despawn
+moved from PreUpdateNPCs, which runs before SpawnNPC, to a hook line right
+after NPC.SpawnNPC in the copied Main.cs; runs take ignore_errors=1 and the
+Battle buff goes on every player slot, like tick_env. Rerun of the 32:
+32 of 32 episodes identical to real_eval in kills, hits, damage dealt,
+damage taken, deaths and steps (8.875 kills / 1000 steps, 0 deaths, 12.1
+taken / ep on both). Left in the state-log diff, none gameplay: an
+inactive NPC slot's leftover fields after a despawned bird (the port
+writes the bird into the slot, the client does not, with identical
+Main.rand draws), Main.projectileIdentity of a killed projectile (port -1,
+client 0), an inactive projectile slot's gfxOffY, item[400].whoAmI.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: statelog 5a08f45 merged; pixel policy live in the real client
+
+Merge 5a08f45: slim follow-ups only (SceneMetrics visual-scan fields,
+TR_TRY, fail-closed stubs). Sweep c17 (12 x 128 via slot.sh): 1,536 of
+1,536 clean, 5,440,404 ticks, no stop of either side. gpu_parity (-rdc)
+2,048 of 2,048 identical on both blobs.
+
+Pixel policy (cmpq_px_s1) in the real client (`arena_px=1`): the
+observation reads the client's own lighting engine (LightingEngine.GetColor)
+and entities. The only first-step difference was the light map before the
+first Present: the port starts with empty maps (tr_light_reset), the
+client kept the warmup frames' light; the driver now empties both maps at
+the start (LightingEngine.Clear). 32 episodes, fence 150, battle,
+sampled, seeds 50000-50031: 32 of 32 identical to real_eval --px 1
+(9.344 kills / 1000 steps, 0 deaths, 10.25 taken / ep on both).
+
+The four residual state-log diffs of the vector run, traced: (1) the bird
+is spawned into npc[0] and despawned in both (driver trace: client despawn
+at tick 497, npc 0, type 298); the client's state log does not re-encode
+the inactive slot (its active flag never changed), the port's does. (2)
+projectileIdentity[0,0] = -1 comes from Projectile.Kill of the first
+shortsword stab (both sides write it); the client log carries the old 0
+until its next encode of that array. (3) projectile[0].gfxOffY at tick
+568 is the shortsword stab (938): PlayerDrawLayers.DrawHeldProj copies the
+player's gfxOffY into the held projectile at draw time, a client-draw
+write the port's frame does not have; no AI difference. (4)
+item[400].whoAmI is the NewItem dummy slot, written on the client side
+for one tick; not gameplay.
 <!-- /ai -->

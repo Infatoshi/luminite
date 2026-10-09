@@ -69,16 +69,8 @@ static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
 static uint8_t s_dust_custom[TR_DUST_POOL + 1];
 static uint8_t s_dust_custom_player[TR_DUST_POOL + 1];
 static int16_t s_dust_custom_npc[TR_DUST_POOL + 1];
-static float s_dust_custom_vec[TR_DUST_POOL + 1][2];
-
-void tr_world_dust_custom_set_vec2(int32_t slot, float x, float y)
-{
-    if (slot >= 0 && slot <= TR_DUST_POOL) {
-        s_dust_custom[slot] = TR_DUST_CUSTOM_VEC2;
-        s_dust_custom_vec[slot][0] = x;
-        s_dust_custom_vec[slot][1] = y;
-    }
-}
+static float s_dust_custom_f[TR_DUST_POOL + 1];
+static float s_dust_custom_v[TR_DUST_POOL + 1][2];
 
 int tr_world_dust_custom_get(int32_t slot)
 {
@@ -92,6 +84,23 @@ void tr_world_dust_custom_set_npc(int32_t slot, int32_t npc_index)
     if (slot >= 0 && slot <= TR_DUST_POOL) {
         s_dust_custom[slot] = TR_DUST_CUSTOM_NPC;
         s_dust_custom_npc[slot] = (int16_t)npc_index;
+    }
+}
+
+void tr_world_dust_custom_set_float(int32_t slot, float value)
+{
+    if (slot >= 0 && slot <= TR_DUST_POOL) {
+        s_dust_custom[slot] = TR_DUST_CUSTOM_FLOAT;
+        s_dust_custom_f[slot] = value;
+    }
+}
+
+void tr_world_dust_custom_set_vec2(int32_t slot, float x, float y)
+{
+    if (slot >= 0 && slot <= TR_DUST_POOL) {
+        s_dust_custom[slot] = TR_DUST_CUSTOM_VEC2;
+        s_dust_custom_v[slot][0] = x;
+        s_dust_custom_v[slot][1] = y;
     }
 }
 
@@ -193,7 +202,7 @@ static int sandstorm_dust_persist(const tr_tick_sim_t *sim)
 #define DL_UNIMP(line, what) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, \
         "unimplemented Dust.UpdateDust type=%d %s Dust.cs %d", (int)type, what, (int)(line))
 static int dust_torch_light(tr_tick_sim_t *sim, int32_t type, float px, float py, float sc,
-                            int nl, int nle, int custom)
+                            int nl, int nle, int custom, float custom_f)
 {
         if (!nl && !nle) {
             float num56 = sc * 1.4f;
@@ -210,7 +219,10 @@ static int dust_torch_light(tr_tick_sim_t *sim, int32_t type, float px, float py
                 /* Light only: outside the client frame there is no light map. */
                 if (custom == TR_DUST_CUSTOM_OTHER && sim->client.on)
                     DL_UNIMP(851, "type 75 float customData light");
-                DL_TORCH(8, num56);
+                if (custom == TR_DUST_CUSTOM_FLOAT) /* Dust.cs 844-845. */
+                    DL_TORCH(8, num56 * custom_f);
+                else
+                    DL_TORCH(8, num56);
             }
             else if (type == 169) {
                 if (num56 > 1.0f)
@@ -506,7 +518,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 } else if (s_dust_custom[i] == TR_DUST_CUSTOM_VEC2) {
                     /* Dust.cs 823-829 (critters lane). FNA Vector2 / float
                      * multiplies by 1 / divider. */
-                    float dx = s_dust_custom_vec[i][0] - *PX, dy = s_dust_custom_vec[i][1] - *PY;
+                    float dx = s_dust_custom_v[i][0] - *PX, dy = s_dust_custom_v[i][1] - *PY;
                     float len = (float)sqrt((double)(*VX * *VX + *VY * *VY));
                     if (dx != 0.0f || dy != 0.0f) {
                         float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
@@ -518,7 +530,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 }
             }
             {
-                int rcl = dust_torch_light(sim, type, *PX, *PY, *SC, NL, NLE, s_dust_custom[i]);
+                int rcl = dust_torch_light(sim, type, *PX, *PY, *SC, NL, NLE, s_dust_custom[i], s_dust_custom_f[i]);
                 if (rcl != TR_TICK_OK)
                     return rcl;
             }
@@ -533,9 +545,10 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
         } else if (type == 269) {
             CUSTOM(981);
             if (s_dust_custom[i] == TR_DUST_CUSTOM_VEC2) {
-                /* Dust.cs 981-984 (critters lane). */
-                float dx = s_dust_custom_vec[i][0] - *PX;
-                *VX += 1.0f * (float)(dx > 0.0f ? 1 : (dx < 0.0f ? -1 : 0)) * *SC;
+                /* Dust.cs 981-984. */
+                float dx = s_dust_custom_v[i][0] - *PX;
+
+                *VX += 1.0f * (float)(dx > 0.0f ? 1 : dx < 0.0f ? -1 : 0) * *SC;
             }
         } else if (type == 159 || type == 164) {
             if (NG) {
@@ -626,6 +639,8 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.98f;
             if (type == 31) {
                 CUSTOM(1153);
+                if (s_dust_custom[i] == TR_DUST_CUSTOM_FLOAT)
+                    *VY += s_dust_custom_f[i]; /* Dust.cs 1153-1156. */
                 if (s_dust_custom[i] == TR_DUST_CUSTOM_NPC) {
                     /* Dust.cs 1158-1170 (critters lane). */
                     int32_t ni = s_dust_custom_npc[i];
@@ -1032,6 +1047,19 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 *SC -= 0.0025f;
             }
         } else if (type == 278) {
+            /* Dust.cs 1850-1855: glows in its own colour, scale capped at 1. */
+            float num109 = *SC > 1.0f ? 1.0f : *SC;
+            if (!NL && !NLE) {
+                int rcl;
+                if (!cv || cv->kind != TR_CK_KIND_COLOR)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].color Dust.cs 1855", (int)i);
+                rcl = tr_light_add_pos(sim, *PX, *PY,
+                                       (float)cv->u.color.r / 255.0f * num109,
+                                       (float)cv->u.color.g / 255.0f * num109,
+                                       (float)cv->u.color.b / 255.0f * num109);
+                if (rcl != TR_TICK_OK)
+                    return rcl;
+            }
             if (NG) {
                 VMUL(0.93f);
                 if (*FI == 0.0f)

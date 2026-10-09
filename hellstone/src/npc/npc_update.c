@@ -1803,9 +1803,11 @@ static int make_transition_effects(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
     }
-    if (old_alt == 1 && current == 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented altTexture PoofOfSmoke NPC.cs 73621");
+    if (old_alt == 1 && current == 0) {
+        int rc = tr_npc_poof_of_smoke(sim, npc->position.x, npc->position.y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (npc->type != 633)
         return TR_TICK_OK;
     if ((old_alt == 0 && current == 2) || (old_alt == 2 && current == 0)) {
