@@ -866,14 +866,39 @@ int tr_npc_soul_drain_debuff(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             continue;
         dx = ncx - pl->position.x;
         dy = ncy - pl->position.y;
-        if (dx * dx + dy * dy >= 1100.0f * 1100.0f)
+        if (!((float)sqrt((double)(dx * dx + dy * dy)) < 1100.0f))
             continue;
         sel = pl->selected_item;
         if (sel < 0 || sel >= 58)
-            continue;
-        if (pl->inventory[sel].type == 3006 && pl->item_animation > 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateNPC_SoulDrainDebuff RNG NPC.cs 74208");
+                                    "unimplemented SoulDrain selectedItem=%d NPC.cs 74205",
+                                    (int)sel);
+        if (pl->inventory[sel].type != 3006 || pl->item_animation <= 0)
+            continue;
+        /* NPC.cs 74206-74217. */
+        if (i == sim->world.my_player)
+            pl->soul_drain++;
+        if (tr_rng_next_max(&sim->main_rand, 3, 74208u) != 0) {
+            float cx = ncx, cy = ncy;
+            int32_t ds = 6000;
+            int rc;
+
+            cx += (float)tr_rng_next_range(&sim->main_rand, -100, 100, 74210u) * 0.05f;
+            cy += (float)tr_rng_next_range(&sim->main_rand, -100, 100, 74211u) * 0.05f;
+            cx += npc->velocity.x;
+            cy += npc->velocity.y;
+            rc = tr_npc_dust_new(sim, cx, cy, 1, 1, 235, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         (float)tr_rng_next_range(&sim->main_rand, 70, 85,
+                                                                  74215u) * 0.01f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", (float)(i + 1));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
