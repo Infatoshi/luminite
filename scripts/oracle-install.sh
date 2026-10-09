@@ -15,6 +15,9 @@
 #       (the live source moved since the build: build again), wait for any
 #       process running in the live bin, move net8.0 aside to
 #       net8.0.preNNNN, copy the candidate bin in, copy PATCH to cs/strip.
+#       Before the lock, the candidate must re-record a fixed set of runs
+#       identically (oracle-determinism.sh; FORCE=1 skips, for a patch
+#       that is meant to change simulation).
 #
 # 2026-10-08: the 0096 swap landed inside a running recording (the lock).
 # 2026-10-09: 0099/0100 candidates were built from copies of the source
@@ -48,9 +51,14 @@ src_hash() {
 }
 
 check_patches() {
-	local src=$1 tmp p n bad=0
+	local src=$1 first=${2:-} tmp p n bad=0
 	tmp=$(mktemp -d "$R/out/oracle-revchk.XXXXXX")
 	rsync -a --exclude bin --exclude obj "$src/" "$tmp/"
+	# The candidate's own patch is the newest: reverse it first.
+	if [ -n "$first" ] && ! (cd "$tmp" && patch -R -p1 -s < "$first" > /dev/null 2>&1); then
+		echo "MISSING $(basename "$first") (the candidate patch)"
+		bad=1
+	fi
 	for p in $(ls "$STRIP"/*.patch | sort -r); do
 		n=$(basename "$p" | cut -c1-4)
 		if (cd "$tmp" && patch -R -p1 -s --dry-run < "$p" > /dev/null 2>&1); then
@@ -75,11 +83,9 @@ build)
 	fi
 	(cd "$CAND/tModLoader/src/tModLoader/Terraria" && dotnet build -c Release -nologo > "$CAND/build.log" 2>&1) \
 		|| { echo "build failed: $CAND/build.log" >&2; exit 3; }
-	# The candidate's own patch is not in cs/strip yet: check it separately.
-	check_patches "$CAND/tModLoader" || { echo "candidate source lacks installed patches" >&2; exit 4; }
-	if [ "$P" != - ] && ! (cd "$CAND/tModLoader" && patch -R -p1 -s --dry-run < "$P" > /dev/null); then
-		echo "candidate source lacks $P" >&2; exit 4
-	fi
+	first=""
+	[ "$P" = - ] || first=$P
+	check_patches "$CAND/tModLoader" "$first" || { echo "candidate source lacks installed patches" >&2; exit 4; }
 	src_hash "$CAND/tModLoader" > "$CAND/source.sha256"
 	echo "candidate $N: $CAND/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0"
 	echo "  source $(cut -c1-12 "$CAND/source.sha256"), dll $(sha256sum "$CAND/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0/tModLoader.dll" | cut -c1-12)"
@@ -90,6 +96,16 @@ install)
 	if [ "$P" != - ]; then
 		cmp -s "$P" "$CAND/$(basename "$P")" || { echo "patch differs from the candidate's copy" >&2; exit 2; }
 		(cd "$TML" && patch -p1 -s --dry-run < "$P" > /dev/null) || { echo "patch does not apply to the live source" >&2; exit 2; }
+	fi
+	# Sim-neutrality gate: the candidate re-records a fixed set of runs
+	# (oracle-determinism.sh; DET_RUNS overrides) and every one must be
+	# SAME. A patch meant to change simulation sets FORCE=1.
+	if [ -z "${FORCE:-}" ]; then
+		det=$R/out/oracle-determinism/install-$N-$(date +%Y%m%d-%H%M%S)
+		ORACLE_BIN="$CAND/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0" OUT=$det \
+			"$(dirname "$(realpath "$0")")/oracle-determinism.sh" 4 ${DET_RUNS:-wire-mech-a arena-walk-b rk-slime1 hv-paint-1071} \
+			|| { echo "oracle-determinism found differences ($det); not installing (FORCE=1 for a sim change)" >&2; exit 6; }
+		head -1 "$det/summary.txt" 2>/dev/null || true
 	fi
 	exec 9>"$LOCK"
 	echo "waiting for running recordings (exclusive $LOCK)..."
