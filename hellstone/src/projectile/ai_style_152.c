@@ -145,6 +145,8 @@ int tr_projectile_ai_style_152_kill_visuals(tr_tick_sim_t *sim,
 
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 152 Kill has no sim");
+    if (proj->type == 976)
+        return TR_TICK_OK; /* No 976 arm in Projectile.Kill (50708-57404). */
     if (proj->type != 729) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill aiStyle 152 type=%d Projectile.cs 54463",
