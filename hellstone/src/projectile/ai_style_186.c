@@ -406,6 +406,20 @@ static int spawn_princess_weapon(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     return TR_TICK_OK;
 }
 
+int tr_projectile_spawn_princess_weapon(tr_tick_sim_t *sim, float x, float y, float mx,
+                                        float my)
+{
+    /* ParticleOrchestrator.RequestParticleSpawn(PrincessWeapon) at netMode 0
+     * (e.g. Player.cs 42231). */
+    tr_tick_vec2_t pos, mv;
+
+    pos.x = x;
+    pos.y = y;
+    mv.x = mx;
+    mv.y = my;
+    return spawn_princess_weapon(sim, pos, mv, 1115u);
+}
+
 int tr_projectile_ai_style_186(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     float num;

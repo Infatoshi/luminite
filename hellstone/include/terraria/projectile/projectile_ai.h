@@ -377,6 +377,11 @@ void tr_projectile_hsl_full_sat_half_lum(float hue, uint8_t *r, uint8_t *g, uint
 void tr_projectile_hsl_to_rgb(float hue, float sat, float lum, uint8_t *r, uint8_t *g,
                               uint8_t *b);
 
+/* ParticleOrchestrator Spawn_PrincessWeapon (RNG + dust). For callers
+ * outside AI_186, e.g. Player.ItemCheck_ApplyUseStyle_Inner Player.cs 42231. */
+int tr_projectile_spawn_princess_weapon(tr_tick_sim_t *sim, float x, float y, float mx,
+                                        float my);
+
 /* Projectile.FindTargetWithLineOfSight(800f). Projectile.cs 32574-32594. */
 int tr_projectile_find_target_los(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                   int32_t *out);
