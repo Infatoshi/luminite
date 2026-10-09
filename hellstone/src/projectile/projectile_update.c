@@ -6040,7 +6040,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13815-13818. Beams use a 4x4 (16-12) collide box. */
             override_width = proj->width - 12;
             override_height = proj->height - 12;
-        } else if (proj->type == 3 || proj->type == 250 || proj->type == 297) {
+        } else if (proj->type == 3 || proj->type == 250 || proj->type == 297 || proj->type == 711) {
             /* Projectile.cs 13770-13773. Shuriken, type 250 Rainbow Front,
              * and type 297 use a 6x6 collide box. */
             override_width = 6;
@@ -6079,10 +6079,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13811. Type 229/237/243 use width-20 collide box. */
             override_width = proj->width - 20;
             override_height = proj->height - 20;
-        } else if (proj->type == 902) {
+        } else if (proj->type == 902 || proj->type == 634 || proj->type == 635) {
             override_width = 8;
             override_height = 8;
-        } else if (proj->type == 669) {
+        } else if (proj->type == 669 || proj->type == 706) {
             /* Projectile.cs 13787-13789. Type 706 shares this 10x10 box. */
             override_width = 10;
             override_height = 10;
