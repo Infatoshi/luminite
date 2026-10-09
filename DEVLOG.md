@@ -3994,3 +3994,42 @@ log off any typed write to oldPos[0-9] between stores was lost. The typed
 fields now own entries 0-9 and the checkpoint only the tail (10 and up).
 Whole cache unchanged (716 clean, 0 FAIL).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: resuming long replays from port snapshots
+
+A failing long replay (wl-hm-30day stopped at tick 1,003,437, about 2.5 h in)
+restarted from tick 0 after every fix. tick_tape can now snapshot its own
+state and resume from it.
+
+Workflow:
+1. Record the run with periodic oracle checkpoints: add
+   `checkpoint_every = 100000` to its run.conf (the tape writes
+   `tape/tick-N`). Checkpoints do not perturb the oracle: v3-week-604800-ck
+   (0096) has the same 604,800 RNG records and the same final section digests
+   as v3-week-604800; only the identity section differs (binary hash).
+2. Replay once from tick 0 with snapshots:
+   `scripts/tape-replay.sh W RUN --set snapshot_dir=/home/infatoshi/dev/luminite/out/cs/tick/<name> --set snapshot_every=100000`.
+   Each `D/tick-N` holds the port's checkpoint, `sim.bin` (tr_tick_sim_t:
+   client-frame and ambient-wind RNG streams, lighting, talkNPC, bestiary,
+   damage classes and the rest the checkpoint does not carry) and
+   `snapshot.json`. Snapshots are only written while the replay passes, and
+   each is compared with the oracle's `tape/tick-N` section digests
+   (`oracle_checkpoint=equal`). Keep snapshots on the compressed image
+   (out/cs/tick), about 350 MB each.
+3. After a fix: `--set resume=D/tick-N` replays N+1 on with every check (RNG
+   records, digests, aux hashes; with STATELOG, a state log whose first
+   capture is the state at N, which `scripts/statelog.py diff` aligns).
+   A changed struct layout refuses the snapshot; another tick_tape binary or
+   an unchecked snapshot prints a WARNING (the prefix was not replayed with
+   this code). Lanes resume for fast fix cycles; the integrator gate and
+   final checks still replay from tick 0.
+
+v3-week-604800-ck on 6836738e: full replay with 6 snapshots 314 s, all six
+`equal` to the oracle checkpoints; resume at 300,000 PASS in 183 s, no
+warnings. On v3-week-604800 (no oracle checkpoints): plain 268 s, resume at
+300,000 PASS 142 s.
+
+wl-hm-30day is being re-recorded as runs/wl-hm-30day-ck (checkpoint_every
+100000, about 7 h).
+<!-- /ai -->
