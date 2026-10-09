@@ -45,6 +45,13 @@ typedef struct {
     int render_nticks;
     int scene_cache_off;
     double budget_s;
+    /* snapshot_dir = <abs dir>, snapshot_every = K: at every K-th tick the
+     * port's full state goes to <dir>/tick-N (checkpoint + sim.bin +
+     * snapshot.json); resume = <abs snapshot tick dir> continues from it.
+     * See the snapshot section below. */
+    char snapshot_dir[TR_TICK_TAPE_PATH];
+    int32_t snapshot_every;
+    char resume_dir[TR_TICK_TAPE_PATH];
     /* statelog = <abs dir>: per-tick state log (tick_checkpoint.h). */
     char statelog_dir[TR_TICK_TAPE_PATH];
     /* keep_going = 1: a rand or digest mismatch is logged and the tape
@@ -478,6 +485,23 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         c->scene_cache_off = value[0] == '0';
         return TR_TICK_TAPE_OK;
     }
+    if (strcmp(key, "snapshot_dir") == 0 || strcmp(key, "resume") == 0) {
+        char *dst = key[0] == 's' ? c->snapshot_dir : c->resume_dir;
+        if (value[0] != '/')
+            return fail_cfg(err, "snapshot_dir and resume must be absolute", value);
+        if (strlen(value) >= sizeof(c->snapshot_dir))
+            return fail_cfg(err, "path too long", value);
+        memcpy(dst, value, strlen(value) + 1);
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "snapshot_every") == 0) {
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end != 0 || v < 1)
+            return fail_cfg(err, "snapshot_every must be a positive integer", value);
+        c->snapshot_every = (int32_t)v;
+        return TR_TICK_TAPE_OK;
+    }
     if (strcmp(key, "dump_dir") == 0) {
         if (value[0] != '/')
             return fail_cfg(err, "dump_dir must be absolute", value);
@@ -891,6 +915,8 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
                         line->throw_key = 1;
                     else if (strcmp(tok, "mount") == 0)
                         line->mount = 1;
+                    else if (strcmp(tok, "torch") == 0)
+                        line->torch = 1;
                     else if (strncmp(tok, "hotbar", 6) == 0) {
                         int slot;
                         if (strcmp(tok, "hotbar10") == 0)
@@ -1834,6 +1860,306 @@ static int col_hash_submit(tr_tick_checkpoint_t *ck, int32_t tick, const char *w
     return 0;
 }
 
+/* ---- Snapshots (resume) ----------------------------------------------
+ * A replay of a long tape restarts from tick 0 after every fix. With
+ * snapshot_every = K and snapshot_dir = D, every K-th tick that passes its
+ * checks writes the port's whole state to D/tick-N:
+ *   manifest.json, sections/, store/  the checkpoint (tr_tick_sim_store),
+ *                                     the same writer as dump_dir;
+ *   sim.bin                           tr_tick_sim_t as bytes: everything the
+ *                                     port keeps outside the checkpoint
+ *                                     (client-frame and ambient-wind RNG
+ *                                     streams, lighting, talkNPC, bestiary,
+ *                                     per-class damage, ...);
+ *   snapshot.json                     tick, tape aim, layout signature,
+ *                                     tick_tape binary SHA-256, and whether
+ *                                     the checkpoint's section digests
+ *                                     equal the oracle's tape/tick-N
+ *                                     checkpoint (recorded with
+ *                                     checkpoint_every).
+ * resume = D/tick-N loads the checkpoint, overlays sim.bin (pointers and
+ * caches rebound from the fresh load) and replays ticks N+1 on with every
+ * per-tick check. A layout signature mismatch refuses the snapshot; a
+ * different tick_tape binary only warns: the prefix was replayed by other
+ * code. The integrator gate still replays from tick 0. */
+static void snap_layout(char *out, size_t cap)
+{
+    snprintf(out, cap, "sim=%zu world=%zu player=%zu npc=%zu proj=%zu item=%zu",
+             sizeof(tr_tick_sim_t), sizeof(tr_tick_world_t), sizeof(tr_tick_player_t),
+             sizeof(tr_tick_npc_t), sizeof(tr_tick_projectile_t), sizeof(tr_tick_item_t));
+}
+
+static void snap_exe_sha(char hex[65])
+{
+    static char cached[65];
+    char *buf = NULL;
+    size_t n = 0;
+    uint8_t d[TR_CK_DIGEST_LEN];
+    if (!cached[0]) {
+        if (read_all("/proc/self/exe", &buf, &n) == 0 && buf) {
+            tr_ck_sha256((const uint8_t *)buf, n, d);
+            tr_ck_hex32(d, cached);
+        } else {
+            snprintf(cached, sizeof(cached), "unknown");
+        }
+        free(buf);
+    }
+    memcpy(hex, cached, 65);
+}
+
+/* Section digests of the oracle checkpoint tape/tick-N against ck, identity
+ * excluded (it names the binary). 1 equal, 0 different, -1 no checkpoint. */
+static int snap_oracle_equal(const char *tape_dir, int32_t tick, const tr_tick_checkpoint_t *ck)
+{
+    static const char *sec_names[8] = {
+        "identity", "tiles", "world_globals", "generation_globals",
+        "structures", "collections", "work", "random"
+    };
+    char man[TR_TICK_TAPE_PATH + 64];
+    char *json = NULL;
+    size_t n = 0;
+    int sec;
+    int eq = 1;
+    snprintf(man, sizeof(man), "%s/tick-%d/manifest.json", tape_dir, (int)tick);
+    if (read_all(man, &json, &n) != 0 || !json)
+        return -1;
+    for (sec = 1; sec < 8; sec++) {
+        char hex[65];
+        if (json_find_string_at(json, sec_names[sec], hex, sizeof(hex)) != 0
+            || strcmp(hex, ck->section_hex[sec]) != 0) {
+            fprintf(stderr, "snapshot tick=%d section %s port=%s oracle=%s\n", (int)tick,
+                    sec_names[sec], ck->section_hex[sec], hex);
+            eq = 0;
+        }
+    }
+    free(json);
+    return eq;
+}
+
+/* The input checkpoint's identity: a snapshot is written with it (the
+ * loader checks dedicated_server), not with the tape's final identity the
+ * digests use. */
+static tr_ck_identity_t g_in_ident;
+
+static int snap_write(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck, tr_ck_arena_t *arena,
+                      const char *dir, const char *tape_dir, int32_t tick, int32_t aim_x,
+                      int32_t aim_y)
+{
+    char tdir[TR_TICK_TAPE_PATH + 64];
+    char tmp[TR_TICK_TAPE_PATH + 64];
+    char store[TR_TICK_TAPE_PATH + 128];
+    char path[TR_TICK_TAPE_PATH + 128];
+    char saved_store[4096];
+    char layout[160];
+    char exe[65];
+    char err[512];
+    FILE *f;
+    int rc;
+    int eq;
+
+    snprintf(tdir, sizeof(tdir), "%s/tick-%d", dir, (int)tick);
+    /* The manifest records the store's absolute path, so the snapshot is
+     * written in place; snapshot.json, written last, marks it complete. */
+    snprintf(tmp, sizeof(tmp), "%s/tick-%d", dir, (int)tick);
+    {
+        char cmd0[TR_TICK_TAPE_PATH + 192];
+        snprintf(cmd0, sizeof(cmd0), "rm -rf '%s'", tmp);
+        if (system(cmd0) != 0)
+            return -1;
+    }
+    {
+        char part[TR_TICK_TAPE_PATH + 64];
+        size_t k;
+        snprintf(part, sizeof(part), "%s", dir);
+        for (k = 1; part[k]; k++) {
+            if (part[k] == '/') {
+                part[k] = 0;
+                (void)mkdir(part, 0755);
+                part[k] = '/';
+            }
+        }
+    }
+    if ((mkdir(dir, 0755) != 0 && errno != EEXIST) || (mkdir(tmp, 0755) != 0 && errno != EEXIST))
+        return -1;
+    rc = tr_tick_sim_store(sim, ck);
+    if (rc != TR_TICK_OK)
+        return -1;
+    err[0] = 0;
+    if (col_hash_drain_cmp(stderr) != 0)
+        return -1;
+    if (tr_tick_checkpoint_recompute_root(ck, arena, err, sizeof(err)) != TR_CK_OK)
+        return -1;
+    eq = snap_oracle_equal(tape_dir, tick, ck);
+    snprintf(store, sizeof(store), "%s/store", tmp);
+    if (write_dump_chunks(ck, store) != 0)
+        return -1;
+    {
+        tr_ck_identity_t run_ident = ck->identity;
+        uint8_t run_d0[TR_CK_DIGEST_LEN];
+        char run_h0[65];
+        memcpy(run_d0, ck->section_digest[0], sizeof(run_d0));
+        memcpy(run_h0, ck->section_hex[0], sizeof(run_h0));
+        if (g_in_ident.bytes) {
+            ck->identity.bytes = g_in_ident.bytes;
+            ck->identity.size = g_in_ident.size;
+            tr_ck_sha256(ck->identity.bytes, ck->identity.size, ck->identity.digest);
+            tr_ck_hex32(ck->identity.digest, ck->identity.digest_hex);
+            memcpy(ck->section_digest[0], ck->identity.digest, TR_CK_DIGEST_LEN);
+            tr_ck_hex32(ck->section_digest[0], ck->section_hex[0]);
+            if (tr_tick_checkpoint_recompute_root(ck, arena, err, sizeof(err)) != TR_CK_OK)
+                return -1;
+        }
+        memcpy(saved_store, ck->chunk_store, sizeof(saved_store));
+        memcpy(ck->chunk_store, store, strlen(store) + 1);
+        {
+            /* The writer's encode buffers come from the arena and nothing it
+             * allocates outlives the write; without the reset every
+             * snapshot keeps ~400 MB and the 3 GiB arena runs out. */
+            size_t arena_mark = arena->used;
+            const uint8_t *sec_bytes[TR_TICK_BIN_SECTION_COUNT];
+            size_t sec_size[TR_TICK_BIN_SECTION_COUNT];
+            int si;
+            /* write_mutated re-encodes every section into arena buffers and
+             * points the sections at them; put the previous buffers back. */
+            for (si = 0; si < TR_TICK_BIN_SECTION_COUNT; si++) {
+                sec_bytes[si] = ck->bin_section[si].bytes;
+                sec_size[si] = ck->bin_section[si].size;
+            }
+            rc = tr_tick_checkpoint_write_mutated(ck, tmp, arena, err, sizeof(err));
+            for (si = 0; si < TR_TICK_BIN_SECTION_COUNT; si++) {
+                ck->bin_section[si].bytes = sec_bytes[si];
+                ck->bin_section[si].size = sec_size[si];
+            }
+            arena->used = arena_mark;
+        }
+        memcpy(ck->chunk_store, saved_store, sizeof(ck->chunk_store));
+        ck->identity = run_ident;
+        memcpy(ck->section_digest[0], run_d0, sizeof(run_d0));
+        memcpy(ck->section_hex[0], run_h0, sizeof(run_h0));
+    }
+    if (rc != TR_CK_OK) {
+        fprintf(stderr, "snapshot tick=%d write %s\n", (int)tick, err);
+        return -1;
+    }
+    snprintf(path, sizeof(path), "%s/sim.bin", tmp);
+    f = fopen(path, "wb");
+    if (!f || fwrite(sim, sizeof(*sim), 1, f) != 1) {
+        if (f)
+            fclose(f);
+        return -1;
+    }
+    fclose(f);
+    snap_layout(layout, sizeof(layout));
+    snap_exe_sha(exe);
+    snprintf(path, sizeof(path), "%s/snapshot.json", tmp);
+    f = fopen(path, "w");
+    if (!f)
+        return -1;
+    fprintf(f, "{\"tick\":%d,\"aim_x\":%d,\"aim_y\":%d,\"layout\":\"%s\",\"tick_tape_sha256\":\"%s\","
+               "\"root\":\"%s\",\"oracle_checkpoint\":\"%s\"}\n",
+            (int)tick, (int)aim_x, (int)aim_y, layout, exe, ck->root_hex,
+            eq == 1 ? "equal" : eq == 0 ? "DIFFERENT" : "none");
+    fclose(f);
+    fprintf(stderr, "snapshot tick=%d dir=%s oracle_checkpoint=%s\n", (int)tick, tdir,
+            eq == 1 ? "equal" : eq == 0 ? "DIFFERENT" : "none");
+    return eq == 0 ? 1 : 0;
+}
+
+/* Overlay sim.bin on a sim freshly loaded from the snapshot's checkpoint.
+ * Pointer and cache fields keep the fresh values. */
+static int snap_overlay(tr_tick_sim_t *sim, const char *dir, int32_t *tick, int32_t *aim_x,
+                        int32_t *aim_y)
+{
+    char path[TR_TICK_TAPE_PATH + 128];
+    char *json = NULL;
+    size_t n = 0;
+    char layout[160];
+    char want[160];
+    char exe[65];
+    char their[65];
+    long v;
+    tr_tick_sim_t *fresh;
+    FILE *f;
+
+    snprintf(path, sizeof(path), "%s/snapshot.json", dir);
+    if (read_all(path, &json, &n) != 0 || !json) {
+        fprintf(stderr, "resume: no %s\n", path);
+        return -1;
+    }
+    snap_layout(want, sizeof(want));
+    if (json_find_string_at(json, "layout", layout, sizeof(layout)) != 0
+        || strcmp(layout, want) != 0) {
+        fprintf(stderr, "resume: snapshot layout '%s' != this binary '%s'\n", layout, want);
+        free(json);
+        return -1;
+    }
+    if (json_find_number_at(json, "tick", &v) != 0) {
+        free(json);
+        return -1;
+    }
+    *tick = (int32_t)v;
+    if (json_find_number_at(json, "aim_x", &v) == 0)
+        *aim_x = (int32_t)v;
+    if (json_find_number_at(json, "aim_y", &v) == 0)
+        *aim_y = (int32_t)v;
+    snap_exe_sha(exe);
+    if (json_find_string_at(json, "tick_tape_sha256", their, sizeof(their)) == 0
+        && strcmp(their, exe) != 0)
+        fprintf(stderr, "WARNING resume: snapshot taken by tick_tape %.12s, this is %.12s; "
+                        "ticks 1-%d were not replayed with this code\n", their, exe, (int)*tick);
+    if (strstr(json, "\"oracle_checkpoint\":\"equal\"") == NULL)
+        fprintf(stderr, "WARNING resume: snapshot tick %d was not checked against an oracle "
+                        "checkpoint (record with checkpoint_every)\n", (int)*tick);
+    free(json);
+    fresh = (tr_tick_sim_t *)malloc(sizeof(*fresh));
+    if (!fresh)
+        return -1;
+    memcpy(fresh, sim, sizeof(*sim));
+    snprintf(path, sizeof(path), "%s/sim.bin", dir);
+    f = fopen(path, "rb");
+    if (!f || fread(sim, sizeof(*sim), 1, f) != 1) {
+        if (f)
+            fclose(f);
+        memcpy(sim, fresh, sizeof(*sim));
+        free(fresh);
+        fprintf(stderr, "resume: bad %s\n", path);
+        return -1;
+    }
+    fclose(f);
+    sim->ck = fresh->ck;
+    memcpy(sim->world_bind_fp, fresh->world_bind_fp, sizeof(sim->world_bind_fp));
+    sim->par_for = fresh->par_for;
+    sim->par_ud = fresh->par_ud;
+#define SNAP_RNG(fld)                                   \
+    do {                                                \
+        sim->fld.calls = fresh->fld.calls;              \
+        sim->fld.call_cap = fresh->fld.call_cap;        \
+        sim->fld.blocks = fresh->fld.blocks;            \
+        sim->fld.block_cap = fresh->fld.block_cap;      \
+        sim->fld.verify = fresh->fld.verify;            \
+    } while (0)
+    SNAP_RNG(main_rand);
+    SNAP_RNG(gen_rand);
+    SNAP_RNG(client.cosmetic);
+    SNAP_RNG(client.anim);
+    SNAP_RNG(client.wind);
+    SNAP_RNG(ambient_wind_rand);
+#undef SNAP_RNG
+    sim->light.log = fresh->light.log;
+    sim->scene_cache = fresh->scene_cache;
+    sim->scene_cache.valid = 0;
+    memcpy(sim->pack_fp_player, fresh->pack_fp_player, sizeof(sim->pack_fp_player));
+    memcpy(sim->pack_fp_npc, fresh->pack_fp_npc, sizeof(sim->pack_fp_npc));
+    memcpy(sim->pack_fp_proj, fresh->pack_fp_proj, sizeof(sim->pack_fp_proj));
+    memcpy(sim->pack_fp_item, fresh->pack_fp_item, sizeof(sim->pack_fp_item));
+    sim->pack_fp_ready = fresh->pack_fp_ready;
+    sim->world_proj_id_fp = fresh->world_proj_id_fp;
+    sim->world_proj_id_fp_ready = fresh->world_proj_id_fp_ready;
+    sim->store_epoch = fresh->store_epoch;
+    free(fresh);
+    return 0;
+}
+
 /* One tick of an RNG call trace: tick, call index, op, args, result
  * (NextDouble as the double's bits), C# source line. */
 static void dump_rng_calls(FILE *out, int32_t tick, const tr_rng_call_t *calls,
@@ -1860,18 +2186,18 @@ static void dump_rng_calls(FILE *out, int32_t tick, const tr_rng_call_t *calls,
 
 static void describe_action(const tr_tick_action_t *a, char *out, size_t cap)
 {
-    static const char *const names[13] = {
+    static const char *const names[14] = {
         "left", "right", "up", "down", "jump", "use", "interact", "grapple",
-        "quickheal", "quickmana", "quickbuff", "throw", "mount"
+        "quickheal", "quickmana", "quickbuff", "throw", "mount", "torch"
     };
-    const uint8_t keys[13] = {
+    const uint8_t keys[14] = {
         a->left, a->right, a->up, a->down, a->jump, a->use, a->interact, a->grapple,
-        a->quickheal, a->quickmana, a->quickbuff, a->throw_key, a->mount
+        a->quickheal, a->quickmana, a->quickbuff, a->throw_key, a->mount, a->torch
     };
     size_t o = 0;
     int i;
     out[0] = 0;
-    for (i = 0; i < 13; i++) {
+    for (i = 0; i < 14; i++) {
         if (keys[i])
             o += (size_t)snprintf(out + o, cap - o, "%s%s", o ? "+" : "", names[i]);
     }
@@ -1893,7 +2219,7 @@ static int same_action(const tr_tick_action_t *a, const tr_tick_action_t *b)
         && a->jump == b->jump && a->use == b->use && a->interact == b->interact
         && a->grapple == b->grapple && a->quickheal == b->quickheal
         && a->quickmana == b->quickmana && a->quickbuff == b->quickbuff
-        && a->throw_key == b->throw_key && a->mount == b->mount
+        && a->throw_key == b->throw_key && a->mount == b->mount && a->torch == b->torch
         && a->mouse_left == b->mouse_left
         && a->mouse_right == b->mouse_right && a->mouse_x == b->mouse_x
         && a->mouse_y == b->mouse_y && a->aim_npc1 == b->aim_npc1
@@ -1955,6 +2281,9 @@ int main(int argc, char **argv)
     double elapsed;
     uint64_t draws_before;
     uint64_t draws_origin = 0;
+    int32_t resume_tick = 0;
+    int32_t resume_aim_x = INT32_MIN;
+    int32_t resume_aim_y = 0;
     tr_tick_statelog_t *slog = NULL;
     FILE *rng_out = NULL;
     FILE *rng_gen_out = NULL;
@@ -2017,7 +2346,8 @@ int main(int argc, char **argv)
     err[0] = 0;
     t0 = wall_seconds();
     tprof_begin(TPROF_LOAD);
-    rc = tr_tick_checkpoint_load(meta.input, &arena, &ck, err, sizeof(err));
+    rc = tr_tick_checkpoint_load(cfg.resume_dir[0] ? cfg.resume_dir : meta.input, &arena, &ck, err,
+                                 sizeof(err));
     tprof_end(TPROF_LOAD);
     if (rc != TR_CK_OK) {
         fprintf(stderr, "load input failed rc=%d %s\n", rc, err);
@@ -2039,6 +2369,7 @@ int main(int argc, char **argv)
     }
     memset(&sim->bestiary, 0, sizeof(sim->bestiary));
     aux_load(cfg.tape_dir, sim);
+    g_in_ident = ck.identity;
     /* CaptureCurrent rebuilds identity.json (oracle binary / tick source).
      * Use the tape's captured identity so the root matches that capture. */
     {
@@ -2159,6 +2490,16 @@ int main(int argc, char **argv)
             goto fail;
         }
     }
+    if (cfg.resume_dir[0]) {
+        if (snap_overlay(sim, cfg.resume_dir, &resume_tick, &resume_aim_x, &resume_aim_y) != 0)
+            goto fail;
+        if (resume_tick < 0 || resume_tick >= run_ticks) {
+            fprintf(stderr, "resume: snapshot tick %d outside the run (%d ticks)\n",
+                    (int)resume_tick, (int)run_ticks);
+            goto fail;
+        }
+        fprintf(stderr, "resume: from tick %d (%s)\n", (int)resume_tick, cfg.resume_dir);
+    }
 
     load_s = wall_seconds() - t0;
     if (cfg.render_dir[0]) {
@@ -2191,9 +2532,10 @@ int main(int argc, char **argv)
         snprintf(note, sizeof(note), "input=%s tape=%s ticks=%d player_update=%s",
                  meta.input, meta.action_tape, (int)run_ticks,
                  cfg.full_update ? "full" : "abort");
-        tr_tick_statelog_text(slog, 0, "tape", note);
-        draws_origin = sim->main_rand.draw_count;
-        if (statelog_tick(slog, sim, &ck, &arena, 0, 0) != 0)
+        tr_tick_statelog_text(slog, resume_tick, "tape", note);
+        draws_origin = cfg.resume_dir[0] ? 0 : sim->main_rand.draw_count;
+        if (statelog_tick(slog, sim, &ck, &arena, resume_tick,
+                          cfg.resume_dir[0] ? (int64_t)(sim->main_rand.draw_count - draws_origin) : 0) != 0)
             goto fail;
         if (cfg.rng_trace) {
             char cmd[TR_TICK_TAPE_PATH + 64];
@@ -2323,16 +2665,25 @@ worker:
             ioctl(cyc_fd, PERF_EVENT_IOC_ENABLE, 0);
         }
     }
-    int32_t aim_x = INT32_MIN;
-    int32_t aim_y = 0;
+    int32_t aim_x = resume_aim_x;
+    int32_t aim_y = resume_aim_y;
     tr_tick_action_t cur_action;
-    for (t = 0; t < run_ticks; t++) {
+    for (t = resume_tick; t < run_ticks; t++) {
         const tape_rec *rec = &meta.recs[t];
         uint64_t draws;
         uint64_t state;
         char state_hex[17];
         int32_t tick_number = t + 1;
 
+        /* Snapshot of the state after tick t, taken before tick t + 1. */
+        if (cfg.snapshot_dir[0] && cfg.snapshot_every > 0 && t > resume_tick
+            && t % cfg.snapshot_every == 0) {
+            int src = snap_write(sim, &ck, &arena, cfg.snapshot_dir, cfg.tape_dir, t, aim_x, aim_y);
+            if (src < 0) {
+                fprintf(stderr, "FAIL tick=%d snapshot write\n", (int)t);
+                goto fail;
+            }
+        }
         if (cfg.ck_poison && t > 0) {
             rc = tr_tick_sim_poison(sim, &ck, cfg.ck_poison);
             if (rc != TR_TICK_OK) {
