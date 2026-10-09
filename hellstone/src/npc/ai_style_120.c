@@ -732,6 +732,9 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (enrage < 0)
         return fail120(sim, 34042, "remix ShouldEmpressBeEnraged");
     flag4 = enrage;
+    /* flag3 = flag && expertMode is taken before the enrage forces flag2.
+     * NPC.cs 34085. */
+    flag3 = flag && flag2;
     /* NPC.cs 34087-34088. */
     if (npc->life == npc->life_max && flag4 && !is_genuinely_enraged(npc))
         npc->ai[3] += 2.0f;
@@ -744,7 +747,6 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num6 = 9999; num8 = 9999; num9 = 9999; num10 = 9999; num7 = 9999;
         flag2 = 1;
     }
-    flag3 = flag && flag2;
     num16 = flag2 ? 0.3f : 1.0f;
     if (flag)
         num17 += 15;
