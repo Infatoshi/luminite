@@ -6,7 +6,13 @@
  *             [--episodes N] [--workers K] [--steps S] [--seed0 S]
  *             [--greedy 0|1] [--random 0|1] [--frames DIR] [--json OUT]
  *             [--precision bf16|fp32] [--align 8|4] [--input CHECKPOINT]
- *             [--dump-obs PATH]
+ *             [--dump-obs PATH] [--px 0|1]
+ *
+ * --px 1 feeds a pixel-observation policy (the -DTG_PX_OBS trainer build):
+ * tick_env's 11 head scalars, the 64x36x7 pixel observation of
+ * stardust/arena/arena_obs_px.h computed on the real tick's light map and
+ * entities (tile and wall ids divided by 700 and 350 as the trainer
+ * does), and the tail's last 11 scalars.
  *
  * The world checkpoint (TE_DEFAULT_SCENARIO unless --input) is loaded once
  * with tick_env's identity and the RL options --tile-updates 0 --arena 1
@@ -32,6 +38,8 @@
 #include <sys/time.h>
 #include <time.h>
 
+#include "terraria/light.h"
+#include "terraria/numeric.h"
 #include "eval_net.h"
 
 enum { RE_HEADS = 4, RE_MAX_WORKERS = 32 };
@@ -66,6 +74,7 @@ typedef struct {
     int steps;
     int seed0;
     int greedy;
+    int px;
     int random;
     int precision;
     int align;
@@ -113,6 +122,7 @@ static int parse(re_cfg *c, int argc, char **argv)
         else if (!strcmp(k, "--client")) g_client = atoi(v);
         else if (!strcmp(k, "--json")) snprintf(c->json, sizeof(c->json), "%s", v);
         else if (!strcmp(k, "--dump-obs")) snprintf(c->dump_obs, sizeof(c->dump_obs), "%s", v);
+        else if (!strcmp(k, "--px")) c->px = atoi(v);
         else if (!strcmp(k, "--hidden")) c->hidden = atoi(v);
         else if (!strcmp(k, "--layers")) c->layers = atoi(v);
         else if (!strcmp(k, "--episodes")) c->episodes = atoi(v);
@@ -212,11 +222,81 @@ static tr_tick_sim_t *load_world(const char *input, tr_tick_checkpoint_t *ck)
     return sim;
 }
 
+/* The pixel observation (arena_obs_px.h, same cell function as parity.c
+ * real_obs_px) on the real tick. */
+enum { RE_PX_W = 64, RE_PX_H = 36, RE_PX_C = 7, RE_PX_N = RE_PX_W * RE_PX_H * RE_PX_C,
+       RE_PX_OBS = 11 + RE_PX_N + 11 };
+
+static int re_px_covers(float px, float py, int32_t w, int32_t h, int32_t x, int32_t y)
+{
+    float tx = (float)(x * 16), ty = (float)(y * 16);
+    return px < tx + 16.0f && px + (float)w > tx && py < ty + 16.0f && py + (float)h > ty;
+}
+
+static void re_obs_px(const tr_tick_sim_t *sim, const float *vec, float *o)
+{
+    const tr_tick_player_t *p = &sim->players[0];
+    const tr_world_t *w = &sim->ck->world;
+    int32_t cx = tr_f32_to_i32((p->position.x + (float)p->width * 0.5f) / 16.0f);
+    int32_t cy = tr_f32_to_i32((p->position.y + (float)p->height * 0.5f) / 16.0f);
+    int32_t i, j, k;
+    for (k = 0; k < 11; k++)
+        o[k] = vec[k];
+    for (k = 0; k < 11; k++)
+        o[11 + RE_PX_N + k] = vec[TE_OBS - 11 + k];
+    for (j = 0; j < RE_PX_H; j++) {
+        for (i = 0; i < RE_PX_W; i++) {
+            float *c = o + 11 + ((size_t)j * RE_PX_W + (size_t)i) * RE_PX_C;
+            int32_t x = cx - RE_PX_W / 2 + i, y = cy - RE_PX_H / 2 + j;
+            tr_light_vec3_t lc = tr_light_get_color(sim, x, y);
+            float lum = (lc.x + lc.y + lc.z) / 3.0f, tile = 0.0f, wall = 0.0f;
+            float npc = 0.0f, fproj = 0.0f, hproj = 0.0f, plr = 0.0f;
+            if (lum > 1.0f)
+                lum = 1.0f;
+            if (x >= 0 && y >= 0 && x < w->width && y < w->height) {
+                size_t id = tr_tile_id(w, x, y);
+                uint32_t bits = w->state[id].bits;
+                if ((bits & TR_STATE_ACTIVE) && !(bits & TR_STATE_ACTUATED))
+                    tile = (float)(w->tile_type[id] + 1);
+                wall = (float)w->wall_type[id];
+            }
+            for (k = 0; k < sim->npc_count; k++) {
+                const tr_tick_npc_t *n = &sim->npcs[k];
+                if (n->active && !n->friendly && n->life_max > 0
+                    && re_px_covers(n->position.x, n->position.y, n->width, n->height, x, y)) {
+                    float f = (float)n->life / (float)n->life_max;
+                    if (f > npc)
+                        npc = f;
+                }
+            }
+            for (k = 0; k < sim->projectile_count; k++) {
+                const tr_tick_projectile_t *q = &sim->projectiles[k];
+                if (q->active && re_px_covers(q->position.x, q->position.y, q->width, q->height, x, y)) {
+                    if (q->friendly)
+                        fproj = 1.0f;
+                    if (q->hostile)
+                        hproj = 1.0f;
+                }
+            }
+            if (re_px_covers(p->position.x, p->position.y, p->width, p->height, x, y))
+                plr = 1.0f;
+            c[0] = 0.44f * lum;
+            c[1] = tile * (1.0f / 700.0f);
+            c[2] = wall * (1.0f / 350.0f);
+            c[3] = npc;
+            c[4] = fproj;
+            c[5] = hproj;
+            c[6] = plr;
+        }
+    }
+}
+
 /* One episode in a forked child; mirrors tick_env episode(). */
 static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, int e,
                         re_result *r)
 {
     float obs[TE_OBS];
+    static float pxo[RE_PX_OBS];
     float info[TE_INFO];
     te_track tr;
     en_ctx ctx;
@@ -255,7 +335,9 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
             for (k = 0; k < RE_HEADS; k++)
                 a[k] = (int32_t)(en_rng_next(&rng) % (uint64_t)k_act_sizes[k]);
         } else {
-            en_forward(net, &ctx, obs);
+            if (c->px)
+                re_obs_px(sim, obs, pxo);
+            en_forward(net, &ctx, c->px ? pxo : obs);
             en_act(net, ctx.out, c->greedy, &rng, a);
         }
         a[4] = 0; /* item fixed to hotbar slot 0 */
@@ -328,7 +410,7 @@ int main(int argc, char **argv)
     if (!c.random) {
         if (c.ini[0])
             read_ini(&c);
-        if (en_load(&net, c.weights, TE_OBS, k_act_sizes, RE_HEADS, c.hidden, c.layers,
+        if (en_load(&net, c.weights, c.px ? RE_PX_OBS : TE_OBS, k_act_sizes, RE_HEADS, c.hidden, c.layers,
                     c.align, c.precision, err, sizeof(err))) {
             fprintf(stderr, "weights: %s\n", err);
             return 1;

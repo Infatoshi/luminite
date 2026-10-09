@@ -4459,3 +4459,28 @@ log off any typed write to oldPos[0-9] between stores was lost. The typed
 fields now own entries 0-9 and the checkpoint only the tail (10 and up).
 Whole cache unchanged (716 clean, 0 FAIL).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: statelog 88aa84c merged into lane/arena; real-tick evals of the comparison policies
+
+The slim follows 88aa84c with wiring only (damage StatModifiers, star
+cloak overrides, projectile damage class / original crit / armor
+penetration imported and compared; combat.c dust and gore helpers on the
+slim pool; mount, minecart, DD2 arena hitbox and new WorldGen paths fail
+closed). Sweep c15 (12 x 128, through slot.sh, 8 at a time): 1,506 of
+1,536 clean, 5,397,750 ticks. Stops: 22 divergences
+`player.inventory[53].position` (hunt and mix configs): the real
+DoCoins now converts coins with Item.SetDefaults in place
+(coins.c, item_new.c tr_item_set_defaults_in_place keeps position and
+the other entity fields), the slim's tg_c_do_coins still applies fresh
+defaults. 7 slim stops at 990200: the real AI_010 now slopes tiles under
+a sand ball (WorldGen.SlopeTile), which the slim stubs. 1 real-tick stop:
+DropCoins new Item() (Player.cs 44672). gpu_parity (-rdc build): 2,048
+of 2,048 identical on both blobs.
+
+Real tick (CPU, real light map), 256 episodes, fence 150, battle,
+kills per 1,000 steps, sampled / greedy: best vector seed (cmpq_vec_s3)
+8.91 / 9.16; best pixel seed (cmpq_px_s1, real_eval --px 1) 9.03 / 9.06.
+0 errors and 0 deaths in all four. The pixel policy transfers off the
+slim.
+<!-- /ai -->
