@@ -367,6 +367,12 @@ int tr_projectile_ai_style_036_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 39 (chained chomper). Projectile.cs
+ * 20503-20706. This lane names Piranha Gun (190).
+ */
+int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 40 (Leaf).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=40
  * method=inline. Projectile.cs 20707-20745 and Kill 54054-54058.

@@ -16,7 +16,7 @@
 
 #include <math.h>
 
-static const int32_t k_style2_types[] = { 3, 48, 162, 166, 240, 347, 501 };
+static const int32_t k_style2_types[] = { 3, 48, 162, 166, 240, 304, 347, 501 };
 
 int tr_projectile_style2_supported_type(int32_t type)
 {
@@ -45,8 +45,12 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->velocity.x += sim->world.wind_speed_current
             * sim->world.wind_physics_strength;
 
-    /* Projectile.cs 16725-16758: type 93 dust, 968, 304 localAI. Types 3
-     * and 48 take none of those branches. */
+    /* Projectile.cs 16725-16758: type 93 dust, 968, 304 localAI. */
+    if (proj->type == 304 && proj->local_ai[0] == 0.0f) {
+        /* Projectile.cs 16755-16758. */
+        proj->local_ai[0] += 1.0f;
+        proj->alpha = 0;
+    }
 
     /* Projectile.cs 16760-16763. Type 510 uses a different rotation. */
     proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y))
@@ -221,6 +225,23 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->velocity.y += 0.3f;
             proj->velocity.x *= 0.98f;
         }
+        if (proj->velocity.y > 16.0f)
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
+    if (proj->type == 304) {
+        /* Vampire Knives. Projectile.cs 17111-17123. */
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] >= 30.0f) {
+            proj->alpha += 10;
+            proj->damage = (int32_t)((double)proj->damage * 0.9);
+            proj->knock_back = (float)(int32_t)((double)proj->knock_back * 0.9);
+            if (proj->alpha >= 255)
+                proj->active = 0;
+        }
+        if (proj->ai[0] < 30.0f) /* Projectile.cs 17121-17122. */
+            proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+                + 1.57f;
         if (proj->velocity.y > 16.0f)
             proj->velocity.y = 16.0f;
         return TR_TICK_OK;

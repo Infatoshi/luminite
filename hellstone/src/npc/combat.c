@@ -296,6 +296,23 @@ static int combat_supported_proj(int32_t type)
     /* Player.DashMovement solar explosion. Player.cs 17886 / type 608. */
     if (type == 608)
         return 1;
+    /* hv-shoot: high velocity bullet 242 (only the 0.85 multihit cut at
+     * Projectile.cs 11073), venom / poison darts 265 / 355 (StatusNPC 9752,
+     * 0.75 cut 11025). */
+    if (type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819
+        /* Meteor Staff 424-426: immune[owner] = 5 (Projectile.cs 11392). */
+        || (type >= 424 && type <= 426) || type == 645
+        /* AI_036 wasp 189 (Hive Pack +5 at 10607) and bat 316. */
+        || type == 189 || type == 316
+        /* Vampire Knives 304: vampireHeal on hit (Projectile.cs 11259). */
+        || type == 304
+        /* Crystal Storm 94: no Damage arm. Hex Doll 496: StatusNPC 9601. */
+        || type == 94 || type == 496
+        /* Flinx 951: Damage velocity kick, no StatusNPC arm. */
+        || type == 951
+        /* Piranha Gun 190: aiStyle 39 latch arm, no StatusNPC arm. */
+        || type == 190)
+        return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
     if (type == 12)
@@ -5924,8 +5941,8 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                        tr_tick_projectile_t *proj, int crit,
                        float base_knockback, float luck,
                        float extra_flat, float scaling_bonus, float target_mul,
-                       float source_mul, int32_t *out_damage, float *out_knockback,
-                       int32_t *out_dir)
+                       float source_mul, float source_base, int32_t *out_damage,
+                       float *out_knockback, int32_t *out_dir)
 {
     /* HitModifiers.GetDamage / ToHitInfo. NPC.TML.Hit.cs 202-251.
      * GetIncomingStrikeModifiers NPC.cs 65610-65641. */
@@ -5940,7 +5957,8 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
     /* SourceDamage.ApplyTo: base * Multiplicative (Projectile.cs 10643's
      * num5 / 1000). NPC.TML.Hit.cs 213. */
-    damage = (float)proj->damage * source_mul;
+    /* StatModifier.ApplyTo: (base + Base) * Multiplicative. */
+    damage = ((float)proj->damage + source_base) * source_mul;
     /* HitModifiers.GetDamage. NPC.TML.Hit.cs 214. Tag / parry extras. */
     damage += extra_flat + scaling_bonus * damage;
     flat_bonus = 0.0f;
@@ -6135,6 +6153,14 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
+    if (proj->type == 496) /* Shadowflame Hex Doll. Projectile.cs 9601-9602. */
+        return npc_add_buff(sim, npc, 153,
+                            tr_rng_next_range(&sim->main_rand, 240, 480, 9602u));
+    /* Projectile.cs 9752-9755. */
+    if (proj->type == 265)
+        return npc_add_buff(sim, npc, 20, 1800);
+    if (proj->type == 355)
+        return npc_add_buff(sim, npc, 70, 1800);
     if (tr_projectile_style161_supported_type(proj->type))
         return TR_TICK_OK;
     /* World lane: StatusNPC has no falling star (12) arm. */
@@ -6153,7 +6179,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6197,6 +6223,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     float luck;
     float num3;
     float source_mul = 1.0f;
+    float source_base = 0.0f;
 
     owner = proj->owner;
     if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
@@ -6374,6 +6401,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             num5 = (float)(int32_t)(num5 * (1.0f + value * 0.23f));
             source_mul = num5 / 1000.0f;
         }
+        /* Projectile.cs 10607-10608: Hive Pack wasps. */
+        if (flag && proj->type == 189 && pl->strong_bees)
+            source_base += 5.0f;
         num3 = proj->knock_back;
         /* Projectile.cs 10769. NextVector2FromRectangle always runs for flag. */
         if (flag) {
@@ -6383,6 +6413,23 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* GetIncomingStrikeModifiers captured the hit direction first
          * (Projectile.cs 10480); the arm below only turns the projectile. */
         dir_at_modifiers = proj->direction;
+        if (proj->type == 951) {
+            /* Flinx hop off the target. Projectile.cs 10825-10832. */
+            float fx = (npc->position.x + (float)(npc->width / 2))
+                - (proj->position.x + (float)(proj->width / 2));
+            float fy = (npc->position.y + (float)(npc->height / 2))
+                - (proj->position.y + (float)(proj->height / 2));
+
+            if ((fx == 0.0f && fy == 0.0f) || isnan(fx) || isnan(fy)) {
+                fx = 0.0f;
+            } else {
+                vec2_normalize_fna(&fx, &fy);
+            }
+            fx += (-0.5f + (float)tr_rng_next_double(&sim->main_rand, 10826u)) * 13.0f;
+            proj->velocity.x = fx;
+            proj->velocity.y = -5.0f;
+            proj->net_update = 1;
+        }
         if (proj->ai_style == 16) {
             /* Explosive contact: short fuse, face away. Projectile.cs
              * 10852-10859 (critters lane). */
@@ -6393,6 +6440,18 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->direction = -1;
             else
                 proj->direction = 1;
+        }
+        if (proj->ai_style == 39) {
+            /* Chomper latches onto this NPC. Projectile.cs 10926-10936. */
+            if (proj->ai[1] == 0.0f) {
+                proj->ai[1] = (float)((int32_t)(npc - sim->npcs) + 1);
+                proj->net_update = 1;
+            }
+            if (pl->position.x + (float)(pl->width / 2)
+                < proj->position.x + (float)(proj->width / 2))
+                proj->direction = 1;
+            else
+                proj->direction = -1;
         }
 
         banner = npc_to_banner(npc_banner_id(npc));
@@ -6411,7 +6470,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         rc = to_hit_info(sim, npc, proj, crit, num3, luck,
                          (float)tag_flat, scaling,
                          flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f,
-                         source_mul, &hit_damage, &hit_knockback, &hit_dir);
+                         source_mul, source_base, &hit_damage, &hit_knockback, &hit_dir);
         if (rc != TR_TICK_OK)
             return rc;
         hit_dir = dir_at_modifiers;
@@ -6420,6 +6479,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     /* Whip multihit penalty, run after ToHitInfo (tML moves it into the
      * OnHit block). Projectile.cs 11043-11067. */
     switch (proj->type) {
+    /* Projectile.cs 11023-11029 and 11072-11073. */
+    case 265: proj->damage = (int32_t)((double)proj->damage * 0.75); break;
+    case 355: proj->damage = (int32_t)((double)proj->damage * 0.75); break;
+    case 242: proj->damage = (int32_t)((double)proj->damage * 0.85); break;
     case 841: proj->damage = (int32_t)((double)proj->damage * 0.5); break;
     case 914: proj->damage = (int32_t)((double)proj->damage * 0.6); break;
     case 952: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
@@ -6480,6 +6543,23 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         if (dealt > 0 && npc->life_max > 5 && proj->friendly
             && !proj->hostile && proj->ai_style != 59) {
+            if (proj->type == 304 && !pl->moon_leech) {
+                /* Projectile.vampireHeal. Projectile.cs 9968-9976. */
+                float heal = (float)dealt * 0.075f;
+                tr_tick_player_t *me = &sim->players[sim->world.my_player];
+
+                if ((int32_t)heal != 0 && !(me->life_steal <= 0.0f)) {
+                    int32_t ps = 1000;
+
+                    me->life_steal -= heal;
+                    rc = tr_projectile_new(sim, npc->position.x + (float)(npc->width / 2),
+                                           npc->position.y + (float)(npc->height / 2), 0.0f,
+                                           0.0f, 305, 0, 0.0f, proj->owner, (float)proj->owner,
+                                           heal, 0.0f, &ps);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
             if (pl->ghost_heal || pl->ghost_hurt
                 || (pl->set_nebula && proj->ai_style == 0)) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6546,7 +6626,6 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 614 || proj->type == 632 || proj->type == 514
         || proj->type == 611 || proj->type == 595 || proj->type == 735
         || proj->type == 927 || proj->type == 286 || proj->type == 443
-        || (proj->type >= 424 && proj->type <= 426)
         || proj->type == 634 || proj->type == 635 || proj->type == 659
         || proj->type == 246 || proj->type == 249 || proj->type == 16
         || proj->type == 409 || proj->type == 311 || proj->type == 582
@@ -6555,6 +6634,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented immunity type=%d Projectile.cs 11353",
                                 (int)proj->type);
+    } else if (proj->type >= 424 && proj->type <= 426) {
+        /* Projectile.cs 11392-11394. */
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 5;
     } else if (proj->uses_local_npc_immunity
                && proj->local_npc_hit_cooldown != -2) {
         if (owner >= 0 && owner < 256)
@@ -6576,6 +6659,19 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->damage = 0;
             }
             *flag4 = 0;
+        }
+    }
+    if (proj->type == 645) {
+        /* Lunar Flare: explode on the first hit. Projectile.cs 11552-11559
+         * (the post-hit chain; earlier arms are other types). */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = -1;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+        if (proj->ai[1] != -1.0f) {
+            proj->ai[0] = 0.0f;
+            proj->ai[1] = -1.0f;
+            proj->net_update = 1;
         }
     }
     if (proj->ai_style == 165 && npc->active)
