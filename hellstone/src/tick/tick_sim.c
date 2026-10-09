@@ -1,4 +1,5 @@
 #include "terraria/tick_sim.h"
+#include "terraria/item/item.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -1257,6 +1258,7 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
 
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
+    tr_item_ammo_prop_fresh_reset();
     int rc;
     if (!sim || !checkpoint) return TR_TICK_ERR_ARG;
     if (!checkpoint->has_rng) {

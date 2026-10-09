@@ -88,16 +88,18 @@ typedef struct tr_tick_sim {
     int32_t last_seed;
     /* Main.BestiaryTracker (schema-skipped as presentation; checked through
      * the oracle's aux.jsonl hash, src/npc/bestiary.c). Credit ids are
-     * pointers into k_npc_credit_id; the sets keep insertion order (C#
-     * HashSet enumeration order without removals). */
+     * indices into k_npc_credit_id (netID + 65 of the first netID with
+     * that id; no pointers, so a tick_tape snapshot restores them); the
+     * sets keep insertion order (C# HashSet enumeration order without
+     * removals). */
     struct {
         int32_t kill_n;
-        const char *kill_id[768];
+        int16_t kill_id[768];
         int32_t kill_count[768];
         int32_t sight_n;
-        const char *sight_id[768];
+        int16_t sight_id[768];
         int32_t chat_n;
-        const char *chat_id[768];
+        int16_t chat_id[768];
         int32_t seen_net_n;
         int32_t seen_net_id[768];
         int32_t hitbox_n;

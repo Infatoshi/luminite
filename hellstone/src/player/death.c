@@ -571,7 +571,7 @@ static int32_t get_respawn_time(tr_tick_sim_t *sim, const tr_tick_player_t *p, i
     if (flag && sim->world.get_good_world && sim->world.net_mode != 0) {
         (void)tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                "UNIMPLEMENTED GetRespawnTime getGoodWorld Player.cs:32238");
-        return num;
+        return -1;
     }
     (void)p;
     return num;
@@ -664,8 +664,13 @@ static int drop_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
         if (type == 74)
             num += (int64_t)num3 * 1000000LL;
         if (stack <= 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED DropCoins new Item() Player.cs:44672");
+            /* inventory[i] = new Item(). Player.cs 44671-44672. */
+            tr_item_construct_new(&p->inventory[i]);
+            if (inv && inv->kind == TR_CK_KIND_ARRAY && i < inv->n) {
+                rc = tr_tick_sim_store_item(sim, &inv->u.seq.items[i], &p->inventory[i]);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         if (item_slot < 0 || item_slot >= TR_TICK_SIM_ITEM_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
@@ -875,6 +880,8 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
     }
     p->dead = 1;
     p->respawn_timer = get_respawn_time(sim, p, 0);
+    if (p->respawn_timer < 0)
+        return TR_TICK_ERR_UNIMPLEMENTED; /* message set in get_respawn_time */
     p->immune_alpha = 0;
     /* ChildSafety.Disabled defaults true. Player.cs:32183. */
     p->palladium_regen = 0;

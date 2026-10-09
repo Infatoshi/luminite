@@ -1253,12 +1253,12 @@ static int wallslide_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (rc != TR_TICK_OK)
                 return rc;
             if (p->slide_dir < 0)
-                (void)tr_npc_dust_add_position(sim, slot, -10.0f, 0.0f);
+                TR_TRY(tr_npc_dust_add_position(sim, slot, -10.0f, 0.0f));
             if (p->grav_dir < 0.0f)
-                (void)tr_npc_dust_add_position(sim, slot, 0.0f, -12.0f);
-            (void)tr_npc_dust_scale_velocity(sim, slot, 0.1f, 0.1f);
-            (void)tr_npc_dust_set_f32(sim, slot, "scale", tr_npc_dust_get_scale(sim, slot) * 1.2f);
-            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+                TR_TRY(tr_npc_dust_add_position(sim, slot, 0.0f, -12.0f));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.1f, 0.1f));
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "scale", tr_npc_dust_get_scale(sim, slot) * 1.2f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
         }
     }
     return TR_TICK_OK;
@@ -2661,9 +2661,9 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
                              43, 0.0f, 0.0f, 100, 255, 0, 255, 255, 0.3f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 0.8f);
-        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-        (void)tr_npc_dust_scale_velocity(sim, slot, 2.0f, 2.0f);
+        TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 0.8f));
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+        TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 2.0f, 2.0f));
         armor_set_dye(sim);
     }
     /* wings 27 Lighting.AddLight (29771) is the light map's. */
@@ -2687,10 +2687,10 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                  0.0f, 0.0f, 140, 0, 0, 0, 0, 0.75f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-            (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.5f);
-            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
-            (void)tr_npc_dust_add_velocity(sim, slot, p->velocity.x * 0.2f, p->velocity.y * 0.2f);
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.5f));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
+            TR_TRY(tr_npc_dust_add_velocity(sim, slot, p->velocity.x * 0.2f, p->velocity.y * 0.2f));
             armor_set_dye(sim);
         }
     }
@@ -2700,10 +2700,10 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
             rc = armor_trail_dust(sim, p, 6, 100, 2.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-            (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
-            (void)tr_npc_dust_add_velocity(sim, slot, -(p->velocity.x * 0.5f),
-                                           -(p->velocity.y * 0.5f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+            TR_TRY(tr_npc_dust_add_velocity(sim, slot, -(p->velocity.x * 0.5f),
+                                           -(p->velocity.y * 0.5f)));
             armor_set_dye(sim);
         }
     }
@@ -2711,9 +2711,9 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = armor_trail_dust(sim, p, 40, 50, 1.4f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-        (void)tr_npc_dust_set_vec2(sim, slot, "velocity", p->velocity.x * 0.25f,
-                                   p->velocity.y * 0.25f);
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_vec2(sim, slot, "velocity", p->velocity.x * 0.25f,
+                                   p->velocity.y * 0.25f));
         armor_set_dye(sim);
     }
     if (b == 18 && l == 17 && (h == 32 || h == 33 || h == 34)
@@ -2721,8 +2721,8 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = armor_trail_dust(sim, p, 43, 100, 0.3f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 0.8f);
-        (void)tr_npc_dust_scale_velocity(sim, slot, 0.0f, 0.0f);
+        TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 0.8f));
+        TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.0f, 0.0f));
         armor_set_dye(sim);
     }
     if ((b == 24 || b == 229) && (l == 23 || l == 212)
@@ -2731,8 +2731,8 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = armor_trail_dust(sim, p, 43, 100, 0.3f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 0.8f);
-        (void)tr_npc_dust_scale_velocity(sim, slot, 0.0f, 0.0f);
+        TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 0.8f));
+        TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.0f, 0.0f));
         armor_set_dye(sim);
     }
     if (b == 36 && h == 56 && p->velocity.x != 0.0f && p->velocity.y == 0.0f) {
@@ -2743,9 +2743,9 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                  p->width, 6, 106, 0.0f, 0.0f, 100, 0, 0, 0, 0, 0.1f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.0f);
-            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-            (void)tr_npc_dust_scale_velocity(sim, slot, 0.2f, 0.2f);
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.0f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.2f, 0.2f));
             armor_set_dye(sim);
         }
     }
@@ -2773,10 +2773,10 @@ static int wing_side_dust_one(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, 
     int rc = tr_npc_dust_new(sim, x, y, w, h, type, 0.0f, 0.0f, alpha, 0, 0, 0, 0, scale, &slot);
     if (rc != TR_TICK_OK)
         return rc;
-    (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-    (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
-    (void)tr_npc_dust_scale_velocity(sim, slot, 0.25f, 0.25f); /* velocity /= 4f */
-    (void)tr_npc_dust_add_velocity(sim, slot, -p->velocity.x, -p->velocity.y);
+    TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+    TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+    TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.25f, 0.25f)); /* velocity /= 4f */
+    TR_TRY(tr_npc_dust_add_velocity(sim, slot, -p->velocity.x, -p->velocity.y));
     return TR_TICK_OK;
 }
 
@@ -2849,10 +2849,10 @@ static int wing_glide(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                  50, 0.6f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f);
-            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-            (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
-            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
         }
         if (p->wings == 34 && always_animated_wings(p)
             && tr_rng_next_max(&sim->main_rand, 3, 22500u) == 0) {
@@ -2862,11 +2862,11 @@ static int wing_glide(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                  50, 0.6f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f);
-            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-            (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
-            (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
-            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
         }
         if (p->wings == 9 && tr_rng_next_max(&sim->main_rand, 3, 22520u) == 0) {
             int32_t off = p->direction == 1 ? -40 : 8;
@@ -2875,9 +2875,9 @@ static int wing_glide(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                  200, 2.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
-            (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
         }
         if (p->wings == 29 && tr_rng_next_max(&sim->main_rand, 3, 22532u) == 0) {
             int32_t off = p->direction == 1 ? -40 : 8;
@@ -2886,11 +2886,11 @@ static int wing_glide(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                  100, 2.4f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
-            (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
             if (tr_rng_next_max(&sim->main_rand, 10, 22541u) == 0)
-                (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 2.0f);
+                TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 2.0f));
         }
         if (p->wings == 6) {
             if (tr_rng_next_max(&sim->main_rand, 10, 22548u) == 0) {
@@ -2900,8 +2900,8 @@ static int wing_glide(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                      55, 200, 1.0f, &slot);
                 if (rc != TR_TICK_OK)
                     return rc;
-                (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
-                (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+                TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
             }
         } else if (p->wings == 5 && tr_rng_next_max(&sim->main_rand, 6, 22558u) == 0) {
             int32_t off = p->direction == 1 ? -30 : 6;
@@ -2909,8 +2909,8 @@ static int wing_glide(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                  255, 1.2f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
-            (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
         }
         if (p->wings == 4) {
             float x5;
@@ -2927,10 +2927,10 @@ static int wing_glide(tr_tick_sim_t *sim, tr_tick_player_t *p)
             rc = wing_glide_dust(sim, p, x5, y5, 8, 8, 6, 100, 1.5f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 1.0f);
-            (void)tr_npc_dust_add_velocity(sim, slot, 0.0f, 10.0f);
-            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-            (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.3f, 1.0f));
+            TR_TRY(tr_npc_dust_add_velocity(sim, slot, 0.0f, 10.0f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle));
             p->wing_frame_counter++;
             if (p->wing_frame_counter > 4) {
                 p->wing_frame++;
@@ -3148,8 +3148,8 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                          255, 0, 0, 0, 0, 1.0f, &ds);
                     if (rc != TR_TICK_OK)
                         return rc;
-                    (void)tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
-                    (void)tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                    TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f));
+                    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
                 }
             }
         }

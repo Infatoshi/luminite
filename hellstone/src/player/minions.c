@@ -239,7 +239,7 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        return 1;
+        return TR_PLAYER_BUFF_HANDLED;
     }
     {
         /* Pet buffs: buffTime = 18000, the pet flag, and the pet projectile
@@ -326,7 +326,7 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            return 1;
+            return TR_PLAYER_BUFF_HANDLED;
         }
     }
     {
@@ -372,7 +372,7 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
             } else {
                 p->buff_time[*j] = 18000;
             }
-            return 1;
+            return TR_PLAYER_BUFF_HANDLED;
         }
     }
     if (type == 335 || type == 263) {
@@ -392,7 +392,7 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
             p->buff_time[*j] = 18000;
         }
         if (p->who_am_i != sim->world.my_player)
-            return 1;
+            return TR_PLAYER_BUFF_HANDLED;
         if (is_abigail) {
             /* UpdateAbigailStatus Player.cs 10016-10029: Abigail 963 at Center. */
             if (owned_count(p, 970) < 1) {
@@ -453,7 +453,7 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
                 sim->projectiles[slot].local_ai[0] = 60.0f;
             }
         }
-        return 1;
+        return TR_PLAYER_BUFF_HANDLED;
     }
     if (type == TR_BUFF_BABY_SLIME) {
         /* Player.cs:8662. */
@@ -470,7 +470,7 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         } else {
             p->buff_time[*j] = 18000;
         }
-        return 1;
+        return TR_PLAYER_BUFF_HANDLED;
     }
     return 0;
 }

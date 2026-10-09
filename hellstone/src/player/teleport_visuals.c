@@ -26,8 +26,8 @@ static int teleport_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t 
                              0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
     if (rc != TR_TICK_OK)
         return rc;
-    (void)tr_npc_dust_set_f32(sim, ds, "scale", scale);
-    (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", scale));
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
     return tr_npc_dust_scale_velocity(sim, ds, 1.1f, 1.1f);
 }
 

@@ -22,6 +22,7 @@
 #include "terraria/tick_worldgen.h"
 #include "terraria/world.h"
 #include "terraria/world/tile_drops.h"
+#include "terraria/world/wiring.h"
 
 #include <string.h>
 
@@ -314,6 +315,9 @@ static int custom_place(int32_t type)
     case 314: /* Minecart track: no TileObjectData */
         return 0;
     default:
+        /* No TileObjectData registered: CustomPlace is false. */
+        if (!tr_tile_object_has_data(type))
+            return 0;
         return -1;
     }
 }
@@ -394,6 +398,47 @@ static int biome_torch_place_style(const tr_tick_sim_t *sim,
 
 
 
+int tr_player_biome_campfire_place_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                         int32_t *type, int32_t *style)
+{
+    /* Player.BiomeCampfirePlaceStyle Player.cs 33282-33319. Zone bits as in
+     * biome_torch_place_style; CurrentSceneEffect.biomeCampfireItemType is
+     * -1 with no mods. */
+    int32_t underworld;
+
+    (void)type;
+    if (!using_biome_torches(p) || *style != 0)
+        return TR_TICK_OK;
+    underworld = sim->world.max_tiles_y - 200;
+    if (zone_bit(p->zone5, 0))
+        *style = 15;
+    else if (zone_bit(p->zone4, 5))
+        *style = 13;
+    else if (zone_bit(p->zone1, 0))
+        *style = 7;
+    else if (p->position.y > (float)(underworld * 16))
+        *style = 2;
+    else if (zone_bit(p->zone1, 2))
+        *style = 12;
+    else if (zone_bit(p->zone1, 1))
+        *style = 10;
+    else if (zone_bit(p->zone1, 6))
+        *style = 11;
+    else if (zone_bit(p->zone1, 5))
+        *style = 3;
+    else if (zone_bit(p->zone2, 6))
+        *style = 14;
+    else if (zone_bit(p->zone1, 4))
+        *style = 13;
+    else if ((zone_bit(p->zone2, 5)
+              && (double)p->position.y < sim->world.world_surface * 16.0)
+             || zone_bit(p->zone2, 7))
+        *style = 8;
+    else if (zone_bit(p->zone2, 5) && sim->world.remix_world)
+        *style = 8;
+    return TR_TICK_OK;
+}
+
 static void paint_color(int32_t c, uint8_t *r, uint8_t *g, uint8_t *b, uint8_t *a)
 {
     /* WorldGen.paintColor WorldGen.cs 29650-29757. */
@@ -435,10 +480,10 @@ static int paint_effect(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t color,
         if (rc != TR_TICK_OK)
             return rc;
         if (tr_rng_next_max(&sim->gen_rand, 2, TR_PLACE_PAINT_EFFECT) == 0) {
-            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
-            (void)tr_npc_dust_scale_mul(sim, ds, 1.2f);
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_scale_mul(sim, ds, 1.2f));
         } else {
-            (void)tr_npc_dust_scale_mul(sim, ds, 0.5f);
+            TR_TRY(tr_npc_dust_scale_mul(sim, ds, 0.5f));
         }
     }
     return TR_TICK_OK;
@@ -543,10 +588,10 @@ static int coat_effect(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t id,
         if (rc != TR_TICK_OK)
             return rc;
         if (tr_rng_next_max(&sim->gen_rand, 2, TR_PLACE_PAINT_EFFECT) == 0) {
-            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
-            (void)tr_npc_dust_scale_mul(sim, ds, 1.2f);
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_scale_mul(sim, ds, 1.2f));
         } else {
-            (void)tr_npc_dust_scale_mul(sim, ds, 0.5f);
+            TR_TRY(tr_npc_dust_scale_mul(sim, ds, 0.5f));
         }
     }
     return TR_TICK_OK;
@@ -870,9 +915,12 @@ static int valid_tile_for_replacement(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (using_biome_torches(p) && create == 215)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BiomeCampfirePlaceStyle Player.cs:33007");
+    if (using_biome_torches(p) && create == 215) {
+        /* Player.cs 33010-33011. */
+        rc = tr_player_biome_campfire_place_style(sim, p, &create, &style);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if ((tile_in(sim, tx - 1, ty) && tile_liquid(sim, tx - 1, ty) > 0
          && tile_lava(sim, tx - 1, ty))
         || (tile_in(sim, tx + 1, ty) && tile_liquid(sim, tx + 1, ty) > 0
@@ -1290,15 +1338,23 @@ static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
     style = it->place_style;
     tx = sim->world.player_tile_target_x;
     ty = sim->world.player_tile_target_y;
-    if (it->create_tile == 36 || it->create_tile == 212
-        || it->create_tile == 141 || it->create_tile == 128
-        || it->create_tile == 269 || it->create_tile == 334
-        || it->create_tile == 241 || it->create_tile == 35 || it->create_tile == 129)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetLegacyTileStyle Player.cs:33385");
-    /* GetLegacyTileStyle Player.cs:33410. */
+    /* PlaceThing_Tiles_PlaceIt_GetLegacyTileStyle Player.cs 33388-33418. */
+    if (it->create_tile == 36)
+        style = tr_rng_next_max(&sim->main_rand, 7, 33392u);
+    if (it->create_tile == 212 && p->direction > 0)
+        style = 1;
+    if (it->create_tile == 141)
+        style = tr_rng_next_max(&sim->main_rand, 2, 33398u);
+    if (it->create_tile == 128 || it->create_tile == 269 || it->create_tile == 334)
+        style = p->direction >= 0 ? 1 : -1;
+    if (it->create_tile == 241 && it->place_style == 0)
+        style = tr_rng_next_range(&sim->main_rand, 0, 9, 33404u);
+    if (it->create_tile == 35 && it->place_style == 0)
+        style = tr_rng_next_max(&sim->main_rand, 9, 33407u);
     if (it->create_tile == 314 && style == 2 && p->direction == 1)
         style++;
+    if (it->create_tile == 129)
+        style = (int32_t)(int16_t)tr_rng_next_max(&sim->main_rand, 18, 33413u);
     cache = -1;
     if (p->auto_paint || p->auto_actuator)
         cache = tile_active(sim, tx, ty) ? (int32_t)tile_type(sim, tx, ty) : -1;
@@ -1316,33 +1372,79 @@ static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = apply_item_time_mul(p, it, p->tile_speed);
     if (rc != TR_TICK_OK)
         return rc;
-    if (tile_to_create == 15)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SpinChairs/Beds Player.cs:33163");
+    if (it->create_tile == 15 && p->direction == 1) {
+        /* PlaceThing_Tiles_PlaceIt_SpinChairs Player.cs 33711-33722. */
+        if (tile_in(sim, tx, ty)) {
+            sim->ck->world.state[tile_id(sim, tx, ty)].frame_x += 18;
+            tr_tick_mark_tile_dirty(sim->ck, tx, ty);
+        }
+        if (tile_in(sim, tx, ty - 1)) {
+            sim->ck->world.state[tile_id(sim, tx, ty - 1)].frame_x += 18;
+            tr_tick_mark_tile_dirty(sim->ck, tx, ty - 1);
+        }
+    }
     if (tile_to_create == 79 || tile_to_create == 90) {
         /* PlaceThing_Tiles_PlaceIt_SpinBedsAndBaths Player.cs 33701.
          * netMode 0: SendTileSquare is a no-op. */
     }
     if (it->create_tile == 3) {
-        if (it->type == 4041) {
-            static const int32_t k_styles[3] = { 9, 16, 20 };
-            int32_t pick;
+        /* PlaceThing_Tiles_PlaceIt_AdjustPlants Player.cs 33735-33751;
+         * ItemID.Sets.flowerPacketInfo ItemID.cs 376-503. */
+        int32_t pk[39];
+        int32_t n = 0;
+        int32_t k;
 
-            pick = tr_rng_next_max(&sim->main_rand, 3, TR_PLACE_FLOWER_STYLE);
-            sim->ck->world.state[tile_id(sim, tx, ty)].frame_x =
-                (int16_t)(k_styles[pick] * 18);
+        switch (it->type) {
+        case 4041: pk[0] = 9; pk[1] = 16; pk[2] = 20; n = 3; break;
+        case 4042: pk[0] = 6; pk[1] = 30; pk[2] = 31; pk[3] = 32; n = 4; break;
+        case 4043: pk[0] = 7; pk[1] = 17; pk[2] = 33; pk[3] = 34; pk[4] = 35; n = 5; break;
+        case 4044:
+            pk[0] = 19; pk[1] = 21; pk[2] = 22; pk[3] = 23; pk[4] = 39; pk[5] = 40; pk[6] = 41;
+            n = 7;
+            break;
+        case 4045:
+            pk[0] = 10; pk[1] = 11; pk[2] = 13; pk[3] = 18; pk[4] = 24; pk[5] = 25; pk[6] = 26;
+            n = 7;
+            break;
+        case 4046: pk[0] = 12; pk[1] = 42; pk[2] = 43; pk[3] = 44; n = 4; break;
+        case 4047:
+            pk[0] = 14; pk[1] = 15; pk[2] = 27; pk[3] = 28; pk[4] = 29; pk[5] = 36; pk[6] = 37;
+            pk[7] = 38;
+            n = 8;
+            break;
+        case 4241:
+            /* 6, 7, then 9..44 (no 8). */
+            pk[0] = 6;
+            pk[1] = 7;
+            for (k = 2; k < 38; k++)
+                pk[k] = 7 + k;
+            n = 38;
+            break;
+        case 4048:
+            for (k = 0; k < 6; k++)
+                pk[k] = k;
+            n = 6;
+            break;
+        default:
+            break;
+        }
+        if (n > 0) {
+            int32_t pick = tr_rng_next_max(&sim->main_rand, n, TR_PLACE_FLOWER_STYLE);
+            sim->ck->world.state[tile_id(sim, tx, ty)].frame_x = (int16_t)(pk[pick] * 18);
             tr_tick_mark_tile_dirty(sim->ck, tx, ty);
-        } else if ((it->type >= 4041 && it->type <= 4047) || it->type == 4241) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED AdjustPlants Player.cs:33731");
         }
     }
-    if (it->create_tile == 137)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SpinTraps Player.cs:33721");
-    if (it->create_tile == 419)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TriggerLogicLamp Player.cs:33691");
+    if (it->create_tile == 137 && p->direction == 1 && tile_in(sim, tx, ty)) {
+        /* PlaceThing_Tiles_PlaceIt_SpinTraps Player.cs 33724-33733. */
+        sim->ck->world.state[tile_id(sim, tx, ty)].frame_x += 18;
+        tr_tick_mark_tile_dirty(sim->ck, tx, ty);
+    }
+    if (it->create_tile == 419) {
+        /* PlaceThing_Tiles_PlaceIt_TriggerLogicLamp Player.cs 33695-33703. */
+        rc = tr_wiring_poke_logic_gate(sim, tx, ty);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* PlaceThing_Tiles_PlaceIt_SpinSmartPlatform Player.cs 33526.
      * Main.SmartCursorIsUsed is false on the dedicated step. */
     /* UnslopeForSolids Player.cs 33415. */
@@ -1408,7 +1510,7 @@ static int check_wand_usability(const tr_tick_player_t *p,
     int32_t wand;
     int32_t i;
 
-    /* PlaceThing_Tiles_CheckWandUsability Player.cs 34231. */
+    /* PlaceThing_Tiles_CheckWandUsability Player.cs 34235-34249. */
     if (it->tile_wand <= 0)
         return can_use;
     wand = it->tile_wand;
@@ -1429,7 +1531,7 @@ static int check_rope_usability(tr_tick_sim_t *sim, const tr_tick_item_t *it,
     int32_t num2;
     int flag;
 
-    /* PlaceThing_Tiles_CheckRopeUsability Player.cs 34202. */
+    /* PlaceThing_Tiles_CheckRopeUsability Player.cs 34206-34226. */
     if (!type_rope(sim, it->create_tile) || !can_use)
         return can_use;
     if (!tile_active(sim, sim->world.player_tile_target_x,
@@ -1532,10 +1634,18 @@ static int place_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p)
         && p->item_time == 0 && p->item_animation > 0 && p->control_use_item) {
         can_place = 0;
         if (tr_tile_object_supported(tile_to_create)) {
-            /* TileObjectData.CustomPlace newObjectType branch Player.cs 32876. */
+            /* TileObjectData.CustomPlace newObjectType branch Player.cs 32876.
+             * FigureOutWhatToPlace (36216): biome campfires. */
             int flag = 0;
+            int32_t preview_style = item->place_style;
+            if (using_biome_torches(p) && tile_to_create == 215 && preview_style == 0) {
+                rc = tr_player_biome_campfire_place_style(sim, p, &tile_to_create,
+                                                          &preview_style);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             rc = tr_player_place_tile_object(sim, p, item, tile_to_create,
-                                             item->place_style, &flag);
+                                             preview_style, &flag);
             if (rc != TR_TICK_OK)
                 return rc;
             if (flag)
@@ -1849,34 +1959,17 @@ static int place_lock_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (p->item_time != 0 || p->item_animation <= 0 || !p->control_use_item)
         return TR_TICK_OK;
     num = (int32_t)sim->ck->world.state[tile_id(sim, tx, ty)].frame_x / 36;
+    /* Player.cs 34266-34289: other container types fall through. */
     if (type == 21) {
         switch (num) {
-        case 1:
-        case 3:
-        case 18:
-        case 19:
-        case 20:
-        case 21:
-        case 22:
-        case 35:
-        case 37:
-        case 39:
+        case 1: case 3: case 18: case 19: case 20: case 21: case 22:
+        case 35: case 37: case 39:
             break;
         default:
             return TR_TICK_OK;
         }
-        if ((num == 18 || num == 19 || num == 20 || num == 21 || num == 22)
-            && !sim->world.npc_downed_plant_boss)
-            return TR_TICK_OK;
-    } else if (type == 467) {
-        if (num != 12)
-            return TR_TICK_OK;
-        if (!sim->world.npc_downed_plant_boss)
-            return TR_TICK_OK;
-    } else {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED PlaceThing_LockChest type %d Player.cs:34265",
-                                (int)type);
+    } else if (type == 467 && num != 12) {
+        return TR_TICK_OK;
     }
     if (it->stack <= 0)
         return TR_TICK_OK;
@@ -1885,30 +1978,347 @@ static int place_lock_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,
         num2 -= 2;
     num2 = tx - num2;
     num3 = ty - (int32_t)sim->ck->world.state[tile_id(sim, tx, ty)].frame_y / 18;
+    /* Chest.Lock Chest.cs 604-678. A missing Main.tile is false. */
     if (!tile_in(sim, num2, num3) || !tile_in(sim, num2 + 1, num3 + 1))
         return TR_TICK_OK;
-    /* Chest.Lock gold/shadow: frameX += 36. Sound culled. */
-    if (type == 21 && (num == 1 || num == 3 || num == 35 || num == 37
-                       || num == 39)) {
+    {
+        int32_t ltype = (int32_t)tile_type(sim, num2, num3);
+        int32_t lnum = (int32_t)sim->ck->world.state[tile_id(sim, num2, num3)].frame_x / 36;
+        int32_t add = 0;
+
+        if (ltype == 21) {
+            switch (lnum) {
+            case 1: case 3: case 35: case 37: case 39:
+                add = 36;
+                break;
+            case 18: case 19: case 20: case 21: case 22:
+                if (!sim->world.npc_downed_plant_boss)
+                    return TR_TICK_OK;
+                add = 180;
+                break;
+            default:
+                return TR_TICK_OK;
+            }
+        } else if (ltype == 467) {
+            if (lnum != 12 || !sim->world.npc_downed_plant_boss)
+                return TR_TICK_OK;
+            /* AchievementsHelper.NotifyProgressionEvent is client-side. */
+            add = 36;
+        }
+        /* Sound culled under dedServ. */
         for (i = num2; i <= num2 + 1; i++) {
             for (j = num3; j <= num3 + 1; j++) {
                 if (!tile_in(sim, i, j))
                     continue;
                 id = tile_id(sim, i, j);
-                if ((int32_t)sim->ck->world.tile_type[id] == type)
+                if ((int32_t)sim->ck->world.tile_type[id] == ltype && add != 0) {
                     sim->ck->world.state[id].frame_x =
-                        (int16_t)(sim->ck->world.state[id].frame_x + 36);
-                tr_tick_mark_tile_dirty(sim->ck, i, j);
+                        (int16_t)(sim->ck->world.state[id].frame_x + add);
+                    tr_tick_mark_tile_dirty(sim->ck, i, j);
+                }
             }
         }
-        it->stack--;
-        if (it->stack <= 0)
-            tr_item_construct_new(it);
-        return TR_TICK_OK;
     }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED Chest.Lock style %d Chest.cs:628",
-                            (int)num);
+    it->stack--;
+    if (it->stack <= 0)
+        tr_item_construct_new(it);
+    return TR_TICK_OK;
+}
+
+static int place_cannon_ball(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *it)
+{
+    /* PlaceThing_CannonBall Player.cs 34426-34434; ShootFromCannon 34612-34647. */
+    int32_t x = sim->world.player_tile_target_x;
+    int32_t y = sim->world.player_tile_target_y;
+    int32_t num = 0;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4 = 0;
+    int32_t num5 = 0;
+    int32_t num6;
+    int rc;
+
+    if ((it->type != 929 && it->type != 1338 && it->type != 1345) || !in_place_range(sim, p, it))
+        return TR_TICK_OK;
+    if (!tile_in(sim, x, y) || !tile_active(sim, x, y) || tile_type(sim, x, y) != 209)
+        return TR_TICK_OK;
+    num2 = (int32_t)sim->ck->world.state[tile_id(sim, x, y)].frame_x / 72;
+    if (num2 == 0 && it->type == 929)
+        num = 1;
+    else if (num2 == 1 && it->type == 1338)
+        num = 2;
+    else if (num2 == 2 && it->type == 1345)
+        num = 3;
+    if (num <= 0 || (num == 2 && !tr_world_bunny_cannon_can_fire(sim)))
+        return TR_TICK_OK;
+    p->cursor_item_icon_enabled = 1;
+    if (!(p->item_time == 0 && p->item_animation > 0 && p->control_use_item))
+        return TR_TICK_OK;
+    num3 = (int32_t)sim->ck->world.state[tile_id(sim, x, y)].frame_x / 18;
+    while (num3 >= 4) {
+        num4++;
+        num3 -= 4;
+    }
+    num3 = x - num3;
+    for (num6 = (int32_t)sim->ck->world.state[tile_id(sim, x, y)].frame_y / 18; num6 >= 3;
+         num6 -= 3)
+        num5++;
+    num6 = y - num6;
+    rc = apply_item_time_mul(p, it, 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_world_shoot_from_cannon(sim, num3, num6, num5, num, it->damage, 8.0f,
+                                      sim->world.my_player);
+}
+
+static void xmas_field(int32_t obj, int32_t *shift, int32_t *width)
+{
+    /* WorldGen.checkXmasTreeDrop / setXmasTree WorldGen.cs 28520-28740: the
+     * top-left frameY packs star (bits 0-2), garland (3-5), bulb (6-9) and
+     * light (10-13). */
+    static const int32_t k_shift[4] = { 0, 3, 6, 10 };
+    static const int32_t k_width[4] = { 3, 3, 4, 4 };
+    *shift = k_shift[obj];
+    *width = k_width[obj];
+}
+
+static int place_xmas_tree_tops(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *it)
+{
+    /* PlaceThing_XMasTreeTops Player.cs 34351-34424. */
+    int32_t tx = sim->world.player_tile_target_x;
+    int32_t ty = sim->world.player_tile_target_y;
+    int32_t type = it->type;
+    int32_t obj;
+    int32_t base;
+    int32_t ox;
+    int32_t oy;
+    int32_t shift;
+    int32_t width;
+    int32_t cur;
+    int16_t fy;
+    int32_t slot = 0;
+    int rc;
+
+    if (type < 1874 || type > 1905 || !tile_in(sim, tx, ty) || !tile_active(sim, tx, ty)
+        || tile_type(sim, tx, ty) != 171 || !in_place_range(sim, p, it)
+        || p->item_time != 0 || p->item_animation <= 0 || !p->control_use_item)
+        return TR_TICK_OK;
+    if (type <= 1877) {
+        obj = 0; base = 1874;
+    } else if (type <= 1883) {
+        obj = 1; base = 1878;
+    } else if (type <= 1894) {
+        obj = 2; base = 1884;
+    } else {
+        obj = 3; base = 1895;
+    }
+    type -= base - 1;
+    ox = tx;
+    oy = ty;
+    if (sim->ck->world.state[tile_id(sim, tx, ty)].frame_x < 10) {
+        ox -= sim->ck->world.state[tile_id(sim, tx, ty)].frame_x;
+        oy -= sim->ck->world.state[tile_id(sim, tx, ty)].frame_y;
+    }
+    if (!tile_in(sim, ox, oy))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "xmas tree origin Player.cs 34358");
+    xmas_field(obj, &shift, &width);
+    fy = sim->ck->world.state[tile_id(sim, ox, oy)].frame_y;
+    cur = ((int32_t)fy >> shift) & ((1 << width) - 1);
+    if ((cur > 0 ? cur : -1) == type)
+        return TR_TICK_OK;
+    rc = apply_item_time_mul(p, it, 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* dropXmasTree WorldGen.cs 28590-28665. */
+    if (cur > 0) {
+        rc = tr_item_new_item(sim, tx * 16, ty * 16, 16, 16, base + cur - 1, 1, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* setXmasTree WorldGen.cs 28667-28740. */
+    fy = (int16_t)(((int32_t)fy & ~(((1 << width) - 1) << shift))
+                   | ((type & ((1 << width) - 1)) << shift));
+    sim->ck->world.state[tile_id(sim, ox, oy)].frame_y = fy;
+    tr_tick_mark_tile_dirty(sim->ck, ox, oy);
+    return TR_TICK_OK;
+}
+
+static int32_t ex_rand(tr_tick_sim_t *sim, int32_t n, uint32_t site)
+{
+    return tr_rng_next_max(&sim->main_rand, n, site);
+}
+
+static int32_t ex_range(tr_tick_sim_t *sim, int32_t lo, int32_t hi, uint32_t site)
+{
+    return tr_rng_next_range(&sim->main_rand, lo, hi, site);
+}
+
+static void ex_bonus(tr_tick_sim_t *sim, int32_t *num9)
+{
+    /* The shared 20/30/40/50/60 bonus tail. Player.cs 34851-34864. */
+    static const int32_t k_den[5] = { 20, 30, 40, 50, 60 };
+    int32_t k;
+    for (k = 0; k < 5; k++) {
+        if (ex_rand(sim, k_den[k], 34851u) == 0)
+            *num9 += ex_range(sim, 0, k + 2, 34852u);
+    }
+}
+
+static void ex_coins(tr_tick_sim_t *sim, int32_t plat, int32_t gold, int32_t silver,
+                     int32_t pc, int32_t gc, int32_t sc, int32_t cc, int32_t *num8,
+                     int32_t *num9)
+{
+    /* The coin ladders Player.cs 34714-34780 / 34881-34950. plat/gold/silver
+     * are the odds, pc..cc the per-roll denominators. */
+    int32_t k;
+    if (ex_rand(sim, plat, 34714u) == 0) {
+        *num8 = 74;
+        for (k = 0; k < (pc == 14 ? 3 : 5); k++) {
+            if (ex_rand(sim, pc, 34716u) == 0)
+                *num9 += ex_range(sim, 0, pc == 14 ? 2 : 3, 34717u);
+        }
+    } else if (ex_rand(sim, gold, 34726u) == 0) {
+        *num8 = 73;
+        for (k = 0; k < 5; k++) {
+            if (ex_rand(sim, gc, 34728u) == 0)
+                *num9 += ex_range(sim, 1, k == 4 ? 20 : 21, 34729u);
+        }
+    } else if (ex_rand(sim, silver, 34744u) == 0) {
+        *num8 = 72;
+        for (k = 0; k < 4; k++) {
+            if (ex_rand(sim, sc, 34746u) == 0)
+                *num9 += ex_range(sim, 5, k == 3 ? 25 : 26, 34747u);
+        }
+    } else {
+        *num8 = 71;
+        for (k = 0; k < 4; k++) {
+            if (ex_rand(sim, cc, 34759u) == 0)
+                *num9 += ex_range(sim, 10, k == 3 ? 25 : 26, 34760u);
+        }
+    }
+}
+
+static int extractinator_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t extract_type,
+                             int32_t block_type)
+{
+    /* Player.ExtractinatorUse Player.cs 34649-35056; DropItemFromExtractinator
+     * 35058-35068 (Main.SmartCursorIsUsed and gamepad are false). */
+    static const int32_t k_moss[5] = { 4349, 4350, 4351, 4352, 4353 };
+    static const int32_t k_rare_moss[5] = { 4354, 4389, 4377, 5127, 4378 };
+    static const int32_t k_gems[6] = { 181, 180, 177, 179, 178, 182 };
+    static const int32_t k_ore14[14] = { 12, 11, 14, 13, 699, 700, 701, 702, 364, 1104, 365,
+                                         1105, 366, 1106 };
+    int32_t num = 5000;
+    int32_t num2 = 25;
+    int32_t num3 = 50;
+    int32_t num4 = -1;
+    int32_t num5 = -1;
+    int32_t num6 = -1;
+    int32_t num7 = 1;
+    int32_t num8 = -1;
+    int32_t num9 = 1;
+    float mx;
+    float my;
+    int32_t slot = 0;
+
+    switch (extract_type) {
+    case 3347:
+        num /= 3;
+        num2 *= 2;
+        num3 = 20;
+        num4 = 10;
+        break;
+    case 2337:
+        num = num2 = num3 = num4 = -1;
+        num5 = 1;
+        num7 = -1;
+        break;
+    case 4354:
+        num = num2 = num3 = num4 = num5 = num7 = -1;
+        num6 = 1;
+        break;
+    default:
+        break;
+    }
+    if (num4 != -1 && ex_rand(sim, num4, 34694u) == 0) {
+        num8 = 3380;
+        if (ex_rand(sim, 5, 34696u) == 0)
+            num9 += ex_rand(sim, 2, 34697u);
+        if (ex_rand(sim, 10, 34699u) == 0)
+            num9 += ex_rand(sim, 3, 34700u);
+        if (ex_rand(sim, 15, 34702u) == 0)
+            num9 += ex_rand(sim, 4, 34703u);
+    } else if (num7 != -1 && ex_rand(sim, 2, 34705u) == 0) {
+        ex_coins(sim, 12000, 800, 60, 14, 6, 4, 3, &num8, &num9);
+    } else if (num != -1 && ex_rand(sim, num, 34769u) == 0) {
+        num8 = 1242;
+    } else if (num5 != -1) {
+        if (ex_rand(sim, 4, 34773u) != 1)
+            num8 = 2674;
+        else if (ex_rand(sim, 3, 34773u) != 1)
+            num8 = 2006;
+        else
+            num8 = ex_rand(sim, 3, 34773u) == 1 ? 2675 : 2002;
+    } else if (num6 != -1 && block_type == 642) {
+        if (ex_rand(sim, 10, 34776u) == 1)
+            num8 = k_rare_moss[ex_rand(sim, 5, 34777u)];
+        else
+            num8 = k_moss[ex_rand(sim, 5, 34796u)];
+    } else if (num6 != -1) {
+        num8 = k_moss[ex_rand(sim, 5, 34817u)];
+    } else if (num2 != -1 && ex_rand(sim, num2, 34834u) == 0) {
+        num8 = k_gems[ex_rand(sim, 6, 34835u)];
+        ex_bonus(sim, &num9);
+    } else if (num3 != -1 && ex_rand(sim, num3, 34871u) == 0) {
+        num8 = 999;
+        ex_bonus(sim, &num9);
+    } else if (ex_rand(sim, 3, 34888u) == 0) {
+        ex_coins(sim, 5000, 400, 30, 10, 5, 3, 2, &num8, &num9);
+    } else if (block_type == 642) {
+        num8 = k_ore14[ex_rand(sim, 14, 34953u)];
+        ex_bonus(sim, &num9);
+    } else {
+        num8 = k_ore14[ex_rand(sim, 8, 35014u)];
+        ex_bonus(sim, &num9);
+    }
+    /* ItemLoader.ExtractinatorUse: no mods. */
+    if (num8 <= 0)
+        return TR_TICK_OK;
+    mx = (float)sim->world.mouse_x;
+    my = (float)sim->world.mouse_y;
+    if (sim->world.my_player >= 0 && sim->world.my_player < TR_TICK_SIM_PLAYER_CAP
+        && sim->players[sim->world.my_player].grav_dir == -1.0f)
+        my = (float)sim->world.screen_height - my;
+    mx += sim->world.screen_position.x;
+    my += sim->world.screen_position.y;
+    (void)p;
+    return tr_item_new_item(sim, (int32_t)mx, (int32_t)my, 1, 1, num8, num9, -1, &slot);
+}
+
+static int place_item_in_extractinator(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       tr_tick_item_t *it)
+{
+    /* PlaceThing_ItemInExtractinator Player.cs 34312-34340. */
+    int32_t tx = sim->world.player_tile_target_x;
+    int32_t ty = sim->world.player_tile_target_y;
+    int32_t t;
+    int32_t mode;
+    int rc;
+
+    if (!tile_in(sim, tx, ty) || !tile_active(sim, tx, ty) || !in_place_range(sim, p, it)
+        || p->item_time != 0 || p->item_animation <= 0 || !p->control_use_item)
+        return TR_TICK_OK;
+    t = (int32_t)tile_type(sim, tx, ty);
+    if (t == 642)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Chlorophyte Extractinator ItemTrader Player.cs:34322");
+    mode = tr_item_sets_extractinator_mode(it->type);
+    if (mode < 0 || t != 219)
+        return TR_TICK_OK;
+    rc = apply_item_time_mul(p, it, 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return extractinator_use(sim, p, mode, t);
 }
 
 int tr_player_place_thing(tr_tick_sim_t *sim, tr_tick_player_t *p)
@@ -1930,6 +2340,15 @@ int tr_player_place_thing(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (rc != TR_TICK_OK)
         return rc;
     rc = place_paint_scrapper(sim, p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = place_cannon_ball(sim, p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = place_xmas_tree_tops(sim, p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = place_item_in_extractinator(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
     rc = place_lock_chest(sim, p, it);

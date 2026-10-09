@@ -15,26 +15,40 @@
 
 #include "npc_credit_ids.inc"
 
-/* NPC.GetBestiaryCreditId: ContentSamples.NpcBestiaryCreditIdsByNpcNetIds. */
-static const char *credit_id(int32_t net_id)
+/* NPC.GetBestiaryCreditId: ContentSamples.NpcBestiaryCreditIdsByNpcNetIds,
+ * as the index of the first netID carrying that id (equal ids, equal
+ * index). -1 off the table. */
+static int16_t credit_id(int32_t net_id)
 {
+    int32_t i;
+    const char *name;
     if (net_id < TR_NPC_CREDIT_LO || net_id >= TR_NPC_CREDIT_HI)
-        return NULL;
-    return k_npc_credit_id[net_id - TR_NPC_CREDIT_LO];
+        return -1;
+    name = k_npc_credit_id[net_id - TR_NPC_CREDIT_LO];
+    for (i = 0; i < TR_NPC_CREDIT_HI - TR_NPC_CREDIT_LO; i++) {
+        if (strcmp(k_npc_credit_id[i], name) == 0)
+            return (int16_t)i;
+    }
+    return -1;
 }
 
-static int find_id(const char *const *ids, int32_t n, const char *id)
+static const char *credit_name(int16_t id)
+{
+    return k_npc_credit_id[id];
+}
+
+static int find_id(const int16_t *ids, int32_t n, int16_t id)
 {
     int32_t i;
     for (i = 0; i < n; i++) {
-        if (strcmp(ids[i], id) == 0)
+        if (ids[i] == id)
             return i;
     }
     return -1;
 }
 
 /* HashSet<string>.Add, keeping insertion order. */
-static int set_add(const char **ids, int32_t *n, const char *id)
+static int set_add(int16_t *ids, int32_t *n, int16_t id)
 {
     if (find_id(ids, *n, id) >= 0)
         return TR_TICK_OK;
@@ -47,9 +61,9 @@ static int set_add(const char **ids, int32_t *n, const char *id)
 int tr_bestiary_register_kill(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
     /* NPCKillsTracker.RegisterKill: count + 1, clamped to 999999999. */
-    const char *id = credit_id(npc->net_id);
+    int16_t id = credit_id(npc->net_id);
     int32_t i;
-    if (!id)
+    if (id < 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "BestiaryCreditId netID %d",
                                 (int)npc->net_id);
     i = find_id(sim->bestiary.kill_id, sim->bestiary.kill_n, id);
@@ -68,8 +82,8 @@ int tr_bestiary_register_kill(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 int tr_bestiary_register_chat(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
     /* NPCWasChatWithTracker.RegisterChatStartWith. */
-    const char *id = credit_id(npc->net_id);
-    if (!id || set_add(sim->bestiary.chat_id, &sim->bestiary.chat_n, id) != TR_TICK_OK)
+    int16_t id = credit_id(npc->net_id);
+    if (id < 0 || set_add(sim->bestiary.chat_id, &sim->bestiary.chat_n, id) != TR_TICK_OK)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "bestiary chat netID %d",
                                 (int)npc->net_id);
     return TR_TICK_OK;
@@ -121,8 +135,8 @@ int tr_bestiary_scan_world_for_finds(tr_tick_sim_t *sim)
             const int32_t *r = sim->bestiary.hitbox[k];
             if (r[0] < hx + npc->width && hx < r[0] + r[2] && r[1] < hy + npc->height
                 && hy < r[1] + r[3]) {
-                const char *id = credit_id(npc->net_id);
-                if (sim->bestiary.seen_net_n >= 768 || !id)
+                int16_t id = credit_id(npc->net_id);
+                if (sim->bestiary.seen_net_n >= 768 || id < 0)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "bestiary sights");
                 sim->bestiary.seen_net_id[sim->bestiary.seen_net_n++] = npc->net_id;
                 if (set_add(sim->bestiary.sight_id, &sim->bestiary.sight_n, id) != TR_TICK_OK)
@@ -151,7 +165,7 @@ static int put(size_t *o, const char *fmt, ...)
 
 static int cmp_str(const void *a, const void *b)
 {
-    return strcmp(*(const char *const *)a, *(const char *const *)b);
+    return strcmp(k_npc_credit_id[*(const int16_t *)a], k_npc_credit_id[*(const int16_t *)b]);
 }
 
 /* LuminiteTickAux.Enc of BestiaryUnlocksTracker: fields sorted by
@@ -162,7 +176,7 @@ int tr_bestiary_aux_hash(const tr_tick_sim_t *sim, char hex[17])
 {
     size_t o = 0;
     int32_t i;
-    const char *keys[768];
+    int16_t keys[768];
     uint8_t d[TR_CK_DIGEST_LEN];
 #define PUT(...)                                                        \
     do {                                                                \
@@ -172,7 +186,7 @@ int tr_bestiary_aux_hash(const tr_tick_sim_t *sim, char hex[17])
 
     PUT("BestiaryUnlocksTracker{Chats=NPCWasChatWithTracker{_chattedWithPlayer=[");
     for (i = 0; i < sim->bestiary.chat_n; i++)
-        PUT("\"%s\",", sim->bestiary.chat_id[i]);
+        PUT("\"%s\",", credit_name(sim->bestiary.chat_id[i]));
     PUT("];_entryCreationLock=Object{};};Kills=NPCKillsTracker{_entryCreationLock=Object{};"
         "_killCountsByNpcId={");
     /* Sorted by the encoded key "\"name\"": ordinal on the names, then
@@ -182,7 +196,7 @@ int tr_bestiary_aux_hash(const tr_tick_sim_t *sim, char hex[17])
     qsort(keys, (size_t)sim->bestiary.kill_n, sizeof(keys[0]), cmp_str);
     for (i = 0; i < sim->bestiary.kill_n; i++) {
         int32_t k = find_id(sim->bestiary.kill_id, sim->bestiary.kill_n, keys[i]);
-        PUT("\"%s\":%d,", keys[i], (int)sim->bestiary.kill_count[k]);
+        PUT("\"%s\":%d,", credit_name(keys[i]), (int)sim->bestiary.kill_count[k]);
     }
     PUT("};};Sights=NPCWasNearPlayerTracker{_entryCreationLock=Object{};"
         "_playerHitboxesForBestiary=[");
@@ -192,7 +206,7 @@ int tr_bestiary_aux_hash(const tr_tick_sim_t *sim, char hex[17])
             (int)sim->bestiary.hitbox[i][1]);
     PUT("];_wasNearPlayer=[");
     for (i = 0; i < sim->bestiary.sight_n; i++)
-        PUT("\"%s\",", sim->bestiary.sight_id[i]);
+        PUT("\"%s\",", credit_name(sim->bestiary.sight_id[i]));
     PUT("];_wasSeenNearPlayerByNetId=[");
     for (i = 0; i < sim->bestiary.seen_net_n; i++)
         PUT("%d,", (int)sim->bestiary.seen_net_id[i]);

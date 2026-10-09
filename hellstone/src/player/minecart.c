@@ -438,10 +438,10 @@ static int mc_sparks(tr_tick_sim_t *sim, float dx, float dy, float rotation)
     rc = tr_npc_dust_new(sim, dx, dy, 1, 1, 213, (float)sx, (float)sy, 0, 0, 0, 0, 0, 1.0f, &ds);
     if (rc != TR_TICK_OK)
         return rc;
-    (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
     fade = tr_npc_dust_get_scale(sim, ds) + 1.0f
         + 0.01f * (float)tr_rng_next_range(&sim->main_rand, 0, 51, 141u);
-    (void)tr_npc_dust_set_f32(sim, ds, "fadeIn", fade);
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", fade));
     if (tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy) != TR_TICK_OK) {
         vx = 0.0f;
         vy = 0.0f;
@@ -453,13 +453,13 @@ static int mc_sparks(tr_tick_sim_t *sim, float dx, float dy, float rotation)
     }
     vx *= (float)tr_rng_next_range(&sim->main_rand, 25, 101, 144u) * 0.01f;
     vy -= (float)tr_rng_next_range(&sim->main_rand, 15, 31, 145u) * 0.1f;
-    (void)tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+    TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy));
     if (tr_npc_dust_get_vec2(sim, ds, "position", &px, &py) == TR_TICK_OK)
-        (void)tr_npc_dust_set_vec2(sim, ds, "position", px, py - 4.0f);
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", px, py - 4.0f));
     if (tr_rng_next_max(&sim->main_rand, 3, 147u) != 0)
-        (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 0);
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 0));
     else
-        (void)tr_npc_dust_scale_mul(sim, ds, 0.6f);
+        TR_TRY(tr_npc_dust_scale_mul(sim, ds, 0.6f));
     return TR_TICK_OK;
 }
 

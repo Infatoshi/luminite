@@ -183,6 +183,48 @@ static const tod_t k_tod_21 = {
     LP_ALLOWED, LP_NOT_ALLOWED, HOOK_CHEST, 0, 0
 };
 
+/* Tile types TileObjectData registers (TileObjectData.cs addTile calls,
+ * including the 435-439 loop at 1923-1940). */
+static const int16_t k_tod_types[] = {
+    4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 26, 27, 29, 33, 34, 35, 36, 42,
+    49, 50, 55, 77, 78, 79, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95,
+    96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 114, 125, 126, 128, 132, 133,
+    134, 135, 136, 138, 139, 141, 142, 143, 144, 171, 172, 173, 174, 186, 187, 207, 209,
+    210, 212, 215, 216, 217, 218, 219, 220, 227, 228, 231, 235, 237, 239, 240, 241, 242,
+    243, 244, 245, 246, 247, 254, 269, 270, 271, 275, 276, 277, 278, 279, 280, 281, 282,
+    283, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300,
+    301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 316, 317, 318, 319, 320, 324, 334,
+    335, 337, 338, 339, 349, 354, 355, 356, 358, 359, 360, 361, 362, 363, 364, 372, 376,
+    377, 378, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 405, 406, 410, 411, 412,
+    413, 414, 419, 420, 423, 424, 425, 427, 428, 429, 435, 436, 437, 438, 439, 440, 441,
+    442, 443, 444, 445, 452, 453, 454, 455, 456, 457, 462, 463, 464, 465, 466, 467, 468,
+    469, 470, 471, 475, 476, 480, 484, 485, 486, 487, 488, 489, 490, 491, 493, 494, 497,
+    499, 505, 506, 509, 510, 511, 520, 521, 522, 523, 524, 525, 526, 527, 531, 532, 533,
+    538, 542, 543, 544, 545, 547, 548, 550, 551, 552, 553, 554, 555, 556, 558, 559, 560,
+    564, 565, 567, 568, 569, 570, 572, 573, 579, 580, 581, 582, 590, 591, 592, 593, 594,
+    595, 597, 598, 599, 600, 601, 602, 603, 604, 605, 606, 607, 608, 609, 610, 611, 612,
+    613, 614, 615, 617, 619, 620, 621, 622, 623, 624, 629, 630, 631, 632, 639, 640, 642,
+    643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 656, 657, 658, 660, 663,
+    664, 665,
+};
+
+int tr_tile_object_has_data(int32_t type)
+{
+    size_t lo = 0;
+    size_t hi = sizeof(k_tod_types) / sizeof(k_tod_types[0]);
+
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (k_tod_types[mid] == type)
+            return 1;
+        if (k_tod_types[mid] < type)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return 0;
+}
+
 int tr_tile_object_supported(int32_t type)
 {
     return type == 378 || type == 423 || type == 470 || type == 395 || type == 10
@@ -1243,6 +1285,7 @@ int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
 {
     /* Player.UpdatePlacementPreview Player.cs 36204-36214. */
     int32_t tile_to_create;
+    int32_t preview_style;
     int32_t tx = sim->world.player_tile_target_x;
     int32_t ty = sim->world.player_tile_target_y;
     tile_object_t o;
@@ -1253,10 +1296,14 @@ int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     /* FigureOutWhatToPlace Player.cs 36216. */
     tile_to_create = it->create_tile;
+    preview_style = it->place_style;
     if (tile_to_create == 215 && it->place_style == 0 && p->unlocked_biome_torches
-        && p->builder_acc_status[11] == 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BiomeCampfirePlaceStyle Player.cs:36223");
+        && p->builder_acc_status[11] == 0) {
+        /* Player.cs 36222-36223. */
+        rc = tr_player_biome_campfire_place_style(sim, p, &tile_to_create, &preview_style);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (t_active(sim, tx, ty)) {
         int32_t tt = t_type(sim, tx, ty);
         if (tile_to_create == 23 && tt == 59)
@@ -1270,9 +1317,9 @@ int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * CustomPlace is false (TileObjectData.cs 4900). */
     if (!m_flag(sim->world.tile_frame_important, tile_to_create))
         return TR_TICK_OK;
-    /* Minecart track (314) is frame-important but registers no
-     * TileObjectData (TileObjectData.cs has no addTile(314)). */
-    if (tile_to_create == 314)
+    /* Frame-important tiles without TileObjectData (minecart track 314,
+     * traps 137, ...): CustomPlace is false. TileObjectData.cs 4900. */
+    if (!tr_tile_object_has_data(tile_to_create))
         return TR_TICK_OK;
     if (!tr_tile_object_supported(tile_to_create))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1281,7 +1328,7 @@ int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = preview_load(sim);
     if (rc != TR_TICK_OK)
         return rc;
-    rc = can_place(sim, tx, ty, tile_to_create, it->place_style, p->direction, 1, &o, &ok);
+    rc = can_place(sim, tx, ty, tile_to_create, preview_style, p->direction, 1, &o, &ok);
     if (rc != TR_TICK_OK)
         return rc;
     preview_store(sim);

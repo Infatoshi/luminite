@@ -53,7 +53,8 @@ int tr_tick_apply_action(tr_tick_sim_t *sim, const tr_tick_action_t *action)
     p->control_hook = action->grapple ? 1u : 0u;
     p->control_throw = action->throw_key ? 1u : 0u;
     p->control_inv = 0;
-    p->control_torch = 0;
+    /* LuminiteTickTape.ApplyAction 0097: controlTorch = the tape's torch key. */
+    p->control_torch = action->torch ? 1u : 0u;
     p->control_smart = 0;
     p->control_mount = action->mount ? 1u : 0u;
     p->control_quick_heal = action->quickheal ? 1u : 0u;

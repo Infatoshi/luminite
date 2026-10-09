@@ -361,7 +361,7 @@ static int can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
 }
 
 static int get_pickaxe_damage(tr_tick_sim_t *sim, int32_t x, int32_t y,
-                              int32_t pick_power, int32_t *out)
+                              int32_t pick_power, int32_t hit_id, int32_t *out)
 {
     uint16_t type;
     int32_t num = 0;
@@ -441,9 +441,26 @@ static int get_pickaxe_damage(tr_tick_sim_t *sim, int32_t x, int32_t y,
         num += 5;
     if (type == 165 || tr_tile_sets_main_tile_rope((int32_t)type) || type == 199)
         num = 100;
-    if (type == 128 || type == 269)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetPickaxeDamage mannequin Player.cs:44388");
+    if (type == 128 || type == 269) {
+        /* Mannequin wearing armour: no damage, blockMouse. Player.cs
+         * 44388-44398; x is local, only the hit buffer entry moves. */
+        int32_t fx = tile_frame_x(sim, x, y);
+        if (fx == 18 || fx == 54) {
+            x--;
+            if (!tile_in(sim, x, y))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "GetPickaxeDamage mannequin x-1 Player.cs:44390");
+            fx = tile_frame_x(sim, x, y);
+            if (hit_id >= 0 && hit_id <= TR_HIT_TILE_CAP) {
+                s_ht_data[hit_id].x = x;
+                s_ht_data[hit_id].y = y;
+            }
+        }
+        if (fx >= 100) {
+            num = 0;
+            sim->world.block_mouse = 1;
+        }
+    }
     if (type == 334)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED GetPickaxeDamage weapon rack Player.cs:44401");
@@ -485,7 +502,7 @@ static int pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
     type = tile_type(sim, x, y);
     if (type == 504)
         return TR_TICK_OK;
-    rc = get_pickaxe_damage(sim, x, y, pick_power, &dmg);
+    rc = get_pickaxe_damage(sim, x, y, pick_power, hit_id, &dmg);
     if (rc != TR_TICK_OK)
         return rc;
     rc = can_kill_tile(sim, x, y, &can);

@@ -506,7 +506,7 @@ int tr_npc_ai_style_065(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->collide_x) {
-        num = (!(npc->velocity.x < 0.0f)) ? (0.0f - fabsf(num)) : fabsf(num);
+        num = (!(npc->velocity.x < 0.0f)) ? tr_zero_minus_abs_f(num) : fabsf(num);
         npc->velocity.x *= -0.2f;
     }
 

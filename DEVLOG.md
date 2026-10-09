@@ -4461,6 +4461,64 @@ Whole cache unchanged (716 clean, 0 FAIL).
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-08: resuming long replays from port snapshots
+
+A failing long replay (wl-hm-30day stopped at tick 1,003,437, about 2.5 h in)
+restarted from tick 0 after every fix. tick_tape can now snapshot its own
+state and resume from it.
+
+Workflow:
+1. Record the run with periodic oracle checkpoints: add
+   `checkpoint_every = 100000` to its run.conf (the tape writes
+   `tape/tick-N`). Checkpoints do not perturb the oracle: v3-week-604800-ck
+   (0096) has the same 604,800 RNG records and the same final section digests
+   as v3-week-604800; only the identity section differs (binary hash).
+2. Replay once from tick 0 with snapshots:
+   `scripts/tape-replay.sh W RUN --set snapshot_dir=/home/infatoshi/dev/luminite/out/cs/tick/<name> --set snapshot_every=100000`.
+   Each `D/tick-N` holds the port's checkpoint, `sim.bin` (tr_tick_sim_t:
+   client-frame and ambient-wind RNG streams, lighting, talkNPC, bestiary,
+   damage classes and the rest the checkpoint does not carry) and
+   `snapshot.json`. Snapshots are only written while the replay passes, and
+   each is compared with the oracle's `tape/tick-N` section digests
+   (`oracle_checkpoint=equal`). Keep snapshots on the compressed image
+   (out/cs/tick), about 350 MB each.
+3. After a fix: `--set resume=D/tick-N` replays N+1 on with every check (RNG
+   records, digests, aux hashes; with STATELOG, a state log whose first
+   capture is the state at N, which `scripts/statelog.py diff` aligns).
+   A changed struct layout refuses the snapshot; another tick_tape binary or
+   an unchecked snapshot prints a WARNING (the prefix was not replayed with
+   this code). Lanes resume for fast fix cycles; the integrator gate and
+   final checks still replay from tick 0.
+
+v3-week-604800-ck on 6836738e: full replay with 6 snapshots 314 s, all six
+`equal` to the oracle checkpoints; resume at 300,000 PASS in 183 s, no
+warnings. On v3-week-604800 (no oracle checkpoints): plain 268 s, resume at
+300,000 PASS 142 s.
+
+wl-hm-30day is being re-recorded as runs/wl-hm-30day-ck (checkpoint_every
+100000, about 7 h).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: wl-hm-30day passes all 2,592,000 ticks
+
+The 30-day hardmode idle run (`runs/wl-hm-30day`: hardmode, all mechanical
+bosses down, player sealed in stone) replays clean on lane/world 00f47ead
+(statelog f14e8f9), from tick 0, in 808 s. Fixed along the way:
+
+- tick 656,271, fail-closed: fairy critter (583) HitEffect dust (NPC.cs 66998).
+- tick 764,586, fail-closed: Convert's KillTile was not ported outside
+  worldgen; now a full KillTile with drops (WorldGen.cs 46207).
+- tick 1,003,437, fail-closed: SpawnThingsFromPot hardmode bullets (WorldGen.cs 41444).
+- tick 1,757,018, silent mismatch (rand_draws 363 vs 361): an antlion larva
+  (485) placed on a small coin pile (185) breaks it; the port drew the coin
+  stack sizes but never made the items. Small-pile drops are now Item.NewItem
+  outside worldgen (WorldGen.cs 32287-32323).
+
+The fourth was found only because the replay checks every tick's RNG count.
+Port snapshots every 100,000 ticks are in out/cs/tick/wl-hm30-snap (not
+cross-checked; to be redone from wl-hm-30day-ck).
+
 ## 2026-10-09: statelog 88aa84c merged into lane/arena; real-tick evals of the comparison policies
 
 The slim follows 88aa84c with wiring only (damage StatModifiers, star

@@ -99,6 +99,12 @@ typedef struct {
     int has_heart_lantern;
     int has_star_in_bottle;
     int has_clock;
+    /* VisualScanArea auto-properties (SceneMetrics.cs 222-262). */
+    int32_t active_fountain_color; /* -1 none */
+    int32_t active_monolith_type;  /* -1 none */
+    int blood_moon_monolith;
+    int echo_monolith;
+    int32_t shimmer_monolith_state;
 } tr_scene_env_t;
 int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out);
 /* Player.UpdateGraveyard(now: true), Player.cs 13917-13926. */
@@ -137,6 +143,8 @@ float tr_mount_dash_speed(const tr_tick_player_t *p);
 float tr_mount_acceleration(const tr_tick_player_t *p);
 int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
 /* Multi-tile object placement (TileObject). src/player/tile_object.c. */
+/* TileObjectData registers this tile type (TileObjectData.cs addTile). */
+int tr_tile_object_has_data(int32_t type);
 int tr_tile_object_supported(int32_t type);
 /* ExtraJumpLoader.JumpVisuals. extra_jumps.c. */
 void tr_player_defense_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
@@ -164,6 +172,9 @@ float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_playe
                                    int32_t dc, float value);
 float tr_player_total_crit_chance(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                   int32_t dc);
+/* Player.BiomeCampfirePlaceStyle Player.cs 33282. */
+int tr_player_biome_campfire_place_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                         int32_t *type, int32_t *style);
 /* WorldGen.SolidTile2 WorldGen.cs 52131 (OOB is false). */
 int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* Player.UpdateMaxTurrets Player.cs 43430-43451. */
@@ -222,6 +233,17 @@ int tr_mount_try_apply_jump_height(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    int *applied);
 int tr_tick_player_update_minion_target(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_projectile_caches(tr_tick_sim_t *sim, int32_t slot);
+/* Propagate a TR_TICK_* failure from a helper (functions returning int). */
+#define TR_TRY(expr) \
+    do { \
+        int tr_try_rc_ = (expr); \
+        if (tr_try_rc_ != TR_TICK_OK) \
+            return tr_try_rc_; \
+    } while (0)
+
+/* Returns TR_PLAYER_BUFF_HANDLED (-1) when the buff arm ran, TR_TICK_OK when
+ * the buff is not a minion/pet buff, else a TR_TICK_ERR_* code. */
+#define TR_PLAYER_BUFF_HANDLED (-1)
 int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j);
 void tr_player_del_buff(tr_tick_player_t *p, int32_t b);
 /* Player.PlaceThing. Player.cs 32716. Owned by item_place.c. */
