@@ -494,7 +494,9 @@ static int combat_supported_proj(int32_t type)
         /* Sentry shots: 309 (StatusNPC 9460, penalty 11084), 379 (9620). */
         || type == 309 || type == 379 || type == 967
         /* Starfury 9: no Damage arm. Flamethrower 85: 9720, 11036. */
-        || type == 9 || type == 85)
+        || type == 9 || type == 85
+        /* 476: StatusNPC 9608, facing 10895. */
+        || type == 476)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6336,6 +6338,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
+    if (proj->type == 476) /* Projectile.cs 9608-9609. */
+        return npc_add_buff(sim, npc, 151, 30);
     if (proj->type == 85) /* Flamethrower. Projectile.cs 9720-9723. */
         return npc_add_buff(sim, npc, proj->ai[0] == 1.0f ? 324 : 323, 1200);
     if (proj->type == 309) /* Frost Hydra bolt. Projectile.cs 9460-9461. */
@@ -6369,7 +6373,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6636,6 +6640,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->direction = -1;
             else
                 proj->direction = 1;
+        }
+        if ((proj->type == 476 || proj->type == 950) && !proj->npc_proj) {
+            /* Projectile.cs 10895-10901. */
+            float ox = pl->position.x + (float)(pl->width / 2);
+
+            proj->direction = npc->position.x + (float)(npc->width / 2) < ox ? -1 : 1;
         }
         if (proj->ai_style == 39) {
             /* Chomper latches onto this NPC. Projectile.cs 10926-10936. */
