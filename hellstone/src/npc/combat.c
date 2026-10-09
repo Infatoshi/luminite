@@ -6616,24 +6616,24 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             int32_t ni = (int32_t)(npc - sim->npcs);
             float ncx = npc->position.x + (float)(npc->width / 2);
             float ncy = npc->position.y + (float)(npc->height / 2);
-            int32_t num = tr_rng_next_range(&sim->main_rand, 100, 300, 35111u);
-            int32_t num2 = tr_rng_next_range(&sim->main_rand, 100, 300, 35112u);
-            float num3, num4, num5;
+            int32_t hb_x = tr_rng_next_range(&sim->main_rand, 100, 300, 35111u);
+            int32_t hb_y = tr_rng_next_range(&sim->main_rand, 100, 300, 35112u);
+            float hb_vx, hb_vy, hb_len;
             int32_t ps = 1000;
 
-            num = tr_rng_next_max(&sim->main_rand, 2, 35113u) != 0 ? num + (1920 / 2 - num)
-                                                                    : num - (1920 / 2 + num);
-            num2 = tr_rng_next_max(&sim->main_rand, 2, 35114u) != 0 ? num2 + (1200 / 2 - num2)
-                                                                     : num2 - (1200 / 2 + num2);
-            num += (int32_t)pl->position.x;
-            num2 += (int32_t)pl->position.y;
-            num3 = ncx - (float)num;
-            num4 = ncy - (float)num2;
-            num5 = (float)sqrt((double)(num3 * num3 + num4 * num4));
-            num5 = 8.0f / num5;
-            num3 *= num5;
-            num4 *= num5;
-            rc = tr_projectile_new(sim, (float)num, (float)num2, num3, num4, 321,
+            hb_x = tr_rng_next_max(&sim->main_rand, 2, 35113u) != 0 ? hb_x + (1920 / 2 - hb_x)
+                                                                    : hb_x - (1920 / 2 + hb_x);
+            hb_y = tr_rng_next_max(&sim->main_rand, 2, 35114u) != 0 ? hb_y + (1200 / 2 - hb_y)
+                                                                     : hb_y - (1200 / 2 + hb_y);
+            hb_x += (int32_t)pl->position.x;
+            hb_y += (int32_t)pl->position.y;
+            hb_vx = ncx - (float)hb_x;
+            hb_vy = ncy - (float)hb_y;
+            hb_len = (float)sqrt((double)(hb_vx * hb_vx + hb_vy * hb_vy));
+            hb_len = 8.0f / hb_len;
+            hb_vx *= hb_len;
+            hb_vy *= hb_len;
+            rc = tr_projectile_new(sim, (float)hb_x, (float)hb_y, hb_vx, hb_vy, 321,
                                    (int32_t)((float)proj->damage * 1.0f), proj->knock_back,
                                    proj->owner, (float)ni, 0.0f, 0.0f, &ps);
             if (rc != TR_TICK_OK)
