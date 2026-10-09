@@ -29,7 +29,7 @@ int main(void)
     check(tr_projectile_style67_supported_type(653), "companion cube open");
     check(!tr_projectile_style67_supported_type(758), "vampire frog closed");
     check(!tr_projectile_style67_supported_type(833), "storm tiger closed");
-    check(!tr_projectile_style67_supported_type(951), "flinx closed");
+    check(tr_projectile_style67_supported_type(951), "flinx open");
     check(tr_projectile_style67_supported_type(1018), "dirtiest block open");
     check(!tr_projectile_style67_supported_type(-1), "type -1 closed");
 
