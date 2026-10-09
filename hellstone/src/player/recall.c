@@ -775,6 +775,59 @@ static int te_conch_dust(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t rw,
     return tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.2f);
 }
 
+void tr_portal_color(int32_t color_index, uint8_t c[4])
+{
+    /* PortalHelper.GetPortalColor(colorIndex) PortalHelper.cs 323-338,
+     * netMode 0: portal colorIndex % 2 picks the hue; A 66. */
+    if (color_index % 2 != 0)
+        tr_projectile_hsl_to_rgb(0.52f, 1.0f, 0.6f, &c[0], &c[1], &c[2]);
+    else
+        tr_projectile_hsl_to_rgb(0.12f, 1.0f, 0.5f, &c[0], &c[1], &c[2]);
+    c[3] = 66;
+}
+
+static uint8_t te_color_byte(float v)
+{
+    /* FNA Color(float r, float g, float b, float a): (byte)Clamp(v * 255,
+     * 0, 255), truncated. FNA Color.cs 1654-1662. */
+    float f = v * 255.0f;
+
+    if (f < 0.0f)
+        f = 0.0f;
+    if (f > 255.0f)
+        f = 255.0f;
+    return (uint8_t)f;
+}
+
+int tr_pylon_world_dust(tr_tick_sim_t *sim, int32_t tile_style, int32_t rx, int32_t ry,
+                        int32_t rw, int32_t rh)
+{
+    /* TeleportPylonsSystem.SpawnInWorldDust TeleportPylonsSystem.cs 360-416. */
+    static const float k_rgb[9][3] = {
+        {0.05f, 0.8f, 0.3f}, {0.7f, 0.8f, 0.05f}, {0.5f, 0.3f, 0.7f},
+        {0.4f, 0.4f, 0.6f}, {0.2f, 0.2f, 0.95f}, {0.85f, 0.45f, 0.1f},
+        {1.0f, 1.0f, 1.2f}, {0.4f, 0.7f, 1.2f}, {0.7f, 0.7f, 0.7f},
+    };
+    uint8_t b = (uint8_t)tile_style;
+    float r = 1.0f, g = 1.0f, bl = 1.0f;
+    int32_t ds = 6000;
+    float vx, vy;
+
+    if (b < 9) {
+        r = k_rgb[b][0];
+        g = k_rgb[b][1];
+        bl = k_rgb[b][2];
+    }
+    TR_TRY(tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, 43, 0.0f, 0.0f, 254,
+                           te_color_byte(r), te_color_byte(g), te_color_byte(bl), 255, 0.5f,
+                           &ds));
+    TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy));
+    vx *= 0.1f;
+    vy *= 0.1f;
+    vy -= 0.2f;
+    return tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+}
+
 int tr_main_teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t rw,
                             int32_t rh, int32_t style, int32_t extra_info, float mult,
                             float other_x, float other_y)
@@ -784,7 +837,6 @@ int tr_main_teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t 
     int32_t n;
     int32_t i;
 
-    (void)extra_info;
     switch (style) {
     case 0:
     case 1:
@@ -949,13 +1001,30 @@ int tr_main_teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t 
             TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
         }
         return TR_TICK_OK;
-    case 4:
+    case 4: {
+        /* Main.cs 11904-11918: dust 263 in the portal's color, A 255. */
+        uint8_t c[4];
+        tr_portal_color(extra_info, c);
+        n = tr_f32_to_i32((float)(rw * rh / 5) * mult);
+        for (i = 0; i < n; i++) {
+            int32_t ds = 6000;
+            TR_TRY(tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, 263, 0.0f, 0.0f, 0, 0,
+                                   0, 0, 0, 1.0f, &ds));
+            TR_TRY(tr_npc_dust_set_color(sim, ds, "color", c[0], c[1], c[2], c[3]));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 1.2f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.4f));
+            TR_TRY(tr_npc_dust_set_color(sim, ds, "color", c[0], c[1], c[2], 255));
+        }
+        return TR_TICK_OK;
+    }
     case 9:
-        /* Portal colors (PortalHelper) and pylon dust
-         * (TeleportPylonsSystem.SpawnInWorldDust) are not ported. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TeleportEffect style %d Main.cs:11830",
-                                (int)style);
+        /* Main.cs 11954-11962: Inflate(15, 15), pylon dust. */
+        n = tr_f32_to_i32(100.0f * mult);
+        for (i = 0; i < n; i++)
+            TR_TRY(tr_pylon_world_dust(sim, extra_info, rx - 15, ry - 15, rw + 30, rh + 30));
+        return TR_TICK_OK;
     default:
         /* Styles 6, 8, 12 and others: no case, nothing happens. */
         return TR_TICK_OK;
@@ -965,20 +1034,24 @@ int tr_main_teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t 
 int tr_npc_teleport(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, int32_t style,
                     int32_t extra_info)
 {
-    /* NPC.Teleport NPC.cs 65450-65470. Style 4 (portal colors) fails
-     * closed in TeleportEffect; the server's SendData is not simulated. */
+    /* NPC.Teleport NPC.cs 65450-65470; the server's SendData is not
+     * simulated. */
     float mult = npc->teleport_time > 0.0f ? 0.3f : 1.0f;
     tr_tick_vec2_t other = npc->position;
+    int32_t extra2 = style == 4 ? npc->last_portal_color_index : 0;
 
-    (void)extra_info;
     TR_TRY(tr_main_teleport_effect(sim, tr_f32_to_i32(npc->position.x),
                                    tr_f32_to_i32(npc->position.y), npc->width, npc->height,
-                                   style, 0, mult, x, y));
+                                   style, extra2, mult, x, y));
     npc->position.x = x;
     npc->position.y = y;
+    if (style == 4) {
+        npc->last_portal_color_index = extra_info;
+        extra2 = npc->last_portal_color_index;
+    }
     TR_TRY(tr_main_teleport_effect(sim, tr_f32_to_i32(npc->position.x),
                                    tr_f32_to_i32(npc->position.y), npc->width, npc->height,
-                                   style, 0, mult, other.x, other.y));
+                                   style, extra2, mult, other.x, other.y));
     npc->teleport_time = 1.0f;
     npc->teleport_style = style;
     return TR_TICK_OK;
@@ -986,7 +1059,14 @@ int tr_npc_teleport(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, in
 
 int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y, int32_t style)
 {
-    /* Player.Teleport Player.cs 30902-30989. */
+    return tr_player_teleport_ex(sim, p, x, y, style, 0);
+}
+
+int tr_player_teleport_ex(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y,
+                          int32_t style, int32_t extra_info)
+{
+    /* Player.Teleport Player.cs 30902-30995. */
+    int32_t extra2 = 0;
     float num;
     float num2;
     float dx;
@@ -995,9 +1075,6 @@ int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y
     int32_t i;
     int rc;
 
-    if (style == 4 || style == 9)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Teleport style %d portal/pylon", (int)style);
     p->funkytown_achievement_check_cooldown = 100;
     p->environment_buff_immunity_timer = 4;
     if (style != 10) {
@@ -1022,6 +1099,13 @@ int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y
             }
         }
     }
+    /* Player.cs 30917-30923. */
+    if (style == 4)
+        extra2 = p->last_portal_color_index;
+    if (style == 9) {
+        p->last_teleport_pylon_style_used = extra_info;
+        extra2 = p->last_teleport_pylon_style_used;
+    }
     num = 1.0f - p->teleport_time * 0.99f;
     if (num < 0.01f)
         num = 0.01f;
@@ -1029,8 +1113,8 @@ int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y
         num = 1.0f;
     other = p->position;
     rc = tr_main_teleport_effect(sim, tr_f32_to_i32(p->position.x),
-                                 tr_f32_to_i32(p->position.y), p->width, p->height, style, 0,
-                                 num, x, y);
+                                 tr_f32_to_i32(p->position.y), p->width, p->height, style,
+                                 extra2, num, x, y);
     if (rc != TR_TICK_OK)
         return rc;
     dx = p->position.x - x;
@@ -1080,6 +1164,13 @@ int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y
             sim->world.render_now = 1;
         }
     }
+    /* Player.cs 30970-30975. */
+    if (style == 4) {
+        p->last_portal_color_index = extra_info;
+        extra2 = p->last_portal_color_index;
+        p->portal_physics_flag = 1;
+        p->gravity = 0.0f;
+    }
     rc = tr_player_update_player_position(sim, p->who_am_i);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1089,8 +1180,8 @@ int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y
     p->old_position.x = p->position.x;
     p->old_position.y = p->position.y - 1.0f;
     rc = tr_main_teleport_effect(sim, tr_f32_to_i32(p->position.x),
-                                 tr_f32_to_i32(p->position.y), p->width, p->height, style, 0,
-                                 num, other.x, other.y);
+                                 tr_f32_to_i32(p->position.y), p->width, p->height, style,
+                                 extra2, num, other.x, other.y);
     if (rc != TR_TICK_OK)
         return rc;
     p->teleport_time = 1.0f;

@@ -592,6 +592,9 @@ static int is_supported_frame_center(int32_t type)
          * already. Pass 49 PlaceTile torch SquareTileFrames the hut shell
          * (WorldGen.cs 9628 / 43254). */
         || type == 45 || type == 119 || type == 120 || type == 175
+        /* BlocksWaterDrawingBehindSelf blocks (glass 54, 328, 459, 541): no
+         * TileFrame arm of their own, the generic merge path. */
+        || type == 54 || type == 328 || type == 459 || type == 541
         || type == 321 || type == 357 || type == 369
         || type == 561 || type == 574 || type == 575 || type == 576
         || type == 577 || type == 578
@@ -9817,6 +9820,109 @@ static int self_frame_8way(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int res
     return TR_WG_OK;
 }
 
+/* TEDisplayDoll / TEHatRack / TEWeaponsRack / TETeleportationPylon
+ * .Framing_CheckTile (TEDisplayDoll.cs 166-209, TEHatRack.cs 150-187,
+ * TEWeaponsRack.cs 109-153, TETeleportationPylon.cs 75-114): the intact
+ * check. Breaking one (TE Kill, the item drop, KillTile of the rest) is
+ * not ported and fails closed. */
+static int check_te_object(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t wd = type == 470 ? 2 : 3;
+    int32_t ht = type == 470 ? 3 : (type == 471 ? 3 : 4);
+    int32_t x0;
+    int32_t y0;
+    int32_t a;
+    int32_t b;
+    int broken = 0;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_ERR_UNIMPLEMENTED;
+    id = tr_tile_id(w, i, j);
+    x0 = i - w->state[id].frame_x / 18 % wd;
+    y0 = j - w->state[id].frame_y / 18 % ht;
+    for (a = x0; a < x0 + wd; a++) {
+        for (b = y0; b < y0 + ht; b++) {
+            size_t q;
+            if (!in_array(w, a, b))
+                return TR_WG_CS_EXCEPTION;
+            q = tr_tile_id(w, a, b);
+            if (!active_at(w, q) || w->tile_type[q] != type
+                || (type == 471 && w->wall_type[q] == 0))
+                broken = 1;
+        }
+    }
+    if (type != 471)
+        for (a = x0; a < x0 + wd; a++)
+            if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, a, y0 + ht))
+                broken = 1;
+    if (!broken)
+        return TR_WG_OK;
+    {
+        int32_t item;
+        int32_t call_fx = w->state[tr_tile_id(w, i, j)].frame_x;
+        int rc;
+
+        if (type == 471) {
+            /* TEWeaponsRack.Framing_CheckTile 133-152: a held item is
+             * dropped first (not ported), then KillTile, the rack item, Kill. */
+            int held = tr_worldgen_te_kill(sim, x0, y0, 2 | 0x100);
+            if (held < 0)
+                return held;
+            if (held > 0) {
+                fprintf(stderr, "UNIMP TEWeaponsRack.DropItem x=%d y=%d\n", (int)x0, (int)y0);
+                fflush(stderr);
+                return TR_WG_ERR_UNIMPLEMENTED;
+            }
+            sim->destroy_object = true;
+            for (a = x0; a < x0 + wd; a++)
+                for (b = y0; b < y0 + ht; b++)
+                    if (in_array(w, a, b) && active_at(w, tr_tile_id(w, a, b))
+                        && w->tile_type[tr_tile_id(w, a, b)] == 471) {
+                        rc = tr_worldgen_kill_tile(sim, a, b);
+                        if (rc < 0)
+                            return restore_destroy_object(sim, rc);
+                    }
+            rc = tr_worldgen_new_item_stack(sim, x0 * 16, y0 * 16, 48, 48, 2699, 1);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+            rc = tr_worldgen_te_kill(sim, x0, y0, 2);
+            return restore_destroy_object(sim, rc);
+        }
+        /* TEDisplayDoll 191-208 / TEHatRack 175-186 / TETeleportationPylon
+         * 101-113: Kill, the item, then KillTile of the rest. */
+        rc = tr_worldgen_te_kill(sim, x0, y0, type == 470 ? 0 : (type == 475 ? 1 : 4));
+        if (rc < 0)
+            return rc;
+        if (type == 470)
+            item = call_fx / 72 != 1 ? 498 : 1989;
+        else if (type == 475)
+            item = 3977;
+        else {
+            static const int16_t k_pylon_item[9] = { 4876, 4875, 4916, 4917, 4918, 4919,
+                                                      4920, 4921, 4951 };
+            int32_t st = call_fx / 54;
+            item = (st >= 0 && st < 9) ? k_pylon_item[st] : 4876;
+        }
+        rc = tr_worldgen_new_item_stack(sim, x0 * 16, y0 * 16, wd * 16, ht * 16, item, 1);
+        if (rc < 0)
+            return rc;
+        sim->destroy_object = true;
+        for (a = x0; a < x0 + wd; a++)
+            for (b = y0; b < y0 + ht; b++)
+                if (in_array(w, a, b) && active_at(w, tr_tile_id(w, a, b))
+                    && w->tile_type[tr_tile_id(w, a, b)] == type) {
+                    rc = tr_worldgen_kill_tile(sim, a, b);
+                    if (rc < 0)
+                        return restore_destroy_object(sim, rc);
+                }
+        return restore_destroy_object(sim, TR_WG_OK);
+    }
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -10082,6 +10188,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 186:
         case 187:
         case 488:
+        /* Rubblemaker fakes 647 / 648 / 651 share the 488 arm (WorldGen.cs
+         * 60853-60856 break to Check3x2). */
+        case 647:
+        case 648:
+        case 651:
             return tr_worldgen_check_3x2(sim, i, j, num);
         case 185:
             return check_pile(sim, i, j);
@@ -10342,6 +10453,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_sign(sim, i, j, num);
         case 334:
             return check_weapons_rack(sim, i, j);
+        case 470:
+        case 471:
+        case 475:
+        case 597:
+            return check_te_object(sim, i, j, num);
         case 529:
             return check_sea_oat_frame(sim, i, j);
         case 324:

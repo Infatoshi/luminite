@@ -7,6 +7,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -2831,8 +2832,29 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
                     return rc;
             }
         } else if (npc->teleport_style == 4) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateNPC_TeleportVisuals style NPC.cs 75167");
+            /* NPC.cs 75166-75176. */
+            npc->teleport_time -= 0.02f;
+            if ((float)tr_rng_next_max(&sim->main_rand, 100, 75168u)
+                <= 100.0f * npc->teleport_time) {
+                int32_t ds = 6000;
+                uint8_t c[4];
+
+                tr_portal_color(npc->last_portal_color_index, c);
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 263, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_color(sim, ds, "color", c[0], c[1], c[2], c[3]);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.4f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         } else if (npc->teleport_style == 12) {
             /* NPC.cs 75177-75187: dust 263 on position, the visual-effects
              * clock's hue, alpha 0. */

@@ -1293,6 +1293,136 @@ static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+/* FlexibleTileWand rubble placers (FlexibleTileWand.cs 93-180): per
+ * wand, buckets keyed by the material item, options appended in
+ * AddVariations order (a repeated item extends its bucket). Rows are
+ * { material, tile, style }. */
+static const int16_t k_rubble_large[][3] = {
+    {154,647,0},{154,647,1},{154,647,2},{154,647,3},{154,647,4},{154,647,5},{154,647,6},
+    {3,647,7},{3,647,8},{3,647,9},{3,647,10},{3,647,11},{3,647,12},{3,647,13},{3,647,14},{3,647,15},
+    {71,647,16},{71,647,17},{72,647,18},{72,647,19},{73,647,20},{73,647,21},
+    {9,647,22},{9,647,23},{9,647,24},{9,647,25},
+    {593,647,26},{593,647,27},{593,647,28},{593,647,29},{593,647,30},{593,647,31},
+    {183,647,32},{183,647,33},{183,647,34},
+    {195,648,0},{195,648,1},{195,648,2},{195,648,3},{195,648,4},{195,648,5},
+    {174,648,6},{174,648,7},{174,648,8},
+    {150,648,9},{150,648,10},{150,648,11},{150,648,12},{150,648,13},
+    {3,648,14},{3,648,15},{3,648,16},{989,648,17},{1101,648,18},{1101,648,19},{1101,648,20},
+    {9,648,21},{9,648,22},{9,648,23},{9,648,24},{9,648,25},{9,648,26},{9,648,27},{9,648,28},
+    {3271,648,29},{3271,648,30},{3271,648,31},{3271,648,32},{3271,648,33},{3271,648,34},
+    {3086,648,35},{3086,648,36},{3086,648,37},{3086,648,38},{3086,648,39},{3086,648,40},
+    {3081,648,41},{3081,648,42},{3081,648,43},{3081,648,44},{3081,648,45},{3081,648,46},
+    {62,648,47},{62,648,48},{62,648,49},{62,648,50},{62,648,51},
+    {154,648,52},{154,648,53},{154,648,54},
+    {195,651,0},{195,651,1},{195,651,2},{62,651,3},{62,651,4},{62,651,5},
+    {331,651,6},{331,651,7},{331,651,8},
+};
+static const int16_t k_rubble_medium[][3] = {
+    {195,652,0},{195,652,1},{195,652,2},{62,652,3},{62,652,4},{62,652,5},
+    {331,652,6},{331,652,7},{331,652,8},{331,652,9},{331,652,10},{331,652,11},
+    {3,649,0},{3,649,1},{3,649,2},{3,649,3},{3,649,4},{3,649,5},
+    {154,649,6},{154,649,7},{154,649,8},{154,649,9},{154,649,10},
+    {154,649,11},{154,649,12},{154,649,13},{154,649,14},{154,649,15},
+    {71,649,16},{72,649,17},{73,649,18},{181,649,19},{180,649,20},{177,649,21},
+    {179,649,22},{178,649,23},{182,649,24},
+    {593,649,25},{593,649,26},{593,649,27},{593,649,28},{593,649,29},{593,649,30},
+    {9,649,31},{9,649,32},{9,649,33},{150,649,34},{150,649,35},{150,649,36},{150,649,37},
+    {3,649,38},{3,649,39},{3,649,40},
+    {3271,649,41},{3271,649,42},{3271,649,43},{3271,649,44},{3271,649,45},{3271,649,46},
+    {3086,649,47},{3086,649,48},{3086,649,49},{3086,649,50},{3086,649,51},{3086,649,52},
+    {3081,649,53},{3081,649,54},{3081,649,55},{3081,649,56},{3081,649,57},{3081,649,58},
+    {62,649,59},{62,649,60},{62,649,61},{169,649,62},{169,649,63},{169,649,64},
+};
+static const int16_t k_rubble_small[][3] = {
+    {3,650,0},{3,650,1},{3,650,2},{3,650,3},{3,650,4},{3,650,5},
+    {2,650,6},{2,650,7},{2,650,8},{2,650,9},{2,650,10},{2,650,11},
+    {154,650,12},{154,650,13},{154,650,14},{154,650,15},{154,650,16},{154,650,17},{154,650,18},{154,650,19},
+    {154,650,20},{154,650,21},{154,650,22},{154,650,23},{154,650,24},{154,650,25},{154,650,26},{154,650,27},
+    {9,650,28},{9,650,29},{9,650,30},{9,650,31},{9,650,32},{9,650,33},{9,650,34},{9,650,35},
+    {593,650,36},{593,650,37},{593,650,38},{593,650,39},{593,650,40},{593,650,41},
+    {664,650,42},{664,650,43},{664,650,44},{664,650,45},{664,650,46},{664,650,47},
+    {150,650,48},{150,650,49},{150,650,50},{150,650,51},{150,650,52},{150,650,53},
+    {3271,650,54},{3271,650,55},{3271,650,56},{3271,650,57},{3271,650,58},{3271,650,59},
+    {3086,650,60},{3086,650,61},{3086,650,62},{3086,650,63},{3086,650,64},{3086,650,65},
+    {3081,650,66},{3081,650,67},{3081,650,68},{3081,650,69},{3081,650,70},{3081,650,71},
+    {62,650,72},{169,650,73},{169,650,74},{169,650,75},{169,650,76},
+};
+
+static int rubble_wand_option(const tr_tick_player_t *p, int32_t wand_item, int32_t cycle,
+                              int32_t *tile, int32_t *style, int32_t *slot)
+{
+    /* Item.GetFlexibleTileWand Item.cs 49538-49549 and
+     * FlexibleTileWand.TryGetPlacementOption (FlexibleTileWand.cs 72-90):
+     * the first non-air inventory item (0-49, 54-57) with a bucket, then
+     * GetOptionWithCycling. _random.SetSeed is never read. */
+    const int16_t (*tab)[3];
+    size_t n;
+    int32_t i;
+
+    switch (wand_item) {
+    case 5324: tab = k_rubble_small; n = sizeof(k_rubble_small) / sizeof(k_rubble_small[0]); break;
+    case 5329: tab = k_rubble_medium; n = sizeof(k_rubble_medium) / sizeof(k_rubble_medium[0]); break;
+    case 5330: tab = k_rubble_large; n = sizeof(k_rubble_large) / sizeof(k_rubble_large[0]); break;
+    default: return 0;
+    }
+    for (i = 0; i < 58; i++) {
+        const tr_tick_item_t *it;
+        int32_t count = 0;
+        int32_t idx;
+        int32_t k;
+        size_t q;
+        if (i >= 50 && i < 54)
+            continue;
+        it = &p->inventory[i];
+        if (it->type <= 0 || it->stack <= 0)
+            continue;
+        for (q = 0; q < n; q++)
+            if (tab[q][0] == it->type)
+                count++;
+        if (count == 0)
+            continue;
+        idx = (cycle % count + count) % count;
+        for (q = 0, k = 0; q < n; q++) {
+            if (tab[q][0] != it->type)
+                continue;
+            if (k++ == idx) {
+                *tile = tab[q][1];
+                *style = tab[q][2];
+                *slot = i;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+int tr_player_flexible_wand_place_info(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       const tr_tick_item_t *held, int32_t *tile,
+                                       int32_t *style, int *block)
+{
+    /* Player.ModifyFlexibleWandPlacementInfo Player.cs 32892-32914. A false
+     * return is overrideCanPlace = false. forcedRandom only matters for
+     * RandomStyleRange data; the rubble tiles 647-652 have none. */
+    int32_t slot;
+    int32_t tx = sim->world.player_tile_target_x;
+    int32_t ty = sim->world.player_tile_target_y;
+
+    *block = 0;
+    if (held->type != 5324 && held->type != 5329 && held->type != 5330)
+        return TR_TICK_OK;
+    if (p->who_am_i == sim->world.my_player
+        && (sim->world.player_flexible_wand_last_position.x != tx
+            || sim->world.player_flexible_wand_last_position.y != ty)) {
+        sim->world.player_flexible_wand_last_position.x = tx;
+        sim->world.player_flexible_wand_last_position.y = ty;
+        sim->world.player_flexible_wand_random_seed = tr_rng_next(&sim->main_rand, 32901u);
+    }
+    if (!rubble_wand_option(p, held->type, sim->world.player_flexible_wand_cycle_offset,
+                            tile, style, &slot))
+        *block = 1;
+    return TR_TICK_OK;
+}
+
 static int place_it_after(tr_tick_sim_t *sim, tr_tick_player_t *p,
                           const tr_tick_item_t *it, int32_t tile_to_create,
                           int32_t cache)
@@ -1366,6 +1496,19 @@ static int place_it_after(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     /* PlaceThing_Tiles_PlaceIt_SpinSmartPlatform Player.cs 33530-33693.
      * Main.SmartCursorIsUsed is false on the dedicated step. */
+    {
+        /* PlaceThing_Tiles_PlaceIt_ConsumeFlexibleWandMaterial Player.cs
+         * 33190-33198 (the held item is inventory[selectedItem]). */
+        int32_t wt;
+        int32_t ws;
+        int32_t slot;
+        if (rubble_wand_option(p, it->type, sim->world.player_flexible_wand_cycle_offset,
+                               &wt, &ws, &slot)) {
+            p->inventory[slot].stack--;
+            if (p->inventory[slot].stack <= 0)
+                memset(&p->inventory[slot], 0, sizeof(p->inventory[slot]));
+        }
+    }
     /* UnslopeForSolids Player.cs 33415. */
     if (type_solid(sim, it->create_tile)
         && !tr_tile_sets_platforms(it->create_tile)) {
@@ -1621,14 +1764,17 @@ static int place_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p)
 
         /* FigureOutWhatToPlace Player.cs 36216-36234: biome campfires;
          * ModifyFlexibleWandPlacementInfo (32892) for the rubble wands. */
-        if (item->type == 5324 || item->type == 5329 || item->type == 5330)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED FlexibleTileWand Player.cs:32892");
+        int wand_block = 0;
+
         if (using_biome_torches(p) && tile_to_create == 215 && preview_style == 0) {
             rc = tr_player_biome_campfire_place_style(sim, p, &tile_to_create, &preview_style);
             if (rc != TR_TICK_OK)
                 return rc;
         }
+        TR_TRY(tr_player_flexible_wand_place_info(sim, p, item, &tile_to_create,
+                                                  &preview_style, &wand_block));
+        if (wand_block)
+            return TR_TICK_OK;
         if (tr_tile_object_custom_place(tile_to_create, preview_style)
             && tile_to_create != 82 && tile_to_create != 227) {
             /* TileObjectData.CustomPlace newObjectType branch Player.cs 32876,

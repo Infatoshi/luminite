@@ -9,7 +9,7 @@ HERE=${CLIENT_MOD_WORK:-/home/infatoshi/dev/luminite/out/client-mod}  # work dir
 NAME=$1; ORUN=$2; shift 2
 [[ "$ORUN" = /* ]] || ORUN=/home/infatoshi/dev/luminite/out/cs/statelog-dev/runs/$ORUN
 BIN=${BIN:-$HERE/tml/src/tModLoader/Terraria/bin/Release/net8.0}
-export PATH=/data/gamer-home-20260916/dotnet:$PATH DOTNET_ROOT=/data/gamer-home-20260916/dotnet
+export PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
 R=${ORUNS:-$HERE/oracle-runs}/$NAME; rm -rf "$R"; mkdir -p "$R/tmp"
 KV=(); LA=()
 while [[ $# -gt 0 ]]; do if [[ "$1" == -- ]]; then shift; LA=("$@"); break; fi; KV+=("$1"); shift; done

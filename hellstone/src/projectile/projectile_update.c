@@ -5,6 +5,7 @@
  */
 
 #include "terraria/projectile/projectile.h"
+#include "terraria/world/wiring.h"
 #include "terraria/projectile/explosion.h"
 #include "terraria/projectile/projectile_switch_tiles.h"
 
@@ -541,6 +542,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_121(sim, proj);
     if (proj->ai_style == 124)
         return tr_projectile_ai_style_124(sim, proj);
+    if (proj->ai_style == 125)
+        return tr_projectile_ai_style_125(sim, proj);
     if (proj->ai_style == 130)
         return tr_projectile_ai_style_130(sim, proj);
     if (proj->ai_style == 131)
@@ -3388,6 +3391,19 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = projectile_damage(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 651) {
+        /* Grand Design wire kite, Projectile.cs 51777-51786: released (not
+         * cancelled), the mass wire operation from ai to the kite's tile in
+         * WiresUI.Settings.ToolMode (Red on a tape). */
+        if (proj->local_ai[0] == 1.0f && proj->owner == sim->world.my_player) {
+            int32_t psx = tr_f32_to_i32(proj->ai[0]), psy = tr_f32_to_i32(proj->ai[1]);
+            int32_t pex = tr_f32_to_i32(proj->position.x + (float)(proj->width / 2)) >> 4;
+            int32_t pey = tr_f32_to_i32(proj->position.y + (float)(proj->height / 2)) >> 4;
+            rc = tr_wiring_mass_wire_operation(sim, psx, psy, pex, pey,
+                                               &sim->players[proj->owner], 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 634 || proj->type == 635) {
         /* Nebula Arcanum. Projectile.cs 51717-51770. Sound skipped. */
         static const int32_t k_sel5[5] = { 242, 73, 72, 71, 255 };
@@ -5664,7 +5680,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 814 && proj->type != 811
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
-                   && !(proj->type >= 724 && proj->type <= 726)) {
+                   && !(proj->type >= 724 && proj->type <= 726)
+                   /* Wire kite 651 (aiStyle 125): no type or aiStyle arm
+                    * in the owner block (Projectile.cs 57066-57600). */
+                   && proj->type != 651) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);

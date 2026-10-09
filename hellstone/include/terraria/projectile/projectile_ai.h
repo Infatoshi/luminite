@@ -895,6 +895,8 @@ int tr_projectile_ai_style_121(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names types 650, 882, 888, 895, 896, 898, 957.
  */
 int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Grand Design wire kite (651). Projectile.cs 27938-28050. */
+int tr_projectile_ai_style_125(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 130 (ProjAIStyleID.DD2FlameBurst).

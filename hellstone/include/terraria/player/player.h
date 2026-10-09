@@ -147,6 +147,17 @@ int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
 int tr_tile_object_has_data(int32_t type);
 /* TileObjectData.CustomPlace(type, style) TileObjectData.cs 4900. */
 int tr_tile_object_custom_place(int32_t type, int32_t style);
+/* TEItemFrame / TEWeaponsRack held items: KillTile's drop branch and the
+ * right-click interaction. tile_object.c. */
+int tr_player_te_kill_tile_drop(tr_tick_sim_t *sim, int32_t i, int32_t j, int *handled);
+int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
+                                    int32_t click_x, int32_t click_y);
+/* DropSelectedItem_InterruptActionsThatUseAnimations. item_drop.c. */
+int tr_player_drop_interrupt_animations(tr_tick_sim_t *sim, const tr_tick_player_t *p);
+/* Player.ModifyFlexibleWandPlacementInfo (rubble wands). item_place.c. */
+int tr_player_flexible_wand_place_info(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       const tr_tick_item_t *held, int32_t *tile,
+                                       int32_t *style, int *block);
 /* ExtraJumpLoader.JumpVisuals. extra_jumps.c. */
 void tr_player_defense_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
 void tr_player_defense_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t add);
@@ -300,6 +311,10 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
 /* Chest.FindEmptyChest / AfterPlacement_Hook (src/player/chest.c). */
 int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out);
 int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num);
+/* new Item() / new Item[n] (filled with new Item()) checkpoint values for
+ * tile entities. chest.c. */
+int tr_world_new_item_value(tr_tick_sim_t *sim, tr_ck_value_t *dst);
+int tr_world_new_item_array(tr_tick_sim_t *sim, int32_t n, tr_ck_value_t *dst);
 /* Minecart.cs (src/player/minecart.c). */
 int tr_minecart_on_track(const tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h);
 int tr_minecart_get_on_track(tr_tick_sim_t *sim, int32_t tx, int32_t ty, float *px, float *py,
@@ -318,6 +333,14 @@ int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t
                                    int32_t height);
 /* Player.Teleport Player.cs (style 0-3, 8, 10). */
 int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y, int32_t style);
+/* Player.Teleport with extraInfo (portal color index, pylon style). */
+int tr_player_teleport_ex(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y,
+                          int32_t style, int32_t extra_info);
+/* PortalHelper.GetPortalColor(colorIndex), netMode 0. */
+void tr_portal_color(int32_t color_index, uint8_t c[4]);
+/* TeleportPylonsSystem.SpawnInWorldDust on rect (rx, ry, rw, rh). */
+int tr_pylon_world_dust(tr_tick_sim_t *sim, int32_t tile_style, int32_t rx, int32_t ry,
+                        int32_t rw, int32_t rh);
 /* Main.TeleportEffect Main.cs 11830-12039 on effectRect (rx, ry, rw, rh);
  * (other_x, other_y) is TeleportEffect's otherPosition (style 10). */
 int tr_main_teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t rw,

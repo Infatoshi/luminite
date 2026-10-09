@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 45835-46424. Census ai_styles.json style=1. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
@@ -14,6 +15,12 @@
 
 #include <math.h>
 #include <string.h>
+
+static float vec_len(float x, float y)
+{
+    /* FNA Vector2.Length. */
+    return (float)sqrt((double)(x * x + y * y));
+}
 
 static int fail_proj(tr_tick_sim_t *sim, int32_t line)
 {
@@ -418,8 +425,52 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 676) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented type 676 slime NPC.cs 45943");
+        /* Shimmer Slime sparkle. NPC.cs 45943-45964 (critters lane).
+         * Lighting.AddLight is presentation. */
+        int go = vec_len(npc->velocity.x, npc->velocity.y) > 1.0f
+            && tr_rng_next_max(&sim->main_rand, 3, 45945u) == 0;
+        if (!go)
+            go = tr_rng_next_max(&sim->main_rand, 5, 45945u) == 0;
+        if (go) {
+            /* NextVector2FromRectangle(Hitbox). Utils.cs 761. */
+            float px = (float)(int32_t)npc->position.x
+                + (float)tr_rng_next_double(&sim->main_rand, 45946u) * (float)npc->width;
+            float py = (float)(int32_t)npc->position.y
+                + (float)tr_rng_next_double(&sim->main_rand, 45946u) * (float)npc->height;
+            float hue, vx, vy;
+            uint8_t cr, cg, cb;
+            int32_t ds = 6000;
+            int drc = tr_npc_dust_new(sim, px, py, 0, 0, 306, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1);
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_set_i32(sim, ds, "alpha", 127);
+            hue = fmodf((float)sim->world.time_for_visual_effects / 300.0f
+                            + (float)tr_rng_next_double(&sim->main_rand, 45951u) * 0.1f,
+                        1.0f);
+            tr_projectile_hsl_to_rgb(hue, 1.0f, 0.65f, &cr, &cg, &cb);
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_set_color(sim, ds, "color", cr, cg, cb, 0);
+            vx = (px - (npc->position.x + (float)(npc->width / 2))) * 0.1f;
+            vy = (py - (npc->position.y + (float)(npc->height / 2))) * 0.1f;
+            vx *= 0.25f;
+            if (vy > 0.0f)
+                vy *= -1.0f;
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                          (float)tr_rng_next_double(&sim->main_rand, 45959u) * 0.3f
+                                              + 0.5f);
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.9f);
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
     }
 
     if (type == 184) {

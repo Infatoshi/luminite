@@ -4664,3 +4664,28 @@ The port's texture table now overlays the release_extras sizes
 (`gen_texture_sizes.py ASSET_META ITEMID_CS out/cs/assets-tml/manifest.jsonl`,
 an XnbDump of release_extras/Content).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: 0104 re-record round, statelog seek index, strip 0105
+
+All 9 scenarios that spawn NPC 32/35/36 were re-made on 0104, and 616
+runs were recorded again: every full-mode run plus the 6 abort-mode runs
+on those scenarios. None failed. The run took 2:52 pm to 4:13 pm, at up
+to 32 at a time. wl-hm-30day-ck and the two week runs follow detached
+(h2-0104/finish.sh indexes them when they land).
+
+`scripts/statelog.py` keeps a seek index in `statelog/state.idx/`:
+16 MB zstd segments, a full state snapshot every 256 MB, a delta before
+every other segment, and the summary rows. `show LOG T` and
+`diff --start T` load the nearest snapshot. On the 30-day log a lookup
+takes 1.5-2 s, against a full decompress before. `show LOG A-B` prints
+a range of ticks in one process. Building the index takes one pass:
+12 min and 3.8 GB for the 30-day log. Long logs (100k ticks or more)
+are prebuilt.
+
+Strip 0105 is sim-neutral and adds four scenario keys:
+liquid.stuck_count, liquid.stuck_amount, liquid.panic_counter and
+npc.unlocked_slime_blue_spawn. It passed its gate 5 of 5 SAME. Its
+install waits on the oracle lock behind the 30-day re-record. Until then
+it records through the candidate's ORACLE_BIN.
+<!-- /ai -->

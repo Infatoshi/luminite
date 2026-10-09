@@ -744,6 +744,9 @@ static int shoot_default_type(int32_t t)
     case 802:
     case 4367:
     case 4368:
+    case 3611: /* The Grand Design (wire kite 651): default arm, no 3611/651
+                * case in ItemCheck_Shoot (Player.cs 39373 is commented out);
+                * wire-kite fixture (harness2 lane). */
     case 168: /* Grenade: default ItemCheck_Shoot arm (critters lane EoW kill). */
     case 39:
     case 42:
