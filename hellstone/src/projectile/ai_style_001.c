@@ -505,6 +505,17 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 }
             }
         }
+        {
+            /* PlayTrackedSound / GetActiveSound are Invalid / null under
+             * dedServ: localAI[0] = SlotId.Invalid.ToFloat() (65535u bits). */
+            union {
+                uint32_t u;
+                float f;
+            } conv;
+
+            conv.u = 65535u;
+            proj->local_ai[0] = conv.f;
+        }
         if (proj->alpha <= 0) {
             float a, spx, spy, c, sn, v23x = 0.0f, v23y = 0.0f, len;
             int32_t j;
