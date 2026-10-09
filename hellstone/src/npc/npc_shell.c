@@ -204,6 +204,89 @@ int tr_npc_check_drowning(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+/* TransformVisuals dust for the lunar pairs and the Granite Elemental.
+ * NPC.cs 65397-65444 (critters lane). */
+static int transform_visuals_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t old_type,
+                                  int32_t new_type)
+{
+    int rc = TR_TICK_OK;
+    int k;
+    if (old_type == 478 && new_type == 479) {
+        for (k = 0; k < 30 && rc == TR_TICK_OK; k++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 238, 0.0f, -2.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 2, 65400u) == 0)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        }
+        for (k = 0; k < 4 && rc == TR_TICK_OK; k++) {
+            int32_t g = k < 3 ? 684 + k : 684 + tr_rng_next_max(&sim->main_rand, 3, 65407u), gs;
+            rc = tr_npc_gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                                 npc->velocity.y, g, npc->scale, &gs);
+        }
+        return rc;
+    }
+    if (old_type == 406 && new_type == 405) {
+        float num3 = (float)tr_rng_next_range(&sim->main_rand, 10, 21, 65410u);
+        float num4 = 3.1415927f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 65411u);
+        float cx = npc->position.x + (float)(npc->width / 2);
+        float cy = npc->position.y + (float)(npc->height / 2);
+        float num5;
+        for (num5 = 0.0f; num5 < num3 && rc == TR_TICK_OK; num5 += 1.0f) {
+            int32_t ds = 6000;
+            double r;
+            float vx, vy, sc;
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 229, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                break;
+            r = (double)(num5 * (3.1415927f * 2.0f) / num3 + num4);
+            /* Vector2.UnitY.RotatedBy(r). Utils.cs 966-974. */
+            vx = 0.0f + (0.0f * (float)cos(r) - 1.0f * (float)sin(r));
+            vy = 0.0f + (0.0f * (float)sin(r) + 1.0f * (float)cos(r));
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + vx * 22.0f * (1.0f / 2.0f),
+                                      cy + vy * 22.0f * (1.0f / 2.0f));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            sc = 0.6f + (float)tr_rng_next_double(&sim->main_rand, 65418u) * 1.8f;
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", sc);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * sc, vy * sc);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                         (float)tr_rng_next_double(&sim->main_rand, 65420u) * 2.0f);
+        }
+        return rc;
+    }
+    if ((old_type == 428 && new_type == 427) || (old_type == 427 && new_type == 426)) {
+        int n = old_type == 428 ? 20 : 30;
+        for (k = 0; k < n && rc == TR_TICK_OK; k++) {
+            int32_t ds = 6000, t;
+            float sc;
+            if (old_type == 428)
+                t = tr_rng_next_max(&sim->main_rand, 2, 65427u) == 0 ? 229 : 240;
+            else
+                t = tr_rng_next_max(&sim->main_rand, 3, 65437u) == 0 ? 229 : 240;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 t, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            sc = 0.6f + (float)tr_rng_next_double(&sim->main_rand, 65430u) * 1.8f;
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", sc);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.25f);
+            if (rc == TR_TICK_OK) {
+                /* FNA Vector2 *= float; scale / 2f is a float divide. */
+                float m = old_type == 428 ? sc / 2.0f : sc * 0.75f;
+                rc = tr_npc_dust_scale_velocity(sim, ds, m, m);
+            }
+        }
+        return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_type)
 {
     int32_t extra;
@@ -228,6 +311,7 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     float vanilla_max_fall_speed;
     float step_speed;
     int32_t direction_y;
+    int32_t last_interaction;
     int rc;
     int i;
 
@@ -259,6 +343,9 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
      * directionY; a transform keeps them. */
     step_speed = npc->step_speed;
     direction_y = npc->direction_y;
+    /* lastInteraction is a field initializer SetDefaults leaves alone
+     * (critters lane). */
+    last_interaction = npc->last_interaction;
 
     rc = tr_npc_set_defaults_keep_place(sim, npc, new_type);
     if (rc != TR_TICK_OK)
@@ -275,6 +362,7 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     npc->vanilla_max_fall_speed = vanilla_max_fall_speed;
     npc->step_speed = step_speed;
     npc->direction_y = direction_y;
+    npc->last_interaction = last_interaction;
     npc->position.x = px;
     npc->position.y = py;
     rc = tr_npc_target_closest(sim, npc, 1);
@@ -349,11 +437,12 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
             }
         }
     } else if (old_type != new_type) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented TransformVisuals %d->%d NPC.cs 65385",
-                                (int)old_type, (int)new_type);
+        int vrc = transform_visuals_dust(sim, npc, old_type, new_type);
+        if (vrc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return vrc;
+        }
     }
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;

@@ -523,8 +523,59 @@ int tr_npc_ai_style_009(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 14190-14354. */
     if (npc->type == 516) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_009 type 516 NPC.cs 14192");
+        /* Solar Flare. NPC.cs 14192-14210 (critters lane). */
+        const tr_tick_player_t *tp;
+        float cx = npc->position.x + (float)(npc->width / 2);
+        float cy = npc->position.y + (float)(npc->height / 2);
+        float pcx, pcy, dxp, dyp;
+        if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_009 516 target NPC.cs 14198");
+        tp = &sim->players[npc->target];
+        pcx = tp->position.x + (float)(tp->width / 2);
+        pcy = tp->position.y + (float)(tp->height / 2);
+        if (npc->alpha < 220)
+            npc->alpha += 40;
+        if (npc->ai[0] == 0.0f) {
+            float vx = pcx - cx, vy = pcy - cy, inv, c, sn, rx, ry, m;
+            double a, b;
+            npc->ai[0] = 1.0f;
+            inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+            vx *= inv;
+            vy *= inv;
+            if (vx != vx || vy != vy) {
+                vx = -0.0f;
+                vy = -1.0f;
+            }
+            a = tr_rng_next_double(&sim->main_rand, 14203u) * 1.5707963705062866;
+            b = tr_rng_next_double(&sim->main_rand, 14203u) * 1.5707963705062866;
+            c = (float)cos(a - b);
+            sn = (float)sin(a - b);
+            rx = 0.0f + (vx * c - vy * sn);
+            ry = 0.0f + (vx * sn + vy * c);
+            c = (float)cos(-0.7853981852531433);
+            sn = (float)sin(-0.7853981852531433);
+            vx = 0.0f + (rx * c - ry * sn);
+            vy = 0.0f + (rx * sn + ry * c);
+            if (vy > 0.2f)
+                vy = 0.2f;
+            m = 6.0f + (float)tr_rng_next_double(&sim->main_rand, 14207u) * 4.0f;
+            npc->velocity.x = vx * m;
+            npc->velocity.y = vy * m;
+        }
+        dxp = cx - pcx;
+        dyp = cy - pcy;
+        if (npc->collide_x || npc->collide_y
+            || (float)sqrt((double)(dxp * dxp + dyp * dyp)) < 20.0f) {
+            tr_npc_hit_info_t hit;
+            int32_t dealt = 0;
+            memset(&hit, 0, sizeof(hit));
+            hit.hit_direction = npc->direction;
+            hit.instant_kill = 1;
+            rc = tr_npc_strike_npc_hit(sim, npc->who_am_i, &hit, 0, 1, &dealt);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (npc->target == 255) {
         rc = style9_acquire_velocity(sim, npc);
@@ -544,6 +595,31 @@ int tr_npc_ai_style_009(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return rc;
     }
     encourage_despawn(npc, 100);
+    if (npc->type == 516) {
+        /* Solar Flare homing. NPC.cs 14281-14296 (critters lane). */
+        const float num124 = 15.0f, num125 = 1.0f / 12.0f;
+        const tr_tick_player_t *tp = &sim->players[npc->target];
+        float vx = tp->position.x + (float)(tp->width / 2) - (npc->position.x + (float)(npc->width / 2));
+        float vy = tp->position.y + (float)(tp->height / 2) - (npc->position.y + (float)(npc->height / 2));
+        float inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy)), len, f = 1.0f / num124;
+        npc->rotation += 0.1f * (float)npc->direction;
+        vx *= inv;
+        vy *= inv;
+        if (vx != vx || vy != vy) {
+            vx = (float)npc->direction;
+            vy = 0.0f;
+        }
+        len = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                   + npc->velocity.y * npc->velocity.y));
+        npc->velocity.x = (npc->velocity.x * (num124 - 1.0f) + vx * (len + num125)) * f;
+        npc->velocity.y = (npc->velocity.y * (num124 - 1.0f) + vy * (len + num125)) * f;
+        if ((float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                 + npc->velocity.y * npc->velocity.y)) < 6.0f) {
+            npc->velocity.x *= 1.05f;
+            npc->velocity.y *= 1.05f;
+        }
+        return TR_TICK_OK;
+    }
     return style9_dust_loop(sim, npc);
 }
 
@@ -560,6 +636,30 @@ int tr_npc_find_frame_style9(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
             return frc;
+        }
+    }
+    if (npc->type == 516) {
+        /* Solar Flare frames. NPC.cs 53761-53774 (critters lane). */
+        int32_t num = 1;
+        if (!sim->world.ded_serv) {
+            int frc = tr_npc_frame_height(sim, 516, &num);
+            if (frc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return frc;
+            }
+        }
+        if (npc->local_ai[1] == 0.0f) {
+            npc->local_ai[1] = 1.0f;
+            npc->frame.y = num * tr_rng_next_max(&sim->main_rand, 3, 53764u);
+            npc->frame_counter += (double)tr_rng_next_max(&sim->main_rand, 3, 53765u);
+        }
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 3.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->frame.y > num * 3)
+                npc->frame.y = 0;
         }
     }
     npc->position.x -= npc->net_offset.x;

@@ -18,8 +18,9 @@ from pathlib import Path
 SKIPPED = {
 }
 
-DEFAULT_DUMP = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world/recipes.jsonl")
-DEFAULT_MANIFEST = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world/manifest.json")
+# 0098 dump (decraft fields); out/cs/tables/dump0098.conf, cand-0098 binary.
+DEFAULT_DUMP = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world_0098/recipes.jsonl")
+DEFAULT_MANIFEST = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world_0098/manifest.json")
 DEFAULT_HEADER = Path("include/terraria/tables/recipes.h")
 DEFAULT_SOURCE = Path("src/tables/recipes.c")
 
@@ -34,7 +35,10 @@ FIELD_ORIGIN = {
     "condition_names": "recipe.Conditions Description.Key strings, verbatim",
     "create_item_stack": "recipe.createItem.stack",
     "create_item_type": "recipe.createItem.type",
+    "custom_shimmer_results": "recipe.customShimmerResults (type, stack), empty when null",
+    "decraft_condition_names": "recipe.DecraftConditions Description.Key strings",
     "disabled": "recipe.Disabled",
+    "not_decraftable": "recipe.notDecraftable (Recipe.cs internal field)",
     "index": "loop index into Main.recipe[0, Recipe.numRecipes)",
     "need_graveyard_biome": "Conditions contains Condition.InGraveyard",
     "need_honey": "Conditions contains Condition.NearHoney",

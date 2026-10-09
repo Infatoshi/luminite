@@ -60,6 +60,12 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail);
 
 /* WorldGen.SlopeTile default slope 0. WorldGen.cs:59808. */
 int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j);
+/* WorldGen.SlopeTile(i, j, slope). */
+int tr_tick_slope_tile_to(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t slope);
+/* WorldGen.PoundTile. WorldGen.cs 59835. */
+int tr_tick_pound_tile(tr_tick_sim_t *sim, int32_t i, int32_t j);
+/* Minecart.FrameTrack(i, j, pound: true) on a type 314 track. */
+int tr_tick_minecart_pound_track(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
 /* WorldGen.PlaceJunglePlant. WorldGen.cs:33078. */
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,

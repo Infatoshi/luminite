@@ -143,19 +143,6 @@ static int supported(const tr_tick_sim_t *sim, int32_t x, int32_t y, int kind, i
     return !tr_tile_sets_not_really_solid(t.type) && !t_half(t) && t_slope(t) == 0;
 }
 
-static float wrap_angle(float a)
-{
-    /* MathHelper.WrapAngle. FNA MathHelper.cs 319-330 (finite input). */
-    if (a > -PI_F && a <= PI_F)
-        return a;
-    a = fmodf(a, PI_F * 2.0f);
-    if (a <= -PI_F)
-        return a + PI_F * 2.0f;
-    if (a > PI_F)
-        return a - PI_F * 2.0f;
-    return a;
-}
-
 static int32_t round_even(double x)
 {
     /* Math.Round(double), MidpointRounding.ToEven. */
@@ -174,7 +161,7 @@ static int supported_tiles_are_fine(const tr_tick_sim_t *sim, float cx, float cy
 {
     /* PortalHelper.SupportedTilesAreFine. PortalHelper.cs 406-481. */
     int32_t px = (int32_t)cx >> 4, py = (int32_t)cy >> 4;
-    int32_t num = round_even((double)(wrap_angle(angle) / (PI_F / 4.0f)));
+    int32_t num = round_even((double)(tr_projectile_wrap_angle(angle) / (PI_F / 4.0f)));
     int32_t n2, n3;
 
     switch (num) {

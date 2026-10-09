@@ -483,6 +483,83 @@ static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
     }
 
     *hit = rect_intersects(hx, hy, hw, hh, px, py, pw, ph);
+    if (*hit)
+        return TR_TICK_OK;
+    if (proj->type == 466 || proj->type == 580 || proj->type == 686) {
+        /* Lightning trails. Projectile.cs 12534-12542 (critters lane). */
+        int32_t n;
+        tr_tick_vec2_t o;
+        for (n = 0; tr_projectile_old_pos_at(sim, proj, n, &o) == 0 && (o.x != 0.0f || o.y != 0.0f);
+             n++) {
+            if (rect_intersects((int32_t)o.x, (int32_t)o.y, hw, hh, px, py, pw, ph)) {
+                *hit = 1;
+                return TR_TICK_OK;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (proj->type == 464 && proj->ai[1] != 1.0f) {
+        /* Ice Mist burst ring. Projectile.cs 12556-12565 (critters lane). */
+        float rot = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+        float c = (float)cos((double)rot), sn = (float)sin((double)rot);
+        float v12x = 0.0f * c - -720.0f * sn, v12y = 0.0f * sn + -720.0f * c;
+        float num25 = fmodf(proj->ai[0], 45.0f) / 45.0f;
+        float spx = v12x * num25, spy = v12y * num25;
+        int k;
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        for (k = 0; k < 6; k++) {
+            float a27 = (float)k * (3.1415927f * 2.0f) / 6.0f;
+            float c2 = (float)cos((double)a27), s2 = (float)sin((double)a27);
+            float qx = cx + (spx * c2 - spy * s2), qy = cy + (spx * s2 + spy * c2);
+            if (rect_intersects((int32_t)(qx - 15.0f), (int32_t)(qy - 15.0f), 30, 30, px, py, pw,
+                                ph)) {
+                *hit = 1;
+                return TR_TICK_OK;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (proj->type == 756 || proj->type == 961) {
+        /* Center to Center + velocity.SafeNormalize(-UnitY) * 200 * scale, width
+         * 22 * scale. Projectile.cs 12509-12515 (critters lane). */
+        float bcx = proj->position.x + (float)(proj->width / 2);
+        float bcy = proj->position.y + (float)(proj->height / 2);
+        float sx = proj->velocity.x, sy = proj->velocity.y, ux = 0.0f, uy = -1.0f;
+        float slen = (float)sqrt((double)(sx * sx + sy * sy));
+        if (!(sx == 0.0f && sy == 0.0f) && sx == sx && sy == sy) {
+            float sinv = 1.0f / slen;
+            ux = sx * sinv;
+            uy = sy * sinv;
+        }
+        *hit = aabb_line_width((float)px, (float)py, (float)pw, (float)ph, bcx, bcy,
+                               bcx + ux * 200.0f * proj->scale, bcy + uy * 200.0f * proj->scale,
+                               22.0f * proj->scale);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 461 || proj->type == 642 || proj->type == 632 || proj->type == 455
+        || proj->type == 537) {
+        /* Laser beams: Center to Center + velocity * localAI[1]. Projectile.cs
+         * 12418-12424, 12452-12458, 12468-12474, 12476-12482, 12501-12507
+         * (critters lane). */
+        float w = proj->type == 642 ? 30.0f : (proj->type == 455 ? 36.0f : 22.0f);
+        float bcx = proj->position.x + (float)(proj->width / 2);
+        float bcy = proj->position.y + (float)(proj->height / 2);
+        *hit = aabb_line_width((float)px, (float)py, (float)pw, (float)ph, bcx, bcy,
+                               bcx + proj->velocity.x * proj->local_ai[1],
+                               bcy + proj->velocity.y * proj->local_ai[1], w * proj->scale);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 461 || proj->type == 699 || proj->type == 642 || proj->type == 802
+        || (proj->type >= 938 && proj->type <= 945) || proj->type == 842 || proj->type == 632
+        || proj->type == 455 || proj->type == 611 || proj->type == 684 || proj->type == 537
+        || proj->type == 756 || proj->type == 961 || proj->type == 687
+        || proj->type == 711 || proj->type == 697
+        || proj->type == 707)
+        /* Post-Intersects special hitboxes. Projectile.cs 12420-12566. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Colliding type=%d Projectile.cs 12420",
+                                (int)proj->type);
     return TR_TICK_OK;
 }
 
@@ -537,7 +614,14 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
                                       tr_rng_next_range(&sim->main_rand, 120, 240, 10025u), 1);
         return TR_TICK_OK;
     }
-    if (proj->type == 467 || proj->type == 581 || proj->type == 687
+    if (proj->type == 467) {
+        /* Projectile.cs 9995-9996 (critters lane). */
+        return tr_player_add_buff(sim, pl, 24,
+                                  tr_rng_next_range(&sim->main_rand, 30, 150,
+                                                    TR_PROJ_STATUS_PLAYER_SITE),
+                                  1);
+    }
+    if (proj->type == 581 || proj->type == 687
         || proj->type == 436 || proj->type == 435
         || proj->type == 437)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

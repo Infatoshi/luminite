@@ -11,6 +11,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/tile_collision.h"
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
 
 #include <math.h>
@@ -515,14 +516,23 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 *VY += 0.05f;
             if (type == 229 || type == 228 || type == 279) {
                 CUSTOM(815);
-                if (s_dust_custom[i] == TR_DUST_CUSTOM_VEC2) {
-                    /* Dust.cs 823-829. */
+                if (s_dust_custom[i] == TR_DUST_CUSTOM_NPC) {
+                    /* Dust.cs 815-818: follow the NPC's oldPos[1] step
+                     * (critters lane, Moon Lord head). */
+                    int32_t ni = s_dust_custom_npc[i];
+                    float ox, oy;
+                    if (ni < 0 || ni >= TR_TICK_SIM_NPC_CAP
+                        || tr_npc_old_pos_at(sim, ni, 1, &ox, &oy) != 0)
+                        DFAIL(816, "customData NPC oldPos");
+                    *PX += sim->npcs[ni].position.x - ox;
+                    *PY += sim->npcs[ni].position.y - oy;
+                } else if (s_dust_custom[i] == TR_DUST_CUSTOM_VEC2) {
+                    /* Dust.cs 823-829 (critters lane). FNA Vector2 / float
+                     * multiplies by 1 / divider. */
                     float dx = s_dust_custom_v[i][0] - *PX, dy = s_dust_custom_v[i][1] - *PY;
                     float len = (float)sqrt((double)(*VX * *VX + *VY * *VY));
-
-                    if (!(dx == 0.0f && dy == 0.0f)) {
+                    if (dx != 0.0f || dy != 0.0f) {
                         float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
-
                         dx *= inv;
                         dy *= inv;
                     }

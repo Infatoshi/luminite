@@ -294,34 +294,6 @@ static int neighbor_can_place(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 0;
 }
 
-static int custom_place(int32_t type)
-{
-    /* TileObjectData.CustomPlace. StyleTorch UsesCustomCanPlace is false. */
-    switch (type) {
-    case 0:
-    case 1:
-    case 2:
-    case 3:
-    case 4:
-    case 19:
-    case 30:
-    case 51:
-    case 191:
-    case 213:
-    case 373:
-    case 374:
-    case 375:
-    case 461:
-    case 314: /* Minecart track: no TileObjectData */
-        return 0;
-    default:
-        /* No TileObjectData registered: CustomPlace is false. */
-        if (!tr_tile_object_has_data(type))
-            return 0;
-        return -1;
-    }
-}
-
 static int is_fit_flower(const tr_tick_sim_t *sim, int32_t x, int32_t y,
                          int32_t type)
 {
@@ -1321,72 +1293,19 @@ static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                    const tr_tick_item_t *it, int32_t tile_to_create)
+static int place_it_after(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                          const tr_tick_item_t *it, int32_t tile_to_create,
+                          int32_t cache)
 {
-    int32_t style;
-    int32_t tx;
-    int32_t ty;
-    int placed;
-    int rc;
+    int32_t tx = sim->world.player_tile_target_x;
+    int32_t ty = sim->world.player_tile_target_y;
     int32_t x;
     int32_t y;
     int32_t t;
-    int32_t cache;
+    int rc;
 
-    /* PlaceThing_Tiles_PlaceIt Player.cs 33131. newObjectType false. */
-    style = it->place_style;
-    tx = sim->world.player_tile_target_x;
-    ty = sim->world.player_tile_target_y;
-    /* PlaceThing_Tiles_PlaceIt_GetLegacyTileStyle Player.cs 33388-33418. */
-    if (it->create_tile == 36)
-        style = tr_rng_next_max(&sim->main_rand, 7, 33392u);
-    if (it->create_tile == 212 && p->direction > 0)
-        style = 1;
-    if (it->create_tile == 141)
-        style = tr_rng_next_max(&sim->main_rand, 2, 33398u);
-    if (it->create_tile == 128 || it->create_tile == 269 || it->create_tile == 334)
-        style = p->direction >= 0 ? 1 : -1;
-    if (it->create_tile == 241 && it->place_style == 0)
-        style = tr_rng_next_range(&sim->main_rand, 0, 9, 33404u);
-    if (it->create_tile == 35 && it->place_style == 0)
-        style = tr_rng_next_max(&sim->main_rand, 9, 33407u);
-    if (it->create_tile == 314 && style == 2 && p->direction == 1)
-        style++;
-    if (it->create_tile == 129)
-        style = (int32_t)(int16_t)tr_rng_next_max(&sim->main_rand, 18, 33413u);
-    cache = -1;
-    if (p->auto_paint || p->auto_actuator)
-        cache = tile_active(sim, tx, ty) ? (int32_t)tile_type(sim, tx, ty) : -1;
-    if (using_biome_torches(p) && tile_to_create == 4 && style == 0) {
-        rc = biome_torch_place_style(sim, p, &tile_to_create, &style);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    rc = tr_tick_place_tile_result(sim, tx, ty, tile_to_create, 0, 0,
-                                   p->who_am_i, style, &placed);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!placed)
-        return TR_TICK_OK;
-    rc = apply_item_time_mul(p, it, p->tile_speed);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (it->create_tile == 15 && p->direction == 1) {
-        /* PlaceThing_Tiles_PlaceIt_SpinChairs Player.cs 33711-33722. */
-        if (tile_in(sim, tx, ty)) {
-            sim->ck->world.state[tile_id(sim, tx, ty)].frame_x += 18;
-            tr_tick_mark_tile_dirty(sim->ck, tx, ty);
-        }
-        if (tile_in(sim, tx, ty - 1)) {
-            sim->ck->world.state[tile_id(sim, tx, ty - 1)].frame_x += 18;
-            tr_tick_mark_tile_dirty(sim->ck, tx, ty - 1);
-        }
-    }
-    if (tile_to_create == 79 || tile_to_create == 90) {
-        /* PlaceThing_Tiles_PlaceIt_SpinBedsAndBaths Player.cs 33701.
-         * netMode 0: SendTileSquare is a no-op. */
-    }
+    /* PlaceThing_Tiles_PlaceIt Player.cs 33169-33176: shared by the
+     * newObjectType and PlaceTile arms. */
     if (it->create_tile == 3) {
         /* PlaceThing_Tiles_PlaceIt_AdjustPlants Player.cs 33735-33751;
          * ItemID.Sets.flowerPacketInfo ItemID.cs 376-503. */
@@ -1445,7 +1364,7 @@ static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    /* PlaceThing_Tiles_PlaceIt_SpinSmartPlatform Player.cs 33526.
+    /* PlaceThing_Tiles_PlaceIt_SpinSmartPlatform Player.cs 33530-33693.
      * Main.SmartCursorIsUsed is false on the dedicated step. */
     /* UnslopeForSolids Player.cs 33415. */
     if (type_solid(sim, it->create_tile)
@@ -1502,6 +1421,72 @@ static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     }
     return auto_paint_and_actuate(sim, p, tile_to_create, cache);
+}
+
+static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                    const tr_tick_item_t *it, int32_t tile_to_create)
+{
+    int32_t style;
+    int32_t tx;
+    int32_t ty;
+    int placed;
+    int rc;
+    int32_t cache;
+
+    /* PlaceThing_Tiles_PlaceIt Player.cs 33131. newObjectType false. */
+    style = it->place_style;
+    tx = sim->world.player_tile_target_x;
+    ty = sim->world.player_tile_target_y;
+    /* PlaceThing_Tiles_PlaceIt_GetLegacyTileStyle Player.cs 33388-33418. */
+    if (it->create_tile == 36)
+        style = tr_rng_next_max(&sim->main_rand, 7, 33392u);
+    if (it->create_tile == 212 && p->direction > 0)
+        style = 1;
+    if (it->create_tile == 141)
+        style = tr_rng_next_max(&sim->main_rand, 2, 33398u);
+    if (it->create_tile == 128 || it->create_tile == 269 || it->create_tile == 334)
+        style = p->direction >= 0 ? 1 : -1;
+    if (it->create_tile == 241 && it->place_style == 0)
+        style = tr_rng_next_range(&sim->main_rand, 0, 9, 33404u);
+    if (it->create_tile == 35 && it->place_style == 0)
+        style = tr_rng_next_max(&sim->main_rand, 9, 33407u);
+    if (it->create_tile == 314 && style == 2 && p->direction == 1)
+        style++;
+    if (it->create_tile == 129)
+        style = (int32_t)(int16_t)tr_rng_next_max(&sim->main_rand, 18, 33413u);
+    cache = -1;
+    if (p->auto_paint || p->auto_actuator)
+        cache = tile_active(sim, tx, ty) ? (int32_t)tile_type(sim, tx, ty) : -1;
+    if (using_biome_torches(p) && tile_to_create == 4 && style == 0) {
+        rc = biome_torch_place_style(sim, p, &tile_to_create, &style);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    rc = tr_tick_place_tile_result(sim, tx, ty, tile_to_create, 0, 0,
+                                   p->who_am_i, style, &placed);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!placed)
+        return TR_TICK_OK;
+    rc = apply_item_time_mul(p, it, p->tile_speed);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (it->create_tile == 15 && p->direction == 1) {
+        /* PlaceThing_Tiles_PlaceIt_SpinChairs Player.cs 33711-33722. */
+        if (tile_in(sim, tx, ty)) {
+            sim->ck->world.state[tile_id(sim, tx, ty)].frame_x += 18;
+            tr_tick_mark_tile_dirty(sim->ck, tx, ty);
+        }
+        if (tile_in(sim, tx, ty - 1)) {
+            sim->ck->world.state[tile_id(sim, tx, ty - 1)].frame_x += 18;
+            tr_tick_mark_tile_dirty(sim->ck, tx, ty - 1);
+        }
+    }
+    if (tile_to_create == 79 || tile_to_create == 90) {
+        /* PlaceThing_Tiles_PlaceIt_SpinBedsAndBaths Player.cs 33701.
+         * netMode 0: SendTileSquare is a no-op. */
+    }
+    return place_it_after(sim, p, it, tile_to_create, cache);
 }
 
 static int check_wand_usability(const tr_tick_player_t *p,
@@ -1572,7 +1557,6 @@ static int place_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int32_t tx;
     int32_t ty;
     int rc;
-    int custom;
     int liq;
 
     /* PlaceThing_Tiles Player.cs 32830. */
@@ -1633,34 +1617,34 @@ static int place_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p)
             || tr_tile_sets_breakable_when_placing((int32_t)tile_type(sim, tx, ty)))
         && p->item_time == 0 && p->item_animation > 0 && p->control_use_item) {
         can_place = 0;
-        if (tr_tile_object_supported(tile_to_create)) {
-            /* TileObjectData.CustomPlace newObjectType branch Player.cs 32876.
-             * FigureOutWhatToPlace (36216): biome campfires. */
+        int32_t preview_style = item->place_style;
+
+        /* FigureOutWhatToPlace Player.cs 36216-36234: biome campfires;
+         * ModifyFlexibleWandPlacementInfo (32892) for the rubble wands. */
+        if (item->type == 5324 || item->type == 5329 || item->type == 5330)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED FlexibleTileWand Player.cs:32892");
+        if (using_biome_torches(p) && tile_to_create == 215 && preview_style == 0) {
+            rc = tr_player_biome_campfire_place_style(sim, p, &tile_to_create, &preview_style);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_tile_object_custom_place(tile_to_create, preview_style)
+            && tile_to_create != 82 && tile_to_create != 227) {
+            /* TileObjectData.CustomPlace newObjectType branch Player.cs 32876,
+             * then PlaceThing_Tiles_PlaceIt 33141-33176. */
             int flag = 0;
-            int32_t preview_style = item->place_style;
-            if (using_biome_torches(p) && tile_to_create == 215 && preview_style == 0) {
-                rc = tr_player_biome_campfire_place_style(sim, p, &tile_to_create,
-                                                          &preview_style);
-                if (rc != TR_TICK_OK)
-                    return rc;
-            }
             rc = tr_player_place_tile_object(sim, p, item, tile_to_create,
                                              preview_style, &flag);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (flag)
-                return apply_item_time_mul(p, item, p->tile_speed);
-            return TR_TICK_OK;
+            if (!flag)
+                return TR_TICK_OK;
+            rc = apply_item_time_mul(p, item, p->tile_speed);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return place_it_after(sim, p, item, tile_to_create, -1);
         }
-        custom = custom_place(tile_to_create);
-        if (custom < 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CustomPlace/PlaceTile type %d Player.cs:32871",
-                                    (int)tile_to_create);
-        if (custom && tile_to_create != 82 && tile_to_create != 227)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CustomPlace/PlaceTile type %d Player.cs:32871",
-                                    (int)tile_to_create);
         rc = block_placement_assorted(sim, p, item, can_place, &can_place);
         if (rc != TR_TICK_OK)
             return rc;

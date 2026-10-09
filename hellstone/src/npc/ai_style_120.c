@@ -453,8 +453,8 @@ static void rot_by(float x, float y, double rad, float *ox, float *oy)
 {
     /* Utils.RotatedBy, center zero. */
     float c = (float)cos(rad), s = (float)sin(rad);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static int dust_set_col(tr_tick_sim_t *sim, int32_t ds, col_t c)

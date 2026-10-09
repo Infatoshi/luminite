@@ -20,7 +20,7 @@ enum {
     TR_LIGHT_CAP_W = 140,
     TR_LIGHT_CAP_H = 128,
     TR_LIGHT_CAP_CELLS = (TR_LIGHT_CAP_W + 1) * (TR_LIGHT_CAP_H + 1),
-    TR_LIGHT_CAP_PER_FRAME = 4096
+    TR_LIGHT_CAP_PER_FRAME = 32768
 };
 
 /* LightMaskMode (LightMaskMode.cs). */

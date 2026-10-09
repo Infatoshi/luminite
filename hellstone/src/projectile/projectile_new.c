@@ -90,6 +90,29 @@ static int apply_trail_cache_length(tr_tick_sim_t *sim, int32_t slot, int32_t ty
                            want, slot, 2) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "oldSpriteDirection TrailCacheLength Projectile.cs 544");
+    {
+        /* SetDefaults zeroes every entry, the tail past the bind cap of 10
+         * included. Projectile.cs 600-605 (critters lane). */
+        static const char *const names[3] = { "oldPos", "oldRot", "oldSpriteDirection" };
+        int a;
+        for (a = 0; a < 3; a++) {
+            tr_ck_value_t *arr = ck_obj_field(obj, names[a]);
+            int32_t i;
+            if (!arr || arr->kind != TR_CK_KIND_ARRAY || !arr->u.seq.items)
+                continue;
+            for (i = 10; i < arr->n; i++) {
+                tr_ck_value_t *v = &arr->u.seq.items[i];
+                if (v->kind == TR_CK_KIND_VEC2) {
+                    v->u.vec2.x = 0.0f;
+                    v->u.vec2.y = 0.0f;
+                } else if (v->kind == TR_CK_KIND_F32) {
+                    v->u.f32 = 0.0f;
+                } else if (v->kind == TR_CK_KIND_I32) {
+                    v->u.i32 = 0;
+                }
+            }
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -154,6 +177,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * Flintlock Pistol ammo, and the Arms Dealer flintlock shot. NPC.cs 41217.
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
+        return 1;
+    /* Moon Lord death drama spark 622 (AI_001). NPC.cs 26900 (critters lane). */
+    if (type == 622)
         return 1;
     /* Spears 47/49 (AI_019), Wooden Yoyo 541 (AI_099), kites 766/767
      * (AI_160) from the default ItemCheck_Shoot arm: hv-spear-277/280,
@@ -238,6 +264,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 258 || type == 259
         || type == 920 || type == 921 || type == 922 || type == 926
         || type == 872 || type == 873 || type == 919 || type == 923
+        || type == 464 || type == 465 || type == 467 || type == 468 || type == 490
+        || type == 466 || type == 580 || type == 526 || type == 573 || type == 575 || type == 576 || type == 578 || type == 579 || type == 577 || type == 581 || type == 540 || type == 629 || type == 538 || type == 452 || type == 454 || type == 456
         || type == 100
         || type == 102
         || type == 378
@@ -633,6 +661,10 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "NewProjectile WetCollision Projectile.cs 9187");
     proj->wet = wet ? 1u : 0u;
+    /* WetCollision writes the Collision.honey / shimmer statics. Collision.cs
+     * 1139-1178 (critters lane). */
+    sim->world.collision_honey = ctx.honey ? 1u : 0u;
+    sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
     if (proj->ignore_water)
         proj->wet = 0;
     proj->honey_wet = ctx.honey ? 1u : 0u;
