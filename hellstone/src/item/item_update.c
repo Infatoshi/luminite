@@ -15,6 +15,7 @@
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/recipes.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/world.h"
@@ -727,29 +728,110 @@ static int set_defaults_keep_pose(tr_tick_sim_t *sim, tr_tick_item_t *it,
     return TR_TICK_OK;
 }
 
-static int decraft_index_known(tr_tick_sim_t *sim, int32_t eq)
+static int recipe_row(int32_t idx)
+{
+    /* The recipe dump is one row per Main.recipe index, in order. */
+    if (idx < 0 || idx >= tr_recipes_count() || tr_recipes_index(idx) != idx)
+        return -1;
+    return idx;
+}
+
+static int decraft_available(const tr_tick_sim_t *sim, int row)
+{
+    /* RecipeLoader.DecraftAvailable. RecipeLoader.cs 168-171. The only
+     * DecraftConditions in the dump are the world-evil ones (Recipe.cs
+     * 16013-16014). */
+    int k, n = tr_recipes_decraft_condition_names_count(row);
+    if (tr_recipes_not_decraftable(row))
+        return 0;
+    for (k = 0; k < n; k++) {
+        const char *c = tr_recipes_decraft_condition_names_at(row, k);
+        if (strcmp(c, "Conditions.WorldCrimson") == 0) {
+            if (!sim->world.world_gen_crimson)
+                return 0;
+        } else if (strcmp(c, "Conditions.WorldCorrupt") == 0) {
+            if (sim->world.world_gen_crimson)
+                return 0;
+        } else {
+            return -1;
+        }
+    }
+    return 1;
+}
+
+static int decraft_index(tr_tick_sim_t *sim, int32_t eq, int32_t *out)
 {
     /* ShimmerTransforms.GetDecraftingRecipeIndex. ShimmerTransforms.cs
-     * 14-35. An item with no crafting recipe has none; one with recipes
-     * needs Recipe.notDecraftable and DecraftConditions, which the recipe
-     * dump does not carry, so it fails closed (critters lane). */
-    if (tr_item_sets_crafting_recipe_indices_count(eq) > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented decraft recipe for item %d (notDecraftable not in "
-                                "the recipe dump) ShimmerTransforms.cs:29",
-                                (int)eq);
+     * 14-35 (critters lane). */
+    int32_t k, n = tr_item_sets_crafting_recipe_indices_count(eq);
+    *out = -1;
+    for (k = 0; k < n; k++) {
+        int32_t idx = tr_item_sets_crafting_recipe_indices_at(eq, k);
+        int row = recipe_row(idx), ok;
+        if (row < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "recipe %d not in the recipe table ShimmerTransforms.cs:30",
+                                    (int)idx);
+        ok = decraft_available(sim, row);
+        if (ok < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DecraftCondition %s RecipeLoader.cs:170",
+                                    tr_recipes_decraft_condition_names_at(row, 0));
+        if (ok) {
+            *out = idx;
+            return TR_TICK_OK;
+        }
+    }
     return TR_TICK_OK;
+}
+
+static int recipe_contains(int row, int32_t type)
+{
+    /* Recipe.ContainsIngredient over requiredItemQuickLookup (Recipe.cs
+     * 16063, 14670-14691). A required item in an accepted group becomes the
+     * group's fake id there; groups never hold 154 or 1101, so a plain type
+     * match is enough. */
+    int k, n = tr_recipes_required_item_count(row);
+    for (k = 0; k < n; k++) {
+        int32_t t = tr_recipes_required_item_type(row, k);
+        if (t == 0)
+            break;
+        if (t == type)
+            return 1;
+    }
+    return 0;
+}
+
+static int transform_locked(tr_tick_sim_t *sim, int32_t eq, int32_t *idx_out)
+{
+    /* ShimmerTransforms.IsItemTransformLocked. ShimmerTransforms.cs 37-53.
+     * Returns 1 locked, 0 not, <0 on a sim failure. */
+    int32_t idx;
+    int rc = decraft_index(sim, eq, &idx), row;
+    if (rc != TR_TICK_OK)
+        return -rc;
+    *idx_out = idx;
+    if (idx < 0)
+        return 0;
+    row = recipe_row(idx);
+    if (!sim->world.npc_downed_boss3 && recipe_contains(row, 154))
+        return 1;
+    if (!sim->world.npc_downed_golem_boss && recipe_contains(row, 1101))
+        return 1;
+    return decraft_available(sim, row) ? 0 : 1;
 }
 
 static int can_shimmer(tr_tick_sim_t *sim, const tr_tick_item_t *it)
 {
     /* Item.CanShimmer. Item.cs 48950-48970 (critters lane). */
-    int32_t eq = shimmer_equiv_type(it->type);
-    int flag = 0, rc;
+    int32_t eq = shimmer_equiv_type(it->type), idx = -1;
+    int flag = 0, locked;
 
-    rc = decraft_index_known(sim, eq);
-    if (rc != TR_TICK_OK)
-        return -rc; /* negative: the sim already failed with rc */
+    locked = transform_locked(sim, eq, &idx);
+    if (locked < 0)
+        return locked; /* negative: the sim already failed with -locked */
+    if (locked)
+        return 0;
     if ((it->type == 1326 || it->type == 779 || it->type == 3031 || it->type == 5364)
         && sim->world.npc_downed_moonlord)
         flag = 1;
@@ -757,7 +839,9 @@ static int can_shimmer(tr_tick_sim_t *sim, const tr_tick_item_t *it)
         flag = 1;
     if (it->type == 3461 || it->create_tile == 139)
         flag = 1;
+    /* FindDecraftAmount. Item.cs 48999-49006. */
     if (!flag && tr_item_sets_shimmer_transform_to_item(eq) <= 0
+        && !(idx >= 0 && it->stack / tr_recipes_create_item_stack(recipe_row(idx)) > 0)
         && tr_item_sets_coin_luck_value(it->type) <= 0)
         return it->make_npc > 0;
     return 1;
@@ -815,14 +899,78 @@ static int shimmer_spawn_rest(tr_tick_sim_t *sim, const tr_tick_item_t *it, int3
     return TR_TICK_OK;
 }
 
+static int shimmer_decraft(tr_tick_sim_t *sim, tr_tick_item_t *it, int row)
+{
+    /* Decrafting. Item.cs 49179-49235 (critters lane). Net messages are
+     * presentation; num14 is never incremented, so every spread item's
+     * velocity.X is negated. */
+    int32_t num13 = it->stack / tr_recipes_create_item_stack(row);
+    int custom = tr_recipes_custom_shimmer_results_count(row) > 0;
+    int32_t n = custom ? tr_recipes_custom_shimmer_results_count(row)
+                       : tr_recipes_required_item_count(row);
+    int flag = tr_recipes_required_item_count(row) > 1;
+    int32_t num15 = 0, k;
+    for (k = 0; k < n; k++) {
+        int32_t type = custom ? tr_recipes_custom_shimmer_results_type(row, k)
+                              : tr_recipes_required_item_type(row, k);
+        int32_t st = custom ? tr_recipes_custom_shimmer_results_stack(row, k)
+                            : tr_recipes_required_item_stack(row, k);
+        int32_t num16, mx;
+        if (type <= 0)
+            break;
+        num15++;
+        num16 = num13 * st;
+        if (tr_recipes_alchemy(row)) {
+            /* IngredientQuantityRules.Alchemy with isDecrafting. Recipe.TML.cs 32-39. */
+            int32_t q;
+            for (q = num16; q > 0; q--)
+                if (tr_rng_next_max(&sim->main_rand, 3, 36u) == 0)
+                    num16--;
+        }
+        mx = tr_item_defaults_max_stack((uint32_t)type);
+        while (num16 > 0) {
+            int32_t num18 = num16 > mx ? mx : num16, slot = -1;
+            tr_tick_item_t *ni;
+            int rc;
+            num16 -= num18;
+            rc = tr_item_new_item(sim, (int32_t)it->position.x, (int32_t)it->position.y, it->width,
+                                  it->height, type, 1, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot < 0 || slot >= TR_TICK_SIM_ITEM_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "decraft NewItem Item.cs:49210");
+            ni = &sim->items[slot];
+            ni->stack = num18;
+            ni->shimmer_time = 1.0f;
+            ni->shimmered = 1;
+            ni->shimmer_wet = 1;
+            ni->wet = 1;
+            ni->velocity.x *= 0.1f;
+            ni->velocity.y *= 0.1f;
+            ni->player_index_the_item_is_reserved_for = sim->world.my_player;
+            if (flag) {
+                ni->velocity.x = 1.0f * (float)num15;
+                ni->velocity.x *= 1.0f + (float)num15 * 0.05f;
+                ni->velocity.x *= -1.0f;
+            }
+        }
+    }
+    it->stack -= num13 * tr_recipes_create_item_stack(row);
+    if (it->stack <= 0) {
+        it->stack = 0;
+        it->type = 0;
+    }
+    return TR_TICK_OK;
+}
+
 static int get_shimmered(tr_tick_sim_t *sim, tr_tick_item_t *it)
 {
     /* Item.GetShimmered. Item.cs 49017-49261 (critters lane). Net messages
      * and achievements are presentation. */
-    int32_t eq = shimmer_equiv_type(it->type), dest, stack_size;
+    int32_t eq = shimmer_equiv_type(it->type), dest, stack_size, didx = -1;
     int rc;
 
-    rc = decraft_index_known(sim, eq);
+    rc = decraft_index(sim, eq, &didx);
     if (rc != TR_TICK_OK)
         return rc;
     dest = tr_item_sets_shimmer_transform_to_item(eq);
@@ -927,9 +1075,10 @@ static int get_shimmered(tr_tick_sim_t *sim, tr_tick_item_t *it)
         it->shimmered = 1;
         if (it->stack <= 0)
             it->type = 0;
-    } else {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered decraft Item.cs:49179");
+    } else if (didx >= 0) {
+        rc = shimmer_decraft(sim, it, recipe_row(didx));
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (it->stack > 0)
         it->shimmer_time = 1.0f;
