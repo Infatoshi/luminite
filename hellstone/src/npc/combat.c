@@ -301,7 +301,9 @@ static int combat_supported_proj(int32_t type)
      * 0.75 cut 11025). */
     if (type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819
         /* Meteor Staff 424-426: immune[owner] = 5 (Projectile.cs 11392). */
-        || (type >= 424 && type <= 426) || type == 645)
+        || (type >= 424 && type <= 426) || type == 645
+        /* AI_036 wasp 189 (Hive Pack +5 at 10607) and bat 316. */
+        || type == 189 || type == 316)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -5931,8 +5933,8 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                        tr_tick_projectile_t *proj, int crit,
                        float base_knockback, float luck,
                        float extra_flat, float scaling_bonus, float target_mul,
-                       float source_mul, int32_t *out_damage, float *out_knockback,
-                       int32_t *out_dir)
+                       float source_mul, float source_base, int32_t *out_damage,
+                       float *out_knockback, int32_t *out_dir)
 {
     /* HitModifiers.GetDamage / ToHitInfo. NPC.TML.Hit.cs 202-251.
      * GetIncomingStrikeModifiers NPC.cs 65610-65641. */
@@ -5947,7 +5949,8 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
     /* SourceDamage.ApplyTo: base * Multiplicative (Projectile.cs 10643's
      * num5 / 1000). NPC.TML.Hit.cs 213. */
-    damage = (float)proj->damage * source_mul;
+    /* StatModifier.ApplyTo: (base + Base) * Multiplicative. */
+    damage = ((float)proj->damage + source_base) * source_mul;
     /* HitModifiers.GetDamage. NPC.TML.Hit.cs 214. Tag / parry extras. */
     damage += extra_flat + scaling_bonus * damage;
     flat_bonus = 0.0f;
@@ -6165,7 +6168,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6209,6 +6212,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     float luck;
     float num3;
     float source_mul = 1.0f;
+    float source_base = 0.0f;
 
     owner = proj->owner;
     if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
@@ -6386,6 +6390,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             num5 = (float)(int32_t)(num5 * (1.0f + value * 0.23f));
             source_mul = num5 / 1000.0f;
         }
+        /* Projectile.cs 10607-10608: Hive Pack wasps. */
+        if (flag && proj->type == 189 && pl->strong_bees)
+            source_base += 5.0f;
         num3 = proj->knock_back;
         /* Projectile.cs 10769. NextVector2FromRectangle always runs for flag. */
         if (flag) {
@@ -6423,7 +6430,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         rc = to_hit_info(sim, npc, proj, crit, num3, luck,
                          (float)tag_flat, scaling,
                          flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f,
-                         source_mul, &hit_damage, &hit_knockback, &hit_dir);
+                         source_mul, source_base, &hit_damage, &hit_knockback, &hit_dir);
         if (rc != TR_TICK_OK)
             return rc;
         hit_dir = dir_at_modifiers;
