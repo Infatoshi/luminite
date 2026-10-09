@@ -704,7 +704,8 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
             {463, 3813}, {491, 4076}, {494, 4089}, {338, 2738}, {455, 3747},
             {212, 949}, {29, 87}, {97, 346}, {49, 148}, {372, 3117},
             {646, 5322}, {174, 713}, {466, 3828}, {125, 487}, {354, 2999},
-            {287, 2177}, {132, 513}, {136, 538}, {475, 3977}
+            {287, 2177}, {132, 513}, {136, 538}, {475, 3977},
+            {386, 3239}, {387, 3239} /* trapdoors, Player.cs 27869 */
         };
         size_t n;
         for (n = 0; n < sizeof(k_simple) / sizeof(k_simple[0]); n++) {
@@ -722,6 +723,21 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->no_throw = 2;
         p->cursor_item_icon_enabled = 1;
         p->cursor_item_icon_id = num27 < 3 ? 583 + num27 : 4484 + (num27 - 3);
+        return TR_TICK_OK;
+    }
+    if (type == 209) {
+        /* Cannon. Player.cs 27950-27969. */
+        int32_t fx = (int32_t)tile_frame_x(w, my_x, my_y);
+        int32_t n11;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (fx < 72) p->cursor_item_icon_id = 928;
+        else if (fx < 144) p->cursor_item_icon_id = 1337;
+        else if (fx < 216) p->cursor_item_icon_id = 3369;
+        else if (fx < 360) p->cursor_item_icon_id = 3664;
+        for (n11 = fx / 18; n11 >= 4; n11 -= 4)
+            ;
+        p->cursor_item_icon_reversed = n11 < 2 ? 1 : 0;
         return TR_TICK_OK;
     }
     if (type == 104) {
@@ -1111,9 +1127,13 @@ int tr_world_shift_tall_gate(tr_tick_sim_t *sim, int32_t x, int32_t y,
     for (i = 0; i < height && num2 - k_heights[i] >= 0; i++)
         num2 -= k_heights[i];
     y -= i;
-    if (sim->world.net_mode != 1 && sim->world.wiring_running)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ShiftTallGate Wiring.SkipWire WorldGen.cs:36765");
+    if (sim->world.net_mode != 1 && sim->world.wiring_running) {
+        for (k = 0; k < height; k++) {
+            rc = tr_wiring_skip_wire(sim, x, y + k);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (!forced) {
         tr_collision_query_t cq;
         tr_cq_entity_t players[TR_CQ_MAX_PLAYERS];
@@ -1149,5 +1169,150 @@ int tr_world_shift_tall_gate(tr_tick_sim_t *sim, int32_t x, int32_t y,
     }
     if (shifted)
         *shifted = 1;
+    return TR_TICK_OK;
+}
+
+/* Collision.EmptyTile(x, y, ignoreTiles: true) through the door query. */
+static int trap_empty(tr_tick_sim_t *sim, int32_t x, int32_t y, int *empty)
+{
+    tr_collision_query_t cq;
+    tr_cq_entity_t players[TR_CQ_MAX_PLAYERS];
+    tr_cq_entity_t npcs[TR_CQ_MAX_NPCS];
+
+    fill_empty_tile_query(sim, &cq, players, npcs);
+    if (tr_collision_empty_tile(&cq, x, y, 1, empty) != TR_CQ_OK)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "ShiftTrapdoor EmptyTile threw Collision.cs:960 at %d,%d", x, y);
+    return TR_TICK_OK;
+}
+
+static int trap_skip(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (sim->world.net_mode != 1 && sim->world.wiring_running)
+        return tr_wiring_skip_wire(sim, x, y);
+    return TR_TICK_OK;
+}
+
+int tr_world_shift_trapdoor(tr_tick_sim_t *sim, int32_t x, int32_t y, int player_above,
+                            int only_close_or_open, int *shifted)
+{
+    /* WorldGen.ShiftTrapdoor WorldGen.cs:36516-36635. Closed 386 is 2x2
+     * (open below or above by style X), open 387 is 2x1. GetTileSafely off
+     * the map fails closed. */
+    tr_world_t *w;
+    int32_t k;
+    int32_t l;
+    int rc;
+    int e1 = 0;
+    int e2 = 0;
+
+    if (shifted)
+        *shifted = 0;
+    if (!sim || !sim->ck)
+        return TR_TICK_ERR_ARG;
+    w = &sim->ck->world;
+    if (!tile_in(w, x, y))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED ShiftTrapdoor GetTileSafely off the map WorldGen.cs:36518");
+    if (tile_type_at(w, x, y) == 386 && only_close_or_open != 1) {
+        int32_t fx0 = tile_frame_x(w, x, y);
+        int32_t fy0 = tile_frame_y(w, x, y);
+        int32_t sx = fx0 / 36;
+        int32_t sy = fy0 / 36;
+        x -= fx0 / 18 % 2;
+        y -= fy0 / 18 % 2;
+        if (sx == 0 || sx == 1) {
+            int32_t ry = sx == 0 ? y + 1 : y;      /* row that stays */
+            int32_t cy = sx == 0 ? y : y + 1;      /* row cleared */
+            if ((rc = trap_skip(sim, x, sx == 0 ? y : y - 1)) != TR_TICK_OK
+                || (rc = trap_skip(sim, x, sx == 0 ? y + 1 : y)) != TR_TICK_OK
+                || (rc = trap_skip(sim, x + 1, sx == 0 ? y : y - 1)) != TR_TICK_OK
+                || (rc = trap_skip(sim, x + 1, sx == 0 ? y + 1 : y)) != TR_TICK_OK)
+                return rc;
+            if ((rc = trap_empty(sim, x, ry, &e1)) != TR_TICK_OK
+                || (rc = trap_empty(sim, x + 1, ry, &e2)) != TR_TICK_OK)
+                return rc;
+            if (!e1 || !e2)
+                return TR_TICK_OK;
+            for (k = 0; k < 2; k++) {
+                size_t id;
+                if (!tile_in(w, x + k, cy) || !tile_in(w, x + k, ry))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED ShiftTrapdoor off the map WorldGen.cs:36533");
+                /* Tile.ClearTile: slope 0, no half brick, inactive, not actuated. */
+                id = tid(w, x + k, cy);
+                w->state[id].bits &= ~(uint32_t)(TR_STATE_SLOPE_MASK | TR_STATE_HALF_BLOCK
+                                                 | TR_STATE_ACTIVE | TR_STATE_ACTUATED);
+                dirty_xy(sim, x + k, cy);
+            }
+            for (k = 0; k < 2; k++) {
+                size_t id = tid(w, x + k, ry);
+                w->tile_type[id] = 387;
+                w->state[id].frame_x = (int16_t)(k * 18);
+                w->state[id].frame_y = (int16_t)(sy * 18);
+                dirty_xy(sim, x + k, ry);
+            }
+            for (k = -1; k < 3; k++) {
+                for (l = (sx == 0 ? 0 : -1); l < (sx == 0 ? 3 : 2); l++) {
+                    rc = tr_tick_tile_frame_ex(sim, x + k, y + l, 0);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+            if (shifted)
+                *shifted = 1;
+            return TR_TICK_OK;
+        }
+    }
+    if (tile_type_at(w, x, y) == 387 && only_close_or_open != 0) {
+        int32_t num3 = player_above ? 1 : -1;
+        int32_t up = player_above ? 0 : 1;
+        x -= tile_frame_x(w, x, y) / 18 % 2;
+        for (k = 0; k < 2; k++) {
+            if (tile_in(w, x + k, y + num3) && tile_active(w, x + k, y + num3)
+                && !sim->world.tile_cut[tile_type_at(w, x + k, y + num3)])
+                return TR_TICK_OK;
+        }
+        if ((rc = trap_skip(sim, x, y)) != TR_TICK_OK
+            || (rc = trap_skip(sim, x, y + num3)) != TR_TICK_OK
+            || (rc = trap_skip(sim, x + 1, y)) != TR_TICK_OK
+            || (rc = trap_skip(sim, x + 1, y + num3)) != TR_TICK_OK)
+            return rc;
+        for (k = 0; k < 2; k++) {
+            if (tile_in(w, x + k, y + num3) && tile_active(w, x + k, y + num3)
+                && sim->world.tile_cut[tile_type_at(w, x + k, y + num3)]) {
+                rc = tr_tick_kill_tile(sim, x + k, y + num3);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        for (k = 0; k < 2; k++) {
+            tr_tile_color_cache_t cache;
+            if (!tile_in(w, x + k, y) || !tile_in(w, x + k, y - up)
+                || !tile_in(w, x + k, y + 1 - up))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED ShiftTrapdoor off the map WorldGen.cs:36606");
+            cache = block_color(w, x + k, y);
+            for (l = 0; l < 2; l++) {
+                size_t id = tid(w, x + k, y + l - up);
+                w->tile_type[id] = 386;
+                w->state[id].frame_x = (int16_t)(k * 18 + (player_above ? 36 : 0));
+                w->state[id].frame_y = (int16_t)(l * 18);
+                tr_worldgen_use_block_colors(w, id, cache);
+                w->state[id].bits |= TR_STATE_ACTIVE;
+                dirty_xy(sim, x + k, y + l - up);
+            }
+        }
+        for (k = -1; k < 3; k++) {
+            for (l = -1; l < 3; l++) {
+                rc = tr_tick_tile_frame_ex(sim, x + k, y + l - up * 2, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (shifted)
+            *shifted = 1;
+        return TR_TICK_OK;
+    }
     return TR_TICK_OK;
 }

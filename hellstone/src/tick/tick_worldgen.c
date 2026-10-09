@@ -42,14 +42,30 @@ static tr_tick_sim_t *s_tick;
 static int s_attached;
 static tr_tick_checkpoint_t *s_dirty_ck;
 
+/* Bindings nest: tr_tick_run_in_world binds for the whole tick, and the
+ * world updaters that bind around their own writes (meteor, hardmode,
+ * UpdateWorld, AI 155) restore the outer binding when they unbind instead
+ * of dropping it. An unbound tick lost the dirty marks of every tile write
+ * outside those updaters (wiring from a player's lever, for one), so the
+ * cached chunk digests and the state log went stale. */
+enum { TR_DIRTY_STACK = 16 };
+static tr_tick_checkpoint_t *s_dirty_stack[TR_DIRTY_STACK];
+static int s_dirty_depth;
+
 void tr_tick_dirty_bind(tr_tick_sim_t *sim)
 {
+    if (s_dirty_depth < TR_DIRTY_STACK)
+        s_dirty_stack[s_dirty_depth] = s_dirty_ck;
+    s_dirty_depth++;
     s_dirty_ck = (sim && sim->ck) ? sim->ck : NULL;
 }
 
 void tr_tick_dirty_unbind(void)
 {
-    s_dirty_ck = NULL;
+    if (s_dirty_depth > 0)
+        s_dirty_depth--;
+    s_dirty_ck = (s_dirty_depth > 0 && s_dirty_depth <= TR_DIRTY_STACK)
+                     ? s_dirty_stack[s_dirty_depth] : NULL;
 }
 
 void tr_tick_dirty_xy(int32_t x, int32_t y)
@@ -240,6 +256,8 @@ int tr_tick_wg_attach(tr_tick_sim_t *sim)
     s_wg.identity.zenith = sim->world.zenith_world ? true : false;
     s_wg.gen = sim->world.world_gen_gen ? true : false;
     s_wg.no_tile_actions = sim->world.world_gen_no_tile_actions ? true : false;
+    s_wg.main_hard_mode = sim->world.hard_mode ? true : false;
+    s_wg.main_halloween = sim->world.halloween ? true : false;
     s_wg.generating_world = sim->world.world_gen_generating_world ? true : false;
     s_wg.skip_framing_during_gen = sim->world.world_gen_skip_framing_during_gen ? true : false;
     s_wg.destroy_object = sim->world.world_gen_destroy_object ? true : false;
@@ -294,6 +312,8 @@ static void sync_rng_in(tr_tick_sim_t *sim)
     s_wg.main_rand = sim->main_rand;
     s_wg.destroy_object = sim->world.world_gen_destroy_object ? true : false;
     s_wg.no_tile_actions = sim->world.world_gen_no_tile_actions ? true : false;
+    s_wg.main_hard_mode = sim->world.hard_mode ? true : false;
+    s_wg.main_halloween = sim->world.halloween ? true : false;
     s_wg.merge_up = sim->world.world_gen_merge_up ? true : false;
     s_wg.merge_down = sim->world.world_gen_merge_down ? true : false;
     s_wg.merge_left = sim->world.world_gen_merge_left ? true : false;
@@ -415,6 +435,31 @@ int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
     sync_rng_in(sim);
     mark_radius(sim, i, j, 1);
     rc = tr_worldgen_square_wall_frame(&s_wg, i, j, true);
+    if (rc == TR_WG_ERR_RANGE)
+        rc = TR_WG_OK;
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return map_rc(sim, rc, 59392, "SquareWallFrame", i, j);
+}
+
+int tr_tick_square_wall_frame_reset(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                                    int reset_frame)
+{
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, i, j, 1);
+    rc = tr_worldgen_square_wall_frame(&s_wg, i, j, reset_frame ? true : false);
     if (rc == TR_WG_ERR_RANGE)
         rc = TR_WG_OK;
     sync_rng_out(sim);

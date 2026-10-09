@@ -12,6 +12,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -32,71 +33,10 @@ int tr_projectile_style24_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
 
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
 
-static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
-{
-    return tr_ck_section_field_fast(sec, name);
-}
-
-static int dust_sentinel_style24(tr_tick_sim_t *sim)
-{
-    tr_ck_field_t *f;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *ng;
-    tr_ck_value_t *sc;
-
-    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
-        return TR_TICK_OK;
-    if (f->value.n < 6001)
-        return TR_TICK_OK;
-    obj = &f->value.u.seq.items[6000];
-    ng = ck_obj_field(obj, "noGravity");
-    if (ng && ng->kind == TR_CK_KIND_BOOL)
-        ng->b = 1u;
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= 0.5f;
-        vel->u.vec2.y *= 0.5f;
-    }
-    sc = ck_obj_field(obj, "scale");
-    if (sc && sc->kind == TR_CK_KIND_F32)
-        sc->u.f32 *= 0.9f;
-    return TR_TICK_OK;
-}
 
 static int storm_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
@@ -106,14 +46,19 @@ static int storm_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
      * presentation; off-screen culls before RNG. */
     if (tr_rng_next_max(&sim->main_rand, 4, 19311u) != 0)
         return TR_TICK_OK;
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 24 NewDust on-screen Projectile.cs 19312");
+    {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             70, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_mul(sim, ds, 0.9f);
     }
-    rc = dust_sentinel_style24(sim);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return TR_TICK_OK;
+    return rc;
 }
 
 static int scale_expire(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

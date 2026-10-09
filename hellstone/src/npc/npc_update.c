@@ -1602,30 +1602,6 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation = npc->velocity.x * 0.1f;
         rc = TR_TICK_OK;
         break;
-    case 315:
-        /* Headless Horseman. NPC.cs 56525-56545. */
-        if (npc->velocity.y == 0.0f || npc->wet) {
-            if (npc->velocity.x < -1.0f)
-                npc->sprite_direction = -1;
-            else if (npc->velocity.x > 1.0f)
-                npc->sprite_direction = 1;
-            else
-                npc->sprite_direction = npc->direction;
-        }
-        if (npc->velocity.y != 0.0f) {
-            npc->frame.y = 0;
-            npc->frame_counter = 0.0;
-        } else {
-            npc->frame_counter += (double)fabsf(npc->velocity.x);
-            if (npc->frame_counter >= 8.0) {
-                npc->frame_counter = 0.0;
-                npc->frame.y += num;
-                if (npc->frame.y / num > 10)
-                    npc->frame.y = num;
-            }
-        }
-        rc = TR_TICK_OK;
-        break;
     case 343:
     case 351:
         /* Yeti 343 (NPC.cs 57470-57501) and Krampus 351 (57437-57468). */

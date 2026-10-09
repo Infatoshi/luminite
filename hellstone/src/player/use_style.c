@@ -6,6 +6,9 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/checkpoint.h"
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
 
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/texture_sizes.h"
@@ -300,6 +303,149 @@ static void style_6_7_location(tr_tick_player_t *p, int32_t fw, float mount_offs
     }
 }
 
+static void circular(tr_tick_sim_t *sim, float hw, float hh, float *ox, float *oy)
+{
+    /* Utils.NextVector2Circular Utils.cs 762-763. */
+    float a = 0.0f + 3.14159274f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 762u);
+    float ux = (float)cos((double)a) * hw;
+    float uy = (float)sin((double)a) * hh;
+    float f = (float)tr_rng_next_double(&sim->main_rand, 763u);
+    *ox = ux * f;
+    *oy = uy * f;
+}
+
+static int use_style_5065(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.cs 42210-42236 (Resonance Scepter). hslToRgb(0.92, 1, 0.5)
+     * is (255, 0, 122). The particle spawn is client-only but its
+     * NextVector2Circular argument still draws. */
+    float dir = (float)p->direction;
+    float rx = (float)cos((double)p->item_rotation);
+    float ry = (float)sin((double)p->item_rotation);
+    float v4x = p->item_location.x + rx * 38.0f * dir;
+    float v4y = p->item_location.y + ry * 38.0f * dir;
+    float ox;
+    float oy;
+    int rc;
+
+    if (p->item_animation % 2 == 0) {
+        int32_t d = 6000;
+        int32_t c = 6000;
+        rc = tr_npc_dust_new(sim, v4x, v4y, 0, 0, 267, 0.0f, 0.0f, 0, 255, 0, 122, 255, 1.0f,
+                             &d);
+        if (rc != TR_TICK_OK)
+            return rc;
+        circular(sim, 10.0f, 10.0f, &ox, &oy);
+        if (tr_npc_dust_set_vec2(sim, d, "position", v4x - p->velocity.x + ox,
+                                 v4y - p->velocity.y + oy) != 0
+            || tr_npc_dust_set_bool(sim, d, "noGravity", 1) != 0
+            || tr_npc_dust_set_f32(sim, d, "scale", 0.3f) != 0
+            || tr_npc_dust_set_f32(sim, d, "fadeIn",
+                                   (float)tr_rng_next_double(&sim->main_rand, 42221u) * 1.2f)
+                != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust Player.cs 42218");
+        circular(sim, 1.0f, 1.0f, &ox, &oy);
+        if (tr_npc_dust_set_vec2(sim, d, "velocity", ox + p->velocity.x, oy + p->velocity.y)
+            != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust Player.cs 42222");
+        if (d != 6000) {
+            rc = tr_npc_dust_clone(sim, d, &c);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_npc_dust_scale_mul(sim, c, 0.5f) != 0
+                || tr_npc_dust_set_color(sim, c, "color", 255, 255, 255, 255) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Dust.CloneDust Player.cs 42224");
+            {
+                struct tr_ck_value *obj = tr_npc_dust_obj(sim, c);
+                tr_ck_value_t *fi = obj ? tr_ck_obj_field_fast(obj, "fadeIn") : NULL;
+                if (!fi || fi->kind != TR_CK_KIND_F32)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "Dust.fadeIn Player.cs 42226");
+                fi->u.f32 *= 0.85f;
+            }
+        }
+    }
+    if (p->item_animation % 4 == 0)
+        circular(sim, 2.0f, 2.0f, &ox, &oy);
+    return TR_TICK_OK;
+}
+
+static int guitar_sparkle_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t fw,
+                               int32_t fh)
+{
+    /* Player.cs 42381-42406 (Rainbow guitar sparkles). Dust.NewDustPerfect
+     * Dust.cs 98: the velocity argument draws before NewDust. Color.Lerp
+     * is FNA's (int)(a + (b - a) * t) per channel; HotPink (255,105,180),
+     * Gold (255,215,0). customData is presentation. */
+    float vx = p->item_location.x + (float)fw * (float)p->direction * 0.3f;
+    float vy = p->item_location.y + (float)(-fh) * p->grav_dir * 0.3f;
+    float a;
+    float ex;
+    float ey;
+    int32_t d = 6000;
+    int rc;
+    int loop;
+
+    a = 0.0f + 3.14159274f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 764u);
+    ex = (float)cos((double)a);
+    ey = (float)sin((double)a);
+    rc = tr_npc_dust_new(sim, vx, vy, 0, 0, 228, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &d);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_npc_dust_set_vec2(sim, d, "position", vx, vy) != 0
+        || tr_npc_dust_set_vec2(sim, d, "velocity", ex * 2.0f, ey * 2.0f) != 0
+        || tr_npc_dust_set_bool(sim, d, "noGravity", 1) != 0
+        || tr_npc_dust_set_bool(sim, d, "noLight", 1) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust Player.cs 42384");
+    for (loop = 0; loop < 2; loop++) {
+        float num38 = 0.5f;
+        float f;
+        static const uint8_t to[2][3] = { { 255, 105, 180 }, { 255, 215, 0 } };
+        for (f = 0.0f; f < 1.0f; f += 0.5f) {
+            float rot;
+            float sp;
+            float t;
+            float rx;
+            float ry;
+            float c;
+            float sn;
+            uint8_t col[3];
+            int ch;
+
+            if (tr_rng_next_max(&sim->main_rand, 3, 42390u) != 0)
+                continue;
+            rot = f * (3.14159274f * 2.0f)
+                + (float)tr_rng_next_double(&sim->main_rand, 42391u) * num38 - num38 * 0.5f
+                + 3.14159274f / 2.0f;
+            sp = (loop == 0 ? 2.0f : 0.5f)
+                + (float)tr_rng_next_double(&sim->main_rand, 42391u) * 1.0f;
+            t = (float)tr_rng_next_double(&sim->main_rand, 42391u) * 0.5f + 0.5f;
+            if (t < 0.0f)
+                t = 0.0f;
+            if (t > 1.0f)
+                t = 1.0f;
+            for (ch = 0; ch < 3; ch++)
+                col[ch] = (uint8_t)(int32_t)(255.0f + ((float)to[loop][ch] - 255.0f) * t);
+            c = (float)cos((double)rot);
+            sn = (float)sin((double)rot);
+            rx = (0.0f - sn) * sp;
+            ry = c * sp;
+            d = 6000;
+            rc = tr_npc_dust_new(sim, vx, vy, 0, 0, 278, 0.0f, 0.0f, 150, col[0], col[1],
+                                 col[2], 255, 0.45f, &d);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rx *= 0.5f;
+            ry *= 0.5f;
+            if (tr_npc_dust_set_vec2(sim, d, "position", vx + rx * 6.0f, vy + ry * 6.0f) != 0
+                || tr_npc_dust_set_vec2(sim, d, "velocity", rx, ry) != 0
+                || tr_npc_dust_set_bool(sim, d, "noGravity", 1) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust Player.cs 42393");
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
                               const tr_tick_item_t *it, int32_t fw, int32_t fh,
                               float mount_offset)
@@ -437,12 +583,42 @@ int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     case 5:
         /* Player.cs 42166. No gravity flip in this arm. */
-        if (it->type == 3779)
-            return unimp(sim, "useStyle 5 type 3779", 42167);
-        if (it->type == 4262)
-            return unimp(sim, "useStyle 5 type 4262 gore", 42172);
-        if (it->type == 5065)
-            return unimp(sim, "useStyle 5 type 5065 dust", 42210);
+        if (it->type == 3779) {
+            /* Player.cs 42167-42171. */
+            tr_tick_vec2_t mc = mounted_center(p, mount_offset);
+            p->item_rotation = 0.0f;
+            p->item_location.x = p->position.x + (float)(p->width / 2)
+                + (float)(6 * p->direction);
+            p->item_location.y = mc.y + 6.0f;
+            return TR_TICK_OK;
+        }
+        if (it->type == 4262) {
+            /* Player.cs 42172-42189: smoke gore 570-572. */
+            tr_tick_vec2_t mc = mounted_center(p, mount_offset);
+            float cx = p->position.x + (float)(p->width / 2);
+            p->item_rotation = 0.0f;
+            p->item_location.x = cx + (float)(p->direction * -6);
+            p->item_location.y = mc.y - 6.0f;
+            if (tr_rng_next_max(&sim->main_rand, 20, 42176u) == 0) {
+                int32_t gt = tr_rng_next_range(&sim->main_rand, 570, 573, 42177u);
+                float gx = cx + (float)(p->direction * 30) - 6.0f;
+                float gy = p->item_location.y - 30.0f;
+                float vx = sim->world.wind_speed_current * 2.0f + dir * 0.3f;
+                float vy = -0.5f;
+                int32_t slot = 600;
+                int rc;
+                vx *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 42180u) * 0.01f;
+                vy *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 42181u) * 0.01f;
+                if (gt == 572)
+                    gx -= 8.0f;
+                if (gt == 571)
+                    gx -= 4.0f;
+                rc = tr_npc_gore_new_slot(sim, gx, gy, vx, vy, gt, 0.8f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
         if (it->type > -1 && it->type < 5546 && sim->world.item_staff[it->type]) {
             float num22 = it->type == 3476 ? 14.0f : 6.0f;
             tr_tick_vec2_t mc = mounted_center(p, mount_offset);
@@ -457,6 +633,8 @@ int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 - (float)(p->direction * 2);
             p->item_location.y = mc.y - (float)fh * 0.5f;
         }
+        if (it->type == 5065)
+            return use_style_5065(sim, p);
         return TR_TICK_OK;
     case 13: {
         /* Player.cs 42236. */
@@ -480,8 +658,46 @@ int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     case 8:
         return unimp(sim, "useStyle 8 golf", 42255);
-    case 12:
-        return unimp(sim, "useStyle 12 guitar", 42340);
+    case 12: {
+        /* Guitars. Player.cs 42344-42378. */
+        tr_tick_vec2_t off = {0.0f, 0.0f};
+        tr_tick_vec2_t mc = mounted_center(p, mount_offset);
+        float num35 = (float)p->item_animation_max;
+        float num36;
+        float num37;
+        int32_t st = ARM_FULL;
+        int rc = headgear_offset(sim, p, &off);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->item_rotation = 0.0f;
+        p->item_location.x = mc.x - (float)(8 * p->direction);
+        p->item_location.y = p->position.y + 40.0f + mount_offset;
+        p->item_location.x += off.x;
+        p->item_location.y += off.y;
+        if (num35 == 0.0f)
+            num35 = (float)it->use_animation;
+        num36 = 1.0f - (float)p->item_animation / num35;
+        num36 *= 2.0f;
+        num37 = (float)cos((double)(num36 * pi_f())) * 0.2f;
+        if (num36 > 0.25f && num36 <= 0.5f)
+            st = ARM_THREE_QUARTERS;
+        if (num36 > 0.5f && num36 <= 0.75f)
+            st = ARM_QUARTER;
+        if (num36 > 0.75f && num36 <= 1.25f)
+            st = ARM_NONE;
+        if (num36 > 1.25f && num36 <= 1.5f)
+            st = ARM_QUARTER;
+        if (num36 > 1.5f && num36 <= 1.75f)
+            st = ARM_THREE_QUARTERS;
+        if (num36 > 1.75f && num36 <= 2.0f)
+            st = ARM_FULL;
+        set_arm(&p->composite_front_arm, p, st, (-pi_f() / 4.0f + num37) * dir);
+        set_arm(&p->composite_back_arm, p, ARM_QUARTER, (-pi_f() / 4.0f - num37 * 0.5f) * dir);
+        flip_for_gravity(p);
+        if (it->type == 4715 && st == ARM_THREE_QUARTERS)
+            return guitar_sparkle_dust(sim, p, fw, fh);
+        return TR_TICK_OK;
+    }
     case 14: {
         /* Player.cs 42409. */
         tr_tick_vec2_t off = {0.0f, 0.0f};

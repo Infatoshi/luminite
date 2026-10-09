@@ -103,6 +103,13 @@ int tr_item_set_defaults_in_place(tr_tick_item_t *it, uint32_t id)
     it->time_left_in_which_the_item_cannot_be_taken_by_enemies
         = keep.time_left_in_which_the_item_cannot_be_taken_by_enemies;
     it->time_since_item_spawned = keep.time_since_item_spawned;
+    /* Type 0 has no SetDefaultsN arm and ResetStats never assigns the
+     * Entity size, so an emptied slot keeps its width and height. Item.cs
+     * 48351-48354. */
+    if (id == 0) {
+        it->width = keep.width;
+        it->height = keep.height;
+    }
     return TR_TICK_OK;
 }
 

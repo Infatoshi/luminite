@@ -3,7 +3,12 @@
 
 #include "world_update_priv.h"
 
+#include "terraria/collision_query.h"
+#include "terraria/item/item.h"
+#include "terraria/npc/npc.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_worldgen.h"
 #include "terraria/world/door.h"
@@ -52,6 +57,8 @@ static int wr_unimp(tr_tick_sim_t *sim, int line, const char *fmt, ...)
 }
 
 #define WR_UNIMP wr_unimp
+
+static int wr_enqueue_lamp(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
 static int wr_trip_wire(tr_tick_sim_t *sim, int32_t left, int32_t top,
                         int32_t width, int32_t height);
@@ -556,6 +563,788 @@ static int wr_dart_trap(tr_tick_sim_t *sim, int32_t i, int32_t j)
                              sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
 }
 
+
+/* SkipWire for a toggled piece; overflow fails closed. */
+static int wr_skip(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (wr_skip_wire(x, y) != 0)
+        return WR_UNIMP(sim, 89, "SkipWire overflow at %d,%d", x, y);
+    return TR_TICK_OK;
+}
+
+/* Main.tile[x, y].frameX/Y += d over a w x h block at (x0, y0), each
+ * piece SkipWire'd first when skip is set (the toggles below). */
+static int wr_shift_block(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t bw,
+                          int32_t bh, int axis_y, int32_t d, int skip)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t x;
+    int32_t y;
+    for (x = x0; x < x0 + bw; x++) {
+        for (y = y0; y < y0 + bh; y++) {
+            if (!wu_in_array(w, x, y))
+                return WR_UNIMP(sim, 2296, "toggle piece %d,%d off the map", x, y);
+            if (skip && wr_skip(sim, x, y) != TR_TICK_OK)
+                return TR_TICK_ERR_UNIMPLEMENTED;
+            if (axis_y)
+                wu_set_frame_y(w, x, y, (int16_t)(wu_frame_y(w, x, y) + d));
+            else
+                wu_set_frame_x(w, x, y, (int16_t)(wu_frame_x(w, x, y) + d));
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* The light and furniture toggles of HitWireSingle, with
+ * forcedStateWhereTrueIsOn = null and doSkipWires = true (Wiring.cs
+ * 2296-2552). Returns 1 when TYPE is not one of them. */
+static int wr_toggle(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t fx = wu_frame_x(w, i, j);
+    int32_t fy = wu_frame_y(w, i, j);
+    int32_t x0;
+    int32_t y0;
+    int32_t d;
+
+    switch (type) {
+    case 405:
+    case 215:
+        /* ToggleFirePlace Wiring.cs:2517 (frameX by 54) and ToggleCampFire
+         * Wiring.cs:2493 (frameY by 36), both 3x2. */
+        x0 = i - fx % 54 / 18;
+        y0 = j - fy % 36 / 18;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 2469, "fire toggle origin off the map");
+        if (type == 405) {
+            d = wu_frame_x(w, x0, y0) >= 54 ? -54 : 54;
+            return wr_shift_block(sim, x0, y0, 3, 2, 0, d, 1);
+        }
+        d = wu_frame_y(w, x0, y0) >= 36 ? -36 : 36;
+        return wr_shift_block(sim, x0, y0, 3, 2, 1, d, 1);
+    case 406:
+    case 452:
+        /* Chimney (frameY 54/-108) and Silly Balloon Machine (frameX
+         * +-54), 3x3. Wiring.cs:925, 945. */
+        x0 = i - fx % 54 / 18;
+        y0 = j - fy % 54 / 18;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 925, "3x3 toggle origin off the map");
+        if (type == 406) {
+            d = wu_frame_y(w, x0, y0) >= 108 ? -108 : 54;
+            return wr_shift_block(sim, x0, y0, 3, 3, 1, d, 1);
+        }
+        d = wu_frame_x(w, x0, y0) >= 54 ? -54 : 54;
+        return wr_shift_block(sim, x0, y0, 3, 3, 0, d, 1);
+    case 411:
+        /* Detonator 2x2, frameX +-36. Wiring.cs:965. */
+        x0 = i - fx % 36 / 18;
+        y0 = j - fy % 36 / 18;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 965, "detonator origin off the map");
+        d = wu_frame_x(w, x0, y0) >= 36 ? -36 : 36;
+        return wr_shift_block(sim, x0, y0, 2, 2, 0, d, 1);
+    case 244:
+    case 565: {
+        /* Bubble Machine 3x2 (frameX +-54) and Fog Machine 2x2 (frameX
+         * +-36). Wiring.cs:1375, 1400. */
+        int32_t n = type == 244 ? 3 : 2;
+        int32_t a = fx / 18;
+        int32_t b = fy / 18;
+        while (a >= n)
+            a -= n;
+        while (b >= (type == 244 ? 3 : 2))
+            b -= (type == 244 ? 3 : 2);
+        x0 = i - a;
+        y0 = j - b;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 1375, "machine toggle origin off the map");
+        d = wu_frame_x(w, x0, y0) >= 18 * n ? -18 * n : 18 * n;
+        return wr_shift_block(sim, x0, y0, n, 2, 0, d, 1);
+    }
+    case 149:
+        /* ToggleHolidayLight Wiring.cs:2296. */
+        wu_set_frame_x(w, i, j, (int16_t)(fx < 54 ? fx + 54 : fx - 54));
+        return TR_TICK_OK;
+    case 33:
+    case 49:
+    case 174:
+    case 372:
+    case 646:
+        /* ToggleCandle Wiring.cs:2399. */
+        wu_set_frame_x(w, i, j, (int16_t)(fx + (fx > 0 ? -18 : 18)));
+        return TR_TICK_OK;
+    case 42:
+    case 93: {
+        /* ToggleHangingLantern (1x2) Wiring.cs:2309, ToggleLamp (1x3)
+         * Wiring.cs:2412: frameX +-18 by this piece's frameX. */
+        int32_t h = type == 42 ? 2 : 3;
+        int32_t b = fy / 18;
+        while (b >= h)
+            b -= h;
+        return wr_shift_block(sim, i, j - b, 1, h, 0, fx > 0 ? -18 : 18, 1);
+    }
+    case 92:
+        /* ToggleLampPost Wiring.cs:2366: 1x6 from j - frameY / 18. */
+        return wr_shift_block(sim, i, j - fy / 18, 1, 6, 0, fx > 0 ? -18 : 18, 1);
+    case 95:
+    case 100:
+    case 126:
+    case 173:
+    case 564: {
+        /* Toggle2x2Light Wiring.cs:2333. */
+        int32_t b = fy / 18;
+        int32_t a = fx / 18;
+        while (b >= 2)
+            b -= 2;
+        if (a > 1)
+            a -= 2;
+        x0 = i - a;
+        y0 = j - b;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 2333, "2x2 light origin off the map");
+        return wr_shift_block(sim, x0, y0, 2, 2, 0, wu_frame_x(w, x0, y0) > 0 ? -36 : 36, 1);
+    }
+    case 34: {
+        /* ToggleChandelier Wiring.cs:2438. */
+        int32_t b = fy / 18;
+        int32_t a = fx % 108 / 18;
+        while (b >= 3)
+            b -= 3;
+        if (a > 2)
+            a -= 3;
+        x0 = i - a;
+        y0 = j - b;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 2438, "chandelier origin off the map");
+        return wr_shift_block(sim, x0, y0, 3, 3, 0,
+                              wu_frame_x(w, x0, y0) % 108 > 0 ? -54 : 54, 1);
+    }
+    case 429: {
+        /* Wire bulb Wiring.cs:1337: the lit bit of the current wire color. */
+        int32_t k = fx / 18;
+        int on = 0;
+        int32_t step = 0;
+        switch (sim->world.wiring_current_wire_color) {
+        case 1:
+            step = 18;
+            on = !(k % 2 >= 1);
+            break;
+        case 2:
+            step = 72;
+            on = !(k % 8 >= 4);
+            break;
+        case 3:
+            step = 36;
+            on = !(k % 4 >= 2);
+            break;
+        case 4:
+            step = 144;
+            on = !(k % 16 >= 8);
+            break;
+        default:
+            break;
+        }
+        wu_set_frame_x(w, i, j, (int16_t)(on ? fx + step : fx - step));
+        return TR_TICK_OK;
+    }
+    case 425: {
+        /* Announcement Box Wiring.cs:1021: SkipWire the 2x2; the sign text
+         * goes to chat only (no sim state). */
+        x0 = i - fx % 36 / 18;
+        y0 = j - fy % 36 / 18;
+        return wr_shift_block(sim, x0, y0, 2, 2, 0, 0, 1);
+    }
+    default:
+        return 1;
+    }
+}
+
+
+/* NPC.MechSpawn NPC.cs:1666: false when 3 of the statue's kind are within
+ * 200 px, 6 within 600, or 10 anywhere. */
+static int wr_npc_mech_spawn(const tr_tick_sim_t *sim, float x, float y, int32_t type)
+{
+    int32_t num = 0;
+    int32_t num2 = 0;
+    int32_t num3 = 0;
+    int32_t i;
+    for (i = 0; i < 200; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        int32_t t;
+        int flag = 0;
+        if (!n->active)
+            continue;
+        t = n->type;
+        if (t == type)
+            flag = 1;
+        else if (type == 74 || type == 297 || type == 298)
+            flag = t == 74 || t == 297 || t == 298;
+        else if (type == 46 || type == 540 || type == 303 || type == 337)
+            flag = t == 46 || t == 540 || t == 303 || t == 337;
+        else if (type == 362 || type == 364)
+            flag = t == 362 || t == 363 || t == 364 || t == 365;
+        else if (type == 602)
+            flag = t == 602 || t == 603;
+        else if (type == 608)
+            flag = t == 608 || t == 609;
+        else if (type == 616 || type == 617)
+            flag = t == 616 || t == 617;
+        else if (type == 55 && t == 230)
+            flag = 1;
+        else if (tr_npc_sets_is_dragonfly(type) && tr_npc_sets_is_dragonfly(t))
+            flag = 1;
+        if (flag) {
+            float dx = n->position.x - x;
+            float dy = n->position.y - y;
+            float d = sqrtf(dx * dx + dy * dy);
+            num++;
+            if (d < 200.0f)
+                num2++;
+            if (d < 600.0f)
+                num3++;
+        }
+    }
+    return !(num2 >= 3 || num3 >= 6 || num >= 10);
+}
+
+/* Item.MechSpawn Item.cs:48910 (the first 200 item slots). */
+static int wr_item_mech_spawn(const tr_tick_sim_t *sim, float x, float y, int32_t type)
+{
+    int32_t num = 0;
+    int32_t num2 = 0;
+    int32_t num3 = 0;
+    int32_t i;
+    for (i = 0; i < 200; i++) {
+        const tr_tick_item_t *it = &sim->items[i];
+        if (it->active && it->type == type) {
+            float dx = it->position.x - x;
+            float dy = it->position.y - y;
+            float d = sqrtf(dx * dx + dy * dy);
+            num++;
+            if (d < 300.0f)
+                num2++;
+            if (d < 800.0f)
+                num3++;
+        }
+    }
+    return !(num2 >= 3 || num3 >= 6 || num >= 10);
+}
+
+static int wr_solid_tiles(tr_tick_sim_t *sim, int32_t x0, int32_t x1, int32_t y0,
+                          int32_t y1, int *out)
+{
+    tr_collision_query_t cq;
+    tr_collision_query_init(&cq, wu_w(sim));
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    if (tr_collision_solid_tiles(&cq, x0, x1, y0, y1, out) != 0)
+        return WR_UNIMP(sim, 2472, "Collision.SolidTiles threw");
+    return TR_TICK_OK;
+}
+
+static int16_t wr_pick(tr_tick_sim_t *sim, const int16_t *a, int32_t n)
+{
+    /* Utils.SelectRandom: a[Main.rand.Next(n)]. */
+    return a[wu_main(sim, n, 1855u)];
+}
+
+/* Wiring.cs 1827-2222: statues (tile 105). */
+static int wr_statue(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    static const int16_t k51[] = { 299, 538 }, k54[] = { 355, 358 }, k55[] = { 367, 366 },
+        k56[] = { 359, 359, 359, 359, 360 }, k59[] = { 364, 362 }, k62[] = { 487, 486, 485 },
+        k71[] = { 170, 180, 171 }, k78[] = { 595, 596, 599, 597, 600, 598 },
+        k79[] = { 616, 617 }, k80[] = { 671, 672 }, k82[] = { 674, 675 },
+        k28[] = { 74, 297, 298 };
+    tr_world_t *w = wu_w(sim);
+    int32_t fx = wu_frame_x(w, i, j);
+    int32_t fy = wu_frame_y(w, i, j);
+    int32_t x0 = i - fx % 36 / 18;
+    int32_t y0 = j - fy % 54 / 18;
+    int32_t style = fx / 36 + (fy / 54) % 3 * 55;
+    int32_t px = x0 * 16 + 16;
+    int32_t py = (y0 + 3) * 16;
+    int32_t npc = -1;
+    int32_t ntype = -1;
+    int flag11 = 1;
+    int flag12 = 0;
+    int solid = 0;
+    int rc;
+    int32_t slot;
+
+    rc = wr_shift_block(sim, x0, y0, 2, 3, 0, 0, 1);
+    if (rc != TR_TICK_OK)
+        return rc;
+    switch (style) {
+    case 5: ntype = 73; break;
+    case 13: ntype = 24; break;
+    case 30: ntype = 6; break;
+    case 35: ntype = 2; break;
+    case 51: ntype = wr_pick(sim, k51, 2); break;
+    case 52: ntype = 356; break;
+    case 53: ntype = 357; break;
+    case 54: ntype = wr_pick(sim, k54, 2); break;
+    case 55: ntype = wr_pick(sim, k55, 2); break;
+    case 56: ntype = wr_pick(sim, k56, 5); break;
+    case 57: ntype = 377; break;
+    case 58: ntype = 300; break;
+    case 59: ntype = wr_pick(sim, k59, 2); break;
+    case 60: ntype = 148; break;
+    case 61: ntype = 361; break;
+    case 62: ntype = wr_pick(sim, k62, 3); break;
+    case 63:
+        ntype = 164;
+        flag11 &= wr_npc_mech_spawn(sim, (float)px, (float)py, 165);
+        break;
+    case 64: ntype = 86; flag12 = 1; break;
+    case 65: ntype = 490; break;
+    case 66: ntype = 82; break;
+    case 67: ntype = 449; break;
+    case 68: ntype = 167; break;
+    case 69: ntype = 480; break;
+    case 70: ntype = 48; break;
+    case 71: ntype = wr_pick(sim, k71, 3); flag12 = 1; break;
+    case 72: ntype = 481; break;
+    case 73: ntype = 482; break;
+    case 74: ntype = 430; break;
+    case 75: ntype = 489; break;
+    case 76: ntype = 611; break;
+    case 77: ntype = 602; break;
+    case 78: ntype = wr_pick(sim, k78, 6); break;
+    case 79: ntype = wr_pick(sim, k79, 2); break;
+    case 80: ntype = wr_pick(sim, k80, 2); break;
+    case 81: ntype = 673; break;
+    case 82: ntype = wr_pick(sim, k82, 2); break;
+    default: break;
+    }
+    if (ntype != -1 && wr_check_mech(sim, x0, y0, 30)
+        && wr_npc_mech_spawn(sim, (float)px, (float)py, ntype) && flag11) {
+        if (flag12) {
+            rc = wr_solid_tiles(sim, x0 - 2, x0 + 3, y0, y0 + 2, &solid);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (!flag12 || !solid) {
+            rc = tr_npc_new(sim, px, py, ntype, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else {
+            return WR_UNIMP(sim, 2016, "statue Utils.PoofOfSmoke");
+        }
+    }
+    if (npc <= -1) {
+        /* Second switch: fixed NPC offsets, items, king/queen statues. */
+        int32_t t = -1;
+        int32_t dx = 0;
+        int32_t dy = -12;
+        switch (style) {
+        case 4: t = 1; break;
+        case 7: t = 49; dx = -4; dy = -6; break;
+        case 8: t = 55; break;
+        case 9:
+            if (sim->world.birthday_party_genuine_party || sim->world.birthday_party_manual_party)
+                return WR_UNIMP(sim, 2035, "statue 9 during a party (type 540)");
+            t = 46;
+            break;
+        case 10: t = 21; dy = 0; break;
+        case 18: t = 67; break;
+        case 23: t = 63; break;
+        case 27: t = 85; dx = -9; dy = 0; break;
+        case 42: t = 58; break;
+        case 16:
+        case 50:
+        case 28:
+            break;
+        case 37:
+        case 2:
+        case 17: {
+            int32_t item = style == 37 ? 58 : style == 2 ? 184 : 166;
+            int ok;
+            if (!wr_check_mech(sim, x0, y0, 600))
+                return TR_TICK_OK;
+            ok = wr_item_mech_spawn(sim, (float)px, (float)py, item);
+            if (ok && style == 37)
+                ok = wr_item_mech_spawn(sim, (float)px, (float)py, 1734)
+                     && wr_item_mech_spawn(sim, (float)px, (float)py, 1867);
+            else if (ok && style == 2)
+                ok = wr_item_mech_spawn(sim, (float)px, (float)py, 1735)
+                     && wr_item_mech_spawn(sim, (float)px, (float)py, 1868);
+            if (ok)
+                return tr_item_new_item(sim, px, py - (style == 17 ? 20 : 16), 0, 0, item, 1,
+                                        0, &slot);
+            return TR_TICK_OK;
+        }
+        case 34:
+            return WR_UNIMP(sim, 2082, "statue 34 (Animation.NewTemporaryAnimation)");
+        case 40:
+        case 41:
+            return WR_UNIMP(sim, 2126, "king/queen statue %d", style);
+        default:
+            break;
+        }
+        if (t != -1) {
+            if (wr_check_mech(sim, x0, y0, 30) && wr_npc_mech_spawn(sim, (float)px, (float)py, t)) {
+                rc = tr_npc_new(sim, px + dx, py + dy, t, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &npc);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (style == 16 || style == 50) {
+            int32_t nt = style == 16 ? 42 : 65;
+            if (wr_check_mech(sim, x0, y0, 30) && wr_npc_mech_spawn(sim, (float)px, (float)py, nt)) {
+                if (style == 16)
+                    rc = wr_solid_tiles(sim, x0 - 1, x0 + 1, y0, y0 + 1, &solid);
+                else
+                    rc = wr_solid_tiles(sim, x0 - 2, x0 + 3, y0, y0 + 2, &solid);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (solid)
+                    return WR_UNIMP(sim, 2054, "statue Utils.PoofOfSmoke");
+                rc = tr_npc_new(sim, px, py - 12, nt, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &npc);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (style == 28) {
+            if (wr_check_mech(sim, x0, y0, 30) && wr_npc_mech_spawn(sim, (float)px, (float)py, 74)) {
+                rc = tr_npc_new(sim, px, py - 12, wr_pick(sim, k28, 3), 0, 0.0f, 0.0f, 0.0f,
+                                0.0f, 255, &npc);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if (npc >= 0 && npc < 200) {
+        tr_tick_npc_t *n = &sim->npcs[npc];
+        n->value = 0.0f;
+        n->npc_slots = 0.0f;
+        n->spawned_from_statue = 1;
+        n->can_be_replaced_by_other_npcs = 1;
+    }
+    return TR_TICK_OK;
+}
+
+
+/* WorldGen.ShootFromCannon WorldGen.cs:35722-35828 (fromWire). */
+static int wr_shoot_from_cannon(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t angle,
+                                int32_t ammo, int32_t damage, float knock, int32_t owner)
+{
+    static const float k_vx[9] = { 10.f, 7.5f, 5.f, 2.75f, 0.f, -2.75f, -5.f, -7.5f, -10.f };
+    static const float k_vy[9] = { 0.f, -2.5f, -5.f, -6.f, -10.f, -6.f, -5.f, -2.5f, 0.f };
+    float num = 14.0f;
+    float num6 = 0.0f;
+    float num7 = 0.0f;
+    float num8;
+    float vx;
+    float vy;
+    int32_t type = 162;
+    int32_t num4 = 0;
+    int32_t num5 = 0;
+    int32_t slot = -1;
+    int rc;
+
+    if (ammo == 2)
+        type = 281;
+    if (ammo == 3)
+        type = 178;
+    if (ammo == 4 || ammo == 5) {
+        type = 601;
+        num = 3.0f;
+    }
+    if (ammo == 5)
+        num4 = 1;
+    if (ammo == 2)
+        num5 = owner + 1;
+    if (angle >= 0 && angle <= 8) {
+        num6 = k_vx[angle];
+        num7 = k_vy[angle];
+    }
+    vx = (float)((x + 2) * 16);
+    vy = (float)((y + 2) * 16);
+    num8 = sqrtf(num6 * num6 + num7 * num7);
+    if (ammo == 4 || ammo == 5) {
+        if (angle == 4)
+            vx += 5.0f;
+        vy += 5.0f;
+    }
+    if (ammo == 2)
+        return WR_UNIMP(sim, 35800, "ShootFromCannon bunny (BunnyCannonCanFire)");
+    num8 = num / num8;
+    num6 *= num8;
+    num7 *= num8;
+    if (sim->world.my_player != owner && sim->world.net_mode == 2 && (ammo == 4 || ammo == 5))
+        return TR_TICK_OK;
+    if (sim->world.net_mode == 2)
+        owner = sim->world.my_player;
+    rc = tr_projectile_new(sim, vx, vy, num6, num7, type, damage, knock, owner,
+                           (float)num4, (float)num5, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot >= 0)
+        sim->projectiles[slot].originated_from_activable_tile = 1;
+    return TR_TICK_OK;
+}
+
+/* Cannon (209) Wiring.cs:1069-1131 and Snowball Launcher (212)
+ * Wiring.cs:1132-1196. */
+static int wr_cannon(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t fx = wu_frame_x(w, i, j);
+    int32_t fy = wu_frame_y(w, i, j);
+    int rc;
+
+    if (type == 209) {
+        int32_t num39 = fx % 72 / 18;
+        int32_t num40 = fy % 54 / 18;
+        int32_t x0 = i - num39;
+        int32_t y0 = j - num40;
+        int32_t num43 = fy / 54;
+        int32_t num44 = fx / 72;
+        int32_t num45 = -1;
+        int32_t num46 = 0;
+        if (num39 == 1 || num39 == 2)
+            num45 = num40;
+        if (num39 == 3)
+            num46 = -54;
+        if (num39 == 0)
+            num46 = 54;
+        if (num43 >= 8 && num46 > 0)
+            num46 = 0;
+        if (num43 == 0 && num46 < 0)
+            num46 = 0;
+        if (num46 != 0) {
+            rc = wr_shift_block(sim, x0, y0, 4, 3, 1, num46, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if ((num44 == 3 || num44 == 4) && (num45 == 0 || num45 == 1)) {
+            rc = wr_shift_block(sim, x0, y0, 4, 3, 0, num44 == 3 ? 72 : -72, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (num45 != -1) {
+            int flag2 = !((num44 == 3 || num44 == 4) && num45 < 2);
+            if (wr_check_mech(sim, x0, y0, 30) && flag2)
+                return wr_shoot_from_cannon(sim, x0, y0, num43, num44 + 1, 0, 0.0f,
+                                            sim->world.wiring_current_user);
+        }
+        return TR_TICK_OK;
+    } else {
+        int32_t num51 = fx % 54 / 18;
+        int32_t num52 = fy % 54 / 18;
+        int32_t x0 = i - num51;
+        int32_t y0 = j - num52;
+        int32_t num55 = fx / 54;
+        int32_t num56 = -1;
+        int32_t num57 = 0;
+        if (num51 == 1)
+            num56 = num52;
+        if (num51 == 0)
+            num57 = -54;
+        if (num51 == 2)
+            num57 = 54;
+        if (num55 >= 1 && num57 > 0)
+            num57 = 0;
+        if (num55 == 0 && num57 < 0)
+            num57 = 0;
+        if (num57 != 0) {
+            rc = wr_shift_block(sim, x0, y0, 3, 3, 0, num57, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (num56 != -1 && wr_check_mech(sim, x0, y0, 10)) {
+            float num60 = 12.0f + (float)wu_main(sim, 450, 1170u) * 0.01f;
+            float num61 = (float)wu_main_range(sim, 85, 105, 1171u);
+            float num62 = (float)wu_main_range(sim, -35, 11, 1172u);
+            float px = (float)((x0 + 2) * 16 - 8);
+            float py = (float)((y0 + 2) * 16 - 8);
+            float num65;
+            int32_t slot = -1;
+            /* tile is the hit piece: its frameX after the shift above. */
+            if (wu_frame_x(w, i, j) / 54 == 0) {
+                num61 *= -1.0f;
+                px -= 12.0f;
+            } else {
+                px += 12.0f;
+            }
+            num65 = sqrtf(num61 * num61 + num62 * num62);
+            num65 = num60 / num65;
+            return tr_projectile_new(sim, px, py, num61 * num65, num62 * num65, 166, 0, 0.0f,
+                                     sim->world.wiring_current_user, 0.0f, 0.0f, 0.0f, &slot);
+        }
+        return TR_TICK_OK;
+    }
+}
+
+
+/* Rockets and fireworks: WorldGen.LaunchRocket WorldGen.cs:45034,
+ * LaunchRocketSmall 45057, Firework Fountain Wiring.cs:1291, toilets
+ * Wiring.cs:1257. Returns 1 when TYPE is none of them. */
+static int wr_rockets(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t fx = wu_frame_x(w, i, j);
+    int32_t fy = wu_frame_y(w, i, j);
+    int32_t slot = -1;
+    int rc;
+
+    if (type == 216) {
+        int32_t num = fy;
+        int32_t num2 = 0;
+        int32_t y = j;
+        while (num >= 40) {
+            num -= 40;
+            num2++;
+        }
+        if (num == 18)
+            y--;
+        rc = tr_projectile_new(sim, (float)(i * 16 + 8), (float)(y * 16 + 4) + 2.0f, 0.0f, -8.0f,
+                               167 + num2, 150, 7.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                               &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot >= 0)
+            sim->projectiles[slot].originated_from_activable_tile = 1;
+        if (!wu_in_array(w, i, y) || !wu_in_array(w, i, y + 1))
+            return WR_UNIMP(sim, 45051, "LaunchRocket tiles off the map");
+        wu_set_active(w, i, y, 0);
+        wu_set_active(w, i, y + 1, 0);
+        /* Wiring.cs:1250 SkipWire(i, j) after the launch. */
+        return wr_skip(sim, i, j);
+    }
+    if (type == 497 || (type == 15 && (fy / 40 == 1 || fy / 40 == 20))) {
+        int32_t y0 = j - fy % 40 / 18;
+        rc = wr_skip(sim, i, y0);
+        if (rc == TR_TICK_OK)
+            rc = wr_skip(sim, i, y0 + 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (wr_check_mech(sim, i, y0, 60))
+            return tr_projectile_new(sim, (float)(i * 16 + 8), (float)(y0 * 16 + 12), 0.0f, 0.0f,
+                                     733, 0, 0.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+        return TR_TICK_OK;
+    }
+    if (type == 15)
+        return TR_TICK_OK; /* other chairs: no wire action */
+    if (type == 335) {
+        int32_t y0 = j - fy / 18;
+        int32_t x0 = i - fx / 18;
+        rc = wr_shift_block(sim, x0, y0, 2, 2, 0, 0, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (wr_check_mech(sim, x0, y0, 30)) {
+            int32_t x = x0;
+            int32_t y = y0;
+            if (wu_frame_x(w, x, y) == 18)
+                x--;
+            if (wu_frame_y(w, x, y) == 18)
+                y--;
+            rc = tr_projectile_new(sim, (float)(x * 16 + 16), (float)(y * 16) + 2.0f, 0.0f, -8.0f,
+                                   415 + wu_main(sim, 4, 45065u), 0, 0.0f, sim->world.my_player,
+                                   0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0)
+                sim->projectiles[slot].originated_from_activable_tile = 1;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 338) {
+        int32_t y0 = j - fy / 18;
+        int32_t x0 = i - fx / 18;
+        int32_t k;
+        rc = wr_skip(sim, x0, y0);
+        if (rc == TR_TICK_OK)
+            rc = wr_skip(sim, x0, y0 + 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!wr_check_mech(sim, x0, y0, 30))
+            return TR_TICK_OK;
+        for (k = 0; k < 1000; k++) {
+            const tr_tick_projectile_t *pr = &sim->projectiles[k];
+            if (pr->active && pr->ai_style == 73 && pr->ai[0] == (float)x0
+                && pr->ai[1] == (float)y0)
+                return TR_TICK_OK;
+        }
+        return tr_projectile_new(sim, (float)(x0 * 16 + 8), (float)(y0 * 16 + 2), 0.0f, 0.0f,
+                                 419 + wu_main(sim, 4, 1308u), 0, 0.0f, sim->world.my_player,
+                                 (float)x0, (float)y0, 0.0f, &slot);
+    }
+    return 1;
+}
+
+
+/* Wiring.TeleporterHitboxIntersects Wiring.cs: Rectangle.Union fits. */
+static int wr_tp_hit(int32_t tx, int32_t ty, int32_t tw, int32_t th, int32_t ex, int32_t ey,
+                     int32_t ew, int32_t eh)
+{
+    int32_t l = tx < ex ? tx : ex;
+    int32_t t = ty < ey ? ty : ey;
+    int32_t r = tx + tw > ex + ew ? tx + tw : ex + ew;
+    int32_t b = ty + th > ey + eh ? ty + th : ey + eh;
+    if (r - l <= tw + ew)
+        return b - t <= th + eh;
+    return 0;
+}
+
+/* Wiring.Teleport Wiring.cs: swap players (and NPCs: fail closed) between
+ * the two teleporters' 3x3 hitboxes. */
+static int wr_teleport(tr_tick_sim_t *sim)
+{
+    tr_tick_vec2_t *tp = sim->world.wiring_teleport;
+    int32_t ax[2];
+    int32_t ay[2];
+    int32_t n;
+    int32_t k;
+    int i;
+    int rc;
+
+    if (tp[0].x < tp[1].x + 3.0f && tp[0].x > tp[1].x - 3.0f && tp[0].y > tp[1].y - 3.0f
+        && tp[0].y < tp[1].y)
+        return TR_TICK_OK;
+    for (i = 0; i < 2; i++) {
+        ax[i] = (int32_t)(tp[i].x * 16.0f);
+        ay[i] = (int32_t)(tp[i].y * 16.0f - 48.0f);
+    }
+    n = sim->player_count;
+    for (i = 0; i < 2; i++) {
+        float vx = (float)(i == 0 ? ax[1] - ax[0] : ax[0] - ax[1]);
+        float vy = (float)(i == 0 ? ay[1] - ay[0] : ay[0] - ay[1]);
+        if (!sim->world.wiring_block_player_teleportation_for_one_iteration) {
+            for (k = 0; k < n; k++) {
+                tr_tick_player_t *p = &sim->players[k];
+                if (p->active && !p->dead && !p->teleporting
+                    && wr_tp_hit(ax[i], ay[i], 48, 48, (int32_t)p->position.x,
+                                 (int32_t)p->position.y, p->width, p->height)) {
+                    float nx = p->position.x + vx;
+                    float ny = p->position.y + vy;
+                    p->teleporting = 1;
+                    rc = tr_player_teleport(sim, p, nx, ny, 0);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+        for (k = 0; k < 200; k++) {
+            tr_tick_npc_t *npc = &sim->npcs[k];
+            if (npc->active && !npc->teleporting && npc->life_max > 5 && !npc->boss
+                && !npc->no_tile_collide && !tr_npc_sets_teleportation_immune(npc->type)
+                && wr_tp_hit(ax[i], ay[i], 48, 48, (int32_t)npc->position.x,
+                             (int32_t)npc->position.y, npc->width, npc->height))
+                return WR_UNIMP(sim, 551, "Teleport NPC.Teleport type %d", (int)npc->type);
+        }
+    }
+    for (k = 0; k < n; k++)
+        sim->players[k].teleporting = 0;
+    for (k = 0; k < 200; k++)
+        sim->npcs[k].teleporting = 0;
+    return TR_TICK_OK;
+}
+
 static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     /* Wiring.HitWireSingle Wiring.cs:859. */
@@ -585,16 +1374,64 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return tr_tick_square_tile_frame(sim, i, j);
     case 421:
     case 422:
-        return WR_UNIMP(sim, 880, "HitWireSingle type %u", (unsigned)type);
+        /* Conveyor belts Wiring.cs:880: swap direction unless actuated.
+         * C# breaks out of the switch; no later branch matches 421/422. */
+        if ((w->state[wu_id(w, i, j)].bits & TR_STATE_ACTUATOR) == 0) {
+            wu_set_type(w, i, j, type == 421 ? 422 : 421);
+            return tr_tick_square_tile_frame(sim, i, j);
+        }
+        return TR_TICK_OK;
     default:
         break;
     }
-    if (type >= 255 && type <= 268)
-        return WR_UNIMP(sim, 896, "HitWireSingle gemspark %u", (unsigned)type);
-    if (type == 419 || type == 406 || type == 452 || type == 411
-        || type == 356 || type == 663 || type == 425 || type == 405
-        || type == 209 || type == 212 || type == 215)
-        return WR_UNIMP(sim, 910, "HitWireSingle type %u", (unsigned)type);
+    if (type >= 255 && type <= 268) {
+        /* Gemspark on/off Wiring.cs:896. */
+        if ((w->state[wu_id(w, i, j)].bits & TR_STATE_ACTUATOR) == 0) {
+            wu_set_type(w, i, j, (uint16_t)(type >= 262 ? type - 7 : type + 7));
+            return tr_tick_square_tile_frame(sim, i, j);
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 419) {
+        /* Logic gate lamp Wiring.cs:910: toggle on/off (faulty 36 stays),
+         * then queue the lamp for LogicGatePass. */
+        int32_t fx419 = wu_frame_x(w, i, j);
+        int32_t d419 = fx419 >= 18 ? -18 : 18;
+        if (fx419 == 36)
+            d419 = 0;
+        rc = wr_skip(sim, i, j);
+        if (rc != TR_TICK_OK)
+            return rc;
+        wu_set_frame_x(w, i, j, (int16_t)(fx419 + d419));
+        rc = tr_tick_square_tile_frame(sim, i, j);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return wr_enqueue_lamp(sim, i, j);
+    }
+    if (type == 356 || type == 663) {
+        /* Sundial / Moondial Wiring.cs:985, 1004: SkipWire the 2x3, then
+         * Main.Sundialing / Moondialing (Main.cs 5621, 5635). */
+        int32_t sx0 = i - wu_frame_x(w, i, j) % 36 / 18;
+        int32_t sy0 = j - wu_frame_y(w, i, j) % 54 / 18;
+        rc = wr_shift_block(sim, sx0, sy0, 2, 3, 0, 0, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (type == 356) {
+            if (!sim->world.fast_forward_time_to_dawn && sim->world.sundial_cooldown == 0) {
+                sim->world.fast_forward_time_to_dawn = 1;
+                sim->world.sundial_cooldown = 8;
+            }
+        } else if (!sim->world.fast_forward_time_to_dusk && sim->world.moondial_cooldown == 0) {
+            sim->world.fast_forward_time_to_dusk = 1;
+            sim->world.moondial_cooldown = 8;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 209 || type == 212)
+        return wr_cannon(sim, i, j, type);
+    rc = wr_toggle(sim, i, j, type);
+    if (rc != 1)
+        return rc;
     if (type == 130) {
         /* Wiring.cs:1203. Chest above blocks the convert. */
         if (wu_in_array(w, i, j - 1) && wu_active(w, i, j - 1)) {
@@ -610,9 +1447,19 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         wu_set_type(w, i, j, 130);
         return tr_tick_square_tile_frame(sim, i, j);
     }
-    if (type == 387 || type == 386 || type == 389 || type == 388)
-        return WR_UNIMP(sim, 1220, "HitWireSingle trapdoor/gate %u",
-                        (unsigned)type);
+    if (type == 387 || type == 386) {
+        /* Wiring.cs:1220: try playerAbove true, then false. */
+        int sh = 0;
+        rc = tr_world_shift_trapdoor(sim, i, j, 1, -1, &sh);
+        if (rc == TR_TICK_OK && !sh)
+            rc = tr_world_shift_trapdoor(sim, i, j, 0, -1, &sh);
+        return rc;
+    }
+    if (type == 389 || type == 388) {
+        /* Wiring.cs:1231: ShiftTallGate(i, j, closing: type == 389). */
+        int sh = 0;
+        return tr_world_shift_tall_gate(sim, i, j, type == 389, 0, &sh);
+    }
     if (wr_close_door_id(w, i, j) >= 0) {
         /* WorldGen.CloseDoor(i, j, forced: true). Wiring.cs:1239. */
         int closed = 0;
@@ -638,53 +1485,52 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
     }
     if (type == 137)
         return wr_dart_trap(sim, i, j);
+    if (type == 105)
+        return wr_statue(sim, i, j);
+    if (type == 235) {
+        /* Teleporter Wiring.cs:1314: record the pad (Lihzahrd-wall pads
+         * before Plantera stay quiet). */
+        int32_t x0 = i - wu_frame_x(w, i, j) / 18;
+        tr_tick_vec2_t *tp = sim->world.wiring_teleport;
+        int k2;
+        if (wu_wall(w, i, j) == 87 && (double)j > sim->world.world_surface
+            && !sim->world.npc_downed_plant_boss)
+            return TR_TICK_OK;
+        k2 = tp[0].x == -1.0f ? 0
+             : (tp[0].x != (float)x0 || tp[0].y != (float)j) ? 1 : -1;
+        if (k2 >= 0) {
+            tp[k2].x = (float)x0;
+            tp[k2].y = (float)j;
+            if (wu_half(w, i, j))
+                tp[k2].y += 0.5f;
+        }
+        return TR_TICK_OK;
+    }
+    rc = wr_rockets(sim, i, j, type);
+    if (rc != 1)
+        return rc;
     switch (type) {
-    case 15:
-    case 33:
-    case 34:
     case 35:
-    case 42:
-    case 49:
-    case 92:
-    case 93:
-    case 95:
-    case 100:
-    case 105:
-    case 126:
     case 137:
     case 139:
     case 141:
     case 142:
     case 143:
-    case 149:
-    case 173:
-    case 174:
     case 207:
     case 210:
-    case 216:
-    case 235:
-    case 244:
     case 314:
-    case 335:
-    case 338:
     case 349:
-    case 372:
     case 410:
-    case 429:
     case 443:
     case 455:
     case 480:
-    case 497:
     case 506:
     case 509:
     case 531:
     case 546:
     case 557:
-    case 564:
-    case 565:
     case 593:
     case 594:
-    case 646:
     case 657:
     case 658:
         return WR_UNIMP(sim, 1278, "HitWireSingle type %u", (unsigned)type);
@@ -803,18 +1649,170 @@ static int wr_hit_wire(tr_tick_sim_t *sim, int wire_type)
     return TR_TICK_OK;
 }
 
+/* Logic gate queues (Wiring._LampsToCheck, _GatesNext, _GatesCurrent,
+ * _GatesDone). They drain inside one LogicGatePass, so they are empty at
+ * every tick boundary; the sim keeps their counts for the checkpoint. */
+static wr_deq_t s_lamps;
+static wr_deq_t s_gates_a;
+static wr_deq_t s_gates_b;
+static wr_deq_t *s_gates_next = &s_gates_a;
+static wr_deq_t *s_gates_cur = &s_gates_b;
+static wr_map_t s_gates_done;
+
+static void wr_sync_gate_counts(tr_tick_sim_t *sim)
+{
+    sim->world.wiring_lamps_to_check = s_lamps.n;
+    sim->world.wiring_gates_next = s_gates_next->n;
+    sim->world.wiring_gates_current = s_gates_cur->n;
+}
+
+static int wr_enqueue_lamp(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (deq_push_back(&s_lamps, (int16_t)x, (int16_t)y) != 0)
+        return WR_UNIMP(sim, 920, "_LampsToCheck overflow");
+    wr_sync_gate_counts(sim);
+    return TR_TICK_OK;
+}
+
+static int wr_front(const wr_deq_t *d, wr_pt_t *out)
+{
+    if (d->n <= 0)
+        return -1;
+    *out = d->pts[d->head];
+    return 0;
+}
+
+/* Wiring.CheckLogicGate Wiring.cs:618. */
+static int wr_check_logic_gate(tr_tick_sim_t *sim, int32_t lx, int32_t ly)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t i;
+
+    if (!wr_in_world(sim, lx, ly, 1))
+        return TR_TICK_OK;
+    for (i = ly; i < sim->world.max_tiles_y; i++) {
+        uint16_t t;
+        if (!wu_in_array(w, lx, i) || !wu_active(w, lx, i))
+            break;
+        t = wu_type(w, lx, i);
+        if (t == 420) {
+            int32_t di = map_find(&s_gates_done, (int16_t)lx, (int16_t)i);
+            int value = di >= 0 && s_gates_done.val[di] != 0;
+            int32_t num = wu_frame_y(w, lx, i) / 18;
+            int flag = wu_frame_x(w, lx, i) == 18;
+            int flag2 = wu_frame_x(w, lx, i) == 36;
+            int32_t num2 = 0;
+            int32_t num3 = 0;
+            int flag3 = 0;
+            int flag4;
+            int flag5;
+            int flag6 = 0;
+            int flag7;
+            int32_t k;
+            int rc;
+            if (num < 0)
+                break;
+            for (k = i - 1; k > 0; k--) {
+                if (!wu_in_array(w, lx, k) || !wu_active(w, lx, k) || wu_type(w, lx, k) != 419)
+                    break;
+                if (wu_frame_x(w, lx, k) == 36) {
+                    flag3 = 1;
+                    break;
+                }
+                num2++;
+                num3 += wu_frame_x(w, lx, k) == 18;
+            }
+            switch (num) {
+            case 0: flag4 = num2 == num3; break;
+            case 2: flag4 = num2 != num3; break;
+            case 1: flag4 = num3 > 0; break;
+            case 3: flag4 = num3 == 0; break;
+            case 4: flag4 = num3 == 1; break;
+            case 5: flag4 = num3 != 1; break;
+            default: return TR_TICK_OK;
+            }
+            flag5 = !flag3 && flag2;
+            /* Framing.GetTileSafely(lampX, lampY).frameX == 36. */
+            if (flag3 && wu_in_array(w, lx, ly) && wu_frame_x(w, lx, ly) == 36)
+                flag6 = 1;
+            if (!(flag4 != flag || flag5 || flag6))
+                break;
+            wu_set_frame_x(w, lx, i, (int16_t)(18 * flag4));
+            if (flag3)
+                wu_set_frame_x(w, lx, i, 36);
+            rc = wr_skip(sim, lx, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_tick_square_tile_frame(sim, lx, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+            flag7 = !flag3 || flag6;
+            if (flag6)
+                flag7 = (float)tr_rng_next_double(&sim->main_rand, 682u)
+                        < (float)num3 / (float)num2;
+            if (flag5)
+                flag7 = 0;
+            if (flag7) {
+                if (!value) {
+                    if (deq_push_back(s_gates_next, (int16_t)lx, (int16_t)i) != 0)
+                        return WR_UNIMP(sim, 692, "_GatesNext overflow");
+                    wr_sync_gate_counts(sim);
+                    break;
+                }
+                return WR_UNIMP(sim, 697, "logic gate loop Utils.PoofOfSmoke");
+            }
+            break;
+        }
+        if (t != 419)
+            break;
+    }
+    return TR_TICK_OK;
+}
+
 static int wr_logic_gate_pass(tr_tick_sim_t *sim)
 {
     /* Wiring.LogicGatePass Wiring.cs:585. */
-    if (sim->world.wiring_gates_current != 0)
-        return WR_UNIMP(sim, 587, "LogicGatePass GatesCurrent n=%d",
-                        sim->world.wiring_gates_current);
-    if (sim->world.wiring_lamps_to_check != 0)
-        return WR_UNIMP(sim, 591, "LogicGatePass LampsToCheck n=%d",
-                        sim->world.wiring_lamps_to_check);
-    if (sim->world.wiring_gates_next != 0)
-        return WR_UNIMP(sim, 597, "LogicGatePass GatesNext n=%d",
-                        sim->world.wiring_gates_next);
+    wr_pt_t pt;
+    int rc;
+
+    if (s_gates_cur->n != 0)
+        return TR_TICK_OK;
+    map_clear(&s_gates_done);
+    while (s_lamps.n > 0) {
+        while (s_lamps.n > 0) {
+            if (deq_pop_front(&s_lamps, &pt) != 0)
+                return WR_UNIMP(sim, 594, "_LampsToCheck Dequeue");
+            wr_sync_gate_counts(sim);
+            rc = wr_check_logic_gate(sim, pt.x, pt.y);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        while (s_gates_next->n > 0) {
+            wr_deq_t *tmp = s_gates_cur;
+            s_gates_cur = s_gates_next;
+            s_gates_next = tmp;
+            wr_sync_gate_counts(sim);
+            while (s_gates_cur->n > 0) {
+                int32_t di;
+                if (wr_front(s_gates_cur, &pt) != 0)
+                    return WR_UNIMP(sim, 602, "_GatesCurrent Peek");
+                di = map_find(&s_gates_done, pt.x, pt.y);
+                if (di >= 0 && s_gates_done.val[di]) {
+                    (void)deq_pop_front(s_gates_cur, &pt);
+                    wr_sync_gate_counts(sim);
+                    continue;
+                }
+                if (map_add(&s_gates_done, pt.x, pt.y, 1) != 0)
+                    return WR_UNIMP(sim, 608, "_GatesDone overflow");
+                rc = wr_trip_wire(sim, pt.x, pt.y, 1, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                (void)deq_pop_front(s_gates_cur, &pt);
+                wr_sync_gate_counts(sim);
+            }
+        }
+    }
+    map_clear(&s_gates_done);
     if (sim->world.wiring_block_player_teleportation_for_one_iteration)
         sim->world.wiring_block_player_teleportation_for_one_iteration = 0;
     return TR_TICK_OK;
@@ -871,8 +1869,11 @@ static int wr_trip_wire(tr_tick_sim_t *sim, int32_t left, int32_t top,
         sim->world.wiring_teleport[0] = s_teleport_save[i];
         sim->world.wiring_teleport[1] = s_teleport_save[i + 1];
         if (sim->world.wiring_teleport[0].x >= 0.f
-            && sim->world.wiring_teleport[1].x >= 0.f)
-            return WR_UNIMP(sim, 565, "Teleport");
+            && sim->world.wiring_teleport[1].x >= 0.f) {
+            rc = wr_teleport(sim);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     /* PixelBoxPass: empty triggers is a no-op Clear. */
     rc = wr_logic_gate_pass(sim);
@@ -961,4 +1962,17 @@ int tr_wiring_update_mech(tr_tick_sim_t *sim)
         }
     }
     return TR_TICK_OK;
+}
+
+/* libhellstone packs src/world without src/player; the strong definition in
+ * player/recall.c wins when the tick driver is linked. */
+__attribute__((weak)) int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x,
+                                             float y, int32_t style)
+{
+    (void)p;
+    (void)x;
+    (void)y;
+    (void)style;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED Player.Teleport outside the tick driver");
 }

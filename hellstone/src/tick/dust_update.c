@@ -346,7 +346,6 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
 {
     tr_ck_value_t *pool = dust_pool(sim);
     int32_t i, n, maxdraw;
-    float dcount = sim->world.dust_d_count;
     int sand_flag;
     obj_hint_t hint[12] = {{0, NULL}};
 
@@ -379,7 +378,9 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             s_dust_custom[i] = TR_DUST_CUSTOM_NULL;
             continue;
         }
-        dcount += 1.0f;
+        /* Dust.cs 421: the static Dust.dCount itself, which a NewDust from
+         * this loop culls against (Dust.cs 161) and may reset (194). */
+        sim->world.dust_d_count += 1.0f;
         tv = obj_get_hint(d, "type", &hint[1]);
         pv = obj_get_hint(d, "position", &hint[2]);
         vv = obj_get_hint(d, "velocity", &hint[3]);
@@ -1076,8 +1077,9 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             act->b = 0;
         /* dCount is a whole number inside the loop, so the 0.5-0.9 steps
          * never fire. Dust.cs 1962-1991. */
-        if ((double)dcount == 0.5 || (double)dcount == 0.6 || (double)dcount == 0.7
-            || (double)dcount == 0.8 || (double)dcount == 0.9)
+        if ((double)sim->world.dust_d_count == 0.5 || (double)sim->world.dust_d_count == 0.6
+            || (double)sim->world.dust_d_count == 0.7 || (double)sim->world.dust_d_count == 0.8
+            || (double)sim->world.dust_d_count == 0.9)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Dust.UpdateDust dCount step Dust.cs 1962");
         if (*SC < num113)

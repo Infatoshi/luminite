@@ -4,6 +4,7 @@
  * DelBuff Player.cs:3850. Dedicated-server netMode 0.
  */
 
+#include "terraria/tables/proj_sets.h"
 #include "terraria/player/player.h"
 
 #include "terraria/projectile/projectile.h"
@@ -374,6 +375,86 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
             return 1;
         }
     }
+    if (type == 335 || type == 263) {
+        /* Abigail (335) and Desert Tiger (263). Player.cs 8832-8861;
+         * UpdateAbigailStatus / UpdateStormTigerStatus run for myPlayer. */
+        int is_abigail = type == 335;
+        int32_t src = is_abigail ? 970 : 831;
+        uint8_t *flag = is_abigail ? &p->abigail_minion : &p->storm_tiger;
+        int32_t k;
+
+        if (owned_count(p, src) > 0)
+            *flag = 1;
+        if (!*flag) {
+            tr_player_del_buff(p, *j);
+            (*j)--;
+        } else {
+            p->buff_time[*j] = 18000;
+        }
+        if (p->who_am_i != sim->world.my_player)
+            return 1;
+        if (is_abigail) {
+            /* UpdateAbigailStatus Player.cs 10016-10029: Abigail 963 at Center. */
+            if (owned_count(p, 970) < 1) {
+                for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+                    tr_tick_projectile_t *q = &sim->projectiles[k];
+                    if (q->active && q->owner == p->who_am_i && q->type == 963) {
+                        rc = tr_projectile_kill(sim, q);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+            } else if (owned_count(p, 963) < 1) {
+                rc = tr_projectile_new(sim, entity_center_x(p->position.x, p->width),
+                                       entity_center_y(p->position.y, p->height), 0.0f, 0.0f,
+                                       963, 0, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            /* UpdateStormTigerStatus Player.cs 10031-10072 and
+             * GetDesiredStormTigerMinionRank 10074-10088. */
+            int32_t n = owned_count(p, 831);
+            int32_t rank = 0;
+            int32_t want;
+            int kill_others = 0;
+
+            if (n > 0)
+                rank = 1;
+            if (n > 3)
+                rank = 2;
+            if (n > 6)
+                rank = 3;
+            want = rank == 1 ? 833 : (rank == 2 ? 834 : (rank == 3 ? 835 : -1));
+            if (want == -1)
+                kill_others = 1;
+            for (k = 833; k <= 835; k++) {
+                if (k != want && owned_count(p, k) >= 1) {
+                    kill_others = 1;
+                    break;
+                }
+            }
+            if (kill_others) {
+                for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+                    tr_tick_projectile_t *q = &sim->projectiles[k];
+                    if (q->active && q->owner == p->who_am_i && q->type != want
+                        && tr_proj_sets_storm_tiger(q->type)) {
+                        rc = tr_projectile_kill(sim, q);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+            } else if (owned_count(p, want) < 1) {
+                rc = tr_projectile_new(sim, entity_center_x(p->position.x, p->width),
+                                       entity_center_y(p->position.y, p->height), 0.0f, 0.0f,
+                                       want, 0, 0.0f, p->who_am_i, 0.0f, 1.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->projectiles[slot].local_ai[0] = 60.0f;
+            }
+        }
+        return 1;
+    }
     if (type == TR_BUFF_BABY_SLIME) {
         /* Player.cs:8662. */
         count = owned_count(p, TR_PROJ_BABY_SLIME);
@@ -392,4 +473,52 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         return 1;
     }
     return 0;
+}
+
+static int turret_should_persist(const tr_tick_sim_t *sim, int32_t type)
+{
+    /* Projectile.TurretShouldPersist Projectile.cs 510-528. */
+    switch (type) {
+    case 663: case 665: case 667: case 677: case 678: case 679:
+    case 688: case 689: case 690: case 691: case 692: case 693:
+        return sim->world.dd2_event_ongoing ? 1 : 0;
+    default:
+        return 0;
+    }
+}
+
+int tr_player_update_max_turrets(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.UpdateMaxTurrets Player.cs 43430-43451. WipableTurret
+     * (Projectile.cs 443-449) does not test active: killed sentries still
+     * count until list.Remove drops them. */
+    int32_t list[1000];
+    int32_t cnt = 0;
+    int32_t i;
+    int32_t num = 0;
+    int rc;
+
+    if (sim->world.my_player != p->who_am_i)
+        return TR_TICK_OK;
+    for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        const tr_tick_projectile_t *q = &sim->projectiles[i];
+        if (q->owner == sim->world.my_player && q->sentry
+            && !turret_should_persist(sim, q->type))
+            list[cnt++] = i;
+    }
+    while (cnt > p->max_turrets && ++num < 1000) {
+        int32_t best = 0;
+        int32_t j;
+        for (j = 1; j < cnt; j++) {
+            if (sim->projectiles[list[j]].time_left < sim->projectiles[list[best]].time_left)
+                best = j;
+        }
+        rc = tr_projectile_kill(sim, &sim->projectiles[list[best]]);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (j = best; j + 1 < cnt; j++)
+            list[j] = list[j + 1];
+        cnt--;
+    }
+    return TR_TICK_OK;
 }

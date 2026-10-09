@@ -388,8 +388,8 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->slow = 1;
         return TR_TICK_OK;
     case 33:
-        /* Weak Player.cs:9715. meleeDamage is a TML StatModifier and stays
-         * unbound in the typed sim. */
+        /* Weak Player.cs:9715-9718. */
+        tr_player_damage_add(sim, p, 2, -0.051f); /* meleeDamage -= 0.051f */
         tr_player_defense_add(sim, p, -4);
         tr_player_attack_speed_add(sim, p, 2, -0.051f); /* meleeSpeed */
         p->move_speed -= 0.1f;

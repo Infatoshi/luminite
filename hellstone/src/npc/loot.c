@@ -1720,6 +1720,14 @@ int tr_npc_loot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             tally = &sim->npcs[npc->real_life];
         }
         interacted = any_interactions(tally, sim->world.my_player);
+        if (interacted && (npc->type < 13 || npc->type > 15 || npc->boss)) {
+            /* IsNPCValidForBestiaryKillCredit NPC.cs 60159 (Eater of
+             * Worlds segments only as the boss), then
+             * BestiaryTracker.Kills.RegisterKill(this) NPC.cs 60129. */
+            rc = tr_bestiary_register_kill(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (interacted) {
         int32_t banner_id;
         int32_t banner_npc_id;

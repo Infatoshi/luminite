@@ -1,7 +1,7 @@
 # Player mount block (UpdateEffects / UpdateFrame / SetMount / Dismount).
 # Included from tick.mk. Does not edit hellstone/Makefile.
 
-TICK_DRIVER_LINK += src/player/mount.c
+TICK_DRIVER_LINK += src/player/mount.c src/player/minecart.c
 
 PLAYER_MOUNTS_TEST := $(OUT)/player_mounts_test
 PLAYER_MOUNTS_CONF_DIR := tick/confs/player-mounts

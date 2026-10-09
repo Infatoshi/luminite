@@ -18,6 +18,7 @@
 #include <openssl/crypto.h>
 
 #include "terraria/tick_driver.h"
+#include "terraria/npc/npc.h"
 #include "terraria/tick_profile.h"
 #include "terraria/world/ambient_wind.h"
 
@@ -1126,6 +1127,155 @@ static int join2(char *dst, size_t cap, const char *a, const char *b)
     return 0;
 }
 
+/* Oracle strip 0096 writes tape/aux.jsonl: per digest tick, a hash of each
+ * field the tick schema skips as presentation but that may be simulation
+ * state (Main.travelShop, sitting/sleeping managers, BestiaryTracker,
+ * LocalGolfState, Dust.customData). The port models none of them, so the
+ * check is: report every field whose oracle hash changed after tick 0, as
+ * "AUX <field> changed by tick N". Outside the root digest; never fails
+ * the run. Returns the number of changed fields. */
+/* Fields the port models, compared at digest ticks against aux.jsonl
+ * (fail on mismatch). The tick-0 hash must be the port's initial (empty)
+ * encoding; when it is not, the oracle started with state the scenario
+ * checkpoint does not carry and the field is not compared. */
+enum { AUX_CAP = 4096 };
+static int32_t g_aux_tick[AUX_CAP];
+static char g_aux_bestiary[AUX_CAP][17];
+static int32_t g_aux_n;
+static int g_aux_bestiary_on;
+
+static void aux_value(const char *line, const char *key, char out[17])
+{
+    char pat[64];
+    const char *p;
+    out[0] = 0;
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    p = strstr(line, pat);
+    if (!p)
+        return;
+    p += strlen(pat);
+    snprintf(out, 17, "%.16s", p);
+}
+
+static void aux_load(const char *tape_dir, const tr_tick_sim_t *sim)
+{
+    char path[TR_TICK_TAPE_PATH];
+    char *buf = NULL;
+    size_t n = 0;
+    char *line;
+    char *save = NULL;
+    char mine[17];
+
+    g_aux_n = 0;
+    g_aux_bestiary_on = 0;
+    if (join2(path, sizeof(path), tape_dir, "aux.jsonl") != 0 || read_all(path, &buf, &n) != 0)
+        return;
+    for (line = strtok_r(buf, "\n", &save); line && g_aux_n < AUX_CAP;
+         line = strtok_r(NULL, "\n", &save)) {
+        long tick = -1;
+        if (json_find_number_at(line, "tick", &tick) != 0)
+            continue;
+        g_aux_tick[g_aux_n] = (int32_t)tick;
+        aux_value(line, "BestiaryTracker", g_aux_bestiary[g_aux_n]);
+        g_aux_n++;
+    }
+    free(buf);
+    if (g_aux_n > 0 && g_aux_tick[0] == 0 && tr_bestiary_aux_hash(sim, mine) == 0) {
+        if (strcmp(mine, g_aux_bestiary[0]) == 0)
+            g_aux_bestiary_on = 1;
+        else
+            fprintf(stderr, "aux: BestiaryTracker starts at %s, not the empty %s; not compared\n",
+                    g_aux_bestiary[0], mine);
+    }
+}
+
+static int aux_check(const tr_tick_sim_t *sim, int32_t tick, FILE *err)
+{
+    int32_t i;
+    char mine[17];
+    if (!g_aux_bestiary_on)
+        return 0;
+    for (i = 0; i < g_aux_n; i++) {
+        if (g_aux_tick[i] != tick)
+            continue;
+        if (tr_bestiary_aux_hash(sim, mine) != 0) {
+            fprintf(err, "FAIL tick=%d aux BestiaryTracker encoding overflow\n", (int)tick);
+            return -1;
+        }
+        if (strcmp(mine, g_aux_bestiary[i]) != 0) {
+            fprintf(err, "FAIL tick=%d aux BestiaryTracker expected=%s actual=%s\n", (int)tick,
+                    g_aux_bestiary[i], mine);
+            return -1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+static int aux_report(const char *tape_dir)
+{
+    char path[TR_TICK_TAPE_PATH];
+    char *buf = NULL;
+    size_t n = 0;
+    char names[16][32];
+    char first[16][24];
+    int changed[16];
+    int nf = 0;
+    int nchanged = 0;
+    int line_no = 0;
+    char *line;
+    char *save = NULL;
+
+    if (join2(path, sizeof(path), tape_dir, "aux.jsonl") != 0 || read_all(path, &buf, &n) != 0)
+        return 0;
+    memset(changed, 0, sizeof(changed));
+    for (line = strtok_r(buf, "\n", &save); line; line = strtok_r(NULL, "\n", &save), line_no++) {
+        long tick = -1;
+        char *q = line;
+        int k = 0;
+        (void)json_find_number_at(line, "tick", &tick);
+        while ((q = strstr(q, "\":\"")) != NULL && k < 16) {
+            char *ks = q;
+            char *ve;
+            char key[32];
+            char val[24];
+            size_t kl;
+            size_t vl;
+            while (ks > line && ks[-1] != '"')
+                ks--;
+            kl = (size_t)(q - ks);
+            ve = strchr(q + 3, '"');
+            if (!ve)
+                break;
+            vl = (size_t)(ve - (q + 3));
+            if (kl >= sizeof(key) || vl >= sizeof(val)) {
+                q = ve;
+                continue;
+            }
+            memcpy(key, ks, kl);
+            key[kl] = 0;
+            memcpy(val, q + 3, vl);
+            val[vl] = 0;
+            if (line_no == 0) {
+                memcpy(names[nf], key, kl + 1);
+                memcpy(first[nf], val, vl + 1);
+                nf++;
+            } else if (k < nf && !changed[k] && strcmp(names[k], key) == 0
+                       && strcmp(first[k], val) != 0
+                       && !(g_aux_bestiary_on && strcmp(key, "BestiaryTracker") == 0)) {
+                changed[k] = 1;
+                nchanged++;
+                printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",
+                       key, tick);
+            }
+            k++;
+            q = ve;
+        }
+    }
+    free(buf);
+    return nchanged;
+}
+
 /* Content-addressed tile chunks for an oracle recapture. write_mutated
  * records hashes but does not persist mutated chunk files. */
 static int write_dump_chunks(tr_tick_checkpoint_t *ck, const char *store)
@@ -1887,6 +2037,8 @@ int main(int argc, char **argv)
         free(meta.recs);
         return TR_TICK_TAPE_FAIL;
     }
+    memset(&sim->bestiary, 0, sizeof(sim->bestiary));
+    aux_load(cfg.tape_dir, sim);
     /* CaptureCurrent rebuilds identity.json (oracle binary / tick source).
      * Use the tape's captured identity so the root matches that capture. */
     {
@@ -2480,6 +2632,8 @@ worker:
                 fprintf(stderr, "ck_poison: the store at tick %d left sentinels\n",
                         (int)tick_number);
             err[0] = 0;
+            if (aux_check(sim, tick_number, stderr) != 0)
+                goto fail;
             tprof_begin(TPROF_DIGEST);
             if (cfg.dump_dir[0] && cfg.dump_tick == tick_number) {
                 if (col_hash_drain_cmp(stderr) != 0)
@@ -2676,6 +2830,8 @@ worker:
     printf("PASS tape=%s ticks=%d wall_s=%.4f ticks_per_second=%.1f\n",
            cfg.tape_dir, (int)run_ticks, elapsed,
            elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0);
+    if (run_ticks == meta.ticks)
+        (void)aux_report(cfg.tape_dir);
     if (cfg.render_dir[0] && run_ticks == meta.ticks) {
         /* The oracle's final checkpoint, tiles only, over the window
          * around player 0 at the last tick. */

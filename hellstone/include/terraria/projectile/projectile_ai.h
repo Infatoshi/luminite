@@ -367,6 +367,12 @@ int tr_projectile_ai_style_036_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 39 (chained chomper). Projectile.cs
+ * 20503-20706. This lane names Piranha Gun (190).
+ */
+int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 40 (Leaf).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=40
  * method=inline. Projectile.cs 20707-20745 and Kill 54054-54058.
@@ -919,6 +925,14 @@ int tr_projectile_ai_style_103(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_style107_supported_type(int32_t type);
 int tr_projectile_ai_style_107(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* aiStyle 194 Headless Horseman's pumpkin (1001). ai_style_194.c. */
+int tr_projectile_style194_supported_type(int32_t type);
+int tr_projectile_ai_style_194(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* aiStyle 56 Pumpking's flaming scythe (329). ai_style_056.c. */
+int tr_projectile_style56_supported_type(int32_t type);
+int tr_projectile_ai_style_056(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /* aiStyle 136 Betsy's flame breath (687). ai_style_136.c. */
 int tr_projectile_style136_supported_type(int32_t type);

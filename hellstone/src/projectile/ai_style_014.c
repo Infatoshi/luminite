@@ -16,8 +16,11 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
 #include "terraria/rng_stream.h"
+#include "terraria/numeric.h"
 
-static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 352, 538 };
+#include <math.h>
+
+static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352, 538 };
 
 int tr_projectile_style14_supported_type(int32_t type)
 {
@@ -53,6 +56,47 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->local_ai[1] = -1.0f;
         }
         proj->scale += proj->local_ai[1] * 0.01f;
+    }
+    if (proj->type == 346) {
+        /* Everscream ornament. Projectile.cs 18451-18476. Sound and light
+         * are presentation. */
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] = 1.0f;
+        proj->frame = tr_f32_to_i32(proj->ai[1]);
+        if (proj->owner == sim->world.my_player && proj->time_left == 1) {
+            int32_t k;
+
+            for (k = 0; k < 5; k++) {
+                float cx = proj->position.x + (float)(proj->width / 2);
+                float cy = proj->position.y + (float)(proj->height / 2);
+                float a = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 18463u);
+                float b = (float)tr_rng_next_range(&sim->main_rand, -20, 0, 18464u);
+                float d = (float)sqrt((double)(a * a + b * b));
+                int32_t ps = 1000;
+                int rc;
+
+                d = 10.0f / d;
+                a *= d;
+                b *= d;
+                a *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -30, 31, 18469u) * 0.01f;
+                b *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -30, 31, 18470u) * 0.01f;
+                rc = tr_projectile_new(sim, cx, cy, a, b, 347, 40, 0.0f, sim->world.my_player,
+                                       0.0f, proj->ai[1], 0.0f, &ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                    /* EntitySource_Parent(this): FindBannerToAssociateTo
+                     * (Projectile.cs 9381) and ApplyStatsFromSource
+                     * (Projectile.TML.cs 119-160). */
+                    tr_tick_projectile_t *c = &sim->projectiles[ps];
+
+                    c->banner_id_to_respond_to = proj->banner_id_to_respond_to;
+                    c->original_damage = c->damage;
+                    c->crit += proj->crit;
+                    c->armor_penetration += proj->armor_penetration;
+                }
+            }
+        }
     }
 
     /* Projectile.cs 18552-18686: type 261/277/378/483/538. Types 24 and 50
@@ -208,7 +252,7 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
             proj->velocity.x = last.x * -0.5f;
         if (proj->velocity.y != last.y && last.y > 1.0f)
             proj->velocity.y = last.y * -0.5f;
-    } else if (proj->type == 24 || proj->type == 352 || proj->type == 538) {
+    } else if (proj->type == 24 || proj->type == 352 || proj->type == 346 || proj->type == 538) {
         /* Default bounce at Projectile.cs 15082-15088 (not 50/185/277/480/450). */
         if (proj->velocity.x != last.x)
             proj->velocity.x = last.x * -0.5f;

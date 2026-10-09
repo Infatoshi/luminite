@@ -44,7 +44,7 @@ TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/check_3x2.c src/worldgen/grow_tree.c \
 	src/worldgen/minecart_track.c src/worldgen/worldgen_water_plants.c \
 	src/worldgen/worldgen_convert.c
-NPC_TICK_SRCS := src/npc/npc_update.c src/npc/find_frame.c src/npc/find_frame_styles.c src/npc/buffs.c src/npc/npc_shell.c src/npc/ai_style_000.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
+NPC_TICK_SRCS := src/npc/npc_update.c src/npc/bestiary.c src/npc/find_frame.c src/npc/find_frame_styles.c src/npc/buffs.c src/npc/npc_shell.c src/npc/ai_style_000.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
 	src/npc/ai_style_004.c \
 	src/npc/ai_style_003.c src/npc/ai_style_005.c src/npc/ai_style_006.c \
 	src/npc/ai_style_007.c src/npc/town_attack.c src/npc/ai_style_008.c src/npc/ai_style_009.c \
@@ -149,6 +149,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_034.c \
 	src/projectile/ai_style_035.c \
 	src/projectile/ai_style_036.c \
+	src/projectile/ai_style_039.c \
 	src/projectile/ai_style_040.c \
 	src/projectile/ai_style_041.c \
 	src/projectile/ai_style_042.c \
@@ -163,7 +164,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_052.c \
 	src/projectile/ai_style_053.c \
 	src/projectile/ai_style_054.c \
-	src/projectile/ai_style_055.c \
+	src/projectile/ai_style_055.c src/projectile/ai_style_056.c src/projectile/ai_style_194.c \
 	src/projectile/ai_style_057.c \
 	src/projectile/ai_style_058.c \
 	src/projectile/ai_style_059.c \

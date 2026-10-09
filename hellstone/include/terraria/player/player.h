@@ -119,6 +119,7 @@ int tr_mount_update_frame(tr_tick_sim_t *sim, int32_t slot);
 int tr_mount_run_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_mount_is_cart(int32_t type);
 int32_t tr_mount_height_boost(const tr_tick_player_t *p);
+int32_t tr_mount_type_height_boost(int32_t type);
 int32_t tr_mount_player_offset(const tr_tick_player_t *p);
 int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p);
 int tr_mount_supported(int32_t type);
@@ -142,8 +143,33 @@ void tr_player_defense_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
 void tr_player_defense_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t add);
 void tr_player_defense_div(tr_tick_sim_t *sim, const tr_tick_player_t *p, float div);
 void tr_player_crit_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float add);
+/* GetDamage(class) += add / *= mul (meleeDamage, allDamage, ...). */
+void tr_player_damage_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float add);
+void tr_player_damage_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float mul);
+/* 0 arrow, 1 bullet, 2 specialist, -1 none (AmmoID.Sets). */
+int32_t tr_player_ammo_kind(int32_t ammo);
+/* arrowDamage (0) / bulletDamage (1) / specialistDamage (2) += add, *= mul. */
+void tr_player_ammo_damage_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t kind,
+                               float add);
+void tr_player_ammo_damage_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t kind,
+                               float mul);
+/* GetTotalDamage(class) CombineWith the ammo-kind modifier (kind -1: none),
+ * Base and Flat optionally overridden, then ApplyTo (Player.cs 43741-43761,
+ * 43927-44037). override_flat < 0 keeps the modifier's own Base / Flat. */
+float tr_player_total_damage_apply_ammo(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                        int32_t dc, int32_t kind, float value, int override_flat,
+                                        float flat);
+/* GetTotalDamage(class).ApplyTo(value) Player.TML.cs:302, StatModifier.cs:121. */
+float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                   int32_t dc, float value);
 float tr_player_total_crit_chance(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                   int32_t dc);
+/* WorldGen.SolidTile2 WorldGen.cs 52131 (OOB is false). */
+int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y);
+/* Player.UpdateMaxTurrets Player.cs 43430-43451. */
+int tr_player_update_max_turrets(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* GetCritChance(class), no inheritance (meleeCrit is class 2). */
+float tr_player_class_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc);
 int32_t tr_player_weapon_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                               const tr_tick_item_t *it);
 void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
@@ -238,6 +264,22 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
+/* Chest.FindEmptyChest / AfterPlacement_Hook (src/player/chest.c). */
+int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out);
+int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num);
+/* Minecart.cs (src/player/minecart.c). */
+int tr_minecart_on_track(const tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h);
+int tr_minecart_get_on_track(tr_tick_sim_t *sim, int32_t tx, int32_t ty, float *px, float *py,
+                             int32_t w, int32_t h);
+int tr_minecart_wheel_sparks(tr_tick_sim_t *sim, const tr_tick_player_t *p, float rotation,
+                             float px, float py, int32_t w, int32_t h, int32_t count);
+int tr_minecart_track_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, float *pos_x,
+                                float *pos_y, float *vel_x, float *vel_y, tr_tick_vec2_t *last_boost,
+                                int32_t width, int32_t height, int follow_down, int follow_up,
+                                int32_t fall_start, int track_only, uint8_t *result_out);
+int tr_minecart_track_rotation(tr_tick_sim_t *sim, tr_tick_player_t *p, float *rotation,
+                               float px, float py, int32_t w, int32_t h, int follow_down,
+                               int follow_up, float *out);
 /* Collision.AnyHurtingTiles Collision.cs:2138. */
 int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t width,
                                    int32_t height);

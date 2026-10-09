@@ -34,7 +34,6 @@
 enum {
     TR_PLAYER_INVENTORY = 59,
     TR_NPC_SLOTS = 200,
-    TR_ITEM_COOKED_FISH = 2427,
     TR_PLAYER_FOOD_PARTICLE_SITE = 36403u,
     TR_PLAYER_FOOD_SQUARE_SITE = 36406u,
     TR_PLAYER_FOOD_DIR_SITE = 36408u,
@@ -98,38 +97,32 @@ static int item_not_same(const tr_tick_item_t *a, const tr_tick_item_t *b)
 
 static int ammo_zeros_weapon_damage(int32_t use_ammo)
 {
-    /* AmmoID.Sets.IsArrow / IsBullet / IsSpecialist. Unrestored
-     * CombineWith zeros Additive and Multiplicative. Player.cs 43742. */
-    switch (use_ammo) {
-    case 40:
-    case 1836:
-    case 97:
-    case 771:
-    case 780:
-    case 169:
-    case 75:
-    case 23:
-    case 71:
-    case 283:
-    case 949:
-    case 931:
-    case 1261:
-    case 1785:
-    case 3108:
-        return 1;
-    default:
-        return 0;
-    }
+    /* AmmoID.Sets.IsArrow / IsBullet / IsSpecialist (AmmoID.TML.cs 22-32).
+     * Unrestored CombineWith zeros Additive and Multiplicative. Player.cs 43742. */
+    return tr_player_ammo_kind(use_ammo) >= 0;
 }
 
-static int32_t get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_item_t *it)
+static int32_t get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                 const tr_tick_item_t *it)
 {
-    /* Player.GetWeaponDamage Player.cs 43705. Default StatModifier. The
-     * ammo-class zeroing is the pre-0083 unrestored-modifier artifact; a
-     * client-faithful run (0083) restores the modifiers (critters lane). */
+    /* Player.GetWeaponDamage Player.cs 43708-43761: GetTotalDamage of the
+     * item's class applied to item.damage. The ammo-class zeroing is the
+     * pre-0083 unrestored-modifier artifact; a client-faithful run (0083)
+     * restores the arrow / bullet / specialist modifiers, whose effects
+     * (archery, magic quiver, ...) are not stored yet. */
     int32_t v;
+    int32_t dc = it->type > 0 ? tr_item_defaults_damage_class_type_id((uint32_t)it->type) : 0;
 
-    v = tr_f32_to_i32((float)it->damage + 5.0e-6f);
+    {
+        int32_t kind = tr_player_ammo_kind(it->use_ammo);
+        if (tr_item_sets_is_ranged_specialist_weapon(it->type)) {
+            if (kind == 0 || kind == 1)
+                return 0; /* two ammo modifiers: not reached by vanilla weapons */
+            kind = 2;
+        }
+        v = tr_f32_to_i32(tr_player_total_damage_apply_ammo(sim, p, dc, kind, (float)it->damage,
+                                                            0, 0.0f) + 5.0e-6f);
+    }
     if (v < 0)
         v = 0;
     if (!sim->client.on
@@ -248,29 +241,25 @@ static int find_buff_index(const tr_tick_player_t *p, int32_t type)
     return -1;
 }
 
+#include "particle_tables.inc"
+
+static int food_colors_row(int32_t type)
+{
+    size_t k;
+    for (k = 0; k < sizeof(k_food_colors) / sizeof(k_food_colors[0]); k++)
+        if (k_food_colors[k].type == type)
+            return (int)k;
+    return -1;
+}
+
 static int food_particle_colors(int32_t type, int32_t *ncolors)
 {
     /* ItemID.Sets.FoodParticleColors ItemID.cs 589. */
-    switch (type) {
-    case 357:
-    case 2426:
-        *ncolors = 2;
-        return 1;
-    case 1787:
-    case 2267:
-    case 2268:
-    case 2427:
-        *ncolors = 3;
-        return 1;
-    case 1911:
-    case 1919:
-    case 1920:
-    case 2425:
-        *ncolors = 4;
-        return 1;
-    default:
+    int r = food_colors_row(type);
+    if (r < 0)
         return 0;
-    }
+    *ncolors = k_food_colors[r].n;
+    return 1;
 }
 
 static int wu_wire_red(const tr_world_t *w, int32_t x, int32_t y)
@@ -2457,7 +2446,7 @@ static int vec2_rotate(tr_tick_vec2_t v, double radians, tr_tick_vec2_t *out)
     return 0;
 }
 
-static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
+static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
                                 int32_t ncolors, int drink, uint32_t square_site,
                                 uint32_t dir_site, uint32_t color_site,
                                 uint32_t scale_site)
@@ -2467,8 +2456,7 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
     tr_tick_vec2_t spin;
     tr_tick_vec2_t vel;
     tr_tick_vec2_t rotated;
-    tr_ck_value_t *slot = NULL;
-    tr_ck_value_t *f;
+    int32_t color_idx;
     double nd0;
     double nd1;
     double ndir;
@@ -2518,9 +2506,8 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
     pos.x = mouth.x + 8.0f * (float)nd0 - 4.0f;
     pos.y = mouth.y + 8.0f * (float)nd1 - 4.0f;
     ndir = tr_rng_next_double(&sim->main_rand, dir_site);
-    (void)tr_rng_next_max(&sim->main_rand, ncolors, color_site);
+    color_idx = tr_rng_next_max(&sim->main_rand, ncolors, color_site);
     nscale = tr_rng_next_double(&sim->main_rand, scale_site);
-    (void)nscale;
     {
         float nfd = (float)ndir * 2.0f - 1.0f;
         float ang = ((float)pi / 5.0f) * nfd;
@@ -2538,26 +2525,27 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
     vec2_rotate(spin, rot, &rotated);
     vel.x = 1.3f * rotated.x;
     vel.y = 1.3f * rotated.y;
-    if (sim->world.net_mode != 2 && dust_on_screen(sim, pos))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mouth Dust.NewDust Player.cs:36408");
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    f = ck_obj_field(slot, "position");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
-    f->u.vec2.x = pos.x;
-    f->u.vec2.y = pos.y;
-    f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    f->u.vec2.x = vel.x;
-    f->u.vec2.y = vel.y;
-    f = ck_obj_field(slot, "fadeIn");
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].fadeIn");
-    f->u.f32 = 0.0f;
+    {
+        /* Dust.NewDustPerfect(pos, 284, vel, 0, color, 0.8 + 0.2 * f).fadeIn = 0
+         * Player.cs:36408; Dust.cs 98-105. */
+        int r = food_colors_row(type);
+        int32_t ds = 6000;
+        uint8_t cr = 255, cg = 255, cb = 255, ca = 255;
+        (void)drink;
+        if (r >= 0 && color_idx >= 0 && color_idx < k_food_colors[r].n) {
+            cr = k_food_colors[r].c[color_idx][0];
+            cg = k_food_colors[r].c[color_idx][1];
+            cb = k_food_colors[r].c[color_idx][2];
+            ca = k_food_colors[r].c[color_idx][3];
+        }
+        rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, 284, 0.0f, 0.0f, 0, cr, cg, cb, ca,
+                             0.8f + 0.2f * (float)nscale, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_vec2(sim, ds, "position", pos.x, pos.y);
+        (void)tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y);
+        (void)tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.0f);
+    }
     return TR_TICK_OK;
 }
 
@@ -2569,21 +2557,28 @@ static int emit_food_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
     /* ItemCheck_EmitFoodParticles Player.cs:36397. */
     if (p->item_animation < 1)
         return TR_TICK_OK;
-    if (it->type == TR_ITEM_COOKED_FISH)
-        ncolors = 3;
-    else if (food_particle_colors(it->type, &ncolors))
-        ;
-    else if (tr_item_sets_is_food(it->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED EmitFoodParticles type %d Player.cs:36397",
-                                (int)it->type);
-    else
+    /* No color array (or an empty one): nothing, no RNG. Player.cs:36403. */
+    if (!food_particle_colors(it->type, &ncolors) || ncolors == 0)
         return TR_TICK_OK;
     if (tr_rng_next_max(&sim->main_rand, 2, TR_PLAYER_FOOD_PARTICLE_SITE) == 0)
         return TR_TICK_OK;
-    return emit_mouth_particles(sim, p, ncolors, 0, TR_PLAYER_FOOD_SQUARE_SITE,
+    return emit_mouth_particles(sim, p, it->type, ncolors, 0, TR_PLAYER_FOOD_SQUARE_SITE,
                                 TR_PLAYER_FOOD_DIR_SITE, TR_PLAYER_FOOD_COLOR_SITE,
                                 TR_PLAYER_FOOD_SCALE_SITE);
+}
+
+static int32_t free_up_get_by_uuid(const tr_tick_sim_t *sim, int32_t owner, int32_t uuid)
+{
+    /* Projectile.GetByUUID Projectile.cs 16364-16373. */
+    int32_t num;
+
+    if (uuid < 0 || uuid >= 1000 || owner < 0 || owner >= 255)
+        return -1;
+    num = sim->world.projectile_identity[owner][uuid];
+    if (num >= 0 && num < TR_TICK_SIM_PROJECTILE_CAP && num < sim->projectile_count
+        && sim->projectiles[num].active)
+        return num;
+    return -1;
 }
 
 static int free_up_pets_and_minions(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -2647,15 +2642,24 @@ static int free_up_pets_and_minions(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 k--;
             }
         }
-        if (num5 != -1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED FreeUpPetsAndMinions dragon GetByUUID Player.cs:42502");
+        if (num5 != -1) {
+            /* Player.cs 42499-42502: the tail-adjacent body, then whatever its
+             * ai[0] names (GetByUUID, -1 when gone). */
+            list[cnt++] = num5;
+            list[cnt++] = free_up_get_by_uuid(sim, sim->projectiles[num5].owner,
+                                              tr_f32_to_i32(sim->projectiles[num5].ai[0]));
+        }
         for (k = 0; k < cnt; k++) {
-            tr_tick_projectile_t *q = &sim->projectiles[list[k]];
+            tr_tick_projectile_t *q;
             int32_t type2;
+
             /* Player.cs 42506-42510 (with the TML epsilon). */
             if (!(num - num3 > (float)p->max_minions - needed + 0.00001f))
                 break;
+            if (list[k] < 0 || list[k] >= TR_TICK_SIM_PROJECTILE_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "FreeUpPetsAndMinions Main.projectile[-1] Player.cs:42514");
+            q = &sim->projectiles[list[k]];
             type2 = q->type;
             if (type2 == num4 || tr_proj_sets_minion_cannot_be_freed(type2))
                 continue;
@@ -2664,9 +2668,26 @@ static int free_up_pets_and_minions(tr_tick_sim_t *sim, tr_tick_player_t *p,
             if (type2 == 387 && num4 == 388)
                 num4 = 387;
             num3 += q->minion_slots;
-            if (type2 == 626 || type2 == 627)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED FreeUpPetsAndMinions dragon relink Player.cs:42526");
+            if (type2 == 626 || type2 == 627) {
+                /* Player.cs 42524-42536: splice the freed body segment out. */
+                int32_t by = free_up_get_by_uuid(sim, q->owner, tr_f32_to_i32(q->ai[0]));
+                int32_t nx;
+
+                if ((uint32_t)by < 1001u) {
+                    if (by >= TR_TICK_SIM_PROJECTILE_CAP)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                                "FreeUpPetsAndMinions byUUID Player.cs:42527");
+                    if (sim->projectiles[by].type != 625)
+                        sim->projectiles[by].local_ai[1] = q->local_ai[1];
+                    nx = tr_f32_to_i32(q->local_ai[1]);
+                    if (nx < 0 || nx >= TR_TICK_SIM_PROJECTILE_CAP)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                                "FreeUpPetsAndMinions localAI[1] Player.cs:42532");
+                    sim->projectiles[nx].ai[0] = q->ai[0];
+                    sim->projectiles[nx].ai[1] = 1.0f;
+                    sim->projectiles[nx].net_update = 1;
+                }
+            }
             rc = tr_projectile_kill(sim, q);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -2685,6 +2706,160 @@ static int free_up_pets_and_minions(tr_tick_sim_t *sim, tr_tick_player_t *p,
             rc = tr_projectile_kill(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int smart_has_ammo_for(const tr_tick_player_t *p, int32_t i)
+{
+    /* Player.cs 14932-14937 / 14975-14980: any slot 57..0 with that ammo. */
+    int32_t n;
+
+    for (n = 57; n >= 0; n--) {
+        if (p->inventory[n].ammo == p->inventory[i].use_ammo && p->inventory[n].stack > 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int smart_selected_is_torch(const tr_tick_player_t *p)
+{
+    int32_t ct = p->inventory[p->selected_item].create_tile;
+    return ct >= 0 && tr_tile_sets_torch(ct);
+}
+
+static void smart_select_item(tr_tick_player_t *p, int32_t t)
+{
+    /* Player.SmartSelect_SelectItem Player.cs 15026-15032. */
+    if (p->non_torch == -1)
+        p->non_torch = p->selected_item;
+    p->selected_item = t;
+}
+
+static int smart_select_pick_tool(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t tX,
+                                  int32_t tY, int32_t strategy, int wet_tile)
+{
+    /* Player.SmartSelect_PickToolForStrategy Player.cs 14862-15024. */
+    int32_t i;
+    const tr_world_t *w = sim->ck ? &sim->ck->world : NULL;
+
+    for (i = 0; i < 50; i++) {
+        int32_t type = p->inventory[i].type;
+
+        switch (strategy) {
+        case 0:
+            if (tr_item_sets_torches(type)) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            if (tr_item_sets_glowsticks(type))
+                smart_select_item(p, i);
+            break;
+        case 1:
+            if (p->inventory[i].hammer > 0) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 2:
+            if (p->inventory[i].axe > 0) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 3:
+            if (p->inventory[i].pick > 0) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 4:
+            if (type != 930 && tr_item_sets_torches(type) && !tr_item_sets_water_torches(type)
+                && !tr_item_sets_glowsticks(type)) {
+                if (p->non_torch == -1)
+                    p->non_torch = p->selected_item;
+                if (!smart_selected_is_torch(p))
+                    p->selected_item = i;
+                break;
+            }
+            if (tr_item_sets_glowsticks(type) && wet_tile) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            if (type == 930 && wet_tile) {
+                /* ItemLoader.NeedsAmmo is true for vanilla items. */
+                if (smart_has_ammo_for(p, i)) {
+                    smart_select_item(p, i);
+                    return TR_TICK_OK;
+                }
+            } else if (tr_item_sets_water_torches(type)) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 5:
+            if (tr_item_sets_torches(type)) {
+                if (p->non_torch == -1)
+                    p->non_torch = p->selected_item;
+                if (!smart_selected_is_torch(p))
+                    p->selected_item = i;
+                break;
+            }
+            if (type == 930) {
+                if (smart_has_ammo_for(p, i)) {
+                    smart_select_item(p, i);
+                    return TR_TICK_OK;
+                }
+                break;
+            }
+            if (type == 282 || type == 286 || type == 3002 || type == 3112 || type == 4776
+                || tr_item_sets_glowsticks(type)) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 6: {
+            int32_t want = -1;
+            int32_t fx;
+
+            if (!w || !wu_in_array(w, tX, tY))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "SmartSelect cannon Main.tile Player.cs 14998");
+            fx = wu_frame_x(w, tX, tY) / 72;
+            if (fx == 0)
+                want = 929;
+            else if (fx == 1)
+                want = 1338;
+            else if (fx == 2)
+                want = 1345;
+            if (type == want) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        }
+        case 7:
+            if (!w || !wu_in_array(w, tX, tY))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "SmartSelect extractinator Main.tile Player.cs 15012");
+            if (wu_type(w, tX, tY) == 642)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED SmartSelect ChlorophyteExtractinator ItemTrader Player.cs:15013");
+            if (tr_item_sets_extractinator_mode(type) >= 0) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 8:
+            if (tr_item_sets_is_paint_scraper(type)) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        default:
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SmartSelect strategy %d",
+                                    (int)strategy);
         }
     }
     return TR_TICK_OK;
@@ -2929,23 +3104,10 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     if (d > 200.0f)
                         tool_strategy = 5;
                 }
-                if (tool_strategy != 0)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED SmartSelectLookup strategy %d Player.cs:14812",
-                                            (int)tool_strategy);
-                for (si = 0; si < 50; si++) {
-                    if (tr_item_sets_torches(p->inventory[si].type)) {
-                        if (p->non_torch == -1)
-                            p->non_torch = p->selected_item;
-                        p->selected_item = si;
-                        break;
-                    }
-                    if (tr_item_sets_glowsticks(p->inventory[si].type)) {
-                        if (p->non_torch == -1)
-                            p->non_torch = p->selected_item;
-                        p->selected_item = si;
-                    }
-                }
+                /* TileLoader.AutoSelect: no mod tiles. */
+                rc = smart_select_pick_tool(sim, p, tX, tY, tool_strategy, wet_tile);
+                if (rc != TR_TICK_OK)
+                    return rc;
                 p->last_smart_cursor_tool_strategy = tool_strategy;
             } else if (p->non_torch > -1 && p->item_animation == 0) {
                 /* DpadRadial / CircularRadial SelectedItem are -1. Player.cs 14833. */
@@ -2980,7 +3142,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             }
         }
     }
-    weapon_damage = get_weapon_damage(sim, item);
+    weapon_damage = get_weapon_damage(sim, p, item);
     rc = can_auto_reuse(sim, p, item, &auto_reuse);
     if (rc != TR_TICK_OK)
         return rc;

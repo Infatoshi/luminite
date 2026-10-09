@@ -204,6 +204,11 @@ changes simulation: one that does not goes in `scripts/sim-neutral-patches.txt`,
 after `ORACLE_BIN=<candidate> scripts/oracle-determinism.sh` re-records
 identical; any other patch means re-recording every full-mode run.
 `scripts/coverage-map.py` measures the port against the C# methods.
+Install a strip patch only with `scripts/oracle-install.sh`: it takes
+`oracle-bin.lock` exclusively (the recording scripts hold it shared while
+dotnet runs) and waits until nothing runs from the live bin, so a recording
+never straddles two builds. Swapping the bin by hand under a running
+recording leaves that recording with a digest neither build reproduces.
 <!-- /ai -->
 
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
