@@ -847,7 +847,7 @@ static int can_shimmer(tr_tick_sim_t *sim, const tr_tick_item_t *it)
     return 1;
 }
 
-static int shimmer_effect(tr_tick_sim_t *sim, float cx, float cy)
+int tr_item_shimmer_effect(tr_tick_sim_t *sim, float cx, float cy)
 {
     /* Item.ShimmerEffect. Item.cs 49263-49284 (real dust, critters lane).
      * The sound is presentation. */
@@ -1089,7 +1089,7 @@ static int get_shimmered(tr_tick_sim_t *sim, tr_tick_item_t *it)
     it->velocity.x *= 0.1f;
     it->velocity.y *= 0.1f;
     if (sim->world.net_mode == 0) {
-        rc = shimmer_effect(sim, it->position.x + (float)(it->width / 2),
+        rc = tr_item_shimmer_effect(sim, it->position.x + (float)(it->width / 2),
                             it->position.y + (float)(it->height / 2));
         if (rc != TR_TICK_OK)
             return rc;

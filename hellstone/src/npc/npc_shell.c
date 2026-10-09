@@ -312,6 +312,8 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     float step_speed;
     int32_t direction_y;
     int32_t last_interaction;
+    uint8_t shimmer_wet, honey_wet;
+    tr_tick_vec2_t old_velocity;
     int rc;
     int i;
 
@@ -346,6 +348,11 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     /* lastInteraction is a field initializer SetDefaults leaves alone
      * (critters lane). */
     last_interaction = npc->last_interaction;
+    /* SetDefaults resets wet, lavaWet, wetCount and shimmering (NPC.cs
+     * 2751-2766) but not shimmerWet, honeyWet or oldVelocity (critters lane). */
+    shimmer_wet = npc->shimmer_wet;
+    honey_wet = npc->honey_wet;
+    old_velocity = npc->old_velocity;
 
     rc = tr_npc_set_defaults_keep_place(sim, npc, new_type);
     if (rc != TR_TICK_OK)
@@ -363,6 +370,9 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     npc->step_speed = step_speed;
     npc->direction_y = direction_y;
     npc->last_interaction = last_interaction;
+    npc->shimmer_wet = shimmer_wet;
+    npc->honey_wet = honey_wet;
+    npc->old_velocity = old_velocity;
     npc->position.x = px;
     npc->position.y = py;
     rc = tr_npc_target_closest(sim, npc, 1);
