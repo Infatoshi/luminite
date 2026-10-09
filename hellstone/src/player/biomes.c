@@ -61,6 +61,12 @@ typedef struct {
     int has_heart_lantern;
     int has_star_in_bottle;
     int has_clock;
+    int32_t active_fountain_color;
+    int32_t active_monolith_type;
+    int blood_moon_monolith;
+    int echo_monolith;
+    int32_t shimmer_monolith_state;
+    int visual_scanned;
 } tr_biome_scene_t;
 
 enum {
@@ -740,15 +746,22 @@ static void update_graveyard(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
 }
 
+/* SceneMetrics counts left by the last ForceUpdateBiomes on the tape. */
+static tr_biome_scene_t g_tape_sc;
+static const tr_tick_sim_t *g_tape_sc_owner;
+
 static int can_see_shimmer_effects(const tr_tick_sim_t *sim,
                                    const tr_tick_player_t *p, int zone_shimmer)
 {
-    /* Player.CanSeeShimmerEffects Player.cs:13956.
-     * SceneMetrics.ShimmerMonolithState is a skipped auto-property and
-     * restores at 0. */
+    /* Player.CanSeeShimmerEffects Player.cs:13956, with the last
+     * VisualScanArea ShimmerMonolithState. */
+    int32_t sms = g_tape_sc_owner == sim && g_tape_sc.visual_scanned
+        ? g_tape_sc.shimmer_monolith_state : 0;
+    if (sms == 2)
+        return 0;
     if (zone_shimmer)
         return 1;
-    if (p->shimmer_monolith_shader)
+    if (p->shimmer_monolith_shader || sms == 1)
         return 1;
     if (!((double)(sim->world.screen_position.y / 16.0f) > sim->world.world_surface + 50.0)
         || !((sim->world.screen_position.y / 16.0f)
@@ -757,9 +770,6 @@ static int can_see_shimmer_effects(const tr_tick_sim_t *sim,
     return p->shimmering ? 1 : 0;
 }
 
-/* SceneMetrics counts left by the last ForceUpdateBiomes on the tape. */
-static tr_biome_scene_t g_tape_sc;
-static const tr_tick_sim_t *g_tape_sc_owner;
 
 /* renderCount value (after its increment) on which LightingEngine is in
  * EngineState.ExportMetrics. The engine cycles MinimapUpdate, ExportMetrics,
@@ -797,6 +807,12 @@ int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out)
     out->has_heart_lantern = g_tape_sc.has_heart_lantern;
     out->has_star_in_bottle = g_tape_sc.has_star_in_bottle;
     out->has_clock = g_tape_sc.has_clock;
+    /* Reset() defaults when no visual scan has run (SceneMetrics.cs 410-419). */
+    out->active_fountain_color = g_tape_sc.visual_scanned ? g_tape_sc.active_fountain_color : -1;
+    out->active_monolith_type = g_tape_sc.visual_scanned ? g_tape_sc.active_monolith_type : -1;
+    out->blood_moon_monolith = g_tape_sc.blood_moon_monolith;
+    out->echo_monolith = g_tape_sc.echo_monolith;
+    out->shimmer_monolith_state = g_tape_sc.shimmer_monolith_state;
     return 1;
 }
 
@@ -812,6 +828,12 @@ static int visual_scan(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t x1,
     int32_t l = x0 - 28, t = y0 - 28, r = x1 + 28, b = y1 + 28;
     int32_t k, m;
 
+    sc->active_fountain_color = -1;
+    sc->active_monolith_type = -1;
+    sc->blood_moon_monolith = 0;
+    sc->echo_monolith = 0;
+    sc->shimmer_monolith_state = 0;
+    sc->visual_scanned = 1;
     /* WorldUtils.ClampToWorld WorldUtils.cs 8-15. */
     l = l < mx ? l : mx; l = l > 0 ? l : 0;
     t = t < my ? t : my; t = t > 0 ? t : 0;
@@ -830,12 +852,37 @@ static int visual_scan(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t x1,
                 sc->has_clock = 1;
             fx = w->state[id].frame_x;
             fy = w->state[id].frame_y;
-            if ((type == 139 && fx >= 36) || (type == 207 && fy >= 72)
-                || ((type == 410 || type == 509) && fy >= 56)
-                || ((type == 480 || type == 657) && fy >= 54) || type == 658)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED VisualScanArea tile %u SceneMetrics.cs:224",
-                                        (unsigned)type);
+            /* SceneMetrics.cs 224-262. ActiveMusicBox only feeds music. */
+            switch (type) {
+            case 207:
+                if (fy >= 72) {
+                    static const int8_t k_fc[10] = { 0, 12, 3, 5, 2, 10, 4, 9, 8, 6 };
+                    int32_t st = fx / 36;
+                    sc->active_fountain_color = (st >= 0 && st < 10) ? k_fc[st] : -1;
+                }
+                break;
+            case 410:
+                if (fy >= 56)
+                    sc->active_monolith_type = fx / 36;
+                break;
+            case 509:
+                if (fy >= 56)
+                    sc->active_monolith_type = 4;
+                break;
+            case 480:
+                if (fy >= 54)
+                    sc->blood_moon_monolith = 1;
+                break;
+            case 657:
+                if (fy >= 54)
+                    sc->echo_monolith = 1;
+                break;
+            case 658:
+                sc->shimmer_monolith_state = fy / 54;
+                break;
+            default:
+                break;
+            }
         }
     }
     return TR_TICK_OK;

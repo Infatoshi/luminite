@@ -1345,6 +1345,92 @@ static int wr_teleport(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+/* WorldGen.SwitchMB / SwitchFountain / SwitchMonolith WorldGen.cs
+ * 36380-36530: frame toggles over the block, then SkipWire while
+ * Wiring.running (SendTileSquare is netMode 0 no-op). */
+static int wr_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t num, num2, bw, bh, k, l, q;
+
+    if (type == 35 || type == 139) {
+        for (q = wu_frame_y(w, i, j) / 18; q >= 2; q -= 2)
+            ;
+        num2 = j - q;
+        q = wu_frame_x(w, i, j) / 18;
+        if (q >= 2)
+            q -= 2;
+        num = i - q;
+        bw = 2;
+        bh = 2;
+    } else if (type == 207) {
+        for (q = wu_frame_x(w, i, j) / 18; q >= 2; q -= 2)
+            ;
+        num = i - q;
+        q = wu_frame_y(w, i, j) / 18;
+        if (q >= 4)
+            q -= 4;
+        num2 = j - q;
+        bw = 2;
+        bh = 4;
+    } else {
+        for (q = wu_frame_x(w, i, j) / 18; q >= 2; q -= 2)
+            ;
+        num = i - q;
+        for (q = wu_frame_y(w, i, j) / 18; q >= 3; q -= 3)
+            ;
+        num2 = j - q;
+        bw = 2;
+        bh = 3;
+    }
+    for (k = num; k < num + bw; k++)
+        for (l = num2; l < num2 + bh; l++) {
+            uint16_t t;
+            int32_t fx, fy;
+            if (!wu_in_array(w, k, l))
+                return WR_UNIMP(sim, 36390, "switch block off the map");
+            if (!wu_active(w, k, l))
+                continue;
+            t = wu_type(w, k, l);
+            fx = wu_frame_x(w, k, l);
+            fy = wu_frame_y(w, k, l);
+            if (type == 35 || type == 139) {
+                if (t == 139 || t == 35)
+                    wu_set_frame_x(w, k, l, (int16_t)(fx < 36 ? fx + 36 : fx - 36));
+            } else if (type == 207) {
+                if (t == 207)
+                    wu_set_frame_y(w, k, l, (int16_t)(fy < 72 ? fy + 72 : fy - 72));
+            } else if (t == 410) {
+                wu_set_frame_y(w, k, l, (int16_t)(fy < 56 ? fy + 56 : fy - 56));
+            } else if (t == 480 || t == 509 || t == 657) {
+                wu_set_frame_y(w, k, l, (int16_t)(fy < 54 ? fy + 54 : fy - 54));
+            } else if (t == 658) {
+                int16_t nf = (int16_t)(fy + 54);
+                if (nf >= 162)
+                    nf = (int16_t)(nf - 162);
+                wu_set_frame_y(w, k, l, nf);
+            }
+        }
+    if (sim->world.wiring_running) {
+        /* SkipWire order: column by column for the fountain and monolith,
+         * the music box's four corners as written. */
+        if (type == 35 || type == 139) {
+            int rc = wr_skip(sim, num, num2);
+            if (rc == TR_TICK_OK) rc = wr_skip(sim, num + 1, num2);
+            if (rc == TR_TICK_OK) rc = wr_skip(sim, num, num2 + 1);
+            if (rc == TR_TICK_OK) rc = wr_skip(sim, num + 1, num2 + 1);
+            return rc;
+        }
+        for (k = 0; k < bw; k++)
+            for (l = 0; l < bh; l++) {
+                int rc = wr_skip(sim, num + k, num2 + l);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+    }
+    return TR_TICK_OK;
+}
+
 static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     /* Wiring.HitWireSingle Wiring.cs:859. */
@@ -1511,28 +1597,33 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return rc;
     switch (type) {
     case 35:
-    case 137:
     case 139:
+    case 207:
+    case 410:
+    case 480:
+    case 509:
+    case 657:
+    case 658:
+        /* Wiring.cs 1723-1736. */
+        return wr_switch_block(sim, i, j, type);
+    case 455:
+        /* BirthdayParty.ToggleManualParty Wiring.cs 1738 (netMode 0). */
+        sim->world.birthday_party_manual_party = sim->world.birthday_party_manual_party ? 0 : 1;
+        return TR_TICK_OK;
+    case 137:
     case 141:
     case 142:
     case 143:
-    case 207:
     case 210:
     case 314:
     case 349:
-    case 410:
     case 443:
-    case 455:
-    case 480:
     case 506:
-    case 509:
     case 531:
     case 546:
     case 557:
     case 593:
     case 594:
-    case 657:
-    case 658:
         return WR_UNIMP(sim, 1278, "HitWireSingle type %u", (unsigned)type);
     default:
         /* Dirt, stone, and other non-mechanism tiles: no-op, then

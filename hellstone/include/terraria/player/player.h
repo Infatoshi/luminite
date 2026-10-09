@@ -99,6 +99,12 @@ typedef struct {
     int has_heart_lantern;
     int has_star_in_bottle;
     int has_clock;
+    /* VisualScanArea auto-properties (SceneMetrics.cs 222-262). */
+    int32_t active_fountain_color; /* -1 none */
+    int32_t active_monolith_type;  /* -1 none */
+    int blood_moon_monolith;
+    int echo_monolith;
+    int32_t shimmer_monolith_state;
 } tr_scene_env_t;
 int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out);
 /* Player.UpdateGraveyard(now: true), Player.cs 13917-13926. */
