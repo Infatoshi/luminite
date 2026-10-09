@@ -571,6 +571,8 @@ static int combat_supported_proj(int32_t type)
         || type == 534
         /* Bubble 410, Toxic Bubble 523, Vortex Beater rocket 616: no Damage arm. */
         || type == 410 || type == 523 || type == 616
+        /* Phantom Phoenix 706: 0.95 per hit (11570), StatusNPC 9540. */
+        || type == 706
         /* Paintball 587: no Damage arm. */
         || type == 587
         /* 968: Damage num by ai[1] (Projectile.cs 10229). */
@@ -6463,6 +6465,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             return npc_add_buff(sim, npc, 20, 420);
         return TR_TICK_OK;
     }
+    if (proj->type == 706) /* Projectile.cs 9540-9541. */
+        return npc_add_buff(sim, npc, 323, 480);
     if (proj->type == 523) /* Projectile.cs 9611-9612. */
         return npc_add_buff(sim, npc, 20,
                             60 * tr_rng_next_range(&sim->main_rand, 10, 30, 9612u));
@@ -7264,6 +7268,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->net_update = 1;
         }
     }
+    if (proj->type == 706) /* Projectile.cs 11570-11572. */
+        proj->damage = (int32_t)((float)proj->damage * 0.95f);
     if (proj->ai_style == 165 && npc->active)
         pl->minion_attack_target_npc = i; /* Projectile.cs 11600-11603. */
     proj->num_hits++;

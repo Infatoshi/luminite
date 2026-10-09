@@ -4176,7 +4176,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_095_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (tr_projectile_style131_supported_type(proj->type)) {
+    } else if (tr_projectile_style131_supported_type(proj->type) || proj->type == 706) {
         /* Projectile.cs 51541-51623. Resize, Damage, then dust/gore. */
         int32_t num102 = 6;
         int32_t owner = proj->owner;
@@ -5058,7 +5058,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Dart trap dart: no owner-only Kill arm (wire-plate-dart). */
                    && proj->type != 98
                    /* AI_001 rockets and bolts: no owner-only Kill arm (57066-57370). */
-                   && proj->type != 616
+                   && proj->type != 616 && proj->type != 706
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
                    && !(proj->type >= 724 && proj->type <= 726)) {
