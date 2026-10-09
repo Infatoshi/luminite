@@ -4149,3 +4149,14 @@ blobs. A shared-memory copy of the overlay count during tg_tick (ncu
 attributes most excess global sectors to that read) measured 2-6% slower
 in both builds and is reverted.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08 night: vector vs pixels + entities, 3 seeds
+
+Same hyperparameters (v3b's), 2,048 agents, 1B steps, seeds 1-3, PufferLib
+final eval score (kills per 1,000 steps): vector 8.94, 8.79, 8.97 (mean
+8.90, sd 0.10); pixels + entities 8.98, 8.95, 8.50 (mean 8.81, sd 0.27).
+The difference (-0.09) is inside the seed spread; pixel seed 3 is the low
+outlier. Error rates 0.16-0.26% for all six. Pixels train at about 120K
+steps/s against 188K for vector.
+<!-- /ai -->
