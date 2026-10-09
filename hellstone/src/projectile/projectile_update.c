@@ -2495,7 +2495,7 @@ static int kill_style25_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 54319-54440. Sound skipped under dedServ. NewDust is
      * culled off-screen before RNG; Next(2) and dummy-slot scale writes
      * still run. velocity *= factor is the projectile field. */
-    if (dust_on_screen(sim, proj->position)) {
+    if (proj->type == 655 && dust_on_screen(sim, proj->position)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented on-screen Kill dust type=%d Projectile.cs 54319",
                                 (int)proj->type);
@@ -2585,8 +2585,17 @@ static int kill_style25_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
     for (n = 0; n < count; n++) {
+        /* Dust.NewDust(position, w, h, num563). Projectile.cs 54320-54346, 54356-54365. */
+        int32_t dt = proj->type == 1013 ? 243 : proj->type == 727 ? 40
+            : proj->type == 1014 ? 12 : proj->type == 1021 ? 323 : 1;
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (tr_rng_next_max(&sim->main_rand, 2, 54342u) == 0) {
-            rc = dust_sentinel_mul_scale(sim, scale_mul);
+            rc = tr_npc_dust_scale_mul(sim, ds, scale_mul);
             if (rc != TR_TICK_OK)
                 return rc;
         }
