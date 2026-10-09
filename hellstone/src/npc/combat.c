@@ -496,7 +496,9 @@ static int combat_supported_proj(int32_t type)
         /* Starfury 9: no Damage arm. Flamethrower 85: 9720, 11036. */
         || type == 9 || type == 85
         /* 476: StatusNPC 9608, facing 10895. */
-        || type == 476)
+        || type == 476
+        /* No Damage arm: 932, 933, 974, 1020, 754. */
+        || type == 932 || type == 933 || type == 974 || type == 1020 || type == 754)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6373,7 +6375,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -7173,6 +7175,40 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                     hit = rect_intersects(tr_f32_to_i32(v.x), tr_f32_to_i32(v.y), hw, hh, nx, ny,
                                           npc->width, npc->height);
                 }
+            }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 919 || proj->type == 932 || proj->type == 974) {
+            /* Projectile.Colliding line arms. Projectile.cs 12262-12285. */
+            float f = proj->rotation;
+            float ux = (float)cos((double)f), uy = (float)sin((double)f);
+            float pcx = proj->position.x + (float)(proj->width / 2);
+            float pcy = proj->position.y + (float)(proj->height / 2);
+            int hit;
+
+            if (proj->type == 974) {
+                float num11 = 46.0f * proj->scale;
+                int32_t inf = (int32_t)num11;
+
+                hit = rect_intersects(hx - inf, hy - inf, hw + inf * 2, hh + inf * 2, nx, ny,
+                                      npc->width, npc->height)
+                    && aabb_v_line_width((float)nx, (float)ny, (float)npc->width,
+                                         (float)npc->height, pcx - ux * num11, pcy - uy * num11,
+                                         pcx + ux * num11, pcy + uy * num11,
+                                         8.0f * proj->scale);
+            } else {
+                tr_tick_rect_t *lb = &sim->world.projectile_lance_hitbox_bounds;
+
+                lb->x = tr_f32_to_i32(proj->position.x) - lb->w / 2;
+                lb->y = tr_f32_to_i32(proj->position.y) - lb->h / 2;
+                hit = rect_intersects(lb->x, lb->y, lb->w, lb->h, nx, ny, npc->width,
+                                      npc->height)
+                    && aabb_v_line_width((float)nx, (float)ny, (float)npc->width,
+                                         (float)npc->height, pcx - ux * 40.0f, pcy - uy * 40.0f,
+                                         pcx + ux * 40.0f, pcy + uy * 40.0f, 8.0f);
             }
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
