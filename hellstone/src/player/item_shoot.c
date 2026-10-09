@@ -769,6 +769,7 @@ static int shoot_default_type(int32_t t)
     case 3063:
     case 3094:
     case 3269:
+    case 3483: /* Platinum Shortsword, as 3507 (arena-ks) */
     case 3507:
     case 3779:
     case 3852:
