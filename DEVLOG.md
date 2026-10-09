@@ -4497,3 +4497,26 @@ stop; the 16 stops are the real tick's DropCoins new Item()
 (Player.cs 44672, player lane). gpu_parity 2,048 of 2,048 identical on
 both blobs.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: arena policy live in the real tModLoader client
+
+`stardust/client/` (LuminiteArena.cs, hooks.py, build.sh) plays a
+PufferLib policy inside the client-mod build instead of a tape: tick_env's
+observation and action mapping, the eval_net bf16 forward, tick_env's
+arena edits (cut tiles, Battle buff, frozen tile updates, critter despawn,
+fence) and its per-tick kill / damage tracking, one episode per client
+run. It builds in its own work dir (out/client-arena) from the client
+lane's rebuild.sh plus five hook lines in the copied LuminiteClient.cs.
+The C# forward matches real_eval's logits bit for bit (200 steps); a
+50-step live episode matched real_eval's observations at every step.
+
+Vector seed 3 (cmpq_vec_s3), 32 episodes, fence 150, battle, sampled,
+seeds 50000-50031, same seeds on real_eval: client 9.06 kills / 1000
+steps (sd 2.61), 0 deaths, 9.8 taken / ep, 144 dealt / ep; real tick
+8.88 (sd 1.90), 0 deaths, 12.1 taken, 146 dealt. Paired difference in
+kills per episode +0.19 (se 0.36), in damage taken -2.3 (se 2.2): no
+difference. 2 of 32 episodes are identical end to end; the others
+diverge somewhere past step 50. About 6 minutes per client episode
+(llvmpipe, 4 at a time).
+<!-- /ai -->
