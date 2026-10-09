@@ -32,6 +32,7 @@
 #include "terraria/world/orb_smash.h"
 #include "terraria/world/tile_drops.h"
 #include "terraria/world/tile_dust.h"
+#include "terraria/world/pylon_system.h"
 
 #include <math.h>
 #include <string.h>
@@ -4069,4 +4070,74 @@ int tr_tick_te_item_type_at(int32_t x, int32_t y, uint8_t te_type, int32_t *item
         return 1;
     }
     return 0;
+}
+
+int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
+{
+    /* TEDisplayDoll / TEHatRack / TEWeaponsRack / TEItemFrame /
+     * TETeleportationPylon .Kill (e.g. TEDisplayDoll.cs 80-88): the TE at
+     * ByPosition[(x, y)] of this TE type leaves ByID and ByPosition; a pylon
+     * then runs PylonSystem.RequestImmediateUpdate (TETeleportationPylon.cs
+     * 61-71). kind: 0 doll, 1 hat rack, 2 weapons rack, 3 item frame,
+     * 4 pylon. */
+    tr_ck_value_t *bypos, *byid;
+    int32_t want;
+    int32_t k;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    /* kind | 0x100: only report whether the TE holds an item (1) or not. */
+    int probe = (kind & 0x100) != 0;
+    kind &= 0xff;
+    switch (kind) {
+    case 0: want = s_tick->world.tile_entities_te_display_doll_my_entity_id; break;
+    case 1: want = s_tick->world.tile_entities_te_hat_rack_my_entity_id; break;
+    case 2: want = s_tick->world.tile_entities_te_weapons_rack_my_entity_id; break;
+    case 3: want = s_tick->world.tile_entities_te_item_frame_my_entity_id; break;
+    default: want = s_tick->world.tile_entities_te_teleportation_pylon_my_entity_id; break;
+    }
+    bypos = ck_section3("TileEntity.ByPosition", "Terraria.DataStructures.TileEntity.ByPosition");
+    byid = ck_section3("TileEntity.ByID", "Terraria.DataStructures.TileEntity.ByID");
+    if (!bypos || bypos->kind != TR_CK_KIND_DICT)
+        return TR_WG_OK;
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        tr_ck_value_t *te = &bypos->u.dict.vals[k];
+        tr_ck_value_t *tv;
+        tr_ck_value_t *iv;
+        int32_t t = -1, id, q;
+
+        if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != x || key->u.point16.y != y)
+            continue;
+        tv = ck_obj_get(te, "type");
+        iv = ck_obj_get(te, "ID");
+        if (tv && tv->kind == TR_CK_KIND_U8)
+            t = tv->u8v;
+        else if (tv && tv->kind == TR_CK_KIND_I32)
+            t = tv->u.i32;
+        if (t != want)
+            return TR_WG_OK;
+        if (probe) {
+            tr_ck_value_t *st = ck_obj_get(ck_obj_get(te, "item"), "stack");
+            return (st && st->kind == TR_CK_KIND_I32 && st->u.i32 > 0) ? 1 : 0;
+        }
+        id = (iv && iv->kind == TR_CK_KIND_I32) ? iv->u.i32 : -1;
+        tr_tick_collections_touch(s_tick->ck, "TileEntity.ByID");
+        tr_tick_collections_touch(s_tick->ck, "TileEntity.ByPosition");
+        ck_dict_remove(bypos, k);
+        if (byid && byid->kind == TR_CK_KIND_DICT)
+            for (q = 0; q < byid->n; q++)
+                if (byid->u.dict.keys[q].kind == TR_CK_KIND_I32 && byid->u.dict.keys[q].u.i32 == id) {
+                    ck_dict_remove(byid, q);
+                    break;
+                }
+        if (kind == 4) {
+            int rc = tr_pylon_system_request_immediate_update(s_tick);
+            if (rc != TR_TICK_OK)
+                return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+        }
+        return TR_WG_OK;
+    }
+    return TR_WG_OK;
 }

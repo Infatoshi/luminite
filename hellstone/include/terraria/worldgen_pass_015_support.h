@@ -54,6 +54,9 @@ int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j);
  * kills the entity, mode 2 returns 1 + item type when one exists (else 0).
  * No-op without a tick. */
 int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int mode);
+/* TE .Kill for the doll (0), hat rack (1), weapons rack (2), item frame (3)
+ * and pylon (4); weak no-op outside the tick build. */
+int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind);
 /* Projectile.NewProjectile(source, x, y, 0, 0, type, damage, kb, myPlayer)
  * from a tile break. Weak no-op under gen. */
 int tr_worldgen_tile_break_projectile(tr_worldgen_sim_t *sim, float x, float y,

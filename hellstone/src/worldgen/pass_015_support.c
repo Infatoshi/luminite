@@ -2641,6 +2641,13 @@ int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, in
     return TR_WG_OK;
 }
 
+__attribute__((weak))
+int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
+{
+    (void)sim; (void)x; (void)y; (void)kind;
+    return TR_WG_OK;
+}
+
 /* Tile-entity held item for the mouse-over icons; the tick build supplies
  * the strong definition in tick_worldgen.c. */
 __attribute__((weak))
