@@ -4,6 +4,7 @@
  * DelBuff Player.cs:3850. Dedicated-server netMode 0.
  */
 
+#include "terraria/tables/proj_sets.h"
 #include "terraria/player/player.h"
 
 #include "terraria/projectile/projectile.h"
@@ -373,6 +374,86 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
             }
             return 1;
         }
+    }
+    if (type == 335 || type == 263) {
+        /* Abigail (335) and Desert Tiger (263). Player.cs 8832-8861;
+         * UpdateAbigailStatus / UpdateStormTigerStatus run for myPlayer. */
+        int is_abigail = type == 335;
+        int32_t src = is_abigail ? 970 : 831;
+        uint8_t *flag = is_abigail ? &p->abigail_minion : &p->storm_tiger;
+        int32_t k;
+
+        if (owned_count(p, src) > 0)
+            *flag = 1;
+        if (!*flag) {
+            tr_player_del_buff(p, *j);
+            (*j)--;
+        } else {
+            p->buff_time[*j] = 18000;
+        }
+        if (p->who_am_i != sim->world.my_player)
+            return 1;
+        if (is_abigail) {
+            /* UpdateAbigailStatus Player.cs 10016-10029: Abigail 963 at Center. */
+            if (owned_count(p, 970) < 1) {
+                for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+                    tr_tick_projectile_t *q = &sim->projectiles[k];
+                    if (q->active && q->owner == p->who_am_i && q->type == 963) {
+                        rc = tr_projectile_kill(sim, q);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+            } else if (owned_count(p, 963) < 1) {
+                rc = tr_projectile_new(sim, entity_center_x(p->position.x, p->width),
+                                       entity_center_y(p->position.y, p->height), 0.0f, 0.0f,
+                                       963, 0, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            /* UpdateStormTigerStatus Player.cs 10031-10072 and
+             * GetDesiredStormTigerMinionRank 10074-10088. */
+            int32_t n = owned_count(p, 831);
+            int32_t rank = 0;
+            int32_t want;
+            int kill_others = 0;
+
+            if (n > 0)
+                rank = 1;
+            if (n > 3)
+                rank = 2;
+            if (n > 6)
+                rank = 3;
+            want = rank == 1 ? 833 : (rank == 2 ? 834 : (rank == 3 ? 835 : -1));
+            if (want == -1)
+                kill_others = 1;
+            for (k = 833; k <= 835; k++) {
+                if (k != want && owned_count(p, k) >= 1) {
+                    kill_others = 1;
+                    break;
+                }
+            }
+            if (kill_others) {
+                for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+                    tr_tick_projectile_t *q = &sim->projectiles[k];
+                    if (q->active && q->owner == p->who_am_i && q->type != want
+                        && tr_proj_sets_storm_tiger(q->type)) {
+                        rc = tr_projectile_kill(sim, q);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+            } else if (owned_count(p, want) < 1) {
+                rc = tr_projectile_new(sim, entity_center_x(p->position.x, p->width),
+                                       entity_center_y(p->position.y, p->height), 0.0f, 0.0f,
+                                       want, 0, 0.0f, p->who_am_i, 0.0f, 1.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->projectiles[slot].local_ai[0] = 60.0f;
+            }
+        }
+        return 1;
     }
     if (type == TR_BUFF_BABY_SLIME) {
         /* Player.cs:8662. */

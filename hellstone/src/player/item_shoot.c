@@ -755,32 +755,10 @@ static int shoot_special_unported(int32_t t)
     case 3006:
     case 3014:
     case 3384:
-    case 3473:
     case 4956:
-    case 3836:
-    case 3858:
-    case 3859:
-    case 3870:
-    case 3542:
     case 3787:
-    case 3788:
-    case 4463:
-    case 486:
     case 46:
-    case 273:
-    case 368:
-    case 1826:
-    case 675:
-    case 674:
-    case 757:
     case 190:
-    case 3475:
-    case 3930:
-    case 3540:
-    case 5451:
-    case 3854:
-    case 3546:
-    case 3350:
     case 3818:
     case 3819:
     case 3820:
@@ -793,9 +771,6 @@ static int shoot_special_unported(int32_t t)
     case 3832:
     case 3833:
     case 3834:
-    case 4923:
-    case 1910:
-    case 5134:
         return 1;
     default:
         return 0;
@@ -2010,6 +1985,250 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
             t->original_damage = sitem->damage;
         }
         return TR_TICK_OK;
+    }
+    if (sitem->type == 273 || sitem->type == 368 || sitem->type == 1826
+        || sitem->type == 675 || sitem->type == 674 || sitem->type == 757) {
+        /* Sword swings from MountedCenter. Player.cs 40692-40725. */
+        float sc = tr_player_adjusted_item_scale(p, sitem);
+        float dg = (float)p->direction * p->grav_dir;
+        float am = (float)p->item_animation_max;
+        float mcx;
+        float mcy;
+        int32_t first = proj_to_shoot;
+        rc = mounted_center(sim, p, &mcx, &mcy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sitem->type == 675)
+            first = 972;
+        else if (sitem->type == 757)
+            first = 984;
+        rc = spawn_one(sim, p, sitem, mcx, mcy, (float)p->direction, 0.0f, first, damage,
+                       knock_back, dg, am, sc, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sitem->type == 273)
+            rc = spawn_one(sim, p, sitem, mcx, mcy, num2, num3, proj_to_shoot, damage,
+                           knock_back, dg * 0.1f, 30.0f, sc, &slot);
+        else if (sitem->type == 675)
+            rc = spawn_one(sim, p, sitem, mcx, mcy, num2, num3, proj_to_shoot, damage / 2,
+                           knock_back, dg, 32.0f, sc, &slot);
+        else if (sitem->type == 674)
+            rc = spawn_one(sim, p, sitem, mcx, mcy, (float)p->direction, 0.0f, 982, 0,
+                           knock_back, dg, am, sc, &slot);
+        else if (sitem->type == 757)
+            rc = spawn_one(sim, p, sitem, mcx, mcy, num2 * 5.0f, num3 * 5.0f, proj_to_shoot,
+                           damage, knock_back, dg, 18.0f, sc, &slot);
+        return rc;
+    }
+    if (sitem->type == 4463 || sitem->type == 486 || sitem->type == 3540
+        || sitem->type == 3854 || sitem->type == 4923 || sitem->type == 1910
+        || sitem->type == 5134) {
+        /* Plain shots with a fixed type or ai. Player.cs 40669, 40778,
+         * 40790, 40868-40877. */
+        int32_t t = proj_to_shoot;
+        float a0 = 0.0f;
+        float a1 = 0.0f;
+        if (sitem->type == 3540)
+            t = 630;
+        else if (sitem->type == 3854)
+            t = 705;
+        else if (sitem->type == 4923)
+            a1 = tr_player_adjusted_item_scale(p, sitem);
+        else if (sitem->type == 1910)
+            a0 = 1.0f;
+        else if (sitem->type == 5134)
+            a1 = 1.0f;
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, t, damage, knock_back,
+                         a0, a1, 0.0f, &slot);
+    }
+    if (sitem->type == 3475 || sitem->type == 3930) {
+        /* Vortex Beater, Celebration Mk2. Player.cs 40772-40777. */
+        int32_t t = sitem->type == 3475 ? 615 : 714;
+        float a0 = (float)(5 * tr_rng_next_range(&sim->main_rand, 0, 20, 40773u));
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, t, damage, knock_back,
+                         a0, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 5451) {
+        /* Player.cs 40781-40789: one at a time. */
+        int32_t k;
+        for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[k];
+            if (q->active && q->type == proj_to_shoot && q->owner == p->who_am_i) {
+                rc = tr_projectile_kill(sim, q);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                         knock_back, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 3546) {
+        /* Celebration. Player.cs 40793-40802. */
+        int32_t k;
+        for (k = 0; k < 2; k++) {
+            float sx = num2 + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40797u) * 0.05f;
+            float sy = num3 + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40798u) * 0.05f;
+            float rx = sx;
+            float ry = sy;
+            int32_t t;
+            vec_rotated_by(&rx, &ry, -3.14159274f / 2.0f * (float)p->direction);
+            vec_normalize_fna(&rx, &ry);
+            t = 167 + tr_rng_next_max(&sim->main_rand, 4, 40800u);
+            rc = spawn_one(sim, p, sitem, point_x + rx * 6.0f, point_y + ry * 6.0f, sx, sy, t,
+                           damage, knock_back, 0.0f, 1.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 3350) {
+        /* Player.cs 40803-40812. */
+        float sx = num2 + (float)tr_rng_next_range(&sim->main_rand, -1, 2, 40806u) * 0.5f;
+        float sy = num3 + (float)tr_rng_next_range(&sim->main_rand, -1, 2, 40807u) * 0.5f;
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        if (!has_cq)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 3350 CanHitLine");
+        if (tr_collision_can_hit_line(&cq, cx, cy, 0, 0, point_x + sx * 2.0f,
+                                      point_y + sy * 2.0f, 0, 0)) {
+            point_x += sx;
+            point_y += sy;
+        }
+        return spawn_one(sim, p, sitem, point_x, point_y - p->grav_dir * 4.0f, sx, sy,
+                         proj_to_shoot, damage, knock_back, 0.0f,
+                         (float)tr_rng_next_max(&sim->main_rand, 12, 40811u) / 6.0f, 0.0f,
+                         &slot);
+    }
+    if (sitem->type == 3473) {
+        /* Solar Eruption. Player.cs 40544-40548. */
+        float ai4 = ((float)tr_rng_next_double(&sim->main_rand, 40545u) - 0.5f)
+            * (3.14159274f / 4.0f);
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                         knock_back, 0.0f, ai4, 0.0f, &slot);
+    }
+    if (sitem->type == 3836) {
+        /* Player.cs 40577-40580. */
+        float ai6 = (float)tr_rng_next_double(&sim->main_rand, 40578u) * speed * 0.75f
+            * (float)p->direction;
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                         knock_back, ai6, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 3858) {
+        /* Sky Dragon's Fury. Player.cs 40581-40592. */
+        if (p->alt_function_use == 2) {
+            float ai7 = (0.3f + 0.7f * (float)tr_rng_next_double(&sim->main_rand, 40586u))
+                * speed * 1.75f * (float)p->direction;
+            return spawn_one(sim, p, sitem, point_x, point_y, num2 * 1.5f, num3 * 1.5f, 708,
+                             (int32_t)((float)damage * 0.5f), knock_back + 4.0f, ai7, 0.0f,
+                             0.0f, &slot);
+        }
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                         knock_back, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 3859 || sitem->type == 3870) {
+        /* Aerial Bane / Betsy's Wrath. Player.cs 40593-40615. */
+        float v44x = num2 * 0.8f;
+        float v44y = num3 * 0.8f;
+        float nx;
+        float ny;
+        float deg = 3.14159274f / 180.0f * (float)(-p->direction);
+        if (sitem->type == 3870) {
+            float ox = num2;
+            float oy = num3;
+            vec_normalize_fna(&ox, &oy);
+            ox = ox * 40.0f * sitem->scale;
+            oy = oy * 40.0f * sitem->scale;
+            if (!has_cq)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 3870 CanHit");
+            if (tr_collision_can_hit(&cq, point_x, point_y, 0, 0, point_x + ox, point_y + oy,
+                                     0, 0)) {
+                point_x += ox;
+                point_y += oy;
+            }
+        }
+        vec_safe_normalize(v44x, v44y, 0.0f, -1.0f, &nx, &ny);
+        if (sitem->type == 3859) {
+            float f;
+            for (f = -2.5f; f < 3.0f; f += 1.0f) {
+                float vx = v44x + nx * f * 0.5f;
+                float vy = v44y + ny * f * 0.5f;
+                vec_rotated_by(&vx, &vy, f * deg);
+                rc = spawn_one(sim, p, sitem, point_x, point_y, vx, vy, 710, damage,
+                               knock_back, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            int32_t k;
+            for (k = 0; k <= 2; k++) {
+                float vx = v44x + nx * (float)k * 1.0f;
+                float vy = v44y + ny * (float)k * 1.0f;
+                vec_rotated_by(&vx, &vy, (float)k * deg);
+                rc = spawn_one(sim, p, sitem, point_x, point_y, vx, vy, proj_to_shoot, damage,
+                               knock_back, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 3542) {
+        /* Nebula Blaze. Player.cs 40616-40624. */
+        float n168 = ((float)tr_rng_next_double(&sim->main_rand, 40617u) - 0.5f)
+            * (3.14159274f / 4.0f) * 0.7f;
+        int32_t k;
+        float vx;
+        float vy;
+        float m;
+        for (k = 0; k < 10; k++) {
+            vx = num2;
+            vy = num3;
+            vec_rotated_by(&vx, &vy, n168);
+            if (!has_cq)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 3542 CanHit");
+            if (tr_collision_can_hit(&cq, point_x, point_y, 0, 0, point_x + vx * 100.0f,
+                                     point_y + vy * 100.0f, 0, 0))
+                break;
+            n168 = ((float)tr_rng_next_double(&sim->main_rand, 40622u) - 0.5f)
+                * (3.14159274f / 4.0f) * 0.7f;
+        }
+        vx = num2;
+        vy = num3;
+        vec_rotated_by(&vx, &vy, n168);
+        m = 0.95f + (float)tr_rng_next_double(&sim->main_rand, 40625u) * 0.3f;
+        return spawn_one(sim, p, sitem, point_x, point_y, vx * m, vy * m, proj_to_shoot,
+                         damage, knock_back, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 3788) {
+        /* Onyx Blaster. Player.cs 40659-40668. */
+        float num173 = 3.14159274f / 4.0f;
+        int32_t k;
+        float nx;
+        float ny;
+        float dx;
+        float dy;
+        vec_safe_normalize(num2, num3, 0.0f, 0.0f, &nx, &ny);
+        for (k = 0; k < 2; k++) {
+            int s;
+            for (s = 0; s < 2; s++) {
+                float a = (s == 0 ? num173 : 0.0f - num173)
+                    * ((float)tr_rng_next_double(&sim->main_rand, 40662u) * 0.5f + 0.5f);
+                float fd;
+                float rx = nx;
+                float ry = ny;
+                vec_rotated_by(&rx, &ry, a);
+                fd = (float)tr_rng_next_double(&sim->main_rand, 40662u) * 2.0f - 1.0f;
+                rc = spawn_one(sim, p, sitem, point_x, point_y, num2 + rx * fd * 2.0f,
+                               num3 + ry * fd * 2.0f, proj_to_shoot, damage, knock_back,
+                               0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        vec_safe_normalize(num2, num3, (float)p->direction, 0.0f, &dx, &dy);
+        return spawn_one(sim, p, sitem, point_x, point_y, dx * (speed * 1.3f),
+                         dy * (speed * 1.3f), 661, damage * 2, knock_back, 0.0f, 0.0f, 0.0f,
+                         &slot);
     }
     if (sitem->type == 2270) {
         float n26;
