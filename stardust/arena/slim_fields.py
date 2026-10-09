@@ -305,3 +305,5 @@ PLAYER += ["fart_kart_cloud_delay", "cart_flip"]
 PLAYER += ["projectiles_to_interact_with", "minecart_left", "mana_sick_reduction", "last_boost",
            "cursor_item_icon_reversed"]
 WORLD += ["dd2_event_arena_hitbox"]
+# WorldGen.KillTile dust / breakability for SlopeTile (pass_015_support.c).
+WORLD_SHARED += ["tile_stone", "tile_moss", "tile_alch"]

@@ -20,6 +20,9 @@ enum {
     TR_WG_ERR_MISMATCH = -7
 };
 #endif
+#ifndef TERRARIA_WORLDGEN_PASS_015_SUPPORT_H
+enum { TR_WG15_OK = 0 };
+#endif
 #ifndef TR_WG_CS_EXCEPTION
 #define TR_WG_CS_EXCEPTION 1 /* terraria/worldgen_pass_015_support.h */
 #endif
@@ -125,6 +128,7 @@ typedef struct {
     bool merge_right;
     bool crimson;
     bool main_halloween;
+    bool main_hard_mode;
     double main_world_surface;
     double main_rock_layer;
     const uint8_t *tile_solid;

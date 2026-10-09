@@ -476,7 +476,7 @@ static int tg_import_dust(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, i
         if (!r.active)
             continue;
         /* arena_dust.h tg_dust_type_ported */
-        if (i >= TG_DUST_CAP || (r.type != 4 && r.type != 5 && r.type != 32 && r.type != 33 && r.type != 34 && r.type != 250
+        if (i >= TG_DUST_CAP || (r.type != 0 && r.type != 2 && r.type != 4 && r.type != 5 && r.type != 32 && r.type != 33 && r.type != 34 && r.type != 250
                                     && !(r.type >= 98 && r.type <= 105)) || r.fade_in != 0.0f) {
             snprintf(msg, len, "dust[%d] type %d not importable", i, r.type);
             return 1;
@@ -520,7 +520,13 @@ static int tg_compare_dust(const tg_sim_t *slim, const tr_tick_sim_t *sim, char 
         real_dust_get(&pool->u.seq.items[i], &r);
         if (!r.active && (!d || !d->active))
             continue;
-        if (!d || r.active != d->active || r.type != d->type || r.no_gravity != d->no_gravity
+        /* Grass tile dust picks 0 or 2 from WorldGen._genRand, which the
+         * real world phase's liquid update also draws (the arena runs no
+         * liquid); 0 and 2 have no NewDust or UpdateDust arms, so they
+         * behave alike. */
+        int same_type = d && (r.type == d->type
+                              || ((r.type == 0 || r.type == 2) && (d->type == 0 || d->type == 2)));
+        if (!d || r.active != d->active || !same_type || r.no_gravity != d->no_gravity
             || r.px != d->px || r.py != d->py || r.vx != d->vx || r.vy != d->vy
             || r.scale != d->scale || r.alpha != d->alpha) {
             snprintf(msg, len, "dust[%d] real a%d t%d (%.9g,%.9g) s%.9g slim a%d t%d (%.9g,%.9g) s%.9g",
@@ -668,9 +674,8 @@ static int tile_differs(const tg_sim_t *slim, const tr_world_t *rw, size_t id, i
          * which the real tick's Liquid.UpdateLiquid also draws and the
          * arena does not run; the variant is drawing only. */
         const uint32_t fn = UINT32_C(0x00006000);
-        if (tt == rw->tile_type[id] && (st.bits & ~fn) == (rw->state[id].bits & ~fn)
-            && st.frame_y == rw->state[id].frame_y)
-            st = rw->state[id];
+        if (tt == rw->tile_type[id] && (st.bits & ~fn) == (rw->state[id].bits & ~fn))
+            st = rw->state[id]; /* frame number and the frame it picks */
     }
     if (tt != rw->tile_type[id] || wt != rw->wall_type[id]
         || (liquid && (lq.amount != rw->liquid[id].amount

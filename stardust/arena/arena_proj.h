@@ -114,6 +114,7 @@ TG_HD static inline void tg_wg_bind(tg_sim_t *sim, tg_wg_t *wg)
     wg->merge_right = g->world_gen_merge_right ? true : false;
     wg->crimson = g->world_gen_crimson ? true : false;
     wg->main_halloween = g->halloween ? true : false;
+    wg->main_hard_mode = g->hard_mode ? true : false;
     wg->main_world_surface = g->world_surface;
     wg->main_rock_layer = g->rock_layer;
     wg->tile_solid = g->tile_solid;
@@ -155,6 +156,113 @@ TG_HD static TG_FN int tr_tick_place_tile_result(tg_sim_t *sim, int32_t i, int32
         return TG_UNPORTED(sim, rc == TR_WG_ERR_UNIMPLEMENTED ? 42916u : 42917u); /* WorldGen.PlaceTile */
     if (placed)
         *placed = rc ? 1 : 0;
+    return TG_OK;
+}
+
+/* tick_worldgen.c tr_worldgen_tile_dust: the per-tile KillTile dust on the
+ * tick, with the streams carried across like the real wrapper. */
+TG_HD static int tr_worldgen_tile_dust(tg_wg_t *wg, int32_t x, int32_t y, int32_t type, int32_t frame_x,
+                                       int32_t frame_y, int32_t liquid)
+{
+    tg_sim_t *sim = wg->tick;
+    int rc;
+    sim->gen_rand = wg->gen_rand;
+    sim->main_rand = wg->main_rand;
+    rc = tr_world_make_tile_dust(sim, x, y, type, frame_x, frame_y, liquid);
+    wg->gen_rand = sim->gen_rand;
+    wg->main_rand = sim->main_rand;
+    if (rc == TG_OK)
+        return 0;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* tick_worldgen.c kill_tile_fail_ex(effect_only = 1): WorldGen.KillTile
+ * (fail: true, effectOnly: true), WorldGen.cs 46387-46407, on the env's
+ * tiles. */
+TG_HD static int tg_kill_tile_effect_only(tg_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->tiles.world;
+    tg_wg_t wg;
+    int32_t type;
+    int rc;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height
+        || !(tg_rd_state(w, tr_tile_id(w, x, y)).bits & TR_STATE_ACTIVE))
+        return TG_OK;
+    tg_wg_bind(sim, &wg);
+    if (y >= 1) {
+        int32_t br = 0;
+        rc = tgl_p15::tr_worldgen_check_tile_breakability(&wg, x, y, &br);
+        if (rc < 0) {
+            tg_wg_unbind(sim, &wg);
+            return sim->err ? sim->err : TG_UNPORTED(sim, 46224u);
+        }
+        if (br == 2) {
+            tg_wg_unbind(sim, &wg);
+            return TG_OK;
+        }
+    }
+    type = (int32_t)tg_rd_tile_type(w, tr_tile_id(w, x, y));
+    if (type == 334 || type == 128 || type == 269 || type == 470 || type == 475 || type == 31) {
+        /* weapon rack, mannequins, orbs: not ported */
+        tg_wg_unbind(sim, &wg);
+        return TG_UNPORTED(sim, 46248u);
+    }
+    rc = tgl_p15::tr_worldgen_kill_tile_dust_rolls(&wg, x, y, 1);
+    tg_wg_unbind(sim, &wg);
+    if (sim->err)
+        return sim->err;
+    if (rc < 0)
+        return TG_UNPORTED(sim, 46380u);
+    return TG_OK;
+}
+
+/* tick_worldgen.c tr_tick_slope_tile (WorldGen.SlopeTile, WorldGen.cs
+ * 59808-59833, default slope 0) on the env's tiles. */
+TG_HD static int tr_tick_slope_tile(tg_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = &sim->tiles.world;
+    tg_wg_t wg;
+    int can, rc, k;
+    size_t id;
+    int32_t rx, ry;
+    tg_wg_bind(sim, &wg);
+    can = tgl_wg::tr_worldgen_can_pound_tile(&wg, i, j);
+    tg_wg_unbind(sim, &wg);
+    if (can < 0)
+        return sim->err ? sim->err : TG_UNPORTED(sim, 59808u);
+    if (!can)
+        return TG_OK;
+    if (i < 0 || j < 0 || i >= w->width || j >= w->height)
+        return TG_UNPORTED(sim, 59809u);
+    id = tr_tile_id(w, i, j);
+    tg_wr_state(w, id).bits &= ~TR_STATE_HALF_BLOCK;
+    tg_wr_state(w, id).bits &= ~TR_STATE_SLOPE_MASK;
+    if (!sim->world.world_gen_gen) {
+        rc = tg_kill_tile_effect_only(sim, i, j);
+        if (rc != TG_OK)
+            return rc;
+    }
+    tg_wg_bind(sim, &wg);
+    rc = tgl_wg::tr_worldgen_square_tile_frame(&wg, i, j, 1);
+    tg_wg_unbind(sim, &wg);
+    if (sim->err)
+        return sim->err;
+    if (rc != TR_WG_OK)
+        return TG_UNPORTED(sim, 59820u);
+    rx = i * 16;
+    ry = j * 16;
+    for (k = 0; k < sim->player_count && k < 1; k++) {
+        tg_player_t *pl = &sim->players[k];
+        int32_t px, py;
+        if (!pl->active || pl->dead)
+            continue;
+        px = tr_f32_to_i32(pl->position.x);
+        py = tr_f32_to_i32(pl->position.y);
+        if (px >= rx + 16 || rx >= px + pl->width || py >= ry + 16 || ry >= py + pl->height)
+            continue;
+        pl->gfx_off_y += pl->position.y + (float)pl->height - (float)ry;
+        pl->position.y = (float)ry - (float)pl->height;
+    }
     return TG_OK;
 }
 

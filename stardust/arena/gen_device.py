@@ -514,7 +514,7 @@ SIM_LIFT = [
     # the env's tile overlay (arena_wg.h tg_wg_t stands in for the worldgen
     # sim; arena_proj.h binds it per call).
     ("src/worldgen/worldgen_tile_core.c",
-     ["tr_worldgen_place_tile", "tr_worldgen_square_tile_frame"],
+     ["tr_worldgen_place_tile", "tr_worldgen_square_tile_frame", "tr_worldgen_can_pound_tile"],
      ["tr_worldgen_spawn_falling_block_projectile", "tr_tick_wg_copy_players"],
      {"s_tile_reframe_count": "sim->tick->tgs_tile_reframe_count",
       "re:tr_tick_wg_copy_players\\(": "tg_wg_copy_players(sim, "}, None,
@@ -534,6 +534,16 @@ SIM_LIFT = [
      ["tr_worldgen_skip_framing_because_of_gen", "tr_worldgen_square_wall_frame"], [], {}, None,
      {"ns": "tgl_wall_frame", "remap": [("tr_worldgen_sim_t", "tg_wg_t", None)]}),
     ("src/player/equips.c", ["tr_player_worldgen_solid_tile", "tr_player_set_item_ref"], []),
+    # KillTile(fail, effectOnly)'s dust for WorldGen.SlopeTile (arena_proj.h
+    # tr_tick_slope_tile): the breakability check and the dust rolls on the
+    # worldgen binding, the per-tile dust on the tick (tick_tile_dust.c).
+    ("src/worldgen/pass_015_support.c",
+     ["tr_worldgen_kill_tile_dust_rolls", "tr_worldgen_check_tile_breakability"],
+     ["tr_worldgen_smash_altar", "tr_worldgen_weapons_rack_te", "tr_worldgen_orb_smash_drops",
+      "tr_worldgen_plantera_bulb_spawn", "tr_worldgen_tile_dust"], {}, None,
+     {"ns": "tgl_p15", "remap": [("tr_worldgen_sim_t", "tg_wg_t", None)],
+      "export": ["tr_worldgen_kill_tile_dust_rolls", "tr_worldgen_check_tile_breakability"]}),
+    ("src/tick/tick_tile_dust.c", ["tr_world_make_tile_dust"], []),
     ("src/worldgen/worldgen_tile_rules.c", ["tr_tile_is_stone", "tr_tile_is_ore", "tr_tile_merges"], []),
     ("src/world/tile_fall.c", ["tr_worldgen_spawn_falling_block_projectile"], [],
      {"re:tr_tick_wg_current\\(\\)": "sim->tick"}, None,
@@ -705,7 +715,6 @@ STUB_RULES = [
     (r"tr_player_fishing_bobber_kill", "FAIL:51702"),
     (r"tr_projectile_kill_explode_tiles", "FAIL:57000"),
     # WorldGen tile edits not lifted yet (tick_worldgen.c).
-    (r"tr_tick_slope_tile", "FAIL:990200"),
     # Mounts and minecarts: the arena player never mounts.
     (r"tr_mount_(set|hover)", "FAIL:990210"),
     (r"tr_minecart_(wheel_sparks|track_rotation|track_collision|on_track|get_on_track)", "FAIL:990211"),

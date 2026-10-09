@@ -792,6 +792,47 @@ TG_HD static TG_FN int tr_player_big_mimic_check(tg_sim_t *sim, int32_t x, int32
     return TG_UNPORTED(sim, 990301u);
 }
 
+/* world_update_priv.h tile accessors, on the env's tiles. */
+TG_HD static inline const tr_world_t *wu_wc(const tg_sim_t *sim) { return &sim->tiles.world; }
+TG_HD static inline int wu_in_array(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return w && x >= 0 && y >= 0 && x < w->width && y < w->height;
+}
+TG_HD static inline int wu_in_world(const tr_world_t *w, int32_t x, int32_t y, int32_t fluff)
+{
+    if (!w)
+        return 0;
+    if (x < fluff || y < fluff)
+        return 0;
+    return !(x >= w->width - fluff || y >= w->height - fluff);
+}
+TG_HD static inline uint8_t wu_liq(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!w || x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    return tg_rd_liquid(w, tr_tile_id(w, x, y)).amount;
+}
+TG_HD static inline int wu_active(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return wu_in_array(w, x, y) && (tg_rd_state(w, tr_tile_id(w, x, y)).bits & TR_STATE_ACTIVE) != 0;
+}
+TG_HD static inline int wu_inactive(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return wu_in_array(w, x, y) && (tg_rd_state(w, tr_tile_id(w, x, y)).bits & TR_STATE_ACTUATED) != 0;
+}
+TG_HD static inline uint16_t wu_type(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return wu_in_array(w, x, y) ? tg_rd_tile_type(w, tr_tile_id(w, x, y)) : 0;
+}
+TG_HD static inline int wu_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return (int)((tg_rd_state(w, tr_tile_id(w, x, y)).bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+}
+TG_HD static inline int wu_half(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return (tg_rd_state(w, tr_tile_id(w, x, y)).bits & TR_STATE_HALF_BLOCK) != 0;
+}
+
 /* tick_worldgen.c tile digest marks (the slim keeps no tile digests). */
 TG_HD static inline void tr_tick_dirty_bind(tg_sim_t *sim) { (void)sim; }
 TG_HD static inline void tr_tick_dirty_unbind(void) {}
@@ -1095,21 +1136,6 @@ TG_HD static inline int tr_light_scan(tg_sim_t *sim, int32_t x, int32_t y, int32
 TG_HD static inline int tr_light_blur_present(tg_sim_t *sim);
 /* Its world accessors (world_update_priv.h) and the light_log statelog
  * hooks: */
-TG_HD static inline const tr_world_t *wu_wc(const tg_sim_t *sim) { return &sim->tiles.world; }
-TG_HD static inline int wu_in_world(const tr_world_t *w, int32_t x, int32_t y, int32_t fluff)
-{
-    if (!w)
-        return 0;
-    if (x < fluff || y < fluff)
-        return 0;
-    return !(x >= w->width - fluff || y >= w->height - fluff);
-}
-TG_HD static inline uint8_t wu_liq(const tr_world_t *w, int32_t x, int32_t y)
-{
-    if (!w || x < 0 || y < 0 || x >= w->width || y >= w->height)
-        return 0;
-    return tg_rd_liquid(w, tr_tile_id(w, x, y)).amount;
-}
 namespace tgl_light {
 TG_HD static inline int light_log_map(tg_sim_t *sim, char stage, const tr_client_rect_t *a,
                                       const tr_light_map_t *m, int with_mask)

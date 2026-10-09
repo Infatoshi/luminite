@@ -2392,6 +2392,42 @@ TG_HD static TG_FN int tg_c_try_stack(tg_item_t *dest, tg_item_t *src)
 /* Player.DoCoins, coins.c 51 / Player.cs 32376: a stack of 100 copper,
  * silver or gold turns into one coin of the next kind, merged into a
  * matching stack in slots 0-53 when one has room. */
+/* item_new.c tr_item_set_defaults_in_place: Item.SetDefaults on an
+ * existing Item keeps the Entity motion fields and the world-item timers
+ * (and, for type 0, the size). Returns 0 when the type has no row. */
+TG_HD static TG_FN int tg_item_set_defaults_in_place(tg_sim_t *sim, tg_item_t *it, int32_t id)
+{
+    tg_item_t keep = *it;
+    if (id == 0) {
+        memset(it, 0, sizeof(*it));
+        tg_item_set_defaults_zero(sim, it);
+    } else if (!tg_item_apply_defaults(sim, it, id)) {
+        return 0;
+    }
+    it->direction = keep.direction;
+    it->honey_wet = keep.honey_wet;
+    it->position = keep.position;
+    it->shimmer_wet = keep.shimmer_wet;
+    it->velocity = keep.velocity;
+    it->who_am_i = keep.who_am_i;
+    it->being_grabbed = keep.being_grabbed;
+    it->keep_time = keep.keep_time;
+    it->new_and_shiny = keep.new_and_shiny;
+    it->no_grab_delay = keep.no_grab_delay;
+    it->own_ignore = keep.own_ignore;
+    it->own_time = keep.own_time;
+    it->shimmer_time = keep.shimmer_time;
+    it->shimmered = keep.shimmered;
+    it->time_left_in_which_the_item_cannot_be_taken_by_enemies
+        = keep.time_left_in_which_the_item_cannot_be_taken_by_enemies;
+    it->time_since_item_spawned = keep.time_since_item_spawned;
+    if (id == 0) {
+        it->width = keep.width;
+        it->height = keep.height;
+    }
+    return 1;
+}
+
 TG_HD static TG_FN int tg_c_do_coins(tg_sim_t *sim, tg_player_t *p, int32_t i)
 {
     int32_t j;
@@ -2400,7 +2436,7 @@ TG_HD static TG_FN int tg_c_do_coins(tg_sim_t *sim, tg_player_t *p, int32_t i)
             || (p->inventory[i].type != 71 && p->inventory[i].type != 72
                 && p->inventory[i].type != 73))
             return TG_OK;
-        if (!tg_item_apply_defaults(sim, &p->inventory[i], p->inventory[i].type + 1))
+        if (!tg_item_set_defaults_in_place(sim, &p->inventory[i], p->inventory[i].type + 1))
             return TG_UNPORTED(sim, 32378);
         /* Item.SetDefaults netMode 0 (coins.c item_setdefaults_netmode). */
         p->inventory[i].player_index_the_item_is_reserved_for = sim->world.my_player;
@@ -2413,7 +2449,7 @@ TG_HD static TG_FN int tg_c_do_coins(tg_sim_t *sim, tg_player_t *p, int32_t i)
         if (j == 54)
             return TG_OK;
         p->inventory[j].stack++;
-        tg_item_set_defaults_zero(sim, &p->inventory[i]);
+        tg_item_set_defaults_in_place(sim, &p->inventory[i], 0);
         p->inventory[i].player_index_the_item_is_reserved_for = sim->world.my_player;
         p->inventory[i].active = 0;
         /* Item.TurnToAir Item.cs 50735, fullReset false. */
