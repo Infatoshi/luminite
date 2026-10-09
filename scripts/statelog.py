@@ -7,20 +7,35 @@ its header comment is the format spec. Run with
 
 Commands:
     summary LOG               per-tick record counts and the most-changed keys
-    show LOG TICK [--key RE]  field-level changes made by one tick
+    show LOG TICK[-LAST] [--key RE]
+                              field-level changes made by one tick (or each
+                              tick of a range, in one process)
+    index LOG... [--jobs N]   build the seek index (once per log)
     events LOG [--channel C]  the events stream (input, combat text, errors)
     rng A B [--context N]     first Main.rand call where two rng.zst traces differ
     diff A B [--max N] [--start T] [--ignore RE] [--follow DONE]
                               first ticks where two logs disagree, by field
 
 LOG is a statelog directory or a state.zst file.
+
+Seek index: state.idx/ next to state.zst, built by one pass over the log
+(`index`, or the first show/diff --start/summary that needs it). It holds
+the stream cut into independent zstd segments of about 16 MB decompressed,
+the full key and tile-chunk state every 256 MB and the keys changed since
+then before every other segment, and the per-tick summary rows. show/diff --start then load
+the nearest snapshot and parse at most one stretch: any tick of the 30-day
+log in about 1.5-2 s (the 30-day log: 12 min to index, 3.8 GB of index
+next to a 1.8 GB state.zst). The index is rebuilt when state.zst's size or
+mtime changes.
 """
 
 from __future__ import annotations
 
 import argparse
 import io
+import json
 import os
+import pickle
 import re
 import shutil
 import struct
@@ -88,82 +103,352 @@ def open_stream(path: str, follow: str | None = None):
 _children: list = []
 
 
+BLOCK = 1 << 24
+SEG_BYTES = int(os.environ.get("STATELOG_SEG_BYTES", 16 << 20))
+SNAP_BYTES = int(os.environ.get("STATELOG_SNAP_BYTES", 256 << 20))
+INDEX_VERSION = 2
+
+
+class _Buf:
+    """Decompressed bytes parsed in place. keep: an absolute stream offset
+    whose bytes must stay (the open index segment)."""
+
+    def __init__(self, f, data=b""):
+        self.f = f
+        self.d = data
+        self.p = 0
+        self.base = 0
+        self.keep = None
+
+    def more(self):
+        """Append at least one block; False at the end of the stream."""
+        blk = self.f.read(BLOCK) if self.f is not None else b""
+        if not blk:
+            return False
+        cut = self.p if self.keep is None else min(self.p, self.keep - self.base)
+        self.d = self.d[cut:] + blk
+        self.base += cut
+        self.p -= cut
+        return True
+
+
+def _record(d, p):
+    """One record at p: (op, payload, end). Raises IndexError/struct.error
+    or returns end > len(d) when the record is not all in d."""
+    i32 = I32.unpack_from
+    op = d[p]
+    p += 1
+    if op == OP_ENTRY:
+        kl = i32(d, p)[0]
+        p += 4
+        key = d[p:p + kl].decode("utf-8")
+        p += kl
+        flags = d[p]
+        n = i32(d, p + 1)[0]
+        p += 5
+        if flags & FLAG_FULL:
+            body = d[p:p + n]
+            p += n
+        else:
+            cnt = U32.unpack_from(d, p)[0]
+            p += 4
+            body = []
+            u2 = U32X2.unpack_from
+            for _ in range(cnt):
+                off, ln = u2(d, p)
+                p += 8
+                body.append((off, d[p:p + ln]))
+                p += ln
+        return op, (key, flags, n, body), p
+    if op == OP_TICK:
+        return op, i32(d, p)[0], p + 4
+    if op == OP_CHUNK:
+        cx, cy = struct.unpack_from("<ii", d, p)
+        flags = d[p + 8]
+        n = i32(d, p + 9)[0]
+        p += 13
+        if flags & FLAG_FULL:
+            body = d[p:p + n]
+            p += n
+        else:
+            cnt = U32.unpack_from(d, p)[0]
+            p += 4
+            body = []
+            for _ in range(cnt):
+                off, ln = U32X2.unpack_from(d, p)
+                p += 8
+                body.append((off, d[p:p + ln]))
+                p += ln
+        return op, ((cx, cy), flags, n, body), p
+    if op == OP_TEXT:
+        out = []
+        for _ in range(2):
+            ln = i32(d, p)[0]
+            p += 4
+            out.append(d[p:p + ln].decode("utf-8"))
+            p += ln
+        return op, tuple(out), p
+    if op == OP_END:
+        return op, END.unpack_from(d, p), p + 28
+    raise SystemExit(f"bad op {op}")
+
+
+def _ticks(buf, ends=None):
+    """One dict per tick: entries, chunks, texts, end record. ends: a list
+    that gets the absolute stream offset after each tick's end record."""
+    cur = None
+    pending_text = []
+    while True:
+        d, p = buf.d, buf.p
+        try:
+            op, val, q = _record(d, p)
+            if q > len(d):
+                raise IndexError
+        except (IndexError, struct.error):
+            if buf.more():
+                continue
+            if p >= len(d):
+                return
+            raise SystemExit("truncated state log")
+        buf.p = q
+        if op == OP_ENTRY:
+            cur["entries"].append(val)
+        elif op == OP_TICK:
+            cur = {"tick": val, "entries": [], "chunks": [], "texts": pending_text}
+            pending_text = []
+        elif op == OP_CHUNK:
+            cur["chunks"].append(val)
+        elif op == OP_TEXT:
+            (cur["texts"] if cur is not None else pending_text).append(val)
+        else:
+            draws, state, hot, cold, changed = val
+            cur.update(rand_draws=draws, rand_state=f"{state:016x}", hot=hot, cold=cold, changed=changed)
+            if ends is not None:
+                ends.append(buf.base + q)
+            yield cur
+            cur = None
+
+
+def _state_path(path):
+    return os.path.join(path, "state.zst") if os.path.isdir(path) else path
+
+
+def _index_dir(path):
+    return _state_path(path) + ".idx" if not os.path.isdir(path) else os.path.join(path, "state.idx")
+
+
+def load_index(path):
+    """The index meta, or None when missing or stale."""
+    src = _state_path(path)
+    try:
+        meta = json.load(open(os.path.join(_index_dir(path), "meta.json")))
+        st = os.stat(src)
+    except (OSError, ValueError):
+        return None
+    if (meta.get("version") != INDEX_VERSION or meta["src_size"] != st.st_size
+            or meta["src_mtime_ns"] != st.st_mtime_ns):
+        return None
+    return meta
+
+
+def _zc():
+    return zstandard.ZstdCompressor(level=3, threads=4)
+
+
+def build_index(path, quiet=False):
+    """One pass: cut the stream into segments, snapshot the state before
+    every SNAP_BYTES stretch, record the summary rows. Written to a temp
+    dir and renamed, so a concurrent reader never sees half an index."""
+    src = _state_path(path)
+    st = os.stat(src)
+    final = _index_dir(path)
+    tmp = f"{final}.tmp{os.getpid()}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    if not quiet:
+        print(f"statelog: indexing {src} (one pass, once per log)", file=sys.stderr)
+    t0 = time.time()
+    f = open_stream(src)
+    header = f.read(32)
+    buf = _Buf(f)
+    buf.keep = 0
+    zc = _zc()
+    state, chunks = {}, {}
+    segs = []
+    stats = bytearray()
+    counts, cold_counts = Counter(), Counter()
+    ends = []
+    seg_start, seg_first, since_snap = 0, None, SNAP_BYTES
+    dirty, dirty_c = set(), set()
+    snaps = [[0, 0]]
+    full_k = 0
+    tick0_keys = None
+    for t in _ticks(buf, ends):
+        tick = t["tick"]
+        if seg_first is None:
+            seg_first = tick
+        nbytes = 0
+        dirty.update(e[0] for e in t["entries"])
+        dirty_c.update(c[0] for c in t["chunks"])
+        for key, flags, n, body in t["entries"]:
+            if flags & FLAG_FULL:
+                state[key] = bytearray(body)
+                nbytes += n
+            else:
+                v = state[key]
+                for off, data in body:
+                    v[off:off + len(data)] = data
+                nbytes += sum(len(d) + 8 for _, d in body)
+            if tick > 0:
+                counts[key] += 1
+                if flags & FLAG_COLD:
+                    cold_counts[key] += 1
+        for c, flags, n, body in t["chunks"]:
+            if flags & FLAG_FULL:
+                chunks[c] = bytearray(body)
+                nbytes += n
+            else:
+                v = chunks[c]
+                for off, data in body:
+                    v[off:off + len(data)] = data
+                nbytes += sum(len(d) + 8 for _, d in body)
+        if tick0_keys is None:
+            tick0_keys = [(k, n) for k, _, n, _ in t["entries"]]
+        stats += STAT.pack(tick, len(t["entries"]), len(t["chunks"]), t["hot"], t["cold"], nbytes, t["rand_draws"])
+        end = ends.pop()
+        if end - seg_start >= SEG_BYTES or tick == 0:
+            k = len(segs)
+            with open(os.path.join(tmp, f"seg-{k:06d}.zst"), "wb") as out:
+                out.write(zc.compress(buf.d[seg_start - buf.base:end - buf.base]))
+            since_snap += end - seg_start
+            segs.append([seg_first, tick, 0])
+            seg_start, seg_first = end, None
+            buf.keep = end
+            # The state before segment k + 1: a full snapshot every
+            # SNAP_BYTES, else the keys and chunks changed since the last
+            # full one (load the full one, then this).
+            if since_snap >= SNAP_BYTES:
+                keys, cks = state.keys(), chunks.keys()
+                since_snap = 0
+                full_k = k + 1
+            else:
+                keys, cks = dirty, dirty_c
+            snap = ({x: bytes(state[x]) for x in keys}, {c: bytes(chunks[c]) for c in cks})
+            with open(os.path.join(tmp, f"snap-{k + 1:06d}.pkl.zst"), "wb") as out:
+                out.write(zc.compress(pickle.dumps(snap, protocol=5)))
+            del snap
+            if full_k == k + 1:
+                dirty, dirty_c = set(), set()
+            snaps.append([k + 1, full_k])
+    if seg_first is not None:
+        k = len(segs)
+        end = buf.base + buf.p
+        with open(os.path.join(tmp, f"seg-{k:06d}.zst"), "wb") as out:
+            out.write(zc.compress(buf.d[seg_start - buf.base:end - buf.base]))
+        segs.append([seg_first, int(STAT.unpack_from(stats, len(stats) - STAT.size)[0]), 0])
+    snaps = [sp for sp in snaps if sp[0] < len(segs)]
+    with open(os.path.join(tmp, "stats.zst"), "wb") as out:
+        out.write(zc.compress(bytes(stats)))
+    with open(os.path.join(tmp, "keys.pkl.zst"), "wb") as out:
+        out.write(zc.compress(pickle.dumps((counts, cold_counts, tick0_keys), protocol=5)))
+    meta = {"version": INDEX_VERSION, "src_size": st.st_size, "src_mtime_ns": st.st_mtime_ns,
+            "header": header.hex(), "segments": [sg[:2] for sg in segs], "snapshots": snaps}
+    with open(os.path.join(tmp, "meta.json"), "w") as out:
+        json.dump(meta, out)
+    shutil.rmtree(final, ignore_errors=True)
+    os.rename(tmp, final)
+    if not quiet:
+        print(f"statelog: indexed {len(segs)} segments, {len(snaps)} snapshots in {time.time() - t0:.0f}s",
+              file=sys.stderr)
+    return meta
+
+
+def ensure_index(path):
+    return load_index(path) or build_index(path)
+
+
+def _unz(path):
+    with open(path, "rb") as fh:
+        return zstandard.ZstdDecompressor().stream_reader(fh).read()
+
+
 class Reader:
-    """Yields one dict per tick: entries, chunks, texts, end record."""
+    """Yields one dict per tick: entries, chunks, texts, end record.
+    ticks(start) with start > 0 seeks through the index; base_state and
+    base_chunks are then the state before the first yielded tick."""
 
     def __init__(self, path: str, follow: str | None = None):
+        self.path = path
+        self.follow = follow
         self.f = open_stream(path, follow)
         magic, ver, self.width, self.height, self.chunk, self.tile_bytes, self.cold_period, self.hot_limit = struct.unpack(
             "<IIiiiiii", self.f.read(32))
         if magic != MAGIC or ver != 1:
             raise SystemExit(f"{path}: not an LSL1 v1 stream")
+        self.base_state, self.base_chunks = {}, {}
 
-    def _i32(self):
-        return struct.unpack("<i", self.f.read(4))[0]
+    def ticks(self, start: int = 0):
+        if start > 0 and not self.follow:
+            return self._seek(start)
+        return _ticks(_Buf(self.f))
 
-    def _str(self):
-        n = self._i32()
-        return self.f.read(n).decode("utf-8")
+    def tick0_entries(self):
+        """Tick 0's (key, n) pairs (for Observed.first_tick)."""
+        meta = ensure_index(self.path)
+        idx = _index_dir(self.path)
+        return pickle.loads(_unz(os.path.join(idx, "keys.pkl.zst")))[2], meta
 
-    def _body(self, flags):
-        n = self._i32()
-        if flags & FLAG_FULL:
-            return n, self.f.read(n)
-        count = struct.unpack("<I", self.f.read(4))[0]
-        ranges = []
-        for _ in range(count):
-            off, ln = struct.unpack("<II", self.f.read(8))
-            ranges.append((off, self.f.read(ln)))
-        return n, ranges
+    def _seek(self, start):
+        """Loads the snapshot now (base_state is the caller's state from
+        here on), then returns the tick generator."""
+        meta = ensure_index(self.path)
+        idx = _index_dir(self.path)
+        segs = meta["segments"]
+        k = 0
+        while k + 1 < len(segs) and segs[k + 1][0] <= start:
+            k += 1
+        k0, full = max(sp for sp in meta["snapshots"] if sp[0] <= k)
+        if k0 > 0:
+            self.base_state, self.base_chunks = pickle.loads(_unz(os.path.join(idx, f"snap-{full:06d}.pkl.zst")))
+            if full != k0:
+                ds, dc = pickle.loads(_unz(os.path.join(idx, f"snap-{k0:06d}.pkl.zst")))
+                self.base_state.update(ds)
+                self.base_chunks.update(dc)
+        return self._from(idx, segs, k0, start)
 
-    def ticks(self):
-        # _i32/_str/_body inlined: this loop is most of a diff's time.
-        rd = self.f.read
-        i32 = I32.unpack
-        u32 = U32.unpack
-        u32x2 = U32X2.unpack
-        cur = None
-        pending_text = []
-        while True:
-            b = rd(1)
-            if not b:
-                return
-            op = b[0]
-            if op == OP_ENTRY:
-                key = rd(i32(rd(4))[0]).decode("utf-8")
-                flags = rd(1)[0]
-                n = i32(rd(4))[0]
-                if flags & FLAG_FULL:
-                    body = rd(n)
-                else:
-                    body = []
-                    for _ in range(u32(rd(4))[0]):
-                        off, ln = u32x2(rd(8))
-                        body.append((off, rd(ln)))
-                cur["entries"].append((key, flags, n, body))
-            elif op == OP_TICK:
-                cur = {"tick": self._i32(), "entries": [], "chunks": [], "texts": pending_text}
-                pending_text = []
-            elif op == OP_CHUNK:
-                cx, cy = struct.unpack("<ii", rd(8))
-                flags = rd(1)[0]
-                n, body = self._body(flags)
-                cur["chunks"].append(((cx, cy), flags, n, body))
-            elif op == OP_TEXT:
-                item = (self._str(), self._str())
-                (cur["texts"] if cur is not None else pending_text).append(item)
-            elif op == OP_END:
-                draws, state, hot, cold, changed = struct.unpack("<qQiii", rd(28))
-                cur.update(rand_draws=draws, rand_state=f"{state:016x}", hot=hot, cold=cold, changed=changed)
-                yield cur
-                cur = None
-            else:
-                raise SystemExit(f"bad op {op}")
+    def _from(self, idx, segs, k0, start):
+        state, chunks = self.base_state, self.base_chunks
+        touched = set()
+        for j in range(k0, len(segs)):
+            for t in _ticks(_Buf(None, _unz(os.path.join(idx, f"seg-{j:06d}.zst")))):
+                if t["tick"] < start:
+                    # In place (bytearray) while skipping; bytes again below.
+                    for key, flags, n, body in t["entries"]:
+                        if flags & FLAG_FULL:
+                            state[key] = body
+                            touched.discard(key)
+                            continue
+                        v = state[key]
+                        if key not in touched:
+                            v = state[key] = bytearray(v)
+                            touched.add(key)
+                        for off, data in body:
+                            v[off:off + len(data)] = data
+                    for c, flags, n, body in t["chunks"]:
+                        chunks[c] = apply(chunks.get(c), flags, n, body)
+                    continue
+                for key in touched:
+                    if isinstance(state[key], bytearray):
+                        state[key] = bytes(state[key])
+                touched = set()
+                yield t
 
 
 I32 = struct.Struct("<i")
 U32 = struct.Struct("<I")
 U32X2 = struct.Struct("<II")
+END = struct.Struct("<qQiii")
+STAT = struct.Struct("<iiiiiqq")
 
 
 def apply(old: bytes | None, flags: int, n: int, body) -> bytes:
@@ -348,36 +633,40 @@ def field_diff(key: str, old: bytes | None, new: bytes, limit: int = 40):
 
 def cmd_summary(args):
     r = Reader(args.log)
-    counts = Counter()
-    cold_counts = Counter()
+    meta = ensure_index(args.log)
+    idx = _index_dir(args.log)
+    counts, cold_counts, _ = pickle.loads(_unz(os.path.join(idx, "keys.pkl.zst")))
     print(f"world {r.width}x{r.height} chunk {r.chunk} cold_period {r.cold_period} hot_limit {r.hot_limit}")
     print("tick  entries  chunks  hot  cold  bytes  draws")
-    for t in r.ticks():
-        nbytes = 0
-        for key, flags, n, body in t["entries"]:
-            if t["tick"] > 0:
-                counts[key] += 1
-                if flags & FLAG_COLD:
-                    cold_counts[key] += 1
-            nbytes += n if flags & FLAG_FULL else sum(len(d) + 8 for _, d in body)
-        for _, flags, n, body in t["chunks"]:
-            nbytes += n if flags & FLAG_FULL else sum(len(d) + 8 for _, d in body)
-        if t["tick"] <= args.rows or t["tick"] % args.every == 0:
-            print(f"{t['tick']:4d} {len(t['entries']):8d} {len(t['chunks']):7d} {t['hot']:4d} {t['cold']:5d} {nbytes:7d} {t['rand_draws']:6d}")
+    for tick, ne, nc, hot, cold, nbytes, draws in STAT.iter_unpack(_unz(os.path.join(idx, "stats.zst"))):
+        if tick <= args.rows or tick % args.every == 0:
+            print(f"{tick:4d} {ne:8d} {nc:7d} {hot:4d} {cold:5d} {nbytes:7d} {draws:6d}")
     print("\nmost-changed keys after tick 0:")
     for key, c in counts.most_common(args.top):
         print(f"  {c:6d}  {key}" + (f"  (cold refreshes {cold_counts[key]})" if cold_counts[key] else ""))
+    _ = meta
+
+
+def _tick_range(text):
+    """'T' or 'T-LAST'."""
+    first, _, last = text.partition("-")
+    first = int(first)
+    return first, int(last) if last else first
 
 
 def cmd_show(args):
+    first, last = _tick_range(args.tick)
     r = Reader(args.log)
-    state = {}
     pat = re.compile(args.key) if args.key else None
-    for t in r.ticks():
-        if t["tick"] < args.tick:
+    it = r.ticks(first)
+    state = r.base_state
+    for t in it:
+        if t["tick"] < first:
             for key, flags, n, body in t["entries"]:
                 state[key] = apply(state.get(key), flags, n, body)
             continue
+        if t["tick"] > last:
+            return
         print(f"tick {t['tick']}: {len(t['entries'])} entries, {len(t['chunks'])} chunks, rand draws {t['rand_draws']} state {t['rand_state']}")
         for ch, txt in t["texts"]:
             print(f"  [{ch}] {txt}")
@@ -392,14 +681,15 @@ def cmd_show(args):
             if flags & FLAG_FULL:
                 continue
             for off, data in body:
-                first = off // r.tile_bytes
-                last = (off + len(data) - 1) // r.tile_bytes
-                for ti in range(first, last + 1):
+                first_t = off // r.tile_bytes
+                last_t = (off + len(data) - 1) // r.tile_bytes
+                for ti in range(first_t, last_t + 1):
                     ch = min(r.chunk, r.height - cy * r.chunk)
                     x = cx * r.chunk + ti // ch
                     y = cy * r.chunk + ti % ch
                     print(f"  tile ({x},{y}) changed")
-        return
+        if t["tick"] >= last:
+            return
 
 
 def cmd_events(args):
@@ -497,8 +787,13 @@ def cmd_diff(args):
     re-encoded waits until A does."""
     ra, rb = Reader(args.a), Reader(args.b, args.follow)
     obs = Observed(ra)
-    sa, sb = {}, {}
-    ca, cb = {}, {}
+    ta0 = ra.ticks(args.start)
+    sa, ca = ra.base_state, ra.base_chunks
+    if args.start > 0:
+        # The seek skipped tick 0; Observed needs its keys.
+        obs.first_tick([(k, 0, n, None) for k, n in ra.tick0_entries()[0]])
+    tb0 = rb.ticks(args.start)
+    sb, cb = rb.base_state, rb.base_chunks
     pending = set()
     shown = 0
     ign = re.compile(args.ignore) if args.ignore else None
@@ -506,8 +801,15 @@ def cmd_diff(args):
         """Pairs of A and B ticks. A B log that starts later (a tick_tape
         resume from a snapshot at tick N: its first capture is the whole
         state after tick N) has A's earlier ticks applied first."""
-        ia, ib = ra.ticks(), rb.ticks()
+        ia, ib = ta0, tb0
         for tb in ib:
+            if tb["tick"] < args.start:
+                # B was not seeked (followed): bring its state up to start.
+                for key, flags, n, body in tb["entries"]:
+                    sb[key] = apply(sb.get(key), flags, n, body)
+                for c, flags, n, body in tb["chunks"]:
+                    cb[c] = apply(cb.get(c), flags, n, body)
+                continue
             for ta in ia:
                 if ta["tick"] == tb["tick"]:
                     yield ta, tb
@@ -628,6 +930,35 @@ def cmd_rng(args):
     return 0
 
 
+def _index_one(log):
+    if load_index(log) is None:
+        build_index(log, quiet=True)
+        return f"{log}: indexed"
+    return f"{log}: current"
+
+
+def cmd_index(args):
+    """Index each LOG whose index is missing or stale, JOBS at a time."""
+    if args.jobs <= 1:
+        for log in args.logs:
+            if load_index(log) is None:
+                build_index(log)
+            else:
+                print(f"statelog: {log}: index is current", file=sys.stderr)
+        return 0
+    from concurrent.futures import ProcessPoolExecutor
+    bad = 0
+    with ProcessPoolExecutor(args.jobs) as ex:
+        futs = {ex.submit(_index_one, log): log for log in args.logs}
+        for fut in futs:
+            try:
+                print(fut.result(), flush=True)
+            except BaseException as e:  # noqa: BLE001
+                bad += 1
+                print(f"{futs[fut]}: FAILED {e}", flush=True)
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -638,9 +969,12 @@ def main():
     p.add_argument("--top", type=int, default=25)
     p = sub.add_parser("show")
     p.add_argument("log")
-    p.add_argument("tick", type=int)
+    p.add_argument("tick", help="TICK or FIRST-LAST")
     p.add_argument("--key")
     p.add_argument("--limit", type=int, default=40)
+    p = sub.add_parser("index")
+    p.add_argument("logs", nargs="+")
+    p.add_argument("--jobs", type=int, default=1)
     p = sub.add_parser("events")
     p.add_argument("log")
     p.add_argument("--channel")
@@ -661,7 +995,7 @@ def main():
                    help="B is still being written; read until the file DONE exists")
     args = ap.parse_args()
     rc = {"summary": cmd_summary, "show": cmd_show, "events": cmd_events, "diff": cmd_diff,
-          "rng": cmd_rng}[args.cmd](args)
+          "rng": cmd_rng, "index": cmd_index}[args.cmd](args)
     sys.exit(rc or 0)
 
 
