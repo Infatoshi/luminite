@@ -27,7 +27,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1450,6 +1450,34 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         proj->ai[1] += 1.0f;
         if (proj->ai[1] > (float)(43 * (proj->extra_updates + 1)))
+            return tr_projectile_kill(sim, proj);
+    }
+
+    if (proj->type == 622) {
+        /* Moon Lord death drama spark. Projectile.cs 40016-40032 (critters lane). */
+        if (tr_rng_next_max(&sim->main_rand, 3, 40018u) != 0) {
+            int32_t ds = 6000;
+            float px = 0.0f, py = 0.0f;
+            int rc = tr_npc_dust_new(sim, proj->position.x + 4.0f, proj->position.y + 4.0f,
+                                     proj->width - 8, proj->height - 8, 229,
+                                     proj->velocity.x * 0.2f, proj->velocity.y * 0.2f, 0,
+                                     0, 0, 0, 0, 1.2f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px - proj->velocity.x * 2.0f,
+                                          py - proj->velocity.y * 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->ai[1] += 1.0f;
+        if (proj->ai[1] > (float)(23 * (proj->extra_updates + 1)))
             return tr_projectile_kill(sim, proj);
     }
 

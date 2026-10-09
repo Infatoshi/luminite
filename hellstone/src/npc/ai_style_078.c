@@ -540,10 +540,18 @@ int tr_npc_ai_style_078(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* InitializeMoonLordAttacks. NPC.cs 27030 / 994-1105. No RNG. */
 
     parent = parent_npc(sim, npc->ai[3]);
+    if (!parent)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "AI_078 core index %d out of range NPC.cs 27031",
+                                (int)tr_f32_to_i32(npc->ai[3]));
     if (!parent_is_core(parent)) {
-        /* NPC.cs 27031-27035. HitEffect stays fail-closed. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented missing-core HitEffect NPC.cs 27033");
+        /* NPC.cs 27031-27035 (critters lane). HitEffect() is (0, 10.0); the
+         * AI then runs on against the dead core. */
+        npc->life = 0;
+        rc = tr_npc_combat_hit_effect_dmg(sim, npc, 0, 10.0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->active = 0;
     }
 
     flag79 = (npc->ai[2] == 0.0f) ? 1 : 0;

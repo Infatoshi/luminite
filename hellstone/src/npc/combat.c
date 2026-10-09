@@ -3793,9 +3793,12 @@ static int hit_effect_lunar2(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit
         return TR_TICK_OK;
     case 398:
         /* Moon Lord core: only the death drama pieces. NPC.cs 66984-66985. */
+        /* ThrowPieces seeds its own UnifiedRandom. NPC.cs 66984-66985. */
         if (dmg == 1337.0 && sim->world.net_mode != 2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented MoonlordDeathDrama.ThrowPieces NPC.cs 66985");
+            return tr_npc_moonlord_throw_pieces(
+                sim, npc->position.x + (float)(npc->width / 2),
+                npc->position.y + (float)(npc->height / 2),
+                tr_rng_next_max(&sim->main_rand, 100, 66985u));
         return TR_TICK_OK;
     case 422:
     case 493:

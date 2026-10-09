@@ -523,6 +523,8 @@ int tr_npc_ai_style_078(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style78(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_style77_supported_type(int32_t type);
+/* MoonlordDeathDrama.ThrowPieces into the captured _pieces list. */
+int tr_npc_moonlord_throw_pieces(tr_tick_sim_t *sim, float cx, float cy, int32_t seed);
 
 int tr_npc_ai_style_077(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

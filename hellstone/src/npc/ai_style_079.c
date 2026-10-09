@@ -396,9 +396,15 @@ int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_079 missing core HitEffect NPC.cs 27467");
     parent = &sim->npcs[parent_i];
-    if (!parent->active || parent->type != 398)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_079 missing core HitEffect NPC.cs 27467");
+    if (!parent->active || parent->type != 398) {
+        /* HitEffect() is (0, 10.0); the AI runs on (critters lane). */
+        int hrc;
+        npc->life = 0;
+        hrc = tr_npc_combat_hit_effect_dmg(sim, npc, 0, 10.0);
+        if (hrc != TR_TICK_OK)
+            return hrc;
+        npc->active = 0;
+    }
 
     /* NPC.cs 27472-27473. */
     if (npc->local_ai[3] == 13.0f && !npc->dont_take_damage) {

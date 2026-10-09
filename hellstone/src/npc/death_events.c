@@ -267,6 +267,10 @@ static void set_event_flag_cleared(tr_tick_sim_t *sim, uint8_t *flag,
          * gameEventId 4/21/22 skip lantern night. 10/16-18 also set it. */
         if (game_event_id != 4 && game_event_id != 21 && game_event_id != 22)
             sim->world.lantern_night_next_night_is_lantern_night = 1;
+        /* CreditsRollEvent.TryStartingCreditsRoll. CreditsRollEvent.cs 13-21
+         * (critters lane): 28800 frames, the recorded CreditsRollSky length. */
+        if (game_event_id == 10)
+            sim->world.credits_roll_event_credits_roll_remaining_time = 28800;
     }
 }
 
@@ -1365,6 +1369,11 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         /* Golem. NPC.cs 60537-60539 (critters lane). */
         set_event_flag_cleared(sim, &sim->world.npc_downed_golem_boss, 6);
         break;
+    case 398:
+        /* Moon Lord. NPC.cs 60580-60583 (critters lane). */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_moonlord, 10);
+        sim->world.npc_lunar_apocalypse_is_up = 0;
+        break;
     case 370:
         /* Duke Fishron. NPC.cs 60540-60542 (critters lane). */
         set_event_flag_cleared(sim, &sim->world.npc_downed_fishron, 7);
@@ -1516,7 +1525,7 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (npc->type == 327
             || npc->type == 344 || npc->type == 346
             || npc->type == 109
-            || npc->type == 398 || npc->type == 661)
+            || npc->type == 661)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented DoDeathEvents type=%d NPC.cs 60421",
                                     (int)npc->type);

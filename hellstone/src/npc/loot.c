@@ -2323,8 +2323,7 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->dont_take_damage = 1;
         return TR_TICK_OK;
     }
-    if (npc->type == 604 || npc->type == 605
-        || npc->type == 398)
+    if (npc->type == 604 || npc->type == 605)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented checkDead special type NPC.cs 59367");
     if (npc->type == 548 && npc->ai[1] != 1.0f) {

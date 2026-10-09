@@ -178,6 +178,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* Moon Lord death drama spark 622 (AI_001). NPC.cs 26900 (critters lane). */
+    if (type == 622)
+        return 1;
     /* Spears 47/49 (AI_019), Wooden Yoyo 541 (AI_099), kites 766/767
      * (AI_160) from the default ItemCheck_Shoot arm: hv-spear-277/280,
      * hv-yoyo-3278, hv-kite-4367/4368 run clean through use and Kill. */
