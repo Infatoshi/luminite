@@ -787,8 +787,8 @@ static double hue2rgb(double c, double t1, double t2)
     return t1;
 }
 
-void tr_main_hsl_to_rgb(float hue, float sat, float lum, uint8_t *r, uint8_t *g,
-                        uint8_t *b)
+static void hsl_to_rgb(float hue, float sat, float lum, uint8_t *r, uint8_t *g,
+                       uint8_t *b)
 {
     /* Main.hslToRgb Main.cs 41242. */
     double num;
@@ -1293,7 +1293,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
         nf = tr_rng_next_double(&sim->main_rand, 37414u);
-        tr_main_hsl_to_rgb((float)nf, 1.0f, 0.5f, &cr, &cg, &cb);
+        hsl_to_rgb((float)nf, 1.0f, 0.5f, &cr, &cg, &cb);
         rc = dust_dummy_set_color(sim, cr, cg, cb, 255);
         if (rc != TR_TICK_OK)
             return rc;

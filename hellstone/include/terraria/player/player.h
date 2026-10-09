@@ -169,8 +169,6 @@ float tr_player_total_crit_chance(const tr_tick_sim_t *sim, const tr_tick_player
 /* Player.BiomeCampfirePlaceStyle Player.cs 33282. */
 int tr_player_biome_campfire_place_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                          int32_t *type, int32_t *style);
-/* Main.hslToRgb(float, float, float) Main.cs 41242. */
-void tr_main_hsl_to_rgb(float hue, float sat, float lum, uint8_t *r, uint8_t *g, uint8_t *b);
 /* WorldGen.SolidTile2 WorldGen.cs 52131 (OOB is false). */
 int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* Player.UpdateMaxTurrets Player.cs 43430-43451. */

@@ -8,6 +8,7 @@
 #include "terraria/player/player.h"
 #include "terraria/checkpoint.h"
 #include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/rng_stream.h"
 
 #include "terraria/tables/item_sets.h"
@@ -367,69 +368,16 @@ static int use_style_5065(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     if (p->item_animation % 4 == 0) {
         /* ParticleOrchestrator.RequestParticleSpawn(clientOnly: true) runs
-         * Spawn_PrincessWeapon (ParticleOrchestrator.cs 1113-1164) here:
-         * the particles are presentation, their RNG and the two dust 267
-         * are not. MovementVector = vector5 * 0.1 + Circular(2) + velocity. */
+         * Spawn_PrincessWeapon (RNG and two dust 267). MovementVector =
+         * vector5 * 0.1 + NextVector2Circular(2, 2) + velocity. Player.cs 42232. */
         float mvx;
         float mvy;
-        int k;
-        uint8_t cr;
-        uint8_t cg;
-        uint8_t cb;
-        float hue;
-        float lum;
-
         circular(sim, 2.0f, 2.0f, &ox, &oy);
         mvx = rx * 5.0f * dir * 0.1f + ox + p->velocity.x;
         mvy = ry * 5.0f * dir * 0.1f + oy + p->velocity.y;
-        (void)tr_rng_next_double(&sim->main_rand, 1115u);
-        (void)tr_rng_next_double(&sim->main_rand, 1118u);
-        (void)tr_rng_next_double(&sim->main_rand, 1119u);
-        (void)tr_rng_next_double(&sim->main_rand, 1120u);
-        circular(sim, 8.0f, 8.0f, &ox, &oy);
-        (void)tr_rng_next_double(&sim->main_rand, 1130u);
-        (void)tr_rng_next_double(&sim->main_rand, 1130u);
-        for (k = 0; k < 2; k++) {
-            int32_t d = 6000;
-            int32_t c = 6000;
-            float f;
-
-            hue = fmodf(0.92f + (float)tr_rng_next_double(&sim->main_rand, 1148u) * 0.02f, 1.0f);
-            lum = 0.4f + (float)tr_rng_next_double(&sim->main_rand, 1148u) * 0.25f;
-            tr_main_hsl_to_rgb(hue, 1.0f, lum, &cr, &cg, &cb);
-            rc = tr_npc_dust_new(sim, v4x, v4y, 0, 0, 267, 0.0f, 0.0f, 0, cr, cg, cb, 255,
-                                 1.0f, &d);
-            if (rc != TR_TICK_OK)
-                return rc;
-            circular(sim, 2.0f, 2.0f, &ox, &oy);
-            f = 0.5f + 0.5f * (float)tr_rng_next_double(&sim->main_rand, 1152u);
-            (void)f;
-            circular(sim, 16.0f, 16.0f, &ox, &oy);
-            if (tr_npc_dust_set_bool(sim, d, "noGravity", 1) != 0
-                || tr_npc_dust_set_f32(sim, d, "scale", 0.1f) != 0
-                || tr_npc_dust_add_position(sim, d, ox, oy) != 0
-                || tr_npc_dust_set_vec2(sim, d, "velocity", mvx, mvy) != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust ParticleOrchestrator.cs 1153");
-            if (d != 6000) {
-                struct tr_ck_value *obj;
-                tr_ck_value_t *fi;
-
-                rc = tr_npc_dust_clone(sim, d, &c);
-                if (rc != TR_TICK_OK)
-                    return rc;
-                if (tr_npc_dust_scale_mul(sim, c, 0.5f) != 0
-                    || tr_npc_dust_set_color(sim, c, "color", 255, 255, 255, 255) != 0)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Dust.CloneDust ParticleOrchestrator.cs 1158");
-                obj = tr_npc_dust_obj(sim, c);
-                fi = obj ? tr_ck_obj_field_fast(obj, "fadeIn") : NULL;
-                if (!fi || fi->kind != TR_CK_KIND_F32)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Dust.fadeIn ParticleOrchestrator.cs 1160");
-                fi->u.f32 *= 0.75f;
-            }
-        }
+        rc = tr_projectile_spawn_princess_weapon(sim, v4x, v4y, mvx, mvy);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
