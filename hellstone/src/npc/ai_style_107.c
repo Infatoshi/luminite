@@ -1829,8 +1829,127 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->ai[0] = (float)(-num6);
         break;
     }
-    case 620:
-        return fail_line(sim, 47943);
+    case 620: {
+        /* Blood Eel / Hemogoblin Shark style walker. NPC.cs 47943-48034. Sound
+         * is presentation. */
+        int day = sim->world.day_time ? 1 : 0;
+        int32_t k;
+
+        flag27 = npc->wet ? 1 : 0;
+        flag30 = 0;
+        flag16 = 1;
+        num20 = 150.0f;
+        num19 = 20.0f;
+        flag21 = !day;
+        flag24 = 1;
+        flag12 = 1;
+        flag15 = npc->ai[1] > 40.0f;
+        num8 = 60;
+        num9 = 40;
+        if (npc->ai[1] > 10.0f && npc->ai[1] <= 40.0f && tr_f32_to_i32(npc->ai[1]) % 5 == 0)
+            num9 = tr_f32_to_i32(npc->ai[1]) - 1;
+        num12 = 811;
+        vec_x -= (float)(4 * npc->direction);
+        vec_y -= 20.0f;
+        num15 = 0.15f;
+        num16 = 2.5f;
+        num13 = 600.0f;
+        num10 = 13.0f;
+        num17 = 1;
+        num18 = 0.0f;
+        num11 = attack_damage_for_projectiles(sim, 40.0f, 30.0f);
+        num23 = 8.0f;
+        num24 *= 3.0f;
+        num25 = 0.9f;
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        if (npc->alpha == 255) {
+            npc->sprite_direction = npc->direction;
+            npc->velocity.y = -6.0f;
+            npc->net_update = 1;
+        }
+        for (k = 0; k < (npc->alpha == 255 ? 35 : 0); k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 5, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.0f + nd(sim, 47989u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f + nd(sim, 47990u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.5f,
+                                              npc->velocity.y * 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->alpha -= 15;
+        if (npc->alpha < 0)
+            npc->alpha = 0;
+        for (k = 0; k < (npc->alpha != 0 ? 2 : 0); k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 5, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.0f + nd(sim, 48001u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f + nd(sim, 48002u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.3f,
+                                              npc->velocity.y * 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 3, 48007u) == 0) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 5, 0.0f, 0.0f, 50, 0, 0, 0, 0, 1.3f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        if (day) {
+            flag12 = 0;
+            flag24 = 0;
+            flag23 = 1;
+        } else {
+            float bottom = (float)(target.hit_y + target.hit_h);
+            float tcx = (float)(target.hit_x + target.hit_w / 2);
+
+            if (npc->velocity.y != 0.0f || !(bottom < npc->position.y)
+                || !(fabsf(npc_center_x(npc) - tcx) < (float)(npc->width * 3))
+                || !can_hit_rect(sim, (float)(int32_t)npc->position.x,
+                                 (float)(int32_t)npc->position.y, npc->width, npc->height,
+                                 (float)target.hit_x, (float)target.hit_y, target.hit_w,
+                                 target.hit_h))
+                break;
+            {
+                int32_t num32 = (int32_t)((npc->position.y + (float)npc->height - 16.0f - bottom)
+                                          / 16.0f);
+
+                if (num32 < 27) {
+                    if (num32 < 11)
+                        npc->velocity.y = -11.0f;
+                    else if (num32 < 15)
+                        npc->velocity.y = -13.0f;
+                    else if (num32 < 19)
+                        npc->velocity.y = -14.0f;
+                    else
+                        npc->velocity.y = -15.9f;
+                }
+            }
+        }
+        break;
+    }
     default:
         return fail_line(sim, 47444);
     }
