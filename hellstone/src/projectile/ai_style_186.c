@@ -13,6 +13,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -292,6 +293,8 @@ static int dust_scale_mul(tr_ck_value_t *slot, float s)
     return 0;
 }
 
+static int32_t s_186_ds = 6000;
+
 static int dummy_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                          tr_tick_vec2_t pos, tr_tick_vec2_t spin_dir,
                          float scale, float vel_sign, int add_pos, uint32_t site)
@@ -304,13 +307,29 @@ static int dummy_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     float fade;
     int rc;
 
-    rc = require_culled(sim, pos, site);
-    if (rc != TR_TICK_OK)
-        return rc;
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
+    {
+        /* newColor = Main.hslToRgb(0.92f, 1f, 0.5f) * Opacity (Projectile.cs
+         * 30077); Color * float clamps each channel (FNA Color.cs 1838). */
+        uint8_t hr, hg, hb;
+        float op = 1.0f - (float)proj->alpha / 255.0f;
+        int32_t cr, cg, cb, ca;
+
+        tr_projectile_hsl_full_sat_half_lum(0.92f, &hr, &hg, &hb);
+        cr = tr_f32_to_i32((float)hr * op);
+        cg = tr_f32_to_i32((float)hg * op);
+        cb = tr_f32_to_i32((float)hb * op);
+        ca = tr_f32_to_i32(255.0f * op);
+        cr = cr < 0 ? 0 : cr > 255 ? 255 : cr;
+        cg = cg < 0 ? 0 : cg > 255 ? 255 : cg;
+        cb = cb < 0 ? 0 : cb > 255 ? 255 : cb;
+        ca = ca < 0 ? 0 : ca > 255 ? 255 : ca;
+        s_186_ds = 6000;
+        rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, 267, 0.0f, 0.0f, 0, (uint8_t)cr,
+                             (uint8_t)cg, (uint8_t)cb, (uint8_t)ca, 1.0f, &s_186_ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        slot = tr_npc_dust_obj(sim, s_186_ds);
+    }
     fade = rng_next_float(sim, site) * 1.2f * scale;
     vel = vec_mul(spin_dir, scale * vel_sign);
     if (!slot)
@@ -341,6 +360,32 @@ static int dummy_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         vel.y = proj->velocity.y * 0.5f;
         if (dust_set_vec2(slot, "velocity", vel) != 0)
             return dummy_fail(sim, "velocity", site);
+    }
+    if (s_186_ds != 6000) {
+        /* Dust.CloneDust; scale /= 2, fadeIn *= 0.85, white. Projectile.cs 30097-30102. */
+        int32_t cl = s_186_ds;
+        tr_ck_value_t *o;
+
+        rc = tr_npc_dust_clone(sim, s_186_ds, &cl);
+        if (rc != TR_TICK_OK)
+            return rc;
+        o = tr_npc_dust_obj(sim, cl);
+        if (!o)
+            return dummy_fail(sim, "clone", site);
+        {
+            tr_ck_value_t *v = ck_obj_field(o, "scale");
+
+            if (!v || v->kind != TR_CK_KIND_F32)
+                return dummy_fail(sim, "clone scale", site);
+            v->u.f32 /= 2.0f;
+            v = ck_obj_field(o, "fadeIn");
+            if (!v || v->kind != TR_CK_KIND_F32)
+                return dummy_fail(sim, "clone fadeIn", site);
+            v->u.f32 *= 0.85f;
+        }
+        rc = tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
