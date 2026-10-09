@@ -258,10 +258,10 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     p->held_proj = -1;
     p->instant_movement_accumulated_this_frame.x = 0.0f;
     p->instant_movement_accumulated_this_frame.y = 0.0f;
-    if (p->portal_physics_time > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED PortalPhysicsEnabled Player.cs:20275");
-    }
+    /* PortalPhysicsEnabled: _portalPhysicsTime > 0 && !mount.Active.
+     * Player.cs 2825-2831, 20275-20276. */
+    if (p->portal_physics_time > 0 && !p->mount.active)
+        p->max_fall_speed = 35.0f;
 
     if (p->shimmer_wet || p->shimmering) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

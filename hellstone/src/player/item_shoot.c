@@ -779,16 +779,6 @@ static int shoot_default_type(int32_t t)
     }
 }
 
-static int shoot_special_unported(int32_t t)
-{
-    switch (t) {
-    case 3384:
-        return 1;
-    default:
-        return 0;
-    }
-}
-
 static void limit_point(const tr_tick_player_t *p, float *px, float *py)
 {
     /* Player.LimitPointToPlayerReachableArea Player.cs 37988. */
@@ -3299,6 +3289,12 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         sim->projectiles[slot].local_ai[0] = l0;
         return tr_player_update_max_turrets(sim, p);
     }
+    if (sitem->type == 3384) {
+        /* Portal Gun. Player.cs 40540-40543. */
+        float n160 = p->alt_function_use == 2 ? 1.0f : 0.0f;
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                         knock_back, 0.0f, n160, 0.0f, &slot);
+    }
     if (sitem->type == 2270) {
         float n26;
         float n27;
@@ -3501,10 +3497,6 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, 0, 0.0f,
                          0.0f, 0.0f, 0.0f, &slot);
     }
-    if (shoot_special_unported(sitem->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ItemCheck_Shoot type %d Player.cs:39548",
-                                (int)sitem->type);
 #ifdef TR_SHOOT_GATE_PROBE
     /* Gate probe (CFLAGS+=-DTR_SHOOT_GATE_PROBE): items outside the
      * default-arm allow-list take the default arm and are named on stderr,
