@@ -481,6 +481,18 @@ enum {
     TR_DUST_NEW_SITE = 161u
 };
 
+static void combat_stack_parent(tr_tick_sim_t *sim, int32_t ps, size_t pk)
+{
+    /* NewProjectile from GetSource_FromThis(projectile): parent CritChance
+     * and ArmorPenetration stack. Projectile.TML.cs 143-159. */
+    if (ps < 0 || ps >= TR_TICK_SIM_PROJECTILE_CAP || pk >= TR_TICK_SIM_PROJECTILE_CAP)
+        return;
+    sim->projectiles[ps].crit += sim->projectiles[pk].crit;
+    sim->projectiles[ps].armor_penetration += sim->projectiles[pk].armor_penetration;
+    sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+    sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+}
+
 static int combat_counterweight(tr_tick_sim_t *sim, int32_t who, float hx, float hy,
                                 int32_t dmg, float kb)
 {
@@ -511,17 +523,24 @@ static int combat_counterweight(tr_tick_sim_t *sim, int32_t who, float hx, float
     if (p->yoyo_glove && num2 < 2) {
         if (num >= 0) {
             const tr_tick_projectile_t *q = &sim->projectiles[num];
+            int rc = tr_projectile_new(sim, p->position.x + (float)(p->width / 2),
+                                       p->position.y + (float)(p->height / 2), vx, vy, q->type,
+                                       q->damage, q->knock_back, who, 1.0f, 0.0f, 0.0f, &slot);
 
-            return tr_projectile_new(sim, p->position.x + (float)(p->width / 2),
-                                     p->position.y + (float)(p->height / 2), vx, vy, q->type,
-                                     q->damage, q->knock_back, who, 1.0f, 0.0f, 0.0f, &slot);
+            if (rc == TR_TICK_OK)
+                combat_stack_parent(sim, slot, (size_t)num);
+            return rc;
         }
     } else if (num3 < num2) {
-        return tr_projectile_new(sim, p->position.x + (float)(p->width / 2),
-                                 p->position.y + (float)(p->height / 2), vx, vy,
-                                 p->counter_weight, (int32_t)((double)dmg * 0.8),
-                                 (kb + 6.0f) / 2.0f, who, num3 > 0 ? 1.0f : 0.0f, 0.0f, 0.0f,
-                                 &slot);
+        int rc = tr_projectile_new(sim, p->position.x + (float)(p->width / 2),
+                                   p->position.y + (float)(p->height / 2), vx, vy,
+                                   p->counter_weight, (int32_t)((double)dmg * 0.8),
+                                   (kb + 6.0f) / 2.0f, who, num3 > 0 ? 1.0f : 0.0f, 0.0f, 0.0f,
+                                   &slot);
+
+        if (rc == TR_TICK_OK)
+            combat_stack_parent(sim, slot, (size_t)num);
+        return rc;
     }
     return TR_TICK_OK;
 }
@@ -7280,6 +7299,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                    proj->knock_back, proj->owner, 0.0f, -1.0f, 0.0f, &ps);
             if (rc != TR_TICK_OK)
                 return rc;
+            combat_stack_parent(sim, ps, pk);
             if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP)
                 memcpy(sim->projectiles[ps].local_npc_immunity,
                        sim->projectiles[pk].local_npc_immunity,
