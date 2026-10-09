@@ -177,6 +177,8 @@ int tr_npc_add_buff(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type,
 int tr_npc_del_buff(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t buff_index);
 
 int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot);
+/* NPC.SpawnFaelings NPC.cs 64885 (Player.TrySpawningFaelings). */
+int tr_npc_spawn_faelings(tr_tick_sim_t *sim, int32_t plr);
 
 int tr_npc_style0_supported_type(int32_t type);
 

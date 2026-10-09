@@ -1235,12 +1235,19 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 num7 = 1.0f;
         }
         if (num7 >= 0.5f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED shimmerDarken Player.cs:14111");
+            /* Player.cs 14110-14113 (critters lane). */
+            sim->world.shimmer_darken = fminf(fmaxf(sim->world.shimmer_darken + 0.025f, 0.0f), 1.0f);
+            sim->world.shimmer_brighten_delay = 4.0f;
         }
     } else if (num7 > 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED shimmerAlpha decay Player.cs:14115");
+        /* Player.cs 14115-14124 (critters lane). */
+        sim->world.shimmer_darken = fminf(fmaxf(sim->world.shimmer_darken - 0.05f, 0.0f), 1.0f);
+        if (sim->world.shimmer_darken == 0.0f && sim->world.shimmer_brighten_delay > 0.0f)
+            sim->world.shimmer_brighten_delay -= 1.0f;
+        if (sim->world.shimmer_brighten_delay == 0.0f)
+            num7 -= 0.05f;
+        if (num7 < 0.0f)
+            num7 = 0.0f;
     }
     sim->world.shimmer_alpha = num7;
 

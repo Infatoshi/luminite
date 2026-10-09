@@ -17,6 +17,7 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/npc.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
@@ -3701,8 +3702,11 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
         return TR_TICK_OK;
     }
     /* TrySpawningFaelings Player.cs:14384. */
-    if (!p->was_in_shimmer_zone && zone_shimmer(p) && sim->world.net_mode != 1)
-        return fail_line(sim, "NPC.SpawnFaelings Player.cs:14386");
+    if (!p->was_in_shimmer_zone && zone_shimmer(p) && sim->world.net_mode != 1) {
+        rc = tr_npc_spawn_faelings(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     p->was_in_shimmer_zone = zone_shimmer(p) ? 1 : 0;
     if (i == sim->world.my_player && p->has_lucy_the_axe)
         return fail_line(sim, "LucyAxeMessage.TryPlayingIdleMessage Player.cs:20533");

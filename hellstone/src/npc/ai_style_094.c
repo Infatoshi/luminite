@@ -369,7 +369,8 @@ typedef struct {
 int tr_npc_stardust_mark(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int worm)
 {
     /* NPC.SpawnStardustMark_StardustTower NPC.cs 32159-32231 and
-     * _StardustWorm 32233-32298 (worm: 402 cap 3, from Center, no ai[1])
+     * SpawnStardustMark_StardustWorm NPC.cs 32234-32298 (worm: 402 cap 3,
+     * from Center, no ai[1])
      * (critters lane). */
     int32_t list[3], cnt = 0, num, num2, num3, num4 = -1, num5 = 0, num6, head = 0, tail = 0;
     sd_node_t q[256];
