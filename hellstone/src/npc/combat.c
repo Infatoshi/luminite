@@ -307,7 +307,9 @@ static int combat_supported_proj(int32_t type)
         /* Vampire Knives 304: vampireHeal on hit (Projectile.cs 11259). */
         || type == 304
         /* Crystal Storm 94: no Damage arm. Hex Doll 496: StatusNPC 9601. */
-        || type == 94 || type == 496)
+        || type == 94 || type == 496
+        /* Flinx 951: Damage velocity kick, no StatusNPC arm. */
+        || type == 951)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6175,7 +6177,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6409,6 +6411,23 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* GetIncomingStrikeModifiers captured the hit direction first
          * (Projectile.cs 10480); the arm below only turns the projectile. */
         dir_at_modifiers = proj->direction;
+        if (proj->type == 951) {
+            /* Flinx hop off the target. Projectile.cs 10825-10832. */
+            float fx = (npc->position.x + (float)(npc->width / 2))
+                - (proj->position.x + (float)(proj->width / 2));
+            float fy = (npc->position.y + (float)(npc->height / 2))
+                - (proj->position.y + (float)(proj->height / 2));
+
+            if ((fx == 0.0f && fy == 0.0f) || isnan(fx) || isnan(fy)) {
+                fx = 0.0f;
+            } else {
+                vec2_normalize_fna(&fx, &fy);
+            }
+            fx += (-0.5f + (float)tr_rng_next_double(&sim->main_rand, 10826u)) * 13.0f;
+            proj->velocity.x = fx;
+            proj->velocity.y = -5.0f;
+            proj->net_update = 1;
+        }
         if (proj->ai_style == 16) {
             /* Explosive contact: short fuse, face away. Projectile.cs
              * 10852-10859 (critters lane). */

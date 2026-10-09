@@ -28,7 +28,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style67_types[] = { 393, 394, 395, 500, 653, 1018 };
+static const int32_t k_style67_types[] = { 393, 394, 395, 500, 653, 951, 1018 };
 
 int tr_projectile_style67_supported_type(int32_t type)
 {
@@ -829,6 +829,7 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int rc;
     int32_t i;
     int pirate;
+    int flinx;
     int32_t t;
 
     if (!sim || !proj)
@@ -851,10 +852,18 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     t = proj->type;
     pirate = t == 393 || t == 394 || t == 395;
+    flinx = t == 951; /* flag5 */
     num = 450;
     num2 = 500.0f;
     num3 = 300.0f;
-    if (pirate) {
+    if (flinx) {
+        /* Projectile.cs 35014-35021. */
+        if (pl->dead)
+            pl->flinx_minion = 0;
+        if (pl->flinx_minion)
+            proj->time_left = 2;
+        num = 800;
+    } else if (pirate) {
         /* Projectile.cs 35005, 35024-35031. */
         if (pl->dead)
             pl->pirate_minion = 0;
@@ -875,7 +884,7 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     num9 = 15;
     attack_target = -1;
     /* flag8 is false for 500/653/1018. Projectile.cs 35241-35243. */
-    flag8 = pirate;
+    flag8 = pirate || flinx;
     flag9 = 1;
 
     pcenter = entity_center(pl->position, pl->width, pl->height);
@@ -885,7 +894,10 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 35139-35165. */
     vector = pcenter;
-    if (pirate) {
+    if (flinx) {
+        vector.x -= (float)((45 + pl->width / 2) * pl->direction);
+        vector.x -= (float)(proj->minion_pos * 30 * pl->direction);
+    } else if (pirate) {
         vector.x -= (float)((15 + pl->width / 2) * pl->direction);
         vector.x -= (float)(proj->minion_pos * 20 * pl->direction);
     } else if (t == 500) {
@@ -912,6 +924,11 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         (pl->position.y + (float)pl->height - 12.0f
          > proj->position.y + (float)proj->height) ? 1 : 0;
     proj->friendly = 0;
+    if (flinx) {
+        /* Projectile.cs 35252-35255. */
+        flag9 = 0;
+        proj->friendly = 1;
+    }
     flag11 = proj->ai[0] == 0.0f;
     if (flag11 && flag8) {
         rc = minion_find_target(sim, proj, pl, num, &attack_target);
@@ -979,6 +996,19 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         if (proj->velocity.x != 0.0f)
             proj->sprite_direction = fsign(proj->velocity.x);
+        if (flinx) {
+            /* Projectile.cs 35392-35402. */
+            proj->frame_counter++;
+            if (proj->frame_counter > 3) {
+                proj->frame++;
+                proj->frame_counter = 0;
+            }
+            if (proj->frame < 2 || proj->frame >= tr_proj_sets_main_proj_frames(t))
+                proj->frame = 2;
+            proj->rotation = angle_towards(proj->rotation,
+                                           proj->rotation + 0.25f * (float)proj->sprite_direction,
+                                           0.25f);
+        }
         if (pirate) {
             /* Pirate frames. Projectile.cs 35405-35416. */
             proj->frame_counter++;
@@ -1201,6 +1231,12 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
 
         proj->tile_collide = 1;
+        if (flinx && attack_target != -1) {
+            /* Projectile.cs 35634-35638. */
+            num34 = 0.65f;
+            num35 = 5.5f;
+            num36 = 5.5f;
+        }
         if (pirate && attack_target != -1) {
             /* Projectile.cs 35640-35644. */
             num34 = 1.0f;
@@ -1244,9 +1280,18 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 else
                     proj->velocity.x += num37;
             }
-            /* flag14 is true only for 500 here. Projectile.cs 35702-35725. */
+            /* flag14 is true only for 500 and a touching Flinx here.
+             * Projectile.cs 35702-35725. */
             if (t == 500)
                 flag13 = 1;
+            if (flinx && attack_target > -1) {
+                const tr_tick_npc_t *tn = &sim->npcs[attack_target];
+                if (tr_f32_to_i32(tn->position.x) < tr_f32_to_i32(proj->position.x) + proj->width
+                    && tr_f32_to_i32(proj->position.x) < tr_f32_to_i32(tn->position.x) + tn->width
+                    && tr_f32_to_i32(tn->position.y) < tr_f32_to_i32(proj->position.y) + proj->height
+                    && tr_f32_to_i32(proj->position.y) < tr_f32_to_i32(tn->position.y) + tn->height)
+                    flag13 = 1;
+            }
         } else {
             proj->velocity.x *= 0.9f;
             if (fabsf(proj->velocity.x) < num34 * 2.0f)
@@ -1351,6 +1396,35 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->velocity.x < 0.0f - num34 && num39 == -1)
             proj->direction = -1;
         proj->sprite_direction = proj->direction;
+
+        if (flinx) {
+            /* Projectile.cs 35857-35887. */
+            if (proj->velocity.y == 0.0f) {
+                proj->rotation = angle_towards(proj->rotation, 0.0f, 0.3f);
+                if (proj->velocity.x == 0.0f) {
+                    proj->frame = 0;
+                    proj->frame_counter = 0;
+                } else if (fabsf(proj->velocity.x) >= 0.5f) {
+                    proj->frame_counter += tr_f32_to_i32(fabsf(proj->velocity.x));
+                    proj->frame_counter++;
+                    if (proj->frame_counter > 10) {
+                        proj->frame++;
+                        proj->frame_counter = 0;
+                    }
+                    if (proj->frame < 2 || proj->frame >= tr_proj_sets_main_proj_frames(t))
+                        proj->frame = 2;
+                } else {
+                    proj->frame = 0;
+                    proj->frame_counter = 0;
+                }
+            } else {
+                proj->rotation = fminf(4.0f, proj->velocity.y) * -0.1f;
+                if (proj->sprite_direction == -1)
+                    proj->rotation -= 6.2831855f;
+                proj->frame_counter = 0;
+                proj->frame = 1;
+            }
+        }
 
         /* Pirate frames. Projectile.cs 35890-35917. */
         if (pirate)
