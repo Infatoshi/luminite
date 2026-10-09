@@ -137,6 +137,8 @@ float tr_mount_dash_speed(const tr_tick_player_t *p);
 float tr_mount_acceleration(const tr_tick_player_t *p);
 int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
 /* Multi-tile object placement (TileObject). src/player/tile_object.c. */
+/* TileObjectData registers this tile type (TileObjectData.cs addTile). */
+int tr_tile_object_has_data(int32_t type);
 int tr_tile_object_supported(int32_t type);
 /* ExtraJumpLoader.JumpVisuals. extra_jumps.c. */
 void tr_player_defense_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
@@ -164,6 +166,9 @@ float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_playe
                                    int32_t dc, float value);
 float tr_player_total_crit_chance(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                   int32_t dc);
+/* Player.BiomeCampfirePlaceStyle Player.cs 33282. */
+int tr_player_biome_campfire_place_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                         int32_t *type, int32_t *style);
 /* WorldGen.SolidTile2 WorldGen.cs 52131 (OOB is false). */
 int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* Player.UpdateMaxTurrets Player.cs 43430-43451. */
