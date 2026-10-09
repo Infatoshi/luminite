@@ -374,6 +374,23 @@ int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /* VanillaAI aiStyle 123 (Lunar Portal 641, Rainbow Crystal 643 sentries).
  * Projectile.cs 27207-27382; Kill 51788-51803. */
+int tr_projectile_ai_style_140(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Portal Gun (portal.c): 602 aiStyle 114, 601 TryPlacingPortal and Kill. */
+int tr_projectile_ai_style_114(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_try_placing_portal(tr_tick_sim_t *sim, tr_tick_projectile_t *bolt, float vx,
+                                     float vy);
+int tr_projectile_kill_601(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* PortalHelper.TryGoingThroughPortals portal test: fails closed when the
+ * entity box (position + velocity) touches a linked portal. */
+int tr_projectile_portal_jump_check(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h,
+                                    float vx, float vy);
+/* AI_142 (699) and AI_143 (700); SummonMonkGhast from the 699 hit. */
+int tr_projectile_ai_style_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_summon_monk_ghast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* AI_075 held-projectile helpers shared with AI_140. */
+int tr_projectile_held_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl, tr_tick_vec2_t *out);
+float tr_projectile_wrap_angle(float angle);
+tr_tick_vec2_t tr_projectile_mouse_world(const tr_tick_sim_t *sim, const tr_tick_player_t *pl);
 int tr_projectile_ai_style_123(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_123_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* VanillaAI aiStyle 126 (geyser jet 654). Projectile.cs 28053-28219. */
@@ -937,7 +954,7 @@ int tr_projectile_ai_style_083_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *pr
 /* aiStyle 85 Moon Leech tongue 456 (critters lane). */
 int tr_projectile_style085_supported_type(int32_t type);
 int tr_projectile_ai_style_085(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
-/* aiStyle 122 lunar shield drain 629 (critters lane). */
+/* aiStyle 122: lunar shield drain 629 (critters lane), Phantasm arrow 631. */
 int tr_projectile_style122_supported_type(int32_t type);
 int tr_projectile_ai_style_122(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_122_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);

@@ -43,176 +43,6 @@ static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
 /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Callers still
  * write Main.dust[6000]. Dust.cs 164. */
 
-static int any_interactions(const tr_tick_npc_t *npc)
-{
-    int i;
-    for (i = 0; i < 256; i++) {
-        if (npc->player_interaction[i])
-            return 1;
-    }
-    return 0;
-}
-
-static int roll_luck(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
-                     int32_t range, uint32_t site, int32_t *out)
-{
-    /* Player.RollLuck. Player.cs 15501-15509. luck==0 is Next(range). */
-    if (pl->luck != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RollLuck luck NPC.cs 15503");
-    *out = tr_rng_next_max(&sim->main_rand, range, site);
-    return TR_TICK_OK;
-}
-
-static int npc_loot_drop_money(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                               const tr_tick_player_t *pl)
-{
-    float num = 0.0f;
-    float luck;
-    int num2 = 1;
-    int i;
-
-    /* NPCLoot_DropMoney. NPC.cs 60712-60760. value==0 still draws. */
-    luck = pl->luck;
-    if ((float)tr_rng_next_double(&sim->main_rand, 60717u) < fabsf(luck))
-        num2 = 2;
-    for (i = 0; i < num2; i++) {
-        float num3 = npc->value;
-        if (npc->midas) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented midas DropMoney NPC.cs 60723");
-        }
-        num3 *= 1.0f
-            + (float)tr_rng_next_range(&sim->main_rand, -20, 76, 60725u) * 0.01f;
-        if (tr_rng_next_max(&sim->main_rand, 2, 60726u) == 0)
-            num3 *= 1.0f
-                + (float)tr_rng_next_range(&sim->main_rand, 5, 11, 60727u) * 0.01f;
-        if (tr_rng_next_max(&sim->main_rand, 4, 60729u) == 0)
-            num3 *= 1.0f
-                + (float)tr_rng_next_range(&sim->main_rand, 10, 21, 60730u) * 0.01f;
-        if (tr_rng_next_max(&sim->main_rand, 8, 60732u) == 0)
-            num3 *= 1.0f
-                + (float)tr_rng_next_range(&sim->main_rand, 15, 31, 60733u) * 0.01f;
-        if (tr_rng_next_max(&sim->main_rand, 16, 60735u) == 0)
-            num3 *= 1.0f
-                + (float)tr_rng_next_range(&sim->main_rand, 20, 41, 60736u) * 0.01f;
-        if (tr_rng_next_max(&sim->main_rand, 32, 60738u) == 0)
-            num3 *= 1.0f
-                + (float)tr_rng_next_range(&sim->main_rand, 25, 51, 60739u) * 0.01f;
-        if (tr_rng_next_max(&sim->main_rand, 64, 60741u) == 0)
-            num3 *= 1.0f
-                + (float)tr_rng_next_range(&sim->main_rand, 50, 101, 60742u) * 0.01f;
-        if (sim->world.blood_moon)
-            num3 *= 1.0f
-                + (float)tr_rng_next_max(&sim->main_rand, 101, 60745u) * 0.01f;
-        if (i == 0)
-            num = num3;
-        else if (luck < 0.0f) {
-            if (num3 < num)
-                num = num3;
-        } else if (num3 > num) {
-            num = num3;
-        }
-    }
-    num += (float)npc->extra_value;
-    if ((int)num > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DropMoney coins NPC.cs 60760");
-    }
-    return TR_TICK_OK;
-}
-
-static int npc_loot_drop_heals(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                               const tr_tick_player_t *pl)
-{
-    int rc;
-    int32_t roll = 0;
-
-    /* NPCLoot_DropCommonLifeAndMana. NPC.cs 60699-60709.
-     * RollLuck still runs before the lifeMax > 1 short-circuit. */
-    if (!tr_npc_sets_never_drops_resource_pickups(npc->type)) {
-        rc = roll_luck(sim, pl, 6, 60701u, &roll);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (roll == 0 && npc->life_max > 1 && npc->damage > 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DropCommonLifeAndMana NPC.cs 60702");
-        }
-        rc = roll_luck(sim, pl, 2, 60708u, &roll);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (roll == 0 && npc->life_max > 1 && npc->damage > 0
-            && pl->stat_mana < pl->stat_mana_max2) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DropCommonMana NPC.cs 60709");
-        }
-    }
-    switch (npc->type) {
-    case 305:
-    case 306:
-    case 307:
-    case 308:
-    case 309:
-    case 310:
-    case 311:
-    case 312:
-    case 313:
-    case 314:
-    case 315:
-    case 325:
-    case 326:
-    case 327:
-    case 329:
-    case 330:
-    case 338:
-    case 339:
-    case 340:
-    case 341:
-    case 342:
-    case 344:
-    case 345:
-    case 346:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DropHeals type NPC.cs 60338");
-    default:
-        break;
-    }
-    return TR_TICK_OK;
-}
-
-static int npc_loot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
-{
-    tr_tick_player_t *pl;
-    int rc;
-
-    /* NPCLoot. NPC.cs 60119-60156. */
-    if (sim->world.net_mode == 1)
-        return TR_TICK_OK;
-    if (sim->world.get_good_world) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld NPCLoot NPC.cs 60121");
-    }
-    pl = &sim->players[0];
-    if (any_interactions(npc)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented banner/bestiary kill NPC.cs 60127");
-    }
-    if (npc->spawned_from_statue) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented statue loot NPC.cs 60135");
-    }
-    if (sim->world.hard_mode) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented hardMode DropItems NPC.cs 60143");
-    }
-    /* NPCLoot_DropItems: type 25/112 produced no Main.rand draws on the
-     * classic small-world fixtures. */
-    rc = npc_loot_drop_money(sim, npc, pl);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return npc_loot_drop_heals(sim, npc, pl);
-}
-
 static int hit_effect_type112(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
     int num401;
@@ -236,30 +66,6 @@ static int hit_effect_type112(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
     }
-    return TR_TICK_OK;
-}
-
-static int check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
-{
-    int rc;
-
-    /* NPC.checkDead. NPC.cs 59362-59588. */
-    if (!npc->active)
-        return TR_TICK_OK;
-    if (npc->real_life >= 0 && npc->real_life != npc->who_am_i)
-        return TR_TICK_OK;
-    if (npc->life > 0)
-        return TR_TICK_OK;
-    if (npc->type != 25 && npc->type != 112) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented checkDead type NPC.cs 59367");
-    }
-    sim->world.npc_no_spawn_cycle = 1;
-    /* DeathSound is presentation; PlaySound is a no-op under dedServ. */
-    rc = npc_loot(sim, npc);
-    if (rc != TR_TICK_OK)
-        return rc;
-    npc->active = 0;
     return TR_TICK_OK;
 }
 
@@ -298,10 +104,8 @@ static int strike_instant(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "unimplemented HitEffect type NPC.cs 66064");
     }
     /* HitSound is null for type 112. PlaySound is a no-op under dedServ.
-     * Hardmode loot runs the full drop rules (critters lane). */
-    if (sim->world.hard_mode)
-        return tr_npc_check_dead(sim, npc);
-    return check_dead(sim, npc);
+     * checkDead / NPCLoot is the shared port (loot.c). */
+    return tr_npc_check_dead(sim, npc);
 }
 
 static int style9_acquire_velocity(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

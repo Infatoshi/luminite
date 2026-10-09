@@ -17,6 +17,7 @@
  * Collision.SwitchTiles for NPCs calls Wiring.HitSwitch through wiring.c
  * the same way pressure_plate.c does. */
 
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
 
@@ -910,23 +911,12 @@ done:
 
 int tr_npc_try_portal_jumping(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    int32_t pi;
-    int32_t pc;
-
-    /* TryPortalJumping / PortalHelper.TryGoingThroughPortals.
-     * NPC.cs 77816-77819. PortalHelper.cs 84-86: no type-602 pair is a
-     * no-op. */
+    /* TryPortalJumping / PortalHelper.TryGoingThroughPortals. NPC.cs
+     * 77816-77819, PortalHelper.cs 84-160. */
     if (!npc->town_npc || sim->world.net_mode == 1)
         return TR_TICK_OK;
-    pc = sim->projectile_count;
-    if (pc > TR_TICK_SIM_PROJECTILE_CAP)
-        pc = TR_TICK_SIM_PROJECTILE_CAP;
-    for (pi = 0; pi < pc; pi++) {
-        if (sim->projectiles[pi].active && sim->projectiles[pi].type == 602)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented portal jump NPC.cs 77819");
-    }
-    return TR_TICK_OK;
+    return tr_projectile_portal_jump_check(sim, npc->position.x, npc->position.y, npc->width,
+                                           npc->height, npc->velocity.x, npc->velocity.y);
 }
 
 int tr_npc_soul_drain_debuff(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

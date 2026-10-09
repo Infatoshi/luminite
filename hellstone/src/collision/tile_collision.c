@@ -15,6 +15,9 @@ static void fill_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
     ctx->world = &sim->ck->world;
     ctx->max_tiles_x = sim->world.max_tiles_x;
     ctx->max_tiles_y = sim->world.max_tiles_y;
+    /* Collision.cs reads the live Main.tileSolid / tileSolidTop. */
+    ctx->tile_solid = sim->world.tile_solid;
+    ctx->tile_solid_top = sim->world.tile_solid_top;
 }
 
 static void store_up_down(tr_tick_sim_t *sim, const tr_collision_ctx_t *ctx)

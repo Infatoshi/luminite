@@ -182,6 +182,16 @@ int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_player_update_max_turrets(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* GetCritChance(class), no inheritance (meleeCrit is class 2). */
 float tr_player_class_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc);
+/* Player.PickAmmo (dontConsume false). Player.cs 43905. */
+int tr_player_pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *sitem,
+                        int32_t *proj_to_shoot, float *speed, int *can_shoot,
+                        int32_t *total_damage, float *knock_back, int32_t *used_ammo_item_id);
+/* Projectile.ApplyStatsFromSource for an item use source. Projectile.TML.cs 119. */
+int tr_player_apply_item_stats(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                               tr_tick_projectile_t *proj, const tr_tick_item_t *sitem);
+/* Player.GetWeaponDamage. Player.cs 43708. */
+int32_t tr_player_weapon_damage_of(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                    const tr_tick_item_t *it);
 int32_t tr_player_weapon_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                               const tr_tick_item_t *it);
 void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);

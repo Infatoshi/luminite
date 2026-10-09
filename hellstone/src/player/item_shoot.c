@@ -685,6 +685,22 @@ static int apply_stats_from_item(tr_tick_sim_t *sim, const tr_tick_player_t *p, 
     return TR_TICK_OK;
 }
 
+/* Exported for projectile AI that calls Player.PickAmmo and spawns with
+ * GetProjectileSource_Item_WithPotentialAmmo (AI_075 held guns). */
+int tr_player_pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *sitem,
+                        int32_t *proj_to_shoot, float *speed, int *can_shoot,
+                        int32_t *total_damage, float *knock_back, int32_t *used_ammo_item_id)
+{
+    return pick_ammo(sim, p, sitem, proj_to_shoot, speed, can_shoot, total_damage, knock_back,
+                     used_ammo_item_id, 0);
+}
+
+int tr_player_apply_item_stats(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                               tr_tick_projectile_t *proj, const tr_tick_item_t *sitem)
+{
+    return apply_stats_from_item(sim, p, proj, sitem);
+}
+
 static int spawn_one(tr_tick_sim_t *sim, tr_tick_player_t *p,
                      const tr_tick_item_t *sitem, float x, float y,
                      float vx, float vy, int32_t proj_to_shoot,

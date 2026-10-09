@@ -189,7 +189,8 @@ static int sandstorm_dust_persist(const tr_tick_sim_t *sim)
 #define CUSTOM(line)                                                             \
     do {                                                                         \
         if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER                             \
-            || s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER)                        \
+            || s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER                         \
+            || s_dust_custom[i] == TR_DUST_CUSTOM_PROJ)                          \
             DFAIL(line, "customData");                                           \
     } while (0)
 
@@ -454,8 +455,18 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 VMUL(0.25f);
             }
         }
-        if (type == 263 || type == 264)
-            CUSTOM(569);
+        if (type == 263 || type == 264) {
+            /* Dust.cs 563-575. Lighting is presentation. A Player customData
+             * moves the dust with the player once, then clears. */
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+                s_dust_custom[i] = TR_DUST_CUSTOM_NULL;
+            } else
+                CUSTOM(569);
+        }
         if (type == 230) {
             *SC += 0.02f;
             CUSTOM(590);
@@ -1090,7 +1101,9 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             }
             *VX *= 0.97f;
             *VY *= 0.99f;
-            CUSTOM(1918);
+            /* Dust.cs 1918: only a Player customData moves the dust. */
+            if (s_dust_custom[i] != TR_DUST_CUSTOM_PROJ)
+                CUSTOM(1918);
             *SC -= 0.01f;
         } else if (type != 304 && NG) {
             VMUL(0.92f);

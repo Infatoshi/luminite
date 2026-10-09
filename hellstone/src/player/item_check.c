@@ -133,6 +133,12 @@ static int32_t get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_player_
 }
 
 
+int32_t tr_player_weapon_damage_of(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                    const tr_tick_item_t *it)
+{
+    return get_weapon_damage(sim, p, it);
+}
+
 static float get_weapon_knockback(const tr_tick_item_t *it)
 {
     /* Player.GetWeaponKnockback Player.cs 43657. Default modifier. */

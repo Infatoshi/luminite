@@ -481,6 +481,70 @@ enum {
     TR_DUST_NEW_SITE = 161u
 };
 
+static void combat_stack_parent(tr_tick_sim_t *sim, int32_t ps, size_t pk)
+{
+    /* NewProjectile from GetSource_FromThis(projectile): parent CritChance
+     * and ArmorPenetration stack. Projectile.TML.cs 143-159. */
+    if (ps < 0 || ps >= TR_TICK_SIM_PROJECTILE_CAP || pk >= TR_TICK_SIM_PROJECTILE_CAP)
+        return;
+    sim->projectiles[ps].crit += sim->projectiles[pk].crit;
+    sim->projectiles[ps].armor_penetration += sim->projectiles[pk].armor_penetration;
+    sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+    sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+}
+
+static int combat_counterweight(tr_tick_sim_t *sim, int32_t who, float hx, float hy,
+                                int32_t dmg, float kb)
+{
+    /* Player.Counterweight. Player.cs 10090-10129. */
+    tr_tick_player_t *p = &sim->players[who];
+    int32_t i, num = -1, num2 = 0, num3 = 0, slot;
+    float vx, vy, len;
+
+    if (!p->yoyo_glove && p->counter_weight <= 0)
+        return TR_TICK_OK;
+    for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        const tr_tick_projectile_t *q = &sim->projectiles[i];
+
+        if (q->active && q->owner == who) {
+            if (q->counterweight)
+                num3++;
+            else if (q->ai_style == 99) {
+                num2++;
+                num = i;
+            }
+        }
+    }
+    vx = hx - (p->position.x + (float)(p->width / 2));
+    vy = hy - (p->position.y + (float)(p->height / 2));
+    len = (float)sqrt((double)(vx * vx + vy * vy));
+    vx = vx * (1.0f / len) * 16.0f;
+    vy = vy * (1.0f / len) * 16.0f;
+    if (p->yoyo_glove && num2 < 2) {
+        if (num >= 0) {
+            const tr_tick_projectile_t *q = &sim->projectiles[num];
+            int rc = tr_projectile_new(sim, p->position.x + (float)(p->width / 2),
+                                       p->position.y + (float)(p->height / 2), vx, vy, q->type,
+                                       q->damage, q->knock_back, who, 1.0f, 0.0f, 0.0f, &slot);
+
+            if (rc == TR_TICK_OK)
+                combat_stack_parent(sim, slot, (size_t)num);
+            return rc;
+        }
+    } else if (num3 < num2) {
+        int rc = tr_projectile_new(sim, p->position.x + (float)(p->width / 2),
+                                   p->position.y + (float)(p->height / 2), vx, vy,
+                                   p->counter_weight, (int32_t)((double)dmg * 0.8),
+                                   (kb + 6.0f) / 2.0f, who, num3 > 0 ? 1.0f : 0.0f, 0.0f, 0.0f,
+                                   &slot);
+
+        if (rc == TR_TICK_OK)
+            combat_stack_parent(sim, slot, (size_t)num);
+        return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int combat_supported_proj(int32_t type)
 {
     /* tape-e3 copper shortsword stab 938 (aiStyle 161). Residue fixtures
@@ -524,6 +588,26 @@ static int combat_supported_proj(int32_t type)
         || type == 756
         /* 931: penalty 11069, retarget 11593. */
         || type == 931
+        /* Kraken 534: aiStyle 99 hit arm (10941). */
+        || type == 534
+        /* Bubble 410, Toxic Bubble 523, Vortex Beater rocket 616: no Damage arm. */
+        || type == 410 || type == 523 || type == 616
+        /* Phantom Phoenix 706: 0.95 per hit (11570), StatusNPC 9540. */
+        || type == 706
+        /* 661: Colliding gate 12372, immunity 8 (11443). */
+        || type == 661
+        /* Nebula Arcanum 634: immune 5 (11395). */
+        || type == 634
+        /* 710: num19 x1.5 (10805), BetsySharpnel (11483). 711: StatusNPC 9537. */
+        || type == 710 || type == 711
+        /* Phantasm arrow 631: Damage only once localAI[1] is set (10188). */
+        || type == 631
+        /* Celebration Mk2 rockets 715-718: no Damage or StatusNPC arm. */
+        || (type >= 715 && type <= 718)
+        /* Sky Dragon's Fury 707: hit direction 11165, Colliding line 12425. */
+        || type == 707
+        /* Ghastly Glaive 699 (Colliding line 12442, SummonMonkGhast 11567), ghast 700. */
+        || type == 699 || type == 700
         /* Paintball 587: no Damage arm. */
         || type == 587
         /* 968: Damage num by ai[1] (Projectile.cs 10229). */
@@ -7352,6 +7436,13 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             return npc_add_buff(sim, npc, 20, 420);
         return TR_TICK_OK;
     }
+    if (proj->type == 711) /* Projectile.cs 9537-9538. */
+        return npc_add_buff(sim, npc, 203, 600);
+    if (proj->type == 706) /* Projectile.cs 9540-9541. */
+        return npc_add_buff(sim, npc, 323, 480);
+    if (proj->type == 523) /* Projectile.cs 9611-9612. */
+        return npc_add_buff(sim, npc, 20,
+                            60 * tr_rng_next_range(&sim->main_rand, 10, 30, 9612u));
     if (proj->type == 476) /* Projectile.cs 9608-9609. */
         return npc_add_buff(sim, npc, 151, 30);
     if (proj->type == 85) /* Flamethrower. Projectile.cs 9720-9723. */
@@ -7388,7 +7479,10 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
+        || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 710 || proj->type == 631
+        || (proj->type >= 715 && proj->type <= 718) || proj->type == 707
+        || proj->type == 699 || proj->type == 700)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -7476,6 +7570,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     float num3;
     float source_mul = s_damage_num; /* SourceDamage *= num. Projectile.cs 10575. */
     float source_base = 0.0f;
+    int yoyo_cut = 0;
 
     owner = proj->owner;
     if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
@@ -7770,6 +7865,40 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->direction = -1;
         }
 
+        if (proj->ai_style == 99) {
+            /* Yoyo hit. Projectile.cs 10941-10960. */
+            float ncx = npc->position.x + (float)(npc->width / 2);
+            float ncy = npc->position.y + (float)(npc->height / 2);
+
+            rc = combat_counterweight(sim, owner, ncx, ncy, proj->damage, proj->knock_back);
+            if (rc != TR_TICK_OK)
+                return rc;
+            proj->direction = ncx < pl->position.x + (float)(pl->width / 2) ? -1 : 1;
+            if (proj->ai[0] >= 0.0f) {
+                float vx = proj->position.x + (float)(proj->width / 2) - ncx;
+                float vy = proj->position.y + (float)(proj->height / 2) - ncy;
+                float len = (float)sqrt((double)(vx * vx + vy * vy));
+                tr_collision_query_t cq99;
+
+                /* Vector2.Normalize. FNA Vector2.cs 712. */
+                vx *= 1.0f / len;
+                vy *= 1.0f / len;
+                proj->velocity.x *= -0.5f;
+                proj->velocity.y *= -0.5f;
+                proj->velocity.x += vx * 16.0f;
+                proj->velocity.y += vy * 16.0f;
+                proj->net_update = 1;
+                proj->local_ai[0] += 20.0f;
+                combat_init_cq(sim, &cq99);
+                if (!tr_collision_can_hit(&cq99, proj->position.x, proj->position.y,
+                                          proj->width, proj->height, pl->position.x,
+                                          pl->position.y, pl->width, pl->height)) {
+                    proj->local_ai[0] += 40.0f;
+                    yoyo_cut = 1;
+                }
+            }
+        }
+
         banner = npc_to_banner(npc_banner_id(npc));
         if (banner < 0) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -7789,6 +7918,33 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             float num19 = 1000.0f;
             float tmul = flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f;
 
+            if (proj->type == 710) {
+                /* Projectile.cs 10805: no solid tile in Searches.Down(12). */
+                const tr_world_t *w710 = &sim->ck->world;
+                int32_t ox = tr_f32_to_i32(proj->position.x + (float)(proj->width / 2)) >> 4;
+                int32_t oy = tr_f32_to_i32(proj->position.y + (float)(proj->height / 2)) >> 4;
+                int32_t k2, found = 0;
+
+                for (k2 = 0; k2 < 12 && oy + k2 < sim->world.max_tiles_y && !found; k2++) {
+                    int32_t ty = oy + k2;
+                    size_t id;
+                    int32_t tt;
+
+                    /* IsSolid: InWorld(x, y, 10), active(), Main.tileSolid. */
+                    if (ox < 10 || ox >= sim->world.max_tiles_x - 10 || ty < 10
+                        || ty >= sim->world.max_tiles_y - 10)
+                        continue;
+                    id = tr_tile_id(w710, ox, ty);
+                    tt = (int32_t)w710->tile_type[id];
+                    if ((w710->state[id].bits & TR_STATE_ACTIVE) && tt >= 0 && tt < 699
+                        && sim->world.tile_solid[tt])
+                        found = 1;
+                }
+                if (!found)
+                    num19 = (float)(int32_t)(num19 * 1.5f);
+            }
+            if (yoyo_cut)
+                num19 = (float)(int32_t)((double)num19 * 0.75); /* 10958 */
             if (proj->type == 1002)
                 num19 /= 2.0f;
             if (proj->type == 482 && (npc->ai_style == 6 || npc->ai_style == 37))
@@ -7812,6 +7968,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (rc != TR_TICK_OK)
             return rc;
         hit_dir = dir_at_modifiers;
+        if (proj->type == 707 || proj->type == 699) {
+            /* HitDirectionOverride. Projectile.cs 11162-11169, 11187. */
+            float ocx = pl->position.x + (float)(pl->width / 2);
+
+            hit_dir = ocx < npc->position.x + (float)(npc->width / 2) ? 1 : -1;
+        }
     }
 
     /* Whip multihit penalty, run after ToHitInfo (tML moves it into the
@@ -7934,8 +8096,26 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
         if (proj->arrow && proj->type != 631 && pl->phantasm_time > 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented phantasmTime Projectile.cs 11291");
+            /* Projectile.cs 11291-11298. Utils.RandomVector2(rand, 0, 1). */
+            float rx = 1.0f * (float)tr_rng_next_double(&sim->main_rand, 11292u) + 0.0f;
+            float ry = 1.0f * (float)tr_rng_next_double(&sim->main_rand, 11292u) + 0.0f;
+            float sx = pl->position.x + (float)pl->width * rx;
+            float sy = pl->position.y + (float)pl->height * ry;
+            float dx = npc->position.x + (float)(npc->width / 2) - sx;
+            float dy = npc->position.y + (float)(npc->height / 2) - sy;
+            float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+            int32_t num41 = (int32_t)((float)proj->damage * 0.3f), k;
+            size_t pk = (size_t)(proj - sim->projectiles);
+
+            for (k = 0; k < 3; k++) {
+                int32_t ps = 1000;
+
+                rc = tr_projectile_new(sim, sx, sy, dx * inv * 6.0f, dy * inv * 6.0f, 631, num41,
+                                       0.0f, proj->owner, (float)i, 15.0f * (float)k, 0.0f, &ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                combat_stack_parent(sim, ps, pk);
+            }
         }
         if (dealt > 0 && npc->life_max > 5 && proj->friendly
             && !proj->hostile && proj->ai_style != 59) {
@@ -8022,11 +8202,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 614 || proj->type == 632 || proj->type == 514
         || proj->type == 595 || proj->type == 735
         || proj->type == 286 || proj->type == 443
-        || proj->type == 634 || proj->type == 635 || proj->type == 659
+        || proj->type == 659
         || proj->type == 246 || proj->type == 249 || proj->type == 16
         || proj->type == 409 || proj->type == 311 || proj->type == 582
         || proj->type == 902 || proj->type == 451 || proj->type == 864
-        || proj->type == 661 || proj->type == 866) {
+        || proj->type == 866) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented immunity type=%d Projectile.cs 11353",
                                 (int)proj->type);
@@ -8051,7 +8231,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             }
         }
         proj->local_ai[1] = 4.0f;
-    } else if (proj->type == 856) {
+    } else if (proj->type == 634 || proj->type == 635) {
+        /* Projectile.cs 11395-11397. */
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 5;
+    } else if (proj->type == 856 || proj->type == 661) {
         /* Projectile.cs 11443-11446. */
         if (i >= 0 && i < 200)
             proj_npc_immunity_array(sim, proj)[i] = 8;
@@ -8074,6 +8258,33 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     } else if (proj->penetrate != 1 || proj->applies_immunity_time_on_single_hits) {
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 10;
+    }
+
+    if (proj->type == 710 && proj->ai[1] != -1.0f && proj->owner == sim->world.my_player) {
+        /* BetsySharpnel. Projectile.cs 11483, 38188-38202. */
+        float bnum = 3.14159274f / 4.0f;
+        float bnum3 = (0.0f - bnum * 2.0f) / 4.0f;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t k;
+        size_t pk = (size_t)(proj - sim->projectiles);
+
+        for (k = 0; k < 5; k++) {
+            double r = (double)(bnum + bnum3 * (float)k);
+            float c = (float)cos(r), sn = (float)sin(r);
+            int32_t ps = 1000;
+
+            rc = tr_projectile_new(sim, cx, cy, 0.0f + (0.0f * c - 6.0f * sn),
+                                   0.0f + (0.0f * sn + 6.0f * c), 710, proj->damage,
+                                   proj->knock_back, proj->owner, 0.0f, -1.0f, 0.0f, &ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+            combat_stack_parent(sim, ps, pk);
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP)
+                memcpy(sim->projectiles[ps].local_npc_immunity,
+                       sim->projectiles[pk].local_npc_immunity,
+                       sizeof(sim->projectiles[ps].local_npc_immunity));
+        }
     }
 
     if (proj->penetrate > 0 && proj->type != 317 && proj->type != 866) {
@@ -8120,6 +8331,13 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->net_update = 1;
         }
     }
+    if (proj->type == 699) { /* Projectile.cs 11567-11569. */
+        rc = tr_projectile_summon_monk_ghast(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (proj->type == 706) /* Projectile.cs 11570-11572. */
+        proj->damage = (int32_t)((float)proj->damage * 0.95f);
     if (proj->ai_style == 165 && npc->active)
         pl->minion_attack_target_npc = i; /* Projectile.cs 11600-11603. */
     proj->num_hits++;
@@ -8629,6 +8847,87 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
+        } else if (proj->type == 699) {
+            /* Intersects (12415), then the glaive line. Projectile.cs 12442-12449. */
+            int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
+
+            if (!hit) {
+                float sg = proj->velocity.x > 0.0f ? 1.0f : proj->velocity.x < 0.0f ? -1.0f : 0.0f;
+                float f6 = proj->rotation - 3.14159274f / 4.0f * sg
+                    + (proj->sprite_direction == -1 ? 3.14159274f : 0.0f);
+                float ux = (float)cos((double)f6), uy = (float)sin((double)f6);
+                float pcx = proj->position.x + (float)(proj->width / 2);
+                float pcy = proj->position.y + (float)(proj->height / 2);
+
+                hit = aabb_v_line_width((float)nx, (float)ny, (float)npc->width,
+                                        (float)npc->height, pcx, pcy, pcx + ux * -95.0f,
+                                        pcy + uy * -95.0f, 23.0f * proj->scale);
+            }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 707) {
+            /* Intersects (12415), then the staff line. Projectile.cs 12425-12437. */
+            int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
+
+            if (!hit) {
+                float sg = proj->velocity.x > 0.0f ? 1.0f : proj->velocity.x < 0.0f ? -1.0f : 0.0f;
+                float f5 = proj->rotation - 3.14159274f / 4.0f * sg;
+                float ux = (float)cos((double)f5), uy = (float)sin((double)f5);
+                float pcx = proj->position.x + (float)(proj->width / 2);
+                float pcy = proj->position.y + (float)(proj->height / 2);
+
+                hit = aabb_v_line_width((float)nx, (float)ny, (float)npc->width,
+                                        (float)npc->height, pcx + ux * (0.0f - 110.0f),
+                                        pcy + uy * (0.0f - 110.0f), pcx + ux * 110.0f,
+                                        pcy + uy * 110.0f, 23.0f * proj->scale);
+            }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 711) {
+            /* Intersects (12415), then oldPos boxes while penetrate != -1
+             * (12546-12554). */
+            int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
+            int32_t q;
+
+            for (q = 0; !hit && proj->penetrate != -1 && q < 20; q++) {
+                tr_tick_vec2_t op;
+
+                if (tr_projectile_old_pos_at(sim, proj, q, &op) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "711 oldPos[%d] Projectile.cs 12547", (int)q);
+                if (op.x == 0.0f && op.y == 0.0f)
+                    break;
+                hit = rect_intersects(tr_f32_to_i32(op.x), tr_f32_to_i32(op.y), hw, hh, nx, ny,
+                                      npc->width, npc->height);
+            }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 661) {
+            /* Projectile.cs 12372-12375, then myRect.Intersects (12415). */
+            float mcx = (float)(hx + hw / 2), mcy = (float)(hy + hh / 2);
+            float tcx = (float)(nx + npc->width / 2), tcy = (float)(ny + npc->height / 2);
+            float dd = (float)sqrt((double)((mcx - tcx) * (mcx - tcx) + (mcy - tcy) * (mcy - tcy)));
+            tr_collision_query_t cq661;
+            int hit;
+
+            combat_init_cq(sim, &cq661);
+            hit = !(dd > 500.0f)
+                && tr_collision_can_hit_line(&cq661, mcx, mcy, 0, 0, tcx, tcy, 0, 0)
+                && rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
         } else if (!rect_intersects(hx, hy, hw, hh, nx, ny, npc->width,
                                     npc->height)) {
             npc->position.x -= npc->net_offset.x;
@@ -8895,6 +9194,18 @@ int tr_npc_dust_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name,
     if (rc != TR_TICK_OK || !f)
         return rc;
     f->u.i32 = v;
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_set_frame_y(tr_tick_sim_t *sim, int32_t slot, int32_t y)
+{
+    /* Main.dust[slot].frame.Y = y. */
+    tr_ck_value_t *f;
+    int rc = dust_field_w(sim, slot, "frame", TR_CK_KIND_RECT, &f);
+
+    if (rc != TR_TICK_OK || !f)
+        return rc;
+    f->u.rect.y = y;
     return TR_TICK_OK;
 }
 
@@ -10010,4 +10321,10 @@ int tr_npc_poof_of_smoke(tr_tick_sim_t *sim, float px, float py)
             return rc;
     }
     return TR_TICK_OK;
+}
+
+int tr_collision_aabb_v_line_width(float ox, float oy, float ow, float oh, float lsx, float lsy,
+                                   float lex, float ley, float line_width)
+{
+    return aabb_v_line_width(ox, oy, ow, oh, lsx, lsy, lex, ley, line_width);
 }
