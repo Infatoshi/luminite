@@ -13,6 +13,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
@@ -582,18 +583,43 @@ static int find_target_los(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
     /* Projectile.FindTargetWithLineOfSight. Projectile.cs 32574-32593.
      * The loop is always 200. A chaseable NPC needs Collision.CanHit. */
+    float num = 800.0f; /* maxRange default */
+    float pcx = proj->position.x + (float)(proj->width / 2);
+    float pcy = proj->position.y + (float)(proj->height / 2);
+    tr_collision_query_t cq;
+
     *out = -1;
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
     for (i = 0; i < 200; i++) {
+        const tr_tick_npc_t *n;
+        float dx, dy, num2;
         int flag;
+
         if (i >= sim->npc_count || !sim->npcs[i].active)
             continue;
-        flag = npc_can_be_chased(&sim->npcs[i]);
+        n = &sim->npcs[i];
+        flag = npc_can_be_chased(n);
         if (proj->local_npc_immunity[i] != 0)
             flag = 0;
         if (!flag)
             continue;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindTargetWithLineOfSight NPC Projectile.cs 32586");
+        /* Entity.Distance: Vector2.Distance(Center, npc.Center). */
+        dx = pcx - (n->position.x + (float)(n->width / 2));
+        dy = pcy - (n->position.y + (float)(n->height / 2));
+        num2 = (float)sqrt((double)(dx * dx + dy * dy));
+        if (num2 < num
+            && tr_collision_can_hit(&cq, proj->position.x, proj->position.y, proj->width,
+                                    proj->height, n->position.x, n->position.y, n->width,
+                                    n->height)) {
+            num = num2;
+            *out = i;
+        }
     }
     return TR_TICK_OK;
 }
