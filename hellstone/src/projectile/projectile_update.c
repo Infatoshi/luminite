@@ -3784,7 +3784,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 814) {
+    } else if (proj->type == 811 || proj->type == 814) {
         /* Projectile.cs 52410-52417. */
         int32_t k;
 
@@ -5661,7 +5661,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* AI_001 rockets and bolts: no owner-only Kill arm (57066-57370). */
                    && proj->type != 616 && proj->type != 706 && proj->type != 661
                    && proj->type != 634 && proj->type != 710 && proj->type != 711
-                   && proj->type != 814
+                   && proj->type != 814 && proj->type != 811
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
                    && !(proj->type >= 724 && proj->type <= 726)) {

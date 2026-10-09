@@ -226,7 +226,7 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). */
         || type == 699 || type == 700
         /* Dreadnautilus blood shot 814 (AI_001). */
-        || type == 814)
+        || type == 814 || type == 811)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
      * WorldGen.cs 53120. */

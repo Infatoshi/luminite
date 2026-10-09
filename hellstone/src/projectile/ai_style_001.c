@@ -28,7 +28,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1618,9 +1618,10 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
-    if (proj->type == 814) {
-        /* Dreadnautilus blood shot. Projectile.cs 40242-40273. Sound is
-         * presentation. */
+    if (proj->type == 811 || proj->type == 814) {
+        /* Blood Squid spit 811 (Projectile.cs 40186-40209) and Dreadnautilus
+         * blood shot 814 (40242-40273). Sound is presentation. */
+        int is814 = proj->type == 814;
         float cx = proj->position.x + (float)(proj->width / 2);
         float cy = proj->position.y + (float)(proj->height / 2);
         float vx = proj->velocity.x, vy = proj->velocity.y;
@@ -1648,12 +1649,12 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 a = ((float)tr_rng_next_double(&sim->main_rand, 40248u) * 2.0f - 1.0f)
                     * 3.14159274f;
                 rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
-                                          (float)cos((double)a) * 2.0f + nx * 2.0f,
-                                          (float)sin((double)a) * 2.0f + ny * 2.0f);
+                                          (float)cos((double)a) * 2.0f + nx * (is814 ? 2.0f : 3.0f),
+                                          (float)sin((double)a) * 2.0f + ny * (is814 ? 2.0f : 3.0f));
                 if (rc == TR_TICK_OK)
-                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.9f);
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", is814 ? 0.9f : 1.5f);
                 if (rc == TR_TICK_OK)
-                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.1f);
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", is814 ? 1.1f : 1.7f);
                 if (rc == TR_TICK_OK)
                     rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
                 if (rc != TR_TICK_OK)
@@ -1663,7 +1664,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->alpha -= 20;
         if (proj->alpha < 0)
             proj->alpha = 0;
-        for (k = 0; k < 2 + 9; k++) {
+        for (k = 0; k < (is814 ? 2 + 9 : 2); k++) {
             /* Two dusts at Center, then one per live oldPos[1..9] on Next(3)
              * == 0: velocity = velocity / 4 + projectile velocity / 2,
              * scale 1.2, position = base + NextFloat() * velocity * 2. */

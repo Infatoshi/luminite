@@ -311,9 +311,19 @@ static int phase_spawn(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             }
         }
     } else if (proj->type == 813) {
-        if (proj->ai[0] == 90.0f && sim->world.net_mode != 1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 108 NewNPC 619 Projectile.cs 26123");
+        if (proj->ai[0] == 90.0f && sim->world.net_mode != 1) {
+            /* NPC.NewNPC(Center, 619, Start: whoAmI). Projectile.cs 26123-26126. */
+            int32_t slot = -1;
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+            int rcn = tr_npc_new(sim, (int32_t)cx, (int32_t)cy, 619, proj->who_am_i, 0.0f, 0.0f,
+                                0.0f, 0.0f, 255, &slot);
+
+            if (rcn != TR_TICK_OK)
+                return rcn;
+            if (slot >= 0 && slot < 200)
+                sim->npcs[slot].net_update = 1;
+        }
     }
     return TR_TICK_OK;
 }
@@ -424,9 +434,29 @@ int tr_projectile_ai_style_108(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 26241-26246. NextFloat still runs at alpha==255. */
     if (proj->type == 813) {
         float opacity = 1.0f - (float)proj->alpha / 255.0f;
-        if ((float)tr_rng_next_double(&sim->main_rand, 26241u) < opacity)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Dust.NewDustPerfect type 813 Projectile.cs 26242");
+        if ((float)tr_rng_next_double(&sim->main_rand, 26241u) < opacity) {
+            /* NewDustPerfect(Center + NextVector2Circular(3, 20), 90).
+             * Projectile.cs 26242-26245. */
+            float a = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 26242u);
+            float m = (float)tr_rng_next_double(&sim->main_rand, 26242u);
+            float px = proj->position.x + (float)(proj->width / 2)
+                + (float)cos((double)a) * 3.0f * m;
+            float py = proj->position.y + (float)(proj->height / 2)
+                + (float)sin((double)a) * 20.0f * m;
+            int32_t ds = 6000;
+            int rcd = tr_npc_dust_new(sim, px, py, 0, 0, 90, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+            if (rcd == TR_TICK_OK)
+                rcd = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+            if (rcd == TR_TICK_OK)
+                rcd = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 1.0f);
+            if (rcd == TR_TICK_OK)
+                rcd = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rcd == TR_TICK_OK)
+                rcd = tr_npc_dust_set_f32(sim, ds, "scale", proj->scale);
+            if (rcd != TR_TICK_OK)
+                return rcd;
+        }
     }
     return TR_TICK_OK;
 }

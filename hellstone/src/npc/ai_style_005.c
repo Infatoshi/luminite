@@ -171,6 +171,7 @@ static int target_closest_non_bees(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
+    float tgt619_y = 0.0f;
     int32_t type;
     int rc;
     int flag;
@@ -207,8 +208,66 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 619) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 619 NPC.cs 37708");
+        /* Blood Squid. NPC.cs 37709-37742. */
+        int32_t k;
+
+        if (sim->world.day_time) {
+            npc->velocity.y -= 0.3f;
+            tr_npc_encourage_despawn(npc, 60);
+        }
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        if (npc->alpha == 255) {
+            npc->sprite_direction = npc->direction;
+            npc->velocity.y = -6.0f;
+        }
+        for (k = 0; k < (npc->alpha == 255 ? 35 : 0); k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 5, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         1.0f + (float)tr_rng_next_double(&sim->main_rand,
+                                                                          37720u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                         1.5f + (float)tr_rng_next_double(&sim->main_rand,
+                                                                          37721u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.5f,
+                                              npc->velocity.y * 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->alpha -= 15;
+        if (npc->alpha < 0)
+            npc->alpha = 0;
+        for (k = 0; k < (npc->alpha != 0 ? 2 : 0); k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 5, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         1.0f + (float)tr_rng_next_double(&sim->main_rand,
+                                                                          37733u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                         1.5f + (float)tr_rng_next_double(&sim->main_rand,
+                                                                          37734u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.3f,
+                                              npc->velocity.y * 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
     }
 
     /* GetTargetData. NPC.cs 37745-37748 / 983-991. */
@@ -220,6 +279,7 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         ti = 0;
     pl = &sim->players[ti];
     flag = 0;
+    tgt619_y = 0.0f;
     if (!pl->active || pl->dead || pl->ghost) {
         num4 = 0.0f;
         num5 = 0.0f;
@@ -229,6 +289,7 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num4 = pl->position.x + (float)(pl->width / 2);
         num5 = pl->position.y + (float)(pl->height / 2);
     }
+    tgt619_y = num5;
 
     num = 6.0f;
     num2 = 0.05f;
@@ -245,6 +306,10 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* Corruptor. NPC.cs 37763-37766 (critters lane). */
         num = 4.2f;
         num2 = 0.022f;
+    } else if (type == 619) {
+        /* NPC.cs 37767-37770. */
+        num = 6.0f;
+        num2 = 0.1f;
     } else if (type == 252) {
         /* Parrot. NPC.cs 37771-37779: fast only with line of sight. */
         int valid = pl->active && !pl->dead && !pl->ghost;
@@ -377,6 +442,9 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (flag) {
         num4 = (float)npc->direction * num / 2.0f;
         num5 = (0.0f - num) / 2.0f;
+    } else if (type == 619 && npc->position.y + (float)(npc->height / 2) > tgt619_y - 200.0f) {
+        /* NPC.cs 37898-37900. targetData.Center.Y (0 without a target). */
+        npc->velocity.y -= 0.3f;
     }
 
     if (type == 139 && npc->ai[3] != 0.0f) {
@@ -461,10 +529,17 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* Dust.NewDust is presentation. dedServ / off-screen cull returns
          * before RNG (Dust.cs 158-165, GOAL.md D2). Next(20) still runs. */
         if (type == 619) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_005 type 619 dust NPC.cs 38070");
-        }
-        if (type != 42 && type != 139 && type != 176 && type != 205
+            /* NPC.cs 38070-38073. */
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 5, npc->velocity.x * 0.2f, npc->velocity.y * 0.2f, 100, 0, 0, 0,
+                                 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (type != 42 && type != 139 && type != 176 && type != 205
             && type != 210 && type != 211 && type != 252
             && (type < 231 || type > 235)
             && tr_rng_next_max(&sim->main_rand, 20, 38074u) == 0) {
@@ -654,8 +729,71 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
         }
         if (type == 619 && !flag) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_005 type 619 spit NPC.cs 38224");
+            /* Blood Squid spit. NPC.cs 38224-38248. */
+            int32_t vt = npc->target;
+
+            if (npc->just_hit)
+                npc->local_ai[0] += 10.0f;
+            npc->local_ai[0] += 1.0f;
+            if (npc->local_ai[0] >= 120.0f) {
+                const tr_tick_player_t *tp = (vt >= 0 && vt < 255 && vt < TR_TICK_SIM_PLAYER_CAP)
+                    ? &sim->players[vt] : NULL;
+                int hit = 0;
+
+                if (vt >= 300)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented AI_005 Blood Squid NPC target NPC.cs 38229");
+                if (tp && tp->active && !tp->dead && !tp->ghost) {
+                    tr_collision_query_t cq;
+
+                    tr_collision_query_init(&cq, &sim->ck->world);
+                    cq.max_tiles_x = sim->world.max_tiles_x;
+                    cq.max_tiles_y = sim->world.max_tiles_y;
+                    cq.tile_solid = sim->world.tile_solid;
+                    cq.tile_solid_len = 699;
+                    cq.tile_solid_top = sim->world.tile_solid_top;
+                    cq.tile_solid_top_len = 699;
+                    hit = tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                               npc->height, tp->position.x, tp->position.y,
+                                               tp->width, tp->height);
+                }
+                if (hit) {
+                    float ncx = npc->position.x + (float)(npc->width / 2);
+                    float ncy = npc->position.y + (float)(npc->height / 2);
+                    float tcx = tp->position.x + (float)(tp->width / 2);
+                    float tcy = tp->position.y + (float)(tp->height / 2);
+                    float dx = ncx - tcx, dy = ncy - tcy;
+
+                    if ((float)sqrt((double)(dx * dx + dy * dy)) < 400.0f) {
+                        float vx = tcx - ncx, vy = tp->position.y - ncy, inv;
+                        int32_t ps = 1000, rx, ry;
+                        int rc6;
+
+                        /* DirectionTo(target.Center.X, target.Position.Y). */
+                        inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                        npc->velocity.x = -(vx * inv) * 5.0f;
+                        npc->velocity.y = -(vy * inv) * 5.0f;
+                        npc->net_update = 1;
+                        npc->local_ai[0] = 0.0f;
+                        rx = tr_rng_next_range(&sim->main_rand, -100, 101, 38240u);
+                        ry = tr_rng_next_range(&sim->main_rand, -100, 101, 38240u);
+                        vx = tcx + (float)rx - ncx;
+                        vy = tp->position.y + (float)ry - ncy;
+                        inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                        rc6 = tr_projectile_new(sim, ncx, ncy, vx * inv * 15.0f, vy * inv * 15.0f,
+                                                811, 35, 1.0f, sim->world.my_player, 0.0f, 0.0f,
+                                                0.0f, &ps);
+                        if (rc6 == TR_TICK_OK)
+                            rc6 = tr_npc_projectile_from_npc(sim, npc, ps);
+                        if (rc6 != TR_TICK_OK)
+                            return rc6;
+                    } else {
+                        npc->local_ai[0] = 50.0f;
+                    }
+                } else {
+                    npc->local_ai[0] = 50.0f;
+                }
+            }
         }
     }
 
