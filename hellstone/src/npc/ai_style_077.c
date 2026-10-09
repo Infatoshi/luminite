@@ -125,10 +125,9 @@ static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
     return NULL;
 }
 
-/* MoonlordDeathDrama._explosions and _pieces. Only the client's
- * MoonlordDeathDrama.Update (Main.cs 14750) advances or removes them, so on a
- * server they only grow (critters lane). Each entry is a five-field object in
- * the schema layout order. */
+/* MoonlordDeathDrama._explosions and _pieces: five-field objects in the
+ * schema layout order. tr_moonlord_death_drama_update advances and removes
+ * them (critters lane). */
 enum { DRAMA_CAP = 4096, DRAMA_FIELDS = 5 };
 static const char *const k_explosion_names[DRAMA_FIELDS] = { "_frame", "_frameCounter",
                                                              "_frameSpeed", "_origin",
@@ -161,13 +160,20 @@ static int drama_list_append(tr_tick_sim_t *sim, const char *name, tr_ck_value_t
     if (n + 1 > DRAMA_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented %s past %d entries NPC.cs 26846", name, DRAMA_CAP);
-    if (n > 0 && list->u.seq.items != items) {
+    /* Repack every entry into rows 0..n-1: removals in
+     * tr_moonlord_death_drama_update shift items but not their field rows. */
+    {
+        static tr_ck_value_t tmp[DRAMA_CAP][DRAMA_FIELDS];
         for (k = 0; k < n; k++) {
             const tr_ck_value_t *o = &list->u.seq.items[k];
             if (o->kind != TR_CK_KIND_OBJECT || o->n != DRAMA_FIELDS)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "%s entry shape", name);
-            memcpy(fields[k], o->u.object.fields, sizeof(fields[k]));
-            items[k] = *o;
+            memcpy(tmp[k], o->u.object.fields, sizeof(tmp[k]));
+        }
+        for (k = 0; k < n; k++) {
+            if (list->u.seq.items != items)
+                items[k] = list->u.seq.items[k];
+            memcpy(fields[k], tmp[k], sizeof(fields[k]));
             items[k].u.object.fields = fields[k];
         }
     }
@@ -181,6 +187,10 @@ static int drama_list_append(tr_tick_sim_t *sim, const char *name, tr_ck_value_t
     items[n].u.object.fields = fields[n];
     list->n = n + 1;
     list->u.seq.items = items;
+    if (strstr(name, "_explosions"))
+        sim->world.moonlord_death_drama_explosions = n + 1;
+    else
+        sim->world.moonlord_death_drama_pieces = n + 1;
     return TR_TICK_OK;
 }
 
@@ -195,6 +205,151 @@ static void ck_f32(tr_ck_value_t *v, float f)
 {
     v->kind = TR_CK_KIND_F32;
     v->u.f32 = f;
+}
+
+
+static tr_ck_value_t *obj_field(tr_ck_value_t *o, const char *name)
+{
+    int32_t k;
+    for (k = 0; k < o->n; k++)
+        if (o->u.object.names[k] && strcmp(o->u.object.names[k], name) == 0)
+            return &o->u.object.fields[k];
+    return NULL;
+}
+
+static int drama_list(tr_tick_sim_t *sim, const char *name, tr_ck_value_t **out)
+{
+    tr_ck_value_t *list = ck_named(&sim->ck->bin_section[0], name);
+    *out = NULL;
+    if (!list)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing %s Main.cs 14750", name);
+    if (list->kind == TR_CK_KIND_NULL)
+        return TR_TICK_OK;
+    if (list->kind != TR_CK_KIND_LIST)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "%s kind Main.cs 14750", name);
+    *out = list;
+    return TR_TICK_OK;
+}
+
+int tr_moonlord_death_drama_update(tr_tick_sim_t *sim)
+{
+    /* MoonlordDeathDrama.Update. MoonlordDeathDrama.cs 123-162, piece and
+     * explosion Update/Dead 20-44, 84-106 (critters lane, strip 0104). */
+    float max_x = (float)(sim->world.max_tiles_x * 16), max_y = (float)(sim->world.max_tiles_y * 16);
+    tr_ck_value_t *list;
+    int32_t i, n;
+    int rc, flag = 0;
+
+    rc = drama_list(sim, "Terraria.GameContent.Events.MoonlordDeathDrama._pieces", &list);
+    if (rc != TR_TICK_OK)
+        return rc;
+    for (i = 0, n = list ? list->n : 0; i < n; i++) {
+        tr_ck_value_t *o = &list->u.seq.items[i];
+        tr_ck_value_t *pos = o->kind == TR_CK_KIND_OBJECT ? obj_field(o, "_position") : NULL;
+        tr_ck_value_t *vel = o->kind == TR_CK_KIND_OBJECT ? obj_field(o, "_velocity") : NULL;
+        tr_ck_value_t *rot = o->kind == TR_CK_KIND_OBJECT ? obj_field(o, "_rotation") : NULL;
+        tr_ck_value_t *rv = o->kind == TR_CK_KIND_OBJECT ? obj_field(o, "_rotationVelocity") : NULL;
+        int dead;
+        if (!pos || !vel || !rot || !rv || pos->kind != TR_CK_KIND_VEC2
+            || vel->kind != TR_CK_KIND_VEC2 || rot->kind != TR_CK_KIND_F32
+            || rv->kind != TR_CK_KIND_F32)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "MoonlordPiece shape");
+        vel->u.vec2.y += 0.3f;
+        rot->u.f32 += rv->u.f32;
+        rv->u.f32 *= 0.99f;
+        pos->u.vec2.x += vel->u.vec2.x;
+        pos->u.vec2.y += vel->u.vec2.y;
+        if (!(pos->u.vec2.y > max_y - 480.0f) && !(pos->u.vec2.x < 480.0f))
+            dead = pos->u.vec2.x >= max_x - 480.0f;
+        else
+            dead = 1;
+        if (dead) {
+            memmove(&list->u.seq.items[i], &list->u.seq.items[i + 1],
+                    (size_t)(n - i - 1) * sizeof(list->u.seq.items[0]));
+            n--;
+            i--;
+        }
+    }
+    if (list) {
+        list->n = n;
+        sim->world.moonlord_death_drama_pieces = n;
+    }
+
+    rc = drama_list(sim, "Terraria.GameContent.Events.MoonlordDeathDrama._explosions", &list);
+    if (rc != TR_TICK_OK)
+        return rc;
+    for (i = 0, n = list ? list->n : 0; i < n; i++) {
+        tr_ck_value_t *o = &list->u.seq.items[i];
+        tr_ck_value_t *pos = o->kind == TR_CK_KIND_OBJECT ? obj_field(o, "_position") : NULL;
+        tr_ck_value_t *fc = o->kind == TR_CK_KIND_OBJECT ? obj_field(o, "_frameCounter") : NULL;
+        tr_ck_value_t *fs = o->kind == TR_CK_KIND_OBJECT ? obj_field(o, "_frameSpeed") : NULL;
+        tr_ck_value_t *fr = o->kind == TR_CK_KIND_OBJECT ? obj_field(o, "_frame") : NULL;
+        int dead;
+        if (!pos || !fc || !fs || !fr || pos->kind != TR_CK_KIND_VEC2 || fc->kind != TR_CK_KIND_I32
+            || fs->kind != TR_CK_KIND_I32 || fr->kind != TR_CK_KIND_RECT || fs->u.i32 == 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "MoonlordExplosion shape");
+        fc->u.i32++;
+        /* Texture.Frame(1, 7, 0, frameCounter / frameSpeed) on the 98 x 686
+         * Explosion texture: no clamp. */
+        fr->u.rect.x = 0;
+        fr->u.rect.y = 98 * (fc->u.i32 / fs->u.i32);
+        fr->u.rect.w = 98;
+        fr->u.rect.h = 98;
+        if (!(pos->u.vec2.y > max_y - 480.0f) && !(pos->u.vec2.x < 480.0f)
+            && !(pos->u.vec2.x >= max_x - 480.0f))
+            dead = fc->u.i32 >= fs->u.i32 * 7;
+        else
+            dead = 1;
+        if (dead) {
+            memmove(&list->u.seq.items[i], &list->u.seq.items[i + 1],
+                    (size_t)(n - i - 1) * sizeof(list->u.seq.items[0]));
+            n--;
+            i--;
+        }
+    }
+    if (list) {
+        list->n = n;
+        sim->world.moonlord_death_drama_explosions = n;
+    }
+
+    rc = drama_list(sim, "Terraria.GameContent.Events.MoonlordDeathDrama._lightSources", &list);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (list) {
+        int32_t mp = sim->world.my_player;
+        const tr_tick_player_t *pl = player_at(sim, mp);
+        if (!pl)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "MoonlordDeathDrama.Update myPlayer");
+        for (i = 0; i < list->n; i++) {
+            const tr_ck_value_t *v = &list->u.seq.items[i];
+            float dx, dy;
+            if (v->kind != TR_CK_KIND_VEC2)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "_lightSources entry");
+            /* Entity.Distance: Vector2.Distance(Center, spot). */
+            dx = pl->position.x + (float)(pl->width / 2) - v->u.vec2.x;
+            dy = pl->position.y + (float)(pl->height / 2) - v->u.vec2.y;
+            if ((float)sqrt((double)(dx * dx + dy * dy)) < 2000.0f) {
+                flag = 1;
+                break;
+            }
+        }
+        list->n = 0;
+    }
+    sim->world.moonlord_death_drama_light_sources = 0;
+    if (!flag)
+        sim->world.moonlord_death_drama_requested_light = 0.0f;
+    {
+        float req = sim->world.moonlord_death_drama_requested_light;
+        float *wh = &sim->world.moonlord_death_drama_whitening;
+        if (req != *wh) {
+            if (fabsf(req - *wh) < 0.02f)
+                *wh = req;
+            else
+                *wh += (float)(req - *wh > 0.0f ? 1 : -1) * 0.02f;
+        }
+    }
+    sim->world.moonlord_death_drama_requested_light = 0.0f;
+    return TR_TICK_OK;
 }
 
 static int add_explosion(tr_tick_sim_t *sim, float x, float y)
@@ -263,8 +418,7 @@ int tr_npc_moonlord_throw_pieces(tr_tick_sim_t *sim, float cx, float cy, int32_t
 static int request_light(tr_tick_sim_t *sim, float light, float spot_x, float spot_y)
 {
     /* MoonlordDeathDrama.RequestLight. MoonlordDeathDrama.cs 211-218. */
-    /* _lightSources is only cleared by the client's MoonlordDeathDrama.Update
-     * (Main.cs 14750), so on a server it grows by one per call (critters lane). */
+    /* tr_moonlord_death_drama_update clears _lightSources each frame. */
     enum { CAP = 8192 };
     static tr_ck_value_t extra[CAP];
     tr_ck_value_t *list;
