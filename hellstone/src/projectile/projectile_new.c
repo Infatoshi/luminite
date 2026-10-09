@@ -187,7 +187,7 @@ int tr_projectile_new_supported_type(int32_t type)
          * (AI_095), Kraken 534 (AI_099). */
         || type == 410 || type == 523 || type == 534
         /* Vortex Beater rocket 616 (AI_001). */
-        || type == 616 || type == 706 || type == 661)
+        || type == 616 || type == 706 || type == 661 || type == 634)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
      * WorldGen.cs 53120. */
