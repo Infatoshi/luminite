@@ -506,7 +506,9 @@ static int combat_supported_proj(int32_t type)
         /* Paintball 587: no Damage arm. */
         || type == 587
         /* 968: Damage num by ai[1] (Projectile.cs 10229). */
-        || type == 968)
+        || type == 968
+        /* 169 (AI_034): no Damage arm. */
+        || type == 169)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6383,7 +6385,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
