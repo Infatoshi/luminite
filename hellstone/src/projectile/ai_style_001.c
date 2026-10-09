@@ -18,6 +18,7 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/world.h"
 #include "terraria/tile_query.h"
 #include "terraria/collision_query.h"
@@ -25,7 +26,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
 
 static int32_t p587_round_even(double x)
 {
@@ -459,6 +460,75 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
 
+    if (proj->type == 601) {
+        /* Portal gun bolt. Projectile.cs 38216-38261. Lighting and sound are
+         * presentation. PortalHelper.GetPortalColor at netMode 0. */
+        uint8_t cr, cg, cb;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t k;
+        int rc;
+
+        if ((int32_t)proj->ai[0] != 0)
+            tr_projectile_hsl_to_rgb(0.52f, 1.0f, 0.6f, &cr, &cg, &cb);
+        else
+            tr_projectile_hsl_to_rgb(0.12f, 1.0f, 0.5f, &cr, &cg, &cb);
+        if (proj->alpha > 0 && proj->alpha <= 15) {
+            for (k = 0; k < 4; k++) {
+                int32_t ds = 6000;
+                float rx, ry;
+
+                rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 264, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                /* Utils.RandomVector2(rand, -1, 1). */
+                rx = 2.0f * (float)tr_rng_next_double(&sim->main_rand, 38227u) + -1.0f;
+                ry = 2.0f * (float)tr_rng_next_double(&sim->main_rand, 38227u) + -1.0f;
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", proj->velocity.x * 2.0f + rx,
+                                          proj->velocity.y * 2.0f + ry);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_color(sim, ds, "color", cr, cg, cb, 255);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (ds >= 0 && ds < 6000)
+                    tr_world_dust_custom_set_player(ds, proj->owner);
+            }
+        }
+        proj->alpha -= 15;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        if (++proj->frame_counter >= 4) {
+            proj->frame_counter = 0;
+            if (++proj->frame >= sim->world.proj_frames[proj->type])
+                proj->frame = 0;
+        }
+        if (proj->alpha == 0) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 263, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
+            if (rc == TR_TICK_OK) /* velocity / 4f is a 0.25 multiply. */
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", proj->velocity.x * 0.25f,
+                                          proj->velocity.y * 0.25f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_color(sim, ds, "color", cr, cg, cb, 255);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.6f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (proj->type == 634 || proj->type == 635) {
         int killed = 0;
         int rc = p634_ai(sim, proj, &killed);

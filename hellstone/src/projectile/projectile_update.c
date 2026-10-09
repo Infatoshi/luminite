@@ -6794,6 +6794,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->velocity.y = last_velocity.y * 0.95f;
                 proj->position.x -= proj->velocity.x;
                 proj->position.y -= proj->velocity.y;
+            } else if (proj->type == 601) {
+                /* Projectile.cs 14205-14217: PortalHelper.TryPlacingPortal
+                 * spawns the 602 portal; portals then move every entity
+                 * (PortalHelper.TryGoingThroughPortals). */
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented PortalHelper.TryPlacingPortal Projectile.cs 14214");
             } else if (proj->type == 1020) {
                 /* Projectile.cs 14198-14203. Bounce 0.25 on the hit axis. */
                 if (proj->velocity.x != last_velocity.x
