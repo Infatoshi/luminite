@@ -2063,6 +2063,7 @@ int tr_worldgen_smooth_slope(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_OK;
 }
 
+/* WorldGen.GetStalagtiteStyle WorldGen.cs 28308. */
 static int get_stalagtite_style(const tr_world_t *w, int32_t x, int32_t y,
                                 int32_t *style)
 {
@@ -2110,6 +2111,7 @@ static int get_stalagtite_style(const tr_world_t *w, int32_t x, int32_t y,
     }
 }
 
+/* WorldGen.GetDesiredStalagtiteStyle WorldGen.cs 28255. */
 static int get_desired_stalagtite_style(const tr_worldgen_sim_t *sim, int32_t x,
                                         int32_t j, int32_t *desired,
                                         int32_t *height, int32_t *y_out)
@@ -2968,6 +2970,7 @@ static void write_tile_frame(tr_world_t *w, int32_t x, int32_t y, uint16_t type,
     w->state[id].frame_y = fy;
 }
 
+/* WorldGen.PlaceUncheckedStalactite WorldGen.cs 27961-28188. */
 static int place_unchecked_stalactite(tr_worldgen_sim_t *sim, int32_t x,
                                       int32_t y, int prefer_small,
                                       int32_t variation)
@@ -5959,7 +5962,7 @@ int32_t tr_clock_item(int32_t num7)
     return 359;
 }
 
-/* Check2xX drops. WorldGen.cs 27631-27760. 378 (training dummy) also
+/* Check2xX drops. WorldGen.cs 27519-27929. 378 (training dummy) also
  * kills its tile entity and stays fail-closed. */
 static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j,
                           int32_t type, int32_t frame_x, int32_t frame_y)
@@ -9772,6 +9775,35 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         if (is_platform(num))
             return frame_platform(sim, i, j);
         switch (num) {
+        case 380: {
+            /* Planter box. WorldGen.cs 60573-60622: left/right neighbours,
+             * stone reads as 1, non-solid as none. */
+            int32_t n2 = -1, n3 = -1, fx;
+            if (!in_array(w, i - 1, j - 1) || !in_array(w, i + 1, j + 1))
+                return TR_WG_OK;
+            if (active_at(w, tr_tile_id(w, i - 1, j))) {
+                int32_t t = (int32_t)w->tile_type[tr_tile_id(w, i - 1, j)];
+                n3 = tr_tile_is_stone(t) ? 1 : t;
+            }
+            if (active_at(w, tr_tile_id(w, i + 1, j))) {
+                int32_t t = (int32_t)w->tile_type[tr_tile_id(w, i + 1, j)];
+                n2 = tr_tile_is_stone(t) ? 1 : t;
+            }
+            if (n2 >= 0 && !tr_worldgen_tbl_solid(n2))
+                n2 = -1;
+            if (n3 >= 0 && !tr_worldgen_tbl_solid(n3))
+                n3 = -1;
+            if (n3 == num && n2 == num)
+                fx = 18;
+            else if (n3 == num && n2 != num)
+                fx = 36;
+            else if (n3 != num && n2 == num)
+                fx = 0;
+            else
+                fx = 54;
+            w->state[id].frame_x = (int16_t)fx;
+            return TR_WG_OK;
+        }
         case 5:
             return check_tree(sim, ctx, i, j, 0);
         case 72: {
