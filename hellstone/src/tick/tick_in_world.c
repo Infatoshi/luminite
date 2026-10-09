@@ -415,6 +415,12 @@ static int run_in_world(tr_tick_sim_t *sim)
     sim->world.npc_tax_collector = 0;
     update_found_active_npcs(sim);
     /* FixExploitManEaters.Update clears an unbound list. */
+    /* BestiaryTracker.Sights.ScanWorldForFinds Main.cs 15303 (netMode != 1). */
+    if (sim->world.net_mode != 1) {
+        rc = tr_bestiary_scan_world_for_finds(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     if (sim->world.npc_off_set_delay_time > 0)
         sim->world.npc_off_set_delay_time--;
