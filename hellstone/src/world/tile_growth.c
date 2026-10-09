@@ -180,6 +180,46 @@ static int place_pumpkin(tr_tick_sim_t *sim, int32_t x, int32_t super_y)
     return TR_TICK_OK;
 }
 
+/* WorldGen.GrowPumpkin WorldGen.cs 37558-37603 (type 254): a whole 2x2 on
+ * grass ages one stage (frameX += 36) up to stage 4. */
+static int grow_pumpkin(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t num = j, num2, num3, num4 = 0, k, l;
+    int flag = 0;
+
+    if (sim->world.world_gen_destroy_object)
+        return TR_TICK_OK;
+    for (num2 = wu_frame_y(w, i, j) / 18; num2 > 1; num2 -= 2)
+        ;
+    num -= num2;
+    num3 = wu_frame_x(w, i, j) / 18;
+    while (num3 > 1) {
+        num3 -= 2;
+        num4++;
+    }
+    num3 = i - num3;
+    if (num4 >= 4)
+        return TR_TICK_OK;
+    for (k = num3; k < num3 + 2; k++) {
+        uint16_t bt;
+        for (l = num; l < num + 2; l++)
+            if (!wu_active(w, k, l) || wu_type(w, k, l) != 254
+                || wu_frame_x(w, k, l) != (k - num3) * 18 + num4 * 36)
+                flag = 1;
+        bt = wu_type(w, k, num + 2);
+        if (!wu_solid_tile(sim, k, num + 2) || !(bt == 2 || bt == 477 || bt == 109 || bt == 492))
+            flag = 1;
+    }
+    if (flag)
+        return TR_TICK_OK;
+    for (k = num3; k < num3 + 2; k++)
+        for (l = num; l < num + 2; l++)
+            if (wu_type(w, k, l) == 254 && wu_active(w, k, l))
+                wu_set_frame_x(w, k, l, (int16_t)(wu_frame_x(w, k, l) + 36));
+    return TR_TICK_OK;
+}
+
 /* WorldGen.CountNearBlocksTypes WorldGen.cs:51405, one type, cap. */
 static int count_near_type(const tr_tick_sim_t *sim, int32_t i, int32_t j,
                            int32_t radius, int cap, uint16_t tile_type)
@@ -1641,11 +1681,16 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 }
             }
         } else if (type == 254) {
-            if (wu_main(sim, (wu_frame_x(w, i, j) + 10) / 10, 53349u) == 0)
-                return WU_UNIMP(sim, 53350, "GrowPumpkin");
+            if (wu_main(sim, (wu_frame_x(w, i, j) + 10) / 10, 53349u) == 0) {
+                rc = grow_pumpkin(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            }
         } else if (type == 78 || type == 380 || type == 579) {
-            if (!wu_active(w, i, num3) && wu_gen(sim, 2, 53353u) == 0)
-                return WU_UNIMP(sim, 53354, "planter PlaceTile 3");
+            /* Planters grow grass plants. WorldGen.cs 53353-53357. */
+            if (!wu_active(w, i, num3) && wu_gen(sim, 2, 53353u) == 0) {
+                rc = tr_tick_place_tile(sim, i, num3, 3, 1, 0, -1, 0);
+                if (rc != TR_TICK_OK) return rc;
+            }
         } else if (tr_tile_sets_spread_overground((int32_t)type)) {
             tprof_begin(TPROF_GRASS_GROWTH);
             rc = tr_world_update_grass_growth(sim, i, j, num, num2, num3, num4, 0);

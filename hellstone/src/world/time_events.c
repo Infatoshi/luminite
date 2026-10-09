@@ -599,10 +599,9 @@ int tr_tick_time_start_day(tr_tick_sim_t *sim, int *stop_events)
     sim->world.moon_phase++;
     if (sim->world.moon_phase >= 8)
         sim->world.moon_phase = 0;
-    if (sim->world.drunk_world && sim->world.net_mode != 1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented drunkWorld crimson flip Main.cs:56735");
-    }
+    if (sim->world.drunk_world && sim->world.net_mode != 1)
+        /* Main.cs 56735: a drunk world alternates its evil each day. */
+        sim->world.world_gen_crimson = sim->world.world_gen_crimson ? 0 : 1;
     if (sim->world.net_mode == 1)
         return TR_TICK_OK;
     if (*stop_events)

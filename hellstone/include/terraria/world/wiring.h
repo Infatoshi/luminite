@@ -17,6 +17,8 @@ int tr_world_bunny_cannon_can_fire(const tr_tick_sim_t *sim);
 int tr_world_shoot_from_cannon(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t angle,
                                int32_t ammo, int32_t damage, float knock, int32_t owner);
 int tr_wiring_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j);
+/* WorldGen.ToggleGemLock (WorldGen.cs 31576). */
+int tr_world_toggle_gem_lock(tr_tick_sim_t *sim, int32_t i, int32_t j, int on);
 
 /* Wiring.SkipWire Wiring.cs:89, for WorldGen.OpenDoor/CloseDoor while
  * Wiring.running. */

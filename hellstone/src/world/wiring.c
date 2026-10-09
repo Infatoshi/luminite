@@ -245,7 +245,8 @@ static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return wr_trip_wire(sim, i, j, 1, 1);
     }
     if (type == 440)
-        return WR_UNIMP(sim, 232, "HitSwitch gem lock 440");
+        /* Gem lock. Wiring.cs 232-235 (PlaySound is presentation). */
+        return wr_trip_wire(sim, i, j, 3, 3);
     if (type == 136) {
         if (wu_frame_y(w, i, j) == 0)
             wu_set_frame_y(w, i, j, 18);
@@ -1625,7 +1626,7 @@ static int wr_misc(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
 }
 
 /* WorldGen.SwitchMB / SwitchFountain / SwitchMonolith WorldGen.cs
- * 36380-36530: frame toggles over the block, then SkipWire while
+ * 36042-36188 (SwitchMB 36042, SwitchMonolith 36080, SwitchFountain 36150): frame toggles over the block, then SkipWire while
  * Wiring.running (SendTileSquare is netMode 0 no-op). */
 static int wr_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
 {
@@ -2511,4 +2512,39 @@ int tr_world_shoot_from_cannon(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t
     /* WorldGen.ShootFromCannon, fromWire false (Player.ShootFromCannon);
      * only the entity source differs. */
     return wr_shoot_from_cannon(sim, x, y, angle, ammo, damage, knock, owner);
+}
+
+/* WorldGen.ToggleGemLock WorldGen.cs 31576-31628. */
+int tr_world_toggle_gem_lock(tr_tick_sim_t *sim, int32_t i, int32_t j, int on)
+{
+    static const int16_t k_gem[7] = { 1526, 1524, 1525, 1523, 1522, 1527, 3643 };
+    tr_world_t *w = wu_w(sim);
+    int32_t num, num2, num3, num4, k, l;
+    int flag;
+    int rc;
+
+    if (!wu_in_array(w, i, j) || !wu_active(w, i, j) || wu_type(w, i, j) != 440
+        || (wu_frame_y(w, i, j) < 54 && !on))
+        return TR_TICK_OK;
+    flag = wu_frame_y(w, i, j) >= 54;
+    num2 = wu_frame_x(w, i, j) / 54;
+    num3 = wu_frame_x(w, i, j) % 54 / 18;
+    num4 = wu_frame_y(w, i, j) % 54 / 18;
+    num = num2 >= 0 && num2 < 7 ? k_gem[num2] : -1;
+    for (k = i - num3; k < i - num3 + 3; k++)
+        for (l = j - num4; l < j - num4 + 3; l++) {
+            if (!wu_in_array(w, k, l))
+                return WR_UNIMP(sim, 31615, "ToggleGemLock off the map");
+            wu_set_frame_y(w, k, l, (int16_t)((on ? 54 : 0) + (l - j + num4) * 18));
+        }
+    if (num != -1 && flag) {
+        int32_t slot = -1;
+        rc = tr_item_new_item(sim, i * 16, j * 16, 32, 32, num, 1, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    rc = tr_tick_square_tile_frame(sim, i, j);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_wiring_hit_switch(sim, i - num3, j - num4);
 }
