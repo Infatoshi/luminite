@@ -841,6 +841,88 @@ static int visual_scan(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t x1,
     return TR_TICK_OK;
 }
 
+/* SceneMetrics ore finder (ScanOreFinderData, SceneMetrics.cs:138-139, 205-206,
+ * 309-310, 427-450): over the biome scan rectangle, in scan order, every
+ * active tile whose Main.tileOreFinderPriority is nonzero goes into
+ * _oreFinderTileLocations; bestOre is the type with the highest priority
+ * among the valid ones (first wins ties), -1 for none. The list lives in the
+ * checkpoint tree (Main.SceneMetrics._oreFinderTileLocations); its points
+ * are kept here. ClosestOrePosition is a skipped auto-property. */
+enum { ORE_LIST_CAP = 1 << 16 };
+static tr_ck_value_t s_ore_points[ORE_LIST_CAP];
+
+static int ore_valid(const tr_tick_sim_t *sim, uint16_t type, int16_t frame_x)
+{
+    /* SceneMetrics.IsValidForOreFinder SceneMetrics.cs:441-450. */
+    if (type == 227 && (frame_x < 272 || frame_x > 374))
+        return 0;
+    if (type == 129 && frame_x < 324)
+        return 0;
+    return sim->world.tile_ore_finder_priority[type] > 0;
+}
+
+static int ore_finder_scan(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    const tr_world_t *w;
+    tr_tick_scene_metrics_t *sm = &sim->world.scene_metrics;
+    tr_ck_field_t *f;
+    tr_ck_value_t *lst;
+    int32_t px, py, left, top, right, bottom, i, j, n = 0, best = -1;
+    const int32_t prio_cap = (int32_t)(sizeof(sim->world.tile_ore_finder_priority)
+                                       / sizeof(sim->world.tile_ore_finder_priority[0]));
+
+    if (!sim->ck || !sim->ck->world_owned)
+        return TR_TICK_OK;
+    w = &sim->ck->world;
+    px = tr_f32_to_i32((p->position.x + (float)(p->width / 2)) / 16.0f);
+    py = tr_f32_to_i32((p->position.y + (float)(p->height / 2)) / 16.0f);
+    left = clamp_i32(px - sim->world.buff_scan_area_width / 2, 0, sim->world.max_tiles_x);
+    top = clamp_i32(py - sim->world.buff_scan_area_height / 2, 0, sim->world.max_tiles_y);
+    right = clamp_i32(px - sim->world.buff_scan_area_width / 2 + sim->world.buff_scan_area_width,
+                      0, sim->world.max_tiles_x);
+    bottom = clamp_i32(py - sim->world.buff_scan_area_height / 2 + sim->world.buff_scan_area_height,
+                       0, sim->world.max_tiles_y);
+    if (right > w->width)
+        right = w->width;
+    if (bottom > w->height)
+        bottom = w->height;
+    for (i = left; i < right; i++) {
+        for (j = top; j < bottom; j++) {
+            size_t id = (size_t)i * (size_t)w->height + (size_t)j;
+            uint16_t type;
+            if (!(w->state[id].bits & TR_STATE_ACTIVE))
+                continue;
+            type = w->tile_type[id];
+            if ((int32_t)type >= prio_cap || sim->world.tile_ore_finder_priority[type] == 0)
+                continue;
+            if (n >= ORE_LIST_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED more than %d ore finder tiles", ORE_LIST_CAP);
+            memset(&s_ore_points[n], 0, sizeof(s_ore_points[n]));
+            s_ore_points[n].kind = TR_CK_KIND_POINT;
+            s_ore_points[n].u.point.x = i;
+            s_ore_points[n].u.point.y = j;
+            n++;
+            if (ore_valid(sim, type, w->state[id].frame_x)
+                && (best < 0 || sim->world.tile_ore_finder_priority[type]
+                                    > sim->world.tile_ore_finder_priority[best]))
+                best = (int32_t)type;
+        }
+    }
+    sm->best_ore = best;
+    sm->ore_finder_tile_locations = n;
+    f = tr_ck_section_field_fast(&sim->ck->bin_section[0], "Main.SceneMetrics");
+    lst = f ? tr_ck_obj_field_fast(&f->value, "_oreFinderTileLocations") : NULL;
+    if (!lst || (lst->kind != TR_CK_KIND_LIST && lst->kind != TR_CK_KIND_ARRAY))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.SceneMetrics._oreFinderTileLocations missing");
+    lst->n = n;
+    lst->u.seq.items = n ? s_ore_points : NULL;
+    if (lst->u.seq.lengths)
+        lst->u.seq.lengths[0] = n;
+    return TR_TICK_OK;
+}
+
 /* Main.GetAreaToLight Main.cs:55534-55547 at zoom 1. */
 static void area_to_light(const tr_tick_sim_t *sim, int32_t *x0, int32_t *x1,
                           int32_t *y0, int32_t *y1)
@@ -869,12 +951,14 @@ int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SceneMetrics myPlayer");
     /* ScanOreFinderData = LocalPlayer.accOreFinder; VisualScanArea is the
      * lighting area inflated by 28 (screen-dependent). */
-    if (sim->players[me].acc_ore_finder)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ScanOreFinderData LightingEngine.cs:84");
     rc = scan_and_export(sim, &sim->players[me], &sc);
     if (rc != TR_TICK_OK)
         return rc;
+    if (sim->players[me].acc_ore_finder) {
+        rc = ore_finder_scan(sim, &sim->players[me]);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* VisualScanArea = the LightTiles area inflated by 28. */
     rc = visual_scan(sim, sim->client.first_tile_x, sim->client.first_tile_y,
                      sim->client.last_tile_x, sim->client.last_tile_y, &sc);
