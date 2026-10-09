@@ -188,7 +188,8 @@ static int sandstorm_dust_persist(const tr_tick_sim_t *sim)
 #define CUSTOM(line)                                                             \
     do {                                                                         \
         if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER                             \
-            || s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER)                        \
+            || s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER                         \
+            || s_dust_custom[i] == TR_DUST_CUSTOM_PROJ)                          \
             DFAIL(line, "customData");                                           \
     } while (0)
 
@@ -1080,7 +1081,9 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             }
             *VX *= 0.97f;
             *VY *= 0.99f;
-            CUSTOM(1918);
+            /* Dust.cs 1918: only a Player customData moves the dust. */
+            if (s_dust_custom[i] != TR_DUST_CUSTOM_PROJ)
+                CUSTOM(1918);
             *SC -= 0.01f;
         } else if (type != 304 && NG) {
             VMUL(0.92f);
