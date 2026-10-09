@@ -86,6 +86,23 @@ typedef struct tr_tick_sim {
     char str_buf[TR_TICK_SIM_STR_BYTES];
     int32_t gen_rand_seed;
     int32_t last_seed;
+    /* Main.BestiaryTracker (schema-skipped as presentation; checked through
+     * the oracle's aux.jsonl hash, src/npc/bestiary.c). Credit ids are
+     * pointers into k_npc_credit_id; the sets keep insertion order (C#
+     * HashSet enumeration order without removals). */
+    struct {
+        int32_t kill_n;
+        const char *kill_id[768];
+        int32_t kill_count[768];
+        int32_t sight_n;
+        const char *sight_id[768];
+        int32_t chat_n;
+        const char *chat_id[768];
+        int32_t seen_net_n;
+        int32_t seen_net_id[768];
+        int32_t hitbox_n;
+        int32_t hitbox[TR_TICK_SIM_PLAYER_CAP][4];
+    } bestiary;
     /* Player.talkNPC is schema-skipped (compiler-generated backing field).
      * GetUninitializedObject restore leaves the int at 0. tick_accept may
      * override via talk_npc. */
