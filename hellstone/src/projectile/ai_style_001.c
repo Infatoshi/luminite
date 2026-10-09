@@ -18,6 +18,7 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
+#include "terraria/tables/proj_sets.h"
 #include "terraria/world/dust_update.h"
 #include "terraria/world.h"
 #include "terraria/tile_query.h"
@@ -1664,7 +1665,10 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->alpha -= 20;
         if (proj->alpha < 0)
             proj->alpha = 0;
-        for (k = 0; k < (is814 ? 2 + 9 : 2); k++) {
+        /* oldPos.Length is TrailCacheLength[814] = 40. ProjectileID.cs 369. */
+        int32_t trail = is814 ? tr_proj_sets_trail_cache_length(proj->type) : 1;
+
+        for (k = 0; k < 2 + trail - 1; k++) {
             /* Two dusts at Center, then one per live oldPos[1..9] on Next(3)
              * == 0: velocity = velocity / 4 + projectile velocity / 2,
              * scale 1.2, position = base + NextFloat() * velocity * 2. */
