@@ -258,6 +258,25 @@ static int swing_particles(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
     int rc;
 
     switch (proj->type) {
+    case 973: {
+        /* Spawn_TrueNightsEdge. ParticleOrchestrator.cs Spawn_TrueNightsEdge:
+         * num4 = 0, 2; two dust pairs (type 75) each. */
+        float q = (float)3.14159265358979323846 / 4.0f;
+        int ii;
+
+        for (n = 0.0f; n < 3.0f; n += 2.0f) {
+            float a = q + q * n + 0.0f;
+
+            for (ii = 0; ii < 2; ii++) {
+                rc = particle_dust_pair(sim, px, py, 75, (float)cos((double)a) * 4.0f,
+                                        (float)sin((double)a) * 4.0f, 1.4f, 1.4f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    case 985:
     case 984: {
         /* Spawn_TerraBlade 490-569. */
         float num2 = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x) + hp;
@@ -508,7 +527,9 @@ static int combat_supported_proj(int32_t type)
         /* 968: Damage num by ai[1] (Projectile.cs 10229). */
         || type == 968
         /* 169 (AI_034): no Damage arm. */
-        || type == 169)
+        || type == 169
+        /* 973 / 985: particle spawners (Projectile.cs 10777-10783). */
+        || type == 973 || type == 985)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6385,7 +6406,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -7249,6 +7270,55 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                                           npc->width, npc->height);
                 }
             }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 973 || proj->type == 985) {
+            /* Projectile.Colliding 973 radius / 985 fast cone, each with
+             * CanHit(Center, 0, 0, targetRect.Center, 0, 0); then
+             * myRect.Intersects. Projectile.cs 12166-12186, 12415. */
+            float pcx = proj->position.x + (float)(proj->width / 2);
+            float pcy = proj->position.y + (float)(proj->height / 2);
+            float tcx = (float)(nx + npc->width / 2), tcy = (float)(ny + npc->height / 2);
+            float l = (float)nx, t = (float)ny;
+            float r = (float)(nx + npc->width), b = (float)(ny + npc->height);
+            float qx, qy;
+            int hit = 0;
+            tr_collision_query_t cq2;
+
+            if (proj->type == 973) {
+                qx = pcx < l ? l : pcx > r ? r : pcx;
+                qy = pcy < t ? t : pcy > b ? b : pcy;
+                qx -= pcx;
+                qy -= pcy;
+                hit = (float)sqrt((double)(qx * qx + qy * qy)) < 100.0f * proj->scale;
+            } else {
+                float cl = 90.0f * proj->scale, rot = proj->rotation;
+                float max_a = (float)3.14159265358979323846 / 4.0f;
+                float c, sn, rx2, ry2, ang;
+
+                qx = pcx + (float)cos((double)rot) * cl;
+                qy = pcy + (float)sin((double)rot) * cl;
+                qx = qx < l ? l : qx > r ? r : qx;
+                qy = qy < t ? t : qy > b ? b : qy;
+                qx -= pcx;
+                qy -= pcy;
+                c = (float)cos((double)(0.0f - rot));
+                sn = (float)sin((double)(0.0f - rot));
+                rx2 = 0.0f + (qx * c - qy * sn);
+                ry2 = 0.0f + (qx * sn + qy * c);
+                ang = (float)atan2((double)ry2, (double)rx2);
+                hit = !(ang < 0.0f - max_a || ang > max_a)
+                    && (float)sqrt((double)(qx * qx + qy * qy)) < cl;
+            }
+            if (hit) {
+                combat_init_cq(sim, &cq2);
+                hit = tr_collision_can_hit(&cq2, pcx, pcy, 0, 0, tcx, tcy, 0, 0);
+            }
+            if (!hit)
+                hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
