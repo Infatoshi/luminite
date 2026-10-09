@@ -708,7 +708,7 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     const float vec5_x = -80.0f, vec5_y = -500.0f;
     float num = 0.5f, num2 = 12.0f, num3 = 40.0f, num4 = 6400.0f;
     int32_t num6 = 50, num7 = 70, num8 = 45, num9 = 45, num10 = 50;
-    int flag, flag2, flag4, flag5 = 1, flag6 = 1, enrage, rc;
+    int flag, flag2, flag3, flag4, flag5 = 1, flag6 = 1, enrage, rc;
     int32_t num17 = 0, ai0;
     float num16;
     aim_t td;
@@ -732,17 +732,24 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (enrage < 0)
         return fail120(sim, 34042, "remix ShouldEmpressBeEnraged");
     flag4 = enrage;
-    if (flag4)
-        return fail120(sim, 34086, "enrage (day)");
-    if (is_genuinely_enraged(npc))
-        return fail120(sim, 34307, "genuinely enraged");
+    /* NPC.cs 34087-34088. */
+    if (npc->life == npc->life_max && flag4 && !is_genuinely_enraged(npc))
+        npc->ai[3] += 2.0f;
     if (flag) {
         num6 = 60; num8 = 50; num9 = 50; num10 = 60; num7 = 65;
     }
     /* GetAttackDamage_ForProjectiles classic = normal. NPC.cs 34109-34113. */
-    num16 = 1.0f;
+    if (flag4) {
+        /* Day enrage. NPC.cs 34114-34121. */
+        num6 = 9999; num8 = 9999; num9 = 9999; num10 = 9999; num7 = 9999;
+        flag2 = 1;
+    }
+    flag3 = flag && flag2;
+    num16 = flag2 ? 0.3f : 1.0f;
     if (flag)
         num17 += 15;
+    if (flag2)
+        num17 += 5;
 
     ai0 = tr_f32_to_i32(npc->ai[0]);
     switch (ai0) {
@@ -772,6 +779,8 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         flag6 = 0;
         set_opacity(npc, math_clamp(npc->ai[1] / 180.0f, 0.0f, 1.0f));
         if (npc->ai[1] >= 180.0f) {
+            if (flag4 && !is_genuinely_enraged(npc))
+                npc->ai[3] += 2.0f; /* NPC.cs 34167-34168. */
             npc->ai[0] = 1.0f;
             npc->ai[1] = 0.0f;
             npc->net_update = 1;
@@ -821,8 +830,8 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if ((float)npc->life / (float)npc->life_max <= 0.5f)
                 num36 = 10;
         } else {
-            /* NPC.cs 34256-34303; num51 (case 11) needs expertMode. */
-            int32_t n48 = num37++, n49 = num37++, n50 = num37++, n51 = -1;
+            /* NPC.cs 34256-34303; num51 (case 11) only with flag2. */
+            int32_t n48 = num37++, n49 = num37++, n50 = num37++, n51 = flag2 ? num37++ : -1;
             int32_t n52 = num37++, n53 = num37++, n54 = num37++, n55 = num37++;
             int32_t n56 = num37++, n57 = num37++;
             int32_t r = num35 % num37;
@@ -843,10 +852,28 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         rc = target_data(sim, npc, &td);
         if (rc != TR_TICK_OK)
             return rc;
-        if (!td.valid || vec2_dist(npc_center_x(npc), npc_center_y(npc), td.cx, td.cy) > num4)
-            num36 = 13;
+        {
+            /* NPC.cs 34305-34322. */
+            int flag12 = is_genuinely_enraged(npc)
+                && (!sim->world.day_time || sim->world.time >= 53400.0);
+
+            if (!td.valid || vec2_dist(npc_center_x(npc), npc_center_y(npc), td.cx, td.cy) > num4
+                || flag12)
+                num36 = 13;
+        }
         if (num36 == 8 && td.cx > npc_center_x(npc))
             num36 = 9;
+        if (flag2 && num36 != 5 && num36 != 12) {
+            /* DirectionFrom(target).SafeNormalize.RotatedBy(pi/2 * dir) * 20. */
+            float fx, fy, sx, sy, rx, ry;
+            int dir = td.cx > npc_center_x(npc) ? 1 : -1;
+
+            vec2_normalize(npc_center_x(npc) - td.cx, npc_center_y(npc) - td.cy, &fx, &fy);
+            vec2_safe_normalize(fx, fy, 0.0f, 0.0f, &sx, &sy);
+            rot_by(sx, sy, (double)(1.5707964f * (float)dir), &rx, &ry);
+            npc->velocity.x = rx * 20.0f;
+            npc->velocity.y = ry * 20.0f;
+        }
         npc->ai[0] = (float)num36;
         npc->ai[1] = 0.0f;
         npc->ai[2] += 1.0f;
@@ -871,10 +898,12 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            if (tr_f32_to_i32(npc->ai[1]) % 3 == 0 && npc->ai[1] < 60.0f) {
+            if (tr_f32_to_i32(npc->ai[1]) % (flag2 ? 2 : 3) == 0 && npc->ai[1] < 60.0f) {
                 float ai3 = npc->ai[1] / 60.0f, vx, vy;
                 float d = rnd_f(sim, 34354u) * 2.0f - 1.0f;
                 rot_by(0.0f, -6.0f, (double)(1.5707964f * d), &vx, &vy);
+                if (flag3) /* NPC.cs 34351-34352. */
+                    rot_by(0.0f, -10.0f, (double)(6.2831855f * rnd_f(sim, 34352u)), &vx, &vy);
                 rc = new_proj(sim, npc, npc_center_x(npc) + ox, npc_center_y(npc) + oy, vx, vy,
                               873, num8, (float)npc->target, ai3);
                 if (rc == TR_TICK_OK)
@@ -899,7 +928,7 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     return rc;
             }
             num23 = (npc->ai[1] - 10.0f) / 50.0f;
-            if (tr_f32_to_i32(npc->ai[1]) % 6 == 0 && flag11) {
+            if (tr_f32_to_i32(npc->ai[1]) % (flag2 ? 4 : 6) == 0 && flag11) {
                 float vx, vy;
                 rot_by(0.0f, -20.0f, (double)(6.2831855f * num23), &vx, &vy);
                 rc = new_proj(sim, npc, npc_center_x(npc) + ox, npc_center_y(npc) + oy, vx, vy,
@@ -935,13 +964,14 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         fly_to(npc, (td.valid ? td.cx : npc_center_x(npc)) + vec3_x,
                (td.valid ? td.cy : npc_center_y(npc)) + vec3_y, num3, num2, num);
         if (tr_f32_to_i32(npc->ai[1]) % 4 == 0 && npc->ai[1] < 100.0f) {
-            int32_t num82 = 4, num85 = tr_f32_to_i32(npc->ai[1]) / 4;
+            int32_t num82 = flag2 ? 5 : 4, num85 = tr_f32_to_i32(npc->ai[1]) / 4;
             float ux, uy, nx, ny, sx, sy;
             rot_by(1.0f, 0.0f,
                    (double)(3.1415927f / (float)(num82 * 2)
                             + (float)num85 * (3.1415927f / (float)num82) + 0.0f),
                    &ux, &uy);
-            ux += (ux > 0.0f) ? 0.5f : -0.5f;
+            if (!flag2)
+                ux += (ux > 0.0f) ? 0.5f : -0.5f;
             vec2_normalize(ux, uy, &nx, &ny);
             if (!(vec2_dist(npc_center_x(npc), npc_center_y(npc), td.cx, td.cy) > 2400.0f)) {
                 vec2_safe_normalize(td.vx, td.vy, 0.0f, 1.0f, &sx, &sy);
@@ -949,7 +979,7 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     nx *= -1.0f;
                     ny *= -1.0f;
                 }
-                rc = lance_at(sim, npc, &td, nx, ny, 300.0f, num6);
+                rc = lance_at(sim, npc, &td, nx, ny, flag2 ? 450.0f : 300.0f, num6);
                 if (rc == TR_TICK_OK)
                     rc = extras_none(sim, npc, 34465);
                 if (rc != TR_TICK_OK)
@@ -1011,7 +1041,7 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (tr_f32_to_i32(npc->ai[1]) % 60 == 0 && npc->ai[1] < 180.0f) {
             int32_t num26 = tr_f32_to_i32(npc->ai[1]) / 60;
             int32_t num27 = td.cx > npc_center_x(npc) ? 1 : 0;
-            float num29 = 1.0f / 6.0f, num30;
+            float num29 = 1.0f / (flag2 ? 8.0f : 6.0f), num30;
             for (num30 = 0.0f; num30 < 1.0f; num30 += num29) {
                 float num31 = fmodf(num30 + num29 * 0.5f + (float)num26 * num29 * 0.5f, 1.0f);
                 float aiv = 6.2831855f * (num31 + (float)num27);
@@ -1032,6 +1062,11 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 7: {
         /* Lance walls. NPC.cs 34555-34654. */
         float num70 = 20.0f, num71 = 60.0f, num72 = num71 * 4.0f;
+        if (flag2) { /* NPC.cs 34562-34566. */
+            num70 = 40.0f;
+            num71 = 40.0f;
+            num72 = num71 * 6.0f;
+        }
         num70 -= (float)num17;
         rc = target_data(sim, npc, &td);
         if (rc != TR_TICK_OK)
@@ -1046,6 +1081,12 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (vec2_dist(npc_center_x(npc), npc_center_y(npc), c3x, c3y) <= 3200.0f) {
                 float v26x = 0.0f, v26y = 0.0f, v27x = 0.0f, v27y = 1.0f;
                 float num77 = 0.4f, num78 = 1.4f, num79 = 1.0f, num80;
+                if (flag2) { /* NPC.cs 34588-34593. */
+                    num74 += 5.0f;
+                    num75 += 50.0f;
+                    num79 *= 1.0f;
+                    num76 *= 0.5f;
+                }
                 switch (num73) {
                 case 0:
                     c3x += (0.0f - num76) / 2.0f * num79;
@@ -1084,8 +1125,21 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 }
                 for (num80 = 0.0f; num80 <= 1.0f; num80 += 1.0f / num74) {
                     float ogx = c3x + v26x * (num80 - 0.5f), ogy = c3y + v26y * (num80 - 0.5f);
+                    float v2x = v27x, v2y = v27y;
+
+                    if (flag2) {
+                        /* NPC.cs 34631-34635: Lerp(v27, origin.DirectionTo(target
+                         * + velocity * 20 * num80), 0.75).SafeNormalize(UnitY). */
+                        float tx = td.cx + td.vx * 20.0f * num80, ty = td.cy + td.vy * 20.0f * num80;
+                        float dx, dy, lx, ly;
+
+                        vec2_normalize(tx - ogx, ty - ogy, &dx, &dy);
+                        lx = v27x + (dx - v27x) * 0.75f;
+                        ly = v27y + (dy - v27y) * 0.75f;
+                        vec2_safe_normalize(lx, ly, 0.0f, 1.0f, &v2x, &v2y);
+                    }
                     rc = new_proj(sim, npc, ogx, ogy, 0.0f, 0.0f, 919, num7,
-                                  (float)atan2((double)v27y, (double)v27x), num80);
+                                  (float)atan2((double)v2y, (double)v2x), num80);
                     if (rc != TR_TICK_OK)
                         return rc;
                 }
@@ -1170,6 +1224,56 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         break;
     }
+    case 11: {
+        /* Ethereal lances on the target's path (flag2 only). NPC.cs 34719-34798. */
+        float num58 = (float)(20 - num17);
+        if (npc->ai[1] >= 6.0f && npc->ai[1] < 54.0f) {
+            float pr = get_lerp_value(0.0f, 100.0f, npc->ai[1], 1);
+            rc = magic_effect(sim, npc, npc_center_x(npc) + -55.0f, npc_center_y(npc) + -20.0f, 2, pr);
+            if (rc == TR_TICK_OK)
+                rc = magic_effect(sim, npc, npc_center_x(npc) + 55.0f, npc_center_y(npc) + -20.0f, 4, pr);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = target_data(sim, npc, &td);
+        if (rc != TR_TICK_OK)
+            return rc;
+        fly_to(npc, (td.valid ? td.cx : npc_center_x(npc)) + vec3_x,
+               (td.valid ? td.cy : npc_center_y(npc)) + vec3_y, num3, num2, num);
+        if (tr_f32_to_i32(npc->ai[1]) % 3 == 0 && npc->ai[1] < 100.0f
+            && !(vec2_dist(npc_center_x(npc), npc_center_y(npc), td.cx, td.cy) > 2400.0f)) {
+            /* vector13 = -velocity; its SafeNormalize result is discarded. */
+            float v13x = -td.vx, v13y = -td.vy, num60 = 100.0f;
+            float v14x = td.cx + td.vx * 90.0f, v14y = td.cy + td.vy * 90.0f;
+            float v15x = td.cx + v13x * num60, v15y = td.cy + v13y * num60;
+
+            if (vec2_dist(v15x, v15y, td.cx, td.cy) < num60) {
+                float v16x = td.cx - v15x, v16y = td.cy - v15y, nx, ny;
+
+                if (v16x == 0.0f && v16y == 0.0f) {
+                    v16x = v13x;
+                    v16y = v13y;
+                }
+                vec2_normalize(v16x, v16y, &nx, &ny);
+                v15x = td.cx - nx * num60;
+                v15y = td.cy - ny * num60;
+            }
+            rc = new_proj(sim, npc, v15x, v15y, 0.0f, 0.0f, 919, num6,
+                          (float)atan2((double)(v14y - v15y), (double)(v14x - v15x)),
+                          npc->ai[1] / 100.0f);
+            if (rc == TR_TICK_OK)
+                rc = extras_none(sim, npc, 34772);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 100.0f + num58) {
+            npc->ai[0] = 1.0f;
+            npc->ai[1] = 0.0f;
+            npc->net_update = 1;
+        }
+        break;
+    }
     case 13: {
         /* Despawn. NPC.cs 34839-34925. */
         int flag7, flag10, i;
@@ -1186,7 +1290,12 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
         flag5 = 0;
-        flag7 = !td.valid || vec2_dist(npc_center_x(npc), npc_center_y(npc), td.cx, td.cy) > num4;
+        /* NPC.cs 34852-34870: genuinely enraged at night or late day. */
+        flag7 = is_genuinely_enraged(npc)
+            && (!sim->world.day_time || sim->world.time >= 53400.0);
+        if (!flag7)
+            flag7 = !td.valid
+                || vec2_dist(npc_center_x(npc), npc_center_y(npc), td.cx, td.cy) > num4;
         npc->alpha = clamp_i32(npc->alpha + (flag7 ? 1 : -1) * 5, 0, 255);
         flag10 = npc->alpha == 0 || npc->alpha == 255;
         for (i = 0; i < 5; i++) {
@@ -1209,7 +1318,7 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         break;
     }
     default:
-        /* 3 is unreached by the attack tables; 11 needs expertMode. */
+        /* 3 is unreached by the attack tables. */
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_120 ai[0]=%d NPC.cs 34132", (int)ai0);
     }
@@ -1217,6 +1326,8 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->dont_take_damage = flag6 ? 0 : 1;
     /* GetAttackDamage_ScaledByStrength, classic. NPC.cs 1168. */
     npc->damage = tr_f32_to_i32((float)npc->def_damage * num16 * 1.0f * npc->strength_multiplier);
+    if (flag4)
+        npc->damage = 9999; /* NPC.cs 34914-34915. */
     if (flag)
         npc->defense = tr_f32_to_i32((float)npc->def_defense * 1.2f);
     else
