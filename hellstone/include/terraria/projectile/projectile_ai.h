@@ -374,6 +374,8 @@ int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /* VanillaAI aiStyle 123 (Lunar Portal 641, Rainbow Crystal 643 sentries).
  * Projectile.cs 27207-27382; Kill 51788-51803. */
+int tr_projectile_ai_style_122(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_122_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_123(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_123_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* VanillaAI aiStyle 126 (geyser jet 654). Projectile.cs 28053-28219. */

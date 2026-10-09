@@ -188,7 +188,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 410 || type == 523 || type == 534
         /* Vortex Beater rocket 616 (AI_001). */
         || type == 616 || type == 706 || type == 661 || type == 634 || type == 710
-        || type == 711)
+        || type == 711
+        /* Phantasm arrow 631 (AI_122) from Damage phantasmTime (11291). */
+        || type == 631)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
      * WorldGen.cs 53120. */
