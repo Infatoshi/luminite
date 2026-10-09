@@ -5057,6 +5057,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                    /* Dart trap dart: no owner-only Kill arm (wire-plate-dart). */
                    && proj->type != 98
+                   /* AI_001 rockets and bolts: no owner-only Kill arm (57066-57370). */
+                   && proj->type != 616
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
                    && !(proj->type >= 724 && proj->type <= 726)) {
