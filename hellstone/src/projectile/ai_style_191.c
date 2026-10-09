@@ -572,8 +572,46 @@ int tr_projectile_ai_style_191(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->damage != 0 && proj->local_ai[0] >= num5 + 3.0f)
             proj->damage = 0;
         if (proj->damage != 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_191 type=973 damage CanHit Projectile.cs 29486");
+            /* Projectile.cs 29484-29498. */
+            int flag = 0;
+            float num9 = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+            float num10;
+            tr_collision_query_t cq;
+            int solid = 0;
+
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            cq.tile_solid = sim->world.tile_solid;
+            cq.tile_solid_len = 699;
+            cq.tile_solid_top = sim->world.tile_solid_top;
+            cq.tile_solid_top_len = 699;
+            for (num10 = -1.0f; num10 <= 1.0f; num10 += 0.5f) {
+                float a = num9 + num10 * (k_pi() / 4.0f) * 0.25f;
+                float ux = (float)cos((double)a), uy = (float)sin((double)a);
+                tr_tick_vec2_t p1, p2;
+                int rcs;
+
+                p1.x = cx + ux * 80.0f * 0.5f * proj->scale;
+                p1.y = cy + uy * 80.0f * 0.5f * proj->scale;
+                p2.x = cx + ux * 80.0f * proj->scale;
+                p2.y = cy + uy * 80.0f * proj->scale;
+                /* Collision.SolidTiles(Center, 0, 0). Collision.cs 2470. */
+                rcs = tr_collision_solid_tiles(&cq, (int32_t)(cx / 16.0f), (int32_t)((cx + 0.0f) / 16.0f),
+                                               (int32_t)(cy / 16.0f), (int32_t)((cy + 0.0f) / 16.0f),
+                                               &solid);
+                if (rcs != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "Collision.SolidTiles Projectile.cs 29488");
+                if (!solid && style191_can_hit(sim, p1, p2)) {
+                    flag = 1;
+                    break;
+                }
+            }
+            if (!flag)
+                proj->damage = 0;
         }
         from_value = proj->local_ai[0] / proj->ai[1];
         proj->local_ai[1] += 1.0f;
