@@ -554,8 +554,6 @@ static int is_kill_special_unimp(int32_t type)
     if (type == 484 || type == 138 || type == 165 || type == 664 || type == 665)
         return 0;
     switch (type) {
-    case 128:
-    case 269:
     case 334:
     case 395:
     case 419:

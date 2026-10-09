@@ -765,6 +765,7 @@ static int drop_kill_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
 }
 
 static int kill_tile_weapon_rack(tr_tick_sim_t *sim, int32_t i, int32_t j);
+static int kill_tile_mannequin(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
 int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
@@ -809,7 +810,9 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
             return tr_tick_kill_tile_fail(sim, x, y);
         }
     }
-    rc = kill_tile_weapon_rack(sim, x, y);
+    rc = kill_tile_mannequin(sim, x, y);
+    if (rc == TR_TICK_OK)
+        rc = kill_tile_weapon_rack(sim, x, y);
     if (rc != TR_TICK_OK) {
         if (attached_here)
             tr_tick_wg_detach(sim);
@@ -1266,6 +1269,68 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
  * its left frameX and prefix + 10000 (+ 25000) in its middle one; the kill
  * drops a new Item() with netDefaults and Prefix in place of the NewItem
  * entity and clears the encoding. */
+/* Item.headType / bodyType / legType (Main.Initialize_Items, Main.cs
+ * 6071-6083): the last item id whose slot matches. */
+static int32_t armor_type_for_slot(int which, int32_t slot)
+{
+    int32_t id;
+    for (id = (int32_t)TR_ITEM_DEFAULTS_COUNT - 1; id >= 0; id--) {
+        int32_t s = which == 0 ? tr_item_defaults_head_slot((uint32_t)id)
+                  : which == 1 ? tr_item_defaults_body_slot((uint32_t)id)
+                               : tr_item_defaults_leg_slot((uint32_t)id);
+        if (s == slot)
+            return id;
+    }
+    return 0;
+}
+
+/* WorldGen.KillTile mannequin (128/269) armour drop, WorldGen.cs 46247-46276.
+ * Runs for every KillTile of a mannequin cell, fail or not, before the dust. */
+static int kill_tile_mannequin(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t num2 = i, num3, num4;
+    uint16_t t;
+
+    if (!wu_in_array(w, i, j) || !wu_active(w, i, j))
+        return TR_TICK_OK;
+    t = wu_type(w, i, j);
+    if (t != 128 && t != 269)
+        return TR_TICK_OK;
+    num3 = wu_frame_x(w, i, j);
+    for (num4 = num3; num4 >= 100; num4 -= 100)
+        ;
+    while (num4 >= 36)
+        num4 -= 36;
+    if (num4 == 18) {
+        if (!wu_in_array(w, i - 1, j))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "KillTile mannequin outside the world WorldGen.cs:46259");
+        num3 = wu_frame_x(w, i - 1, j);
+        num2--;
+    }
+    if (num3 >= 100) {
+        int32_t num5 = 0, num6, item, slot = -1;
+        int rc;
+        while (num3 >= 100) {
+            num3 -= 100;
+            num5++;
+        }
+        num6 = wu_frame_y(w, num2, j) / 18;
+        item = num6 <= 2 ? armor_type_for_slot(num6, num5) : -1;
+        if (num6 <= 2) {
+            rc = tr_item_new_item(sim, i * 16, j * 16, 16, 16, item, 1, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            s_wg.main_rand = sim->main_rand;
+        }
+        for (num3 = wu_frame_x(w, num2, j); num3 >= 100; num3 -= 100)
+            ;
+        wu_set_frame_x(w, num2, j, (int16_t)num3);
+    }
+    return TR_TICK_OK;
+}
+
 static int kill_tile_weapon_rack(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     tr_world_t *w = wu_w(sim);
@@ -1403,7 +1468,9 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
             return TR_TICK_OK;
         }
     }
-    rc = kill_tile_weapon_rack(sim, x, y);
+    rc = kill_tile_mannequin(sim, x, y);
+    if (rc == TR_TICK_OK)
+        rc = kill_tile_weapon_rack(sim, x, y);
     if (rc != TR_TICK_OK) {
         if (attached_here)
             tr_tick_wg_detach(sim);

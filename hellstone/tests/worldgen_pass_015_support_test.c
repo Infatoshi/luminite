@@ -437,10 +437,10 @@ static void test_result_contract_and_prior_mutation(void)
     check_i32(tr_worldgen_add_water(&sim, -2, CY), TR_WG_CS_EXCEPTION,
               "add oob generic alias");
     check_i32(sim.liquid.num_liquid, 1, "add oob keeps prefix");
-    place(&w, 9, 9, 128);
+    place(&w, 9, 9, 334);
     check_i32(tr_worldgen_kill_tile_basic(&sim, 9, 9), TR_WG_ERR_UNIMPLEMENTED,
-              "mannequin kill unimp after same prefix");
-    check(active(&w, 9, 9), "mannequin remains");
+              "weapon rack kill unimp after same prefix");
+    check(active(&w, 9, 9), "weapon rack remains");
     teardown(&sim, &w);
 }
 
@@ -704,7 +704,7 @@ static void test_breakability_and_fail(void)
 static void test_special_unimp_and_lava(void)
 {
     static const uint16_t unimp[] = {
-        21, 88, 128, 269, 334, 395, 419, 423, 470, 471, 475, 520, 54
+        21, 88, 334, 395, 419, 423, 470, 471, 475, 520, 54
     };
     tr_worldgen_sim_t sim;
     tr_world_t w;

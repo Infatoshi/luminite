@@ -9598,6 +9598,72 @@ static int check_projectile_pressure_pad(tr_worldgen_sim_t *sim, int32_t i, int3
     return TR_WG_OK;
 }
 
+/* WorldGen.CheckMan / CheckWoman WorldGen.cs 31629-31734 (128 drops 498,
+ * 269 drops 1989). frameX carries the worn armour slot in hundreds. */
+static int check_mannequin(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num, num2, num3, k, l;
+    int flag = 0;
+    int allow;
+    int rc;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    num = i;
+    num2 = j - w->state[tr_tile_id(w, i, j)].frame_y / 18;
+    for (num3 = w->state[tr_tile_id(w, i, j)].frame_x; num3 >= 100; num3 -= 100)
+        ;
+    while (num3 >= 36)
+        num3 -= 36;
+    num -= num3 / 18;
+    for (k = 0; k <= 1; k++)
+        for (l = 0; l <= 2; l++) {
+            int32_t num6;
+            size_t id;
+            if (!in_array(w, num + k, num2 + l))
+                return TR_WG_CS_EXCEPTION;
+            id = tr_tile_id(w, num + k, num2 + l);
+            for (num6 = w->state[id].frame_x; num6 >= 100; num6 -= 100)
+                ;
+            if (num6 >= 36)
+                num6 -= 36;
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || w->state[id].frame_y != l * 18 || num6 != k * 18)
+                flag = 1;
+        }
+    allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, num, num2 + 3);
+    if (allow < 0)
+        return allow;
+    if (allow) {
+        allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, num + 1, num2 + 3);
+        if (allow < 0)
+            return allow;
+    }
+    if (!allow)
+        flag = 1;
+    if (!flag)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    if (!sim->gen) {
+        rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, type == 128 ? 498 : 1989);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    for (k = 0; k <= 1; k++)
+        for (l = 0; l <= 2; l++) {
+            size_t id = tr_tile_id(w, num + k, num2 + l);
+            if (active_at(w, id) && (int32_t)w->tile_type[id] == type) {
+                rc = tr_worldgen_kill_tile(sim, num + k, num2 + l);
+                if (rc < 0)
+                    return restore_destroy_object(sim, rc);
+            }
+        }
+    return restore_destroy_object(sim, TR_WG_OK);
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -9974,6 +10040,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_trap_door(sim, i, j, num);
         case 442:
             return check_projectile_pressure_pad(sim, i, j);
+        case 128:
+        case 269:
+            return check_mannequin(sim, i, j, num);
         case 464:
         case 466:
             return check_5x4(sim, i, j, num);
