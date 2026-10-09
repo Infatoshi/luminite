@@ -532,6 +532,15 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Bast Defense Player.cs:8288. */
         tr_player_defense_add(sim, p, 5);
         return TR_TICK_OK;
+    case 306:
+        /* Titanium Barrier Player.cs 8282-8284. */
+        p->has_titanium_storm_buff = 1;
+        return TR_TICK_OK;
+    case 14:
+        /* Thorns Player.cs 8220-8223. */
+        if (p->thorns < 1.0f)
+            p->thorns = 1.0f;
+        return TR_TICK_OK;
     case 324:
         /* Frostbite Player.cs:9610. */
         p->on_frost_burn2 = 1;
