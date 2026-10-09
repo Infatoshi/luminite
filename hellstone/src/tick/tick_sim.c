@@ -1,3 +1,4 @@
+#include "terraria/collision_tile.h"
 #include "terraria/tick_sim.h"
 #include "terraria/item/item.h"
 
@@ -1312,6 +1313,8 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
         if (rc != TR_TICK_OK) return rc;
     }
     pack_fp_fill(sim);
+    /* Collision.cs reads the live Main.tileSolid / tileSolidTop. */
+    tr_collision_set_live_tables(sim->world.tile_solid, sim->world.tile_solid_top);
     return TR_TICK_OK;
 }
 

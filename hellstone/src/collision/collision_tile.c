@@ -1,3 +1,4 @@
+#include <string.h>
 #include "terraria/collision_tile.h"
 
 #include "terraria/numeric.h"
@@ -121,12 +122,30 @@ static int tbl_solid_top(int32_t type)
     return tr_worldgen_tbl_solid_top(type);
 }
 
+/* Runtime Main.tileSolid / tileSolidTop copied at tick-sim load. The
+ * worldgen dump differs from them (gemsparks 255-268, 435-439), and
+ * Collision.cs always reads the live tables. */
+static uint8_t s_live_solid[699];
+static uint8_t s_live_solid_top[699];
+static int s_live_set;
+
+void tr_collision_set_live_tables(const uint8_t *solid, const uint8_t *solid_top)
+{
+    if (!solid || !solid_top) {
+        s_live_set = 0;
+        return;
+    }
+    memcpy(s_live_solid, solid, sizeof(s_live_solid));
+    memcpy(s_live_solid_top, solid_top, sizeof(s_live_solid_top));
+    s_live_set = 1;
+}
+
 static int ctx_solid(const tr_collision_ctx_t *ctx, int32_t type)
 {
-    /* Live Main.tileSolid when the caller binds it (gemsparks 255-268 are
-     * solid live but not in the worldgen dump). */
     if (ctx->tile_solid && type >= 0 && type < 699)
         return ctx->tile_solid[type] != 0;
+    if (s_live_set && type >= 0 && type < 699)
+        return s_live_solid[type] != 0;
     return tbl_solid(type);
 }
 
@@ -134,6 +153,8 @@ static int ctx_solid_top(const tr_collision_ctx_t *ctx, int32_t type)
 {
     if (ctx->tile_solid_top && type >= 0 && type < 699)
         return ctx->tile_solid_top[type] != 0;
+    if (s_live_set && type >= 0 && type < 699)
+        return s_live_solid_top[type] != 0;
     return tbl_solid_top(type);
 }
 
