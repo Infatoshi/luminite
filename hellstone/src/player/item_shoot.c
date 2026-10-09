@@ -16,11 +16,13 @@
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/proj_sets.h"
+#include "terraria/tables/tile_sets.h"
 
 #include "world_update_priv.h"
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -528,6 +530,46 @@ int tr_player_change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir)
     return TR_TICK_OK;
 }
 
+static int32_t zenith_target(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                             float cx, float cy, float max_distance)
+{
+    /* Player.GetZenithTarget Player.cs 38983-39003; NPC.CanBeChasedBy NPC.cs 73489. */
+    int32_t best = -1;
+    float num2 = max_distance;
+    int32_t i;
+
+    (void)p;
+    for (i = 0; i < 200 && i < sim->npc_count; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        float d;
+        if (!(n->active && n->chaseable && n->life_max > 5 && !n->dont_take_damage
+              && !n->friendly && !n->immortal))
+            continue;
+        d = vec_len_fna(cx - (n->position.x + (float)(n->width / 2)),
+                        cy - (n->position.y + (float)(n->height / 2)));
+        if (!(num2 <= d)) {
+            best = i;
+            num2 = d;
+        }
+    }
+    return best;
+}
+
+static void circular(tr_tick_sim_t *sim, float hw, float hh, float *ox, float *oy)
+{
+    /* Utils.NextVector2Circular: NextVector2Unit * (hw, hh) * NextFloat.
+     * Utils.cs 762-763. */
+    float a = 0.0f + 3.14159274f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 762u);
+    float ux = (float)cos((double)a);
+    float uy = (float)sin((double)a);
+    float f;
+    ux *= hw;
+    uy *= hh;
+    f = (float)tr_rng_next_double(&sim->main_rand, 763u);
+    *ox = ux * f;
+    *oy = uy * f;
+}
+
 static int mounted_center(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                           float *x, float *y)
 {
@@ -726,6 +768,10 @@ static int shoot_default_type(int32_t t)
     case 3779:
     case 3852:
     case 4058:
+    /* Code 1 yoyo 3262 and whip 4913: no type arm in ItemCheck_Shoot
+     * (Player.cs 39264-40664); hv-yoyo-3262, hv-whip-4913. */
+    case 3262:
+    case 4913:
         return 1;
     default:
         return 0;
@@ -735,48 +781,7 @@ static int shoot_default_type(int32_t t)
 static int shoot_special_unported(int32_t t)
 {
     switch (t) {
-    case 5117:
-    case 5065:
-    case 4262:
-    case 4952:
-    case 4953:
-    case 4270:
-    case 4715:
-    case 4722:
-    case 1572:
-    case 2366:
-    case 3571:
-    case 3569:
-    case 5119:
-    case 3006:
-    case 3014:
     case 3384:
-    case 3473:
-    case 4956:
-    case 3836:
-    case 3858:
-    case 3859:
-    case 3870:
-    case 3542:
-    case 3787:
-    case 3788:
-    case 4463:
-    case 486:
-    case 46:
-    case 273:
-    case 368:
-    case 1826:
-    case 675:
-    case 674:
-    case 757:
-    case 190:
-    case 3475:
-    case 3930:
-    case 3540:
-    case 5451:
-    case 3854:
-    case 3546:
-    case 3350:
     case 3818:
     case 3819:
     case 3820:
@@ -789,9 +794,6 @@ static int shoot_special_unported(int32_t t)
     case 3832:
     case 3833:
     case 3834:
-    case 4923:
-    case 1910:
-    case 5134:
         return 1;
     default:
         return 0;
@@ -2004,6 +2006,1183 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
             sim->projectiles[s150].original_damage = sitem->damage;
             sim->projectiles[s151].original_damage = sitem->damage;
             t->original_damage = sitem->damage;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 273 || sitem->type == 368 || sitem->type == 1826
+        || sitem->type == 675 || sitem->type == 674 || sitem->type == 757) {
+        /* Sword swings from MountedCenter. Player.cs 40692-40725. */
+        float sc = tr_player_adjusted_item_scale(p, sitem);
+        float dg = (float)p->direction * p->grav_dir;
+        float am = (float)p->item_animation_max;
+        float mcx;
+        float mcy;
+        int32_t first = proj_to_shoot;
+        rc = mounted_center(sim, p, &mcx, &mcy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sitem->type == 675)
+            first = 972;
+        else if (sitem->type == 757)
+            first = 984;
+        rc = spawn_one(sim, p, sitem, mcx, mcy, (float)p->direction, 0.0f, first, damage,
+                       knock_back, dg, am, sc, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sitem->type == 273)
+            rc = spawn_one(sim, p, sitem, mcx, mcy, num2, num3, proj_to_shoot, damage,
+                           knock_back, dg * 0.1f, 30.0f, sc, &slot);
+        else if (sitem->type == 675)
+            rc = spawn_one(sim, p, sitem, mcx, mcy, num2, num3, proj_to_shoot, damage / 2,
+                           knock_back, dg, 32.0f, sc, &slot);
+        else if (sitem->type == 674)
+            rc = spawn_one(sim, p, sitem, mcx, mcy, (float)p->direction, 0.0f, 982, 0,
+                           knock_back, dg, am, sc, &slot);
+        else if (sitem->type == 757)
+            rc = spawn_one(sim, p, sitem, mcx, mcy, num2 * 5.0f, num3 * 5.0f, proj_to_shoot,
+                           damage, knock_back, dg, 18.0f, sc, &slot);
+        return rc;
+    }
+    if (sitem->type == 4463 || sitem->type == 486 || sitem->type == 3540
+        || sitem->type == 3854 || sitem->type == 4923 || sitem->type == 1910
+        || sitem->type == 5134) {
+        /* Plain shots with a fixed type or ai. Player.cs 40669, 40778,
+         * 40790, 40868-40877. */
+        int32_t t = proj_to_shoot;
+        float a0 = 0.0f;
+        float a1 = 0.0f;
+        if (sitem->type == 3540)
+            t = 630;
+        else if (sitem->type == 3854)
+            t = 705;
+        else if (sitem->type == 4923)
+            a1 = tr_player_adjusted_item_scale(p, sitem);
+        else if (sitem->type == 1910)
+            a0 = 1.0f;
+        else if (sitem->type == 5134)
+            a1 = 1.0f;
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, t, damage, knock_back,
+                         a0, a1, 0.0f, &slot);
+    }
+    if (sitem->type == 3475 || sitem->type == 3930) {
+        /* Vortex Beater, Celebration Mk2. Player.cs 40772-40777. */
+        int32_t t = sitem->type == 3475 ? 615 : 714;
+        float a0 = (float)(5 * tr_rng_next_range(&sim->main_rand, 0, 20, 40773u));
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, t, damage, knock_back,
+                         a0, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 5451) {
+        /* Player.cs 40781-40789: one at a time. */
+        int32_t k;
+        for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[k];
+            if (q->active && q->type == proj_to_shoot && q->owner == p->who_am_i) {
+                rc = tr_projectile_kill(sim, q);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                         knock_back, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 3546) {
+        /* Celebration. Player.cs 40793-40802. */
+        int32_t k;
+        for (k = 0; k < 2; k++) {
+            float sx = num2 + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40797u) * 0.05f;
+            float sy = num3 + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40798u) * 0.05f;
+            float rx = sx;
+            float ry = sy;
+            int32_t t;
+            vec_rotated_by(&rx, &ry, -3.14159274f / 2.0f * (float)p->direction);
+            vec_normalize_fna(&rx, &ry);
+            t = 167 + tr_rng_next_max(&sim->main_rand, 4, 40800u);
+            rc = spawn_one(sim, p, sitem, point_x + rx * 6.0f, point_y + ry * 6.0f, sx, sy, t,
+                           damage, knock_back, 0.0f, 1.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 3350) {
+        /* Player.cs 40803-40812. */
+        float sx = num2 + (float)tr_rng_next_range(&sim->main_rand, -1, 2, 40806u) * 0.5f;
+        float sy = num3 + (float)tr_rng_next_range(&sim->main_rand, -1, 2, 40807u) * 0.5f;
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        if (!has_cq)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 3350 CanHitLine");
+        if (tr_collision_can_hit_line(&cq, cx, cy, 0, 0, point_x + sx * 2.0f,
+                                      point_y + sy * 2.0f, 0, 0)) {
+            point_x += sx;
+            point_y += sy;
+        }
+        return spawn_one(sim, p, sitem, point_x, point_y - p->grav_dir * 4.0f, sx, sy,
+                         proj_to_shoot, damage, knock_back, 0.0f,
+                         (float)tr_rng_next_max(&sim->main_rand, 12, 40811u) / 6.0f, 0.0f,
+                         &slot);
+    }
+    if (sitem->type == 3473) {
+        /* Solar Eruption. Player.cs 40544-40548. */
+        float ai4 = ((float)tr_rng_next_double(&sim->main_rand, 40545u) - 0.5f)
+            * (3.14159274f / 4.0f);
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                         knock_back, 0.0f, ai4, 0.0f, &slot);
+    }
+    if (sitem->type == 3836) {
+        /* Player.cs 40577-40580. */
+        float ai6 = (float)tr_rng_next_double(&sim->main_rand, 40578u) * speed * 0.75f
+            * (float)p->direction;
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                         knock_back, ai6, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 3858) {
+        /* Sky Dragon's Fury. Player.cs 40581-40592. */
+        if (p->alt_function_use == 2) {
+            float ai7 = (0.3f + 0.7f * (float)tr_rng_next_double(&sim->main_rand, 40586u))
+                * speed * 1.75f * (float)p->direction;
+            return spawn_one(sim, p, sitem, point_x, point_y, num2 * 1.5f, num3 * 1.5f, 708,
+                             (int32_t)((float)damage * 0.5f), knock_back + 4.0f, ai7, 0.0f,
+                             0.0f, &slot);
+        }
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                         knock_back, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 3859 || sitem->type == 3870) {
+        /* Aerial Bane / Betsy's Wrath. Player.cs 40593-40615. */
+        float v44x = num2 * 0.8f;
+        float v44y = num3 * 0.8f;
+        float nx;
+        float ny;
+        float deg = 3.14159274f / 180.0f * (float)(-p->direction);
+        if (sitem->type == 3870) {
+            float ox = num2;
+            float oy = num3;
+            vec_normalize_fna(&ox, &oy);
+            ox = ox * 40.0f * sitem->scale;
+            oy = oy * 40.0f * sitem->scale;
+            if (!has_cq)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 3870 CanHit");
+            if (tr_collision_can_hit(&cq, point_x, point_y, 0, 0, point_x + ox, point_y + oy,
+                                     0, 0)) {
+                point_x += ox;
+                point_y += oy;
+            }
+        }
+        vec_safe_normalize(v44x, v44y, 0.0f, -1.0f, &nx, &ny);
+        if (sitem->type == 3859) {
+            float f;
+            for (f = -2.5f; f < 3.0f; f += 1.0f) {
+                float vx = v44x + nx * f * 0.5f;
+                float vy = v44y + ny * f * 0.5f;
+                vec_rotated_by(&vx, &vy, f * deg);
+                rc = spawn_one(sim, p, sitem, point_x, point_y, vx, vy, 710, damage,
+                               knock_back, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            int32_t k;
+            for (k = 0; k <= 2; k++) {
+                float vx = v44x + nx * (float)k * 1.0f;
+                float vy = v44y + ny * (float)k * 1.0f;
+                vec_rotated_by(&vx, &vy, (float)k * deg);
+                rc = spawn_one(sim, p, sitem, point_x, point_y, vx, vy, proj_to_shoot, damage,
+                               knock_back, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 3542) {
+        /* Nebula Blaze. Player.cs 40616-40624. */
+        float n168 = ((float)tr_rng_next_double(&sim->main_rand, 40617u) - 0.5f)
+            * (3.14159274f / 4.0f) * 0.7f;
+        int32_t k;
+        float vx;
+        float vy;
+        float m;
+        for (k = 0; k < 10; k++) {
+            vx = num2;
+            vy = num3;
+            vec_rotated_by(&vx, &vy, n168);
+            if (!has_cq)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 3542 CanHit");
+            if (tr_collision_can_hit(&cq, point_x, point_y, 0, 0, point_x + vx * 100.0f,
+                                     point_y + vy * 100.0f, 0, 0))
+                break;
+            n168 = ((float)tr_rng_next_double(&sim->main_rand, 40622u) - 0.5f)
+                * (3.14159274f / 4.0f) * 0.7f;
+        }
+        vx = num2;
+        vy = num3;
+        vec_rotated_by(&vx, &vy, n168);
+        m = 0.95f + (float)tr_rng_next_double(&sim->main_rand, 40625u) * 0.3f;
+        return spawn_one(sim, p, sitem, point_x, point_y, vx * m, vy * m, proj_to_shoot,
+                         damage, knock_back, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 3788) {
+        /* Onyx Blaster. Player.cs 40659-40668. */
+        float num173 = 3.14159274f / 4.0f;
+        int32_t k;
+        float nx;
+        float ny;
+        float dx;
+        float dy;
+        vec_safe_normalize(num2, num3, 0.0f, 0.0f, &nx, &ny);
+        for (k = 0; k < 2; k++) {
+            int s;
+            for (s = 0; s < 2; s++) {
+                float a = (s == 0 ? num173 : 0.0f - num173)
+                    * ((float)tr_rng_next_double(&sim->main_rand, 40662u) * 0.5f + 0.5f);
+                float fd;
+                float rx = nx;
+                float ry = ny;
+                vec_rotated_by(&rx, &ry, a);
+                fd = (float)tr_rng_next_double(&sim->main_rand, 40662u) * 2.0f - 1.0f;
+                rc = spawn_one(sim, p, sitem, point_x, point_y, num2 + rx * fd * 2.0f,
+                               num3 + ry * fd * 2.0f, proj_to_shoot, damage, knock_back,
+                               0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        vec_safe_normalize(num2, num3, (float)p->direction, 0.0f, &dx, &dy);
+        return spawn_one(sim, p, sitem, point_x, point_y, dx * (speed * 1.3f),
+                         dy * (speed * 1.3f), 661, damage * 2, knock_back, 0.0f, 0.0f, 0.0f,
+                         &slot);
+    }
+    if (sitem->type == 3006 || sitem->type == 3014 || sitem->type == 5065) {
+        /* Player.cs 40495-40543 and 39850-39854 (5065, same as 3006); GetFarthestSpawnPositionOnLine 40915-40940. */
+        float msx = (float)sim->world.mouse_x;
+        float msy = (float)sim->world.mouse_y;
+        float tx;
+        float ty;
+        float sx = num2;
+        float sy = num3;
+        int32_t guard = 0;
+
+        if (!has_cq)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot %d CanHitLine",
+                                    (int)sitem->type);
+        /* 3006: Main.ReverseGravitySupport(Main.MouseScreen) + screenPosition
+         * (Player.cs 40917, Main.cs 2900); 3014: Main.MouseWorld (Main.cs
+         * 2703-2710). Same point, different float order when reversed. */
+        tx = msx + sim->world.screen_position.x;
+        ty = msy + sim->world.screen_position.y;
+        if (sim->world.my_player >= 0 && sim->world.my_player < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[sim->world.my_player].grav_dir == -1.0f) {
+            if (sitem->type != 3014)
+                ty = ((float)sim->world.screen_height - msy) + sim->world.screen_position.y;
+            else
+                ty = sim->world.screen_position.y + (float)sim->world.screen_height - msy;
+        }
+        limit_point(p, &tx, &ty);
+        if (sitem->type != 3014) {
+            float num2l = vec_len_fna(sx, sy);
+            float num3l = vec_len_fna(tx - point_x, ty - point_y);
+            float cx = p->position.x + (float)(p->width / 2) + (float)(p->direction * 16);
+            float cy = p->position.y + (float)(p->height / 2);
+            int32_t n = 0;
+
+            while (tr_collision_can_hit_line(&cq, cx, cy, 0, 0, point_x, point_y, 0, 0)) {
+                n++;
+                point_x += sx;
+                point_y += sy;
+                if (vec_len_fna(point_x - tx, point_y - ty)
+                    < 20.0f + fabsf(sx) + fabsf(sy)) {
+                    point_x = tx;
+                    point_y = ty;
+                    break;
+                }
+                if (num2l * (float)n >= num3l) {
+                    point_x = tx;
+                    point_y = ty;
+                    break;
+                }
+            }
+            return spawn_one(sim, p, sitem, point_x, point_y, 0.0f, 0.0f, proj_to_shoot,
+                             damage, knock_back, 0.0f, 0.0f, 0.0f, &slot);
+        } else {
+            const tr_world_t *w = wu_wc(sim);
+            int32_t n153;
+            int32_t n154;
+            int32_t n155;
+            int flag5 = 0;
+            float n156;
+            float n157;
+            float n158;
+
+            while (tr_collision_can_hit_line(&cq, p->position.x, p->position.y, p->width,
+                                             p->height, point_x, point_y, 1, 1)) {
+                point_x += sx;
+                point_y += sy;
+                if (vec_len_fna(point_x - tx, point_y - ty)
+                    < 20.0f + fabsf(sx) + fabsf(sy)) {
+                    point_x = tx;
+                    point_y = ty;
+                    break;
+                }
+                if (++guard > 100000)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "ItemCheck_Shoot 3014 walk Player.cs 40504");
+            }
+            n153 = tr_f32_to_i32(point_y) / 16;
+            n154 = tr_f32_to_i32(point_x) / 16;
+            n155 = n153;
+            for (;;) {
+                if (!wu_in_array(w, n154, n153))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED ItemCheck_Shoot 3014 tile OOB Player.cs 40516");
+                if (!(n153 < sim->world.max_tiles_y - 10 && n153 - n155 < 30
+                      && !wu_solid_tile(sim, n154, n153)
+                      && !tr_tile_sets_platforms((int32_t)wu_type(w, n154, n153))))
+                    break;
+                n153++;
+            }
+            if (!wu_solid_tile(sim, n154, n153)
+                && !tr_tile_sets_platforms((int32_t)wu_type(w, n154, n153)))
+                flag5 = 1;
+            n156 = (float)(n153 * 16);
+            n153 = n155;
+            for (;;) {
+                if (!wu_in_array(w, n154, n153))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED ItemCheck_Shoot 3014 tile OOB Player.cs 40524");
+                if (!(n153 > 10 && n155 - n153 < 30 && !wu_solid_tile(sim, n154, n153)))
+                    break;
+                n153--;
+            }
+            n157 = (float)(n153 * 16 + 16);
+            n158 = n156 - n157;
+            if (n158 > (float)(16 * 15))
+                n158 = (float)(16 * 15);
+            n157 = n156 - n158;
+            point_x = (float)(tr_f32_to_i32(point_x / 16.0f) * 16);
+            if (!flag5)
+                return spawn_one(sim, p, sitem, point_x, point_y, 0.0f, 0.0f, proj_to_shoot,
+                                 damage, knock_back, n157, n158, 0.0f, &slot);
+            return TR_TICK_OK;
+        }
+    }
+    if (sitem->type == 46 || sitem->type == 190) {
+        /* Light's Bane (46) Player.cs 40672-40691, Blade of Grass (190) 40726-40771;
+         * GetZenithTarget Player.cs 38983-39003. */
+        float mcx;
+        float mcy;
+        float dx = (float)p->direction;
+        float dy = p->grav_dir;
+        float scx;
+        float scy;
+        int32_t tgt;
+        rc = mounted_center(sim, p, &mcx, &mcy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sitem->type == 46) {
+            float v54x;
+            float v54y;
+            float ai8 = 1.0f;
+            int32_t dmg = damage;
+            float fd;
+
+            vec_safe_normalize((float)p->direction, p->grav_dir * 4.0f, 0.0f, 1.0f, &v54x,
+                               &v54y);
+            fd = (float)tr_rng_next_double(&sim->main_rand, 40674u) * 2.0f - 1.0f;
+            vec_rotated_by(&v54x, &v54y, 3.14159274f * 2.0f * fd * 0.05f);
+            scx = mcx + 70.0f * dx + v54x * -10.0f;
+            scy = mcy + -40.0f * dy + v54y * -10.0f;
+            tgt = zenith_target(sim, p, scx, scy, 50.0f);
+            if (tgt >= 0) {
+                const tr_tick_npc_t *n = &sim->npcs[tgt];
+                float ox;
+                float oy;
+                circular(sim, (float)(n->width / 2), (float)(n->height / 2), &ox, &oy);
+                scx = n->position.x + (float)(n->width / 2) + ox;
+                scy = n->position.y + (float)(n->height / 2) + oy;
+            } else {
+                float ox;
+                float oy;
+                circular(sim, 20.0f, 20.0f, &ox, &oy);
+                scx += ox;
+                scy += oy;
+            }
+            if ((float)tr_rng_next_max(&sim->main_rand, 100, 40686u)
+                < tr_player_class_crit(sim, p, 2)) {
+                ai8 = 2.0f;
+                dmg *= 2;
+            }
+            return spawn_one(sim, p, sitem, scx, scy, v54x * 0.001f, v54y * 0.001f,
+                             proj_to_shoot, (int32_t)((double)dmg * 0.5), knock_back, ai8, 0.0f,
+                             0.0f, &slot);
+        } else {
+            float v56x;
+            float v56y;
+            float v6x;
+            float v6y;
+            float num175;
+            int32_t num176 = 60;
+            float num177;
+            float num178 = 16.0f;
+            float num179;
+            float v57x;
+            float v57y;
+            float v7x;
+            float v7y;
+            int32_t num180 = 0;
+            float num181;
+            float spx;
+            float spy;
+            int zen;
+
+            scx = mcx + 70.0f * dx;
+            scy = mcy + -40.0f * dy;
+            tgt = zenith_target(sim, p, scx, scy, 150.0f);
+            zen = tgt >= 0;
+            if (zen) {
+                const tr_tick_npc_t *n = &sim->npcs[tgt];
+                /* NextVector2FromRectangle(Hitbox) Utils.cs 761. */
+                scx = (float)tr_f32_to_i32(n->position.x)
+                    + (float)tr_rng_next_double(&sim->main_rand, 40731u) * (float)n->width;
+                scy = (float)tr_f32_to_i32(n->position.y)
+                    + (float)tr_rng_next_double(&sim->main_rand, 40731u) * (float)n->height;
+            } else {
+                float ox;
+                float oy;
+                circular(sim, 20.0f, 20.0f, &ox, &oy);
+                scx += ox;
+                scy += oy;
+            }
+            {
+                float fd = (float)tr_rng_next_double(&sim->main_rand, 40737u) * 2.0f - 1.0f;
+                v56x = p->position.x + (float)(p->width / 2)
+                    + fd * (float)p->width / 2.0f * dx;
+                v56y = p->position.y + (float)(p->height / 2) + (float)(p->height / 2) * dy;
+            }
+            v6x = scx - v56x;
+            v6y = scy - v56y;
+            num175 = (3.14159274f + 3.14159274f * 2.0f
+                      * (float)tr_rng_next_double(&sim->main_rand, 40739u) * 1.5f)
+                * ((float)(-p->direction) * p->grav_dir);
+            num177 = num175 / (float)num176;
+            num179 = vec_len_fna(v6x, v6y);
+            if (fabsf(num177) >= 0.17f)
+                num177 *= 0.7f;
+            v57x = num178;
+            v57y = 0.0f;
+            v7x = v57x;
+            v7y = v57y;
+            while (vec_len_fna(v7x, v7y) < num179 && num180 < num176) {
+                num180++;
+                v7x += v57x;
+                v7y += v57y;
+                vec_rotated_by(&v57x, &v57y, num177);
+            }
+            num181 = (float)atan2((double)v7y, (double)v7x);
+            vec_safe_normalize(v6x, v6y, 0.0f, 1.0f, &spx, &spy);
+            vec_rotated_by(&spx, &spy, 0.0f - num181 - num177);
+            spx *= num178;
+            spy *= num178;
+            if (num180 == num176) {
+                spx = (float)p->direction * num178;
+                spy = 0.0f * num178;
+            }
+            if (!zen) {
+                v56y -= p->grav_dir * 24.0f;
+                vec_rotated_by(&spx, &spy,
+                               (float)p->direction * p->grav_dir * (3.14159274f * 2.0f) * 0.14f);
+            }
+            return spawn_one(sim, p, sitem, v56x, v56y, spx, spy, proj_to_shoot,
+                             (int32_t)((double)damage * 0.25), knock_back, num177,
+                             (float)num180, 0.0f, &slot);
+        }
+    }
+    if (sitem->type == 1572 || sitem->type == 2366 || sitem->type == 3571
+        || sitem->type == 3569 || sitem->type == 5119) {
+        /* Sentry staffs. Player.cs 40229-40256. */
+        int hover = sitem->type == 3571 || sitem->type == 3569;
+        int32_t n104 = tr_f32_to_i32((float)sim->world.mouse_x + sim->world.screen_position.x)
+            / 16;
+        int32_t n105 = tr_f32_to_i32((float)sim->world.mouse_y + sim->world.screen_position.y)
+            / 16;
+        float a0 = 0.0f;
+
+        if (p->grav_dir == -1.0f)
+            n105 = tr_f32_to_i32(sim->world.screen_position.y + (float)sim->world.screen_height
+                                 - (float)sim->world.mouse_y) / 16;
+        if (!hover) {
+            const tr_world_t *w;
+
+            if (!sim->ck)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot sentry world");
+            w = wu_wc(sim);
+            for (;;) {
+                if (!(n105 < sim->world.max_tiles_y - 10))
+                    break;
+                if (!wu_in_array(w, n104 - 1, n105) || !wu_in_array(w, n104 + 1, n105))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED sentry Main.tile OOB Player.cs 40236");
+                if (tr_player_solid_tile2(sim, n104, n105)
+                    || tr_player_solid_tile2(sim, n104 - 1, n105)
+                    || tr_player_solid_tile2(sim, n104 + 1, n105))
+                    break;
+                n105++;
+            }
+            n105--;
+        }
+        if (sitem->type == 1572)
+            a0 = 60.0f;
+        else if (sitem->type == 5119)
+            a0 = 90.0f;
+        rc = spawn_one(sim, p, sitem, (float)sim->world.mouse_x + sim->world.screen_position.x,
+                       (float)(n105 * 16 - 24), 0.0f, 15.0f, proj_to_shoot, damage, knock_back,
+                       a0, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->projectiles[slot].original_damage = sitem->damage;
+        return tr_player_update_max_turrets(sim, p);
+    }
+    if (sitem->type == 5117) {
+        /* Player.cs 39751-39757. */
+        float sx = num2 + (float)tr_rng_next_range(&sim->main_rand, -15, 16, 39752u) * 0.075f;
+        float sy = num3 + (float)tr_rng_next_range(&sim->main_rand, -15, 16, 39753u) * 0.075f;
+        int32_t frames = tr_proj_sets_main_proj_frames(sitem->shoot);
+        int32_t n28 = tr_rng_next_max(&sim->main_rand, frames, 39754u);
+        return spawn_one(sim, p, sitem, point_x, point_y, sx, sy, proj_to_shoot, damage,
+                         knock_back, 0.0f, (float)n28, 0.0f, &slot);
+    }
+    if (sitem->type == 4952) {
+        /* Player.cs 39965-39978. */
+        float ax;
+        float ay;
+        float bx;
+        float by;
+        float vx;
+        float vy;
+        float n58;
+        float mcx;
+        float mcy;
+        float px;
+        float py;
+        const tr_world_t *w;
+        int32_t tx;
+        int32_t ty;
+        float a;
+
+        circular(sim, 1.0f, 1.0f, &ax, &ay);
+        a = 0.0f + 3.14159274f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 764u);
+        bx = (float)cos((double)a) * 3.0f;
+        by = (float)sin((double)a) * 3.0f;
+        vx = ax + bx;
+        vy = ay + by;
+        if (vy > 0.0f)
+            vy *= -1.0f;
+        n58 = (float)p->item_animation / (float)p->item_animation_max * 0.66f
+            + (float)p->misc_counter / 300.0f;
+        rc = mounted_center(sim, p, &mcx, &mcy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        px = mcx + (float)(p->direction * 15);
+        py = mcy + p->grav_dir * 3.0f;
+        if (!sim->ck)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 4952 world");
+        w = wu_wc(sim);
+        tx = tr_f32_to_i32(px) >> 4;
+        ty = tr_f32_to_i32(py) >> 4;
+        if (!wu_in_array(w, tx, ty))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED ItemCheck_Shoot 4952 Main.tile OOB Player.cs 39973");
+        if (wu_nactive(w, tx, ty) && wu_solid(sim, wu_type(w, tx, ty))
+            && !wu_solid_top(sim, wu_type(w, tx, ty))
+            && !tr_tile_sets_platforms((int32_t)wu_type(w, tx, ty))) {
+            px = mcx;
+            py = mcy;
+        }
+        return spawn_one(sim, p, sitem, px, py, vx, vy, proj_to_shoot, damage, knock_back,
+                         -1.0f, fmodf(n58, 1.0f), 0.0f, &slot);
+    }
+    if (sitem->type == 4953) {
+        /* Player.cs 39979-40019. */
+        float num59 = 3.14159274f / 10.0f;
+        int32_t num60 = 5;
+        float v22x = num2;
+        float v22y = num3;
+        int num61;
+        int32_t num62;
+        int32_t num63;
+        float num64;
+        float v23x;
+        float v23y;
+        float mwx = (float)sim->world.mouse_x + sim->world.screen_position.x;
+        float mwy = (float)sim->world.mouse_y + sim->world.screen_position.y;
+        float ox;
+        float oy;
+        float v24x;
+        float v24y;
+        float w2x;
+        float w2y;
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        float dist;
+        float lerp;
+        float v3x;
+        float v3y;
+        int32_t t = proj_to_shoot;
+        int32_t dmg = damage;
+
+        if (sim->world.my_player >= 0 && sim->world.my_player < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[sim->world.my_player].grav_dir == -1.0f)
+            mwy = sim->world.screen_position.y + (float)sim->world.screen_height
+                - (float)sim->world.mouse_y;
+        vec_normalize_fna(&v22x, &v22y);
+        v22x *= 40.0f;
+        v22y *= 40.0f;
+        if (!has_cq)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 4953 CanHit");
+        num61 = tr_collision_can_hit(&cq, point_x, point_y, 0, 0, point_x + v22x,
+                                     point_y + v22y, 0, 0);
+        num62 = (p->item_animation_max - p->item_animation) / 2;
+        num63 = num62;
+        if (p->direction == 1)
+            num63 = 4 - num62;
+        num64 = (float)num63 - ((float)num60 - 1.0f) / 2.0f;
+        v23x = v22x;
+        v23y = v22y;
+        vec_rotated_by(&v23x, &v23y, num59 * num64);
+        if (!num61) {
+            v23x -= v22x;
+            v23y -= v22y;
+        }
+        ox = point_x + v23x;
+        oy = point_y + v23y;
+        v24x = mwx - ox;
+        v24y = mwy - oy;
+        vec_normalize_fna(&v24x, &v24y);
+        vec_safe_normalize(v24x, v24y, 0.0f, -1.0f, &v24x, &v24y);
+        w2x = (cx + num2) - cx;
+        w2y = (cy + num3) - cy;
+        vec_normalize_fna(&w2x, &w2y);
+        vec_safe_normalize(w2x, w2y, 0.0f, -1.0f, &w2x, &w2y);
+        dist = vec_len_fna(mwx - cx, mwy - cy);
+        if (dist < 40.0f)
+            lerp = 1.0f;
+        else if (dist > 100.0f)
+            lerp = 0.0f;
+        else
+            lerp = (dist - 100.0f) / (40.0f - 100.0f);
+        if (lerp > 0.0f) {
+            float dx;
+            float dy;
+            float lx = v24x + (w2x - v24x) * lerp;
+            float ly = v24y + (w2y - v24y) * lerp;
+            vec_safe_normalize(num2, num3, 0.0f, -1.0f, &dx, &dy);
+            vec_safe_normalize(lx, ly, dx, dy, &v24x, &v24y);
+        }
+        v3x = v24x * speed;
+        v3y = v24y * speed;
+        if (num62 == 2) {
+            t = 932;
+            dmg *= 2;
+        }
+        if (t == 932) {
+            float ai3 = fmodf((float)p->misc_counter / 300.0f * 12.0f, 1.0f);
+            vec_safe_normalize(v3x, v3y, 0.0f, 0.0f, &v3x, &v3y);
+            v3x *= speed * 2.0f;
+            v3y *= speed * 2.0f;
+            return spawn_one(sim, p, sitem, ox, oy, v3x, v3y, t, dmg, knock_back, 0.0f, ai3,
+                             0.0f, &slot);
+        }
+        rc = spawn_one(sim, p, sitem, ox, oy, v3x, v3y, t, dmg, knock_back, 0.0f, 0.0f, 0.0f,
+                       &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->projectiles[slot].no_drop_item = 1;
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 3787) {
+        /* Player.cs 40640-40658. */
+        float two_pi = 3.14159274f * 2.0f;
+        float f = (float)tr_rng_next_double(&sim->main_rand, 40641u) * two_pi;
+        float l;
+        float v51x;
+        float v51y;
+        float mwx = (float)sim->world.mouse_x + sim->world.screen_position.x;
+        float mwy = (float)sim->world.mouse_y + sim->world.screen_position.y;
+        float v5x;
+        float v5y;
+        float v52x;
+        float v52y;
+        int32_t k;
+
+        if (sim->world.my_player >= 0 && sim->world.my_player < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[sim->world.my_player].grav_dir == -1.0f)
+            mwy = sim->world.screen_position.y + (float)sim->world.screen_height
+                - (float)sim->world.mouse_y;
+        l = 20.0f + (60.0f - 20.0f) * (float)tr_rng_next_double(&sim->main_rand, 40644u);
+        v51x = point_x + (float)cos((double)f) * l;
+        v51y = point_y + (float)sin((double)f) * l;
+        if (!has_cq)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 3787 CanHit");
+        for (k = 0; k < 50; k++) {
+            float nx;
+            float ny;
+            l = 20.0f + (60.0f - 20.0f) * (float)tr_rng_next_double(&sim->main_rand, 40646u);
+            v51x = point_x + (float)cos((double)f) * l;
+            v51y = point_y + (float)sin((double)f) * l;
+            vec_safe_normalize(v51x - point_x, v51y - point_y, 1.0f, 0.0f, &nx, &ny);
+            if (tr_collision_can_hit(&cq, point_x, point_y, 0, 0, v51x + nx * 8.0f,
+                                     v51y + ny * 8.0f, 0, 0))
+                break;
+            f = (float)tr_rng_next_double(&sim->main_rand, 40650u) * two_pi;
+        }
+        v5x = mwx - v51x;
+        v5y = mwy - v51y;
+        vec_safe_normalize(num2, num3, 0.0f, 1.0f, &v52x, &v52y);
+        v52x *= speed;
+        v52y *= speed;
+        vec_safe_normalize(v5x, v5y, v52x, v52y, &v5x, &v5y);
+        v5x *= speed;
+        v5y *= speed;
+        v5x = v5x + (v52x - v5x) * 0.25f;
+        v5y = v5y + (v52y - v5y) * 0.25f;
+        return spawn_one(sim, p, sitem, v51x, v51y, v5x, v5y, proj_to_shoot, damage,
+                         knock_back, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 4956) {
+        /* Zenith. Player.cs 40549-40576; FinalFractalHelper.GetRandomProfileIndex
+         * (FinalFractalHelper.cs 61-96: 21 profiles in dictionary order). */
+        static const int32_t profiles[21] = {
+            65, 1123, 46, 121, 190, 368, 674, 273, 675, 2880, 989,
+            1826, 3063, 3065, 757, 155, 795, 3018, 4144, 3507, 4956
+        };
+        int32_t n161;
+        int32_t idx;
+        int32_t n162;
+        float mwx = (float)sim->world.mouse_x + sim->world.screen_position.x;
+        float mwy = (float)sim->world.mouse_y + sim->world.screen_position.y;
+        float mcx;
+        float mcy;
+        float v42x;
+        float v42y;
+        float ai5;
+
+        if (p->item_time == 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "ItemCheck_Shoot 4956 itemTime 0 Player.cs 40550");
+        n161 = (p->item_animation_max - p->item_animation) / p->item_time;
+        idx = tr_rng_next_max(&sim->main_rand, 21, 89u);
+        n162 = profiles[idx];
+        if (n162 == 4956) {
+            /* list.RemoveAt(index): 4956 is last, so the first 20 remain. */
+            idx = tr_rng_next_max(&sim->main_rand, 20, 92u);
+            n162 = profiles[idx];
+        }
+        if (n161 == 0)
+            n162 = 4956;
+        if (sim->world.my_player >= 0 && sim->world.my_player < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[sim->world.my_player].grav_dir == -1.0f)
+            mwy = sim->world.screen_position.y + (float)sim->world.screen_height
+                - (float)sim->world.mouse_y;
+        limit_point(p, &mwx, &mwy);
+        rc = mounted_center(sim, p, &mcx, &mcy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        v42x = mwx - mcx;
+        v42y = mwy - mcy;
+        if (n161 == 1 || n161 == 2) {
+            int32_t tgt = zenith_target(sim, p, mwx, mwy, 400.0f);
+            int flag6 = n161 == 2;
+            if (tgt >= 0) {
+                const tr_tick_npc_t *n = &sim->npcs[tgt];
+                v42x = n->position.x + (float)(n->width / 2) - mcx;
+                v42y = n->position.y + (float)(n->height / 2) - mcy;
+            }
+            if (n161 == 1 && tgt < 0)
+                flag6 = 1;
+            if (flag6) {
+                float ox;
+                float oy;
+                circular(sim, 150.0f, 150.0f, &ox, &oy);
+                v42x += ox;
+                v42y += oy;
+            }
+        }
+        ai5 = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 40574u);
+        return spawn_one(sim, p, sitem, point_x, point_y, v42x / 2.0f, v42y / 2.0f,
+                         proj_to_shoot, damage, knock_back, ai5, (float)n162, 0.0f, &slot);
+    }
+    if (sitem->type == 4270) {
+        /* Sharp Tears. Player.cs 40045-40052; FindSharpTearsSpot 40969-41016 and
+         * FindSharpTearsOpening 41018-41033 (Collision.AimingLaserScan, 3 samples). */
+        float mwx = (float)sim->world.mouse_x + sim->world.screen_position.x;
+        float mwy = (float)sim->world.mouse_y + sim->world.screen_position.y;
+        float ox;
+        float oy;
+        float v25x;
+        float v25y;
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        float vtx;
+        float vty;
+        float dx;
+        float dy;
+        float samples[3];
+        float mn = INFINITY;
+        float tsx;
+        float tsy;
+        int32_t ptx;
+        int32_t pty;
+        int32_t r1x, r1y, r1r, r1b, r2x, r2y, r2r, r2b, ix, iy, ir, ib;
+        int32_t j;
+        int32_t k;
+        int32_t *l1 = NULL;
+        int32_t *l2 = NULL;
+        int32_t n1 = 0;
+        int32_t n2 = 0;
+        int32_t sx;
+        int32_t sy;
+        int32_t a17;
+        int32_t b17;
+        float v26x;
+        float v26y;
+        float v27x;
+        float v27y;
+
+        if (!has_cq || !sim->ck)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 4270 world");
+        if (sim->world.my_player >= 0 && sim->world.my_player < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[sim->world.my_player].grav_dir == -1.0f)
+            mwy = sim->world.screen_position.y + (float)sim->world.screen_height
+                - (float)sim->world.mouse_y;
+        limit_point(p, &mwx, &mwy);
+        circular(sim, 8.0f, 8.0f, &ox, &oy);
+        v25x = mwx + ox;
+        v25y = mwy + oy;
+        vtx = v25x - cx;
+        vty = v25y - cy;
+        vec_safe_normalize(vtx, vty, 0.0f, 0.0f, &dx, &dy);
+        if (tr_collision_laser_scan(&cq, cx, cy, dx, dy, 4.0f, vec_len_fna(vtx, vty), samples)
+            != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LaserScan Collision.cs");
+        for (k = 0; k < 3; k++)
+            if (samples[k] < mn)
+                mn = samples[k];
+        tsx = cx + dx * mn;
+        tsy = cy + dy * mn;
+        ptx = tr_f32_to_i32(tsx) >> 4;
+        pty = tr_f32_to_i32(tsy) >> 4;
+        /* Rectangle(point, 1, 1).Inflate(6, 16) and Intersect with the
+         * world inflated by -40 (FNA Rectangle.Intersect). */
+        r1x = ptx - 6;
+        r1y = pty - 16;
+        r1r = r1x + 13;
+        r1b = r1y + 33;
+        r2x = 40;
+        r2y = 40;
+        r2r = 40 + (sim->world.max_tiles_x - 80);
+        r2b = 40 + (sim->world.max_tiles_y - 80);
+        if (r2x < r1r && r1x < r2r && r2y < r1b && r1y < r2b) {
+            ix = r1x > r2x ? r1x : r2x;
+            iy = r1y > r2y ? r1y : r2y;
+            ir = r1r < r2r ? r1r : r2r;
+            ib = r1b < r2b ? r1b : r2b;
+        } else {
+            ix = iy = ir = ib = 0;
+        }
+        l1 = (int32_t *)malloc(sizeof(int32_t) * 2 * (size_t)((ir - ix + 1) * (ib - iy + 1) + 1));
+        l2 = (int32_t *)malloc(sizeof(int32_t) * 2 * (size_t)((ir - ix + 1) * (ib - iy + 1) + 1));
+        if (!l1 || !l2) {
+            free(l1);
+            free(l2);
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "FindSharpTearsSpot alloc");
+        }
+        for (j = ix; j <= ir; j++) {
+            for (k = iy; k <= ib; k++) {
+                float ddx;
+                float ddy;
+                int open;
+                if (!tr_player_solid_tile2(sim, j, k))
+                    continue;
+                ddx = tsx - (float)(j * 16 + 8);
+                ddy = tsy - (float)(k * 16 + 8);
+                if ((float)sqrt((double)(ddx * ddx + ddy * ddy)) > 200.0f)
+                    continue;
+                open = (j > ptx && !wu_solid_tile(sim, j - 1, k))
+                    || (j < ptx && !wu_solid_tile(sim, j + 1, k))
+                    || (k > pty && !wu_solid_tile(sim, j, k - 1))
+                    || (k < pty && !wu_solid_tile(sim, j, k + 1));
+                if (open) {
+                    l1[2 * n1] = j;
+                    l1[2 * n1 + 1] = k;
+                    n1++;
+                } else {
+                    l2[2 * n2] = j;
+                    l2[2 * n2 + 1] = k;
+                    n2++;
+                }
+            }
+        }
+        if (n1 == 0 && n2 == 0) {
+            /* (Center.ToTileCoordinates().ToVector2() + NextVector2Square(-2, 2)).ToPoint() */
+            float qx = (float)(tr_f32_to_i32(cx) >> 4)
+                + ((2.0f - -2.0f) * (float)tr_rng_next_double(&sim->main_rand, 760u) + -2.0f);
+            float qy = (float)(tr_f32_to_i32(cy) >> 4)
+                + ((2.0f - -2.0f) * (float)tr_rng_next_double(&sim->main_rand, 760u) + -2.0f);
+            l1[0] = tr_f32_to_i32(qx);
+            l1[1] = tr_f32_to_i32(qy);
+            n1 = 1;
+        }
+        if (n1 > 0) {
+            k = tr_rng_next_max(&sim->main_rand, n1, 41014u);
+            sx = l1[2 * k];
+            sy = l1[2 * k + 1];
+        } else {
+            k = tr_rng_next_max(&sim->main_rand, n2, 41014u);
+            sx = l2[2 * k];
+            sy = l2[2 * k + 1];
+        }
+        free(l1);
+        free(l2);
+        a17 = tr_rng_next_max(&sim->main_rand, 17, 40049u);
+        b17 = tr_rng_next_max(&sim->main_rand, 17, 40049u);
+        v26x = (float)sx * 16.0f + (float)a17;
+        v26y = (float)sy * 16.0f + (float)b17;
+        vec_safe_normalize(v25x - v26x, v25y - v26y, 0.0f, -1.0f, &v27x, &v27y);
+        v27x *= 16.0f;
+        v27y *= 16.0f;
+        return spawn_one(sim, p, sitem, v26x, v26y, v27x, v27y, proj_to_shoot, damage,
+                         knock_back, 0.0f,
+                         (float)tr_rng_next_double(&sim->main_rand, 40051u) * 0.5f + 0.6f, 0.0f,
+                         &slot);
+    }
+    if (sitem->type == 4715 || sitem->type == 4722) {
+        /* Guitars. Player.cs 40053-40125; GetSparkleGuitarTarget 38967-38980. */
+        float mwx = (float)sim->world.mouse_x + sim->world.screen_position.x;
+        float mwy = (float)sim->world.mouse_y + sim->world.screen_position.y;
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        int32_t rx = tr_f32_to_i32(cx - 1000.0f / 2.0f);
+        int32_t ry = tr_f32_to_i32(cy - 800.0f / 2.0f);
+        int32_t valid[200];
+        int32_t nv = 0;
+        int32_t i2;
+        float tx;
+        float ty;
+        float vx;
+        float vy;
+        float a;
+
+        if (sim->world.my_player >= 0 && sim->world.my_player < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[sim->world.my_player].grav_dir == -1.0f)
+            mwy = sim->world.screen_position.y + (float)sim->world.screen_height
+                - (float)sim->world.mouse_y;
+        for (i2 = 0; i2 < 200 && i2 < sim->npc_count; i2++) {
+            const tr_tick_npc_t *n = &sim->npcs[i2];
+            int32_t nx = tr_f32_to_i32(n->position.x);
+            int32_t ny = tr_f32_to_i32(n->position.y);
+            if (!(n->active && n->chaseable && n->life_max > 5 && !n->dont_take_damage
+                  && !n->friendly && !n->immortal))
+                continue;
+            if (rx < nx + n->width && nx < rx + 1000 && ry < ny + n->height && ny < ry + 800)
+                valid[nv++] = i2;
+        }
+        tx = mwx;
+        ty = mwy;
+        if (nv > 0) {
+            const tr_tick_npc_t *n =
+                &sim->npcs[valid[tr_rng_next_max(&sim->main_rand, nv, 40056u)]];
+            tx = n->position.x + (float)(n->width / 2) + n->velocity.x * 20.0f;
+            ty = n->position.y + (float)(n->height / 2) + n->velocity.y * 20.0f;
+        }
+        vx = tx - cx;
+        vy = ty - cy;
+        if (sitem->type == 4715) {
+            float l;
+            float ex;
+            float ey;
+            if (nv == 0) {
+                float ox;
+                float oy;
+                circular(sim, 24.0f, 24.0f, &ox, &oy);
+                tx += ox;
+                ty += oy;
+                l = vec_len_fna(vx, vy);
+                if (l > 700.0f) {
+                    float m = 700.0f / l;
+                    vx *= m;
+                    vy *= m;
+                    tx = cx + vx;
+                    ty = cy + vy;
+                }
+            }
+            a = 0.0f + 3.14159274f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 764u);
+            ex = (float)cos((double)a);
+            ey = (float)sin((double)a);
+            if (ey > 0.0f) {
+                ex *= -1.0f;
+                ey *= -1.0f;
+            }
+            if (fabsf(ey) < 0.5f)
+                ey = (0.0f - (float)tr_rng_next_double(&sim->main_rand, 40074u)) * 0.5f - 0.5f;
+            l = vec_len_fna(vx, vy) * 2.0f;
+            ex *= l;
+            ey *= l;
+            return spawn_one(sim, p, sitem, point_x, point_y, ex, ey, proj_to_shoot, damage,
+                             knock_back, tx, ty, 0.0f, &slot);
+        } else {
+            float ex;
+            float ey;
+            float num78;
+            float num80;
+            float v34x;
+            float v34y;
+            float v35x = 0.0f;
+            float v35y = 0.0f;
+            float v36x;
+            float v36y;
+            float lerp2;
+            int32_t k;
+
+            a = 0.0f + 3.14159274f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 764u);
+            ex = (float)cos((double)a);
+            ey = (float)sin((double)a);
+            if (nv == 0) {
+                float ox;
+                float oy;
+                float l;
+                float vl;
+                float num76;
+                circular(sim, 24.0f, 24.0f, &ox, &oy);
+                tx += ox;
+                ty += oy;
+                l = vec_len_fna(vx, vy);
+                if (l > 700.0f) {
+                    float m = 700.0f / l;
+                    vx *= m;
+                    vy *= m;
+                    tx = cx + vx;
+                    ty = cy + vy;
+                }
+                vl = vec_len_fna(p->velocity.x, p->velocity.y);
+                num76 = vl < 0.0f ? 0.0f : (vl > 6.0f ? 1.0f : (vl - 0.0f) / (6.0f - 0.0f));
+                num76 *= 0.8f;
+                ex *= 1.0f - num76;
+                ey *= 1.0f - num76;
+                ex += p->velocity.x * num76;
+                ey += p->velocity.y * num76;
+                vec_safe_normalize(ex, ey, 1.0f, 0.0f, &ex, &ey);
+            }
+            num78 = ((float)tr_rng_next_double(&sim->main_rand, 40104u) * 2.0f - 1.0f)
+                * 3.14159274f * (1.0f / 60.0f) * 0.5f * 1.0f;
+            num80 = 12.0f + (float)tr_rng_next_double(&sim->main_rand, 40106u) * 2.0f;
+            v34x = ex * num80;
+            v34y = ey * num80;
+            v36x = v34x;
+            v36y = v34y;
+            for (k = 0; (float)k < 60.0f / 2.0f; k++) {
+                v35x += v36x;
+                v35y += v36y;
+                vec_rotated_by(&v36x, &v36y, num78);
+            }
+            {
+                float am = (float)p->item_animation_max;
+                float an = (float)p->item_animation;
+                /* GetLerpValue(itemAnimationMax, 0, itemAnimation, clamped). */
+                if (am < 0.0f) {
+                    lerp2 = an < am ? 0.0f : (an > 0.0f ? 1.0f : (an - am) / (0.0f - am));
+                } else {
+                    if (an < 0.0f)
+                        lerp2 = 1.0f;
+                    else if (an > am)
+                        lerp2 = 0.0f;
+                    else
+                        lerp2 = (an - am) / (0.0f - am);
+                }
+            }
+            return spawn_one(sim, p, sitem, tx + -v35x, ty + -v35y, v34x, v34y, proj_to_shoot,
+                             damage, knock_back, num78, lerp2, 0.0f, &slot);
+        }
+    }
+    if (sitem->type == 4262) {
+        /* Player.cs 39921-39964: WorldUtils.Find with Searches.Down(31) and
+         * Conditions.MysticSnake (Conditions.cs 32-41, Searches.cs 56-64). */
+        float num52 = 2.6666667f;
+        float num54 = fabsf((float)sim->world.mouse_x + sim->world.screen_position.x
+                            - p->position.x) / 16.0f;
+        int32_t num53;
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        int32_t ptx = tr_f32_to_i32(cx) >> 4;
+        int32_t pty = tr_f32_to_i32(cy) >> 4;
+        int32_t n55;
+        const tr_world_t *w;
+
+        if (!has_cq || !sim->ck)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 4262 world");
+        w = wu_wc(sim);
+        if (p->direction < 0)
+            num54 += 1.0f;
+        num53 = tr_f32_to_i32(num54);
+        if (num53 > 15)
+            num53 = 15;
+        for (n55 = num53; n55 >= 0; n55--) {
+            int32_t fx;
+            int32_t fy = -1;
+            int32_t i3;
+            int32_t num56;
+
+            if (!tr_collision_can_hit_line(&cq, cx, cy, 1, 1,
+                                           cx + (float)(16 * n55 * p->direction), cy, 1, 1))
+                continue;
+            fx = ptx + p->direction * n55;
+            for (i3 = 0; i3 < 31 && pty + i3 < sim->world.max_tiles_y; i3++) {
+                int32_t t;
+                if (!wu_in_array(w, fx, pty + i3))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED 4262 MysticSnake OOB Conditions.cs 36");
+                if (!wu_active(w, fx, pty + i3))
+                    continue;
+                t = (int32_t)wu_type(w, fx, pty + i3);
+                if (!tr_tile_sets_main_tile_cut(t) && t != 504) {
+                    fy = pty + i3;
+                    break;
+                }
+            }
+            if (fy < 0)
+                continue;
+            num56 = fy;
+            for (;;) {
+                if (!wu_in_array(w, fx, num56 - 1))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED 4262 Main.tile OOB Player.cs 39940");
+                if (!wu_active(w, fx, num56 - 1))
+                    break;
+                num56--;
+                if (num56 < 10 || fy - num56 > 7) {
+                    num56 = -1;
+                    break;
+                }
+            }
+            if (num56 >= 10) {
+                int32_t k;
+                fy = num56;
+                for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+                    tr_tick_projectile_t *q = &sim->projectiles[k];
+                    if (q->active && q->owner == p->who_am_i && q->type == proj_to_shoot) {
+                        if (q->ai[1] == 2.0f) {
+                            q->time_left = 4;
+                        } else {
+                            rc = tr_projectile_kill(sim, q);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    }
+                }
+                return spawn_one(sim, p, sitem, (float)(fx * 16 + 8),
+                                 (float)(fy * 16 + 8 - 16), 0.0f, 0.0f - num52, proj_to_shoot,
+                                 damage, knock_back, (float)(fy * 16 + 8 - 16), 0.0f, 0.0f,
+                                 &slot);
+            }
         }
         return TR_TICK_OK;
     }

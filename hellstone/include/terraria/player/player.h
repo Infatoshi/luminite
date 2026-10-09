@@ -164,6 +164,12 @@ float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_playe
                                    int32_t dc, float value);
 float tr_player_total_crit_chance(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                   int32_t dc);
+/* WorldGen.SolidTile2 WorldGen.cs 52131 (OOB is false). */
+int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y);
+/* Player.UpdateMaxTurrets Player.cs 43430-43451. */
+int tr_player_update_max_turrets(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* GetCritChance(class), no inheritance (meleeCrit is class 2). */
+float tr_player_class_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc);
 int32_t tr_player_weapon_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                               const tr_tick_item_t *it);
 void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);

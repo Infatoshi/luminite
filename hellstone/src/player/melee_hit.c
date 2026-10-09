@@ -9,6 +9,7 @@
 #include "terraria/player/melee_hit.h"
 
 #include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/player/player.h"
@@ -1147,8 +1148,11 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (it->type == 65) {
         if (tr_rng_next_max(&sim->main_rand, 5, 37361u) == 0) {
-            rc = emit_dust_rect(sim, rx, ry,
-                                "UNIMPLEMENTED EmitUseVisuals 65 dust on-screen Player.cs:37362");
+            int32_t d = 6000;
+
+            /* Player.cs 37366. */
+            rc = tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, 58, 0.0f, 0.0f, 150,
+                                 0, 0, 0, 0, 1.2f, &d);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1163,11 +1167,14 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     }
     if (it->type == 3065) {
-        rc = emit_dust_rect(sim, rx, ry,
-                            "UNIMPLEMENTED EmitUseVisuals 3065 dust on-screen Player.cs:37369");
+        int32_t d = 6000;
+
+        /* Player.cs 37373-37374. */
+        rc = tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, 58, 0.0f, 0.0f, 150,
+                             0, 0, 0, 0, 1.2f, &d);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_dummy_mul_vel(sim, 0.5f);
+        rc = tr_npc_dust_scale_velocity(sim, d, 0.5f, 0.5f);
         if (rc != TR_TICK_OK)
             return rc;
         if (tr_rng_next_max(&sim->main_rand, 8, 37371u) == 0) {
