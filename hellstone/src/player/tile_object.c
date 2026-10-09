@@ -12,6 +12,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/rng_stream.h"
 
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_checkpoint.h"
@@ -69,6 +70,9 @@ typedef struct {
     int32_t hook;
     int32_t hook_processed;
     int32_t padfix_y; /* CoordinatePaddingFix.Y */
+    int32_t random_style_range; /* RandomStyleRange */
+    const int32_t *alt_tiles; /* AnchorAlternateTiles */
+    int32_t n_alt;
 } tod_t;
 
 #define A_2XX_BOTTOM { AT_SOLID_TILE | AT_SOLID_WITH_TOP | AT_SOLID_SIDE, 2, 0 }
@@ -81,17 +85,17 @@ typedef struct {
 static const tod_t k_tod_378[2] = {
     { 2, 3, 1, 2, 16, 2, { 16, 16, 16 }, 1, 2, 2, 1, 0, DIR_PLACE_LEFT,
       A_2XX_BOTTOM, A_NONE, A_NONE, A_NONE, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_TRAINING_DUMMY, 0, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_TRAINING_DUMMY, 0, 0, 0, NULL, 0 },
     { 2, 3, 1, 2, 16, 2, { 16, 16, 16 }, 1, 2, 2, 1, 1, DIR_PLACE_RIGHT,
       A_2XX_BOTTOM, A_NONE, A_NONE, A_NONE, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_TRAINING_DUMMY, 0, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_TRAINING_DUMMY, 0, 0, 0, NULL, 0 },
 };
 
 /* Style1x1 TileObjectData.cs 4116-4128 + 423 (4164-4168): no anchor. */
 static const tod_t k_tod_423 = {
     1, 1, 0, 0, 16, 2, { 16, 0, 0 }, 0, 1, 0, 1, 0, DIR_NONE,
     A_NONE, A_NONE, A_NONE, A_NONE, 0, NULL, 0,
-    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_LOGIC_SENSOR, 1, 0
+    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_LOGIC_SENSOR, 1, 0, 0, NULL, 0
 };
 
 /* Style2xX + 470 mannequin (TileObjectData.cs 2886-2903). */
@@ -99,10 +103,10 @@ static const int32_t k_inv_470[5] = { 127, 138, 664, 665, 484 };
 static const tod_t k_tod_470[2] = {
     { 2, 3, 0, 2, 16, 2, { 16, 16, 16 }, 1, 1, 0, 1, 0, DIR_PLACE_LEFT,
       A_2XX_BOTTOM, A_NONE, A_NONE, A_NONE, 0, k_inv_470, 5,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_DISPLAY_DOLL, 0, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_DISPLAY_DOLL, 0, 0, 0, NULL, 0 },
     { 2, 3, 0, 2, 16, 2, { 16, 16, 16 }, 1, 1, 0, 1, 1, DIR_PLACE_RIGHT,
       A_2XX_BOTTOM, A_NONE, A_NONE, A_NONE, 0, k_inv_470, 5,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_DISPLAY_DOLL, 0, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_DISPLAY_DOLL, 0, 0, 0, NULL, 0 },
 };
 
 /* Style2x2 (TileObjectData.cs 3900-3915) + 395 item frame (3911-3937):
@@ -110,19 +114,19 @@ static const tod_t k_tod_470[2] = {
 static const tod_t k_tod_395[5] = {
     { 2, 2, 0, 1, 16, 2, { 16, 16, 0 }, 1, 1, 0, 1, 0, DIR_NONE,
       A_2X2_BOTTOM, A_NONE, A_NONE, A_NONE, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_ITEM_FRAME, 1, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_ITEM_FRAME, 1, 0, 0, NULL, 0 },
     { 2, 2, 0, 0, 16, 2, { 16, 16, 0 }, 1, 1, 0, 1, 1, DIR_NONE,
       A_NONE, A_SIDE2, A_NONE, A_NONE, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_ITEM_FRAME, 1, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_ITEM_FRAME, 1, 0, 0, NULL, 0 },
     { 2, 2, 0, 0, 16, 2, { 16, 16, 0 }, 1, 1, 0, 1, 2, DIR_NONE,
       A_NONE, A_NONE, A_SIDE2, A_NONE, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_ITEM_FRAME, 1, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_ITEM_FRAME, 1, 0, 0, NULL, 0 },
     { 2, 2, 1, 0, 16, 2, { 16, 16, 0 }, 1, 1, 0, 1, 3, DIR_NONE,
       A_NONE, A_NONE, A_NONE, A_SIDE2, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_ITEM_FRAME, 1, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_ITEM_FRAME, 1, 0, 0, NULL, 0 },
     { 2, 2, 0, 0, 16, 2, { 16, 16, 0 }, 1, 1, 0, 1, 4, DIR_NONE,
       A_NONE, A_NONE, A_NONE, A_NONE, 1, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_ITEM_FRAME, 1, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_ITEM_FRAME, 1, 0, 0, NULL, 0 },
 };
 
 #define A_SSS(n) { AT_SOLID_TILE | AT_SOLID_WITH_TOP | AT_SOLID_SIDE, n, 0 }
@@ -132,13 +136,13 @@ static const tod_t k_tod_395[5] = {
 static const tod_t k_tod_10[3] = {
     { 1, 3, 0, 0, 16, 2, { 16, 16, 16 }, 0, 1, 36, 3, 0, DIR_NONE,
       { AT_SOLID_TILE, 1, 0 }, { AT_SOLID_TILE, 1, 0 }, A_NONE, A_NONE, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 0, NULL, 0 },
     { 1, 3, 0, 1, 16, 2, { 16, 16, 16 }, 0, 1, 36, 3, 0, DIR_NONE,
       { AT_SOLID_TILE, 1, 0 }, { AT_SOLID_TILE, 1, 0 }, A_NONE, A_NONE, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 0, NULL, 0 },
     { 1, 3, 0, 2, 16, 2, { 16, 16, 16 }, 0, 1, 36, 3, 0, DIR_NONE,
       { AT_SOLID_TILE, 1, 0 }, { AT_SOLID_TILE, 1, 0 }, A_NONE, A_NONE, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 0, NULL, 0 },
 };
 
 /* Chair 15: Style1x2 (TileObjectData.cs 4036-4047) + 4048-4066, PlaceLeft
@@ -146,17 +150,17 @@ static const tod_t k_tod_10[3] = {
 static const tod_t k_tod_15[2] = {
     { 1, 2, 0, 1, 16, 2, { 16, 18, 0 }, 1, 2, 2, 1, 0, DIR_PLACE_LEFT,
       A_SSS(1), A_NONE, A_NONE, A_NONE, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 2 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 2, 0, NULL, 0 },
     { 1, 2, 0, 1, 16, 2, { 16, 18, 0 }, 1, 2, 2, 1, 1, DIR_PLACE_RIGHT,
       A_SSS(1), A_NONE, A_NONE, A_NONE, 0, NULL, 0,
-      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 2 },
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 2, 0, NULL, 0 },
 };
 
 /* Work bench 18: Style2x1 (TileObjectData.cs 2588-2601) + 2611-2620. */
 static const tod_t k_tod_18 = {
     2, 1, 0, 0, 16, 2, { 18, 0, 0 }, 1, 1, 0, 1, 0, DIR_NONE,
     A_SSS(2), A_NONE, A_NONE, A_NONE, 0, NULL, 0,
-    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0
+    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 0, NULL, 0
 };
 
 /* Table 14 and furnace 17: Style3x2 (TileObjectData.cs 3028-3042),
@@ -164,14 +168,14 @@ static const tod_t k_tod_18 = {
 static const tod_t k_tod_3x2 = {
     3, 2, 1, 1, 16, 2, { 16, 18, 0 }, 1, 1, 0, 1, 0, DIR_NONE,
     A_SSS(3), A_NONE, A_NONE, A_NONE, 0, NULL, 0,
-    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0
+    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 0, NULL, 0
 };
 
 /* Candle 33: StyleOnTable1x1 (TileObjectData.cs 2141-2153), heights {20}. */
 static const tod_t k_tod_33 = {
     1, 1, 0, 0, 16, 2, { 20, 0, 0 }, 0, 1, 0, 1, 0, DIR_NONE,
     { AT_TABLE, 1, 0 }, A_NONE, A_NONE, A_NONE, 0, NULL, 0,
-    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0
+    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 0, NULL, 0
 };
 
 /* Chest 21: Style2x2 (TileObjectData.cs 3376-3388) + 3389-3410, Origin (0,1),
@@ -180,7 +184,51 @@ static const int32_t k_inv_21[5] = { 127, 138, 664, 665, 484 };
 static const tod_t k_tod_21 = {
     2, 2, 0, 1, 16, 2, { 16, 18, 0 }, 1, 1, 0, 1, 0, DIR_NONE,
     A_SSS(2), A_NONE, A_NONE, A_NONE, 0, k_inv_21, 5,
-    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_CHEST, 0, 0
+    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_CHEST, 0, 0, 0, NULL, 0
+};
+
+/* Hand-ported until the tile_object_data dump (strip 0101) lands.
+ * Present 36: Style1x1 (TileObjectData.cs 4116-4128) + StyleHorizontal,
+ * RandomStyleRange 7 (4231-4235). */
+static const tod_t k_tod_36 = {
+    1, 1, 0, 0, 16, 2, { 16, 0, 0 }, 1, 1, 0, 1, 0, DIR_NONE,
+    A_SSS(1), A_NONE, A_NONE, A_NONE, 0, NULL, 0,
+    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 7, NULL, 0
+};
+
+/* Explosives 141: Style1x1 + RandomStyleRange 2 (4213-4216). */
+static const tod_t k_tod_141 = {
+    1, 1, 0, 0, 16, 2, { 16, 0, 0 }, 0, 1, 0, 1, 0, DIR_NONE,
+    A_SSS(1), A_NONE, A_NONE, A_NONE, 0, NULL, 0,
+    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 2, NULL, 0
+};
+
+/* Jack 'O Lantern 35: Style2x2 (3376-3388), Origin (0,1),
+ * RandomStyleRange 9 (3514-3517). */
+static const tod_t k_tod_35 = {
+    2, 2, 0, 1, 16, 2, { 16, 16, 0 }, 0, 1, 0, 1, 0, DIR_NONE,
+    A_2X2_BOTTOM, A_NONE, A_NONE, A_NONE, 0, NULL, 0,
+    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 9, NULL, 0
+};
+
+/* Snowball Launcher 212: Style3x3 (3945-3958), PlaceLeft, StyleHorizontal,
+ * alternate 1 PlaceRight (3961-3967). */
+static const tod_t k_tod_212[2] = {
+    { 3, 3, 1, 2, 16, 2, { 16, 16, 16 }, 1, 1, 0, 1, 0, DIR_PLACE_LEFT,
+      A_SSS(3), A_NONE, A_NONE, A_NONE, 0, NULL, 0,
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 0, NULL, 0 },
+    { 3, 3, 1, 2, 16, 2, { 16, 16, 16 }, 1, 1, 0, 1, 1, DIR_PLACE_RIGHT,
+      A_SSS(3), A_NONE, A_NONE, A_NONE, 0, NULL, 0,
+      LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 0, NULL, 0 },
+};
+
+/* Logic gate lamp 419: Style1x1, StyleHorizontal, bottom anchor
+ * AlternateTile on 420 / 419 (4146-4163). */
+static const int32_t k_alt_419[2] = { 420, 419 };
+static const tod_t k_tod_419 = {
+    1, 1, 0, 0, 16, 2, { 16, 0, 0 }, 1, 1, 0, 1, 0, DIR_NONE,
+    { AT_ALTERNATE_TILE, 1, 0 }, A_NONE, A_NONE, A_NONE, 0, NULL, 0,
+    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0, 0, k_alt_419, 2
 };
 
 /* Tile types TileObjectData registers (TileObjectData.cs addTile calls,
@@ -228,7 +276,8 @@ int tr_tile_object_has_data(int32_t type)
 int tr_tile_object_supported(int32_t type)
 {
     return type == 378 || type == 423 || type == 470 || type == 395 || type == 10
-        || type == 15 || type == 18 || type == 14 || type == 17 || type == 33 || type == 21;
+        || type == 15 || type == 18 || type == 14 || type == 17 || type == 33 || type == 21
+        || type == 36 || type == 141 || type == 35 || type == 212 || type == 419;
 }
 
 /* Styles whose SubTile data differs (liquid placement, size); not ported. */
@@ -252,6 +301,7 @@ static int32_t tod_alternates(int32_t type)
     case 395: return 4;
     case 10: return 2;
     case 15: return 1;
+    case 212: return 1;
     default: return 0;
     }
 }
@@ -273,6 +323,11 @@ static const tod_t *tod_get(int32_t type, int32_t style, int32_t alternate)
     case 14: case 17: return &k_tod_3x2;
     case 33: return &k_tod_33;
     case 21: return &k_tod_21;
+    case 36: return &k_tod_36;
+    case 141: return &k_tod_141;
+    case 35: return &k_tod_35;
+    case 212: return (a == 0) ? &k_tod_212[1] : &k_tod_212[0];
+    case 419: return &k_tod_419;
     default: return NULL;
     }
 }
@@ -390,6 +445,16 @@ typedef struct {
 } preview_t;
 
 static preview_t s_placement_cache;
+/* TileObjectPreviewData.randomCache (TileObject.cs 600-667): a static the
+ * checkpoint does not carry. A tape run starts in a fresh process, so it
+ * starts null; reset with the preview load. */
+static struct {
+    int has;
+    int32_t type;
+    int32_t coord_x, coord_y;
+    int32_t start_x, start_y;
+    int32_t random;
+} s_random_cache;
 static preview_t s_preview;
 static int s_preview_loaded;
 static const tr_tick_sim_t *s_preview_owner;
@@ -513,7 +578,7 @@ static int anchor_ok(const tr_tick_sim_t *sim, const tod_t *d, int side, int32_t
 {
     int32_t t;
     int ok = 0;
-    if (atype & (AT_TREE | AT_ALTERNATE_TILE | 0x80 | 0x100 | 0x200 | 0x400))
+    if (atype & (AT_TREE | 0x80 | 0x100 | 0x200 | 0x400))
         return -1;
     if (!t_nactive(sim, x, y))
         return (atype & AT_EMPTY_TILE) ? 1 : 0;
@@ -549,6 +614,14 @@ static int anchor_ok(const tr_tick_sim_t *sim, const tod_t *d, int side, int32_t
     }
     if (side == 1 && !ok && (atype & (0x80 | 0x100 | 0x400 | 0x200)))
         return -1;
+    if (!ok && (atype & AT_ALTERNATE_TILE)) {
+        /* isValidAlternateAnchor TileObjectData.cs 1760-1775; TileObject.cs
+         * 350 / 401 / 469 / 537. */
+        int32_t i;
+        for (i = 0; i < d->n_alt; i++)
+            if (t == d->alt_tiles[i])
+                ok = 1;
+    }
     return ok;
 }
 
@@ -557,6 +630,7 @@ static int can_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int
 {
     /* TileObject.CanPlace TileObject.cs 145 (checkStay false). */
     const tod_t *base = tod_get(type, style, 0);
+    int32_t num35 = -1;
     const tod_t *best = NULL;
     int32_t num3 = tod_alternates(type);
     float num4 = -1.0f;
@@ -778,13 +852,36 @@ static int can_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int
             num6 = num7;
         }
     }
+    if (base && base->random_style_range > 0) {
+        /* TileObject.cs 599-631 (forcedRandom is null on this path). */
+        int flag9 = 1;
+        int32_t num40;
+        if (s_random_cache.has && s_random_cache.type == type) {
+            if (!best)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "TileObject randomCache with no tileObjectData TileObject.cs 609");
+            flag9 = (s_random_cache.coord_x + s_random_cache.start_x != x - best->origin_x
+                     || s_random_cache.coord_y + s_random_cache.start_y != y - best->origin_y);
+        }
+        num40 = tr_rng_next_max(&sim->main_rand, base->random_style_range, 625u);
+        num35 = !flag9 ? s_random_cache.random : num40;
+    }
     if (only_check) {
-        /* TileObject.cs 657-666. No random style for the ported types. */
+        /* TileObject.cs 657-666. */
         if (num4 != 1.0f || num5 != 1.0f) {
             pv_copy(op, &s_placement_cache);
             num7 = num6;
         }
-        op->random = -1;
+        op->random = num35;
+        if (base && base->random_style_range > 0) {
+            s_random_cache.has = 1;
+            s_random_cache.type = op->type;
+            s_random_cache.coord_x = op->coord_x;
+            s_random_cache.coord_y = op->coord_y;
+            s_random_cache.start_x = op->start_x;
+            s_random_cache.start_y = op->start_y;
+            s_random_cache.random = op->random;
+        }
     }
     if (!best)
         return TR_TICK_OK;
@@ -793,7 +890,7 @@ static int can_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int
     out->type = type;
     out->style = style;
     out->alternate = num7;
-    out->random = -1;
+    out->random = num35;
     *ok = (num4 == 1.0f && num5 == 1.0f);
     return TR_TICK_OK;
 }
@@ -1226,6 +1323,7 @@ static int preview_load(tr_tick_sim_t *sim)
     }
     s_preview_loaded = 1;
     s_preview_owner = sim;
+    memset(&s_random_cache, 0, sizeof(s_random_cache));
     return TR_TICK_OK;
 }
 

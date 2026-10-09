@@ -746,6 +746,8 @@ static int combat_listed_npc(int32_t type)
         || type == 346 || type == 371 || type == 379 || type == 414
         || type == 420 || type == 438 || type == 535 || type == 631
         || type == 636 || type == 676
+        /* Stardust Soldier 411 (rf-stardust411, player-full). */
+        || type == 411
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type)

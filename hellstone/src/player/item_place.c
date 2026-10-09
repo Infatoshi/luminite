@@ -1445,7 +1445,7 @@ static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    /* PlaceThing_Tiles_PlaceIt_SpinSmartPlatform Player.cs 33526.
+    /* PlaceThing_Tiles_PlaceIt_SpinSmartPlatform Player.cs 33530-33693.
      * Main.SmartCursorIsUsed is false on the dedicated step. */
     /* UnslopeForSolids Player.cs 33415. */
     if (type_solid(sim, it->create_tile)
