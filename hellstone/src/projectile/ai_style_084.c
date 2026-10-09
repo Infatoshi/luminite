@@ -13,6 +13,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
@@ -162,38 +163,6 @@ static void vec2_from_elipse(float ang_x, float ang_y, float sz_x, float sz_y,
     *oy = ny * sz_y / 2.0f;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, float px, float py)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(px);
-    vy = tr_f32_to_i32(py);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 static tr_ck_value_t *dummy_dust_obj(tr_tick_sim_t *sim)
 {
     tr_ck_section_t *sec;
@@ -216,84 +185,30 @@ static tr_ck_value_t *dummy_dust_obj(tr_tick_sim_t *sim)
     return &arr->u.seq.items[6000];
 }
 
-static int dummy_set_nogravity_scale(tr_tick_sim_t *sim, float scale)
-{
-    tr_ck_value_t *obj;
-    tr_ck_value_t *ng;
-    tr_ck_value_t *sc;
-
-    obj = dummy_dust_obj(sim);
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing Projectile.cs 24179");
-    }
-    ng = ck_obj_field(obj, "noGravity");
-    if (ng && ng->kind == TR_CK_KIND_BOOL)
-        ng->b = 1u;
-    sc = ck_obj_field(obj, "scale");
-    if (sc && sc->kind == TR_CK_KIND_F32)
-        sc->u.f32 = scale;
-    return TR_TICK_OK;
-}
-
-static int dummy_mul_vel_abs_y(tr_tick_sim_t *sim)
-{
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
-
-    obj = dummy_dust_obj(sim);
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing Projectile.cs 24187");
-    }
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= 0.5f;
-        vel->u.vec2.y *= 0.5f;
-        if (vel->u.vec2.y < 0.0f)
-            vel->u.vec2.y = 0.0f - vel->u.vec2.y;
-        vel->u.vec2.y = 0.0f - vel->u.vec2.y;
-    }
-    return TR_TICK_OK;
-}
-
-static int culled_newdust(tr_tick_sim_t *sim, float px, float py, uint32_t site)
-{
-    /* Dust.NewDust Dust.cs 145-165. netMode is 0; off-screen culls
-     * before RNG. */
-    if (dust_on_screen(sim, px, py)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs %u",
-                                (unsigned)site);
-    }
-    return TR_TICK_OK;
-}
-
 static int spray_dust_loop(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                            float tip_x, float tip_y, int times, float dbl_mul,
                            float dbl_add, float dust_scale, uint32_t site)
 {
     int i;
     int rc;
-    float rot;
-    int32_t side;
+    /* 455 / 642 spray dust 229; 461 / 537 spray dust 226. */
+    int32_t dtype = (proj->type == 455 || proj->type == 642) ? 229 : 226;
 
     for (i = 0; i < times; i++) {
-        /* Projectile.cs 24175-24180 / 24219-24225. Next(2) then NextDouble
-         * feed Cos/Sin; NewDust is culled before its RNG. */
-        rot = vec2_to_rotation(proj->velocity.x, proj->velocity.y);
-        side = tr_rng_next_max(&sim->main_rand, 2, site);
-        if (side == 1)
-            rot += -1.0f * (k_pi() / 2.0f);
-        else
-            rot += 1.0f * (k_pi() / 2.0f);
-        (void)((float)tr_rng_next_double(&sim->main_rand, site) * dbl_mul
-               + dbl_add);
-        (void)rot;
-        rc = culled_newdust(sim, tip_x, tip_y, site);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = dummy_set_nogravity_scale(sim, dust_scale);
+        /* Projectile.cs 24175-24180 / 24196-24201 / 24219-24225 / 24246-24251. */
+        float rot = vec2_to_rotation(proj->velocity.x, proj->velocity.y);
+        float mag;
+        int32_t ds = 6000;
+
+        rot += (tr_rng_next_max(&sim->main_rand, 2, site) == 1 ? -1.0f : 1.0f)
+            * (k_pi() / 2.0f);
+        mag = (float)tr_rng_next_double(&sim->main_rand, site) * dbl_mul + dbl_add;
+        rc = tr_npc_dust_new(sim, tip_x, tip_y, 0, 0, dtype, (float)cos((double)rot) * mag,
+                             (float)sin((double)rot) * mag, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", dust_scale);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -308,8 +223,9 @@ static int smoke_dust_maybe(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     float t;
     float rx;
     float ry;
-    float px;
-    float py;
+    float vx;
+    float vy;
+    int32_t ds = 6000;
 
     if (tr_rng_next_max(&sim->main_rand, max_exclusive, site) != 0)
         return TR_TICK_OK;
@@ -318,12 +234,15 @@ static int smoke_dust_maybe(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     &rx, &ry);
     rx *= t * (float)proj->width;
     ry *= t * (float)proj->width;
-    px = tip_x + rx - 4.0f;
-    py = tip_y + ry - 4.0f;
-    rc = culled_newdust(sim, px, py, site);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return dummy_mul_vel_abs_y(sim);
+    rc = tr_npc_dust_new(sim, tip_x + rx - 4.0f, tip_y + ry - 4.0f, 8, 8, 31, 0.0f, 0.0f, 100,
+                         0, 0, 0, 0, 1.5f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, 0.0f - fabsf(vy));
+    return rc;
 }
 
 static int beam_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,

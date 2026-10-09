@@ -4185,6 +4185,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         /* Types 573/574 have no type-local Kill visual body. */
     } else if (tr_projectile_style112_supported_type(proj->type)) {
+        if (proj->type == 644) {
+            rc = tr_projectile_ai_style_112_kill644(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (proj->type == 590) {
             int n;
             int32_t dust_type;
