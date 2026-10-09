@@ -135,7 +135,7 @@ int tr_projectile_ai_style_148(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj_cx < pl_cx)
             proj->velocity.x = fabsf(proj->velocity.x);
         else
-            proj->velocity.x = 0.0f - fabsf(proj->velocity.x);
+            proj->velocity.x = tr_zero_minus_abs_f(proj->velocity.x);
     }
 
     rc = spawn_falling_star(sim, proj);

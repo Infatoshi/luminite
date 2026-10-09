@@ -396,7 +396,7 @@ static int spawn_molotov_fires(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num439 = (0.0f - proj->velocity.x)
             * (float)tr_rng_next_range(&sim->main_rand, 20, 50, 53591u) * 0.01f
             + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 53591u) * 0.4f;
-        num440 = (0.0f - fabsf(proj->velocity.y))
+        num440 = tr_zero_minus_abs_f(proj->velocity.y)
             * (float)tr_rng_next_range(&sim->main_rand, 30, 50, 53592u) * 0.01f
             + (float)tr_rng_next_range(&sim->main_rand, -20, 5, 53592u) * 0.4f;
         fire_type = 400 + tr_rng_next_max(&sim->main_rand, 3, 53593u);
