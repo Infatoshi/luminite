@@ -5,7 +5,17 @@ code needs it; gen_slim.py takes its C type from the layout. Each block is
 owned by one subsystem (comments) so parallel edits do not collide.
 """
 
-CAPS = {"npc": 32, "projectile": 8, "item": 32}
+import os
+
+# Slot caps per build variant (gen_slim.py writes both; a build picks one
+# with -DTG_CAPS_KS). The King Slime arena needs room for its minions,
+# loot and dust; the old arena keeps the small caps (a 99 KB env is 26%
+# slower at 65k envs than a 64 KB one, DEVLOG 2026-10-09).
+CAPS_VARIANTS = {
+    "base": ({"npc": 16, "projectile": 8, "item": 8}, 384),
+    "ks": ({"npc": 32, "projectile": 8, "item": 32}, 1024),
+}
+CAPS, DUST_CAP = CAPS_VARIANTS[os.environ.get("ARENA_CAPS", "base")]
 
 # Per-environment world scalars and small arrays.
 WORLD = [

@@ -4652,8 +4652,23 @@ ai_style_015.c; King Slime hit effect, normal-mode loot rules (trophy,
 saddle, mask, ninja armor, hook or Slime Gun, solidifier), death events,
 boss potions and hearts; Item.Prefix lifted (the Slime Gun drops with
 prefix -1); the gore phase (a sticky gore resets at its texture read under
-ignoreErrors); caps npc 32, item 32, dust 1024 (82 KB per env). Port:
-ItemCheck_Shoot default arm for 3483.
+ignoreErrors). Port: ItemCheck_Shoot default arm for 3483 (5b39a5af, its
+own commit for the player lane).
+
+Slot caps are per build: the King Slime arena needs npc 32, item 32, dust
+1024 (a 99,464-byte env); the old arena keeps npc 16, item 8, dust 384
+(64,104 bytes). gen_slim.py writes both (arena_state_{base,ks}.h); a build
+picks the large ones with -DTG_CAPS_KS (parity_ks, puffer_terraria_ks).
+Measured first with the large caps global, bench_env -rdc -O3, battle
+blob, gpu3, two runs each (identical to 0.003M):
+
+| caps | 1k envs | 4k | 16k | 65k steps/s |
+|---|---|---|---|---|
+| small (64 KB env) | 0.148M | 0.547M | 1.468M | 1.732M |
+| large (99 KB env) | 0.142M | 0.502M | 1.169M | 1.283M |
+
+A 20-26% drop at 16k-65k envs, so the old arena builds stay on the small
+caps (the base variant is the same generated header as the small row).
 
 Sweep c18 (21 configs x 128: the 12 old ones plus hunt/mix/random on
 arena-ks with and without battle and on arena-ks-t1, a 40-life King Slime
