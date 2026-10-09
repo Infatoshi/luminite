@@ -54,7 +54,7 @@
 #
 # Jobs go through slot.sh (machine-wide slots, free-memory guard); JOBS
 # (default 20, slot.sh's limit) at a time: 543 runs took 409 s at 20 and
-# 696 s at 16 on 2026-10-07. RUNS=<regex> limits the runs (testing).
+# 696 s at 16 on 2026-10-07. RUNS=<regex> limits the runs (testing); SKIP=<regex> drops runs.
 # Output: OUT (default WORKTREE/../out-runsweep/NAME/table.txt) and per-run logs
 # beside it. Exit 1 if any row is FAIL.
 set -u
@@ -190,6 +190,7 @@ export -f one
 for d in "$D"/runs/*/; do
 	r=$(basename "$d"); [ "$r" = retired ] && continue
 	printf '%s\n' "$r" | grep -Eq "${RUNS:-.}" || continue
+	[ -n "${SKIP:-}" ] && printf '%s\n' "$r" | grep -Eq "$SKIP" && continue
 	t=$(sed -n 's/^ticks = //p' "$d/run.conf" 2>/dev/null)
 	echo "$r $(stamp "$r") ${t:-0}"
 done > "$O/stamps.txt"

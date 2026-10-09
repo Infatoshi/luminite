@@ -304,6 +304,14 @@ int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t
                                    int32_t height);
 /* Player.Teleport Player.cs (style 0-3, 8, 10). */
 int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y, int32_t style);
+/* Player.Teleport with extraInfo (portal color index, pylon style). */
+int tr_player_teleport_ex(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y,
+                          int32_t style, int32_t extra_info);
+/* PortalHelper.GetPortalColor(colorIndex), netMode 0. */
+void tr_portal_color(int32_t color_index, uint8_t c[4]);
+/* TeleportPylonsSystem.SpawnInWorldDust on rect (rx, ry, rw, rh). */
+int tr_pylon_world_dust(tr_tick_sim_t *sim, int32_t tile_style, int32_t rx, int32_t ry,
+                        int32_t rw, int32_t rh);
 /* Main.TeleportEffect Main.cs 11830-12039 on effectRect (rx, ry, rw, rh);
  * (other_x, other_y) is TeleportEffect's otherPosition (style 10). */
 int tr_main_teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t rw,
