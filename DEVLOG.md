@@ -4664,3 +4664,25 @@ The port's texture table now overlays the release_extras sizes
 (`gen_texture_sizes.py ASSET_META ITEMID_CS out/cs/assets-tml/manifest.jsonl`,
 an XnbDump of release_extras/Content).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: liquid panic mode, SettleWaterAt and the stuck wipe ported
+
+Ported in `hellstone/src/world/liquid.c` (commit 1f2cc67d): StartPanic
+(Liquid.cs 749-761, including GenVars.waterLine), the UpdateLiquid panic
+branch (793-818, five QuickWater rows a tick, then WorldGen.WaterCheck at
+WorldGen.cs 58546), QuickWater and SettleWaterAt (79-224) with
+AttemptToMoveLava/Honey/Shimmer, and the stuck-liquid wipe (884-891).
+UpdateWorld lily pad 518 KillTile (WorldGen.cs 52272) also landed, since
+the fixtures reach it.
+
+Fixtures:
+- `wl-liq-panic` (4200 ticks) and `wl-liq-panic2` pass. On one 400x200
+  fill the buffer settles near 41k and panic never starts. Two 1200x200
+  fills keep it near 49998; panicCounter only reaches 3601 around tick
+  7400, so `wl-liq-panic2` is recorded at 8000 ticks.
+- `wl-liq-stuck` (liquid.cycles=1, 22000 ticks) passes but does NOT reach
+  the stuck wipe: the queue drains to about 9400 and stuckCount reaches
+  only 7. The wipe is untested until the harness adds liquid.stuck_count
+  and liquid.stuck_amount keys.
+<!-- /ai -->
