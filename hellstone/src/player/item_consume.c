@@ -1279,7 +1279,7 @@ int tr_player_item_apply_pet_buffs(tr_tick_sim_t *sim, const tr_tick_player_t *p
     int32_t num;
     int32_t i;
 
-    /* ItemCheck_ApplyPetBuffs Player.cs 43450. */
+    /* ItemCheck_ApplyPetBuffs Player.cs 43454-43655. */
     if (p->who_am_i != sim->world.my_player)
         return TR_TICK_OK;
     mut = (tr_tick_player_t *)p;

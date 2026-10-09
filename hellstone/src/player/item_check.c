@@ -2910,7 +2910,8 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 int flag_s = 0;
                 const tr_world_t *w;
 
-                /* SmartSelectLookup Player.cs 14812 / GetToolStrategy 15034. */
+                /* SmartSelectLookup Player.cs 14812; SmartSelect_GetToolStrategy
+                 * Player.cs 15034-15093. */
                 tX = (int32_t)(((float)sim->world.mouse_x
                                 + sim->world.screen_position.x) / 16.0f);
                 tY = (int32_t)(((float)sim->world.mouse_y

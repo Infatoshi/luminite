@@ -516,6 +516,8 @@ static int combat_supported_proj(int32_t type)
         || type == 9 || type == 85
         /* 476: StatusNPC 9608, facing 10895. */
         || type == 476
+        /* Titanium shards 908: facing 10876, no StatusNPC / OnHit arm. */
+        || type == 908
         /* No Damage arm: 932, 933, 974, 1020, 754. */
         || type == 932 || type == 933 || type == 974 || type == 1020 || type == 754
         /* 756: 11226. */
@@ -746,6 +748,8 @@ static int combat_listed_npc(int32_t type)
         || type == 346 || type == 371 || type == 379 || type == 414
         || type == 420 || type == 438 || type == 535 || type == 631
         || type == 636 || type == 676
+        /* Stardust Soldier 411 (rf-stardust411, player-full). */
+        || type == 411
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type)
@@ -6449,6 +6453,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
+        || proj->type == 908
         || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108)
         return TR_TICK_OK;
     if (proj->type != 876)
@@ -6806,6 +6811,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             else
                 proj->direction = 1;
         }
+        if (proj->ai_style != 16 && proj->ai_style != 68 && proj->ai_style != 50
+            && proj->type == 908) {
+            /* Projectile.cs 10876-10881 (else-if after aiStyle 16/68/50). */
+            proj->direction = npc->position.x + (float)(npc->width / 2)
+                < proj->position.x + (float)(proj->width / 2) ? -1 : 1;
+        }
         if ((proj->type == 476 || proj->type == 950) && !proj->npc_proj) {
             /* Projectile.cs 10895-10901. */
             float ox = pl->position.x + (float)(pl->width / 2);
@@ -6901,9 +6912,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (flag && npc->life > 5
         && proj->type != 221 && proj->type != 227 && proj->type != 614
         && proj->type != 729 && proj->type != 908 && proj->type != 977) {
+        /* entity.Center: position + (float)(width / 2) (Entity.cs 75-78). */
         rc = tr_player_melee_on_hit(sim, pl,
-                                    npc->position.x + (float)npc->width * 0.5f,
-                                    npc->position.y + (float)npc->height * 0.5f,
+                                    npc->position.x + (float)(npc->width / 2),
+                                    npc->position.y + (float)(npc->height / 2),
                                     npc);
         if (rc != TR_TICK_OK)
             return rc;
