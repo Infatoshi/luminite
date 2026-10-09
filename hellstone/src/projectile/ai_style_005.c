@@ -17,7 +17,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style5_types[] = { 9, 12, 724, 725, 726 };
+static const int32_t k_style5_types[] = { 9, 12, 503, 724, 725, 726 };
 
 int tr_projectile_style5_supported_type(int32_t type)
 {
@@ -97,7 +97,7 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     /* Projectile.cs 17712-17731. Types 503/723/92 fail closed above. */
-    if (proj->type >= 724 && proj->type <= 726) {
+    if (proj->type == 503 || (proj->type >= 724 && proj->type <= 726)) {
         if (proj->position.y + (float)(proj->height / 2) > proj->ai[1])
             proj->tile_collide = 1;
     } else if (proj->type == 9) {
@@ -123,12 +123,12 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->sound_delay = 20 + tr_rng_next_max(&sim->main_rand, 40, 17734u);
     }
 
-    if (proj->type == 9 || (proj->type >= 724 && proj->type <= 726)) {
+    if (proj->type == 9 || proj->type == 503 || (proj->type >= 724 && proj->type <= 726)) {
         int32_t num83;
 
         /* Projectile.cs 17738-17747. */
         proj->alpha -= 15;
-        num83 = proj->type == 9 ? 150 : 100; /* 17752 for the cloak stars */
+        num83 = (proj->type == 9 || proj->type == 503) ? 150 : 100; /* 17752 for the cloak stars */
         if (proj->position.y + (float)(proj->height / 2) >= proj->ai[1])
             num83 = 0;
         if (proj->alpha < num83)
@@ -151,8 +151,56 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     /* Projectile.cs 17776-17779. Type 503 rotation is fail-closed above. */
-    proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y))
-        * 0.01f * (float)proj->direction;
+    if (proj->type == 503)
+        proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+            - (float)3.14159265358979323846 / 2.0f;
+    else
+        proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y))
+            * 0.01f * (float)proj->direction;
+
+    if (proj->type == 503) {
+        /* Projectile.cs 17781-17796. */
+        if (tr_rng_next_max(&sim->main_rand, 16, 17782u) == 0) {
+            double rad = tr_rng_next_double(&sim->main_rand, 17783u) * 1.5707963705062866
+                - tr_rng_next_double(&sim->main_rand, 17783u) * 1.5707963705062866;
+            float c = (float)cos(rad), sn = (float)sin(rad);
+            float ux = 0.0f + (1.0f * c - 0.0f * sn), uy = 0.0f + (1.0f * sn + 0.0f * c);
+            double r2 = (double)(float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+            float c2 = (float)cos(r2), s2 = (float)sin(r2);
+            float vx9 = 0.0f + (ux * c2 - uy * s2), vy9 = 0.0f + (ux * s2 + uy * c2);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 58, proj->velocity.x * 0.5f,
+                                 proj->velocity.y * 0.5f, 150, 0, 0, 0, 0, 1.2f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx9 * 0.66f, vy9 * 0.66f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(
+                    sim, ds, "position", proj->position.x + (float)(proj->width / 2) + vx9 * 12.0f,
+                    proj->position.y + (float)(proj->height / 2) + vy9 * 12.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 48, 17788u) == 0) {
+            int32_t gs = -1;
+            float gx, gy;
+
+            rc = tr_npc_gore_new(sim, proj->position.x + (float)(proj->width / 2),
+                                 proj->position.y + (float)(proj->height / 2),
+                                 proj->velocity.x * 0.2f, proj->velocity.y * 0.2f, 16, 1.0f,
+                                 &gs);
+            if (rc == TR_TICK_OK && gs >= 0) {
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gx, &gy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_gore_set_vec2(sim, gs, "velocity",
+                                              gx * 0.66f + proj->velocity.x * 0.3f,
+                                              gy * 0.66f + proj->velocity.y * 0.3f);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
 
     if (proj->type == 12) {
         /* Projectile.cs 17798-17810. */
