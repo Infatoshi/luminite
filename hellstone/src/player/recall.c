@@ -14,6 +14,7 @@
 #include "terraria/player/player.h"
 
 #include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/collision_tile.h"
 #include "terraria/light.h"
 #include "terraria/numeric.h"
@@ -726,27 +727,75 @@ int tr_player_item_check_recall(tr_tick_sim_t *sim, tr_tick_player_t *p,
 }
 
 
-static int teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t rw, int32_t rh,
-                           int32_t style, float mult)
+static float te_next_float(tr_tick_sim_t *sim, uint32_t site)
 {
-    /* Main.TeleportEffect Main.cs:11827 (styles 0-3); sounds skipped on
-     * dedServ. */
+    /* UnifiedRandom.NextFloat is (float)NextDouble. */
+    return (float)tr_rng_next_double(&sim->main_rand, site);
+}
+
+/* Dust.dustWater, Dust.cs 375-404 (Main.waterStyle below maxLiquidTypes;
+ * a modded style cannot occur). */
+static int32_t te_dust_water(const tr_tick_sim_t *sim)
+{
+    switch (sim->world.water_style) {
+    case 2: return 98;
+    case 3: return 99;
+    case 4: return 100;
+    case 5: return 101;
+    case 6: return 102;
+    case 7: return 103;
+    case 8: return 104;
+    case 9: return 105;
+    case 10: return 123;
+    case 12: return 288;
+    default: return 33;
+    }
+}
+
+/* Dust.NewDustDirect(TopLeft, w, h + 24, type), then the conch rising-
+ * column writes. Main.cs 11921-11931 (style 5) / 11940-11948 (style 7).
+ * NewDust never leaves a NaN velocity, so NewDustDirect's HasNaNs reset is
+ * a no-op. */
+static int te_conch_dust(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t rw,
+                         int32_t rh, int32_t type)
+{
+    int32_t ds = 6000;
+    float vx, vy;
+
+    TR_TRY(tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh + 24, type, 0.0f, 0.0f, 0,
+                           0, 0, 0, 0, 1.0f, &ds));
+    TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy));
+    vy *= 0.0f;
+    vy -= 3.5f;
+    vx *= 1.5f;
+    TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.8f));
+    TR_TRY(tr_npc_dust_set_i32(sim, ds, "alpha", 130));
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+    return tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.2f);
+}
+
+int tr_main_teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t rw,
+                            int32_t rh, int32_t style, int32_t extra_info, float mult,
+                            float other_x, float other_y)
+{
+    /* Main.TeleportEffect Main.cs 11830-12039. Sounds are skipped on
+     * dedServ and draw nothing on a client. */
     int32_t n;
     int32_t i;
-    int rc;
 
+    (void)extra_info;
     switch (style) {
     case 0:
     case 1:
+        /* Main.cs 11833-11864. */
         n = tr_f32_to_i32((float)(rw * rh / 5) * mult);
         for (i = 0; i < n; i++) {
             int32_t ds = 6000;
             float sc;
-            rc = tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, style == 0 ? 159 : 164,
-                                 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
-            if (rc != TR_TICK_OK)
-                return rc;
-            sc = (float)tr_rng_next_range(&sim->main_rand, 20, 70, 11835u) * 0.01f;
+            TR_TRY(tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, style == 0 ? 159 : 164,
+                                   0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds));
+            sc = (float)tr_rng_next_range(&sim->main_rand, 20, 70, 11838u) * 0.01f;
             if (i < 10)
                 sc += 0.25f;
             if (i < 5)
@@ -755,22 +804,184 @@ static int teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t r
         }
         return TR_TICK_OK;
     case 2:
+        /* Main.cs 11865-11872. */
         n = tr_f32_to_i32(50.0f * mult);
         for (i = 0; i < n; i++) {
             int32_t ds = 6000;
             /* Color.GhostWhite (248, 248, 255, 255). */
-            rc = tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, 58, 0.0f, 0.0f, 150,
-                                 248, 248, 255, 255, 1.2f, &ds);
-            if (rc != TR_TICK_OK)
-                return rc;
+            TR_TRY(tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, 58, 0.0f, 0.0f, 150,
+                                   248, 248, 255, 255, 1.2f, &ds));
             TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f));
         }
         return TR_TICK_OK;
-    default:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TeleportEffect style %d Main.cs:11827",
-                                (int)style);
+    case 3:
+        /* Main.cs 11873-11903. */
+        n = tr_f32_to_i32(50.0f * mult);
+        for (i = 0; i < n; i++) {
+            int32_t ds = 6000;
+            int m;
+            TR_TRY(tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, 180, 0.0f, 0.0f, 0, 0,
+                                   0, 0, 0, 1.0f, &ds));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            for (m = 0; m < 5; m++) {
+                if (tr_rng_next_max(&sim->main_rand, 3, 11880u) == 0)
+                    TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.75f, 0.75f));
+            }
+            for (m = 0; m < 2; m++) {
+                if (tr_rng_next_max(&sim->main_rand, 3, 11884u) == 0) {
+                    TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f));
+                    TR_TRY(tr_npc_dust_scale_mul(sim, ds, 1.2f));
+                }
+            }
+            if (tr_rng_next_max(&sim->main_rand, 2, 11894u) == 0) {
+                float fade = (float)tr_rng_next_range(&sim->main_rand, 75, 100, 11895u) * 0.01f;
+                float sc = (float)tr_rng_next_range(&sim->main_rand, 25, 75, 11896u) * 0.01f;
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", fade));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", sc));
+            }
+            TR_TRY(tr_npc_dust_scale_mul(sim, ds, 0.8f));
+        }
+        return TR_TICK_OK;
+    case 5:
+        /* Main.cs 11919-11935. */
+        n = tr_f32_to_i32(100.0f * mult);
+        for (i = 0; i < n; i++)
+            TR_TRY(te_conch_dust(sim, rx, ry, rw, rh, te_dust_water(sim)));
+        return TR_TICK_OK;
+    case 7:
+        /* Main.cs 11937-11952. */
+        n = tr_f32_to_i32(50.0f * mult);
+        for (i = 0; i < n; i++)
+            TR_TRY(te_conch_dust(sim, rx, ry, rw, rh, 35));
+        return TR_TICK_OK;
+    case 10: {
+        /* Main.cs 11963-11996: Inflate(15, 15). */
+        float vx, vy;
+        rx -= 15;
+        ry -= 15;
+        rw += 30;
+        rh += 30;
+        n = tr_f32_to_i32(60.0f * mult);
+        vx = other_x - (float)rx;
+        vy = other_y - (float)ry;
+        for (i = 0; i < n; i++) {
+            int32_t ds = 6000;
+            int32_t clone;
+            float fade_in = 0.4f + te_next_float(sim, 11968u);
+            float scale = 0.4f + te_next_float(sim, 11969u);
+            uint8_t cr, cg, cb;
+            float sc;
+            tr_projectile_hsl_to_rgb(0.66f + te_next_float(sim, 11970u) * 0.24f, 1.0f, 0.5f,
+                                     &cr, &cg, &cb);
+            TR_TRY(tr_npc_dust_new(sim, (float)rx, (float)ry, rw, rh, 267, 0.0f, 0.0f, 127,
+                                   cr, cg, cb, 255, 1.0f, &ds));
+            sc = (float)tr_rng_next_range(&sim->main_rand, 20, 70, 11972u) * 0.01f;
+            if (i < 10)
+                sc += 0.25f;
+            if (i < 5)
+                sc += 0.25f;
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", sc));
+            if ((float)i < (float)n * 0.8f) {
+                float nf = te_next_float(sim, 11980u);
+                TR_TRY(tr_npc_dust_add_velocity(sim, ds, vx * 0.1f * nf, vy * 0.1f * nf));
+            }
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", scale));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", fade_in));
+            if (ds != 6000) {
+                TR_TRY(tr_npc_dust_clone(sim, ds, &clone));
+                TR_TRY(tr_npc_dust_set_f32(sim, clone, "scale", scale * 0.65f));
+                TR_TRY(tr_npc_dust_set_f32(sim, clone, "fadeIn", fade_in * 0.65f));
+                TR_TRY(tr_npc_dust_set_color(sim, clone, "color", 255, 255, 255, 255));
+            }
+        }
+        return TR_TICK_OK;
     }
+    case 11:
+        /* Main.cs 11998-12022. */
+        for (i = 0; i < 50; i++) {
+            int32_t ds = 6000;
+            uint8_t c[4] = {0, 128, 0, 255}; /* Color.Green */
+            float px, py, vx, vy;
+            switch (tr_rng_next_max(&sim->main_rand, 4, 12000u)) {
+            case 0:
+            case 1:
+                c[0] = 100; c[1] = 255; c[2] = 100;
+                break;
+            case 2:
+                c[0] = 255; c[1] = 255; c[2] = 0; /* Color.Yellow */
+                break;
+            case 3:
+                c[0] = 255; c[1] = 255; c[2] = 255; /* Color.White */
+                break;
+            }
+            /* Utils.NextVector2FromRectangle, Utils.cs 761. */
+            px = (float)rx + te_next_float(sim, 12015u) * (float)rw;
+            py = (float)ry + te_next_float(sim, 12015u) * (float)rh;
+            /* Dust.NewDustPerfect (Dust.cs 98-105): NewDust(pos, 0, 0), then
+             * position = pos. */
+            TR_TRY(tr_npc_dust_new(sim, px, py, 0, 0, 267, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                                   &ds));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", px, py));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_color(sim, ds, "color", c[0], c[1], c[2], c[3]));
+            TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 2.0f, vy * 2.0f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                                       0.8f + te_next_float(sim, 12019u) * 0.6f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f));
+        }
+        return TR_TICK_OK;
+    case 13:
+        /* Main.cs 12024-12036. */
+        for (i = 0; i < 21; i++) {
+            int32_t ds = 6000;
+            float px = (float)rx + te_next_float(sim, 12027u) * (float)rw;
+            float py = (float)ry + te_next_float(sim, 12027u) * (float)rh;
+            int32_t sc = tr_rng_next_range(&sim->main_rand, 1, 3, 12027u);
+            TR_TRY(tr_npc_dust_new(sim, px, py, 2, 2, 27, 0.0f, 0.0f, 100, 0, 0, 0, 0,
+                                   (float)sc, &ds));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 1.75f, 1.75f));
+            if (i % 3 == 0)
+                TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        }
+        return TR_TICK_OK;
+    case 4:
+    case 9:
+        /* Portal colors (PortalHelper) and pylon dust
+         * (TeleportPylonsSystem.SpawnInWorldDust) are not ported. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED TeleportEffect style %d Main.cs:11830",
+                                (int)style);
+    default:
+        /* Styles 6, 8, 12 and others: no case, nothing happens. */
+        return TR_TICK_OK;
+    }
+}
+
+int tr_npc_teleport(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, int32_t style,
+                    int32_t extra_info)
+{
+    /* NPC.Teleport NPC.cs 65450-65470. Style 4 (portal colors) fails
+     * closed in TeleportEffect; the server's SendData is not simulated. */
+    float mult = npc->teleport_time > 0.0f ? 0.3f : 1.0f;
+    tr_tick_vec2_t other = npc->position;
+
+    (void)extra_info;
+    TR_TRY(tr_main_teleport_effect(sim, tr_f32_to_i32(npc->position.x),
+                                   tr_f32_to_i32(npc->position.y), npc->width, npc->height,
+                                   style, 0, mult, x, y));
+    npc->position.x = x;
+    npc->position.y = y;
+    TR_TRY(tr_main_teleport_effect(sim, tr_f32_to_i32(npc->position.x),
+                                   tr_f32_to_i32(npc->position.y), npc->width, npc->height,
+                                   style, 0, mult, other.x, other.y));
+    npc->teleport_time = 1.0f;
+    npc->teleport_style = style;
+    return TR_TICK_OK;
 }
 
 int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y, int32_t style)
@@ -817,8 +1028,9 @@ int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y
     if (num > 1.0f)
         num = 1.0f;
     other = p->position;
-    rc = teleport_effect(sim, tr_f32_to_i32(p->position.x), tr_f32_to_i32(p->position.y),
-                         p->width, p->height, style, num);
+    rc = tr_main_teleport_effect(sim, tr_f32_to_i32(p->position.x),
+                                 tr_f32_to_i32(p->position.y), p->width, p->height, style, 0,
+                                 num, x, y);
     if (rc != TR_TICK_OK)
         return rc;
     dx = p->position.x - x;
@@ -876,11 +1088,11 @@ int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y
         update_social_shadow(p);
     p->old_position.x = p->position.x;
     p->old_position.y = p->position.y - 1.0f;
-    rc = teleport_effect(sim, tr_f32_to_i32(p->position.x), tr_f32_to_i32(p->position.y),
-                         p->width, p->height, style, num);
+    rc = tr_main_teleport_effect(sim, tr_f32_to_i32(p->position.x),
+                                 tr_f32_to_i32(p->position.y), p->width, p->height, style, 0,
+                                 num, other.x, other.y);
     if (rc != TR_TICK_OK)
         return rc;
-    (void)other;
     p->teleport_time = 1.0f;
     p->teleport_style = style;
     return TR_TICK_OK;
