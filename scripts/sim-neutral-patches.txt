@@ -16,3 +16,4 @@
 0094  scenario key dd2.difficulty only (LuminiteTickScenario.cs, LuminiteTickOracle.cs key list)
 0096  tape writes aux.jsonl (hashes of skipped-presentation fields at digest ticks), reads only (LuminiteTickTape.cs); oracle-determinism 6 SAME
 0095  scenario builder only: spawned NPCs get the client SetDefaults frame size; tapes replay stored scenarios (8 NPC-restoring runs SAME, out/oracle-determinism/0095-cand)
+0098  dump only: recipes.jsonl gains not_decraftable, decraft_condition_names, custom_shimmer_results (LuminiteDumpWorld.cs); oracle-determinism 5 SAME, liq-shimmer-600 DIFF also on the live binary (recorded 10-06, before 0083)
