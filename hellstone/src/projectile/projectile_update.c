@@ -4304,7 +4304,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style145_supported_type(proj->type)) {
         /* Projectile.cs 51356-51361. GetActiveSound skipped under dedServ. */
 
-    } else if (proj->type == 729) {
+    } else if (proj->type == 729 || proj->type == 976) {
         rc = tr_projectile_ai_style_152_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
