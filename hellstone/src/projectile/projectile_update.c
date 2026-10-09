@@ -5389,24 +5389,26 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         return TR_TICK_OK;
     }
-    if (proj->type == 756) {
-        /* Projectile.cs 12070-12072; flag stays true, CutTilesAt follows. */
+    if (proj->type == 756 || proj->type == 927) {
+        /* Projectile.cs 12070-12077 (756: SafeNormalize(-UnitY), 200, 22;
+         * 927: SafeNormalize(UnitX), 220, 80). flag stays true, CutTilesAt follows. */
+        int is927 = proj->type == 927;
         float vx = proj->velocity.x, vy = proj->velocity.y;
         float cx = proj->position.x + (float)(proj->width / 2);
         float cy = proj->position.y + (float)(proj->height / 2);
         float len = (float)sqrt((double)(vx * vx + vy * vy));
 
         if ((vx == 0.0f && vy == 0.0f) || vx != vx || vy != vy) {
-            vx = 0.0f;
-            vy = -1.0f;
+            vx = is927 ? 1.0f : 0.0f;
+            vy = is927 ? 0.0f : -1.0f;
         } else {
             vx *= 1.0f / len;
             vy *= 1.0f / len;
         }
         rc = plot_tile_line_seg(sim, proj, (double)cx, (double)cy,
-                                (double)(cx + vx * 200.0f * proj->scale),
-                                (double)(cy + vy * 200.0f * proj->scale),
-                                (double)(22.0f * proj->scale));
+                                (double)(cx + vx * (is927 ? 220.0f : 200.0f) * proj->scale),
+                                (double)(cy + vy * (is927 ? 220.0f : 200.0f) * proj->scale),
+                                (double)((is927 ? 80.0f : 22.0f) * proj->scale));
         if (rc != TR_TICK_OK)
             return rc;
     }
