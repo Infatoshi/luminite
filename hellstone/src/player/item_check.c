@@ -4,6 +4,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/world/wiring.h"
 #include "terraria/world/dust_update.h"
 #include "terraria/player/fishing.h"
 #include "terraria/player/melee_hit.h"
@@ -1724,6 +1725,15 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (it->stack <= 0)
             tr_item_construct_new(it);
         return TR_TICK_OK;
+    }
+    if (it->type == 3625) {
+        /* Multicolor Wrench, Player.cs 39192-39203: ApplyItemTime, then
+         * MassWireOperation(point, point) with the Actuator bit masked out
+         * of WiresUI.Settings.ToolMode (Red on a tape). */
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_wiring_mass_wire_operation(sim, tx, ty, tx, ty, p, 1 & ~16);
     }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED UseWiringTools type %d Player.cs:39046",
