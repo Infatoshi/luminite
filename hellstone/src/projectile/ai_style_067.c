@@ -286,6 +286,27 @@ static tr_tick_vec2_t tile_collision(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     return out;
 }
 
+static void ext_search_up3(tr_tick_sim_t *sim, float topx, float topy, tr_tick_vec2_t *out)
+{
+    /* WorldUtils.Find(Top.ToTileCoordinates(), Searches.Up(3) + NotNull +
+     * IsSolid): first tile going up whose IsSolid holds (InWorld(x, y, 10),
+     * active and Main.tileSolid). Found point -> ToWorldCoordinates (+8, +8). */
+    int32_t x = (int32_t)(topx / 16.0f), y = (int32_t)(topy / 16.0f), i;
+    const tr_world_t *w = &sim->ck->world;
+
+    for (i = 0; i < 3; i++) {
+        int32_t yy = y - i;
+
+        if (x >= 10 && yy >= 10 && x < sim->world.max_tiles_x - 10
+            && yy < sim->world.max_tiles_y - 10 && tile_active(w, x, yy)
+            && sim->world.tile_solid[tile_type_at(w, x, yy)]) {
+            out->x = (float)(x * 16) + 8.0f;
+            out->y = (float)(yy * 16) + 8.0f;
+            return;
+        }
+    }
+}
+
 static int can_hit_with_own_body(tr_tick_sim_t *sim,
                                  const tr_tick_projectile_t *proj,
                                  const tr_tick_npc_t *npc)
@@ -301,8 +322,6 @@ static int can_hit_with_own_body(tr_tick_sim_t *sim,
     nc = entity_center(npc->position, npc->width, npc->height);
     if (vec_dist(pc, nc) > proj->owner_hit_check_distance)
         return 0;
-    if (tr_proj_sets_extended_can_hit_check_range_bits(proj->type) != 0)
-        return -1;
     a.x = pc.x + (float)(proj->direction * proj->width / 2);
     a.y = pc.y + (float)(-(proj->height / 3));
     b.x = nc.x;
@@ -315,6 +334,20 @@ static int can_hit_with_own_body(tr_tick_sim_t *sim,
     b.x = nc.x;
     b.y = nc.y + (float)(npc->height / 3);
     flag = flag || can_hit_line(sim, a, 0, 0, b, 0, 0);
+    if (tr_proj_sets_extended_can_hit_check_range_bits(proj->type) != 0 && !flag) {
+        /* ExtendedCanHitCheckRange 48 and ExtendedCanHitCheckSearch Up(3) for
+         * 833-835 (ProjectileID.cs 437-451). Projectile.cs 10163-10180. */
+        float num = 48.0f;
+        tr_tick_vec2_t p1, p2;
+
+        p1.x = proj->position.x + (float)(proj->width / 2);
+        p1.y = proj->position.y + (0.0f - num);
+        p2.x = npc->position.x + (float)(npc->width / 2);
+        p2.y = npc->position.y + (0.0f - num);
+        ext_search_up3(sim, proj->position.x + (float)(proj->width / 2), proj->position.y, &p1);
+        ext_search_up3(sim, npc->position.x + (float)(npc->width / 2), npc->position.y, &p2);
+        flag = can_hit_line(sim, p1, 0, 0, p2, 0, 0);
+    }
     return flag ? 1 : 0;
 }
 
