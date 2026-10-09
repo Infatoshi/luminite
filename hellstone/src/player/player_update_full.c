@@ -4187,8 +4187,13 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         return rc;
     if (p->shadow_dodge && !p->on_hit_dodge)
         return fail_line(sim, "ClearBuff 59 shadowDodge Player.cs:21447");
-    if (p->max_turrets_old != p->max_turrets)
-        return fail_line(sim, "UpdateMaxTurrets Player.cs:21455");
+    if (p->max_turrets_old != p->max_turrets) {
+        /* Player.cs 21461-21464. */
+        rc = tr_player_update_max_turrets(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->max_turrets_old = p->max_turrets;
+    }
     if (p->shield_raised)
         tr_player_defense_add(sim, p, 20); /* Player.cs:21468 */
     if ((p->merman || p->force_merman) && flag13)

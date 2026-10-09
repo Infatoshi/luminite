@@ -474,3 +474,51 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
     }
     return 0;
 }
+
+static int turret_should_persist(const tr_tick_sim_t *sim, int32_t type)
+{
+    /* Projectile.TurretShouldPersist Projectile.cs 510-528. */
+    switch (type) {
+    case 663: case 665: case 667: case 677: case 678: case 679:
+    case 688: case 689: case 690: case 691: case 692: case 693:
+        return sim->world.dd2_event_ongoing ? 1 : 0;
+    default:
+        return 0;
+    }
+}
+
+int tr_player_update_max_turrets(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.UpdateMaxTurrets Player.cs 43430-43451. WipableTurret
+     * (Projectile.cs 443-449) does not test active: killed sentries still
+     * count until list.Remove drops them. */
+    int32_t list[1000];
+    int32_t cnt = 0;
+    int32_t i;
+    int32_t num = 0;
+    int rc;
+
+    if (sim->world.my_player != p->who_am_i)
+        return TR_TICK_OK;
+    for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        const tr_tick_projectile_t *q = &sim->projectiles[i];
+        if (q->owner == sim->world.my_player && q->sentry
+            && !turret_should_persist(sim, q->type))
+            list[cnt++] = i;
+    }
+    while (cnt > p->max_turrets && ++num < 1000) {
+        int32_t best = 0;
+        int32_t j;
+        for (j = 1; j < cnt; j++) {
+            if (sim->projectiles[list[j]].time_left < sim->projectiles[list[best]].time_left)
+                best = j;
+        }
+        rc = tr_projectile_kill(sim, &sim->projectiles[list[best]]);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (j = best; j + 1 < cnt; j++)
+            list[j] = list[j + 1];
+        cnt--;
+    }
+    return TR_TICK_OK;
+}
