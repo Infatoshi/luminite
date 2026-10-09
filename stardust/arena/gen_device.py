@@ -101,6 +101,7 @@ DEVICE_ROOTS = [
         "tr_item_sets_is_food", "tr_item_sets_uses_better_melee_item_location",
         # item visuals (item_visual.inc)
         "tr_item_sets_water_torches", "tr_item_sets_boss_bag", "tr_item_sets_torches",
+        "tr_item_sets_extractinator_mode",
         # attack speed (attack_speed.c)
         "tr_item_sets_bonus_attack_speed_multiplier_bits",
         # banners (loot.c CountKillForBannersAndDropThem)
@@ -717,6 +718,8 @@ STUB_RULES = [
     # WorldGen tile edits not lifted yet (tick_worldgen.c).
     # Mounts and minecarts: the arena player never mounts.
     (r"tr_mount_(set|hover)", "FAIL:990210"),
+    (r"tr_projectile_spawn_princess_weapon", "FAIL:990220"),
+    (r"tr_projectile_hsl_full_sat_half_lum", "FAIL:990221"),
     (r"tr_minecart_(wheel_sparks|track_rotation|track_collision|on_track|get_on_track)", "FAIL:990211"),
     (r"tr_tick_kill_tile_effect_only", "FAIL:990202"),
     # WorldGen paths a placed block's framing can reach that the arena does
@@ -726,7 +729,7 @@ STUB_RULES = [
      r"|minecart_place_track|new_item_stack|orb_smash_drops|place_bamboo|place_cat_tail"
      r"|place_lily_pad|place_underwater_plant|plantera_bulb_spawn|pot_break|sign_broken"
      r"|tile_break_item|wall_multitile_drop|add_water|weapons_rack_te|tile_break_projectile"
-     r"|smash_altar)", "WG_FAIL"),
+     r"|smash_altar|food_platter_te)", "WG_FAIL"),
     (r"tr_projectile_style(\d+)_\w+", "FAIL"),
     (r"tr_projectile_ai_style_(\d+)(?:_\w+)?", "FAIL"),
 ]

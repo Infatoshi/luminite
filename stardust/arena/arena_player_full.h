@@ -589,6 +589,16 @@ TG_HD static inline int tr_tick_sim_intern_empty(tg_sim_t *sim, int32_t *slot)
     return TG_OK;
 }
 
+/* player.h: propagate a failure from a helper. */
+#ifndef TR_TRY
+#define TR_TRY(expr) \
+    do { \
+        int tr_try_rc_ = (expr); \
+        if (tr_try_rc_ != TR_TICK_OK) \
+            return tr_try_rc_; \
+    } while (0)
+#endif
+
 /* biomes.c tr_scene_env_get: the skipped SceneMetrics environment values
  * of the last persisted scan (tg_scene_lighting_step). */
 typedef struct {
@@ -600,11 +610,19 @@ typedef struct {
     int has_heart_lantern;
     int has_star_in_bottle;
     int32_t evil_tiles, blood_tiles, jungle_tiles, mushroom_tiles, holy_tiles;
+    /* VisualScanArea results: the arena has no clock, fountain or monolith
+     * in range (the real scan fails closed on a switched-on one). */
+    int has_clock;
+    int32_t active_fountain_color, active_monolith_type;
+    int blood_moon_monolith, echo_monolith;
+    int32_t shimmer_monolith_state;
 } tr_scene_env_t;
 
 TG_HD static TG_FN int tr_scene_env_get(const tg_sim_t *sim, tr_scene_env_t *out)
 {
     memset(out, 0, sizeof(*out));
+    out->active_fountain_color = -1;
+    out->active_monolith_type = -1;
     if (!sim->tgs_scene_valid)
         return 0;
     out->water_candle = sim->tgs_scene.water_candle;
