@@ -567,10 +567,8 @@ int tr_projectile_style53_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t 
         /* Projectile.cs 54636-54646. Sound skipped under Main.dedServ. */
         return init_dust_308(sim, proj, 80);
     }
-    if (proj->type == 377) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill type 377 Projectile.cs 54691");
-    }
+    if (proj->type == 377) /* Projectile.cs 54691-54699, same arm as 379. */
+        return tr_projectile_ai_style_063_kill_visuals(sim, proj);
     /* Type 966 has no Kill visual arm. */
     return TR_TICK_OK;
 }
