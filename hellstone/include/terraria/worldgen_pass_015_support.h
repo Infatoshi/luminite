@@ -50,6 +50,10 @@ int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
 int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 /* WorldGen.SmashAltar (WorldGen.cs 34128). Weak no-op under gen. */
 int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j);
+/* TEFoodPlatter at (x, y): mode 0 fails closed when it holds food, mode 1
+ * kills the entity, mode 2 returns 1 + item type when one exists (else 0).
+ * No-op without a tick. */
+int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int mode);
 /* Projectile.NewProjectile(source, x, y, 0, 0, type, damage, kb, myPlayer)
  * from a tile break. Weak no-op under gen. */
 int tr_worldgen_tile_break_projectile(tr_worldgen_sim_t *sim, float x, float y,

@@ -704,7 +704,7 @@ static void test_breakability_and_fail(void)
 static void test_special_unimp_and_lava(void)
 {
     static const uint16_t unimp[] = {
-        21, 88, 334, 395, 419, 423, 470, 471, 475, 520, 54
+        21, 88, 334, 395, 419, 423, 470, 471, 475, 54
     };
     tr_worldgen_sim_t sim;
     tr_world_t w;

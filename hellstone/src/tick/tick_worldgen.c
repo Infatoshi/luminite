@@ -813,6 +813,13 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
     rc = kill_tile_mannequin(sim, x, y);
     if (rc == TR_TICK_OK)
         rc = kill_tile_weapon_rack(sim, x, y);
+    if (rc == TR_TICK_OK && wu_in_array(w, x, y) && wu_active(w, x, y)
+        && wu_type(w, x, y) == 520) {
+        /* WorldGen.cs 46364-46371: a platter holding food fails closed. */
+        int frc = tr_worldgen_food_platter_te(&s_wg, x, y, 0);
+        if (frc < 0)
+            rc = TR_TICK_ERR_UNIMPLEMENTED;
+    }
     if (rc != TR_TICK_OK) {
         if (attached_here)
             tr_tick_wg_detach(sim);
@@ -1471,6 +1478,13 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
     rc = kill_tile_mannequin(sim, x, y);
     if (rc == TR_TICK_OK)
         rc = kill_tile_weapon_rack(sim, x, y);
+    if (rc == TR_TICK_OK && wu_in_array(w, x, y) && wu_active(w, x, y)
+        && wu_type(w, x, y) == 520) {
+        /* WorldGen.cs 46364-46371: a platter holding food fails closed. */
+        int frc = tr_worldgen_food_platter_te(&s_wg, x, y, 0);
+        if (frc < 0)
+            rc = TR_TICK_ERR_UNIMPLEMENTED;
+    }
     if (rc != TR_TICK_OK) {
         if (attached_here)
             tr_tick_wg_detach(sim);
@@ -2258,6 +2272,79 @@ static tr_ck_value_t *ck_section3(const char *a, const char *b)
             && (strcmp(sec->fields[q].name, a) == 0 || strcmp(sec->fields[q].name, b) == 0))
             return &sec->fields[q].value;
     return NULL;
+}
+
+/* TEFoodPlatter at (x, y) (TEFoodPlatter.Find / Kill). mode 0: the
+ * KillTile and CheckFoodPlatter test, a platter holding food fails closed
+ * (DropItem, WorldGen.cs 46365 / 60232); mode 1: TEFoodPlatter.Kill. */
+int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int mode)
+{
+    tr_ck_value_t *bypos, *byid;
+    int32_t k;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    bypos = ck_section3("TileEntity.ByPosition", "Terraria.DataStructures.TileEntity.ByPosition");
+    byid = ck_section3("TileEntity.ByID", "Terraria.DataStructures.TileEntity.ByID");
+    if (!bypos || bypos->kind == TR_CK_KIND_NULL)
+        return TR_WG_OK;
+    if (bypos->kind != TR_CK_KIND_DICT) {
+        if (bypos->n == 0)
+            return TR_WG_OK;
+        tr_tick_sim_fail(s_tick, TR_TICK_ERR_STATE, "TileEntity.ByPosition kind");
+        return TR_WG_ERR_INVAL;
+    }
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        tr_ck_value_t *te = &bypos->u.dict.vals[k];
+        tr_ck_value_t *tv = ck_obj_get(te, "type");
+        tr_ck_value_t *iv = ck_obj_get(te, "ID");
+        int32_t t = -1, id, q;
+
+        if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != x || key->u.point16.y != y)
+            continue;
+        if (tv && tv->kind == TR_CK_KIND_U8)
+            t = tv->u8v;
+        else if (tv && tv->kind == TR_CK_KIND_I32)
+            t = tv->u.i32;
+        if (t != (int32_t)s_tick->world.tile_entities_te_food_platter_my_entity_id)
+            return TR_WG_OK;
+        if (mode == 2) {
+            /* Found: the held item's type (mouse-over icon). */
+            tr_ck_value_t *it = ck_obj_get(ck_obj_get(te, "item"), "type");
+            if (!it || it->kind != TR_CK_KIND_I32) {
+                tr_tick_sim_fail(s_tick, TR_TICK_ERR_STATE, "TEFoodPlatter.item.type missing");
+                return TR_WG_ERR_INVAL;
+            }
+            return 1 + it->u.i32;
+        }
+        if (mode == 0) {
+            tr_ck_value_t *st = ck_obj_get(ck_obj_get(te, "item"), "stack");
+            if (!st || st->kind != TR_CK_KIND_I32) {
+                tr_tick_sim_fail(s_tick, TR_TICK_ERR_STATE, "TEFoodPlatter.item missing");
+                return TR_WG_ERR_INVAL;
+            }
+            if (st->u.i32 > 0) {
+                tr_tick_sim_fail(s_tick, TR_TICK_ERR_UNIMPLEMENTED,
+                                 "unimplemented TEFoodPlatter.DropItem WorldGen.cs:46365");
+                return TR_WG_ERR_UNIMPLEMENTED;
+            }
+            return TR_WG_OK;
+        }
+        id = (iv && iv->kind == TR_CK_KIND_I32) ? iv->u.i32 : -1;
+        tr_tick_collections_touch(s_tick->ck, "TileEntity.ByID");
+        tr_tick_collections_touch(s_tick->ck, "TileEntity.ByPosition");
+        ck_dict_remove(bypos, k);
+        if (byid && byid->kind == TR_CK_KIND_DICT)
+            for (q = 0; q < byid->n; q++)
+                if (byid->u.dict.keys[q].kind == TR_CK_KIND_I32 && byid->u.dict.keys[q].u.i32 == id) {
+                    ck_dict_remove(byid, q);
+                    break;
+                }
+        return TR_WG_OK;
+    }
+    return TR_WG_OK;
 }
 
 /* CheckWeaponsRack's TEWeaponsRack.Find(x, y) (WorldGen.cs 31549,

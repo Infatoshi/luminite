@@ -9664,6 +9664,33 @@ static int check_mannequin(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t
     return restore_destroy_object(sim, TR_WG_OK);
 }
 
+/* WorldGen.CheckFoodPlatter WorldGen.cs 60228-60250 (520). */
+static int check_food_platter(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int allow;
+    int rc;
+
+    if (!in_array(sim->world, x, y) || sim->destroy_object)
+        return TR_WG_OK;
+    allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, x, y + 1);
+    if (allow < 0)
+        return allow;
+    if (allow)
+        return TR_WG_OK;
+    rc = tr_worldgen_food_platter_te(sim, x, y, 0);
+    if (rc < 0)
+        return rc;
+    sim->destroy_object = true;
+    if (active_at(sim->world, tr_tile_id(sim->world, x, y))
+        && sim->world->tile_type[tr_tile_id(sim->world, x, y)] == 520) {
+        rc = tr_worldgen_kill_tile(sim, x, y);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    rc = tr_worldgen_food_platter_te(sim, x, y, 1);
+    return restore_destroy_object(sim, rc < 0 ? rc : TR_WG_OK);
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -10043,6 +10070,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 128:
         case 269:
             return check_mannequin(sim, i, j, num);
+        case 520:
+            return check_food_platter(sim, i, j);
         case 464:
         case 466:
             return check_5x4(sim, i, j, num);
