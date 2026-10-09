@@ -204,6 +204,15 @@ static float crit_value(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int
     return dc == 1 ? 4.0f + b : b;
 }
 
+float tr_player_class_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc)
+{
+    /* Player.GetCritChance(class) without inheritance (meleeCrit is
+     * ref GetCritChance(DamageClass.Melee), Player.cs 1618). */
+    if (dc < 0 || dc >= 10)
+        return 0.0f;
+    return crit_value(sim, p, dc);
+}
+
 static float crit_inheritance(int32_t dc, int32_t from)
 {
     /* critChanceInheritance, VanillaDamageClasses.cs. */
