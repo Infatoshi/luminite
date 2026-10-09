@@ -781,7 +781,6 @@ static int shoot_default_type(int32_t t)
 static int shoot_special_unported(int32_t t)
 {
     switch (t) {
-    case 4262:
     case 3384:
     case 3818:
     case 3819:
@@ -3103,6 +3102,89 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return spawn_one(sim, p, sitem, tx + -v35x, ty + -v35y, v34x, v34y, proj_to_shoot,
                              damage, knock_back, num78, lerp2, 0.0f, &slot);
         }
+    }
+    if (sitem->type == 4262) {
+        /* Player.cs 39921-39964: WorldUtils.Find with Searches.Down(31) and
+         * Conditions.MysticSnake (Conditions.cs 32-41, Searches.cs 56-64). */
+        float num52 = 2.6666667f;
+        float num54 = fabsf((float)sim->world.mouse_x + sim->world.screen_position.x
+                            - p->position.x) / 16.0f;
+        int32_t num53;
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        int32_t ptx = tr_f32_to_i32(cx) >> 4;
+        int32_t pty = tr_f32_to_i32(cy) >> 4;
+        int32_t n55;
+        const tr_world_t *w;
+
+        if (!has_cq || !sim->ck)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 4262 world");
+        w = wu_wc(sim);
+        if (p->direction < 0)
+            num54 += 1.0f;
+        num53 = tr_f32_to_i32(num54);
+        if (num53 > 15)
+            num53 = 15;
+        for (n55 = num53; n55 >= 0; n55--) {
+            int32_t fx;
+            int32_t fy = -1;
+            int32_t i3;
+            int32_t num56;
+
+            if (!tr_collision_can_hit_line(&cq, cx, cy, 1, 1,
+                                           cx + (float)(16 * n55 * p->direction), cy, 1, 1))
+                continue;
+            fx = ptx + p->direction * n55;
+            for (i3 = 0; i3 < 31 && pty + i3 < sim->world.max_tiles_y; i3++) {
+                int32_t t;
+                if (!wu_in_array(w, fx, pty + i3))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED 4262 MysticSnake OOB Conditions.cs 36");
+                if (!wu_active(w, fx, pty + i3))
+                    continue;
+                t = (int32_t)wu_type(w, fx, pty + i3);
+                if (!tr_tile_sets_main_tile_cut(t) && t != 504) {
+                    fy = pty + i3;
+                    break;
+                }
+            }
+            if (fy < 0)
+                continue;
+            num56 = fy;
+            for (;;) {
+                if (!wu_in_array(w, fx, num56 - 1))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED 4262 Main.tile OOB Player.cs 39940");
+                if (!wu_active(w, fx, num56 - 1))
+                    break;
+                num56--;
+                if (num56 < 10 || fy - num56 > 7) {
+                    num56 = -1;
+                    break;
+                }
+            }
+            if (num56 >= 10) {
+                int32_t k;
+                fy = num56;
+                for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+                    tr_tick_projectile_t *q = &sim->projectiles[k];
+                    if (q->active && q->owner == p->who_am_i && q->type == proj_to_shoot) {
+                        if (q->ai[1] == 2.0f) {
+                            q->time_left = 4;
+                        } else {
+                            rc = tr_projectile_kill(sim, q);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    }
+                }
+                return spawn_one(sim, p, sitem, (float)(fx * 16 + 8),
+                                 (float)(fy * 16 + 8 - 16), 0.0f, 0.0f - num52, proj_to_shoot,
+                                 damage, knock_back, (float)(fy * 16 + 8 - 16), 0.0f, 0.0f,
+                                 &slot);
+            }
+        }
+        return TR_TICK_OK;
     }
     if (sitem->type == 2270) {
         float n26;
