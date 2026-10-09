@@ -388,6 +388,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_035(sim, proj);
     if (proj->ai_style == 36)
         return tr_projectile_ai_style_036(sim, proj);
+    if (proj->ai_style == 39)
+        return tr_projectile_ai_style_039(sim, proj);
     if (proj->ai_style == 40)
         return tr_projectile_ai_style_040(sim, proj);
     if (proj->ai_style == 41)
@@ -3800,6 +3802,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_040_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style39_supported_type(proj->type)) {
+        /* Projectile.cs 50708. Type 190 has no Kill visual arm. */
     } else if (tr_projectile_style41_supported_type(proj->type)) {
         /* Projectile.cs 50708. Type 221 has no Kill visual arm.
          * SoundEngine is skipped under Main.dedServ. */
@@ -4674,6 +4678,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style33_supported_type(proj->type)
                    && !tr_projectile_style34_supported_type(proj->type)
                    && !tr_projectile_style36_supported_type(proj->type)
+                   && !tr_projectile_style39_supported_type(proj->type)
                    && !tr_projectile_style40_supported_type(proj->type)
                    && !tr_projectile_style41_supported_type(proj->type)
                    && !tr_projectile_style42_supported_type(proj->type)
@@ -5762,7 +5767,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13795-13836. Collision hitbox override. */
             override_width = 10;
             override_height = 10;
-        } else if (proj->type == 182 || proj->type == 33 || proj->type == 866
+        } else if (proj->type == 182 || proj->type == 190 || proj->type == 33 || proj->type == 866
             || proj->type == 229 || proj->type == 237 || proj->type == 243) {
             /* Projectile.cs 13811. Type 229/237/243 use width-20 collide box. */
             override_width = proj->width - 20;
@@ -6160,6 +6165,21 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 /* Projectile.cs 14427: pets, the listed light pets, type 820
                  * (Chum), and kites (aiStyle 160) skip default OnTileCollide
                  * Kill. Velocity is already clipped. */
+            } else if (proj->ai_style == 39) {
+                /* Projectile.cs 14939-14957. Type 190 is not 33/106 and not
+                 * aiStyle 3: ai[0] = 1 only. Sound skipped under dedServ. */
+                rc = tr_projectile_hit_tiles(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (proj->type == 33 || proj->type == 106) {
+                    if (proj->velocity.x != last_velocity.x)
+                        proj->velocity.x = 0.0f - last_velocity.x;
+                    if (proj->velocity.y != last_velocity.y)
+                        proj->velocity.y = 0.0f - last_velocity.y;
+                } else {
+                    proj->ai[0] = 1.0f;
+                }
+                proj->net_update = 1;
             } else if (proj->ai_style == 3) {
                 /* Projectile.cs 14959-14983. Sound skipped under dedServ. */
                 if (proj->type == 106) {
