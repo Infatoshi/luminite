@@ -17,6 +17,9 @@
 //   arena_fence    tiles from the world spawn (tick_env --fence)
 //   arena_battle   1: a Battle Potion buff at the start (tick_env --battle)
 //   arena_out      result file (one JSON line)
+//   arena_px       1: a pixel-observation policy (the -DTG_PX_OBS trainer):
+//                  the head, 64x36x7 from the client's own light map and
+//                  entities (stardust/arena/arena_obs_px.h), the tail end
 //   arena_dump_obs file: the observations of every step (float32)
 //   arena_selftest_obs / arena_selftest_out: forward the observations in
 //                  the first file and write the logits (float32), then quit
@@ -37,6 +40,9 @@ internal static class LuminiteArena
 {
 	const int GridW = 21, GridH = 15, Npcs = 6, Items = 4;
 	internal const int Obs = 11 + GridW * GridH + Npcs * 5 + Items * 3 + 3 + 5 + 3;
+	const int PxW = 64, PxH = 36, PxC = 7, PxN = PxW * PxH * PxC, PxObs = 11 + PxN + 11;
+	static int _px;
+	static float[] _pxo;
 	static readonly int[] ActSizes = { 3, 2, 2, 9 };
 
 	internal static bool On;
@@ -68,7 +74,10 @@ internal static class LuminiteArena
 		if (!kv.TryGetValue("arena_policy", out string pol))
 			return;
 		On = true;
-		_net = new Net(pol, Obs, Int("arena_hidden", 256), Int("arena_layers", 4));
+		_px = Int("arena_px", 0);
+		if (_px != 0)
+			_pxo = new float[PxObs];
+		_net = new Net(pol, _px != 0 ? PxObs : Obs, Int("arena_hidden", 256), Int("arena_layers", 4));
 		Seed = Int("arena_seed", 1);
 		_greedy = Int("arena_greedy", 0);
 		_steps = Int("arena_steps", 1000);
@@ -116,6 +125,15 @@ internal static class LuminiteArena
 					}
 			}
 		}
+		if (_px != 0) {
+			/* The port's light maps start empty after the restore
+			 * (light.c tr_light_reset); the client's still hold the warmup
+			 * frames' light until the first Present. The observation reads
+			 * the active map, so empty both maps as LightingEngine.Clear. */
+			var eng = (Terraria.Graphics.Light.ILightingEngine)typeof(Lighting)
+				.GetField("_activeEngine", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).GetValue(null);
+			eng.Clear();
+		}
 		Console.WriteLine("[luminite-arena] start seed " + Seed + " cleared " + cleared + " cut tiles");
 		TrackInit();
 		_sw.Start();
@@ -128,12 +146,17 @@ internal static class LuminiteArena
 	{
 		if (i % 4 == 0) {
 			Observe(_obs);
+			float[] o = _obs;
+			if (_px != 0) {
+				ObservePx(_obs, _pxo);
+				o = _pxo;
+			}
 			if (_dump != null) {
-				var buf = new byte[Obs * 4];
-				Buffer.BlockCopy(_obs, 0, buf, 0, buf.Length);
+				var buf = new byte[o.Length * 4];
+				Buffer.BlockCopy(o, 0, buf, 0, buf.Length);
 				_dump.Write(buf, 0, buf.Length);
 			}
-			float[] outv = _net.Forward(_obs);
+			float[] outv = _net.Forward(o);
 			Sample(outv);
 			_act[4] = 0;
 		}
@@ -198,8 +221,11 @@ internal static class LuminiteArena
 		if (!On)
 			return;
 		for (int q = 0; q < 200; q++)
-			if (Main.npc[q].active && Main.npc[q].catchItem > 0)
+			if (Main.npc[q].active && Main.npc[q].catchItem > 0) {
+				if (_kv.ContainsKey("arena_trace"))
+					Console.WriteLine("[luminite-arena] despawn tick " + LuminiteClient.Done + " npc " + q + " type " + Main.npc[q].type);
 				Main.npc[q].active = false;
+			}
 	}
 
 	static void TrackInit()
@@ -369,6 +395,72 @@ internal static class LuminiteArena
 		obs[o++] = nearest < 1e8f ? Clamp(nhx / 1600f, -4f, 4f) : 0f;
 		obs[o++] = nearest < 1e8f ? Clamp(nhy / 1600f, -4f, 4f) : 0f;
 		obs[o++] = nearest < 1e8f ? 1f : 0f;
+	}
+
+	static Terraria.Graphics.Light.ILightingEngine _engine;
+
+	static bool Covers(Vector2 p, int w, int h, int x, int y)
+	{
+		float tx = x * 16, ty = y * 16;
+		return p.X < tx + 16f && p.X + w > tx && p.Y < ty + 16f && p.Y + h > ty;
+	}
+
+	/* stardust/arena/arena_obs_px.h (real_eval.c re_obs_px) on the client:
+	 * the light from the client's lighting engine (LightingEngine.GetColor,
+	 * the active map of the last Present). */
+	static void ObservePx(float[] vec, float[] o)
+	{
+		if (_engine == null)
+			_engine = (Terraria.Graphics.Light.ILightingEngine)typeof(Lighting)
+				.GetField("_activeEngine", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).GetValue(null);
+		Player p = Main.player[Main.myPlayer];
+		int cx = (int)((p.position.X + p.width * 0.5f) / 16f);
+		int cy = (int)((p.position.Y + p.height * 0.5f) / 16f);
+		for (int k = 0; k < 11; k++)
+			o[k] = vec[k];
+		for (int k = 0; k < 11; k++)
+			o[11 + PxN + k] = vec[Obs - 11 + k];
+		for (int j = 0; j < PxH; j++)
+			for (int i = 0; i < PxW; i++) {
+				int c = 11 + (j * PxW + i) * PxC;
+				int x = cx - PxW / 2 + i, y = cy - PxH / 2 + j;
+				Vector3 lc = _engine.GetColor(x, y);
+				float lum = (lc.X + lc.Y + lc.Z) / 3f, tile = 0f, wall = 0f, npc = 0f, fp = 0f, hp = 0f, pl = 0f;
+				if (lum > 1f)
+					lum = 1f;
+				if (x >= 0 && y >= 0 && x < Main.maxTilesX && y < Main.maxTilesY) {
+					Tile t = Main.tile[x, y];
+					if (t.HasTile && !t.IsActuated)
+						tile = t.TileType + 1;
+					wall = t.WallType;
+				}
+				for (int k = 0; k < 200; k++) {
+					NPC n = Main.npc[k];
+					if (n.active && !n.friendly && n.lifeMax > 0 && Covers(n.position, n.width, n.height, x, y)) {
+						float f = (float)n.life / n.lifeMax;
+						if (f > npc)
+							npc = f;
+					}
+				}
+				for (int k = 0; k < 1000; k++) {
+					Projectile q = Main.projectile[k];
+					if (q.active && Covers(q.position, q.width, q.height, x, y)) {
+						if (q.friendly)
+							fp = 1f;
+						if (q.hostile)
+							hp = 1f;
+					}
+				}
+				if (Covers(p.position, p.width, p.height, x, y))
+					pl = 1f;
+				o[c] = 0.44f * lum;
+				o[c + 1] = tile * (1.0f / 700.0f);
+				o[c + 2] = wall * (1.0f / 350.0f);
+				o[c + 3] = npc;
+				o[c + 4] = fp;
+				o[c + 5] = hp;
+				o[c + 6] = pl;
+			}
 	}
 
 	static void Insert(float[] bd, int[] bi, float d, int i)

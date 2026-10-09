@@ -365,14 +365,17 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
         int err = 0;
         int dead = 0;
         memset(a, 0, sizeof(a));
-        if (dump)
+        if (dump && !c->px)
             fwrite(obs, sizeof(float), TE_OBS, dump);
         if (c->random) {
             for (k = 0; k < RE_HEADS; k++)
                 a[k] = (int32_t)(en_rng_next(&rng) % (uint64_t)k_act_sizes[k]);
         } else {
-            if (c->px)
+            if (c->px) {
                 re_obs_px(sim, obs, pxo);
+                if (dump)
+                    fwrite(pxo, sizeof(float), RE_PX_OBS, dump);
+            }
             en_forward(net, &ctx, c->px ? pxo : obs);
             if (dlog)
                 fwrite(ctx.out, sizeof(float), (size_t)net->atn_sum + 1, dlog);
