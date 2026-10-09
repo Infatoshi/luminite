@@ -573,6 +573,8 @@ static int combat_supported_proj(int32_t type)
         || type == 410 || type == 523 || type == 616
         /* Phantom Phoenix 706: 0.95 per hit (11570), StatusNPC 9540. */
         || type == 706
+        /* 661: Colliding gate 12372, immunity 8 (11443). */
+        || type == 661
         /* Paintball 587: no Damage arm. */
         || type == 587
         /* 968: Damage num by ai[1] (Projectile.cs 10229). */
@@ -6506,7 +6508,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
-        || proj->type == 410 || proj->type == 534 || proj->type == 616)
+        || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -7170,11 +7172,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 614 || proj->type == 632 || proj->type == 514
         || proj->type == 595 || proj->type == 735
         || proj->type == 286 || proj->type == 443
-        || proj->type == 634 || proj->type == 635 || proj->type == 659
+        || proj->type == 659
         || proj->type == 246 || proj->type == 249 || proj->type == 16
         || proj->type == 409 || proj->type == 311 || proj->type == 582
         || proj->type == 902 || proj->type == 451 || proj->type == 864
-        || proj->type == 661 || proj->type == 866) {
+        || proj->type == 866) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented immunity type=%d Projectile.cs 11353",
                                 (int)proj->type);
@@ -7199,7 +7201,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             }
         }
         proj->local_ai[1] = 4.0f;
-    } else if (proj->type == 856) {
+    } else if (proj->type == 634 || proj->type == 635) {
+        /* Projectile.cs 11395-11397. */
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 5;
+    } else if (proj->type == 856 || proj->type == 661) {
         /* Projectile.cs 11443-11446. */
         if (i >= 0 && i < 200)
             proj_npc_immunity_array(sim, proj)[i] = 8;
@@ -7774,6 +7780,23 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
             int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width,
                                       npc->height)
                 || colliding_rapier(proj, npc, nx, ny);
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 661) {
+            /* Projectile.cs 12372-12375, then myRect.Intersects (12415). */
+            float mcx = (float)(hx + hw / 2), mcy = (float)(hy + hh / 2);
+            float tcx = (float)(nx + npc->width / 2), tcy = (float)(ny + npc->height / 2);
+            float dd = (float)sqrt((double)((mcx - tcx) * (mcx - tcx) + (mcy - tcy) * (mcy - tcy)));
+            tr_collision_query_t cq661;
+            int hit;
+
+            combat_init_cq(sim, &cq661);
+            hit = !(dd > 500.0f)
+                && tr_collision_can_hit_line(&cq661, mcx, mcy, 0, 0, tcx, tcy, 0, 0)
+                && rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
