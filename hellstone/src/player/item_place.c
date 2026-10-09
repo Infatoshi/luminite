@@ -480,10 +480,10 @@ static int paint_effect(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t color,
         if (rc != TR_TICK_OK)
             return rc;
         if (tr_rng_next_max(&sim->gen_rand, 2, TR_PLACE_PAINT_EFFECT) == 0) {
-            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
-            (void)tr_npc_dust_scale_mul(sim, ds, 1.2f);
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_scale_mul(sim, ds, 1.2f));
         } else {
-            (void)tr_npc_dust_scale_mul(sim, ds, 0.5f);
+            TR_TRY(tr_npc_dust_scale_mul(sim, ds, 0.5f));
         }
     }
     return TR_TICK_OK;
@@ -588,10 +588,10 @@ static int coat_effect(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t id,
         if (rc != TR_TICK_OK)
             return rc;
         if (tr_rng_next_max(&sim->gen_rand, 2, TR_PLACE_PAINT_EFFECT) == 0) {
-            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
-            (void)tr_npc_dust_scale_mul(sim, ds, 1.2f);
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_scale_mul(sim, ds, 1.2f));
         } else {
-            (void)tr_npc_dust_scale_mul(sim, ds, 0.5f);
+            TR_TRY(tr_npc_dust_scale_mul(sim, ds, 0.5f));
         }
     }
     return TR_TICK_OK;
