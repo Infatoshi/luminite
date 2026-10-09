@@ -4676,3 +4676,17 @@ next to the player): 2,688 of 2,688 clean; every arena-ks-t1 episode ends
 with the King Slime killed. gpu_parity 2,048 of 2,048 identical on the
 plain, battle and arena-ks blobs.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 evening: King Slime retrain ks_v1 on GPU 2
+
+Run `out/arena/runs/ks_v1`, trainer puffer_terraria_ks (large caps), GPU 2
+(nvidia-smi empty at launch, 4:52 pm), 2B steps, 2,048 agents, the
+cmpq hyperparameters, blob arena_init_ks.bin (arena-ks, no battle),
+env king 1, r_win 10, max_steps 2000 (8,000 ticks), fence 150, r_taken
+0.02. A 20M-step smoke test ran at 113K steps/s with no errors except one
+Slime Staff drop (site 1309, a 1/10000 roll). train.sh evaluates the last
+checkpoint with real_eval --king 1 on arena-ks, 2,000 steps. The oracle
+fixture scenario arena-ks-o (0105 key npc.unlocked_slime_blue_spawn=1) is
+built for the gate fixtures that follow.
+<!-- /ai -->
