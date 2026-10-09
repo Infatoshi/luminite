@@ -4520,3 +4520,22 @@ difference. 2 of 32 episodes are identical end to end; the others
 diverge somewhere past step 50. About 6 minutes per client episode
 (llvmpipe, 4 at a time).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+Client transfer made exact (same day). real_eval --statelog writes
+episode 0's state log; firstdiv against the client's log on seed 50000
+put the first gameplay difference at Main.checkForSpawns: the driver set
+the world tile update rate to 0 at PreUpdateWorld, after UpdateTime had
+already counted toward town NPC spawns (the port zeroes it inside
+UpdateTimeRate; the driver now uses ModifyTimeRate). The critter despawn
+moved from PreUpdateNPCs, which runs before SpawnNPC, to a hook line right
+after NPC.SpawnNPC in the copied Main.cs; runs take ignore_errors=1 and the
+Battle buff goes on every player slot, like tick_env. Rerun of the 32:
+32 of 32 episodes identical to real_eval in kills, hits, damage dealt,
+damage taken, deaths and steps (8.875 kills / 1000 steps, 0 deaths, 12.1
+taken / ep on both). Left in the state-log diff, none gameplay: an
+inactive NPC slot's leftover fields after a despawned bird (the port
+writes the bird into the slot, the client does not, with identical
+Main.rand draws), Main.projectileIdentity of a killed projectile (port -1,
+client 0), an inactive projectile slot's gfxOffY, item[400].whoAmI.
+<!-- /ai -->
