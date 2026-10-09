@@ -2318,15 +2318,31 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->type == 29)
             tr_projectile_resize(proj, 200, 200);
         for (n = 0; n < 50; n++) {
-            rc = dust_sentinel_mul_vel(sim, 1.4f, 1.4f, 0);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         for (n = 0; n < 80; n++) {
-            rc = dust_sentinel_mul_vel(sim, 5.0f, 5.0f, 1);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 3.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
             if (rc != TR_TICK_OK)
                 return rc;
-            rc = dust_sentinel_mul_vel(sim, 3.0f, 3.0f, 0);
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
