@@ -2215,3 +2215,20 @@ int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     return ai_075_bind(sim, proj, pl, num, num2, num3);
 }
+
+/* Shared held-projectile helpers for other AI styles (AI_140). */
+int tr_projectile_held_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl, tr_tick_vec2_t *out)
+{
+    /* player.RotatedRelativePoint(player.MountedCenter). */
+    return rotated_relative_point(sim, pl, mounted_center(pl), 0, 0, out);
+}
+
+float tr_projectile_wrap_angle(float angle)
+{
+    return wrap_angle(angle);
+}
+
+tr_tick_vec2_t tr_projectile_mouse_world(const tr_tick_sim_t *sim, const tr_tick_player_t *pl)
+{
+    return mouse_world(sim, pl);
+}

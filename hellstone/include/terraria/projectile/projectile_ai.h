@@ -375,6 +375,11 @@ int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* VanillaAI aiStyle 123 (Lunar Portal 641, Rainbow Crystal 643 sentries).
  * Projectile.cs 27207-27382; Kill 51788-51803. */
 int tr_projectile_ai_style_122(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_140(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* AI_075 held-projectile helpers shared with AI_140. */
+int tr_projectile_held_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl, tr_tick_vec2_t *out);
+float tr_projectile_wrap_angle(float angle);
+tr_tick_vec2_t tr_projectile_mouse_world(const tr_tick_sim_t *sim, const tr_tick_player_t *pl);
 int tr_projectile_ai_style_122_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_123(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_123_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);

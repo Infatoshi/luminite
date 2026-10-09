@@ -192,7 +192,9 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Celebration Mk2 rockets 715-718 (AI_147). */
         || (type >= 715 && type <= 718)
         /* Phantasm arrow 631 (AI_122) from Damage phantasmTime (11291). */
-        || type == 631)
+        || type == 631
+        /* Sky Dragon's Fury 707 (AI_140). */
+        || type == 707)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
      * WorldGen.cs 53120. */
