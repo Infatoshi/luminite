@@ -605,7 +605,7 @@ int tr_npc_ai_style_084(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     } else if (npc->ai[0] == 3.0f || npc->ai[0] == 7.0f) {
         /* Fireballs (3) and ancient lights (7). NPC.cs 49036-49100 and
-         * 49318-49385. */
+         * NPC.cs 49319-49385. */
         int is7 = npc->ai[0] == 7.0f;
         int32_t per = is7 ? num5 : num2, reps = is7 ? num6 : num3;
         npc->local_ai[2] = 11.0f;

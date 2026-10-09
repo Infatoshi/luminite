@@ -3738,3 +3738,74 @@ int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot)
     }
     return TR_TICK_OK;
 }
+
+int tr_npc_spawn_faelings(tr_tick_sim_t *sim, int32_t plr)
+{
+    /* NPC.SpawnFaelings. NPC.cs 64885-64949 (critters lane). */
+    const tr_world_t *w = tiles(sim);
+    const tr_tick_player_t *p;
+    int32_t num, num2, num3, num4, num5, i, k;
+    if (any_npcs(sim, 677))
+        return TR_TICK_OK;
+    if (plr < 0 || plr >= TR_TICK_SIM_PLAYER_CAP || !w)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SpawnFaelings player NPC.cs 64885");
+    p = &sim->players[plr];
+    num = tr_rng_next_range(&sim->main_rand, 2, 6, 64890u);
+    num2 = (int32_t)(p->position.x / 16.0f) - sim->world.npc_spawn_range_x * 2;
+    num3 = (int32_t)(p->position.x / 16.0f) + sim->world.npc_spawn_range_x * 2;
+    num4 = (int32_t)(p->position.y / 16.0f) - sim->world.npc_spawn_range_y * 2;
+    num5 = (int32_t)(p->position.y / 16.0f) + sim->world.npc_spawn_range_y * 2;
+    if (num2 < 0)
+        num2 = 0;
+    if (num3 > sim->world.max_tiles_x)
+        num3 = sim->world.max_tiles_x;
+    if (num4 < 0)
+        num4 = 0;
+    if (num5 > sim->world.max_tiles_y)
+        num5 = sim->world.max_tiles_y;
+    for (i = 0; i < num; i++) {
+        int32_t j;
+        for (j = 0; j < 1000; j++) {
+            int32_t num7 = tr_rng_next_range(&sim->main_rand, num2, num3, 64917u);
+            int32_t num8 = tr_rng_next_range(&sim->main_rand, num4, num5, 64918u);
+            int flag = 1;
+            int32_t rx, ry;
+            if (!tile_in(w, num7, num8))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SpawnFaelings tile NPC.cs 64919");
+            if (tile_liquid_at(w, num7, num8) <= 0
+                || tile_liq_type(w, num7, num8) != (uint8_t)TR_LIQUID_SHIMMER)
+                continue;
+            while (tile_liquid_at(w, num7, num8) > 0) {
+                if (num8 < 50)
+                    return TR_TICK_OK;
+                num8--;
+            }
+            rx = num7 * 16;
+            ry = num8 * 16;
+            for (k = 0; k < 255 && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+                const tr_tick_player_t *o = &sim->players[k];
+                int32_t ox, oy, ow, oh;
+                if (!o->active)
+                    continue;
+                ox = (int32_t)(o->position.x + (float)(o->width / 2)
+                               - (float)(sim->world.npc_s_width / 2)
+                               - (float)sim->world.npc_safe_range_x);
+                oy = (int32_t)(o->position.y + (float)(o->height / 2)
+                               - (float)(sim->world.npc_s_height / 2)
+                               - (float)sim->world.npc_safe_range_y);
+                ow = sim->world.npc_s_width + sim->world.npc_safe_range_x * 2;
+                oh = sim->world.npc_s_height + sim->world.npc_safe_range_y * 2;
+                if (rx < ox + ow && ox < rx + 16 && ry < oy + oh && oy < ry + 16)
+                    flag = 0;
+            }
+            if (flag) {
+                int32_t slot = -1;
+                int rc = spawn_new(sim, num7, num8, 677, 0, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                break;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
