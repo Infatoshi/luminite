@@ -664,8 +664,13 @@ static int drop_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
         if (type == 74)
             num += (int64_t)num3 * 1000000LL;
         if (stack <= 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED DropCoins new Item() Player.cs:44672");
+            /* inventory[i] = new Item(). Player.cs 44671-44672. */
+            tr_item_construct_new(&p->inventory[i]);
+            if (inv && inv->kind == TR_CK_KIND_ARRAY && i < inv->n) {
+                rc = tr_tick_sim_store_item(sim, &inv->u.seq.items[i], &p->inventory[i]);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         if (item_slot < 0 || item_slot >= TR_TICK_SIM_ITEM_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,

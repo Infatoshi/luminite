@@ -1197,6 +1197,27 @@ static int wr_statue(tr_tick_sim_t *sim, int32_t i, int32_t j)
 }
 
 
+int tr_world_bunny_cannon_can_fire(const tr_tick_sim_t *sim)
+{
+    /* WorldGen.BunnyCannonCanFire WorldGen.cs 35830-35850: free NPC slots among the
+     * first 100, minus active bunnies (281), must stay >= 1. */
+    int32_t num2 = 0;
+    int32_t i;
+
+    for (i = 0; i < 100; i++) {
+        if (i >= sim->npc_count || !sim->npcs[i].active)
+            num2++;
+    }
+    for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        if (sim->projectiles[i].active && sim->projectiles[i].type == 281) {
+            num2--;
+            if (num2 <= 0)
+                return 0;
+        }
+    }
+    return num2 >= 1;
+}
+
 /* WorldGen.ShootFromCannon WorldGen.cs:35722-35828 (fromWire). */
 static int wr_shoot_from_cannon(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t angle,
                                 int32_t ammo, int32_t damage, float knock, int32_t owner)
@@ -1239,8 +1260,8 @@ static int wr_shoot_from_cannon(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_
             vx += 5.0f;
         vy += 5.0f;
     }
-    if (ammo == 2)
-        return WR_UNIMP(sim, 35800, "ShootFromCannon bunny (BunnyCannonCanFire)");
+    if (ammo == 2 && !tr_world_bunny_cannon_can_fire(sim))
+        return TR_TICK_OK;
     num8 = num / num8;
     num6 *= num8;
     num7 *= num8;
@@ -2333,4 +2354,21 @@ __attribute__((weak)) int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_
     (void)style;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED Player.Teleport outside the tick driver");
+}
+
+int tr_wiring_poke_logic_gate(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* Wiring.PokeLogicGate Wiring.cs 317-323 (netMode != 1). */
+    int rc = wr_enqueue_lamp(sim, x, y);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return wr_logic_gate_pass(sim);
+}
+
+int tr_world_shoot_from_cannon(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t angle,
+                               int32_t ammo, int32_t damage, float knock, int32_t owner)
+{
+    /* WorldGen.ShootFromCannon, fromWire false (Player.ShootFromCannon);
+     * only the entity source differs. */
+    return wr_shoot_from_cannon(sim, x, y, angle, ammo, damage, knock, owner);
 }

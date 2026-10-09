@@ -9,6 +9,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -339,8 +340,33 @@ int tr_projectile_ai_style_195(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 break;
         }
         if (num8 != (float)num10) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_195 landing dust Projectile.cs 28940");
+            /* Landing dust. Projectile.cs 28939-28950. */
+            int32_t j;
+
+            for (j = 0; j < 2; j++) {
+                float px, py, a, vx, vy;
+                int32_t dtype, ds = 6000;
+
+                if ((float)tr_rng_next_double(&sim->main_rand, 28941u) < 0.66f)
+                    continue;
+                px = vector3.x + 0.0f + (float)proj->width / 2.0f;
+                py = vector3.y + num8 + (float)proj->height;
+                /* NextVector2CircularEdge(2.5, 1) * 0.5. Utils.cs 762-764. */
+                a = 0.0f + 6.2831855f * (float)tr_rng_next_double(&sim->main_rand, 28943u);
+                vx = (float)cos((double)a) * 2.5f * 0.5f;
+                vy = (float)sin((double)a) * 1.0f * 0.5f;
+                if (vy > 0.0f)
+                    vy *= -1.0f;
+                dtype = tr_rng_next_max(&sim->main_rand, 2, 28947u) == 0 ? 31 : 16;
+                rc = tr_npc_dust_new(sim, px, py, 0, 0, dtype, 0.0f, 0.0f, 127, 0, 0, 0, 0, 1.0f,
+                                     &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
 

@@ -10,6 +10,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -182,150 +183,76 @@ static float fractal_trail_width(int32_t sword_id)
     }
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
+static void fractal_trail_color(int32_t sword_id, uint8_t *r, uint8_t *g, uint8_t *b)
 {
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
+    /* FinalFractalHelper._fractalProfiles trailColor. FinalFractalHelper.cs
+     * 61-84 (OurFavoriteColor Main.cs 663); default Color.White. */
+    static const int32_t k_ids[22] = { 65, 1123, 46, 121, 190, 368, 674, 273, 675, 2880, 989,
+                                       1826, 3063, 3065, 757, 155, 795, 3018, 4144, 3507,
+                                       4956, -1 };
+    static const uint8_t k_rgb[22][3] = {
+        { 236, 62, 192 }, { 255, 231, 69 }, { 122, 66, 191 }, { 254, 158, 35 },
+        { 107, 203, 0 }, { 236, 200, 19 }, { 236, 200, 19 }, { 179, 54, 201 },
+        { 179, 54, 201 }, { 84, 234, 245 }, { 91, 158, 232 }, { 252, 95, 4 },
+        { 254, 194, 250 }, { 237, 63, 133 }, { 80, 222, 122 }, { 56, 78, 210 },
+        { 237, 28, 36 }, { 143, 215, 29 }, { 178, 255, 180 }, { 235, 166, 135 },
+        { 178, 255, 180 }, { 255, 255, 255 }
+    };
+    int k;
+
+    for (k = 0; k < 21 && k_ids[k] != sword_id; k++)
+        ;
+    *r = k_rgb[k][0];
+    *g = k_rgb[k][1];
+    *b = k_rgb[k][2];
 }
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
+static uint8_t lerp_u8(uint8_t a, uint8_t b, float t)
 {
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
+    /* Color.Lerp channel. FNA Color.cs 1716-1724 (t in [0, 0.3]). */
+    int32_t v = tr_f32_to_i32((float)a + ((float)b - (float)a) * t);
 
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
+    return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+static int strip_dust(tr_tick_sim_t *sim, tr_tick_vec2_t center, float rotation, int32_t sword)
 {
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
-        || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDustPerfect Dust.cs 100");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x = x;
-    v->u.vec2.y = y;
-    return 0;
-}
-
-static int dust_get_vec2(tr_ck_value_t *slot, const char *name, tr_tick_vec2_t *out)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    out->x = v->u.vec2.x;
-    out->y = v->u.vec2.y;
-    return 0;
-}
-
-static int dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t b)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return -1;
-    v->b = b;
-    return 0;
-}
-
-static int dust_set_f32(tr_ck_value_t *slot, const char *name, float x)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return -1;
-    v->u.f32 = x;
-    return 0;
-}
-
-static int strip_dust(tr_tick_sim_t *sim, tr_tick_vec2_t center, float rotation)
-{
-    tr_ck_value_t *slot = NULL;
-    tr_tick_vec2_t dvel;
     tr_tick_vec2_t add;
     int32_t n;
     int32_t i;
     int rc;
+    uint8_t tr, tg, tb;
 
-    /* FinalFractalHelper.StripDust. FinalFractalHelper.cs 34-45.
-     * Color.Lerp argument NextFloat always runs. Velocity is null so
-     * NewDustPerfect does not overwrite dummy velocity. */
+    /* FinalFractalHelper.StripDust. FinalFractalHelper.cs 34-45. */
     if (tr_rng_next_max(&sim->main_rand, 9, 36u) != 0)
         return TR_TICK_OK;
+    fractal_trail_color(sword, &tr, &tg, &tb);
     n = tr_rng_next_range(&sim->main_rand, 1, 4, 37u);
     for (i = 0; i < n; i++) {
-        (void)rng_next_float(sim, 39u);
-        if (dust_on_screen(sim, center)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Dust.NewDustPerfect on-screen Projectile.cs 30497");
-        }
-        rc = dust_dummy_slot(sim, &slot);
+        float t = rng_next_float(sim, 39u) * 0.3f;
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, center.x, center.y, 0, 0, 278, 0.0f, 0.0f, 100,
+                             lerp_u8(tr, 255, t), lerp_u8(tg, 255, t), lerp_u8(tb, 255, t),
+                             255, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", center.x, center.y);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.4f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.4f + rng_next_float(sim, 41u) * 0.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc != TR_TICK_OK)
             return rc;
-        if (dust_set_vec2(slot, "position", center.x, center.y) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].position Projectile.cs 30497");
-        if (dust_set_f32(slot, "scale", 0.4f) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].scale Projectile.cs 30497");
-        if (dust_set_f32(slot, "fadeIn", 0.4f + rng_next_float(sim, 41u) * 0.3f) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].fadeIn Projectile.cs 30497");
-        if (dust_set_bool(slot, "noGravity", 1) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].noGravity Projectile.cs 30497");
-        if (dust_get_vec2(slot, "velocity", &dvel) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity Projectile.cs 30497");
         add = to_rot_vec2(rotation);
         {
             float mag = 3.0f + rng_next_float(sim, 43u) * 4.0f;
-            dvel.x += add.x * mag;
-            dvel.y += add.y * mag;
+
+            rc = tr_npc_dust_add_velocity(sim, ds, add.x * mag, add.y * mag);
         }
-        if (dust_set_vec2(slot, "velocity", dvel.x, dvel.y) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity Projectile.cs 30497");
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -450,7 +377,7 @@ int tr_projectile_ai_style_182(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             dpos.y = center.y + vector4.y * trail * off;
             drot = proj->rotation - pi / 2.0f
                 + (pi / 2.0f) * (float)proj->sprite_direction;
-            rc = strip_dust(sim, dpos, drot);
+            rc = strip_dust(sim, dpos, drot, tr_f32_to_i32(proj->ai[1]));
             if (rc != TR_TICK_OK)
                 return rc;
         }

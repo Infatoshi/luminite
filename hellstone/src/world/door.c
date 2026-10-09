@@ -3,6 +3,7 @@
  * Unreached arms stay fail-closed. Dedicated-server: SoundEngine is a no-op.
  */
 
+#include "terraria/tables/item_sets.h"
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/world/door.h"
 #include "terraria/world/wiring.h"
@@ -758,6 +759,14 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->cursor_item_icon_enabled = 1;
         p->cursor_item_icon_id = tr_music_box_item(139, num18);
         return TR_TICK_OK;
+    }
+    if ((type == 219 || type == 642) && p->selected_item >= 0
+        && p->selected_item < 59
+        && tr_item_sets_extractinator_mode(p->inventory[p->selected_item].type) > -1) {
+        /* Extractinators. Player.cs 27997-28001. */
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = p->inventory[p->selected_item].type;
     }
     if (type == 314 && p->grav_dir == 1.0f) {
         /* Player.cs:28009 minecart track. */
