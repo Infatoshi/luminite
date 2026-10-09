@@ -181,7 +181,7 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Gun and dart ammo: 242 high velocity, 265 / 355 darts. */
         || type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819 || (type >= 424 && type <= 426) || type == 645 || type == 189 || type == 316 || type == 444 || type == 304 || type == 305 || type == 94 || type == 496 || type == 851 || type == 951 || type == 190 || type == 972 || (type >= 982 && type <= 984) || type == 997 || type == 321 || type == 973 || type == 985 || type == 308 || type == 377 || type == 966 || type == 378 || type == 379 || type == 611 || type == 615 || type == 630 || type == 705 || type == 714 || type == 927
         /* Remaining hv-shoot projectiles whose AI styles are ported. */
-        || type == 9 || type == 237 || type == 243 || type == 482 || type == 976 || type == 754 || type == 756 || type == 831 || type == 970 || type == 856 || type == 931 || type == 932 || type == 933 || type == 476 || type == 974 || type == 85 || type == 1020 || type == 587 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
+        || type == 9 || type == 237 || type == 243 || type == 482 || type == 976 || type == 754 || type == 756 || type == 831 || type == 970 || type == 856 || type == 931 || type == 932 || type == 933 || type == 476 || type == 974 || type == 85 || type == 1020 || type == 587 || type == 968 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
         || type == 257 || type == 508)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).

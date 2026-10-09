@@ -504,7 +504,9 @@ static int combat_supported_proj(int32_t type)
         /* 931: penalty 11069, retarget 11593. */
         || type == 931
         /* Paintball 587: no Damage arm. */
-        || type == 587)
+        || type == 587
+        /* 968: Damage num by ai[1] (Projectile.cs 10229). */
+        || type == 968)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6381,7 +6383,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6408,6 +6410,49 @@ static int32_t *proj_npc_immunity_array(tr_tick_sim_t *sim, tr_tick_projectile_t
     return proj->local_npc_immunity;
 }
 
+/* Projectile.Damage source multiplier `num`, computed once before the NPC
+ * loop and applied as modifiers.SourceDamage *= num. Projectile.cs
+ * 10209-10308, 10575. */
+static float s_damage_num = 1.0f;
+
+static float damage_num(const tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
+{
+    static const float k968[24] = { 1.5f, 1.0f, 1.5f, 0.1f, 1.0f, 1.0f, 1.0f, 0.25f,
+                                    1.0f, 0.75f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f,
+                                    0.5f, 1.5f, 1.6f, 1.8f, 1.9f, 1.7f, 2.0f, 1.9f };
+    float num = 1.0f;
+    int32_t t = proj->type;
+
+    if (proj_type_ok(t) && tr_proj_sets_is_arocket_that_deals_double_damage_to_primary_enemy(t)
+        && proj->time_left > 3)
+        num *= 2.0f;
+    if (proj_type_ok(t) && tr_proj_sets_is_amine_that_deals_triple_damage_when_stationary(t)
+        && (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                + proj->velocity.y * proj->velocity.y)) < 0.5f)
+        num *= 3.0f;
+    if (t == 34 && proj->penetrate == 1)
+        num *= 1.0f;
+    if (proj->ai_style == 15 && proj->ai[0] == 0.0f)
+        num *= 1.2f;
+    if (proj->ai_style == 15 && (proj->ai[0] == 1.0f || proj->ai[0] == 2.0f))
+        num *= 2.0f;
+    if (t == 877 || t == 879 || t == 878) {
+        const tr_tick_player_t *op = &sim->players[proj->owner];
+        float len = (float)sqrt((double)(op->velocity.x * op->velocity.x
+                                         + op->velocity.y * op->velocity.y));
+
+        num = 0.1f + len / 7.0f * 0.9f;
+    }
+    if (t == 968) {
+        int32_t k = (int32_t)proj->ai[1];
+
+        num = (k >= 0 && k < 24) ? k968[k] : 1.0f;
+    }
+    if (t == 533 && proj->local_ai[2] >= 40.0f)
+        num *= 0.5f;
+    return num;
+}
+
 static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                      tr_tick_npc_t *npc, int32_t i, int *flag4)
 {
@@ -6424,7 +6469,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     int32_t banner;
     float luck;
     float num3;
-    float source_mul = 1.0f;
+    float source_mul = s_damage_num; /* SourceDamage *= num. Projectile.cs 10575. */
     float source_base = 0.0f;
 
     owner = proj->owner;
@@ -6601,7 +6646,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             if (value > 50.0f)
                 value = 50.0f;
             num5 = (float)(int32_t)(num5 * (1.0f + value * 0.23f));
-            source_mul = num5 / 1000.0f;
+            source_mul *= num5 / 1000.0f;
         }
         /* Projectile.cs 10607-10608: Hive Pack wasps. */
         if (flag && proj->type == 189 && pl->strong_bees)
@@ -7040,6 +7085,7 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
         return TR_TICK_OK;
     imm = proj_npc_immunity_array(sim, proj);
 
+    s_damage_num = damage_num(sim, proj);
     flag4 = 1;
     for (i = 0; i < 200 && flag4; i++) {
         tr_tick_npc_t *npc;
