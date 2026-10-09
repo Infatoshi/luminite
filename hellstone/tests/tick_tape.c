@@ -915,6 +915,8 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
                         line->throw_key = 1;
                     else if (strcmp(tok, "mount") == 0)
                         line->mount = 1;
+                    else if (strcmp(tok, "torch") == 0)
+                        line->torch = 1;
                     else if (strncmp(tok, "hotbar", 6) == 0) {
                         int slot;
                         if (strcmp(tok, "hotbar10") == 0)
@@ -2009,7 +2011,27 @@ static int snap_write(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck, tr_ck_arena_
         }
         memcpy(saved_store, ck->chunk_store, sizeof(saved_store));
         memcpy(ck->chunk_store, store, strlen(store) + 1);
-        rc = tr_tick_checkpoint_write_mutated(ck, tmp, arena, err, sizeof(err));
+        {
+            /* The writer's encode buffers come from the arena and nothing it
+             * allocates outlives the write; without the reset every
+             * snapshot keeps ~400 MB and the 3 GiB arena runs out. */
+            size_t arena_mark = arena->used;
+            const uint8_t *sec_bytes[TR_TICK_BIN_SECTION_COUNT];
+            size_t sec_size[TR_TICK_BIN_SECTION_COUNT];
+            int si;
+            /* write_mutated re-encodes every section into arena buffers and
+             * points the sections at them; put the previous buffers back. */
+            for (si = 0; si < TR_TICK_BIN_SECTION_COUNT; si++) {
+                sec_bytes[si] = ck->bin_section[si].bytes;
+                sec_size[si] = ck->bin_section[si].size;
+            }
+            rc = tr_tick_checkpoint_write_mutated(ck, tmp, arena, err, sizeof(err));
+            for (si = 0; si < TR_TICK_BIN_SECTION_COUNT; si++) {
+                ck->bin_section[si].bytes = sec_bytes[si];
+                ck->bin_section[si].size = sec_size[si];
+            }
+            arena->used = arena_mark;
+        }
         memcpy(ck->chunk_store, saved_store, sizeof(ck->chunk_store));
         ck->identity = run_ident;
         memcpy(ck->section_digest[0], run_d0, sizeof(run_d0));
@@ -2164,18 +2186,18 @@ static void dump_rng_calls(FILE *out, int32_t tick, const tr_rng_call_t *calls,
 
 static void describe_action(const tr_tick_action_t *a, char *out, size_t cap)
 {
-    static const char *const names[13] = {
+    static const char *const names[14] = {
         "left", "right", "up", "down", "jump", "use", "interact", "grapple",
-        "quickheal", "quickmana", "quickbuff", "throw", "mount"
+        "quickheal", "quickmana", "quickbuff", "throw", "mount", "torch"
     };
-    const uint8_t keys[13] = {
+    const uint8_t keys[14] = {
         a->left, a->right, a->up, a->down, a->jump, a->use, a->interact, a->grapple,
-        a->quickheal, a->quickmana, a->quickbuff, a->throw_key, a->mount
+        a->quickheal, a->quickmana, a->quickbuff, a->throw_key, a->mount, a->torch
     };
     size_t o = 0;
     int i;
     out[0] = 0;
-    for (i = 0; i < 13; i++) {
+    for (i = 0; i < 14; i++) {
         if (keys[i])
             o += (size_t)snprintf(out + o, cap - o, "%s%s", o ? "+" : "", names[i]);
     }
@@ -2197,7 +2219,7 @@ static int same_action(const tr_tick_action_t *a, const tr_tick_action_t *b)
         && a->jump == b->jump && a->use == b->use && a->interact == b->interact
         && a->grapple == b->grapple && a->quickheal == b->quickheal
         && a->quickmana == b->quickmana && a->quickbuff == b->quickbuff
-        && a->throw_key == b->throw_key && a->mount == b->mount
+        && a->throw_key == b->throw_key && a->mount == b->mount && a->torch == b->torch
         && a->mouse_left == b->mouse_left
         && a->mouse_right == b->mouse_right && a->mouse_x == b->mouse_x
         && a->mouse_y == b->mouse_y && a->aim_npc1 == b->aim_npc1
