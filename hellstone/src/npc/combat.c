@@ -385,7 +385,10 @@ static int combat_supported_proj(int32_t type)
         /* Flinx 951: Damage velocity kick, no StatusNPC arm. */
         || type == 951
         /* Piranha Gun 190: aiStyle 39 latch arm, no StatusNPC arm. */
-        || type == 190)
+        || type == 190
+        /* AI_190 swings: ParticleOrchestrator only (10774-10788); 997
+         * spawns the Horseman's pumpkin (11223). */
+        || type == 972 || (type >= 982 && type <= 984) || type == 997)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6253,7 +6256,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6606,6 +6609,36 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         proj->penetrate++;
     }
     if (flag && !npc->immortal) {
+        if (proj->type == 997 && !npc->spawned_from_statue
+            && !(npc_type_ok(npc->type) && tr_npc_sets_counts_as_critter(npc->type))) {
+            /* Player.HorsemansBlade_SpawnPumpkin. Projectile.cs 11223,
+             * Player.cs 35106-35125. LogicCheckScreen 1920x1200 (Main.cs 1493). */
+            int32_t ni = (int32_t)(npc - sim->npcs);
+            float ncx = npc->position.x + (float)(npc->width / 2);
+            float ncy = npc->position.y + (float)(npc->height / 2);
+            int32_t num = tr_rng_next_range(&sim->main_rand, 100, 300, 35111u);
+            int32_t num2 = tr_rng_next_range(&sim->main_rand, 100, 300, 35112u);
+            float num3, num4, num5;
+            int32_t ps = 1000;
+
+            num = tr_rng_next_max(&sim->main_rand, 2, 35113u) != 0 ? num + (1920 / 2 - num)
+                                                                    : num - (1920 / 2 + num);
+            num2 = tr_rng_next_max(&sim->main_rand, 2, 35114u) != 0 ? num2 + (1200 / 2 - num2)
+                                                                     : num2 - (1200 / 2 + num2);
+            num += (int32_t)pl->position.x;
+            num2 += (int32_t)pl->position.y;
+            num3 = ncx - (float)num;
+            num4 = ncy - (float)num2;
+            num5 = (float)sqrt((double)(num3 * num3 + num4 * num4));
+            num5 = 8.0f / num5;
+            num3 *= num5;
+            num4 *= num5;
+            rc = tr_projectile_new(sim, (float)num, (float)num2, num3, num4, 321,
+                                   (int32_t)((float)proj->damage * 1.0f), proj->knock_back,
+                                   proj->owner, (float)ni, 0.0f, 0.0f, &ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (pl->has_lucky_coin && npc->value > 0.0f) {
             rc = lucky_coin_drop(sim, npc, hit_dir);
             if (rc != TR_TICK_OK)
