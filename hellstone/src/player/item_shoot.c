@@ -726,6 +726,10 @@ static int shoot_default_type(int32_t t)
     case 3779:
     case 3852:
     case 4058:
+    /* Code 1 yoyo 3262 and whip 4913: no type arm in ItemCheck_Shoot
+     * (Player.cs 39264-40664); hv-yoyo-3262, hv-whip-4913. */
+    case 3262:
+    case 4913:
         return 1;
     default:
         return 0;
