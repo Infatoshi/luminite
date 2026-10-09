@@ -1468,7 +1468,7 @@ static int wr_rockets(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
 }
 
 
-/* Wiring.TeleporterHitboxIntersects Wiring.cs: Rectangle.Union fits. */
+/* Wiring.TeleporterHitboxIntersects Wiring.cs 2602-2609: Rectangle.Union fits. */
 static int wr_tp_hit(int32_t tx, int32_t ty, int32_t tw, int32_t th, int32_t ex, int32_t ey,
                      int32_t ew, int32_t eh)
 {
@@ -1481,7 +1481,7 @@ static int wr_tp_hit(int32_t tx, int32_t ty, int32_t tw, int32_t th, int32_t ex,
     return 0;
 }
 
-/* Wiring.Teleport Wiring.cs: swap players (and NPCs: fail closed) between
+/* Wiring.Teleport Wiring.cs 2548-2600: swap players (and NPCs: fail closed) between
  * the two teleporters' 3x3 hitboxes. */
 static int wr_teleport(tr_tick_sim_t *sim)
 {
