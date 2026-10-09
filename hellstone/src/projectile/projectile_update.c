@@ -3778,7 +3778,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 9 || proj->type == 12) {
+    } else if (proj->type == 9 || proj->type == 12 || proj->type == 503) {
         rc = kill_star_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
