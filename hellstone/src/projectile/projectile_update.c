@@ -3243,6 +3243,70 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 616) {
+        /* Vortex Beater rocket. Projectile.cs 53357-53386. Sound skipped. */
+        int32_t k;
+
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 80;
+        proj->height = 80;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        for (k = 0; k < 4; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 40; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 229, 0.0f, 0.0f, 200, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 229, 0.0f, 0.0f, 200, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.2f, 1.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        {
+            float gx = (float)(proj->width * tr_rng_next_max(&sim->main_rand, 100, 53378u)) / 100.0f;
+            float gy = (float)(proj->height * tr_rng_next_max(&sim->main_rand, 100, 53378u))
+                / 100.0f;
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 53378u);
+            int32_t gs = 600;
+            float vx = 0.0f, vy = 0.0f;
+
+            rc = tr_npc_gore_new_slot(sim, proj->position.x + gx - 10.0f,
+                                      proj->position.y + gy - 10.0f, 0.0f, 0.0f, gt, 1.0f, &gs);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &vx, &vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            vx *= 0.3f;
+            vy *= 0.3f;
+            vx += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 53381u) * 0.05f;
+            vy += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 53382u) * 0.05f;
+            rc = tr_npc_gore_set_vec2(sim, gs, "velocity", vx, vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type >= 424 && proj->type <= 426) {
         /* Meteor Staff. Projectile.cs 53518-53563. Sound skipped. */
         static const int32_t k_dt[3] = { 6, 259, 158 };

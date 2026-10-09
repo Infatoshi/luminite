@@ -25,7 +25,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 616, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1313,6 +1313,124 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->ai[0] >= 50.0f) {
             proj->ai[0] = 50.0f;
             proj->velocity.y += 0.5f;
+        }
+    } else if (proj->type == 616) {
+        /* Vortex Beater rocket. Projectile.cs 40943-41029. */
+        float num227 = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                            + proj->velocity.y * proj->velocity.y));
+        float num228 = proj->local_ai[0];
+        float num229 = proj->position.x, num230 = proj->position.y, num231 = 800.0f;
+        int flag6 = 0;
+        int32_t num232 = 0;
+
+        if (proj->alpha < 170) {
+            float num224 = 3.0f;
+            int32_t k;
+
+            for (k = 0; (float)k < num224; k++) {
+                int32_t ds = 6000;
+                int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, 1, 1, 229,
+                                         0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(
+                        sim, ds, "position",
+                        proj->position.x + (float)(proj->width / 2)
+                            - proj->velocity.x / num224 * (float)k,
+                        proj->position.y + (float)(proj->height / 2)
+                            - proj->velocity.y / num224 * (float)k);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_i32(sim, ds, "alpha", 200);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (num228 == 0.0f) {
+            proj->local_ai[0] = num227;
+            num228 = num227;
+        }
+        if (proj->alpha > 0)
+            proj->alpha -= 25;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] > 20.0f) {
+            float pcx = proj->position.x + (float)(proj->width / 2);
+            float pcy = proj->position.y + (float)(proj->height / 2);
+            tr_collision_query_t cq;
+            int32_t k, n = sim->npc_count < 200 ? sim->npc_count : 200;
+
+            proj->ai[0] -= 1.0f;
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            cq.tile_solid = sim->world.tile_solid;
+            cq.tile_solid_len = 699;
+            cq.tile_solid_top = sim->world.tile_solid_top;
+            cq.tile_solid_top_len = 699;
+            if (proj->ai[1] == 0.0f) {
+                for (k = 0; k < n; k++) {
+                    const tr_tick_npc_t *o = &sim->npcs[k];
+                    float ox, oy, d;
+
+                    /* NPC.CanBeChasedBy. NPC.cs 73489-73494. */
+                    if (!(o->active && o->chaseable && o->life_max > 5 && !o->dont_take_damage
+                          && !o->friendly && !o->immortal))
+                        continue;
+                    if (!(proj->ai[1] == 0.0f || proj->ai[1] == (float)(k + 1)))
+                        continue;
+                    ox = o->position.x + (float)(o->width / 2);
+                    oy = o->position.y + (float)(o->height / 2);
+                    d = fabsf(pcx - ox) + fabsf(pcy - oy);
+                    if (d < num231
+                        && tr_collision_can_hit(&cq, pcx, pcy, 1, 1, o->position.x,
+                                                o->position.y, o->width, o->height)) {
+                        num231 = d;
+                        num229 = ox;
+                        num230 = oy;
+                        flag6 = 1;
+                        num232 = k;
+                    }
+                }
+                if (flag6)
+                    proj->ai[1] = (float)(num232 + 1);
+                flag6 = 0;
+            }
+            if (proj->ai[1] != 0.0f) {
+                int32_t num237 = tr_f32_to_i32(proj->ai[1] - 1.0f);
+                const tr_tick_npc_t *o = &sim->npcs[num237];
+
+                /* CanBeChasedBy(this, ignoreDontTakeDamage: true). */
+                if (o->active && o->chaseable && o->life_max > 5 && !o->friendly
+                    && !o->immortal) {
+                    float ox = o->position.x + (float)(o->width / 2);
+                    float oy = o->position.y + (float)(o->height / 2);
+
+                    if (fabsf(pcx - ox) + fabsf(pcy - oy) < 1000.0f) {
+                        flag6 = 1;
+                        num229 = ox;
+                        num230 = oy;
+                    }
+                }
+            }
+            if (!proj->friendly)
+                flag6 = 0;
+            if (flag6) {
+                float dx = num229 - pcx, dy = num230 - pcy;
+                float num243 = (float)sqrt((double)(dx * dx + dy * dy));
+
+                num243 = num228 / num243;
+                dx *= num243;
+                dy *= num243;
+                proj->velocity.x = (proj->velocity.x * 7.0f + dx) / 8.0f;
+                proj->velocity.y = (proj->velocity.y * 7.0f + dy) / 8.0f;
+            }
         }
     } else if (proj->type == 675) {
         /* Projectile.cs 41069: 675 takes no gravity arm. */
