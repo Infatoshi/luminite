@@ -10310,3 +10310,9 @@ int tr_npc_poof_of_smoke(tr_tick_sim_t *sim, float px, float py)
     }
     return TR_TICK_OK;
 }
+
+int tr_collision_aabb_v_line_width(float ox, float oy, float ow, float oh, float lsx, float lsy,
+                                   float lex, float ley, float line_width)
+{
+    return aabb_v_line_width(ox, oy, ow, oh, lsx, lsy, lex, ley, line_width);
+}

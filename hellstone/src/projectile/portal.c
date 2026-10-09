@@ -3,10 +3,10 @@
  * Oracle: GameContent/PortalHelper.cs 180-509, Projectile.cs 14205-14217
  * (601 OnTileCollide), 26686-26721 (AI_114), 52171-52185 (601 Kill).
  *
- * Portal pairs never link here: PortalHelper.UpdatePortalPoints runs only in
- * Main.DoUpdate (Main.cs 14871), which the tape harness skips (it invokes
- * DoUpdateInWorld), so anyPortalAtAll stays false and TryGoingThroughPortals
- * returns at once (PortalHelper.cs 86). Lighting and sound are presentation.
+ * TryGoingThroughPortals (an entity entering a linked pair) fails closed:
+ * the client links pairs in PortalHelper.UpdatePortalPoints (Main.DoUpdate,
+ * Main.cs 14871), which the tape oracle does not run yet, so the teleport
+ * has no reference. Lighting and sound are presentation.
  */
 
 #include "terraria/projectile/projectile_ai.h"
@@ -544,6 +544,53 @@ int tr_projectile_kill_601(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc != TR_TICK_OK)
             return rc;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_projectile_portal_jump_check(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h,
+                                    float vx, float vy)
+{
+    /* PortalHelper.TryGoingThroughPortals up to the portal-edge test
+     * (PortalHelper.cs 84-108), with FoundPortals / anyPortalAtAll as
+     * UpdatePortalPoints (56-82) would leave them. A hit fails closed: the
+     * teleport (GetPortalOutingPoint, Teleport style 4) is not ported, and
+     * the tape oracle never runs UpdatePortalPoints, so it has no reference
+     * yet. Cooldowns only gate the teleport and are not modeled. */
+    int32_t found[256][2];
+    int32_t i, k, j;
+    int any = 0;
+
+    for (i = 0; i < 256; i++)
+        found[i][0] = found[i][1] = -1;
+    for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+        const tr_tick_projectile_t *q = &sim->projectiles[k];
+
+        if (q->active && q->type == 602 && q->ai[1] >= 0.0f && q->ai[1] <= 1.0f && q->owner >= 0
+            && q->owner <= 255) {
+            found[q->owner][(int32_t)q->ai[1]] = k;
+            if (found[q->owner][0] != -1 && found[q->owner][1] != -1)
+                any = 1;
+        }
+    }
+    if (!any)
+        return TR_TICK_OK;
+    for (i = 0; i < 256; i++) {
+        if (found[i][0] == -1 || found[i][1] == -1)
+            continue;
+        for (j = 0; j < 2; j++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[found[i][j]];
+            float sx, sy, ex, ey;
+
+            portal_edges(q->position.x + (float)(q->width / 2),
+                         q->position.y + (float)(q->height / 2), q->ai[0], &sx, &sy, &ex, &ey);
+            if (tr_collision_aabb_v_line_width(x + vx, y + vy, (float)w, (float)h, sx, sy, ex, ey,
+                                               2.0f))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented PortalHelper.TryGoingThroughPortals "
+                                        "teleport (no UpdatePortalPoints in the oracle) "
+                                        "PortalHelper.cs 108");
+        }
     }
     return TR_TICK_OK;
 }

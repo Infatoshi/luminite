@@ -23,6 +23,9 @@ int tr_npc_combat_hit_effect_dmg(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
 /* Dust.NewDust (Dust.cs 144-273) with the screen cull; *out_slot is 6000
  * when culled. tr_npc_dust_scale_velocity multiplies Main.dust[slot]
  * velocity per axis (6000 is the shared dummy slot). */
+/* Collision.CheckAABBvLineCollision width overload. Collision.cs 224-310. */
+int tr_collision_aabb_v_line_width(float ox, float oy, float ow, float oh, float lsx, float lsy,
+                                   float lex, float ley, float line_width);
 int tr_npc_dust_new(tr_tick_sim_t *sim, float x, float y, int32_t width,
                     int32_t height, int32_t type, float speed_x, float speed_y,
                     int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb,

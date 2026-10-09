@@ -17,6 +17,7 @@
  * Collision.SwitchTiles for NPCs calls Wiring.HitSwitch through wiring.c
  * the same way pressure_plate.c does. */
 
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
 
@@ -911,14 +912,11 @@ done:
 int tr_npc_try_portal_jumping(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* TryPortalJumping / PortalHelper.TryGoingThroughPortals. NPC.cs
-     * 77816-77819, PortalHelper.cs 84-86. anyPortalAtAll is set only by
-     * PortalHelper.UpdatePortalPoints in Main.DoUpdate (Main.cs 14871); the
-     * tape harness runs DoUpdateInWorld, so it stays false and portal pairs
-     * never move an NPC (fixture portal-pair: the guide stands on a linked
-     * portal for 280 ticks). */
-    (void)sim;
-    (void)npc;
-    return TR_TICK_OK;
+     * 77816-77819, PortalHelper.cs 84-160. */
+    if (!npc->town_npc || sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    return tr_projectile_portal_jump_check(sim, npc->position.x, npc->position.y, npc->width,
+                                           npc->height, npc->velocity.x, npc->velocity.y);
 }
 
 int tr_npc_soul_drain_debuff(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

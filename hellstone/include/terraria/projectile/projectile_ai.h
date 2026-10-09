@@ -380,6 +380,10 @@ int tr_projectile_ai_style_114(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_try_placing_portal(tr_tick_sim_t *sim, tr_tick_projectile_t *bolt, float vx,
                                      float vy);
 int tr_projectile_kill_601(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* PortalHelper.TryGoingThroughPortals portal test: fails closed when the
+ * entity box (position + velocity) touches a linked portal. */
+int tr_projectile_portal_jump_check(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h,
+                                    float vx, float vy);
 /* AI_142 (699) and AI_143 (700); SummonMonkGhast from the 699 hit. */
 int tr_projectile_ai_style_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_summon_monk_ghast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
