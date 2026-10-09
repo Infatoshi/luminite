@@ -2690,6 +2690,160 @@ static int free_up_pets_and_minions(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int smart_has_ammo_for(const tr_tick_player_t *p, int32_t i)
+{
+    /* Player.cs 14932-14937 / 14975-14980: any slot 57..0 with that ammo. */
+    int32_t n;
+
+    for (n = 57; n >= 0; n--) {
+        if (p->inventory[n].ammo == p->inventory[i].use_ammo && p->inventory[n].stack > 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int smart_selected_is_torch(const tr_tick_player_t *p)
+{
+    int32_t ct = p->inventory[p->selected_item].create_tile;
+    return ct >= 0 && tr_tile_sets_torch(ct);
+}
+
+static void smart_select_item(tr_tick_player_t *p, int32_t t)
+{
+    /* Player.SmartSelect_SelectItem Player.cs 15026-15032. */
+    if (p->non_torch == -1)
+        p->non_torch = p->selected_item;
+    p->selected_item = t;
+}
+
+static int smart_select_pick_tool(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t tX,
+                                  int32_t tY, int32_t strategy, int wet_tile)
+{
+    /* Player.SmartSelect_PickToolForStrategy Player.cs 14862-15024. */
+    int32_t i;
+    const tr_world_t *w = sim->ck ? &sim->ck->world : NULL;
+
+    for (i = 0; i < 50; i++) {
+        int32_t type = p->inventory[i].type;
+
+        switch (strategy) {
+        case 0:
+            if (tr_item_sets_torches(type)) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            if (tr_item_sets_glowsticks(type))
+                smart_select_item(p, i);
+            break;
+        case 1:
+            if (p->inventory[i].hammer > 0) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 2:
+            if (p->inventory[i].axe > 0) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 3:
+            if (p->inventory[i].pick > 0) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 4:
+            if (type != 930 && tr_item_sets_torches(type) && !tr_item_sets_water_torches(type)
+                && !tr_item_sets_glowsticks(type)) {
+                if (p->non_torch == -1)
+                    p->non_torch = p->selected_item;
+                if (!smart_selected_is_torch(p))
+                    p->selected_item = i;
+                break;
+            }
+            if (tr_item_sets_glowsticks(type) && wet_tile) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            if (type == 930 && wet_tile) {
+                /* ItemLoader.NeedsAmmo is true for vanilla items. */
+                if (smart_has_ammo_for(p, i)) {
+                    smart_select_item(p, i);
+                    return TR_TICK_OK;
+                }
+            } else if (tr_item_sets_water_torches(type)) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 5:
+            if (tr_item_sets_torches(type)) {
+                if (p->non_torch == -1)
+                    p->non_torch = p->selected_item;
+                if (!smart_selected_is_torch(p))
+                    p->selected_item = i;
+                break;
+            }
+            if (type == 930) {
+                if (smart_has_ammo_for(p, i)) {
+                    smart_select_item(p, i);
+                    return TR_TICK_OK;
+                }
+                break;
+            }
+            if (type == 282 || type == 286 || type == 3002 || type == 3112 || type == 4776
+                || tr_item_sets_glowsticks(type)) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 6: {
+            int32_t want = -1;
+            int32_t fx;
+
+            if (!w || !wu_in_array(w, tX, tY))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "SmartSelect cannon Main.tile Player.cs 14998");
+            fx = wu_frame_x(w, tX, tY) / 72;
+            if (fx == 0)
+                want = 929;
+            else if (fx == 1)
+                want = 1338;
+            else if (fx == 2)
+                want = 1345;
+            if (type == want) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        }
+        case 7:
+            if (!w || !wu_in_array(w, tX, tY))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "SmartSelect extractinator Main.tile Player.cs 15012");
+            if (wu_type(w, tX, tY) == 642)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED SmartSelect ChlorophyteExtractinator ItemTrader Player.cs:15013");
+            if (tr_item_sets_extractinator_mode(type) >= 0) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        case 8:
+            if (tr_item_sets_is_paint_scraper(type)) {
+                smart_select_item(p, i);
+                return TR_TICK_OK;
+            }
+            break;
+        default:
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SmartSelect strategy %d",
+                                    (int)strategy);
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     tr_tick_item_t *item;
@@ -2929,23 +3083,10 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     if (d > 200.0f)
                         tool_strategy = 5;
                 }
-                if (tool_strategy != 0)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED SmartSelectLookup strategy %d Player.cs:14812",
-                                            (int)tool_strategy);
-                for (si = 0; si < 50; si++) {
-                    if (tr_item_sets_torches(p->inventory[si].type)) {
-                        if (p->non_torch == -1)
-                            p->non_torch = p->selected_item;
-                        p->selected_item = si;
-                        break;
-                    }
-                    if (tr_item_sets_glowsticks(p->inventory[si].type)) {
-                        if (p->non_torch == -1)
-                            p->non_torch = p->selected_item;
-                        p->selected_item = si;
-                    }
-                }
+                /* TileLoader.AutoSelect: no mod tiles. */
+                rc = smart_select_pick_tool(sim, p, tX, tY, tool_strategy, wet_tile);
+                if (rc != TR_TICK_OK)
+                    return rc;
                 p->last_smart_cursor_tool_strategy = tool_strategy;
             } else if (p->non_torch > -1 && p->item_animation == 0) {
                 /* DpadRadial / CircularRadial SelectedItem are -1. Player.cs 14833. */
