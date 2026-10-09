@@ -6,6 +6,7 @@
  * Dedicated-server netMode 0. This lane owns the shoot arm.
  */
 
+#include "terraria/item/item.h"
 #include "terraria/player/player.h"
 
 #include "terraria/collision_query.h"
@@ -772,28 +773,6 @@ static int shoot_default_type(int32_t t)
      * (Player.cs 39264-40664); hv-yoyo-3262, hv-whip-4913. */
     case 3262:
     case 4913:
-        return 1;
-    default:
-        return 0;
-    }
-}
-
-static int shoot_special_unported(int32_t t)
-{
-    switch (t) {
-    case 3384:
-    case 3818:
-    case 3819:
-    case 3820:
-    case 3824:
-    case 3825:
-    case 3826:
-    case 3829:
-    case 3830:
-    case 3831:
-    case 3832:
-    case 3833:
-    case 3834:
         return 1;
     default:
         return 0;
@@ -3186,6 +3165,136 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         return TR_TICK_OK;
     }
+    if ((sitem->type >= 3818 && sitem->type <= 3820) || (sitem->type >= 3824 && sitem->type <= 3826)
+        || (sitem->type >= 3829 && sitem->type <= 3834)) {
+        /* DD2 sentries. Player.cs 40819-40855; PayDD2CrystalsBeforeUse 35348,
+         * FindSentryRestingSpot 43380-43425, GetBallistraShotDelay
+         * Projectile.cs 49413-49426, GetExplosiveTrapCooldown 49768-49778. */
+        int32_t need = 10;
+        int32_t k;
+        int32_t check = sitem->shoot;
+        float mwx = (float)sim->world.mouse_x + sim->world.screen_position.x;
+        float mwy = (float)sim->world.mouse_y + sim->world.screen_position.y;
+        int32_t snum;
+        int32_t ti;
+        int32_t world_x;
+        int32_t world_y;
+        int32_t push = 41;
+        float a0 = 0.0f;
+        float a1 = 0.0f;
+        float l0 = 0.0f;
+        const tr_world_t *w;
+
+        for (k = 0; k < need; k++) {
+            int32_t i4;
+            for (i4 = 57; i4 != -1; i4--) {
+                tr_tick_item_t *ci = &p->inventory[i4];
+                if (ci->stack > 0 && ci->type == 3822) {
+                    ci->stack--;
+                    if (ci->stack <= 0) {
+                        rc = tr_item_set_defaults_in_place(ci, 0);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        /* Item.cs 48332-48335. */
+                        ci->player_index_the_item_is_reserved_for =
+                            (sim->world.net_mode == 1 || sim->world.net_mode == 2)
+                                ? 255 : sim->world.my_player;
+                    }
+                    break;
+                }
+            }
+        }
+        if (sim->world.my_player >= 0 && sim->world.my_player < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[sim->world.my_player].grav_dir == -1.0f)
+            mwy = sim->world.screen_position.y + (float)sim->world.screen_height
+                - (float)sim->world.mouse_y;
+        limit_point(p, &mwx, &mwy);
+        snum = tr_f32_to_i32(mwx) / 16;
+        ti = tr_f32_to_i32(mwy) / 16;
+        world_x = snum * 16 + 8;
+        switch (check) {
+        case 663: case 677: case 678:
+            world_x += p->direction;
+            break;
+        case 665:
+            push += 2;
+            break;
+        case 667:
+            push += 3;
+            break;
+        case 691: case 692: case 693:
+            push = 20;
+            world_x += p->direction;
+            push += 2;
+            break;
+        default:
+            break;
+        }
+        if (!sim->ck)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "FindSentryRestingSpot world");
+        w = wu_wc(sim);
+        for (;;) {
+            if (!(ti < sim->world.max_tiles_y - 10))
+                break;
+            if (!wu_in_array(w, snum - 1, ti) || !wu_in_array(w, snum + 1, ti))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED FindSentryRestingSpot OOB Player.cs 43414");
+            if (tr_player_solid_tile2(sim, snum, ti) || tr_player_solid_tile2(sim, snum - 1, ti)
+                || tr_player_solid_tile2(sim, snum + 1, ti))
+                break;
+            ti++;
+        }
+        ti++;
+        ti--;
+        push -= 14;
+        world_y = ti * 16;
+        switch (sitem->type) {
+        case 3824: case 3825: case 3826:
+            a0 = 1.0f;
+            a1 = 160.0f;
+            if (p->set_squire_t3)
+                a1 = 100.0f;
+            if (p->ballista_panic)
+                a1 = 60.0f;
+            if (p->ballista_panic && p->set_squire_t3)
+                a1 = 30.0f;
+            break;
+        case 3832: case 3833: case 3834:
+            l0 = 90.0f;
+            if (p->set_huntress_t2)
+                l0 = 60.0f;
+            if (p->set_huntress_t3)
+                l0 = 30.0f;
+            break;
+        case 3818:
+            a0 = 1.0f;
+            a1 = 80.0f;
+            break;
+        case 3819:
+            a0 = 1.0f;
+            a1 = 70.0f;
+            break;
+        case 3820:
+            a0 = 1.0f;
+            a1 = 60.0f;
+            break;
+        default:
+            break;
+        }
+        rc = spawn_one(sim, p, sitem, (float)world_x, (float)(world_y - push), 0.0f, 0.0f,
+                       proj_to_shoot, damage, knock_back, a0, a1, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->projectiles[slot].original_damage = sitem->damage;
+        sim->projectiles[slot].local_ai[0] = l0;
+        return tr_player_update_max_turrets(sim, p);
+    }
+    if (sitem->type == 3384) {
+        /* Portal Gun. Player.cs 40540-40543. */
+        float n160 = p->alt_function_use == 2 ? 1.0f : 0.0f;
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                         knock_back, 0.0f, n160, 0.0f, &slot);
+    }
     if (sitem->type == 2270) {
         float n26;
         float n27;
@@ -3388,10 +3497,6 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, 0, 0.0f,
                          0.0f, 0.0f, 0.0f, &slot);
     }
-    if (shoot_special_unported(sitem->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ItemCheck_Shoot type %d Player.cs:39548",
-                                (int)sitem->type);
 #ifdef TR_SHOOT_GATE_PROBE
     /* Gate probe (CFLAGS+=-DTR_SHOOT_GATE_PROBE): items outside the
      * default-arm allow-list take the default arm and are named on stderr,

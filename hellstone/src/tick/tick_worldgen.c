@@ -443,6 +443,31 @@ int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return map_rc(sim, rc, 59392, "SquareWallFrame", i, j);
 }
 
+int tr_tick_square_wall_frame_reset(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                                    int reset_frame)
+{
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, i, j, 1);
+    rc = tr_worldgen_square_wall_frame(&s_wg, i, j, reset_frame ? true : false);
+    if (rc == TR_WG_ERR_RANGE)
+        rc = TR_WG_OK;
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return map_rc(sim, rc, 59392, "SquareWallFrame", i, j);
+}
+
 int tr_tick_range_frame(tr_tick_sim_t *sim, int32_t start_x, int32_t start_y,
                         int32_t end_x, int32_t end_y)
 {
