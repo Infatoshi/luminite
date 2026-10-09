@@ -6746,6 +6746,23 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                    proj->owner, (float)ni, 0.0f, 0.0f, &ps);
             if (rc != TR_TICK_OK)
                 return rc;
+            if (pl->selected_item < 0 || pl->selected_item >= 58)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented HeldItem selectedItem=%d Player.cs 35124",
+                                        (int)pl->selected_item);
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* GetProjectileSource_Item(HeldItem): ApplyStatsFromSource
+                 * item arm. Projectile.TML.cs 124-137. */
+                const tr_tick_item_t *hi = &pl->inventory[pl->selected_item];
+                tr_tick_projectile_t *pk = &sim->projectiles[ps];
+
+                pk->crit += tr_player_weapon_crit(sim, pl, hi);
+                pk->armor_penetration += hi->armor_penetration;
+                if (hi->damage >= 0)
+                    pk->original_damage = hi->damage;
+                sim->proj_original_crit[ps] += hi->crit;
+                sim->proj_original_armor_pen[ps] += hi->armor_penetration;
+            }
         }
         if (pl->has_lucky_coin && npc->value > 0.0f) {
             rc = lucky_coin_drop(sim, npc, hit_dir);
