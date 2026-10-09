@@ -370,6 +370,82 @@ static int use_style_5065(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static int guitar_sparkle_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t fw,
+                               int32_t fh)
+{
+    /* Player.cs 42381-42406 (Rainbow guitar sparkles). Dust.NewDustPerfect
+     * Dust.cs 98: the velocity argument draws before NewDust. Color.Lerp
+     * is FNA's (int)(a + (b - a) * t) per channel; HotPink (255,105,180),
+     * Gold (255,215,0). customData is presentation. */
+    float vx = p->item_location.x + (float)fw * (float)p->direction * 0.3f;
+    float vy = p->item_location.y + (float)(-fh) * p->grav_dir * 0.3f;
+    float a;
+    float ex;
+    float ey;
+    int32_t d = 6000;
+    int rc;
+    int loop;
+
+    a = 0.0f + 3.14159274f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 764u);
+    ex = (float)cos((double)a);
+    ey = (float)sin((double)a);
+    rc = tr_npc_dust_new(sim, vx, vy, 0, 0, 228, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &d);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_npc_dust_set_vec2(sim, d, "position", vx, vy) != 0
+        || tr_npc_dust_set_vec2(sim, d, "velocity", ex * 2.0f, ey * 2.0f) != 0
+        || tr_npc_dust_set_bool(sim, d, "noGravity", 1) != 0
+        || tr_npc_dust_set_bool(sim, d, "noLight", 1) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust Player.cs 42384");
+    for (loop = 0; loop < 2; loop++) {
+        float num38 = 0.5f;
+        float f;
+        static const uint8_t to[2][3] = { { 255, 105, 180 }, { 255, 215, 0 } };
+        for (f = 0.0f; f < 1.0f; f += 0.5f) {
+            float rot;
+            float sp;
+            float t;
+            float rx;
+            float ry;
+            float c;
+            float sn;
+            uint8_t col[3];
+            int ch;
+
+            if (tr_rng_next_max(&sim->main_rand, 3, 42390u) != 0)
+                continue;
+            rot = f * (3.14159274f * 2.0f)
+                + (float)tr_rng_next_double(&sim->main_rand, 42391u) * num38 - num38 * 0.5f
+                + 3.14159274f / 2.0f;
+            sp = (loop == 0 ? 2.0f : 0.5f)
+                + (float)tr_rng_next_double(&sim->main_rand, 42391u) * 1.0f;
+            t = (float)tr_rng_next_double(&sim->main_rand, 42391u) * 0.5f + 0.5f;
+            if (t < 0.0f)
+                t = 0.0f;
+            if (t > 1.0f)
+                t = 1.0f;
+            for (ch = 0; ch < 3; ch++)
+                col[ch] = (uint8_t)(int32_t)(255.0f + ((float)to[loop][ch] - 255.0f) * t);
+            c = (float)cos((double)rot);
+            sn = (float)sin((double)rot);
+            rx = (0.0f - sn) * sp;
+            ry = c * sp;
+            d = 6000;
+            rc = tr_npc_dust_new(sim, vx, vy, 0, 0, 278, 0.0f, 0.0f, 150, col[0], col[1],
+                                 col[2], 255, 0.45f, &d);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rx *= 0.5f;
+            ry *= 0.5f;
+            if (tr_npc_dust_set_vec2(sim, d, "position", vx + rx * 6.0f, vy + ry * 6.0f) != 0
+                || tr_npc_dust_set_vec2(sim, d, "velocity", rx, ry) != 0
+                || tr_npc_dust_set_bool(sim, d, "noGravity", 1) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust Player.cs 42393");
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
                               const tr_tick_item_t *it, int32_t fw, int32_t fh,
                               float mount_offset)
@@ -619,7 +695,7 @@ int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
         set_arm(&p->composite_back_arm, p, ARM_QUARTER, (-pi_f() / 4.0f - num37 * 0.5f) * dir);
         flip_for_gravity(p);
         if (it->type == 4715 && st == ARM_THREE_QUARTERS)
-            return unimp(sim, "useStyle 12 type 4715 dust", 42381);
+            return guitar_sparkle_dust(sim, p, fw, fh);
         return TR_TICK_OK;
     }
     case 14: {
