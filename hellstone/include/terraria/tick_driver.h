@@ -57,6 +57,8 @@ typedef struct {
     uint8_t quickbuff;
     uint8_t throw_key;
     uint8_t mount;
+    /* Strip 0097: the smart-select key (Player.controlTorch). */
+    uint8_t torch;
     uint8_t mouse_left;
     uint8_t mouse_right;
     int32_t mouse_x;
