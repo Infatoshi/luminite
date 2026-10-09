@@ -1254,7 +1254,7 @@ static int check_good_tp_spot(tr_tick_sim_t *sim, tr_tick_player_t *p, int *can_
                               int32_t start_x, int32_t range_x, int32_t start_y,
                               int32_t range_y, const tp_settings_t *st, tr_vec2_t *out)
 {
-    /* Player.CheckForGoodTeleportationSpot. */
+    /* Player.CheckForGoodTeleportationSpot Player.cs 46557-46643. */
     const tr_world_t *w = &sim->ck->world;
     tr_collision_ctx_t ctx;
     int32_t num = 0;

@@ -90,6 +90,29 @@ static int apply_trail_cache_length(tr_tick_sim_t *sim, int32_t slot, int32_t ty
                            want, slot, 2) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "oldSpriteDirection TrailCacheLength Projectile.cs 544");
+    {
+        /* SetDefaults zeroes every entry, the tail past the bind cap of 10
+         * included. Projectile.cs 600-605 (critters lane). */
+        static const char *const names[3] = { "oldPos", "oldRot", "oldSpriteDirection" };
+        int a;
+        for (a = 0; a < 3; a++) {
+            tr_ck_value_t *arr = ck_obj_field(obj, names[a]);
+            int32_t i;
+            if (!arr || arr->kind != TR_CK_KIND_ARRAY || !arr->u.seq.items)
+                continue;
+            for (i = 10; i < arr->n; i++) {
+                tr_ck_value_t *v = &arr->u.seq.items[i];
+                if (v->kind == TR_CK_KIND_VEC2) {
+                    v->u.vec2.x = 0.0f;
+                    v->u.vec2.y = 0.0f;
+                } else if (v->kind == TR_CK_KIND_F32) {
+                    v->u.f32 = 0.0f;
+                } else if (v->kind == TR_CK_KIND_I32) {
+                    v->u.i32 = 0;
+                }
+            }
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -155,6 +178,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* Moon Lord death drama spark 622 (AI_001). NPC.cs 26900 (critters lane). */
+    if (type == 622)
+        return 1;
     /* Spears 47/49 (AI_019), Wooden Yoyo 541 (AI_099), kites 766/767
      * (AI_160) from the default ItemCheck_Shoot arm: hv-spear-277/280,
      * hv-yoyo-3278, hv-kite-4367/4368 run clean through use and Kill. */
@@ -181,8 +207,24 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Gun and dart ammo: 242 high velocity, 265 / 355 darts. */
         || type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819 || (type >= 424 && type <= 426) || type == 645 || type == 189 || type == 316 || type == 444 || type == 304 || type == 305 || type == 94 || type == 496 || type == 851 || type == 951 || type == 190 || type == 972 || (type >= 982 && type <= 984) || type == 997 || type == 321 || type == 973 || type == 985 || type == 308 || type == 377 || type == 966 || type == 378 || type == 379 || type == 611 || type == 615 || type == 630 || type == 705 || type == 714 || type == 927
         /* Remaining hv-shoot projectiles whose AI styles are ported. */
-        || type == 9 || type == 237 || type == 243 || type == 482 || type == 976 || type == 754 || type == 756 || type == 831 || type == 970 || type == 856 || type == 931 || type == 932 || type == 933 || type == 476 || type == 974 || type == 85 || type == 1020 || type == 587 || type == 968 || type == 612 || type == 503 || type == 660 || type == 641 || type == 643 || type == 642 || type == 644 || (type >= 833 && type <= 835) || type == 818 || type == 963 || type == 108 || type == 99 || type == 164 || type == 654 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
-        || type == 257 || type == 508)
+        || type == 9 || type == 237 || type == 243 || type == 482 || type == 976 || type == 754 || type == 756 || type == 831 || type == 970 || type == 856 || type == 931 || type == 932 || type == 933 || type == 476 || type == 974 || type == 85 || type == 1020 || type == 587 || type == 968 || type == 612 || type == 503 || type == 660 || type == 641 || type == 643 || type == 642 || type == 644 || (type >= 833 && type <= 835) || type == 818 || type == 963 || type == 108 || type == 99 || type == 164 || type == 654 || type == 600 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
+        || type == 257 || type == 508
+        /* Reopened endgame styles: Bubble Gun 410 (AI_072), Toxic Flask 523
+         * (AI_095), Kraken 534 (AI_099). */
+        || type == 410 || type == 523 || type == 534
+        /* Vortex Beater rocket 616 (AI_001). */
+        || type == 616 || type == 706 || type == 661 || type == 634 || type == 710
+        || type == 711
+        /* Celebration Mk2 rockets 715-718 (AI_147). */
+        || (type >= 715 && type <= 718)
+        /* Phantasm arrow 631 (AI_122) from Damage phantasmTime (11291). */
+        || type == 631
+        /* Portal gun bolt 601 (AI_001). */
+        || type == 601 || type == 602
+        /* Sky Dragon's Fury 707 (AI_140). */
+        || type == 707
+        /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). */
+        || type == 699 || type == 700)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
      * WorldGen.cs 53120. */
@@ -222,6 +264,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 258 || type == 259
         || type == 920 || type == 921 || type == 922 || type == 926
         || type == 872 || type == 873 || type == 919 || type == 923
+        || type == 464 || type == 465 || type == 467 || type == 468 || type == 490
+        || type == 466 || type == 580 || type == 526 || type == 573 || type == 575 || type == 576 || type == 578 || type == 579 || type == 577 || type == 581 || type == 540 || type == 629 || type == 538 || type == 452 || type == 454 || type == 456
         || type == 100
         || type == 102
         || type == 378
@@ -617,6 +661,10 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "NewProjectile WetCollision Projectile.cs 9187");
     proj->wet = wet ? 1u : 0u;
+    /* WetCollision writes the Collision.honey / shimmer statics. Collision.cs
+     * 1139-1178 (critters lane). */
+    sim->world.collision_honey = ctx.honey ? 1u : 0u;
+    sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
     if (proj->ignore_water)
         proj->wet = 0;
     proj->honey_wet = ctx.honey ? 1u : 0u;

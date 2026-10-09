@@ -17,6 +17,7 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/wall_sets.h"
 #include "terraria/tick_worldgen.h"
+#include "terraria/tile_query.h"
 #include "terraria/world.h"
 
 #include <math.h>
@@ -199,6 +200,80 @@ static void ht_clear(int32_t tile_id)
     for (; i < TR_HIT_TILE_CAP; i++)
         s_ht_order[i] = s_ht_order[i + 1];
     s_ht_order[TR_HIT_TILE_CAP] = tile_id;
+}
+
+static void ht_prune(const tr_tick_sim_t *sim)
+{
+    /* HitTile.Prune HitTile.cs 211-266. */
+    int flag = 0;
+    int32_t i;
+    int32_t num;
+
+    for (i = 0; i <= TR_HIT_TILE_CAP; i++) {
+        if (s_ht_data[i].type == 0)
+            continue;
+        if (s_ht_data[i].ttl <= 1) {
+            memset(&s_ht_data[i], 0, sizeof(s_ht_data[i]));
+            flag = 1;
+            continue;
+        }
+        s_ht_data[i].ttl--;
+        if ((double)s_ht_data[i].ttl < 12.0)
+            s_ht_data[i].damage -= 10;
+        else if ((double)s_ht_data[i].ttl < 24.0)
+            s_ht_data[i].damage -= 7;
+        else if ((double)s_ht_data[i].ttl < 36.0)
+            s_ht_data[i].damage -= 5;
+        else if ((double)s_ht_data[i].ttl < 48.0)
+            s_ht_data[i].damage -= 2;
+        if (s_ht_data[i].damage < 0) {
+            memset(&s_ht_data[i], 0, sizeof(s_ht_data[i]));
+            flag = 1;
+        } else if (s_ht_data[i].type == 1) {
+            if (!tile_active(sim, s_ht_data[i].x, s_ht_data[i].y)) {
+                memset(&s_ht_data[i], 0, sizeof(s_ht_data[i]));
+                flag = 1;
+            }
+        } else if (tile_wall(sim, s_ht_data[i].x, s_ht_data[i].y) == 0) {
+            memset(&s_ht_data[i], 0, sizeof(s_ht_data[i]));
+            flag = 1;
+        }
+    }
+    if (!flag)
+        return;
+    num = 1;
+    while (flag) {
+        flag = 0;
+        for (i = num; i < TR_HIT_TILE_CAP; i++) {
+            if (s_ht_data[s_ht_order[i]].type == 0 && s_ht_data[s_ht_order[i + 1]].type != 0) {
+                int32_t t = s_ht_order[i];
+                s_ht_order[i] = s_ht_order[i + 1];
+                s_ht_order[i + 1] = t;
+                flag = 1;
+            }
+        }
+    }
+}
+
+static void ht_clear_mining_cache_at(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* Player.ClearMiningCacheAt Player.cs 44263-44267: hitReplace is never
+     * filled here (TryReplacingTiles fails closed); hitTile.TryClearingAndPruning
+     * (x, y, 1) whatever the cache type asked for (HitTile.cs 87-113). */
+    int32_t i;
+
+    for (i = 0; i <= TR_HIT_TILE_CAP; i++) {
+        int32_t num = s_ht_order[i];
+        if (s_ht_data[num].type == 1) {
+            if (s_ht_data[num].x == x && s_ht_data[num].y == y) {
+                ht_clear(num);
+                ht_prune(sim);
+                return;
+            }
+        } else if (i != 0 && s_ht_data[num].type == 0) {
+            break;
+        }
+    }
 }
 
 static int apply_item_time(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -518,7 +593,7 @@ static int pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
     if (transform)
         dmg = 0;
     if (ht_add_damage(sim, hit_id, dmg, 1) >= 100) {
-        ht_clear(hit_id);
+        ht_clear_mining_cache_at(sim, x, y);
         if (sim->world.net_mode == 1)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED PickTile netMode 1 Player.cs:44209");
@@ -530,7 +605,9 @@ static int pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    (void)dmg;
+    /* Player.cs 44259-44260. */
+    if (dmg != 0)
+        ht_prune(sim);
     return TR_TICK_OK;
 }
 
@@ -543,6 +620,7 @@ static int pick_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t damage)
     hit_id = ht_hit_object(x, y, 2);
     if (ht_add_damage(sim, hit_id, damage, 1) >= 100) {
         ht_clear(hit_id);
+        ht_clear_mining_cache_at(sim, x, y);
         rc = tr_tick_kill_wall(sim, x, y, 0);
         if (rc != TR_TICK_OK)
             return rc;
@@ -551,6 +629,8 @@ static int pick_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t damage)
         if (rc != TR_TICK_OK)
             return rc;
     }
+    if (damage != 0)
+        ht_prune(sim);
     return TR_TICK_OK;
 }
 
@@ -681,6 +761,238 @@ static int try_hit_wall(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static uint32_t tile_bits(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (!tile_in(sim, x, y))
+        return 0;
+    return sim->ck->world.state[tile_id(sim, x, y)].bits;
+}
+
+static int32_t tile_slope(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return (int32_t)((tile_bits(sim, x, y) & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+}
+
+static int tile_half(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return (tile_bits(sim, x, y) & TR_STATE_HALF_BLOCK) != 0;
+}
+
+static int tile_nactive(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    uint32_t b = tile_bits(sim, x, y);
+
+    return (b & TR_STATE_ACTIVE) != 0 && (b & TR_STATE_ACTUATED) == 0;
+}
+
+static void set_frame_x(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t fx)
+{
+    if (!tile_in(sim, x, y))
+        return;
+    sim->ck->world.state[tile_id(sim, x, y)].frame_x = (int16_t)fx;
+    tr_tick_mark_tile_dirty(sim->ck, x, y);
+}
+
+static int is_platform_at(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* Main.tile[x, y].type of an empty tile is 0, not a platform. */
+    return tr_tile_sets_platforms((int32_t)tile_type(sim, x, y));
+}
+
+static int is_locked_door(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.IsLockedDoor WorldGen.cs 51104-51116 (type only, no active
+     * check). */
+    if (tile_type(sim, x, y) != 10)
+        return 0;
+    if (tile_frame_y(sim, x, y) < 594 || tile_frame_y(sim, x, y) > 646)
+        return 0;
+    return tile_frame_x(sim, x, y) < 54;
+}
+
+static int is_tree_type(int32_t t)
+{
+    /* WorldGen.IsTreeType WorldGen.cs 64640-64646. */
+    return t >= 0 && tr_tile_sets_is_atree_trunk(t);
+}
+
+static int solid_type(const tr_tick_sim_t *sim, int32_t t)
+{
+    return t >= 0 && t < 699 && sim->world.tile_solid[t];
+}
+
+static int pound_platform(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t num = 1;
+    int32_t slope = 2;
+    int32_t cur;
+
+    /* Player.cs 38443-38479. */
+    if (tile_half(sim, x, y))
+        return tr_tick_pound_tile(sim, x, y);
+    if (is_platform_at(sim, x + 1, y - 1) || is_platform_at(sim, x - 1, y + 1)
+        || (tr_player_worldgen_solid_tile(sim, x + 1, y)
+            && !tr_player_worldgen_solid_tile(sim, x - 1, y))) {
+        num = 2;
+        slope = 1;
+    }
+    cur = tile_slope(sim, x, y);
+    if (cur == 0)
+        return tr_tick_slope_tile_to(sim, x, y, num);
+    if (cur == num)
+        return tr_tick_slope_tile_to(sim, x, y, slope);
+    TR_TRY(tr_tick_slope_tile(sim, x, y));
+    return tr_tick_pound_tile(sim, x, y);
+}
+
+static void pound_trap(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t num5 = 0;
+    int32_t fx = tile_frame_x(sim, x, y) / 18;
+
+    /* Player.cs 38484-38532. */
+    switch (tile_frame_y(sim, x, y) / 18) {
+    case 0:
+    case 1:
+    case 2:
+    case 5:
+        switch (fx) {
+        case 0: num5 = 2; break;
+        case 1: num5 = 3; break;
+        case 2: num5 = 4; break;
+        case 3: num5 = 5; break;
+        case 4: num5 = 1; break;
+        case 5: num5 = 0; break;
+        default: break;
+        }
+        break;
+    case 3:
+    case 4:
+        switch (fx) {
+        case 0:
+        case 1: num5 = 3; break;
+        case 3: num5 = 2; break;
+        case 2: num5 = 4; break;
+        case 4: num5 = 0; break;
+        default: break;
+        }
+        break;
+    default:
+        break;
+    }
+    set_frame_x(sim, x, y, num5 * 18);
+}
+
+static void pound_pressure_pad(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t num6 = -1, num7 = -1, num8 = -1, num9 = -1;
+    int32_t tree = -1, tree2 = -1, tree3 = -1, tree4 = -1;
+    int flag = 0, flag2 = 0, flag3 = 0, flag4 = 0;
+    int32_t s2 = tile_slope(sim, x, y - 1);
+    int32_t s3 = tile_slope(sim, x, y + 1);
+    int32_t s4 = tile_slope(sim, x - 1, y);
+    int32_t s5 = tile_slope(sim, x + 1, y);
+    int32_t num11 = -2;
+
+    /* Player.cs 38545-38623. topSlope 1|2, bottomSlope 3|4, leftSlope 2|4,
+     * rightSlope 1|3 (Tile.cs 342-390). */
+    if (tile_nactive(sim, x, y - 1) && !(s2 == 3 || s2 == 4))
+        num7 = (int32_t)tile_type(sim, x, y - 1);
+    if (tile_nactive(sim, x, y + 1) && !tile_half(sim, x, y + 1) && !(s3 == 1 || s3 == 2))
+        num6 = (int32_t)tile_type(sim, x, y + 1);
+    if (tile_nactive(sim, x - 1, y) && (s4 == 0 || s4 % 2 != 1))
+        num8 = (int32_t)tile_type(sim, x - 1, y);
+    if (tile_nactive(sim, x + 1, y) && (s5 == 0 || s5 % 2 != 0))
+        num9 = (int32_t)tile_type(sim, x + 1, y);
+    if (tile_nactive(sim, x - 1, y + 1))
+        tree = (int32_t)tile_type(sim, x - 1, y + 1);
+    if (tile_nactive(sim, x + 1, y + 1))
+        tree2 = (int32_t)tile_type(sim, x + 1, y + 1);
+    if (tile_nactive(sim, x - 1, y - 1))
+        tree3 = (int32_t)tile_type(sim, x - 1, y - 1);
+    if (tile_nactive(sim, x + 1, y - 1))
+        tree4 = (int32_t)tile_type(sim, x + 1, y - 1);
+    if (num6 >= 0 && solid_type(sim, num6)
+        && (!tr_tile_sets_main_tile_no_attach(num6) || tr_tile_sets_platforms(num6))
+        && (s3 == 3 || s3 == 4 || s3 == 0) && !tile_half(sim, x, y + 1))
+        flag4 = 1;
+    if (num7 >= 0 && solid_type(sim, num7)
+        && (!tr_tile_sets_main_tile_no_attach(num7)
+            || (tr_tile_sets_platforms(num7) && tile_half(sim, x, y - 1)))
+        && (s2 == 1 || s2 == 2 || s2 == 0 || tile_half(sim, x, y - 1)))
+        flag = 1;
+    if ((num8 >= 0 && solid_type(sim, num8) && !tr_tile_sets_main_tile_no_attach(num8)
+         && (s4 == 2 || s4 == 4 || s4 == 0) && !tile_half(sim, x - 1, y))
+        || (num8 >= 0 && tr_tile_sets_is_beam(num8))
+        || (is_tree_type(num8) && is_tree_type(tree3) && is_tree_type(tree)))
+        flag2 = 1;
+    if ((num9 >= 0 && solid_type(sim, num9) && !tr_tile_sets_main_tile_no_attach(num9)
+         && (s5 == 1 || s5 == 3 || s5 == 0) && !tile_half(sim, x + 1, y))
+        || (num9 >= 0 && tr_tile_sets_is_beam(num9))
+        || (is_tree_type(num9) && is_tree_type(tree4) && is_tree_type(tree2)))
+        flag3 = 1;
+    switch (tile_frame_x(sim, x, y) / 22) {
+    case 0:
+        num11 = flag2 ? 2 : (flag ? 1 : (flag3 ? 3 : -1));
+        break;
+    case 2:
+        num11 = flag ? 1 : (flag3 ? 3 : (flag4 ? 0 : -1));
+        break;
+    case 1:
+        num11 = flag3 ? 3 : (flag4 ? 0 : (flag2 ? 2 : -1));
+        break;
+    case 3:
+        num11 = flag4 ? 0 : (flag2 ? 2 : (flag ? 1 : -1));
+        break;
+    default:
+        break;
+    }
+    if (num11 == -1)
+        return;
+    if (num11 == -2)
+        num11 = 0;
+    set_frame_x(sim, x, y, 22 * num11);
+}
+
+static int pound_slope_cycle(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t num12 = 1;
+    int32_t num13 = 1;
+    int32_t num14 = 2;
+    int32_t cur = tile_slope(sim, x, y);
+    int32_t r = tile_slope(sim, x + 1, y);
+
+    /* Player.cs 38625-38671. */
+    if ((tr_player_worldgen_solid_tile(sim, x + 1, y) || r == 1 || r == 3)
+        && !tr_player_worldgen_solid_tile(sim, x - 1, y)) {
+        num13 = 2;
+        num14 = 1;
+    }
+    if (tr_player_worldgen_solid_tile(sim, x, y - 1)
+        && !tr_player_worldgen_solid_tile(sim, x, y + 1))
+        num12 = -1;
+    if (num12 == 1) {
+        if (cur == 0)
+            return tr_tick_slope_tile_to(sim, x, y, num13);
+        if (cur == num13)
+            return tr_tick_slope_tile_to(sim, x, y, num14);
+        if (cur == num14)
+            return tr_tick_slope_tile_to(sim, x, y, num13 + 2);
+        if (cur == num13 + 2)
+            return tr_tick_slope_tile_to(sim, x, y, num14 + 2);
+        return tr_tick_slope_tile(sim, x, y);
+    }
+    if (cur == 0)
+        return tr_tick_slope_tile_to(sim, x, y, num13 + 2);
+    if (cur == num13 + 2)
+        return tr_tick_slope_tile_to(sim, x, y, num14 + 2);
+    if (cur == num14 + 2)
+        return tr_tick_slope_tile_to(sim, x, y, num13);
+    if (cur == num13)
+        return tr_tick_slope_tile_to(sim, x, y, num14);
+    return tr_tick_slope_tile(sim, x, y);
+}
+
 static int try_pound(tr_tick_sim_t *sim, tr_tick_player_t *p,
                      const tr_tick_item_t *it, int32_t hit_id,
                      int *can_hit_walls, int32_t x, int32_t y)
@@ -688,28 +1000,53 @@ static int try_pound(tr_tick_sim_t *sim, tr_tick_player_t *p,
     uint16_t type;
     int can_slope;
     int vanilla;
+    int32_t damage_amount;
 
-    /* Player.ItemCheck_UseMiningTools_TryPoundingTile Player.cs 38417.
-     * An inactive tile cannot be sloped: the else arm clears poundRelease
-     * (Player.cs 38685), e.g. after the hammer smashed an altar. */
-    if (!tile_active(sim, x, y)) {
-        p->pound_release = 0;
-        return TR_TICK_OK;
-    }
-    type = tile_type(sim, x, y);
-    can_slope = (it->hammer > 0 && p->pound_release) ? 1 : 0;
+    /* Player.ItemCheck_UseMiningTools_TryPoundingTile Player.cs 38421-38685.
+     * TileLoader.Slope is false unmodded. NetMessage is culled (netMode 0);
+     * SoundEngine is presentation. */
+    type = tile_active(sim, x, y) ? tile_type(sim, x, y) : 0;
+    can_slope = (it->hammer > 0 && tile_active(sim, x, y) && p->pound_release) ? 1 : 0;
     vanilla = 0;
     if (type < 699)
         vanilla = (sim->world.tile_solid[type] || type == 314 || type == 351
                    || type == 424 || type == 442) ? 1 : 0;
-    if (can_slope && (vanilla || tr_tile_sets_can_be_sloped((int32_t)type)))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TryPoundingTile Player.cs:38427");
-    /* Player.cs 38685. Pickaxe hammer is 0 so canTrySloping is false.
-     * tape-e3 first copper-pickaxe swing (record tick 276). */
+    if (!can_slope || !(vanilla || tr_tile_sets_can_be_sloped((int32_t)type))) {
+        /* Player.cs 38685: also the inactive tile after a smashed altar and
+         * the pickaxe swing (tape-e3 record tick 276). */
+        p->pound_release = 0;
+        return TR_TICK_OK;
+    }
+    *can_hit_walls = 0;
+    TR_TRY(apply_item_time(sim, p, it, 1.0f));
+    damage_amount = 100;
+    if (is_locked_door(sim, x, y - 1) || is_locked_door(sim, x, y + 1))
+        damage_amount = 0;
+    if (ht_add_damage(sim, hit_id, damage_amount, 1) < 100)
+        return tr_tick_kill_tile_effect_only(sim, x, y);
+    ht_clear_mining_cache_at(sim, x, y);
+    if (!p->pound_release)
+        return TR_TICK_OK;
+    type = tile_type(sim, x, y);
+    if (tr_tile_sets_platforms((int32_t)type)) {
+        TR_TRY(pound_platform(sim, x, y));
+    } else if (type == 314) {
+        TR_TRY(tr_tick_minecart_pound_track(sim, x, y));
+    } else if (type == 137) {
+        pound_trap(sim, x, y);
+    } else if (type == 424) {
+        int32_t fx = tile_frame_x(sim, x, y);
+
+        set_frame_x(sim, x, y, fx == 0 ? 18 : (fx == 18 ? 36 : 0));
+    } else if (type == 442) {
+        pound_pressure_pad(sim, x, y);
+    } else if ((tile_half(sim, x, y) || tile_slope(sim, x, y) != 0)
+               && !(type < 699 && sim->world.tile_solid_top[type])) {
+        TR_TRY(pound_slope_cycle(sim, x, y));
+    } else {
+        TR_TRY(tr_tick_pound_tile(sim, x, y));
+    }
     p->pound_release = 0;
-    (void)hit_id;
-    (void)can_hit_walls;
     return TR_TICK_OK;
 }
 
@@ -761,7 +1098,7 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED altar Hurt Player.cs:38180");
         if (ht_add_damage(sim, hit_id, dmg, 1) >= 100) {
-            ht_clear(hit_id);
+            ht_clear_mining_cache_at(sim, x, y);
             rc = tr_tick_kill_tile(sim, x, y);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -770,6 +1107,8 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
             if (rc != TR_TICK_OK)
                 return rc;
         }
+        if (dmg != 0)
+            ht_prune(sim); /* Player.cs 38200-38201. */
         rc = apply_item_time(sim, p, it, 1.0f);
         if (rc != TR_TICK_OK)
             return rc;
@@ -796,7 +1135,7 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 if (p->who_am_i == sim->world.my_player && it->type == 5095)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                             "UNIMPLEMENTED LucyAxeMessage Player.cs:38224");
-                ht_clear(hit_id);
+                ht_clear_mining_cache_at(sim, x, y);
                 rc = tr_tick_kill_tile(sim, x, y);
                 if (rc != TR_TICK_OK)
                     return rc;
@@ -808,6 +1147,8 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 if (rc != TR_TICK_OK)
                     return rc;
             }
+            if (dmg != 0)
+                ht_prune(sim); /* Player.cs 38257-38258. */
             rc = apply_item_time(sim, p, it, 1.0f);
             if (rc != TR_TICK_OK)
                 return rc;

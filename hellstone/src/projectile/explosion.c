@@ -333,8 +333,13 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
             radius = 3;
         if (proj->type == 718)
             radius = 5;
+        /* center3 = position, or Center for 716 / 718. Projectile.cs 57119-57121. */
         cx = proj->position.x;
         cy = proj->position.y;
+        if (proj->type == 716 || proj->type == 718) {
+            cx = proj->position.x + (float)(proj->width / 2);
+            cy = proj->position.y + (float)(proj->height / 2);
+        }
         min_i = tr_f32_to_i32(cx / 16.0f - (float)radius);
         max_i = tr_f32_to_i32(cx / 16.0f + (float)radius);
         min_j = tr_f32_to_i32(cy / 16.0f - (float)radius);

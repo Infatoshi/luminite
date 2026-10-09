@@ -487,7 +487,8 @@ static int place_flowers_on_tile(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int32_t num;
     int32_t idx;
 
-    /* Player.DoBootsEffect Player.cs:11678 then PlaceFlowersOnTile 11700. */
+    /* Player.DoBootsEffect Player.cs 11678, then DoBootsEffect_PlaceFlowersOnTile
+     * Player.cs 11700-11785. */
     if ((p->misc_counter % 2) != 0 || p->velocity.y != 0.0f
         || p->grappling[0] != -1 || p->velocity.x == 0.0f)
         return TR_TICK_OK;

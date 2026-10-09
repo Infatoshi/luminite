@@ -1384,12 +1384,72 @@ static int ai_075_type_611(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static tr_tick_vec2_t norm_or_up(float x, float y)
+{
+    /* Vector2.Normalize; NaN -> -Vector2.UnitY. */
+    tr_tick_vec2_t v;
+
+    vec2_normalize(x, y, &v.x, &v.y);
+    if (vec2_has_nans(v.x, v.y)) {
+        v.x = 0.0f;
+        v.y = -1.0f;
+    }
+    return v;
+}
+
+static tr_tick_vec2_t aim_at_mouse(const tr_tick_sim_t *sim, const tr_tick_player_t *pl,
+                                   tr_tick_vec2_t origin, float speed)
+{
+    /* Normalize(screenPosition + mouse - origin) (gravDir flip), NaN -> -UnitY, * speed. */
+    tr_tick_vec2_t d = mouse_delta(sim, pl, origin);
+    tr_tick_vec2_t v = norm_or_up(d.x, d.y);
+
+    v.x *= speed;
+    v.y *= speed;
+    return v;
+}
+
+static int fire_with_ammo(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                          const tr_tick_player_t *pl, const tr_tick_item_t *it, float x, float y,
+                          float vx, float vy, int32_t type, int32_t damage, float kb, float ai0,
+                          float ai1, int32_t *slot_out)
+{
+    /* NewProjectile(GetProjectileSource_Item_WithPotentialAmmo(HeldItem, ammo), ...). */
+    int32_t ps = 1000;
+    int rc = tr_projectile_new(sim, x, y, vx, vy, type, damage, kb, proj->owner, ai0, ai1, 0.0f,
+                               &ps);
+
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (ps < 0 || ps >= TR_TICK_SIM_PROJECTILE_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "AI_075 NewProjectile slot %d", (int)ps);
+    rc = tr_player_apply_item_stats(sim, pl, &sim->projectiles[ps], it);
+    if (slot_out)
+        *slot_out = ps;
+    return rc;
+}
+
+static int start_pick(tr_tick_sim_t *sim, tr_tick_player_t *pl, const tr_tick_item_t *it,
+                      int32_t *proj_to_shoot, float *speed, int *can_shoot, int32_t *damage,
+                      float *kb)
+{
+    /* Player.PickAmmo then GetWeaponKnockback (default modifier: clamp at 0). */
+    int32_t used = 0;
+    int rc = tr_player_pick_ammo(sim, pl, it, proj_to_shoot, speed, can_shoot, damage, kb,
+                                 &used);
+
+    if (*kb < 0.0f)
+        *kb = 0.0f;
+    return rc;
+}
+
 static int ai_075_type_615(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                           tr_tick_player_t *pl, float *num)
+                           tr_tick_player_t *pl, float *num, tr_tick_vec2_t vector)
 {
     int32_t num51;
     int32_t num52;
     int32_t num53;
+    int32_t num54 = -1;
     int flag11;
     int32_t frames;
     int rc;
@@ -1415,7 +1475,8 @@ static int ai_075_type_615(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->ai[1] <= 0.0f) {
         proj->ai[1] = (float)(num52 - num53 * num51);
         flag11 = 1;
-        /* num54 Flairon/Vortex rocket is only on the fire path. */
+        if ((int32_t)proj->ai[0] / (num52 - num53 * num51) % 7 == 0)
+            num54 = 0;
     }
     proj->frame_counter += 1 + num51;
     if (proj->frame_counter >= 4) {
@@ -1449,8 +1510,55 @@ static int ai_075_type_615(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             } else {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_075 type 615 PickAmmo Projectile.cs 48109");
+                /* Projectile.cs 48102-48148. */
+                int32_t pts = 14, dmg = tr_player_weapon_damage_of(sim, pl, it);
+                float spd = 14.0f, kb = it->knock_back;
+                tr_tick_vec2_t sp6, sp7;
+                int i;
+
+                rc = start_pick(sim, pl, it, &pts, &spd, &can_shoot, &dmg, &kb);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sp6 = aim_at_mouse(sim, pl, vector, it->shoot_speed * proj->scale);
+                sp6 = vec_rotated_by(sp6, tr_rng_next_double(&sim->main_rand, 48124u)
+                                              * 0.13089969754219055 - 0.06544984877109528);
+                if (sp6.x != proj->velocity.x || sp6.y != proj->velocity.y)
+                    proj->net_update = 1;
+                proj->velocity = sp6;
+                for (i = 0; i < 1; i++) {
+                    tr_tick_vec2_t n = norm_or_up(proj->velocity.x, proj->velocity.y);
+
+                    vec2_normalize(proj->velocity.x, proj->velocity.y, &n.x, &n.y);
+                    sp7.x = n.x * spd;
+                    sp7.y = n.y * spd;
+                    sp7 = vec_rotated_by(sp7, tr_rng_next_double(&sim->main_rand, 48131u)
+                                                  * 0.19634954631328583 - 0.09817477315664291);
+                    if (vec2_has_nans(sp7.x, sp7.y)) {
+                        sp7.x = 0.0f;
+                        sp7.y = -1.0f;
+                    }
+                    rc = fire_with_ammo(sim, proj, pl, it, vector.x, vector.y, sp7.x, sp7.y, pts,
+                                        dmg, kb, 0.0f, 0.0f, NULL);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                if (num54 == 0) {
+                    tr_tick_vec2_t n, sp8;
+
+                    vec2_normalize(proj->velocity.x, proj->velocity.y, &n.x, &n.y);
+                    sp8.x = n.x * 8.0f;
+                    sp8.y = n.y * 8.0f;
+                    sp8 = vec_rotated_by(sp8, tr_rng_next_double(&sim->main_rand, 48142u)
+                                                  * 0.39269909262657166 - 0.19634954631328583);
+                    if (vec2_has_nans(sp8.x, sp8.y)) {
+                        sp8.x = 0.0f;
+                        sp8.y = -1.0f;
+                    }
+                    rc = fire_with_ammo(sim, proj, pl, it, vector.x, vector.y, sp8.x, sp8.y, 616,
+                                        dmg + 20, kb * 1.25f, 0.0f, 0.0f, NULL);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             }
         }
     }
@@ -1537,18 +1645,48 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] type 714 c Projectile.cs 48267");
     if (vector28.x != vector29.x || vector28.y != vector29.y) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_075 type 714 lerp dust Projectile.cs 48273");
+        /* Projectile.cs 48273-48295: three dusts at Lerp(v28, v29, 0.8 / 0.5
+         * / 0.2), velocity = SafeNormalize(v28 - v29) * 2 * -1. */
+        static const float k_t[3] = { 0.8f, 0.5f, 0.2f };
+        float nx = vector28.x - vector29.x, ny = vector28.y - vector29.y;
+        float inv = 1.0f / (float)sqrt((double)(nx * nx + ny * ny));
+        int q;
+
+        nx *= inv;
+        ny *= inv;
+        for (q = 0; q < 3; q++) {
+            tr_tick_vec2_t lp;
+
+            lp.x = vector28.x + (vector29.x - vector28.x) * k_t[q];
+            lp.y = vector28.y + (vector29.y - vector28.y) * k_t[q];
+            rc = new_dust_real(sim, lp, 0, 0, 267, 0.0f, 0.0f, 0, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = dust_dummy_slot(sim, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dvel.x = nx * 2.0f * -1.0f;
+            dvel.y = ny * 2.0f * -1.0f;
+            if (dust_set_vec2(slot, "position", lp) != 0
+                || dust_set_vec2(slot, "velocity", dvel) != 0
+                || dust_set_color(slot, r, g, b, a) != 0
+                || dust_set_f32(slot, "scale", 0.6f) != 0
+                || dust_set_f32(slot, "fadeIn", 0.9f) != 0
+                || dust_set_bool(slot, "noGravity", 1) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Main.dust[6000] type 714 lerp Projectile.cs 48276");
+        }
     }
     return TR_TICK_OK;
 }
 
 static int ai_075_type_714(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                           tr_tick_player_t *pl, float *num)
+                           tr_tick_player_t *pl, float *num, tr_tick_vec2_t vector)
 {
     int32_t num57;
     int32_t num58;
     int32_t num59;
+    int32_t num60 = -1;
     int flag12;
     int32_t frames;
     int rc;
@@ -1568,8 +1706,12 @@ static int ai_075_type_714(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     proj->ai[1] -= 1.0f;
     flag12 = 0;
     if (proj->ai[1] <= 0.0f) {
+        int32_t num61;
+
         proj->ai[1] = (float)(num58 - num59 * num57);
         flag12 = 1;
+        num61 = (int32_t)proj->ai[0] / (num58 - num59 * num57);
+        num60 = num61 % 7;
     }
     center3.x = center_x(proj);
     center3.y = center_y(proj);
@@ -1600,18 +1742,69 @@ static int ai_075_type_714(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
         if (can_shoot) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_075 type 714 PickAmmo Projectile.cs 48206");
+            /* Projectile.cs 48197-48246. */
+            int32_t pts = 134, dmg = tr_player_weapon_damage_of(sim, pl, it);
+            float spd = 8.0f, kb = it->knock_back;
+            tr_tick_vec2_t sp9, sp10, n;
+
+            if (num60 == 3)
+                spd += 1.0f;
+            rc = start_pick(sim, pl, it, &pts, &spd, &can_shoot, &dmg, &kb);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sp9 = aim_at_mouse(sim, pl, vector, it->shoot_speed * proj->scale);
+            sp9 = vec_rotated_by(sp9, (tr_rng_next_double(&sim->main_rand, 48219u)
+                                       * 0.13089969754219055 - 0.06544984877109528) * 0.5);
+            if (sp9.x != proj->velocity.x || sp9.y != proj->velocity.y)
+                proj->net_update = 1;
+            proj->velocity = sp9;
+            vec2_normalize(proj->velocity.x, proj->velocity.y, &n.x, &n.y);
+            sp10.x = n.x * spd;
+            sp10.y = n.y * spd;
+            sp10 = vec_rotated_by(sp10, tr_rng_next_double(&sim->main_rand, 48226u)
+                                            * 0.19634954631328583 - 0.09817477315664291);
+            if (vec2_has_nans(sp10.x, sp10.y)) {
+                sp10.x = 0.0f;
+                sp10.y = -1.0f;
+            }
+            rc = fire_with_ammo(sim, proj, pl, it, vector.x, vector.y, sp10.x, sp10.y, pts, dmg,
+                                kb, (float)num60, 0.0f, NULL);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (num60 == 5) {
+                float num64;
+
+                for (num64 = -1.0f; num64 <= 1.0f; num64 += 2.0f) {
+                    tr_tick_vec2_t v27 = vec_rotated_by(
+                        sp10, (double)((float)3.14159265358979323846 * 2.0f * num64 * 1.0f / 80.0f));
+
+                    if (vec2_has_nans(sp10.x, sp10.y)) {
+                        v27.x = 0.0f;
+                        v27.y = -1.0f;
+                    }
+                    rc = fire_with_ammo(sim, proj, pl, it, vector.x, vector.y, v27.x, v27.y, pts,
+                                        dmg, kb, (float)num60, 0.0f, NULL);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+            if (num60 == 4) {
+                rc = fire_with_ammo(sim, proj, pl, it, vector.x, vector.y, sp10.x, sp10.y, pts,
+                                    dmg, kb, (float)num60, 1.0f, NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
-        rc = tr_projectile_kill(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return type_714_dust(sim, proj, center3, v);
 }
 
 static int ai_075_type_630(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                           tr_tick_player_t *pl, float *num)
+                           tr_tick_player_t *pl, float *num, tr_tick_vec2_t vector)
 {
     int32_t num67;
     int32_t num68;
@@ -1660,18 +1853,53 @@ static int ai_075_type_630(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     pl->phantasm_time = 2;
     if (flag13 && sim->world.my_player == proj->owner) {
         if (can_shoot) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_075 type 630 PickAmmo Projectile.cs 48344");
+            /* Projectile.cs 48339-48370. */
+            int32_t pts = 14, dmg = tr_player_weapon_damage_of(sim, pl, it);
+            float spd = 14.0f, kb = it->knock_back;
+            tr_tick_vec2_t v31;
+            int i;
+
+            rc = start_pick(sim, pl, it, &pts, &spd, &can_shoot, &dmg, &kb);
+            if (rc != TR_TICK_OK)
+                return rc;
+            v31 = aim_at_mouse(sim, pl, vector, it->shoot_speed * proj->scale);
+            if (v31.x != proj->velocity.x || v31.y != proj->velocity.y)
+                proj->net_update = 1;
+            proj->velocity.x = v31.x * 0.55f;
+            proj->velocity.y = v31.y * 0.55f;
+            for (i = 0; i < 4; i++) {
+                tr_tick_vec2_t n, v32;
+                float k, rx, ry;
+                int32_t slot = -1;
+
+                vec2_normalize(proj->velocity.x, proj->velocity.y, &n.x, &n.y);
+                k = 0.6f + (float)tr_rng_next_double(&sim->main_rand, 48361u) * 0.8f;
+                v32.x = n.x * spd * k;
+                v32.y = n.y * spd * k;
+                if (vec2_has_nans(v32.x, v32.y)) {
+                    v32.x = 0.0f;
+                    v32.y = -1.0f;
+                }
+                /* Utils.RandomVector2(rand, -15, 15). */
+                rx = 30.0f * (float)tr_rng_next_double(&sim->main_rand, 48365u) + -15.0f;
+                ry = 30.0f * (float)tr_rng_next_double(&sim->main_rand, 48365u) + -15.0f;
+                rc = fire_with_ammo(sim, proj, pl, it, vector.x + rx, vector.y + ry, v32.x, v32.y,
+                                    pts, dmg, kb, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->projectiles[slot].no_drop_item = 1;
+            }
+        } else {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
-        rc = tr_projectile_kill(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
 
 static int ai_075_type_705(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                           tr_tick_player_t *pl, float *num)
+                           tr_tick_player_t *pl, float *num, tr_tick_vec2_t vector)
 {
     int32_t item_animation_max;
     int flag14;
@@ -1709,12 +1937,58 @@ static int ai_075_type_705(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (flag14 && sim->world.my_player == proj->owner) {
         if (can_shoot) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_075 type 705 PickAmmo Projectile.cs 48412");
+            /* Projectile.cs 48403-48452. */
+            int32_t pts = 14, dmg = tr_player_weapon_damage_of(sim, pl, it), num73 = 2;
+            float spd = 12.0f, kb = it->knock_back, num74 = 1.5f;
+            tr_tick_vec2_t v35;
+            int i;
+
+            rc = start_pick(sim, pl, it, &pts, &spd, &can_shoot, &dmg, &kb);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (pts == 1)
+                pts = 2;
+            if (++pl->phantom_phoneix_counter >= 3) {
+                pl->phantom_phoneix_counter = 0;
+                num73 = 1;
+                dmg *= 2;
+                num74 = 0.0f;
+                proj->ai[1] *= 1.5f;
+                pts = 706;
+                spd = 16.0f;
+            }
+            v35 = aim_at_mouse(sim, pl, vector, it->shoot_speed * proj->scale);
+            if (v35.x != proj->velocity.x || v35.y != proj->velocity.y)
+                proj->net_update = 1;
+            proj->velocity.x = v35.x * 0.55f;
+            proj->velocity.y = v35.y * 0.55f;
+            for (i = 0; i < num73; i++) {
+                tr_tick_vec2_t n, v36;
+                int32_t slot = -1;
+
+                vec2_normalize(proj->velocity.x, proj->velocity.y, &n.x, &n.y);
+                v36.x = n.x * spd;
+                v36.y = n.y * spd;
+                /* NextVector2Square(-num74, num74): ((max - min) * NextFloat + min) x2. */
+                v36.x += (num74 - (0.0f - num74)) * (float)tr_rng_next_double(&sim->main_rand, 48441u)
+                    + (0.0f - num74);
+                v36.y += (num74 - (0.0f - num74)) * (float)tr_rng_next_double(&sim->main_rand, 48441u)
+                    + (0.0f - num74);
+                if (vec2_has_nans(v36.x, v36.y)) {
+                    v36.x = 0.0f;
+                    v36.y = -1.0f;
+                }
+                rc = fire_with_ammo(sim, proj, pl, it, vector.x, vector.y, v36.x, v36.y, pts, dmg,
+                                    kb, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->projectiles[slot].no_drop_item = 1;
+            }
+        } else {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
-        rc = tr_projectile_kill(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
@@ -1919,25 +2193,43 @@ int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
     if (proj->type == 615) {
-        rc = ai_075_type_615(sim, proj, pl, &num);
+        rc = ai_075_type_615(sim, proj, pl, &num, vector);
         if (rc != TR_TICK_OK)
             return rc;
     }
     if (proj->type == 714) {
-        rc = ai_075_type_714(sim, proj, pl, &num);
+        rc = ai_075_type_714(sim, proj, pl, &num, vector);
         if (rc != TR_TICK_OK)
             return rc;
     }
     if (proj->type == 630) {
-        rc = ai_075_type_630(sim, proj, pl, &num);
+        rc = ai_075_type_630(sim, proj, pl, &num, vector);
         if (rc != TR_TICK_OK)
             return rc;
     }
     if (proj->type == 705) {
-        rc = ai_075_type_705(sim, proj, pl, &num);
+        rc = ai_075_type_705(sim, proj, pl, &num, vector);
         if (rc != TR_TICK_OK)
             return rc;
     }
 
     return ai_075_bind(sim, proj, pl, num, num2, num3);
+}
+
+/* Shared held-projectile helpers for other AI styles (AI_140). */
+int tr_projectile_held_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl, tr_tick_vec2_t *out)
+{
+    /* player.RotatedRelativePoint(player.MountedCenter): addGfxOffY
+     * defaults to true. Player.cs 2941. */
+    return rotated_relative_point(sim, pl, mounted_center(pl), 0, 1, out);
+}
+
+float tr_projectile_wrap_angle(float angle)
+{
+    return wrap_angle(angle);
+}
+
+tr_tick_vec2_t tr_projectile_mouse_world(const tr_tick_sim_t *sim, const tr_tick_player_t *pl)
+{
+    return mouse_world(sim, pl);
 }

@@ -2,18 +2,19 @@
  * Oracle: Projectile.cs 25934-26247. Census: VortexVortexLightning 578,
  * VortexVortexPortal 579, BloodNautilusTears 813.
  *
- * Lighting and SoundEngine are skipped under Main.dedServ. Dust.NewDust
- * screen-culls before RNG; culled writes land on Main.dust[6000]. The
- * ai[1]==1 25-dust burst, ai[0]>50 scale/NPC/lightning arms, NewProjectile
- * 580, and NPC.NewNPC 427/619 stay fail-closed.
+ * Lighting and SoundEngine are skipped under Main.dedServ. Real dust
+ * (critters lane). NPC.NewNPC 619 and the 813 NewDustPerfect stay
+ * fail-closed.
  */
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
-#include "terraria/tick_checkpoint.h"
+#include "terraria/world/dust_update.h"
 
 #include <math.h>
 #include <string.h>
@@ -30,22 +31,9 @@ int tr_projectile_style108_supported_type(int32_t type)
     return 0;
 }
 
-static double k_pi(void)
-{
-    return 3.14159265358979323846;
-}
-
-static double k_two_pi_f(void)
-{
-    /* (float)(Math.PI * 2) as double. Projectile.cs 25970. */
-    return (double)((float)(k_pi() * 2.0));
-}
-
-static double k_pi_over_2_f(void)
-{
-    /* (float)Math.PI / 2 as double. Projectile.cs 25974. */
-    return (double)((float)k_pi()) / 2.0;
-}
+/* (float)Math.PI / 2 as the double RotatedBy takes. Projectile.cs 25974. */
+#define K_HALF_PI 1.5707963705062866
+#define K_TWO_PI 6.2831854820251465
 
 static tr_tick_vec2_t entity_center(tr_tick_vec2_t pos, int32_t w, int32_t h)
 {
@@ -58,26 +46,22 @@ static tr_tick_vec2_t entity_center(tr_tick_vec2_t pos, int32_t w, int32_t h)
 static tr_tick_vec2_t rotated_by(tr_tick_vec2_t p, double radians)
 {
     /* Utils.RotatedBy. Utils.cs 966-974. center defaults to 0. */
-    float c;
-    float s;
+    float c = (float)cos(radians), s = (float)sin(radians);
     tr_tick_vec2_t r;
-
-    c = (float)cos(radians);
-    s = (float)sin(radians);
-    r.x = p.x * c - p.y * s;
-    r.y = p.x * s + p.y * c;
+    r.x = 0.0f + (p.x * c - p.y * s);
+    r.y = 0.0f + (p.x * s + p.y * c);
     return r;
 }
 
-static tr_tick_vec2_t rotated_by_random(tr_tick_sim_t *sim, tr_tick_vec2_t p,
-                                        double max_radians, uint32_t site)
+static tr_tick_vec2_t unit_y_rbr(tr_tick_sim_t *sim, uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. Two NextDouble draws. */
-    double rad;
-
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    return rotated_by(p, rad);
+    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 988. */
+    tr_tick_vec2_t u;
+    double a = tr_rng_next_double(&sim->main_rand, site) * K_TWO_PI;
+    double b = tr_rng_next_double(&sim->main_rand, site) * K_TWO_PI;
+    u.x = 0.0f;
+    u.y = 1.0f;
+    return rotated_by(u, a - b);
 }
 
 static tr_tick_vec2_t to_rotation_vector2(float f)
@@ -89,123 +73,15 @@ static tr_tick_vec2_t to_rotation_vector2(float f)
     return v;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    int32_t num;
-    int32_t rx, ry, rw, rh, vx, vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int dust_dummy_write(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
-                            tr_tick_vec2_t vel, float scale, int set_fade,
-                            float fade, uint32_t site)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int rc;
-
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].position Projectile.cs %u",
-                                (unsigned)site);
-    v->u.vec2.x = pos.x;
-    v->u.vec2.y = pos.y;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity Projectile.cs %u",
-                                (unsigned)site);
-    v->u.vec2.x = vel.x;
-    v->u.vec2.y = vel.y;
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].noGravity Projectile.cs %u",
-                                (unsigned)site);
-    v->b = 1;
-    v = ck_obj_field(slot, "scale");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].scale Projectile.cs %u",
-                                (unsigned)site);
-    v->u.f32 = scale;
-    if (set_fade) {
-        v = ck_obj_field(slot, "fadeIn");
-        if (!v || v->kind != TR_CK_KIND_F32)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].fadeIn Projectile.cs %u",
-                                    (unsigned)site);
-        v->u.f32 = fade;
-    }
-    return TR_TICK_OK;
-}
-
 static uint8_t player_find_closest(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                                    int32_t width, int32_t height)
 {
     /* Player.FindClosest. Player.cs 3342-3363. */
-    uint8_t result;
+    uint8_t result = 0;
     int32_t i;
-    float num;
-    float num2;
+    float num = -1.0f, num2;
     const tr_tick_player_t *pl;
 
-    result = 0;
     for (i = 0; i < 255; i++) {
         pl = &sim->players[i];
         if (pl->active) {
@@ -213,15 +89,12 @@ static uint8_t player_find_closest(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
             break;
         }
     }
-    num = -1.0f;
     for (i = 0; i < 255; i++) {
         pl = &sim->players[i];
         if (!pl->active || pl->dead)
             continue;
-        num2 = fabsf(pl->position.x + (float)(pl->width / 2)
-                     - (pos.x + (float)(width / 2)))
-            + fabsf(pl->position.y + (float)(pl->height / 2)
-                    - (pos.y + (float)(height / 2)));
+        num2 = fabsf(pl->position.x + (float)(pl->width / 2) - (pos.x + (float)(width / 2)))
+            + fabsf(pl->position.y + (float)(pl->height / 2) - (pos.y + (float)(height / 2)));
         if (num == -1.0f || num2 < num) {
             num = num2;
             result = (uint8_t)i;
@@ -230,204 +103,330 @@ static uint8_t player_find_closest(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     return result;
 }
 
-static int early_pair_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                           int32_t dust_a, int32_t dust_b, uint32_t site)
+/* One orbit dust. inner: position Center - v * Next(10, 21), velocity
+ * v.RotatedBy(pi/2) * vmul; else position Center - v * 30, velocity
+ * v.RotatedBy(-pi/2) * vmul. scale 0.5 + NextFloat, fadeIn 0.5, optional
+ * customData = Center. Projectile.cs 25969-26232. */
+static int orbit_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t type, int inner,
+                      float vmul, float rscale, int custom, uint32_t site)
 {
-    tr_tick_vec2_t center;
-    tr_tick_vec2_t unit_y;
-    tr_tick_vec2_t v;
-    tr_tick_vec2_t nd_pos;
-    tr_tick_vec2_t pos;
-    tr_tick_vec2_t vel;
-    float scale;
-    int32_t n;
+    tr_tick_vec2_t c = entity_center(proj->position, proj->width, proj->height);
+    tr_tick_vec2_t v = unit_y_rbr(sim, site), r;
+    int32_t ds = 6000;
+    float d;
     int rc;
 
-    center = entity_center(proj->position, proj->width, proj->height);
-    unit_y.x = 0.0f;
-    unit_y.y = 1.0f;
+    v.x *= rscale;
+    v.y *= rscale;
+    rc = tr_npc_dust_new(sim, c.x - v.x * 30.0f, c.y - v.y * 30.0f, 0, 0, type, 0.0f, 0.0f, 0, 0,
+                         0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc != TR_TICK_OK)
+        return rc;
+    d = inner ? (float)tr_rng_next_range(&sim->main_rand, 10, 21, site + 2u) : 30.0f;
+    rc = tr_npc_dust_set_vec2(sim, ds, "position", c.x - v.x * d, c.y - v.y * d);
+    r = rotated_by(v, inner ? K_HALF_PI : -K_HALF_PI);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", r.x * vmul, r.y * vmul);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                 0.5f + (float)tr_rng_next_double(&sim->main_rand, site + 4u));
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
+    if (rc == TR_TICK_OK && custom)
+        tr_world_dust_custom_set_vec2(ds, c.x, c.y);
+    return rc;
+}
 
-    /* Projectile.cs 25969-25977 / 26014-26021. */
-    if (tr_rng_next_max(&sim->main_rand, 4, site) == 0) {
-        v = rotated_by_random(sim, unit_y, k_two_pi_f(), site);
-        nd_pos.x = center.x - v.x * 30.0f;
-        nd_pos.y = center.y - v.y * 30.0f;
-        if (dust_on_screen(sim, nd_pos)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Dust.NewDust type=%d on-screen Projectile.cs %u",
-                                    (int)dust_a, (unsigned)site);
-        }
-        n = tr_rng_next_range(&sim->main_rand, 10, 21, site);
-        pos.x = center.x - v.x * (float)n;
-        pos.y = center.y - v.y * (float)n;
-        vel = rotated_by(v, k_pi_over_2_f());
-        vel.x *= 4.0f;
-        vel.y *= 4.0f;
-        scale = 0.5f + (float)tr_rng_next_double(&sim->main_rand, site);
-        rc = dust_dummy_write(sim, pos, vel, scale, 1, 0.5f, site);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
+/* A lightning streak dust for 578. Projectile.cs 25990-26011, 26075-26085. */
+static int streak_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t type,
+                       tr_tick_vec2_t off, tr_tick_vec2_t vel, float base_scale, int fade,
+                       uint32_t site)
+{
+    tr_tick_vec2_t c = entity_center(proj->position, proj->width, proj->height);
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, c.x, c.y, 0, 0, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", c.x + off.x, c.y + off.y);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                 base_scale + (float)tr_rng_next_double(&sim->main_rand, site));
+    if (rc == TR_TICK_OK && fade)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
+    return rc;
+}
 
-    /* Projectile.cs 25979-25987 / 26024-26031. */
-    if (tr_rng_next_max(&sim->main_rand, 4, site) == 0) {
-        v = rotated_by_random(sim, unit_y, k_two_pi_f(), site);
-        nd_pos.x = center.x - v.x * 30.0f;
-        nd_pos.y = center.y - v.y * 30.0f;
-        if (dust_on_screen(sim, nd_pos)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Dust.NewDust type=%d on-screen Projectile.cs %u",
-                                    (int)dust_b, (unsigned)site);
+static tr_tick_vec2_t side_offset(tr_tick_sim_t *sim, tr_tick_vec2_t dir, uint32_t site)
+{
+    /* dir.RotatedBy(pi/2) * (Next(2) == 0).ToDirectionInt() * Next(10, 21). */
+    tr_tick_vec2_t r = rotated_by(dir, K_HALF_PI);
+    float s = tr_rng_next_max(&sim->main_rand, 2, site) == 0 ? 1.0f : -1.0f;
+    float n = (float)tr_rng_next_range(&sim->main_rand, 10, 21, site);
+    r.x = r.x * s * n;
+    r.y = r.y * s * n;
+    return r;
+}
+
+static int style578_early_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    tr_tick_vec2_t v112, v113, v114, v115, h;
+    float n;
+    int rc;
+
+    /* Projectile.cs 25990-26011. */
+    if (tr_rng_next_max(&sim->main_rand, 2, 25990u) != 0)
+        return TR_TICK_OK;
+    v112 = to_rotation_vector2(proj->ai[1]);
+    v113 = side_offset(sim, v112, 25992u);
+    n = (float)tr_rng_next_range(&sim->main_rand, -80, 81, 25993u);
+    v114.x = v112.x * n;
+    v114.y = v112.y * n;
+    /* FNA Vector2 / float multiplies by 1 / divider. */
+    v115.x = (v114.x - v113.x) * (1.0f / 10.0f);
+    v115.y = (v114.y - v113.y) * (1.0f / 10.0f);
+    rc = streak_dust(sim, proj, 229, v113, v115, 0.5f, 1, 26001u);
+    if (rc != TR_TICK_OK)
+        return rc;
+    n = (float)tr_rng_next_range(&sim->main_rand, 40, 121, 26003u);
+    v114.x = v112.x * n;
+    v114.y = v112.y * n;
+    h.x = v113.x * (1.0f / 2.0f);
+    h.y = v113.y * (1.0f / 2.0f);
+    v115.x = (v114.x - h.x) * (1.0f / 10.0f);
+    v115.y = (v114.y - h.y) * (1.0f / 10.0f);
+    return streak_dust(sim, proj, 229, h, v115, 1.0f, 0, 26010u);
+}
+
+static int burst_25(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 25937-25947 (critters lane). */
+    static const int32_t pick[3] = { 229, 229, 161 };
+    int k, rc;
+    for (k = 0; k < 25; k++) {
+        int32_t ds = 6000, t = pick[tr_rng_next_max(&sim->main_rand, 3, 25939u)];
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             t, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                     1.75f + (float)tr_rng_next_double(&sim->main_rand, 25942u)
+                                                 * 1.25f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.25f);
+        if (rc == TR_TICK_OK) {
+            float m = 3.5f + (float)tr_rng_next_double(&sim->main_rand, 25945u) * 0.5f;
+            rc = tr_npc_dust_scale_velocity(sim, ds, m, m);
         }
-        pos.x = center.x - v.x * 30.0f;
-        pos.y = center.y - v.y * 30.0f;
-        vel = rotated_by(v, -k_pi_over_2_f());
-        vel.x *= 2.0f;
-        vel.y *= 2.0f;
-        scale = 0.5f + (float)tr_rng_next_double(&sim->main_rand, site);
-        rc = dust_dummy_write(sim, pos, vel, scale, 1, 0.5f, site);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
         if (rc != TR_TICK_OK)
             return rc;
     }
     return TR_TICK_OK;
 }
 
-static int style578_early_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+static int phase_spawn(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    tr_tick_vec2_t center;
-    tr_tick_vec2_t vector112;
-    tr_tick_vec2_t vector113;
-    tr_tick_vec2_t vector114;
-    tr_tick_vec2_t vector115;
-    tr_tick_vec2_t pos;
-    float scale;
-    int dir;
-    int32_t n;
-    int rc;
+    /* Projectile.cs 26044-26108: ai[0] in (50, 90]. */
+    tr_tick_vec2_t c = entity_center(proj->position, proj->width, proj->height);
+    int rc, k;
 
-    /* Projectile.cs 25990-26011. */
-    if (tr_rng_next_max(&sim->main_rand, 2, 25990u) != 0)
-        return TR_TICK_OK;
-
-    center = entity_center(proj->position, proj->width, proj->height);
-    vector112 = to_rotation_vector2(proj->ai[1]);
-    dir = (tr_rng_next_max(&sim->main_rand, 2, 25992u) == 0) ? 1 : -1;
-    n = tr_rng_next_range(&sim->main_rand, 10, 21, 25992u);
-    vector113 = rotated_by(vector112, k_pi_over_2_f());
-    vector113.x *= (float)dir * (float)n;
-    vector113.y *= (float)dir * (float)n;
-    n = tr_rng_next_range(&sim->main_rand, -80, 81, 25993u);
-    vector114.x = vector112.x * (float)n;
-    vector114.y = vector112.y * (float)n;
-    /* FNA Vector2 / float multiplies by 1 / divider. */
-    vector115.x = (vector114.x - vector113.x) * (1.0f / 10.0f);
-    vector115.y = (vector114.y - vector113.y) * (1.0f / 10.0f);
-    if (dust_on_screen(sim, center)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust type=229 on-screen Projectile.cs 25997");
+    proj->scale = (proj->ai[0] - 50.0f) / 40.0f;
+    proj->alpha = 255 - (int32_t)(255.0f * proj->scale);
+    proj->rotation -= 3.1415927f / 20.0f;
+    if (proj->type == 579 || proj->type == 813) {
+        int32_t inner_t = proj->type == 579 ? 229 : 5;
+        if (tr_rng_next_max(&sim->main_rand, 2, 26054u) == 0) {
+            rc = orbit_dust(sim, proj, inner_t, 1, 6.0f, 1.0f, 1, 26055u);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 2, 26065u) == 0) {
+            rc = orbit_dust(sim, proj, 240, 0, 3.0f, 1.0f, 1, 26066u);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
-    pos.x = center.x + vector113.x;
-    pos.y = center.y + vector113.y;
-    scale = 0.5f + (float)tr_rng_next_double(&sim->main_rand, 26001u);
-    rc = dust_dummy_write(sim, pos, vector115, scale, 1, 0.5f, 25997u);
-    if (rc != TR_TICK_OK)
-        return rc;
-
-    n = tr_rng_next_range(&sim->main_rand, 40, 121, 26003u);
-    vector114.x = vector112.x * (float)n;
-    vector114.y = vector112.y * (float)n;
-    vector115.x = (vector114.x - vector113.x / 2.0f) * (1.0f / 10.0f);
-    vector115.y = (vector114.y - vector113.y / 2.0f) * (1.0f / 10.0f);
-    if (dust_on_screen(sim, center)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust type=229 on-screen Projectile.cs 26006");
+    if (proj->type == 578) {
+        tr_tick_vec2_t v120 = to_rotation_vector2(proj->ai[1]), v121, v122;
+        float n;
+        int32_t t;
+        v121 = side_offset(sim, v120, 26077u);
+        n = (float)tr_rng_next_range(&sim->main_rand, -80, 81, 26078u);
+        v120.x *= n;
+        v120.y *= n;
+        v122.x = (v120.x - v121.x) * (1.0f / 10.0f);
+        v122.y = (v120.y - v121.y) * (1.0f / 10.0f);
+        /* Utils.SelectRandom(229, 229) still draws Next(2). */
+        t = tr_rng_next_max(&sim->main_rand, 2, 26081u) == 0 ? 229 : 229;
+        rc = streak_dust(sim, proj, t, v121, v122, 0.5f, 1, 26086u);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj->ai[0] == 90.0f && sim->world.net_mode != 1) {
+            tr_tick_vec2_t v123 = to_rotation_vector2(proj->ai[1]);
+            float ai2;
+            int32_t slot = -1;
+            v123.x *= 8.0f;
+            v123.y *= 8.0f;
+            ai2 = (float)tr_rng_next_max(&sim->main_rand, 80, 26090u);
+            rc = tr_projectile_new(sim, c.x - v123.x, c.y - v123.y, v123.x, v123.y, 580, 50,
+                                   1.0f, sim->world.my_player, proj->ai[1], ai2, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* Parent projectile source. Projectile.TML.cs 119-150,
+                 * Projectile.cs 9381-9388. */
+                tr_tick_projectile_t *child = &sim->projectiles[slot];
+                child->crit += proj->crit;
+                child->armor_penetration += proj->armor_penetration;
+                child->banner_id_to_respond_to = proj->banner_id_to_respond_to;
+            }
+        }
+    } else if (proj->type == 579) {
+        if (proj->ai[0] == 90.0f && sim->world.net_mode != 1) {
+            /* NPC.cs-side spawn from the portal. Projectile.cs 26093-26101. */
+            proj->ai[1] = 1.0f;
+            proj->net_update = 1;
+            for (k = 0; k < 2; k++) {
+                int32_t slot = -1;
+                tr_tick_vec2_t v;
+                float n;
+                rc = tr_npc_new(sim, (int32_t)c.x, (int32_t)c.y, 427, proj->who_am_i, 0.0f, 0.0f,
+                                0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                v = unit_y_rbr(sim, 26098u);
+                n = (float)tr_rng_next_range(&sim->main_rand, 4, 9, 26098u);
+                if (slot >= 0 && slot < 200) {
+                    sim->npcs[slot].velocity.x = -v.x * n - 0.0f * 2.0f;
+                    sim->npcs[slot].velocity.y = -v.y * n - 1.0f * 2.0f;
+                    sim->npcs[slot].net_update = 1;
+                }
+            }
+        }
+    } else if (proj->type == 813) {
+        if (proj->ai[0] == 90.0f && sim->world.net_mode != 1)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented aiStyle 108 NewNPC 619 Projectile.cs 26123");
     }
-    pos.x = center.x + vector113.x / 2.0f;
-    pos.y = center.y + vector113.y / 2.0f;
-    scale = 1.0f + (float)tr_rng_next_double(&sim->main_rand, 26010u);
-    return dust_dummy_write(sim, pos, vector115, scale, 0, 0.0f, 26006u);
+    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_108(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    int flag48;
-    int rc;
-    int32_t num869;
-    tr_tick_vec2_t center;
-    tr_tick_vec2_t vector109;
-    tr_tick_vec2_t pcenter;
-    float opacity;
+    int flag48, rc, k;
+    int32_t num869, inner_t;
 
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 108 has no sim");
-    if (!tr_projectile_style108_supported_type(proj->type)) {
+    if (!tr_projectile_style108_supported_type(proj->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented aiStyle 108 type=%d Projectile.cs 25934",
                                 (int)proj->type);
-    }
+    inner_t = proj->type == 813 ? 5 : 229;
 
     /* Projectile.cs 25935-25948. */
     flag48 = proj->type == 579 || proj->type == 578;
     if (flag48 && proj->ai[1] == 1.0f && sim->world.net_mode != 2) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 108 ai[1]==1 dust burst Projectile.cs 25936");
+        proj->ai[1] = 0.0f;
+        rc = burst_25(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
-
     /* Projectile.cs 25950-25953. PlaySound skipped under Main.dedServ. */
     if (flag48 && proj->local_ai[1] == 0.0f)
         proj->local_ai[1] = 1.0f;
 
     /* Projectile.cs 25955-25963. */
     if (proj->type == 578 && proj->local_ai[0] == 0.0f) {
+        tr_tick_vec2_t c = entity_center(proj->position, proj->width, proj->height), pc, d;
         proj->local_ai[0] = 1.0f;
-        center = entity_center(proj->position, proj->width, proj->height);
-        num869 = (int32_t)player_find_closest(sim, center, 0, 0);
+        num869 = (int32_t)player_find_closest(sim, c, 0, 0);
         if (num869 < 0 || num869 >= TR_TICK_SIM_PLAYER_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                     "aiStyle 108 FindClosest Projectile.cs 25957");
-        pcenter = entity_center(sim->players[num869].position,
-                                sim->players[num869].width,
-                                sim->players[num869].height);
-        vector109.x = pcenter.x - center.x;
-        vector109.y = pcenter.y - center.y;
-        if (vector109.x == 0.0f && vector109.y == 0.0f) {
-            vector109.x = 0.0f;
-            vector109.y = 1.0f;
+        pc = entity_center(sim->players[num869].position, sim->players[num869].width,
+                           sim->players[num869].height);
+        d.x = pc.x - c.x;
+        d.y = pc.y - c.y;
+        if (d.x == 0.0f && d.y == 0.0f) {
+            d.x = 0.0f;
+            d.y = 1.0f;
         }
-        proj->ai[1] = (float)atan2((double)vector109.y, (double)vector109.x);
+        proj->ai[1] = (float)atan2((double)d.y, (double)d.x);
         proj->net_update = 1;
     }
 
-    /* Projectile.cs 25966-26034. */
     proj->ai[0] += 1.0f;
     if (proj->ai[0] <= 50.0f) {
-        if (proj->type == 579) {
-            rc = early_pair_dust(sim, proj, 229, 240, 25969u);
-            if (rc != TR_TICK_OK)
-                return rc;
+        /* Projectile.cs 25966-26034. */
+        if (proj->type == 579 || proj->type == 813) {
+            if (tr_rng_next_max(&sim->main_rand, 4, 25969u) == 0) {
+                rc = orbit_dust(sim, proj, inner_t, 1, 4.0f, 1.0f, 0, 25970u);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (tr_rng_next_max(&sim->main_rand, 4, 25979u) == 0) {
+                rc = orbit_dust(sim, proj, 240, 0, 2.0f, 1.0f, 0, 25980u);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         if (proj->type == 578) {
             rc = style578_early_dust(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        if (proj->type == 813) {
-            rc = early_pair_dust(sim, proj, 5, 240, 26014u);
+    } else if (proj->ai[0] <= 90.0f) {
+        rc = phase_spawn(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (proj->ai[0] <= 120.0f) {
+        /* Projectile.cs 26129-26176. */
+        proj->scale = 1.0f;
+        proj->alpha = 0;
+        proj->rotation -= 3.1415927f / 60.0f;
+        if (tr_rng_next_max(&sim->main_rand, 2, 26133u) == 0)
+            rc = orbit_dust(sim, proj, inner_t, 1, 6.0f, 1.0f, 1, 26134u);
+        else
+            rc = orbit_dust(sim, proj, 240, 0, 3.0f, 1.0f, 1, 26144u);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else {
+        /* Projectile.cs 26177-26239. Kill() does not return. */
+        proj->scale = 1.0f - (proj->ai[0] - 120.0f) / 60.0f;
+        proj->alpha = 255 - (int32_t)(255.0f * proj->scale);
+        proj->rotation -= 3.1415927f / 30.0f;
+        if (proj->alpha >= 255) {
+            rc = tr_projectile_kill(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 108 ai[0]>50 Projectile.cs 26035");
+        for (k = 0; k < 2; k++) {
+            int32_t pick = tr_rng_next_max(&sim->main_rand, 3, 26184u);
+            if (pick == 0)
+                rc = orbit_dust(sim, proj, inner_t, 1, 6.0f, proj->scale, 1, 26186u);
+            else if (pick == 1)
+                rc = orbit_dust(sim, proj, 240, 0, 3.0f, proj->scale, 1, 26197u);
+            else
+                rc = TR_TICK_OK;
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
 
     /* Projectile.cs 26241-26246. NextFloat still runs at alpha==255. */
     if (proj->type == 813) {
-        opacity = 1.0f - (float)proj->alpha / 255.0f;
-        if ((float)tr_rng_next_double(&sim->main_rand, 26241u) < opacity) {
+        float opacity = 1.0f - (float)proj->alpha / 255.0f;
+        if ((float)tr_rng_next_double(&sim->main_rand, 26241u) < opacity)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Dust.NewDustPerfect type 813 Projectile.cs 26242");
-        }
     }
     return TR_TICK_OK;
 }

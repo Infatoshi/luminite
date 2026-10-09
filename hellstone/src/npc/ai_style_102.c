@@ -7,6 +7,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -337,35 +338,17 @@ static void dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
     }
 }
 
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y,
-                           int32_t line)
+/* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
+ * culled). Critters lane. */
+static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
+                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out)
 {
-    /* Dust.NewDust. Dust.cs 145-165. netMode 2, paused, gen, menu, and the
-     * screen rectangle return 6000 with no RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs %d",
-                            (int)line);
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, 0, 0, 0, 0, scale, &ds);
+    *out = tr_npc_dust_obj(sim, ds);
+    return rc;
 }
+
 
 static int32_t npc_banner_id(const tr_tick_npc_t *npc)
 {
@@ -467,7 +450,7 @@ static int style102_foot_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
         if (tr_rng_next_max(&sim->main_rand, 2, 31279u) == 0)
             continue;
-        rc = dust_new_culled(sim, bot_x, bot_y, 31280);
+        rc = dust_real(sim, bot_x, bot_y, 0, 0, 268, 0.0f, 0.0f, 0, 1.0f, &slot);
         if (rc != TR_TICK_OK) {
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
@@ -573,7 +556,7 @@ static int style102_attack_trail(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             float rx;
             float ry;
 
-            rc = dust_new_culled(sim, vector304_x, vector304_y, 31371);
+            rc = dust_real(sim, vector304_x, vector304_y, 0, 0, 269, 0.0f, 0.0f, 0, 1.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
             t = num1572 / num1571;

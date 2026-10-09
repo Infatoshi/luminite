@@ -7,6 +7,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -60,8 +61,8 @@ static void rot_by(float x, float y, double radians, float *ox, float *oy)
     /* Utils.RotatedBy. Utils.cs 966-974. center defaults to 0. */
     float c = (float)cos(radians);
     float s = (float)sin(radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max_radians,
@@ -70,8 +71,9 @@ static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max_radia
     /* Utils.RotatedByRandom. Utils.cs 988. */
     double rad;
 
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
+    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians;
+    /* C# evaluates the two draws left to right; C does not promise that. */
+    rad -= tr_rng_next_double(&sim->main_rand, site) * max_radians;
     rot_by(x, y, rad, ox, oy);
 }
 
@@ -146,34 +148,17 @@ static void dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float 
     }
 }
 
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y, int32_t line)
+/* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
+ * culled). Critters lane. */
+static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
+                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out)
 {
-    /* Dust.NewDust. Dust.cs 145-165. netMode 2, paused, gen, menu, and the
-     * screen rectangle return 6000 with no RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs %d",
-                            (int)line);
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, 0, 0, 0, 0, scale, &ds);
+    *out = tr_npc_dust_obj(sim, ds);
+    return rc;
 }
+
 
 static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
@@ -202,7 +187,7 @@ static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         int32_t dist;
 
         rot_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, 31193u, &vx, &vy);
-        rc = dust_new_culled(sim, cx - vx * 20.0f, cy - vy * 20.0f, 31194);
+        rc = dust_real(sim, cx - vx * 20.0f, cy - vy * 20.0f, 0, 0, 27, 0.0f, 0.0f, 0, 1.0f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         dust_set_bool(slot, "noGravity", 1u);
@@ -224,7 +209,7 @@ static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         float ry;
 
         rot_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, 31203u, &vx, &vy);
-        rc = dust_new_culled(sim, cx - vx * 30.0f, cy - vy * 30.0f, 31204);
+        rc = dust_real(sim, cx - vx * 30.0f, cy - vy * 30.0f, 0, 0, 240, 0.0f, 0.0f, 0, 1.0f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         dust_set_bool(slot, "noGravity", 1u);
@@ -242,7 +227,7 @@ static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         float vy;
 
         rot_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, 31213u, &vx, &vy);
-        rc = dust_new_culled(sim, cx - vx * 30.0f, cy - vy * 30.0f, 31214);
+        rc = dust_real(sim, cx - vx * 30.0f, cy - vy * 30.0f, 0, 0, 240, 0.0f, 0.0f, 0, 1.0f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         dust_set_vec2(slot, "position", cx - vx * 20.0f * scale,

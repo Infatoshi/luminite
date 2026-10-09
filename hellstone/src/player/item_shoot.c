@@ -685,6 +685,22 @@ static int apply_stats_from_item(tr_tick_sim_t *sim, const tr_tick_player_t *p, 
     return TR_TICK_OK;
 }
 
+/* Exported for projectile AI that calls Player.PickAmmo and spawns with
+ * GetProjectileSource_Item_WithPotentialAmmo (AI_075 held guns). */
+int tr_player_pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *sitem,
+                        int32_t *proj_to_shoot, float *speed, int *can_shoot,
+                        int32_t *total_damage, float *knock_back, int32_t *used_ammo_item_id)
+{
+    return pick_ammo(sim, p, sitem, proj_to_shoot, speed, can_shoot, total_damage, knock_back,
+                     used_ammo_item_id, 0);
+}
+
+int tr_player_apply_item_stats(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                               tr_tick_projectile_t *proj, const tr_tick_item_t *sitem)
+{
+    return apply_stats_from_item(sim, p, proj, sitem);
+}
+
 static int spawn_one(tr_tick_sim_t *sim, tr_tick_player_t *p,
                      const tr_tick_item_t *sitem, float x, float y,
                      float vx, float vy, int32_t proj_to_shoot,
@@ -2795,8 +2811,8 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
                          proj_to_shoot, damage, knock_back, ai5, (float)n162, 0.0f, &slot);
     }
     if (sitem->type == 4270) {
-        /* Sharp Tears. Player.cs 40045-40052; FindSharpTearsSpot 40969-41016 and
-         * FindSharpTearsOpening 41018-41033 (Collision.AimingLaserScan, 3 samples). */
+        /* Sharp Tears. Player.cs 40045-40052; FindSharpTearsSpot Player.cs 40969-41016 and
+         * FindSharpTearsOpening Player.cs 41018-41033 (Collision.AimingLaserScan, 3 samples). */
         float mwx = (float)sim->world.mouse_x + sim->world.screen_position.x;
         float mwy = (float)sim->world.mouse_y + sim->world.screen_position.y;
         float ox;
@@ -3172,7 +3188,7 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if ((sitem->type >= 3818 && sitem->type <= 3820) || (sitem->type >= 3824 && sitem->type <= 3826)
         || (sitem->type >= 3829 && sitem->type <= 3834)) {
         /* DD2 sentries. Player.cs 40819-40855; PayDD2CrystalsBeforeUse 35348,
-         * FindSentryRestingSpot 43380-43425, GetBallistraShotDelay
+         * FindSentryRestingSpot Player.cs 43380-43424, GetBallistraShotDelay
          * Projectile.cs 49413-49426, GetExplosiveTrapCooldown 49768-49778. */
         int32_t need = 10;
         int32_t k;

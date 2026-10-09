@@ -2641,6 +2641,15 @@ int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, in
     return TR_WG_OK;
 }
 
+/* Tile-entity held item for the mouse-over icons; the tick build supplies
+ * the strong definition in tick_worldgen.c. */
+__attribute__((weak))
+int tr_tick_te_item_type_at(int32_t x, int32_t y, uint8_t te_type, int32_t *item_type)
+{
+    (void)x; (void)y; (void)te_type; (void)item_type;
+    return 0;
+}
+
 /* WorldGen.SmashAltar returns at once while WorldGen.gen (WorldGen.cs
  * 34130); the tick build supplies the strong definition in tick_worldgen.c. */
 __attribute__((weak))
