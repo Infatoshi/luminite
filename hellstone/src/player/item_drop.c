@@ -52,7 +52,7 @@ static int load_world_item(tr_tick_sim_t *sim, const char *name, tr_tick_item_t 
     return tr_tick_sim_load_item_object(sim, v, dst);
 }
 
-static int interrupt_drop_animations(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+int tr_player_drop_interrupt_animations(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
     int32_t i;
     int32_t n;
@@ -159,7 +159,7 @@ static int drop_selected_item_slot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     p->item_animation = 10;
     p->item_animation_max = 10;
     p->just_dropped_an_item = 1;
-    rc = interrupt_drop_animations(sim, p);
+    rc = tr_player_drop_interrupt_animations(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
     /* Recipe.FindRecipes Player.cs:3656 skipped: isolated oracle restores

@@ -57,6 +57,9 @@ int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, in
 /* TE .Kill for the doll (0), hat rack (1), weapons rack (2), item frame (3)
  * and pylon (4); weak no-op outside the tick build. */
 int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind);
+/* KillTile's held-item drop for item frames / weapons racks: 1 dropped (the
+ * kill stops), 0 nothing held; weak no-op outside the tick build. */
+int tr_worldgen_te_held_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 /* Projectile.NewProjectile(source, x, y, 0, 0, type, damage, kb, myPlayer)
  * from a tile break. Weak no-op under gen. */
 int tr_worldgen_tile_break_projectile(tr_worldgen_sim_t *sim, float x, float y,

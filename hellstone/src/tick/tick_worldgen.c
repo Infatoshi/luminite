@@ -33,6 +33,7 @@
 #include "terraria/world/tile_drops.h"
 #include "terraria/world/tile_dust.h"
 #include "terraria/world/pylon_system.h"
+#include "terraria/player/player.h"
 
 #include <math.h>
 #include <string.h>
@@ -1510,6 +1511,20 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
         if (attached_here)
             tr_tick_wg_detach(sim);
         return rc;
+    }
+    if (type == 395 || type == 471) {
+        /* WorldGen.cs 46341-46363: a held item drops and KillTile returns. */
+        int handled = 0;
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+        rc = tr_player_te_kill_tile_drop(sim, x, y, &handled);
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        if (rc != TR_TICK_OK || handled) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
     }
     if (type == 470 || type == 475) {
         /* WorldGen.cs 46375-46376: a display doll or hat rack hit with fail
@@ -4170,4 +4185,23 @@ int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
         return TR_WG_OK;
     }
     return TR_WG_OK;
+}
+
+int tr_worldgen_te_held_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    /* KillTile 46341-46363 from the worldgen-side KillTile (not fail). */
+    int handled = 0;
+    int rc;
+
+    (void)sim;
+    if (!s_tick)
+        return 0;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_player_te_kill_tile_drop(s_tick, x, y, &handled);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc != TR_TICK_OK)
+        return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+    return handled;
 }

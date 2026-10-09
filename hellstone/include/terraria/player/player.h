@@ -147,6 +147,13 @@ int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
 int tr_tile_object_has_data(int32_t type);
 /* TileObjectData.CustomPlace(type, style) TileObjectData.cs 4900. */
 int tr_tile_object_custom_place(int32_t type, int32_t style);
+/* TEItemFrame / TEWeaponsRack held items: KillTile's drop branch and the
+ * right-click interaction. tile_object.c. */
+int tr_player_te_kill_tile_drop(tr_tick_sim_t *sim, int32_t i, int32_t j, int *handled);
+int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
+                                    int32_t click_x, int32_t click_y);
+/* DropSelectedItem_InterruptActionsThatUseAnimations. item_drop.c. */
+int tr_player_drop_interrupt_animations(tr_tick_sim_t *sim, const tr_tick_player_t *p);
 /* Player.ModifyFlexibleWandPlacementInfo (rubble wands). item_place.c. */
 int tr_player_flexible_wand_place_info(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                        const tr_tick_item_t *held, int32_t *tile,

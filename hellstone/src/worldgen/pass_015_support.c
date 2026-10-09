@@ -2639,6 +2639,13 @@ int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, in
 }
 
 __attribute__((weak))
+int tr_worldgen_te_held_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    (void)sim; (void)x; (void)y;
+    return 0;
+}
+
+__attribute__((weak))
 int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
 {
     (void)sim; (void)x; (void)y; (void)kind;
@@ -2786,10 +2793,16 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         if (held < 0)
             return held;
         if (held > 0) {
-            fprintf(stderr, "UNIMP KillTile TE holding items type=%d x=%d y=%d\n", (int)type,
-                    (int)x, (int)y);
-            fflush(stderr);
-            return TR_WG_ERR_UNIMPLEMENTED;
+            if (kind >= 2) {
+                /* Item frame / weapons rack: DropItem and return. */
+                rc = tr_worldgen_te_held_drop(sim, x, y);
+                if (rc < 0)
+                    return rc;
+                if (rc > 0)
+                    return TR_WG15_OK;
+            }
+            /* Doll / hat rack holding items survive (46375). */
+            return TR_WG15_OK;
         }
     }
     /* WorldGen.cs 34005-34022 boulder projectiles are skipped when gen.
