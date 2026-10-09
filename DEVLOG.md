@@ -4033,3 +4033,24 @@ warnings. On v3-week-604800 (no oracle checkpoints): plain 268 s, resume at
 wl-hm-30day is being re-recorded as runs/wl-hm-30day-ck (checkpoint_every
 100000, about 7 h).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: wl-hm-30day passes all 2,592,000 ticks
+
+The 30-day hardmode idle run (`runs/wl-hm-30day`: hardmode, all mechanical
+bosses down, player sealed in stone) replays clean on lane/world 00f47ead
+(statelog f14e8f9), from tick 0, in 808 s. Fixed along the way:
+
+- tick 656,271, fail-closed: fairy critter (583) HitEffect dust (NPC.cs 66998).
+- tick 764,586, fail-closed: Convert's KillTile was not ported outside
+  worldgen; now a full KillTile with drops (WorldGen.cs 46207).
+- tick 1,003,437, fail-closed: SpawnThingsFromPot hardmode bullets (WorldGen.cs 41444).
+- tick 1,757,018, silent mismatch (rand_draws 363 vs 361): an antlion larva
+  (485) placed on a small coin pile (185) breaks it; the port drew the coin
+  stack sizes but never made the items. Small-pile drops are now Item.NewItem
+  outside worldgen (WorldGen.cs 32287-32323).
+
+The fourth was found only because the replay checks every tick's RNG count.
+Port snapshots every 100,000 ticks are in out/cs/tick/wl-hm30-snap (not
+cross-checked; to be redone from wl-hm-30day-ck).
+<!-- /ai -->
