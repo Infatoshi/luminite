@@ -276,8 +276,13 @@ static int transform_bound(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t playe
     int rc;
 
     /* AI_000_TransformBoundNPC. NPC.cs 33097-33104.
-     * BestiaryTracker and SetTalkNPC write skipped presentation fields. */
+     * SetTalkNPC writes schema-skipped talkNPC. */
     rc = npc_transform(sim, npc, npc_type);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* BestiaryTracker.Chats.RegisterChatStartWith(this), and again from
+     * SetTalkNPC (Player.cs 3047); the set makes the second a no-op. */
+    rc = tr_bestiary_register_chat(sim, npc);
     if (rc != TR_TICK_OK)
         return rc;
     if (player_id >= 0 && player_id < TR_TICK_SIM_PLAYER_CAP)
