@@ -758,6 +758,68 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         return TR_TICK_OK;
     }
+    if (type == 597) {
+        /* Pylon. Player.cs 27317-27346 (GetPylonStyleFromTile frameX / 54,
+         * GetPylonItemTypeFromTileStyle TETeleportationPylon.cs 116-140). */
+        static const int16_t k_pylon_item[9] = { 4876, 4875, 4916, 4917, 4918, 4919,
+                                                  4920, 4921, 4951 };
+        int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 54;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = (st >= 0 && st < 9) ? k_pylon_item[st] : 4876;
+        return TR_TICK_OK;
+    }
+    if (type == 470) {
+        /* Display doll. Player.cs 28507-28518. */
+        int32_t n31 = (int32_t)tile_frame_x(w, my_x, my_y) % 136 / 34;
+        p->no_throw = 2;
+        if (n31 < 2) {
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = 498;
+        } else if (n31 < 4) {
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = 1989;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 395 || type == 471) {
+        /* Item frame / weapons rack. Player.cs 28533-28585: walk to the
+         * top-left by frame, then the TE's held item. */
+        int32_t cell = type == 395 ? 36 : 54;
+        int32_t tx = my_x;
+        int32_t ty = my_y;
+        int32_t fx = (int32_t)tile_frame_x(w, my_x, my_y);
+        int32_t fy = (int32_t)tile_frame_y(w, my_x, my_y);
+        int32_t item_type = 0;
+        int found;
+        p->no_throw = 2;
+        while (fy > 0) {
+            fy -= 18;
+            ty--;
+        }
+        while (fx >= cell)
+            fx -= cell;
+        while (fx > 0) {
+            fx -= 18;
+            tx--;
+        }
+        found = tr_tick_te_item_type_at(tx, ty, type == 395
+                                        ? sim->world.tile_entities_te_item_frame_my_entity_id
+                                        : sim->world.tile_entities_te_weapons_rack_my_entity_id,
+                                        &item_type);
+        if (found < 0)
+            return TR_TICK_ERR_STATE;
+        if (found) {
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = item_type;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 334) {
+        /* Weapon rack (legacy). Player.cs 28586-28588. */
+        p->no_throw = 2;
+        return TR_TICK_OK;
+    }
     if (type == 209) {
         /* Cannon. Player.cs 27950-27969. */
         int32_t fx = (int32_t)tile_frame_x(w, my_x, my_y);
@@ -995,8 +1057,7 @@ static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED LongDistance dresser Player.cs:25925");
     if (type < 693 && tr_tile_sets_main_tile_sign((int32_t)type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LongDistance sign Player.cs:25957");
+        return tr_player_chest_check_long(sim, p, my_x, my_y); /* sign hover (critters lane) */
     return TR_TICK_OK;
 }
 

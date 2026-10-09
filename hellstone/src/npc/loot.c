@@ -2282,10 +2282,48 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
     if (npc->life > 0)
         return TR_TICK_OK;
-    if (npc->type == 604 || npc->type == 605
-        || npc->type == 397 || npc->type == 396 || npc->type == 398
-        || npc->type == 517 || npc->type == 422 || npc->type == 507
-        || npc->type == 493)
+    if ((npc->type == 517 || npc->type == 422 || npc->type == 507 || npc->type == 493)
+        && npc->ai[2] != 1.0f) {
+        /* Pillar collapse starts. NPC.cs 59394-59401 (critters lane). */
+        npc->ai[2] = 1.0f;
+        npc->ai[1] = 0.0f;
+        npc->life = npc->life_max;
+        npc->dont_take_damage = 1;
+        npc->net_update = 1;
+        return TR_TICK_OK;
+    }
+    if (npc->type == 397 || npc->type == 396) {
+        /* Moon Lord hand or head: the eye pops out. NPC.cs 59370-59383
+         * (critters lane). */
+        if (npc->ai[0] != -2.0f) {
+            npc->ai[0] = -2.0f;
+            npc->life = npc->life_max;
+            npc->net_update = 1;
+            npc->dont_take_damage = 1;
+            if (sim->world.net_mode != 1) {
+                int32_t slot = -1;
+                rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)), 400,
+                                0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < 200) {
+                    sim->npcs[slot].ai[3] = npc->ai[3];
+                    sim->npcs[slot].net_update = 1;
+                }
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 398 && npc->ai[0] != 2.0f) {
+        /* Moon Lord core: the death drama starts. NPC.cs 59385-59391. */
+        npc->ai[0] = 2.0f;
+        npc->life = npc->life_max;
+        npc->net_update = 1;
+        npc->dont_take_damage = 1;
+        return TR_TICK_OK;
+    }
+    if (npc->type == 604 || npc->type == 605)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented checkDead special type NPC.cs 59367");
     if (npc->type == 548 && npc->ai[1] != 1.0f) {

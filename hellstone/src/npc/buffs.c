@@ -16,6 +16,8 @@
 
 #include "terraria/world/dust_update.h"
 #include "terraria/npc/npc.h"
+#include "terraria/tables/npc_sets.h"
+#include "terraria/item/item.h"
 
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -1236,6 +1238,70 @@ int tr_npc_buff_apply_dots(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int npc_shimmer_effect(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* netMode 0: Item.ShimmerEffect(Center); otherwise a net message. */
+    if (sim->world.net_mode != 0)
+        return TR_TICK_OK;
+    return tr_item_shimmer_effect(sim, npc->position.x + (float)(npc->width / 2),
+                                  npc->position.y + (float)(npc->height / 2));
+}
+
+static void npc_shimmer_vanish(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    sim->world.npc_no_spawn_cycle = 1;
+    npc->active = 0;
+    if (sim->world.net_mode == 2) {
+        npc->net_skip = -1;
+        npc->life = 0;
+    }
+}
+
+static int npc_get_shimmered(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* NPC.GetShimmered. NPC.cs 74621-74678 (critters lane). */
+    int32_t to_npc = tr_npc_sets_shimmer_transform_to_npc(npc->type);
+    int32_t to_item = tr_npc_sets_shimmer_transform_to_item(npc->type);
+    int rc;
+    if (npc->spawned_from_statue) {
+        rc = npc_shimmer_effect(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc_shimmer_vanish(sim, npc);
+    } else if (to_npc >= 0) {
+        rc = tr_npc_transform(sim, npc, to_npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return npc_shimmer_effect(sim, npc);
+    } else if (to_item >= 0) {
+        int32_t slot = -1;
+        tr_tick_item_t *it;
+        rc = tr_item_new_item(sim, (int32_t)npc->position.x, (int32_t)npc->position.y, npc->width,
+                              npc->height, to_item, 1, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot < 0 || slot >= TR_TICK_SIM_ITEM_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "GetShimmered NewItem NPC.cs 74645");
+        it = &sim->items[slot];
+        it->stack = 1;
+        it->shimmer_time = 1.0f;
+        it->shimmered = 1;
+        it->shimmer_wet = 1;
+        it->wet = 1;
+        it->velocity.x *= 0.1f;
+        it->velocity.y *= 0.1f;
+        it->player_index_the_item_is_reserved_for = sim->world.my_player;
+        rc = npc_shimmer_effect(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc_shimmer_vanish(sim, npc);
+    } else if (tr_npc_sets_shimmer_town_transform(npc->type)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented town NPC shimmer transform NPC.cs 74665");
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     tr_ck_value_t *slot;
@@ -1670,14 +1736,15 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     npc->net_shimmer = 0;
     if (npc->shimmering) {
-        /* NPC.cs 74597-74603. GetShimmered stays fail-closed until a fixture
-         * crosses 0.9. */
+        /* NPC.cs 74597-74603. */
         npc->shimmer_transparency += 0.01f;
         if (sim->world.net_mode != 1
             && (double)npc->shimmer_transparency > 0.9) {
-            vfx_unoffset(npc);
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NPC GetShimmered NPC.cs 74600");
+            int grc = npc_get_shimmered(sim, npc);
+            if (grc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return grc;
+            }
         }
         if (npc->shimmer_transparency > 1.0f)
             npc->shimmer_transparency = 1.0f;

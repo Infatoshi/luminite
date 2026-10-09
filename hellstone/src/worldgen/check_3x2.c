@@ -222,7 +222,8 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (sim->destroy_object)
         return TR_WG_OK;
     if (type != TR_TILE_LARGE_PILE2 && type != 77 && type != 237 && type != 26
-        && type != TR_CHECK3X2_TYPE_186 && type != 488)
+        && type != TR_CHECK3X2_TYPE_186 && type != 488
+        && type != 647 && type != 648 && type != 651)
         return TR_WG_ERR_UNIMPLEMENTED;
 
     w = sim->world;
@@ -263,6 +264,13 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 num9 = (int32_t)w->tile_type[id];
             /* WorldGen.cs 34383: AnchorValidTiles: 2 (Grass), 477 (Golf), 109 (Hallowed), 492 (GolfHallowed) */
             if (num9 != 2 && num9 != 477 && num9 != 109 && num9 != 492)
+                flag = 1;
+            /* The type != 187 else-arm (WorldGen.cs Check3x2) also runs for
+             * 488 after its switch case. */
+            allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num8);
+            if (allow < 0)
+                return TR_WG_CS_EXCEPTION;
+            if (!allow)
                 flag = 1;
         } else {
             allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num8);
@@ -386,7 +394,7 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (!flag)
         return TR_WG_OK;
 
-    if (type == 77 || type == 488)
+    if (type == 77 || type == 488 || type == 647 || type == 648 || type == 651)
         return TR_WG_ERR_UNIMPLEMENTED;
 
     /* WorldGen.cs 34035: capture frameX before KillTile. Type 186 coin

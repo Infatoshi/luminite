@@ -11,6 +11,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/player/melee_hit.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/tables/item_sets.h"
@@ -825,9 +826,6 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     if (npc->dont_take_damage)
         return TR_TICK_OK;
-    if (player_on_hit_armed(p))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyDamageToNPC OnHit accessory Player.cs:4914");
     if (p->acc_dream_catcher)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ApplyDamageToNPC accDreamCatcher DateTime.Now Player.cs:44598");
@@ -874,6 +872,11 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     hit.knockback = kb;
 
+    /* StrikeNPCDirect Player.cs 17311: OnHit(npc.Center) (Player.cs 4905,
+     * OnHit_Inner 4914) runs before NPC.StrikeNPC. */
+    if (player_on_hit_armed(p))
+        TR_TRY(tr_player_melee_on_hit(sim, p, npc->position.x + (float)(npc->width / 2),
+                                      npc->position.y + (float)(npc->height / 2), npc));
     rc = tr_npc_strike_npc_hit(sim, npc_slot, &hit, 0, 0, &dealt);
     if (rc != TR_TICK_OK)
         return rc;

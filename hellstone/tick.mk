@@ -150,6 +150,9 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_035.c \
 	src/projectile/ai_style_036.c \
 	src/projectile/ai_style_039.c \
+	src/projectile/ai_style_140.c \
+	src/projectile/ai_style_142.c \
+	src/projectile/portal.c \
 	src/projectile/ai_style_123.c \
 	src/projectile/ai_style_126.c \
 	src/projectile/ai_style_040.c \
@@ -254,7 +257,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_195.c \
 	src/projectile/ai_style_170.c \
 	src/projectile/ai_style_066.c \
-	src/projectile/ai_style_088.c \
+	src/projectile/ai_style_088.c src/projectile/ai_style_098.c src/projectile/ai_style_107.c src/projectile/ai_style_103.c src/projectile/ai_style_122.c src/projectile/ai_style_082.c \
 	src/projectile/ai_style_102.c \
 	src/projectile/ai_style_106.c \
 	src/projectile/ai_style_108.c \
@@ -262,7 +265,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/projectile_new.c src/projectile/projectile_shell.c
 TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/collision/tile_collision.c \
 	src/worldgen/tile_query.c \
-	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c src/tables/texture_sizes.c \
+	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c src/tables/texture_sizes.c src/tables/tile_object_data.c \
 	src/sim/player_helper.c
 TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
 TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c src/tables/gore_sizes.c \

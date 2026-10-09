@@ -97,8 +97,8 @@ int tr_projectile_ai_style_173(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     s = (float)sin((double)proj->ai[0]);
     vx = proj->velocity.x;
     vy = proj->velocity.y;
-    proj->velocity.x = vx * c - vy * s;
-    proj->velocity.y = vx * s + vy * c;
+    proj->velocity.x = 0.0f + (vx * c - vy * s);
+    proj->velocity.y = 0.0f + (vx * s + vy * c);
     if (proj->ai[0] < num)
         proj->ai[0] += num / num2;
 

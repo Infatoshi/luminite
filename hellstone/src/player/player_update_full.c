@@ -3872,8 +3872,37 @@ static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         }
         p->projectiles_to_interact_with = n;
     }
-    /* SmartCursorLookup needs Main.instance.IsActive, false on the
-     * dedicated tape. Player.cs:21233. */
+    /* Player.cs 21236-21243: whoAmI == myPlayer && Main.instance.IsActive.
+     * IsActive is not in the state; DoUpdate copies it to Main.hasFocus
+     * (Main.cs 14709) before the player update, so hasFocus stands in (the
+     * focused client frame of strip 0104; false on the dedicated tape). */
+    if (i == sim->world.my_player && sim->world.has_focus) {
+        /* SmartCursorHelper.SmartCursorLookup SmartCursorHelper.cs 38-42 and
+         * Main.SmartCursorIsUsed => SmartCursorWanted (Main.cs 2769-2781,
+         * no gamepad / Steam Deck). */
+        sim->world.smart_cursor_showing = 0;
+        if (sim->world.smart_cursor_wanted_mouse)
+            return fail_line(sim, "SmartCursorLookup SmartCursorIsUsed SmartCursorHelper.cs:44");
+        /* Player.SmartInteractLookup Player.cs 14762-14775: ClearSmartInteract
+         * (Main.cs 41390-41398); without gamepad hints or smart cursor the
+         * query system is cleared and nothing is looked up. */
+        sim->world.smart_interact_showing_genuine = 0;
+        sim->world.smart_interact_showing_fake = 0;
+        sim->world.smart_interact_npc = -1;
+        sim->world.smart_interact_proj = -1;
+        sim->world.smart_interact_tile_coords = 0;
+        sim->world.smart_interact_tile_coords_selected = 0;
+        /* _smartInteractSys.Clear (SmartInteractSystem.cs 20-26): each
+         * provider's ClearSelfAndPrepareForCheck in priority order, potion
+         * of return, projectile, NPC, tile (GameContent/ObjectInteractions). */
+        sim->world.smart_interact_potion_of_return = 0;
+        sim->world.smart_interact_x = -1;
+        sim->world.smart_interact_y = -1;
+        sim->world.tile_interaction_lx = -1;
+        sim->world.tile_interaction_hx = -1;
+        sim->world.tile_interaction_ly = -1;
+        sim->world.tile_interaction_hy = -1;
+    }
     return TR_TICK_OK;
 }
 

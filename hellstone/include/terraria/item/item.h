@@ -64,6 +64,9 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t width, int32_t height, int32_t type,
                      int32_t stack, int32_t pfix, int32_t *out_slot);
 
+/* Item.ShimmerEffect Item.cs 49263-49284: twenty shimmer dusts. */
+int tr_item_shimmer_effect(tr_tick_sim_t *sim, float cx, float cy);
+
 /* Item.TryCombiningIntoNearbyItems Item.cs 49524. */
 int tr_item_try_combining_into_nearby(tr_tick_sim_t *sim, int32_t slot);
 

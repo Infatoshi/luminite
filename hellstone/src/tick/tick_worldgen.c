@@ -25,6 +25,7 @@
 #include "terraria/worldgen_pass_089_jungle_plants.h"
 #include "terraria/worldgen_grow_tree.h"
 #include "terraria/worldgen_tile_core.h"
+#include "terraria/worldgen_minecart.h"
 #include "terraria/worldgen_convert.h"
 #include "terraria/wall_frame.h"
 #include "terraria/worldgen_place_wall.h"
@@ -3199,8 +3200,10 @@ int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     return TR_WG_ERR_INVAL;
 }
 
-int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
+static int slope_or_pound(tr_tick_sim_t *sim, int32_t i, int32_t j, int pound,
+                          int32_t slope)
 {
+    int push;
     int rc;
     int can;
     int attached_here = 0;
@@ -3210,8 +3213,8 @@ int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
     int32_t rx;
     int32_t ry;
 
-    /* WorldGen.SlopeTile. WorldGen.cs 59808-59833. Default slope 0.
-     * SoundEngine is presentation. */
+    /* WorldGen.SlopeTile WorldGen.cs 59808-59833 (slope) and WorldGen.PoundTile
+     * (pound: toggle halfBrick). SoundEngine is presentation. */
     if (!sim)
         return TR_TICK_ERR_ARG;
     if (!s_attached) {
@@ -3242,8 +3245,13 @@ int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
                                 "SlopeTile out of world WorldGen.cs:59808");
     }
     id = wu_id(w, i, j);
-    w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
-    w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
+    if (pound) {
+        w->state[id].bits ^= TR_STATE_HALF_BLOCK;
+    } else {
+        w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+        w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
+        w->state[id].bits |= ((uint32_t)slope << TR_STATE_SLOPE_SHIFT) & TR_STATE_SLOPE_MASK;
+    }
     tr_tick_dirty_xy(i, j);
     mark_radius(sim, i, j, 2);
     if (!sim->world.world_gen_gen) {
@@ -3265,6 +3273,10 @@ int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
             tr_tick_wg_detach(sim);
         return map_rc(sim, rc, 59820, "SlopeTile SquareTileFrame", i, j);
     }
+    /* The player push only runs when the tile ends flat (slope 0) or, for
+     * PoundTile, not half. */
+    push = pound ? !(w->state[id].bits & TR_STATE_HALF_BLOCK)
+                 : ((w->state[id].bits & TR_STATE_SLOPE_MASK) == 0);
     rx = i * 16;
     ry = j * 16;
     for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
@@ -3272,7 +3284,7 @@ int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
         int32_t px;
         int32_t py;
 
-        if (!pl->active || pl->dead)
+        if (!push || !pl->active || pl->dead)
             continue;
         px = tr_f32_to_i32(pl->position.x);
         py = tr_f32_to_i32(pl->position.y);
@@ -3284,6 +3296,66 @@ int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
     }
     if (attached_here)
         tr_tick_wg_detach(sim);
+    return TR_TICK_OK;
+}
+
+int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    return slope_or_pound(sim, i, j, 0, 0);
+}
+
+int tr_tick_slope_tile_to(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t slope)
+{
+    return slope_or_pound(sim, i, j, 0, slope);
+}
+
+int tr_tick_pound_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    return slope_or_pound(sim, i, j, 1, 0);
+}
+
+int tr_tick_minecart_pound_track(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    int rc;
+    int attached_here = 0;
+    tr_world_t *w;
+    size_t id;
+    int16_t fx;
+    int16_t fy;
+
+    /* Minecart.FrameTrack(i, j, pound: true) Minecart.cs 840-1019. The
+     * worldgen port runs muted (type is 314 here, so mute only drops the
+     * trailing KillTile); flag4 is "frameX or frameY changed", and the
+     * KillTile(fail: true) at Minecart.cs 1015-1016 runs on the tick side. */
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    w = wu_w(sim);
+    if (!wu_in_array(w, i, j))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "FrameTrack out of world Minecart.cs:840");
+    id = wu_id(w, i, j);
+    fx = w->state[id].frame_x;
+    fy = w->state[id].frame_y;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    rc = tr_worldgen_minecart_frame_track(&s_wg, i, j, 1, 1);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    if (rc < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Minecart.cs:840 FrameTrack rc=%d at %d,%d",
+                                rc, i, j);
+    if (w->state[id].frame_x != fx || w->state[id].frame_y != fy) {
+        tr_tick_dirty_xy(i, j);
+        if (rc == 1)
+            return tr_tick_kill_tile_fail(sim, i, j);
+    }
     return TR_TICK_OK;
 }
 
@@ -3956,4 +4028,45 @@ int tr_tick_worldgen_convert_parts(tr_tick_sim_t *sim, int32_t i, int32_t j,
 {
     return tr_tick_worldgen_convert_flags(sim, i, j, conversion_type, size,
                                           tiles, walls);
+}
+
+int tr_tick_te_item_type_at(int32_t x, int32_t y, uint8_t te_type, int32_t *item_type)
+{
+    /* TEItemFrame.Find / TEWeaponsRack.Find (ByPosition + type) then
+     * ((TE)TileEntity.ByID[id]).item.type for the mouse-over icons
+     * (Player.cs 28533-28585). Returns 1 found, 0 not found. */
+    tr_ck_value_t *bypos;
+    int32_t k;
+
+    if (!s_tick)
+        return 0;
+    bypos = ck_section3("TileEntity.ByPosition", "Terraria.DataStructures.TileEntity.ByPosition");
+    if (!bypos || bypos->kind != TR_CK_KIND_DICT)
+        return 0;
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        tr_ck_value_t *te = &bypos->u.dict.vals[k];
+        tr_ck_value_t *tv;
+        tr_ck_value_t *it;
+        int32_t t = -1;
+
+        if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != x || key->u.point16.y != y)
+            continue;
+        tv = ck_obj_get(te, "type");
+        if (tv && tv->kind == TR_CK_KIND_U8)
+            t = tv->u8v;
+        else if (tv && tv->kind == TR_CK_KIND_I32)
+            t = tv->u.i32;
+        if (t != (int32_t)te_type)
+            return 0;
+        it = ck_obj_get(ck_obj_get(te, "item"), "type");
+        if (!it || it->kind != TR_CK_KIND_I32)
+            {
+            tr_tick_sim_fail(s_tick, TR_TICK_ERR_STATE, "TE item.type missing");
+            return -1;
+        }
+        *item_type = it->u.i32;
+        return 1;
+    }
+    return 0;
 }
