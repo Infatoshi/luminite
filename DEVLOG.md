@@ -4679,8 +4679,10 @@ the fixtures reach it.
 Fixtures:
 - `wl-liq-panic` (4200 ticks) and `wl-liq-panic2` pass. On one 400x200
   fill the buffer settles near 41k and panic never starts. Two 1200x200
-  fills keep it near 49998; panicCounter only reaches 3601 around tick
-  7400, so `wl-liq-panic2` is recorded at 8000 ticks.
+  fills keep it near 49998. panicCounter counts every other tick, so
+  panic starts near tick 8800 and the rows settle (then WaterCheck) by
+  about 9260; `wl-liq-panic2` is recorded at 9600 ticks and passes through
+  both (panicY 657 -> 652 at tick 9000). The port replay takes 485 s.
 - `wl-liq-stuck` (liquid.cycles=1, 22000 ticks) passes but does NOT reach
   the stuck wipe: the queue drains to about 9400 and stuckCount reaches
   only 7. The wipe is untested until the harness adds liquid.stuck_count
