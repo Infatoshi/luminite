@@ -299,7 +299,9 @@ static int combat_supported_proj(int32_t type)
     /* hv-shoot: high velocity bullet 242 (only the 0.85 multihit cut at
      * Projectile.cs 11073), venom / poison darts 265 / 355 (StatusNPC 9752,
      * 0.75 cut 11025). */
-    if (type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819)
+    if (type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819
+        /* Meteor Staff 424-426: immune[owner] = 5 (Projectile.cs 11392). */
+        || (type >= 424 && type <= 426) || type == 645)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6163,7 +6165,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6560,7 +6562,6 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 614 || proj->type == 632 || proj->type == 514
         || proj->type == 611 || proj->type == 595 || proj->type == 735
         || proj->type == 927 || proj->type == 286 || proj->type == 443
-        || (proj->type >= 424 && proj->type <= 426)
         || proj->type == 634 || proj->type == 635 || proj->type == 659
         || proj->type == 246 || proj->type == 249 || proj->type == 16
         || proj->type == 409 || proj->type == 311 || proj->type == 582
@@ -6569,6 +6570,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented immunity type=%d Projectile.cs 11353",
                                 (int)proj->type);
+    } else if (proj->type >= 424 && proj->type <= 426) {
+        /* Projectile.cs 11392-11394. */
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 5;
     } else if (proj->uses_local_npc_immunity
                && proj->local_npc_hit_cooldown != -2) {
         if (owner >= 0 && owner < 256)
@@ -6590,6 +6595,19 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->damage = 0;
             }
             *flag4 = 0;
+        }
+    }
+    if (proj->type == 645) {
+        /* Lunar Flare: explode on the first hit. Projectile.cs 11552-11559
+         * (the post-hit chain; earlier arms are other types). */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = -1;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+        if (proj->ai[1] != -1.0f) {
+            proj->ai[0] = 0.0f;
+            proj->ai[1] = -1.0f;
+            proj->net_update = 1;
         }
     }
     if (proj->ai_style == 165 && npc->active)
