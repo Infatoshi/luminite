@@ -947,6 +947,93 @@ static int find_frame_goblin(tr_tick_npc_t *npc, int32_t num)
     return TR_TICK_OK;
 }
 
+static int find_frame_620(tr_tick_npc_t *npc, int32_t num)
+{
+    /* VanillaFindFrame type 620. NPC.cs 51970-52061. */
+    if (npc->ai[1] > 0.0f && npc->ai[0] > 0.0f) {
+        int32_t num222 = 5;
+
+        npc->sprite_direction = npc->direction;
+        if (npc->frame.y < num * 14 || npc->frame.y > num * 20 || npc->ai[1] == 59.0f) {
+            npc->frame.y = num * 14;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y == num * 17 || npc->frame.y == num * 16)
+            num222 = 3;
+        if ((npc->frame_counter += 1.0) >= (double)num222 && npc->frame.y < num * 20) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->ai[1] > 0.0f && npc->frame.y == num * 18)
+                npc->frame.y = num * 16;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->wet) {
+        float num223;
+
+        if (npc->velocity.x < 0.0f)
+            npc->direction = -1;
+        if (npc->velocity.x > 0.0f)
+            npc->direction = 1;
+        if (npc->sprite_direction != npc->direction) {
+            npc->rotation *= -1.0f;
+            npc->sprite_direction = npc->direction;
+        }
+        num223 = (float)atan2((double)(npc->velocity.y * (float)npc->direction),
+                              (double)(npc->velocity.x * (float)npc->direction));
+        if (fabsf(npc->rotation - num223) >= 3.14159274f) {
+            if (num223 < npc->rotation)
+                npc->rotation -= 6.28318548f;
+            else
+                npc->rotation += 6.28318548f;
+        }
+        npc->rotation = (npc->rotation * 4.0f + num223) / 5.0f;
+        npc->frame_counter += (double)fabsf((float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                                                 + npc->velocity.y * npc->velocity.y)));
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 8.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y / num > 13)
+            npc->frame.y = num * 8;
+        else if (npc->frame.y / num < 8)
+            npc->frame.y = num * 13;
+        return TR_TICK_OK;
+    }
+    if ((double)npc->rotation > 3.14)
+        npc->rotation -= 6.28f;
+    if ((double)npc->rotation > -0.01 && (double)npc->rotation < 0.01)
+        npc->rotation = 0.0f;
+    else
+        npc->rotation *= 0.9f;
+    if (npc->velocity.y == 0.0f) {
+        if (npc->direction == 1)
+            npc->sprite_direction = 1;
+        if (npc->direction == -1)
+            npc->sprite_direction = -1;
+        if (npc->velocity.x == 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+            return TR_TICK_OK;
+        }
+        if (npc->frame.y < num * 2)
+            npc->frame.y = num * 2;
+        npc->frame_counter += (double)fabsf(npc->velocity.x);
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 9.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y / num > 7)
+            npc->frame.y = num * 2;
+    } else {
+        npc->frame_counter = 0.0;
+        npc->frame.y = num;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_find_frame_style107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num = 1;
@@ -997,6 +1084,9 @@ int tr_npc_find_frame_style107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 576:
     case 577:
         rc = find_frame_ogre(npc);
+        break;
+    case 620:
+        rc = find_frame_620(npc, num);
         break;
     default:
         npc->position.x -= npc->net_offset.x;
