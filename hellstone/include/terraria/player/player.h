@@ -189,7 +189,7 @@ int tr_player_pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_i
 int tr_player_apply_item_stats(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                tr_tick_projectile_t *proj, const tr_tick_item_t *sitem);
 /* Player.GetWeaponDamage. Player.cs 43708. */
-int32_t tr_player_get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+int32_t tr_player_weapon_damage_of(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                     const tr_tick_item_t *it);
 int32_t tr_player_weapon_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                               const tr_tick_item_t *it);

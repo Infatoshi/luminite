@@ -1511,7 +1511,7 @@ static int ai_075_type_615(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     return rc;
             } else {
                 /* Projectile.cs 48102-48148. */
-                int32_t pts = 14, dmg = tr_player_get_weapon_damage(sim, pl, it);
+                int32_t pts = 14, dmg = tr_player_weapon_damage_of(sim, pl, it);
                 float spd = 14.0f, kb = it->knock_back;
                 tr_tick_vec2_t sp6, sp7;
                 int i;
@@ -1714,7 +1714,7 @@ static int ai_075_type_714(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         if (can_shoot) {
             /* Projectile.cs 48197-48246. */
-            int32_t pts = 134, dmg = tr_player_get_weapon_damage(sim, pl, it);
+            int32_t pts = 134, dmg = tr_player_weapon_damage_of(sim, pl, it);
             float spd = 8.0f, kb = it->knock_back;
             tr_tick_vec2_t sp9, sp10, n;
 
@@ -1825,7 +1825,7 @@ static int ai_075_type_630(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (flag13 && sim->world.my_player == proj->owner) {
         if (can_shoot) {
             /* Projectile.cs 48339-48370. */
-            int32_t pts = 14, dmg = tr_player_get_weapon_damage(sim, pl, it);
+            int32_t pts = 14, dmg = tr_player_weapon_damage_of(sim, pl, it);
             float spd = 14.0f, kb = it->knock_back;
             tr_tick_vec2_t v31;
             int i;
@@ -1909,7 +1909,7 @@ static int ai_075_type_705(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (flag14 && sim->world.my_player == proj->owner) {
         if (can_shoot) {
             /* Projectile.cs 48403-48452. */
-            int32_t pts = 14, dmg = tr_player_get_weapon_damage(sim, pl, it), num73 = 2;
+            int32_t pts = 14, dmg = tr_player_weapon_damage_of(sim, pl, it), num73 = 2;
             float spd = 12.0f, kb = it->knock_back, num74 = 1.5f;
             tr_tick_vec2_t v35;
             int i;
