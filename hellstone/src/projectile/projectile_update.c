@@ -5288,6 +5288,21 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         return TR_TICK_OK;
     }
+    if (proj->ai_style == 190 || proj->ai_style == 191) {
+        /* Swing arc. Projectile.cs 12092-12098; flag false, no CutTilesAt. */
+        float q = (float)3.14159265358979323846 / 4.0f;
+        float a2 = proj->rotation - q, a3 = proj->rotation + q;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        float v2x = (float)cos((double)a2) * 60.0f * proj->scale;
+        float v2y = (float)sin((double)a2) * 60.0f * proj->scale;
+        float v3x = (float)cos((double)a3) * 60.0f * proj->scale;
+        float v3y = (float)sin((double)a3) * 60.0f * proj->scale;
+        float num2 = 60.0f * proj->scale;
+
+        return plot_tile_line_seg(sim, proj, (double)(cx + v2x), (double)(cy + v2y),
+                                  (double)(cx + v3x), (double)(cy + v3y), (double)num2);
+    }
     if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 12076. tape-e3 copper shortsword 938. The line end
          * is Center + dir * 10 (unscaled); flag stays true, so CutTilesAt
