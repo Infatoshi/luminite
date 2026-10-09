@@ -102,7 +102,7 @@ for name in open(picked).read().split():
     print(("SAME " if not bad else "DIFF ") + name + ("" if not bad else ": " + "; ".join(bad)))
 PY
 {
-	echo "oracle-determinism $(date '+%F %H:%M'): $(grep -c '^SAME' "$OUT/results.txt") same, $(grep -c '^DIFF' "$OUT/results.txt") different (binary $(sha256sum "$BIN/tModLoader.dll" | cut -c1-12), newest patch $(ls "$STRIP" | tail -1 | cut -c1-4))"
+	echo "oracle-determinism $(date '+%F %H:%M'): $(grep -c '^SAME' "$OUT/results.txt") same, $(grep -c '^DIFF' "$OUT/results.txt") different (binary $(sha256sum "$BIN/tModLoader.dll" | cut -c1-12), newest patch $(ls "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch | tail -1 | xargs basename | cut -c1-4))"
 	cat "$OUT/results.txt"
 } | tee "$OUT/summary.txt"
 grep -q '^DIFF' "$OUT/results.txt" && exit 1
