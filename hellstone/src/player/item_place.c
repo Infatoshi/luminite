@@ -1413,9 +1413,12 @@ static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
             n = 8;
             break;
         case 4241:
-            for (k = 0; k < 39; k++)
-                pk[k] = 6 + k;
-            n = 39;
+            /* 6, 7, then 9..44 (no 8). */
+            pk[0] = 6;
+            pk[1] = 7;
+            for (k = 2; k < 38; k++)
+                pk[k] = 7 + k;
+            n = 38;
             break;
         case 4048:
             for (k = 0; k < 6; k++)
