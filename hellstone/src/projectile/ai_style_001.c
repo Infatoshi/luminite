@@ -736,6 +736,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->type == 587) {
         /* Paintball. Projectile.cs 40034-40063. Sound is presentation. */
         uint8_t cr, cg, cb;
+        int rc;
 
         tr_projectile_hsl_full_sat_half_lum(proj->ai[1], &cr, &cg, &cb);
         proj->local_ai[0] += 1.0f;
