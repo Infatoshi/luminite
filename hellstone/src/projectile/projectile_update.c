@@ -243,7 +243,6 @@ static int dust_sentinel_mul_vel(tr_tick_sim_t *sim, float sx, float sy,
 static int dust_sentinel_mul_scale(tr_tick_sim_t *sim, float s);
 static int dust_sentinel_no_gravity(tr_tick_sim_t *sim);
 static int dust_sentinel_add_vel(tr_tick_sim_t *sim, float dx, float dy);
-static int dust_sentinel_set_vel(tr_tick_sim_t *sim, float x, float y);
 static int dust_dummy_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                               tr_tick_vec2_t vel);
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
@@ -1739,25 +1738,6 @@ static int dust_sentinel_mul_vel(tr_tick_sim_t *sim, float sx, float sy, int no_
     return TR_TICK_OK;
 }
 
-static int dust_sentinel_set_vel(tr_tick_sim_t *sim, float x, float y)
-{
-    tr_ck_field_t *f;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
-
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
-        return TR_TICK_OK;
-    if (f->value.n < 6001)
-        return TR_TICK_OK;
-    obj = &f->value.u.seq.items[6000];
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x = x;
-        vel->u.vec2.y = y;
-    }
-    return TR_TICK_OK;
-}
 
 static int dust_sentinel_add_vel(tr_tick_sim_t *sim, float dx, float dy)
 {
@@ -2565,90 +2545,90 @@ static int kill_style25_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 static int kill_style28_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int n;
-    int rc;
+    int rc = TR_TICK_OK;
     int n_dust;
-    int32_t r;
-    tr_tick_vec2_t circ;
+    int32_t ds;
+    float px = proj->position.x, py = proj->position.y;
+    int32_t w = proj->width, h = proj->height;
 
-    /* Projectile.cs 54570-54635. Sound skipped under dedServ. */
+    /* Projectile.cs 54570-54635. Sound skipped under dedServ. Each
+     * Dust.NewDust may cull to Main.dust[6000]; writes still land there. */
     if (proj->type == 129)
         return TR_TICK_OK;
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill Dust.NewDust on-screen Projectile.cs 54573");
-    }
     if (proj->type == 967) {
-        for (n = 0; n < 20; n++) {
-            (void)tr_rng_next_range(&sim->main_rand, -20, 40, 54573u);
-            rc = dust_sentinel_no_gravity(sim);
-            if (rc != TR_TICK_OK)
-                return rc;
-            circ = next_vector2_circular(sim, 6.0f, 6.0f, 54575u);
-            rc = dust_sentinel_set_vel(sim, circ.x, circ.y);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-        return TR_TICK_OK;
-    }
-    if (proj->type == 177) {
-        for (n = 0; n < 20; n++) {
-            (void)tr_rng_next_range(&sim->main_rand, 0, 101, 54587u);
-            (void)tr_rng_next_range(&sim->main_rand, -20, 40, 54587u);
-            rc = dust_sentinel_add_vel(sim, -(proj->old_velocity.x * 0.2f),
-                                       -(proj->old_velocity.y * 0.2f));
-            if (rc != TR_TICK_OK)
-                return rc;
-            r = tr_rng_next_max(&sim->main_rand, 3, 54590u);
-            if (r == 0) {
-                rc = dust_sentinel_mul_scale(sim, 0.8f);
-                if (rc != TR_TICK_OK)
-                    return rc;
-                rc = dust_sentinel_mul_vel(sim, 0.5f, 0.5f, 0);
-                if (rc != TR_TICK_OK)
-                    return rc;
-            } else {
-                rc = dust_sentinel_no_gravity(sim);
-                if (rc != TR_TICK_OK)
-                    return rc;
+        for (n = 0; n < 20 && rc == TR_TICK_OK; n++) {
+            float sc = 0.5f + (float)tr_rng_next_range(&sim->main_rand, -20, 40, 54573u) * 0.01f;
+            tr_tick_vec2_t circ;
+
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, px, py, w, h, 219, proj->velocity.x, proj->velocity.y, 0,
+                                 0, 0, 0, 0, sc, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK) {
+                circ = next_vector2_circular(sim, 6.0f, 6.0f, 54575u);
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", circ.x, circ.y);
             }
         }
-        return TR_TICK_OK;
+        return rc;
+    }
+    if (proj->type == 177) {
+        for (n = 0; n < 20 && rc == TR_TICK_OK; n++) {
+            int32_t al = tr_rng_next_range(&sim->main_rand, 0, 101, 54587u);
+            float sc = 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 40, 54587u) * 0.01f;
+
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, px, py, w, h, 137, 0.0f, 0.0f, al, 0, 0, 0, 0, sc, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, -(proj->old_velocity.x * 0.2f),
+                                              -(proj->old_velocity.y * 0.2f));
+            if (rc != TR_TICK_OK)
+                break;
+            if (tr_rng_next_max(&sim->main_rand, 3, 54590u) == 0) {
+                rc = tr_npc_dust_scale_mul(sim, ds, 0.8f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            } else {
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            }
+        }
+        return rc;
     }
     if (proj->type == 119 || proj->type == 118 || proj->type == 128
         || proj->type == 359) {
         n_dust = 10;
         if (proj->type == 119 || proj->type == 359)
             n_dust = 20;
-        for (n = 0; n < n_dust; n++) {
-            r = tr_rng_next_max(&sim->main_rand, 3, 54609u);
-            if (r != 0) {
-                rc = dust_sentinel_mul_vel(sim, 2.0f, 2.0f, 1);
-                if (rc != TR_TICK_OK)
-                    return rc;
-                rc = dust_sentinel_mul_scale(sim, 1.75f);
-                if (rc != TR_TICK_OK)
-                    return rc;
+        for (n = 0; n < n_dust && rc == TR_TICK_OK; n++) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, px, py, w, h, 92, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                break;
+            if (tr_rng_next_max(&sim->main_rand, 3, 54609u) != 0) {
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_mul(sim, ds, 1.75f);
             } else {
-                rc = dust_sentinel_mul_scale(sim, 0.5f);
-                if (rc != TR_TICK_OK)
-                    return rc;
+                rc = tr_npc_dust_scale_mul(sim, ds, 0.5f);
             }
         }
-        return TR_TICK_OK;
+        return rc;
     }
     if (proj->type == 309) {
-        for (n = 0; n < 10; n++) {
-            r = tr_rng_next_max(&sim->main_rand, 2, 54627u);
-            if (r == 0) {
-                rc = dust_sentinel_mul_vel(sim, 2.0f, 2.0f, 1);
-                if (rc != TR_TICK_OK)
-                    return rc;
-                rc = dust_sentinel_mul_scale(sim, 1.75f);
-                if (rc != TR_TICK_OK)
-                    return rc;
+        for (n = 0; n < 10 && rc == TR_TICK_OK; n++) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, px, py, w, h, 185, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 2, 54627u) == 0) {
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_mul(sim, ds, 1.75f);
             }
         }
-        return TR_TICK_OK;
+        return rc;
     }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented Kill visual type=%d Projectile.cs 54570",

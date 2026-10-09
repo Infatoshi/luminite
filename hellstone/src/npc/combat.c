@@ -490,7 +490,9 @@ static int combat_supported_proj(int32_t type)
         || type == 190
         /* AI_190 swings: ParticleOrchestrator only (10774-10788); 997
          * spawns the Horseman's pumpkin (11223). */
-        || type == 972 || (type >= 982 && type <= 984) || type == 997)
+        || type == 972 || (type >= 982 && type <= 984) || type == 997
+        /* Sentry shots: 309 (StatusNPC 9460, penalty 11084), 379 (9620). */
+        || type == 309 || type == 379)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6332,6 +6334,11 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
+    if (proj->type == 309) /* Frost Hydra bolt. Projectile.cs 9460-9461. */
+        return npc_add_buff(sim, npc, 324, 300);
+    if (proj->type == 379) /* Queen Spider spiderling. Projectile.cs 9620-9621. */
+        return npc_add_buff(sim, npc, 70,
+                            60 * tr_rng_next_range(&sim->main_rand, 2, 5, 9621u));
     if (proj->type == 496) /* Shadowflame Hex Doll. Projectile.cs 9601-9602. */
         return npc_add_buff(sim, npc, 153,
                             tr_rng_next_range(&sim->main_rand, 240, 480, 9602u));
@@ -6358,7 +6365,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6668,6 +6675,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 265: proj->damage = (int32_t)((double)proj->damage * 0.75); break;
     case 355: proj->damage = (int32_t)((double)proj->damage * 0.75); break;
     case 242: proj->damage = (int32_t)((double)proj->damage * 0.85); break;
+    case 309: proj->damage = (int32_t)((double)proj->damage * 0.85); break; /* 11084 */
     case 841: proj->damage = (int32_t)((double)proj->damage * 0.5); break;
     case 914: proj->damage = (int32_t)((double)proj->damage * 0.6); break;
     case 952: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
