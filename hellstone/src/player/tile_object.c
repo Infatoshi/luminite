@@ -1465,11 +1465,18 @@ int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (tile_to_create == 199 && tt == 59)
             tile_to_create = 662;
     }
-    /* ModifyFlexibleWandPlacementInfo (Player.cs 32892): the rubble wands
-     * 5324 / 5329 / 5330 are unported. CustomPlace Player.cs 36211. */
-    if (it->type == 5324 || it->type == 5329 || it->type == 5330)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED FlexibleTileWand preview Player.cs:32892");
+    /* FigureOutWhatToPlace's ModifyFlexibleWandPlacementInfo (Player.cs
+     * 32892): a false return skips the check (overrideCanPlace false).
+     * CustomPlace Player.cs 36211. */
+    {
+        int block = 0;
+        rc = tr_player_flexible_wand_place_info(sim, p, it, &tile_to_create, &preview_style,
+                                                &block);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (block)
+            return TR_TICK_OK;
+    }
     if (!tr_tod_custom_place(tile_to_create, preview_style))
         return TR_TICK_OK;
     rc = preview_load(sim);

@@ -147,6 +147,10 @@ int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
 int tr_tile_object_has_data(int32_t type);
 /* TileObjectData.CustomPlace(type, style) TileObjectData.cs 4900. */
 int tr_tile_object_custom_place(int32_t type, int32_t style);
+/* Player.ModifyFlexibleWandPlacementInfo (rubble wands). item_place.c. */
+int tr_player_flexible_wand_place_info(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       const tr_tick_item_t *held, int32_t *tile,
+                                       int32_t *style, int *block);
 /* ExtraJumpLoader.JumpVisuals. extra_jumps.c. */
 void tr_player_defense_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
 void tr_player_defense_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t add);
