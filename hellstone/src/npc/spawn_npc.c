@@ -782,6 +782,45 @@ static int wg_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
         && (b & TR_STATE_ACTUATED) == 0;
 }
 
+/* WorldGen.checkUnderground. WorldGen.cs 5432-5466. */
+static int check_underground(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = tiles(sim);
+    int32_t num = 120, num2 = 80, num3 = 3, num4, num5, num6 = 0, i, j;
+
+    if ((double)y > sim->world.world_surface + (double)num2)
+        return 1;
+    if ((double)y < sim->world.world_surface / 2.0)
+        return 0;
+    num4 = y - num2;
+    num5 = x - num / 2;
+    if (num5 < 0)
+        num5 = 0;
+    if (num5 >= sim->world.max_tiles_x - num)
+        num5 = sim->world.max_tiles_x - num - 1;
+    for (i = num5; i < num5 + num; i++) {
+        for (j = num4; j < num4 + num3; j++) {
+            if (wg_solid_tile(sim, i, j) || (w && tile_in(w, x, y) && tile_wall_at(w, x, y) > 0))
+                num6++;
+        }
+    }
+    return (double)num6 >= (double)(num * num3) * 0.8;
+}
+
+/* NPC.SpawnTileOrAboveHasAnyWallInSet for the underground desert set.
+ * NPC.cs 61340-61358. */
+static int spawn_tile_desert_wall(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = tiles(sim);
+
+    if (!w || x < 2 || y < 2 || x >= sim->world.max_tiles_x - 2 || y >= sim->world.max_tiles_y - 2)
+        return 0;
+    if (tr_wall_sets_allows_underground_desert_enemies_to_spawn((int32_t)tile_wall_at(w, x, y)))
+        return 1;
+    return tr_wall_sets_allows_underground_desert_enemies_to_spawn(
+        (int32_t)tile_wall_at(w, x, y - 1));
+}
+
 int tr_npc_spawn_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     return wg_solid_tile(sim, x, y);
@@ -2203,8 +2242,73 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             return rc;
         goto done;
     }
-    if (flag13)
-        return UNIMP(sim, 62445, "desert cave spawn table");
+    if ((spawn_tile_desert_wall(sim, num, num2) || flag13) && check_underground(sim, num, num2)) {
+        /* Underground desert. NPC.cs 62445-62515. */
+        float num60 = 1.15f;
+        int32_t t = 0;
+
+        if ((double)num2 > (sim->world.rock_layer * 2.0 + (double)sim->world.max_tiles_y) / 3.0)
+            num60 *= 0.5f;
+        else if ((double)num2 > sim->world.rock_layer)
+            num60 *= 0.85f;
+        if (tr_rng_next_max(&sim->main_rand, 20, 62452u) == 0 && !flag7
+            && !sim->world.npc_saved_golfer && !any_npcs(sim, 589)) {
+            t = 589;
+        } else if (sim->world.hard_mode
+                   && tr_rng_next_max(&sim->main_rand, (int32_t)(45.0f * num60), 62455u) == 0
+                   && !flag5 && (double)num2 > sim->world.world_surface + 100.0) {
+            t = 510;
+        } else if (tr_rng_next_max(&sim->main_rand, (int32_t)(45.0f * num60), 62458u) == 0
+                   && !flag5 && (double)num2 > sim->world.world_surface + 100.0
+                   && count_npcs(sim, 513) == 0) {
+            t = 513;
+        } else if (sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 5, 62461u) != 0) {
+            int32_t list[8], n = 0;
+
+            if (zone_bit(p->zone1, 1)) {
+                list[n++] = 525;
+                list[n++] = 525;
+            }
+            if (zone_bit(p->zone1, 6)) {
+                list[n++] = 526;
+                list[n++] = 526;
+            }
+            if (zone_bit(p->zone1, 2)) {
+                list[n++] = 527;
+                list[n++] = 527;
+            }
+            if (n == 0) {
+                list[n++] = 524;
+                list[n++] = 524;
+            }
+            if (zone_bit(p->zone1, 1) || zone_bit(p->zone1, 6)) {
+                list[n++] = 533;
+                list[n++] = 529;
+            } else {
+                list[n++] = 530;
+                list[n++] = 528;
+            }
+            list[n++] = 532;
+            t = list[tr_rng_next_max(&sim->main_rand, n, 62495u)];
+        } else {
+            /* Utils.SelectRandom(69, 580, 580, 580, 581). */
+            static const int32_t k_sel[5] = { 69, 580, 580, 580, 581 };
+
+            t = k_sel[tr_rng_next_max(&sim->main_rand, 5, 62499u)];
+            if (tr_rng_next_max(&sim->main_rand, 15, 62500u) == 0) {
+                t = 537;
+            } else if (tr_rng_next_max(&sim->main_rand, 10, 62503u) == 0) {
+                if (t == 580)
+                    t = 508;
+                else if (t == 581)
+                    t = 509;
+            }
+        }
+        rc = spawn_new(sim, num, num2, t, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        goto done;
+    }
     {
         int matched = 0;
         rc = water_and_beach_chain(sim, p, num, num2, num3, num49, flag7, flag12,
