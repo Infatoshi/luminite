@@ -68,6 +68,7 @@ static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
 static uint8_t s_dust_custom[TR_DUST_POOL + 1];
 static uint8_t s_dust_custom_player[TR_DUST_POOL + 1];
 static int16_t s_dust_custom_npc[TR_DUST_POOL + 1];
+static float s_dust_custom_f[TR_DUST_POOL + 1];
 
 int tr_world_dust_custom_get(int32_t slot)
 {
@@ -81,6 +82,14 @@ void tr_world_dust_custom_set_npc(int32_t slot, int32_t npc_index)
     if (slot >= 0 && slot <= TR_DUST_POOL) {
         s_dust_custom[slot] = TR_DUST_CUSTOM_NPC;
         s_dust_custom_npc[slot] = (int16_t)npc_index;
+    }
+}
+
+void tr_world_dust_custom_set_float(int32_t slot, float value)
+{
+    if (slot >= 0 && slot <= TR_DUST_POOL) {
+        s_dust_custom[slot] = TR_DUST_CUSTOM_FLOAT;
+        s_dust_custom_f[slot] = value;
     }
 }
 
@@ -182,7 +191,7 @@ static int sandstorm_dust_persist(const tr_tick_sim_t *sim)
 #define DL_UNIMP(line, what) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, \
         "unimplemented Dust.UpdateDust type=%d %s Dust.cs %d", (int)type, what, (int)(line))
 static int dust_torch_light(tr_tick_sim_t *sim, int32_t type, float px, float py, float sc,
-                            int nl, int nle, int custom)
+                            int nl, int nle, int custom, float custom_f)
 {
         if (!nl && !nle) {
             float num56 = sc * 1.4f;
@@ -199,7 +208,10 @@ static int dust_torch_light(tr_tick_sim_t *sim, int32_t type, float px, float py
                 /* Light only: outside the client frame there is no light map. */
                 if (custom == TR_DUST_CUSTOM_OTHER && sim->client.on)
                     DL_UNIMP(851, "type 75 float customData light");
-                DL_TORCH(8, num56);
+                if (custom == TR_DUST_CUSTOM_FLOAT) /* Dust.cs 844-845. */
+                    DL_TORCH(8, num56 * custom_f);
+                else
+                    DL_TORCH(8, num56);
             }
             else if (type == 169) {
                 if (num56 > 1.0f)
@@ -483,7 +495,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             if (type == 229 || type == 228 || type == 279)
                 CUSTOM(815);
             {
-                int rcl = dust_torch_light(sim, type, *PX, *PY, *SC, NL, NLE, s_dust_custom[i]);
+                int rcl = dust_torch_light(sim, type, *PX, *PY, *SC, NL, NLE, s_dust_custom[i], s_dust_custom_f[i]);
                 if (rcl != TR_TICK_OK)
                     return rcl;
             }
@@ -586,6 +598,8 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.98f;
             if (type == 31) {
                 CUSTOM(1153);
+                if (s_dust_custom[i] == TR_DUST_CUSTOM_FLOAT)
+                    *VY += s_dust_custom_f[i]; /* Dust.cs 1153-1156. */
                 if (s_dust_custom[i] == TR_DUST_CUSTOM_NPC) {
                     /* Dust.cs 1158-1170 (critters lane). */
                     int32_t ni = s_dust_custom_npc[i];

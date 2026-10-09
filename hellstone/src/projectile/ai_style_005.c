@@ -73,26 +73,6 @@ static int star_screen_intersects(const tr_tick_sim_t *sim,
     return rect_intersects(hx, hy, proj->width, proj->height, rx, ry, rw, rh);
 }
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
 
 int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
@@ -244,12 +224,23 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             }
         }
         if (tr_rng_next_max(&sim->main_rand, 4, 17847u) == 0) {
-            if (dust_on_screen(sim, proj->position)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented style 5 Dust.NewDustDirect on-screen Projectile.cs 17848");
-            }
-            /* Dust.NewDust culled; Next(2) still runs. Projectile.cs 17854. */
-            (void)tr_rng_next_max(&sim->main_rand, 2, 17854u);
+            int32_t ds = 6000;
+
+            /* Projectile.cs 17848-17856. A culled dust writes Main.dust[6000]. */
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 86, 0.0f, 0.0f, 127, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.7f, 0.7f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.3f,
+                                              proj->velocity.y * 0.3f);
+            if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 2, 17854u) == 0)
+                rc = tr_npc_dust_add_position(sim, ds, -(proj->velocity.x * 4.0f),
+                                              -(proj->velocity.y * 4.0f));
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;
