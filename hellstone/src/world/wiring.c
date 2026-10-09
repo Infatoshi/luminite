@@ -1525,8 +1525,13 @@ static int wr_teleport(tr_tick_sim_t *sim)
             if (npc->active && !npc->teleporting && npc->life_max > 5 && !npc->boss
                 && !npc->no_tile_collide && !tr_npc_sets_teleportation_immune(npc->type)
                 && wr_tp_hit(ax[i], ay[i], 48, 48, (int32_t)npc->position.x,
-                             (int32_t)npc->position.y, npc->width, npc->height))
-                return WR_UNIMP(sim, 551, "Teleport NPC.Teleport type %d", (int)npc->type);
+                             (int32_t)npc->position.y, npc->width, npc->height)) {
+                /* Wiring.cs 2585-2586. */
+                npc->teleporting = 1;
+                rc = tr_npc_teleport(sim, npc, npc->position.x + vx, npc->position.y + vy, 0, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     for (k = 0; k < n; k++)
@@ -2495,6 +2500,18 @@ __attribute__((weak)) int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_
     (void)style;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED Player.Teleport outside the tick driver");
+}
+
+__attribute__((weak)) int tr_npc_teleport(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x,
+                                          float y, int32_t style, int32_t extra_info)
+{
+    (void)npc;
+    (void)x;
+    (void)y;
+    (void)style;
+    (void)extra_info;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED NPC.Teleport outside the tick driver");
 }
 
 int tr_wiring_poke_logic_gate(tr_tick_sim_t *sim, int32_t x, int32_t y)

@@ -304,6 +304,14 @@ int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t
                                    int32_t height);
 /* Player.Teleport Player.cs (style 0-3, 8, 10). */
 int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y, int32_t style);
+/* Main.TeleportEffect Main.cs 11830-12039 on effectRect (rx, ry, rw, rh);
+ * (other_x, other_y) is TeleportEffect's otherPosition (style 10). */
+int tr_main_teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t rw,
+                            int32_t rh, int32_t style, int32_t extra_info, float mult,
+                            float other_x, float other_y);
+/* NPC.Teleport NPC.cs 65450-65470. */
+int tr_npc_teleport(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, int32_t style,
+                    int32_t extra_info);
 int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
