@@ -146,6 +146,19 @@ void tr_player_crit_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t d
 /* GetDamage(class) += add / *= mul (meleeDamage, allDamage, ...). */
 void tr_player_damage_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float add);
 void tr_player_damage_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float mul);
+/* 0 arrow, 1 bullet, 2 specialist, -1 none (AmmoID.Sets). */
+int32_t tr_player_ammo_kind(int32_t ammo);
+/* arrowDamage (0) / bulletDamage (1) / specialistDamage (2) += add, *= mul. */
+void tr_player_ammo_damage_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t kind,
+                               float add);
+void tr_player_ammo_damage_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t kind,
+                               float mul);
+/* GetTotalDamage(class) CombineWith the ammo-kind modifier (kind -1: none),
+ * Base and Flat optionally overridden, then ApplyTo (Player.cs 43741-43761,
+ * 43927-44037). override_flat < 0 keeps the modifier's own Base / Flat. */
+float tr_player_total_damage_apply_ammo(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                        int32_t dc, int32_t kind, float value, int override_flat,
+                                        float flat);
 /* GetTotalDamage(class).ApplyTo(value) Player.TML.cs:302, StatModifier.cs:121. */
 float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                    int32_t dc, float value);

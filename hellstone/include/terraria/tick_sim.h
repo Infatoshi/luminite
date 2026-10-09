@@ -147,6 +147,15 @@ typedef struct tr_tick_sim {
         float base;
         int set;
     } player_damage[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.arrowDamage / bulletDamage / specialistDamage StatModifiers
+     * (Player.cs 1644-1646), reset in ResetEffects (Player.cs 15639). */
+    struct {
+        float additive;
+        float multiplicative;
+        float flat;
+        float base;
+        int set;
+    } player_ammo_damage[TR_TICK_SIM_PLAYER_CAP][3];
     /* Player.honeyCombItem / starCloakItem (unbound Item references): the
      * equipped item type, 0 for null. ResetEffects clears both
      * (Player.cs 15614, 15914). */

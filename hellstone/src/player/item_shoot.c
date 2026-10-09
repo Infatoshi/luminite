@@ -385,15 +385,17 @@ static int pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * ApplyTo is Flat (weapon GetWeaponDamage already 0 + sand/quiver). */
     /* A client-faithful run (0083) restores the modifiers: ApplyTo is
      * item.damage + Flat there (Player.cs 44033; critters lane). */
-    if (!sim->client.on && (item->ammo == TR_AMMO_ARROW || item->ammo == TR_AMMO_STAKE
-        || item->ammo == TR_AMMO_BULLET || item->ammo == TR_AMMO_ROCKET
-        || item->ammo == TR_AMMO_SOLUTION || item->ammo == 169
-        || item->ammo == 75 || item->ammo == 23 || item->ammo == 71
-        || item->ammo == 283 || item->ammo == 949 || item->ammo == 931
-        || item->ammo == 1261 || item->ammo == 1785 || item->ammo == 3108))
+    if (!sim->client.on && tr_player_ammo_kind(item->ammo) >= 0) {
         damage = flat;
-    else
-        damage = tr_f32_to_i32((float)item->damage + (float)flat + 5.0e-6f);
+    } else {
+        /* ammoDamage = GetTotalDamage(ammo class) CombineWith the ammo-kind
+         * modifier, Base 0, Flat = totalDamage + adds; ApplyTo(item.damage).
+         * Player.cs 43927-44037. */
+        int32_t adc = item->type > 0 ? tr_item_defaults_damage_class_type_id((uint32_t)item->type) : 0;
+        damage = tr_f32_to_i32(tr_player_total_damage_apply_ammo(
+                                   sim, p, adc, tr_player_ammo_kind(item->ammo),
+                                   (float)item->damage, 1, (float)flat) + 5.0e-6f);
+    }
     *total_damage = damage;
     if (!dont_consume && item->consumable) {
         rc = is_ammo_free(sim, p, sitem, item, *proj_to_shoot, &free);
@@ -733,55 +735,19 @@ static int shoot_default_type(int32_t t)
 static int shoot_special_unported(int32_t t)
 {
     switch (t) {
-    case 3029:
-    case 4381:
-    case 3107:
-    case 3053:
-    case 2797:
     case 5117:
-    case 1930:
-    case 1931:
-    case 2750:
-    case 3570:
     case 5065:
-    case 3065:
-    case 2624:
-    case 1553:
-    case 518:
-    case 1265:
     case 4262:
     case 4952:
     case 4953:
-    case 534:
-    case 4703:
     case 4270:
     case 4715:
     case 4722:
-    case 4607:
-    case 5069:
-    case 5114:
-    case 2188:
-    case 1308:
-    case 1258:
-    case 964:
-    case 1569:
     case 1572:
     case 2366:
     case 3571:
     case 3569:
     case 5119:
-    case 1244:
-    case 1256:
-    case 1229:
-    case 1121:
-    case 1155:
-    case 1801:
-    case 679:
-    case 1156:
-    case 4682:
-    case 2623:
-    case 3210:
-    case 3531:
     case 3006:
     case 3014:
     case 3384:
@@ -1417,6 +1383,630 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
         return post_spawn(sim, p, sitem, proj_to_shoot, slot);
     }
+    if (sitem->type == 3029 || sitem->type == 4381) {
+        /* Daedalus Stormbow / Blood Rain Bow: arrows from the sky.
+         * Player.cs 39578-39645. */
+        int is_dae = sitem->type == 3029;
+        int32_t cnt;
+        int32_t k;
+        float mcx;
+        float mcy;
+        float mxw = (float)sim->world.mouse_x + sim->world.screen_position.x;
+        float myw = (float)sim->world.mouse_y + sim->world.screen_position.y;
+        rc = mounted_center(sim, p, &mcx, &mcy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (is_dae) {
+            cnt = 3;
+            if (tr_proj_sets_fires_fewer_from_daedalus_stormbow(proj_to_shoot)) {
+                if (tr_rng_next_max(&sim->main_rand, 3, 39582u) == 0)
+                    cnt--;
+            } else if (tr_rng_next_max(&sim->main_rand, 3, 39585u) == 0) {
+                cnt++;
+            }
+        } else {
+            cnt = tr_rng_next_range(&sim->main_rand, 1, 3, 39615u);
+            if (tr_rng_next_max(&sim->main_rand, 3, 39616u) == 0)
+                cnt++;
+        }
+        for (k = 0; k < cnt; k++) {
+            float px;
+            float py;
+            float vx;
+            float vy;
+            float n4;
+            float sx;
+            float sy;
+            float cx = p->position.x + (float)(p->width / 2);
+            px = p->position.x + (float)p->width * 0.5f
+                + (float)(tr_rng_next_max(&sim->main_rand, is_dae ? 201 : 61, 39590u)
+                          * -p->direction)
+                + (mxw - p->position.x);
+            py = mcy - 600.0f;
+            px = (px * 10.0f + cx) / 11.0f
+                + (float)(is_dae ? tr_rng_next_range(&sim->main_rand, -100, 101, 39591u)
+                                 : tr_rng_next_range(&sim->main_rand, -30, 31, 39591u));
+            if (is_dae)
+                py -= (float)(150 * k);
+            else
+                py -= 150.0f * (float)tr_rng_next_double(&sim->main_rand, 39620u);
+            vx = mxw - px;
+            vy = myw - py;
+            if (vy < 0.0f)
+                vy *= -1.0f;
+            if (vy < 20.0f)
+                vy = 20.0f;
+            n4 = (float)sqrt((double)(vx * vx + vy * vy));
+            n4 = speed / n4;
+            vx *= n4;
+            vy *= n4;
+            if (is_dae) {
+                sx = vx + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 39603u) * 0.03f;
+                sy = vy + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 39604u) * 0.03f;
+                sx *= (float)tr_rng_next_range(&sim->main_rand, 75, 150, 39605u) * 0.01f;
+            } else {
+                sx = vx + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 39636u) * 0.03f;
+                sy = vy + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 39637u) * 0.03f;
+                sx *= (float)tr_rng_next_range(&sim->main_rand, 55, 80, 39638u) * 0.01f;
+            }
+            px += (float)tr_rng_next_range(&sim->main_rand, -50, 51, 39606u);
+            rc = spawn_one(sim, p, sitem, px, py, sx, sy, proj_to_shoot, damage, knock_back,
+                           0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sim->projectiles[slot].no_drop_item = 1;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 3053) {
+        /* Shadowflame Hex Doll. Player.cs 39672-39701. */
+        int flag3 = p->item_animation <= p->item_time_max;
+        float vx = num2;
+        float vy = num3;
+        float n17;
+        float n18;
+        vec_normalize_fna(&vx, &vy);
+        vx *= 4.0f;
+        vy *= 4.0f;
+        if (!flag3) {
+            float ax = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 39681u);
+            float ay = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 39681u);
+            vec_normalize_fna(&ax, &ay);
+            vx += ax;
+            vy += ay;
+        }
+        vec_normalize_fna(&vx, &vy);
+        vx *= sitem->shoot_speed;
+        vy *= sitem->shoot_speed;
+        n17 = (float)tr_rng_next_range(&sim->main_rand, 10, 80, 39688u) * 0.001f;
+        if (tr_rng_next_max(&sim->main_rand, 2, 39689u) == 0)
+            n17 *= -1.0f;
+        n18 = (float)tr_rng_next_range(&sim->main_rand, 10, 80, 39692u) * 0.001f;
+        if (tr_rng_next_max(&sim->main_rand, 2, 39693u) == 0)
+            n18 *= -1.0f;
+        if (flag3)
+            n18 = (n17 = 0.0f);
+        return spawn_one(sim, p, sitem, point_x, point_y, vx, vy, proj_to_shoot, damage,
+                         knock_back, n18, n17, 0.0f, &slot);
+    }
+    if (sitem->type == 2797) {
+        /* Player.cs 39722-39737. */
+        float v14x = num2;
+        float v14y = num3;
+        float ai;
+        float num22 = 3.14159274f * 2.0f / 3.0f;
+        int32_t num23;
+        int32_t m;
+        vec_normalize_fna(&v14x, &v14y);
+        v14x = v14x * 40.0f * sitem->scale;
+        v14y = v14y * 40.0f * sitem->scale;
+        if (!has_cq)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 2797 CanHit");
+        if (tr_collision_can_hit(&cq, point_x, point_y, 0, 0, point_x + v14x, point_y + v14y, 0, 0)) {
+            point_x += v14x;
+            point_y += v14y;
+        }
+        ai = (float)atan2((double)num3, (double)num2);
+        num23 = tr_rng_next_range(&sim->main_rand, 4, 5, 39728u);
+        if (tr_rng_next_max(&sim->main_rand, 4, 39729u) == 0)
+            num23++;
+        for (m = 0; m < num23; m++) {
+            float num24 = (float)tr_rng_next_double(&sim->main_rand, 39733u) * 0.2f + 0.05f;
+            float vx = num2;
+            float vy = num3;
+            vec_rotated_by(&vx, &vy, num22 * (float)tr_rng_next_double(&sim->main_rand, 39734u)
+                                         - num22 / 2.0f);
+            vx *= num24;
+            vy *= num24;
+            rc = spawn_one(sim, p, sitem, point_x, point_y, vx, vy, 444, damage, knock_back,
+                           ai, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sim->projectiles[slot].local_ai[0] = (float)proj_to_shoot;
+            sim->projectiles[slot].local_ai[1] = speed;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 1930) {
+        /* Razorpine. Player.cs 39758-39774. */
+        int32_t cnt = 2 + tr_rng_next_max(&sim->main_rand, 3, 39759u);
+        int32_t n;
+        for (n = 0; n < cnt; n++) {
+            float n30 = num2;
+            float n31 = num3;
+            float n32 = 0.025f * (float)n;
+            float n4;
+            float x;
+            float y;
+            n30 += (float)tr_rng_next_range(&sim->main_rand, -35, 36, 39764u) * n32;
+            n31 += (float)tr_rng_next_range(&sim->main_rand, -35, 36, 39765u) * n32;
+            n4 = (float)sqrt((double)(n30 * n30 + n31 * n31));
+            n4 = speed / n4;
+            n30 *= n4;
+            n31 *= n4;
+            x = point_x + num2 * (float)(cnt - n) * 1.75f;
+            y = point_y + num3 * (float)(cnt - n) * 1.75f;
+            rc = spawn_one(sim, p, sitem, x, y, n30, n31, proj_to_shoot, damage, knock_back,
+                           (float)tr_rng_next_range(&sim->main_rand, 0, 10 * (n + 1), 39772u),
+                           0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 1931 || sitem->type == 2750 || sitem->type == 3570) {
+        /* Blizzard Staff, Meteor Staff, Lunar Flare: from above the cursor.
+         * Player.cs 39775-39854. */
+        int32_t cnt = sitem->type == 1931 ? 2 : (sitem->type == 2750 ? 1 : 3);
+        int32_t k;
+        float mcx;
+        float mcy;
+        float mxw = (float)sim->world.mouse_x + sim->world.screen_position.x;
+        float myw = (float)sim->world.mouse_y + sim->world.screen_position.y;
+        rc = mounted_center(sim, p, &mcx, &mcy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (k = 0; k < cnt; k++) {
+            float cx = p->position.x + (float)(p->width / 2);
+            float px = p->position.x + (float)p->width * 0.5f
+                + (float)(tr_rng_next_max(&sim->main_rand, 201, 39778u) * -p->direction)
+                + (mxw - p->position.x);
+            float py = mcy - 600.0f;
+            float vx;
+            float vy;
+            float n4;
+            float ai2 = 0.0f;
+            px = (px + cx) / 2.0f + (float)tr_rng_next_range(&sim->main_rand, -200, 201, 39779u);
+            py -= (float)(100 * k);
+            vx = mxw - px;
+            if (sitem->type == 2750)
+                vx += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 39806u) * 0.03f;
+            vy = myw - py;
+            if (sitem->type == 3570)
+                ai2 = vy + py;
+            if (sitem->type != 3570 && p->grav_dir == -1.0f)
+                vy = sim->world.screen_position.y + (float)sim->world.screen_height
+                    - (float)sim->world.mouse_y - py;
+            if (vy < 0.0f)
+                vy *= -1.0f;
+            if (vy < 20.0f)
+                vy = 20.0f;
+            n4 = (float)sqrt((double)(vx * vx + vy * vy));
+            n4 = speed / n4;
+            vx *= n4;
+            vy *= n4;
+            if (sitem->type == 1931) {
+                float sx = vx + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 39796u) * 0.02f;
+                float sy = vy + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 39797u) * 0.02f;
+                rc = spawn_one(sim, p, sitem, px, py, sx, sy, proj_to_shoot, damage, knock_back,
+                               0.0f, (float)tr_rng_next_max(&sim->main_rand, 5, 39798u), 0.0f,
+                               &slot);
+            } else if (sitem->type == 2750) {
+                float sy = vy + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 39823u) * 0.02f;
+                int32_t t = proj_to_shoot + tr_rng_next_max(&sim->main_rand, 3, 39824u);
+                float a1 = 0.5f + (float)tr_rng_next_double(&sim->main_rand, 39824u) * 0.3f;
+                rc = spawn_one(sim, p, sitem, px, py, vx * 0.75f, sy * 0.75f, t, damage,
+                               knock_back, 0.0f, a1, 0.0f, &slot);
+            } else {
+                rc = spawn_one(sim, p, sitem, px, py, vx / 2.0f, vy / 2.0f, proj_to_shoot,
+                               damage, knock_back, 0.0f, ai2, 0.0f, &slot);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 3065) {
+        /* Star Wrath. Player.cs 39855-39879. */
+        float v17x = sim->world.screen_position.x + (float)sim->world.mouse_x;
+        float v17y = sim->world.screen_position.y + (float)sim->world.mouse_y;
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        float num41 = v17y;
+        int32_t k;
+        if (num41 > cy - 200.0f)
+            num41 = cy - 200.0f;
+        for (k = 0; k < 3; k++) {
+            float px = cx + (float)(-tr_rng_next_range(&sim->main_rand, 0, 401, 39862u)
+                                    * p->direction);
+            float py = cy + -600.0f;
+            float vx;
+            float vy;
+            float sy;
+            py -= (float)(100 * k);
+            vx = v17x - px;
+            vy = v17y - py;
+            if (vy < 0.0f)
+                vy *= -1.0f;
+            if (vy < 20.0f)
+                vy = 20.0f;
+            vec_normalize_fna(&vx, &vy);
+            vx *= speed;
+            vy *= speed;
+            sy = vy + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 39876u) * 0.02f;
+            rc = spawn_one(sim, p, sitem, px, py, vx, sy, proj_to_shoot, damage, knock_back,
+                           0.0f, num41, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 2624) {
+        /* Tsunami. Player.cs 39880-39893. */
+        float num43 = 3.14159274f / 10.0f;
+        int32_t num44 = 5;
+        float v19x = num2;
+        float v19y = num3;
+        int flag4;
+        int32_t k;
+        vec_normalize_fna(&v19x, &v19y);
+        v19x *= 40.0f;
+        v19y *= 40.0f;
+        if (!has_cq)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot 2624 CanHit");
+        flag4 = tr_collision_can_hit(&cq, point_x, point_y, 0, 0, point_x + v19x, point_y + v19y,
+                                     0, 0);
+        for (k = 0; k < num44; k++) {
+            float num46 = (float)k - ((float)num44 - 1.0f) / 2.0f;
+            float vx = v19x;
+            float vy = v19y;
+            vec_rotated_by(&vx, &vy, num43 * num46);
+            if (!flag4) {
+                vx -= v19x;
+                vy -= v19y;
+            }
+            rc = spawn_one(sim, p, sitem, point_x + vx, point_y + vy, num2, num3, proj_to_shoot,
+                           damage, knock_back, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sim->projectiles[slot].no_drop_item = 1;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 3107 || sitem->type == 1553 || sitem->type == 518
+        || sitem->type == 1265) {
+        /* Player.cs 39653-39656, 39902-39919: one shot with spread. */
+        int32_t lo = sitem->type == 1265 ? -30 : -40;
+        int32_t hi = sitem->type == 1265 ? 31 : 41;
+        float m = sitem->type == 3107 ? 0.02f
+            : (sitem->type == 1553 ? 0.005f : (sitem->type == 518 ? 0.04f : 0.03f));
+        float sx = num2 + (float)tr_rng_next_range(&sim->main_rand, lo, hi, 39903u) * m;
+        float sy = num3 + (float)tr_rng_next_range(&sim->main_rand, lo, hi, 39904u) * m;
+        return spawn_one(sim, p, sitem, point_x, point_y, sx, sy, proj_to_shoot, damage,
+                         knock_back, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 534) {
+        /* Shotgun. Player.cs 40020-40029. */
+        int32_t cnt = tr_rng_next_range(&sim->main_rand, 4, 6, 40021u);
+        int32_t k;
+        for (k = 0; k < cnt; k++) {
+            float sx = num2 + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40025u) * 0.05f;
+            float sy = num3 + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40026u) * 0.05f;
+            rc = spawn_one(sim, p, sitem, point_x, point_y, sx, sy, proj_to_shoot, damage,
+                           knock_back, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 4703) {
+        /* Quad-Barrel Shotgun. Player.cs 40030-40044. */
+        float num70 = 3.14159274f / 2.0f;
+        int32_t k;
+        rc = spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                       knock_back, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (k = 0; k < 7; k++) {
+            float vx = num2;
+            float vy = num3;
+            float num72 = vec_len_fna(vx, vy);
+            float nx;
+            float ny;
+            float f1;
+            float fd;
+            vec_safe_normalize(vx, vy, 0.0f, 0.0f, &nx, &ny);
+            f1 = (float)tr_rng_next_double(&sim->main_rand, 40035u);
+            vec_rotated_by(&nx, &ny, num70 * f1);
+            fd = (float)tr_rng_next_double(&sim->main_rand, 40035u) * 2.0f - 1.0f;
+            vx += nx * fd * 5.0f;
+            vy += ny * fd * 5.0f;
+            vec_safe_normalize(vx, vy, 0.0f, 0.0f, &vx, &vy);
+            vx *= num72;
+            vy *= num72;
+            vx += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40039u) * 0.05f;
+            vy += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40040u) * 0.05f;
+            rc = spawn_one(sim, p, sitem, point_x, point_y, vx, vy, proj_to_shoot, damage,
+                           knock_back, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 2188 || sitem->type == 1308 || sitem->type == 1569) {
+        /* Venom Staff, Poison Staff, Vampire Knives: a widening fan of
+         * re-normalized shots. Player.cs 40135-40180, 40200-40228. */
+        int32_t cnt;
+        int32_t k;
+        if (sitem->type == 2188) {
+            cnt = 4;
+            if (tr_rng_next_max(&sim->main_rand, 3, 40137u) == 0)
+                cnt++;
+            if (tr_rng_next_max(&sim->main_rand, 4, 40140u) == 0)
+                cnt++;
+            if (tr_rng_next_max(&sim->main_rand, 5, 40143u) == 0)
+                cnt++;
+        } else if (sitem->type == 1308) {
+            cnt = 3;
+            if (tr_rng_next_max(&sim->main_rand, 3, 40163u) == 0)
+                cnt++;
+        } else {
+            cnt = 4;
+            if (tr_rng_next_max(&sim->main_rand, 2, 40202u) == 0)
+                cnt++;
+            if (tr_rng_next_max(&sim->main_rand, 4, 40205u) == 0)
+                cnt++;
+            if (tr_rng_next_max(&sim->main_rand, 8, 40208u) == 0)
+                cnt++;
+            if (tr_rng_next_max(&sim->main_rand, 16, 40211u) == 0)
+                cnt++;
+        }
+        for (k = 0; k < cnt; k++) {
+            float sx = num2;
+            float sy = num3;
+            float m = 0.05f * (float)k;
+            float n4;
+            sx += (float)tr_rng_next_range(&sim->main_rand, -35, 36, 40150u) * m;
+            sy += (float)tr_rng_next_range(&sim->main_rand, -35, 36, 40151u) * m;
+            n4 = (float)sqrt((double)(sx * sx + sy * sy));
+            n4 = speed / n4;
+            sx *= n4;
+            sy *= n4;
+            rc = spawn_one(sim, p, sitem, point_x, point_y, sx, sy, proj_to_shoot, damage,
+                           knock_back, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 1258) {
+        /* Stynger. Player.cs 40181-40189. */
+        float sx = num2 + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40184u) * 0.01f;
+        float sy = num3 + (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40185u) * 0.01f;
+        point_x += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 40186u) * 0.05f;
+        point_y += (float)tr_rng_next_range(&sim->main_rand, -45, 36, 40187u) * 0.05f;
+        return spawn_one(sim, p, sitem, point_x, point_y, sx, sy, proj_to_shoot, damage,
+                         knock_back, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 964 || sitem->type == 1155 || sitem->type == 1801
+        || sitem->type == 679 || sitem->type == 1156 || sitem->type == 4682
+        || sitem->type == 2623) {
+        /* Boomstick, Chlorophyte Partisan... fixed or random counts of
+         * jittered copies. Player.cs 40190-40199, 40309-40364. */
+        int32_t cnt;
+        int32_t lo = -40;
+        int32_t hi = 41;
+        float m = 0.05f;
+        int32_t k;
+        switch (sitem->type) {
+        case 964:
+            cnt = tr_rng_next_range(&sim->main_rand, 3, 5, 40191u);
+            lo = -35; hi = 36; m = 0.04f;
+            break;
+        case 1155:
+            cnt = tr_rng_next_range(&sim->main_rand, 2, 5, 40310u);
+            lo = -35; hi = 36; m = 0.02f;
+            break;
+        case 1801:
+            cnt = tr_rng_next_range(&sim->main_rand, 2, 4, 40320u);
+            lo = -35; hi = 36;
+            break;
+        case 679:
+            cnt = 6;
+            break;
+        case 4682:
+            cnt = 3;
+            lo = -20; hi = 21; m = 0.1f;
+            break;
+        case 2623:
+            cnt = 3;
+            m = 0.1f;
+            break;
+        default:
+            cnt = 3;
+            break;
+        }
+        for (k = 0; k < cnt; k++) {
+            float sx = num2 + (float)tr_rng_next_range(&sim->main_rand, lo, hi, 40195u) * m;
+            float sy = num3 + (float)tr_rng_next_range(&sim->main_rand, lo, hi, 40196u) * m;
+            rc = spawn_one(sim, p, sitem, point_x, point_y, sx, sy, proj_to_shoot, damage,
+                           knock_back, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 1244 || sitem->type == 1256) {
+        /* Nimbus Rod, Crimson Rod. Player.cs 40257-40261. */
+        rc = spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                       knock_back, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->projectiles[slot].ai[0] = (float)sim->world.mouse_x + sim->world.screen_position.x;
+        sim->projectiles[slot].ai[1] = (float)sim->world.mouse_y + sim->world.screen_position.y;
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 1229) {
+        /* Chlorophyte Shotbow. Player.cs 40262-40288. */
+        int32_t cnt = 2;
+        int32_t k;
+        if (tr_rng_next_max(&sim->main_rand, 3, 40264u) == 0)
+            cnt++;
+        for (k = 0; k < cnt; k++) {
+            float sx = num2;
+            float sy = num3;
+            int32_t r;
+            for (r = 0; r < k && r < 3; r++) {
+                sx += (float)tr_rng_next_range(&sim->main_rand, -35, 36, 40271u) * 0.04f;
+                sy += (float)tr_rng_next_range(&sim->main_rand, -35, 36, 40272u) * 0.04f;
+            }
+            rc = spawn_one(sim, p, sitem, point_x, point_y, sx, sy, proj_to_shoot, damage,
+                           knock_back, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sim->projectiles[slot].no_drop_item = 1;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 1121) {
+        /* Bee Gun. Player.cs 40289-40308; beeType/beeDamage/beeKB 10131-10155. */
+        int32_t cnt = tr_rng_next_range(&sim->main_rand, 1, 4, 40290u);
+        int32_t k;
+        if (tr_rng_next_max(&sim->main_rand, 6, 40291u) == 0)
+            cnt++;
+        if (tr_rng_next_max(&sim->main_rand, 6, 40294u) == 0)
+            cnt++;
+        if (p->strong_bees && tr_rng_next_max(&sim->main_rand, 3, 40297u) == 0)
+            cnt++;
+        for (k = 0; k < cnt; k++) {
+            float sx = num2 + (float)tr_rng_next_range(&sim->main_rand, -35, 36, 40303u) * 0.02f;
+            float sy = num3 + (float)tr_rng_next_range(&sim->main_rand, -35, 36, 40304u) * 0.02f;
+            int32_t btype;
+            int32_t bdmg;
+            float bkb;
+            if (p->strong_bees && tr_rng_next_max(&sim->main_rand, 2, 10133u) == 0) {
+                p->make_strong_bee = 1;
+                btype = 566;
+            } else {
+                p->make_strong_bee = 0;
+                btype = 181;
+            }
+            if (p->make_strong_bee)
+                bdmg = damage + tr_rng_next_range(&sim->main_rand, 1, 4, 10145u);
+            else
+                bdmg = damage + tr_rng_next_max(&sim->main_rand, 2, 10147u);
+            bkb = p->make_strong_bee ? 0.5f + knock_back * 1.1f : knock_back;
+            /* .magic = true writes DamageType, schema-skipped. Player.cs 40306. */
+            rc = spawn_one(sim, p, sitem, point_x, point_y, sx, sy, btype, bdmg, bkb,
+                           0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sitem->type == 3210) {
+        /* Toxic Flask. Player.cs 40365-40374. */
+        float vx = num2;
+        float vy = num3;
+        float mul;
+        vx += (float)tr_rng_next_range(&sim->main_rand, -30, 31, 40367u) * 0.04f;
+        vy += (float)tr_rng_next_range(&sim->main_rand, -30, 31, 40368u) * 0.03f;
+        vec_normalize_fna(&vx, &vy);
+        mul = (float)tr_rng_next_range(&sim->main_rand, 70, 91, 40370u) * 0.1f;
+        vx *= mul;
+        vy *= mul;
+        vx += (float)tr_rng_next_range(&sim->main_rand, -30, 31, 40371u) * 0.04f;
+        vy += (float)tr_rng_next_range(&sim->main_rand, -30, 31, 40372u) * 0.03f;
+        return spawn_one(sim, p, sitem, point_x, point_y, vx, vy, proj_to_shoot, damage,
+                         knock_back, (float)tr_rng_next_max(&sim->main_rand, 20, 40373u),
+                         0.0f, 0.0f, &slot);
+    }
+    if (sitem->type == 3531) {
+        /* Stardust Dragon Staff. Player.cs 40427-40471. */
+        int32_t head = -1;
+        int32_t tail = -1;
+        int32_t k;
+        int32_t n = sim->projectile_count;
+        int32_t s145;
+        int32_t s146;
+        int32_t s147;
+        int32_t s148;
+        if (n > TR_TICK_SIM_PROJECTILE_CAP)
+            n = TR_TICK_SIM_PROJECTILE_CAP;
+        for (k = 0; k < n && k < 1000; k++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[k];
+            if (q->active && q->owner == sim->world.my_player) {
+                if (head == -1 && q->type == 625)
+                    head = k;
+                if (tail == -1 && q->type == 628)
+                    tail = k;
+                if (head != -1 && tail != -1)
+                    break;
+            }
+        }
+        if (head == -1 && tail == -1) {
+            float px = (float)sim->world.mouse_x + sim->world.screen_position.x;
+            float py = (float)sim->world.mouse_y + sim->world.screen_position.y;
+            rc = spawn_one(sim, p, sitem, px, py, 0.0f, 0.0f, proj_to_shoot, damage, knock_back,
+                           0.0f, 0.0f, 0.0f, &s145);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = spawn_one(sim, p, sitem, px, py, 0.0f, 0.0f, proj_to_shoot + 1, damage,
+                           knock_back, (float)s145, 0.0f, 0.0f, &s146);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = spawn_one(sim, p, sitem, px, py, 0.0f, 0.0f, proj_to_shoot + 2, damage,
+                           knock_back, (float)s146, 0.0f, 0.0f, &s147);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = spawn_one(sim, p, sitem, px, py, 0.0f, 0.0f, proj_to_shoot + 3, damage,
+                           knock_back, (float)s147, 0.0f, 0.0f, &s148);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sim->projectiles[s146].local_ai[1] = (float)s147;
+            sim->projectiles[s147].local_ai[1] = (float)s148;
+            sim->projectiles[s145].original_damage = sitem->damage;
+            sim->projectiles[s146].original_damage = sitem->damage;
+            sim->projectiles[s147].original_damage = sitem->damage;
+            sim->projectiles[s148].original_damage = sitem->damage;
+        } else if (head != -1 && tail != -1) {
+            tr_tick_projectile_t *t = &sim->projectiles[tail];
+            int32_t s149 = tr_f32_to_i32(t->ai[0]);
+            int32_t s150;
+            int32_t s151;
+            rc = spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot + 1,
+                           damage, knock_back, (float)s149, 0.0f, 0.0f, &s150);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot + 2,
+                           damage, knock_back, (float)s150, 0.0f, 0.0f, &s151);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sim->projectiles[s150].local_ai[1] = (float)s151;
+            sim->projectiles[s150].net_update = 1;
+            sim->projectiles[s150].ai[1] = 1.0f;
+            sim->projectiles[s151].local_ai[1] = (float)tail;
+            sim->projectiles[s151].net_update = 1;
+            sim->projectiles[s151].ai[1] = 1.0f;
+            t->ai[0] = (float)s151;
+            t->net_update = 1;
+            t->ai[1] = 1.0f;
+            sim->projectiles[s150].original_damage = sitem->damage;
+            sim->projectiles[s151].original_damage = sitem->damage;
+            t->original_damage = sitem->damage;
+        }
+        return TR_TICK_OK;
+    }
     if (sitem->type == 2270) {
         float n26;
         float n27;
@@ -1584,7 +2174,7 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         proj_to_shoot += tr_rng_next_max(&sim->main_rand, 3, 40419u);
         return spawn_minion_on_cursor(sim, p, sitem, proj_to_shoot, knock_back,
                                       0.0f, 0.0f, 0.0f, 0.0f, &slot);
-    case 1802: case 2364: case 2365: case 2621:
+    case 1802: case 2364: case 2365: case 2621: case 4607: case 5069: case 5114:
     case 2749: case 3249: case 3474: case 4273: case 4281:
     case 1309: case 4758: case 4269: case 5005:
         /* Player.cs 40398-40427, 40472-40474. */

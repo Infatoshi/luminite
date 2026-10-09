@@ -3647,7 +3647,21 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style111_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Projectile.cs 50708. */
     } else if (tr_projectile_style121_supported_type(proj->type)) {
-        /* Projectile.cs 50708. No type-625/628 Kill visual body. */
+        /* Stardust Dragon segments: six dust 135. Projectile.cs 52257-52263. */
+        int32_t k;
+
+        for (k = 0; k < 6; k++) {
+            int32_t d = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 135, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &d);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_npc_dust_set_bool(sim, d, "noGravity", 1) != 0
+                || tr_npc_dust_set_bool(sim, d, "noLight", 1) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Main.dust noGravity Projectile.cs 52260");
+        }
     } else if (tr_projectile_style124_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
     } else if (tr_projectile_style10_supported_type(proj->type)) {
@@ -4312,14 +4326,15 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
-               || proj->type == 176 || proj->type == 498 || proj->type == 98) {
+               || proj->type == 176 || proj->type == 498 || proj->type == 98
+               || proj->type == 1 || proj->type == 980 || proj->type == 2) {
         /* Projectile.cs 53660 (81) and 54745-54749 (82): ten dusts (real,
          * critters lane); types 174 and 176 have no Kill visual arm. Sound
          * is presentation. */
         int k;
         for (k = 0; k < 10 && proj->type != 174 && proj->type != 176; k++) {
             int32_t ds = 6000;
-            if (proj->type == 81 || proj->type == 98) /* 98: Projectile.cs 53660 */
+            if (proj->type == 81 || proj->type == 98 || proj->type == 1 || proj->type == 980) /* Projectile.cs 53660 */
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 7, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
             else
@@ -4328,7 +4343,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type != 1 && proj->type != 2 && proj->type != 24 && proj->type != 594
+    } else if (proj->type != 24 && proj->type != 594
                && proj->type != 374 && proj->type != 376 && proj->type != 682
                && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 349 && proj->type != 345 && proj->type != 346 && proj->type != 347 && proj->type != 162 && proj->type != 166
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713

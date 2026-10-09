@@ -35,6 +35,13 @@ void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].base = 0.0f;
         sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].set = 1;
     }
+    for (i = 0; i < 3; i++) {
+        sim->player_ammo_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].additive = 1.0f;
+        sim->player_ammo_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].multiplicative = 1.0f;
+        sim->player_ammo_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].flat = 0.0f;
+        sim->player_ammo_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].base = 0.0f;
+        sim->player_ammo_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].set = 1;
+    }
 }
 
 typedef struct {
@@ -89,8 +96,74 @@ void tr_player_damage_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t
 
 static float crit_inheritance(int32_t dc, int32_t from);
 
+static stat_mod_t total_damage(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc);
+
+static void ammo_slot_init(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t k)
+{
+    const int32_t w = p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1);
+    if (!sim->player_ammo_damage[w][k].set) {
+        sim->player_ammo_damage[w][k].additive = 1.0f;
+        sim->player_ammo_damage[w][k].multiplicative = 1.0f;
+        sim->player_ammo_damage[w][k].flat = 0.0f;
+        sim->player_ammo_damage[w][k].base = 0.0f;
+        sim->player_ammo_damage[w][k].set = 1;
+    }
+}
+
+void tr_player_ammo_damage_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t kind,
+                               float add)
+{
+    if (kind < 0 || kind >= 3)
+        return;
+    ammo_slot_init(sim, p, kind);
+    sim->player_ammo_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][kind].additive += add;
+}
+
+void tr_player_ammo_damage_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t kind,
+                               float mul)
+{
+    if (kind < 0 || kind >= 3)
+        return;
+    ammo_slot_init(sim, p, kind);
+    sim->player_ammo_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][kind].multiplicative *= mul;
+}
+
+float tr_player_total_damage_apply_ammo(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                        int32_t dc, int32_t kind, float value, int override_flat,
+                                        float flat)
+{
+    stat_mod_t s = total_damage(sim, p, dc);
+    if (kind >= 0 && kind < 3) {
+        const int32_t w = p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1);
+        stat_mod_t m = { 1.0f, 1.0f, 0.0f, 0.0f };
+        if (sim->player_ammo_damage[w][kind].set) {
+            m.additive = sim->player_ammo_damage[w][kind].additive;
+            m.multiplicative = sim->player_ammo_damage[w][kind].multiplicative;
+            m.flat = sim->player_ammo_damage[w][kind].flat;
+            m.base = sim->player_ammo_damage[w][kind].base;
+        }
+        /* StatModifier.CombineWith StatModifier.cs:127. */
+        s.additive = s.additive + m.additive - 1.0f;
+        s.multiplicative = s.multiplicative * m.multiplicative;
+        s.flat = s.flat + m.flat;
+        s.base = s.base + m.base;
+    }
+    if (override_flat) {
+        s.base = 0.0f;
+        s.flat = flat;
+    }
+    return (value + s.base) * s.additive * s.multiplicative + s.flat;
+}
+
 float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                    int32_t dc, float value)
+{
+    stat_mod_t s = total_damage(sim, p, dc);
+    /* StatModifier.ApplyTo StatModifier.cs:121. */
+    return (value + s.base) * s.additive * s.multiplicative + s.flat;
+}
+
+static stat_mod_t total_damage(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc)
 {
     /* GetTotalDamage Player.TML.cs:302: CombineWith(other.Scale(inherit))
      * (StatModifier.cs 127-134); damageInheritance equals the
@@ -116,8 +189,7 @@ float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_playe
         s.flat = s.flat + o.flat;
         s.base = s.base + o.base;
     }
-    /* StatModifier.ApplyTo StatModifier.cs:121. */
-    return (value + s.base) * s.additive * s.multiplicative + s.flat;
+    return s;
 }
 
 void tr_player_crit_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float add)
@@ -280,4 +352,22 @@ int32_t tr_player_total_animation_time(tr_tick_sim_t *sim, const tr_tick_player_
     result *= (float)relative / (float)use_anim;
     r = tr_f32_to_i32(use_animation * result);
     return r < 1 ? 1 : r;
+}
+
+int32_t tr_player_ammo_kind(int32_t ammo)
+{
+    /* AmmoID.Sets.IsArrow (Arrow, Stake), IsBullet (Bullet, CandyCorn),
+     * IsSpecialist (Rocket, StyngerBolt, JackOLantern, NailFriendly, Coin,
+     * Flare, Dart, Snowball, Sand, FallenStar, Gel). AmmoID.TML.cs 22-32. */
+    switch (ammo) {
+    case 40: case 1836:
+        return 0;
+    case 97: case 1783:
+        return 1;
+    case 771: case 1261: case 1785: case 3108: case 71: case 931: case 283: case 949:
+    case 169: case 75: case 23:
+        return 2;
+    default:
+        return -1;
+    }
 }

@@ -1079,15 +1079,15 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 1546) {
         tr_player_crit_add(sim, p, 4, 5.0f); /* rangedCrit */
-        { /* skipped arrowDamage *= 1.15f */ }
+        { tr_player_ammo_damage_mul(sim, p, 0, 1.15f); /* arrowDamage */ }
     }
     if (type == 1547) {
         tr_player_crit_add(sim, p, 4, 5.0f); /* rangedCrit */
-        { /* skipped bulletDamage *= 1.15f */ }
+        { tr_player_ammo_damage_mul(sim, p, 1, 1.15f); /* bulletDamage */ }
     }
     if (type == 1548) {
         tr_player_crit_add(sim, p, 4, 5.0f); /* rangedCrit */
-        { /* skipped specialistDamage *= 1.15f */ }
+        { tr_player_ammo_damage_mul(sim, p, 2, 1.15f); /* specialistDamage */ }
     }
     if (type == 1549) {
         tr_player_crit_add(sim, p, 4, 13.0f); /* rangedCrit */
@@ -1688,7 +1688,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             break;
         case 4002:
             p->magic_quiver = 1;
-            { /* skipped arrowDamageAdditiveStack += 0.1f */ }
+            { tr_player_ammo_damage_add(sim, p, 0, 0.1f); /* arrowDamageAdditiveStack */ }
             p->has_molten_quiver = 1;
             break;
         case 4004:
@@ -1706,7 +1706,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         case 4006:
             p->aggro -= 400;
             p->magic_quiver = 1;
-            { /* skipped arrowDamageAdditiveStack += 0.1f */ }
+            { tr_player_ammo_damage_add(sim, p, 0, 0.1f); /* arrowDamageAdditiveStack */ }
             break;
         case 4007:
             sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
@@ -2354,7 +2354,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 1321) {
         p->magic_quiver = 1;
-        { /* skipped arrowDamageAdditiveStack += 0.1f */ }
+        { tr_player_ammo_damage_add(sim, p, 0, 0.1f); /* arrowDamageAdditiveStack */ }
     }
     if (type == 1322)
         p->magma_stone = 1;
