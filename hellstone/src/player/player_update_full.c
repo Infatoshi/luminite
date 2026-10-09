@@ -1124,7 +1124,8 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->velocity.x += p->run_slowdown;
         else
             p->velocity.x = 0.0f;
-    } else if (!(p->portal_physics_time > 0)) {
+    } else if (!(p->portal_physics_time > 0 && !p->mount.active)) {
+        /* !PortalPhysicsEnabled, Player.cs 16925 and 2825-2831. */
         if ((double)p->velocity.x > (double)p->run_slowdown * 0.5)
             p->velocity.x -= p->run_slowdown * 0.5f;
         else if ((double)p->velocity.x < (double)(0.0f - p->run_slowdown) * 0.5)

@@ -205,6 +205,12 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Stardust Dragon segments 625-628 from ItemCheck_Shoot (Player.cs 40427-40471). */
     if (tr_projectile_style121_supported_type(type))
         return 1;
+    /* DD2 sentries from ItemCheck_Shoot (Player.cs 40819-40855): flameburst
+     * 663/665/667, ballista 677-679, lightning aura 688-690, explosive trap
+     * 691-693. */
+    if (tr_projectile_style130_supported_type(type) || tr_projectile_style134_supported_type(type)
+        || tr_projectile_style137_supported_type(type) || tr_projectile_style138_supported_type(type))
+        return 1;
     /* Flails (15), spears (19), whips (165): ItemCheck_Shoot default arm. */
     if (tr_projectile_style15_supported_type(type) || tr_projectile_style19_supported_type(type)
         || tr_projectile_style165_supported_type(type))
