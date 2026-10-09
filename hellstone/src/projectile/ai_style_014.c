@@ -17,7 +17,7 @@
 
 #include <math.h>
 
-static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352 };
+static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352, 378 };
 
 int tr_projectile_style14_supported_type(int32_t type)
 {
@@ -98,6 +98,45 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 18552-18686: type 261/277/378/483/538. Types 24 and 50
      * fall through to the default gravity/friction arm. */
+
+    if (proj->type == 378) {
+        /* Spider egg. Projectile.cs 18616-18645. Sound is presentation. */
+        int32_t ex = tr_f32_to_i32(proj->position.x), ey = tr_f32_to_i32(proj->position.y);
+        int32_t n;
+
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] += 1.0f;
+        for (n = 0; n < 200 && n < sim->npc_count; n++) {
+            const tr_tick_npc_t *c = &sim->npcs[n];
+
+            /* NPC.CanBeChasedBy(this, ignoreDontTakeDamage: true). NPC.cs 73489. */
+            if (!c->active || !c->chaseable || c->life_max <= 5 || c->friendly || c->immortal)
+                continue;
+            if (ex < tr_f32_to_i32(c->position.x) + c->width
+                && tr_f32_to_i32(c->position.x) < ex + proj->width
+                && ey < tr_f32_to_i32(c->position.y) + c->height
+                && tr_f32_to_i32(c->position.y) < ey + proj->height)
+                return tr_projectile_kill(sim, proj);
+        }
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] > 10.0f) {
+            proj->ai[0] = 90.0f;
+            if (proj->velocity.y == 0.0f && proj->velocity.x != 0.0f) {
+                proj->velocity.x *= 0.96f;
+                if ((double)proj->velocity.x > -0.01 && (double)proj->velocity.x < 0.01) {
+                    int krc = tr_projectile_kill(sim, proj);
+
+                    if (krc != TR_TICK_OK)
+                        return krc;
+                }
+            }
+            proj->velocity.y += 0.2f;
+        }
+        proj->rotation += proj->velocity.x * 0.1f;
+        if (proj->velocity.y > 16.0f) /* Projectile.cs 18851-18852. */
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
 
     /* Projectile.cs 18687-18703. Default ground-projectile gravity. */
     proj->ai[0] += 1.0f;
@@ -185,7 +224,8 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
             proj->velocity.x = last.x * -0.5f;
         if (proj->velocity.y != last.y && last.y > 1.0f)
             proj->velocity.y = last.y * -0.5f;
-    } else if (proj->type == 24 || proj->type == 352 || proj->type == 346) {
+    } else if (proj->type == 24 || proj->type == 352 || proj->type == 346
+               || proj->type == 378) {
         /* Default bounce at Projectile.cs 15082-15088 (not 50/185/277/480/450). */
         if (proj->velocity.x != last.x)
             proj->velocity.x = last.x * -0.5f;

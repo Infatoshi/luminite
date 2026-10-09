@@ -3298,6 +3298,20 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 378) {
+        /* Spider egg. Projectile.cs 53865-53871. */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 30, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 2, 53868u) == 0)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 304) {
         /* Vampire Knives. Projectile.cs 53963-53971. */
         int32_t k;
@@ -4622,6 +4636,35 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             rc = style35_kill_drop(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
+        } else if (proj->type == 378) {
+            /* Spider egg hatches 379. Projectile.cs 57385-57397.
+             * GetProjectileSource_FromThis stacks parent crit / armor pen
+             * (Projectile.TML.cs 143-159). */
+            int32_t num1027 = tr_rng_next_range(&sim->main_rand, 2, 4, 57386u);
+            int32_t k;
+
+            if (tr_rng_next_max(&sim->main_rand, 5, 57387u) == 0)
+                num1027++;
+            for (k = 0; k < num1027; k++) {
+                float x2 = proj->velocity.x, y8 = proj->velocity.y;
+                int32_t ps = 1000;
+                size_t pk = (size_t)(proj - sim->projectiles);
+
+                x2 *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 57393u) * 0.01f;
+                y8 *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 57394u) * 0.01f;
+                rc = tr_projectile_new(sim, proj->position.x + (float)(proj->width / 2),
+                                       proj->position.y + (float)(proj->height / 2), x2, y8, 379,
+                                       proj->damage, proj->knock_back, proj->owner, 0.0f, 0.0f,
+                                       0.0f, &ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                    sim->projectiles[ps].crit += proj->crit;
+                    sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                    sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                    sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                }
+            }
         } else if (proj->type == 155) {
             /* Projectile.cs 57362. Beach Ball item 859. */
             rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
