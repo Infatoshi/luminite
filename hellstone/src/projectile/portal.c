@@ -3,10 +3,10 @@
  * Oracle: GameContent/PortalHelper.cs 180-509, Projectile.cs 14205-14217
  * (601 OnTileCollide), 26686-26721 (AI_114), 52171-52185 (601 Kill).
  *
- * Only one portal per world is modeled: a placement that would intersect an
- * existing portal (RemoveIntersectingPortals, Collision.CheckLinevLine) or
- * complete a portal pair (anyPortalAtAll, then TryGoingThroughPortals moves
- * players and NPCs) fails closed. Lighting and sound are presentation.
+ * Portal pairs never link here: PortalHelper.UpdatePortalPoints runs only in
+ * Main.DoUpdate (Main.cs 14871), which the tape harness skips (it invokes
+ * DoUpdateInWorld), so anyPortalAtAll stays false and TryGoingThroughPortals
+ * returns at once (PortalHelper.cs 86). Lighting and sound are presentation.
  */
 
 #include "terraria/projectile/projectile_ai.h"
@@ -221,6 +221,81 @@ static int supported_tiles_are_fine(const tr_tick_sim_t *sim, float cx, float cy
     return TR_TICK_OK;
 }
 
+#define CS_EPS 2.71828175f /* Collision.Epsilon = (float)Math.E. Collision.cs 27. */
+
+static int point_on_line(tr_tick_sim_t *sim, float px, float py, float ax, float ay, float bx,
+                         float by, int *out)
+{
+    /* Collision.PointOnLine / DistFromSeg. Collision.cs 86-104. */
+    double num = (double)(bx - ax), num2 = (double)(by - ay);
+    double num3 = (double)(ax - px), num4 = (double)(ay - py);
+    double num5 = sqrt(num * num + num2 * num2);
+
+    if (num5 < (double)CS_EPS)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DistFromSeg point segment exception Collision.cs 93");
+    *out = fabs(num * num4 - num3 * num2) / num5 < (double)CS_EPS;
+    return TR_TICK_OK;
+}
+
+static int lines_intersect(tr_tick_sim_t *sim, float a1x, float a1y, float a2x, float a2y,
+                           float b1x, float b1y, float b2x, float b2y, int *out)
+{
+    /* Collision.CheckLinevLine(...).Length != 0. Collision.cs 30-84, 106-150. */
+    int ae = a1x == a2x && a1y == a2y, be = b1x == b2x && b1y == b2y;
+    float num, num2, num3;
+
+    *out = 0;
+    if (ae && be) {
+        *out = a1x == b1x && a1y == b1y;
+        return TR_TICK_OK;
+    }
+    if (be)
+        return point_on_line(sim, b1x, b1y, a1x, a1y, a2x, a2y, out);
+    if (ae)
+        return point_on_line(sim, a1x, a1y, b1x, b1y, b2x, b2y, out);
+    num = (b2x - b1x) * (a1y - b1y) - (b2y - b1y) * (a1x - b1x);
+    num2 = (a2x - a1x) * (a1y - b1y) - (a2y - a1y) * (a1x - b1x);
+    num3 = (b2y - b1y) * (a2x - a1x) - (b2x - b1x) * (a2y - a1y);
+    if (!(0.0f - CS_EPS < num3) || !(num3 < CS_EPS)) {
+        float num4 = num / num3, num5 = num2 / num3;
+
+        *out = 0.0f <= num4 && num4 <= 1.0f && 0.0f <= num5 && num5 <= 1.0f;
+        return TR_TICK_OK;
+    }
+    if ((0.0f - CS_EPS < num && num < CS_EPS) || (0.0f - CS_EPS < num2 && num2 < CS_EPS)) {
+        /* OneDimensionalIntersection(a1, a2, b1, b2) + FindOverlapPoints. */
+        float dx = a2x - a1x, dy = a2y - a1y, r1, r2, lo, hi;
+
+        if (fabsf(dx) > fabsf(dy)) {
+            r1 = (b1x - a1x) / dx;
+            r2 = (b2x - a1x) / dx;
+        } else {
+            r1 = (b1y - a1y) / dy;
+            r2 = (b2y - a1y) / dy;
+        }
+        lo = r1 < r2 ? r1 : r2;
+        hi = r1 < r2 ? r2 : r1;
+        if (lo < 0.0f)
+            lo = 0.0f;
+        if (hi > 1.0f)
+            hi = 1.0f;
+        *out = !(lo > hi);
+    }
+    return TR_TICK_OK;
+}
+
+static void portal_edges(float x, float y, float angle, float *sx, float *sy, float *ex, float *ey)
+{
+    /* PortalHelper.GetPortalEdges. PortalHelper.cs 340-345. */
+    float c = (float)cos((double)angle), s = (float)sin((double)angle);
+
+    *sx = x + c * -22.0f;
+    *sy = y + s * -22.0f;
+    *ex = x + c * 22.0f;
+    *ey = y + s * 22.0f;
+}
+
 static int add_portal(tr_tick_sim_t *sim, tr_tick_projectile_t *bolt, float x, float y,
                       float angle, int32_t form, int32_t direction)
 {
@@ -242,11 +317,27 @@ static int add_portal(tr_tick_sim_t *sim, tr_tick_projectile_t *bolt, float x, f
             break;
         }
     }
-    for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
-        if (sim->projectiles[i].active && sim->projectiles[i].type == 602)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented PortalHelper.RemoveIntersectingPortals / "
-                                    "TryGoingThroughPortals PortalHelper.cs 305");
+    {
+        /* RemoveIntersectingPortals (305-321). NetMessage 95 is netMode != 0. */
+        float sx, sy, ex, ey;
+
+        portal_edges(x, y, angle, &sx, &sy, &ex, &ey);
+        for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            tr_tick_projectile_t *q = &sim->projectiles[i];
+            float s2x, s2y, e2x, e2y;
+            int hit = 0;
+
+            if (!q->active || q->type != 602)
+                continue;
+            portal_edges(q->position.x + (float)(q->width / 2),
+                         q->position.y + (float)(q->height / 2), q->ai[0], &s2x, &s2y, &e2x,
+                         &e2y);
+            rc = lines_intersect(sim, sx, sy, ex, ey, s2x, s2y, e2x, e2y, &hit);
+            if (rc == TR_TICK_OK && hit)
+                rc = tr_projectile_kill(sim, q);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     rc = tr_projectile_new(sim, x, y, 0.0f, 0.0f, 602, 0, 0.0f, me, angle, (float)form, 0.0f,
                            &ps);

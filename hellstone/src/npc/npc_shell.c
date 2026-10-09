@@ -910,22 +910,14 @@ done:
 
 int tr_npc_try_portal_jumping(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    int32_t pi;
-    int32_t pc;
-
-    /* TryPortalJumping / PortalHelper.TryGoingThroughPortals.
-     * NPC.cs 77816-77819. PortalHelper.cs 84-86: no type-602 pair is a
-     * no-op. */
-    if (!npc->town_npc || sim->world.net_mode == 1)
-        return TR_TICK_OK;
-    pc = sim->projectile_count;
-    if (pc > TR_TICK_SIM_PROJECTILE_CAP)
-        pc = TR_TICK_SIM_PROJECTILE_CAP;
-    for (pi = 0; pi < pc; pi++) {
-        if (sim->projectiles[pi].active && sim->projectiles[pi].type == 602)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented portal jump NPC.cs 77819");
-    }
+    /* TryPortalJumping / PortalHelper.TryGoingThroughPortals. NPC.cs
+     * 77816-77819, PortalHelper.cs 84-86. anyPortalAtAll is set only by
+     * PortalHelper.UpdatePortalPoints in Main.DoUpdate (Main.cs 14871); the
+     * tape harness runs DoUpdateInWorld, so it stays false and portal pairs
+     * never move an NPC (fixture portal-pair: the guide stands on a linked
+     * portal for 280 ticks). */
+    (void)sim;
+    (void)npc;
     return TR_TICK_OK;
 }
 
