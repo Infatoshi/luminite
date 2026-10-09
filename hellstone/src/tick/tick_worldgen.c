@@ -1739,7 +1739,9 @@ static int spawn_things_from_pot(tr_tick_sim_t *sim, int32_t i, int32_t j,
         if (j > wu_underworld_layer(sim))
             type4 = 265;
         else if (sim->world.hard_mode)
-            return pot_fail(sim, "hardmode ammo", 41444);
+            /* WorldGen.cs 41444: unholy or silver/tungsten bullets. */
+            type4 = wu_main(sim, 2, 41444u) != 0 ? 47
+                : (sim->world.world_gen_saved_ore_tiers_silver != 168 ? 278 : 4915);
         return pot_item(sim, i, j, type4, stack2);
     }
     if (num9 == 3) {
