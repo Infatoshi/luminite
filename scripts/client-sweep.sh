@@ -23,7 +23,7 @@ CMS=$(cd "$(dirname "$0")/../cs/client-mod" && pwd)  # client mod sources and to
 D=$L/out/cs/statelog-dev
 OUT=${1:-/home/infatoshi/dev/luminite-lanes/out-client-sweep}
 mkdir -p "$OUT/cache" "$OUT/rows"
-FIXTURES=${FIXTURES:-"v3-walk-256 v3-full-day-54000 v3-cycle-86400 v3-biome-beach v3-biome-jungle finv-goblin-hm fk-prime-kill fk-qs-kill pf3-wings-fishron-400 pf3-hook-webslinger-300 hm-hallow-night ev-eclipse-1500"}
+FIXTURES=${FIXTURES:-"v3-walk-256 v3-full-day-54000 v3-cycle-86400 v3-biome-beach v3-biome-jungle finv-goblin-hm fk-prime-kill fk-qs-kill pf3-wings-fishron-400 pf3-hook-webslinger-300 hm-hallow-night ev-eclipse-1500 pf-mount-240 pf3-minecart-520 wire-mech-a fdd2-w5 fpm-w10 fk-moonlord fk-eol-kill wl-hm-200k hv-pet-5098 pf-dd2-sentry-3824 pf3-armor-molten-400 hv-shoot-674"}
 JOBS=${JOBS:-4}
 IGNORE=${IGNORE:-ignore-presentation-0091.re}
 export MIN_FREE_GB=${MIN_FREE_GB:-24}
