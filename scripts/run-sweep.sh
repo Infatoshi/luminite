@@ -18,6 +18,9 @@
 # Every replay goes through scripts/tape-replay.sh, the same path check.sh
 # uses (c.conf, player_update, abort_pins, and with STATELOG the state-log
 # keys).
+# Long runs: without --changed, runs over LONG_TICKS ticks (default
+# 1,000,000) still replay only when their cached code closure changed;
+# FULL=1 replays them too (before milestones).
 # Pass 1 (every run): the replay without the state log. It checks RNG draws
 # and state every tick and the recorded digests, and stops at the first
 # mismatch.
@@ -200,7 +203,20 @@ if [ "$CHANGED" = 1 ]; then
 	sed -n 's/^reuse [^\t]*\t//p' "$O/select.txt" | awk -F'\t' 'BEGIN { OFS = "\t" } { $6 = "c" $6; print }' >> "$O/rows.tsv"
 	grep '^replay ' "$O/select.txt" > "$O/replay.txt"
 else
-	sed -E 's/^reuse ([^\t]*)\t([^\t]*\t){5}([0-9]+).*/replay \1 \3 full/' "$O/select.txt" > "$O/replay.txt"
+	# Runs over LONG_TICKS (default 1,000,000: the 30-day run) replay only
+	# when their cached closure changed, as with --changed, unless FULL=1:
+	# one of them alone outlasts the rest of the sweep.
+	awk -v lt="${LONG_TICKS:-1000000}" '$3 > lt { print $1 }' "$O/stamps.txt" > "$O/long.txt"
+	if [ -z "${FULL:-}" ] && [ -s "$O/long.txt" ]; then
+		awk 'NR == FNR { long[$1] = 1; next } /^reuse / { split($0, a, "\t"); split(a[1], b, " "); if (b[2] in long) print }' \
+			"$O/long.txt" "$O/select.txt" | sed 's/^reuse [^\t]*\t//' \
+			| awk -F'\t' 'BEGIN { OFS = "\t" } { $6 = "c" $6; print }' >> "$O/rows.tsv"
+		awk 'NR == FNR { long[$1] = 1; next } /^reuse / { split($0, a, "\t"); split(a[1], b, " "); if (b[2] in long) next } { print }' \
+			"$O/long.txt" "$O/select.txt" > "$O/select-full.txt"
+	else
+		cp "$O/select.txt" "$O/select-full.txt"
+	fi
+	sed -E 's/^reuse ([^\t]*)\t([^\t]*\t){5}([0-9]+).*/replay \1 \3 full/' "$O/select-full.txt" > "$O/replay.txt"
 fi
 sort -k3,3 -rn "$O/replay.txt" | cut -d' ' -f2 | xargs -P "$JOBS" -I{} bash -c 'one "$1"' _ {} >> "$O/rows.tsv"
 REPLAYED=$(wc -l < "$O/replay.txt")
