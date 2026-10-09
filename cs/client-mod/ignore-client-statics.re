@@ -1,0 +1,1 @@
+^wg:Main\.(AssetSourceController|ChromaPainter|IssueReporter|MapFileMetadata|WorldFileMetadata|PendingPlayer|_drawInterfaceGameTime|backgroundWidth|backgroundHeight|UseHeatDistortion|UseStormEffects|WaveQuality)
