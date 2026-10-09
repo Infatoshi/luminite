@@ -7181,6 +7181,56 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
+        } else if (proj->type == 933) {
+            /* Zenith. Projectile.Colliding Projectile.cs 12215-12236. */
+            tr_tick_rect_t *lb = &sim->world.projectile_lance_hitbox_bounds;
+            float num6 = 40.0f, hp = (float)3.14159265358979323846 / 2.0f;
+            int hit = 0;
+            int32_t zi;
+
+            for (zi = 14; !hit; zi += 15) {
+                tr_tick_vec2_t op;
+                float orot, num7, v2x, v2y, v3x, v3y;
+
+                if (tr_projectile_old_pos_at(sim, proj, zi, &op) != 0)
+                    break; /* past oldPos.Length */
+                num7 = proj->local_ai[0] - (float)zi;
+                if (num7 < 0.0f || num7 > 60.0f)
+                    continue;
+                if (tr_projectile_old_rot_at(sim, proj, zi, &orot) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "Colliding 933 oldRot Projectile.cs 12222");
+                v2x = op.x + (float)proj->width / 2.0f;
+                v2y = op.y + (float)proj->height / 2.0f;
+                v3x = (float)cos((double)(orot + hp));
+                v3y = (float)sin((double)(orot + hp));
+                lb->x = tr_f32_to_i32(v2x) - lb->w / 2;
+                lb->y = tr_f32_to_i32(v2y) - lb->h / 2;
+                hit = rect_intersects(lb->x, lb->y, lb->w, lb->h, nx, ny, npc->width,
+                                      npc->height)
+                    && aabb_v_line_width((float)nx, (float)ny, (float)npc->width,
+                                         (float)npc->height, v2x - v3x * num6, v2y - v3y * num6,
+                                         v2x + v3x * num6, v2y + v3y * num6, 20.0f);
+            }
+            if (!hit) {
+                float pcx = proj->position.x + (float)(proj->width / 2);
+                float pcy = proj->position.y + (float)(proj->height / 2);
+                float v4x = (float)cos((double)(proj->rotation + hp));
+                float v4y = (float)sin((double)(proj->rotation + hp));
+
+                lb->x = tr_f32_to_i32(proj->position.x) - lb->w / 2;
+                lb->y = tr_f32_to_i32(proj->position.y) - lb->h / 2;
+                hit = rect_intersects(lb->x, lb->y, lb->w, lb->h, nx, ny, npc->width,
+                                      npc->height)
+                    && aabb_v_line_width((float)nx, (float)ny, (float)npc->width,
+                                         (float)npc->height, pcx - v4x * num6, pcy - v4y * num6,
+                                         pcx + v4x * num6, pcy + v4y * num6, 20.0f);
+            }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
         } else if (proj->type == 919 || proj->type == 932 || proj->type == 974) {
             /* Projectile.Colliding line arms. Projectile.cs 12262-12285. */
             float f = proj->rotation;

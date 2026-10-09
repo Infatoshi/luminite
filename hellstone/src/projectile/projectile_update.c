@@ -273,6 +273,34 @@ static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v);
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
 static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name);
 
+/* Projectile.oldRot[j]; the unbound tail (j >= 10) is read from the
+ * checkpoint tree. Returns -1 past oldRot.Length. */
+int tr_projectile_old_rot_at(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t j,
+                             float *out)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *obj, *arr;
+    int32_t slot = (int32_t)(proj - sim->projectiles);
+
+    if (j >= 0 && j < 10) {
+        *out = proj->old_rot[j];
+        return 0;
+    }
+    if (!sim->ck || slot < 0 || j < 0)
+        return -1;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.projectile");
+    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST)
+        || slot >= f->value.n)
+        return -1;
+    obj = &f->value.u.seq.items[slot];
+    arr = ck_obj_field(obj, "oldRot");
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY || j >= arr->n
+        || arr->u.seq.items[j].kind != TR_CK_KIND_F32)
+        return -1;
+    *out = arr->u.seq.items[j].u.f32;
+    return 0;
+}
+
 /* Projectile.oldPos[j] with the unbound tail (j >= 10) read from the
  * checkpoint tree. Returns -1 past oldPos.Length (critters lane). */
 int tr_projectile_old_pos_at(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t j,
