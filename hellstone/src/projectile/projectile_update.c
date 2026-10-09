@@ -1331,13 +1331,6 @@ static int star_screen_intersects(const tr_tick_sim_t *sim,
     return rect_intersects(hx, hy, proj->width, proj->height, rx, ry, rw, rh);
 }
 
-static void gore_new_rng(tr_tick_sim_t *sim, uint32_t site)
-{
-    /* Gore.cs 1127-1128. ChildSafety.Disabled is true. */
-    (void)tr_rng_next_range(&sim->main_rand, 10, 31, site);
-    (void)tr_rng_next_range(&sim->main_rand, -20, 21, site);
-}
-
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
 {
     /* Utils.NextFloat: (float)NextDouble. Utils.cs 754. */
@@ -2166,13 +2159,24 @@ static int kill_star_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             }
         }
     } else if (proj->type == 9) {
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill Dust.NewDust on-screen Projectile.cs 54864");
+        /* Projectile.cs 54855-54874. */
+        for (i = 0; i < 10; i++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 58, proj->velocity.x * 0.1f,
+                                 proj->velocity.y * 0.1f, 150, 0, 0, 0, 0, 1.2f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         for (i = 0; i < 3; i++) {
-            (void)tr_rng_next_range(&sim->main_rand, 16, 18, 54868u);
-            gore_new_rng(sim, 54872u);
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 16, 18, 54868u);
+
+            rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y,
+                                 proj->velocity.x * 0.05f, proj->velocity.y * 0.05f, gt, 1.0f,
+                                 NULL);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;
