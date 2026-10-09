@@ -454,8 +454,18 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 VMUL(0.25f);
             }
         }
-        if (type == 263 || type == 264)
-            CUSTOM(569);
+        if (type == 263 || type == 264) {
+            /* Dust.cs 563-575. Lighting is presentation. A Player customData
+             * moves the dust with the player once, then clears. */
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+                s_dust_custom[i] = TR_DUST_CUSTOM_NULL;
+            } else
+                CUSTOM(569);
+        }
         if (type == 230) {
             *SC += 0.02f;
             CUSTOM(590);
