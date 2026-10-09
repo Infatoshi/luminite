@@ -1,7 +1,9 @@
-"""Hook the arena driver (LuminiteArena.cs) into a copied LuminiteClient.cs.
-Usage: hooks.py PATH_TO_COPIED_LuminiteClient.cs"""
+"""Hook the arena driver (LuminiteArena.cs) into the copied LuminiteClient.cs
+and Main.cs of the arena work dir.
+Usage: hooks.py TERRARIA_SOURCE_DIR"""
 import sys
-p = sys.argv[1]
+d = sys.argv[1]
+p = d + "/LuminiteClient.cs"
 s = open(p).read()
 
 
@@ -20,5 +22,14 @@ once("\t\tint i = _done;\n\t\tvar a = _actions[i];\n",
      "\t\tint i = _done;\n\t\tif (LuminiteArena.On)\n\t\t\t_actions[i] = LuminiteArena.Act(i);\n\t\tvar a = _actions[i];\n")
 once("\t\t_done++;\n\t\tCapture();\n",
      "\t\t_done++;\n\t\tif (LuminiteArena.After(_done))\n\t\t\t_ticks = _done;\n\t\tCapture();\n")
+open(p, "w").write(s)
+print("hooked", p)
+
+# Critters out right after NPC.SpawnNPC (tick_in_world.c
+# arena_despawn_critters), before the client's bestiary / found-NPC scans.
+p = d + "/Main.cs"
+s = open(p).read()
+once("\t\t\ttry {\n\t\t\t\tNPC.SpawnNPC();\n\t\t\t}\n\t\t\tcatch {\n\t\t\t}\n",
+     "\t\t\ttry {\n\t\t\t\tNPC.SpawnNPC();\n\t\t\t}\n\t\t\tcatch {\n\t\t\t}\n\t\t\tLuminiteArena.Despawn();\n")
 open(p, "w").write(s)
 print("hooked", p)

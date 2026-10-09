@@ -105,12 +105,16 @@ internal static class LuminiteArena
 				}
 			}
 		if (_battle != 0) {
-			for (int b = 0; b < p.buffType.Length; b++)
-				if (p.buffType[b] <= 0 || p.buffTime[b] <= 0) {
-					p.buffType[b] = 13; /* BuffID.Battle */
-					p.buffTime[b] = 25200;
-					break;
-				}
+			/* tick_env gives every player slot the buff (inactive ones too). */
+			for (int pi = 0; pi < Main.player.Length; pi++) {
+				Player q = Main.player[pi];
+				for (int b = 0; b < q.buffType.Length; b++)
+					if (q.buffType[b] <= 0 || q.buffTime[b] <= 0) {
+						q.buffType[b] = 13; /* BuffID.Battle */
+						q.buffTime[b] = 25200;
+						break;
+					}
+			}
 		}
 		Console.WriteLine("[luminite-arena] start seed " + Seed + " cleared " + cleared + " cut tiles");
 		TrackInit();
@@ -574,16 +578,15 @@ internal static class LuminiteArena
 	}
 }
 
-/* Hooks with no LuminiteClient counterpart: world tile updates at rate 0
- * (Journey's ModifyWorldTileUpdateRate, tick_env --tile-updates 0) and the
- * critter despawn right after NPC.SpawnNPC (sim->arena_despawn_critters). */
+/* World tile updates at rate 0 (tick_env --tile-updates 0: phase_time.c
+ * update_time_rate after UpdateTimeRate_Inner, i.e. ModifyTimeRate). The
+ * critter despawn right after NPC.SpawnNPC is a hook line in the copied
+ * Main.cs (hooks.py). */
 internal sealed class LuminiteArenaSystem : ModSystem
 {
-	public override void PreUpdateWorld()
+	public override void ModifyTimeRate(ref double timeRate, ref double tileUpdateRate, ref double eventUpdateRate)
 	{
 		if (LuminiteArena.On)
-			Main.desiredWorldTilesUpdateRate = 0;
+			tileUpdateRate = 0;
 	}
-
-	public override void PreUpdateNPCs() => LuminiteArena.Despawn();
 }

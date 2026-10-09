@@ -68,6 +68,7 @@ typedef struct {
     char json[4096];
     char dump_obs[4096];
     char dump_logits[4096];
+    char statelog[4096];
     int hidden;
     int layers;
     int episodes;
@@ -125,6 +126,7 @@ static int parse(re_cfg *c, int argc, char **argv)
         else if (!strcmp(k, "--dump-obs")) snprintf(c->dump_obs, sizeof(c->dump_obs), "%s", v);
         else if (!strcmp(k, "--px")) c->px = atoi(v);
         else if (!strcmp(k, "--dump-logits")) snprintf(c->dump_logits, sizeof(c->dump_logits), "%s", v);
+        else if (!strcmp(k, "--statelog")) snprintf(c->statelog, sizeof(c->statelog), "%s", v);
         else if (!strcmp(k, "--hidden")) c->hidden = atoi(v);
         else if (!strcmp(k, "--layers")) c->layers = atoi(v);
         else if (!strcmp(k, "--episodes")) c->episodes = atoi(v);
@@ -187,9 +189,30 @@ static void read_ini(re_cfg *c)
 }
 
 /* tick_env main's load: checkpoint, sim, identity, RL options. */
+static tr_ck_arena_t g_re_arena;
+static tr_tick_checkpoint_t *g_re_ck;
+
+/* --statelog DIR (episode 0): tick_tape's per-tick state log of the episode,
+ * for a field diff against the client's (cs/client-mod/firstdiv.py). */
+static int re_slog_tick(tr_tick_statelog_t *log, tr_tick_sim_t *sim, int32_t tick)
+{
+    char err[512];
+    int rc = tr_tick_sim_store(sim, g_re_ck);
+    if (rc != TR_TICK_OK)
+        return -1;
+    err[0] = 0;
+    if (tr_tick_statelog_prepare(log, g_re_ck, &g_re_arena, err, sizeof(err)) != TR_CK_OK) {
+        fprintf(stderr, "statelog prepare: %s\n", err);
+        return -1;
+    }
+    return tr_tick_statelog_capture(log, g_re_ck, tick, (int64_t)sim->main_rand.draw_count,
+                                    tr_rng_state_digest(&sim->main_rand), err, sizeof(err));
+}
+
 static tr_tick_sim_t *load_world(const char *input, tr_tick_checkpoint_t *ck)
 {
-    static tr_ck_arena_t arena;
+#define arena g_re_arena
+    g_re_ck = ck;
     void *mem = malloc(TE_ARENA);
     tr_tick_sim_t *sim = (tr_tick_sim_t *)calloc(1, sizeof(*sim));
     char err[512];
@@ -210,6 +233,7 @@ static tr_tick_sim_t *load_world(const char *input, tr_tick_checkpoint_t *ck)
         fprintf(stderr, "sim load failed %s\n", sim->err);
         return NULL;
     }
+#undef arena
     if (sim->player_count < 1 || !sim->players[0].active) {
         fprintf(stderr, "no local player\n");
         return NULL;
@@ -310,6 +334,13 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
     int frames = e == 0 && c->frames[0];
     FILE *dump = e == 0 && c->dump_obs[0] ? fopen(c->dump_obs, "wb") : NULL;
     FILE *dlog = e == 0 && c->dump_logits[0] ? fopen(c->dump_logits, "wb") : NULL;
+    tr_tick_statelog_t *slog = NULL;
+    if (e == 0 && c->statelog[0]) {
+        char serr[512];
+        slog = tr_tick_statelog_open(c->statelog, g_re_ck, serr, sizeof(serr));
+        if (!slog)
+            fprintf(stderr, "statelog open: %s\n", serr);
+    }
 
     if (!rng)
         rng = 1;
@@ -323,6 +354,8 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
         en_reset(net, &ctx);
     }
     track_init(sim, &tr);
+    if (slog && re_slog_tick(slog, sim, 0) != 0)
+        slog = NULL;
     observe(sim, obs, info, 0, 0, 0);
     gel_prev = info[11];
     if (frames)
@@ -349,6 +382,8 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
         for (k = 0; k < 4; k++) {
             int rc = te_tick(sim, a);
             r->ticks++;
+            if (slog && re_slog_tick(slog, sim, r->ticks) != 0)
+                slog = NULL;
             if (rc != TR_TICK_OK) {
                 err = rc == TR_TICK_ERR_UNIMPLEMENTED ? 1 : 2;
                 break;
@@ -380,6 +415,8 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
         fclose(dump);
     if (dlog)
         fclose(dlog);
+    if (slog)
+        (void)tr_tick_statelog_close(slog, g_re_ck, "{}");
     r->secs = now_s() - t0;
     __atomic_store_n(&r->finished, 1, __ATOMIC_RELEASE);
 }
