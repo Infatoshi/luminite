@@ -529,7 +529,9 @@ static int combat_supported_proj(int32_t type)
         /* 169 (AI_034): no Damage arm. */
         || type == 169
         /* 973 / 985: particle spawners (Projectile.cs 10777-10783). */
-        || type == 973 || type == 985)
+        || type == 973 || type == 985
+        /* 927: immune[owner] = 4 (Projectile.cs 11383). */
+        || type == 927)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6406,7 +6408,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6963,7 +6965,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     } else if (proj->type == 598 || proj->type == 636
         || proj->type == 614 || proj->type == 632 || proj->type == 514
         || proj->type == 611 || proj->type == 595 || proj->type == 735
-        || proj->type == 927 || proj->type == 286 || proj->type == 443
+        || proj->type == 286 || proj->type == 443
         || proj->type == 634 || proj->type == 635 || proj->type == 659
         || proj->type == 246 || proj->type == 249 || proj->type == 16
         || proj->type == 409 || proj->type == 311 || proj->type == 582
@@ -6972,6 +6974,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented immunity type=%d Projectile.cs 11353",
                                 (int)proj->type);
+    } else if (proj->type == 927) {
+        /* Projectile.cs 11383-11385. */
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 4;
     } else if (proj->type >= 424 && proj->type <= 426) {
         /* Projectile.cs 11392-11394. */
         if (owner >= 0 && owner < 256)
@@ -7270,6 +7276,37 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                                           npc->width, npc->height);
                 }
             }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 927) {
+            /* Projectile.Colliding 927: myRect offset along velocity,
+             * num9 = Remap(num8, 0, 1, 1, 5); then myRect.Intersects.
+             * Projectile.cs 12238-12247, 12415. */
+            float vx = proj->velocity.x, vy = proj->velocity.y;
+            float len = (float)sqrt((double)(vx * vx + vy * vy));
+            float num8;
+            int hit = 0;
+
+            if ((vx == 0.0f && vy == 0.0f) || vx != vx || vy != vy) {
+                vx = 0.0f;
+                vy = 0.0f;
+            } else {
+                vx *= 1.0f / len;
+                vy *= 1.0f / len;
+            }
+            for (num8 = 0.0f; num8 <= 1.0f && !hit; num8 += 0.05f) {
+                float num9 = 1.0f + (5.0f - 1.0f) * num8;
+                float ox = vx * (float)proj->width * num9 * proj->scale;
+                float oy = vy * (float)proj->width * num9 * proj->scale;
+
+                hit = rect_intersects(hx + (int32_t)ox, hy + (int32_t)oy, hw, hh, nx, ny,
+                                      npc->width, npc->height);
+            }
+            if (!hit)
+                hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
