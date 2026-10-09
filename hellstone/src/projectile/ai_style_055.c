@@ -8,6 +8,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
@@ -138,19 +139,19 @@ static int style55_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     tr_tick_vec2_t pos;
     int rc;
 
-    /* Projectile.cs 21948-21956. NewDust type 6 then dummy writes.
-     * netMode is 0 so the dedicated-server early return is skipped;
-     * off-screen culls before RNG. */
+    /* Projectile.cs 21948-21956. NewDust type 6; a culled dust writes the
+     * Main.dust[6000] dummy. */
     pos.x = proj->position.x + 8.0f;
     pos.y = proj->position.y + 8.0f;
-    if (dust_on_screen(sim, pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs 21949");
+    {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, pos.x, pos.y, proj->width - 16, proj->height - 16, 6, 0.0f,
+                             0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        slot = tr_npc_dust_obj(sim, ds);
     }
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
     if (!slot)
         return TR_TICK_OK;
     v = ck_obj_field(slot, "velocity");
