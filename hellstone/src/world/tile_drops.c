@@ -7,6 +7,7 @@
 
 #include "world_update_priv.h"
 
+#include "terraria/item/item.h"
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/tile_sets.h"
 
@@ -214,6 +215,27 @@ static int tree_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (bonus)
         (*drop_stack)++;
     return TR_TICK_OK;
+}
+
+/* WorldGen.dropXmasTree WorldGen.cs 28590-28665. */
+static int drop_xmas_tree(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t obj)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t num = x, num2 = y, fy, v[4], base[4] = { 1874, 1878, 1884, 1895 };
+    int32_t slot = -1;
+
+    if (wu_frame_x(w, x, y) < 10) {
+        num -= wu_frame_x(w, x, y);
+        num2 -= wu_frame_y(w, x, y);
+    }
+    fy = (uint16_t)wu_frame_y(w, num, num2);
+    v[0] = fy & 7;
+    v[1] = (fy >> 3) & 7;
+    v[2] = (fy >> 6) & 15;
+    v[3] = (fy >> 10) & 15;
+    if (v[obj] <= 0)
+        return TR_TICK_OK;
+    return tr_item_new_item(sim, x * 16, y * 16, 16, 16, base[obj] + v[obj] - 1, 1, 0, &slot);
 }
 
 int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
@@ -1338,8 +1360,17 @@ int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
         return TR_TICK_OK;
     }
     case 171:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops dropXmasTree WorldGen.cs:47707");
+        /* dropXmasTree x4, WorldGen.cs 47706-47712 / 28590-28665: only
+         * the origin cell (frameX >= 10) carries the decoration bits. */
+        if (frame_x >= 10) {
+            int32_t obj;
+            for (obj = 0; obj < 4; obj++) {
+                int rc = drop_xmas_tree(sim, x, y, obj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
     case 324:
         switch (frame_y / 22) {
         case 0:
