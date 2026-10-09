@@ -296,6 +296,11 @@ static int combat_supported_proj(int32_t type)
     /* Player.DashMovement solar explosion. Player.cs 17886 / type 608. */
     if (type == 608)
         return 1;
+    /* hv-shoot: high velocity bullet 242 (only the 0.85 multihit cut at
+     * Projectile.cs 11073), venom / poison darts 265 / 355 (StatusNPC 9752,
+     * 0.75 cut 11025). */
+    if (type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819)
+        return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
     if (type == 12)
@@ -6135,6 +6140,11 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
+    /* Projectile.cs 9752-9755. */
+    if (proj->type == 265)
+        return npc_add_buff(sim, npc, 20, 1800);
+    if (proj->type == 355)
+        return npc_add_buff(sim, npc, 70, 1800);
     if (tr_projectile_style161_supported_type(proj->type))
         return TR_TICK_OK;
     /* World lane: StatusNPC has no falling star (12) arm. */
@@ -6153,7 +6163,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6420,6 +6430,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     /* Whip multihit penalty, run after ToHitInfo (tML moves it into the
      * OnHit block). Projectile.cs 11043-11067. */
     switch (proj->type) {
+    /* Projectile.cs 11023-11029 and 11072-11073. */
+    case 265: proj->damage = (int32_t)((double)proj->damage * 0.75); break;
+    case 355: proj->damage = (int32_t)((double)proj->damage * 0.75); break;
+    case 242: proj->damage = (int32_t)((double)proj->damage * 0.85); break;
     case 841: proj->damage = (int32_t)((double)proj->damage * 0.5); break;
     case 914: proj->damage = (int32_t)((double)proj->damage * 0.6); break;
     case 952: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
