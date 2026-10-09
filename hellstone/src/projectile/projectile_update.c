@@ -6123,6 +6123,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->net_update = 1;
                 proj->velocity.x = last_velocity.x / 2.0f;
                 proj->velocity.y = last_velocity.y / 2.0f;
+            } else if (proj->type == 851) {
+                /* Projectile.cs 14384-14390. */
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = (0.0f - last_velocity.x) * 0.8f;
+                if (proj->velocity.y != last_velocity.y)
+                    proj->velocity.y = (0.0f - last_velocity.y) * 0.5f;
             } else if (proj->type == 645) {
                 proj->ai[0] = 0.0f;
                 proj->ai[1] = -1.0f;
@@ -6135,7 +6141,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                        || proj->type == 606
                        || proj->type == 466
                        || proj->type == 580
-                       || proj->type == 640 || proj->type == 851
+                       || proj->type == 640
                        || proj->type == 855) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide type=%d Projectile.cs 14189",
