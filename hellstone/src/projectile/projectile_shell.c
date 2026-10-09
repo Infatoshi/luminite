@@ -520,6 +520,23 @@ static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
         }
         return TR_TICK_OK;
     }
+    if (proj->type == 756 || proj->type == 961) {
+        /* Center to Center + velocity.SafeNormalize(-UnitY) * 200 * scale, width
+         * 22 * scale. Projectile.cs 12509-12515 (critters lane). */
+        float bcx = proj->position.x + (float)(proj->width / 2);
+        float bcy = proj->position.y + (float)(proj->height / 2);
+        float sx = proj->velocity.x, sy = proj->velocity.y, ux = 0.0f, uy = -1.0f;
+        float slen = (float)sqrt((double)(sx * sx + sy * sy));
+        if (!(sx == 0.0f && sy == 0.0f) && sx == sx && sy == sy) {
+            float sinv = 1.0f / slen;
+            ux = sx * sinv;
+            uy = sy * sinv;
+        }
+        *hit = aabb_line_width((float)px, (float)py, (float)pw, (float)ph, bcx, bcy,
+                               bcx + ux * 200.0f * proj->scale, bcy + uy * 200.0f * proj->scale,
+                               22.0f * proj->scale);
+        return TR_TICK_OK;
+    }
     if (proj->type == 461 || proj->type == 642 || proj->type == 632 || proj->type == 455
         || proj->type == 537) {
         /* Laser beams: Center to Center + velocity * localAI[1]. Projectile.cs
