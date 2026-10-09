@@ -2219,8 +2219,9 @@ int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 /* Shared held-projectile helpers for other AI styles (AI_140). */
 int tr_projectile_held_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl, tr_tick_vec2_t *out)
 {
-    /* player.RotatedRelativePoint(player.MountedCenter). */
-    return rotated_relative_point(sim, pl, mounted_center(pl), 0, 0, out);
+    /* player.RotatedRelativePoint(player.MountedCenter): addGfxOffY
+     * defaults to true. Player.cs 2941. */
+    return rotated_relative_point(sim, pl, mounted_center(pl), 0, 1, out);
 }
 
 float tr_projectile_wrap_angle(float angle)
