@@ -25,7 +25,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 587, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
 
 static int32_t p587_round_even(double x)
 {
@@ -662,6 +662,52 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->alpha -= (int32_t)(uint8_t)(int32_t)((double)num110 * 0.9);
         if (proj->alpha < 0)
             proj->alpha = 0;
+    }
+    if (proj->type == 660 && proj->alpha > 0) {
+        /* Projectile.cs 39574-39593. Sound and CastLightOpen are presentation. */
+        float num111 = 16.0f;
+        float vr = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t n112;
+        int rc;
+
+        proj->alpha = 0;
+        proj->scale = 1.1f;
+        proj->frame = tr_rng_next_max(&sim->main_rand, 14, 39581u);
+        for (n112 = 0; (float)n112 < num111; n112++) {
+            double a = (double)((float)n112 * (3.14159265358979323846f * 2.0f / num111));
+            float c = (float)cos(a), sn = (float)sin(a);
+            float rx = 0.0f + (0.0f * c - 1.0f * sn), ry = 0.0f + (0.0f * sn + 1.0f * c);
+            float spx = 0.0f + -rx * 1.0f, spy = 0.0f + -ry * 4.0f;
+            float c2 = (float)cos((double)vr), s2 = (float)sin((double)vr);
+            float qx = 0.0f + (spx * c2 - spy * s2), qy = 0.0f + (spx * s2 + spy * c2);
+            float nx = qx, ny = qy;
+            int32_t ds = 6000;
+
+            if ((nx == 0.0f && ny == 0.0f) || nx != nx || ny != ny) {
+                nx = 0.0f;
+                ny = 1.0f;
+            } else {
+                float inv = 1.0f / (float)sqrt((double)(nx * nx + ny * ny));
+
+                nx *= inv;
+                ny *= inv;
+            }
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 180, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + qx, cy + qy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                          proj->velocity.x * 0.0f + nx * 1.0f,
+                                          proj->velocity.y * 0.0f + ny * 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (proj->type == 265 || proj->type == 355) {
         /* Venom / poison darts. Projectile.cs 40429-40457. */
@@ -1309,6 +1355,10 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     else if (proj->type == 676) {
         /* Projectile.cs 41139: no rotation change. */
     }
+    else if (proj->type == 660)
+        /* Projectile.cs 41150-41151. */
+        proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+            + 3.14159265358979323846f / 4.0f;
     else if (proj->type == 325)
         /* Projectile.cs 41221-41222. */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
