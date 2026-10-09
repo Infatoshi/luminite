@@ -113,6 +113,8 @@ typedef struct {
 typedef struct {
     int32_t ticks;
     int32_t digest_every;
+    /* Oracle strip 0099 arena options (tape.json "arena"; 0 when absent). */
+    int32_t arena, arena_fence, arena_battle, arena_tile_updates_off;
     int32_t checkpoint_every;
     char input[TR_TICK_TAPE_PATH];
     char action_tape[TR_TICK_TAPE_PATH];
@@ -722,6 +724,13 @@ static int parse_tape_json(const char *path, tape_meta *m, FILE *err)
         return -1;
     }
     m->digest_every = (int32_t)v;
+    {
+        long av;
+        m->arena = json_find_number_at(json, "arena", &av) == 0 ? (int32_t)av : 0;
+        m->arena_fence = json_find_number_at(json, "arena_fence", &av) == 0 ? (int32_t)av : 0;
+        m->arena_battle = json_find_number_at(json, "arena_battle", &av) == 0 ? (int32_t)av : 0;
+        m->arena_tile_updates_off = json_find_number_at(json, "arena_tile_updates", &av) == 0 && av == 0;
+    }
     if (json_find_number_at(json, "checkpoint_every", &v) != 0)
         m->checkpoint_every = 0;
     else
@@ -2483,6 +2492,44 @@ int main(int argc, char **argv)
     /* Oracle strip 0083: full tapes are recorded as a single-player client,
      * and the captured identity says dedicated_server false. Run the client
      * frame (src/tick/client_frame.c) around every world update. */
+    /* Oracle 0099 (LuminiteTickTape.ArenaStart; tick_env te_setup and
+     * --battle): tile updates at rate 0, critters despawned after
+     * NPC.SpawnNPC, cuttable tiles cleared, a Battle buff on every slot. */
+    if (meta.arena_tile_updates_off)
+        sim->tile_updates_frozen = 1;
+    if (meta.arena) {
+        tr_world_t *aw = &ck.world;
+        int32_t ax;
+        int32_t ay;
+        sim->arena_despawn_critters = 1;
+        for (ax = 0; ax < aw->width; ax++) {
+            for (ay = 0; ay < aw->height; ay++) {
+                size_t id = tr_tile_id(aw, ax, ay);
+                uint16_t tt = aw->tile_type[id];
+                if ((aw->state[id].bits & TR_STATE_ACTIVE) && tt < 699 && sim->world.tile_cut[tt]) {
+                    aw->state[id].bits &= ~TR_STATE_ACTIVE;
+                    aw->tile_type[id] = 0;
+                    aw->state[id].frame_x = 0;
+                    aw->state[id].frame_y = 0;
+                    tr_tick_mark_tile_dirty(&ck, ax, ay);
+                }
+            }
+        }
+    }
+    if (meta.arena_battle) {
+        int32_t bp;
+        for (bp = 0; bp < sim->player_count && bp < TR_TICK_SIM_PLAYER_CAP; bp++) {
+            tr_tick_player_t *bpl = &sim->players[bp];
+            int32_t b;
+            for (b = 0; b < (int32_t)(sizeof(bpl->buff_type) / sizeof(bpl->buff_type[0])); b++) {
+                if (bpl->buff_type[b] <= 0 || bpl->buff_time[b] <= 0) {
+                    bpl->buff_type[b] = 13;
+                    bpl->buff_time[b] = 25200;
+                    break;
+                }
+            }
+        }
+    }
     if (cfg.full_update && client_ident) {
         rc = tr_client_frame_start(sim);
         if (rc != TR_TICK_OK) {
@@ -2790,6 +2837,23 @@ worker:
             if (slog)
                 tr_tick_statelog_text(slog, tick_number, "fail", sim->err);
             goto fail;
+        }
+        /* Oracle 0099 after the tick (tick_env te_fence, the critter
+         * despawn). */
+        if (meta.arena_fence > 0) {
+            tr_tick_player_t *fp = &sim->players[sim->world.my_player];
+            float lo = (float)(sim->world.spawn_tile_x - meta.arena_fence) * 16.0f;
+            float hi = (float)(sim->world.spawn_tile_x + meta.arena_fence) * 16.0f;
+            if (fp->position.x < lo)
+                fp->position.x = lo;
+            if (fp->position.x > hi)
+                fp->position.x = hi;
+        }
+        if (meta.arena) {
+            int32_t q;
+            for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
+                if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
+                    sim->npcs[q].active = 0;
         }
         slot = sim->world.my_player;
         if (slot >= 0 && slot < sim->player_count

@@ -16,3 +16,4 @@
 0094  scenario key dd2.difficulty only (LuminiteTickScenario.cs, LuminiteTickOracle.cs key list)
 0096  tape writes aux.jsonl (hashes of skipped-presentation fields at digest ticks), reads only (LuminiteTickTape.cs); oracle-determinism 6 SAME
 0097  tape key torch (Player.controlTorch / SmartSelect trigger), unset on every existing tape (LuminiteTickTape.cs); oracle-determinism 6 SAME
+0099  tape options arena / arena.fence / arena.battle / arena.tile_updates and the arena despawn hook after NPC.SpawnNPC, all off unless a tape sets them (LuminiteTickTape.cs, Main.cs, LuminiteTickOracle.cs key list); oracle-determinism 6 + 3 named SAME

@@ -399,6 +399,11 @@ static int run_in_world(tr_tick_sim_t *sim)
         if (rc != TR_TICK_OK)
             return rc;
     }
+    if (sim->arena_despawn_critters) {
+        for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++)
+            if (sim->npcs[i].active && sim->npcs[i].catch_item > 0)
+                sim->npcs[i].active = 0;
+    }
 
     /* PressurePlateHelper.Update is a no-op unless NeedsFirstUpdate. */
 
