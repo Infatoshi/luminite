@@ -7,6 +7,10 @@
 #include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/world.h"
+#include "terraria/tile_query.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/collision_query.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
@@ -380,6 +384,385 @@ static int case_approach(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static float angle_lerp(float cur, float target, float amount)
+{
+    /* Utils.AngleLerp. Utils.cs 1144-1160. */
+    float angle, num;
+
+    if (target < cur) {
+        num = target + k_pi * 2.0f;
+        angle = (num - cur > cur - target) ? cur + (target - cur) * amount
+                                            : cur + (num - cur) * amount;
+    } else {
+        if (!(target > cur))
+            return cur;
+        num = target - k_pi * 2.0f;
+        angle = (target - cur > cur - num) ? cur + (num - cur) * amount
+                                            : cur + (target - cur) * amount;
+    }
+    return wrap_angle(angle);
+}
+
+static void mouth(const tr_tick_npc_t *npc, float *px, float *py, float *dx, float *dy)
+{
+    /* NPC.BloodNautilus_GetMouthPositionAndRotation. NPC.cs 50317-50325. */
+    float num = npc->rotation + k_mouth_bias * (float)npc->sprite_direction;
+
+    if (npc->sprite_direction == -1)
+        num += k_pi;
+    *dx = (float)cos((double)num);
+    *dy = (float)sin((double)num);
+    *px = npc_center_x(npc) + *dx * 50.0f;
+    *py = npc_center_y(npc) + *dy * 50.0f;
+}
+
+static void circ(tr_tick_sim_t *sim, float hw, float hh, uint32_t site, float *x, float *y)
+{
+    /* Utils.NextVector2Circular: NextVector2Unit() * (hw, hh) * NextFloat(). */
+    float a = 6.28318548f * rng_next_float(sim, site);
+    float m = rng_next_float(sim, site);
+
+    *x = (float)cos((double)a) * hw * m;
+    *y = (float)sin((double)a) * hh * m;
+}
+
+static int mouth_dust(tr_tick_sim_t *sim, float bx, float by, float half, int32_t type,
+                      int32_t alpha, float scale, float fade, float cx, float cy, float r,
+                      float add, int toward, int ng, float back_x, float back_y,
+                      uint32_t site)
+{
+    /* Dust.NewDustDirect(base - half, 2 half, 2 half, type, 0, 0, alpha,
+     * Transparent, scale); velocity = position.DirectionTo/From(c +
+     * NextVector2Circular(r, r)) * (|velocity| + add); then fadeIn,
+     * noGravity and position -= back. NPC.cs 35237-35309. */
+    int32_t ds = 6000;
+    float px = 0.0f, py = 0.0f, vx = 0.0f, vy = 0.0f, ox, oy, nx, ny, len;
+    int rc = tr_npc_dust_new(sim, bx - half, by - half, (int32_t)(half * 2.0f),
+                             (int32_t)(half * 2.0f), type, 0.0f, 0.0f, alpha, 0, 0, 0, 0, scale,
+                             &ds);
+
+    if (rc == TR_TICK_OK && fade != 0.0f)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", fade);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+    if (rc != TR_TICK_OK)
+        return rc;
+    circ(sim, r, r, site, &ox, &oy);
+    if (toward)
+        vec2_normalize(cx + ox - px, cy + oy - py, &nx, &ny);
+    else
+        vec2_normalize(px - (cx + ox), py - (cy + oy), &nx, &ny);
+    len = (float)sqrt((double)(vx * vx + vy * vy)) + add;
+    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", nx * len, ny * len);
+    if (rc == TR_TICK_OK && ng)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK && (back_x != 0.0f || back_y != 0.0f))
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", px - back_x, py - back_y);
+    return rc;
+}
+
+static int blood_spray(tr_tick_sim_t *sim, float mx, float my, float dx, float dy, float near,
+                       float far)
+{
+    /* The dust-5 pair of cases 1 and 2. NPC.cs 35258-35263, 35286-35291. */
+    int rc = mouth_dust(sim, mx + dx * near, my + dy * near, 15.0f, 5, 0, 1.5f, 0.0f, mx, my,
+                        5.0f, 0.0f, 0, 0, dx * 60.0f, dy * 60.0f, 35259u);
+
+    if (rc == TR_TICK_OK)
+        rc = mouth_dust(sim, mx + dx * far, my + dy * far, 20.0f, 5, 100, 1.5f, 0.0f, mx, my,
+                        10.0f, 5.0f, 0, 0, dx * 100.0f, dy * 100.0f, 35262u);
+    return rc;
+}
+
+static int case_charge(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float aimed_x, float aimed_y,
+                       int32_t *num9, int *flag)
+{
+    /* NPC.cs 35218-35274. num3 = 90, num4 = 180. Sound is presentation. */
+    const float num3 = 90.0f, num4 = 180.0f;
+    float cx = npc_center_x(npc), cy = npc_center_y(npc), fx, fy, num20, mx, my, mdx, mdy;
+    int32_t m;
+    int rc;
+
+    npc->direction = !(cx < aimed_x) ? 1 : -1;
+    vec2_normalize(cx - aimed_x, cy - aimed_y, &fx, &fy); /* DirectionFrom */
+    num20 = vec2_to_rotation(fx, fy) - k_mouth_bias * (float)npc->sprite_direction;
+    if (npc->sprite_direction == -1)
+        num20 += k_pi;
+    if (npc->sprite_direction != npc->direction && npc->ai[1] < num3) {
+        npc->sprite_direction = npc->direction;
+        npc->rotation = 0.0f - npc->rotation;
+        num20 = 0.0f - num20;
+    }
+    if (npc->ai[1] < num3) {
+        *flag = 1;
+        npc->velocity.x *= 0.95f;
+        npc->velocity.y *= 0.95f;
+        npc->rotation = angle_lerp(npc->rotation, num20, 0.02f);
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        mouth(npc, &mx, &my, &mdx, &mdy);
+        rc = mouth_dust(sim, mx + mdx * 60.0f, my + mdy * 60.0f, 40.0f, 16, 150, 0.6f, 1.0f, mx,
+                        my, 15.0f, 0.0f, 1, 1, 0.0f, 0.0f, 35228u);
+        if (rc == TR_TICK_OK)
+            rc = mouth_dust(sim, mx + mdx * 100.0f, my + mdy * 100.0f, 30.0f, 16, 100, 0.9f,
+                            1.5f, mx, my, 15.0f, 5.0f, 1, 1, 0.0f, 0.0f, 35232u);
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (npc->ai[1] < num3 + num4) {
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        npc->rotation = angle_lerp(npc->rotation, num20, 0.05f);
+        mouth(npc, &mx, &my, &mdx, &mdy);
+        cx = npc_center_x(npc);
+        cy = npc_center_y(npc);
+        if (vec2_dist(cx, cy, aimed_x, aimed_y) > 150.0f) {
+            float tx, ty;
+
+            vec2_normalize(aimed_x - cx, aimed_y - cy, &tx, &ty);
+            npc->velocity.x = mdx * -16.0f + tx * 1.5f;
+            npc->velocity.y = mdy * -16.0f + ty * 1.5f;
+        }
+        for (m = 0; m < 4; m++) {
+            rc = blood_spray(sim, mx, my, mdx, mdy, 60.0f, 100.0f);
+            if (rc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return rc;
+            }
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+    }
+    npc->ai[1] += 1.0f;
+    if (npc->ai[1] >= num3 + num4)
+        *num9 = 0;
+    return TR_TICK_OK;
+}
+
+static int case_blood_shots(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float aimed_x,
+                            float aimed_y, int32_t *num9)
+{
+    /* NPC.cs 35276-35352. num5 = 90, num6 = 90, num7 = 3. */
+    const float num5 = 90.0f, num6 = 90.0f;
+    const int32_t num7 = 3;
+    float cx = npc_center_x(npc), cy = npc_center_y(npc), tx, ty, num12, mx, my, mdx, mdy;
+    int32_t i;
+    int rc;
+
+    npc->direction = (cx < aimed_x) ? 1 : -1;
+    vec2_normalize(aimed_x - cx, aimed_y - cy, &tx, &ty);
+    num12 = vec2_to_rotation(tx, ty) - k_mouth_bias * (float)npc->sprite_direction;
+    if (npc->sprite_direction == -1)
+        num12 += k_pi;
+    if (npc->sprite_direction != npc->direction) {
+        npc->sprite_direction = npc->direction;
+        npc->rotation = 0.0f - npc->rotation;
+        num12 = 0.0f - num12;
+    }
+    npc->rotation = angle_lerp(npc->rotation, num12, 0.2f);
+    if (npc->ai[1] < num5) {
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        npc->velocity.x *= 0.95f;
+        npc->velocity.y *= 0.95f;
+        mouth(npc, &mx, &my, &mdx, &mdy);
+        rc = TR_TICK_OK;
+        if (tr_rng_next_max(&sim->main_rand, 4, 35291u) != 0) {
+            rc = mouth_dust(sim, mx + mdx * 60.0f, my + mdy * 60.0f, 60.0f, 16, 150, 0.6f, 1.0f,
+                            mx, my, 15.0f, 3.0f, 1, 1, 0.0f, 0.0f, 35293u);
+            if (rc == TR_TICK_OK)
+                rc = mouth_dust(sim, mx + mdx * 100.0f, my + mdy * 100.0f, 80.0f, 16, 100, 0.9f,
+                                1.5f, mx, my, 15.0f, 5.0f, 1, 1, 0.0f, 0.0f, 35297u);
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (npc->ai[1] < num5 + num6) {
+        float num13;
+
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        npc->velocity.x *= 0.9f;
+        npc->velocity.y *= 0.9f;
+        num13 = fmodf(npc->ai[1] - num5, num6 / (float)num7);
+        mouth(npc, &mx, &my, &mdx, &mdy);
+        rc = TR_TICK_OK;
+        if (num13 < num6 / (float)num7 * 0.8f) {
+            for (i = 0; i < 5 && rc == TR_TICK_OK; i++)
+                rc = blood_spray(sim, mx, my, mdx, mdy, 50.0f, 90.0f);
+        }
+        if (rc == TR_TICK_OK && (int32_t)num13 == 0) {
+            npc->velocity.x += mdx * -8.0f;
+            npc->velocity.y += mdy * -8.0f;
+            for (i = 0; i < 20 && rc == TR_TICK_OK; i++)
+                rc = blood_spray(sim, mx, my, mdx, mdy, 60.0f, 100.0f);
+            if (rc == TR_TICK_OK && sim->world.net_mode != 1) {
+                int32_t num14 = tr_rng_next_range(&sim->main_rand, 5, 11, 35327u);
+                float vx0 = mdx * 10.0f, vy0 = mdy * 10.0f;
+                /* GetAttackDamage_ForProjectiles(30, 25). NPC.cs 1188-1195. */
+                float amount = (sim->world.override_for_expert_mode || sim->world.get_good_world)
+                    ? 1.0f : 0.0f;
+                int32_t dmg = tr_f32_to_i32(30.0f + (25.0f - 30.0f) * amount);
+                int32_t k;
+
+                for (k = 0; k < num14 && rc == TR_TICK_OK; k++) {
+                    /* NextVector2Square(-6, 6). Utils.cs 760. */
+                    float sx = 12.0f * (float)tr_rng_next_double(&sim->main_rand, 35331u) + -6.0f;
+                    float sy = 12.0f * (float)tr_rng_next_double(&sim->main_rand, 35331u) + -6.0f;
+                    int32_t ps = 1000;
+
+                    rc = tr_projectile_new(sim, mx - mdx * 5.0f, my - mdy * 5.0f, vx0 + sx,
+                                           vy0 + sy, 814, dmg, 0.0f, sim->world.my_player, 0.0f,
+                                           0.0f, 0.0f, &ps);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_projectile_from_npc(sim, npc, ps);
+                }
+            }
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    npc->ai[1] += 1.0f;
+    if (npc->ai[1] >= num5 + num6)
+        *num9 = 0;
+    return TR_TICK_OK;
+}
+
+static int call_for_help(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* NPC.BloodNautilus_CallForHelp. NPC.cs 35403-35437. */
+    const tr_world_t *w = &sim->ck->world;
+    tr_tick_player_t *pl = player_at(sim, npc->target);
+    float cx = npc_center_x(npc), cy = npc_center_y(npc);
+    int32_t px, py, num = 20, num2 = 3, num3 = 8, num4 = 2, num5 = 0, count = 0, k;
+    tr_collision_query_t cq;
+
+    if (sim->world.net_mode == 1 || !pl || !pl->active || pl->dead
+        || vec2_dist(cx, cy, player_center_x(pl), player_center_y(pl)) > 2000.0f)
+        return TR_TICK_OK;
+    for (k = 0; k < 200 && k < sim->npc_count; k++)
+        if (sim->npcs[k].active && sim->npcs[k].type == 619)
+            count++;
+    if (count >= 3)
+        return TR_TICK_OK;
+    px = (int32_t)cx >> 4;
+    py = (int32_t)cy >> 4;
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    while (num5 < 100) {
+        int32_t num6, num7;
+        size_t id;
+
+        num5++;
+        num6 = tr_rng_next_range(&sim->main_rand, px - num, px + num + 1, 35418u);
+        num7 = tr_rng_next_range(&sim->main_rand, py - num, py + num + 1, 35419u);
+        if (num6 < 0 || num7 < 0 || num6 >= w->width || num7 >= w->height)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented CallForHelp off-world tile NPC.cs 35420");
+        id = tr_tile_id(w, num6, num7);
+        if ((num7 < py - num3 || num7 > py + num3 || num6 < px - num3 || num6 > px + num3)
+            && (num7 < py - num2 || num7 > py + num2 || num6 < px - num2 || num6 > px + num2)
+            && !((w->state[id].bits & TR_STATE_ACTIVE)
+                 && !(w->state[id].bits & TR_STATE_ACTUATED))) {
+            int flag2 = 1, solid = 0;
+
+            if ((w->liquid[id].flags & TR_LIQUID_TYPE_MASK) == TR_LIQUID_LAVA)
+                flag2 = 0; /* Tile.lava(): liquid type only. */
+            if (flag2) {
+                if (tr_collision_solid_tiles(&cq, num6 - num4, num6 + num4, num7 - num4,
+                                             num7 + num4, &solid) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "CallForHelp SolidTiles NPC.cs 35424");
+                if (solid)
+                    flag2 = 0;
+            }
+            if (flag2 && !tr_collision_can_hit_line(&cq, cx, cy, 0, 0, player_center_x(pl),
+                                                    player_center_y(pl), 0, 0))
+                flag2 = 0;
+            if (flag2) {
+                int32_t ps = 1000;
+                int rc = tr_projectile_new(sim, (float)(num6 * 16 + 8), (float)(num7 * 16 + 8),
+                                           0.0f, 0.0f, 813, 0, 0.0f, sim->world.my_player, 0.0f,
+                                           0.0f, 0.0f, &ps);
+
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_projectile_from_npc(sim, npc, ps);
+                return rc;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int case_call_for_help(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float aimed_x,
+                              int32_t *num9)
+{
+    /* NPC.cs 35353-35386. num8 = 180. Lighting is presentation. */
+    const float num8 = 180.0f;
+    float target_angle = 0.0f;
+    int rc;
+
+    npc->direction = (npc_center_x(npc) < aimed_x) ? 1 : -1;
+    npc->sprite_direction = npc->direction;
+    if (npc->ai[1] < num8) {
+        float num10;
+
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        num10 = 1.0f - npc->ai[1] / num8 * 1.5f;
+        if (num10 < 0.0f)
+            num10 = 0.0f;
+        if (num10 > 1.0f)
+            num10 = 1.0f;
+        /* velocity = Lerp(velocity, (0, -1.5 num10), 0.03) is overwritten. */
+        npc->velocity.x = 0.0f;
+        npc->velocity.y = 0.0f;
+        npc->rotation = angle_lerp(npc->rotation, target_angle, 0.02f);
+        if (tr_rng_next_max(&sim->main_rand, 3, 35369u) != 0) {
+            int32_t ds = 6000;
+            float dpx = 0.0f, dpy = 0.0f;
+
+            rc = tr_npc_dust_new(sim, npc_center_x(npc) - 6.0f, npc_center_y(npc) - 6.0f, 12, 12,
+                                 5, 0.0f, 0.0f, 60, 0, 0, 0, 0, 1.4f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &dpx, &dpy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                          dpx + (float)(npc->sprite_direction * 12), dpy + 12.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+            if (rc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return rc;
+            }
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+    }
+    if (npc->ai[1] == 10.0f || npc->ai[1] == 20.0f || npc->ai[1] == 30.0f) {
+        rc = call_for_help(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    npc->ai[1] += 1.0f;
+    if (npc->ai[1] >= num8)
+        *num9 = 0;
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_117(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int rc;
@@ -387,6 +770,7 @@ int tr_npc_ai_style_117(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     float aimed_x;
     float aimed_y;
     int32_t ai0;
+    int flag = 0;
 
     if (!sim || !npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_117 has no sim");
@@ -442,14 +826,20 @@ int tr_npc_ai_style_117(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return rc;
         break;
     case 1:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_117 charge NPC.cs 35218");
+        rc = case_charge(sim, npc, aimed_x, aimed_y, &num9, &flag);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
     case 2:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_117 blood shots NPC.cs 35276");
+        rc = case_blood_shots(sim, npc, aimed_x, aimed_y, &num9);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
     case 3:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_117 call for help NPC.cs 35353");
+        rc = case_call_for_help(sim, npc, aimed_x, &num9);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
     default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_117 ai[0]=%d NPC.cs 35134",
@@ -471,7 +861,7 @@ int tr_npc_ai_style_117(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     /* reflectsProjectiles = flag; flag is only set in case 1. NPC.cs 35399. */
-    npc->reflects_projectiles = 0;
+    npc->reflects_projectiles = flag ? 1u : 0u;
     return TR_TICK_OK;
 }
 
