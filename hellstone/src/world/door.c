@@ -19,6 +19,7 @@
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
+#include <stdint.h>
 #include <string.h>
 
 enum {
@@ -976,6 +977,79 @@ static int tile_interactions_check(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return tile_interactions_use(sim, p, slot, my_x, my_y);
 }
 
+/* Sign.ReadSign(i, j, CreateIfMissing: false) Sign.cs 18-55 on the
+ * Main.sign value tree. KillSign (anchor not a sign) fails closed. */
+static int read_sign_no_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
+{
+    const tr_world_t *w = &sim->ck->world;
+    tr_ck_section_t *sec;
+    tr_ck_value_t *arr = NULL;
+    int32_t ax, ay, t, k, n;
+
+    ax = x - ((int32_t)tile_frame_x(w, x, y) / 18) % 2;
+    ay = y - (int32_t)tile_frame_y(w, x, y) / 18;
+    t = (int32_t)tile_type_at(w, ax, ay);
+    if (t >= 693 || !tr_tile_sets_main_tile_sign(t))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Sign.KillSign at %d,%d Sign.cs 26",
+                                (int)ax, (int)ay);
+    sec = &sim->ck->bin_section[3];
+    for (k = 0; k < sec->field_count; k++)
+        if (sec->fields[k].name && strcmp(sec->fields[k].name, "Main.sign") == 0)
+            arr = &sec->fields[k].value;
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 1000)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.sign missing for ReadSign Sign.cs 31");
+    *out = -1;
+    for (k = 0; k < 1000; k++) {
+        tr_ck_value_t *o = &arr->u.seq.items[k];
+        int32_t sx = INT32_MIN, sy = INT32_MIN;
+        if (o->kind != TR_CK_KIND_OBJECT)
+            continue;
+        for (n = 0; n < o->n; n++) {
+            const char *nm = o->u.object.names[n];
+            if (!nm || o->u.object.fields[n].kind != TR_CK_KIND_I32)
+                continue;
+            if (strcmp(nm, "x") == 0)
+                sx = o->u.object.fields[n].u.i32;
+            else if (strcmp(nm, "y") == 0)
+                sy = o->u.object.fields[n].u.i32;
+        }
+        if (sx == ax && sy == ay) {
+            *out = k;
+            break;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* Player.TileInteractionsCheckLongDistance sign branch Player.cs 24234-24250. */
+static int long_distance_sign(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                              int32_t my_x, int32_t my_y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num5, num6, num7 = -1, tx, ty;
+    int rc;
+
+    p->no_throw = 2;
+    num5 = my_x - ((int32_t)tile_frame_x(w, my_x, my_y) / 18) % 2;
+    num6 = my_y - (int32_t)tile_frame_y(w, my_x, my_y) / 18;
+    sim->world.sign_bubble = 1;
+    sim->world.sign_x = num5 * 16 + 16;
+    sim->world.sign_y = num6 * 16;
+    rc = read_sign_no_create(sim, my_x, my_y, &num7);
+    if (rc != TR_TICK_OK)
+        return rc;
+    tx = sim->world.player_tile_target_x;
+    ty = sim->world.player_tile_target_y;
+    if (num7 != -1 && tx >= num5 && ty >= num6 && tx <= num5 + 1 && ty <= num6 + 1) {
+        sim->world.sign_hover = num7;
+        p->cursor_item_icon_enabled = 0;
+        p->cursor_item_icon_id = -1;
+    }
+    return TR_TICK_OK;
+}
+
 static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         int32_t my_x, int32_t my_y)
 {
@@ -995,8 +1069,7 @@ static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED LongDistance dresser Player.cs:25925");
     if (type < 693 && tr_tile_sets_main_tile_sign((int32_t)type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LongDistance sign Player.cs:25957");
+        return long_distance_sign(sim, p, my_x, my_y);
     return TR_TICK_OK;
 }
 
