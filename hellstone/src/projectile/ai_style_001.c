@@ -28,7 +28,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1590,8 +1590,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.9f);
             if (rc == TR_TICK_OK)
-                rc = tr_npc_dust_set_vec2(sim, ds, "position", cx - vx * (float)k / 5.0f,
-                                          cy - vy * (float)k / 5.0f);
+                /* velocity * k / 5f: FNA Vector2 / float multiplies by 1 / 5. */
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", cx - vx * (float)k * (1.0f / 5.0f),
+                                          cy - vy * (float)k * (1.0f / 5.0f));
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1613,6 +1614,91 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.7f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (proj->type == 814) {
+        /* Dreadnautilus blood shot. Projectile.cs 40242-40273. Sound is
+         * presentation. */
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        float vx = proj->velocity.x, vy = proj->velocity.y;
+        int32_t k;
+        int rc;
+
+        if (proj->local_ai[0] == 0.0f) {
+            float len = (float)sqrt((double)(vx * vx + vy * vy)), nx = 0.0f, ny = 0.0f;
+
+            if (!(vx == 0.0f && vy == 0.0f) && !isnan(vx) && !isnan(vy)) {
+                float inv = 1.0f / len;
+
+                nx = vx * inv;
+                ny = vy * inv;
+            }
+            proj->local_ai[0] = 1.0f;
+            for (k = 0; k < 8; k++) {
+                int32_t ds = 6000;
+                float a;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 5, vx, vy, 100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                a = ((float)tr_rng_next_double(&sim->main_rand, 40248u) * 2.0f - 1.0f)
+                    * 3.14159274f;
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                          (float)cos((double)a) * 2.0f + nx * 2.0f,
+                                          (float)sin((double)a) * 2.0f + ny * 2.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.9f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.1f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        proj->alpha -= 20;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        for (k = 0; k < 2 + 9; k++) {
+            /* Two dusts at Center, then one per live oldPos[1..9] on Next(3)
+             * == 0: velocity = velocity / 4 + projectile velocity / 2,
+             * scale 1.2, position = base + NextFloat() * velocity * 2. */
+            int32_t ds = 6000;
+            float bx = cx, by = cy, dvx = 0.0f, dvy = 0.0f, f;
+
+            if (k >= 2) {
+                tr_tick_vec2_t op;
+
+                if (tr_projectile_old_pos_at(sim, proj, k - 1, &op) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "814 oldPos[%d] Projectile.cs 40266", (int)(k - 1));
+                if (op.x == 0.0f && op.y == 0.0f)
+                    break;
+                if (tr_rng_next_max(&sim->main_rand, 3, 40267u) != 0)
+                    continue;
+                rc = tr_npc_dust_new(sim, op.x, op.y, proj->width, proj->height, 5, vx, vy, 100,
+                                     0, 0, 0, 0, 1.0f, &ds);
+                bx = op.x + (float)proj->width * 0.5f;
+                by = op.y + (float)proj->height * 0.5f;
+            } else {
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 5, vx, vy, 100, 0, 0, 0, 0, 1.0f, &ds);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", dvx * 0.25f + vx * 0.5f,
+                                          dvy * 0.25f + vy * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            f = (float)tr_rng_next_double(&sim->main_rand, 40261u);
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", bx + f * vx * 2.0f, by + f * vy * 2.0f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
