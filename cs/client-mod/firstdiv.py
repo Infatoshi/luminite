@@ -29,14 +29,23 @@ def flat(raw, key):
     except Exception as e:
         out[key] = f"<undecodable {e}>"
     return out
-# Type-aware exceptions (not expressible as a key regex):
-#  - NPC 549 (Eternia Crystal portal) keeps its looping sound's SlotId in
-#    localAI[3] (SoundEngine.PlayTrackedSound(...).ToFloat(), NPC.cs 31936,
-#    31974). The real client has audio, the oracle none; nothing else reads it.
-NPC_KEY = re.compile(r"^co:Main\.npc\[\d+\]$")
+# Value-aware exception (not expressible as a key regex): Old One's Army NPCs
+# keep looping-sound handles in localAI as SoundEngine SlotIds reinterpreted
+# as floats (SlotId.ToFloat; NPC.cs 31936/31974 portal 549 localAI[3], 46670
+# Betsy localAI[2], 47641-47667 kobolds localAI[0..1], 47735 wither beast,
+# 49641-49665 wyvern / kobold flyer). The real client has audio and the
+# oracle none, so the handles differ; nothing else reads them. A SlotId is a
+# small packed integer (slot index plus a reuse counter), so its float is
+# below 1e-30 in magnitude (subnormal or just above) for any realistic counter,
+# which a gameplay localAI never holds: an NPC localAI field is skipped only
+# when both values are nonzero and that tiny.
+NPC_LOCALAI = re.compile(r"^co:Main\.npc\[\d+\]\.localAI\[\d\]$")
+def slot_float(v):
+    return isinstance(v, float) and v != 0.0 and abs(v) < 1e-30
 def sound_slot(k, f, fa, fb):
-    return (f == k + ".localAI[3]" and NPC_KEY.match(k) is not None
-            and fa.get(k + ".type") == 549 and fb.get(k + ".type") == 549)
+    return (NPC_LOCALAI.match(f) is not None
+            and slot_float(fa.get(f)) and slot_float(fb.get(f)))
+
 for ta, tb in zip(ra.ticks(), rb.ticks()):
     t = ta["tick"]
     if t > x.until: break
