@@ -112,6 +112,10 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         /* Mana Regeneration Player.cs:8193. */
         p->mana_regen_buff = 1;
         return TR_TICK_OK;
+    case 13:
+        /* Battle Player.cs:8217. */
+        p->enemy_spawns = 1;
+        return TR_TICK_OK;
     case 90: {
         int rc;
 

@@ -130,6 +130,88 @@ Its locomotion, frozen tile updates and arena are outside the verified
 tick (stardust/SPEC.md).
 
 <!-- ai: Claude -->
+GPU arena (since 2026-10-06, branch rl-gpu): `stardust/arena/` is a slim
+copy of the arena tick that runs one CUDA thread per env and on the host.
+`gen_slim.py` builds `tg_sim_t` from `tick_sim_layout.inc` using the field
+names in `slim_fields.py` (never hand-edit `arena_state.h`,
+`arena_import.inc` or `arena_dev_gen.inc`; `gen_device.py` lifts hellstone
+functions unchanged into `__host__ __device__` code). Phase code lives in
+`arena_npc.h`, `arena_phase_world.h` and `arena_combat.h`; unported
+branches call `TG_UNPORTED`. On Tetra, `stardust/arena/build.sh` builds
+`out/arena/parity` against the canonical tick objects: `parity --episodes
+N --policy hunt|mix|random` compares every slim field after every tick,
+and `--phases 1` compares after each phase and resyncs. Push edits with
+`stardust/arena/sync.sh` (it skips generated files). Training is PufferLib
+5's native trainer in `~/dev/pufferlib-lum` with the env linked in:
+`stardust/puffer/build.sh` builds `puffer_terraria`; run
+`stardust/puffer/train.sh RUN GPU [--section.key=value ...]` or
+`queue.sh GPU FILE` in tmux. Each run is evaluated on the real tick by
+`out/arena/real_eval` (CPU forward of the PufferLib net), and
+`eval_ckpts.sh` scores intermediate checkpoints. `build_bench.sh` builds
+`bench_env` (env-only throughput) and `gpu_parity` (GPU against host,
+byte for byte). Any change to arena code must pass full parity and
+`gpu_parity` before it trains. Arena options (tick_env, parity,
+real_eval and the GPU env alike): `--fence N` clamps the player within N
+tiles of the world spawn; `--battle 1` holds Player.enemySpawns on
+(`arena_init_battle.bin` for the GPU env). `parity --weights CKPT`
+drives the real side with a trained policy.
+Tiles in the slim go through `sim->tiles` (shared world plus a per-env
+overlay of edited tiles, `tg_rd_*` / `tg_wr_*`); a lifted write that is not
+rewritten does not compile. Projectile.Update / Kill / NewProjectile and
+WorldGen.PlaceTile are lifted (`arena_proj.h`, `arena_wg.h`); unlisted
+projectile AI styles are generated fail-closed stubs. `-DTG_LIGHT_OBS`
+builds keep the light map's inputs and compute the 64x36x7 pixel
+observation on demand (`arena_light.h`, `arena_obs_px.h`); on Tetra
+`out/arena/qbl.sh` builds `parity_light`, which checks the map and the
+observation every tick. `bench_env --px-every N` times the observation;
+`-DTG_PX_OBS` trainer builds feed it to the policy (keep total_agents near
+2,000). GPU builds: `stardust/arena/build_rdc.sh MAIN.cu OUT FLAGS` on Tetra
+(after qb.sh regenerates) compiles one -rdc unit per lift plus the kernel
+unit with make and ccache: `-O3` for benches and training binaries, `-O3
+-DTG_FN=__noinline__ -DTG_LIFT_ATTR=__noinline__` for a dev build (about
+40 s after a header edit, 15 s after a lifted-file edit).
+Arena v2 (since 2026-10-06 night, lane/arena): tick_env, parity and
+real_eval default to the base-v2 scenario (`TE_DEFAULT_SCENARIO`, NPCs with
+real stats; `--input` overrides) and to `--player-full 1`, the composed
+oracle-verified Player.Update (`--player-full 0` is the old e0 abort tick
+plus RL locomotion). With full mode `--battle 1` gives the player a Battle
+Potion buff (BuffID 13, 25200 ticks), and `--arena 1` also sets
+`sim->arena_despawn_critters` (critters removed right after SpawnNPC). An
+episode ends on the tick the player dies. The slim's Player.Update is
+lifted, not hand-ported: gen_device.py `SIM_LIFT` copies the listed
+hellstone functions and every static helper they reach into one C++
+namespace per source file (`arena_player_gen.inc`, generated, ignored),
+with the tick types mapped to the slim ones, so a missing slim field is a
+compile error; `arena_player_full.h` provides what the lift skips
+(checkpoint-tree code against an empty tree, presentation, Battle-only
+UpdateBuffs, DrownCollision without the `s_cq` static, a terminal KillMe,
+fail-closed stubs). Item drops use SetDefaults rows built from the verified
+tables (`parity.c` tg_build_item_defs), carried in blob version 2. Parity
+on a death tick compares the player's life and death flag only;
+`--slim 0` runs the real tick alone, `--rngtrace 1` prints both draw-site
+lists on an RNG divergence. Build against a lane with
+`HELLSTONE_OBJS=<lane>`; the v2 trainer lives in `~/dev/pufferlib-lum-v2`
+(`ocean/terraria` links the lane), built as `puffer_terraria_v2`.
+Arena v3 (since 2026-10-07, lane/arena): tick_env, parity and real_eval
+run the tick as the 0083 full tapes record it, a single-player client
+(`--client 1`, the default with `--player-full 1`; `--client 0` is the
+dedicated-server identity): `tr_client_frame_start` after the setup, then
+each tick the client frame (camera, LightingEngine counter with the
+SceneMetrics scan every fourth draw, weather and wind, input releases),
+the tape line, the screen-relative mouse, the world update. The slim lifts
+`client_frame.c`, `client_frame_world.c`, `phase_weather.c` and
+`use_style.c` (tile and wall animation is presentation and not kept); its
+scan reads summed-area tables and keeps only the exported values the tick
+reads (parity compares those, `world.scene_metrics` is otherwise
+NOCOMPARE). Main.dust is a slim pool (`arena_dust.h`, first 384 slots in
+the real order, types 4 and 5 ported, any other on-screen dust fails
+closed); parity compares it slot by slot against the real pool, and the
+live Main.gore count. The arena buffs are Battle plus the SceneMetrics
+environment buffs (`tg_buff_arena`; parity checks their table flags).
+NPC combat covers the green slime, the vulture (61) and the umbrella
+slime (225); the flying fish (224) moves but hitting it fails closed on
+both sides (the CPU port does not cover it). `parity --dust-stats 1`
+prints the most live dust and gore per episode and the types seen.
 State log (since 2026-10-06, branch statelog): any tape can log the whole
 state every tick and be diffed field by field against the port. Oracle
 tape keys (strip patch 0078): `statelog = <abs dir>` writes `state.zst`
