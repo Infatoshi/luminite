@@ -5,7 +5,7 @@ code needs it; gen_slim.py takes its C type from the layout. Each block is
 owned by one subsystem (comments) so parallel edits do not collide.
 """
 
-CAPS = {"npc": 16, "projectile": 8, "item": 8}
+CAPS = {"npc": 32, "projectile": 8, "item": 32}
 
 # Per-environment world scalars and small arrays.
 WORLD = [
@@ -64,6 +64,9 @@ WORLD = [
 ]
 
 # Full Player.Update: Collision statics.
+# Long-distance sign hover (door.c long_distance_sign).
+WORLD += ["sign_bubble", "sign_hover", "sign_x", "sign_y"]
+
 WORLD += ["collision_up", "collision_down", "collision_stair", "collision_stair_fall",
           "collision_sloping"]
 
@@ -307,3 +310,11 @@ PLAYER += ["projectiles_to_interact_with", "minecart_left", "mana_sick_reduction
 WORLD += ["dd2_event_arena_hitbox"]
 # WorldGen.KillTile dust / breakability for SlopeTile (pass_015_support.c).
 WORLD_SHARED += ["tile_stone", "tile_moss", "tile_alch"]
+# King Slime (arena-ks): AI_015 and its death events.
+NPC += ["hide"]
+WORLD += ["npc_downed_slime_king", "npc_unlocked_slime_blue_spawn",
+          "lantern_night_next_night_is_lantern_night"]
+# Item.Prefix (prefix.c, lifted) on a dropped King Slime weapon.
+ITEM += ["accessory", "vanity", "current_use_animation_compensation"]
+WORLD += ["npc_downed_plant_boss"]
+WORLD += ["ignore_errors"]

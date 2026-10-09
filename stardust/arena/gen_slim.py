@@ -458,7 +458,8 @@ typedef struct {
 
 /* Main.dust's first TG_DUST_CAP slots, the fields the arena's dust types
  * use (arena_dust.h). */
-#define TG_DUST_CAP 384
+#define TG_DUST_CAP 1024
+#define TG_SIGN_CAP 32
 typedef struct {
     float px, py, vx, vy, scale;
     int16_t type;
@@ -640,6 +641,11 @@ typedef struct tg_sim_s {
         float final_multiplier;
         float effectiveness;
     } player_defense[1];
+    /* Main.sign (k, x, y) of the non-null slots in index order; static in
+     * the arena (parity.c tg_import_signs). */
+    int32_t sign_n;
+    int32_t sign_k[TG_SIGN_CAP];
+    int32_t sign_xy[TG_SIGN_CAP][2];
     int32_t gore_count; /* live Main.gore slots (arena_combat.h tg_gore_new) */
     int32_t dust_hi; /* 1 + the highest live dust slot */
     tg_dust_t dust[TG_DUST_CAP]; /* Main.dust (arena_dust.h) */

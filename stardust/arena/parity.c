@@ -351,7 +351,10 @@ static const int32_t k_item_def_types[] = {
     /* flying fish: banner, drops (rules 5586-5588) */
     1646, 4021, 4057, 282,
     /* antlion: banner, drops (rules 1731-1732) */
-    1618, 4012, 323
+    1618, 4012, 323,
+    /* King Slime (arena-ks): trophy, saddle, mask, ninja armor, hook, slime
+     * gun, solidifier, Lesser Healing Potion */
+    2489, 2430, 2493, 256, 257, 258, 2585, 2610, 998, 28
 };
 enum { TG_N_ITEM_DEFS = (int)(sizeof(k_item_def_types) / sizeof(k_item_def_types[0])) };
 
@@ -495,9 +498,51 @@ static int tg_import_dust(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, i
     return 0;
 }
 
+/* Main.sign's non-null slots (index, x, y) in index order, for
+ * Sign.ReadSign in the long-distance sign hover (arena_player_full.h
+ * read_sign_no_create). The arena never places or kills a sign. */
+static int tg_import_signs(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
+{
+    const tr_ck_section_t *sec = &sim->ck->bin_section[3];
+    const tr_ck_value_t *arr = NULL;
+    int32_t f, k;
+    for (f = 0; f < sec->field_count; f++)
+        if (sec->fields[f].name && !strcmp(sec->fields[f].name, "Main.sign"))
+            arr = &sec->fields[f].value;
+    slim->sign_n = 0;
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY) {
+        snprintf(msg, len, "Main.sign missing");
+        return 1;
+    }
+    for (k = 0; k < arr->n && k < 1000; k++) {
+        const tr_ck_value_t *o = &arr->u.seq.items[k];
+        int32_t q, x = INT32_MIN, y = INT32_MIN;
+        if (o->kind != TR_CK_KIND_OBJECT)
+            continue;
+        for (q = 0; q < o->n; q++) {
+            const char *nm = o->u.object.names[q];
+            if (!nm || o->u.object.fields[q].kind != TR_CK_KIND_I32)
+                continue;
+            if (!strcmp(nm, "x"))
+                x = o->u.object.fields[q].u.i32;
+            else if (!strcmp(nm, "y"))
+                y = o->u.object.fields[q].u.i32;
+        }
+        if (slim->sign_n >= TG_SIGN_CAP) {
+            snprintf(msg, len, "more than %d signs", TG_SIGN_CAP);
+            return 1;
+        }
+        slim->sign_k[slim->sign_n] = k;
+        slim->sign_xy[slim->sign_n][0] = x;
+        slim->sign_xy[slim->sign_n][1] = y;
+        slim->sign_n++;
+    }
+    return 0;
+}
+
 static int tg_import_all(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
 {
-    if (tg_import(slim, sim, msg, len))
+    if (tg_import(slim, sim, msg, len) || tg_import_signs(slim, sim, msg, len))
         return 1;
     return tg_import_dust(slim, sim, msg, len);
 }
@@ -867,6 +912,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--phases")) phase_mode = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--fence")) g_fence = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--battle")) g_battle = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--king")) g_king = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--player-full")) g_player_full = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--client")) g_client = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--slim")) g_slim = atoi(argv[i + 1]);
@@ -1224,6 +1270,18 @@ int main(int argc, char **argv)
                                             (double)sim->npcs[q].position.y, sim->npcs[q].wet, slim->npcs[q].active,
                                             slim->npcs[q].type, (double)slim->npcs[q].position.x,
                                             (double)slim->npcs[q].position.y, slim->npcs[q].wet);
+                            for (q = 0; q < TG_NPC_CAP; q++)
+                                if (slim->npcs[q].active || sim->npcs[q].active)
+                                    fprintf(stderr, "D detail: npc %d ai real %.9g %.9g %.9g %.9g lai %.9g %.9g %.9g %.9g life %d tl %d | "
+                                            "slim %.9g %.9g %.9g %.9g lai %.9g %.9g %.9g %.9g life %d tl %d\n", q,
+                                            (double)sim->npcs[q].ai[0], (double)sim->npcs[q].ai[1], (double)sim->npcs[q].ai[2],
+                                            (double)sim->npcs[q].ai[3], (double)sim->npcs[q].local_ai[0],
+                                            (double)sim->npcs[q].local_ai[1], (double)sim->npcs[q].local_ai[2],
+                                            (double)sim->npcs[q].local_ai[3], sim->npcs[q].life, sim->npcs[q].time_left,
+                                            (double)slim->npcs[q].ai[0], (double)slim->npcs[q].ai[1], (double)slim->npcs[q].ai[2],
+                                            (double)slim->npcs[q].ai[3], (double)slim->npcs[q].local_ai[0],
+                                            (double)slim->npcs[q].local_ai[1], (double)slim->npcs[q].local_ai[2],
+                                            (double)slim->npcs[q].local_ai[3], slim->npcs[q].life, slim->npcs[q].time_left);
                             for (q = 0; q < TG_PROJECTILE_CAP; q++)
                                 if (slim->projectiles[q].active || sim->projectiles[q].active)
                                     fprintf(stderr, "D detail: proj %d real a%d t%d pos %.2f,%.2f v %.3f,%.3f tl %d | "
@@ -1258,6 +1316,11 @@ int main(int argc, char **argv)
                     if (te_dead(sim)) {
                         /* The episode ends on death, like tick_env. */
                         snprintf(line, sizeof(line), "C %d %ld clean died\n", i, ticks);
+                        goto out;
+                    }
+                    if (te_king_gone(sim)) {
+                        /* --king 1: no King Slime left ends it too. */
+                        snprintf(line, sizeof(line), "C %d %ld clean king gone\n", i, ticks);
                         goto out;
                     }
                 }

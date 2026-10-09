@@ -953,6 +953,34 @@ TG_HD static TG_FN int tile_interactions_use(tg_sim_t *sim, tg_player_t *p, int3
     return TG_UNPORTED(sim, 25984);
 }
 
+/* Sign.ReadSign(i, j, CreateIfMissing: false) Sign.cs 18-55 (door.c
+ * read_sign_no_create) on the env's sign table (sim->sign_*, imported
+ * from Main.sign). KillSign (the anchor is not a sign) fails closed. */
+TG_HD static TG_FN int read_sign_no_create(tg_sim_t *sim, int32_t x, int32_t y, int32_t *out)
+{
+    const tr_world_t *w = &sim->tiles.world;
+    tr_tile_state_t st;
+    int32_t ax, ay, t, k;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return TG_UNPORTED(sim, 20);
+    st = tg_rd_state(w, tr_tile_id(w, x, y));
+    ax = x - ((int32_t)st.frame_x / 18) % 2;
+    ay = y - (int32_t)st.frame_y / 18;
+    if (ax < 0 || ay < 0 || ax >= w->width || ay >= w->height)
+        return TG_UNPORTED(sim, 20);
+    t = (int32_t)tg_rd_tile_type(w, tr_tile_id(w, ax, ay));
+    if (t >= 693 || !tr_tile_sets_main_tile_sign(t))
+        return TG_UNPORTED(sim, 26);
+    *out = -1;
+    for (k = 0; k < sim->sign_n; k++) {
+        if (sim->sign_xy[k][0] == ax && sim->sign_xy[k][1] == ay) {
+            *out = sim->sign_k[k];
+            break;
+        }
+    }
+    return TG_OK;
+}
+
 /* Collision.SwitchTiles Collision.cs:2250 (pressure_plate.c
  * tr_world_switch_tiles) for the player: the same tile rectangle; a
  * pressure plate or switch in it fails closed (wiring is not ported). */
@@ -1358,6 +1386,56 @@ TG_HD static TG_FN void tr_player_grapple_blacklist_clear(tg_sim_t *sim, tg_play
 {
     (void)sim;
     p->black_listed_tile_coords_for_grappling = 0;
+}
+
+/* ---- NPC helpers for the lifted King Slime AI (ai_style_015.c) ---------- */
+
+/* NPC.TargetClosest (npc_update.c tr_npc_target_closest): arena_npc.h. */
+TG_HD static TG_FN int tr_npc_target_closest(tg_sim_t *sim, tg_npc_t *npc, int face_target)
+{
+    return tg_npc_target_closest(sim, npc, face_target);
+}
+
+/* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs
+ * 15932-15935): NewDust 4, then noGravity and velocity * 0.5. */
+TG_HD static TG_FN int style15_slime_dust(tg_sim_t *sim, tg_npc_t *npc)
+{
+    int32_t idx = TG_DUST_DUMMY;
+    int rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 4,
+                         npc->velocity.x, npc->velocity.y, 255, npc->scale * 1.2f, &idx);
+    tg_dust_t *d;
+    if (rc != TG_OK)
+        return rc;
+    d = tg_dust_at(sim, idx);
+    if (d) {
+        d->no_gravity = 1;
+        d->vx *= 0.5f;
+        d->vy *= 0.5f;
+    }
+    return TG_OK;
+}
+
+/* AI_015's Collision.CanHitLine(Center, 0, 0, player.Center, 0, 0)
+ * (ai_style_015.c can_hit_line_centers, NPC.cs 15790) on the slim's
+ * CanHitLine (arena_combat_cq.h: the same live tileSolid tables fill_cq
+ * binds). */
+TG_HD static TG_FN int can_hit_line_centers(tg_sim_t *sim, const tg_npc_t *npc, const tg_player_t *pl)
+{
+    float nx = npc->position.x + (float)(npc->width / 2);
+    float ny = npc->position.y + (float)(npc->height / 2);
+    float px = pl->position.x + (float)(pl->width / 2);
+    float py = pl->position.y + (float)(pl->height / 2);
+    return tg_collision_can_hit_line(sim, nx, ny, 0, 0, px, py, 0, 0);
+}
+
+TG_HD static TG_FN int tr_npc_set_defaults_keep_place(tg_sim_t *sim, tg_npc_t *npc, int32_t type)
+{
+    return tg_npc_set_defaults_keep_place(sim, npc, type);
+}
+
+TG_HD static TG_FN int tr_npc_frame_height(tg_sim_t *sim, int32_t type, int32_t *num)
+{
+    return tg_npc_frame_height(sim, type, num);
 }
 
 #include "arena_wg.h"

@@ -110,6 +110,8 @@ DEVICE_ROOTS = [
         "tr_item_sets_banner_strength_is_null",
         "tr_item_sets_banner_strength_expert_damage_received_bits",
         "tr_item_sets_banner_strength_normal_damage_received_bits",
+        # Item.Prefix (prefix.c)
+        "tr_item_sets_can_get_prefixes",
     ], "isets_"),
     ("src/npc/loot.c", ["tr_item_npc_to_banner", "tr_item_banner_to_item"], "loot_"),
     ("src/tables/proj_sets.c", [
@@ -140,7 +142,8 @@ DEVICE_ROOTS = [
     ("src/tables/item_defaults.c", ["tr_item_defaults_damage_class_type_id",
                                     "tr_item_defaults_armor_penetration", "tr_item_defaults_crit",
                                     "tr_item_defaults_damage",
-                                    "tr_item_defaults_attack_speed_only_affects_weapon_animation"],
+                                    "tr_item_defaults_attack_speed_only_affects_weapon_animation",
+                                    "tr_item_defaults_allow_reforge_for_stackable_item"],
      "idef_"),
     ("src/tables/texture_sizes.c", ["tr_npc_texture_size", "tr_item_texture_size"], "tex_"),
     ("src/rng/fast_random.c", ["tr_fast_random_init_i32", "tr_fast_random_next_range",
@@ -441,7 +444,8 @@ SIM_LIFT = [
     ("src/world/pressure_plate.c", ["tr_tick_player_switch_tiles"], ["tr_world_switch_tiles"]),
     ("src/world/door.c", ["tr_tick_player_look_for_tile_interactions",
                           "tr_player_in_tile_interaction_range"],
-     ["tr_tick_mark_tile_dirty", "tr_tick_tile_frame_ex", "tile_interactions_use"]),
+     ["tr_tick_mark_tile_dirty", "tr_tick_tile_frame_ex", "tile_interactions_use",
+      "read_sign_no_create"]),
     # ItemCheck_ApplyUseStyle / ApplyHoldStyle and Item.GetDrawHitbox (the
     # client's held-item frame); arena_combat.h tg_item_check calls them.
     ("src/player/use_style.c",
@@ -549,6 +553,15 @@ SIM_LIFT = [
     ("src/world/tile_fall.c", ["tr_worldgen_spawn_falling_block_projectile"], [],
      {"re:tr_tick_wg_current\\(\\)": "sim->tick"}, None,
      {"ns": "tgl_tile_fall", "remap": [("tr_worldgen_sim_t", "tg_wg_t", None)]}),
+    # Item.Prefix (King Slime's Slime Gun drops with prefix -1).
+    ("src/item/prefix.c", ["tr_item_prefix"], [], {}, None, {"ns": "tgl_prefix"}),
+    # King Slime (NPC aiStyle 15, the arena-ks scenario): AI and FindFrame.
+    # Dust, gore, NewNPC and TargetClosest resolve to the slim's own ports
+    # (arena_player_full.h); the per-tick slime dust is replaced there
+    # (style15_slime_dust writes the dust through the checkpoint tree).
+    ("src/npc/ai_style_015.c", ["tr_npc_ai_style_015", "tr_npc_find_frame_style15"],
+     ["style15_slime_dust", "ck_obj_field", "can_hit_line_centers", "fill_cq"], {}, None,
+     {"ns": "tgl_npc_ai015"}),
     ("src/player/player_update_full.c", ["tr_player_update_full_tail"],
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
       "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
