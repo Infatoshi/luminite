@@ -133,7 +133,11 @@ one() {
 	rc=$?
 	line=$(grep -m1 -E '^(PASS|FAIL|UNIMPLEMENTED)' "$O/runs/$r.log")
 	if [ "$rc" -eq 0 ] && [ "${line%% *}" = PASS ]; then
-		emit "$r" "$(printf 'clean\t%s\t%s\t%s\t%s\t%s\t-' "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))")"; return
+		# Oracle state outside the root digest that changed (aux.jsonl,
+		# strip 0096): noted on the clean row, not a failure.
+		aux=$(awk '/^AUX / { printf "%s%s", (n++ ? "," : ""), $2 }' "$O/runs/$r.log")
+		note=-; [ -n "$aux" ] && note="aux changed: $aux"
+		emit "$r" "$(printf 'clean\t%s\t%s\t%s\t%s\t%s\t%s' "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))" "$note")"; return
 	fi
 	first=${line:-"rc=$rc $(grep -v '^debug' "$O/runs/$r.log" | tail -1)"}
 	first=$(printf '%s' "$first" | sed -E 's/(expected|actual)=([0-9a-f]{12})[0-9a-f]{52}/\1=\2/g' | cut -c1-110)
