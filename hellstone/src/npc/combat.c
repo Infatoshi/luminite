@@ -807,6 +807,8 @@ static int combat_supported_proj(int32_t type)
         || type == 659
         /* Pulse Bolt 357: penetrate damage x0.8 (11489), no StatusNPC arm. */
         || type == 357
+        /* Poison Dart 267: StatusNPC Poisoned (9710), no Damage arm. */
+        || type == 267
         /* Spear children: Mushroom spore 131, Chlorophyte Orb 228, North Pole
          * snowflake 343, Ghastly Glaive shot 732: no Damage or StatusNPC arm
          * (Projectile.cs 9427-11400). */
@@ -8360,6 +8362,11 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                             60 * tr_rng_next_range(&sim->main_rand, 3, 7, 9615u));
     if (proj->type == 497) /* Projectile.cs 9599-9600. */
         return npc_add_buff(sim, npc, 153, tr_rng_next_range(&sim->main_rand, 60, 180, 9600u));
+    if (proj->type == 267) { /* Poison Dart. Projectile.cs 9710-9715. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9711u) == 0)
+            return npc_add_buff(sim, npc, 20, 3600);
+        return npc_add_buff(sim, npc, 20, 1800);
+    }
     if (proj->type == 948) { /* Projectile.cs 9698-9701. */
         if (tr_rng_next_max(&sim->main_rand, 6, 9699u) == 0)
             return npc_add_buff(sim, npc, 24,

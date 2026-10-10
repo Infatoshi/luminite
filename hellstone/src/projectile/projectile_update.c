@@ -5649,12 +5649,12 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 117 || proj->type == 51 || proj->type == 172
-               || proj->type == 4 || proj->type == 5) {
+    } else if (proj->type == 117 || proj->type == 51 || proj->type == 267
+               || proj->type == 172 || proj->type == 4 || proj->type == 5) {
         /* Arrow / seed Kill dust. Projectile.cs 54251-54256 (117), 54729-54734
          * (51), 54757-54762 (172), 54801-54806 (4), 54807-54825 (5). Sound
          * skipped. */
-        int32_t k, n = proj->type == 51 ? 5 : proj->type == 117 || proj->type == 4 ? 10
+        int32_t k, n = proj->type == 51 || proj->type == 267 ? 5 : proj->type == 117 || proj->type == 4 ? 10
             : proj->type == 172 ? 20 : 60;
 
         for (k = 0; k < n; k++) {
@@ -5663,7 +5663,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (proj->type == 117)
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 26, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
-            else if (proj->type == 51)
+            else if (proj->type == 51 || proj->type == 267)
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0.7f, &ds);
             else if (proj->type == 172)
@@ -8470,6 +8470,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     * (57066-57600 has no arm). */
                    && proj->type != 183 && proj->type != 483 && proj->type != 249
                    && proj->type != 370 && proj->type != 371 && proj->type != 936
+                   && proj->type != 267 && proj->type != 357
                    && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
@@ -9742,8 +9743,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13815-13818. Beams use a 4x4 (16-12) collide box. */
             override_width = proj->width - 12;
             override_height = proj->height - 12;
-        } else if (proj->type == 3 || proj->type == 250 || proj->type == 297 || proj->type == 323
-                   || proj->type == 711) {
+        } else if (proj->type == 3 || proj->type == 250 || proj->type == 267 || proj->type == 297
+                   || proj->type == 323 || proj->type == 711) {
             /* Projectile.cs 13770-13773. Shuriken, type 250 Rainbow Front,
              * and type 297 use a 6x6 collide box. */
             override_width = 6;
