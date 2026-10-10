@@ -1414,6 +1414,31 @@ static int bird_roll(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num, int32
 /* SpawnNPC town critter table (flag12, player in town). NPC.cs 62730-63094.
  * Gem critters, lava bait critters, frogs and the cloudBGActive star arm
  * fail closed. *brk is the C# `break` out of the player loop (62891). */
+static int lava_bait_critters(tr_tick_sim_t *sim, int32_t num, int32_t num2,
+                              int32_t *new_npc)
+{
+    /* SpawnNPC_SpawnLavaBaitCritters. NPC.cs 64599-64621. */
+    if (tr_rng_next_max(&sim->main_rand, 3, 64601u) != 0) {
+        int rc;
+        if (sim->world.day_time)
+            return spawn_new(sim, num, num2, 653, 0, new_npc);
+        if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64605u) == 0
+            && (rc = spawn_px(sim, num * 16 + 8 - 16, num2 * 16, 654)) != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64608u) == 0
+            && (rc = spawn_px(sim, num * 16 + 8 + 16, num2 * 16, 654)) != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64611u) == 0
+            && (rc = spawn_px(sim, num * 16 + 8, num2 * 16 - 16, 654)) != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64614u) == 0
+            && (rc = spawn_px(sim, num * 16 + 8, num2 * 16 + 16, 654)) != TR_TICK_OK)
+            return rc;
+        return spawn_new(sim, num, num2, 654, 0, new_npc);
+    }
+    return spawn_new(sim, num, num2, 655, 0, new_npc);
+}
+
 static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
                               int32_t num2, int32_t num3, int32_t num49, int flag7,
                               int flag15, int flag20, int flag21, int flag, int *brk)
@@ -1648,8 +1673,14 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     }
     if (tr_rng_next_max(&sim->main_rand, 2, 63005u) == 0 && flag33)
         return bird_roll(sim, p, num, num2, 63006u);
-    if (num2 > underworld_layer(sim))
-        return UNIMP(sim, 63021, "SpawnNPC_SpawnLavaBaitCritters");
+    if (num2 > underworld_layer(sim)) {
+        /* NPC.cs 63021-63034. The remix gem-critter arm stays closed. */
+        int32_t slot = 200;
+
+        if (sim->world.remix_world)
+            return UNIMP(sim, 63022, "SpawnNPC remix underworld critters");
+        return lava_bait_critters(sim, num, num2, &slot);
+    }
     rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63032u);
     if (rl < 0) return UNIMP(sim, 63032, "RollLuck range<=0");
     if (rl == 0)
@@ -1697,26 +1728,7 @@ static int spawn_underworld(tr_tick_sim_t *sim, int32_t num, int32_t num2, int32
             return spawn_new(sim, num, num2, 534, 0, new_npc);
     }
     if (tr_rng_next_max(&sim->main_rand, 8, 64333u) == 0) {
-        /* SpawnNPC_SpawnLavaBaitCritters. NPC.cs 64599-64621. */
-        if (tr_rng_next_max(&sim->main_rand, 3, 64601u) != 0) {
-            int rc;
-            if (sim->world.day_time)
-                return spawn_new(sim, num, num2, 653, 0, new_npc);
-            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64605u) == 0
-                && (rc = spawn_px(sim, num * 16 + 8 - 16, num2 * 16, 654)) != TR_TICK_OK)
-                return rc;
-            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64608u) == 0
-                && (rc = spawn_px(sim, num * 16 + 8 + 16, num2 * 16, 654)) != TR_TICK_OK)
-                return rc;
-            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64611u) == 0
-                && (rc = spawn_px(sim, num * 16 + 8, num2 * 16 - 16, 654)) != TR_TICK_OK)
-                return rc;
-            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64614u) == 0
-                && (rc = spawn_px(sim, num * 16 + 8, num2 * 16 + 16, 654)) != TR_TICK_OK)
-                return rc;
-            return spawn_new(sim, num, num2, 654, 0, new_npc);
-        }
-        return spawn_new(sim, num, num2, 655, 0, new_npc);
+        return lava_bait_critters(sim, num, num2, new_npc);
     }
     if (tr_rng_next_max(&sim->main_rand, 40, 64333u) == 0 && !any_npcs(sim, 39))
         return spawn_new(sim, num, num2, 39, 1, new_npc);

@@ -628,3 +628,111 @@ int tr_npc_spawn_on_player(tr_tick_sim_t *sim, int32_t plr, int32_t type)
     }
     return TR_TICK_OK;
 }
+
+static int wof_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile(i, j). WorldGen.cs 51917-51934: out of range
+     * throws into the catch and reads false. */
+    const tr_world_t *w = &sim->ck->world;
+    uint32_t bits;
+    int32_t type;
+
+    if (!w->state || !w->tile_type || x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    bits = w->state[tr_tile_id(w, x, y)].bits;
+    type = (int32_t)w->tile_type[tr_tile_id(w, x, y)];
+    if (!(bits & TR_STATE_ACTIVE) || (bits & TR_STATE_ACTUATED) || (bits & TR_STATE_HALF_BLOCK)
+        || ((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT) != 0)
+        return 0;
+    if (type < 0 || type >= 699 || !sim->world.tile_solid[type] || sim->world.tile_solid_top[type])
+        return 0;
+    return 1;
+}
+
+static int wof_in_world(const tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t fluff)
+{
+    /* WorldGen.InWorld(x, y, fluff). */
+    return x >= fluff && x < sim->world.max_tiles_x - fluff && y >= fluff
+        && y < sim->world.max_tiles_y - fluff;
+}
+
+static int32_t wof_liquid(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+
+    if (!w->liquid || x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return -1;
+    return (int32_t)w->liquid[tr_tile_id(w, x, y)].amount;
+}
+
+int tr_npc_spawn_wof(tr_tick_sim_t *sim, float pos_x, float pos_y)
+{
+    /* NPC.SpawnWOF. NPC.cs 64764-64837. NewText is presentation. */
+    int32_t num = 1, num2, num3, num4, num5, num6 = 0, num7 = 1000, num8, num9, i, slot = -1;
+    int flag = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (pos_y / 16.0f < (float)(sim->world.max_tiles_y - 205) || sim->world.wof_npc_index >= 0
+        || sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    for (i = 0; i < 200 && i < sim->npc_count; i++)
+        if (sim->npcs[i].active && sim->npcs[i].type == 113)
+            return TR_TICK_OK;
+    /* Player.FindClosest(pos, 16, 16): its result is unused. */
+    if (pos_x / 16.0f > (float)(sim->world.max_tiles_x / 2))
+        num = -1;
+    num2 = (int32_t)pos_x;
+    while (!flag) {
+        flag = 1;
+        for (i = 0; i < 255 && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+            const tr_tick_player_t *p = &sim->players[i];
+
+            if (p->active && p->position.x > (float)(num2 - 1200)
+                && p->position.x < (float)(num2 + 1200)) {
+                num2 -= num * 16;
+                flag = 0;
+            }
+        }
+        if (num2 / 16 < 20 || num2 / 16 > sim->world.max_tiles_x - 20)
+            flag = 1;
+    }
+    num3 = (int32_t)pos_y;
+    num4 = num2 / 16;
+    num5 = num3 / 16;
+    {
+        int32_t liq0 = wof_liquid(sim, num4, num5 - num6);
+
+        if (!wof_in_world(sim, num4, num5, 2) || wof_solid_tile(sim, num4, num5)
+            || liq0 >= 100) {
+            while (1) {
+                int32_t la, lb;
+
+                num7--;
+                if (num7 <= 0)
+                    break;
+                la = wof_liquid(sim, num4, num5 - num6);
+                if (wof_in_world(sim, num4, num5 - num6, 2) && !wof_solid_tile(sim, num4, num5 - num6)
+                    && la >= 0 && la < 100) {
+                    num5 -= num6;
+                    break;
+                }
+                lb = wof_liquid(sim, num4, num5 + num6);
+                if (wof_in_world(sim, num4, num5 + num6, 2) && !wof_solid_tile(sim, num4, num5 + num6)
+                    && lb >= 0 && lb < 100) {
+                    num5 += num6;
+                    break;
+                }
+                num6++;
+            }
+        }
+    }
+    num8 = (sim->world.max_tiles_y - 200) + 10; /* Main.UnderworldLayer + 10 */
+    num9 = num8 + 70;
+    if (num5 < num8)
+        num5 = num8;
+    if (num5 > num9)
+        num5 = num9;
+    num3 = num5 * 16;
+    return tr_npc_new(sim, num2, num3, 113, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+}

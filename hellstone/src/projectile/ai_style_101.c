@@ -1,8 +1,8 @@
 /* Exact port of Projectile.VanillaAI aiStyle 101 (attached laser segments).
  * Oracle: Projectile.cs 25389-25433; SetDefaults type 591 at 5998-6007.
  *
- * Supported type: 591 (MinecartMechLaser, Player.CastSuperCartLaser via
- * Mount.cs 3971). Type 536 (attached to a 535 projectile) fails closed.
+ * Supported types: 591 (MinecartMechLaser, Player.CastSuperCartLaser via
+ * Mount.cs 3971) and 536 (Medusa ray, attached to its 535 head).
  */
 
 #include "terraria/projectile/projectile_ai.h"
@@ -13,7 +13,7 @@
 
 int tr_projectile_style101_supported_type(int32_t type)
 {
-    return type == 591;
+    return type == 591 || type == 536;
 }
 
 static int32_t sign_f(float v)
@@ -39,6 +39,24 @@ int tr_projectile_ai_style_101(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     proj->local_ai[0] += 1.0f;
     proj->alpha = (int32_t)(0.0f + (255.0f - 0.0f) * (proj->local_ai[0] / num829));
     num830 = (int32_t)proj->ai[0];
+    if (proj->type == 536) {
+        /* Projectile.cs 25420-25426 (num832 == 0, num831 == 535). */
+        const tr_tick_projectile_t *head;
+
+        if (proj->local_ai[0] >= num829 || num830 < 0 || num830 > 1000
+            || num830 >= TR_TICK_SIM_PROJECTILE_CAP || !sim->projectiles[num830].active
+            || sim->projectiles[num830].type != 535)
+            return tr_projectile_kill(sim, proj);
+        head = &sim->projectiles[num830];
+        /* Center = head.Center - velocity (Entity.Center setter, integer halves). */
+        proj->position.x = (head->position.x + (float)(head->width / 2) - proj->velocity.x)
+            - (float)(proj->width / 2);
+        proj->position.y = (head->position.y + (float)(head->height / 2) - proj->velocity.y)
+            - (float)(proj->height / 2);
+        proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+            + (float)3.14159265358979323846 / 2.0f;
+        return TR_TICK_OK;
+    }
     /* Projectile.cs 25406-25419 (num832 == 1). */
     if (proj->local_ai[0] >= num829 || num830 < 0 || num830 > 255 || num830 >= sim->player_count
         || !sim->players[num830].active || sim->players[num830].dead)

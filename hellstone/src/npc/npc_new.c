@@ -845,6 +845,16 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+float tr_npc_enemy_damage_multiplier(const tr_tick_sim_t *sim)
+{
+    /* Main.GameModeInfo.EnemyDamageMultiplier (GameModeData.cs 9-48):
+     * normal 1, expert 2, master 3, journey 1. */
+    static const float m[4] = { 1.0f, 2.0f, 3.0f, 1.0f };
+    int mode = identity_game_mode(sim);
+
+    return (mode >= 0 && mode <= 3) ? m[mode] : 1.0f;
+}
+
 int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who)
 {
     /* NPC.CanReleaseNPCs. NPC.cs 61111-61137. */
