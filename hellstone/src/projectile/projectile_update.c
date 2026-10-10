@@ -546,6 +546,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_125(sim, proj);
     if (proj->ai_style == 150)
         return tr_projectile_ai_style_150(sim, proj);
+    if (proj->ai_style == 90)
+        return tr_projectile_ai_style_090(sim, proj);
     if (proj->ai_style == 101)
         return tr_projectile_ai_style_101(sim, proj);
     if (proj->ai_style == 47)
@@ -4749,6 +4751,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style101_supported_type(proj->type)
                || tr_projectile_style100_supported_type(proj->type)) {
         /* MinecartMechLaser 591, Medusa ray 536 and head 535: no Kill arm. */
+    } else if (tr_projectile_style90_supported_type(proj->type)) {
+        /* Magic Lantern 492: no Kill arm (Projectile.cs 50708-57060). */
     } else if (tr_projectile_style150_supported_type(proj->type)) {
         /* Golf club helper 722: no Kill arm (Projectile.cs 50708-55500 has no
          * type 722 case). */
@@ -6083,7 +6087,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 651
                    /* Golf club helper 722 (aiStyle 150): no type or aiStyle
                     * arm in the owner block either. */
-                   && proj->type != 722
+                   && proj->type != 722 && proj->type != 492
                    /* Pygmy Spear 195: no arm in the owner block either. */
                    && proj->type != 195
                    /* Scutlix laser 606: no owner-block arm either. */
