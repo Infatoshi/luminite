@@ -1434,7 +1434,9 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
         return TR_TICK_OK;
     }
     default:
-        return WU_UNIMP(sim, 54840, "GrassGrowth unhandled type %u", (unsigned)type);
+        /* WorldGen.cs 55031-55291: the overground switch has no default;
+         * other types do nothing. */
+        return TR_TICK_OK;
     }
 }
 
@@ -1521,8 +1523,13 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         }
     }
     if ((type == 596 || type == 616 || type == 595 || type == 615)
-        && (wu_type(w, i, j + 1) == 199 || wu_type(w, i, j + 1) == 23))
-        return WU_UNIMP(sim, 53217, "KillTile gemtree on evil");
+        && (wu_type(w, i, j + 1) == 199 || wu_type(w, i, j + 1) == 23)) {
+        /* WorldGen.cs 53217-53221: sakura and willow trees die on evil
+         * grass; the rest reads the new type. */
+        rc = tr_tick_kill_tile(sim, i, j);
+        if (rc != TR_TICK_OK) return rc;
+        type = wu_type(w, i, j);
+    }
     if ((type == 571 || (type == 60 && wu_liq(w, i, j - 1) > 0))
         && wu_gen(sim, 5, 53223u) == 0
         && (!wu_active(w, i, j - 1)
