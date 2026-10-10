@@ -1474,6 +1474,50 @@ TG_HD static inline int tr_tick_te_item_type_at(int32_t x, int32_t y, uint8_t te
     return -1;
 }
 
+/* sitting.c (statelog 3d950a0e): PlayerSittingHelper. The arena player
+ * never sits down (no chair or toilet use), so UpdateSitting returns at
+ * its first test; a sitting player fails closed. SitUp is verbatim. */
+TG_HD static TG_FN int tr_player_update_sitting(tg_sim_t *sim, int32_t slot)
+{
+    if (slot < 0 || slot >= sim->player_count)
+        return TG_UNPORTED(sim, 21795);
+    if (!sim->players[slot].sitting.is_sitting)
+        return TG_OK;
+    return TG_UNPORTED(sim, 21795);
+}
+TG_HD static TG_FN void tr_player_sit_up(tg_player_t *p)
+{
+    if (!p->sitting.is_sitting)
+        return;
+    p->sitting.is_sitting = 0;
+    p->sitting.offset_for_seat.x = 0.0f;
+    p->sitting.offset_for_seat.y = 0.0f;
+    p->sitting.sitting_index = -1;
+    p->sitting.details.is_a_toilet = 0;
+}
+
+/* hurt.c tr_player_apply_damage_to_npc (a minecart running over an NPC,
+ * player_update_full.c): the arena player never mounts. */
+TG_HD static TG_FN int tr_player_apply_damage_to_npc(tg_sim_t *sim, tg_player_t *p, int32_t npc_slot,
+                                               int32_t damage, float knockback, int32_t dir, int crit)
+{
+    (void)p; (void)npc_slot; (void)damage; (void)knockback; (void)dir; (void)crit;
+    return TG_UNPORTED(sim, 23866);
+}
+
+/* waterfall.c (statelog 3d950a0e): off unless sim->waterfall_lights, which
+ * parity.c requires to be 0 at import (oracle strip 0108 turns it on). */
+TG_HD static inline int tr_waterfall_find(tg_sim_t *sim) { (void)sim; return TG_OK; }
+TG_HD static inline int tr_waterfall_draw(tg_sim_t *sim) { (void)sim; return TG_OK; }
+
+/* worldgen_tile_core.c tr_worldgen_get_item_drop_chair: a chair hover
+ * (door.c); the arena world's chairs are outside the fence. */
+TG_HD static inline int32_t tr_worldgen_get_item_drop_chair(int32_t style)
+{
+    (void)style;
+    return -1;
+}
+
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs
  * 15932-15935): NewDust 4, then noGravity and velocity * 0.5. */
 TG_HD static TG_FN int style15_slime_dust(tg_sim_t *sim, tg_npc_t *npc)
