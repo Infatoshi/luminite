@@ -576,6 +576,14 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Frostbite Player.cs:9610. */
         p->on_frost_burn2 = 1;
         return TR_TICK_OK;
+    case 195:
+        /* Withered Armor Player.cs:9658-9660. */
+        p->withered_armor = 1;
+        return TR_TICK_OK;
+    case 196:
+        /* Withered Weapon Player.cs:9664-9666. */
+        p->withered_weapon = 1;
+        return TR_TICK_OK;
     case 59:
         /* Shadow Dodge Player.cs:8273-8275. */
         p->shadow_dodge = 1;

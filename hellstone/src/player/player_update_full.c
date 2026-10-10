@@ -5322,8 +5322,8 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         tr_player_defense_div(sim, p, 2.0f); /* Player.cs:21702 */
     if (p->withered_armor)
         tr_player_defense_div(sim, p, 2.0f); /* Player.cs:21705 */
-    if (p->withered_weapon)
-        return fail_line(sim, "witheredWeapon allDamage Player.cs:21703");
+    if (p->withered_weapon) /* allDamage *= 0.5f, Player.cs:21703-21704. */
+        tr_player_damage_mul(sim, p, 1, 0.5f);
     p->last_tile_range_x = sim->world.player_tile_range_x;
     p->last_tile_range_y = sim->world.player_tile_range_y;
     /* Player.cs:21716. */
