@@ -30,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485 };
 
 static int32_t p587_round_even(double x)
 {
@@ -2939,6 +2939,40 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->rotation += 3.14159265358979323846f;
         if (proj->direction == -1)
             proj->rotation += 3.14159265358979323846f;
+    } else if (proj->type == 485) {
+        /* Hellwing bat. Projectile.cs 41193-41215. */
+        int32_t ds = 6000;
+        int rc;
+
+        /* FNA Vector2 / float multiplies by the reciprocal. */
+        proj->velocity.x = (proj->velocity.x * 39.0f + proj->ai[0]) * (1.0f / 40.0f);
+        proj->velocity.y = (proj->velocity.y * 39.0f + proj->ai[1]) * (1.0f / 40.0f);
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, 6, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_mid_center(sim, ds, proj->position.x + (float)(proj->width / 2),
+                                        proj->position.y + (float)(proj->height / 2));
+        if (rc != TR_TICK_OK)
+            return rc;
+        proj->frame_counter++;
+        if (proj->frame_counter >= 2) {
+            proj->frame_counter = 0;
+            proj->frame++;
+            if (proj->frame >= 5)
+                proj->frame = 0;
+        }
+        if (proj->velocity.x < 0.0f) {
+            proj->sprite_direction = -1;
+            proj->rotation = (float)atan2((double)(0.0f - proj->velocity.y),
+                                          (double)(0.0f - proj->velocity.x));
+        } else {
+            proj->sprite_direction = 1;
+            proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+        }
     } else if (proj->type == 469) {
         /* Bee Arrow. Projectile.cs 41165-41174. */
         proj->sprite_direction = proj->velocity.x > 0.0f ? -1 : 1;

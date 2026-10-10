@@ -4592,6 +4592,26 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 485) {
+        /* Hellwing bat. Projectile.cs 52849-52856. */
+        int32_t k;
+
+        for (k = 0; k < 15; k++) {
+            int32_t ds = 6000;
+            int32_t m;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            m = tr_rng_next_range(&sim->main_rand, 20, 60, 52853u);
+            rc = tr_npc_dust_add_velocity(sim, ds, -(proj->old_velocity.x * (float)m * 0.01f),
+                                          -(proj->old_velocity.y * (float)m * 0.01f));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 469) {
         /* Bee Arrow. Projectile.cs 55463-55485. beeType / beeDamage / beeKB
          * Player.cs 10131-10155, evaluated in argument order. */
@@ -6029,7 +6049,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 36 && proj->type != 41 && proj->type != 51
                    && proj->type != 117 && proj->type != 172 && proj->type != 289
                    && proj->type != 474 && proj->type != 507 && proj->type != 981
-                   && proj->type != 469
+                   && proj->type != 469 && proj->type != 485
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
