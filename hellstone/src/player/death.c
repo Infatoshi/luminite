@@ -1045,11 +1045,30 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (p->who_am_i == sim->world.my_player && p->difficulty == 1) {
-        /* Mediumcore Player.cs:32097-32099. */
+    if (p->who_am_i == sim->world.my_player && (p->difficulty == 1 || p->difficulty == 2)) {
+        /* Mediumcore and hardcore Player.cs:32097-32103. */
         rc = drop_items(sim, p, slot);
         if (rc != TR_TICK_OK)
             return rc;
+        if (p->difficulty == 2) {
+            /* KillMeForGood Player.cs:32010: the player files are deleted
+             * (IO) and Main.ActivePlayerFileData = new PlayerFileData(),
+             * whose Name and _player are null. */
+            tr_ck_field_t *f = NULL;
+            tr_ck_value_t *v;
+            int32_t k;
+            for (k = 0; k < TR_TICK_BIN_SECTION_COUNT && !f; k++)
+                f = tr_ck_section_field_fast(&sim->ck->bin_section[k], "Main.ActivePlayerFileData");
+            if (!f || f->value.kind != TR_CK_KIND_OBJECT)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Main.ActivePlayerFileData missing Player.cs:32029");
+            v = obj_field(&f->value, "Name");
+            if (v)
+                memset(v, 0, sizeof(*v));
+            v = obj_field(&f->value, "_player");
+            if (v)
+                memset(v, 0, sizeof(*v));
+        }
     } else if (p->difficulty != 0 && p->difficulty != 3) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED KillMe difficulty %d Player.cs:32080",
@@ -1582,11 +1601,21 @@ static int update_dead(tr_tick_sim_t *sim, int32_t slot)
     for (i = 0; i < TR_NPC_TYPES; i++)
         p->npc_type_no_aggro[i] = 0;
     if (p->difficulty == 2) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateDead hardcore Player.cs:14661");
+        /* Hardcore Player.cs:14661-14666: the dead player turns into a
+         * ghost once the timer runs out. */
+        if (p->respawn_timer > 0)
+            p->respawn_timer = clamp_i32(p->respawn_timer - 1, 0, 3600);
+        else if (p->who_am_i == sim->world.my_player || sim->world.net_mode == 2)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED hardcore ghost Player.cs:14665 (Player.Ghost)");
+    } else {
+        p->respawn_timer = clamp_i32(p->respawn_timer - 1, 0, 3600);
     }
-    p->respawn_timer = clamp_i32(p->respawn_timer - 1, 0, 3600);
-    if (p->respawn_timer <= 0 && sim->world.my_player == p->who_am_i) {
+    if (p->difficulty != 2 && p->respawn_timer <= 0 && sim->world.my_player == p->who_am_i) {
+        /* Player.cs:14670: a held mouse item opens the inventory. */
+        if (sim->world.mouse_item.type > 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateDead mouseItem playerInventory Player.cs:14670");
         rc = spawn_revive(sim, slot);
         if (rc != TR_TICK_OK)
             return rc;
