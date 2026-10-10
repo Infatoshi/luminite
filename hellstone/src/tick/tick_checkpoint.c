@@ -2214,6 +2214,32 @@ static int parse_chunks(ck_ctx *ctx, const tr_ck_json_t *arr, tr_tick_checkpoint
     return TR_CK_OK;
 }
 
+static struct {
+    int on;
+    int valid;
+    uint8_t digest[TR_CK_DIGEST_LEN];
+    int32_t chunk_count;
+    tr_world_t world;
+    uint8_t *cat;
+} s_tile_cache;
+
+void tr_tick_checkpoint_set_tile_cache(int on)
+{
+    s_tile_cache.on = on ? 1 : 0;
+}
+
+static void tile_cache_copy(tr_world_t *dst, const tr_world_t *src)
+{
+    size_t n = (size_t)src->width * (size_t)src->height;
+    memcpy(dst->tile_type, src->tile_type, n * sizeof(*src->tile_type));
+    memcpy(dst->wall_type, src->wall_type, n * sizeof(*src->wall_type));
+    memcpy(dst->liquid, src->liquid, n * sizeof(*src->liquid));
+    memcpy(dst->visibility, src->visibility, n * sizeof(*src->visibility));
+    memcpy(dst->state, src->state, n * sizeof(*src->state));
+}
+
+static int load_tiles_tail(ck_ctx *ctx, tr_tick_checkpoint_t *ck, uint8_t *cat);
+
 static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
 {
     int32_t i;
@@ -2225,6 +2251,15 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
     ck->world_owned = 1;
     cat = (uint8_t *)arena_alloc(ctx, (size_t)ck->chunk_count * (size_t)TR_CK_DIGEST_LEN, 1);
     if (!cat) return ctx->err_code;
+    if (s_tile_cache.on && s_tile_cache.valid && s_tile_cache.chunk_count == ck->chunk_count
+        && s_tile_cache.world.width == ck->width && s_tile_cache.world.height == ck->height
+        && digest_eq(s_tile_cache.digest, ck->section_digest[1])) {
+        /* Same tiles section (digest over the chunk digests): the decoded
+         * arrays and chunk digests are the cached ones. */
+        tile_cache_copy(&ck->world, &s_tile_cache.world);
+        memcpy(cat, s_tile_cache.cat, (size_t)ck->chunk_count * (size_t)TR_CK_DIGEST_LEN);
+        return load_tiles_tail(ctx, ck, cat);
+    }
     for (i = 0; i < ck->chunk_count; i++) {
         tr_ck_chunk_t *ch = &ck->chunks[i];
         const uint8_t *data;
@@ -2259,6 +2294,29 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
     tr_ck_sha256(cat, (size_t)ck->chunk_count * (size_t)TR_CK_DIGEST_LEN, got);
     if (!digest_eq(got, ck->section_digest[1]))
         return fail(ctx, TR_CK_ERR_HASH, "tiles section digest mismatch");
+    if (s_tile_cache.on) {
+        size_t cn = (size_t)ck->chunk_count * (size_t)TR_CK_DIGEST_LEN;
+        s_tile_cache.valid = 0;
+        if (s_tile_cache.world.width != ck->width || s_tile_cache.world.height != ck->height) {
+            tr_world_free(&s_tile_cache.world);
+            if (tr_world_alloc(&s_tile_cache.world, ck->width, ck->height) != 0)
+                memset(&s_tile_cache.world, 0, sizeof(s_tile_cache.world));
+        }
+        free(s_tile_cache.cat);
+        s_tile_cache.cat = (uint8_t *)malloc(cn);
+        if (s_tile_cache.world.tile_type && s_tile_cache.cat) {
+            tile_cache_copy(&s_tile_cache.world, &ck->world);
+            memcpy(s_tile_cache.cat, cat, cn);
+            memcpy(s_tile_cache.digest, ck->section_digest[1], TR_CK_DIGEST_LEN);
+            s_tile_cache.chunk_count = ck->chunk_count;
+            s_tile_cache.valid = 1;
+        }
+    }
+    return load_tiles_tail(ctx, ck, cat);
+}
+
+static int load_tiles_tail(ck_ctx *ctx, tr_tick_checkpoint_t *ck, uint8_t *cat)
+{
     ck->chunk_digest_cat = cat;
     ck->chunk_dirty = (uint8_t *)arena_alloc(ctx, (size_t)ck->chunk_count, 1);
     if (!ck->chunk_dirty)

@@ -1282,6 +1282,10 @@ int main(int argc, char **argv)
         return TR_TICK_ACCEPT_CONFIG;
     }
     g_batch = 1;
+    /* Decoded tiles are reused across confs that share a tiles digest
+     * (TICK_TILE_CACHE=0 turns it off). */
+    if (!getenv("TICK_TILE_CACHE") || strcmp(getenv("TICK_TILE_CACHE"), "0") != 0)
+        tr_tick_checkpoint_set_tile_cache(1);
     dup2(fileno(stdout), fileno(stderr));
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IOLBF, 0);

@@ -239,6 +239,12 @@ const char *tr_tick_layout_field_clr(int idx, int32_t field);
 void tr_tick_checkpoint_init(tr_tick_checkpoint_t *ck);
 void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck);
 
+/* A process-wide cache of the last decoded tile section: with it on, a load
+ * whose tiles section digest equals the cached one copies the decoded
+ * arrays instead of reading, hashing and decoding every chunk (tick_accept
+ * --batch: most confs share one tiles digest). Off by default. */
+void tr_tick_checkpoint_set_tile_cache(int on);
+
 int tr_tick_checkpoint_load(const char *path,
                             tr_ck_arena_t *arena,
                             tr_tick_checkpoint_t *out,
