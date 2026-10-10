@@ -247,7 +247,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 45 || type == 80
         /* Player-lane shoot fixtures (15690091). */
         || type == 22 || type == 27 || (type >= 122 && type <= 125) || type == 52 || type == 33
-        || (type >= 542 && type <= 555) || type == 272 || type == 274
+        || (type >= 542 && type <= 555) || type == 272 || type == 274 || type == 95
         /* Coin Gun coins 158-161. */
         || (type >= 158 && type <= 161))
         return 1;

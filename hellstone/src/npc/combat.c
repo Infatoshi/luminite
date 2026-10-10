@@ -654,6 +654,8 @@ static int combat_supported_proj(int32_t type)
         || type == 22 || type == 27 || (type >= 122 && type <= 125) || type == 52
         || type == 33 || type == 272 || type == 274 || (type >= 542 && type <= 555)
         || type == 8 || type == 24
+        /* Cursed Flames 95: StatusNPC buff 39 (9727). */
+        || type == 95
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7931,7 +7933,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 495) /* Shadowflame Arrow. Projectile.cs 9596-9597. */
         return npc_add_buff(sim, npc, 153,
                             tr_rng_next_range(&sim->main_rand, 120, 300, 9597u));
-    if (proj->type == 103 || proj->type == 104) /* Projectile.cs 9727-9729. */
+    if (proj->type == 95 || proj->type == 103 || proj->type == 104) /* Projectile.cs 9727-9729. */
         return npc_add_buff(sim, npc, 39, 420);
     if (proj->type == 278 || proj->type == 279) /* Projectile.cs 9730-9732. */
         return npc_add_buff(sim, npc, 69, 600);
