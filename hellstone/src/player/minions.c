@@ -248,6 +248,7 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         uint8_t *flag = NULL;
         int32_t proj = -1;
         switch (type) {
+        case 45: flag = &p->eater; proj = 175; break; /* Player.cs 9408-9416 */
         case 41: flag = &p->penguin; proj = 112; break;
         case 42: flag = &p->turtle; proj = 127; break;
         case 56: flag = &p->sapling; proj = 210; break;
