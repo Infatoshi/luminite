@@ -156,6 +156,46 @@ static tr_ck_value_t *armor_at(const tr_tick_player_t *p, tr_ck_value_t *player,
     return item;
 }
 
+int tr_player_armor_load(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t k,
+                         tr_tick_item_t *out)
+{
+    /* Player.armor[k] as a full Item: the checkpoint object refreshed from
+     * the typed columns. */
+    tr_ck_value_t *obj = armor_at(p, player_object(sim, p->who_am_i), k);
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Player.armor[%d] missing", (int)k);
+    return tr_tick_sim_load_item_object(sim, obj, out);
+}
+
+int tr_player_armor_store(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
+                          const tr_tick_item_t *it)
+{
+    /* Writes Player.armor[k]: the typed columns and the checkpoint object. */
+    tr_ck_value_t *obj = item_at(player_object(sim, p->who_am_i), "armor", k);
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || k < 0 || k >= 20)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Player.armor[%d] missing", (int)k);
+    p->armor_type[k] = it->type;
+    p->armor_stack[k] = it->stack;
+    p->armor_dye[k] = it->dye;
+    p->armor_head_slot[k] = it->head_slot;
+    p->armor_body_slot[k] = it->body_slot;
+    p->armor_leg_slot[k] = it->leg_slot;
+    p->armor_hand_on_slot[k] = it->hand_on_slot;
+    p->armor_hand_off_slot[k] = it->hand_off_slot;
+    p->armor_back_slot[k] = it->back_slot;
+    p->armor_front_slot[k] = it->front_slot;
+    p->armor_shoe_slot[k] = it->shoe_slot;
+    p->armor_waist_slot[k] = it->waist_slot;
+    p->armor_shield_slot[k] = it->shield_slot;
+    p->armor_neck_slot[k] = it->neck_slot;
+    p->armor_face_slot[k] = it->face_slot;
+    p->armor_beard_slot[k] = it->beard_slot;
+    p->armor_balloon_slot[k] = it->balloon_slot;
+    p->armor_wing_slot[k] = it->wing_slot;
+    p->armor_string_color[k] = it->string_color;
+    return tr_tick_sim_store_item_object(sim, it, obj);
+}
+
 static int item_i32(tr_ck_value_t *item, const char *name, int32_t *out)
 {
     tr_ck_value_t *f;

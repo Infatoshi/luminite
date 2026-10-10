@@ -331,8 +331,16 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         case 190: flag = &p->suspiciouslooking_tentacle; proj = 650; break;
         case 40: flag = &p->bunny; proj = 111; break;
         case 152: flag = &p->magic_lantern; proj = 492; break;
+        /* Fairies Player.cs 9241-9264: the Fairy set (head 45, body 26,
+         * legs 25) always summons the blue fairy 72. */
+        case 27: flag = &p->blue_fairy; proj = 72; break;
+        case 101: flag = &p->red_fairy; proj = 86; break;
+        case 102: flag = &p->green_fairy; proj = 87; break;
         default: break;
         }
+        if ((type == 27 || type == 101 || type == 102) && p->head == 45 && p->body == 26
+            && p->legs == 25)
+            proj = 72;
         if (flag) {
             p->buff_time[*j] = 18000;
             *flag = 1;
@@ -495,6 +503,33 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
             (*j)--;
         } else {
             p->buff_time[*j] = 18000;
+        }
+        return TR_PLAYER_BUFF_HANDLED;
+    }
+    if (type == 60) {
+        /* Crystal Leaf Player.cs:9528-9543: one leaf 226 per owner; extra
+         * leaves are killed. */
+        int first = 1;
+        int32_t k;
+        p->buff_time[*j] = 18000;
+        p->crystal_leaf = 1;
+        for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[k];
+            if (q->active && q->owner == p->who_am_i && q->type == 226) {
+                if (!first) {
+                    rc = tr_projectile_kill(sim, q);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                first = 0;
+            }
+        }
+        if (first && p->who_am_i == sim->world.my_player) {
+            rc = tr_projectile_new(sim, entity_center_x(p->position.x, p->width),
+                                   entity_center_y(p->position.y, p->height), 0.0f, 0.0f, 226,
+                                   0, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         return TR_PLAYER_BUFF_HANDLED;
     }
