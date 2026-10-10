@@ -43,12 +43,19 @@ if [ -n "$ck" ] && [ -x "$repo/out/arena/real_eval" ]; then
         king=""; boss=4
         ksin="$HOME/dev/luminite/out/cs/statelog-dev/scen/arena-eoc/scenario"
     fi
+    # The night surface arena (blob arena_init_night*): arena-night, no boss,
+    # natural spawns on.
+    nightin=""
+    if grep -q arena_init_night "$dir/args"; then
+        king=""; boss=""
+        nightin="$HOME/dev/luminite/out/cs/statelog-dev/scen/arena-night/scenario"
+    fi
     steps="$(grep -oE 'env.max_steps=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
     for g in 0 1; do
         # Tetra shares heavy CPU work through slot.sh (6 machine-wide slots).
         ${SLOT:-$HOME/dev/luminite/out/cs/statelog-dev/slot.sh} \
         "$repo/out/arena/real_eval" --weights "$ck" ${hidden:+--hidden $hidden} ${layers:+--layers $layers} \
-            --episodes 256 --workers 8 --steps ${steps:-1000} --seed0 50000 --greedy $g ${fence:+--fence $fence} ${battle:+--battle $battle} ${king:+--king 1 --input $ksin} ${boss:+--boss $boss --spawns 0 --input $ksin} \
+            --episodes 256 --workers 8 --steps ${steps:-1000} --seed0 50000 --greedy $g ${fence:+--fence $fence} ${battle:+--battle $battle} ${king:+--king 1 --input $ksin} ${boss:+--boss $boss --spawns 0 --input $ksin} ${nightin:+--input $nightin} \
             --json "$dir/real_eval_g$g.json" > "$dir/real_eval_g$g.log" 2>&1 || true
     done
 fi
