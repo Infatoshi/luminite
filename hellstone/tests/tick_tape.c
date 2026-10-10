@@ -3702,6 +3702,67 @@ fail:
     return TR_TICK_TAPE_FAIL;
 }
 
+/* Fork server: verify the first run's input tile chunks once in the
+ * parent; every child inherits the verified bytes (tick_checkpoint.c chunk
+ * cache) instead of reading and hashing each chunk again. */
+static void batch_warm_chunks(const char *first_line)
+{
+    char buf[16384];
+    char conf[TR_TICK_TAPE_PATH];
+    char json_path[TR_TICK_TAPE_PATH];
+    char *p;
+    char *text = NULL;
+    size_t tn = 0;
+    tape_meta meta;
+    void *mem;
+    tr_ck_arena_t arena;
+    tr_tick_checkpoint_t ck;
+    char err[512];
+    char *t;
+    conf[0] = 0;
+    snprintf(buf, sizeof(buf), "%s", first_line);
+    for (p = strtok(buf, "\t\r\n"); p; p = strtok(NULL, "\t\r\n")) {
+        if (strcmp(p, "--conf") == 0) {
+            p = strtok(NULL, "\t\r\n");
+            if (p)
+                snprintf(conf, sizeof(conf), "%s", p);
+            break;
+        }
+    }
+    if (!conf[0] || read_all(conf, &text, &tn) != 0)
+        return;
+    t = strstr(text, "tape");
+    if (!t || !(t = strchr(t, '='))) {
+        free(text);
+        return;
+    }
+    for (t++; *t == ' '; t++)
+        ;
+    t[strcspn(t, "\r\n")] = 0;
+    if (join2(json_path, sizeof(json_path), t, "tape.json") != 0) {
+        free(text);
+        return;
+    }
+    free(text);
+    memset(&meta, 0, sizeof(meta));
+    if (parse_tape_json(json_path, &meta, stderr) != 0)
+        return;
+    free(meta.recs);
+    mem = malloc((size_t)1 << 30);
+    if (!mem)
+        return;
+    tr_ck_arena_init(&arena, mem, (size_t)1 << 30);
+    tr_tick_checkpoint_init(&ck);
+    tr_tick_checkpoint_chunk_cache(0, 1);
+    if (tr_tick_checkpoint_load_sections(meta.input, &arena, &ck, TR_TICK_MASK_BIT(TR_TICK_SEC_TILES),
+                                         NULL, err, sizeof(err)) == TR_CK_OK)
+        tr_tick_checkpoint_release(&ck);
+    else
+        fprintf(stderr, "batch: chunk warm-up skipped: %s\n", err);
+    tr_tick_checkpoint_chunk_cache(1, 0);
+    free(mem);
+}
+
 int main(int argc, char **argv)
 {
     FILE *list;
@@ -3741,6 +3802,8 @@ int main(int argc, char **argv)
             lines[nl++] = strdup(line);
         fclose(list);
         list = NULL;
+        if (nl > 0 && !getenv("TICK_CHUNK_CACHE_OFF"))
+            batch_warm_chunks(lines[0]);
         for (li = 0; li < nl; li++) {
     {
         char *a[64];
