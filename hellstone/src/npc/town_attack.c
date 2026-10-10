@@ -593,10 +593,9 @@ int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
     /* UpdateNPC_CastLights RNG for types this lane reaches. NPC.cs 75295 / 75331.
      * Lighting.AddLight is presentation. The draw lives in npc_update.c for
-     * other types; type 209/160 are still missing there, and this is the
-     * first AI_007 entry so the draw order matches the oracle phase. */
-    if (type == 160)
-        (void)tr_rng_next_range(&sim->main_rand, 28, 42, 75297u);
+     * other types; type 209 is still missing there (160 is drawn in
+     * npc_update.c), and this is the first AI_007 entry so the draw order
+     * matches the oracle phase. */
     if (type == 209)
         (void)tr_rng_next_range(&sim->main_rand, 28, 42, 75332u);
 

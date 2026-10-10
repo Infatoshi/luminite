@@ -2800,8 +2800,9 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
         } else if (npc->type == 160) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateNPC_CastLights type 160 NPC.cs 75295");
+            /* Truffle glow, NPC.cs 75295-75311: Lighting.AddLight is
+             * presentation, as for 254-261 below; the Next still runs. */
+            (void)tr_rng_next_range(&sim->main_rand, 28, 42, 75296u);
         }
         if ((npc->type >= 254 && npc->type <= 261) || npc->type == 634
             || npc->type == 635) {
