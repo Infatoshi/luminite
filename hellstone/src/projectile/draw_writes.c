@@ -349,7 +349,7 @@ static int proj_item_rotation(tr_tick_sim_t *sim)
         tr_tick_player_t *o;
         dw_rect_t cam, box;
         int32_t fluff;
-        float mx, my;
+        float mx = 0.0f, my = 0.0f;
         int rc;
 
         if (!p->active || p->type <= 0)
