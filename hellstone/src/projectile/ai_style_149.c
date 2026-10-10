@@ -5,12 +5,12 @@
  * projectile style=149 types 721, 739-752.
  *
  * Supported types: 721 (Golf Ball) and the 14 dyed balls 739-752. Unknown
- * types fail closed. Dust.NewDustPerfect screen-culls before its own RNG;
- * later dummy writes still land on Main.dust[6000]. PlaySound and lighting
+ * types fail closed. Dust.NewDustPerfect is real. PlaySound and lighting
  * are skipped under Main.dedServ. Conveyor tiles 421/422 and golf hole 476
  * stay unimplemented until a fixture reaches them.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_tile.h"
@@ -228,57 +228,9 @@ static void fill_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
     ctx->max_tiles_y = sim->world.max_tiles_y;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx, ry, rw, rh;
-    int32_t vx, vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for dummy write Dust.cs 100");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
 }
 
 static int dust_set_vec2(tr_ck_value_t *slot, const char *name, tr_tick_vec2_t v)
@@ -324,18 +276,22 @@ static int golf_bounce_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
     tr_tick_vec2_t vel;
     int rc;
 
-    /* GolfHelper.cs 77-82. NewDustPerfect then dummy writes + CircularEdge. */
+    /* GolfHelper.cs 77-82. NewDustPerfect then writes + CircularEdge. */
     if (!(velocity.y < -0.3f && velocity.y > -2.0f && vec_len(velocity) > 1.0f))
         return TR_TICK_OK;
     center.x = proj->position.x + (float)(proj->width / 2);
     center.y = proj->position.y + (float)(proj->height / 2);
-    if (dust_on_screen(sim, center)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDustPerfect on-screen GolfHelper.cs 78");
+    {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, center.x, center.y, 0, 0, 31, 0.0f, 0.0f, 127, 0, 0, 0, 0,
+                             1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        slot = tr_npc_dust_obj(sim, ds);
+        if (!slot)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust GolfHelper.cs 78");
     }
-    rc = dust_dummy(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
     if (dust_set_vec2(slot, "position", center) != 0
         || dust_set_vec2(slot, "velocity", normal) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,

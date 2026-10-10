@@ -5,12 +5,11 @@
  *
  * localAI[0] is the swing timer (Kill at >= 59). velocity.RotatedBy(ai[0])
  * is the per-update turn. Opacity, direction, spriteDirection, and rotation
- * follow the oracle float order. Dust.NewDustPerfect is screen-culled
- * before its own RNG (Dust.cs 161-165); Main.rand.Next(15) and NextFloat
- * still run, and culled writes land on Main.dust[6000]. Sound and light
+ * follow the oracle float order. Dust.NewDustPerfect is real. Sound and light
  * are absent from this body. Kill visuals are empty for type 857.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -99,64 +98,9 @@ static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
     return (float)tr_rng_next_double(&sim->main_rand, site);
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
-        || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for dummy write Dust.cs 164");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] not an object");
-    *out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
 }
 
 static int dust_set_pos(tr_ck_value_t *slot, float x, float y)
@@ -219,8 +163,7 @@ static tr_tick_vec2_t proj_center(const tr_tick_projectile_t *proj)
 static int first_fractal_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     /* Projectile.cs 33317-33326. Next(15) always; NextFloat only on hit.
-     * GetFirstFractalColor / Color.Lerp have no RNG. NewDustPerfect is
-     * culled off-screen; post-call writes still land on dust[6000]. */
+     * GetFirstFractalColor / Color.Lerp have no RNG. */
     tr_tick_vec2_t center;
     tr_ck_value_t *slot = NULL;
     int rc;
@@ -228,17 +171,34 @@ static int first_fractal_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (tr_rng_next_max(&sim->main_rand, 15, 33320u) != 0)
         return TR_TICK_OK;
 
-    (void)rng_next_float(sim, 33321u);
+    {
+        /* Color.Lerp(GetFirstFractalColor(), White, NextFloat() * 0.3f).
+         * Projectile.cs 50635, FNA Color.cs 1716-1724. */
+        float amount = rng_next_float(sim, 33321u) * 0.3f;
+        uint8_t c[3];
+        uint8_t out[3];
+        int k;
+        int32_t ds = 6000;
 
-    center = proj_center(proj);
-    if (dust_on_screen(sim, center)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_168 Dust.NewDustPerfect on-screen Projectile.cs 33321");
+        tr_projectile_hsl_full_sat_half_lum(proj->ai[1], &c[0], &c[1], &c[2]);
+        if (amount < 0.0f)
+            amount = 0.0f;
+        if (amount > 1.0f)
+            amount = 1.0f;
+        for (k = 0; k < 3; k++) {
+            int32_t n = (int32_t)((float)c[k] + (255.0f - (float)c[k]) * amount);
+
+            out[k] = (uint8_t)(n < 0 ? 0 : n > 255 ? 255 : n);
+        }
+        center = proj_center(proj);
+        rc = tr_npc_dust_new(sim, center.x, center.y, 0, 0, 278, 0.0f, 0.0f, 100, out[0], out[1],
+                             out[2], 255, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        slot = tr_npc_dust_obj(sim, ds);
+        if (!slot)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust Projectile.cs 33321");
     }
-
-    rc = dust_dummy(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
     if (dust_set_pos(slot, center.x, center.y) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000].position Projectile.cs 33321");
