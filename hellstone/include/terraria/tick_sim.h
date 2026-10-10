@@ -154,10 +154,8 @@ typedef struct tr_tick_sim {
      * null it (Mount.cs 4689, 4730). */
     int8_t mount_specific_flag[TR_TICK_SIM_PLAYER_CAP];
     /* Player.PotionDelayModifier (Player.TML.cs:101), schema-skipped. Only
-     * its Multiplicative varies in vanilla (1, or 0.75 with pStone); 0
-     * stands for the restored all-zero StatModifier before the first full
-     * Player.Update: an oracle restore artifact mirrored until harness
-     * strip 0118 restores 1x. */
+     * its Multiplicative varies in vanilla (1, or 0.75 with pStone); the
+     * zero-initialised slot of a restored player reads as Default (1x). */
     float potion_delay_mult[TR_TICK_SIM_PLAYER_CAP];
     float potion_delay_old_mult[TR_TICK_SIM_PLAYER_CAP];
     /* Main.CurrentFrameFlags (Main.cs 106-116), schema-skipped: active and

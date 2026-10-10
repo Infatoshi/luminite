@@ -1090,9 +1090,10 @@ int tr_player_item_apply_potion_delay(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (sim->player_update_full) {
         /* Full Player.Update sets PotionDelayModifier = StatModifier.Default
          * each tick (Player.cs:21271), times 0.75 with pStone. */
-        actual = (int32_t)(((float)base_delay + 0.0f) * 1.0f
-                           * sim->potion_delay_mult[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)]
-                           + 0.0f);
+        float pm = sim->potion_delay_mult[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        if (pm == 0.0f)
+            pm = 1.0f; /* restored: StatModifier.Default */
+        actual = (int32_t)(((float)base_delay + 0.0f) * 1.0f * pm + 0.0f);
         if (actual > 0 && it->type == TR_ITEM_MUSHROOM)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED TryToResetHungerToNeutral Player.cs:42609");

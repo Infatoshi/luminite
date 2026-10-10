@@ -4621,8 +4621,11 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->restoration_delay_time = sim->world.item_restoration_delay;
     p->mushroom_delay_time = sim->world.item_mushroom_delay;
     /* Player.cs:21260-21273: oldPotionDelay, then Default (*= 0.75 with pStone). */
+    /* A restored player starts at StatModifier.Default (strip 0118); the
+     * zero-initialised slot reads as 1x. */
     sim->potion_delay_old_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)]
-        = sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        = sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)] == 0.0f
+              ? 1.0f : sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
     sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)] = p->p_stone ? 1.0f * 0.75f : 1.0f;
     if (p->yoraiz0r_eye > 0)
         return fail_line(sim, "Yoraiz0rEye Player.cs:21281");
@@ -4851,12 +4854,6 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             for (b = 0; b < TR_PUF_MAX_BUFFS; b++) {
                 if (p->buff_time[b] >= 1 && p->buff_type[b] == 21) {
                     float t;
-                    /* ORACLE RESTORE ARTIFACT, pending the harness fix
-                     * (strip 0118): the restore leaves PotionDelayModifier
-                     * all zero (a real client has 1x), so om 0 divides by
-                     * zero to +inf and (int) gives int.MinValue, mirroring
-                     * the current oracle (pf-sick-nostone). Drop the om 0
-                     * state once the restore is fixed. */
                     t = ((float)p->buff_time[b] - 0.0f) / (om * 1.0f) - 0.0f;
                     t = (t + 0.0f) * 1.0f * nm + 0.0f;
                     if (t < 1.0f)
