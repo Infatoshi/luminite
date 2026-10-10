@@ -164,6 +164,9 @@ int tr_mount_aim_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl, float mx, flo
 int tr_mount_use_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl, float mx, float my,
                          int toggle_on);
 int tr_mount_stop_ability_charge(tr_tick_sim_t *sim, tr_tick_player_t *pl);
+/* ApplyStatsFromSource for a player source with no item (EntitySource_Mount). */
+void tr_projectile_apply_player_source_stats(tr_tick_sim_t *sim, int32_t slot,
+                                             const tr_tick_player_t *pl);
 
 int tr_projectile_style76_kill_mount(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 

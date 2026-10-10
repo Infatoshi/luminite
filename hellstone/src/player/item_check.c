@@ -3122,6 +3122,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                            num2 - p->position.y, 0.0f, &pslot);
                     if (rc != TR_TICK_OK)
                         return rc;
+                    tr_projectile_apply_player_source_stats(sim, pslot, p);
                     p->mount.ability_active = 1;
                 }
                 p->release_use_item = 0;

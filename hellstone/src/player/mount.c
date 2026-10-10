@@ -2058,6 +2058,7 @@ static int cast_super_cart_laser(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                    (float)p->who_am_i, 0.0f, 0.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
+            tr_projectile_apply_player_source_stats(sim, slot, p);
             pr = &sim->projectiles[slot];
             pr->position.x = ncx - (float)(pr->width / 2);
             pr->position.y = ncy - (float)(pr->height / 2);

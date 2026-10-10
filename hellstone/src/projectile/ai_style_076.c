@@ -248,6 +248,7 @@ static int use_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
                                    &slot);
             if (rc != TR_TICK_OK)
                 return rc;
+            tr_projectile_apply_player_source_stats(sim, slot, pl);
             (void)slot;
         }
         return TR_TICK_OK;
@@ -275,6 +276,7 @@ static int use_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
                                    0.0f, 0.0f, 0.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
+            tr_projectile_apply_player_source_stats(sim, slot, pl);
         }
         clamped = mouse;
         clamp_to_dead_zone(pl, 46, &clamped);
@@ -304,8 +306,12 @@ static int use_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
             vx = rx;
             vy = ry;
         }
-        return tr_projectile_new(sim, v4x, v4y, vx, vy, 14, 100, 0.0f, sim->world.my_player,
-                                 0.0f, 0.0f, 0.0f, &slot);
+        rc = tr_projectile_new(sim, v4x, v4y, vx, vy, 14, 100, 0.0f, sim->world.my_player,
+                               0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        tr_projectile_apply_player_source_stats(sim, slot, pl);
+        return TR_TICK_OK;
     }
     if (mount_type == 8) {
         if (sim->world.my_player == who) {

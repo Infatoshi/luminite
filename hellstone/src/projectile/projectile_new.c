@@ -2,6 +2,7 @@
  * Oracle: Projectile.cs 9159-9378. Register only types a fixture reaches. */
 
 #include "terraria/projectile/projectile.h"
+#include "terraria/player/player.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -767,4 +768,16 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     }
     *out_slot = num;
     return TR_TICK_OK;
+}
+
+void tr_projectile_apply_player_source_stats(tr_tick_sim_t *sim, int32_t slot,
+                                             const tr_tick_player_t *pl)
+{
+    /* Projectile.ApplyStatsFromSource for an EntitySource_Parent whose
+     * Entity is a player and that carries no item (EntitySource_Mount,
+     * Projectile.TML.cs 138-142). The port carries no per-class armor
+     * penetration. */
+    tr_tick_projectile_t *proj = &sim->projectiles[slot];
+    proj->crit += tr_f32_to_i32(tr_player_total_crit_chance(sim, pl, sim->proj_damage_class[slot])
+                                + 5.0e-6f);
 }
