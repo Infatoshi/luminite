@@ -617,6 +617,68 @@ static int chest_use_key(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int
     return TR_TICK_OK;
 }
 
+static int dresser_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                           int32_t my_y, int *flag2)
+{
+    /* Dresser TileInteractionsUse Player.cs:26578-26641: the top row opens
+     * the drawers like a chest; the lower rows open the clothes window
+     * (UI, fail-closed). */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num45 = ((int32_t)tile_frame_x(w, my_x, my_y) / 18) % 3;
+    int32_t num46 = my_y - (int32_t)tile_frame_y(w, my_x, my_y) / 18;
+    int32_t num47 = -1;
+    int rc;
+
+    *flag2 = 1;
+    num45 = my_x - num45;
+    if (tile_frame_y(w, my_x, my_y) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED dresser OpenClothesWindow Player.cs:26638");
+    if (sim->world.clothes_window)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CancelClothesWindow Main.cs:37799");
+    sim->world.mouse_right_release = 0;
+    if (p->sign > -1)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CloseSign Player.cs:27126");
+    /* SetTalkNPC(-1): talkNPC is schema-skipped. */
+    sim->world.npc_chat_corner_item = 0;
+    rc = intern_ok(sim, &sim->world.npc_chat_text);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->world.edit_chest)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED editChest dresser Player.cs:26591");
+    if (p->edited_chest_name)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED editedChestName dresser Player.cs:26597");
+    if (sim->world.net_mode == 1)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED client dresser net Player.cs:26602");
+    /* piggyBankProjTracker.Clear / voidLensChest.Clear Player.cs:26614. */
+    sim->piggy_tracker_index[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = -1;
+    rc = chest_find(sim, num45, num46, &num47);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (num47 != -1) {
+        sim->world.stack_split = 600;
+        if (num47 == p->chest) {
+            p->chest = -1;
+            rc = chest_find_recipes(sim);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else {
+            rc = open_chest(sim, p, num45, num46, num47);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = chest_find_recipes(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
                          int32_t my_y, int *flag2)
 {
@@ -642,10 +704,11 @@ static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
     } else if (type == 97) {
         num68 = 2;
     } else if (type == 463 || type == 491) {
-        /* No fixture reaches the Defender's Forge / Void Vault yet. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED %s TileInteractionsUse Player.cs:26764",
-                                type == 463 ? "defender forge" : "void vault");
+        /* The Void Vault fixture (pf-voidvault-open) stops placing the
+         * tile in WorldGen.SquareTileFrame (world lane) first. */
+        if (type == 491)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED void vault TileInteractionsUse Player.cs:26769");
         num68 = type == 463 ? 3 : 4;
         num69 = tile_frame_x(w, my_x, my_y) != 36 ? num69 + 1 : num69 - 1;
         num70 += 2;
@@ -742,8 +805,7 @@ int tr_player_chest_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     type = tile_type_at(w, my_x, my_y);
     if (type == 88)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED dresser TileInteractionsUse Player.cs:26578");
+        return dresser_use_arm(sim, p, my_x, my_y, flag2);
     basic = (type < TR_TILE_SETS_COUNT && tr_tile_sets_basic_chest((int32_t)type));
     if ((basic && type < TR_TILE_SETS_COUNT) || type == 29 || type == 97
         || type == 463 || type == 491) {
