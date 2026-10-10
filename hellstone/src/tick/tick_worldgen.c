@@ -1124,6 +1124,80 @@ static int tree_leaf_style(tr_tick_sim_t *sim, int32_t top_type, int32_t ground_
     return TR_TICK_OK;
 }
 
+int tr_tick_last_tree_grown;
+
+static int leaf_checked(uint16_t t)
+{
+    /* TileID.Sets.GetsCheckedForLeaves. TileID.cs 159. */
+    return t == 5 || t == 323 || t == 72 || (t >= 583 && t <= 589) || t == 596 || t == 616
+        || t == 634;
+}
+
+/* WorldGen.TreeGrowFX(x, y, height, treeGore). WorldGen.cs 17965-17989. */
+static int tree_grow_fx(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t height, int32_t gore)
+{
+    float vx0 = (float)(x * 16) + 8.0f, vy0 = (float)(y * 16) + 8.0f;
+    int32_t num, k;
+    int rc;
+    if (gore == 1278)
+        return shake_fail(sim, "TreeGrowFX ash", 17968);
+    for (num = 0; num > -height; num--) {
+        for (k = -1; k <= 1; k++) {
+            float gx = vx0 + (float)(16 * k) - 5.0f;
+            float gy = vy0 + (float)(num * 16) - 7.0f;
+            float rvx = 20.0f * (float)tr_rng_next_double(&sim->main_rand, 17976u) + -10.0f;
+            float rvy = 20.0f * (float)tr_rng_next_double(&sim->main_rand, 17976u) + -10.0f;
+            float sc = 0.7f + (float)tr_rng_next_double(&sim->main_rand, 17976u) * 0.6f;
+            rc = tr_npc_gore_new(sim, gx, gy, rvx, rvy, gore, sc, NULL);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (num == -height + 1) {
+            for (k = 0; k < 20; k++) {
+                float ox = 80.0f * (float)tr_rng_next_double(&sim->main_rand, 17985u) + -40.0f;
+                float oy = 80.0f * (float)tr_rng_next_double(&sim->main_rand, 17985u) + -40.0f;
+                float gx = vx0 + 0.0f + ox - 5.0f;
+                float gy = vy0 + (float)(num * 16 - 40) + oy - 7.0f;
+                float rvx = 20.0f * (float)tr_rng_next_double(&sim->main_rand, 17985u) + -10.0f;
+                float rvy = 20.0f * (float)tr_rng_next_double(&sim->main_rand, 17985u) + -10.0f;
+                float sc = 0.7f + (float)tr_rng_next_double(&sim->main_rand, 17985u) * 0.6f;
+                rc = tr_npc_gore_new(sim, gx, gy, rvx, rvy, gore, sc, NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* WorldGen.TreeGrowFXCheck. WorldGen.cs 17734-17766 (critters lane). */
+int tr_tick_tree_grow_fx_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t height = 1, pass = -1, num, i;
+    uint16_t top = 0;
+    int rc;
+    for (num = -1; num > -100; num--) {
+        if (!wu_active(w, x, y + num) || !leaf_checked(wu_type(w, x, y + num)))
+            break;
+        top = wu_type(w, x, y + num);
+        height++;
+    }
+    for (i = 1; i < 5; i++) {
+        if (wu_active(w, x, y + i) && leaf_checked(wu_type(w, x, y + i))) {
+            height++;
+            continue;
+        }
+        rc = tree_leaf_style(sim, (int32_t)top, (int32_t)wu_type(w, x, y + i), &pass);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    }
+    if (height > 0 && pass > 0 && sim->world.net_mode == 0)
+        return tree_grow_fx(sim, x, y, height, pass);
+    return TR_TICK_OK;
+}
+
 /* WorldGen.ShakeTree. WorldGen.cs 45843-46118. */
 static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
@@ -3991,7 +4065,7 @@ int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x, int32_t y)
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
-    (void)grown;
+    tr_tick_last_tree_grown = grown;
     return map_rc(sim, rc, 18059, "GrowTree", x, y);
 }
 
@@ -4015,7 +4089,7 @@ int tr_tick_grow_palm_tree(tr_tick_sim_t *sim, int32_t x, int32_t y)
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
-    (void)grown;
+    tr_tick_last_tree_grown = grown;
     return map_rc(sim, rc, 15639, "GrowPalmTree", x, y);
 }
 
@@ -4041,7 +4115,7 @@ int tr_tick_try_growing_tree_by_type(tr_tick_sim_t *sim, int32_t tree_tile_type,
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
-    (void)grown;
+    tr_tick_last_tree_grown = grown;
     return map_rc(sim, rc, 18547, "TryGrowingTreeByType", x, y);
 }
 
