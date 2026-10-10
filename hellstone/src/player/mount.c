@@ -1363,9 +1363,8 @@ int tr_mount_set(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int face
             sim->mount_drill[p->who_am_i].beams[k].y = -1;
         }
     }
-    if (type == 35)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SetMount ExtraFrameMountData Mount.cs:4782");
+    /* type 35: new ExtraFrameMountData() (Mount.cs 4782); only Mount.Draw
+     * reads it (Mount.cs 4485-4510), so nothing in the sim carries it. */
     return do_spawn_dust(sim, p, d, type, 0);
 }
 

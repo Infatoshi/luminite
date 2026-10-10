@@ -5110,7 +5110,14 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             p->full_rotation_origin.x = (float)(p->width / 2);
             p->full_rotation_origin.y = (float)p->height;
         }
-        (void)flag28;
+        /* MinecartJumpingSound / BumperSound (Player.cs 23352-23368): the
+         * fart carts' JumpingSoundFart / BumperSoundFart spawn the cloud. */
+        if (flag28 && !p->on_track && (p->mount.type == 51 || p->mount.type == 53)) {
+            rc = tr_minecart_spawn_fart_cloud(sim, p, p->position.x, p->position.y, p->width,
+                                              p->height, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (bits & (1u << 1)) {
             if (p->control_left || p->control_right)
                 p->cart_flip = p->cart_flip ? 0 : 1;
@@ -5118,6 +5125,12 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                 p->direction = 1;
             else if (p->velocity.x < 0.0f)
                 p->direction = -1;
+            if (p->mount.type == 51 || p->mount.type == 53) {
+                rc = tr_minecart_spawn_fart_cloud(sim, p, p->position.x, p->position.y,
+                                                  p->width, p->height, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         p->velocity.x /= num107;
         p->velocity.y /= num107;
