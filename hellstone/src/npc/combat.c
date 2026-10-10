@@ -8094,12 +8094,18 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (npc->knock_back_resist == 0.0f)
         *out_knockback = 0.0f;
     else {
-        /* GetIncomingStrikeModifiers. NPC.cs 65633-65636.
-         * onFire2 is Knockback += 0.1f then *= knockBackResist. */
-        *out_knockback = (base_knockback
-            + (npc->on_fire2 ? 0.1f : 0.0f)) * npc->knock_back_resist;
-        if (*out_knockback < 0.0f)
-            *out_knockback = 0.0f;
+        /* StatModifier Knockback: GetIncomingStrikeModifiers adds 0.1 to
+         * Additive for onFire2 and multiplies knockBackResist (NPC.cs
+         * 65633-65636); Damage multiplies num3 / knockBack (Projectile.cs
+         * 11186) and passes num3 as the base (11191), so a changed num3
+         * counts twice. ApplyTo is (base + 0) * Additive * Multiplicative
+         * (StatModifier.cs 121-122); GetKnockback is Math.Max(x, 0), and a
+         * NaN multiplier (knockBack 0) leaves no knockback. */
+        float add = 1.0f + (npc->on_fire2 ? 0.1f : 0.0f);
+        float mul = npc->knock_back_resist * (base_knockback / proj->knock_back);
+        float kb = base_knockback * add * mul;
+
+        *out_knockback = kb != kb ? 0.0f : kb < 0.0f ? 0.0f : kb;
     }
     *out_dir = proj->direction;
     return TR_TICK_OK;
