@@ -6162,6 +6162,59 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 520) {
+        /* Projectile.cs 53039-53047. Vector2 / 3f multiplies by 1 / 3. */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 252, proj->velocity.x * 0.1f,
+                                 proj->velocity.y * 0.1f, 0, 0, 0, 0, 0, 0.75f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, -(proj->old_velocity.x * (1.0f / 3.0f)),
+                                              -(proj->old_velocity.y * (1.0f / 3.0f)));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 589) {
+        /* Christmas ornament. Projectile.cs 53806-53831: FNA Red, Green
+         * (0, 128, 0), Purple (128, 0, 128), Gold (255, 215, 0), White; A = 100. */
+        static const uint8_t k_c[5][3] = {
+            { 255, 0, 0 }, { 0, 128, 0 }, { 128, 0, 128 }, { 255, 215, 0 }, { 255, 255, 255 }
+        };
+        int32_t ci = 0, k;
+
+        if (proj->ai[1] == 1.0f)
+            ci = 1;
+        if (proj->ai[1] == 2.0f)
+            ci = 2;
+        if (proj->ai[1] == 3.0f)
+            ci = 3;
+        if (proj->ai[1] == 4.0f)
+            ci = 4;
+        for (k = 0; k < 30; k++) {
+            int32_t ds = 6000;
+            float m;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 11, 0.0f, 0.0f, 0, k_c[ci][0], k_c[ci][1],
+                                 k_c[ci][2], 100, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            m = 1.0f + (float)tr_rng_next_double(&sim->main_rand, 53825u) * 1.0f;
+            rc = tr_npc_dust_scale_velocity(sim, ds, m, m);
+            if (rc == TR_TICK_OK && k < 10) {
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 93) {
         /* Magic Dagger. Projectile.cs 54308-54317. */
         int32_t k;
@@ -6790,6 +6843,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 408
                    /* Thrown bones 21 / 583 and Magic Dagger 93: no owner-block arm. */
                    && proj->type != 21 && proj->type != 583 && proj->type != 93
+                   && proj->type != 520 && proj->type != 589
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
                    /* Santank rocket 930: not in the ExplodeTiles list (57089). */

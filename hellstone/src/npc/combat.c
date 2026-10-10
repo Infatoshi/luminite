@@ -6124,6 +6124,42 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 453) {
+        /* Skeleton Merchant. NPC.cs 72145-72162: dust 26, scaled gores. */
+        int shimmer = npc->town_npc_variation_index == 1
+            && tr_npc_sets_shimmer_town_transform(npc->type);
+        static const int8_t k_dy[5] = { 0, 20, 20, 34, 34 };
+        static const int32_t k_g0[5] = { 638, 639, 640, 641, 642 };
+        static const int32_t k_g1[5] = { 1342, 1346, 1345, 1344, 1347 };
+        int rc;
+        int32_t i;
+
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 50.0; i++) {
+                rc = dust_new_npc(sim, npc, 26, (float)hit_direction, -1.0f, 0, 0, 0, 0, 0,
+                                  1.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (i = 0; i < 20; i++) {
+            rc = dust_new_npc(sim, npc, 26, 2.5f * (float)hit_direction, -2.5f, 0, 0, 0, 0, 0,
+                              1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < 5; i++) {
+            if (i == 0 && npc->alt_texture != 0)
+                continue;
+            rc = gore_new(sim, npc->position.x, npc->position.y + (float)k_dy[i],
+                          npc->velocity.x, npc->velocity.y, shimmer ? k_g1[i] : k_g0[i],
+                          npc->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 22 || npc->type == 37 || npc->type == 54 || npc->type == 19
         || npc->type == 20 || npc->type == 208 || npc->type == 209) {
         /* VanillaHitEffect town NPCs with five body gores: Guide 22 (71474),
