@@ -153,6 +153,15 @@ typedef struct tr_tick_sim {
      * 2983-2992, 3037-3046): null reads as false; SetMount and Dismount
      * null it (Mount.cs 4689, 4730). */
     int8_t mount_specific_flag[TR_TICK_SIM_PLAYER_CAP];
+    /* Main.CurrentFrameFlags (Main.cs 106-116), schema-skipped: active and
+     * fully asleep players counted in the player loop (Main.cs 15238-15254),
+     * AnyActiveBossNPC from the NPC loop (15333-15348). The boss flag is
+     * read by the next frame's players; ready = 0 means "not yet computed"
+     * and the first reader scans the restored NPCs. */
+    int32_t frame_active_players;
+    int32_t frame_sleeping_players;
+    int frame_any_active_boss_npc;
+    int frame_any_active_boss_ready;
     int8_t proj_damage_class[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t proj_original_crit[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t proj_original_armor_pen[TR_TICK_SIM_PROJECTILE_CAP];

@@ -560,9 +560,10 @@ static int bed_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
     if (!hovering_bottom_side(w, my_x, my_y)) {
         if (within_snapping(p, my_x, my_y, 96)) {
             *flag2 = 1;
-            /* GamepadEnableGrappleCooldown Player.cs:26411. Sleeping arm. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED sleeping.StartSleeping Player.cs:26412");
+            /* GamepadEnableGrappleCooldown, sleeping.StartSleeping
+             * Player.cs 26411-26412. */
+            p->quick_grapple_cooldown = 3;
+            return tr_player_start_sleeping(sim, p, my_x, my_y);
         }
         return TR_TICK_OK;
     }

@@ -5252,6 +5252,12 @@ static int section_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     rc = player_frame(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
+    /* Player.cs 23472-23473. */
+    if (p->mount.type == 8) {
+        rc = tr_mount_use_drill(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (p->stat_life > p->stat_life_max2)
         p->stat_life = p->stat_life_max2;
     if (p->stat_mana > p->stat_mana_max2)

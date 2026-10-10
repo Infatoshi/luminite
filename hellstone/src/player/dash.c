@@ -301,7 +301,8 @@ static int set_door_helper_time(tr_tick_sim_t *sim, int32_t player_slot, int32_t
 static void stop_vanity(tr_tick_player_t *p)
 {
     /* Player.StopVanityActions Player.cs:27064. SitUp PlayerSittingHelper.cs:69.
-     * StopSleeping no-op when not sleeping. NetMessage is netMode 0 no-op. */
+     * NetMessage is netMode 0 no-op. StopSleeping: the caller fails
+     * closed on a sleeping player (no fixture dashes out of a bed). */
     p->is_petting_animal = 0;
     p->is_the_animal_being_pet_small = 0;
     if (p->sitting.is_sitting) {
@@ -1052,6 +1053,9 @@ int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot)
     }
 
     if (p->dash_delay < 0) {
+        if (p->sleeping.is_sleeping)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED dash StopSleeping Player.cs:27068");
         stop_vanity(p);
         num8 = 12.0f;
         num9 = 0.992f;

@@ -37,6 +37,10 @@ static int update_time_rate(tr_tick_sim_t *sim)
         sim->world.desired_world_events_update_rate = 60.0;
         return TR_TICK_OK;
     }
+    /* Main.cs 5671-5674: everyone fully asleep speeds time up 5x. */
+    if (!sim->world.game_menu && sim->frame_sleeping_players == sim->frame_active_players
+        && sim->frame_sleeping_players > 0)
+        num *= 5;
     if (sim->world.game_menu) num = 1;
     sim->world.day_rate = (double)num;
     sim->world.desired_world_tiles_update_rate = (double)num;

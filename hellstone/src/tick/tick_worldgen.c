@@ -392,6 +392,29 @@ int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i, int32_t j,
     return map_rc(sim, rc, 60252, "TileFrame", i, j);
 }
 
+int tr_tick_smooth_slope(tr_tick_sim_t *sim, int32_t i, int32_t j, int apply_to_neighbors)
+{
+    /* Tile.SmoothSlope Tile.cs 669-736 (sync is a netMode 0 no-op). */
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, i, j, 2);
+    rc = tr_worldgen_smooth_slope(&s_wg, i, j, apply_to_neighbors);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return map_rc(sim, rc, 669, "Tile.SmoothSlope", i, j);
+}
+
 int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     return tr_tick_tile_frame_ex(sim, i, j, 1);
