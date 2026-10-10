@@ -5286,3 +5286,51 @@ fixtures in `scen/h2cov.sh` (full mode, short, the wire-batch arena).
   tick 3 on NewProjectile type=281 (projectile lane).
 portal.c lines_intersect / point_on_line (154 lines) stay with npc-combat.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Eye of Cthulhu step 1 (arena-eoc); stardust builds against statelog
+
+Arena: scen/arena-eoc (base-v2's world at night, time 0, Platinum
+Shortsword, 400 life, Eye of Cthulhu spawned at 34000,3000), fence 150,
+2,000 steps; natural spawning off with oracle strip 0112's tape key
+`arena.spawns = 0` (the Journey spawn slider's disabled stop in any game
+mode: NPC.SpawnNPC's per-player loop skips the player before its
+IsJourneyMode block, SlimeRainSpawns returns at its own; the scenario's
+Eye and the Servants it summons are untouched). Port side: spawn_npc.c
+returns at those points (storing NPC.spawnRate / maxSpawns there, which
+the C# writes as statics as it goes), sim->arena_no_spawns, tick_tape
+reads "arena_spawns" from tape.json, tick_env --spawns 0, slim the same.
+`--boss N` generalizes --king (the episode ends when no NPC of type N is
+left; the King Slime flag stays King-only). Slim: AI_004 and AI_005 lifted
+(plus FindFrame style 5 from npc_update.c), the night branch of
+Main.UpdateTime (boss-night spawns, StartDay and meteors fail closed),
+the Eye's and Servant's hit effects, the Eye's normal-mode loot
+(corruption world: Unholy Arrows, Demonite Ore, Corrupt Seeds),
+downedBoss1, boss potions and hearts, NPC defs for types 4, 5, 50.
+
+Policy: eoc_v1 (16,384 agents, the ks_v2 hyperparameters and rewards,
+boss 4, 3B steps, GPU 1, 1.3M steps/s); training win rate 0 at 1.1B, 0.11
+at 1.9B, 0.82 at 2.6B, 0.95 at 3.0B. Real tick (real_eval, 256 episodes,
+seeds 50000-50255, sampled), last four checkpoints: 86.3%, 90.2%, 92.2%,
+90.6% wins. Policy of record eoc_v1 2.94B (0000002936012800): 92.2% wins,
+2.7% deaths, 0 errors, the Eye at 1.2% on average; 24.4 contact hits at
+15.2 each per episode. Live client (`arena_boss=4 arena_spawns=0`,
+seeds 50000-50031): 32 of 32 identical to real_eval, 29 wins, 1 death.
+
+Gate fixtures (live oracle, 0112): arena-eoc-kill-50003 (a random policy
+kills a 60-life Eye on scen/arena-eoc-t1 at tick 1,169; padded to 1,600)
+and arena-eoc-win-50001 (the policy of record kills the Eye at tick 7,714;
+padded by 300). Both PASS.
+
+Statelog 5eeba702 merged; `make arena-host` (stardust/arena/build_host.sh)
+builds the slim headers, parity and parity_ks on the CPU only and fails
+on the first compile error. Slim follow-ups: potion delay multipliers,
+knockback modifiers (attack_speed.c roots), BiomeTorchHoldStyle,
+MakeFloorDust's paint color, the Torch God event (fail closed), lawnmower
+stubs, skies, enemy damage multiplier. prof/arena 487f3b6a cherry-picked:
+parity --jobs J and the trainer unit compiled with -dc through ccache
+(trainer build 137 s cold, 4 s with no change; a 40M-step smoke at 1.2M
+steps/s, no errors). gpu_parity screen: 256 envs x 1,000 ticks. Sweep
+c23 (30 configs x 128 with --jobs 8): 30 of 30 clean; gpu_parity screen
+256 of 256, full 2,048 of 2,048 on all four blobs.
+<!-- /ai -->
