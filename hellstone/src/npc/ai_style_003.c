@@ -8,6 +8,7 @@
 #include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
@@ -1675,8 +1676,29 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
             npc->velocity.x *= 0.9f;
         return TR_TICK_OK;
     }
-    if (type >= 269 && type <= 280)
-        return fail_line(sim, 43864);
+    if (type >= 269 && type <= 280) {
+        /* Armored bones and friends. NPC.cs 43864-43916. */
+        static const float k_speed[12] = { 2.0f, 1.0f, 1.5f, 3.0f, 1.25f, 3.0f,
+                                           3.25f, 2.0f, 2.75f, 1.8f, 1.3f, 2.5f };
+        float num81 = k_speed[type - 269];
+
+        num81 *= 1.0f + (1.0f - npc->scale);
+        if (npc->velocity.x < 0.0f - num81 || npc->velocity.x > num81) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.8f;
+                npc->velocity.y *= 0.8f;
+            }
+        } else if (npc->velocity.x < num81 && npc->direction == 1) {
+            npc->velocity.x += 0.07f;
+            if (npc->velocity.x > num81)
+                npc->velocity.x = num81;
+        } else if (npc->velocity.x > 0.0f - num81 && npc->direction == -1) {
+            npc->velocity.x -= 0.07f;
+            if (npc->velocity.x < 0.0f - num81)
+                npc->velocity.x = 0.0f - num81;
+        }
+        return TR_TICK_OK;
+    }
     if (type >= 305 && type <= 314) {
         /* Scarecrows. NPC.cs 43918-43961. */
         float num82 = 1.5f;
@@ -1736,8 +1758,32 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         }
         return TR_TICK_OK;
     }
-    if (type == 78 || type == 79 || type == 80 || type == 630)
-        return fail_line(sim, 43979);
+    if (type == 78 || type == 79 || type == 80 || type == 630) {
+        /* Mummies. NPC.cs 43979-44003. */
+        float num83 = 1.0f, num84 = 0.05f;
+
+        if (npc->life < npc->life_max / 2) {
+            num83 = 2.0f;
+            num84 = 0.1f;
+        }
+        if (type == 79 || type == 630)
+            num83 *= 1.5f;
+        if (npc->velocity.x < 0.0f - num83 || npc->velocity.x > num83) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.7f;
+                npc->velocity.y *= 0.7f;
+            }
+        } else if (npc->velocity.x < num83 && npc->direction == 1) {
+            npc->velocity.x += num84;
+            if (npc->velocity.x > num83)
+                npc->velocity.x = num83;
+        } else if (npc->velocity.x > 0.0f - num83 && npc->direction == -1) {
+            npc->velocity.x -= num84;
+            if (npc->velocity.x < 0.0f - num83)
+                npc->velocity.x = 0.0f - num83;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 287)
         return fail_line(sim, 44005);
     if (type == 243) {
@@ -1910,8 +1956,62 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         return TR_TICK_OK;
     }
     if ((type >= 430 && type <= 436) || type == 494 || type == 495
-        || type == 591)
-        return fail_line(sim, 44233);
+        || type == 591) {
+        /* Arm-swinging zombies and skeletons. NPC.cs 44233-44274. */
+        if (npc->ai[2] == 0.0f) {
+            float num102 = 1.0f;
+            tr_tick_player_t *pl;
+
+            npc->damage = npc->def_damage;
+            num102 *= 1.0f + (1.0f - npc->scale);
+            if (npc->velocity.x < 0.0f - num102 || npc->velocity.x > num102) {
+                if (npc->velocity.y == 0.0f) {
+                    npc->velocity.x *= 0.8f;
+                    npc->velocity.y *= 0.8f;
+                }
+            } else if (npc->velocity.x < num102 && npc->direction == 1) {
+                npc->velocity.x += 0.07f;
+                if (npc->velocity.x > num102)
+                    npc->velocity.x = num102;
+            } else if (npc->velocity.x > 0.0f - num102 && npc->direction == -1) {
+                npc->velocity.x -= 0.07f;
+                if (npc->velocity.x < 0.0f - num102)
+                    npc->velocity.x = 0.0f - num102;
+            }
+            pl = player_at(sim, npc->target);
+            if (!pl)
+                return fail_line(sim, 44252);
+            if (npc->velocity.y == 0.0f
+                && (!is_it_day(sim) || (double)npc->position.y > sim->world.world_surface * 16.0)
+                && !pl->dead) {
+                float cx = npc->position.x + (float)(npc->width / 2);
+                float cy = npc->position.y + (float)(npc->height / 2);
+                float pcx = pl->position.x + (float)(pl->width / 2);
+                float pcy = pl->position.y + (float)(pl->height / 2);
+                float dx = cx - pcx, dy = cy - pcy;
+                int32_t num103 = (type >= 494 && type <= 495) ? 42 : 50;
+                tr_collision_query_t cq;
+
+                medusa_cq(sim, &cq);
+                if ((float)sqrt((double)(dx * dx + dy * dy)) < (float)num103
+                    && tr_collision_can_hit(&cq, cx, cy, 1, 1, pcx, pcy, 1, 1)) {
+                    npc->velocity.x *= 0.7f;
+                    npc->ai[2] = 1.0f;
+                }
+            }
+        } else {
+            npc->damage = (int32_t)((double)npc->def_damage * 1.5);
+            npc->ai[3] = 1.0f;
+            npc->velocity.x *= 0.9f;
+            if ((double)fabsf(npc->velocity.x) < 0.1)
+                npc->velocity.x = 0.0f;
+            npc->ai[2] += 1.0f;
+            if (npc->ai[2] >= 20.0f || npc->velocity.y != 0.0f
+                || (is_it_day(sim) && (double)npc->position.y < sim->world.world_surface * 16.0))
+                npc->ai[2] = 0.0f;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 110 || type == 111 || type == 206 || type == 214
         || type == 215 || type == 216 || type == 290 || type == 291
         || type == 292 || type == 293 || type == 350 || type == 379
@@ -2922,11 +3022,20 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
 {
     int32_t t = npc->type;
     if (t >= 277 && t <= 280)
-        return fail_line(sim, 44335);
+        /* NPC.cs 44334-44336. */
+        return tr_light_add(sim, (int32_t)npc_center_x(npc) / 16,
+                            (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16,
+                            0.2f, 0.1f, 0.0f);
     if (t == 520)
-        return fail_line(sim, 44338);
-    if (t == 525 || t == 526 || t == 527)
-        return fail_line(sim, 44341);
+        /* Top + (0, 20). NPC.cs 44337-44339. */
+        return tr_light_add_pos(sim, npc_center_x(npc), npc->position.y + 20.0f, 0.3f, 0.3f, 0.7f);
+    if (t == 525 || t == 526 || t == 527) {
+        /* Top + (0, 15), rgb * scale. NPC.cs 44340-44351. */
+        float r = t == 525 ? 0.7f * 0.5f : t == 526 ? 1.0f * 0.4f : 0.6f * 0.4f;
+        float g = t == 525 ? 1.0f * 0.5f : t == 526 ? 1.0f * 0.4f : 0.3f * 0.4f;
+        float b = t == 525 ? 0.2f * 0.5f : t == 526 ? 0.5f * 0.4f : 1.0f * 0.4f;
+        return tr_light_add_pos(sim, npc_center_x(npc), npc->position.y + 15.0f, r, g, b);
+    }
     if (t == 415) {
         /* Hidden while its rider (416) is mounted. NPC.cs 44353-44361 (critters lane). */
         int32_t n;

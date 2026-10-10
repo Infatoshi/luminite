@@ -1655,6 +1655,34 @@ int tr_npc_find_frame_critter(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t nu
             npc->frame.y = num * 8;
         }
         return TR_TICK_OK;
+    case 230: case 593:
+        /* Goldfish walkers. NPC.cs 57559-57590. */
+        if (npc->velocity.y == 0.0f) {
+            npc->rotation = 0.0f;
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+                return TR_TICK_OK;
+            }
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 10.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                npc->frame.y = 0;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+            if (npc->velocity.y > 4.0f)
+                npc->rotation -= npc->velocity.y * 0.01f;
+        }
+        return TR_TICK_OK;
     case 362: case 364: case 608: case 602:
         /* Ducks, grebe and seagull on the ground. NPC.cs 56007-56025, 56065-56081. */
         npc->sprite_direction = npc->direction;
