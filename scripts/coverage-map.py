@@ -108,11 +108,17 @@ TABLES = [("Item", "SetDefaults1"), ("Item", "SetDefaults2"), ("Item", "SetDefau
 # Methods deliberately left out of scope (type, method): reason. They count
 # as "deferred", not "not-ported", and leave the work list.
 DEFERRED = {
-    # Classic mode is the target; expert/master scaling fails closed at
-    # NPC.cs 11706 (npc_new.c apply_live_scale). Coordinator, 2026-10-08.
-    ("NPC", "ScaleStats_ApplyMultiplayerStats"): "expert mode",
-    ("NPC", "ScaleStats_ApplyExpertTweaks"): "expert mode",
-    ("NPC", "GetStatScalingFactors"): "expert mode",
+    # (Expert/master ScaleStats was deferred until 2026-10-09; it is ported
+    # in npc_new.c apply_live_scale now.)
+}
+
+# Methods nothing in 1.4.4.9 calls (type, method): evidence. They count as
+# "unreachable", not "not-ported", and leave the work list.
+UNREACHABLE = {
+    # Projectile.cs 31350 is the only occurrence of AI_015_Flails_Old; the
+    # aiStyle 15 dispatch (Projectile.cs 18855) calls AI_015_Flails.
+    # npc-combat lane, coordinator 2026-10-09.
+    ("Projectile", "AI_015_Flails_Old"): "no caller: only its definition at Projectile.cs 31350",
 }
 
 # Fail-closed sites no tape can reach (C# file, cited line): reason with the
@@ -236,7 +242,8 @@ def make_units(root, ms, big):
         base = {"file": m["file"], "type": m["type"], "name": m["name"], "method": mi,
                 "cites": 0, "exec": 0, "unimp": 0, "sub": None, "table": is_table(m),
                 "deferred": DEFERRED.get((m["type"], m["name"])),
-                "presentation": PRESENTATION.get((m["type"], m["name"]))}
+                "presentation": PRESENTATION.get((m["type"], m["name"])),
+                "unreachable": UNREACHABLE.get((m["type"], m["name"]))}
         pieces = [(m["start"], m["end"])]
         if m["lines"] > big and not base["table"]:
             pieces = split_method(read_code(root, m["file"]), m["start"], m["end"], big)
@@ -430,6 +437,8 @@ def classify(u):
         return "deferred"
     if u["presentation"] and not u["cites"]:
         return "presentation"
+    if u["unreachable"] and u["cites"] == u["unimp"]:
+        return "unreachable"
     ported = u["cites"] - u["unimp"]
     if u["exec"]:
         return "exercised"
@@ -556,7 +565,8 @@ def main():
     ex, nruns = executed(a.cache, a.tapes_only)
     st = scan_port(a.hellstone, idx, cfuncs, ex, a.slack)
     subs = load_subsystems(a.subsystems, idx)
-    classes = ("table", "exercised", "unexercised", "fail-closed", "not-ported", "deferred", "presentation")
+    classes = ("table", "exercised", "unexercised", "fail-closed", "not-ported", "deferred", "presentation",
+               "unreachable")
     for u in us:
         u["class"] = classify(u)
         u["reached"] = u["method"] in parent
@@ -566,8 +576,8 @@ def main():
 
     def table(title, groups):
         print(title)
-        print("  %-58s %7s %6s %6s %6s %6s %6s %6s %6s %6s %6s" % (
-            "", "lines", "table", "exer", "unexer", "fclose", "notp", "defer", "pres", "done", "part"))
+        print("  %-58s %7s %6s %6s %6s %6s %6s %6s %6s %6s %6s %6s" % (
+            "", "lines", "table", "exer", "unexer", "fclose", "notp", "defer", "pres", "unrch", "done", "part"))
         for name, g in groups:
             tot = sum(u["lines"] for u in g) or 1
             by = collections.Counter()
@@ -576,7 +586,7 @@ def main():
                 if u["partial"]:
                     by["partial"] += u["lines"]
             pct = lambda x: 100.0 * x / tot
-            print("  %-58s %7d %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%%" % (
+            print("  %-58s %7d %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%%" % (
                 name[:58], tot, *(pct(by[c]) for c in classes),
                 pct(by["table"] + by["exercised"] + by["unexercised"]), pct(by["partial"])))
         print()
@@ -588,7 +598,7 @@ def main():
     print("  %d C functions executed by %d cached runs; tick scope = sim code on the name-based"
           " call graph from Main.Update/DoUpdate\n" % (len(ex), nruns))
     print("columns: share of lines; done = table + exercised + unexercised; defer = out of scope;"
-          " pres = client presentation; part = ported units"
+          " pres = client presentation; unrch = no caller in 1.4.4.9; part = ported units"
           " that also have an UNIMPLEMENTED site\n")
     table("totals", [("all C# methods", us), ("tick scope", work)])
 

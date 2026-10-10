@@ -185,6 +185,15 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Flying Knife 491 (AI_009 Old) from item 3030. Item.cs 31470-31476. */
     if (type == 491)
         return 1;
+    /* Magnet Sphere 254 (AI_047) from item 1266. */
+    if (type == 254)
+        return 1;
+    /* Magnet Sphere beam 255 (AI_048, ai_style_048.c), shot by 254. */
+    if (type == 255)
+        return 1;
+    /* Medusa Head 535 (AI_100) from item 3269, and its rays 536 (AI_101). */
+    if (type == 535 || type == 536)
+        return 1;
     /* Counterweights 556-561 (AI_099_1) from Player.Counterweight. Player.cs 10127. */
     if (type >= 556 && type <= 561)
         return 1;

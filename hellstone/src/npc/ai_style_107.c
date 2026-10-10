@@ -1270,7 +1270,7 @@ static int kobold_blast(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->velocity.y = 0.0f;
     if (expert_mode(sim))
         return fail_line(sim, 47588);
-    npc->damage = tr_f32_to_i32(80.0f * 1.0f * npc->strength_multiplier);
+    npc->damage = tr_f32_to_i32(80.0f * tr_npc_enemy_damage_multiplier(sim) * npc->strength_multiplier);
     npc->alpha = 255;
     rc = tr_npc_dd2_kobold_blast_visuals(sim, npc);
     if (rc != TR_TICK_OK)
