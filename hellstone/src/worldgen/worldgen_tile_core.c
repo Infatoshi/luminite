@@ -6305,6 +6305,75 @@ static int check_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t ty
     }
 }
 
+/* Pigronata (454) break loot, WorldGen.cs 37883-37960: Main.rand picks
+ * the case; coins (72) and party items come out in random stacks. */
+static int coin_stacks(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t w, int32_t h,
+                       int32_t item, int32_t total, int32_t lo, int32_t hi, uint32_t site)
+{
+    while (total > 0) {
+        int32_t n = tr_rng_next_range(&sim->main_rand, lo, hi, site);
+        int rc;
+        if (n > total)
+            n = total;
+        total -= n;
+        rc = tr_worldgen_new_item_stack(sim, x, y, w, h, item, n);
+        if (rc < 0)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
+static int pigronata_loot(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    int rc;
+    int32_t bx = i * 16 - 10, by = j * 16 - 10;
+    switch (tr_rng_next_max(&sim->main_rand, 9, 37884u)) {
+    case 2:
+    case 3:
+    case 4:
+        return coin_stacks(sim, i * 16, j * 16, 32, 32, 72,
+                           tr_rng_next_range(&sim->main_rand, 10, 31, 37888u), 2, 11, 37890u);
+    case 5:
+    case 6:
+        rc = coin_stacks(sim, bx, by, 52, 52, 72,
+                         tr_rng_next_range(&sim->main_rand, 60, 80, 37902u), 3, 16, 37904u);
+        if (rc < 0)
+            return rc;
+        return tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 1358, 1);
+    case 7:
+        rc = coin_stacks(sim, bx, by, 52, 52, 72,
+                         tr_rng_next_range(&sim->main_rand, 10, 31, 37916u), 2, 9, 37918u);
+        if (rc < 0)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 8, 37926u) == 0) {
+            rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 3532, 1);
+            if (rc < 0)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 8, 37929u) == 0) {
+            rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 3532, 1);
+            if (rc < 0)
+                return rc;
+        }
+        return tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 73, 1);
+    case 8:
+        rc = coin_stacks(sim, bx, by, 52, 52, 72, 100, 3, 16, 37938u);
+        if (rc < 0)
+            return rc;
+        rc = coin_stacks(sim, bx, by, 52, 52, 1349,
+                         tr_rng_next_range(&sim->main_rand, 30, 91, 37946u), 7, 14, 37948u);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 1358, 1);
+        if (rc < 0)
+            return rc;
+        return tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 73, 1);
+    default:
+        return TR_WG_OK;
+    }
+}
+
+
 /* WorldGen.cs 37811-38100 CheckChand */
 static int check_chand(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
@@ -6376,8 +6445,9 @@ static int check_chand(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t typ
 
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 37873-38099. Type 454 draws Main.rand; fail closed. */
-    if (type == 454)
+    /* WorldGen.cs 37873-38099. In worldgen a 454's Main.rand loot would
+     * still draw; no worldgen pass places one, so that stays closed. */
+    if (type == 454 && sim->gen)
         return TR_WG_ERR_UNIMPLEMENTED;
     sim->destroy_object = true;
     for (k = num; k < num + num3; k++) {
@@ -6391,6 +6461,11 @@ static int check_chand(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t typ
                     return restore_destroy_object(sim, rc);
             }
         }
+    }
+    if (!sim->gen && type == 454) {
+        rc = pigronata_loot(sim, i, j);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
     }
     if (!sim->gen && type == 34) {
         /* WorldGen.cs 37963-38095: chandelier item by style num7. The
