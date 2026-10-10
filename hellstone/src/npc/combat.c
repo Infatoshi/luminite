@@ -615,6 +615,9 @@ static int combat_supported_proj(int32_t type)
         || type == 117 || type == 172
         /* Hellfire Arrow 41: timeLeft = 1 on hit (10938), no StatusNPC arm. */
         || type == 41
+        /* Merchant Bone Arrow 474 and Javelin 507: no arms. Silver Bullet
+         * 981: num19 x3 on the Werewolf 104 (11016). */
+        || type == 474 || type == 507 || type == 981
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -8133,6 +8136,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                           pl->position.y, pl->width, pl->height))
                     num19 = (float)(int32_t)((double)num19 * 0.75);
             }
+            if (proj->type == 981 && npc->type == 104)
+                num19 *= 3.0f; /* Projectile.cs 11016-11017. */
             if (num19 != 1000.0f)
                 tmul *= num19 / 1000.0f;
             rc = to_hit_info(sim, npc, proj, crit, num3, luck,

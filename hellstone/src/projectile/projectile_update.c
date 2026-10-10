@@ -4592,6 +4592,30 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 474) {
+        /* Merchant Bone Arrow. Projectile.cs 54751-54756. Sound skipped. */
+        int32_t k;
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 26, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0.9f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 981) {
+        /* Silver Bullet. Projectile.cs 55116-55122: HitTiles, then
+         * ParticleOrchestrator.Spawn_SilverBulletSparkle (netMode 0, so
+         * SpawnParticlesDirect runs; ParticleOrchestrator.cs 1036-1057):
+         * five Main.rand.NextFloat draws, the particle is presentation. */
+        int32_t k;
+
+        rc = tr_projectile_hit_tiles(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (k = 0; k < 5; k++)
+            (void)rng_next_float(sim, 1038u);
     } else if (proj->type == 289) {
         /* Confetti (Flask of Party imbue). Projectile.cs 54121-54147. */
         int32_t k, m;
@@ -5489,7 +5513,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_player_fishing_bobber_kill(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (proj->type == 508) {
+    } else if (proj->type == 507 || proj->type == 508) {
         /* Projectile.cs 53608-53624. Twenty culled dusts; the shared dummy
          * slot takes the position/velocity writes. */
         float nx = proj->old_velocity.x;
@@ -5949,6 +5973,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 4 && proj->type != 5 && proj->type != 20
                    && proj->type != 36 && proj->type != 41 && proj->type != 51
                    && proj->type != 117 && proj->type != 172 && proj->type != 289
+                   && proj->type != 474 && proj->type != 507 && proj->type != 981
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501

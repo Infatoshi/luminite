@@ -30,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981 };
 
 static int32_t p587_round_even(double x)
 {
@@ -2065,6 +2065,22 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
+    if (proj->type == 981 && tr_rng_next_max(&sim->main_rand, 6, 40460u) == 0) {
+        /* Silver Bullet. Projectile.cs 40460-40465. */
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 279, proj->velocity.x, proj->velocity.y, 100, 0,
+                                 0, 0, 0, 1.2f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 350 || proj->type == 325) {
         /* Santa-NK1 rocket 350 (Projectile.cs 39147-39176) and Mourning
          * Wood greek fire 325 (39178-39205). Lighting and sound skipped. */
@@ -2864,7 +2880,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->velocity.x *= 0.99f;
         if (proj->velocity.y > 32.0f)
             proj->velocity.y = 32.0f;
-    } else if (proj->type == 508 || proj->type == 662 || proj->type == 685) {
+    } else if (proj->type == 507 || proj->type == 508 || proj->type == 662
+               || proj->type == 685) {
         /* Projectile.cs 41030-41034. */
         if (proj->ai[0] > 60.0f) {
             proj->velocity.x *= 0.98f;
