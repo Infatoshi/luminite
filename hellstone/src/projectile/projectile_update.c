@@ -6938,6 +6938,154 @@ static int to_tile_coord_d(double v)
     return tr_f64_to_i32(v) >> 4;
 }
 
+static int plot_line_fn(tr_tick_sim_t *sim, tr_tile_plot_fn fn, void *ctx, int32_t x0,
+                        int32_t y0, int32_t x1, int32_t y1, int jump)
+{
+    /* Utils.PlotLine. Utils.cs 1260-1304. 1 continue, 0 stop, <0 error. */
+    int flag;
+    int32_t num, num2, num3, num4, num5, num6, i;
+    int pr;
+
+    if (x0 == x1 && y0 == y1)
+        return fn(sim, ctx, x0, y0);
+    flag = abs_i32(y1 - y0) > abs_i32(x1 - x0);
+    if (flag) {
+        swap_i32(&x0, &y0);
+        swap_i32(&x1, &y1);
+    }
+    num = abs_i32(x1 - x0);
+    num2 = abs_i32(y1 - y0);
+    num3 = num / 2;
+    num4 = y0;
+    num5 = (x0 < x1) ? 1 : -1;
+    num6 = (y0 < y1) ? 1 : -1;
+    for (i = x0; i != x1; i += num5) {
+        pr = flag ? fn(sim, ctx, num4, i) : fn(sim, ctx, i, num4);
+        if (pr <= 0)
+            return pr;
+        num3 -= num2;
+        if (num3 >= 0)
+            continue;
+        num4 += num6;
+        if (!jump) {
+            pr = flag ? fn(sim, ctx, num4, i) : fn(sim, ctx, i, num4);
+            if (pr <= 0)
+                return pr;
+        }
+        num3 += num;
+    }
+    return 1;
+}
+
+int tr_plot_tile_line(tr_tick_sim_t *sim, double sx, double sy, double ex, double ey,
+                      double width, tr_tile_plot_fn fn, void *ctx)
+{
+    /* Utils.PlotTileLine. Utils.cs 1334-1347: the outer PlotLine (jump)
+     * walks start..end tiles, each running an inner PlotLine (no jump)
+     * across the perpendicular offsets. 1 done, 0 stopped, <0 error. */
+    double num = width / 2.0;
+    double dx = ex - sx, dy = ey - sy;
+    double len = sqrt(dx * dx + dy * dy);
+    int32_t minx, miny, maxx, maxy, x0, y0, x1, y1, n, n2, n3, n4, n5, n6, i;
+    int flag;
+    int pr;
+
+    x0 = to_tile_coord_d(sx);
+    y0 = to_tile_coord_d(sy);
+    x1 = to_tile_coord_d(ex);
+    y1 = to_tile_coord_d(ey);
+    if (!(len > 0.0) || len != len) {
+        /* 0/0 is NaN; ToTileCoordinates(NaN) is 0. */
+        minx = 0 - x0;
+        miny = 0 - y0;
+        maxx = 0 - x0;
+        maxy = 0 - y0;
+    } else {
+        /* ReLogic Vector2D / double multiplies by 1.0 / divider. */
+        double ux = dx * (1.0 / len), uy = dy * (1.0 / len);
+        double px = (0.0 - uy) * num, py = ux * num;
+
+        minx = to_tile_coord_d(sx - px) - x0;
+        miny = to_tile_coord_d(sy - py) - y0;
+        maxx = to_tile_coord_d(sx + px) - x0;
+        maxy = to_tile_coord_d(sy + py) - y0;
+    }
+    if (x0 == x1 && y0 == y1)
+        return plot_line_fn(sim, fn, ctx, x0 + minx, y0 + miny, x0 + maxx, y0 + maxy, 0);
+    flag = abs_i32(y1 - y0) > abs_i32(x1 - x0);
+    if (flag) {
+        swap_i32(&x0, &y0);
+        swap_i32(&x1, &y1);
+    }
+    n = abs_i32(x1 - x0);
+    n2 = abs_i32(y1 - y0);
+    n3 = n / 2;
+    n4 = y0;
+    n5 = (x0 < x1) ? 1 : -1;
+    n6 = (y0 < y1) ? 1 : -1;
+    for (i = x0; i != x1; i += n5) {
+        int32_t qx = flag ? n4 : i, qy = flag ? i : n4;
+
+        pr = plot_line_fn(sim, fn, ctx, qx + minx, qy + miny, qx + maxx, qy + maxy, 0);
+        if (pr <= 0)
+            return pr;
+        n3 -= n2;
+        if (n3 >= 0)
+            continue;
+        n4 += n6;
+        n3 += n;
+    }
+    return 1;
+}
+
+typedef struct {
+    float r, g, b;
+    int open;
+    int rc;
+} cast_light_ctx_t;
+
+static int cast_light_plot(tr_tick_sim_t *sim, void *vctx, int32_t x, int32_t y)
+{
+    /* DelegateMethods.CastLight / CastLightOpen. DelegateMethods.cs 508-530. */
+    cast_light_ctx_t *c = (cast_light_ctx_t *)vctx;
+    const tr_world_t *w = &sim->ck->world;
+
+    if (x < 0 || x >= sim->world.max_tiles_x || y < 0 || y >= sim->world.max_tiles_y)
+        return 0;
+    if (c->open) {
+        size_t id = tr_tile_id(w, x, y);
+        uint32_t bits = w->state[id].bits;
+        int32_t t = (int32_t)w->tile_type[id];
+
+        if (!((bits & TR_STATE_ACTIVE) == 0 || (bits & TR_STATE_ACTUATED) != 0
+              || (t < 699 && sim->world.tile_solid_top[t])
+              || !(t < 699 && sim->world.tile_solid[t])))
+            return 1;
+    }
+    c->rc = tr_light_add(sim, x, y, c->r, c->g, c->b);
+    return c->rc == TR_TICK_OK ? 1 : -1;
+}
+
+int tr_cast_light_line(tr_tick_sim_t *sim, float sx, float sy, float ex, float ey, float width,
+                       float r, float g, float b, int open)
+{
+    /* Utils.PlotTileLine(start, end, width, DelegateMethods.CastLight[Open])
+     * with DelegateMethods.v3_1 = (r, g, b). Vector2 -> Vector2D widens. */
+    cast_light_ctx_t c;
+    int pr;
+
+    c.r = r;
+    c.g = g;
+    c.b = b;
+    c.open = open;
+    c.rc = TR_TICK_OK;
+    pr = tr_plot_tile_line(sim, (double)sx, (double)sy, (double)ex, (double)ey, (double)width,
+                           cast_light_plot, &c);
+    if (pr < 0)
+        return c.rc;
+    return TR_TICK_OK;
+}
+
 static int plot_cut_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                         int32_t x, int32_t y)
 {

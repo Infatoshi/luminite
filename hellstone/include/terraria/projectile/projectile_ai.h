@@ -1477,4 +1477,14 @@ int tr_projectile_ai_style_108(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_112(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/* Utils.PlotTileLine (Utils.cs 1334-1347) with a TileActionAttempt: the
+ * callback returns 1 to continue, 0 to stop, <0 on error. projectile_update.c. */
+typedef int (*tr_tile_plot_fn)(tr_tick_sim_t *sim, void *ctx, int32_t x, int32_t y);
+int tr_plot_tile_line(tr_tick_sim_t *sim, double sx, double sy, double ex, double ey,
+                      double width, tr_tile_plot_fn fn, void *ctx);
+/* PlotTileLine(start, end, width, DelegateMethods.CastLight (open 0) or
+ * CastLightOpen (open 1)) with v3_1 = (r, g, b). */
+int tr_cast_light_line(tr_tick_sim_t *sim, float sx, float sy, float ex, float ey, float width,
+                       float r, float g, float b, int open);
+
 #endif

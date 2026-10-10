@@ -1896,7 +1896,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
     if (proj->type == 819) {
-        /* Projectile.cs 40210-40240. Lighting is presentation. */
+        /* Projectile.cs 40210-40240. */
         float cx = proj->position.x + (float)(proj->width / 2);
         float cy = proj->position.y + (float)(proj->height / 2);
         float vx = proj->velocity.x, vy = proj->velocity.y;
@@ -1981,6 +1981,10 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+        /* Lighting.AddLight(Center, 0.3, 0.05, 0.05). Projectile.cs 40240. */
+        rc = tr_light_add_pos(sim, cx, cy, 0.3f, 0.05f, 0.05f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (proj->type == 811 || proj->type == 814) {
         /* Blood Squid spit 811 (Projectile.cs 40186-40209) and Dreadnautilus
@@ -2279,13 +2283,21 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     if (proj->type == 350 || proj->type == 325) {
         /* Santa-NK1 rocket 350 (Projectile.cs 39147-39176) and Mourning
-         * Wood greek fire 325 (39178-39205). Lighting and sound skipped. */
+         * Wood greek fire 325 (39178-39205). Sound skipped. */
         int rc;
         int r350 = proj->type == 350;
 
         proj->alpha -= 100;
         if (proj->alpha < 0)
             proj->alpha = 0;
+        /* Lighting.AddLight((int)Center.X / 16, (int)Center.Y / 16, 0.9, 0.6,
+         * 0.2). Projectile.cs 39152 / 39183. */
+        rc = tr_light_add(sim,
+                          (int32_t)(proj->position.x + (float)(proj->width / 2)) / 16,
+                          (int32_t)(proj->position.y + (float)(proj->height / 2)) / 16,
+                          0.9f, 0.6f, 0.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (proj->alpha == 0) {
             const int32_t n2 = 2;
             float bx = proj->position.x + (float)(proj->width / 2) - (float)n2
