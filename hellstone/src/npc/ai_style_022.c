@@ -9,6 +9,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -588,7 +589,10 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->velocity.y = num334;
     }
 
-    /* Lighting.AddLight is presentation. NPC.cs 17252-17253. */
+    /* NPC.cs 17252-17253. */
+    if (npc->type == 122)
+        return tr_light_add(sim, (int32_t)npc->position.x / 16, (int32_t)npc->position.y / 16,
+                            0.4f, 0.0f, 0.25f);
     return TR_TICK_OK;
 }
 
