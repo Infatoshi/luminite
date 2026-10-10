@@ -234,7 +234,9 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Crystal Bullet 89 and its shards 90 (AI_024). */
         || type == 89 || type == 90
         /* Chlorophyte Bullet 207, Chlorophyte Arrow 225, Nano Bullet 285. */
-        || type == 207 || type == 225 || type == 285)
+        || type == 207 || type == 225 || type == 285
+        /* Exploding Bullet 286. */
+        || type == 286)
         return 1;
     /* Smolstar 864 (AI_169) from Blade Staff 4758; fixture ux-bladestaff. */
     if (type == 864)
