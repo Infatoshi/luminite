@@ -569,7 +569,8 @@ static void get_point_on_swung_item_path(const tr_tick_player_t *p,
                                          tr_tick_vec2_t *location,
                                          tr_tick_vec2_t *outward)
 {
-    /* GetPointOnSwungItemPath Player.cs 37301. */
+    /* GetPointOnSwungItemPath Player.cs 37301. Vector2 * float rounds
+     * per multiply: ((outward * num) * norm) * itemScale. */
     float num;
     float num2;
 
@@ -581,7 +582,7 @@ static void get_point_on_swung_item_path(const tr_tick_player_t *p,
                                (double)(3.926991f + num2));
     *location = rotated_relative_point(p,
         vec2_add(p->item_location,
-                 vec2_scale(*outward, num * norm * item_scale)));
+                 vec2_scale(vec2_scale(vec2_scale(*outward, num), norm), item_scale)));
 }
 
 static tr_tick_vec2_t closest_point_on_line(tr_tick_vec2_t p, tr_tick_vec2_t a,
@@ -1270,13 +1271,22 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                   * (double)p->direction
                                   * (double)p->grav_dir);
             vel = vec2_scale(vel, 4.0f);
-            rc = newdust_perfect(sim, loc, vel,
-                                 "UNIMPLEMENTED EmitUseVisuals 121 on-screen Player.cs:37391");
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_dummy_nogravity(sim);
-            if (rc != TR_TICK_OK)
-                return rc;
+            {
+                /* Dust.NewDustPerfect(location, 6, vector * 4, 100, default,
+                 * 2.5).noGravity Player.cs:37391 (Dust.cs 98: NewDust at a
+                 * zero-size box, then position and velocity). */
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, loc.x, loc.y, 0, 0, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0,
+                                     2.5f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", loc.x, loc.y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     if (it->type == 122 || it->type == 217) {
