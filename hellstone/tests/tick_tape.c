@@ -19,6 +19,7 @@
 
 #include "terraria/tick_driver.h"
 #include "terraria/npc/npc.h"
+#include "terraria/player/player.h"
 #include "terraria/tick_profile.h"
 #include "terraria/world/ambient_wind.h"
 
@@ -1019,12 +1020,38 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
 
 /* Oracle 0093 one-shot harness sets, "@T npc[N].life = V": before tape
  * tick T (0-based, as action lines) Main.npc[N].life = V; the NPC must be
- * active. LuminiteTickTape.ParseDirective. */
+ * active. Oracle 0106 adds "@T npc[N].teleport = X,Y,STYLE,EXTRA" and
+ * "@T player.teleport = X,Y,STYLE,EXTRA" (NPC.Teleport / the local
+ * player's Player.Teleport to world (X, Y)). LuminiteTickTape.ParseDirective. */
 enum { TAPE_DIRECTIVE_CAP = 256 };
+enum { DIR_LIFE = 0, DIR_NPC_TELEPORT = 1, DIR_PLAYER_TELEPORT = 2 };
 static int32_t g_dir_tick[TAPE_DIRECTIVE_CAP];
+static int32_t g_dir_kind[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_slot[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_life[TAPE_DIRECTIVE_CAP];
+static int32_t g_dir_tp[TAPE_DIRECTIVE_CAP][4];
 static int g_dir_n;
+
+/* "X,Y,STYLE,EXTRA" (EXTRA optional, 0). */
+static int parse_teleport_args(const char *q, int32_t out[4])
+{
+    char *end;
+    int k;
+
+    out[3] = 0;
+    for (k = 0; k < 4; k++) {
+        long v = strtol(q, &end, 10);
+        if (end == q || v < INT32_MIN || v > INT32_MAX)
+            return -1;
+        out[k] = (int32_t)v;
+        if (*end == 0)
+            return k >= 2 ? 0 : -1;
+        if (*end != ',')
+            return -1;
+        q = end + 1;
+    }
+    return -1;
+}
 
 static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_no)
 {
@@ -1047,20 +1074,37 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
             buf[o++] = end[i];
     }
     buf[o] = 0;
-    if (strncmp(buf, "npc[", 4) != 0)
-        goto bad;
-    slot = strtol(buf + 4, &q, 10);
-    if (q == buf + 4 || strncmp(q, "].life=", 7) != 0 || slot < 0 || slot >= 200)
-        goto bad;
-    life = strtol(q + 7, &end, 10);
-    if (end == q + 7 || *end != 0 || life < 0 || life > INT32_MAX)
-        goto bad;
-    if (tick >= ticks) {
-        fprintf(err, "tape tick %d is outside ticks=%d\n", (int)tick, (int)ticks);
-        return -1;
-    }
     if (g_dir_n >= TAPE_DIRECTIVE_CAP) {
         fprintf(err, "tape line %d: more than %d directives\n", line_no, TAPE_DIRECTIVE_CAP);
+        return -1;
+    }
+    life = 0;
+    if (strncmp(buf, "player.teleport=", 16) == 0) {
+        if (parse_teleport_args(buf + 16, g_dir_tp[g_dir_n]) != 0)
+            goto bad;
+        g_dir_kind[g_dir_n] = DIR_PLAYER_TELEPORT;
+        slot = 0;
+    } else {
+        if (strncmp(buf, "npc[", 4) != 0)
+            goto bad;
+        slot = strtol(buf + 4, &q, 10);
+        if (q == buf + 4 || slot < 0 || slot >= 200)
+            goto bad;
+        if (strncmp(q, "].teleport=", 11) == 0) {
+            if (parse_teleport_args(q + 11, g_dir_tp[g_dir_n]) != 0)
+                goto bad;
+            g_dir_kind[g_dir_n] = DIR_NPC_TELEPORT;
+        } else {
+            if (strncmp(q, "].life=", 7) != 0)
+                goto bad;
+            life = strtol(q + 7, &end, 10);
+            if (end == q + 7 || *end != 0 || life < 0 || life > INT32_MAX)
+                goto bad;
+            g_dir_kind[g_dir_n] = DIR_LIFE;
+        }
+    }
+    if (tick >= ticks) {
+        fprintf(err, "tape tick %d is outside ticks=%d\n", (int)tick, (int)ticks);
         return -1;
     }
     g_dir_tick[g_dir_n] = (int32_t)tick;
@@ -1069,7 +1113,7 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
     g_dir_n++;
     return 0;
 bad:
-    fprintf(err, "tape line %d: only \"@T npc[N].life = V\" directives exist (N 0..199, V >= 0)\n",
+    fprintf(err, "tape line %d: directives are \"@T npc[N].life = V\", \"@T npc[N].teleport = X,Y,STYLE[,EXTRA]\" and \"@T player.teleport = X,Y,STYLE[,EXTRA]\" (N 0..199, V >= 0)\n",
             line_no);
     return -1;
 }
@@ -2792,13 +2836,46 @@ worker:
             /* Oracle 0093: directives, then the npc aim, before ApplyAction. */
             int di;
             for (di = 0; di < g_dir_n; di++) {
-                char dn[64];
+                char dn[96];
                 if (g_dir_tick[di] != t)
                     continue;
+                if (g_dir_kind[di] == DIR_PLAYER_TELEPORT) {
+                    const int32_t *a = g_dir_tp[di];
+                    int trc = tr_player_teleport_ex(sim, &sim->players[sim->world.my_player],
+                                                    (float)a[0], (float)a[1], a[2], a[3]);
+                    if (trc != TR_TICK_OK) {
+                        fprintf(stderr, "FAIL tick=%d @%d player.teleport: %s\n",
+                                (int)tick_number, (int)t, sim->err);
+                        goto fail;
+                    }
+                    if (slog) {
+                        snprintf(dn, sizeof(dn), "player.teleport = %d,%d,%d,%d", (int)a[0],
+                                 (int)a[1], (int)a[2], (int)a[3]);
+                        tr_tick_statelog_text(slog, tick_number, "harness", dn);
+                    }
+                    continue;
+                }
                 if (g_dir_slot[di] >= sim->npc_count || !sim->npcs[g_dir_slot[di]].active) {
                     fprintf(stderr, "FAIL tick=%d @%d npc[%d] is not active\n", (int)tick_number,
                             (int)t, (int)g_dir_slot[di]);
                     goto fail;
+                }
+                if (g_dir_kind[di] == DIR_NPC_TELEPORT) {
+                    const int32_t *a = g_dir_tp[di];
+                    int trc = tr_npc_teleport(sim, &sim->npcs[g_dir_slot[di]], (float)a[0],
+                                              (float)a[1], a[2], a[3]);
+                    if (trc != TR_TICK_OK) {
+                        fprintf(stderr, "FAIL tick=%d @%d npc[%d].teleport: %s\n",
+                                (int)tick_number, (int)t, (int)g_dir_slot[di], sim->err);
+                        goto fail;
+                    }
+                    if (slog) {
+                        snprintf(dn, sizeof(dn), "npc[%d].teleport = %d,%d,%d,%d",
+                                 (int)g_dir_slot[di], (int)a[0], (int)a[1], (int)a[2],
+                                 (int)a[3]);
+                        tr_tick_statelog_text(slog, tick_number, "harness", dn);
+                    }
+                    continue;
                 }
                 sim->npcs[g_dir_slot[di]].life = g_dir_life[di];
                 if (slog) {

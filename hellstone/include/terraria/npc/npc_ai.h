@@ -523,6 +523,10 @@ int tr_npc_ai_style_078(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style78(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_style77_supported_type(int32_t type);
+/* MoonlordDeathDrama.ThrowPieces into the captured _pieces list. */
+int tr_npc_moonlord_throw_pieces(tr_tick_sim_t *sim, float cx, float cy, int32_t seed);
+/* MoonlordDeathDrama.Update, once per client frame (Main.cs 14750). */
+int tr_moonlord_death_drama_update(tr_tick_sim_t *sim);
 
 int tr_npc_ai_style_077(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
@@ -791,6 +795,8 @@ int tr_npc_style125_supported_type(int32_t type);
 int tr_npc_ai_style_125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+/* NPC.SpawnStardustMark_StardustTower / _StardustWorm (critters lane). */
+int tr_npc_stardust_mark(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int worm);
 /* NPC.GetTileCollisionParameters. NPC.cs 75682-75746 (npc_collision.c). */
 void tr_npc_tile_collision_params(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                   tr_vec2_t *cpos, int32_t *cwidth, int32_t *cheight);

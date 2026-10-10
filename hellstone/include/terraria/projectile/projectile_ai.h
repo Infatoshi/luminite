@@ -374,6 +374,23 @@ int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /* VanillaAI aiStyle 123 (Lunar Portal 641, Rainbow Crystal 643 sentries).
  * Projectile.cs 27207-27382; Kill 51788-51803. */
+int tr_projectile_ai_style_140(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Portal Gun (portal.c): 602 aiStyle 114, 601 TryPlacingPortal and Kill. */
+int tr_projectile_ai_style_114(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_try_placing_portal(tr_tick_sim_t *sim, tr_tick_projectile_t *bolt, float vx,
+                                     float vy);
+int tr_projectile_kill_601(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* PortalHelper.TryGoingThroughPortals portal test: fails closed when the
+ * entity box (position + velocity) touches a linked portal. */
+int tr_projectile_portal_jump_check(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h,
+                                    float vx, float vy);
+/* AI_142 (699) and AI_143 (700); SummonMonkGhast from the 699 hit. */
+int tr_projectile_ai_style_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_summon_monk_ghast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* AI_075 held-projectile helpers shared with AI_140. */
+int tr_projectile_held_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl, tr_tick_vec2_t *out);
+float tr_projectile_wrap_angle(float angle);
+tr_tick_vec2_t tr_projectile_mouse_world(const tr_tick_sim_t *sim, const tr_tick_player_t *pl);
 int tr_projectile_ai_style_123(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_123_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* VanillaAI aiStyle 126 (geyser jet 654). Projectile.cs 28053-28219. */
@@ -878,6 +895,8 @@ int tr_projectile_ai_style_121(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names types 650, 882, 888, 895, 896, 898, 957.
  */
 int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Grand Design wire kite (651). Projectile.cs 27938-28050. */
+int tr_projectile_ai_style_125(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 130 (ProjAIStyleID.DD2FlameBurst).
@@ -923,6 +942,30 @@ int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * stomp) only.
  */
 int tr_projectile_style135_supported_type(int32_t type);
+/* aiStyle 98, tablet spark 526. Projectile.cs 25360-25378 (critters lane). */
+int tr_projectile_style098_supported_type(int32_t type);
+int tr_projectile_ai_style_098(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 82 Phantasmal Eye 452 (critters lane). */
+int tr_projectile_style082_supported_type(int32_t type);
+int tr_projectile_ai_style_082(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_082_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 83 Phantasmal Sphere 454 (critters lane). */
+int tr_projectile_style083_supported_type(int32_t type);
+int tr_projectile_ai_style_083(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_083_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 85 Moon Leech tongue 456 (critters lane). */
+int tr_projectile_style085_supported_type(int32_t type);
+int tr_projectile_ai_style_085(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 122: lunar shield drain 629 (critters lane), Phantasm arrow 631. */
+int tr_projectile_style122_supported_type(int32_t type);
+int tr_projectile_ai_style_122(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_122_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 103 stardust marks (critters lane). */
+int tr_projectile_style103_supported_type(int32_t type);
+int tr_projectile_ai_style_103(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 107 homing spheres (critters lane). */
+int tr_projectile_style107_supported_type(int32_t type);
+int tr_projectile_ai_style_107(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /* aiStyle 194 Headless Horseman's pumpkin (1001). ai_style_194.c. */
@@ -1391,9 +1434,9 @@ int tr_projectile_ai_style_088(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_088_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
-int tr_projectile_ai_style_088_trailing_mode1(tr_tick_sim_t *sim,
-                                              tr_tick_projectile_t *proj,
-                                              int32_t slot);
+/* TrailingMode 1 shift dust for 466 and 580 (Projectile.cs 13385-13401). */
+int tr_projectile_ai_style_088_trailing_mode1_dust(tr_tick_sim_t *sim,
+                                                   tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 102 (stardust jellyfish / nebula).

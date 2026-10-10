@@ -12,6 +12,9 @@
  * smCallBack synchronously inside the death call (oracle strip 0085). */
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/collision_query.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/player/defense.h"
 #include "terraria/world/hardmode_start.h"
@@ -30,6 +33,170 @@
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+
+/* WorldGen.PlayerLOS. WorldGen.cs 51261-51273 (critters lane). */
+static int player_los(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t i;
+    for (i = 0; i < 255 && i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        const tr_tick_player_t *p = &sim->players[i];
+        int32_t rx, ry, rw, rh;
+        if (!p->active)
+            continue;
+        rx = (int32_t)((double)p->position.x + (double)p->width * 0.5
+                       - (double)sim->world.npc_s_width * 0.6);
+        ry = (int32_t)((double)p->position.y + (double)p->height * 0.5
+                       - (double)sim->world.npc_s_height * 0.6);
+        rw = (int32_t)((double)sim->world.npc_s_width * 1.2);
+        rh = (int32_t)((double)sim->world.npc_s_height * 1.2);
+        if (x * 16 < rx + rw && rx < x * 16 + 16 && y * 16 < ry + rh && ry < y * 16 + 16)
+            return 1;
+    }
+    return 0;
+}
+
+/* WorldGen.TriggerLunarApocalypse. WorldGen.cs 64925-64985 (critters lane). */
+static int trigger_lunar_apocalypse(tr_tick_sim_t *sim)
+{
+    int32_t list[4] = { 517, 422, 507, 493 }, n = 4, arr[4], i, j;
+    int32_t num, num2;
+    tr_collision_query_t cq;
+    int rc;
+    if (sim->world.remix_world && sim->world.get_good_world)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented TriggerLunarApocalypse remix WorldGen.cs 64945");
+    for (i = 0; i < 4; i++) {
+        int32_t k = tr_rng_next_max(&sim->main_rand, n, 64934u);
+        arr[i] = list[k];
+        for (j = k; j < n - 1; j++)
+            list[j] = list[j + 1];
+        n--;
+    }
+    num = sim->world.max_tiles_x / 5;
+    num2 = (int32_t)sim->world.world_surface;
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    for (j = 0; j < 4; j++) {
+        int32_t num3 = num * (1 + j), k, slot = -1;
+        int flag = 0;
+        for (k = 0; k < 30 && !flag; k++) {
+            int32_t num4 = tr_rng_next_range(&sim->main_rand, -100, 101, 64942u), num7;
+            for (num7 = num2; num7 > 100; num7--) {
+                int solid = 0;
+                rc = tr_collision_solid_tiles(&cq, num3 + num4 - 10, num3 + num4 + 10, num7 - 20,
+                                              num7 + 15, &solid);
+                if (rc != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SolidTiles WorldGen.cs 64957");
+                if (!solid && !player_los(sim, num3 + num4 - 10, num7)
+                    && !player_los(sim, num3 + num4 + 10, num7)
+                    && !player_los(sim, num3 + num4 - 10, num7 - 20)
+                    && !player_los(sim, num3 + num4 + 10, num7 - 20)) {
+                    rc = tr_npc_new(sim, (num3 + num4) * 16, num7 * 16, arr[j], 0, 0.0f, 0.0f,
+                                    0.0f, 0.0f, 255, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    flag = 1;
+                    break;
+                }
+            }
+        }
+        if (!flag) {
+            rc = tr_npc_new(sim, num3 * 16, (num2 - 40) * 16, arr[j], 0, 0.0f, 0.0f, 0.0f, 0.0f,
+                            255, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    sim->world.npc_tower_active_vortex = 1;
+    sim->world.npc_tower_active_nebula = 1;
+    sim->world.npc_tower_active_solar = 1;
+    sim->world.npc_tower_active_stardust = 1;
+    sim->world.npc_lunar_apocalypse_is_up = 1;
+    {
+        int32_t mx = sim->world.npc_lunar_shield_power_normal;
+        if (sim->world.npc_downed_moonlord)
+            mx /= 2;
+        sim->world.npc_shield_strength_tower_solar = mx;
+        sim->world.npc_shield_strength_tower_vortex = mx;
+        sim->world.npc_shield_strength_tower_nebula = mx;
+        sim->world.npc_shield_strength_tower_stardust = mx;
+    }
+    /* MessageLunarApocalypse is chat. */
+    return TR_TICK_OK;
+}
+
+/* WorldGen.UpdateLunarApocalypse, StartImpendingDoom and GetRidOfCultists.
+ * WorldGen.cs 64987-65055 (critters lane). Broadcast text is chat. */
+static void update_lunar_apocalypse(tr_tick_sim_t *sim)
+{
+    int f398 = 0, f517 = 0, f422 = 0, f507 = 0, f493 = 0;
+    int32_t i, n = sim->npc_count < 200 ? sim->npc_count : 200;
+    if (!sim->world.npc_lunar_apocalypse_is_up)
+        return;
+    for (i = 0; i < n; i++) {
+        if (!sim->npcs[i].active)
+            continue;
+        switch (sim->npcs[i].type) {
+        case 398: f398 = 1; break;
+        case 517: f517 = 1; break;
+        case 422: f422 = 1; break;
+        case 507: f507 = 1; break;
+        case 493: f493 = 1; break;
+        default: break;
+        }
+    }
+    if (!f517)
+        sim->world.npc_tower_active_solar = 0;
+    if (!f422)
+        sim->world.npc_tower_active_vortex = 0;
+    if (!f507)
+        sim->world.npc_tower_active_nebula = 0;
+    if (!f493)
+        sim->world.npc_tower_active_stardust = 0;
+    if (!sim->world.npc_tower_active_solar && !sim->world.npc_tower_active_vortex
+        && !sim->world.npc_tower_active_nebula && !sim->world.npc_tower_active_stardust && !f398) {
+        sim->world.npc_lunar_apocalypse_is_up = 0;
+        sim->world.npc_max_moon_lord_countdown = 3600;
+        sim->world.npc_moon_lord_countdown = 3600;
+        if (sim->world.net_mode != 1) {
+            for (i = 0; i < n; i++) {
+                int32_t t = sim->npcs[i].type;
+                if (sim->npcs[i].active && (t == 437 || t == 438 || t == 379))
+                    sim->npcs[i].active = 0;
+            }
+        }
+    }
+}
+
+/* Lunar enemy death: a 629 shield drain flies to its pillar while the
+ * shield is up. NPC.cs 60480-60512 (critters lane). */
+static int lunar_shield_drain(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t shield,
+                              int32_t tower)
+{
+    int32_t i, n = sim->npc_count < 200 ? sim->npc_count : 200, first = -1, slot = -1;
+    if (shield <= 0)
+        return TR_TICK_OK;
+    for (i = 0; i < n; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == tower) {
+            first = i;
+            break;
+        }
+    }
+    {
+        int rc = tr_projectile_new(sim, npc->position.x + (float)(npc->width / 2),
+                                   npc->position.y + (float)(npc->height / 2), 0.0f, 0.0f, 629,
+                                   0, 0.0f, sim->world.my_player, (float)first, 0.0f, 0.0f,
+                                   &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_npc_projectile_from_npc(sim, npc, slot);
+    }
+}
 
 enum {
     DROP_DOESNT_FILL = 0,
@@ -100,6 +267,10 @@ static void set_event_flag_cleared(tr_tick_sim_t *sim, uint8_t *flag,
          * gameEventId 4/21/22 skip lantern night. 10/16-18 also set it. */
         if (game_event_id != 4 && game_event_id != 21 && game_event_id != 22)
             sim->world.lantern_night_next_night_is_lantern_night = 1;
+        /* CreditsRollEvent.TryStartingCreditsRoll. CreditsRollEvent.cs 13-21
+         * (critters lane): 28800 frames, the recorded CreditsRollSky length. */
+        if (game_event_id == 10)
+            sim->world.credits_roll_event_credits_roll_remaining_time = 28800;
     }
 }
 
@@ -1198,6 +1369,11 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         /* Golem. NPC.cs 60537-60539 (critters lane). */
         set_event_flag_cleared(sim, &sim->world.npc_downed_golem_boss, 6);
         break;
+    case 398:
+        /* Moon Lord. NPC.cs 60580-60583 (critters lane). */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_moonlord, 10);
+        sim->world.npc_lunar_apocalypse_is_up = 0;
+        break;
     case 370:
         /* Duke Fishron. NPC.cs 60540-60542 (critters lane). */
         set_event_flag_cleared(sim, &sim->world.npc_downed_fishron, 7);
@@ -1205,6 +1381,54 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     case 657:
         /* Queen Slime. NPC.cs 60549-60551 (critters lane). */
         set_event_flag_cleared(sim, &sim->world.npc_downed_queen_slime, 24);
+        break;
+    case 412: case 413: case 414: case 415: case 416: case 417: case 418: case 419:
+    case 518:
+        rc = lunar_shield_drain(sim, npc, sim->world.npc_shield_strength_tower_solar, 517);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    case 425: case 426: case 427: case 429:
+        rc = lunar_shield_drain(sim, npc, sim->world.npc_shield_strength_tower_vortex, 422);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    case 420: case 421: case 423: case 424:
+        rc = lunar_shield_drain(sim, npc, sim->world.npc_shield_strength_tower_nebula, 507);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    case 402: case 405: case 407: case 409: case 411:
+        rc = lunar_shield_drain(sim, npc, sim->world.npc_shield_strength_tower_stardust, 493);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    case 517:
+    case 422:
+    case 507:
+    case 493:
+        /* Pillar down. NPC.cs 60513-60536 (critters lane). */
+        if (npc->type == 517) {
+            sim->world.npc_downed_tower_solar = 1;
+            sim->world.npc_tower_active_solar = 0;
+        } else if (npc->type == 422) {
+            sim->world.npc_downed_tower_vortex = 1;
+            sim->world.npc_tower_active_vortex = 0;
+        } else if (npc->type == 507) {
+            sim->world.npc_downed_tower_nebula = 1;
+            sim->world.npc_tower_active_nebula = 0;
+        } else {
+            sim->world.npc_downed_tower_stardust = 1;
+            sim->world.npc_tower_active_stardust = 0;
+        }
+        update_lunar_apocalypse(sim);
+        break;
+    case 439:
+        /* Lunatic Cultist. NPC.cs 60576-60579 (critters lane). */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_ancient_cultist, 9);
+        rc = trigger_lunar_apocalypse(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
         break;
     case 127:
         /* Skeletron Prime. NPC.cs 60634-60639 (critters lane). */
@@ -1300,8 +1524,8 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
          * (Blue Slime 1) fall through. */
         if (npc->type == 327
             || npc->type == 344 || npc->type == 346
-            || npc->type == 109 || npc->type == 439
-            || npc->type == 398 || npc->type == 661)
+            || npc->type == 109
+            || npc->type == 661)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented DoDeathEvents type=%d NPC.cs 60421",
                                     (int)npc->type);

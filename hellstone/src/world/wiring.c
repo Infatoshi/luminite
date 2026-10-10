@@ -1525,8 +1525,13 @@ static int wr_teleport(tr_tick_sim_t *sim)
             if (npc->active && !npc->teleporting && npc->life_max > 5 && !npc->boss
                 && !npc->no_tile_collide && !tr_npc_sets_teleportation_immune(npc->type)
                 && wr_tp_hit(ax[i], ay[i], 48, 48, (int32_t)npc->position.x,
-                             (int32_t)npc->position.y, npc->width, npc->height))
-                return WR_UNIMP(sim, 551, "Teleport NPC.Teleport type %d", (int)npc->type);
+                             (int32_t)npc->position.y, npc->width, npc->height)) {
+                /* Wiring.cs 2585-2586. */
+                npc->teleporting = 1;
+                rc = tr_npc_teleport(sim, npc, npc->position.x + vx, npc->position.y + vy, 0, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     for (k = 0; k < n; k++)
@@ -2497,6 +2502,18 @@ __attribute__((weak)) int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_
                             "UNIMPLEMENTED Player.Teleport outside the tick driver");
 }
 
+__attribute__((weak)) int tr_npc_teleport(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x,
+                                          float y, int32_t style, int32_t extra_info)
+{
+    (void)npc;
+    (void)x;
+    (void)y;
+    (void)style;
+    (void)extra_info;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED NPC.Teleport outside the tick driver");
+}
+
 int tr_wiring_poke_logic_gate(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     /* Wiring.PokeLogicGate Wiring.cs 317-323 (netMode != 1). */
@@ -2547,4 +2564,169 @@ int tr_world_toggle_gem_lock(tr_tick_sim_t *sim, int32_t i, int32_t j, int on)
     if (rc != TR_TICK_OK)
         return rc;
     return tr_wiring_hit_switch(sim, i - num3, j - num4);
+}
+
+/* Wiring.MassWireOperationStep Wiring.cs 2722-2799 (placement arms). The
+ * tool mode is WiresUI.Settings.ToolMode (a UI static, Red by default and
+ * never changed on a tape); the Cutter arm drops items and dust and fails
+ * closed. Returns 1 (true), 0 (false: out of wire), -1 (null). */
+static int wr_mass_wire_step(tr_tick_sim_t *sim, const tr_tick_player_t *user, int32_t x,
+                             int32_t y, int mode, int32_t *wires, int32_t *actuators,
+                             int *out)
+{
+    tr_world_t *w = wu_w(sim);
+    static const struct { int flag; uint32_t bit; } k_place[4] = {
+        /* Red, Green (wire3), Blue (wire2), Yellow (wire4), in the
+         * order Wiring.cs 2734-2768 tests them. */
+        {1, TR_STATE_WIRE_RED}, {2, TR_STATE_WIRE_GREEN}, {4, TR_STATE_WIRE_BLUE},
+        {8, TR_STATE_WIRE_YELLOW},
+    };
+    uint32_t *bits;
+    int k;
+
+    *out = -1;
+    if (!wu_in_world(w, x, y, 1))
+        return TR_TICK_OK;
+    /* Player.CanDoWireStuffHere Player.cs 39206-39215. */
+    if (user) {
+        if (!wu_in_world(w, x, y, 0))
+            return TR_TICK_OK;
+        if (!sim->world.npc_downed_golem_boss && w->wall_type[wu_id(w, x, y)] == 87)
+            return TR_TICK_OK;
+    }
+    if (mode & 32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED MassWireOperationStep Cutter Wiring.cs:2771");
+    bits = &w->state[wu_id(w, x, y)].bits;
+    for (k = 0; k < 4; k++) {
+        if ((mode & k_place[k].flag) && (*bits & k_place[k].bit) == 0) {
+            if (*wires <= 0) {
+                *out = 0;
+                return TR_TICK_OK;
+            }
+            (*wires)--;
+            /* WorldGen.PlaceWire*: the bit; the sound is dedServ-silent. */
+            *bits |= k_place[k].bit;
+            tr_tick_dirty_xy(x, y);
+        }
+    }
+    if ((mode & 16) && (*bits & TR_STATE_ACTUATOR) == 0) {
+        if (*actuators <= 0) {
+            *out = 0;
+            return TR_TICK_OK;
+        }
+        (*actuators)--;
+        *bits |= TR_STATE_ACTUATOR;
+        tr_tick_dirty_xy(x, y);
+    }
+    *out = 1;
+    return TR_TICK_OK;
+}
+
+static int wr_sign(int32_t v)
+{
+    return (v > 0) - (v < 0);
+}
+
+int tr_wiring_mass_wire_operation(tr_tick_sim_t *sim, int32_t psx, int32_t psy, int32_t pex,
+                                  int32_t pey, tr_tick_player_t *master, int mode)
+{
+    /* Wiring.MassWireOperation Wiring.cs 347-376 and MassWireOperationInner
+     * 2636-2720. */
+    int32_t wires = 0, actuators = 0, used_w, used_a;
+    int32_t num = wr_sign(pex - psx), num2 = wr_sign(pey - psy);
+    int32_t ptx = 0, pty = 0, a, b, step, i;
+    int dir = master->direction == 1;
+    int stop = 0, r;
+    int32_t *cache = sim->world.item_cached_item_spawns_by_type;
+
+    if (!sim->ck || !sim->ck->world_owned)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "MassWireOperation without a world");
+    for (i = 0; i < 58; i++) {
+        if (master->inventory[i].type == 530)
+            wires += master->inventory[i].stack;
+        if (master->inventory[i].type == 849)
+            actuators += master->inventory[i].stack;
+    }
+    used_w = wires;
+    used_a = actuators;
+    /* Item.StartCachingType(530 / 849) Item.cs 921-925. */
+    if (cache[530] == -1)
+        cache[530] = 0;
+    if (cache[849] == -1)
+        cache[849] = 0;
+    if (dir) {
+        ptx = psx;
+        a = psy;
+        b = pey;
+        step = num2;
+    } else {
+        pty = psy;
+        a = psx;
+        b = pex;
+        step = num;
+    }
+    for (i = a; i != b; i += step) {
+        if (dir)
+            pty = i;
+        else
+            ptx = i;
+        TR_TRY(wr_mass_wire_step(sim, master, ptx, pty, mode, &wires, &actuators, &r));
+        if (r == 0) {
+            stop = 1;
+            break;
+        }
+    }
+    if (dir) {
+        pty = pey;
+        a = psx;
+        b = pex;
+        step = num;
+    } else {
+        ptx = pex;
+        a = psy;
+        b = pey;
+        step = num2;
+    }
+    for (i = a; !stop && i != b; i += step) {
+        if (!dir)
+            pty = i;
+        else
+            ptx = i;
+        TR_TRY(wr_mass_wire_step(sim, master, ptx, pty, mode, &wires, &actuators, &r));
+        if (r == 0) {
+            stop = 1;
+            break;
+        }
+    }
+    if (!stop)
+        TR_TRY(wr_mass_wire_step(sim, master, pex, pey, mode, &wires, &actuators, &r));
+    /* Item.DropCache Item.cs 936-953: only the Cutter arm caches drops. */
+    if (cache[530] > 0 || cache[849] > 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED MassWireOperation DropCache Item.cs:936");
+    cache[530] = -1;
+    cache[849] = -1;
+    /* Player.ConsumeItem(530 / 849) per wire and actuator used (Wiring.cs
+     * 370-376, Player.cs 7400-7421): the first stack each time. */
+    used_w -= wires;
+    used_a -= actuators;
+    for (i = 0; i < used_w + used_a; i++) {
+        int32_t t = i < used_w ? 530 : 849, s;
+        for (s = 0; s < 58; s++) {
+            if (master->inventory[s].stack > 0 && master->inventory[s].type == t) {
+                master->inventory[s].stack--;
+                if (master->inventory[s].stack <= 0) {
+                    /* Item.SetDefaults() (Player.cs 7417), then Item.cs
+                     * 48331-48334's reservation for the local player. */
+                    TR_TRY(tr_item_set_defaults_in_place(&master->inventory[s], 0));
+                    master->inventory[s].player_index_the_item_is_reserved_for =
+                        (sim->world.net_mode == 1 || sim->world.net_mode == 2)
+                            ? 255 : sim->world.my_player;
+                }
+                break;
+            }
+        }
+    }
+    return TR_TICK_OK;
 }

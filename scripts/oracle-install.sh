@@ -40,7 +40,7 @@ B=$TML/src/tModLoader/Terraria/bin/Release
 LOCK=$R/out/cs/statelog-dev/oracle-bin.lock
 CAND=$R/out/oracle-cand-$N
 OLD_IRREVERSIBLE=" 0011 0012 0014 0017 0023 0027 0028 0033 0034 0035 0036 0037 0038 0039 0041 "
-export PATH=/data/gamer-home-20260916/dotnet:$PATH DOTNET_ROOT=/data/gamer-home-20260916/dotnet
+export PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
 [ "$P" = - ] || P=$(realpath "$P")
 
 src_hash() {

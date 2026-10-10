@@ -782,6 +782,45 @@ static int wg_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
         && (b & TR_STATE_ACTUATED) == 0;
 }
 
+/* WorldGen.checkUnderground. WorldGen.cs 5432-5466. */
+static int check_underground(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = tiles(sim);
+    int32_t num = 120, num2 = 80, num3 = 3, num4, num5, num6 = 0, i, j;
+
+    if ((double)y > sim->world.world_surface + (double)num2)
+        return 1;
+    if ((double)y < sim->world.world_surface / 2.0)
+        return 0;
+    num4 = y - num2;
+    num5 = x - num / 2;
+    if (num5 < 0)
+        num5 = 0;
+    if (num5 >= sim->world.max_tiles_x - num)
+        num5 = sim->world.max_tiles_x - num - 1;
+    for (i = num5; i < num5 + num; i++) {
+        for (j = num4; j < num4 + num3; j++) {
+            if (wg_solid_tile(sim, i, j) || (w && tile_in(w, x, y) && tile_wall_at(w, x, y) > 0))
+                num6++;
+        }
+    }
+    return (double)num6 >= (double)(num * num3) * 0.8;
+}
+
+/* NPC.SpawnTileOrAboveHasAnyWallInSet for the underground desert set.
+ * NPC.cs 61340-61358. */
+static int spawn_tile_desert_wall(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = tiles(sim);
+
+    if (!w || x < 2 || y < 2 || x >= sim->world.max_tiles_x - 2 || y >= sim->world.max_tiles_y - 2)
+        return 0;
+    if (tr_wall_sets_allows_underground_desert_enemies_to_spawn((int32_t)tile_wall_at(w, x, y)))
+        return 1;
+    return tr_wall_sets_allows_underground_desert_enemies_to_spawn(
+        (int32_t)tile_wall_at(w, x, y - 1));
+}
+
 int tr_npc_spawn_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     return wg_solid_tile(sim, x, y);
@@ -1919,6 +1958,10 @@ static int moon_spawn_table(tr_tick_sim_t *sim, int32_t num, int32_t num2, int s
     return TR_TICK_OK;
 }
 
+/* NPC.SpawnTileOrAboveHasAnyWallInSet(AllowsUndergroundDesertEnemiesToSpawn).
+ * NPC.cs 61340-61358 (critters lane). */
+/* WorldGen.checkUnderground. WorldGen.cs 5432-5467 (critters lane); the
+ * try/catch turns an out-of-range tile into false. */
 static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
                             int32_t num, int32_t num2, int32_t num3, int32_t num49,
                             int32_t num50, int32_t num8, int32_t num9,
@@ -1942,8 +1985,51 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     (void)tr_rng_next_double(&sim->main_rand, 1067u);
 
     if (zone_bit(p->zone2, 3) || zone_bit(p->zone2, 2) || zone_bit(p->zone2, 4)
-        || zone_bit(p->zone2, 1))
-        return UNIMP(sim, 62202, "celestial tower spawn table");
+        || zone_bit(p->zone2, 1)) {
+        /* Celestial tower tables. NPC.cs 62202-62262 (critters lane). Nebula
+         * zone2[3], Vortex zone2[2], Stardust zone2[4], Solar zone2[1]. */
+        int32_t t = 0;
+        if (zone_bit(p->zone2, 3)) {
+            static const int32_t neb[11] = { 424, 424, 424, 423, 423, 423, 421, 421, 421, 420, 420 };
+            for (;;) {
+                t = neb[tr_rng_next_max(&sim->main_rand, 11, 62205u)];
+                if ((t == 424 || t == 423 || t == 420) && count_npcs(sim, t) >= 3)
+                    continue;
+                break;
+            }
+        } else if (zone_bit(p->zone2, 2)) {
+            static const int32_t vor[9] = { 429, 429, 429, 429, 427, 427, 425, 425, 426 };
+            for (;;) {
+                t = vor[tr_rng_next_max(&sim->main_rand, 9, 62222u)];
+                if ((t == 425 || t == 426) && count_npcs(sim, t) >= 3)
+                    continue;
+                if (t == 429 && count_npcs(sim, t) >= 4)
+                    continue;
+                break;
+            }
+        } else if (zone_bit(p->zone2, 4)) {
+            static const int32_t sta[8] = { 411, 411, 411, 409, 409, 407, 402, 405 };
+            t = sta[tr_rng_next_max(&sim->main_rand, 8, 62239u)];
+        } else {
+            static const int32_t sol[7] = { 518, 419, 418, 412, 417, 416, 415 };
+            static const int32_t sol2[4] = { 415, 416, 419, 417 };
+            for (;;) {
+                t = sol[tr_rng_next_max(&sim->main_rand, 7, 62248u)];
+                if (t == 418 && tr_rng_next_max(&sim->main_rand, 2, 62250u) == 0)
+                    t = sol2[tr_rng_next_max(&sim->main_rand, 4, 62251u)];
+                if (t == 518 && count_npcs(sim, t) >= 2)
+                    continue;
+                if (t == 412 && count_npcs(sim, t) >= 1)
+                    continue;
+                break;
+            }
+        }
+        rc = spawn_new(sim, num, num2, t, 1, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        new_npc = slot;
+        goto done;
+    }
     if (flag3) {
         /* Sky table NPC.cs 62264-62290. NewNPC's result is not stored here,
          * so newNPC stays 200. */
@@ -2160,8 +2246,73 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             return rc;
         goto done;
     }
-    if (flag13)
-        return UNIMP(sim, 62445, "desert cave spawn table");
+    if ((spawn_tile_desert_wall(sim, num, num2) || flag13) && check_underground(sim, num, num2)) {
+        /* Underground desert. NPC.cs 62445-62515. */
+        float num60 = 1.15f;
+        int32_t t = 0;
+
+        if ((double)num2 > (sim->world.rock_layer * 2.0 + (double)sim->world.max_tiles_y) / 3.0)
+            num60 *= 0.5f;
+        else if ((double)num2 > sim->world.rock_layer)
+            num60 *= 0.85f;
+        if (tr_rng_next_max(&sim->main_rand, 20, 62452u) == 0 && !flag7
+            && !sim->world.npc_saved_golfer && !any_npcs(sim, 589)) {
+            t = 589;
+        } else if (sim->world.hard_mode
+                   && tr_rng_next_max(&sim->main_rand, (int32_t)(45.0f * num60), 62455u) == 0
+                   && !flag5 && (double)num2 > sim->world.world_surface + 100.0) {
+            t = 510;
+        } else if (tr_rng_next_max(&sim->main_rand, (int32_t)(45.0f * num60), 62458u) == 0
+                   && !flag5 && (double)num2 > sim->world.world_surface + 100.0
+                   && count_npcs(sim, 513) == 0) {
+            t = 513;
+        } else if (sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 5, 62461u) != 0) {
+            int32_t list[8], n = 0;
+
+            if (zone_bit(p->zone1, 1)) {
+                list[n++] = 525;
+                list[n++] = 525;
+            }
+            if (zone_bit(p->zone1, 6)) {
+                list[n++] = 526;
+                list[n++] = 526;
+            }
+            if (zone_bit(p->zone1, 2)) {
+                list[n++] = 527;
+                list[n++] = 527;
+            }
+            if (n == 0) {
+                list[n++] = 524;
+                list[n++] = 524;
+            }
+            if (zone_bit(p->zone1, 1) || zone_bit(p->zone1, 6)) {
+                list[n++] = 533;
+                list[n++] = 529;
+            } else {
+                list[n++] = 530;
+                list[n++] = 528;
+            }
+            list[n++] = 532;
+            t = list[tr_rng_next_max(&sim->main_rand, n, 62495u)];
+        } else {
+            /* Utils.SelectRandom(69, 580, 580, 580, 581). */
+            static const int32_t k_sel[5] = { 69, 580, 580, 580, 581 };
+
+            t = k_sel[tr_rng_next_max(&sim->main_rand, 5, 62499u)];
+            if (tr_rng_next_max(&sim->main_rand, 15, 62500u) == 0) {
+                t = 537;
+            } else if (tr_rng_next_max(&sim->main_rand, 10, 62503u) == 0) {
+                if (t == 580)
+                    t = 508;
+                else if (t == 581)
+                    t = 509;
+            }
+        }
+        rc = spawn_new(sim, num, num2, t, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        goto done;
+    }
     {
         int matched = 0;
         rc = water_and_beach_chain(sim, p, num, num2, num3, num49, flag7, flag12,
@@ -3587,6 +3738,77 @@ int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot)
         rc = spawn_one_player(sim, i, num4, num5);
         if (rc != TR_TICK_OK)
             return rc;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_npc_spawn_faelings(tr_tick_sim_t *sim, int32_t plr)
+{
+    /* NPC.SpawnFaelings. NPC.cs 64885-64949 (critters lane). */
+    const tr_world_t *w = tiles(sim);
+    const tr_tick_player_t *p;
+    int32_t num, num2, num3, num4, num5, i, k;
+    if (any_npcs(sim, 677))
+        return TR_TICK_OK;
+    if (plr < 0 || plr >= TR_TICK_SIM_PLAYER_CAP || !w)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SpawnFaelings player NPC.cs 64885");
+    p = &sim->players[plr];
+    num = tr_rng_next_range(&sim->main_rand, 2, 6, 64890u);
+    num2 = (int32_t)(p->position.x / 16.0f) - sim->world.npc_spawn_range_x * 2;
+    num3 = (int32_t)(p->position.x / 16.0f) + sim->world.npc_spawn_range_x * 2;
+    num4 = (int32_t)(p->position.y / 16.0f) - sim->world.npc_spawn_range_y * 2;
+    num5 = (int32_t)(p->position.y / 16.0f) + sim->world.npc_spawn_range_y * 2;
+    if (num2 < 0)
+        num2 = 0;
+    if (num3 > sim->world.max_tiles_x)
+        num3 = sim->world.max_tiles_x;
+    if (num4 < 0)
+        num4 = 0;
+    if (num5 > sim->world.max_tiles_y)
+        num5 = sim->world.max_tiles_y;
+    for (i = 0; i < num; i++) {
+        int32_t j;
+        for (j = 0; j < 1000; j++) {
+            int32_t num7 = tr_rng_next_range(&sim->main_rand, num2, num3, 64917u);
+            int32_t num8 = tr_rng_next_range(&sim->main_rand, num4, num5, 64918u);
+            int flag = 1;
+            int32_t rx, ry;
+            if (!tile_in(w, num7, num8))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SpawnFaelings tile NPC.cs 64919");
+            if (tile_liquid_at(w, num7, num8) <= 0
+                || tile_liq_type(w, num7, num8) != (uint8_t)TR_LIQUID_SHIMMER)
+                continue;
+            while (tile_liquid_at(w, num7, num8) > 0) {
+                if (num8 < 50)
+                    return TR_TICK_OK;
+                num8--;
+            }
+            rx = num7 * 16;
+            ry = num8 * 16;
+            for (k = 0; k < 255 && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+                const tr_tick_player_t *o = &sim->players[k];
+                int32_t ox, oy, ow, oh;
+                if (!o->active)
+                    continue;
+                ox = (int32_t)(o->position.x + (float)(o->width / 2)
+                               - (float)(sim->world.npc_s_width / 2)
+                               - (float)sim->world.npc_safe_range_x);
+                oy = (int32_t)(o->position.y + (float)(o->height / 2)
+                               - (float)(sim->world.npc_s_height / 2)
+                               - (float)sim->world.npc_safe_range_y);
+                ow = sim->world.npc_s_width + sim->world.npc_safe_range_x * 2;
+                oh = sim->world.npc_s_height + sim->world.npc_safe_range_y * 2;
+                if (rx < ox + ow && ox < rx + 16 && ry < oy + oh && oy < ry + 16)
+                    flag = 0;
+            }
+            if (flag) {
+                int32_t slot = -1;
+                int rc = spawn_new(sim, num7, num8, 677, 0, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                break;
+            }
+        }
     }
     return TR_TICK_OK;
 }

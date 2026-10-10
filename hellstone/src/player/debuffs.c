@@ -496,6 +496,15 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Honey Player.cs:8270. */
         p->honey = 1;
         return TR_TICK_OK;
+    case 145:
+        /* Moon Leech Player.cs:9673-9675 (critters lane). */
+        p->moon_leech = 1;
+        return TR_TICK_OK;
+    case 163:
+        /* Obstructed Player.cs:9648-9651 (critters lane). */
+        p->headcovered = 1;
+        p->bleed = 1;
+        return TR_TICK_OK;
     case 308:
     case 311:
     case 314:
@@ -531,6 +540,15 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
     case 215:
         /* Bast Defense Player.cs:8288. */
         tr_player_defense_add(sim, p, 5);
+        return TR_TICK_OK;
+    case 306:
+        /* Titanium Barrier Player.cs 8282-8284. */
+        p->has_titanium_storm_buff = 1;
+        return TR_TICK_OK;
+    case 14:
+        /* Thorns Player.cs 8220-8223. */
+        if (p->thorns < 1.0f)
+            p->thorns = 1.0f;
         return TR_TICK_OK;
     case 324:
         /* Frostbite Player.cs:9610. */

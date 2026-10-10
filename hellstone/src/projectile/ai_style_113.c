@@ -13,6 +13,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -505,18 +506,17 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
 
     if (proj->type == 614) {
         /* Projectile.cs 51855-51862. */
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill Dust.NewDust on-screen Projectile.cs 51857");
-        }
         for (i = 0; i < 10; i++) {
-            rc = dust_dummy(sim, &slot);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 229, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (dust_set_nogravity(slot) != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-            if (dust_mul_vel(slot, 3.0f) != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
         }
         return TR_TICK_OK;
     }

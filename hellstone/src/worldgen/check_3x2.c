@@ -222,7 +222,8 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (sim->destroy_object)
         return TR_WG_OK;
     if (type != TR_TILE_LARGE_PILE2 && type != 77 && type != 237 && type != 26
-        && type != TR_CHECK3X2_TYPE_186 && type != 488)
+        && type != TR_CHECK3X2_TYPE_186 && type != 488
+        && type != 647 && type != 648 && type != 651)
         return TR_WG_ERR_UNIMPLEMENTED;
 
     w = sim->world;
@@ -263,6 +264,13 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 num9 = (int32_t)w->tile_type[id];
             /* WorldGen.cs 34383: AnchorValidTiles: 2 (Grass), 477 (Golf), 109 (Hallowed), 492 (GolfHallowed) */
             if (num9 != 2 && num9 != 477 && num9 != 109 && num9 != 492)
+                flag = 1;
+            /* The type != 187 else-arm (WorldGen.cs Check3x2) also runs for
+             * 488 after its switch case. */
+            allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num8);
+            if (allow < 0)
+                return TR_WG_CS_EXCEPTION;
+            if (!allow)
                 flag = 1;
         } else {
             allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num8);
@@ -424,6 +432,27 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         rc = check_3x2_drop_186(sim, i, j, frame_x);
         if (rc < 0)
             return restore_destroy(sim, rc);
+    }
+    if (type == 647 || type == 648 || type == 651) {
+        /* Rubblemaker fakes drop their material (WorldGen.cs 34752-34817). */
+        int32_t st = num6;
+        int32_t item = 0;
+        if (type == 647) {
+            item = st < 7 ? 154 : st < 16 ? 3 : st < 18 ? 71 : st < 20 ? 72
+                : st < 22 ? 73 : st < 26 ? 9 : st < 32 ? 593 : st < 35 ? 183 : 0;
+        } else if (type == 648) {
+            st += num3 * 35;
+            item = st < 6 ? 195 : st < 9 ? 174 : st < 14 ? 150 : st < 17 ? 3 : st < 18 ? 989
+                : st < 21 ? 1101 : st < 29 ? 9 : st < 35 ? 3271 : st < 41 ? 3086
+                : st < 47 ? 3081 : st < 52 ? 62 : st < 55 ? 154 : 0;
+        } else {
+            item = st < 3 ? 195 : st >= 6 ? 331 : 62;
+        }
+        if (item != 0) {
+            rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, item, 1);
+            if (rc < 0)
+                return restore_destroy(sim, rc);
+        }
     }
     /* WorldGen.cs 34828-34830, 35028-35033: item drops outside worldgen. */
     if (!sim->gen && type == 237) {

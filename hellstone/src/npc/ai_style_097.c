@@ -10,6 +10,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
@@ -71,8 +72,8 @@ static void rot_by(float x, float y, double radians, float *ox, float *oy)
     /* Utils.RotatedBy. Utils.cs 966-974. center defaults to 0. */
     float c = (float)cos(radians);
     float s = (float)sin(radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max_radians,
@@ -81,8 +82,9 @@ static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max_radia
     /* Utils.RotatedByRandom. Utils.cs 988. */
     double rad;
 
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
+    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians;
+    /* C# evaluates the two draws left to right; C does not promise that. */
+    rad -= tr_rng_next_double(&sim->main_rand, site) * max_radians;
     rot_by(x, y, rad, ox, oy);
 }
 
@@ -403,10 +405,11 @@ int tr_npc_ai_style_097(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     /* NPC.cs 30675-30679. Hit sets localAI[1] = 1 at NPC.cs 65809. */
-    if (npc->local_ai[1] == 1.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_097 localAI[1] hit teleport NPC.cs 30675");
-    (void)max_value6;
+    if (npc->local_ai[1] == 1.0f) {
+        npc->local_ai[1] = 0.0f;
+        if (tr_rng_next_max(&sim->main_rand, max_value6, 30677u) == 0)
+            npc->ai[0] = (float)num1498;
+    }
 
     rc = tr_npc_target_closest(sim, npc, 1);
     if (rc != TR_TICK_OK)
@@ -440,9 +443,33 @@ int tr_npc_ai_style_097(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     flag93 = 0;
 
     /* NPC.cs 30697-30717. Despawn after player death. */
-    if (npc->ai[1] == 1.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_097 despawn ai[1]==1 NPC.cs 30697");
+    if (npc->ai[1] == 1.0f) {
+        /* Sound is presentation (critters lane). */
+        if (npc->local_ai[3] == 0.0f) {
+            int k;
+            npc->local_ai[3] = 1.0f;
+            npc->ai[3] = 3.0f;
+            for (k = 0; k < 20; k++) {
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 242, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 2.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        npc->ai[3] -= 1.0f;
+        if (npc->ai[3] <= 0.0f) {
+            npc->active = 0;
+            npc->net_update = 1;
+        }
+        return TR_TICK_OK;
+    }
 
     /* NPC.cs 30719-30732. */
     if (vec2_length(vector291_x, vector291_y) > 400.0f || !flag92) {
@@ -471,9 +498,33 @@ int tr_npc_ai_style_097(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     /* NPC.cs 30734-30756. Apply a previously chosen teleport tile. */
-    if (npc->ai[2] != 0.0f && npc->ai[3] != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_097 teleport land NPC.cs 30734");
+    if (npc->ai[2] != 0.0f && npc->ai[3] != 0.0f) {
+        /* Sounds are presentation (critters lane). */
+        int pass, k;
+        for (pass = 0; pass < 2; pass++) {
+            if (pass == 1) {
+                npc->position.x = npc->ai[2] * 16.0f - (float)(npc->width / 2);
+                npc->position.y = npc->ai[3] * 16.0f - (float)(npc->height / 2);
+                npc->velocity.x = 0.0f;
+                npc->velocity.y = 0.0f;
+                npc->ai[2] = 0.0f;
+                npc->ai[3] = 0.0f;
+            }
+            for (k = 0; k < 20; k++) {
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 242, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 2.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
 
     npc->ai[0] += 1.0f;
     if (npc->ai[0] >= (float)num1498 && sim->world.net_mode != 1) {

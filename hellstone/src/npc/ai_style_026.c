@@ -5,9 +5,9 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
-#include "terraria/rng_stream.h"
-#include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/rng_stream.h"
 #include "terraria/numeric.h"
 #include "terraria/tile_query.h"
 
@@ -267,6 +267,45 @@ int tr_npc_find_frame_style26(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 86:
         rc = find_frame_unicorn(npc, num);
         break;
+    case 410:
+        /* Twinkle. NPC.cs 53735-53743 (critters lane). */
+        npc->frame_counter += (double)fabsf(npc->velocity.x);
+        if (npc->frame_counter >= 10.0) {
+            npc->frame_counter -= 10.0;
+            npc->frame.y += num;
+            if (npc->frame.y / num >= sim->world.npc_frame_count[npc->type])
+                npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 423: {
+        /* Flow Invader. NPC.cs 53605-53633 (critters lane). */
+        rc = TR_TICK_OK;
+        if (npc->ai[2] == 1.0f) {
+            int32_t n233 = npc->ai[1] >= 30.0f && npc->ai[1] < 45.0f ? 3 : 2;
+            npc->frame.y = n233 * num;
+            break;
+        }
+        if (npc->velocity.y != 0.0f) {
+            npc->frame.y = num;
+            break;
+        }
+        if (npc->velocity.x == 0.0f) {
+            npc->frame.y = 0;
+            break;
+        }
+        npc->sprite_direction = (0.0f - npc->velocity.x) > 0.0f ? 1 : -1;
+        if (npc->frame.y / num < 4)
+            npc->frame.y = num * 4;
+        npc->frame_counter += (double)(1.0f + fabsf(npc->velocity.x) / 2.0f);
+        if (npc->frame_counter > 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y / num >= sim->world.npc_frame_count[npc->type])
+            npc->frame.y = num * 4;
+        break;
+    }
     case 329:
         /* Hellhound. NPC.cs 56458-56480. */
         if (npc->velocity.y > 0.0f) {
@@ -513,6 +552,110 @@ static int jump_walls(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static void unit_y_rotated_by_random(tr_tick_sim_t *sim, uint32_t site, float *ox, float *oy)
+{
+    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 966-974. */
+    double a = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
+    double b = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
+    float c = (float)cos(a - b), sn = (float)sin(a - b);
+    *ox = 0.0f + (0.0f * c - 1.0f * sn);
+    *oy = 0.0f + (0.0f * sn + 1.0f * c);
+}
+
+static int ai_423(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num9, int *flag)
+{
+    /* Flow Invader. NPC.cs 47019-47070 (critters lane). */
+    tr_tick_player_t *pl = player_at(sim, npc->target);
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
+    float bx = cx + 1.0f * (float)npc->sprite_direction * -20.0f;
+    int rc;
+    if (!pl)
+        return fail_line(sim, 47067);
+    if (npc->ai[2] == 1.0f) {
+        npc->ai[1] += 1.0f;
+        npc->velocity.x *= 0.7f;
+        if (npc->ai[1] < 30.0f) {
+            /* NPC.cs 47024-47033: the RotatedByRandom draw follows NewDust. */
+            float vx, vy;
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, bx, cy, 0, 0, 242, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            unit_y_rotated_by_random(sim, 47025u, &vx, &vy);
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", bx + vx * 20.0f, cy + vy * 20.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", -vx * 2.0f, -vy * 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         0.5f + vx * (float)(-npc->sprite_direction));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (npc->ai[1] == 30.0f) {
+            int k;
+            for (k = 0; k < 20; k++) {
+                float vx, vy, f;
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, bx, cy, 0, 0, 242, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                unit_y_rotated_by_random(sim, 47037u, &vx, &vy);
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", bx + vx * 4.0f, cy + vy * 4.0f);
+                f = (float)tr_rng_next_double(&sim->main_rand, 47039u);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                              vx * 4.0f + 1.0f * f * (float)npc->sprite_direction * -5.0f,
+                                              vy * 4.0f + 0.0f * f * (float)npc->sprite_direction * -5.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                             0.5f + vx * (float)(-npc->sprite_direction));
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (npc->velocity.x > -0.5f && npc->velocity.x < 0.5f)
+            npc->velocity.x = 0.0f;
+        if (npc->ai[1] == 30.0f && sim->world.net_mode != 1) {
+            /* GetAttackDamage_ForProjectiles(50, 35). NPC.cs 1188-1195. */
+            float amount = sim->world.override_for_expert_mode ? 1.0f : 0.0f;
+            int32_t dmg = tr_f32_to_i32(50.0f + (35.0f - 50.0f) * amount), slot = -1;
+            rc = tr_projectile_new(sim, cx + (float)(npc->sprite_direction * -20), cy,
+                                   (float)(npc->sprite_direction * -7), 0.0f, 575, dmg, 0.0f,
+                                   sim->world.my_player, (float)npc->target, 0.0f, 0.0f, &slot);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->ai[1] >= 60.0f) {
+            npc->ai[1] = (float)(-tr_rng_next_range(&sim->main_rand, 320, 601, 47054u));
+            npc->ai[2] = 0.0f;
+        }
+    } else {
+        float pcx = pl->position.x + (float)(pl->width / 2);
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 180.0f && num9 < 500.0f && npc->velocity.y == 0.0f) {
+            *flag = 1;
+            npc->ai[1] = 0.0f;
+            npc->ai[2] = 1.0f;
+            npc->net_update = 1;
+        } else if (npc->velocity.y == 0.0f && num9 < 100.0f && fabsf(npc->velocity.x) > 3.0f
+                   && ((cx < pcx && npc->velocity.x > 0.0f)
+                       || (cx > pcx && npc->velocity.x < 0.0f))) {
+            npc->velocity.y -= 4.0f;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num = 30;
@@ -656,10 +799,54 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (num9 < 200.0f && !flag3)
         npc->ai[3] = 0.0f;
 
-    if (type == 410)
-        return fail_line(sim, 46997);
-    if (type == 423)
-        return fail_line(sim, 47019);
+    if (type == 410) {
+        /* Twinkle bursts under a player. NPC.cs 46997-47017 (critters lane). */
+        int flag5;
+        npc->ai[1] += 1.0f;
+        flag5 = npc->ai[1] >= 240.0f;
+        if (!flag5 && npc->velocity.y == 0.0f) {
+            int32_t j, np = sim->player_count < 255 ? sim->player_count : 255;
+            float cx = npc->position.x + (float)(npc->width / 2);
+            float cy = npc->position.y + (float)(npc->height / 2);
+            for (j = 0; j < np; j++) {
+                const tr_tick_player_t *p = &sim->players[j];
+                float px = p->position.x + (float)(p->width / 2);
+                float py = p->position.y + (float)(p->height / 2);
+                float dx = px - cx, dy = py - cy;
+                if (p->active && !p->dead && (float)sqrt((double)(dx * dx + dy * dy)) < 800.0f
+                    && py < cy && fabsf(px - cx) < 20.0f) {
+                    flag5 = 1;
+                    break;
+                }
+            }
+        }
+        if (flag5 && sim->world.net_mode != 1) {
+            int k;
+            for (k = 0; k < 3; k++) {
+                float vx = ((float)tr_rng_next_double(&sim->main_rand, 47009u) - 0.5f) * 2.0f;
+                float vy = -4.0f - 10.0f * (float)tr_rng_next_double(&sim->main_rand, 47009u);
+                int32_t slot = -1;
+                rc = tr_projectile_new(sim, npc->position.x + (float)(npc->width / 2),
+                                       npc->position.y + (float)(npc->height / 2), vx, vy, 538, 50,
+                                       0.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            /* HitEffect(9999): hitDirection 9999, dmg 10. NPC.cs 66043. */
+            rc = tr_npc_combat_hit_effect_dmg(sim, npc, 9999, 10.0);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->active = 0;
+            return TR_TICK_OK;
+        }
+    }
+    if (type == 423) {
+        rc = ai_423(sim, npc, num9, &flag);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     /* NPC.cs 47072-47074. Type 329 shares the wolf leap. */
     if (type == 155 || type == 329) {
@@ -773,10 +960,13 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 if (npc->velocity.x < 0.0f - num11)
                     npc->velocity.x = 0.0f - num11;
             }
-        } else if (type == 410) {
-            return fail_line(sim, 47162);
-        } else if (type == 423) {
-            return fail_line(sim, 47169);
+        } else if (type == 410 || type == 423) {
+            /* NPC.cs 47162-47175 (critters lane). */
+            int32_t sg = npc->velocity.x > 0.0f ? 1 : (npc->velocity.x < 0.0f ? -1 : 0);
+            if (sg != npc->direction)
+                npc->velocity.x *= type == 410 ? 0.9f : 0.85f;
+            num11 = type == 410 ? 6.0f : 10.0f;
+            num12 = 0.2f;
         } else if (type == 546) {
             /* NPC.cs 47176-47185. */
             float wind = sim->world.wind_speed_target;
@@ -814,8 +1004,29 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     rc = jump_walls(sim, npc);
     if (rc != TR_TICK_OK) return rc;
 
-    if (type == 423 && fabsf(npc->velocity.x) >= num11 * 0.95f)
-        return fail_line(sim, 47328);
+    if (type == 423 && fabsf(npc->velocity.x) >= num11 * 0.95f) {
+        /* Flow Invader run dust. NPC.cs 47328-47339 (critters lane). */
+        int k;
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            if (tr_rng_next_max(&sim->main_rand, 3, 47331u) != 0)
+                continue;
+            rc = tr_npc_dust_new(sim, (float)tr_f32_to_i32(npc->position.x),
+                                 (float)tr_f32_to_i32(npc->position.y), npc->width, npc->height,
+                                 242, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         0.5f + (float)tr_rng_next_double(&sim->main_rand, 47336u));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (type == 546) {
         /* NPC.cs 47341-47344. */
         npc->rotation += npc->velocity.x * 0.05f;

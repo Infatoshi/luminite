@@ -19,7 +19,10 @@ enum {
     TR_DUST_CUSTOM_NPC = 4,
     TR_DUST_CUSTOM_PLAYER = 5, /* customData = Main.player[n]; n via _set_player */
     TR_DUST_CUSTOM_FLOAT = 6, /* customData = a float; value via _set_float */
-    TR_DUST_CUSTOM_VEC2 = 7 /* customData = a Vector2; value via _set_vec2 */
+    TR_DUST_CUSTOM_VEC2 = 7, /* customData = a Vector2; value via _set_vec2 */
+    /* customData = a Projectile. Only arms that test `is Player` accept it
+     * (Dust.cs 1918); every CUSTOM() site still fails closed. */
+    TR_DUST_CUSTOM_PROJ = 8
 };
 void tr_world_dust_custom_set(int32_t slot, int kind);
 void tr_world_dust_custom_set_npc(int32_t slot, int32_t npc_index);
