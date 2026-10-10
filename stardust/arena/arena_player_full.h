@@ -1798,6 +1798,20 @@ TG_HD static inline int tr_tick_cosmetic_server(const tg_sim_t *sim)
     return sim->world.net_mode == 2;
 }
 
+/* draw_writes.c tr_tick_draw_writes and dust_update.c tr_world_draw_dust_kill
+ * (oracle strip 0125's draw-time writes): off unless the tape sets
+ * draw_writes_0125 / draw_dust_kill; parity.c refuses a sim with either. */
+TG_HD static inline int tr_tick_draw_writes(tg_sim_t *sim)
+{
+    (void)sim;
+    return TG_OK;
+}
+TG_HD static inline int tr_world_draw_dust_kill(tg_sim_t *sim)
+{
+    (void)sim;
+    return TG_OK;
+}
+
 /* npc_new.c tr_npc_expert_mode (Main.expertMode, Main.cs 2661-2673): the
  * override, getGoodWorld, then the imported game mode (expert 1, master 2). */
 TG_HD static inline int tr_npc_expert_mode(const tg_sim_t *sim)

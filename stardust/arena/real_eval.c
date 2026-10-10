@@ -436,7 +436,7 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
                     for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++) {
                         const tr_tick_npc_t *kn = &sim->npcs[q];
                         if (tr.npc_live[q] && !kn->active && tr.npc_life[q] > 0
-                            && tr.npc_life[q] < kn->life_max && kn->life <= 0
+                            && kn->life <= 0
                             && tr.npc_type[q] != g_boss && tr.npc_type[q] != 5)
                             r->kills_other += 1.0f;
                         if (kn->active && kn->type != g_boss) {
