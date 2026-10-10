@@ -1057,9 +1057,93 @@ static int spawn_fast_run_particles(tr_tick_sim_t *sim, tr_tick_player_t *p)
         num -= p->height;
     if (p->run_sound_delay == 0 && p->velocity.y == 0.0f)
         p->run_sound_delay = p->legs == 140 ? 6 : 9;
-    if (p->wings == 3 || p->sail_dash || p->desert_dash || p->cold_dash || p->fairy_boots
-        || p->hellfire_treads)
-        return fail_line(sim, "SpawnFastRunParticles accessory arm Player.cs:17065");
+    {
+        float bx = p->position.x - 4.0f;
+        float by = p->position.y + (float)p->height + (float)num;
+        float svx = (0.0f - p->velocity.x) * 0.5f;
+        float svy = p->velocity.y * 0.5f;
+        float dvx;
+        float dvy;
+        if (p->wings == 3) {
+            /* Player.cs:17065-17072. */
+            TR_TRY(tr_npc_dust_new(sim, bx, by, p->width + 8, 4, 186, svx, svy, 50, 0, 0, 0, 0,
+                                   1.5f, &ds));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.025f, 0.025f));
+            TR_TRY(tr_npc_dust_new(sim, bx, by, p->width + 8, 4, 186, svx, svy, 50, 0, 0, 0, 0,
+                                   1.5f, &ds));
+            return tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+        }
+        if (p->sail_dash) {
+            /* Player.cs:17073-17085; the normalized vector is unused. */
+            int32_t i;
+            for (i = 0; i < 4; i++) {
+                TR_TRY(tr_npc_dust_new(sim, p->position.x - 4.0f, p->position.y, p->width + 8,
+                                       p->height, 253, svx, svy, 100, 0, 0, 0, 0, 1.5f, &ds));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds)
+                    + (float)tr_rng_next_range(&sim->main_rand, -5, 3, 17080u) * 0.1f));
+                (void)tr_rng_next_range(&sim->main_rand, -100, 101, 17081u);
+                (void)tr_rng_next_range(&sim->main_rand, -100, 101, 17081u);
+                (void)tr_rng_next_max(&sim->main_rand, 81, 17083u);
+            }
+            return TR_TICK_OK;
+        }
+        if (p->desert_dash) {
+            /* Player.cs:17086-17091. */
+            TR_TRY(tr_npc_dust_new(sim, bx, by, p->width + 8, 4, 32, svx, svy, 0, 0, 0, 0, 0,
+                                   1.0f, &ds));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f));
+            return tr_npc_dust_add_velocity(sim, ds, 0.0f, 0.0f - p->grav_dir * 2.0f);
+        }
+        if (p->cold_dash) {
+            /* Player.cs:17092-17103. */
+            int32_t j;
+            for (j = 0; j < 2; j++) {
+                float x = j != 0 ? p->position.x + (float)(p->width / 2) : p->position.x;
+                TR_TRY(tr_npc_dust_new(sim, x, p->position.y + (float)p->height + p->gfx_off_y,
+                                       p->width / 2, 6, 76, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.35f,
+                                       &ds));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds)
+                    * (1.0f + (float)tr_rng_next_range(&sim->main_rand, 20, 40, 17095u) * 0.01f)));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.001f, 0.001f));
+                TR_TRY(tr_npc_dust_add_velocity(sim, ds, 0.0f, -0.003f));
+            }
+            return TR_TICK_OK;
+        }
+        if (p->fairy_boots) {
+            /* Player.cs:17104-17126. */
+            static const int32_t k_types[6] = { 61, 61, 61, 242, 64, 63 };
+            int32_t type = k_types[tr_rng_next_max(&sim->main_rand, 6, 17105u)];
+            int32_t k;
+            for (k = 1; k < 3; k++) {
+                float scale = k == 2 ? 1.0f : 1.5f;
+                TR_TRY(tr_npc_dust_new(sim, bx, by, p->width + 8, 4, type, svx, svy, 0, 0, 0, 0,
+                                       0, scale, &ds));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f));
+                if (k == 2) {
+                    TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy));
+                    TR_TRY(tr_npc_dust_add_position(sim, ds, dvx, dvy));
+                }
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
+            }
+            return TR_TICK_OK;
+        }
+        if (p->hellfire_treads) {
+            /* Player.cs:17127-17134. */
+            float r;
+            TR_TRY(tr_npc_dust_new(sim, bx, by, p->width + 8, 4, 6, svx, svy, 50, 0, 0, 0, 0,
+                                   2.0f, &ds));
+            TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy));
+            r = (float)tr_rng_next_double(&sim->main_rand, 17130u);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dvx * 0.2f, -1.5f - r * 0.5f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f));
+            return tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        }
+    }
     rc = tr_npc_dust_new(sim, p->position.x - 4.0f, p->position.y + (float)p->height + (float)num,
                          p->width + 8, 4, 16, (0.0f - p->velocity.x) * 0.5f,
                          p->velocity.y * 0.5f, 50, 0, 0, 0, 0, 1.5f, &ds);
@@ -3664,13 +3748,12 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     } else if (p->pulley) {
         p->body_frame.y = p->pulley_dir == 2 ? bh : bh * 2;
-    } else if (flag3 && it->hold_style == 1 && (!p->wet || !it->no_wet)
+    } else if (flag3 && it->hold_style == 1
+               && (!p->wet || !it->no_wet
+                   || tr_item_sets_water_torches(tr_player_biome_torch_hold_style(sim, p, it->type)))
                && (!p->happy_fun_torch_time || it->create_tile != 4)) {
-        /* Player.cs:30086. The WaterTorches arm only matters when wet with
-         * a noWet item, which fails closed below. */
+        /* Player.cs:30111. */
         p->body_frame.y = bh * 3;
-    } else if (flag3 && it->hold_style == 1 && p->wet && it->no_wet) {
-        return fail_line(sim, "PlayerFrame holdStyle 1 wet BiomeTorchHoldStyle Player.cs:30086");
     } else if (flag3 && it->hold_style == 2 && (!p->wet || !it->no_wet)) {
         p->body_frame.y = bh * 2;
     } else if (flag3 && it->hold_style == 3) {
