@@ -5210,3 +5210,34 @@ missing"). The 840-run 0109 re-record at 32 slots (about 4.5 GB per
 oracle) drove Tetra into a global OOM at 22:01 that killed cswap; 20 slots
 is the ceiling while other lanes run oracles.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: harness-scope coverage fixtures (coverage-map unexercised list)
+
+From `scripts/coverage-map.py --unexercised` on the gate2 cache (1,379
+runs). Harness and tick-driver units no tape run reached, largest first;
+fixtures in `scen/h2cov.sh` (full mode, short, the wire-batch arena).
+- WorldGen.SpawnTravelNPC (phase_weather.c spawn_travel_npc and
+  shop_get_item, ~300 lines): not reached. Main.UpdateTime draws it with
+  chance dayRate / 108000 per day tick before 27000; no scenario key moves
+  that draw, so a tape needs about 10^5 ticks. Only the accept conf
+  world-weather-lightning/merchant-spawn covers it.
+- Player.CollectTaxes and type_to_default_head (~110 lines): `h2-tax-collect`
+  (a housed Tax Collector, player.taxTimer 3590). The oracle collects at
+  tick 10 (taxMoney 0 to 50); the port fails closed at tick 1 on
+  "AI_007 Tax Collector GivenName NPC.cs 39958", and ai_style_007.c does
+  not set NPC.taxCollector (NPC.cs 40221-40222). Handed to the critters lane.
+- WorldGen.UnspawnTravelNPC (37 lines): `h2-travel-unspawn` (a Traveling
+  Merchant off screen at time 48590). The oracle unspawns it at tick 11
+  (time 48601); the port passes 60 ticks.
+- WorldGen.ReplaceWall via PlaceThing_TryReplacingWalls (24 lines):
+  `h2-replace-wall` (Wood Wall on a Stone Wall with a walled neighbour;
+  PlaceThing_Walls returns early for a wall with no neighbouring tile or
+  wall). Tile (2046,338) changes at tick 3; the port passes 100 ticks.
+- WorldGen.BunnyCannonCanFire (22 lines): `h2-bunny-cannon` (a wired Bunny
+  Cannon fired twice from a lever; the wire enters at column 3, since a
+  column-0 hit turns the cannon and skips the rest). The oracle fires two
+  Explosive Bunnies (281); the port reaches the check and fails closed at
+  tick 3 on NewProjectile type=281 (projectile lane).
+portal.c lines_intersect / point_on_line (154 lines) stay with npc-combat.
+<!-- /ai -->
