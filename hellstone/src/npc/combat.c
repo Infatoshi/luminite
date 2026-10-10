@@ -6891,6 +6891,32 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 653) {
+        /* Lava critter 653. NPC.cs 68689-68699: six dusts on death only. */
+        int32_t i;
+
+        if (npc->life <= 0) {
+            for (i = 0; i < 6; i++) {
+                int32_t ds = 6000;
+                int rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                         npc->height, 174, (float)(2 * hit_direction), -2.0f, 0,
+                                         0, 0, 0, 0, 1.0f, &ds);
+
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (tr_rng_next_max(&sim->main_rand, 2, 68692u) == 0) {
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.5f * npc->scale);
+                } else {
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f * npc->scale);
+                }
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 113 || npc->type == 114) {
         /* VanillaHitEffect type 113/114 NPC.cs 70947-70971. */
         int32_t i;
