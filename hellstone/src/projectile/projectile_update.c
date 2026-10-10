@@ -5948,7 +5948,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Classic ammo: no owner-block arm (Projectile.cs 57066-57480). */
                    && proj->type != 4 && proj->type != 5 && proj->type != 20
                    && proj->type != 36 && proj->type != 41 && proj->type != 51
-                   && proj->type != 117 && proj->type != 172
+                   && proj->type != 117 && proj->type != 172 && proj->type != 289
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
