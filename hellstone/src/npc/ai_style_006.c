@@ -511,8 +511,11 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (type == 39) {
             /* Bone Serpent. NPC.cs 38621-38627 (critters lane). */
             npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 14, 23, 38622u);
-            if (sim->world.get_good_world)
-                return fail_line(sim, 38623);
+            if (sim->world.get_good_world) {
+                npc->ai[2] += 3.0f;
+                if (sim->world.remix_world)
+                    npc->ai[2] += 4.0f;
+            }
         }
         if (type == 95) /* Digger. NPC.cs 38630 (critters lane). */
             npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 6, 12, 38630u);
