@@ -563,6 +563,11 @@ static int combat_supported_proj(int32_t type)
      * Damage arm of its own (9427-12400). */
     if (tr_projectile_style16_supported_type(type))
         return 1;
+    /* AI_001 88, 248, 302, 389, 484, 592 (no arm) and Stake 323 (x10 vs
+     * vampires, 0.9 cut). */
+    if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
+        || type == 592)
+        return 1;
     /* Boomerangs: the aiStyle 3 turn-back (10813-10824) and the 19 / 33 /
      * 113 StatusNPC arms are ported. */
     if (tr_projectile_style3_supported_type(type))
@@ -8360,6 +8365,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
         || proj->type == 515 || proj->type == 928
+        || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
+        || proj->type == 389 || proj->type == 484 || proj->type == 592
         /* Boomerangs other than 19 / 33 / 113 (arms above). */
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
             && proj->type != 33 && proj->type != 113)
@@ -8881,6 +8888,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             if (tr_npc_expert_mode(sim) && proj->type == 280
                 && ((npc->type >= 134 && npc->type <= 136) || npc->type == 139))
                 num19 = (float)(int32_t)((double)num19 * 0.75); /* Projectile.cs 10996-10997. */
+            if (proj->type == 323 && (npc->type == 159 || npc->type == 158))
+                num19 *= 10.0f; /* Stake vs vampires. Projectile.cs 11013-11014. */
             if (proj->type == 981 && npc->type == 104)
                 num19 *= 3.0f; /* Projectile.cs 11016-11017. */
             if (num19 != 1000.0f)
@@ -8907,6 +8916,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 265: proj->damage = (int32_t)((double)proj->damage * 0.75); break;
     case 355: proj->damage = (int32_t)((double)proj->damage * 0.75); break;
     case 242: proj->damage = (int32_t)((double)proj->damage * 0.85); break;
+    case 323: proj->damage = (int32_t)((double)proj->damage * 0.9); break; /* 11075 */
     case 309: proj->damage = (int32_t)((double)proj->damage * 0.85); break; /* 11084 */
     case 85: proj->damage = (int32_t)((double)proj->damage * 0.85); break; /* 11036 */
     case 931: proj->damage = (int32_t)((double)proj->damage * 0.8); break; /* 11069 */

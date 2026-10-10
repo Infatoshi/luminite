@@ -6799,7 +6799,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                || proj->type == 576 || proj->type == 577 || proj->type == 242
                || proj->type == 968 || proj->type == 285 || proj->type == 20
                || proj->type == 36 || proj->type == 104 || proj->type == 279
-               || proj->type == 287 || proj->type == 207) {
+               || proj->type == 287 || proj->type == 207 || proj->type == 389
+               || proj->type == 302) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
@@ -6904,6 +6905,63 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 4, 0.0f, 0.0f, 100, 20, 250, 20, 240, 0.8f,
                                      &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 323) {
+        /* Projectile.cs 53782-53803. */
+        int32_t k;
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 7, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 53786u) == 0) {
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.3f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                vx *= 1.5f;
+                vy *= 1.5f;
+                vx -= proj->old_velocity.x * 0.5f;
+                vy -= proj->old_velocity.y * 0.5f;
+                vx *= 1.5f;
+                vy *= 1.5f;
+            } else {
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                vx *= 0.75f;
+                vy *= 0.75f;
+                vx -= proj->old_velocity.x * 0.25f;
+                vy -= proj->old_velocity.y * 0.25f;
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 484) {
+        /* Projectile.cs 52857-52865. Vector2 / 5f multiplies by 1 / 5. */
+        int32_t k;
+
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 78, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, -(proj->old_velocity.x * (1.0f / 5.0f)),
+                                              -(proj->old_velocity.y * (1.0f / 5.0f)));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.85f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -7316,6 +7374,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* 300 and 504 / 954 / 979: no Kill arm (50708-57404). */
                    && proj->type != 300 && proj->type != 504 && proj->type != 954
                    && proj->type != 979
+                   /* AI_001 88, 248, 592: no Kill arm. */
+                   && proj->type != 88 && proj->type != 248 && proj->type != 592
                    /* AI_014 53, 185, 196, 450, 480, 515: no Kill arm either. */
                    && proj->type != 53 && proj->type != 185 && proj->type != 196
                    && proj->type != 450 && proj->type != 480 && proj->type != 515) {
@@ -7612,6 +7672,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 330 && proj->type != 497 && proj->type != 318
                    && proj->type != 471 && proj->type != 300 && proj->type != 504
                    && proj->type != 954 && proj->type != 979
+                   && proj->type != 88 && proj->type != 248 && proj->type != 302
+                   && proj->type != 323 && proj->type != 389 && proj->type != 484
+                   && proj->type != 592
                    /* AI_014 thrown lights and 928: no owner-block arm. */
                    && proj->type != 53 && proj->type != 185 && proj->type != 196
                    && proj->type != 450 && proj->type != 480 && proj->type != 515

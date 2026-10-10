@@ -200,6 +200,10 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style35_supported_type(type)
         || tr_projectile_style75_supported_type(type))
         return 1;
+    /* AI_001 batch (npc-combat lane, gap probe 9159). */
+    if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
+        || type == 592)
+        return 1;
     /* AI_014 thrown family (npc-combat lane, gap probe 9159). */
     if (type == 53 || type == 185 || type == 196 || type == 450 || type == 480 || type == 515
         || type == 928)

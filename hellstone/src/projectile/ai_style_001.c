@@ -47,7 +47,7 @@ static int light_center(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, fl
                             proj->position.y + (float)(proj->height / 2), r, g, b);
 }
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 408, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270 };
 
 static int32_t p587_round_even(double x)
 {
@@ -918,6 +918,55 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
+    if (proj->type == 323) {
+        /* Projectile.cs 38282-38286. */
+        proj->alpha -= 50;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+    }
+    if (proj->type == 592) {
+        /* Projectile.cs 38903-38904. */
+        int lrc = light_tile(sim, proj, 0.15f, 0.15f, 0.4f);
+
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
+    if (proj->type == 484) {
+        /* Projectile.cs 39556-39563. */
+        int32_t ds = 6000;
+        float px = 0.0f, py = 0.0f;
+        int lrc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                  proj->height, 78, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (lrc == TR_TICK_OK)
+            lrc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (lrc == TR_TICK_OK)
+            lrc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+        if (lrc == TR_TICK_OK)
+            lrc = tr_npc_dust_set_f32(sim, ds, "scale", 0.75f);
+        if (lrc == TR_TICK_OK)
+            lrc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+        px = (px + proj->position.x + (float)(proj->width / 2)) / 2.0f;
+        py = (py + proj->position.y + (float)(proj->height / 2)) / 2.0f;
+        {
+            float m = (float)tr_rng_next_range(&sim->main_rand, 0, 101, 39562u);
+
+            px += proj->velocity.x * m * 0.01f;
+            py += proj->velocity.y * m * 0.01f;
+        }
+        lrc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
+    if (proj->type == 88) {
+        /* Projectile.cs 39805-39811. */
+        if (proj->alpha > 0)
+            proj->alpha -= 10;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+    }
     if (proj->type == 408) {
         /* Mini Sharkron. Projectile.cs 39027-39033. */
         proj->alpha -= 40;
@@ -1269,6 +1318,11 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->ai[1] = 1.0f;
     } else if (proj->type == 576 && proj->ai[1] == 0.0f) {
         /* Nebula Eye bolt. Projectile.cs 39317-39320 (critters lane). */
+        proj->ai[1] = 1.0f;
+    } else if ((proj->type == 248 || proj->type == 302 || proj->type == 389
+                || proj->type == 592) && proj->ai[1] == 0.0f) {
+        /* Projectile.cs 39232 (302), 39244 (592), 39269 (389), 39313 (248).
+         * Sound is presentation. */
         proj->ai[1] = 1.0f;
     } else if ((proj->type == 110 || proj->type == 180) && proj->ai[1] == 0.0f) {
         /* Snowman / pirate bullets. Projectile.cs 39228-39231, 39309-39312. */
@@ -2343,8 +2397,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
-    if (proj->type == 242) {
-        /* High velocity bullet. Projectile.cs 39565-39572. */
+    if (proj->type == 242 || proj->type == 302 || proj->type == 592) {
+        /* High velocity bullet / 302 / 592. Projectile.cs 39565-39572. */
         float num110 = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
                                             + proj->velocity.y * proj->velocity.y));
 
@@ -3542,7 +3596,13 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
      * Projectile.cs 41224). */
     if (proj->type == 921 || proj->type == 926)
         proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y)) * 0.05f;
-    else if (proj->type == 270 || proj->type == 585 || proj->type == 601
+    else if (proj->type == 248) {
+        /* Projectile.cs 41114-41119. */
+        if (proj->velocity.x < 0.0f)
+            proj->rotation -= (fabsf(proj->velocity.x) + fabsf(proj->velocity.y)) * 0.05f;
+        else
+            proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y)) * 0.05f;
+    } else if (proj->type == 270 || proj->type == 585 || proj->type == 601
              || proj->type == 706 || proj->type == 837) {
         /* Projectile.cs 41120-41126. */
         proj->sprite_direction = proj->direction;
