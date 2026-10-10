@@ -2888,6 +2888,10 @@ static int slime_rain_spawns(tr_tick_sim_t *sim, tr_tick_player_t *p)
     num3 = 45 + tr_f32_to_i32(450.0f * num2);
     if (expert_mode(sim))
         num3 = tr_f64_to_i32((double)num3 * 0.85);
+    /* Strip 0112 arena.spawns = 0: return before the IsJourneyMode block
+     * (NPC.cs ~61214), no draw. */
+    if (sim->arena_no_spawns)
+        return TR_TICK_OK;
     if (tr_rng_next_max(&sim->main_rand, num3, 61225u) != 0)
         return TR_TICK_OK;
     cx = p->position.x + (float)(p->width / 2);
@@ -3219,6 +3223,16 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4, float n
     if (sim->world.get_good_world) {
         spawn_rate = mul_f32(spawn_rate, 0.8f);
         max_spawns = mul_f32(max_spawns, 1.2f);
+    }
+
+    /* Strip 0112 arena.spawns = 0: the per-player loop's `continue` before
+     * the IsJourneyMode block (NPC.cs ~61697-61699). The C# writes the
+     * statics NPC.spawnRate / maxSpawns as it goes; this port keeps locals
+     * and stores them at the end (below), so store them here too. */
+    if (sim->arena_no_spawns) {
+        sim->world.npc_spawn_rate = spawn_rate;
+        sim->world.npc_max_spawns = max_spawns;
+        return TR_TICK_OK;
     }
 
     /* GameModeData is unbound; classic fixtures are game_mode 0. */

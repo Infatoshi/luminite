@@ -12,7 +12,9 @@ mkdir -p "$CLIENT_MOD_WORK/logs"
 ter="$CLIENT_MOD_WORK/tml/src/tModLoader/Terraria"
 # FAST=1: only LuminiteArena.cs changed (the copy is already hooked).
 if [ -z "${FAST:-}" ]; then
-    bash "$repo/cs/client-mod/rebuild.sh"
+    # CLIENT_MOD_DIR: another tree's client mod (e.g. a lane ahead of
+    # statelog on the oracle's client patches); default this tree's.
+    bash "${CLIENT_MOD_DIR:-$repo/cs/client-mod}/rebuild.sh"
     python3 "$here/hooks.py" "$ter"
 fi
 cp "$here/LuminiteArena.cs" "$ter/LuminiteArena.cs"
