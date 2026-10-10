@@ -20,6 +20,7 @@
  */
 
 #include "terraria/projectile/projectile.h"
+#include "terraria/npc/npc.h"
 
 #include "terraria/numeric.h"
 #include "terraria/player/player.h"
@@ -601,10 +602,9 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         return tr_player_add_buff(sim, pl, 324, 240, 1);
     if (proj->type == 359)
         return tr_player_add_buff(sim, pl, 324, 420, 1);
-    if (proj->type == 472)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StatusPlayer type=%d Projectile.cs 9978",
-                                (int)proj->type);
+    if (proj->type == 472) /* Projectile.cs 9989-9990. */
+        return tr_player_add_buff(sim, pl, 149,
+                                  tr_rng_next_range(&sim->main_rand, 30, 150, 9990u), 1);
     if (proj->type == 961)
         return tr_player_add_buff(sim, pl, 47, 20, 1);
     if (proj->type == 572) {
@@ -621,12 +621,29 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
                                                     TR_PROJ_STATUS_PLAYER_SITE),
                                   1);
     }
-    if (proj->type == 581 || proj->type == 687
-        || proj->type == 436 || proj->type == 435
-        || proj->type == 437)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StatusPlayer type=%d Projectile.cs 9978",
-                                (int)proj->type);
+    if (proj->type == 581) {
+        /* Projectile.cs 9998-10003. */
+        if (tr_npc_expert_mode(sim))
+            return tr_player_add_buff(sim, pl, 164,
+                                      tr_rng_next_range(&sim->main_rand, 300, 540, 10000u), 1);
+        if (tr_rng_next_max(&sim->main_rand, 2, 10001u) == 0)
+            return tr_player_add_buff(sim, pl, 164,
+                                      tr_rng_next_range(&sim->main_rand, 360, 720, 10002u), 1);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 436) { /* Projectile.cs 10021-10022. */
+        if (tr_rng_next_max(&sim->main_rand, 5, 10021u) >= 2)
+            return tr_player_add_buff(sim, pl, 31, 300, 1);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 435) { /* Projectile.cs 10024-10025. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 10024u) != 0)
+            return tr_player_add_buff(sim, pl, 144, 300, 1);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 437) /* Projectile.cs 10030-10031. */
+        return tr_player_add_buff(sim, pl, 144,
+                                  60 * tr_rng_next_range(&sim->main_rand, 4, 9, 10031u), 1);
     if (proj->type == 348) {
         /* Ice Queen's frost shard. Projectile.cs 10033-10046. */
         int brc = tr_player_add_buff(sim, pl, 46,
@@ -659,17 +676,16 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
                                   60 * tr_rng_next_range(&sim->main_rand, 7, 11, 10006u), 1);
     if (proj->type == 682) /* Lightning bug zap. Projectile.cs 10027-10028. */
         return tr_player_add_buff(sim, pl, 196, 300, 1);
-    if (proj->type >= 399 && proj->type <= 402 && !proj->hostile)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StatusPlayer 399-402 Projectile.cs 10056");
+    if (proj->type >= 399 && proj->type <= 402 && !proj->hostile) /* Projectile.cs 10056-10057. */
+        return tr_player_add_buff(sim, pl, 24,
+                                  60 * tr_rng_next_range(&sim->main_rand, 3, 7, 10057u), 1);
     if (proj->type == 55 || proj->type == 719) {
         /* Stinger poison. Projectile.cs 10059-10064 (critters lane). */
         if (tr_rng_next_max(&sim->main_rand, 3, 10060u) == 0)
             return tr_player_add_buff(sim, pl, 20, 600, 1);
-        if (sim->world.override_for_expert_mode || sim->world.override_for_master_mode
-            || sim->world.get_good_world)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented StatusPlayer expert poison Projectile.cs 10063");
+        if (tr_npc_expert_mode(sim)) /* Projectile.cs 10062-10063. */
+            return tr_player_add_buff(sim, pl, 20,
+                                      tr_rng_next_range(&sim->main_rand, 60, 300, 10063u), 1);
         return TR_TICK_OK;
     }
     if (proj->type == 44) {
@@ -678,10 +694,11 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
             return tr_player_add_buff(sim, pl, 22, 900, 1);
         return TR_TICK_OK;
     }
-    if (proj->type == 293 || proj->type == 299)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StatusPlayer type=%d Projectile.cs 9978",
-                                (int)proj->type);
+    if (proj->type == 293) /* Projectile.cs 10069-10070. */
+        return tr_player_add_buff(sim, pl, 80,
+                                  60 * tr_rng_next_range(&sim->main_rand, 2, 7, 10070u), 1);
+    if (proj->type == 299) /* Projectile.cs 10072-10073. */
+        return tr_player_add_buff(sim, pl, 23, 240, 1);
     if (proj->type == 82) {
         roll = tr_rng_next_max(&sim->main_rand, 3, TR_PROJ_STATUS_PLAYER_SITE);
         if (roll == 0)
@@ -697,7 +714,7 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
     }
     if (proj->type == 276) {
         /* Poison seed. Projectile.cs 10014-10019 (critters lane). */
-        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        if (tr_npc_expert_mode(sim))
             return tr_player_add_buff(sim, pl, 20,
                                       tr_rng_next_range(&sim->main_rand, 120, 540, 10016u), 1);
         if (tr_rng_next_max(&sim->main_rand, 2, 10017u) == 0)
@@ -741,10 +758,9 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         if (!pl->frozen
             && tr_rng_next_max(&sim->main_rand, 20, TR_PROJ_STATUS_PLAYER_SITE) == 0)
             return tr_player_add_buff(sim, pl, 47, 90, 1);
-        if (!pl->frozen && (sim->world.override_for_expert_mode
-                            || sim->world.override_for_master_mode))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented StatusPlayer expert freeze Projectile.cs 10119");
+        if (!pl->frozen && tr_npc_expert_mode(sim)
+            && tr_rng_next_max(&sim->main_rand, 20, 10119u) == 0) /* Projectile.cs 10118-10119. */
+            return tr_player_add_buff(sim, pl, 47, 60, 1);
         return TR_TICK_OK;
     }
     if (proj->type == 257) {
@@ -767,12 +783,21 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
     }
     if (proj->type == 98) /* PoisonDartTrap. Projectile.cs 10103-10104. */
         return tr_player_add_buff(sim, pl, 20, 600, 1);
-    if (proj->type == 285 || proj->type == 288 || proj->type == 253
-        || proj->type == 291 || proj->type == 292
-        || proj->type == 184 || proj->type == 980 || proj->type == 290)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StatusPlayer type=%d Projectile.cs 9978",
-                                (int)proj->type);
+    if (proj->type == 285 && !proj->hostile) /* Projectile.cs 10078-10083. */
+        return tr_player_add_buff(sim, pl, 31,
+                                  tr_rng_next_max(&sim->main_rand, 3, 10079u) == 0 ? 180 : 60, 1);
+    if (proj->type == 253 && !proj->hostile) /* Projectile.cs 10096-10097. */
+        return tr_player_add_buff(sim, pl, 324, 600, 1);
+    if (proj->type == 291 || proj->type == 292) /* Projectile.cs 10100-10101. */
+        return tr_player_add_buff(sim, pl, 24,
+                                  60 * tr_rng_next_range(&sim->main_rand, 8, 16, 10101u), 1);
+    if (proj->type == 184) /* Projectile.cs 10106-10107. */
+        return tr_player_add_buff(sim, pl, 20, 900, 1);
+    if (proj->type == 980) /* Projectile.cs 10109-10110. */
+        return tr_player_add_buff(sim, pl, 70, 300, 1);
+    if (proj->type == 290) /* Projectile.cs 10112-10113. */
+        return tr_player_add_buff(sim, pl, 32,
+                                  60 * tr_rng_next_range(&sim->main_rand, 5, 16, 10113u), 1);
     return TR_TICK_OK;
 }
 
