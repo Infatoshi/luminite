@@ -195,6 +195,27 @@ static inline void tg_scene_sat_build(const tg_sim_t *sim, int32_t *sat)
     }
 }
 
+/* WaterfallManager.FindWaterfalls sources that light or draw dust: active
+ * half blocks (waterfall.c find_waterfalls; the cloud falls 196 / 460 are
+ * sprite-only, skipped by Draw). The list (packed x * 2048 + y, ascending)
+ * is built once per world on the host (tg_wf_src_build) and shared; the
+ * arena never makes a half block (WorldGen.SlopeTile only clears one), so
+ * the list stays a superset. */
+static inline int32_t tg_wf_src_build(const tr_world_t *w, int32_t *out)
+{
+    int32_t n = 0, x, y;
+    for (x = 0; x < w->width; x++)
+        for (y = 0; y < w->height; y++) {
+            const tr_tile_state_t *st = &w->state[(size_t)x * (size_t)w->height + (size_t)y];
+            if ((st->bits & TR_STATE_ACTIVE) && (st->bits & TR_STATE_HALF_BLOCK)) {
+                if (out)
+                    out[n] = x * 2048 + y;
+                n++;
+            }
+        }
+    return n;
+}
+
 TG_HD static TG_FN int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biome_scene_t *sc)
 {
     const tr_world_t *w = &sim->tiles.world;

@@ -1507,7 +1507,76 @@ TG_HD static TG_FN int tr_player_apply_damage_to_npc(tg_sim_t *sim, tg_player_t 
 
 /* waterfall.c (statelog 3d950a0e): off unless sim->waterfall_lights, which
  * parity.c requires to be 0 at import (oracle strip 0108 turns it on). */
-TG_HD static inline int tr_waterfall_find(tg_sim_t *sim) { (void)sim; return TG_OK; }
+/* WaterfallManager.FindWaterfalls (waterfall.c find_waterfalls) as a
+ * guard: the same 30-frame cadence and window, its half-block test on the
+ * env's tiles for every half block in the window (sim->ck->wf_src). The
+ * slim has no waterfall walk, so a found fall fails closed; with none the
+ * light-only Draw does nothing. */
+TG_HD static TG_FN int tg_wf_solid_tile(const tg_sim_t *sim, const tr_world_t *w, int32_t x, int32_t y)
+{
+    size_t id = tr_tile_id(w, x, y);
+    tr_tile_state_t st = tg_rd_state(w, id);
+    int32_t t = (int32_t)tg_rd_tile_type(w, id);
+    if (!(st.bits & TR_STATE_ACTIVE) || t < 0 || t >= 699)
+        return 0;
+    return sim->world.tile_solid[t] && !sim->world.tile_solid_top[t] && !(st.bits & TR_STATE_HALF_BLOCK)
+        && ((st.bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT) == 0 && !(st.bits & TR_STATE_ACTUATED);
+}
+
+TG_HD static TG_FN int tr_waterfall_find(tg_sim_t *sim)
+{
+    tg_world_t *g = &sim->world;
+    const tr_world_t *w = &sim->tiles.world;
+    int32_t dist, num, num2, num3, num4, lo, hi, k;
+    if (!sim->tgs_waterfall_lights || !sim->client.on || g->game_menu)
+        return TG_OK;
+    if (++sim->tgs_wf_find_count < 30)
+        return TG_OK;
+    sim->tgs_wf_find_count = 0;
+    dist = (int32_t)(75.0f * g->gfx_quality) + 25;
+    num = (int32_t)(g->screen_position.x / 16.0f - 1.0f) - dist;
+    num2 = (int32_t)((g->screen_position.x + (float)g->screen_width) / 16.0f) + 2 + dist;
+    num3 = (int32_t)(g->screen_position.y / 16.0f - 1.0f) - dist;
+    num4 = (int32_t)((g->screen_position.y + (float)g->screen_height) / 16.0f) + 2 + 20;
+    if (num < 0) num = 0;
+    if (num2 > g->max_tiles_x) num2 = g->max_tiles_x;
+    if (num3 < 0) num3 = 0;
+    if (num4 > g->max_tiles_y) num4 = g->max_tiles_y;
+    if (!sim->ck->wf_src)
+        return TG_UNPORTED(sim, 990231); /* no source list bound */
+    lo = 0;
+    hi = sim->ck->wf_src_n;
+    while (lo < hi) {
+        int32_t mid = (lo + hi) / 2;
+        if (sim->ck->wf_src[mid] < num * 2048)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    for (k = lo; k < sim->ck->wf_src_n && sim->ck->wf_src[k] < num2 * 2048; k++) {
+        int32_t i = sim->ck->wf_src[k] / 2048, j = sim->ck->wf_src[k] % 2048;
+        uint8_t l3, l4, la;
+        if (j < num3 || j >= num4)
+            continue;
+        if (!(tg_rd_state(w, tr_tile_id(w, i, j)).bits & TR_STATE_ACTIVE)
+            || !(tg_rd_state(w, tr_tile_id(w, i, j)).bits & TR_STATE_HALF_BLOCK))
+            continue;
+        if (i < 1 || j < 1 || i + 1 >= w->width)
+            return TG_UNPORTED(sim, 990232); /* FindWaterfalls world edge */
+        la = tg_rd_liquid(w, tr_tile_id(w, i, j - 1)).amount;
+        if (!(la < 16 || tg_wf_solid_tile(sim, w, i, j - 1)))
+            continue;
+        l3 = tg_rd_liquid(w, tr_tile_id(w, i - 1, j)).amount;
+        l4 = tg_rd_liquid(w, tr_tile_id(w, i + 1, j)).amount;
+        if ((l3 > 160 || l4 > 160)
+            && ((l3 == 0 && !tg_wf_solid_tile(sim, w, i - 1, j)
+                 && ((tg_rd_state(w, tr_tile_id(w, i - 1, j)).bits & TR_STATE_SLOPE_MASK) == 0))
+                || (l4 == 0 && !tg_wf_solid_tile(sim, w, i + 1, j)
+                    && ((tg_rd_state(w, tr_tile_id(w, i + 1, j)).bits & TR_STATE_SLOPE_MASK) == 0))))
+            return TG_UNPORTED(sim, 990230); /* a waterfall: the slim has no walk */
+    }
+    return TG_OK;
+}
 TG_HD static inline int tr_waterfall_draw(tg_sim_t *sim) { (void)sim; return TG_OK; }
 
 /* worldgen_tile_core.c tr_worldgen_get_item_drop_chair: a chair hover
