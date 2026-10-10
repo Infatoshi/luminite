@@ -213,11 +213,49 @@ static int style19_type_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         return TR_TICK_OK;
     case 130:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 type=130 NewProjectile Projectile.cs 32885");
-    case 730:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 type=730 NewProjectile Projectile.cs 32890");
+    case 730: {
+        /* Projectile.cs 32884-32894: Mushroom Spear 130 drops a spore 131
+         * every 4 ticks to 24; Ghastly Glaive 730 fires 732 once. */
+        float la = proj->local_ai[0];
+        int fire = 0;
+        int32_t ps = -1, pk = (int32_t)(proj - sim->projectiles);
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        if (proj->type == 130) {
+            fire = (la == 0.0f || la == 4.0f || la == 8.0f || la == 12.0f || la == 16.0f
+                    || la == 20.0f || la == 24.0f)
+                && proj->owner == sim->world.my_player;
+            rc = TR_TICK_OK;
+            if (fire)
+                rc = tr_projectile_new(sim, cx, cy, proj->velocity.x, proj->velocity.y, 131,
+                                       proj->damage / 3, 0.0f, proj->owner, 0.0f, 0.0f, 0.0f,
+                                       &ps);
+        } else {
+            fire = la == 0.0f && sim->world.my_player == proj->owner;
+            rc = TR_TICK_OK;
+            if (fire) {
+                proj->local_ai[0] = 1.0f;
+                rc = tr_projectile_new(sim, cx, cy, proj->velocity.x * 4.0f,
+                                       proj->velocity.y * 4.0f, 732,
+                                       (int32_t)((double)proj->damage * 1.5),
+                                       proj->knock_back * 0.5f, proj->owner, 0.0f, 0.0f, 0.0f,
+                                       &ps);
+            }
+        }
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (fire && ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+            /* GetProjectileSource_FromThis (Projectile.TML.cs 143-159). */
+            sim->projectiles[ps].crit += proj->crit;
+            sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+            sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+            sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+        }
+        if (proj->type == 130)
+            proj->local_ai[0] += 1.0f;
+        return TR_TICK_OK;
+    }
     case 342:
     case 222:
         if (flag && proj->local_ai[0] == 0.0f

@@ -191,6 +191,10 @@ int tr_projectile_new_supported_type(int32_t type)
      * Pole snowflake 343 (AI_057) from spear 342. Projectile.cs 32899 / 32905. */
     if (type == 228 || type == 343)
         return 1;
+    /* Mushroom spore 131 (AI_030) from spear 130; Ghastly Glaive shot 732
+     * (AI_044) from 730. Projectile.cs 32886 / 32892. */
+    if (type == 131 || type == 732)
+        return 1;
     /* Tiny Eater 307 (AI_036) from the 306 Kill. Projectile.cs 55459. */
     if (type == 307)
         return 1;
