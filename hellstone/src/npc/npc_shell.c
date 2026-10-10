@@ -466,12 +466,10 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     npc->position.y -= npc->net_offset.y;
 
     /* GiveTownUniqueDataToNPCsThatNeedIt. NPC.cs 65308-65323. */
-    if (npc->town_npc
-        || (npc->type >= 0 && tr_npc_sets_spawns_with_custom_name(npc->type))
-        || (npc->type >= 0 && tr_npc_sets_acts_like_town_npc(npc->type))) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GiveTownUniqueData type=%d NPC.cs 65313",
-                                (int)npc->type);
+    {
+        int grc = tr_npc_give_town_unique_data(sim, npc, npc->type);
+        if (grc != TR_TICK_OK)
+            return grc;
     }
     if (npc->town_npc)
         npc->homeless = 1;
