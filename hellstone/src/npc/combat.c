@@ -5790,6 +5790,43 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 17) {
+        /* Merchant. NPC.cs 71219-71240: the head gore only without the
+         * party hat texture (altTexture 0); shimmer gores 1320/1322/1323. */
+        int rc;
+        int32_t i;
+        int shimmer = npc->town_npc_variation_index == 1
+            && tr_npc_sets_shimmer_town_transform(npc->type);
+
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+                rc = dust_new_npc(sim, npc, 5, (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (i = 0; i < 50; i++) {
+            rc = dust_new_npc(sim, npc, 5, 2.5f * (float)hit_direction, -2.5f, 0, 0, 0, 0, 0,
+                              1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->alt_texture == 0) {
+            rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                          npc->velocity.y, shimmer ? 1320 : 30, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < 4; i++) {
+            rc = gore_new(sim, npc->position.x, npc->position.y + (i < 2 ? 20.0f : 34.0f),
+                          npc->velocity.x, npc->velocity.y,
+                          i < 2 ? (shimmer ? 1322 : 31) : (shimmer ? 1323 : 32), 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 22 || npc->type == 37 || npc->type == 54 || npc->type == 19
         || npc->type == 20 || npc->type == 208 || npc->type == 209) {
         /* VanillaHitEffect town NPCs with five body gores: Guide 22 (71474),
