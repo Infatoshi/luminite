@@ -160,10 +160,11 @@ static int case0_hover(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     if (npc->local_ai[0] == 0.0f) {
         /* NextFloat, Next(2), NextFloat, Next(2). NPC.cs 35946. */
-        sx = math_helper_lerp(2.0f, 4.0f, rng_next_float(sim, 35946u))
-            * (float)(tr_rng_next_max(&sim->main_rand, 2, 35946u) * 2 - 1);
-        sy = math_helper_lerp(1.0f, 2.0f, rng_next_float(sim, 35946u))
-            * (float)(tr_rng_next_max(&sim->main_rand, 2, 35946u) * 2 - 1);
+        /* One draw per statement: C leaves operand order unspecified. */
+        sx = math_helper_lerp(2.0f, 4.0f, rng_next_float(sim, 35946u));
+        sx *= (float)(tr_rng_next_max(&sim->main_rand, 2, 35946u) * 2 - 1);
+        sy = math_helper_lerp(1.0f, 2.0f, rng_next_float(sim, 35946u));
+        sy *= (float)(tr_rng_next_max(&sim->main_rand, 2, 35946u) * 2 - 1);
         npc->velocity.x = sx * 0.7f;
         npc->velocity.y = sy * 0.7f;
         npc->local_ai[0] = 1.0f;

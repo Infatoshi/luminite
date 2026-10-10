@@ -6,6 +6,7 @@
  * PlaySound is skipped under Main.dedServ.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_tile.h"
@@ -161,8 +162,7 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->type == 503) {
         /* Projectile.cs 17781-17796. */
         if (tr_rng_next_max(&sim->main_rand, 16, 17782u) == 0) {
-            double rad = tr_rng_next_double(&sim->main_rand, 17783u) * 1.5707963705062866
-                - tr_rng_next_double(&sim->main_rand, 17783u) * 1.5707963705062866;
+            double rad = tr_random_rotation(sim, 1.5707963705062866, 17783u);
             float c = (float)cos(rad), sn = (float)sin(rad);
             float ux = 0.0f + (1.0f * c - 0.0f * sn), uy = 0.0f + (1.0f * sn + 0.0f * c);
             double r2 = (double)(float)atan2((double)proj->velocity.y, (double)proj->velocity.x);

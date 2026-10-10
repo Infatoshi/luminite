@@ -373,8 +373,13 @@ static int dust_rise_loop(tr_tick_sim_t *sim, tr_tick_vec2_t center, float num9)
             ang = ((0.0f - num9) * (3.0f - num9 * 0.6f) + num10
                    + rng_next_float_direction(sim, 29385u) * 0.05f * (1.0f - num9))
                 * two_pi;
-            mag = 2.0f + rng_next_float(sim, 29385u)
-                + rng_next_float(sim, 29385u) * 3.0f * num9;
+            {
+                /* One draw per statement: C leaves operand order unspecified. */
+                float f1 = rng_next_float(sim, 29385u);
+                float f2 = rng_next_float(sim, 29385u);
+
+                mag = 2.0f + f1 + f2 * 3.0f * num9;
+            }
             vel = rotate_neg_unit_y(ang);
             vel.x *= mag;
             vel.y *= mag;
