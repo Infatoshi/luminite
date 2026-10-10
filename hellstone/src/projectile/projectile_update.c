@@ -2121,8 +2121,14 @@ static int dirt_plot(tr_tick_sim_t *sim, fluid_ctx_t *c, int32_t x, int32_t y)
     c->rc = tr_tick_place_tile_result(sim, x, y, 0, 0, 0, -1, 0, &placed);
     if (c->rc != TR_TICK_OK)
         return -1;
-    if (!placed)
+    if (!placed) {
+        /* DelegateMethods.cs 386-396: the stored type decides, active or
+         * not (air keeps type 0, which is solid, so the spread stops). */
+        t = dirt_tile_type(sim, x, y, &bits);
+        if (t < 699 && sim->world.tile_solid[t] && !tr_tile_sets_platforms(t))
+            return t == 380;
         return 1;
+    }
     for (i = 0; i < 3; i++) {
         int32_t ds = 6000;
         float vx = 0.0f, vy = 0.0f;
