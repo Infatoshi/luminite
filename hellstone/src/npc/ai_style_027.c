@@ -319,9 +319,31 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->ai[2] = 1.0f;
     }
 
-    if (npc->ai[2] > 0.0f && npc->ai[1] > 60.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_027 leech spawn NPC.cs 17609");
+    if (npc->ai[2] > 0.0f && npc->ai[1] > 60.0f) {
+        /* Leech burst. NPC.cs 17608-17622: up to 3 (4 under 30% life)
+         * leeches while fewer than 10 are alive. */
+        int32_t num357 = 3, k, cnt = 0, slot = -1;
+
+        if ((double)npc->life < (double)npc->life_max * 0.3)
+            num357++;
+        npc->ai[2] += 1.0f;
+        npc->ai[1] = 0.0f;
+        if (npc->ai[2] > (float)num357)
+            npc->ai[2] = 0.0f;
+        for (k = 0; k < 200 && k < sim->npc_count; k++)
+            if (sim->npcs[k].active && sim->npcs[k].type == 117)
+                cnt++;
+        if (sim->world.net_mode != 1 && cnt < 10) {
+            int lrc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                 tr_f32_to_i32(npc->position.y + (float)(npc->height / 2) + 20.0f),
+                                 117, 1, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+
+            if (lrc != TR_TICK_OK)
+                return lrc;
+            if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP && slot < sim->npc_count)
+                sim->npcs[slot].velocity.x = (float)(npc->direction * 8);
+        }
+    }
 
     /* NPC.cs 17625-17629. Next(1000) is always drawn; PlaySound is presentation. */
     npc->local_ai[3] += 1.0f;
