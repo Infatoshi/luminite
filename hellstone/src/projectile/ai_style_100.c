@@ -13,9 +13,11 @@
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tick_checkpoint.h"
 #include "terraria/projectile/projectile.h"
 
 #include <math.h>
+#include <string.h>
 
 static const int32_t k_style100_types[] = { 535 };
 
@@ -177,6 +179,91 @@ static int spawn_ray(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float x, fl
     return TR_TICK_OK;
 }
 
+/* Projectile._medusaHeadTargetList lives in the checkpoint tree (world
+ * globals); its elements are written here from static storage, as
+ * pylon_system.c does for TeleportPylonsSystem._pylons. */
+static tr_ck_value_t s_med_items[200];
+static tr_ck_value_t s_med_tup[200][2];
+
+static tr_ck_value_t *medusa_list_field(tr_tick_sim_t *sim)
+{
+    tr_ck_section_t *sec;
+    int32_t i;
+
+    if (!sim->ck)
+        return NULL;
+    sec = &sim->ck->bin_section[0];
+    for (i = 0; i < sec->field_count; i++)
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Projectile._medusaHeadTargetList") == 0)
+            return &sec->fields[i].value;
+    return NULL;
+}
+
+static int tuple_type_from_list(const tr_ck_value_t *list, const char **name, int32_t *len)
+{
+    /* The element AssemblyQualifiedName is List`1[[ <element> ]], ... */
+    const char *t = list->u.seq.type_name;
+    int32_t n = list->u.seq.type_len, i, start, depth = 0;
+
+    if (!t || n <= 0)
+        return -1;
+    for (i = 0; i + 1 < n; i++)
+        if (t[i] == '[' && t[i + 1] == '[')
+            break;
+    if (i + 1 >= n)
+        return -1;
+    start = i + 2;
+    for (i = start; i < n; i++) {
+        if (t[i] == '[')
+            depth++;
+        else if (t[i] == ']') {
+            if (depth == 0)
+                break;
+            depth--;
+        }
+    }
+    if (i >= n)
+        return -1;
+    *name = t + start;
+    *len = i - start;
+    return 0;
+}
+
+static int medusa_list_store(tr_tick_sim_t *sim, const int32_t *idx, const float *dst, int32_t cnt)
+{
+    /* _medusaHeadTargetList.Clear() then Add(Tuple.Create(j, num4)) and Sort. */
+    tr_ck_value_t *v = medusa_list_field(sim);
+    const char *tname = NULL;
+    int32_t tlen = 0, i;
+
+    if (!v || v->kind != TR_CK_KIND_LIST)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Projectile._medusaHeadTargetList missing Projectile.cs 31656");
+    if (cnt > 0 && tuple_type_from_list(v, &tname, &tlen) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "medusa list element type Projectile.cs 31661");
+    for (i = 0; i < cnt; i++) {
+        tr_ck_value_t *e = &s_med_items[i];
+
+        memset(e, 0, sizeof(*e));
+        memset(s_med_tup[i], 0, sizeof(s_med_tup[i]));
+        e->kind = TR_CK_KIND_TUPLE2;
+        e->n = 2;
+        e->u.seq.type_name = tname;
+        e->u.seq.type_len = tlen;
+        e->u.seq.rank = 1;
+        e->u.seq.items = s_med_tup[i];
+        s_med_tup[i][0].kind = TR_CK_KIND_I32;
+        s_med_tup[i][0].u.i32 = idx[i];
+        s_med_tup[i][1].kind = TR_CK_KIND_F32;
+        s_med_tup[i][1].u.f32 = dst[i];
+    }
+    v->n = cnt;
+    v->u.seq.items = cnt > 0 ? s_med_items : NULL;
+    sim->world.projectile_medusa_head_target_list = cnt;
+    return TR_TICK_OK;
+}
+
 static int medusa_attack(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_player_t *pl,
                          float px, float py)
 {
@@ -251,6 +338,9 @@ static int medusa_attack(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick
             idx[k + 1] = ti;
             dst[k + 1] = td;
         }
+        rc = medusa_list_store(sim, idx, dst, cnt);
+        if (rc != TR_TICK_OK)
+            return rc;
         for (k = 0; k < cnt && k < 3; k++) {
             tr_tick_npc_t *n3 = &sim->npcs[idx[k]];
             float vx = npc_center_x(n3) - cx, vy = npc_center_y(n3) - cy;
