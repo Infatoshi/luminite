@@ -563,6 +563,10 @@ static int combat_supported_proj(int32_t type)
      * Damage arm of its own (9427-12400). */
     if (tr_projectile_style16_supported_type(type))
         return 1;
+    /* AI_014: 53, 185, 196, 450, 515, 928 have no arm; 480 StatusNPC buff 39. */
+    if (type == 53 || type == 185 || type == 196 || type == 450 || type == 480 || type == 515
+        || type == 928)
+        return 1;
     /* AI_002 thrown family: StatusNPC arms 54, 497, 504, 583, 954, 979 are
      * ported; 318 hits town NPCs (Projectile.cs 10343). */
     if (tr_projectile_style2_supported_type(type))
@@ -8257,6 +8261,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             return npc_add_buff(sim, npc, bt, tr_rng_next_range(&sim->main_rand, 60, 240, 9568u));
         return npc_add_buff(sim, npc, bt, tr_rng_next_range(&sim->main_rand, 60, 120, 9570u));
     }
+    if (proj->type == 480) /* Projectile.cs 9614-9615 (the 478 / 480 arm). */
+        return npc_add_buff(sim, npc, 39,
+                            60 * tr_rng_next_range(&sim->main_rand, 3, 7, 9615u));
     if (proj->type == 497) /* Projectile.cs 9599-9600. */
         return npc_add_buff(sim, npc, 153, tr_rng_next_range(&sim->main_rand, 60, 180, 9600u));
     if (proj->type == 54) { /* Projectile.cs 9706-9708. */
@@ -8340,7 +8347,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 710 || proj->type == 631
         || (proj->type >= 715 && proj->type <= 718) || proj->type == 707
         || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79
-        /* Explosives (AI_016) and the AI_002 thrown family: no arm. */
+        /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
+        || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
+        || proj->type == 515 || proj->type == 928
         || tr_projectile_style16_supported_type(proj->type)
         || tr_projectile_style2_supported_type(proj->type))
         return TR_TICK_OK;

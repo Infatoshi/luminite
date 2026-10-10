@@ -6907,6 +6907,19 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 928) {
+        /* Projectile.cs 54001-54006. Color.White, scale 1.3. */
+        int32_t k;
+
+        for (k = 0; k < 25; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 5, proj->velocity.x, proj->velocity.y, 0, 255, 255,
+                                 255, 255, 1.3f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 520) {
         /* Projectile.cs 53039-53047. Vector2 / 3f multiplies by 1 / 3. */
         int32_t k;
@@ -7302,7 +7315,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !(proj->type >= 400 && proj->type <= 402)
                    /* 300 and 504 / 954 / 979: no Kill arm (50708-57404). */
                    && proj->type != 300 && proj->type != 504 && proj->type != 954
-                   && proj->type != 979) {
+                   && proj->type != 979
+                   /* AI_014 53, 185, 196, 450, 480, 515: no Kill arm either. */
+                   && proj->type != 53 && proj->type != 185 && proj->type != 196
+                   && proj->type != 450 && proj->type != 480 && proj->type != 515) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -7596,6 +7612,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 330 && proj->type != 497 && proj->type != 318
                    && proj->type != 471 && proj->type != 300 && proj->type != 504
                    && proj->type != 954 && proj->type != 979
+                   /* AI_014 thrown lights and 928: no owner-block arm. */
+                   && proj->type != 53 && proj->type != 185 && proj->type != 196
+                   && proj->type != 450 && proj->type != 480 && proj->type != 515
+                   && proj->type != 928
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
                    /* Santank rocket 930: not in the ExplodeTiles list (57089). */
