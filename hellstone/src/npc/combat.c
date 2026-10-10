@@ -8336,18 +8336,15 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         proj->net_update = 1;
     }
     if (proj->type == 79) {
-        /* ParticleOrchestrator Spawn_RainbowRodHit (ParticleOrchestrator.cs
-         * 1214-1244): particles are presentation; their Main.rand draws are
-         * not. */
-        float num2 = 6.0f, num4;
-        int32_t q;
+        /* Projectile.cs 11588-11591: RainbowRodHit at nPC.Center with
+         * MovementVector = velocity (not clientOnly, so it runs at netMode 0). */
+        int rcr = tr_projectile_rainbow_rod_hit(sim,
+                                                npc->position.x + (float)(npc->width / 2),
+                                                npc->position.y + (float)(npc->height / 2),
+                                                proj->velocity.x, proj->velocity.y);
 
-        (void)tr_rng_next_double(&sim->main_rand, 1216u);
-        (void)tr_rng_next_double(&sim->main_rand, 1218u);
-        for (num4 = 0.0f; num4 < 1.0f; num4 += 1.0f / num2) {
-            for (q = 0; q < 7; q++)
-                (void)tr_rng_next_double(&sim->main_rand, 1220u);
-        }
+        if (rcr != TR_TICK_OK)
+            return rcr;
     }
     if (proj->type == 931) {
         /* Projectile.cs 11593-11599. */

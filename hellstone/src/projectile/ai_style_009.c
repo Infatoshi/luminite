@@ -671,20 +671,53 @@ int tr_projectile_ai_style_009_on_tile_collide(tr_tick_sim_t *sim,
     return TR_TICK_OK;
 }
 
-static void rainbow_rod_hit_rng(tr_tick_sim_t *sim)
+static int clone_half(tr_tick_sim_t *sim, int32_t src, float fade_mul);
+
+int tr_projectile_rainbow_rod_hit(tr_tick_sim_t *sim, float px, float py, float mx, float my)
 {
     /* ParticleOrchestrator.Spawn_RainbowRodHit (ParticleOrchestrator.cs
-     * 1214-1244) at netMode 0: the particles are presentation, their
-     * Main.rand draws are not (2, then 7 per spoke). */
-    float num2 = 6.0f, num4;
+     * 1214-1258) at netMode 0. The PrettySparkle particles are presentation,
+     * their Main.rand draws are not (2, then 7 per spoke); the 12 dust 267
+     * and their clones are real. */
+    float num2 = 6.0f, num3, num4;
     int32_t q;
 
     (void)tr_rng_next_double(&sim->main_rand, 1216u);
-    (void)tr_rng_next_double(&sim->main_rand, 1218u);
+    num3 = rng_next_float(sim, 1218u);
     for (num4 = 0.0f; num4 < 1.0f; num4 += 1.0f / num2) {
         for (q = 0; q < 7; q++)
             (void)tr_rng_next_double(&sim->main_rand, 1220u);
     }
+    for (q = 0; q < 12; q++) {
+        float hue = fmodf(num3 + rng_next_float(sim, 1246u) * 0.12f, 1.0f);
+        float lum = 0.4f + rng_next_float(sim, 1246u) * 0.25f;
+        uint8_t r, g, b;
+        int32_t ds = 6000;
+        tr_tick_vec2_t c;
+        float nfd;
+        int rc;
+
+        tr_projectile_hsl_to_rgb(hue, 1.0f, lum, &r, &g, &b);
+        rc = tr_npc_dust_new(sim, px, py, 0, 0, 267, 0.0f, 0.0f, 0, r, g, b, 255, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        c = next_vector2_circular(sim, 1.0f, 1.0f, 1248u);
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", c.x, c.y);
+        nfd = rng_next_float(sim, 1249u) * 2.0f - 1.0f;
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, mx * nfd * 0.5f, my * nfd * 0.5f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.6f + rng_next_float(sim, 1251u) * 0.9f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.7f + rng_next_float(sim, 1252u) * 0.8f);
+        if (rc == TR_TICK_OK)
+            rc = clone_half(sim, ds, 0.75f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
 }
 
 static tr_tick_vec2_t dir_to_safe(tr_tick_vec2_t from, tr_tick_vec2_t to)
@@ -876,8 +909,18 @@ static int kill_burst(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         float num37;
         uint8_t r, g, b;
 
-        for (num37 = 0.0f; num37 < 0.5f; num37 += 0.25f)
-            rainbow_rod_hit_rng(sim);
+        for (num37 = 0.0f; num37 < 0.5f; num37 += 0.25f) {
+            /* Vector2.UnitX.RotatedBy(num37 * 2pi) * 16f (Utils.cs 966-974). */
+            double rad = (double)(num37 * ((float)3.14159265358979323846 * 2.0f));
+            float cs = (float)cos(rad), sn = (float)sin(rad);
+            float mx = (0.0f + (1.0f * cs - 0.0f * sn)) * 16.0f;
+            float my = (0.0f + (1.0f * sn + 0.0f * cs)) * 16.0f;
+            tr_tick_vec2_t cen = center_of(proj);
+
+            rc = tr_projectile_rainbow_rod_hit(sim, cen.x, cen.y, mx, my);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         for (k = 0; k < 14; k++) {
             tr_projectile_hsl_to_rgb(rng_next_float(sim, 51029u), 1.0f, 0.5f, &r, &g, &b);
             ds = 6000;
