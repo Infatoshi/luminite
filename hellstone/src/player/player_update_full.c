@@ -5442,10 +5442,15 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 || type == 5437))
             return fail_line(sim, "right-click ChangeItemType Player.cs:25499");
         if (type == 3384 || type == 3858 || type == 4673
-            || (type == 3852 && p->item_animation == 0)
-            || (it->shoot > 0 && (tr_proj_sets_turret_feature(it->shoot)
-                                  || tr_proj_sets_minion_targetting_feature(it->shoot))))
+            || (type == 3852 && p->item_animation == 0))
             return fail_line(sim, "right-click altFunctionUse Player.cs:25507");
+        /* Player.cs 25523-25534: summon staves' right click (minion target,
+         * turret clear) becomes the alternate use. */
+        if (it->shoot > 0 && (tr_proj_sets_turret_feature(it->shoot)
+                              || tr_proj_sets_minion_targetting_feature(it->shoot))) {
+            p->alt_function_use = 1;
+            p->control_use_item = 1;
+        }
     }
     if (!p->control_use_item && p->alt_function_use == 1)
         p->alt_function_use = 0;
