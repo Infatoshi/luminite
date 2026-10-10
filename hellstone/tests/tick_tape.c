@@ -1276,8 +1276,8 @@ static int g_aux_travel_compared;
 /* Oracle strip 0117 aux fields: built here as the same text and hashed the
  * same way (SHA-256, first 8 bytes hex). Each is compared at digest ticks
  * when the oracle's tick-0 hash equals the port's start. */
-enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_N = 3 };
-static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData" };
+enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_PORTAL_CD = 3, AUX_X_N = 4 };
+static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData", "portalCooldown" };
 static char g_aux_x[AUX_X_N][AUX_CAP][17];
 static int g_aux_x_on[AUX_X_N];
 
@@ -1294,6 +1294,27 @@ static size_t aux_x_text(const tr_tick_sim_t *sim, int k, char *out, size_t cap)
     size_t o = 0;
     if (k == AUX_X_HIT_TILE)
         return tr_player_hit_tile_aux_text(out, cap);
+    if (k == AUX_X_PORTAL_CD) {
+        /* Oracle 0120: PortalHelper.PortalCooldownForPlayers. The port
+         * decrements lazily against Main._gameUpdateCount
+         * (portal.c portal_sync_cooldowns); the oracle's value is the
+         * synced one. */
+        uint32_t el = sim->world.game_update_count - sim->portal_cd_stamp;
+        int i;
+        for (i = 0; i < 256; i++) {
+            int64_t v = sim->portal_cooldown_players[i];
+            if (v > 0) {
+                v -= (int64_t)el;
+                if (v < 0)
+                    v = 0;
+            }
+            n = snprintf(out + o, cap - o, "%d,", (int)v);
+            if (n < 0 || (size_t)n >= cap - o)
+                return 0;
+            o += (size_t)n;
+        }
+        return o;
+    }
     if (k == AUX_X_CLOUD_BG) {
         n = snprintf(out, cap, "a=%d;al=%d", (int)f32_bits(sim->client.cloud_bg_active),
                      (int)f32_bits(sim->client.cloud_bg_alpha));
@@ -1550,7 +1571,8 @@ static int aux_report(const char *tape_dir)
                        && !((g_aux_travel_on || g_aux_travel_compared) && strcmp(key, "travelShop") == 0)
                        && !(g_aux_x_on[AUX_X_HIT_TILE] && strcmp(key, "hitTile") == 0)
                        && !(g_aux_x_on[AUX_X_CLOUD_BG] && strcmp(key, "cloudBG") == 0)
-                       && !(g_aux_x_on[AUX_X_MOUNT_DATA] && strcmp(key, "mountData") == 0)) {
+                       && !(g_aux_x_on[AUX_X_MOUNT_DATA] && strcmp(key, "mountData") == 0)
+                       && !(g_aux_x_on[AUX_X_PORTAL_CD] && strcmp(key, "portalCooldown") == 0)) {
                 changed[k] = 1;
                 nchanged++;
                 printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",
