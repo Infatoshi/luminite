@@ -9,6 +9,7 @@
 #include "terraria/worldgen_granite_biome.h"
 #include "terraria/worldgen_pass_031_lakes.h"
 
+/* by design: process-wide worldgen loader hook set by the host, not sim state. */
 static const tr_worldgen_loader_t *g_loader;
 
 #define FNV_OFFSET UINT64_C(14695981039346656037)

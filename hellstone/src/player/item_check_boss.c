@@ -23,6 +23,8 @@ enum {
     TR_NPC_SLOTS = 200
 };
 
+static int altar_any_npcs(const tr_tick_sim_t *sim, int32_t type);
+
 static int is_it_day(const tr_tick_sim_t *sim)
 {
     /* Main.IsItDay Main.cs 54525. */
@@ -101,6 +103,35 @@ int tr_player_item_check_use_boss_spawners(tr_tick_sim_t *sim, tr_tick_player_t 
                 return rc;
         }
         return TR_TICK_OK;
+    }
+    if (it->type == 1133 || it->type == 1331 || it->type == 4988 || it->type == 5120) {
+        /* Abeemination (anywhere), Bloody Spine (ZoneCrimson, zone1 bit 6),
+         * Gelatin Crystal (ZoneHallow, bit 2), Deer Thing (ZoneSnow, bit 5).
+         * Player.cs 36505-36537. */
+        int ok = it->type == 1133 ? 1
+               : it->type == 1331 ? ((p->zone1.value & (1u << 6)) != 0)
+               : it->type == 4988 ? ((p->zone1.value & (1u << 2)) != 0)
+               : ((p->zone1.value & (1u << 5)) != 0);
+        int32_t boss = it->type == 1133 ? 222 : it->type == 1331 ? 266
+                     : it->type == 4988 ? 657 : 668;
+        if (!ok)
+            return TR_TICK_OK;
+        /* The biome zones come only from a scene scan, which the tape
+         * oracle runs on respawn; no fixture reaches the spawn yet. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UseBossSpawners type %d SpawnOnPlayer %d Player.cs:36502",
+                                (int)it->type, (int)boss);
+    }
+    if (it->type == 5334) {
+        /* NPC.SpawnMechQueen NPC.cs 12922: false (no item time) while a
+         * mechanical boss lives or outside remix / getGoodWorld worlds. */
+        if (altar_any_npcs(sim, 127) || altar_any_npcs(sim, 134) || altar_any_npcs(sim, 125)
+            || altar_any_npcs(sim, 126))
+            return TR_TICK_OK;
+        if (!sim->world.remix_world && !sim->world.get_good_world)
+            return TR_TICK_OK;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED SpawnMechQueen NPC.cs:12930");
     }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED UseBossSpawners type %d Player.cs:36452",

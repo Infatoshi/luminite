@@ -4045,6 +4045,7 @@ static void update_advanced_shadows(tr_tick_sim_t *sim, tr_tick_player_t *p)
 /* ---- DoorOpeningHelper (Player.cs:20494) -------------------------------- */
 
 
+/* Build-once table from static data: a constant field-name list. */
 static const char *g_door_names[1] = { "tileCoordsForToggling" };
 static const char k_door_type[] =
     "Terraria.GameContent.DoorOpeningHelper+DoorOpenCloseTogglingInfo";
