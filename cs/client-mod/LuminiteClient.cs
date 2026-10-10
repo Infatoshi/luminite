@@ -436,6 +436,26 @@ internal static class LuminiteClient
 						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
 			}));
 		}
+		/* debug = dragon: Projectile.AI_121_StardustDragon's inputs and result
+		 * for the body segments in ticks 1-8 (event "dragon"). */
+		if (_extraDebug.Contains("dragon")) {
+			MethodInfo ai = typeof(Projectile).GetMethod("AI_121_StardustDragon", BindingFlags.Instance | BindingFlags.NonPublic);
+			if (ai == null)
+				Fail("debug dragon: Projectile.AI_121_StardustDragon is missing");
+			MonoModHooks.Add(ai, (Action<Action<Projectile>, Projectile>)((orig, self) => {
+				bool on = _phase == Phase.Running && _done < 8 && self.type != 625;
+				string pre = "";
+				if (on) {
+					int h = Projectile.GetByUUID(self.owner, (int)self.ai[0]);
+					Projectile hp = h >= 0 && h < Main.maxProjectiles ? Main.projectile[h] : null;
+					pre = "tick " + (_done + 1) + " proj " + self.whoAmI + " type " + self.type + " ai0 " + R(self.ai[0]) + " rot " + R(self.rotation) + " center " + R(self.Center.X) + "," + R(self.Center.Y)
+						+ " head " + h + (hp == null ? "" : " headRot " + R(hp.rotation) + " headCenter " + R(hp.Center.X) + "," + R(hp.Center.Y) + " headScale " + R(hp.scale));
+				}
+				orig(self);
+				if (on)
+					_log?.Event("dragon", pre + " -> rot " + R(self.rotation) + " center " + R(self.Center.X) + "," + R(self.Center.Y));
+			}));
+		}
 		_sw = Stopwatch.StartNew();
 		_phase = Phase.Running;
 		/* the rest of this frame is cosmetic (PreUpdateEntities onward, up to DoUpdateInWorld) */
@@ -670,6 +690,8 @@ internal static class LuminiteClient
 		return "fresh client state before the restore: WaterfallManager " + string.Join(", ", WaterfallCounters) + " = 0 (no waterfalls found yet); TileObject.objectPreview new, TileObjectPreviewData placementCache and randomCache null; SkyManager.Reset (every sky reset, none active)";
 	}
 
+	static string R(float v) => v.ToString("R", CultureInfo.InvariantCulture);
+
 	static string Describe(Vector2 screenBefore)
 	{
 		return "screen " + Main.screenWidth + "x" + Main.screenHeight
@@ -792,6 +814,7 @@ internal static class LuminiteClient
 		_tag = "upd";
 		if (_phase != Phase.Running)
 			return;
+		ProjPos("players");
 		if (_inTick) {
 			_log.Event("exception", "tick " + (_done + 1) + " did not reach PostUpdateEverything (exception swallowed by Main.Update)");
 			Finish("tick " + (_done + 1) + " did not finish");
@@ -852,8 +875,30 @@ internal static class LuminiteClient
 		_tag = "draw";
 	}
 
+	/* debug = projpos: projectile positions as captured, checked again after
+	 * each draw and at the next tick's player update (event "projpos"). */
+	static Vector2[] _projPos;
+	static void ProjPos(string when)
+	{
+		if (!_extraDebug.Contains("projpos") || _done > 12)
+			return;
+		_projPos ??= new Vector2[Main.maxProjectiles];
+		if (when == "capture") {
+			for (int i = 0; i < Main.maxProjectiles; i++)
+				_projPos[i] = Main.projectile[i].position;
+			return;
+		}
+		for (int i = 0; i < Main.maxProjectiles; i++)
+			if (Main.projectile[i].active && Main.projectile[i].position != _projPos[i]) {
+				_log?.Event("projpos", when + " after tick " + _done + " proj " + i + " type " + Main.projectile[i].type + " position " + R(_projPos[i].X) + "," + R(_projPos[i].Y)
+					+ " -> " + R(Main.projectile[i].position.X) + "," + R(Main.projectile[i].position.Y) + " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
+				_projPos[i] = Main.projectile[i].position;
+			}
+	}
+
 	static void Capture()
 	{
+		ProjPos("capture");
 		UnifiedRandom held = Main.rand;
 		var plain = new UnifiedRandom(0);
 		CopyRand(_rand, plain);
@@ -868,6 +913,8 @@ internal static class LuminiteClient
 	static void OnPostDraw(GameTime gt)
 	{
 		_draws++;
+		if (_phase == Phase.Running)
+			ProjPos("draw");
 		if (_phase == Phase.Running)
 			_tag = "draw";
 		if (!_shotPending)
