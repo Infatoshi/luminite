@@ -374,6 +374,11 @@ int tr_player_can_smash_wall(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok);
 /* Mount.UseDrill (Mount.cs 2348). */
 int tr_mount_use_drill(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* ParticleOrchestrator flame RNG + dust (src/player/mount.c). */
+int tr_particle_flames(tr_tick_sim_t *sim, float px, float py, int32_t one_in);
+/* DelegateMethods.Minecart.SpawnFartCloud (src/player/minecart.c). */
+int tr_minecart_spawn_fart_cloud(tr_tick_sim_t *sim, tr_tick_player_t *p, float px, float py,
+                                 int32_t w, int32_t h, int use_delay);
 void tr_sitting_clear_npc_anchors(void);
 void tr_sitting_add_npc(int32_t x, int32_t y);
 int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
