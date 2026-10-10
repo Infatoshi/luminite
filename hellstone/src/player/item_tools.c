@@ -21,6 +21,7 @@
 #include "terraria/world.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 enum {
@@ -49,6 +50,32 @@ static void ht_reset(void)
     for (i = 0; i <= TR_HIT_TILE_CAP; i++)
         s_ht_order[i] = i;
     s_ht_buf = 0;
+}
+
+size_t tr_player_hit_tile_aux_text(char *out, size_t cap)
+{
+    size_t o = 0;
+    int32_t i;
+    int n;
+
+    if (!s_ht_ready)
+        ht_reset();
+#define HT_PUT(...)                                                   \
+    do {                                                              \
+        n = snprintf(out + o, cap - o, __VA_ARGS__);                  \
+        if (n < 0 || (size_t)n >= cap - o)                            \
+            return 0;                                                 \
+        o += (size_t)n;                                               \
+    } while (0)
+    HT_PUT("b=%d;o=", (int)s_ht_buf);
+    for (i = 0; i <= TR_HIT_TILE_CAP; i++)
+        HT_PUT("%d,", (int)s_ht_order[i]);
+    HT_PUT(";d=");
+    for (i = 0; i <= TR_HIT_TILE_CAP; i++)
+        HT_PUT("%d,%d,%d,%d,%d;", (int)s_ht_data[i].x, (int)s_ht_data[i].y, (int)s_ht_data[i].type,
+               (int)s_ht_data[i].damage, (int)s_ht_data[i].ttl);
+#undef HT_PUT
+    return o;
 }
 
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
