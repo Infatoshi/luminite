@@ -200,6 +200,10 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Santank rocket 930 (AI_016) from Mount.UseAbility. Mount.cs 2550. */
     if (type == 930)
         return 1;
+    /* Explosive Bunny 281 (AI_049) from WorldGen.ShootFromCannon (Bunny
+     * Cannon, Wiring); fixture h2-bunny-cannon. */
+    if (type == 281)
+        return 1;
     /* Chum 820 (AI_163) from Chum Bucket 4608; fixture ux-chum. */
     if (type == 820)
         return 1;
