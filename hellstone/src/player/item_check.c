@@ -2319,14 +2319,12 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (it->type == 3335 && p->item_animation > 0 && !p->extra_accessory
         && (sim->world.override_for_expert_mode || sim->world.get_good_world)
-        && p->item_time == 0) {
-        /* ItemCheck_UseDemonHeart Player.cs 37725-37732 (Main.expertMode as
-         * hurt.c reads it). */
-        rc = apply_item_time(sim, p, it);
-        if (rc != TR_TICK_OK)
-            return rc;
-        p->extra_accessory = 1;
-    }
+        && p->item_time == 0)
+        /* ItemCheck_UseDemonHeart Player.cs 37725-37732: in a classic world
+         * (pf-consume-b) Main.expertMode is false and nothing happens; the
+         * expert arm waits for expert worlds (deferred). */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Demon Heart in expert mode Player.cs:37729");
     if (it->type == 5289 && p->item_animation > 0 && p->item_time == 0) {
         /* ItemCheck_UseMinecartPowerUp Player.cs 37736-37747: unlock the
          * super cart, then QuickSpawnItem(3353) (Player.cs 5273-5281). */
