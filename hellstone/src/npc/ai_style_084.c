@@ -2,7 +2,8 @@
  * Oracle: NPC.cs 28520 call / 48587-49453 body. Census types 439, 440.
  * Classic mode (critters lane): spawn-in, the attack cycle (dash, ice mist,
  * fireballs, lightning orb, ancient lights), the ritual with its clones,
- * clone deaths and despawn. expertMode (ancient doom, ai[0] 8) fails closed.
+ * clone deaths and despawn; expert timings, clone cap and Ancient Doom
+ * (ai[0] 8), covered by fk-cultist-expert.
  * SoundEngine.PlaySound is presentation under dedServ; Next still runs. */
 
 #include "terraria/npc/npc_ai.h"

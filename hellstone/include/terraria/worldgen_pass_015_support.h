@@ -34,6 +34,13 @@ _Static_assert(TR_WG15_CS_EXCEPTION == TR_WG_CS_EXCEPTION,
 
 int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* WorldGen.AttemptFossilShattering (WorldGen.cs 46171-46194) for the tick's
+ * KillTile(fail: true) path; neighbours die through kill_tile_basic. */
+int tr_worldgen_attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                          int fail);
+/* WorldGen.fossilBreak: set while the tick's KillTile has already run the
+ * shattering, so kill_tile_basic does not run it again. */
+void tr_worldgen_set_fossil_break(int on);
 /* The next kill_tile_basic skips its dust loop (the caller ran it). */
 void tr_worldgen_kill_dust_done(void);
 /* KillTile dust loop: KillTile_GetTileDustAmount calls of

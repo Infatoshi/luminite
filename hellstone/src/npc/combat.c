@@ -1528,7 +1528,7 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         || (type >= 1202 && type <= 1204)
         || (type >= 706 && type <= 717) || type == 943 || type == 1147
         || (type >= 1160 && type <= 1162) || (type >= 411 && type <= 430)
-        || (type >= 907 && type <= 909) || type == 1201 || type == 1208)
+        || (type >= 907 && type <= 909))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Gore.NewGore extra type=%d Gore.cs 1153",
                                 (int)type);
@@ -1599,6 +1599,9 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         ck_set_f32(obj, "scale", 0.7f);
         ck_set_f32(obj, "light", 1.0f);
     }
+    if ((type == 1201 || type == 1208) && frame && frame->kind == TR_CK_KIND_OBJECT)
+        /* Chum gore: new SpriteFrame(1, 4). Gore.cs 1168-1169 (critters lane). */
+        ck_set_u8(frame, "RowCount", 4);
     if ((type == 1217 || type == 1218) && frame && frame->kind == TR_CK_KIND_OBJECT)
         /* Maggot / coin gore: new SpriteFrame(1, 3). Gore.cs 1171-1172. */
         ck_set_u8(frame, "RowCount", 3);
@@ -10078,8 +10081,141 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
             scale = 0.1f;
             alpha = 255;
         }
-    } else if (type == 1201 || type == 1208) {
-        return gore_fail(sim, "bubble/chum", type, 461);
+    } else if (type == 1201) {
+        /* Chum. Gore.cs 461-490 (critters lane). */
+        const tr_world_t *w = &sim->ck->world;
+        int32_t num6, num7;
+        uint8_t liq = 0;
+        if (ck_get_u8(obj, "frameCounter") == 0) {
+            tr_ck_value_t *fr = ck_obj_field(obj, "Frame");
+            int32_t row = tr_rng_next_max(&sim->main_rand, 4, 464u);
+            ck_set_u8(obj, "frameCounter", 1);
+            if (fr && fr->kind == TR_CK_KIND_OBJECT)
+                ck_set_u8(fr, "_currentRow", (uint8_t)row);
+        }
+        scale -= 0.002f;
+        if ((double)scale < 0.1) {
+            scale = 0.1f;
+            alpha = 255;
+        }
+        rotation += vx * 0.1f;
+        num6 = (int32_t)(px + 6.0f) / 16;
+        num7 = (int32_t)(py - 6.0f) / 16;
+        if (num6 < 0 || num7 < 0 || num6 >= w->width || num7 >= w->height)
+            return gore_fail(sim, "chum tile index", type, 474);
+        liq = w->liquid[tr_tile_id(w, num6, num7)].amount;
+        if (liq <= 0) {
+            vy += 0.2f;
+            if (vy < 0.0f) {
+                vx *= 0.92f;
+                vy *= 0.92f;
+            }
+        } else {
+            float num8;
+            vy += 0.005f;
+            num8 = (float)sqrt((double)(vx * vx + vy * vy));
+            if (num8 > 1.0f) {
+                vx *= 0.1f;
+                vy *= 0.1f;
+            } else if (num8 > 0.1f) {
+                vx *= 0.98f;
+                vy *= 0.98f;
+            }
+        }
+    } else if (type == 1208) {
+        /* Floating chum chunk. Gore.cs 489-555 (critters lane). */
+        const tr_world_t *w = &sim->ck->world;
+        tr_ck_value_t *fr = ck_obj_field(obj, "Frame");
+        int32_t gw = 0, gh = 0, cols = 0, rows = 0, num9, num10;
+        float wdt, hgt, cx, cy;
+        int flag2;
+        if (ck_get_u8(obj, "frameCounter") == 0) {
+            int32_t row = tr_rng_next_max(&sim->main_rand, 4, 493u);
+            ck_set_u8(obj, "frameCounter", 1);
+            if (fr && fr->kind == TR_CK_KIND_OBJECT)
+                ck_set_u8(fr, "_currentRow", (uint8_t)row);
+        }
+        if (!tr_gore_texture_size(type, &gw, &gh))
+            return gore_fail(sim, "chum chunk texture missing", type, 496);
+        if (fr && fr->kind == TR_CK_KIND_OBJECT) {
+            cols = ck_get_u8(fr, "ColumnCount");
+            rows = ck_get_u8(fr, "RowCount");
+        }
+        if (cols == 0 || rows == 0)
+            return gore_fail(sim, "chum chunk frame", type, 496);
+        /* Width/Height: scale * GetSourceRectangle. Gore.cs 30-46. */
+        wdt = scale * (float)(gw / cols - (cols != 1 ? 2 : 0));
+        hgt = scale * (float)(gh / rows - (rows != 1 ? 2 : 0));
+        cx = px + wdt / 2.0f;
+        cy = py + hgt / 2.0f;
+        num9 = (int32_t)cx / 16;
+        num10 = (int32_t)cy / 16;
+        if (num9 < 1 || num10 < 1 || num9 >= w->width - 1 || num10 >= w->height - 1)
+            return gore_fail(sim, "chum chunk tile index", type, 499);
+        flag2 = w->liquid[tr_tile_id(w, num9, num10)].amount > 0;
+        scale -= 0.0005f;
+        if ((double)scale < 0.1) {
+            scale = 0.1f;
+            alpha = 255;
+        }
+        rotation += vx * 0.1f;
+        if (flag2) {
+            int32_t x = (int32_t)(cx / 16.0f), y = (int32_t)(cy / 16.0f);
+            float num14 = py + hgt;
+            uint8_t l0, l1, l2;
+            int flag3, max_value;
+            vx *= 0.9f;
+            if (vy > 0.0f)
+                vy *= 0.5f;
+            /* ChumFloatingChunk_GetWaterLine. Gore.cs 217-243. */
+            l0 = w->liquid[tr_tile_id(w, x, y - 1)].amount;
+            l1 = w->liquid[tr_tile_id(w, x, y)].amount;
+            l2 = w->liquid[tr_tile_id(w, x, y + 1)].amount;
+            if (l0 > 0)
+                num14 = (float)(y * 16) - (float)((int32_t)l0 / 16);
+            else if (l1 > 0)
+                num14 = (float)((y + 1) * 16) - (float)((int32_t)l1 / 16);
+            else if (l2 > 0)
+                num14 = (float)((y + 2) * 16) - (float)((int32_t)l2 / 16);
+            if (cy > num14) {
+                vy -= 0.1f;
+                if (vy < -8.0f)
+                    vy = -8.0f;
+                if (cy + vy < num14)
+                    vy = num14 - cy;
+            } else {
+                vy = num14 - cy;
+            }
+            flag3 = !flag2 && (float)sqrt((double)(vx * vx + vy * vy)) < 0.8f;
+            max_value = flag2 ? 270 : 15;
+            if (tr_rng_next_max(&sim->main_rand, max_value, 538u) == 0 && !flag3) {
+                int32_t gs = 600;
+                int rc = tr_npc_gore_new_slot(sim, px + 0.0f, py + 6.0f, 0.0f, 0.0f, 1201,
+                                              scale * 0.7f, &gs);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (flag2) {
+                    float d = (float)tr_rng_next_double(&sim->main_rand, 541u) * 2.0f - 1.0f;
+                    float f = (float)tr_rng_next_double(&sim->main_rand, 541u);
+                    rc = tr_npc_gore_set_vec2(sim, gs, "velocity", 1.0f * d * 0.5f + 0.0f * f,
+                                              0.0f * d * 0.5f + 1.0f * f);
+                } else {
+                    float gx = 0.0f, gy = 0.0f;
+                    rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gx, &gy);
+                    if (rc == TR_TICK_OK && gy < 0.0f)
+                        rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gx, 0.0f - gy);
+                }
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            if (vy == 0.0f)
+                vx *= 0.95f;
+            vx *= 0.98f;
+            vy += 0.3f;
+            if (vy > 15.9f)
+                vy = 15.9f;
+        }
     } else if (type == 331) {
         alpha += 5;
         vy *= 0.95f;

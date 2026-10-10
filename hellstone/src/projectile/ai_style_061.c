@@ -14,9 +14,9 @@
 
 #include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
-#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
+#include "terraria/npc/combat.h"
 #include "terraria/player/fishing.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -398,36 +398,39 @@ static int reduce_remaining_chums(tr_tick_sim_t *sim, tr_tick_projectile_t *proj
     return TR_TICK_OK;
 }
 
+static int32_t dust_water(const tr_tick_sim_t *sim)
+{
+    /* Dust.dustWater Dust.cs 375-404 (no modded water styles). */
+    switch (sim->world.water_style) {
+    case 2: return 98;
+    case 3: return 99;
+    case 4: return 100;
+    case 5: return 101;
+    case 6: return 102;
+    case 7: return 103;
+    case 8: return 104;
+    case 9: return 105;
+    case 10: return 123;
+    case 12: return 288;
+    default: return 33;
+    }
+}
+
 static int do_a_splash(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
-    /* Projectile.AI_061_FishingBobber_DoASplash. Projectile.cs 38108-38120.
-     * Real Dust.NewDust (off-screen the dummy 6000 takes the writes);
-     * Dust.dustWater Dust.cs 375-404. PlaySound is presentation. */
-    int32_t dt;
-    int i, rc;
-
-    switch (sim->world.water_style) {
-    case 2: dt = 98; break;
-    case 3: dt = 99; break;
-    case 4: dt = 100; break;
-    case 5: dt = 101; break;
-    case 6: dt = 102; break;
-    case 7: dt = 103; break;
-    case 8: dt = 104; break;
-    case 9: dt = 105; break;
-    case 10: dt = 123; break;
-    case 12: dt = 288; break;
-    default: dt = 33; break;
-    }
+    /* Projectile.AI_061_FishingBobber_DoASplash. Projectile.cs 38108-38120
+     * (real dust, critters lane). PlaySound is presentation. */
+    int i;
     for (i = 0; i < 100; i++) {
         int32_t ds = 6000;
-
-        rc = tr_npc_dust_new(sim, proj->position.x - 6.0f, proj->position.y - 10.0f,
-                             proj->width + 12, 24, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        float vx = 0.0f, vy = 0.0f;
+        int rc = tr_npc_dust_new(sim, proj->position.x - 6.0f, proj->position.y - 10.0f,
+                                 proj->width + 12, 24, dust_water(sim), 0.0f, 0.0f, 0, 0, 0, 0,
+                                 0, 1.0f, &ds);
         if (rc == TR_TICK_OK)
-            rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -4.0f);
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
         if (rc == TR_TICK_OK)
-            rc = tr_npc_dust_scale_velocity(sim, ds, 2.5f, 1.0f);
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 2.5f, vy - 4.0f);
         if (rc == TR_TICK_OK)
             rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
         if (rc == TR_TICK_OK)
