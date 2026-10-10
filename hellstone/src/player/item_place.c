@@ -1116,12 +1116,13 @@ static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (tile_nactive(sim, tx, ty) && tile_type(sim, tx, ty) == 0)
             can_place = 1;
     } else if (create == 23 || create == 199) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement createTile %d Player.cs:33886",
-                                (int)create);
+        /* Player.cs 33886-33893: corrupt / crimson seeds on dirt or mud. */
+        if (tile_nactive(sim, tx, ty)
+            && (tile_type(sim, tx, ty) == 0 || tile_type(sim, tx, ty) == 59))
+            can_place = 1;
     } else if (create == 227) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement createTile 227 Player.cs:33894");
+        /* Player.cs 33894-33896: dye plants. */
+        can_place = 1;
     } else if (create >= 373 && create <= 375) {
         if (tile_nactive(sim, tx, ty - 1)
             && type_solid(sim, (int32_t)tile_type(sim, tx, ty - 1))
