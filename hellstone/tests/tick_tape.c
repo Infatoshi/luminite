@@ -53,6 +53,7 @@ typedef struct {
     int waterfall_lights;
     int client_skies;
     int draw_dust_kill;
+    int draw_writes;
     double budget_s;
     /* snapshot_dir = <abs dir>, snapshot_every = K: at every K-th tick the
      * port's full state goes to <dir>/tick-N (checkpoint + sim.bin +
@@ -517,6 +518,17 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "client_skies must be 0 or 1", value);
         c->client_skies = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "draw_writes") == 0) {
+        /* draw_writes = 1: all of strip 0125's draw-time writes in the
+         * client frame: DrawNPCs spike-ball rotation, SortDrawCacheWorms,
+         * DrawProj itemRotation (sim->draw_writes_0125) and the DrawDust
+         * kill (draw_dust_kill). Default 0 until 0125 is live. */
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "draw_writes must be 0 or 1", value);
+        c->draw_writes = value[0] == '1';
+        c->draw_dust_kill = c->draw_writes;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "draw_dust_kill") == 0) {
@@ -2748,6 +2760,7 @@ static int tape_main(int argc, char **argv)
     sim->waterfall_lights = cfg.waterfall_lights;
     sim->client_skies = cfg.client_skies;
     sim->draw_dust_kill = cfg.draw_dust_kill;
+    sim->draw_writes_0125 = cfg.draw_writes;
     /* Tape runs many ticks; skip per-draw transcripts. draw_count still
      * advances. */
     sim->main_rand.verify = 0;
