@@ -5537,3 +5537,43 @@ deaths, 0 errors. Policy of record dawn_ft1 1.89B (0000001887436800). Live
 client (seeds 50000-50031): 32 of 32 identical, 13.75 kills per episode,
 0 deaths.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: world classic coverage batch 2 (chest keys, wire tools, wiring toggles)
+
+Citations now use the Tetra oracle tree (strip 0126). The Mac copy of
+cs/tModLoader is at strip 0105 and runs 5 to 8 lines behind in WorldGen.cs
+and Main.cs, so today's earlier citations were shifted to the Tetra numbers.
+Small static helpers that the -O2 coverage build inlines never show up in the
+executed-function list, so their citation also sits at the call site in the
+executed caller (UpdateSlimeRainWarning, GetWorldUpdateRate,
+ShouldNormalEventsBeAbleToStart).
+
+Ported:
+- Chest.Unlock and the key loop in TileInteractionsUse (Player.cs
+  26830-26893, Chest.cs 501-596): key type per chest style, every inventory
+  slot holding it tries Unlock, keys other than the Shadow Key are consumed
+  (new Item()), then the Void Bag. Hovering a chest with no Chest entry shows
+  "Chest" (Lang.chestType[0]) with no icon.
+- Wire tools (Player.cs 39088-39171): blue, green and yellow wrenches
+  (PlaceWire2/3/4) and the Wire Cutter (KillActuator, KillWire4..KillWire,
+  item drop 849/530 and 5 dust 50). An emptied stack takes Item.SetDefaults(),
+  which leaves playerIndexTheItemIsReservedFor at myPlayer; the red-wire and
+  actuator branches now do the same (they used new Item()).
+
+Fixtures (full mode), oracle evidence:
+- wl-chest-unlock: gold chest frameX 72 -> 36 at tick 3 and the Golden Key
+  slot becomes new Item(); shadow chest 144 -> 108 at tick 41, Shadow Key kept.
+- wl-wire-cut: cell 2044,340 state bits 0x10000000 -> actuator 0x...04 (t3),
+  blue (t41), green (t81), yellow (t121); the cutter then clears actuator,
+  yellow, green, blue, red at ticks 161/166/171/176/181 with items 849 and 530
+  dropped.
+- wl-wire-toggle: one lever flip; Chimney 406 frameY +54, Silly Balloon
+  Machine 452 frameX +54, Sundial sets fastForwardTimeToDawn and
+  sundialCooldown 8, all at tick 3.
+
+Left on the world-scope list: the PlaceTile multi-tile arms and PlaceObject
+(no tick caller passes those types), Player.UpdateBiomes blizzard graphics and
+sound, Item.FindOwner (UpdateServer only), the DoUpdate outer-loop chunks,
+PullItem_Pickup and LockGamepadTileInteractions (player lane).
+<!-- /ai -->
