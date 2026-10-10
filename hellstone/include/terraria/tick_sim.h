@@ -366,6 +366,9 @@ typedef struct tr_tick_sim {
         float f[TR_TICK_DUST_CUSTOM_N];
         float v[TR_TICK_DUST_CUSTOM_N][2];
     } dust_custom;
+    /* Whether the last GrowTree / GrowPalmTree / TryGrowingTreeByType grew a
+     * tree (AttemptToGrowTreeFromSapling's flag; WorldGen.cs 53801). */
+    int32_t tree_grown;
     /* Per-sim buffers (tr_tick_sim_pool). */
     void *pool_ptr[64];
     size_t pool_size[64];
