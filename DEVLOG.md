@@ -4740,16 +4740,19 @@ Ported, each with a short fixture that passes:
   53099-53107). Fixture: `wl-star-expert` (main.override_expert=1,
   world_event_updates=300, 45 ticks; aims at ticks 9 and 40). At tick 46 an
   NPC spawn reaches the NPC lane's expert ScaleStats, which fails closed.
-  world.game_mode=1 does not make the oracle expert, but the port's
-  identity-based Main.expertMode reads it as expert.
+  Main.expertMode here counts only _overrideForExpertMode and getGoodWorld
+  (as regen.c does): _currentGameModeInfo is not bound, and the identity's
+  game_mode (ActiveWorldFileData.GameMode, which world.game_mode=1 sets) is
+  not what the oracle reads.
 - Detonator 411 (HitSwitch, the UpdateMech pop-up at Wiring.cs 173-191,
   player use and mouse-over), trapped chests 441/468/467 (HitSwitch
   TripWire 2x2, player use and mouse-over), and HitSwitch on a geyser.
   Fixtures: `wl-wire-detonator`, `wl-wire-trapchest`.
 - The KillTile cobweb-on-spider-wall noItem roll (WorldGen.cs 46519).
-  Fixture: `wl-cobweb` (70 ticks). At 300 ticks the port kills a second
-  cobweb that the oracle's pickaxe hit leaves standing (player hit damage;
-  reported to the player-full lane).
+  Fixture: `wl-cobweb` (70 ticks). `wl-cobweb-2web` (300 ticks, four
+  webs) stays failing on purpose: at tick 76 the port kills the second
+  cobweb, which the oracle's pickaxe hit leaves standing (player hit
+  damage; handed to the player-full lane).
 - KillTile_DropBait gold critters now use GetClosestRollLuck for any luck.
   No fixture reaches a nonzero-luck bait roll yet.
 <!-- /ai -->
