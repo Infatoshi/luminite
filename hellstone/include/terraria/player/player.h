@@ -388,6 +388,9 @@ int tr_player_item_cut_tiles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                              int32_t rw, int32_t rh);
 /* Player.EndOngoingTorchGodEvent Player.cs:15124 (player_update_full.c). */
 int tr_player_end_torch_god_event(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Player.BiomeTorchHoldStyle Player.cs:33238 (src/player/item_check.c). */
+int32_t tr_player_biome_torch_hold_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                         int32_t style);
 /* Player.MowGrassTile Player.cs:17185 (src/player/item_check.c). */
 int tr_player_mow_grass_tile(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* Mount.UseDrill (Mount.cs 2348). */
