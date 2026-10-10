@@ -17,14 +17,15 @@ enum { TR_PROJ_TRAIL_SLOTS = 1001, TR_PROJ_TRAIL_MAX = 120 };
 /* Grown trail arrays, one buffer per projectile slot and array (oldPos,
  * oldRot, oldSpriteDirection), reused when the slot is reused (critters
  * lane: the old 8-buffer pool ran out under the Empress bolt volleys). */
-static tr_ck_value_t s_trail_buf[TR_PROJ_TRAIL_SLOTS][3][TR_PROJ_TRAIL_MAX];
+typedef tr_ck_value_t proj_trail_rows_t[3][TR_PROJ_TRAIL_MAX];
+/* Per-sim pool 29 (tr_tick_sim_pool; npc-combat id table in npc_shell.c). */
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     return tr_ck_obj_field_fast(obj, name);
 }
 
-static int resize_trail_array(tr_ck_value_t *arr, uint8_t kind, int32_t want, int32_t pslot,
+static int resize_trail_array(tr_tick_sim_t *sim, tr_ck_value_t *arr, uint8_t kind, int32_t want, int32_t pslot,
                               int which)
 {
     int32_t i;
@@ -49,7 +50,14 @@ static int resize_trail_array(tr_ck_value_t *arr, uint8_t kind, int32_t want, in
     }
     if (pslot < 0 || pslot >= TR_PROJ_TRAIL_SLOTS)
         return -1;
-    dst = s_trail_buf[pslot][which];
+    {
+        proj_trail_rows_t *s_trail_buf =
+            tr_tick_sim_pool(sim, 29, sizeof(proj_trail_rows_t) * TR_PROJ_TRAIL_SLOTS);
+
+        if (!s_trail_buf)
+            return -1;
+        dst = s_trail_buf[pslot][which];
+    }
     for (i = 0; i < want; i++) {
         /* Array.Resize then zero (Projectile.cs 545-556). */
         if (i < arr->n && arr->u.seq.items)
@@ -81,13 +89,13 @@ static int apply_trail_cache_length(tr_tick_sim_t *sim, int32_t slot, int32_t ty
     want = tr_projectile_defaults_oldPos_count(type);
     if (want <= 0)
         want = 10;
-    if (resize_trail_array(ck_obj_field(obj, "oldPos"), TR_CK_KIND_VEC2, want, slot, 0) != 0)
+    if (resize_trail_array(sim, ck_obj_field(obj, "oldPos"), TR_CK_KIND_VEC2, want, slot, 0) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "oldPos TrailCacheLength Projectile.cs 544");
-    if (resize_trail_array(ck_obj_field(obj, "oldRot"), TR_CK_KIND_F32, want, slot, 1) != 0)
+    if (resize_trail_array(sim, ck_obj_field(obj, "oldRot"), TR_CK_KIND_F32, want, slot, 1) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "oldRot TrailCacheLength Projectile.cs 544");
-    if (resize_trail_array(ck_obj_field(obj, "oldSpriteDirection"), TR_CK_KIND_I32,
+    if (resize_trail_array(sim, ck_obj_field(obj, "oldSpriteDirection"), TR_CK_KIND_I32,
                            want, slot, 2) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "oldSpriteDirection TrailCacheLength Projectile.cs 544");

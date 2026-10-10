@@ -166,15 +166,22 @@ void tr_dd2_clear_dead_goblin_spots(tr_tick_sim_t *sim)
     sim->world.dd2_event_dead_goblin_spots = 0;
 }
 
+/* Per-sim pool 30 (tr_tick_sim_pool; npc-combat id table in npc_shell.c). */
+typedef struct {
+    tr_ck_value_t goblins[4096];
+    tr_ck_value_t lights[4096];
+} ai105_pool_t;
+
 /* DD2Event.AnnounceGoblinDeath DD2Event.cs 559-562: add n.Bottom. */
 int tr_dd2_announce_goblin_death(tr_tick_sim_t *sim, const tr_tick_npc_t *n)
 {
     enum { CAP = 4096 };
-    static tr_ck_value_t pool[CAP];
+    ai105_pool_t *pp = tr_tick_sim_pool(sim, 30, sizeof(ai105_pool_t));
+    tr_ck_value_t *pool = pp ? pp->goblins : NULL;
     tr_ck_value_t *l = world_list(sim, DEAD_GOBLINS);
     int32_t i;
 
-    if (!l || l->n >= CAP)
+    if (!l || l->n >= CAP || !pool)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "DD2Event._deadGoblinSpots DD2Event.cs 561");
     if (l->u.seq.items != pool) {
@@ -480,7 +487,8 @@ static float lerp_value_clamped(float from, float to, float t)
 static int request_light(tr_tick_sim_t *sim, float light, float sx, float sy)
 {
     enum { CAP = 4096 };
-    static tr_ck_value_t pool[CAP];
+    ai105_pool_t *pp = tr_tick_sim_pool(sim, 30, sizeof(ai105_pool_t));
+    tr_ck_value_t *pool = pp ? pp->lights : NULL;
     tr_ck_section_t *sec = &sim->ck->bin_section[0];
     tr_ck_value_t *list = NULL;
     int32_t i;
@@ -497,7 +505,7 @@ static int request_light(tr_tick_sim_t *sim, float light, float sx, float sy)
         memset(list, 0, sizeof(*list));
         list->kind = TR_CK_KIND_LIST;
     }
-    if (list->kind != TR_CK_KIND_LIST || list->n >= CAP)
+    if (list->kind != TR_CK_KIND_LIST || list->n >= CAP || !pool)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "MoonlordDeathDrama._lightSources NPC.cs 31770");
     if (list->u.seq.items != pool) {
