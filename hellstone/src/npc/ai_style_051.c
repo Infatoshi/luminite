@@ -126,11 +126,11 @@ static int style51_can_hit_player(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                 pl->width, pl->height);
 }
 
-static int attack_damage_scaled(const tr_tick_npc_t *npc, float normal)
+static int attack_damage_scaled(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float normal)
 {
     /* NPC.GetAttackDamage_ScaledByStrength. NPC.cs 1168. Classic worlds
      * run NormalMode (EnemyDamageMultiplier 1; oracle patch 0081). */
-    return tr_f32_to_i32(normal * 1.0f * npc->strength_multiplier);
+    return tr_f32_to_i32(normal * tr_npc_enemy_damage_multiplier(sim) * npc->strength_multiplier);
 }
 
 static int attack_damage_for_projectiles(tr_tick_sim_t *sim, float normal,
@@ -435,7 +435,7 @@ int tr_npc_ai_style_051(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->defense *= 2;
             num787 *= 2;
         }
-        npc->damage = attack_damage_scaled(npc, (float)num787);
+        npc->damage = attack_damage_scaled(sim, npc, (float)num787);
         if (sim->world.net_mode == 1)
             return TR_TICK_OK;
         npc->local_ai[1] += 1.0f;
@@ -484,7 +484,7 @@ int tr_npc_ai_style_051(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->defense *= 4;
             num795 *= 2;
         }
-        npc->damage = attack_damage_scaled(npc, (float)num795);
+        npc->damage = attack_damage_scaled(sim, npc, (float)num795);
         if (sim->world.net_mode != 1) {
             if (npc->local_ai[0] == 1.0f) {
                 int32_t num796 = 8;

@@ -232,10 +232,13 @@ static int phase2_tick(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     }
     /* GetAttackDamage_LerpBetweenFinalValues then ScaledByStrength (NPC.cs 1179-1185). */
     {
+        /* ScaledByStrength: (int)(dmg * GameModeInfo.EnemyDamageMultiplier
+         * * strengthMultiplier), NPC.cs 1168; GameModeData.cs 9-35. */
         float amount = expert ? 1.0f : 0.0f;
         int32_t d = (int32_t)((float)num37 + ((float)num38 - (float)num37) * amount);
 
-        npc->damage = tr_f32_to_i32((float)d * npc->strength_multiplier);
+        npc->damage = tr_f32_to_i32((float)d * tr_npc_enemy_damage_multiplier(sim)
+                                    * npc->strength_multiplier);
     }
     if (npc->ai[1] == 0.0f && flag2)
         npc->ai[1] = 5.0f;
