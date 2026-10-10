@@ -171,6 +171,12 @@ typedef struct tr_tick_sim {
      * checkpoint carries. */
     int32_t travel_shop[40];
     uint8_t travel_shop_set;
+    /* PortalHelper.PortalCooldownForPlayers (static, uncaptured; zero at
+     * oracle boot). Decremented once per Main.DoUpdate by UpdatePortalPoints
+     * (PortalHelper.cs 64-67); kept lazily against Main._gameUpdateCount at
+     * portal_cd_stamp (src/projectile/portal.c). */
+    int32_t portal_cooldown_players[256];
+    uint32_t portal_cd_stamp;
     int32_t proj_original_crit[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t proj_original_armor_pen[TR_TICK_SIM_PROJECTILE_CAP];
     /* Player.damageData[].critChance minus its SetDefaultStats value (Generic
