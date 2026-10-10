@@ -518,6 +518,82 @@ int tr_player_chest_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+int tr_player_dresser_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                                 int32_t my_y, int long_distance)
+{
+    /* Dresser hover: TileInteractionsMouseOver Player.cs:27493-27521 and
+     * TileInteractionsCheckLongDistance 25925-25954. An unnamed dresser's
+     * text equals Lang.dresserType[style], so the icon is the table's and the
+     * text "". The long-distance arm then disables an empty-text icon; the
+     * near arm shows 269 for frameY > 0. */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t fx = (int32_t)tile_frame_x(w, my_x, my_y);
+    int32_t fy = (int32_t)tile_frame_y(w, my_x, my_y);
+    int32_t num = my_y;
+    int32_t x = my_x - fx % 54 / 18;
+    int32_t num2;
+    int empty = 1;
+    int rc;
+    if (fy % 36 != 0)
+        num--;
+    rc = chest_find(sim, x, num, &num2);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->cursor_item_icon_id = -1;
+    if (num2 < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED dresser without chest Lang text Player.cs:25935");
+    rc = chest_name_empty(sim, num2, &empty);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!empty)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED named dresser cursor text Player.cs:25939");
+    if (fx / 54 < 0 || fx / 54 >= 43)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED dresser style %d Player.cs:25944", (int)(fx / 54));
+    p->cursor_item_icon_id = sim->world.chest_dresser_type_to_icon[fx / 54];
+    rc = intern_ok(sim, &p->cursor_item_icon_text);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->no_throw = 2;
+    p->cursor_item_icon_enabled = 1;
+    if (long_distance) {
+        p->cursor_item_icon_enabled = 0;
+        p->cursor_item_icon_id = 0;
+    } else if (fy > 0) {
+        p->cursor_item_icon_id = 269;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_player_sign_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                              int32_t my_y)
+{
+    /* TileInteractionsMouseOver sign arm Player.cs:28396-28414: like the
+     * long-distance hover without the tileTarget test. */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num22 = (w->state[tr_tile_id(w, my_x, my_y)].frame_x / 18) % 2;
+    int32_t num23 = w->state[tr_tile_id(w, my_x, my_y)].frame_y / 18;
+    int32_t num24 = my_x - num22;
+    int32_t num25 = my_y - num23;
+    int32_t num26 = -1;
+    int rc;
+    p->no_throw = 2;
+    sim->world.sign_bubble = 1;
+    sim->world.sign_x = num24 * 16 + 16;
+    sim->world.sign_y = num25 * 16;
+    rc = sign_read(sim, num24, num25, &num26);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (num26 != -1) {
+        sim->world.sign_hover = num26;
+        p->cursor_item_icon_enabled = 0;
+        p->cursor_item_icon_id = -1;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_player_chest_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t my_x, int32_t my_y)
 {
@@ -542,9 +618,11 @@ int tr_player_chest_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         return TR_TICK_OK;
     }
-    if (type == 88)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LongDistance dresser Player.cs:25925");
+    if (type == 88) {
+        rc = tr_player_dresser_mouse_over(sim, p, my_x, my_y, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type)) {
         /* Sign hover. Player.cs 25957-25975 (critters lane). */
         int32_t num3 = (w->state[tr_tile_id(w, my_x, my_y)].frame_x / 18) % 2;
