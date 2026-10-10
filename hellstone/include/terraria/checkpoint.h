@@ -97,6 +97,7 @@ typedef struct {
     uint8_t *base;
     size_t cap;
     size_t used;
+    size_t high; /* largest used since init: the bytes a reuse must re-zero */
 } tr_ck_arena_t;
 
 typedef struct tr_ck_value tr_ck_value_t;
