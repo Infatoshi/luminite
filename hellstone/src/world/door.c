@@ -711,6 +711,32 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
             {386, 3239}, {387, 3239} /* trapdoors, Player.cs 27869 */
         };
         size_t n;
+        if (type == 411 && tile_frame_x(w, my_x, my_y) < 36) {
+            /* Detonator, Player.cs 27972-27976. */
+            p->no_throw = 2;
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = 3545;
+            return TR_TICK_OK;
+        }
+        if (type == 441 || type == 468) {
+            /* Trapped chests, Player.cs 27461-27490: Chest.chestTypeToIcon
+             * (2) by frameX / 36. */
+            int32_t st = tile_frame_x(w, my_x, my_y) / 36;
+            if (type == 441) {
+                if (st < 0 || st >= 52)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "chestTypeToIcon[%d] Player.cs:27472", (int)st);
+                p->cursor_item_icon_id = sim->world.chest_chest_type_to_icon[st];
+            } else {
+                if (st < 0 || st >= 17)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "chestTypeToIcon2[%d] Player.cs:27488", (int)st);
+                p->cursor_item_icon_id = sim->world.chest_chest_type_to_icon2[st];
+            }
+            p->no_throw = 2;
+            p->cursor_item_icon_enabled = 1;
+            return TR_TICK_OK;
+        }
         for (n = 0; n < sizeof(k_simple) / sizeof(k_simple[0]); n++) {
             if (k_simple[n][0] == type) {
                 p->no_throw = 2;
@@ -923,9 +949,15 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->tile_interaction_happened = 1;
         return TR_TICK_OK;
     }
-    if (type == 411 && tile_frame_x(w, my_x, my_y) < 36)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED detonator TileInteractionsUse Player.cs:26138");
+    if (type == 441 || type == 468 || (type == 411 && tile_frame_x(w, my_x, my_y) < 36)) {
+        /* Trapped chest Player.cs 26042-26053 (Animation.NewTemporaryAnimation
+         * only draws) and detonator Player.cs 26133-26137: HitSwitch. */
+        rc = tr_wiring_hit_switch(sim, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->tile_interaction_happened = 1;
+        return TR_TICK_OK;
+    }
 
     if (is_closed_door(type)) {
         flag2 = 1;
