@@ -1653,6 +1653,68 @@ int tr_npc_find_frame_critter(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t nu
             npc->frame.y = num * 8;
         }
         return TR_TICK_OK;
+    case 616: case 617: {
+        /* Turtles. NPC.cs 58196-58235. */
+        double n185 = npc->velocity.x == 0.0f ? 10.0 : 5.0;
+        npc->sprite_direction = npc->direction;
+        if (npc->wet) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > n185) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y > num * 13)
+                    npc->frame.y = num * 8;
+            }
+            return TR_TICK_OK;
+        }
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 8.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->frame.y > num * 7)
+                npc->frame.y = 0;
+        }
+        if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        }
+        if (npc->velocity.y != 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 8;
+        }
+        return TR_TICK_OK;
+    }
+    case 625: {
+        /* Sea turtle. NPC.cs 58236-58275. */
+        double n175 = npc->velocity.x == 0.0f ? 8.0 : 4.0;
+        npc->sprite_direction = npc->direction;
+        if (npc->wet) {
+            if (npc->frame.y < num * 6)
+                npc->frame.y = num * 6;
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > n175) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y > num * 11)
+                    npc->frame.y = num * 6;
+            }
+            return TR_TICK_OK;
+        }
+        if (npc->frame.y > num * 5)
+            npc->frame.y = 0;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 7.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->frame.y > num * 5)
+                npc->frame.y = 0;
+        }
+        if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        }
+        return TR_TICK_OK;
+    }
     case 366: case 367:
         /* Scorpions. NPC.cs 58306-58325. */
         if (npc->velocity.y == 0.0f) {
