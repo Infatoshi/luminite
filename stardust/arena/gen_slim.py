@@ -632,6 +632,7 @@ typedef struct tg_sim_s {
     float potion_delay_mult[1]; /* sim->potion_delay_mult (tick_sim.h) */
     float potion_delay_old_mult[1];
     int32_t film_quick_keys;
+    int32_t film_double_tap;
     int32_t film_quick_buff_held;
     tg_rng_t gen_rand; /* WorldGen._genRand: only drawn while world_gen_gen */
     /* hurt.c file statics, per env (gen_device.py SIM_LIFT renames). */
@@ -825,6 +826,7 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->potion_delay_mult[0] = s->potion_delay_mult[0];
     d->potion_delay_old_mult[0] = s->potion_delay_old_mult[0];
     d->film_quick_keys = s->film_quick_keys;
+    d->film_double_tap = s->film_double_tap;
     d->death_proj_plus1 = s->death_proj_plus1;
     d->had_active_interactible_projectile = s->had_active_interactible_projectile;
     d->death_proj_player_plus1 = s->death_proj_player_plus1;

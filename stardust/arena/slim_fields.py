@@ -118,7 +118,7 @@ PLAYER = [
     "attack_cd", "potion_delay", "zone1", "zone2", "zone3", "zone4", "zone5", "behind_back_wall",
     "grave_immediate_time", "has_garden_gnome_nearby", "luck_needs_sync", "shimmer_monolith_shader",
     "grav_dir", "immune", "immune_time", "immune_no_blink", "immune_alpha",
-    "immune_alpha_direction", "hurt_cooldowns", "petal_timer", "shadow_dodge_timer",
+    "immune_alpha_direction", "hurt_cooldowns", "petal_timer", "stealth_timer", "shadow_dodge_timer",
     "bone_glove_timer", "crystal_leaf_cooldown",
     "luck", "nearby_active_npcs", "town_npcs", "invis", "calmed", "sunflower",
     "angler_set_spawn_reduction", "enemy_spawns", "scope", "afk_counter",
