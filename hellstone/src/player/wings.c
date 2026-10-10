@@ -491,9 +491,48 @@ static int wing_air_visuals(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         if (tr_rng_next_max(&sim->main_rand, 10, 24864u) == 0)
             TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 2.0f));
     }
-    if (p->wings == 31)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED WingAirVisuals wings=31 Player.cs:24870");
+    if (p->wings != 31)
+        return TR_TICK_OK;
+    {
+        /* Player.cs:24870-24936. */
+        float bx = p->position.x + (float)(p->width / 2);
+        float by = p->position.y + (float)(p->height / 2) - 15.0f;
+        float sx = bx + (float)(p->direction == 1 ? 12 : -24);
+        float sy = p->position.y + (p->grav_dir == -1.0f ? (float)(p->height / 2) : 0.0f);
+        float off = (float)(p->direction == 1 ? -40 : 4);
+        if (tr_rng_next_max(&sim->main_rand, 6, 24873u) == 0) {
+            TR_TRY(wav_dust(sim, bx + off, by, 30, 30, 86, 0, 1.0f, &slot));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "scale", 1.0f));
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.2f));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.2f, 0.2f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+        }
+        if (tr_rng_next_max(&sim->main_rand, 3, 24886u) == 0) {
+            TR_TRY(wav_dust(sim, bx + off, by, 30, 30, 240, 0, 1.0f, &slot));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "scale", 1.2f));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.2f, 0.2f));
+            TR_TRY(tr_npc_dust_set_i32(sim, slot, "alpha", 200));
+        }
+        if (tr_rng_next_max(&sim->main_rand, 2, 24899u) != 0)
+            return TR_TICK_OK;
+        if (tr_rng_next_max(&sim->main_rand, 6, 24902u) == 0) {
+            TR_TRY(wav_dust(sim, sx, sy, 12, p->height / 2, 86, 0, 1.0f, &slot));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "scale", 1.0f));
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.2f));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.2f, 0.2f));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+        }
+        if (tr_rng_next_max(&sim->main_rand, 3, 24921u) == 0) {
+            TR_TRY(wav_dust(sim, sx, sy, 12, p->height / 2, 240, 0, 1.0f, &slot));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "scale", 1.2f));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.2f, 0.2f));
+            TR_TRY(tr_npc_dust_set_i32(sim, slot, "alpha", 200));
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -840,6 +879,101 @@ static int wing_frame_38(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
     return TR_TICK_OK;
 }
 
+static double wf_hue2rgb(double c, double t1, double t2)
+{
+    /* Main.hue2rgb Main.cs:41270. */
+    if (c < 0.0) c += 1.0;
+    if (c > 1.0) c -= 1.0;
+    if (6.0 * c < 1.0) return t1 + (t2 - t1) * 6.0 * c;
+    if (2.0 * c < 1.0) return t2;
+    if (3.0 * c < 2.0) return t1 + (t2 - t1) * (2.0 / 3.0 - c) * 6.0;
+    return t1;
+}
+
+static float wf_rgb_hue(tr_tick_color_t c)
+{
+    /* Main.rgbToHsl(c).X Main.cs:41290. */
+    float r = (float)(int)c.r / 255.0f;
+    float g = (float)(int)c.g / 255.0f;
+    float b = (float)(int)c.b / 255.0f;
+    float mx = r > g ? r : g;
+    float mn = r < g ? r : g;
+    float h = 0.0f;
+    float d;
+    mx = mx > b ? mx : b;
+    mn = mn < b ? mn : b;
+    if (mx == mn)
+        return 0.0f;
+    d = mx - mn;
+    if (mx == r)
+        h = (g - b) / d + (float)(g < b ? 6 : 0);
+    if (mx == g)
+        h = (b - r) / d + 2.0f;
+    if (mx == b)
+        h = (r - g) / d + 4.0f;
+    return h / 6.0f;
+}
+
+static int wing_frame_33(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
+{
+    /* Player.cs:24519-24561. The frame is left alone. */
+    int nle = p->wings_logic != p->wings;
+    double hue;
+    double num2;
+    double t;
+    uint8_t cr;
+    uint8_t cg;
+    uint8_t cb;
+    int32_t num24;
+    int32_t num25;
+    int32_t m;
+    if (!(wing_flap || p->jump > 0 || (p->velocity.y != 0.0f && p->control_jump)))
+        return TR_TICK_OK;
+    /* Main.hslToRgb(hue, 1, 0.5) Main.cs:41242. */
+    hue = (double)wf_rgb_hue(p->eye_color);
+    num2 = (double)(0.5f + 1.0f - 0.5f * 1.0f);
+    t = 2.0 * 0.5 - num2;
+    cr = (uint8_t)rint(wf_hue2rgb(hue + 1.0 / 3.0, t, num2) * 255.0);
+    cg = (uint8_t)rint(wf_hue2rgb(hue, t, num2) * 255.0);
+    cb = (uint8_t)rint(wf_hue2rgb(hue - 1.0 / 3.0, t, num2) * 255.0);
+    num24 = p->direction != 1 ? -4 : 0;
+    num25 = p->grav_dir == 1.0f ? p->height : 0;
+    for (m = 0; m < 2; m++) {
+        int32_t ds = 6000;
+        float vx;
+        float vy;
+        TR_TRY(tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height, 182,
+                               p->velocity.x, p->velocity.y, 127, cr, cg, cb, 255, 1.0f, &ds));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f));
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 1.0f));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", nle));
+        TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy));
+        if (m == 0) {
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", p->position.x + (float)num24,
+                                        p->position.y + (float)num25));
+            vx = vx * 1.0f - 2.0f - p->velocity.x * 0.3f;
+        } else {
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position",
+                                        p->position.x + (float)p->width + (float)num24,
+                                        p->position.y + (float)num25));
+            vx = vx * 1.0f + 2.0f - p->velocity.x * 0.3f;
+        }
+        vy = vy * 1.0f + 2.0f * p->grav_dir - p->velocity.y * 0.3f;
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy));
+        if (ds != 6000) {
+            int32_t cl = 6000;
+            TR_TRY(tr_npc_dust_clone(sim, ds, &cl));
+            TR_TRY(tr_npc_dust_set_f32(sim, cl, "scale", tr_npc_dust_get_scale(sim, cl) * 0.65f));
+            /* The clone copies fadeIn 1 from dust5. */
+            TR_TRY(tr_npc_dust_set_f32(sim, cl, "fadeIn", 1.0f * 0.65f));
+            TR_TRY(tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255));
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
 {
     int num27;
@@ -852,8 +986,7 @@ static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
 
     /* Player.WingFrame Player.cs:24019. isCustomWings is false without mods. */
     if (p->wings == 33)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED WingFrame wings=33 CloneDust Player.cs:24527");
+        return wing_frame_33(sim, p, wing_flap);
     if (p->wings == 4)
         return wing_frame_4(sim, p, wing_flap);
     if (p->wings == 12)
@@ -1038,12 +1171,25 @@ static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
             p->wing_frame = 3;
         if (p->wings == 43) {
             p->wing_frame = 2;
-            if (/* ShouldFloatInWater && wet */ 0)
+            /* ShouldFloatInWater Player.cs:2700. */
+            if (p->can_float_in_water && !p->control_down
+                && (!p->mount.active || p->mount.type == 37) && p->wet)
                 p->wing_frame = 0;
         }
-        if (p->wings == 29)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED WingFrame wings=29 Dust Player.cs:24687");
+        if (p->wings == 29 && tr_rng_next_max(&sim->main_rand, 5, 24686u) == 0) {
+            /* Player.cs:24686-24699. */
+            int32_t ds = 6000;
+            int32_t num30 = p->direction == 1 ? -40 : 4;
+            TR_TRY(tr_npc_dust_new(sim, p->position.x + (float)(p->width / 2) + (float)num30,
+                                   p->position.y + (float)(p->height / 2) - 15.0f, 30, 30, 6,
+                                   0.0f, 0.0f, 100, 0, 0, 0, 0, 2.4f, &ds));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence",
+                                        p->wings_logic != p->wings));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f));
+            if (tr_rng_next_max(&sim->main_rand, 10, 24695u) == 0)
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 2.0f));
+        }
     } else {
         p->wing_frame = 0;
     }

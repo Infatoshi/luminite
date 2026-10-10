@@ -31,6 +31,7 @@
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 #include "terraria/world/door.h"
+#include "terraria/world/dust_update.h"
 
 #include <math.h>
 #include <string.h>
@@ -4634,6 +4635,88 @@ static int rocket_boot_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static int yoraiz0r_eye(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.Yoraiz0rEye Player.cs:10158. The eye light (PlotTileLine
+     * CastLightOpen) is presentation. */
+    int32_t num = p->body_frame.y / 56;
+    tr_tick_vec2_t hg;
+    float v2x;
+    float v2y;
+    float y;
+    float v3x;
+    float v3y;
+    float v4x;
+    float v4y;
+    float v6x;
+    float v6y;
+    float v7x;
+    float v7y;
+    float num4 = 1.0f;
+    float dist;
+    float dx;
+    float dy;
+    int32_t num5;
+    float num6;
+    float cx;
+    float cy;
+    if (p->mount.active || p->portable_stool_info.is_in_use || p->sitting.is_sitting
+        || p->full_rotation != 0.0f)
+        return fail_line(sim, "Yoraiz0rEye mount/stool/sitting/fullRotation Player.cs:10167");
+    if (num >= 20)
+        num = 0;
+    hg = sim->world.offsets_player_headgear[num];
+    /* vector *= Directions; vector2 = (width / 2, height / 2) + vector
+     * (MountedCenter - Center is 0 here). */
+    v2x = (float)(p->width / 2) + hg.x * (float)p->direction + 0.0f;
+    v2y = (float)(p->height / 2) + hg.y * p->grav_dir + 0.0f;
+    if (p->face == 19)
+        v2y -= 5.0f * p->grav_dir;
+    if (p->head == 276)
+        v2x += 2.5f * (float)p->direction;
+    y = -11.5f * p->grav_dir;
+    v3x = (float)(3 * p->direction - (p->direction == 1 ? 1 : 0)) + 0.0f * p->gfx_off_y + v2x;
+    v3y = y + 1.0f * p->gfx_off_y + v2y;
+    v4x = (float)(3 * p->shadow_direction[1] - (p->direction == 1 ? 1 : 0)) + v2x;
+    v4y = y + v2y;
+    v6x = p->position.x + v3x + 0.0f;
+    v6y = p->position.y + v3y + 0.0f;
+    v7x = p->old_position.x + v4x + 0.0f;
+    v7y = p->old_position.y + v4y + 0.0f;
+    v7y -= 0.0f / 2.0f;
+    v6y -= 0.0f / 2.0f;
+    switch (p->yoraiz0r_eye % 10) {
+    case 1: return TR_TICK_OK;
+    case 2: num4 = 0.5f; break;
+    case 3: num4 = 0.625f; break;
+    case 4: num4 = 0.75f; break;
+    case 5: num4 = 0.875f; break;
+    case 6: num4 = 1.0f; break;
+    case 7: num4 = 1.1f; break;
+    default: break;
+    }
+    dx = v6x - v7x;
+    dy = v6y - v7y;
+    dist = (float)sqrt((double)(dx * dx + dy * dy));
+    num5 = tr_f32_to_i32(dist) / 3 + 1;
+    if (fmodf(dist, 3.0f) != 0.0f)
+        num5++;
+    cx = p->position.x + (float)(p->width / 2);
+    cy = p->position.y + (float)(p->height / 2);
+    for (num6 = 1.0f; num6 <= (float)num5; num6 += 1.0f) {
+        int32_t ds = 6000;
+        float t = num6 / (float)num5;
+        TR_TRY(tr_npc_dust_new(sim, cx, cy, 0, 0, 182, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", v7x + (v6x - v7x) * t,
+                                    v7y + (v6y - v7y) * t));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
+        tr_world_dust_custom_set_player(ds, p->who_am_i);
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", num4));
+    }
+    return TR_TICK_OK;
+}
+
 static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
 {
     int rc;
@@ -4672,7 +4755,7 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
               ? 1.0f : sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
     sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)] = p->p_stone ? 1.0f * 0.75f : 1.0f;
     if (p->yoraiz0r_eye > 0)
-        return fail_line(sim, "Yoraiz0rEye Player.cs:21281");
+        TR_TRY(yoraiz0r_eye(sim, p));
     rc = tr_tick_player_reset_effects(sim, i);
     if (rc != TR_TICK_OK)
         return rc;
