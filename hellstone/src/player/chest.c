@@ -10,11 +10,9 @@
  * out-of-reach close rule. The door arm stays fail-closed here. Integrator
  * should keep both arms in one dispatch.
  *
- * Recipe.FindRecipes (Player.cs:26919, 25006) is skipped here: isolated
- * LookForTileInteractions / HandleBeingInChestRange snapshot-restore
- * availableRecipe (LuminiteTickPhases.WithRecipeSnapshot). The body lives in
- * find_recipes.c and is reached from player.GrabItems, player.Craft, and
- * player.FindRecipes. SoundEngine / ItemSlot / gamepad writes are dedServ
+ * Recipe.FindRecipes (Player.cs:26919, 25006) runs on in-world ticks only:
+ * the isolated LookForTileInteractions / HandleBeingInChestRange phases
+ * snapshot-restore availableRecipe (LuminiteTickPhases.WithRecipeSnapshot). SoundEngine / ItemSlot / gamepad writes are dedServ
  * no-ops.
  */
 

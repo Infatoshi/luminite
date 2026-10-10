@@ -4298,8 +4298,14 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (p->ghost)
-        return fail_line(sim, "Player.Ghost Player.cs:20520");
+    if (p->ghost) {
+        /* Player.cs:20520-20523: Ghost(); return. */
+        rc = tr_player_ghost(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *done = 1;
+        return TR_TICK_OK;
+    }
     if (p->dead) {
         /* Player.cs:20524. UpdateDead, ResetProjectileCaches (9973),
          * UpdateProjectileCaches, return. */

@@ -1606,8 +1606,7 @@ static int update_dead(tr_tick_sim_t *sim, int32_t slot)
         if (p->respawn_timer > 0)
             p->respawn_timer = clamp_i32(p->respawn_timer - 1, 0, 3600);
         else if (p->who_am_i == sim->world.my_player || sim->world.net_mode == 2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED hardcore ghost Player.cs:14665 (Player.Ghost)");
+            p->ghost = 1;
     } else {
         p->respawn_timer = clamp_i32(p->respawn_timer - 1, 0, 3600);
     }
@@ -1635,6 +1634,93 @@ static int update_dead(tr_tick_sim_t *sim, int32_t slot)
         }
         p->release_inventory = 1;
     }
+    return TR_TICK_OK;
+}
+
+int tr_player_ghost(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.Ghost Player.cs:4764 (hardcore ghost). */
+    const float num = 7.0f;
+    const float num2 = 0.2f;
+    const float off = 45.0f * 16.0f; /* Lighting.OffScreenTiles (Lighting.cs:19) */
+
+    p->immune = 0;
+    p->immune_alpha = 0;
+    if (sim->world.has_focus && p->who_am_i == sim->world.my_player) {
+        /* The controls are cleared, then PlayerInput.Triggers.Current.CopyInto
+         * puts the tape's input back (the tape drives the triggers), as in
+         * UpdateDead. TryOpeningInGameOptionsBasedOnInput as there. */
+        if (sim->world.drawing_player_chat || sim->world.edit_sign || sim->world.edit_chest
+            || sim->world.block_input) {
+            p->control_up = 0;
+            p->control_left = 0;
+            p->control_down = 0;
+            p->control_right = 0;
+            p->control_jump = 0;
+        } else {
+            if (!p->control_use_item)
+                sim->world.block_mouse = 0;
+            if (p->control_inv)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED Ghost controlInv Player.cs:4776");
+            p->release_inventory = 1;
+        }
+    }
+    if (p->control_up || p->control_jump) {
+        if (p->velocity.y > 0.0f)
+            p->velocity.y *= 0.9f;
+        p->velocity.y -= num2;
+        if (p->velocity.y < 0.0f - num)
+            p->velocity.y = 0.0f - num;
+    } else if (p->control_down) {
+        if (p->velocity.y < 0.0f)
+            p->velocity.y *= 0.9f;
+        p->velocity.y += num2;
+        if (p->velocity.y > num)
+            p->velocity.y = num;
+    } else if ((double)p->velocity.y < -0.1 || (double)p->velocity.y > 0.1) {
+        p->velocity.y *= 0.9f;
+    } else {
+        p->velocity.y = 0.0f;
+    }
+    if (p->control_left && !p->control_right) {
+        if (p->velocity.x > 0.0f)
+            p->velocity.x *= 0.9f;
+        p->velocity.x -= num2;
+        if (p->velocity.x < 0.0f - num)
+            p->velocity.x = 0.0f - num;
+    } else if (p->control_right && !p->control_left) {
+        if (p->velocity.x < 0.0f)
+            p->velocity.x *= 0.9f;
+        p->velocity.x += num2;
+        if (p->velocity.x > num)
+            p->velocity.x = num;
+    } else if (p->velocity.x < 0.0f - num2 || p->velocity.x > num2) {
+        p->velocity.x *= 0.9f;
+    } else {
+        p->velocity.x = 0.0f;
+    }
+    p->position.x += p->velocity.x;
+    p->position.y += p->velocity.y;
+    p->ghost_frame_counter++;
+    if (p->velocity.x < 0.0f)
+        p->direction = -1;
+    else if (p->velocity.x > 0.0f)
+        p->direction = 1;
+    if (p->ghost_frame_counter >= 8) {
+        p->ghost_frame_counter = 0;
+        p->ghost_frame++;
+        if (p->ghost_frame >= 4)
+            p->ghost_frame = 0;
+    }
+    /* World-edge clamps Player.cs:4845-4864: Lighting.OffScreenTiles is
+     * 35 in Color lighting mode; fail closed near an edge. */
+    if (p->position.x < sim->world.left_world + off + 16.0f + 160.0f
+        || p->position.x + (float)p->width > sim->world.right_world - off - 32.0f - 160.0f
+        || p->position.y < sim->world.top_world + off + 16.0f + 160.0f
+        || p->position.y > sim->world.bottom_world - off - 32.0f - (float)p->height - 160.0f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Ghost world-edge clamp Player.cs:4845");
     return TR_TICK_OK;
 }
 

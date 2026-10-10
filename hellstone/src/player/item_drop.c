@@ -7,8 +7,8 @@
  * Item.NewItem_Inner overlap: spawn uses tr_item_new_item (item_new.c) for the
  * slot pick, dummy slot 400, wet test, and Main.rand velocity draws, then this
  * file replaces the world item with the inventory object and writes drop
- * velocity / noGrabDelay. Recipe.FindRecipes is skipped to match the isolated
- * oracle phase (availableRecipe arrays are snapshot-restored).
+ * velocity / noGrabDelay. Recipe.FindRecipes runs on in-world ticks only (the
+ * isolated oracle phase snapshot-restores availableRecipe).
  */
 
 #include "terraria/player/player.h"
