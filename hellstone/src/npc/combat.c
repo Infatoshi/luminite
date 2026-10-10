@@ -2635,6 +2635,7 @@ enum {
     HFX_DUST_NOGRAV = 6, /* plain, then noGravity = true */
     HFX_GORE_SCALED = 1,
     HFX_GORE_ZEROVEL = 2, /* velocity * 0f */
+    HFX_GORE_ALPHA = 4,   /* Main.gore[n].alpha = npc.alpha */
     HFX_MAX_GORE = 9
 };
 
@@ -2660,6 +2661,7 @@ typedef struct {
 #define HG(t, x, y) { t, x, y, HFX_GORE_SCALED }
 #define HU(t, x, y) { t, x, y, 0 }
 #define HZ(t) { t, 0, 0, HFX_GORE_SCALED | HFX_GORE_ZEROVEL }
+#define HA(t) { t, 0, 0, HFX_GORE_ALPHA }
 #define SCARECROW HG(441, 0, 0), HG(442, 0, 20), HG(443, 0, 20), HG(444, 0, 34), HG(445, 0, 34)
 #define ZOMBIE_BODY HU(4, 0, 20), HU(4, 0, 20), HU(5, 0, 34), HU(5, 0, 34)
 #define BONES(a, b) HG(a, 0, 20), HG(a, 0, 20), HG(b, 0, 34), HG(b, 0, 34)
@@ -2815,6 +2817,37 @@ static const hfx_t k_hfx[] = {
     /* Lost Girl NPC.cs 70441-70458. */
     { 195, 70441, 5, 150, 75, HFX_DEAD_2, 0, 5, { HG(254, 0, 0), BONES(255, 256) } },
     { 196, 70441, 5, 150, 75, HFX_DEAD_2, 0, 5, { HG(254, 0, 0), BONES(255, 256) } },
+    /* Devourer 7-9 NPC.cs 71131-71146 (gore type - 7 + 18, alpha) and World
+     * Feeder 98-100 71147-71162 (gore 110, alpha). */
+    { 7, 71131, 18, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(18) } },
+    { 8, 71131, 18, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(19) } },
+    { 9, 71131, 18, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(20) } },
+    { 98, 71147, 18, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(110) } },
+    { 99, 71147, 18, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(110) } },
+    { 100, 71147, 18, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(110) } },
+    /* Clinger 101 NPC.cs 71113-71130. */
+    { 101, 71113, 18, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 4,
+      { HG(110, 0, 0), HG(114, 0, 0), HG(114, 0, 0), HG(115, 0, 0) } },
+    /* Tomb Crawler 513-515 (NPC.cs 67027-67041, gore type - 513 + 822),
+     * Dune Splicer 510-512 (67042-67056, gore type - 510 + 819) and Eater of
+     * Worlds-style 621-623 (67057-67071, dust 5, gore type - 621 + 1187). */
+    { 510, 67042, 250, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(819) } },
+    { 511, 67042, 250, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(820) } },
+    { 512, 67042, 250, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(821) } },
+    { 513, 67027, 250, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(822) } },
+    { 514, 67027, 250, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(823) } },
+    { 515, 67027, 250, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(824) } },
+    { 621, 67057, 5, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(1187) } },
+    { 622, 67057, 5, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(1188) } },
+    { 623, 67057, 5, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 1, { HA(1189) } },
+    /* Digger 95-97 NPC.cs 71178-71191: gore type - 95 + 111. */
+    { 95, 71178, 5, 50, 10, HFX_DEAD_25, 0, 1, { HU(111, 0, 0) } },
+    { 96, 71178, 5, 50, 10, HFX_DEAD_25, 0, 1, { HU(112, 0, 0) } },
+    { 97, 71178, 5, 50, 10, HFX_DEAD_25, 0, 1, { HU(113, 0, 0) } },
+    /* Bone Serpent 39-41 NPC.cs 72591-72604: dust 26, gore type - 39 + 67. */
+    { 39, 72591, 26, 50, 20, HFX_DEAD_25, 0, 1, { HU(67, 0, 0) } },
+    { 40, 72591, 26, 50, 20, HFX_DEAD_25, 0, 1, { HU(68, 0, 0) } },
+    { 41, 72591, 26, 50, 20, HFX_DEAD_25, 0, 1, { HU(69, 0, 0) } },
     /* Giant Worm NPC.cs 71163-71176: gore type - 7 + 18. */
     { 10, 71163, 5, 50, 10, HFX_DEAD_25, 0, 1, { HU(21, 0, 0) } },
     { 11, 71163, 5, 50, 10, HFX_DEAD_25, 0, 1, { HU(22, 0, 0) } },
@@ -3286,14 +3319,22 @@ static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     }
     for (i = 0; i < (int32_t)e->ngore; i++) {
         const hfx_gore_t *g = &e->g[i];
+        int32_t gs = 600;
 
-        rc = gore_new(sim, npc->position.x + (float)g->dx,
-                      npc->position.y + (float)g->dy,
-                      (g->flags & HFX_GORE_ZEROVEL) ? npc->velocity.x * 0.0f : npc->velocity.x,
-                      (g->flags & HFX_GORE_ZEROVEL) ? npc->velocity.y * 0.0f : npc->velocity.y,
-                      g->gore, (g->flags & HFX_GORE_SCALED) ? npc->scale : 1.0f);
+        rc = gore_new_slot(sim, npc->position.x + (float)g->dx,
+                           npc->position.y + (float)g->dy,
+                           (g->flags & HFX_GORE_ZEROVEL) ? npc->velocity.x * 0.0f : npc->velocity.x,
+                           (g->flags & HFX_GORE_ZEROVEL) ? npc->velocity.y * 0.0f : npc->velocity.y,
+                           g->gore, (g->flags & HFX_GORE_SCALED) ? npc->scale : 1.0f, &gs);
         if (rc != TR_TICK_OK)
             return rc;
+        if (g->flags & HFX_GORE_ALPHA) {
+            tr_ck_value_t *go = tr_npc_gore_obj(sim, gs);
+            tr_ck_value_t *ga = go ? ck_obj_field(go, "alpha") : NULL;
+
+            if (ga && ga->kind == TR_CK_KIND_I32)
+                ga->u.i32 = npc->alpha;
+        }
     }
     if (npc->type == 632 && sim->world.net_mode != 1) {
         /* Maggot Zombie bursts into 2-3 maggots. NPC.cs 70614-70622. */
@@ -5724,6 +5765,57 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return hit_effect_creeper(sim, npc, hit_direction, dmg);
     if (npc->type >= 117 && npc->type <= 119)
         return hit_effect_leech(sim, npc, hit_direction);
+    if (npc->type >= 87 && npc->type <= 92) {
+        /* Wyvern. NPC.cs 72390-72414. */
+        int32_t i;
+        int32_t n;
+        int rc;
+
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 50.0; i++) {
+                int32_t ds = TR_DUST_DUMMY;
+
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 16, 0.0f, 0.0f, 0, 0,
+                              0, 0, 0, 1.5f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_mul_vel(sim, ds, 1.5f);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_no_gravity(sim, ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (i = 0; i < 10; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 16, 0.0f, 0.0f, 0, 0, 0,
+                          0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        n = tr_rng_next_range(&sim->main_rand, 1, 4, 72408u);
+        for (i = 0; i < n; i++) {
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 11, 14, 72409u);
+            int32_t gs = 600;
+            float gvx = 0.0f, gvy = 0.0f;
+
+            rc = gore_new_slot(sim, npc->position.x,
+                               npc->position.y + (float)(npc->height / 2) - 10.0f,
+                               (float)hit_direction, 0.0f, gt, npc->scale, &gs);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gvx, &gvy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gvx * 0.8f, gvy * 0.8f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
         /* VanillaHitEffect type 13/14/15 NPC.cs 71193-71217. */
         int rc;
