@@ -1710,9 +1710,9 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 else
                     proj->velocity.x += num37;
             }
-            /* flag14 is true only for 500 and a touching Flinx here.
-             * Projectile.cs 35702-35725. */
-            if (t == 500)
+            /* flag14 is true for 500, the Vampire Frog with a target, a high
+             * Storm Tiger target and a touching Flinx. Projectile.cs 35702-35725. */
+            if (t == 500 || (frog && attack_target != -1))
                 flag13 = 1;
             if (tiger && vector13.y < -80.0f) /* Projectile.cs 35717. */
                 flag13 = 1;
