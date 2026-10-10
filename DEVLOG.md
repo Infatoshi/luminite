@@ -4836,4 +4836,13 @@ arena world does not hold, so the slim keeps the dump tables and the
 import fails if such a tile is in the world (parity.c
 tg_check_solid_tables); MoonlordDeathDrama.Update runs its whitening fade
 with empty lists; faelings, the portal gun and mass wiring fail closed.
+Sweep c19 after the merge (the 21 c18 configs; King Slime ones on
+parity_ks): 2,688 of 2,688 clean, the same tick counts as c18. gpu_parity
+2,048 of 2,048 identical on the plain and battle blobs (base caps) and the
+arena-ks blob (-DTG_CAPS_KS build).
+
+Live client: the policy of record in the real tModLoader client
+(`arena_king=1`, scen/arena-ks, 2,000 steps, seeds 50000-50031) is 32 of
+32 identical to real_eval: 17.93 kills / 1000 steps, 30 deaths, 0 wins,
+King Slime at 0.409 of its life on average.
 <!-- /ai -->
