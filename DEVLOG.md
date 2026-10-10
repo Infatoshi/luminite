@@ -5537,3 +5537,28 @@ deaths, 0 errors. Policy of record dawn_ft1 1.89B (0000001887436800). Live
 client (seeds 50000-50031): 32 of 32 identical, 13.75 kills per episode,
 0 deaths.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: oracle 0124 (restored mount data), 0126 (player.difficulty), 0125 in progress
+
+0124 (installed, dll 59d0201d197d): a restored drill (8) or type-35 mount gets
+the _mountSpecificData SetMount creates; the port's tr_tick_sim_load gives a
+restored drill a fresh DrillMountData. h2-drill-key (player.mount=8) passes.
+
+0126 (installed, dll 7a773667079a): scenario key player.difficulty = 0..3.
+h2-mediumcore reaches mediumcore KillMe at tick 112; player-full ported
+DropItems on it (1f78bce3).
+
+0125 (candidate): the full-mode client frame runs the real client's draw-time
+state writes, in DoDraw order: DrawNPCs' spike-ball rotation (Main.cs
+19580-19583), CacheProjDraws and SortDrawCacheWorms (baby bird 759 home
+Center; Stardust Dragon segment re-spacing, 32030-32080), DrawProjectiles'
+owner itemRotation for yoyo strings and chain arms (24064-24079,
+25121-25460), and DrawDust's kill of dust outside the draw rectangle or
+black-lit (32489-32636). Particles are left to strip 0083's cosmetic-stream
+rule (draw-born, frame-count dependent). Full tapes write tape.json
+"draw_writes": 1, which turns on the port mirrors (npc-combat
+draw_writes_0125, critters draw_dust_kill) in tick_tape. liquidAlpha's extra
+step was the client's restore path (stale bootstrap camera in the scene
+positions); the client pins them, the oracle is unchanged.
+<!-- /ai -->
