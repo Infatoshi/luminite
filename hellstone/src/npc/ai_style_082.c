@@ -126,8 +126,10 @@ static void heal_part(tr_tick_sim_t *sim, int32_t idx, int32_t lost, int32_t *bu
     add = *budget + add;
     *budget -= add;
     sim->npcs[idx].life += add;
-    (void)tr_rng_next_range(&sim->main_rand, -25, 26, 67u);
-    (void)tr_rng_next_range(&sim->main_rand, -25, 26, 68u);
+    if (!tr_tick_cosmetic_server(sim)) { /* CombatText.cs 44; oracle 0123 */
+        (void)tr_rng_next_range(&sim->main_rand, -25, 26, 67u);
+        (void)tr_rng_next_range(&sim->main_rand, -25, 26, 68u);
+    }
 }
 
 int tr_npc_ai_style_082(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

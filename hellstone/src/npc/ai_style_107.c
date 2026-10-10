@@ -1718,8 +1718,10 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
                 npc->life += num51;
                 /* HealEffect -> CombatText.NewText: two Next draws. */
-                (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
-                (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+                if (!tr_tick_cosmetic_server(sim)) { /* CombatText.cs 44; oracle 0123 */
+                    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
+                    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+                }
                 npc->net_update = 1;
             }
         }

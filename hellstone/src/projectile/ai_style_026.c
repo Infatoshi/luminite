@@ -2425,7 +2425,7 @@ static int walk_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_p
                         gvx = (float)tr_rng_next_range(&sim->main_rand, 1, 10, 44933u) * 0.3f
                             * (float)(-proj->sprite_direction);
                         gvy = 0.0f - (2.0f + (float)tr_rng_next_max(&sim->main_rand, 4, 44933u) * 0.3f);
-                        if (gslot >= 0 && gslot < 600) {
+                        if (gslot >= 0 && gslot <= 600) {
                             rc = tr_npc_gore_set_vec2(sim, gslot, "velocity", gvx, gvy);
                             if (rc != TR_TICK_OK)
                                 return rc;

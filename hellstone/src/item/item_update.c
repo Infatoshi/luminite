@@ -1175,6 +1175,8 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
 
     /* Gore.NewGore Gore.cs 1092-1163. netMode 0 runs the body.
      * ChildSafety.Disabled is true. Types 16/17 from Fallen Star. */
+    if (tr_tick_cosmetic_server(sim)) /* Gore.cs 1094; abort tapes, oracle 0123 */
+        return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;
     if (!sim->ck)

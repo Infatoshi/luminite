@@ -384,7 +384,9 @@ static int gore_new_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                                 "Main.gore missing Projectile.cs 29790");
     arr = &f->value;
     num = 600;
-    for (i = 0; i < arr->n && i < 600; i++) {
+    /* Gore.cs 1094: abort tapes take the server return (oracle 0123); the
+     * Perfect writes still land on the dummy below. */
+    for (i = 0; i < arr->n && i < 600 && !tr_tick_cosmetic_server(sim); i++) {
         tr_ck_value_t *active;
         obj = &arr->u.seq.items[i];
         active = ck_obj_field(obj, "active");
