@@ -929,8 +929,8 @@ static int combat_listed_npc(int32_t type)
         || type == 115 || type == 116 || type == 668 || type == 59
         /* Werewolf 104 (am-981w, Silver Bullet x3 at Projectile.cs 11016). */
         || type == 104
-        /* Brain of Cthulhu Creeper 267 (pf-boss-crimson). */
-        || type == 267
+        /* Brain of Cthulhu Creeper 267 (pf-boss-crimson); Leech 117-119. */
+        || type == 267 || (type >= 117 && type <= 119)
         || combat_lane_verified_npc(type)
         /* Town critters (critters lane). */
         || (type >= 0 && tr_npc_sets_town_critter(type));
@@ -1852,6 +1852,23 @@ static int hit_effect_boc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return rc;
     }
     return TR_TICK_OK;
+}
+
+static int hit_effect_leech(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit_direction)
+{
+    int i;
+    int rc;
+
+    /* VanillaHitEffect types 117-119 (Leech). NPC.cs 71020-71033. */
+    for (i = 0; i < (npc->life > 0 ? 5 : 10); i++) {
+        rc = dust_new_npc(sim, npc, 5, (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->life > 0)
+        return TR_TICK_OK;
+    return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                    134 + npc->type - 117, npc->scale);
 }
 
 static int hit_effect_creeper(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -5685,6 +5702,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return hit_effect_boc(sim, npc, hit_direction, dmg);
     if (npc->type == 267)
         return hit_effect_creeper(sim, npc, hit_direction, dmg);
+    if (npc->type >= 117 && npc->type <= 119)
+        return hit_effect_leech(sim, npc, hit_direction);
     if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
         /* VanillaHitEffect type 13/14/15 NPC.cs 71193-71217. */
         int rc;
