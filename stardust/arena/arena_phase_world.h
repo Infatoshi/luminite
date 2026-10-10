@@ -273,6 +273,11 @@ TG_HD static TG_FN void tg_sandstorm_update_time(tg_sim_t *sim)
 }
 
 /* tr_tick_phase_time (Main.UpdateTime). */
+/* time_events.c tr_tick_time_start_day, lifted (gen_device.py). */
+namespace tgl_start_day {
+TG_HD TG_LIFT_PUB int tr_tick_time_start_day(tg_sim_t *sim, int *stop_events);
+}
+
 TG_HD static TG_FN int tg_phase_time(tg_sim_t *sim)
 {
     int lantern;
@@ -464,8 +469,12 @@ TG_HD static TG_FN int tg_phase_time(tg_sim_t *sim)
             if (sim->world.raining && prev_time < 16200.0 && time >= 16200.0)
                 return TG_UNPORTED(sim, 56485);
         }
-        if (time > 32400.0)
-            return TG_UNPORTED(sim, 56496); /* UpdateTime_StartDay */
+        if (time > 32400.0) {
+            /* Main.UpdateTime_StartDay (time_events.c, lifted). */
+            int rc = tgl_start_day::tr_tick_time_start_day(sim, &stop_events);
+            if (rc != TG_OK)
+                return rc;
+        }
         /* Main.HandleMeteorFall (meteor.c): only with WorldGen.spawnMeteor. */
         if (sim->world.world_gen_spawn_meteor)
             return TG_UNPORTED(sim, 56790);
