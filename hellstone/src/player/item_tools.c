@@ -436,8 +436,11 @@ int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
     }
     switch (type) {
     case 10:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CanKillTile door WorldGen.cs:45151");
+        /* IsLockedDoor WorldGen.cs 51106-51110; blockDamaged has no reader. */
+        if (tile_frame_y(sim, x, y) >= 594 && tile_frame_y(sim, x, y) <= 646
+            && tile_frame_x(sim, x, y) < 54)
+            return TR_TICK_OK;
+        break;
     case 235: {
         /* Teleporter under a container. WorldGen.cs 45157-45167 (world lane). */
         int32_t n2 = x - tile_frame_x(sim, x, y) % 54 / 18;
@@ -457,10 +460,19 @@ int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
         break;
     }
     default:
+        /* Chest.CanDestroyChest at the chest or dresser origin.
+         * WorldGen.cs 45170-45181, Chest.cs 886-902. */
         if (tr_tile_sets_basic_chest((int32_t)type)
-            || tr_tile_sets_basic_dresser((int32_t)type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CanKillTile chest WorldGen.cs:45173");
+            || tr_tile_sets_basic_dresser((int32_t)type)) {
+            int32_t w = tr_tile_sets_basic_chest((int32_t)type) ? 2 : 3;
+            int can = 0;
+            int rc = tr_player_chest_can_destroy(sim, x - tile_frame_x(sim, x, y) / 18 % w,
+                                                 y - tile_frame_y(sim, x, y) / 18, &can);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (!can)
+                return TR_TICK_OK;
+        }
         break;
     }
     *ok = 1;

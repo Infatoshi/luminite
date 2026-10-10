@@ -2744,6 +2744,17 @@ int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
     return check_breakability(sim, x, y, out);
 }
 
+/* CheckTileBreakability2_ShouldTileSurvive chest and dresser arms: 1 when
+ * the chest keeps the tile. Strong definition in src/tick/tick_worldgen.c. */
+__attribute__((weak)) int tr_worldgen_chest_tile_survives(tr_worldgen_sim_t *sim, int32_t x,
+                                                          int32_t y)
+{
+    (void)sim;
+    (void)x;
+    (void)y;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;
@@ -2819,7 +2830,16 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     /* WorldGen.cs 34005-34022 boulder projectiles are skipped when gen.
      * Check2x2 destroy therefore uses the common clear path. Pass 60
      * furniture Check* also kill while destroyObject is set. */
-    if (is_kill_special_unimp(type) && !fail
+    if (!fail && !sim->gen && is_basic_chest_or_dresser(type)) {
+        /* KillTile 46516: CheckTileBreakability2_ShouldTileSurvive's
+         * DestroyChest (WorldGen.cs 45297-45325); a chest holding items
+         * survives. */
+        int sv = tr_worldgen_chest_tile_survives(sim, x, y);
+        if (sv < 0)
+            return sv;
+        if (sv > 0)
+            return TR_WG15_OK;
+    } else if (is_kill_special_unimp(type) && !fail
         && !(sim->gen && is_boulder(type))
         && !sim->destroy_object) {
         fprintf(stderr, "UNIMP KillTile type=%d x=%d y=%d\n", (int)type, (int)x,

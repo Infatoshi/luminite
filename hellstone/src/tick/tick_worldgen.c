@@ -2724,6 +2724,85 @@ int tr_worldgen_new_item_stack(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int
     return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
 }
 
+int tr_worldgen_chest_tile_survives(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.cs 45305-45322: Chest.DestroyChest at the chest (2 wide) or
+     * dresser (3 wide) origin; false keeps the tile. */
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t t, fx, fy, ox;
+    int ok = 1;
+    int rc;
+
+    if (!s_tick)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    id = tr_tile_id(w, x, y);
+    t = (int32_t)w->tile_type[id];
+    fx = (int32_t)w->state[id].frame_x / 18;
+    fy = (int32_t)w->state[id].frame_y / 18;
+    if (tr_tile_sets_basic_chest(t)) {
+        while (fx > 1)
+            fx -= 2;
+        ox = x - fx;
+    } else if (tr_tile_sets_basic_dresser(t)) {
+        ox = x - fx % 3;
+    } else {
+        return 0;
+    }
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_player_chest_destroy(s_tick, ox, y - fy, &ok);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc != TR_TICK_OK)
+        return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+    return ok ? 0 : 1;
+}
+
+int tr_worldgen_chest_can_destroy(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int ok = 1;
+    int rc;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    rc = tr_player_chest_can_destroy(s_tick, x, y, &ok);
+    if (rc != TR_TICK_OK)
+        return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+    return ok ? 1 : 0;
+}
+
+int tr_worldgen_chest_item_drop(tr_worldgen_sim_t *sim, int32_t type, int32_t frame_x,
+                                int32_t *out)
+{
+    /* WorldGen.GetChestItemDrop WorldGen.cs 41790-41797: Chest.chestItemSpawn
+     * (chestItemSpawn2 for 467) at frameX / 36, read from the checkpoint. */
+    const char *name = type == 467 ? "Terraria.Chest.chestItemSpawn2"
+                                   : "Terraria.Chest.chestItemSpawn";
+    tr_ck_section_t *sec;
+    int32_t f;
+    int32_t idx = frame_x / 36;
+
+    (void)sim;
+    *out = 0;
+    if (!s_tick || !s_tick->ck)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    sec = &s_tick->ck->bin_section[0];
+    for (f = 0; f < sec->field_count; f++) {
+        const tr_ck_value_t *v = &sec->fields[f].value;
+
+        if (!sec->fields[f].name || strcmp(sec->fields[f].name, name) != 0)
+            continue;
+        if (v->kind != TR_CK_KIND_ARRAY || idx < 0 || idx >= v->n
+            || v->u.seq.items[idx].kind != TR_CK_KIND_I32)
+            return TR_WG_ERR_INVAL;
+        *out = v->u.seq.items[idx].u.i32;
+        return TR_WG_OK;
+    }
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
 int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
                                 int32_t origin_y, int crimson)
 {

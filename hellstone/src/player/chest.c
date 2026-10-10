@@ -819,6 +819,78 @@ int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *sum
     return TR_TICK_OK;
 }
 
+int tr_player_chest_can_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+{
+    /* Chest.CanDestroyChest Chest.cs 886-902: the first chest at (x, y). */
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *obj;
+    const tr_ck_value_t *items;
+    int32_t num;
+    int32_t i;
+    int rc;
+
+    *ok = 1;
+    rc = chest_find(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num < 0)
+        return rc;
+    f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    obj = unwrap_obj(&f->value.u.seq.items[num]);
+    if (!obj)
+        return TR_TICK_OK;
+    items = obj_field(obj, "item");
+    if (!items || items->kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest item array Chest.cs 893");
+    for (i = 0; i < 40 && i < items->n; i++) {
+        const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[i]);
+        const tr_ck_value_t *tv;
+        const tr_ck_value_t *sv;
+
+        if (!it)
+            continue;
+        tv = obj_field(it, "type");
+        sv = obj_field(it, "stack");
+        if (tv && tv->kind == TR_CK_KIND_I32 && tv->u.i32 > 0 && sv
+            && sv->kind == TR_CK_KIND_I32 && sv->u.i32 > 0) {
+            *ok = 0;
+            return TR_TICK_OK;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+{
+    /* Chest.DestroyChest Chest.cs 910-931: a chest holding an item stays
+     * (*ok = 0); an empty one becomes null, the player leaves it, and
+     * Recipe.FindRecipes runs. */
+    tr_ck_field_t *f;
+    tr_ck_value_t *arr;
+    int32_t num;
+    int32_t j;
+    int rc;
+
+    rc = tr_player_chest_can_destroy(sim, x, y, ok);
+    if (rc != TR_TICK_OK || !*ok)
+        return rc;
+    rc = chest_find(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num < 0)
+        return rc;
+    f = (tr_ck_field_t *)find_field(&sim->ck->bin_section[3], "Main.chest");
+    arr = &f->value;
+    /* A null slot's value, copied from another null slot of the array. */
+    for (j = 0; j < arr->n; j++) {
+        if (j != num && !unwrap_obj(&arr->u.seq.items[j]))
+            break;
+    }
+    if (j >= arr->n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest has no null slot Chest.cs 922");
+    arr->u.seq.items[num] = arr->u.seq.items[j];
+    tr_tick_collections_touch(sim->ck, "Main.chest");
+    if (sim->players[sim->world.my_player].chest == num)
+        sim->players[sim->world.my_player].chest = -1;
+    return tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
+}
+
 /* Main.chest[index] != null; *x, *y get its position. */
 int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y)
 {
