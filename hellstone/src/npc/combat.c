@@ -8699,6 +8699,25 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
+        } else if (proj->type == 758) {
+            /* Vampire Frog lunge box. Projectile.cs 12361-12363: in ai[0] == 2,
+             * CenteredRectangle(Center + (spriteDirection * 30, 0), (50, 20))
+             * also hits; then the usual myRect.Intersects (12415). */
+            int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
+
+            if (!hit && proj->ai[0] == 2.0f) {
+                float ccx = proj->position.x + (float)(proj->width / 2)
+                    + (float)(proj->sprite_direction * 30);
+                float ccy = proj->position.y + (float)(proj->height / 2) + 0.0f;
+
+                hit = rect_intersects((int32_t)(ccx - 50.0f / 2.0f), (int32_t)(ccy - 20.0f / 2.0f),
+                                      50, 20, nx, ny, npc->width, npc->height);
+            }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
         } else if (proj->type == 963 && proj->ai[0] >= 2.0f) {
             /* targetRect.Inflate(30, 30), then myRect.Intersects. Projectile.cs 12358, 12415. */
             if (!rect_intersects(hx, hy, hw, hh, nx - 30, ny - 30, npc->width + 60,
