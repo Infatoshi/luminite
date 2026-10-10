@@ -342,6 +342,15 @@ internal static class LuminiteClient
 			Player lp = Main.player[Main.myPlayer];
 			Main.screenPosition = new Vector2((int)(lp.position.X + lp.width * 0.5f - Main.screenWidth / 2), (int)(lp.position.Y + lp.height - 21 - Main.screenHeight / 2 + lp.gfxOffY));
 			Main.screenLastPosition = Main.screenPosition;
+			/* The render targets' scene positions as a running client keeps them
+			 * (the renderCount 3/2/0/1 branches refresh them every 4 frames,
+			 * Main.cs 53494-53520): at the camera. Left at the bootstrap world's
+			 * camera, the first draw's catch-up (Main.cs 53537-53566) re-renders
+			 * water and steps Main.liquidAlpha once more than the oracle. */
+			Vector2 scene = Main.screenPosition - new Vector2(Main.offScreenRange, Main.offScreenRange);
+			Main.sceneTilePos = Main.sceneTile2Pos = Main.sceneBackgroundPos = Main.sceneWallPos = Main.sceneWaterPos = scene;
+			repairs.Add("scene positions (sceneTilePos, sceneTile2Pos, sceneBackgroundPos, sceneWallPos, sceneWaterPos) at the restored camera: "
+				+ scene.X.ToString(CultureInfo.InvariantCulture) + "," + scene.Y.ToString(CultureInfo.InvariantCulture));
 		}
 		Main.sectionManager = LuminiteClientFrame.FramedSections();
 		/* Strip 0088: the tape generators' fixed seeds (ambient wind, light scanner,
