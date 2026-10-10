@@ -76,6 +76,9 @@ W=$(cd "${1:?usage: run-sweep.sh WORKTREE [--changed] [OUT]}" && pwd)
 D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
 STRIP=/home/infatoshi/dev/luminite/cs/strip
 SLOT=${SLOT:-$D/slot.sh}
+# Verified-section stamps (tick_checkpoint.c): inputs hashed once, not per run.
+export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-$D/verify-cache}
+mkdir -p "$TICK_VERIFY_CACHE"
 JOBS=${JOBS:-20}
 KEY_MAX_TICKS=${KEY_MAX_TICKS:-20000}
 O=$(dirname "$W")/out-runsweep/$(basename "$W")

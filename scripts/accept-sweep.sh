@@ -31,6 +31,9 @@ set -- "${args[@]}"
 W=${1:?usage: accept-sweep.sh WORKTREE OUT [--changed]}
 OUT=${2:?usage: accept-sweep.sh WORKTREE OUT [--changed]}
 SLOT=${SLOT:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/slot.sh}
+# Verified-section stamps (tick_checkpoint.c): fixtures hashed once, not per conf.
+export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/verify-cache}
+mkdir -p "$TICK_VERIFY_CACHE"
 JOBS=${JOBS:-6}
 LOGS=$OUT.logs
 rm -rf "$LOGS"

@@ -48,8 +48,22 @@ namespace Terraria;
 
 internal static class LuminiteClient
 {
-	internal static readonly string ConfPath = Program.LaunchParameters.TryGetValue("-luminiteclient", out string p) ? p : null;
+	/* -luminiteclient CONF runs one tape; -luminitebatch LIST (one client.conf
+	 * path per line) runs them in order in one launch (warm client): after a
+	 * tape finishes, the driver resets its own state (ResetForNext) and
+	 * returns to the warmup phase with the next conf. */
+	static readonly Queue<string> Batch = LoadBatch();
+	internal static string ConfPath = Program.LaunchParameters.TryGetValue("-luminiteclient", out string p) ? p : (Batch.Count > 0 ? Batch.Dequeue() : null);
 	internal static bool Enabled => ConfPath != null;
+	static Queue<string> LoadBatch()
+	{
+		var q = new Queue<string>();
+		if (Program.LaunchParameters.TryGetValue("-luminitebatch", out string list))
+			foreach (string line in File.ReadAllLines(list))
+				if (line.Trim().Length > 0)
+					q.Enqueue(line.Trim());
+		return q;
+	}
 	/* Oracle side of the reseed flag (this build only): dotnet tModLoader.dll
 	 * --luminite-tick tape ... -luminitereseed BASE reseeds Main.rand to
 	 * UnifiedRandom(BASE + tick) at the same point the client does
@@ -288,6 +302,7 @@ internal static class LuminiteClient
 		 * Tilemap so both agree; tile values are unaffected. */
 		repairs.Add("Main.tile was " + Main.tile.Width + "x" + Main.tile.Height + " for a " + Main.maxTilesX + "x" + Main.maxTilesY + " world; reallocated world-sized before the restore");
 		Main.tile = new Tilemap((ushort)Main.maxTilesX, (ushort)Main.maxTilesY);
+		repairs.Add(FreshClientState());
 		LuminiteTickTape.RestoreCheckpoint(_config.InputPath);
 		KeepClientStatics(saved, repairs);
 		PinClientIdentity(repairs);
@@ -574,6 +589,30 @@ internal static class LuminiteClient
 		return "preloaded " + n + " item/NPC/projectile textures (ImmediateLoad, " + sw.ElapsedMilliseconds + " ms)";
 	}
 
+	/* Client state outside the tick schema that depends on what this process
+	 * drew before the restore (the bootstrap world's warmup, or in a warm
+	 * client the previous tape), set to a fresh client's: the oracle's 0109
+	 * client frame starts from a new WaterfallManager (LuminiteClientFrame),
+	 * and the tile-placement preview and its caches keep the size of the
+	 * largest object they have shown (TileObjectPreviewData.AllocateData,
+	 * CopyFrom). */
+	static readonly string[] WaterfallCounters = { "currentMax", "findWaterfallCount", "wFallFrCounter", "regularFrame", "wFallFrCounter2", "slowFrame",
+		"rainFrameCounter", "rainFrameForeground", "rainFrameBackground", "snowFrameCounter", "snowFrameForeground" };
+	static string FreshClientState()
+	{
+		WaterfallManager wm = Main.instance.waterfallManager;
+		foreach (string n in WaterfallCounters) {
+			FieldInfo f = typeof(WaterfallManager).GetField(n, BindingFlags.Instance | BindingFlags.NonPublic);
+			if (f == null)
+				Fail("WaterfallManager." + n + " is missing");
+			f.SetValue(wm, 0);
+		}
+		TileObject.objectPreview = new TileObjectPreviewData();
+		TileObjectPreviewData.placementCache = null;
+		TileObjectPreviewData.randomCache = null;
+		return "fresh client state before the restore: WaterfallManager " + string.Join(", ", WaterfallCounters) + " = 0 (no waterfalls found yet); TileObject.objectPreview new, TileObjectPreviewData placementCache and randomCache null";
+	}
+
 	static string Describe(Vector2 screenBefore)
 	{
 		return "screen " + Main.screenWidth + "x" + Main.screenHeight
@@ -834,8 +873,72 @@ internal static class LuminiteClient
 		LuminiteStateLog.Active = null;
 		Console.WriteLine("[luminite-client] done ticks=" + _done + " error='" + error + "' wall_ms=" + ms.ToString("F0", CultureInfo.InvariantCulture));
 		File.WriteAllText(Path.Combine(_outDir, "DONE"), error.Length == 0 ? "ok\n" : error + "\n");
+		if (error.Length == 0 && Batch.Count > 0) {
+			ResetForNext(Batch.Dequeue());
+			return;
+		}
 		if (_exitWhenDone)
 			Environment.Exit(error.Length == 0 ? 0 : 3);
+	}
+
+	/* Warm client: back to the state a fresh launch has at its first in-world
+	 * frame, for the driver's own statics (the game's state is the next
+	 * checkpoint's restore). The A,B,A self-test (scripts/client-sweep.sh
+	 * WARM=1) checks that nothing else carries over. */
+	static void ResetForNext(string conf)
+	{
+		CloseTraces();
+		ConfPath = conf;
+		_phase = Phase.Warmup;
+		_warmFrames = 0;
+		Shots.Clear();
+		StackSites = Array.Empty<string>();
+		_extraDebug = "";
+		_stacks = 0;
+		_shotPending = false;
+		_shotTick = 0;
+		_actions = null;
+		_ticks = 0;
+		_done = 0;
+		_inTick = false;
+		_log = null;
+		_rand = null;
+		_sw = null;
+		_updates = _updatesInWorld = _framesNoTick = _draws = 0;
+		_drawsBefore = 0;
+		_firstChance = 0;
+		_lastScreen = new Vector2(float.NaN, float.NaN);
+		_clockOrigin = TimeSpan.Zero;
+		_clockArm = false;
+		Array.Clear(_drawGore);
+		Array.Clear(_drawDust);
+		_dustWorld = null;
+		InWaterfallSparkle = false;
+		SuppressLight = false;
+		OracleTick = 0;
+		KeptStatics.Clear();
+		NotKept.Clear();
+		_warmupFrames = 60; _showItemText = true; _ignoreErrors = false; _pinClock = true; _reseed = false; _reseedBase = 0x4c554d; _exitWhenDone = true;
+		ReadClientConf();
+		Console.WriteLine("[luminite-client] warm: next conf " + ConfPath + " out " + _outDir);
+	}
+
+	/* The light map (0089) and genRand (0082) traces open on their first
+	 * BeginTick and close at process exit; a warm client closes them after
+	 * each tape and re-arms them for the next one's tape conf. */
+	static void CloseTraces()
+	{
+		const BindingFlags SN = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+		foreach (Type t in new[] { typeof(LuminiteLightLog), typeof(LuminiteGenRandTrace) }) {
+			MethodInfo close = t.GetMethod("Close", SN);
+			FieldInfo chk = t.GetField("_checked", SN);
+			if (close == null || chk == null)
+				Fail(t.Name + ".Close or _checked is missing");
+			close.Invoke(null, null);
+			chk.SetValue(null, false);
+			t.GetField("_tick", SN)?.SetValue(null, 0);
+		}
+		LuminiteLightLog.Level = 0;
 	}
 
 	static void Fail(string msg)

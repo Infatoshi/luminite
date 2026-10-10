@@ -5,6 +5,8 @@
 
 #include "terraria/player/player.h"
 #include "terraria/light.h"
+#include "terraria/npc/npc.h"
+#include "terraria/tables/npc_sets.h"
 
 #include "terraria/tables/buff.h"
 
@@ -108,6 +110,68 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
     case 114: p->endurance += 0.1f; return TR_TICK_OK;            /* 8355 */
     case 115: tr_player_crit_add(sim, p, 1, 10.0f); return TR_TICK_OK; /* 8358 allCrit */
     case 119: p->love_struck = 1; return TR_TICK_OK;              /* 8416 */
+    case 257:                                                     /* 8425-8433 */
+        if (sim->world.my_player == p->who_am_i) {
+            if (p->buff_time[idx] > 36000)
+                p->luck_potion = 3;
+            else if (p->buff_time[idx] > 18000)
+                p->luck_potion = 2;
+            else
+                p->luck_potion = 1;
+        }
+        return TR_TICK_OK;
+    case 116: {
+        /* Inferno Player.cs:8366-8406. */
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        int flag = p->inferno_counter % 60 == 0;
+        int32_t k;
+        int rc;
+
+        p->inferno = 1;
+        rc = tr_light_add(sim, (int32_t)(cx / 16.0f), (int32_t)(cy / 16.0f), 0.65f, 0.4f, 0.1f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (p->who_am_i != sim->world.my_player)
+            return TR_TICK_OK;
+        for (k = 0; k < 200 && k < sim->npc_count; k++) {
+            tr_tick_npc_t *n = &sim->npcs[k];
+            float dx;
+            float dy;
+            int32_t b;
+            int has = 0;
+            if (!n->active || n->friendly || n->damage <= 0 || n->dont_take_damage
+                || n->buff_immune[323])
+                continue;
+            /* CanNPCBeHitByPlayerOrPlayerProjectile Player.cs:17359. */
+            if (p->dont_hurt_critters && tr_npc_sets_counts_as_critter(n->type))
+                continue;
+            dx = cx - (n->position.x + (float)(n->width / 2));
+            dy = cy - (n->position.y + (float)(n->height / 2));
+            if (!((float)sqrt((double)(dx * dx + dy * dy)) <= 200.0f))
+                continue;
+            for (b = 0; b < 20; b++) {
+                if (n->buff_time[b] >= 1 && n->buff_type[b] == 323) {
+                    has = 1;
+                    break;
+                }
+            }
+            if (!has) {
+                rc = tr_npc_add_buff(sim, n, 323, 120, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (flag) {
+                rc = tr_player_apply_damage_to_npc(sim, p, k, 20, 0.0f, 0, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (p->hostile)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED Inferno hostile players Player.cs:8390");
+        return TR_TICK_OK;
+    }
     case 121: p->fishing_skill += 15; return TR_TICK_OK;          /* 8315 */
     case 122: p->sonar_potion = 1; return TR_TICK_OK;             /* 8318 */
     case 123: p->crate_potion = 1; return TR_TICK_OK;             /* 8321 */
@@ -136,6 +200,9 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
     case 320: p->dripping_sparkle_slime = 1; return TR_TICK_OK;   /* 9592 */
     case 336: p->hearty_meal = 1; return TR_TICK_OK;              /* 9831 */
     case 343: p->biome_sight = 1; return TR_TICK_OK;              /* 8205 */
+    case 159:                                                     /* 8161-8166 Sharpened */
+        tr_player_armor_pen_add(sim, p, 2, 12.0f);
+        return TR_TICK_OK;
     /* Weapon imbues: meleeEnchant 1-8, Player.cs 9834-9856. */
     case 71: p->melee_enchant = 1; return TR_TICK_OK;
     case 73: p->melee_enchant = 2; return TR_TICK_OK;
