@@ -6807,7 +6807,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             || proj->type == 481 || proj->type == 523 || proj->type == 598
             || proj->type == 636
             || proj->type == 867 || proj->type == 971 || proj->type == 975
-            || proj->type == 1000 || proj->type == 496) {
+            || proj->type == 1000 || proj->type == 496
+            /* The rest of the 13795 list (npc-combat lane: 491 Flying Knife). */
+            || proj->type == 491 || proj->type == 270 || proj->type == 274
+            || proj->type == 344 || proj->type == 497 || proj->type == 520
+            || proj->type == 585 || proj->type == 599 || proj->type == 837
+            || proj->type == 861) {
             /* Projectile.cs 13795-13836. Collision hitbox override. */
             override_width = 10;
             override_height = 10;
