@@ -6324,6 +6324,20 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
     }
+    if (proj->ai_style == 19) {
+        /* Spear extension box. Projectile.cs 12097-12099; flag stays true. */
+        int32_t ex, ey, ew, eh;
+
+        if (tr_projectile_spear_extension_hitbox(sim, proj, &ex, &ey, &ew, &eh)) {
+            tr_tick_vec2_t box;
+
+            box.x = (float)ex;
+            box.y = (float)ey;
+            rc = cut_tiles_at(sim, proj, box, ew, eh);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (proj->ai_style == 190 || proj->ai_style == 191) {
         /* Swing arc. Projectile.cs 12092-12098; flag false, no CutTilesAt. */
         float q = (float)3.14159265358979323846 / 4.0f;

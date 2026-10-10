@@ -8699,6 +8699,40 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
+        } else if (proj->ai_style == 19) {
+            /* Spear extension box. Projectile.cs 12389-12407, then myRect
+             * (12415). */
+            int32_t ex, ey, ew, eh;
+            int hit = 0;
+
+            if (tr_projectile_spear_extension_hitbox(sim, proj, &ex, &ey, &ew, &eh)) {
+                float ccx = proj->position.x + (float)(proj->width / 2);
+                float ccy = proj->position.y + (float)(proj->height / 2);
+                float v10x = (float)(ex + ew / 2), v10y = (float)(ey + eh / 2);
+                float ddx = v10x - ccx, ddy = v10y - ccy;
+                float num17 = (float)sqrt((double)(ddx * ddx + ddy * ddy));
+                float num18 = (float)(ew > eh ? ew : eh), num19;
+
+                if (num18 < 12.0f)
+                    num18 = 12.0f;
+                for (num19 = num18; num19 < num17 && !hit; num19 += num18) {
+                    float a = num19 / num17;
+                    float lx = ccx + (v10x - ccx) * a, ly = ccy + (v10y - ccy) * a;
+
+                    hit = rect_intersects((int32_t)(lx - (float)ew / 2.0f),
+                                          (int32_t)(ly - (float)eh / 2.0f), ew, eh, nx, ny,
+                                          npc->width, npc->height);
+                }
+                if (!hit)
+                    hit = rect_intersects(ex, ey, ew, eh, nx, ny, npc->width, npc->height);
+            }
+            if (!hit)
+                hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
         } else if (proj->type == 758) {
             /* Vampire Frog lunge box. Projectile.cs 12361-12363: in ai[0] == 2,
              * CenteredRectangle(Center + (spriteDirection * 30, 0), (50, 20))
