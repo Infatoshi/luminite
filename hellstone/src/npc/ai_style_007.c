@@ -1112,8 +1112,23 @@ static int state_walk(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *c
         if (rc != TR_TICK_OK) return rc;
         if (npc->wet && !c->flag9 && npc->town_npc) {
             flag20 = flag17;
-            if (flag20 && npc->local_ai[3] <= 0.0f)
-                return fail_line(sim, "town NPC swim jump", 40720);
+            if (flag20 && npc->local_ai[3] <= 0.0f) {
+                /* Swim jump out of deep water. NPC.cs 40713-40728. */
+                int32_t num23 = 0;
+                int32_t n;
+                float num25;
+
+                avoid3 = 1;
+                npc->local_ai[3] = (float)num22;
+                for (n = 0; n <= 10 && tile_liquid(w, num20 - npc->direction, num21 - n) != 0; n++)
+                    num23++;
+                num25 = (float)sqrt((double)((float)(num23 * 16 + 16) * 2.0f * 0.3f));
+                if (num25 > 26.0f)
+                    num25 = 26.0f;
+                npc->velocity.y = 0.0f - num25;
+                npc->local_ai[3] = npc->position.x;
+                flag19 = 1;
+            }
         }
         if (avoid3 && !flag19) {
             int32_t num26 = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2))
