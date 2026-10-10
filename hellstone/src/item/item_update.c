@@ -38,7 +38,7 @@
 
 static int rect_intersects(int32_t x1, int32_t y1, int32_t w1, int32_t h1,
                            int32_t x2, int32_t y2, int32_t w2, int32_t h2);
-static int money_ping_dummy(tr_tick_sim_t *sim);
+static int money_ping(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, float py);
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type);
 static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim);
@@ -526,11 +526,7 @@ static int monsters_money(tr_tick_sim_t *sim, int32_t i)
         num7 = (int32_t)((float)num6 * num2);
         npc->extra_value += num7;
         if (sim->world.net_mode == 0) {
-            rc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
-                                             0, 0, 64, "NPC.moneyPing Item.cs:49959");
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = money_ping_dummy(sim);
+            rc = money_ping(sim, npc, it->position.x, it->position.y);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1138,24 +1134,28 @@ static int item_shimmering(tr_tick_sim_t *sim, tr_tick_item_t *it)
     return TR_TICK_OK;
 }
 
-static int money_ping_dummy(tr_tick_sim_t *sim)
+static int money_ping(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, float py)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int i;
+    /* NPC.moneyPing NPC.cs 73505-73520. Sound skipped; real Dust.NewDust
+     * (off-screen the dummy 6000 takes the writes). */
+    int32_t num = 244;
+    int i, rc;
 
-    /* NPC.moneyPing NPC.cs 73505. Sound skipped under dedServ. NewDust
-     * culls; dummy velocity writes still land. */
-    slot = dust_dummy(sim);
-    if (!slot)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing for moneyPing NPC.cs 73517");
+    if (npc->extra_value >= 1000000)
+        num = 247;
+    else if (npc->extra_value >= 10000)
+        num = 246;
+    else if (npc->extra_value >= 100)
+        num = 245;
     for (i = 0; i < 20; i++) {
-        f = ck_obj_field(slot, "velocity");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            f->u.vec2.x *= 0.2f;
-            f->u.vec2.y *= 0.2f;
-        }
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, px - 1.0f, py - 2.0f, 10, 14, num, 0.0f, 0.0f, 254, 0, 0, 0,
+                             0, 0.25f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

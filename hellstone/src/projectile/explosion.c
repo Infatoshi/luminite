@@ -323,8 +323,12 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
     if (proj->type == 28 || proj->type == 29 || proj->type == 37
         || proj->type == 108 || proj->type == 470 || proj->type == 516
         || proj->type == 519 || proj->type == 637 || proj->type == 716
-        || proj->type == 718) {
+        || proj->type == 718 || (proj->type >= 136 && proj->type <= 138)
+        || (proj->type >= 142 && proj->type <= 144) || proj->type == 339
+        || proj->type == 341) {
         radius = 3;
+        if ((proj->type >= 142 && proj->type <= 144) || proj->type == 341)
+            radius = 5;
         if (proj->type == 28 || proj->type == 37 || proj->type == 516
             || proj->type == 519)
             radius = 4;

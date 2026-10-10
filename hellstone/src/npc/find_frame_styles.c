@@ -1391,7 +1391,7 @@ static void face_on_ground(tr_tick_npc_t *npc)
 int tr_npc_find_frame_critter_supported(int32_t type)
 {
     switch (type) {
-    case 46: case 303: case 337: case 443: case 540:
+    case 46: case 303: case 337: case 443: case 540: case 614:
     case 646: case 647: case 648: case 649: case 650: case 651: case 652:
     case 299: case 538: case 539:
     case 639: case 640: case 641: case 642: case 643: case 644: case 645:
@@ -1410,7 +1410,7 @@ int tr_npc_find_frame_critter(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t nu
     int32_t count = frame_count_of(sim, type);
 
     switch (type) {
-    case 46: case 303: case 337: case 443: case 540:
+    case 46: case 303: case 337: case 443: case 540: case 614:
     case 646: case 647: case 648: case 649: case 650: case 651: case 652:
         /* Bunny family. NPC.cs 58329-58375. */
         if (npc->velocity.y == 0.0f) {

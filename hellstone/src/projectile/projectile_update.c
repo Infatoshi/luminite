@@ -2628,7 +2628,73 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         tr_projectile_resize(proj, 10, 10);
         return TR_TICK_OK;
     }
-    if (proj->type == 930) {
+    if ((proj->type >= 139 && proj->type <= 144) || proj->type == 340 || proj->type == 341) {
+        /* Rockets III-IV blast. Projectile.cs 56427-56496. Sound skipped. */
+        static const float k_bs[3] = { 0.33f, 0.66f, 1.0f };
+        static const float k_bx[4] = { 1.0f, -1.0f, 1.0f, -1.0f };
+        static const float k_by[4] = { 1.0f, 1.0f, -1.0f, -1.0f };
+        int32_t k;
+
+        tr_projectile_resize(proj, 80, 80);
+        for (n = 0; n < 40; n++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 56440u) == 0) {
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.5f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                             1.0f + (float)tr_rng_next_max(&sim->main_rand, 10,
+                                                                           56442u) * 0.1f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        for (n = 0; n < 70; n++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 3.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (n = 0; n < 3; n++) {
+            for (k = 0; k < 4; k++) {
+                int32_t gs = 600;
+                tr_ck_value_t *g;
+
+                gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56466u);
+                rc = gore_new(sim, proj->position.x + (float)(proj->width / 2) - 24.0f,
+                              proj->position.y + (float)(proj->height / 2) - 24.0f, 0.0f, 0.0f,
+                              gt, 1.0f, &gs);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                g = gore_slot_obj(sim, gs);
+                gore_mul_vel(g, k_bs[n]);
+                gore_add_vel(g, k_bx[k], k_by[k]);
+            }
+        }
+        tr_projectile_resize(proj, 10, 10);
+        return TR_TICK_OK;
+    }
+    if ((proj->type >= 133 && proj->type <= 138) || proj->type == 338 || proj->type == 339
+        || proj->type == 930) {
         /* Rocket blast (133 group). Projectile.cs 56372-56425. Sound skipped. */
         const float sx[4] = { 1.0f, -1.0f, 1.0f, -1.0f };
         const float sy[4] = { 1.0f, 1.0f, -1.0f, -1.0f };
@@ -6688,7 +6754,7 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 && proj->type != 108 && proj->type != 30 && proj->type != 516
                 && proj->type != 519 && proj->type != 397 && proj->type != 470
                 && proj->type != 517 && proj->type != 588 && proj->type != 637
-                && proj->type != 773) {
+                && proj->type != 773 && !(proj->type >= 133 && proj->type <= 144)) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented BombsHurtPlayers Hurt Projectile.cs 11929");
             }

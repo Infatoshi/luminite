@@ -26,7 +26,8 @@
 #include <string.h>
 
 static const int32_t k_style16_types[] = {
-    28, 29, 30, 37, 102, 108, 164, 397, 470, 516, 517, 519, 588, 637, 681, 773, 930
+    28, 29, 30, 37, 102, 108, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144,
+    164, 338, 339, 340, 341, 397, 470, 516, 517, 519, 588, 637, 681, 773, 930
 };
 
 int tr_projectile_style16_supported_type(int32_t type)
@@ -178,10 +179,16 @@ int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t 
                || proj->type == 588) {
         tr_projectile_resize(proj, 128, 128);
         proj->knock_back = 8.0f;
-    } else if (proj->type == 930) {
-        /* Santank rocket shares the 133-group arm. Projectile.cs 33546-33549. */
+    } else if ((proj->type >= 133 && proj->type <= 138) || proj->type == 338
+               || proj->type == 339 || proj->type == 930) {
+        /* Rockets I-II and Santank. Projectile.cs 33546-33549. */
         tr_projectile_resize(proj, 128, 128);
         proj->knock_back = 8.0f;
+    } else if ((proj->type >= 139 && proj->type <= 144) || proj->type == 340
+               || proj->type == 341) {
+        /* Rockets III-IV. Projectile.cs 33563-33566. */
+        tr_projectile_resize(proj, 200, 200);
+        proj->knock_back = 10.0f;
     } else if (proj->type == 681) {
         tr_projectile_resize(proj, 80, 80);
         proj->knock_back = 8.0f;
@@ -576,10 +583,119 @@ static int fuse_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return rc;
 }
 
+static int rocket_group(int32_t type)
+{
+    /* Classic launcher rockets. 1: rockets (134/137/140/143), 2: grenades
+     * (133/136/139/142), 3: mines (135/138/141/144). Projectile.cs 33914-33988. */
+    if (type == 134 || type == 137 || type == 140 || type == 143)
+        return 1;
+    if (type == 133 || type == 136 || type == 139 || type == 142)
+        return 2;
+    if (type == 135 || type == 138 || type == 141 || type == 144)
+        return 3;
+    return 0;
+}
+
+static int rocket_trail(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 33914-33968 (num13 = 6). */
+    int n, rc;
+
+    if (fabsf(proj->velocity.x) >= 8.0f || fabsf(proj->velocity.y) >= 8.0f) {
+        for (n = 0; n < 2; n++) {
+            float o23 = 0.0f, o24 = 0.0f, bx, by;
+            int32_t ds = 6000;
+
+            if (n == 1) {
+                o23 = proj->velocity.x * 0.5f;
+                o24 = proj->velocity.y * 0.5f;
+            }
+            bx = proj->position.x + 3.0f + o23 - proj->velocity.x * 0.5f;
+            by = proj->position.y + 3.0f + o24 - proj->velocity.y * 0.5f;
+            rc = tr_npc_dust_new(sim, bx, by, proj->width - 8, proj->height - 8, 6, 0.0f, 0.0f,
+                                 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_mul(sim, ds,
+                                           2.0f + (float)tr_rng_next_max(&sim->main_rand, 10,
+                                                                         33926u) * 0.1f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, bx, by, proj->width - 8, proj->height - 8, 31, 0.0f, 0.0f,
+                                 100, 0, 0, 0, 0, 0.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                         1.0f + (float)tr_rng_next_max(&sim->main_rand, 5,
+                                                                       33961u) * 0.1f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.05f, 0.05f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (fabsf(proj->velocity.x) < 15.0f && fabsf(proj->velocity.y) < 15.0f) {
+        proj->velocity.x *= 1.1f;
+        proj->velocity.y *= 1.1f;
+    }
+    return TR_TICK_OK;
+}
+
+static int grenade_trail(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 33970-33975. */
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_mul(sim, ds,
+                                   1.0f + (float)tr_rng_next_max(&sim->main_rand, 10, 33972u)
+                                   * 0.1f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    return rc;
+}
+
+static int mine_trail(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 33977-33988. */
+    int32_t ds = 6000;
+    int rc;
+
+    if ((double)proj->velocity.x > -0.2 && (double)proj->velocity.x < 0.2
+        && (double)proj->velocity.y > -0.2 && (double)proj->velocity.y < 0.2) {
+        proj->alpha += 2;
+        if (proj->alpha > 200)
+            proj->alpha = 200;
+        return TR_TICK_OK;
+    }
+    proj->alpha = 0;
+    rc = tr_npc_dust_new(sim, proj->position.x + 3.0f - proj->velocity.x * 0.5f,
+                         proj->position.y + 3.0f - proj->velocity.y * 0.5f, proj->width - 8,
+                         proj->height - 8, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_mul(sim, ds,
+                                   1.6f + (float)tr_rng_next_max(&sim->main_rand, 5, 33984u)
+                                   * 0.1f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.05f, 0.05f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    return rc;
+}
+
 static int rocket_homing(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    /* Homing rockets (Santank 930). Projectile.cs 33799-33912; num13 is 6. */
-    float x, y, num18 = 650.0f, num22 = 12.0f, tx, ty, len;
+    /* Homing rockets (Snowman Cannon 338-341, Santank 930). Projectile.cs
+     * 33799-33912; num13 is 6. */
+    float x, y, num18 = proj->type == 930 ? 650.0f : 600.0f,
+        num22 = proj->type == 930 ? 12.0f : 16.0f, tx, ty, len;
     int flag3 = 0, l;
     int32_t m;
     int rc;
@@ -809,8 +925,14 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (!keep_damage_type(proj->type))
             proj->damage = 0;
         /* Projectile.cs 33799-33989. Rocket/smoke arms. */
-        if (proj->type == 930)
+        if (proj->type == 930 || (proj->type >= 338 && proj->type <= 341))
             rc = rocket_homing(sim, proj);
+        else if (rocket_group(proj->type) == 1)
+            rc = rocket_trail(sim, proj);
+        else if (rocket_group(proj->type) == 2)
+            rc = grenade_trail(sim, proj);
+        else if (rocket_group(proj->type) == 3)
+            rc = mine_trail(sim, proj);
         else
             rc = fuse_dust(sim, proj);
         if (rc != TR_TICK_OK)
@@ -842,7 +964,7 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 34025. */
     proj->ai[0] += 1.0f;
 
-    if (proj->type == 930) {
+    if (proj->type == 930 || (proj->type >= 338 && proj->type <= 341)) {
         /* Projectile.cs 34026-34035. */
         if (proj->velocity.x < 0.0f) {
             proj->sprite_direction = -1;
@@ -853,6 +975,35 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
                 + 1.57f;
         }
+        return TR_TICK_OK;
+    }
+    if (rocket_group(proj->type) == 1) {
+        /* Projectile.cs 34037-34040. No default spin for rockets. */
+        if (proj->velocity.x != 0.0f || proj->velocity.y != 0.0f)
+            proj->rotation = (float)atan2((double)proj->velocity.y,
+                                          (double)proj->velocity.x) + 1.57f;
+        return TR_TICK_OK;
+    }
+    if (rocket_group(proj->type) == 3) {
+        /* Projectile.cs 34041-34050. */
+        proj->velocity.y += 0.2f;
+        proj->velocity.x *= 0.97f;
+        proj->velocity.y *= 0.97f;
+        if ((double)proj->velocity.x > -0.1 && (double)proj->velocity.x < 0.1)
+            proj->velocity.x = 0.0f;
+        if ((double)proj->velocity.y > -0.1 && (double)proj->velocity.y < 0.1)
+            proj->velocity.y = 0.0f;
+        proj->rotation += proj->velocity.x * 0.1f;
+        return TR_TICK_OK;
+    }
+    if (rocket_group(proj->type) == 2) {
+        /* Projectile.cs 34051-34056. */
+        if (proj->ai[0] > 15.0f) {
+            if (proj->velocity.y == 0.0f)
+                proj->velocity.x *= 0.95f;
+            proj->velocity.y += 0.2f;
+        }
+        proj->rotation += proj->velocity.x * 0.1f;
         return TR_TICK_OK;
     }
     if (rocket_rot_type(proj->type)) {

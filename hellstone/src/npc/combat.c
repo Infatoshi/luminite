@@ -610,6 +610,9 @@ static int combat_supported_proj(int32_t type)
          * Projectile.cs 10993 (fails closed below); no StatusNPC arm. */
         || type == 28 || type == 29 || type == 37 || type == 397 || type == 470
         || type == 516 || type == 517 || type == 519 || type == 588 || type == 637 || type == 773
+        /* Launcher rockets I-IV and Snowman Cannon rockets: no Damage or
+         * StatusNPC arm (Projectile.cs 9427-11900). */
+        || (type >= 133 && type <= 144) || (type >= 338 && type <= 341)
         /* Spears (aiStyle 19): Damage only gates them at the dontTakeDamage
          * jellyfish check (Projectile.cs 10388); Dark Lance 46 has StatusNPC
          * 9605. Daybreak / spear-throw 877-879 keep failing closed (10226,
@@ -5536,8 +5539,11 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return gore_new(sim, npc->position.x, npc->position.y,
                         npc->velocity.x, npc->velocity.y, 29, npc->scale);
     }
-    if (npc->type == 22) {
-        /* VanillaHitEffect type 22 NPC.cs 71474. */
+    if (npc->type == 22 || npc->type == 37 || npc->type == 54 || npc->type == 19
+        || npc->type == 20 || npc->type == 208 || npc->type == 209) {
+        /* VanillaHitEffect town NPCs with five body gores: Guide 22 (71474),
+         * Old Man 37 (71757), Clothier 54 (71776), Arms Dealer 19 (71835),
+         * Dryad 20 (71875), Party Girl 208 (71915), Cyborg 209 (71946). */
         int rc;
         int32_t i;
 
@@ -5557,15 +5563,27 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
         {
-            /* Guide gores, shimmer variant 1314-1316. NPC.cs 71487-71491. */
+            /* Head, two arm, two leg gores; IsShimmerVariant picks the
+             * second set. */
             int shimmer = npc->town_npc_variation_index == 1
                 && tr_npc_sets_shimmer_town_transform(npc->type);
             static const int32_t k_gy[5] = { 0, 20, 20, 34, 34 };
-            int32_t k;
+            /* { type, normal head, shimmer head }; arms and legs follow. */
+            static const int32_t k_tg[7][3] = {
+                { 22, 73, 1314 }, { 37, 58, 1328 }, { 54, 58, 1291 }, { 19, 36, 1288 },
+                { 20, 39, 1301 }, { 208, 286, 1335 }, { 209, 289, 1294 }
+            };
+            int32_t k, base = 0, sbase = 0;
 
+            for (k = 0; k < 7; k++) {
+                if (k_tg[k][0] == npc->type) {
+                    base = k_tg[k][1];
+                    sbase = k_tg[k][2];
+                }
+            }
             for (k = 0; k < 5; k++) {
-                int32_t g = k == 0 ? (shimmer ? 1314 : 73)
-                    : k < 3 ? (shimmer ? 1315 : 74) : (shimmer ? 1316 : 75);
+                int32_t part = k == 0 ? 0 : k < 3 ? 1 : 2;
+                int32_t g = (shimmer ? sbase : base) + part;
 
                 rc = gore_new(sim, npc->position.x,
                               npc->position.y + (float)k_gy[k],
@@ -7232,6 +7250,8 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (crit)
             num3 *= 1.4f;
         num8 = (int32_t)num * 10;
+        if (tr_npc_expert_mode(sim)) /* NPC.cs 65882-65883. */
+            num8 = (int32_t)num * 15;
         if (num8 > npc->life_max) {
             if (hit_direction < 0 && npc->velocity.x > 0.0f - num3) {
                 if (npc->velocity.x > 0.0f)
@@ -7587,6 +7607,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 28 || proj->type == 29 || proj->type == 37 || proj->type == 397
         || proj->type == 470 || proj->type == 516 || proj->type == 517 || proj->type == 519
         || proj->type == 588 || proj->type == 637 || proj->type == 773
+        || (proj->type >= 133 && proj->type <= 144) || (proj->type >= 338 && proj->type <= 341)
         /* Spears other than 46 (above): no StatusNPC arm. */
         || (tr_projectile_style19_supported_type(proj->type) && proj->type != 46)
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
@@ -7721,7 +7742,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 (int)proj->type);
     }
 
-    if ((sim->world.override_for_expert_mode || sim->world.get_good_world)
+    if (tr_npc_expert_mode(sim)
         && (proj->type == 30 || proj->type == 397 || proj->type == 517 || proj->type == 28
             || proj->type == 37 || proj->type == 516 || proj->type == 29 || proj->type == 470
             || proj->type == 637 || proj->type == 108 || proj->type == 281 || proj->type == 588

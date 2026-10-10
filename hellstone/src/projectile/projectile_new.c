@@ -200,12 +200,20 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Santank rocket 930 (AI_016) from Mount.UseAbility. Mount.cs 2550. */
     if (type == 930)
         return 1;
+    /* Explosive Bunny 281 (AI_049) from WorldGen.ShootFromCannon (Bunny
+     * Cannon, Wiring); fixture h2-bunny-cannon. */
+    if (type == 281)
+        return 1;
+    /* Chum 820 (AI_163) from Chum Bucket 4608; fixture ux-chum. */
+    if (type == 820)
+        return 1;
     /* Smolstar 864 (AI_169) from Blade Staff 4758; fixture ux-bladestaff. */
     if (type == 864)
         return 1;
     /* Thrown explosives (AI_016) from their items; fixtures ex-* (npc-combat lane). */
     if (type == 28 || type == 29 || type == 37 || type == 397 || type == 470 || type == 516
-        || type == 517 || type == 519 || type == 588 || type == 637 || type == 773)
+        || type == 517 || type == 519 || type == 588 || type == 637 || type == 773
+        || (type >= 133 && type <= 144) || (type >= 338 && type <= 341))
         return 1;
     /* MinecartMechLaser 591 (AI_101) from Player.CastSuperCartLaser. Mount.cs 3971. */
     if (tr_projectile_style101_supported_type(type))
