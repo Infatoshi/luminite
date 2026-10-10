@@ -25,7 +25,7 @@ int main(void)
     check(tr_projectile_style26_supported_type(175), "baby eater");
     check(!tr_projectile_style26_supported_type(0), "type 0 closed");
     check(!tr_projectile_style26_supported_type(1), "type 1 closed");
-    check(!tr_projectile_style26_supported_type(191), "type 191 closed");
+    check(tr_projectile_style26_supported_type(191), "type 191 pygmy open");
     check(!tr_projectile_style26_supported_type(881), "type 881 closed");
     check(!tr_projectile_style26_supported_type(-1), "type -1 closed");
 
