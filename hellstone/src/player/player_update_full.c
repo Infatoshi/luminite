@@ -4420,8 +4420,15 @@ static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                     return fail_line(sim, "NPC.BigMimicSummonCheck summon NPC.cs:58833");
             }
         }
-        if (p->last_chest != p->chest && p->chest >= 0)
-            return fail_line(sim, "Projectile.GasTrapCheck Player.cs:21183");
+        if (p->last_chest != p->chest && p->chest >= 0) {
+            /* Player.cs:21180-21185; ItemSlot.forceClearGlowsOnChest is UI. */
+            int32_t cx = 0, cy = 0;
+            if (tr_player_chest_xy(sim, p->chest, &cx, &cy)) {
+                rc = tr_player_gas_trap_check(sim, cx, cy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
         p->last_chest = p->chest;
     }
     if (p->mouse_interface)

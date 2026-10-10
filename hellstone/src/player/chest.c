@@ -912,6 +912,39 @@ int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *sum
     return TR_TICK_OK;
 }
 
+/* Projectile.GasTrapCheck Projectile.cs:29100 for the chest at (x, y):
+ * a Gas Trap (5346) among its 40 items fires (UseGasTrapInChest and
+ * projectile 1007), which stays fail-closed; otherwise nothing changes. */
+int tr_player_gas_trap_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t num = -1, j;
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *obj, *items;
+    int rc;
+
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    rc = chest_find(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num < 0)
+        return rc;
+    f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    obj = unwrap_obj(&f->value.u.seq.items[num]);
+    items = obj ? obj_field(obj, "item") : NULL;
+    if (items && items->kind == TR_CK_KIND_NULLABLE)
+        items = items->u.inner;
+    if (!items || (items->kind != TR_CK_KIND_ARRAY && items->kind != TR_CK_KIND_LIST))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest[%d].item Projectile.cs:29111",
+                                (int)num);
+    for (j = 0; j < items->n && j < 40; j++) {
+        const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[j]);
+        const tr_ck_value_t *t = it ? obj_field(it, "type") : NULL;
+        if (t && t->kind == TR_CK_KIND_I32 && t->u.i32 == 5346)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED GasTrapCheck UseGasTrapInChest Projectile.cs:29130");
+    }
+    return TR_TICK_OK;
+}
+
 /* Main.chest[index] != null; *x, *y get its position. */
 int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y)
 {

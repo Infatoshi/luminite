@@ -83,6 +83,7 @@ void tr_player_hurt_set_pvp(int pvp);
 /* playerIndex of the next PlayerDeathReason.ByProjectile (-1 default). */
 void tr_player_hurt_set_death_player(int32_t player_index);
 int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y);
+int tr_player_gas_trap_check(tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *summon);
 int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    const tr_tick_projectile_t *proj, int32_t damage,
