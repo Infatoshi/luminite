@@ -10,11 +10,9 @@
  * out-of-reach close rule. The door arm stays fail-closed here. Integrator
  * should keep both arms in one dispatch.
  *
- * Recipe.FindRecipes (Player.cs:26919, 25006) is skipped here: isolated
- * LookForTileInteractions / HandleBeingInChestRange snapshot-restore
- * availableRecipe (LuminiteTickPhases.WithRecipeSnapshot). The body lives in
- * find_recipes.c and is reached from player.GrabItems, player.Craft, and
- * player.FindRecipes. SoundEngine / ItemSlot / gamepad writes are dedServ
+ * Recipe.FindRecipes (Player.cs:26919, 25006) runs on in-world ticks only:
+ * the isolated LookForTileInteractions / HandleBeingInChestRange phases
+ * snapshot-restore availableRecipe (LuminiteTickPhases.WithRecipeSnapshot). SoundEngine / ItemSlot / gamepad writes are dedServ
  * no-ops.
  */
 
@@ -324,153 +322,6 @@ static int chest_name_empty(const tr_tick_sim_t *sim, int32_t index, int *empty)
     return TR_TICK_OK;
 }
 
-/* Chest.Unlock Chest.cs 501-596. Vanilla 21 / 467 only (IsLocked gates
- * the caller); the sound and achievements are presentation. *ok is the
- * C# return value. */
-static int chest_unlock(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
-{
-    tr_world_t *w = &sim->ck->world;
-    int16_t num = 0;
-    int32_t dust_type = 0;
-    uint16_t type2;
-    int32_t num2;
-    int32_t i;
-    int32_t j;
-    int32_t k;
-
-    *ok = 0;
-    if (!tile_in(w, x, y) || !tile_in(w, x + 1, y + 1))
-        return TR_TICK_OK;
-    type2 = tile_type_at(w, x, y);
-    num2 = (int32_t)tile_frame_x(w, x, y) / 36;
-    if (type2 == TR_TILE_CHEST) {
-        switch (num2) {
-        case 2:
-        case 4:
-        case 36:
-        case 38:
-        case 40:
-            num = 36;
-            dust_type = 11;
-            break;
-        case 23:
-        case 24:
-        case 25:
-        case 26:
-        case 27:
-            if (!sim->world.npc_downed_plant_boss)
-                return TR_TICK_OK;
-            num = 180;
-            dust_type = 11;
-            break;
-        default:
-            return TR_TICK_OK;
-        }
-    } else if (type2 == TR_TILE_CHEST2) {
-        if (num2 != 13 || !sim->world.npc_downed_plant_boss)
-            return TR_TICK_OK;
-        num = 36;
-        dust_type = 11;
-    }
-    /* Chest.cs 577-592: shift each 2x2 cell of the same type, 4 dust each. */
-    for (i = x; i <= x + 1; i++) {
-        for (j = y; j <= y + 1; j++) {
-            size_t id = tr_tile_id(w, i, j);
-            if (tile_type_at(w, i, j) != type2)
-                continue;
-            w->state[id].frame_x = (int16_t)(w->state[id].frame_x - num);
-            tr_tick_mark_tile_dirty(sim->ck, i, j);
-            for (k = 0; k < 4; k++) {
-                int32_t slot = -1;
-                int rc = tr_npc_dust_new(sim, (float)(i * 16), (float)(j * 16), 16, 16,
-                                         dust_type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &slot);
-                if (rc != TR_TICK_OK)
-                    return rc;
-            }
-        }
-    }
-    *ok = 1;
-    return TR_TICK_OK;
-}
-
-/* Player.TileInteractionsUse locked chest key loop Player.cs 26830-26893:
- * the key type for the chest style, then every inventory slot holding it
- * tries Chest.Unlock (the loop does not break), then the Void Bag. */
-static int chest_key_unlock(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                            int32_t x, int32_t y)
-{
-    const tr_world_t *w = &sim->ck->world;
-    uint16_t type2 = tile_type_at(w, x, y);
-    int32_t fx = (int32_t)tile_frame_x(w, x, y);
-    int32_t num72 = 327;
-    int flag15 = 0;
-    int flag16;
-    int32_t k;
-    int ok;
-    int rc;
-
-    if (type2 == TR_TILE_CHEST) {
-        if (fx >= 144 && fx <= 178)
-            num72 = 329;
-        if (fx >= 828 && fx <= 1006) {
-            int32_t num74 = fx / 18;
-            int32_t num75 = 0;
-            while (num74 >= 2) {
-                num74 -= 2;
-                num75++;
-            }
-            num75 -= 23;
-            num72 = 1533 + num75;
-        }
-    } else if (type2 == TR_TILE_CHEST2) {
-        if (fx / 36 == 13)
-            num72 = 4714;
-    }
-    flag16 = num72 != 329;
-    for (k = 0; k < 58; k++) {
-        tr_tick_item_t *it = &p->inventory[k];
-        if (it->type != num72 || it->stack <= 0)
-            continue;
-        rc = chest_unlock(sim, x, y, &ok);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (!ok)
-            continue;
-        flag15 = 1;
-        if (flag16) {
-            /* ItemLoader.ConsumeItem is true without mods. */
-            it->stack--;
-            if (it->stack <= 0)
-                tr_item_construct_new(it); /* new Item() */
-        }
-    }
-    if (!flag15) {
-        int vb = 0;
-        /* Player.useVoidBag Player.cs 19239. */
-        for (k = 0; k < 58; k++)
-            if (p->inventory[k].stack > 0 && p->inventory[k].type == 4131)
-                vb = 1;
-        if (vb) {
-            for (k = 0; k < 40; k++) {
-                tr_tick_item_t *it = &p->bank4_item[k];
-                if (it->type != num72 || it->stack <= 0)
-                    continue;
-                rc = chest_unlock(sim, x, y, &ok);
-                if (rc != TR_TICK_OK)
-                    return rc;
-                if (!ok)
-                    continue;
-                if (num72 != 329) {
-                    it->stack--;
-                    if (it->stack <= 0)
-                        tr_item_construct_new(it);
-                }
-            }
-        }
-    }
-    return TR_TICK_OK;
-}
-
 /* Chest.IsLocked Chest.cs:324. Vanilla type 21 / 467 only. */
 static int chest_is_locked(const tr_world_t *w, int32_t x, int32_t y)
 {
@@ -533,10 +384,7 @@ static int mouse_over_containers(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     w = &sim->ck->world;
     type = tile_type_at(w, my_x, my_y);
-    if (type == TR_TILE_CHEST2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MouseOver Containers2 Player.cs:28612");
-    if (type != TR_TILE_CHEST)
+    if (type != TR_TILE_CHEST && type != TR_TILE_CHEST2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED MouseOver_Containers type=%d Player.cs:28607",
                                 (int)type);
@@ -551,16 +399,22 @@ static int mouse_over_containers(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return rc;
     p->cursor_item_icon_id = -1;
     style = (int32_t)tile_frame_x(w, my_x, my_y) / 36;
-    if (style < 0 || style >= 52)
+    /* Chest.chestTypeToIcon2 / Lang.chestType2 for tile 467 Player.cs:28612. */
+    if (style < 0 || style >= (type == TR_TILE_CHEST2 ? 17 : 52))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED chest style %d icon Player.cs:28634",
                                 (int)style);
     empty = 1;
     if (num3 < 0) {
-        /* Player.cs 28634-28635: no Chest entry shows Lang.chestType[0]
-         * ("Chest", Legacy.json LegacyChestType.0) and no icon. */
+        /* cursorItemIconText = Lang.chestType[0] ("Chest", Legacy.json
+         * LegacyChestType.0) Player.cs:28627; icon id stays -1. */
+        if (type != TR_TILE_CHEST)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED missing chest Lang.chestType2 text Player.cs:28627");
         if (tr_tick_sim_intern(sim, "Chest", 5, &p->cursor_item_icon_text) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "intern Chest text");
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "string intern failed for chest UI text");
+        if (p->cursor_item_icon_id == 3988)
+            p->cursor_item_icon_id = 306;
         p->no_throw = 2;
         p->cursor_item_icon_enabled = 1;
         return TR_TICK_OK;
@@ -572,7 +426,8 @@ static int mouse_over_containers(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED named chest cursor text Player.cs:28631");
     }
-    p->cursor_item_icon_id = sim->world.chest_chest_type_to_icon[style];
+    p->cursor_item_icon_id = type == TR_TILE_CHEST2 ? sim->world.chest_chest_type_to_icon2[style]
+                                                    : sim->world.chest_chest_type_to_icon[style];
     rc = intern_ok(sim, &p->cursor_item_icon_text);
     if (rc != TR_TICK_OK)
         return rc;
@@ -623,6 +478,211 @@ static int open_chest(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
     return TR_TICK_OK;
 }
 
+static int chest_find_recipes(tr_tick_sim_t *sim)
+{
+    /* Recipe.FindRecipes (Main.myPlayer). The isolated phase oracle
+     * snapshot-restores availableRecipe, so only in-world ticks run it. */
+    if (!sim->in_world_tick)
+        return TR_TICK_OK;
+    return tr_tick_player_find_recipes(sim, sim->world.my_player);
+}
+
+static int chest_unlock(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+{
+    /* Chest.Unlock Chest.cs:501: the unlocked frame (frameX -= num) on the
+     * chest's tiles and four dust 11 per tile. Achievements and sound are
+     * presentation. */
+    tr_world_t *w = &sim->ck->world;
+    uint16_t type2;
+    int32_t num2;
+    int16_t num = 0;
+    int32_t i, j, k;
+    int rc;
+
+    *ok = 0;
+    if (!tile_in(w, x, y) || !tile_in(w, x + 1, y) || !tile_in(w, x, y + 1)
+        || !tile_in(w, x + 1, y + 1))
+        return TR_TICK_OK;
+    type2 = tile_type_at(w, x, y);
+    num2 = (int32_t)tile_frame_x(w, x, y) / 36;
+    if (type2 == TR_TILE_CHEST) {
+        if (num2 == 2 || num2 == 4 || num2 == 36 || num2 == 38 || num2 == 40)
+            num = 36;
+        else if (num2 >= 23 && num2 <= 27) {
+            if (!sim->world.npc_downed_plant_boss)
+                return TR_TICK_OK;
+            num = 180;
+        } else {
+            return TR_TICK_OK;
+        }
+    } else if (type2 == TR_TILE_CHEST2) {
+        if (num2 != 13 || !sim->world.npc_downed_plant_boss)
+            return TR_TICK_OK;
+        num = 36;
+    } else if (type2 >= TR_TILE_SETS_COUNT) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Chest.Unlock mod chest Chest.cs:513");
+    }
+    for (i = x; i <= x + 1; i++) {
+        for (j = y; j <= y + 1; j++) {
+            size_t id = tr_tile_id(w, i, j);
+            if (w->tile_type[id] != type2)
+                continue;
+            w->state[id].frame_x = (int16_t)(w->state[id].frame_x - num);
+            tr_tick_mark_tile_dirty(sim->ck, i, j);
+            for (k = 0; k < 4; k++) {
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, (float)(i * 16), (float)(j * 16), 16, 16, 11, 0.0f,
+                                     0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    *ok = 1;
+    return TR_TICK_OK;
+}
+
+static int chest_use_key(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y)
+{
+    /* Player.cs:26819-26880: the key for a locked chest is consumed (the
+     * Shadow Key 329 is kept) when Chest.Unlock succeeds. */
+    const tr_world_t *w = &sim->ck->world;
+    uint16_t type2 = tile_type_at(w, x, y);
+    int32_t fx = (int32_t)tile_frame_x(w, x, y);
+    int32_t num72 = 327;
+    int flag15 = 0;
+    int flag16;
+    int32_t k;
+    int rc;
+    tr_ck_value_t *inv = sim->ck->players.objects
+        ? tr_ck_obj_field_fast(&sim->ck->players.objects[p->who_am_i], "inventory") : NULL;
+
+    if (type2 == TR_TILE_CHEST) {
+        if (fx >= 144 && fx <= 178)
+            num72 = 329;
+        if (fx >= 828 && fx <= 1006) {
+            int32_t num74 = fx / 18;
+            int32_t num75 = 0;
+            while (num74 >= 2) {
+                num74 -= 2;
+                num75++;
+            }
+            num75 -= 23;
+            num72 = 1533 + num75;
+        }
+    } else if (type2 == TR_TILE_CHEST2) {
+        if (fx / 36 == 13)
+            num72 = 4714;
+    }
+    flag16 = num72 != 329;
+    for (k = 0; k < 58; k++) {
+        tr_tick_item_t *it = &p->inventory[k];
+        int ok = 0;
+        if (it->type != num72 || it->stack <= 0)
+            continue;
+        rc = chest_unlock(sim, x, y, &ok);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!ok)
+            continue;
+        flag15 = 1;
+        if (flag16) {
+            it->stack--;
+            if (it->stack <= 0)
+                tr_item_construct_new(it);
+            if (inv && inv->kind == TR_CK_KIND_ARRAY && k < inv->n) {
+                rc = tr_tick_sim_store_item(sim, &inv->u.seq.items[k], it);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if (!flag15) {
+        /* useVoidBag (Player.cs:19239): a key in the void bag. */
+        int void_bag = 0;
+        for (k = 0; k < 58; k++) {
+            if (p->inventory[k].stack > 0 && p->inventory[k].type == 4131)
+                void_bag = 1;
+        }
+        if (void_bag) {
+            for (k = 0; k < 40; k++) {
+                if (p->bank4_item[k].type == num72 && p->bank4_item[k].stack > 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED chest key from the void bag Player.cs:26862");
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int dresser_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                           int32_t my_y, int *flag2)
+{
+    /* Dresser TileInteractionsUse Player.cs:26578-26641: the top row opens
+     * the drawers like a chest; the lower rows open the clothes window
+     * (UI, fail-closed). */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num45 = ((int32_t)tile_frame_x(w, my_x, my_y) / 18) % 3;
+    int32_t num46 = my_y - (int32_t)tile_frame_y(w, my_x, my_y) / 18;
+    int32_t num47 = -1;
+    int rc;
+
+    *flag2 = 1;
+    num45 = my_x - num45;
+    if (tile_frame_y(w, my_x, my_y) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED dresser OpenClothesWindow Player.cs:26638");
+    if (sim->world.clothes_window)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CancelClothesWindow Main.cs:37799");
+    sim->world.mouse_right_release = 0;
+    if (p->sign > -1) {
+        /* Player.CloseSign Player.cs 27131-27139 (the sound is presentation). */
+        p->sign = -1;
+        sim->world.edit_sign = 0;
+        rc = tr_tick_sim_intern_empty(sim, &sim->world.npc_chat_text);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* SetTalkNPC(-1): talkNPC is schema-skipped. */
+    sim->world.npc_chat_corner_item = 0;
+    rc = intern_ok(sim, &sim->world.npc_chat_text);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->world.edit_chest)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED editChest dresser Player.cs:26591");
+    if (p->edited_chest_name)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED editedChestName dresser Player.cs:26597");
+    if (sim->world.net_mode == 1)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED client dresser net Player.cs:26602");
+    /* piggyBankProjTracker.Clear / voidLensChest.Clear Player.cs:26614. */
+    sim->piggy_tracker_index[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = -1;
+    rc = chest_find(sim, num45, num46, &num47);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (num47 != -1) {
+        sim->world.stack_split = 600;
+        if (num47 == p->chest) {
+            p->chest = -1;
+            rc = chest_find_recipes(sim);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else {
+            rc = open_chest(sim, p, num45, num46, num47);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = chest_find_recipes(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
                          int32_t my_y, int *flag2)
 {
@@ -642,26 +702,24 @@ static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
     sim->world.mouse_right_release = 0;
     decode_chest_top_left(w, my_x, my_y, &num69, &num70);
     num68 = 0;
-    if (type == 29)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED piggy bank TileInteractionsUse Player.cs:26758");
-    if (type == 97)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED safe TileInteractionsUse Player.cs:26761");
-    if (type == 463)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED defender forge TileInteractionsUse Player.cs:26764");
-    if (type == 491)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED void vault TileInteractionsUse Player.cs:26769");
-    if (p->sign > -1) {
-        /* Player.CloseSign Player.cs 27131-27139 (the sound is presentation). */
-        p->sign = -1;
-        sim->world.edit_sign = 0;
-        rc = tr_tick_sim_intern_empty(sim, &sim->world.npc_chat_text);
-        if (rc != TR_TICK_OK)
-            return rc;
+    /* Piggy Bank, Safe, Defender's Forge, Void Vault Player.cs:26757-26773. */
+    if (type == 29) {
+        num68 = 1;
+    } else if (type == 97) {
+        num68 = 2;
+    } else if (type == 463 || type == 491) {
+        /* The Void Vault fixture (pf-voidvault-open) stops placing the
+         * tile in WorldGen.SquareTileFrame (world lane) first. */
+        if (type == 491)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED void vault TileInteractionsUse Player.cs:26769");
+        num68 = type == 463 ? 3 : 4;
+        num69 = tile_frame_x(w, my_x, my_y) != 36 ? num69 + 1 : num69 - 1;
+        num70 += 2;
     }
+    if (p->sign > -1)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CloseSign Player.cs:27126");
     /* SetTalkNPC(-1) Player.cs:26776. talkNPC is schema-skipped. */
     sim->world.npc_chat_corner_item = 0;
     rc = intern_ok(sim, &sim->world.npc_chat_text);
@@ -679,16 +737,27 @@ static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
                                 "UNIMPLEMENTED client chest net Player.cs:26791");
     num71 = -1;
     flag14 = 0;
-    if (chest_is_locked(w, num69, num70)) {
-        rc = chest_key_unlock(sim, p, num69, num70);
-        if (rc != TR_TICK_OK)
-            return rc;
-        flag14 = 1;
-    }
-    if (!flag14) {
-        rc = chest_find(sim, num69, num70, &num71);
-        if (rc != TR_TICK_OK)
-            return rc;
+    if (num68 == 1)
+        num71 = -2;
+    else if (num68 == 2)
+        num71 = -3;
+    else if (num68 == 3)
+        num71 = -4;
+    else if (num68 == 4) {
+        if (p->disable_void_bag < 0)
+            num71 = -5;
+    } else {
+        if (chest_is_locked(w, num69, num70)) {
+            flag14 = 1;
+            rc = chest_use_key(sim, p, num69, num70);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (!flag14) {
+            rc = chest_find(sim, num69, num70, &num71);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (num71 != -1) {
         int num78;
@@ -719,8 +788,10 @@ static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
                 return rc;
             /* SoundEngine.PlaySound(12) Player.cs:26910. */
         }
-        /* Recipe.FindRecipes Player.cs:26919. Isolated oracle phase
-         * snapshot-restores availableRecipe. */
+        /* Recipe.FindRecipes Player.cs:26919. */
+        rc = chest_find_recipes(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -738,12 +809,12 @@ int tr_player_chest_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     type = tile_type_at(w, my_x, my_y);
     if (type == 88)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED dresser TileInteractionsUse Player.cs:26578");
+        return dresser_use_arm(sim, p, my_x, my_y, flag2);
     basic = (type < TR_TILE_SETS_COUNT && tr_tile_sets_basic_chest((int32_t)type));
     if ((basic && type < TR_TILE_SETS_COUNT) || type == 29 || type == 97
         || type == 463 || type == 491) {
-        if (type != TR_TILE_CHEST)
+        if (type != TR_TILE_CHEST && type != TR_TILE_CHEST2 && type != 29 && type != 97
+            && type != 463 && type != 491)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED container type=%d TileInteractionsUse Player.cs:26748",
                                     (int)type);
@@ -1061,18 +1132,28 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
     if (p->chest != -2)
         sim->piggy_tracker_index[slot] = -1;
     if (p->chest != -1) {
-        if (p->chest == -2 || p->chest == -3 || p->chest == -4
-            || p->chest == -5)
+        /* A Money Trough / Void Lens projectile chest (tracker index >= 0)
+         * stays fail-closed; a placed bank tile takes the tile range. */
+        if (p->chest == -2 && sim->piggy_tracker_index[slot] >= 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED portable chest range Player.cs:24950");
         w = &sim->ck->world;
         if (!in_multi_tile_range(sim, p, p->chest_x, p->chest_y)) {
             /* SoundEngine.PlaySound(11) Player.cs:25003. dedServ no-op. */
             p->chest = -1;
-            /* Recipe.FindRecipes Player.cs:25006 snapshot-restored. */
+            {
+                int rc = chest_find_recipes(sim);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         } else if (!tile_in(w, p->chest_x, p->chest_y)
                    || !tile_active(w, p->chest_x, p->chest_y)) {
             p->chest = -1;
+            {
+                int rc = chest_find_recipes(sim);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     /* Player.cs 21108: tileEntityAnchor.GetTileEntity()?.OnPlayerUpdate. */
@@ -1133,6 +1214,145 @@ int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *sum
     }
     if (num4 == 0 && num2 + num3 == 1)
         *summon = 1;
+    return TR_TICK_OK;
+}
+
+/* Projectile.GasTrapCheck Projectile.cs:29100 for the chest at (x, y):
+ * a Gas Trap (5346) among its 40 items fires (UseGasTrapInChest and
+ * projectile 1007), which stays fail-closed; otherwise nothing changes. */
+int tr_player_gas_trap_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t num = -1, j;
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *obj, *items;
+    int rc;
+
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    rc = chest_find(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num < 0)
+        return rc;
+    f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    obj = unwrap_obj(&f->value.u.seq.items[num]);
+    items = obj ? obj_field(obj, "item") : NULL;
+    if (items && items->kind == TR_CK_KIND_NULLABLE)
+        items = items->u.inner;
+    if (!items || (items->kind != TR_CK_KIND_ARRAY && items->kind != TR_CK_KIND_LIST))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest[%d].item Projectile.cs:29111",
+                                (int)num);
+    for (j = 0; j < items->n && j < 40; j++) {
+        const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[j]);
+        const tr_ck_value_t *t = it ? obj_field(it, "type") : NULL;
+        if (t && t->kind == TR_CK_KIND_I32 && t->u.i32 == 5346)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED GasTrapCheck UseGasTrapInChest Projectile.cs:29130");
+    }
+    return TR_TICK_OK;
+}
+
+/* Chest.UpdateChestFrames Chest.cs:3405 (Main.cs:15514): Chest._chestInUse
+ * becomes the open chests of active players, and every chest's
+ * frameCounter / frame / eatingAnimationTime step. The HashSet's backing
+ * storage is per sim (tr_tick_sim_pool id 49). Sound is presentation. */
+enum { TR_PF_POOL_CHEST_IN_USE = 49 };
+typedef struct {
+    tr_ck_value_t items[TR_TICK_SIM_PLAYER_CAP];
+} chest_in_use_pool_t;
+
+static int ck_i32_get(const tr_ck_value_t *obj, const char *name, int32_t *out)
+{
+    const tr_ck_value_t *f = obj_field(obj, name);
+    if (!f || f->kind != TR_CK_KIND_I32)
+        return 0;
+    *out = f->u.i32;
+    return 1;
+}
+
+static void ck_i32_set(tr_ck_value_t *obj, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = tr_ck_obj_field_fast(obj, name);
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = v;
+}
+
+int tr_world_update_chest_frames(tr_tick_sim_t *sim)
+{
+    tr_ck_field_t *fu = NULL;
+    tr_ck_field_t *fc;
+    tr_ck_value_t *set;
+    chest_in_use_pool_t *pool;
+    int32_t used[TR_TICK_SIM_PLAYER_CAP];
+    int32_t n = 0;
+    int32_t i, j, k;
+
+    if (!sim->ck)
+        return TR_TICK_OK;
+    for (k = 0; k < TR_TICK_BIN_SECTION_COUNT && !fu; k++)
+        fu = tr_ck_section_field_fast(&sim->ck->bin_section[k], "Terraria.Chest._chestInUse");
+    if (!fu || (fu->value.kind != TR_CK_KIND_HASHSET && fu->value.kind != TR_CK_KIND_LIST))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Chest._chestInUse missing Chest.cs:3410");
+    set = &fu->value;
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        const tr_tick_player_t *p = &sim->players[i];
+        int dup = 0;
+        if (!p->active || p->chest < 0 || p->chest >= 8000)
+            continue;
+        for (j = 0; j < n; j++)
+            if (used[j] == p->chest)
+                dup = 1;
+        if (!dup)
+            used[n++] = p->chest;
+    }
+    if (n > 0 || set->n > 0) {
+        pool = (chest_in_use_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_CHEST_IN_USE,
+                                                       sizeof(chest_in_use_pool_t));
+        if (!pool)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "chest in use pool");
+        for (j = 0; j < n; j++) {
+            memset(&pool->items[j], 0, sizeof(pool->items[j]));
+            pool->items[j].kind = TR_CK_KIND_I32;
+            pool->items[j].u.i32 = used[j];
+        }
+        set->n = n;
+        set->u.seq.items = n ? pool->items : NULL;
+        if (set->u.seq.lengths)
+            set->u.seq.lengths[0] = n;
+    }
+    sim->world.chest_chest_in_use = n;
+    fc = (tr_ck_field_t *)find_field(&sim->ck->bin_section[3], "Main.chest");
+    if (!fc || fc->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest missing Chest.cs:3418");
+    for (j = 0; j < 8000 && j < fc->value.n; j++) {
+        tr_ck_value_t *c = (tr_ck_value_t *)unwrap_obj(&fc->value.u.seq.items[j]);
+        int32_t fcnt = 0, eat = 0, frame = 0;
+        int in_use = 0;
+        if (!c)
+            continue;
+        if (!ck_i32_get(c, "frameCounter", &fcnt) || !ck_i32_get(c, "eatingAnimationTime", &eat)
+            || !ck_i32_get(c, "frame", &frame))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest[%d] frame fields", (int)j);
+        for (k = 0; k < n; k++)
+            if (used[k] == j)
+                in_use = 1;
+        if (!in_use && fcnt == 0 && eat == 0 && frame == 0)
+            continue; /* every step below keeps a closed, idle chest as is */
+        if (in_use)
+            fcnt++;
+        else
+            fcnt--;
+        if (eat > 0)
+            eat--;
+        if (fcnt < eat)
+            fcnt = eat;
+        if (fcnt < 0)
+            fcnt = 0;
+        if (fcnt > 10)
+            fcnt = 10;
+        frame = fcnt == 0 ? 0 : fcnt == 10 ? 2 : 1;
+        ck_i32_set(c, "frameCounter", fcnt);
+        ck_i32_set(c, "eatingAnimationTime", eat);
+        ck_i32_set(c, "frame", frame);
+    }
     return TR_TICK_OK;
 }
 

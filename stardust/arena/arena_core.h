@@ -455,8 +455,11 @@ TG_HD static TG_FN void tg_track_step(const tg_sim_t *sim, tg_track_t *t, float 
             if (n->active && n->type == t->npc_type[i] && n->life < t->npc_life[i]) {
                 *dealt += (float)(t->npc_life[i] - n->life);
                 *hits += 1.0f;
-            } else if (!n->active && t->npc_life[i] > 0 && t->npc_life[i] < n->life_max
-                       && n->life <= 0) {
+            } else if (!n->active && t->npc_life[i] > 0 && n->life <= 0) {
+                /* A kill: alive last tick, inactive now with life <= 0. A
+                 * despawn (NPC.CheckActive) leaves life > 0 in netMode 0. A
+                 * one-hit kill from full life counts too (it did not before:
+                 * arena-dawn-pol-50000 tick 7,365, a 14/14 green slime). */
                 *dealt += (float)t->npc_life[i];
                 *kills += 1.0f;
                 *hits += 1.0f;

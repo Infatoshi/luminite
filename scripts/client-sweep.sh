@@ -137,6 +137,9 @@ rm -rf "$OUT/warm"
 # Warm self-test (see the header); prints the reason and returns 1 on failure.
 warm_selftest() {
 	local A=${WARM_A:-v3-walk-256} B=${WARM_B:-fk-moonlord} key v
+	# The self-test fixtures come from the live recordings even when
+	# FIXTURE_DIR points elsewhere (sampled windows, snapshots).
+	local D=${WARM_DIR:-$L/out/cs/statelog-dev}
 	[ -f "$D/runs/$A/run.conf" ] && [ -f "$D/runs/$B/run.conf" ] || { echo "warm self-test: $A or $B has no recording in $D"; return 1; }
 	key=$OUT/cache/warm-selftest.$CLIENT_H-$TOOLS_H-$(h "$D/runs/$A/run.conf" "$D/runs/$B/run.conf" "$D/runs/$A/statelog/statelog.json")
 	if [ -f "$key" ]; then v=$(cat "$key"); echo "warm self-test (cached): $v"; [ "${v%%:*}" = pass ]; return; fi
