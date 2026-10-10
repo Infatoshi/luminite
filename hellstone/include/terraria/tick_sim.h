@@ -253,6 +253,15 @@ typedef struct tr_tick_sim {
     /* 1 to reuse the SceneMetrics scan across ticks (tape and env
      * runners). Lane tests leave it 0 and scan every call. */
     int scene_scan_cache;
+    /* 1 runs the client frame's waterfall walk (WaterfallManager.FindWaterfalls
+     * and the light-only part of DrawWaterfall, src/tick/waterfall.c). Off
+     * until oracle strip 0108 records it; tick_tape key waterfall_lights. */
+    int waterfall_lights;
+    struct {
+        int32_t find_count;   /* WaterfallManager.findWaterfallCount */
+        int32_t count;        /* currentMax */
+        int32_t x[1000], y[1000], type[1000];
+    } waterfall;
     tr_tick_scene_cache_t scene_cache;
     /* 1 applies Journey mode's world tile update rate at 0
      * (CreativePowers.ModifyWorldTileUpdateRate) in UpdateTimeRate: no
