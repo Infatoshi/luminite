@@ -2473,6 +2473,37 @@ static float get_tile_rotation(const tr_tick_sim_t *sim, float px, float py)
 /* Mount.RunSpeed (Mount.cs 285-311) where UpdateFrame reads it. The super
  * cart arm is not ported: tr_mount_run_speed reports it and UpdateEffects
  * fails closed on CastSuperCartLaser before a super cart frames. */
+
+/* The RNG and dust of ParticleOrchestrator.Spawn_WallOfFleshGoatMountFlames
+ * (one_in 8, ParticleOrchestrator.cs 1474-1511) and Spawn_FlameWaders
+ * (one_in 16, 1434-1470); the flame particles are drawing state. */
+int tr_particle_flames(tr_tick_sim_t *sim, float px, float py, int32_t one_in)
+{
+    int32_t i;
+    for (i = -1; i <= 1; i++) {
+        float vxp = px + (float)i * 5.3333335f;
+        (void)tr_rng_next_max(&sim->main_rand, 3, 1476u);
+        (void)tr_rng_next_double(&sim->main_rand, 1486u);
+        if (tr_rng_next_max(&sim->main_rand, one_in, 1495u) == 0) {
+            int32_t ds;
+            int rc = tr_npc_dust_new(sim, vxp, py, 4, 4, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 1497u) == 0) {
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.15f));
+            } else {
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.6f));
+            }
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.6f, 0.6f));
+            TR_TRY(tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.2f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+            TR_TRY(tr_npc_dust_add_position(sim, ds, 0.0f, -4.0f));
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static float mount_rs(const tr_tick_player_t *p)
 {
     int ok = 0;
@@ -2883,29 +2914,10 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             if (ok) {
                 float px = (float)(num24 * 16 + 8);
                 float py = (float)(num25 * 16 + 16);
-                int32_t i;
-                for (i = -1; i <= 1; i++) {
-                    float vxp = px + (float)i * 5.3333335f;
-                    (void)tr_rng_next_max(&sim->main_rand, 3, 1476u);
-                    (void)tr_rng_next_double(&sim->main_rand, 1486u);
-                    if (tr_rng_next_max(&sim->main_rand, 8, 1495u) == 0) {
-                        int32_t ds;
-                        int rc = tr_npc_dust_new(sim, vxp, py, 4, 4, 6, 0.0f, 0.0f, 100,
-                                                 0, 0, 0, 0, 1.0f, &ds);
-                        if (rc != TR_TICK_OK)
-                            return rc;
-                        if (tr_rng_next_max(&sim->main_rand, 2, 1497u) == 0) {
-                            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
-                            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.15f));
-                        } else {
-                            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.6f));
-                        }
-                        TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.6f, 0.6f));
-                        TR_TRY(tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.2f));
-                        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
-                        TR_TRY(tr_npc_dust_add_position(sim, ds, 0.0f, -4.0f));
-                    }
-                }
+                int rc2;
+                rc2 = tr_particle_flames(sim, px, py, 8);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
             }
         }
         break;

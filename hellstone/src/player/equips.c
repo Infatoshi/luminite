@@ -13,6 +13,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/tables/tile_sets.h"
 
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -470,6 +471,48 @@ static void copy_paint_coating(tr_world_t *w, size_t dst, size_t src)
                                     & (uint8_t)~(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT))
                                    | (w->visibility[src]
                                       & (uint8_t)(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT)));
+}
+
+
+/* Player.DoBootsEffect(DoBootsEffect_PlaceFlamesOnTile) Player.cs 11678-11698:
+ * netMode 0 spawns the FlameWaders particles directly, whose RNG and dust
+ * are sim state (tr_particle_flames). */
+static int boots_flames(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    const tr_world_t *w;
+    int32_t x, y;
+    size_t id;
+    uint32_t bits;
+    int32_t t;
+    if ((p->misc_counter % 2) != 0 || p->velocity.y != 0.0f
+        || p->grappling[0] != -1 || p->velocity.x == 0.0f)
+        return TR_TICK_OK;
+    x = tr_f32_to_i32(p->position.x + (float)(p->width / 2)) / 16;
+    y = tr_f32_to_i32(p->position.y + (float)p->height - 1.0f) / 16;
+    if (!tile_in(sim, x, y + 1))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED flame boots off the map Player.cs:11689");
+    w = &sim->ck->world;
+    id = tr_tile_id(w, x, y + 1);
+    bits = w->state[id].bits;
+    t = (int32_t)w->tile_type[id];
+    if (!(bits & TR_STATE_ACTIVE) || w->liquid[id].amount > 0)
+        return TR_TICK_OK;
+    /* WorldGen.SolidTileAllowBottomSlope WorldGen.cs 51968-51979. */
+    if (!(t < 699 && (sim->world.tile_solid[t] || sim->world.tile_solid_top[t])))
+        return TR_TICK_OK;
+    {
+        int32_t sl = (int32_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+        if (sl == 1 || sl == 2) {
+            if (tr_tile_sets_platforms(t))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED SolidTileAllowBottomSlope platform frame WorldGen.cs:51975");
+            return TR_TICK_OK;
+        }
+    }
+    if ((bits & TR_STATE_HALF_BLOCK) || (bits & TR_STATE_ACTUATED))
+        return TR_TICK_OK;
+    return tr_particle_flames(sim, (float)(x * 16 + 8), (float)(y * 16 + 16), 16);
 }
 
 static int place_flowers_on_tile(tr_tick_sim_t *sim, tr_tick_player_t *p)
@@ -2225,8 +2268,11 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->lava_max += 420;
         p->lava_rose = 1;
     }
-    if ((!p->mount.active || p->mount.type != 47) && !hide && (type == 4822 || type == 4874))
-        /* DoBootsEffect_PlaceFlamesOnTile is presentation (particles). */
+    if ((!p->mount.active || p->mount.type != 47) && !hide && (type == 4822 || type == 4874)) {
+        int frc = boots_flames(sim, p); /* Player.cs 12489-12490 */
+        if (frc != TR_TICK_OK)
+            return frc;
+    }
     if (type == 906 || type == 4038 || type == 3999 || type == 4003)
         p->lava_max += 420;
     if (type == 485) {
@@ -2669,8 +2715,10 @@ static int apply_equip_vanity(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->force_merman = 1;
     }
     if ((!p->mount.active || p->mount.type != 47) && (type == 4822 || type == 4874)) {
-        /* DoBootsEffect_PlaceFlamesOnTile is presentation (particles). */
+        int frc = boots_flames(sim, p); /* Player.cs 11842-11843 */
         (void)hide;
+        if (frc != TR_TICK_OK)
+            return frc;
     }
     if (sim->world.my_player == p->who_am_i)
         apply_music_box(sim, type);
