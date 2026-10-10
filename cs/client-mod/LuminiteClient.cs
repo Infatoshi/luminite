@@ -300,14 +300,16 @@ internal static class LuminiteClient
 		/* 0119: film_double_tap = 1 runs the cardinal double-tap and hold-down
 		 * step for the film-controlled player (Player.cs 20542). */
 		LuminiteTickHarness.FilmDoubleTap = LuminiteTickTape.OptionalInt(_extra, "film_double_tap", 0) != 0;
-		/* 0099 arena tapes edit the world at the start and every tick
-		 * (LuminiteTickTape.ArenaStart, fence, despawn): not run here. */
-		foreach (string k in new[] { "arena", "arena.fence", "arena.battle" })
-			if (LuminiteTickTape.OptionalInt(_extra, k, 0) != 0)
-				Fail("arena tapes (" + k + ") are not supported by the client mod");
-		foreach (string k in new[] { "arena.tile_updates", "arena.spawns" })
-			if (LuminiteTickTape.OptionalInt(_extra, k, 1) == 0)
-				Fail("arena tapes (" + k + " = 0) are not supported by the client mod");
+		/* 0099/0112 arena tapes: the oracle's own statics and code
+		 * (LuminiteTickTape tape start). ArenaStart runs after the restore,
+		 * ArenaFenceClamp and ArenaDespawn after each tick's DoUpdateInWorld
+		 * (PostUpdateEverything), and the arena.spawns / arena.tile_updates
+		 * hooks (NPC.cs, Main.cs) read the same statics. */
+		LuminiteTickTape.ArenaOn = LuminiteTickTape.OptionalInt(_extra, "arena", 0) != 0;
+		LuminiteTickTape.ArenaFence = LuminiteTickTape.OptionalInt(_extra, "arena.fence", 0);
+		LuminiteTickTape.ArenaBattle = LuminiteTickTape.OptionalInt(_extra, "arena.battle", 0) != 0;
+		LuminiteTickTape.ArenaTileUpdatesOff = LuminiteTickTape.OptionalInt(_extra, "arena.tile_updates", 1) == 0;
+		LuminiteTickTape.ArenaSpawnsOff = LuminiteTickTape.OptionalInt(_extra, "arena.spawns", 1) == 0;
 
 		var repairs = new List<string>();
 		Vector2 screenBefore = Main.screenPosition;
@@ -323,6 +325,8 @@ internal static class LuminiteClient
 		LuminiteTickTape.RestoreCheckpoint(_config.InputPath);
 		KeepClientStatics(saved, repairs);
 		PinClientIdentity(repairs);
+		/* 0099: as the oracle, after the restore and identity, before the reseed. */
+		ArenaStart.Invoke(null, null);
 		/* 0103: main.rand_seed reseeds Main.rand after the restore. */
 		if (_config.MainRandSeed.HasValue) {
 			Main.rand = new UnifiedRandom(_config.MainRandSeed.Value);
@@ -877,11 +881,20 @@ internal static class LuminiteClient
 	}
 
 	// ---- PostUpdateEverything: capture --------------------------------
+	static readonly MethodInfo ArenaStart = typeof(LuminiteTickTape).GetMethod("ArenaStart", BindingFlags.Static | BindingFlags.NonPublic)
+		?? throw new MissingMethodException("LuminiteTickTape.ArenaStart");
+	static readonly MethodInfo ArenaFenceClamp = typeof(LuminiteTickTape).GetMethod("ArenaFenceClamp", BindingFlags.Static | BindingFlags.NonPublic)
+		?? throw new MissingMethodException("LuminiteTickTape.ArenaFenceClamp");
+
 	internal static void PostUpdateEverything()
 	{
 		_tag = "post";
 		if (_phase != Phase.Running || !_inTick)
 			return;
+		/* 0099: tick_env te_tick after the verified tick (LuminiteTickTape.cs
+		 * 561-563): fence, critters. No-ops unless the tape sets arena keys. */
+		ArenaFenceClamp.Invoke(null, null);
+		LuminiteTickTape.ArenaDespawn();
 		_inTick = false;
 		Main.player[Main.myPlayer].isControlledByFilm = false;
 		_done++;
