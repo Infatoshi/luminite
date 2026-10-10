@@ -28,7 +28,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style67_types[] = { 393, 394, 395, 500, 653, 833, 834, 835, 951, 1018 };
+static const int32_t k_style67_types[] = { 393, 394, 395, 500, 653, 758, 833, 834, 835, 951, 1018 };
 
 int tr_projectile_style67_supported_type(int32_t type)
 {
@@ -1093,6 +1093,7 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int flinx;
     int tiger;
     int tiger4;
+    int frog;
     int flag10;
     int32_t t;
 
@@ -1119,6 +1120,7 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     flinx = t == 951; /* flag5 */
     tiger = t == 833 || t == 834 || t == 835; /* flag3 */
     tiger4 = t == 834 || t == 835; /* flag4 */
+    frog = t == 758; /* flag2, Vampire Frog */
     num = 450;
     num2 = 500.0f;
     num3 = 300.0f;
@@ -1127,6 +1129,13 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (pl->dead)
             pl->flinx_minion = 0;
         if (pl->flinx_minion)
+            proj->time_left = 2;
+        num = 800;
+    } else if (frog) {
+        /* Projectile.cs 35087-35095. */
+        if (pl->dead)
+            pl->vampire_frog = 0;
+        if (pl->vampire_frog)
             proj->time_left = 2;
         num = 800;
     } else if (tiger) {
@@ -1203,7 +1212,7 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     num9 = 15;
     attack_target = -1;
     /* flag8 is false for 500/653/1018. Projectile.cs 35241-35243. */
-    flag8 = pirate || flinx || tiger;
+    flag8 = pirate || flinx || tiger || frog;
     flag9 = 1;
 
     pcenter = entity_center(pl->position, pl->width, pl->height);
@@ -1221,6 +1230,9 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         vector.x -= (float)(proj->minion_pos * 20 * pl->direction);
     } else if (tiger) {
         vector.x -= (float)((15 + pl->width / 2) * pl->direction);
+        vector.x -= (float)(proj->minion_pos * 40 * pl->direction);
+    } else if (frog) {
+        vector.x -= (float)((35 + pl->width / 2) * pl->direction);
         vector.x -= (float)(proj->minion_pos * 40 * pl->direction);
     } else if (t == 500) {
         vector.x -= (float)((15 + pl->width / 2) * pl->direction);
@@ -1250,6 +1262,12 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 35252-35255. */
         flag9 = 0;
         proj->friendly = 1;
+    }
+    if (frog) {
+        /* Projectile.cs 35257-35261. */
+        proj->friendly = 1;
+        num9 = 20;
+        num8 = 60;
     }
     flag10 = proj->ai[0] == 5.0f;
     if (tiger) {
@@ -1342,6 +1360,15 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                            proj->rotation + 0.25f * (float)proj->sprite_direction,
                                            0.25f);
         }
+        if (frog) {
+            /* Projectile.cs 35418-35425. */
+            int32_t num21 = 3;
+
+            if (++proj->frame_counter >= num21 * 4)
+                proj->frame_counter = 0;
+            proj->frame = 14 + proj->frame_counter / num21;
+            proj->rotation = proj->velocity.x * 0.15f;
+        }
         if (tiger) {
             /* Projectile.cs 35427-35433. */
             proj->frame = tiger4 ? 10 : 8;
@@ -1394,6 +1421,23 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (proj->velocity.y != 0.0f)
                 proj->frame += 3;
         }
+        if (frog) {
+            /* Projectile.cs 35463-35478. */
+            float num23 = ((float)num9 - proj->ai[1]) / (float)num9;
+            int32_t num24;
+
+            if ((double)num23 > 0.25 && (double)num23 < 0.75)
+                proj->friendly = 1;
+            num24 = (int32_t)(num23 * 5.0f);
+            if (num24 > 2)
+                num24 = 4 - num24;
+            if (proj->velocity.y != 0.0f)
+                proj->frame = 21 + num24;
+            else
+                proj->frame = 18 + num24;
+            if (proj->velocity.y == 0.0f)
+                proj->velocity.x *= 0.8f;
+        }
         proj->velocity.y += 0.4f;
         if (proj->velocity.y > 10.0f)
             proj->velocity.y = 10.0f;
@@ -1414,6 +1458,9 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         float max_distance2 = (float)num;
         float num25 = 20.0f;
         const tr_tick_npc_t *npc2;
+
+        if (frog)
+            num25 = 50.0f; /* Projectile.cs 35501-35502 */
         tr_tick_vec2_t npc_center;
         float dummy_my;
         float dummy_pl;
@@ -1481,6 +1528,14 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     proj->velocity.y = -4.0f;
                     proj->velocity.x = (float)(proj->direction * 10);
                 }
+            }
+            if (frog) {
+                /* Projectile.cs 35560-35566. */
+                int32_t num31 = 1;
+
+                if (npc_center.x - center.x < 0.0f)
+                    num31 = -1;
+                vector.x += (float)(20 * -num31);
             }
         }
     }
@@ -1600,6 +1655,12 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num35 = 5.5f;
             num36 = 5.5f;
         }
+        if (frog && attack_target != -1) {
+            /* Projectile.cs 35646-35650. */
+            num34 = 0.7f;
+            num35 = 6.0f;
+            num36 = 6.0f;
+        }
         if (tiger && attack_target != -1) {
             /* Projectile.cs 35652-35656. */
             num34 = 1.0f;
@@ -1649,9 +1710,9 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 else
                     proj->velocity.x += num37;
             }
-            /* flag14 is true only for 500 and a touching Flinx here.
-             * Projectile.cs 35702-35725. */
-            if (t == 500)
+            /* flag14 is true for 500, the Vampire Frog with a target, a high
+             * Storm Tiger target and a touching Flinx. Projectile.cs 35702-35725. */
+            if (t == 500 || (frog && attack_target != -1))
                 flag13 = 1;
             if (tiger && vector13.y < -80.0f) /* Projectile.cs 35717. */
                 flag13 = 1;
@@ -1794,6 +1855,57 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     proj->rotation -= 6.2831855f;
                 proj->frame_counter = 0;
                 proj->frame = 1;
+            }
+        }
+
+        if (frog) {
+            /* Projectile.cs 35919-35976. */
+            proj->rotation = 0.0f;
+            if (proj->velocity.y == 0.0f) {
+                if (proj->velocity.x == 0.0f) {
+                    int32_t num47 = 4, num48;
+
+                    if (++proj->frame_counter >= 7 * num47
+                        && tr_rng_next_max(&sim->main_rand, 50, 35924u) == 0)
+                        proj->frame_counter = 0;
+                    num48 = proj->frame_counter / num47;
+                    if (num48 >= 4)
+                        num48 = 6 - num48;
+                    if (num48 < 0)
+                        num48 = 0;
+                    proj->frame = 1 + num48;
+                } else if (fabsf(proj->velocity.x) >= 0.5f) {
+                    int32_t num49 = 15, num50 = 8;
+
+                    proj->frame_counter += tr_f32_to_i32(fabsf(proj->velocity.x));
+                    proj->frame_counter++;
+                    if (proj->frame_counter >= num50 * num49)
+                        proj->frame_counter = 0;
+                    proj->frame = proj->frame_counter / num49 + 5;
+                } else {
+                    proj->frame = 0;
+                    proj->frame_counter = 0;
+                }
+            } else if (proj->velocity.y != 0.0f) {
+                if (proj->velocity.y < 0.0f) {
+                    if (proj->frame > 9 || proj->frame < 5) {
+                        proj->frame = 5;
+                        proj->frame_counter = 0;
+                    }
+                    if (++proj->frame_counter >= 1 && proj->frame < 9) {
+                        proj->frame++;
+                        proj->frame_counter = 0;
+                    }
+                } else {
+                    if (proj->frame > 13 || proj->frame < 9) {
+                        proj->frame = 9;
+                        proj->frame_counter = 0;
+                    }
+                    if (++proj->frame_counter >= 2 && proj->frame < 11) {
+                        proj->frame++;
+                        proj->frame_counter = 0;
+                    }
+                }
             }
         }
 

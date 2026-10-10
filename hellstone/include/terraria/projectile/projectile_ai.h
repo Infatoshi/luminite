@@ -899,7 +899,14 @@ int tr_projectile_ai_style_121(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* Grand Design wire kite (651). Projectile.cs 27938-28050. */
 /* AI_150 golf club helper (722). Projectile.cs 36790. */
+/* AI_019_Spears_GetExtensionHitbox. Projectile.cs 33013. 1 with the box, else 0. */
+int tr_projectile_spear_extension_hitbox(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                         int32_t *rx, int32_t *ry, int32_t *rw, int32_t *rh);
+int tr_projectile_ai_style_101(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_047(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_150(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Magic Lantern 492. Projectile.cs 24849-24940. */
+int tr_projectile_ai_style_090(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_125(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*

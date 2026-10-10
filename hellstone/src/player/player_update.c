@@ -393,9 +393,17 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     }
 
     if (i == sim->world.my_player) {
-        /* HasItem(4131): inventory is unbound. Copper loadout has no void
-         * bag, so IsVoidVaultEnabled stays false. Player.cs:20412. */
-        bits_set(&p->void_vault_info, 0, 0);
+        /* IsVoidVaultEnabled = HasItem(4131) Player.cs:20412; HasItem
+         * Player.cs:46199 scans inventory[0..57]. */
+        int32_t vb;
+        int has = 0;
+        for (vb = 0; vb < 58; vb++) {
+            if (p->inventory[vb].type == 4131 && p->inventory[vb].stack > 0) {
+                has = 1;
+                break;
+            }
+        }
+        bits_set(&p->void_vault_info, 0, has);
     }
 
     if (p->chat_overhead.time_left > 0)

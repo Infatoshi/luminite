@@ -216,3 +216,28 @@ __attribute__((weak)) int tr_tick_phase_tile_frame(tr_tick_sim_t *sim,
     unpack_xy(slot, &x, &y);
     return tr_tick_tile_frame(sim, x, y);
 }
+
+int tr_worldgen_cracked_brick_projectile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                         int32_t proj_type)
+{
+    /* WorldGen.KillTile cracked bricks WorldGen.cs 46504-46514 (netMode 0):
+     * NewProjectile(i*16+8, j*16+8, 0, 0.41, 736 + style, 20). */
+    tr_tick_sim_t *tick;
+    int32_t slot;
+    tick = tr_tick_wg_current();
+    if (!tick || sim->gen)
+        return TR_WG_OK; /* worldgen: projectiles are not world state */
+    if (tick->world.net_mode == 1)
+        return TR_WG_OK;
+    if (tick->world.net_mode != 0) {
+        tr_tick_sim_fail(tick, TR_TICK_ERR_UNIMPLEMENTED,
+                         "UNIMPLEMENTED cracked brick projectile netMode=%d WorldGen.cs:46510",
+                         (int)tick->world.net_mode);
+        return TR_WG_ERR_UNIMPLEMENTED;
+    }
+    if (tr_projectile_new(tick, (float)(i * 16 + 8), (float)(j * 16 + 8), 0.0f, 0.41f, proj_type,
+                          20, 0.0f, tick->world.my_player, 0.0f, 0.0f, 0.0f, &slot)
+        != TR_TICK_OK)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_OK;
+}

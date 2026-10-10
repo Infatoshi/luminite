@@ -1146,6 +1146,10 @@ TG_HD static TG_FN int tg_npc_supported(int32_t type, int32_t ai_style)
         return 1;
     if (ai_style == 15 && type == 50)
         return 1; /* King Slime (arena-ks), AI lifted from ai_style_015.c */
+    if (ai_style == 4 && type == 4)
+        return 1; /* Eye of Cthulhu (arena-eoc), ai_style_004.c lifted */
+    if (ai_style == 5 && type == 5)
+        return 1; /* Servant of Cthulhu, ai_style_005.c lifted */
     return 0;
 }
 
@@ -2389,6 +2393,16 @@ namespace tgl_npc_ai015 {
 TG_HD TG_LIFT_PUB int tr_npc_ai_style_015(tg_sim_t *sim, tg_npc_t *npc);
 TG_HD TG_LIFT_PUB int tr_npc_find_frame_style15(tg_sim_t *sim, tg_npc_t *npc);
 }
+namespace tgl_npc_ai004 {
+TG_HD TG_LIFT_PUB int tr_npc_ai_style_004(tg_sim_t *sim, tg_npc_t *npc);
+TG_HD TG_LIFT_PUB int tr_npc_find_frame_style4(tg_sim_t *sim, tg_npc_t *npc);
+}
+namespace tgl_npc_ai005 {
+TG_HD TG_LIFT_PUB int tr_npc_ai_style_005(tg_sim_t *sim, tg_npc_t *npc);
+}
+namespace tgl_npc_ff5 {
+TG_HD TG_LIFT_PUB int tr_npc_find_frame_style5(tg_sim_t *sim, tg_npc_t *npc);
+}
 
 TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t slot)
 {
@@ -2473,6 +2487,10 @@ TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t
         rc = tg_npc_ai_style_044(sim, npc);
     else if (npc->ai_style == 15)
         rc = tgl_npc_ai015::tr_npc_ai_style_015(sim, npc);
+    else if (npc->ai_style == 4)
+        rc = tgl_npc_ai004::tr_npc_ai_style_004(sim, npc);
+    else if (npc->ai_style == 5)
+        rc = tgl_npc_ai005::tr_npc_ai_style_005(sim, npc);
     else
         rc = tg_npc_ai_style_115(sim, npc);
     if (rc) return rc;
@@ -2550,6 +2568,10 @@ TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t
         rc = tg_npc_find_frame_style44(sim, npc);
     else if (npc->ai_style == 15)
         rc = tgl_npc_ai015::tr_npc_find_frame_style15(sim, npc);
+    else if (npc->ai_style == 4)
+        rc = tgl_npc_ai004::tr_npc_find_frame_style4(sim, npc);
+    else if (npc->ai_style == 5)
+        rc = tgl_npc_ff5::tr_npc_find_frame_style5(sim, npc);
     else
         rc = tg_npc_find_frame_style115(sim, npc);
     if (rc) return rc;

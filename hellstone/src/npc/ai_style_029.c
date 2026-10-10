@@ -162,7 +162,7 @@ int tr_npc_ai_style_029(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* GetAttackDamage_ScaledByStrength. NPC.cs 1168 / 18075.
      * (critters lane). */
     if (num403 > 0) /* classic EnemyDamageMultiplier 1 (strip 0081). */
-        npc->damage = tr_f32_to_i32((float)num403 * 1.0f * npc->strength_multiplier);
+        npc->damage = tr_f32_to_i32((float)num403 * tr_npc_enemy_damage_multiplier(sim) * npc->strength_multiplier);
 
     if (expert_mode(sim))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

@@ -1216,6 +1216,13 @@ TG_HD static TG_FN int tg_spawn_one_player(tg_sim_t *sim, int32_t k, int32_t num
         spawn_rate = tg_mul_f32(spawn_rate, 0.8f);
         max_spawns = tg_mul_f32(max_spawns, 1.2f);
     }
+    /* Oracle strip 0112 arena.spawns = 0 (spawn_npc.c, sim->arena_no_spawns):
+     * the per-player loop's continue before the IsJourneyMode block. */
+    if (sim->arena_no_spawns) {
+        sim->world.npc_spawn_rate = spawn_rate;
+        sim->world.npc_max_spawns = max_spawns;
+        return TG_OK;
+    }
     if ((sim->world.pumpkin_moon || sim->world.snow_moon)
         && (sim->world.remix_world || (double)p->position.y < sim->world.world_surface * 16.0))
         return TG_UNPORTED(sim, 61712);

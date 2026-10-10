@@ -26,6 +26,7 @@
 #include "terraria/worldgen_grow_tree.h"
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/worldgen_minecart.h"
+#include "terraria/world/game_mode.h"
 #include "terraria/worldgen_convert.h"
 #include "terraria/wall_frame.h"
 #include "terraria/worldgen_place_wall.h"
@@ -788,12 +789,31 @@ static int drop_kill_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     return TR_TICK_OK;
 }
 
+/* KillWall_DropItems WorldGen.cs:43723: a bare Item.NewItem. Unlike the
+ * KillTile drops (WorldGen.cs:46594) it does not TryCombiningIntoNearbyItems
+ * at spawn; the item merges on its own UpdateItem. */
+static int drop_wall_item(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    int rc;
+    int32_t slot;
+
+    if (type <= 0)
+        return TR_TICK_OK;
+    rc = tr_item_new_item(sim, x * 16, y * 16, 16, 16, type, 1, -1, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    s_wg.main_rand = sim->main_rand;
+    return TR_TICK_OK;
+}
+
 static int kill_tile_weapon_rack(tr_tick_sim_t *sim, int32_t i, int32_t j);
 static int kill_tile_mannequin(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
 int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int no_item;
+    int fossil_done;
+    int dust_ran = 0;
     int rc;
     int attached_here = 0;
     const tr_world_t *w;
@@ -864,7 +884,25 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
                 tr_tick_wg_detach(sim);
             return map_rc(sim, drc, 46380, "KillTile_MakeTileDust", x, y);
         }
-        tr_worldgen_kill_dust_done();
+        dust_ran = 1;
+    }
+    /* WorldGen.cs 46386: AttemptFossilShattering runs before the drops
+     * (46521); kill_tile_basic below must not run it again. */
+    fossil_done = 0;
+    if (wu_in_array(w, x, y) && wu_active(w, x, y) && wu_type(w, x, y) == 404) {
+        int frc;
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        mark_radius(sim, x, y, 9);
+        frc = tr_worldgen_attempt_fossil_shattering(&s_wg, x, y, 0);
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+        if (frc < 0) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return map_rc(sim, frc, 46386, "AttemptFossilShattering", x, y);
+        }
+        fossil_done = 1;
     }
     /* WorldGen.cs 46519-46520: a cobweb on a spider wall drops nothing
      * three times in four. kill_tile_basic below draws that genRand.Next(4)
@@ -913,7 +951,15 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
     s_wg.gen_rand = sim->gen_rand;
     s_wg.main_rand = sim->main_rand;
     mark_radius(sim, x, y, 8);
+    /* The dust loop above stands in for kill_tile_basic's own; set the
+     * one-shot skip only now, after any shattered neighbours ran theirs. */
+    if (dust_ran)
+        tr_worldgen_kill_dust_done();
+    if (fossil_done)
+        tr_worldgen_set_fossil_break(1);
     rc = tr_worldgen_kill_tile_basic(&s_wg, x, y);
+    if (fossil_done)
+        tr_worldgen_set_fossil_break(0);
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
@@ -1530,14 +1576,6 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
             tr_tick_wg_detach(sim);
         return rc;
     }
-    if (type == 404 && !effect_only) {
-        /* AttemptFossilShattering WorldGen.cs 46171. */
-        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED KillTile fail AttemptFossilShattering WorldGen.cs:46386");
-        if (attached_here)
-            tr_tick_wg_detach(sim);
-        return rc;
-    }
     if (type == 395 || type == 471) {
         /* WorldGen.cs 46341-46363: a held item drops and KillTile returns. */
         int handled = 0;
@@ -1588,6 +1626,22 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
             tr_tick_wg_detach(sim);
         return TR_TICK_OK;
     }
+    if (type == 404) {
+        /* AttemptFossilShattering(fail: true) WorldGen.cs 46386, 46171-46194:
+         * neighbouring fossils break through KillTile(noItem). */
+        int frc;
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        mark_radius(sim, x, y, 9);
+        frc = tr_worldgen_attempt_fossil_shattering(&s_wg, x, y, 1);
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+        if (frc < 0) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return map_rc(sim, frc, 46386, "AttemptFossilShattering", x, y);
+        }
+    }
     if (tr_tile_sets_is_shakeable(type)) {
         rc = shake_tree_or_unimp(sim, x, y);
         if (rc != TR_TICK_OK) {
@@ -1626,38 +1680,10 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
     return map_rc(sim, rc, 46406, "KillTile fail SquareTileFrame", x, y);
 }
 
-static int pot_identity_game_mode(const tr_tick_sim_t *sim)
-{
-    const tr_ck_json_t *id;
-    int32_t i;
-    if (!sim || !sim->ck || !sim->ck->identity.json)
-        return 0;
-    id = sim->ck->identity.json;
-    if (id->kind != TR_CK_JSON_OBJECT)
-        return 0;
-    for (i = 0; i < id->count; i++) {
-        if (!id->keys[i] || strcmp(id->keys[i], "game_mode") != 0)
-            continue;
-        return id->items[i].kind == TR_CK_JSON_I64 ? (int)id->items[i].i64 : 0;
-    }
-    return 0;
-}
-
-/* Main.expertMode. Main.cs 2661-2673. */
-static int pot_expert(const tr_tick_sim_t *sim);
-
-int tr_tick_main_expert_mode(const tr_tick_sim_t *sim)
-{
-    return pot_expert(sim);
-}
-
+/* Main.expertMode. Main.cs 2661-2673 (world/game_mode.c). */
 static int pot_expert(const tr_tick_sim_t *sim)
 {
-    int mode;
-    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-        return 1;
-    mode = pot_identity_game_mode(sim);
-    return mode == 1 || mode == 2;
+    return tr_main_expert_mode(sim);
 }
 
 static int pot_fail(tr_tick_sim_t *sim, const char *what, int32_t line)
@@ -3119,7 +3145,7 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
             tr_tick_wg_detach(sim);
         return rc;
     }
-    rc = drop_kill_item(sim, x, y, drop, 1);
+    rc = drop_wall_item(sim, x, y, drop);
     if (rc != TR_TICK_OK) {
         if (attached_here)
             tr_tick_wg_detach(sim);
@@ -3216,7 +3242,7 @@ int tr_tick_replace_wall(tr_tick_sim_t *sim, int32_t x, int32_t y,
             tr_tick_wg_detach(sim);
         return rc;
     }
-    rc = drop_kill_item(sim, x, y, drop, 1);
+    rc = drop_wall_item(sim, x, y, drop);
     if (rc != TR_TICK_OK) {
         if (attached_here)
             tr_tick_wg_detach(sim);

@@ -13,6 +13,7 @@
 
 #include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 
@@ -223,34 +224,34 @@ static int owner_center(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
 
 static int style19_dust_46(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
+    /* Dark Lance dust. Projectile.cs 32953-32961, real Dust.NewDust. */
     int rc;
-    tr_tick_vec2_t back;
+    int32_t ds;
 
-    /* Projectile.cs 32953-32961. Next(5) always runs. Culled NewDust still
-     * receives the later noGravity / velocity writes on slot 6000. */
     if (tr_rng_next_max(&sim->main_rand, 5, 32954u) == 0) {
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32955");
-        }
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             14, 0.0f, 0.0f, 150, 0, 0, 0, 0, 1.4f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32957");
-    }
-    rc = dust_sentinel_mul_vel(sim, 0.5f, 0.5f, 1);
+    ds = 6000;
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height, 27,
+                         proj->velocity.x * 0.2f + (float)(proj->direction * 3),
+                         proj->velocity.y * 0.2f, 100, 0, 0, 0, 0, 1.2f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f); /* velocity /= 2f */
     if (rc != TR_TICK_OK)
         return rc;
-    back.x = proj->position.x - proj->velocity.x * 2.0f;
-    back.y = proj->position.y - proj->velocity.y * 2.0f;
-    if (dust_on_screen(sim, back)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32960");
-    }
-    rc = dust_sentinel_mul_vel(sim, 0.2f, 0.2f, 0);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return TR_TICK_OK;
+    ds = 6000;
+    rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x * 2.0f,
+                         proj->position.y - proj->velocity.y * 2.0f, proj->width, proj->height,
+                         27, 0.0f, 0.0f, 150, 0, 0, 0, 0, 1.4f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f / 5.0f, 1.0f / 5.0f); /* velocity /= 5f */
+    return rc;
 }
 
 static int style19_type_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
@@ -529,4 +530,51 @@ int tr_projectile_ai_style_019(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
     return TR_TICK_OK;
+}
+
+int tr_projectile_spear_extension_hitbox(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                         int32_t *rx, int32_t *ry, int32_t *rw, int32_t *rh)
+{
+    /* Projectile.AI_019_Spears_GetExtensionHitbox. Projectile.cs 33013-33055. */
+    const tr_tick_player_t *pl;
+    int32_t iam, ia, num;
+    float num2, num3 = 10.0f, num4 = 30.0f, num5 = 10.0f, num6 = 10.0f, num7, num8, f, cx, cy, t;
+
+    if (!sim || !proj || proj->owner < 0 || proj->owner >= sim->player_count)
+        return 0;
+    pl = &sim->players[proj->owner];
+    if (pl->item_animation < pl->item_animation_max / 3)
+        return 0;
+    iam = pl->item_animation_max;
+    ia = pl->item_animation;
+    num = pl->item_animation_max / 3;
+    switch (proj->type) {
+    case 105: num4 = 50.0f; num6 = 20.0f; break;
+    case 46: num4 = 50.0f; num6 = 15.0f; break;
+    case 153: num4 = 40.0f; num6 = 10.0f; break;
+    default: return 0;
+    }
+    /* Utils.Remap(ia, iam, num, 0, 1): Lerp(0, 1, GetLerpValue(iam, num, ia, true)). */
+    {
+        float from = (float)iam, to = (float)num, v = (float)ia;
+
+        if (from < to) {
+            t = v < from ? 0.0f : (v > to ? 1.0f : (v - from) / (to - from));
+        } else {
+            t = v < to ? 1.0f : (v > from ? 0.0f : (v - from) / (to - from));
+        }
+        num2 = 0.0f + (1.0f - 0.0f) * t;
+    }
+    num4 *= 1.0f / tr_player_inverse_melee_speed(sim, pl);
+    num7 = num3 + num4 * num2;
+    num8 = num5 + num6 * num2;
+    f = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+    cx = proj->position.x + (float)(proj->width / 2) + (float)cos((double)f) * num7;
+    cy = proj->position.y + (float)(proj->height / 2) + (float)sin((double)f) * num7;
+    /* Utils.CenteredRectangle (Utils.cs 559). */
+    *rx = (int32_t)(cx - num8 / 2.0f);
+    *ry = (int32_t)(cy - num8 / 2.0f);
+    *rw = (int32_t)num8;
+    *rh = (int32_t)num8;
+    return 1;
 }

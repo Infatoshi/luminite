@@ -431,6 +431,12 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
                int32_t *out_slot);
 
 /* NPC.CanReleaseNPCs. NPC.cs 61111. 1 if a release is allowed. */
+/* Main.GameModeInfo.EnemyDamageMultiplier. GameModeData.cs 9-48. */
+float tr_npc_enemy_damage_multiplier(const tr_tick_sim_t *sim);
+float tr_npc_town_damage_multiplier(const tr_tick_sim_t *sim);
+/* Main.expertMode. Main.cs 2661-2673. */
+int tr_npc_expert_mode(const tr_tick_sim_t *sim);
+
 int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who);
 
 int32_t tr_npc_get_available_slot(tr_tick_sim_t *sim, int32_t type, int32_t start_index);
@@ -718,6 +724,8 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 int32_t tr_item_npc_to_banner(int32_t npc_id);
 int32_t tr_item_banner_to_item(int32_t banner);
 /* StrikeNPCNoInteraction(9999, 0, 0): an InstantKill hit. */
+/* NPC.SpawnWOF. NPC.cs 64764-64837. */
+int tr_npc_spawn_wof(tr_tick_sim_t *sim, float pos_x, float pos_y);
 int tr_npc_strike_no_interaction_kill(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,
                       int hit_direction, int crit, float knockback,

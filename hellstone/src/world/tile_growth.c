@@ -2,6 +2,7 @@
  * Census WorldGen.cs 53139-55280. Unknown tile-type bodies fail closed. */
 
 #include "world_update_priv.h"
+#include "terraria/world/game_mode.h"
 #include "terraria/tile_query.h"
 
 #include "terraria/collision_query.h"
@@ -638,25 +639,10 @@ static int place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
 }
 
 
-/* Main.expertMode: _overrideForExpertMode or GameModeData expert/master
- * (identity.game_mode 1 or 2, as npc_new.c reads it). */
+/* Main.expertMode (world/game_mode.c). */
 static int main_expert_mode(const tr_tick_sim_t *sim)
 {
-    const tr_ck_json_t *id;
-    int32_t k;
-
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (!sim->ck || !sim->ck->identity.json)
-        return 0;
-    id = sim->ck->identity.json;
-    if (id->kind != TR_CK_JSON_OBJECT)
-        return 0;
-    for (k = 0; k < id->count; k++)
-        if (id->keys[k] && strcmp(id->keys[k], "game_mode") == 0
-            && id->items[k].kind == TR_CK_JSON_I64)
-            return id->items[k].i64 == 1 || id->items[k].i64 == 2;
-    return 0;
+    return tr_main_expert_mode(sim);
 }
 
 /* WorldGen.cs 54957-54964 / 54983-54990: no active `type` on the even
@@ -1448,8 +1434,29 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
         return TR_TICK_OK;
     }
     default:
-        return WU_UNIMP(sim, 54840, "GrassGrowth unhandled type %u", (unsigned)type);
+        /* WorldGen.cs 55031-55291: the overground switch has no default;
+         * other types do nothing. */
+        return TR_TICK_OK;
     }
+}
+
+/* WorldGen.OasisPlantWaterCheck(x, y, boost: true). WorldGen.cs 32856-32880. */
+static int oasis_plant_water_check_boost(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t num = 45 + 4;
+    int32_t num2 = 20 + 3;
+    int32_t num4 = 0;
+    int32_t i, j;
+    for (i = x - num; i <= x + num; i++) {
+        if (x <= TR_WU_BEACH_DISTANCE || x >= sim->world.max_tiles_x - TR_WU_BEACH_DISTANCE)
+            continue;
+        for (j = y - num2; j <= y + num2; j++) {
+            if (wu_in_world(w, i, j, 0) && !wu_solid_tile(sim, i, j))
+                num4 += wu_liq(w, i, j);
+        }
+    }
+    return num4 / 255 >= 20;
 }
 
 int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
@@ -1535,8 +1542,13 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         }
     }
     if ((type == 596 || type == 616 || type == 595 || type == 615)
-        && (wu_type(w, i, j + 1) == 199 || wu_type(w, i, j + 1) == 23))
-        return WU_UNIMP(sim, 53217, "KillTile gemtree on evil");
+        && (wu_type(w, i, j + 1) == 199 || wu_type(w, i, j + 1) == 23)) {
+        /* WorldGen.cs 53217-53221: sakura and willow trees die on evil
+         * grass; the rest reads the new type. */
+        rc = tr_tick_kill_tile(sim, i, j);
+        if (rc != TR_TICK_OK) return rc;
+        type = wu_type(w, i, j);
+    }
     if ((type == 571 || (type == 60 && wu_liq(w, i, j - 1) > 0))
         && wu_gen(sim, 5, 53223u) == 0
         && (!wu_active(w, i, j - 1)
@@ -1665,7 +1677,12 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 }
             }
         } else if (type == 530) {
-            return WU_UNIMP(sim, 53314, "oasis plant");
+            /* WorldGen.cs 53313-53318: an oasis plant dies without water
+             * (OasisPlantWaterCheck(boost: true), WorldGen.cs 32856-32880). */
+            if (!oasis_plant_water_check_boost(sim, i, j)) {
+                rc = tr_tick_kill_tile(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            }
         } else if (type == 147 || type == 161 || type == 163 || type == 164 || type == 200) {
             if (wu_main(sim, 10, 53322u) == 0 && !wu_active(w, i, j + 1)
                 && !wu_active(w, i, j + 2)) {

@@ -16,6 +16,7 @@
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/world.h"
+#include "terraria/tick_worldgen.h"
 #include "world_update_priv.h"
 
 #include <math.h>
@@ -736,12 +737,6 @@ static int mouth_position(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     float dy;
 
     /* Player.MouthPosition Player.cs 2884. */
-    if (p->sleeping.is_sleeping)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MouthPosition sleeping Player.cs:2944");
-    if (p->sitting.is_sitting)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MouthPosition sitting Player.cs:2959");
     if (p->mount.active && !tr_mount_supported(p->mount.type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED MouthPosition mount type %d Player.cs:2886",
@@ -764,6 +759,8 @@ static int mouth_position(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     cy = p->position.y + 21.0f + hitbox;
     /* RotatedRelativePoint addGfxOffY false. Player.cs 2941. */
     num = p->full_rotation;
+    if (p->sleeping.is_sleeping)
+        num = 0.0f;
     vx = p->position.x + (float)(p->width / 2);
     vy = p->position.y + (float)p->height + p->gfx_off_y;
     num2 = tr_mount_player_offset(p) / 2 + 4;
@@ -782,6 +779,17 @@ static int mouth_position(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     vec_rotated_by(&dx, &dy, num);
     cx = vx + dx + v2x;
     cy = vy + dy + v2y;
+    if (p->sleeping.is_sleeping)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED MouthPosition sleeping Player.cs:2954 (no fixture)");
+    if (p->sitting.is_sitting) {
+        /* GetSittingOffsetInfo PlayerSittingHelper.cs 16-28. */
+        float seat = -4.0f + (float)(int32_t)p->sitting.offset_for_seat.y;
+        cx += (float)(p->sitting.sitting_index * p->direction * 8)
+            + p->sitting.offset_for_seat.x * (float)p->direction;
+        cy += (float)p->sitting.sitting_index * p->grav_dir * -4.0f
+            + p->sitting.offset_for_seat.y * p->grav_dir + seat;
+    }
     vec_rotated_by(&spin_x, &spin_y, p->full_rotation);
     *mx = cx + spin_x;
     *my = cy + spin_y;
@@ -1027,10 +1035,20 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (tr_item_sets_has_aprojectile_that_has_ausability_check(it->type))
         flag = check_usability_of_projectiles(sim, p, flag);
     if (shoot == 17 && flag && p->who_am_i == sim->world.my_player) {
-        if (dirt_rod_target(sim, num2, num3))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CheckCanUse dirt rod KillTile Player.cs:42872");
-        flag = 0;
+        /* Player.cs 42870-42884 (npc-combat lane): KillTile(noItem: true);
+         * the rod only fires when the tile is gone. */
+        if (dirt_rod_target(sim, num2, num3)) {
+            const tr_world_t *w;
+
+            rc = tr_tick_kill_tile_noitem(sim, num2, num3);
+            if (rc != TR_TICK_OK)
+                return rc;
+            w = wu_wc(sim);
+            if (wu_in_array(w, num2, num3) && wu_active(w, num2, num3))
+                flag = 0;
+        } else {
+            flag = 0;
+        }
     }
     rc = tr_player_item_has_ammo(sim, p, it, flag, &ammo_ok);
     if (rc != TR_TICK_OK)

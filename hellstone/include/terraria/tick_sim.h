@@ -163,6 +163,14 @@ typedef struct tr_tick_sim {
     int frame_any_active_boss_npc;
     int frame_any_active_boss_ready;
     int8_t proj_damage_class[TR_TICK_SIM_PROJECTILE_CAP];
+    /* Main.travelShop (Chest.SetupTravelShop). The tick schema skips it
+     * (LuminiteTickSchema's "Shop" name rule); tick_tape compares it with
+     * the oracle's aux.jsonl hash (strip 0096) once SetupTravelShop has run
+     * in the replay (travel_shop_set): before that the oracle holds the roll
+     * Main.Initialize made at process boot (Main.cs 5970), which no
+     * checkpoint carries. */
+    int32_t travel_shop[40];
+    uint8_t travel_shop_set;
     int32_t proj_original_crit[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t proj_original_armor_pen[TR_TICK_SIM_PROJECTILE_CAP];
     /* Player.damageData[].critChance minus its SetDefaultStats value (Generic
@@ -267,13 +275,13 @@ typedef struct tr_tick_sim {
      * runners). Lane tests leave it 0 and scan every call. */
     int scene_scan_cache;
     /* 1 runs the client frame's waterfall walk (WaterfallManager.FindWaterfalls
-     * and the light-only part of DrawWaterfall, src/tick/waterfall.c). Off
-     * until oracle strip 0108 records it; tick_tape key waterfall_lights. */
+     * and the light-only part of DrawWaterfall, src/tick/waterfall.c). Oracle
+     * strip 0109 records it; tick_tape key waterfall_lights, default 1. */
     int waterfall_lights;
     /* 1 runs the client frame's real skies (strip 0107, src/tick/client_skies.c):
      * SkyManager activation from Player.UpdateBiomes and CheckMonoliths,
      * SkyManager.Update, ProcessTileColor into Main.tileColor, and the
-     * CreditsRollSky length. Off until 0107 is live; tick_tape client_skies. */
+     * CreditsRollSky length. On since 0107 is live; tick_tape client_skies. */
     int client_skies;
     struct {
         uint8_t active[10];     /* CustomSky._isActive */
@@ -297,6 +305,13 @@ typedef struct tr_tick_sim {
      * catchItem (critters), so a critter never runs AI_007 and never
      * meets a sword. The spawn's Main.rand draws are kept. */
     int arena_despawn_critters;
+    /* RL arena option (oracle strip 0112, tape key arena.spawns = 0;
+     * tick_env --spawns 0): no natural NPC spawning. NPC.SpawnNPC's
+     * per-player loop skips the player right before its IsJourneyMode
+     * block and SlimeRainSpawns returns at the same point (spawn_npc.c),
+     * the Journey spawn slider's disabled stop in every game mode.
+     * NPC.NewNPC from scenarios and NPC AIs is untouched. 0 off. */
+    int arena_no_spawns;
     /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
      * return when all are done (tick_tape sets the state log's pool).
      * NULL runs them in order. Store fingerprints entity slots with it. */
@@ -318,6 +333,9 @@ typedef struct tr_tick_sim {
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);
 
+/* LuminiteTickStep.RepairOneProjectileDamageType: the tape harness calls it
+ * after tr_tick_sim_load, before tick 1. */
+void tr_tick_sim_repair_projectile_damage_types(tr_tick_sim_t *sim);
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 /* Debug: overwrite every typed-backed checkpoint value of the world and the

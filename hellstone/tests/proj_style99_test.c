@@ -27,8 +27,8 @@ int main(void)
     check(tr_projectile_style99_supported_type(564), "valor");
     check(tr_projectile_style99_supported_type(603), "terrarian");
     check(tr_projectile_style99_supported_type(999), "type 999");
-    check(!tr_projectile_style99_supported_type(556), "black counterweight closed");
-    check(!tr_projectile_style99_supported_type(561), "yellow counterweight closed");
+    check(tr_projectile_style99_supported_type(556), "black counterweight open");
+    check(tr_projectile_style99_supported_type(561), "yellow counterweight open");
     check(!tr_projectile_style99_supported_type(0), "type 0 closed");
     check(!tr_projectile_style99_supported_type(1), "arrow closed");
     check(!tr_projectile_style99_supported_type(6), "boomerang closed");

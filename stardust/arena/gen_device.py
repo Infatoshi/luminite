@@ -452,6 +452,7 @@ SIM_LIFT = [
      ["apply_damage_to_npc", "dust_new"],
      {"s_hurt_incoming_mul": "sim->tgs_hurt_incoming_mul", "s_hurt_npc": "sim->tgs_hurt_npc",
       "s_hurt_proj_type": "sim->tgs_hurt_proj_type", "s_hurt_pvp": "sim->tgs_hurt_pvp",
+      "s_hurt_source_mul": "sim->tgs_hurt_source_mul",
       "s_hurt_death_player": "sim->tgs_hurt_death_player"}),
     ("src/world/pressure_plate.c", ["tr_tick_player_switch_tiles"], ["tr_world_switch_tiles"]),
     ("src/world/door.c", ["tr_tick_player_look_for_tile_interactions",
@@ -572,6 +573,13 @@ SIM_LIFT = [
     # Dust, gore, NewNPC and TargetClosest resolve to the slim's own ports
     # (arena_player_full.h); the per-tick slime dust is replaced there
     # (style15_slime_dust writes the dust through the checkpoint tree).
+    # Eye of Cthulhu (aiStyle 4) and the Servants of Cthulhu (aiStyle 5), the
+    # arena-eoc scenario.
+    ("src/npc/ai_style_004.c", ["tr_npc_ai_style_004", "tr_npc_find_frame_style4"], [], {}, None,
+     {"ns": "tgl_npc_ai004"}),
+    ("src/npc/ai_style_005.c", ["tr_npc_ai_style_005"], [], {}, None, {"ns": "tgl_npc_ai005"}),
+    ("src/npc/npc_update.c", ["tr_npc_find_frame_style5"], ["dust_sentinel_write"], {}, None,
+     {"ns": "tgl_npc_ff5", "export": False}),
     ("src/npc/ai_style_015.c", ["tr_npc_ai_style_015", "tr_npc_find_frame_style15"],
      ["style15_slime_dust", "ck_obj_field", "can_hit_line_centers", "fill_cq"], {}, None,
      {"ns": "tgl_npc_ai015"}),
@@ -749,6 +757,7 @@ STUB_RULES = [
     (r"tr_projectile_kill_601", "FAIL:990223"),
     (r"tr_wiring_mass_wire_operation", "FAIL:990224"),
     (r"tr_npc_spawn_faelings", "FAIL:14384"),
+    (r"tr_mount_use_drill", "FAIL:990226"),
     (r"tr_projectile_hsl_full_sat_half_lum", "FAIL:990221"),
     (r"tr_minecart_(wheel_sparks|track_rotation|track_collision|on_track|get_on_track)", "FAIL:990211"),
     (r"tr_tick_kill_tile_effect_only", "FAIL:990202"),

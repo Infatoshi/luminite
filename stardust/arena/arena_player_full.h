@@ -1474,6 +1474,202 @@ TG_HD static inline int tr_tick_te_item_type_at(int32_t x, int32_t y, uint8_t te
     return -1;
 }
 
+/* sitting.c (statelog 3d950a0e): PlayerSittingHelper. The arena player
+ * never sits down (no chair or toilet use), so UpdateSitting returns at
+ * its first test; a sitting player fails closed. SitUp is verbatim. */
+TG_HD static TG_FN int tr_player_update_sitting(tg_sim_t *sim, int32_t slot)
+{
+    if (slot < 0 || slot >= sim->player_count)
+        return TG_UNPORTED(sim, 21795);
+    if (!sim->players[slot].sitting.is_sitting)
+        return TG_OK;
+    return TG_UNPORTED(sim, 21795);
+}
+TG_HD static TG_FN void tr_player_sit_up(tg_player_t *p)
+{
+    if (!p->sitting.is_sitting)
+        return;
+    p->sitting.is_sitting = 0;
+    p->sitting.offset_for_seat.x = 0.0f;
+    p->sitting.offset_for_seat.y = 0.0f;
+    p->sitting.sitting_index = -1;
+    p->sitting.details.is_a_toilet = 0;
+}
+
+/* hurt.c tr_player_apply_damage_to_npc (a minecart running over an NPC,
+ * player_update_full.c): the arena player never mounts. */
+TG_HD static TG_FN int tr_player_apply_damage_to_npc(tg_sim_t *sim, tg_player_t *p, int32_t npc_slot,
+                                               int32_t damage, float knockback, int32_t dir, int crit)
+{
+    (void)p; (void)npc_slot; (void)damage; (void)knockback; (void)dir; (void)crit;
+    return TG_UNPORTED(sim, 23866);
+}
+
+/* waterfall.c (statelog 3d950a0e): off unless sim->waterfall_lights, which
+ * parity.c requires to be 0 at import (oracle strip 0108 turns it on). */
+/* WaterfallManager.FindWaterfalls (waterfall.c find_waterfalls) as a
+ * guard: the same 30-frame cadence and window, its half-block test on the
+ * env's tiles for every half block in the window (sim->ck->wf_src). The
+ * slim has no waterfall walk, so a found fall fails closed; with none the
+ * light-only Draw does nothing. */
+TG_HD static TG_FN int tg_wf_solid_tile(const tg_sim_t *sim, const tr_world_t *w, int32_t x, int32_t y)
+{
+    size_t id = tr_tile_id(w, x, y);
+    tr_tile_state_t st = tg_rd_state(w, id);
+    int32_t t = (int32_t)tg_rd_tile_type(w, id);
+    if (!(st.bits & TR_STATE_ACTIVE) || t < 0 || t >= 699)
+        return 0;
+    return sim->world.tile_solid[t] && !sim->world.tile_solid_top[t] && !(st.bits & TR_STATE_HALF_BLOCK)
+        && ((st.bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT) == 0 && !(st.bits & TR_STATE_ACTUATED);
+}
+
+TG_HD static TG_FN int tr_waterfall_find(tg_sim_t *sim)
+{
+    tg_world_t *g = &sim->world;
+    const tr_world_t *w = &sim->tiles.world;
+    int32_t dist, num, num2, num3, num4, lo, hi, k;
+    if (!sim->tgs_waterfall_lights || !sim->client.on || g->game_menu)
+        return TG_OK;
+    if (++sim->tgs_wf_find_count < 30)
+        return TG_OK;
+    sim->tgs_wf_find_count = 0;
+    dist = (int32_t)(75.0f * g->gfx_quality) + 25;
+    num = (int32_t)(g->screen_position.x / 16.0f - 1.0f) - dist;
+    num2 = (int32_t)((g->screen_position.x + (float)g->screen_width) / 16.0f) + 2 + dist;
+    num3 = (int32_t)(g->screen_position.y / 16.0f - 1.0f) - dist;
+    num4 = (int32_t)((g->screen_position.y + (float)g->screen_height) / 16.0f) + 2 + 20;
+    if (num < 0) num = 0;
+    if (num2 > g->max_tiles_x) num2 = g->max_tiles_x;
+    if (num3 < 0) num3 = 0;
+    if (num4 > g->max_tiles_y) num4 = g->max_tiles_y;
+    if (!sim->ck->wf_src)
+        return TG_UNPORTED(sim, 990231); /* no source list bound */
+    lo = 0;
+    hi = sim->ck->wf_src_n;
+    while (lo < hi) {
+        int32_t mid = (lo + hi) / 2;
+        if (sim->ck->wf_src[mid] < num * 2048)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    for (k = lo; k < sim->ck->wf_src_n && sim->ck->wf_src[k] < num2 * 2048; k++) {
+        int32_t i = sim->ck->wf_src[k] / 2048, j = sim->ck->wf_src[k] % 2048;
+        uint8_t l3, l4, la;
+        if (j < num3 || j >= num4)
+            continue;
+        if (!(tg_rd_state(w, tr_tile_id(w, i, j)).bits & TR_STATE_ACTIVE)
+            || !(tg_rd_state(w, tr_tile_id(w, i, j)).bits & TR_STATE_HALF_BLOCK))
+            continue;
+        if (i < 1 || j < 1 || i + 1 >= w->width)
+            return TG_UNPORTED(sim, 990232); /* FindWaterfalls world edge */
+        la = tg_rd_liquid(w, tr_tile_id(w, i, j - 1)).amount;
+        if (!(la < 16 || tg_wf_solid_tile(sim, w, i, j - 1)))
+            continue;
+        l3 = tg_rd_liquid(w, tr_tile_id(w, i - 1, j)).amount;
+        l4 = tg_rd_liquid(w, tr_tile_id(w, i + 1, j)).amount;
+        if ((l3 > 160 || l4 > 160)
+            && ((l3 == 0 && !tg_wf_solid_tile(sim, w, i - 1, j)
+                 && ((tg_rd_state(w, tr_tile_id(w, i - 1, j)).bits & TR_STATE_SLOPE_MASK) == 0))
+                || (l4 == 0 && !tg_wf_solid_tile(sim, w, i + 1, j)
+                    && ((tg_rd_state(w, tr_tile_id(w, i + 1, j)).bits & TR_STATE_SLOPE_MASK) == 0))))
+            return TG_UNPORTED(sim, 990230); /* a waterfall: the slim has no walk */
+    }
+    return TG_OK;
+}
+TG_HD static inline int tr_waterfall_draw(tg_sim_t *sim) { (void)sim; return TG_OK; }
+
+/* worldgen_tile_core.c tr_worldgen_get_item_drop_chair: a chair hover
+ * (door.c); the arena world's chairs are outside the fence. */
+TG_HD static inline int32_t tr_worldgen_get_item_drop_chair(int32_t style)
+{
+    (void)style;
+    return -1;
+}
+
+/* client_skies.c tr_client_skies_update (strip 0107): SkyManager.Update
+ * fades the active skies; a sky activates only for the pillar zones, Moon
+ * Lord or a monolith, none of which the arena reaches (its scene scan has
+ * no monolith count), so the list stays empty and the update is a no-op. */
+TG_HD static inline void tr_client_skies_update(tg_sim_t *sim)
+{
+    (void)sim;
+}
+
+/* game_mode.c tr_main_game_mode: Main.GameMode from the checkpoint
+ * identity, imported (sim->tgs_game_mode). */
+TG_HD static inline int32_t tr_main_game_mode(const tg_sim_t *sim)
+{
+    return sim->tgs_game_mode;
+}
+
+/* sitting.c PlayerSleepingHelper.UpdateState: the arena player never lies
+ * down, so only the not-sleeping arm runs; a sleeping player fails closed. */
+TG_HD static TG_FN int tr_player_update_sleeping_state(tg_sim_t *sim, tg_player_t *p)
+{
+    if (!p->sleeping.is_sleeping) {
+        p->sleeping.time_sleeping = 0;
+        return TG_OK;
+    }
+    return TG_UNPORTED(sim, 21792);
+}
+
+/* sitting.c Player.StopVanityActions / StopSleeping, verbatim. */
+TG_HD static TG_FN void tr_player_stop_vanity_actions(tg_player_t *p)
+{
+    p->is_petting_animal = 0;
+    p->is_the_animal_being_pet_small = 0;
+    tr_player_sit_up(p);
+    if (p->sleeping.is_sleeping) {
+        p->sleeping.is_sleeping = 0;
+        p->full_rotation = 0.0f;
+        p->sleeping.visual_offset_of_bed_base.x = 0.0f;
+        p->sleeping.visual_offset_of_bed_base.y = 0.0f;
+        p->sleeping.time_sleeping = 0;
+        p->sleeping.sleeping_index = -1;
+    }
+}
+
+/* client_skies.c: CheckMonoliths activates a monolith sky (none in the
+ * arena: fail closed on one); ProcessTileColor runs the active skies'
+ * OnTileColor (the list stays empty, tr_client_skies_update). */
+TG_HD static TG_FN void tr_client_skies_check_monoliths(tg_sim_t *sim, int32_t active_monolith_type)
+{
+    if (active_monolith_type > 0)
+        (void)TG_UNPORTED(sim, 53289);
+}
+TG_HD static inline void tr_client_skies_process_tile_color(tg_sim_t *sim, tr_tick_color_t *c)
+{
+    (void)sim;
+    (void)c;
+}
+
+/* npc_update.c dust_sentinel_write (the type 23 meteor head's light in
+ * FindFrame style 5): not a covered type. */
+TG_HD static TG_FN int dust_sentinel_write(tg_sim_t *sim, float r, float g, int lit)
+{
+    (void)r; (void)g; (void)lit;
+    return TG_UNPORTED(sim, 56208);
+}
+
+/* npc_slots.c NPC.EncourageDespawn, verbatim. */
+TG_HD static inline void tr_npc_encourage_despawn(tg_npc_t *npc, int32_t despawn_time)
+{
+    if (!npc)
+        return;
+    if (npc->time_left > despawn_time)
+        npc->time_left = despawn_time;
+    npc->despawn_encouraged = 1;
+}
+
+/* combat.c tr_npc_projectile_from_npc: an NPC's projectile (hornet
+ * stingers and other aiStyle 5 types); the Servant of Cthulhu shoots none. */
+TG_HD static TG_FN int tr_npc_projectile_from_npc(tg_sim_t *sim, const tg_npc_t *npc, int32_t slot)
+{
+    (void)npc; (void)slot;
+    return TG_UNPORTED(sim, 9174);
+}
+
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs
  * 15932-15935): NewDust 4, then noGravity and velocity * 0.5. */
 TG_HD static TG_FN int style15_slime_dust(tg_sim_t *sim, tg_npc_t *npc)

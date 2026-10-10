@@ -2,7 +2,8 @@
  * Oracle: NPC.cs 28520 call / 48587-49453 body. Census types 439, 440.
  * Classic mode (critters lane): spawn-in, the attack cycle (dash, ice mist,
  * fireballs, lightning orb, ancient lights), the ritual with its clones,
- * clone deaths and despawn. expertMode (ancient doom, ai[0] 8) fails closed.
+ * clone deaths and despawn; expert timings, clone cap and Ancient Doom
+ * (ai[0] 8), covered by fk-cultist-expert.
  * SoundEngine.PlaySound is presentation under dedServ; Next still runs. */
 
 #include "terraria/npc/npc_ai.h"
@@ -14,6 +15,10 @@
 #include "terraria/rng_stream.h"
 
 #include <math.h>
+#include <string.h>
+#include "terraria/tick_checkpoint.h"
+#include "terraria/world.h"
+#include "terraria/collision_query.h"
 
 static const int32_t k_style84_types[] = {
     439, 440
@@ -29,14 +34,60 @@ int tr_npc_style84_supported_type(int32_t type)
     return 0;
 }
 
+static int identity_game_mode(const tr_tick_sim_t *sim)
+{
+    /* identity.game_mode is the oracle's Main.GameMode. */
+    const tr_ck_json_t *id;
+    int32_t i;
+    if (!sim || !sim->ck || !sim->ck->identity.json)
+        return 0;
+    id = sim->ck->identity.json;
+    if (id->kind != TR_CK_JSON_OBJECT)
+        return 0;
+    for (i = 0; i < id->count; i++)
+        if (id->keys[i] && strcmp(id->keys[i], "game_mode") == 0
+            && id->items[i].kind == TR_CK_JSON_I64)
+            return (int)id->items[i].i64;
+    return 0;
+}
+
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
+    /* Main.expertMode. Main.cs 2661-2673: the override, then getGoodWorld,
+     * then GameModeData.IsExpertMode (expert 1 and master 2). The override
+     * is a bool? the schema flattens; a set override wins. */
+    int mode;
     if (sim->world.override_for_expert_mode)
         return 1;
     if (sim->world.get_good_world)
         return 1;
-    return 0;
+    mode = identity_game_mode(sim);
+    return mode == 1 || mode == 2;
+}
+
+static int collision_solid_tiles(tr_tick_sim_t *sim, int32_t x0, int32_t x1,
+                                 int32_t y0, int32_t y1, int *out)
+{
+    /* Collision.SolidTiles. Collision.cs 2472-2496. */
+    tr_collision_query_t cq;
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    return tr_collision_solid_tiles(&cq, x0, x1, y0, y1, out) == TR_CQ_OK ? 0 : -1;
+}
+
+static int32_t count_npcs_type(const tr_tick_sim_t *sim, int32_t type)
+{
+    /* NPC.CountNPCS. */
+    int32_t k, n = 0;
+    for (k = 0; k < 200 && k < sim->npc_count; k++)
+        if (sim->npcs[k].active && sim->npcs[k].type == type)
+            n++;
+    return n;
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -368,7 +419,9 @@ static int ritual_center(tr_tick_sim_t *sim, int32_t pi, float *x, float *y)
 
 int tr_npc_ai_style_084(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    const int32_t num = 120, num2 = 18, num3 = 3, num4 = 80, num5 = 20, num6 = 2;
+    int32_t num = 120, num2 = 18, num3 = 3, num4 = 80, num5 = 20, num6 = 2;
+    const int32_t num7 = 20, num8 = 3;
+    int expert;
     int32_t dmg1, dmg2, dmg3;
     int flag, flag2, flag3 = 0, flag4 = 0, rc;
     float cx, cy, num11;
@@ -385,8 +438,28 @@ int tr_npc_ai_style_084(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* NPC.cs 48589-48590: the sound's Next(88, 92) argument still draws. */
     if (npc->ai[0] != -1.0f && tr_rng_next_max(&sim->main_rand, 1000, 48589u) == 0)
         (void)tr_rng_next_range(&sim->main_rand, 88, 92, 48590u);
-    if (expert_mode(sim))
-        return fail84(sim, 48592, "expertMode");
+    /* NPC.cs 48592-48631: expert and getGoodWorld timings (critters lane). */
+    expert = expert_mode(sim);
+    if (expert)
+        num = 90;
+    if (sim->world.get_good_world)
+        num -= 30;
+    if (expert) {
+        num2 = 12;
+        num3 = 4;
+    }
+    if (sim->world.get_good_world) {
+        num2 = 10;
+        num3 = 5;
+    }
+    if (expert)
+        num4 = 40;
+    if (sim->world.get_good_world)
+        num4 -= 20;
+    if (expert) {
+        num5 = 30;
+        num6 = 2;
+    }
     flag = npc->life <= npc->life_max / 2;
     dmg1 = attack_damage_for_projectiles(sim, 35.0f, 25.0f);
     dmg2 = attack_damage_for_projectiles(sim, 30.0f, 20.0f);
@@ -419,7 +492,7 @@ int tr_npc_ai_style_084(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     } else if (npc->ai[0] == 5.0f && npc->ai[1] >= 120.0f && npc->ai[1] < 420.0f
                && npc->just_hit) {
         /* Hit the real cultist during the ritual. NPC.cs 48664-48699. */
-        int32_t k, num9 = 10;
+        int32_t k, num9 = expert_mode(sim) ? 3 : 10; /* NPC.cs 48679-48681. */
         npc->ai[0] = 0.0f;
         npc->ai[1] = 0.0f;
         npc->ai[3] += 1.0f;
@@ -545,7 +618,17 @@ int tr_npc_ai_style_084(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     npc->ai[3] = -1.0f;
                 }
             }
-            /* The num13 = 6 roll needs expertMode. NPC.cs 48885. */
+            {
+                /* Ancient Doom roll. NPC.cs 48885-48893. */
+                int32_t max_value = 6;
+                if (npc->life < npc->life_max / 3)
+                    max_value = 4;
+                if (npc->life < npc->life_max / 4)
+                    max_value = 3;
+                if (expert && flag && tr_rng_next_max(&sim->main_rand, max_value, 48892u) == 0
+                    && num13 != 0 && num13 != 4 && num13 != 5 && count_npcs_type(sim, 523) < 10)
+                    num13 = 6;
+            }
             if (num13 == 0) {
                 rc = style84_first_attack_dash(sim, npc, pl, cx, cy);
                 if (rc != TR_TICK_OK)
@@ -557,6 +640,7 @@ int tr_npc_ai_style_084(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             case 3: npc->ai[0] = 4.0f; npc->ai[1] = 0.0f; break;
             case 4: npc->ai[0] = 5.0f; npc->ai[1] = 0.0f; break;
             case 5: npc->ai[0] = 7.0f; npc->ai[1] = 0.0f; break;
+            case 6: npc->ai[0] = 8.0f; npc->ai[1] = 0.0f; break;
             default: break;
             }
             npc->net_update = 1;
@@ -825,7 +909,78 @@ int tr_npc_ai_style_084(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->net_update = 1;
         }
     } else if (npc->ai[0] == 8.0f) {
-        return fail84(sim, 49387, "ai[0]=8 ancient doom (expertMode)");
+        /* Ancient Doom. NPC.cs 49387-49445 (critters lane). */
+        npc->local_ai[2] = 13.0f;
+        if (npc->ai[1] >= 4.0f && flag2 && (int32_t)(npc->ai[1] - 4.0f) % num7 == 0) {
+            int32_t num51 = 1, k, num52;
+            for (k = 0; k < 200 && k < sim->npc_count; k++)
+                if (sim->npcs[k].active && sim->npcs[k].type == 440
+                    && sim->npcs[k].ai[3] == (float)npc->who_am_i)
+                    num51++;
+            if (num51 > 3)
+                num51 = 3;
+            num52 = math_sign_f(entity_center_x(pl->position.x, pl->width) - cx);
+            if (num52 != 0) {
+                npc->direction = num52;
+                npc->sprite_direction = num52;
+            }
+            if (sim->world.net_mode != 1) {
+                int32_t num53;
+                for (num53 = 0; num53 < num51; num53++) {
+                    tr_tick_player_t *tp = player_at(sim, npc->target);
+                    int32_t px, py, p2x, p2y, num58 = 0;
+                    float dx, dy;
+                    int flag6 = 0;
+                    if (!tp)
+                        return fail84(sim, 49405, "target");
+                    px = tr_f32_to_i32(cx / 16.0f);
+                    py = tr_f32_to_i32(cy / 16.0f);
+                    p2x = tr_f32_to_i32(entity_center_x(tp->position.x, tp->width) / 16.0f);
+                    p2y = tr_f32_to_i32(entity_center_y(tp->position.y, tp->height) / 16.0f);
+                    dx = entity_center_x(tp->position.x, tp->width) - cx;
+                    dy = entity_center_y(tp->position.y, tp->height) - cy;
+                    if ((float)sqrt((double)(dx * dx + dy * dy)) > 2000.0f)
+                        flag6 = 1;
+                    while (!flag6 && num58 < 100) {
+                        int32_t num59, num60;
+                        num58++;
+                        num59 = tr_rng_next_range(&sim->main_rand, p2x - 20, p2x + 20 + 1, 49416u);
+                        num60 = tr_rng_next_range(&sim->main_rand, p2y - 20, p2y + 20 + 1, 49417u);
+                        if ((num60 < p2y - 7 || num60 > p2y + 7 || num59 < p2x - 7 || num59 > p2x + 7)
+                            && (num60 < py - 3 || num60 > py + 3 || num59 < px - 3 || num59 > px + 3)) {
+                            int solid = 0, slot = -1;
+                            const tr_world_t *w = &sim->ck->world;
+                            uint32_t b;
+                            if (num59 < 0 || num60 < 0 || num59 >= w->width || num60 >= w->height)
+                                return fail84(sim, 49418, "Main.tile index");
+                            b = w->state[tr_tile_id(w, num59, num60)].bits;
+                            if ((b & TR_STATE_ACTIVE) && !(b & TR_STATE_ACTUATED))
+                                continue;
+                            if (collision_solid_tiles(sim, num59 - 2, num59 + 2, num60 - 2, num60 + 2,
+                                                      &solid) < 0)
+                                return fail84(sim, 49421, "SolidTiles");
+                            if (solid)
+                                continue;
+                            rc = tr_npc_new(sim, num59 * 16 + 8, num60 * 16 + 8, 523, 0,
+                                            (float)npc->who_am_i, 0.0f, 0.0f, 0.0f, 255, &slot);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                            flag6 = 1;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= (float)(4 + num7 * num8)) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[3] += 1.0f;
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+            npc->net_update = 1;
+        }
     }
 
     if (!flag2)

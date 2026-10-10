@@ -2,6 +2,7 @@
  * Oracle: Projectile.cs 9159-9378. Register only types a fixture reaches. */
 
 #include "terraria/projectile/projectile.h"
+#include "terraria/player/player.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -178,11 +179,53 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* Scutlix laser 606 (AI_001) from Mount.UseAbility. Mount.cs 2539. */
+    if (type == 606)
+        return 1;
+    /* Flying Knife 491 (AI_009 Old) from item 3030. Item.cs 31470-31476. */
+    if (type == 491)
+        return 1;
+    /* Magnet Sphere 254 (AI_047) from item 1266. */
+    if (type == 254)
+        return 1;
+    /* Magnet Sphere beam 255 (AI_048, ai_style_048.c), shot by 254. */
+    if (type == 255)
+        return 1;
+    /* Medusa Head 535 (AI_100) from item 3269, and its rays 536 (AI_101). */
+    if (type == 535 || type == 536)
+        return 1;
+    /* Counterweights 556-561 (AI_099_1) from Player.Counterweight. Player.cs 10127. */
+    if (type >= 556 && type <= 561)
+        return 1;
+    /* Santank rocket 930 (AI_016) from Mount.UseAbility. Mount.cs 2550. */
+    if (type == 930)
+        return 1;
+    /* Explosive Bunny 281 (AI_049) from WorldGen.ShootFromCannon (Bunny
+     * Cannon, Wiring); fixture h2-bunny-cannon. */
+    if (type == 281)
+        return 1;
+    /* Chum 820 (AI_163) from Chum Bucket 4608; fixture ux-chum. */
+    if (type == 820)
+        return 1;
+    /* Smolstar 864 (AI_169) from Blade Staff 4758; fixture ux-bladestaff. */
+    if (type == 864)
+        return 1;
+    /* Thrown explosives (AI_016) from their items; fixtures ex-* (npc-combat lane). */
+    if (type == 28 || type == 29 || type == 37 || type == 397 || type == 470 || type == 516
+        || type == 517 || type == 519 || type == 588 || type == 637 || type == 773
+        || (type >= 133 && type <= 144) || (type >= 338 && type <= 341))
+        return 1;
+    /* MinecartMechLaser 591 (AI_101) from Player.CastSuperCartLaser. Mount.cs 3971. */
+    if (tr_projectile_style101_supported_type(type))
+        return 1;
     /* Pygmy Spear 195 (AI_001) thrown by AI_026 pygmies. Projectile.cs 44101. */
     if (type == 195)
         return 1;
     /* Moon Lord death drama spark 622 (AI_001). NPC.cs 26900 (critters lane). */
     if (type == 622)
+        return 1;
+    /* Chum 820 (AI_163) from the Chum Bucket, ux-chum (critters lane). */
+    if (type == 820)
         return 1;
     /* Spears 47/49 (AI_019), Wooden Yoyo 541 (AI_099), kites 766/767
      * (AI_160) from the default ItemCheck_Shoot arm: hv-spear-277/280,
@@ -245,6 +288,9 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 453)
         return 1;
     /* Pets from ItemCheck_Shoot (Player.cs:40476) and their pet buffs. */
+    /* Player.TorchAttack fires the Torch God flame 949 (AI_184). Player.cs:15295. */
+    if (tr_projectile_style184_supported_type(type))
+        return 1;
     if (tr_projectile_style26_supported_type(type))
         return 1;
     if (tr_projectile_style67_supported_type(type))
@@ -307,6 +353,10 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     /* The Grand Design's wire kite (aiStyle 125, ai_style_125.c). */
     if (type == 651)
+        return 1;
+    /* Light pets from their buffs (player lane fixtures pf-pet-19/152/190):
+     * Shadow Orb 18 (AI_011), Magic Lantern 492 (AI_090), 650 (AI_124). */
+    if (type == 18 || type == 492 || type == 650)
         return 1;
     /* Golf club helper (aiStyle 150, ai_style_150.c). */
     if (tr_projectile_style150_supported_type(type))
@@ -767,4 +817,16 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     }
     *out_slot = num;
     return TR_TICK_OK;
+}
+
+void tr_projectile_apply_player_source_stats(tr_tick_sim_t *sim, int32_t slot,
+                                             const tr_tick_player_t *pl)
+{
+    /* Projectile.ApplyStatsFromSource for an EntitySource_Parent whose
+     * Entity is a player and that carries no item (EntitySource_Mount,
+     * Projectile.TML.cs 138-142). The port carries no per-class armor
+     * penetration. */
+    tr_tick_projectile_t *proj = &sim->projectiles[slot];
+    proj->crit += tr_f32_to_i32(tr_player_total_crit_chance(sim, pl, sim->proj_damage_class[slot])
+                                + 5.0e-6f);
 }

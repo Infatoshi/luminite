@@ -385,6 +385,141 @@ static int style9_type34_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     return TR_TICK_OK;
 }
 
+static int ai_009_old_491(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Flying Knife. Projectile.AI_009_MagicMissiles_Old, Projectile.cs
+     * 30723-30922, type 491 arms only. Kill() inside does not return. */
+    tr_tick_player_t *pl;
+    int rc;
+
+    if (proj->owner < 0 || proj->owner >= sim->player_count)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "AI_009_Old owner=%d Projectile.cs 30725",
+                                (int)proj->owner);
+    pl = &sim->players[proj->owner];
+    if (sim->world.my_player == proj->owner && proj->ai[0] <= 0.0f) {
+        const tr_tick_item_t *held = (pl->selected_item >= 0 && pl->selected_item < 59)
+            ? &pl->inventory[pl->selected_item] : NULL;
+
+        if (pl->channel && held && held->shoot == proj->type) {
+            float num = 20.0f, num2, num3, num4;
+            float vx = proj->position.x + (float)proj->width * 0.5f;
+            float vy = proj->position.y + (float)proj->height * 0.5f;
+            tr_tick_vec2_t mw = tr_projectile_mouse_world(sim, pl);
+            tr_tick_vec2_t pc = player_center(pl);
+            float dx = mw.x - pc.x, dy = mw.y - pc.y, lim = 1.0f;
+
+            /* Player.LimitPointToPlayerReachableArea. Player.cs 37988. */
+            if (fabsf(dx) > 960.0f && lim > 960.0f / fabsf(dx))
+                lim = 960.0f / fabsf(dx);
+            if (fabsf(dy) > 600.0f && lim > 600.0f / fabsf(dy))
+                lim = 600.0f / fabsf(dy);
+            mw.x = pc.x + dx * lim;
+            mw.y = pc.y + dy * lim;
+            num2 = mw.x - vx;
+            num3 = mw.y - vy;
+            num4 = (float)sqrt((double)(num2 * num2 + num3 * num3));
+            if (proj->ai[0] < 0.0f)
+                proj->ai[0] += 1.0f;
+            if (num4 < 100.0f) {
+                tr_tick_vec2_t v = proj->velocity;
+
+                if (vec_len(v) < num) {
+                    proj->velocity.x *= 1.1f;
+                    proj->velocity.y *= 1.1f;
+                    if (vec_len(proj->velocity) > num) {
+                        float inv = 1.0f / vec_len(proj->velocity);
+
+                        proj->velocity.x *= inv;
+                        proj->velocity.y *= inv;
+                        proj->velocity.x *= num;
+                        proj->velocity.y *= num;
+                    }
+                }
+                if (proj->ai[0] == 0.0f)
+                    proj->ai[0] = -10.0f;
+            } else if (num4 > num) {
+                num4 = num / num4;
+                num2 *= num4;
+                num3 *= num4;
+                if ((int32_t)(num2 * 1000.0f) != (int32_t)(proj->velocity.x * 1000.0f)
+                    || (int32_t)(num3 * 1000.0f) != (int32_t)(proj->velocity.y * 1000.0f))
+                    proj->net_update = 1;
+                /* (velocity * 4f + v) / 5f: Vector2 / float multiplies by 1/5f. */
+                proj->velocity.x = (proj->velocity.x * 4.0f + num2) * (1.0f / 5.0f);
+                proj->velocity.y = (proj->velocity.y * 4.0f + num3) * (1.0f / 5.0f);
+            } else {
+                if ((int32_t)(num2 * 1000.0f) != (int32_t)(proj->velocity.x * 1000.0f)
+                    || (int32_t)(num3 * 1000.0f) != (int32_t)(proj->velocity.y * 1000.0f))
+                    proj->net_update = 1;
+                proj->velocity.x = num2;
+                proj->velocity.y = num3;
+            }
+        } else if (proj->ai[0] <= 0.0f) {
+            proj->net_update = 1;
+            proj->ai[0] = 1.0f;
+        }
+    }
+    /* Projectile.cs 30818-30861. */
+    proj->local_ai[0] += 1.0f;
+    if (proj->ai[0] > 0.0f && proj->local_ai[0] > 15.0f) {
+        tr_tick_vec2_t pc = player_center(pl), c = center_of(proj);
+        float v4x = pc.x - c.x, v4y = pc.y - c.y, inv;
+
+        proj->tile_collide = 0;
+        if ((float)sqrt((double)(v4x * v4x + v4y * v4y)) < 20.0f) {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        inv = 1.0f / (float)sqrt((double)(v4x * v4x + v4y * v4y));
+        v4x *= inv;
+        v4y *= inv;
+        v4x *= 25.0f;
+        v4y *= 25.0f;
+        proj->velocity.x = (proj->velocity.x * 5.0f + v4x) * (1.0f / 6.0f);
+        proj->velocity.y = (proj->velocity.y * 5.0f + v4y) * (1.0f / 6.0f);
+    }
+    if (proj->ai[0] < 0.0f || (proj->velocity.x == 0.0f && proj->velocity.y == 0.0f))
+        proj->rotation += 0.3f;
+    else if (proj->ai[0] > 0.0f)
+        proj->rotation += 0.3f * (float)proj->direction;
+    else
+        proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x) + 1.57f;
+    {
+        tr_tick_vec2_t pc = player_center(pl), c = center_of(proj);
+        float ddx = c.x - pc.x, ddy = c.y - pc.y;
+
+        if ((float)sqrt((double)(ddx * ddx + ddy * ddy)) > 2000.0f) {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (tr_rng_next_max(&sim->main_rand, 2, 30842u) == 0) {
+        int32_t k = tr_rng_next_max(&sim->main_rand, 3, 30844u);
+        int32_t num16 = k == 0 ? 15 : (k == 1 ? 57 : 58);
+        int32_t ds = 6000;
+        float px, py;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             num16, proj->velocity.x * 0.25f, proj->velocity.y * 0.25f, 255,
+                             0, 0, 0, 0, 0.7f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", (px + proj->position.x) * 0.5f,
+                                      (py + proj->position.y) * 0.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* Projectile.cs 30920-30921. */
+    if (proj->velocity.y > 16.0f)
+        proj->velocity.y = 16.0f;
+    return TR_TICK_OK;
+}
+
 int tr_projectile_ai_style_009(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_tick_player_t *player;
@@ -402,10 +537,8 @@ int tr_projectile_ai_style_009(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI style 9 has no sim");
-    if (proj->type == 491) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_009_MagicMissiles_Old type=491 Projectile.cs 30528");
-    }
+    if (proj->type == 491)
+        return ai_009_old_491(sim, proj); /* Projectile.cs 30527-30530 */
     if (!tr_projectile_style9_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI style 9 type=%d Projectile.cs 30525",
@@ -649,6 +782,16 @@ int tr_projectile_ai_style_009_on_tile_collide(tr_tick_sim_t *sim,
 
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 9 collide has no sim");
+    if (proj->type == 491) {
+        /* Flying Knife. Projectile.cs 14467-14476 (before the aiStyle 9 arm). */
+        if (proj->ai[0] <= 0.0f)
+            proj->ai[0] = -10.0f;
+        if (proj->velocity.x != last.x && fabsf(last.x) > 0.0f)
+            proj->velocity.x = last.x * -1.0f;
+        if (proj->velocity.y != last.y && fabsf(last.y) > 0.0f)
+            proj->velocity.y = last.y * -1.0f;
+        return TR_TICK_OK;
+    }
     if (!tr_projectile_style9_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented OnTileCollide aiStyle 9 type=%d Projectile.cs 14922",
