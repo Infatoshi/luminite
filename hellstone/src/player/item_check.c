@@ -761,7 +761,7 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 TR_TRY(tr_npc_dust_scale_plus(sim, ds,
                                              (float)tr_rng_next_double(&sim->main_rand, 41424u)));
                 if (tr_rng_next_max(&sim->main_rand, 2, 41425u) == 0)
-                    tr_world_dust_custom_set_player(ds, p->who_am_i); /* customData = this */
+                    tr_world_dust_custom_set_player(sim, ds, p->who_am_i); /* customData = this */
             }
         }
     }
@@ -803,7 +803,7 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
             TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f));
             TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
-            tr_world_dust_custom_set_player(ds, p->who_am_i); /* customData = this */
+            tr_world_dust_custom_set_player(sim, ds, p->who_am_i); /* customData = this */
         }
     }
     return TR_TICK_OK;

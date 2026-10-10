@@ -9501,7 +9501,7 @@ int tr_npc_dust_clone(tr_tick_sim_t *sim, int32_t src, int32_t *out)
     if (!pv || pv->kind != TR_CK_KIND_VEC2 || !tv || tv->kind != TR_CK_KIND_I32)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] CloneDust Dust.cs 285",
                                 (int)src);
-    if (tr_world_dust_custom_get(src) != TR_DUST_CUSTOM_NULL)
+    if (tr_world_dust_custom_get(sim, src) != TR_DUST_CUSTOM_NULL)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented CloneDust customData Dust.cs 300");
     rc = tr_npc_dust_new(sim, pv->u.vec2.x, pv->u.vec2.y, 0, 0, tv->u.i32, 0.0f, 0.0f, 0, 0, 0,
