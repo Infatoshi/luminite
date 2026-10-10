@@ -503,7 +503,11 @@ static int paint_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t color,
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t s_coating_items[2];
+/* WorldGen._coatingColors backing storage, per sim (tr_tick_sim_pool id 47). */
+enum { TR_PF_POOL_COATING = 47 };
+typedef struct {
+    tr_ck_value_t items[2];
+} coating_pool_t;
 
 static int set_coating_colors(tr_tick_sim_t *sim, const uint8_t old[2][3], int nold)
 {
@@ -511,7 +515,12 @@ static int set_coating_colors(tr_tick_sim_t *sim, const uint8_t old[2][3], int n
      * (WorldGen.cs 29777-29790): Clear, then the tile's coatings. */
     tr_ck_field_t *f = NULL;
     tr_ck_value_t *list;
+    coating_pool_t *cp = (coating_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_COATING,
+                                                           sizeof(coating_pool_t));
     int k;
+
+    if (!cp)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "coating colors pool");
 
     for (k = 0; k < TR_TICK_BIN_SECTION_COUNT && !f; k++)
         f = tr_ck_section_field_fast(&sim->ck->bin_section[k], "WorldGen._coatingColors");
@@ -522,15 +531,15 @@ static int set_coating_colors(tr_tick_sim_t *sim, const uint8_t old[2][3], int n
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "WorldGen._coatingColors kind %d",
                                 (int)list->kind);
     for (k = 0; k < nold; k++) {
-        memset(&s_coating_items[k], 0, sizeof(s_coating_items[k]));
-        s_coating_items[k].kind = TR_CK_KIND_COLOR;
-        s_coating_items[k].u.color.r = old[k][0];
-        s_coating_items[k].u.color.g = old[k][1];
-        s_coating_items[k].u.color.b = old[k][2];
-        s_coating_items[k].u.color.a = 255;
+        memset(&cp->items[k], 0, sizeof(cp->items[k]));
+        cp->items[k].kind = TR_CK_KIND_COLOR;
+        cp->items[k].u.color.r = old[k][0];
+        cp->items[k].u.color.g = old[k][1];
+        cp->items[k].u.color.b = old[k][2];
+        cp->items[k].u.color.a = 255;
     }
     list->n = nold;
-    list->u.seq.items = nold > 0 ? s_coating_items : NULL;
+    list->u.seq.items = nold > 0 ? cp->items : NULL;
     sim->world.world_gen_coating_colors = nold;
     return TR_TICK_OK;
 }

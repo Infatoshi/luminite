@@ -625,6 +625,10 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         return TR_TICK_OK;
     }
+    case 164:
+        /* Distorted Player.cs:9652-9654. */
+        p->vortex_debuff = 1;
+        return TR_TICK_OK;
     case 195:
         /* Withered Armor Player.cs:9658-9660. */
         p->withered_armor = 1;

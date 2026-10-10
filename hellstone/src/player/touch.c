@@ -54,7 +54,11 @@ typedef struct {
     int32_t y;
 } tr_player_hurt_tile_t;
 
-static tr_ck_value_t g_touched_items[TR_PLAYER_TOUCHED_CAP];
+/* TouchedTiles backing storage, per sim (tr_tick_sim_pool id 46). */
+enum { TR_PF_POOL_TOUCHED = 46 };
+typedef struct {
+    tr_ck_value_t items[TR_PLAYER_TOUCHED_CAP];
+} touched_pool_t;
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
 {
@@ -223,6 +227,7 @@ static int store_touched_tiles(tr_tick_sim_t *sim, int32_t slot,
 {
     tr_ck_value_t *obj;
     tr_ck_value_t *v;
+    touched_pool_t *tp;
     int32_t i;
 
     if (!sim->ck || !sim->ck->players.objects)
@@ -245,14 +250,17 @@ static int store_touched_tiles(tr_tick_sim_t *sim, int32_t slot,
     if (n > TR_PLAYER_TOUCHED_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED TouchedTiles overflow Player.cs:47562");
+    tp = (touched_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_TOUCHED, sizeof(touched_pool_t));
+    if (!tp)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TouchedTiles pool");
     for (i = 0; i < n; i++) {
-        memset(&g_touched_items[i], 0, sizeof(g_touched_items[i]));
-        g_touched_items[i].kind = TR_CK_KIND_POINT;
-        g_touched_items[i].u.point.x = pts[i].x;
-        g_touched_items[i].u.point.y = pts[i].y;
+        memset(&tp->items[i], 0, sizeof(tp->items[i]));
+        tp->items[i].kind = TR_CK_KIND_POINT;
+        tp->items[i].u.point.x = pts[i].x;
+        tp->items[i].u.point.y = pts[i].y;
     }
     v->n = n;
-    v->u.seq.items = (n > 0) ? g_touched_items : v->u.seq.items;
+    v->u.seq.items = (n > 0) ? tp->items : v->u.seq.items;
     return TR_TICK_OK;
 }
 

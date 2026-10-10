@@ -1296,7 +1296,7 @@ static size_t aux_x_text(const tr_tick_sim_t *sim, int k, char *out, size_t cap)
     int n = 0;
     size_t o = 0;
     if (k == AUX_X_HIT_TILE)
-        return tr_player_hit_tile_aux_text(out, cap);
+        return tr_player_hit_tile_aux_text(sim, out, cap);
     if (k == AUX_X_CLOUD_BG) {
         n = snprintf(out, cap, "a=%d;al=%d", (int)f32_bits(sim->client.cloud_bg_active),
                      (int)f32_bits(sim->client.cloud_bg_alpha));

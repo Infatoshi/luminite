@@ -163,20 +163,46 @@ typedef struct {
     int32_t data[PV_CAP];
 } preview_t;
 
-static preview_t s_placement_cache;
 /* TileObjectPreviewData.randomCache (TileObject.cs 600-667): a static the
  * checkpoint does not carry. A tape run starts in a fresh process, so it
  * starts null; reset with the preview load. */
-static struct {
+typedef struct {
     int has;
     int32_t type;
     int32_t coord_x, coord_y;
     int32_t start_x, start_y;
     int32_t random;
-} s_random_cache;
-static preview_t s_preview;
-static int s_preview_loaded;
-static const tr_tick_sim_t *s_preview_owner;
+} random_cache_t;
+
+enum { TE_CAP = 64 };
+enum { DOLL_CAP = 16, DOLL_FIELDS_CAP = 4096 };
+
+/* Per-sim state (tr_tick_sim_pool id 43). The tile-entity dictionaries,
+ * doll players and preview _data array of the checkpoint tree point into
+ * it; tr_player_tile_object_sim_reset clears it on load. */
+enum { TR_PF_POOL_TILE_OBJECT = 43 };
+typedef struct {
+    preview_t placement_cache;
+    random_cache_t random_cache;
+    preview_t preview;
+    int preview_loaded;
+    tr_ck_value_t byid_keys[TE_CAP];
+    tr_ck_value_t byid_vals[TE_CAP];
+    tr_ck_value_t bypos_keys[TE_CAP];
+    tr_ck_value_t bypos_vals[TE_CAP];
+    tr_ck_value_t te_fields[2 * TE_CAP][6];
+    tr_ck_value_t doll_obj[DOLL_CAP];
+    tr_ck_value_t doll_fields[DOLL_CAP][DOLL_FIELDS_CAP];
+    tr_ck_value_t doll_wrap[DOLL_CAP];
+    int32_t doll_used;
+    tr_ck_value_t pv_items[PV_CAP];
+    int32_t pv_lengths[2];
+} tobj_pool_t;
+
+static tobj_pool_t *tobj_pool(tr_tick_sim_t *sim)
+{
+    return (tobj_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_TILE_OBJECT, sizeof(tobj_pool_t));
+}
 
 static void pv_reset(preview_t *v)
 {
@@ -477,9 +503,13 @@ static int can_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int
     float num5 = -1.0f;
     int32_t num6 = 0;
     int32_t num7 = -1;
-    preview_t *op = &s_preview;
+    tobj_pool_t *tpool = tobj_pool(sim);
+    preview_t *op;
     int rc;
 
+    if (!tpool)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "tile object pool");
+    op = &tpool->preview;
     *ok = 0;
     memset(out, 0, sizeof(*out));
     if (!base)
@@ -492,7 +522,7 @@ static int can_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int
             return TR_TICK_OK;
     }
     /* placementCache ??= new; Reset() TileObject.cs 158-160. */
-    pv_reset(&s_placement_cache);
+    pv_reset(&tpool->placement_cache);
     while (num7 < num3) {
         const tod_t *d;
         int32_t num8;
@@ -723,7 +753,7 @@ static int can_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int
             break;
         }
         if (num33 > num4 || (num33 == num4 && num34 > num5)) {
-            pv_copy(&s_placement_cache, op);
+            pv_copy(&tpool->placement_cache, op);
             num4 = num33;
             num5 = num34;
             best = d;
@@ -734,31 +764,31 @@ static int can_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int
         /* TileObject.cs 599-631 (forcedRandom is null on this path). */
         int flag9 = 1;
         int32_t num40;
-        if (s_random_cache.has && s_random_cache.type == type) {
+        if (tpool->random_cache.has && tpool->random_cache.type == type) {
             if (!best)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                         "TileObject randomCache with no tileObjectData TileObject.cs 609");
-            flag9 = (s_random_cache.coord_x + s_random_cache.start_x != x - best->origin_x
-                     || s_random_cache.coord_y + s_random_cache.start_y != y - best->origin_y);
+            flag9 = (tpool->random_cache.coord_x + tpool->random_cache.start_x != x - best->origin_x
+                     || tpool->random_cache.coord_y + tpool->random_cache.start_y != y - best->origin_y);
         }
         num40 = tr_rng_next_max(&sim->main_rand, base->random_style_range, 625u);
-        num35 = !flag9 ? s_random_cache.random : num40;
+        num35 = !flag9 ? tpool->random_cache.random : num40;
     }
     if (only_check) {
         /* TileObject.cs 657-666. */
         if (num4 != 1.0f || num5 != 1.0f) {
-            pv_copy(op, &s_placement_cache);
+            pv_copy(op, &tpool->placement_cache);
             num7 = num6;
         }
         op->random = num35;
         if (base && base->random_style_range > 0) {
-            s_random_cache.has = 1;
-            s_random_cache.type = op->type;
-            s_random_cache.coord_x = op->coord_x;
-            s_random_cache.coord_y = op->coord_y;
-            s_random_cache.start_x = op->start_x;
-            s_random_cache.start_y = op->start_y;
-            s_random_cache.random = op->random;
+            tpool->random_cache.has = 1;
+            tpool->random_cache.type = op->type;
+            tpool->random_cache.coord_x = op->coord_x;
+            tpool->random_cache.coord_y = op->coord_y;
+            tpool->random_cache.start_x = op->start_x;
+            tpool->random_cache.start_y = op->start_y;
+            tpool->random_cache.random = op->random;
         }
     }
     if (!best)
@@ -898,7 +928,6 @@ flatten:
 
 /* TileEntity dictionaries ------------------------------------------------ */
 
-enum { TE_CAP = 64 };
 
 static const char k_te_dummy[] = "Terraria.GameContent.Tile_Entities.TETrainingDummy";
 static const char k_te_logic[] = "Terraria.GameContent.Tile_Entities.TELogicSensor";
@@ -920,22 +949,12 @@ static const struct { int hook; const char *name; } k_te_kinds[] = {
 static const char *k_te_logic_names[6] = { "ID", "Position", "type", "CountedData", "On",
                                            "logicCheck" };
 
-static tr_ck_value_t s_byid_keys[TE_CAP];
-static tr_ck_value_t s_byid_vals[TE_CAP];
-static tr_ck_value_t s_bypos_keys[TE_CAP];
-static tr_ck_value_t s_bypos_vals[TE_CAP];
-static tr_ck_value_t s_te_fields[2 * TE_CAP][6];
 
 /* _dollPlayer = new Player() (TEDisplayDoll.cs 36 / TEHatRack.cs 35): a
  * copy of Main.player[255], which Main.Initialize built with new Player()
  * and whoAmI = 255 (Main.cs 6042-6045) and nothing touches while
  * inactive; the doll's whoAmI is the constructor's 0. Nested values are
  * shared with the source, which neither side writes. */
-enum { DOLL_CAP = 16, DOLL_FIELDS_CAP = 4096 };
-static tr_ck_value_t s_doll_obj[DOLL_CAP];
-static tr_ck_value_t s_doll_fields[DOLL_CAP][DOLL_FIELDS_CAP];
-static int32_t s_doll_used;
-static const tr_tick_sim_t *s_doll_owner;
 
 static int new_doll_player(tr_tick_sim_t *sim, tr_ck_value_t *dst)
 {
@@ -946,31 +965,31 @@ static int new_doll_player(tr_tick_sim_t *sim, tr_ck_value_t *dst)
     int32_t c;
     int32_t i;
 
-    if (s_doll_owner != sim) {
-        s_doll_owner = sim;
-        s_doll_used = 0;
-    }
+    tobj_pool_t *tpool = tobj_pool(sim);
+
+    if (!tpool)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "tile object pool");
     if (pool->count < 256 || !pool->objects)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.player[255] missing for new Player()");
     elem = &pool->objects[255];
     src = elem->kind == TR_CK_KIND_NULLABLE ? elem->u.inner : elem;
     if (!src || src->kind != TR_CK_KIND_OBJECT)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.player[255] is not an object");
-    if (s_doll_used >= DOLL_CAP || src->n > DOLL_FIELDS_CAP)
+    if (tpool->doll_used >= DOLL_CAP || src->n > DOLL_FIELDS_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED more than %d doll players", DOLL_CAP);
-    c = s_doll_used++;
-    obj = &s_doll_obj[c];
+    c = tpool->doll_used++;
+    obj = &tpool->doll_obj[c];
     *obj = *src;
-    memcpy(s_doll_fields[c], src->u.object.fields, (size_t)src->n * sizeof(tr_ck_value_t));
-    obj->u.object.fields = s_doll_fields[c];
+    memcpy(tpool->doll_fields[c], src->u.object.fields, (size_t)src->n * sizeof(tr_ck_value_t));
+    obj->u.object.fields = tpool->doll_fields[c];
     /* Then the TE constructor's hair = 15, skinColor = Color.White,
      * skinVariant = 10 (TEDisplayDoll.cs 37-39, TEHatRack.cs 36-38).
      * releaseUseItem reads true on Main.player[255] (the input pass sets it
      * for every slot); new Player() leaves it false. */
     for (i = 0; i < obj->n; i++) {
         const char *nm = obj->u.object.names[i];
-        tr_ck_value_t *v = &s_doll_fields[c][i];
+        tr_ck_value_t *v = &tpool->doll_fields[c][i];
         if (!nm)
             continue;
         if (strcmp(nm, "whoAmI") == 0 && v->kind == TR_CK_KIND_I32)
@@ -985,10 +1004,9 @@ static int new_doll_player(tr_tick_sim_t *sim, tr_ck_value_t *dst)
             v->b = 0;
     }
     if (elem->kind == TR_CK_KIND_NULLABLE) {
-        static tr_ck_value_t s_wrap[DOLL_CAP];
-        s_wrap[c] = *obj;
+        tpool->doll_wrap[c] = *obj;
         *dst = *elem;
-        dst->u.inner = &s_wrap[c];
+        dst->u.inner = &tpool->doll_wrap[c];
     } else {
         *dst = *obj;
     }
@@ -1043,15 +1061,18 @@ static int te_add(tr_tick_sim_t *sim, int hook, int32_t x, int32_t y, int32_t lo
     tr_ck_value_t *byid = section_field(sim, "TileEntity.ByID");
     tr_ck_value_t *bypos = section_field(sim, "TileEntity.ByPosition");
     tr_ck_value_t *next = section_field(sim, "TileEntity.TileEntitiesNextID");
+    tobj_pool_t *tpool = tobj_pool(sim);
     int32_t id;
     int32_t c;
     int rc;
 
+    if (!tpool)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "tile object pool");
     if (!byid || !bypos || !next || next->kind != TR_CK_KIND_I32)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TileEntity collections missing");
-    rc = dict_take(sim, byid, s_byid_keys, s_byid_vals);
+    rc = dict_take(sim, byid, tpool->byid_keys, tpool->byid_vals);
     if (rc == TR_TICK_OK)
-        rc = dict_take(sim, bypos, s_bypos_keys, s_bypos_vals);
+        rc = dict_take(sim, bypos, tpool->bypos_keys, tpool->bypos_vals);
     if (rc != TR_TICK_OK)
         return rc;
     if (byid->n >= TE_CAP || bypos->n >= TE_CAP)
@@ -1063,10 +1084,10 @@ static int te_add(tr_tick_sim_t *sim, int hook, int32_t x, int32_t y, int32_t lo
         tr_ck_value_t *dict = c == 0 ? byid : bypos;
         tr_ck_value_t *key = &dict->u.dict.keys[dict->n];
         tr_ck_value_t *val = &dict->u.dict.vals[dict->n];
-        tr_ck_value_t *f = s_te_fields[(dict->n) * 2 + c];
+        tr_ck_value_t *f = tpool->te_fields[(dict->n) * 2 + c];
         memset(key, 0, sizeof(*key));
         memset(val, 0, sizeof(*val));
-        memset(f, 0, sizeof(s_te_fields[0]));
+        memset(f, 0, sizeof(tpool->te_fields[0]));
         if (c == 0) {
             key->kind = TR_CK_KIND_I32;
             key->u.i32 = id;
@@ -1401,8 +1422,6 @@ int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
 static const char k_int2d[] =
     "System.Int32[,], System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e";
-static tr_ck_value_t s_pv_items[PV_CAP];
-static int32_t s_pv_lengths[2];
 
 static tr_ck_value_t *preview_ck_data(tr_tick_sim_t *sim)
 {
@@ -1429,25 +1448,28 @@ static tr_ck_value_t *preview_ck_data(tr_tick_sim_t *sim)
 static int preview_load(tr_tick_sim_t *sim)
 {
     const tr_tick_tile_object_preview_data_t *w = &sim->world.tile_object_object_preview;
+    tobj_pool_t *tpool = tobj_pool(sim);
     tr_ck_value_t *d;
     int32_t i;
 
-    if (s_preview_loaded && s_preview_owner == sim)
+    if (!tpool)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "tile object pool");
+    if (tpool->preview_loaded)
         return TR_TICK_OK;
-    memset(&s_preview, 0, sizeof(s_preview));
-    memset(&s_placement_cache, 0, sizeof(s_placement_cache));
-    s_preview.active = w->active;
-    s_preview.type = w->type;
-    s_preview.style = w->style;
-    s_preview.alternate = w->alternate;
-    s_preview.random = w->random;
-    s_preview.size_x = w->size.x;
-    s_preview.size_y = w->size.y;
-    s_preview.coord_x = w->coordinates.x;
-    s_preview.coord_y = w->coordinates.y;
-    s_preview.start_x = w->object_start.x;
-    s_preview.start_y = w->object_start.y;
-    s_preview.percent_valid = w->percent_valid;
+    memset(&tpool->preview, 0, sizeof(tpool->preview));
+    memset(&tpool->placement_cache, 0, sizeof(tpool->placement_cache));
+    tpool->preview.active = w->active;
+    tpool->preview.type = w->type;
+    tpool->preview.style = w->style;
+    tpool->preview.alternate = w->alternate;
+    tpool->preview.random = w->random;
+    tpool->preview.size_x = w->size.x;
+    tpool->preview.size_y = w->size.y;
+    tpool->preview.coord_x = w->coordinates.x;
+    tpool->preview.coord_y = w->coordinates.y;
+    tpool->preview.start_x = w->object_start.x;
+    tpool->preview.start_y = w->object_start.y;
+    tpool->preview.percent_valid = w->percent_valid;
     d = preview_ck_data(sim);
     if (!d)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TileObject.objectPreview._data missing");
@@ -1456,17 +1478,16 @@ static int preview_load(tr_tick_sim_t *sim)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED objectPreview._data rank %d n %d",
                                     (int)d->u.seq.rank, (int)d->n);
-        s_preview.has_data = 1;
-        s_preview.dsx = d->u.seq.lengths[0];
-        s_preview.dsy = d->u.seq.lengths[1];
+        tpool->preview.has_data = 1;
+        tpool->preview.dsx = d->u.seq.lengths[0];
+        tpool->preview.dsy = d->u.seq.lengths[1];
         for (i = 0; i < d->n; i++)
-            s_preview.data[i] = d->u.seq.items[i].u.i32;
+            tpool->preview.data[i] = d->u.seq.items[i].u.i32;
     } else if (d->kind != TR_CK_KIND_NULL) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "objectPreview._data kind %d", (int)d->kind);
     }
-    s_preview_loaded = 1;
-    s_preview_owner = sim;
-    memset(&s_random_cache, 0, sizeof(s_random_cache));
+    tpool->preview_loaded = 1;
+    memset(&tpool->random_cache, 0, sizeof(tpool->random_cache));
     return TR_TICK_OK;
 }
 
@@ -1474,38 +1495,41 @@ static void preview_store(tr_tick_sim_t *sim)
 {
     tr_tick_tile_object_preview_data_t *w = &sim->world.tile_object_object_preview;
     tr_ck_value_t *d = preview_ck_data(sim);
+    tobj_pool_t *tpool = (tobj_pool_t *)sim->pool_ptr[TR_PF_POOL_TILE_OBJECT];
     int32_t i;
 
-    w->active = (uint8_t)(s_preview.active ? 1 : 0);
-    w->type = (uint16_t)s_preview.type;
-    w->style = (int16_t)s_preview.style;
-    w->alternate = s_preview.alternate;
-    w->random = s_preview.random;
-    w->size.x = (int16_t)s_preview.size_x;
-    w->size.y = (int16_t)s_preview.size_y;
-    w->coordinates.x = (int16_t)s_preview.coord_x;
-    w->coordinates.y = (int16_t)s_preview.coord_y;
-    w->object_start.x = (int16_t)s_preview.start_x;
-    w->object_start.y = (int16_t)s_preview.start_y;
-    w->percent_valid = s_preview.percent_valid;
-    w->data_size.x = (int16_t)s_preview.dsx;
-    w->data_size.y = (int16_t)s_preview.dsy;
-    if (!d || !s_preview.has_data)
+    if (!tpool)
         return;
-    s_pv_lengths[0] = s_preview.dsx;
-    s_pv_lengths[1] = s_preview.dsy;
-    for (i = 0; i < s_preview.dsx * s_preview.dsy; i++) {
-        memset(&s_pv_items[i], 0, sizeof(s_pv_items[i]));
-        s_pv_items[i].kind = TR_CK_KIND_I32;
-        s_pv_items[i].u.i32 = s_preview.data[i];
+    w->active = (uint8_t)(tpool->preview.active ? 1 : 0);
+    w->type = (uint16_t)tpool->preview.type;
+    w->style = (int16_t)tpool->preview.style;
+    w->alternate = tpool->preview.alternate;
+    w->random = tpool->preview.random;
+    w->size.x = (int16_t)tpool->preview.size_x;
+    w->size.y = (int16_t)tpool->preview.size_y;
+    w->coordinates.x = (int16_t)tpool->preview.coord_x;
+    w->coordinates.y = (int16_t)tpool->preview.coord_y;
+    w->object_start.x = (int16_t)tpool->preview.start_x;
+    w->object_start.y = (int16_t)tpool->preview.start_y;
+    w->percent_valid = tpool->preview.percent_valid;
+    w->data_size.x = (int16_t)tpool->preview.dsx;
+    w->data_size.y = (int16_t)tpool->preview.dsy;
+    if (!d || !tpool->preview.has_data)
+        return;
+    tpool->pv_lengths[0] = tpool->preview.dsx;
+    tpool->pv_lengths[1] = tpool->preview.dsy;
+    for (i = 0; i < tpool->preview.dsx * tpool->preview.dsy; i++) {
+        memset(&tpool->pv_items[i], 0, sizeof(tpool->pv_items[i]));
+        tpool->pv_items[i].kind = TR_CK_KIND_I32;
+        tpool->pv_items[i].u.i32 = tpool->preview.data[i];
     }
     d->kind = TR_CK_KIND_ARRAY;
     d->u.seq.type_name = k_int2d;
     d->u.seq.type_len = (int32_t)(sizeof(k_int2d) - 1);
     d->u.seq.rank = 2;
-    d->u.seq.lengths = s_pv_lengths;
-    d->u.seq.items = s_pv_items;
-    d->n = s_preview.dsx * s_preview.dsy;
+    d->u.seq.lengths = tpool->pv_lengths;
+    d->u.seq.items = tpool->pv_items;
+    d->n = tpool->preview.dsx * tpool->preview.dsy;
 }
 
 int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -1569,7 +1593,7 @@ int tr_player_object_preview_reset(tr_tick_sim_t *sim)
     int rc = preview_load(sim);
     if (rc != TR_TICK_OK)
         return rc;
-    pv_reset(&s_preview);
+    pv_reset(&((tobj_pool_t *)sim->pool_ptr[TR_PF_POOL_TILE_OBJECT])->preview);
     preview_store(sim);
     return TR_TICK_OK;
 }
@@ -1827,16 +1851,11 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
     return tr_recipe_find_recipes(sim, p);
 }
 
-void tr_player_tile_object_sim_reset(void)
+void tr_player_tile_object_sim_reset(tr_tick_sim_t *sim)
 {
     /* Per-load state (tr_player_sim_reset): the preview, placement and
-     * random caches and the doll pool belong to the previous load. The
-     * tile-entity dictionaries and s_pv_items are rewritten before use. */
-    s_preview_loaded = 0;
-    s_preview_owner = NULL;
-    memset(&s_preview, 0, sizeof(s_preview));
-    memset(&s_placement_cache, 0, sizeof(s_placement_cache));
-    memset(&s_random_cache, 0, sizeof(s_random_cache));
-    s_doll_used = 0;
-    s_doll_owner = NULL;
+     * random caches, the doll pool and the tile-entity backing arrays belong
+     * to the previous load. The block stays with the sim. */
+    if (sim && sim->pool_ptr[TR_PF_POOL_TILE_OBJECT])
+        memset(sim->pool_ptr[TR_PF_POOL_TILE_OBJECT], 0, sizeof(tobj_pool_t));
 }
