@@ -3,6 +3,8 @@
 
 #include "terraria/player/player.h"
 
+#include <stdlib.h>
+
 __attribute__((weak)) int tr_player_chest_mouse_over(tr_tick_sim_t *sim,
                                                      tr_tick_player_t *p,
                                                      int32_t my_x, int32_t my_y)
@@ -149,4 +151,22 @@ __attribute__((weak)) int tr_npc_poof_of_smoke(tr_tick_sim_t *sim, float px, flo
     (void)py;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented Utils.PoofOfSmoke without combat.c");
+}
+
+/* tr_tick_sim_pool lives in tick/tick_sim.c. World-only links (libhellstone
+ * tests run one sim per process) get one process-wide block per id. */
+__attribute__((weak)) void *tr_tick_sim_pool(tr_tick_sim_t *sim, int id, size_t size)
+{
+    static void *blocks[TR_TICK_SIM_POOL_IDS];
+    static size_t sizes[TR_TICK_SIM_POOL_IDS];
+    (void)sim;
+    if (id < 0 || id >= TR_TICK_SIM_POOL_IDS || size == 0)
+        return NULL;
+    if (!blocks[id]) {
+        blocks[id] = calloc(1, size);
+        if (!blocks[id])
+            return NULL;
+        sizes[id] = size;
+    }
+    return sizes[id] == size ? blocks[id] : NULL;
 }

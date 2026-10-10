@@ -20,12 +20,13 @@
 enum { TR_PYLON_CAP = 16 };
 
 /* Two buffers: after the swap _pylonsOld may still point at the list the
- * previous rebuild wrote. These are checkpoint backing storage: a checkpoint value points into this array, so it
- * outlives the call. One sim per process until the checkpoint has an
- * allocator for added values (docs/mutable-statics.tsv). */
-static tr_ck_value_t s_pylon_objs[2][TR_PYLON_CAP];
-static tr_ck_value_t s_pylon_fields[2][TR_PYLON_CAP][2];
-static int s_pylon_buf;
+ * previous rebuild wrote. Per-sim (tr_tick_sim_pool TR_WPOOL_PYLONS): the
+ * checkpoint lists point into it after the call. */
+typedef struct {
+    tr_ck_value_t objs[2][TR_PYLON_CAP];
+    tr_ck_value_t fields[2][TR_PYLON_CAP][2];
+    int buf;
+} pylon_pool_t;
 
 static const char *k_pylon_info_names[2] = {
     "PositionInTiles",
@@ -302,8 +303,12 @@ static int rebuild_pylon_lists(tr_tick_sim_t *sim)
     pylons->kind = TR_CK_KIND_LIST;
     pylons->n = 0;
     if (found > 0) {
-        s_pylon_buf ^= 1;
-        pylons->u.seq.items = s_pylon_objs[s_pylon_buf];
+        pylon_pool_t *pp = (pylon_pool_t *)tr_tick_sim_pool(sim, TR_WPOOL_PYLONS,
+                                                             sizeof(pylon_pool_t));
+        if (!pp)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "pylon pool");
+        pp->buf ^= 1;
+        pylons->u.seq.items = pp->objs[pp->buf];
         if (!pylons->u.seq.type_name && pylons_old->kind == TR_CK_KIND_LIST) {
             pylons->u.seq.type_name = pylons_old->u.seq.type_name;
             pylons->u.seq.type_len = pylons_old->u.seq.type_len;
@@ -313,7 +318,7 @@ static int rebuild_pylon_lists(tr_tick_sim_t *sim)
             pylons->u.seq.type_len = tmpl->u.object.type_len;
         }
         for (i = 0; i < found; i++) {
-            fill_pylon_info(&s_pylon_objs[s_pylon_buf][i], s_pylon_fields[s_pylon_buf][i], tmpl,
+            fill_pylon_info(&pp->objs[pp->buf][i], pp->fields[pp->buf][i], tmpl,
                             xs[i], ys[i], types[i]);
             pylons->n = i + 1;
         }

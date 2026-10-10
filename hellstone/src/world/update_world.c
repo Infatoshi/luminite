@@ -17,13 +17,20 @@
 #include <math.h>
 #include <stdio.h>
 
-/* Borrowed dict slots for TELogicSensor.playerBox. No heap in the phase.
- * Refilled at every UpdateStart; still checkpoint backing storage: a checkpoint value points into this array, so it
- * outlives the call. One sim per process until the checkpoint has an
- * allocator for added values (docs/mutable-statics.tsv). */
-static tr_ck_value_t s_logic_pb_keys[TR_TICK_CS_MAX_PLAYERS];
-static tr_ck_value_t s_logic_pb_vals[TR_TICK_CS_MAX_PLAYERS];
-static int32_t s_logic_pb_n;
+/* Dict slots for TELogicSensor.playerBox and TETrainingDummy.playerBox,
+ * refilled at every UpdateStart. The checkpoint dicts point into these after
+ * the call, so they are per-sim blocks (tr_tick_sim_pool TR_WPOOL_LOGIC_PB /
+ * TR_WPOOL_TD_PB). */
+typedef struct {
+    tr_ck_value_t keys[TR_TICK_CS_MAX_PLAYERS];
+    tr_ck_value_t vals[TR_TICK_CS_MAX_PLAYERS];
+    int32_t n;
+} pb_pool_t;
+
+static pb_pool_t *pb_pool(tr_tick_sim_t *sim, int id)
+{
+    return (pb_pool_t *)tr_tick_sim_pool(sim, id, sizeof(pb_pool_t));
+}
 
 /* C# Math.Round(double) midpoint ToEven. */
 static uint8_t count_pct(int32_t part, int32_t solid)
@@ -199,9 +206,6 @@ __attribute__((weak)) int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, i
                             (int)type);
 }
 
-/* TETrainingDummy.playerBox slots, as above. */
-static tr_ck_value_t s_td_pb_keys[TR_TICK_CS_MAX_PLAYERS];
-static tr_ck_value_t s_td_pb_vals[TR_TICK_CS_MAX_PLAYERS];
 
 static tr_ck_value_t *te_field(tr_ck_value_t *o, const char *name)
 {
@@ -399,6 +403,9 @@ static int training_dummy_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t 
         tr_ck_value_t *tdb = wu_section_field(
             sim, 0, "Terraria.GameContent.Tile_Entities.TETrainingDummy.playerBox", &td_hint2);
         int32_t n = 0;
+        pb_pool_t *tp = pb_pool(sim, TR_WPOOL_TD_PB);
+        if (!tp)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TETrainingDummy.playerBox pool");
         if (!tdb || tdb->kind != TR_CK_KIND_DICT)
             return WU_UNIMP(sim, 68, "TETrainingDummy.playerBox missing");
         for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP
@@ -406,18 +413,19 @@ static int training_dummy_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t 
             const tr_tick_player_t *p = &sim->players[i];
             if (!p->active)
                 continue;
-            s_td_pb_keys[n].kind = TR_CK_KIND_I32;
-            s_td_pb_keys[n].u.i32 = i;
-            s_td_pb_vals[n].kind = TR_CK_KIND_RECT;
-            s_td_pb_vals[n].u.rect.x = (int32_t)p->position.x;
-            s_td_pb_vals[n].u.rect.y = (int32_t)p->position.y;
-            s_td_pb_vals[n].u.rect.w = p->width;
-            s_td_pb_vals[n].u.rect.h = p->height;
+            tp->keys[n].kind = TR_CK_KIND_I32;
+            tp->keys[n].u.i32 = i;
+            tp->vals[n].kind = TR_CK_KIND_RECT;
+            tp->vals[n].u.rect.x = (int32_t)p->position.x;
+            tp->vals[n].u.rect.y = (int32_t)p->position.y;
+            tp->vals[n].u.rect.w = p->width;
+            tp->vals[n].u.rect.h = p->height;
             n++;
         }
         tdb->n = n;
-        tdb->u.dict.keys = s_td_pb_keys;
-        tdb->u.dict.vals = s_td_pb_vals;
+        tp->n = n;
+        tdb->u.dict.keys = tp->keys;
+        tdb->u.dict.vals = tp->vals;
         sim->world.tile_entities_te_training_dummy_player_box_filled = 1;
     }
     if (!hit)
@@ -446,15 +454,18 @@ static int logic_sensor_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t px
     tr_ck_value_t *cdv = te_field(te, "CountedData");
     int32_t lc, on, cd, i;
     int state = 0;
+    pb_pool_t *lp = pb_pool(sim, TR_WPOOL_LOGIC_PB);
 
+    if (!lp)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TELogicSensor.playerBox pool");
     if (!te_int(lcv, &lc) || !te_int(onv, &on) || !onv || onv->kind != TR_CK_KIND_BOOL)
         return WU_UNIMP(sim, 102, "TELogicSensor fields (TELogicSensor.cs:102)");
     switch (lc) {
     case 1: state = sim->world.day_time != 0; break;
     case 2: state = sim->world.day_time == 0; break;
     case 3:
-        for (i = 0; i < s_logic_pb_n; i++) {
-            const tr_ck_value_t *r = &s_logic_pb_vals[i];
+        for (i = 0; i < lp->n; i++) {
+            const tr_ck_value_t *r = &lp->vals[i];
             if (rect_hit(r->u.rect.x, r->u.rect.y, r->u.rect.w, r->u.rect.h,
                          px * 16 - 32 - 1, py * 16 - 160 - 1, 82, 162)) {
                 state = 1;
@@ -550,6 +561,7 @@ static int tile_entity_update(tr_tick_sim_t *sim, tr_ck_value_t *te)
 /* TELogicSensor.UpdateStartInternal WorldGen.cs:52999 / TELogicSensor.cs:55. */
 static int tile_entity_update_start_end(tr_tick_sim_t *sim)
 {
+    pb_pool_t *lpb;
     tr_ck_value_t *pb;
     tr_ck_value_t *byid;
     int32_t i, n = 0;
@@ -569,25 +581,28 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
     sim->world.tile_entities_te_training_dummy_player_box_filled = 0;
     cap = sim->player_count;
     if (cap > TR_TICK_CS_MAX_PLAYERS) cap = TR_TICK_CS_MAX_PLAYERS;
-    memset(s_logic_pb_keys, 0, sizeof(s_logic_pb_keys));
-    memset(s_logic_pb_vals, 0, sizeof(s_logic_pb_vals));
+    lpb = pb_pool(sim, TR_WPOOL_LOGIC_PB);
+    if (!lpb)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TELogicSensor.playerBox pool");
+    memset(lpb->keys, 0, sizeof(lpb->keys));
+    memset(lpb->vals, 0, sizeof(lpb->vals));
     for (i = 0; i < cap; i++) {
         const tr_tick_player_t *p = &sim->players[i];
         if (!p->active || p->dead || p->ghost) continue;
-        s_logic_pb_keys[n].kind = TR_CK_KIND_I32;
-        s_logic_pb_keys[n].u.i32 = p->who_am_i;
-        s_logic_pb_vals[n].kind = TR_CK_KIND_RECT;
-        s_logic_pb_vals[n].u.rect.x = (int32_t)p->position.x;
-        s_logic_pb_vals[n].u.rect.y = (int32_t)p->position.y;
-        s_logic_pb_vals[n].u.rect.w = p->width;
-        s_logic_pb_vals[n].u.rect.h = p->height;
+        lpb->keys[n].kind = TR_CK_KIND_I32;
+        lpb->keys[n].u.i32 = p->who_am_i;
+        lpb->vals[n].kind = TR_CK_KIND_RECT;
+        lpb->vals[n].u.rect.x = (int32_t)p->position.x;
+        lpb->vals[n].u.rect.y = (int32_t)p->position.y;
+        lpb->vals[n].u.rect.w = p->width;
+        lpb->vals[n].u.rect.h = p->height;
         n++;
     }
     pb->n = n;
-    s_logic_pb_n = n;
+    lpb->n = n;
     s_logic_trip_n = 0;
-    pb->u.dict.keys = s_logic_pb_keys;
-    pb->u.dict.vals = s_logic_pb_vals;
+    pb->u.dict.keys = lpb->keys;
+    pb->u.dict.vals = lpb->vals;
     sim->world.tile_entities_te_logic_sensor_player_box_filled = 1;
     /* TETrainingDummy.ClearBoxes (TETrainingDummy.cs 34-38). */
     {
