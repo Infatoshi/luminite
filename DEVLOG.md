@@ -5508,4 +5508,32 @@ multi-tiles goes through TileObject.Place. ShimmerRemoveWater returns at once
 outside world generation. DD2Event.StartVictoryScene, SwitchTiles' legacy
 overload, IsTreeType and StopSleeping are cited from the npc, projectile and
 player lanes.
+## 2026-10-10: Arena step 3, dawn crossing (arena-dawn, dawn_ft1)
+
+Slim: Main.UpdateTime_StartDay is lifted from time_events.c (angler quest
+swap, party cooldown, moon events, moon phase) with the start-day invasion
+rolls from invasion_start.c; an invasion start or a party fails closed
+(56777, 283). The night monsters' dawn behavior was already in the lifted
+AI_002 / AI_003 and the despawn path; the day surface table was already
+ported. scen/arena-dawn is arena-night at time 28400, so dawn comes at tick
+4,000 of an 8,000-tick episode.
+
+Gates: parity 18 configs x 64 episodes clean (with arena-dawn); gpu_parity
+2048x8000 on the dawn blob identical across dawn. Fixtures (live oracle),
+both PASS, read back from the oracle statelog: arena-dawn-rand-50001
+(Main.dayTime at tick 4,001, a zombie 189 despawns alive at 4,714, 6 green
+slimes (netID -3) spawn after dawn, 3 killed) and arena-dawn-pol-50000
+(policy of record, dayTime at 4,001, Bald Zombie 132 despawns at 4,011, 7
+green slimes after dawn; 19 NPC deaths in the oracle log against
+real_eval's 18 kills; its tracker does not count an NPC killed from full
+life in one hit, the likely difference, not checked).
+
+Training: dawn_ft1 fine-tunes night_ft1 1.89B on the dawn blob (GPU 1,
+2B steps, the night_ft1 hyperparameters and rewards). Real tick
+(arena-dawn, 256 episodes, sampled): night_ft1 0.18 kills per episode and
+94% deaths (time of day is in the observation and it never saw time
+28400+); dawn_ft1 last three checkpoints 14.05 / 13.89 / 13.85 kills, 0
+deaths, 0 errors. Policy of record dawn_ft1 1.89B (0000001887436800). Live
+client (seeds 50000-50031): 32 of 32 identical, 13.75 kills per episode,
+0 deaths.
 <!-- /ai -->
