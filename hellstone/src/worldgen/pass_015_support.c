@@ -2839,7 +2839,7 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
      * KillTile_GetItemDrops (tile_drops.c, WorldGen.cs 47821); 423 then
      * clears like any tile. */
     if (is_kill_special_unimp(type) && !fail
-        && !(!sim->gen && type == 423)
+        && !(!sim->gen && (type == 423 || is_basic_chest_or_dresser(type)))
         && !(sim->gen && is_boulder(type))
         && !sim->destroy_object) {
         fprintf(stderr, "UNIMP KillTile type=%d x=%d y=%d\n", (int)type, (int)x,

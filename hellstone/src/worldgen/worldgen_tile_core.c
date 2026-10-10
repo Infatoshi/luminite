@@ -10024,6 +10024,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     if (num == 668)
         num = 0;
 
+    /* WorldGen.cs 60281-60317: frame-important tiles dispatch to their
+     * Check* (lily pad, cattail, underwater plant, bamboo, torch, pressure
+     * pad, ...) below. */
     if (tr_worldgen_tbl_frame_important(num)) {
         if (is_platform(num))
             return frame_platform(sim, i, j);
@@ -10522,6 +10525,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     old_x = w->state[id].frame_x;
     old_y = w->state[id].frame_y;
 
+    /* WorldGen.cs 61313-61415: read the eight neighbours (tileStone maps
+     * to 1) and set up the merge tests for a non-frame-important tile. */
     rc = neighbor_id(w, i, j - 1, &up);
     if (rc != TR_WG_OK)
         return rc;

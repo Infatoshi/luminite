@@ -202,6 +202,31 @@ int tr_player_chest_can_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *o
     return TR_TICK_OK;
 }
 
+/* Chest.DestroyChest Chest.cs 910-931 (world lane): *survive is 1 when the
+ * chest at (x, y) holds items. With no chest entry nothing changes; removing
+ * an empty entry (Main.chest[i] = null, player.chest, FindRecipes) fails
+ * closed. */
+int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *survive)
+{
+    int32_t num = -1;
+    int ok = 1;
+    int rc;
+
+    *survive = 0;
+    rc = chest_find(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num < 0)
+        return rc;
+    rc = tr_player_chest_can_destroy(sim, x, y, &ok);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!ok) {
+        *survive = 1;
+        return TR_TICK_OK;
+    }
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED Chest.DestroyChest removes entry %d Chest.cs:922", (int)num);
+}
+
 /* Sign.ReadSign(i, j, CreateIfMissing: false). Sign.cs 27-60 (critters
  * lane). The KillSign arm (no sign tile at the origin) fails closed. */
 static int sign_read(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t *out)
@@ -577,9 +602,22 @@ int tr_player_dresser_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_
     if (rc != TR_TICK_OK)
         return rc;
     p->cursor_item_icon_id = -1;
-    if (num2 < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED dresser without chest Lang text Player.cs:25935");
+    if (num2 < 0) {
+        /* Player.cs 25935 / 27502 (world lane): no chest entry, the text is
+         * Lang.dresserType[0] ("Dresser", Legacy.json LegacyDresserType.0),
+         * so the icon stays -1 and the long-distance arm keeps it. */
+        if (tr_tick_sim_intern(sim, "Dresser", 7, &p->cursor_item_icon_text) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dresser cursor text intern");
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (!long_distance && fy > 0) {
+            p->cursor_item_icon_id = 269;
+            rc = intern_ok(sim, &p->cursor_item_icon_text);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     rc = chest_name_empty(sim, num2, &empty);
     if (rc != TR_TICK_OK)
         return rc;

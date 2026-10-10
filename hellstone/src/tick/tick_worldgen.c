@@ -908,6 +908,23 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
         }
         fossil_done = 1;
     }
+    /* WorldGen.cs 46516-46517 CheckTileBreakability2_ShouldTileSurvive
+     * (45296-45333): a chest or dresser that still holds items stays. */
+    if (wu_in_array(w, x, y) && wu_active(w, x, y)
+        && (tr_tile_sets_basic_chest((int32_t)wu_type(w, x, y))
+            || tr_tile_sets_basic_dresser((int32_t)wu_type(w, x, y)))
+        && sim->world.net_mode != 1) {
+        int32_t fx = wu_frame_x(w, x, y), fy = wu_frame_y(w, x, y);
+        int32_t ox = tr_tile_sets_basic_chest((int32_t)wu_type(w, x, y))
+            ? x - (fx / 18) % 2 : x - (fx / 18) % 3;
+        int survive = 0;
+        rc = tr_player_chest_destroy(sim, ox, y - fy / 18, &survive);
+        if (rc != TR_TICK_OK || survive) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+    }
     /* WorldGen.cs 46519-46520: a cobweb on a spider wall drops nothing
      * three times in four. kill_tile_basic below draws that genRand.Next(4)
      * (pass_015_support.c); a cobweb's drops draw no genRand, so peeking a
