@@ -1655,6 +1655,24 @@ int tr_npc_find_frame_critter(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t nu
             npc->frame.y = num * 8;
         }
         return TR_TICK_OK;
+    case 362: case 364: case 608: case 602:
+        /* Ducks, grebe and seagull on the ground. NPC.cs 56007-56025, 56065-56081. */
+        npc->sprite_direction = npc->direction;
+        if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+            return TR_TICK_OK;
+        }
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 4.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y >= num * 10)
+            npc->frame.y = num * 3;
+        if (npc->frame.y < num * 3)
+            npc->frame.y = num * 3;
+        return TR_TICK_OK;
     case 616: case 617: {
         /* Turtles. NPC.cs 58196-58235. */
         double n185 = npc->velocity.x == 0.0f ? 10.0 : 5.0;
