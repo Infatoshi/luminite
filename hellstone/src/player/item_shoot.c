@@ -781,6 +781,41 @@ static int shoot_default_type(int32_t t)
     case 3051:
     case 282:
     case 3069:
+    /* Same check, second batch (bows, magic, yoyos, boomerangs, thrown):
+     * fixtures pf-shoot-<item> (player-full lane). */
+    case 44:
+    case 99:
+    case 64:
+    case 157:
+    case 165:
+    case 272:
+    case 519:
+    case 740:
+    case 741:
+    case 742:
+    case 743:
+    case 161:
+    case 284:
+    case 191:
+    case 3279:
+    case 3280:
+    case 3281:
+    case 3282:
+    case 3283:
+    case 3284:
+    case 3285:
+    case 3286:
+    case 3287:
+    case 3288:
+    case 3289:
+    case 3290:
+    case 3291:
+    case 3292:
+    case 2269:
+    case 1324:
+    case 1327:
+    case 3008:
+    case 800:
     /* Book of Skulls 1313: no item arm in ItemCheck_Shoot; verified by am-837
      * (npc-combat lane). */
     case 1313:
