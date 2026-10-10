@@ -2,6 +2,7 @@
  * Census: out/cs/tick/census-v1/phases.json name=time, Main.cs 15448,
  * body Main.UpdateTime at Main.cs 56272-56512. */
 
+#include "terraria/world/game_mode.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/npc.h"
@@ -500,7 +501,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
                     && sim->world.time < 27000.0 && rate > 0) {
                     double num3 = 450000.00000000006 / rate;
                     int ready;
-                    int expert = 0;
+                    int expert = tr_main_expert_mode(sim); /* Main.cs 56349 */
                     if (!sim->world.npc_downed_slime_king) num3 /= 2.0;
                     if (sim->world.hard_mode) num3 *= 1.5;
                     ready = player_ready_king_slime(sim);

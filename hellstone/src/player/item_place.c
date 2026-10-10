@@ -744,9 +744,39 @@ static int auto_paint_and_actuate(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (p->auto_actuator && p->builder_acc_status[2] == 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AutoPaintAndActuate actuator Player.cs:33502");
+    if (p->auto_actuator && p->builder_acc_status[2] == 0) {
+        /* Player.cs 33502-33521: an actuator from the inventory on a really
+         * solid tile (not tracks 314 or trapdoors/tall gates 386-389). */
+        int32_t t = (int32_t)tile_type(sim, tx, ty);
+        int flag3 = t < TR_TILE_TABLE_CAP && sim->world.tile_solid[t]
+            && !tr_tile_sets_not_really_solid(t);
+        if (t == 314 || (t >= 386 && t <= 389))
+            flag3 = 0;
+        if (flag3) {
+            int32_t num7;
+            for (num7 = 0; num7 < 58; num7++)
+                if (p->inventory[num7].net_id == 849 && p->inventory[num7].stack > 0)
+                    break;
+            if (num7 < 58) {
+                tr_world_t *w = &sim->ck->world;
+                uint32_t *bits = &w->state[tr_tile_id(w, tx, ty)].bits;
+                if ((*bits & TR_STATE_ACTUATOR) == 0) {
+                    /* WorldGen.PlaceActuator WorldGen.cs 41800-41809. */
+                    *bits |= TR_STATE_ACTUATOR;
+                    tr_tick_dirty_xy(tx, ty);
+                    p->inventory[num7].stack--;
+                    if (p->inventory[num7].stack <= 0) {
+                        rc = tr_item_set_defaults_in_place(&p->inventory[num7], 0);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        p->inventory[num7].player_index_the_item_is_reserved_for =
+                            (sim->world.net_mode == 1 || sim->world.net_mode == 2)
+                                ? 255 : sim->world.my_player;
+                    }
+                }
+            }
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -1086,12 +1116,13 @@ static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (tile_nactive(sim, tx, ty) && tile_type(sim, tx, ty) == 0)
             can_place = 1;
     } else if (create == 23 || create == 199) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement createTile %d Player.cs:33886",
-                                (int)create);
+        /* Player.cs 33886-33893: corrupt / crimson seeds on dirt or mud. */
+        if (tile_nactive(sim, tx, ty)
+            && (tile_type(sim, tx, ty) == 0 || tile_type(sim, tx, ty) == 59))
+            can_place = 1;
     } else if (create == 227) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement createTile 227 Player.cs:33894");
+        /* Player.cs 33894-33896: dye plants. */
+        can_place = 1;
     } else if (create >= 373 && create <= 375) {
         if (tile_nactive(sim, tx, ty - 1)
             && type_solid(sim, (int32_t)tile_type(sim, tx, ty - 1))
