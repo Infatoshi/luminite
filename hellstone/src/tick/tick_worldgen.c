@@ -3382,6 +3382,61 @@ int tr_tick_minecart_pound_track(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return TR_TICK_OK;
 }
 
+/* Minecart.FlipSwitchTrack Minecart.cs 1136-1156: FrontTrack is frameX and
+ * BackTrack frameY (Tile.cs). Type 0 swaps them when BackTrack is set; type
+ * 2 runs FrameTrack(pound: true, mute: true), which never KillTiles.
+ * SendTileSquare is a netMode 0 no-op. */
+int tr_tick_minecart_flip_switch_track(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w;
+    size_t id;
+    int16_t front, back;
+    int tt, rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    w = wu_w(sim);
+    if (!wu_in_array(w, i, j))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "FlipSwitchTrack out of world Minecart.cs:1138");
+    id = wu_id(w, i, j);
+    front = w->state[id].frame_x;
+    if (front == -1)
+        return TR_TICK_OK;
+    tt = tr_worldgen_minecart_track_type(front);
+    if (tt < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "FlipSwitchTrack frame %d Minecart.cs:1143", (int)front);
+    if (tt == 0) {
+        back = w->state[id].frame_y;
+        if (back != -1) {
+            w->state[id].frame_x = back;
+            w->state[id].frame_y = front;
+            tr_tick_dirty_xy(i, j);
+        }
+        return TR_TICK_OK;
+    }
+    if (tt != 2)
+        return TR_TICK_OK;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    rc = tr_worldgen_minecart_frame_track(&s_wg, i, j, 1, 1);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    if (rc < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Minecart.cs:1151 FrameTrack rc=%d at %d,%d", rc, i, j);
+    tr_tick_dirty_xy(i, j);
+    return TR_TICK_OK;
+}
+
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
                                uint16_t type, int32_t style_x, int32_t style_y)
 {

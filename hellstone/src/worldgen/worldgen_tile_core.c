@@ -1563,6 +1563,8 @@ static void dirt_merge_frames(tr_tile_frame_ctx_t *ctx, int32_t num, int32_t n,
     }
 }
 
+/* WorldGen.cs 63949-64272: TileFrame's generic eight-neighbour rectangle
+ * table once no merge rule set a frame. */
 static void generic_frames(int32_t num, int32_t n, int32_t up, int32_t down,
                            int32_t left, int32_t right, int32_t up_left,
                            int32_t up_right, int32_t down_left,

@@ -871,7 +871,7 @@ static int wr_toggle(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
         return TR_TICK_OK;
     }
     case 425: {
-        /* Announcement Box Wiring.cs:1021: SkipWire the 2x2; the sign text
+        /* Announcement Box Wiring.cs:1022: SkipWire the 2x2; the sign text
          * goes to chat only (no sim state). */
         x0 = i - fx % 36 / 18;
         y0 = j - fy % 36 / 18;
@@ -1630,8 +1630,9 @@ static int wr_misc(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
     }
 }
 
-/* WorldGen.SwitchMB / SwitchFountain / SwitchMonolith WorldGen.cs
- * 36042-36188 (SwitchMB 36042, SwitchMonolith 36080, SwitchFountain 36150): frame toggles over the block, then SkipWire while
+/* WorldGen.SwitchMB / SwitchFountain / SwitchMonolith, WorldGen.cs 36042-36188
+ * (WorldGen.cs 36042 SwitchMB, WorldGen.cs 36080 SwitchMonolith, WorldGen.cs 36150
+ * SwitchFountain): frame toggles over the block, then SkipWire while
  * Wiring.running (SendTileSquare is netMode 0 no-op). */
 static int wr_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
 {
@@ -1952,7 +1953,10 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         sim->world.birthday_party_manual_party = sim->world.birthday_party_manual_party ? 0 : 1;
         return TR_TICK_OK;
     case 314:
-        return WR_UNIMP(sim, 1278, "HitWireSingle type %u", (unsigned)type);
+        /* Wiring.cs 1483-1486. */
+        if (wr_check_mech(sim, i, j, 5))
+            return tr_tick_minecart_flip_switch_track(sim, i, j);
+        return TR_TICK_OK;
     default:
         /* Dirt, stone, and other non-mechanism tiles: no-op, then
          * TileLoader.HitWire which is empty for vanilla. */
