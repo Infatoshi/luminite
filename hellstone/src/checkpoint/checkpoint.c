@@ -2129,6 +2129,7 @@ typedef struct {
     const char *interned;
     int32_t idx;
 } ck_field_slot_t;
+/* Process-wide by design: a name-lookup cache checked by name before use. */
 static _Thread_local ck_field_slot_t g_ck_field_cache[CK_FIELD_CACHE];
 
 tr_ck_value_t *tr_ck_obj_field_fast(tr_ck_value_t *obj, const char *name)
@@ -2161,6 +2162,7 @@ typedef struct {
     const char *stored;
     int32_t idx;
 } ck_sec_slot_t;
+/* Process-wide by design: a section-name lookup cache checked by name. */
 static _Thread_local ck_sec_slot_t g_ck_sec_cache[256];
 
 tr_ck_field_t *tr_ck_section_field_fast(tr_ck_section_t *sec, const char *name)

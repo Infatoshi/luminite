@@ -159,6 +159,7 @@ size_t tr_tick_entity_index(int32_t slot, int32_t count)
     return (size_t)slot * (size_t)TR_TICK_ENV_CAPACITY;
 }
 
+/* Process-wide by design: a monotonic epoch, unique per load. */
 static uint64_t s_chunk_gen_epoch;
 
 void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y)
