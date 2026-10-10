@@ -245,17 +245,7 @@ static int player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
 
     /* StopVanityActions Player.cs:27064. SitUp / StopSleeping no-op when
      * not sitting or sleeping. */
-    if (p->is_petting_animal)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt StopPettingAnimal Player.cs:27073");
-    if (p->sitting.is_sitting)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt SitUp PlayerSittingHelper.cs:69");
-    if (p->sleeping.is_sleeping)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt StopSleeping PlayerSleepingHelper.cs:112");
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
+    tr_player_stop_vanity_actions(p);
 
     if (info_knockback != 0.0f && hit_direction != 0) {
         if (p->mount.active)

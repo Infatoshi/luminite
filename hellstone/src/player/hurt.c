@@ -1279,26 +1279,8 @@ static int teammate_has_paladin(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 
 static void stop_vanity_actions(tr_tick_player_t *p)
 {
-    /* Player.StopVanityActions Player.cs:27064. NetMessage is netMode 0 no-op. */
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
-    if (p->sitting.is_sitting) {
-        p->sitting.is_sitting = 0;
-        p->sitting.offset_for_seat.x = 0.0f;
-        p->sitting.offset_for_seat.y = 0.0f;
-        p->sitting.sitting_index = -1;
-    }
-    if (p->sleeping.is_sleeping) {
-        /* SetIsSleepingAndAdjustPlayerRotation(false) PlayerSleepingHelper.cs:52. */
-        p->sleeping.is_sleeping = 0;
-        p->full_rotation = 0.0f;
-        p->sleeping.visual_offset_of_bed_base.x = 0.0f;
-        p->sleeping.visual_offset_of_bed_base.y = 0.0f;
-        p->sleeping.time_sleeping = 0;
-        p->sleeping.sleeping_index = -1;
-        p->sleeping.visual_offset_of_bed_base.x = 0.0f;
-        p->sleeping.visual_offset_of_bed_base.y = 0.0f;
-    }
+    /* Player.StopVanityActions Player.cs:27064 (src/player/sitting.c). */
+    tr_player_stop_vanity_actions(p);
 }
 
 static int shadow_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)

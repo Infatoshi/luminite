@@ -65,9 +65,7 @@ static void safe_normalize(float *x, float *y, float dx, float dy)
 static int stop_vanity_actions(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.StopVanityActions. Player.cs 27064-27068. */
-    if (p->sleeping.is_sleeping)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED grapple StopSleeping Player.cs:27068");
+    (void)sim;
     tr_player_stop_vanity_actions(p);
     return TR_TICK_OK;
 }
