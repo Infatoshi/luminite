@@ -591,13 +591,7 @@ int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     if (n > 200) n = 200;
 
-    /* UpdateNPC_CastLights RNG for types this lane reaches. NPC.cs 75295 / 75331.
-     * Lighting.AddLight is presentation. The draw lives in npc_update.c for
-     * other types; type 209 is still missing there (160 is drawn in
-     * npc_update.c), and this is the first AI_007 entry so the draw order
-     * matches the oracle phase. */
-    if (type == 209)
-        (void)tr_rng_next_range(&sim->main_rand, 28, 42, 75332u);
+    /* The Cyborg's UpdateNPC_CastLights draw (NPC.cs 75331) is in npc_update.c. */
 
     /* NPC.cs 40342-40377. Loop Main.npc[0..199]. */
     for (m = 0; m < n; m++) {
