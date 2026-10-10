@@ -549,7 +549,7 @@ static int open_cell(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return settle_open(sim, x, y);
 }
 
-/* WorldGen.WaterCheck WorldGen.cs 58546-58597 at runtime (KillTile is the
+/* WorldGen.WaterCheck WorldGen.cs 59563-59616 at runtime (KillTile is the
  * full runtime KillTile; AddWater runs its non-gen death checks). */
 static int water_check(tr_tick_sim_t *sim)
 {

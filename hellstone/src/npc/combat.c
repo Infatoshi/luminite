@@ -608,6 +608,8 @@ static int combat_supported_proj(int32_t type)
         || type == 707
         /* Ghastly Glaive 699 (Colliding line 12442, SummonMonkGhast 11567), ghast 700. */
         || type == 699 || type == 700
+        /* Magic missiles: 16 immune 8 (11407), 34 burn (9694), 79 particles (11582). */
+        || type == 16 || type == 34 || type == 79
         /* Paintball 587: no Damage arm. */
         || type == 587
         /* 968: Damage num by ai[1] (Projectile.cs 10229). */
@@ -675,7 +677,11 @@ static int combat_supported_proj(int32_t type)
         || (type >= 625 && type <= 628)
         /* Bee Gun / Hive Pack bees 181 and 566 (hv-shoot-1121): only the
          * expert Eater of Worlds arm at Projectile.cs 10993 (fails closed). */
-        || type == 181 || type == 566;
+        || type == 181 || type == 566
+        /* AI_026 minions: Baby Slime 266 (no Damage arm), spiders 390-392
+         * (StatusNPC 9623, localAI[1] = 20 at 11344); fixtures mn-1309,
+         * mn-2551 (npc-combat lane). */
+        || type == 266 || (type >= 390 && type <= 392);
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -1489,7 +1495,7 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         || (type >= 1113 && type <= 1121)
         || (type >= 1248 && type <= 1255) || type == 1257 || type == 1278
         || type == 1007 || type == 1008
-        || (type >= 1202 && type <= 1204) || type == 1225
+        || (type >= 1202 && type <= 1204)
         || (type >= 706 && type <= 717) || type == 943 || type == 1147
         || (type >= 1160 && type <= 1162) || (type >= 411 && type <= 430)
         || (type >= 907 && type <= 909) || type == 1201 || type == 1208)
@@ -1566,6 +1572,23 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
     if ((type == 1217 || type == 1218) && frame && frame->kind == TR_CK_KIND_OBJECT)
         /* Maggot / coin gore: new SpriteFrame(1, 3). Gore.cs 1171-1172. */
         ck_set_u8(frame, "RowCount", 3);
+    if (type == 1225) {
+        /* Lightning bunny sparks. Gore.cs 1174-1181 (textures load in full mode). */
+        int32_t gw = 0, gh = 0;
+
+        if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+            ck_set_u8(frame, "ColumnCount", 1);
+            ck_set_u8(frame, "RowCount", 3);
+            ck_set_u8(frame, "_currentColumn", 0);
+            ck_set_u8(frame, "_currentRow", 0);
+        }
+        ck_set_i32(obj, "timeLeft", 10 + tr_rng_next_max(&sim->main_rand, 6, 1176u));
+        ck_set_bool(obj, "sticky", 0);
+        if (sim->world.ignore_errors || !tr_gore_texture_size(type, &gw, &gh))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Gore.NewGore 1225 without texture Gore.cs 1178");
+        ck_set_vec2(obj, "position", x - (float)(gw / 2) * scale, y - (float)gh * scale / 2.0f);
+    }
     ck_set_i32(obj, "realType", 0);
     ck_set_vec2(obj, "drawOffset", 0.0f, 0.0f);
     if (gore_special_ai(type) == 3) {
@@ -7357,6 +7380,13 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
+    if (proj->type >= 390 && proj->type <= 392) {
+        /* Spider minions. Projectile.cs 9623-9624. */
+        roll = tr_rng_next_range(&sim->main_rand, 2, 5, 9624u);
+        rc = npc_add_buff(sim, npc, 70, 60 * roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 195) {
         roll = tr_rng_next_range(&sim->main_rand, 5, 11, 9454u);
         rc = npc_add_buff(sim, npc, 70, 60 * roll);
@@ -7442,6 +7472,11 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (proj->type == 711) /* Projectile.cs 9537-9538. */
         return npc_add_buff(sim, npc, 203, 600);
+    if (proj->type == 34) { /* Projectile.cs 9694-9697. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 9695u) == 0)
+            return npc_add_buff(sim, npc, 24, tr_rng_next_range(&sim->main_rand, 240, 480, 9696u));
+        return TR_TICK_OK;
+    }
     if (proj->type == 706) /* Projectile.cs 9540-9541. */
         return npc_add_buff(sim, npc, 323, 480);
     if (proj->type == 523) /* Projectile.cs 9611-9612. */
@@ -7480,13 +7515,15 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Minions: no StatusNPC arm except 374 above. */
         || (proj->type >= 393 && proj->type <= 395) || proj->type == 374
         || proj->type == 376 || proj->type == 755 || proj->type == 946
+        /* AI_026 minions: 266 has no StatusNPC arm; 390-392 above (9623). */
+        || proj->type == 266 || (proj->type >= 390 && proj->type <= 392)
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
         || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
         || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 710 || proj->type == 631
         || (proj->type >= 715 && proj->type <= 718) || proj->type == 707
-        || proj->type == 699 || proj->type == 700)
+        || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -8186,6 +8223,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented SendStrikeNPC Projectile.cs 11331");
     }
+    if (proj->type >= 390 && proj->type <= 392) /* Projectile.cs 11344-11345. */
+        proj->local_ai[1] = 20.0f;
 
     /* Immunity. Projectile.cs 11347-11479. Type 1 uses the default arm.
      * Type 3 shuriken with usesLocalNPCImmunity uses localNPCImmunity. */
@@ -8207,7 +8246,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 595 || proj->type == 735
         || proj->type == 286 || proj->type == 443
         || proj->type == 659
-        || proj->type == 246 || proj->type == 249 || proj->type == 16
+        || proj->type == 246 || proj->type == 249
         || proj->type == 409 || proj->type == 311 || proj->type == 582
         || proj->type == 902 || proj->type == 451 || proj->type == 864
         || proj->type == 866) {
@@ -8245,6 +8284,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj_npc_immunity_array(sim, proj)[i] = 8;
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 0;
+    } else if (proj->type == 16) {
+        /* Projectile.cs 11407-11409. */
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 8;
     } else if (proj->type == 927) {
         /* Projectile.cs 11383-11385. */
         if (owner >= 0 && owner < 256)
@@ -8322,6 +8365,22 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->ai[1] = -1.0f;
             proj->net_update = 1;
         }
+    }
+    if ((proj->type == 34 || proj->type == 79) && proj->ai[0] == -1.0f) {
+        /* Projectile.cs 11576-11586. */
+        proj->ai[1] = -1.0f;
+        proj->net_update = 1;
+    }
+    if (proj->type == 79) {
+        /* Projectile.cs 11588-11591: RainbowRodHit at nPC.Center with
+         * MovementVector = velocity (not clientOnly, so it runs at netMode 0). */
+        int rcr = tr_projectile_rainbow_rod_hit(sim,
+                                                npc->position.x + (float)(npc->width / 2),
+                                                npc->position.y + (float)(npc->height / 2),
+                                                proj->velocity.x, proj->velocity.y);
+
+        if (rcr != TR_TICK_OK)
+            return rcr;
     }
     if (proj->type == 931) {
         /* Projectile.cs 11593-11599. */
@@ -9786,6 +9845,29 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
         ck_set_i32(obj, "alpha", alpha);
         ck_set_i32(obj, "timeLeft", time_left);
         ck_set_bool(obj, "active", active);
+        return TR_TICK_OK;
+    }
+    if (sa == 7) {
+        /* Gore.UpdateLightningBunnySparks. Gore.cs 197-215. AddLight is
+         * presentation. */
+        if (ck_get_u8(obj, "frameCounter") == 0) {
+            tr_ck_value_t *fr = ck_obj_field(obj, "Frame");
+            int32_t row = tr_rng_next_max(&sim->main_rand, 3, 201u);
+
+            ck_set_u8(obj, "frameCounter", 1);
+            if (fr && fr->kind == TR_CK_KIND_OBJECT)
+                ck_set_u8(fr, "_currentRow", (uint8_t)row);
+        }
+        time_left -= gore_disappear_speed(type);
+        ck_set_i32(obj, "timeLeft", time_left);
+        if (time_left <= 0) {
+            ck_set_bool(obj, "active", 0);
+            return TR_TICK_OK;
+        }
+        alpha = (int32_t)(255.0f + (0.0f - 255.0f) * ((float)time_left / 15.0f));
+        ck_set_i32(obj, "alpha", alpha);
+        ck_set_vec2(obj, "position", px + vx, py + vy);
+        ck_set_vec2(obj, "velocity", vx, vy);
         return TR_TICK_OK;
     }
     if (sa >= 6)

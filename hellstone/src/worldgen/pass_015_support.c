@@ -2962,7 +2962,7 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     }
 
     if (type == 51 && w->wall_type[id] == 62u)
-        (void)tr_rng_next_max(&sim->gen_rand, 4, 0);
+        (void)tr_rng_next_max(&sim->gen_rand, 4, 46519u); /* WorldGen.cs 46519 */
 
     kill_common_clear(w, id);
     if (type == 58 && y > w->height - 200) {

@@ -359,6 +359,21 @@ void tr_player_sit_up(tr_tick_player_t *p);
 int tr_player_within_snapping_range(const tr_tick_player_t *p, int32_t x, int32_t y,
                                     int32_t dist);
 void tr_sitting_clear_player_anchors(void);
+/* PlayerSleepingHelper (src/player/sitting.c). */
+void tr_player_stop_sleeping(tr_tick_player_t *p);
+void tr_player_stop_vanity_actions(tr_tick_player_t *p);
+int tr_player_start_sleeping(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y);
+int tr_player_update_sleeping_state(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_tick_any_active_boss_npc(tr_tick_sim_t *sim);
+/* Player.PickTile / PickWall / CanPlayerSmashWall, WorldGen.CanKillTile
+ * (src/player/item_tools.c). */
+int tr_player_pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y,
+                        int32_t pick_power);
+int tr_player_pick_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t damage);
+int tr_player_can_smash_wall(const tr_tick_sim_t *sim, int32_t x, int32_t y);
+int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok);
+/* Mount.UseDrill (Mount.cs 2348). */
+int tr_mount_use_drill(tr_tick_sim_t *sim, tr_tick_player_t *p);
 void tr_sitting_clear_npc_anchors(void);
 void tr_sitting_add_npc(int32_t x, int32_t y);
 int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);

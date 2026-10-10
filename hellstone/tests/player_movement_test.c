@@ -82,8 +82,9 @@ int main(void)
     check(rc == TR_TICK_OK && sim->players[0].sleeping.time_sleeping == 0, "sleeping idle");
     sim->players[0].sleeping.is_sleeping = 1;
     rc = tr_player_update_state(sim, 0);
-    check(rc == TR_TICK_ERR_UNIMPLEMENTED, "sleeping occupied fails closed");
-    check(strstr(sim->err, "PlayerSleepingHelper.cs:73") != NULL, "sleeping line");
+    /* No bed under the player (no world): UpdateState stops sleeping. */
+    check(rc == TR_TICK_OK && !sim->players[0].sleeping.is_sleeping
+          && sim->players[0].sleeping.sleeping_index == -1, "sleeping without a bed wakes");
 
     sim->err[0] = 0;
     rc = tr_player_update_horizontal_speeds(sim, 0);
