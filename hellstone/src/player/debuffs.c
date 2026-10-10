@@ -6,6 +6,8 @@
 #include "terraria/light.h"
 
 #include "terraria/tables/buff.h"
+#include "terraria/numeric.h"
+#include "terraria/world.h"
 
 #include <string.h>
 
@@ -575,6 +577,65 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
     case 324:
         /* Frostbite Player.cs:9610. */
         p->on_frost_burn2 = 1;
+        return TR_TICK_OK;
+    case 353: {
+        /* Shimmering Player.cs:9613-9646. */
+        int32_t x;
+        int32_t y;
+        int flag32 = 0;
+        const tr_world_t *w = sim->ck ? &sim->ck->world : NULL;
+        p->shimmering = 1;
+        p->frozen = 1;
+        p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
+        if (sim->world.my_player != p->who_am_i)
+            return TR_TICK_OK;
+        if (p->position.y / 16.0f > (float)(sim->world.max_tiles_y - 200)) {
+            tr_player_del_buff(p, idx);
+            (*j)--;
+            return TR_TICK_OK;
+        }
+        if (p->shimmer_wet) {
+            p->buff_time[idx] = 60;
+            return TR_TICK_OK;
+        }
+        if (!w || !w->state)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Shimmering tiles Player.cs:9633");
+        for (x = tr_f32_to_i32(p->position.x / 16.0f);
+             (float)x <= (p->position.x + (float)p->width) / 16.0f; x++) {
+            for (y = tr_f32_to_i32(p->position.y / 16.0f);
+                 (float)y <= (p->position.y + (float)p->height) / 16.0f; y++) {
+                /* WorldGen.SolidTile3 WorldGen.cs:52112 (InWorld fluff 1). */
+                size_t id;
+                if (x < 1 || y < 1 || x >= sim->world.max_tiles_x - 1
+                    || y >= sim->world.max_tiles_y - 1 || x >= w->width || y >= w->height)
+                    continue;
+                id = tr_tile_id(w, x, y);
+                if ((w->state[id].bits & TR_STATE_ACTIVE)
+                    && !(w->state[id].bits & TR_STATE_ACTUATED)
+                    && w->tile_type[id] < 699 && sim->world.tile_solid[w->tile_type[id]]
+                    && !sim->world.tile_solid_top[w->tile_type[id]])
+                    flag32 = 1;
+            }
+        }
+        if (flag32) {
+            p->buff_time[idx] = 6;
+        } else {
+            tr_player_del_buff(p, idx);
+            (*j)--;
+        }
+        return TR_TICK_OK;
+    }
+    case 164:
+        /* Distorted Player.cs:9652-9654. */
+        p->vortex_debuff = 1;
+        return TR_TICK_OK;
+    case 195:
+        /* Withered Armor Player.cs:9658-9660. */
+        p->withered_armor = 1;
+        return TR_TICK_OK;
+    case 196:
+        /* Withered Weapon Player.cs:9664-9666. */
+        p->withered_weapon = 1;
         return TR_TICK_OK;
     case 59:
         /* Shadow Dodge Player.cs:8273-8275. */

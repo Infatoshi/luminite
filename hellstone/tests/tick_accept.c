@@ -1099,6 +1099,7 @@ static int accept_main(int argc, char **argv)
         mem_before = g_mem_before;
         mem_after = g_mem_after;
         sim = g_sim;
+        tr_tick_sim_free_pools(sim);
         memset(sim, 0, sizeof(*sim));
     } else {
         mem_before = malloc(TR_TICK_ACCEPT_ARENA);

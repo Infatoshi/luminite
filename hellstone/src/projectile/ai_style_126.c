@@ -43,9 +43,9 @@ static float nf(tr_tick_sim_t *sim, uint32_t site)
     return (float)tr_rng_next_double(&sim->main_rand, site);
 }
 
-static int set_custom(int32_t ds, int32_t num1021)
+static int set_custom(tr_tick_sim_t *sim, int32_t ds, int32_t num1021)
 {
-    tr_world_dust_custom_set(ds, num1021 ? TR_DUST_CUSTOM_INT1 : TR_DUST_CUSTOM_INT0);
+    tr_world_dust_custom_set(sim, ds, num1021 ? TR_DUST_CUSTOM_INT1 : TR_DUST_CUSTOM_INT0);
     return TR_TICK_OK;
 }
 
@@ -84,7 +84,7 @@ static int jet_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float x, flo
                                       + (float)proj->height * 0.5f * (float)(-num1020));
         if (rc != TR_TICK_OK)
             return rc;
-        set_custom(ds, num1021);
+        set_custom(sim, ds, num1021);
         if (num1020 == -1 && tr_rng_next_max(&sim->main_rand, 4, site) != 0) {
             rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
             if (rc == TR_TICK_OK)
@@ -100,7 +100,7 @@ static int jet_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float x, flo
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        set_custom(ds, num1021);
+        set_custom(sim, ds, num1021);
     }
     return TR_TICK_OK;
 }
@@ -279,7 +279,7 @@ int tr_projectile_ai_style_126(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
             if (rc != TR_TICK_OK)
                 return rc;
-            set_custom(ds, num1021);
+            set_custom(sim, ds, num1021);
         }
         for (i = 0; i < 6; i++) {
             if (nf(sim, 28205u) < 0.5f)

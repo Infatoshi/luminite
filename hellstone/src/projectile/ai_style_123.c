@@ -152,7 +152,7 @@ static int portal_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float cx,
             rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
         if (rc != TR_TICK_OK)
             return rc;
-        tr_world_dust_custom_set_vec2(ds, cx, cy);
+        tr_world_dust_custom_set_vec2(sim, ds, cx, cy);
     }
     if (tr_rng_next_max(&sim->main_rand, 2, 27233u) == 0) {
         float rx, ry;
@@ -174,7 +174,7 @@ static int portal_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float cx,
             rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
         if (rc != TR_TICK_OK)
             return rc;
-        tr_world_dust_custom_set_vec2(ds, cx, cy);
+        tr_world_dust_custom_set_vec2(sim, ds, cx, cy);
     }
     if (proj->ai[0] < 0.0f) {
         static const float k_sc[2] = { 0.8f, 1.65f };

@@ -391,6 +391,25 @@ int tr_player_end_torch_god_event(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Player.BiomeTorchHoldStyle Player.cs:33238 (src/player/item_check.c). */
 int32_t tr_player_biome_torch_hold_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                          int32_t style);
+/* Player.ShimmerCollision Player.cs:19526 (src/player/lava_honey.c). */
+int tr_player_shimmer_collision(tr_tick_sim_t *sim, int32_t slot, int fall_through,
+                                int ignore_plats, int no_collision);
+/* Dresser cursor hover, near (TileInteractionsMouseOver) or long distance
+ * (src/player/chest.c). */
+int tr_player_dresser_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                                 int32_t my_y, int long_distance);
+int tr_player_sign_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                              int32_t my_y);
+/* Per-load reset of player-lane state outside the checkpoint, called by
+ * tr_tick_sim_load (src/player/reset_effects.c), and its per-file parts. */
+void tr_player_sim_reset(tr_tick_sim_t *sim);
+void tr_player_biomes_sim_reset(tr_tick_sim_t *sim);
+void tr_player_chest_sim_reset(tr_tick_sim_t *sim);
+void tr_player_hurt_sim_reset(void);
+void tr_player_item_check_sim_reset(void);
+void tr_player_item_tools_sim_reset(tr_tick_sim_t *sim);
+void tr_player_melee_hit_sim_reset(void);
+void tr_player_tile_object_sim_reset(tr_tick_sim_t *sim);
 /* Player.MowGrassTile Player.cs:17185 (src/player/item_check.c). */
 int tr_player_mow_grass_tile(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* Mount.UseDrill (Mount.cs 2348). */
@@ -455,7 +474,7 @@ void tr_player_apply_dash_item(tr_tick_player_t *p, int32_t item_type);
  * compares its hash): "b=<bufferLocation>;o=<order,...>;d=<X,Y,type,
  * damage,timeToLive;...>". A HitTile not yet used is the constructor's.
  * Returns the length written (0 when cap is too small). */
-size_t tr_player_hit_tile_aux_text(char *out, size_t cap);
+size_t tr_player_hit_tile_aux_text(const tr_tick_sim_t *sim, char *out, size_t cap);
 int tr_player_item_check_catch_critters(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         tr_tick_item_t *item,
                                         int32_t rx, int32_t ry, int32_t rw,

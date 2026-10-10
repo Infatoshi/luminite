@@ -283,6 +283,7 @@ int tr_ck_arena_init(tr_ck_arena_t *arena, void *memory, size_t bytes)
     arena->base = (uint8_t *)memory;
     arena->cap = bytes;
     arena->used = 0;
+    arena->high = 0;
     return TR_CK_OK;
 }
 
@@ -341,6 +342,8 @@ static void *arena_alloc(ck_ctx *ctx, size_t n, size_t align)
         return NULL;
     }
     ctx->arena->used = used + n;
+    if (ctx->arena->used > ctx->arena->high)
+        ctx->arena->high = ctx->arena->used;
     return ctx->arena->base + used;
 }
 

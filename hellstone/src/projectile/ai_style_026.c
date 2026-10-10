@@ -1612,7 +1612,9 @@ static int fly_mode(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_play
 
 static int pet_solid(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj);
 
-/* Walking minion state shared with the frame chain (Projectile.cs 44116-44118). */
+/* Walking minion state shared with the frame chain (Projectile.cs 44116-44118).
+ * Per-call scratch, not sim state: reset at the top of every walking-minion
+ * update before any read (docs/mutable-statics.tsv review). */
 static int s_flag13;
 static tr_tick_vec2_t s_vector12;
 static int s_flag14;
