@@ -35,71 +35,6 @@ int tr_projectile_style19_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
-{
-    return tr_ck_section_field_fast(sec, name);
-}
-
-static int dust_sentinel_mul_vel(tr_tick_sim_t *sim, float sx, float sy,
-                                 int no_gravity)
-{
-    tr_ck_field_t *f;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *ng;
-
-    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
-        return TR_TICK_OK;
-    if (f->value.n < 6001)
-        return TR_TICK_OK;
-    obj = &f->value.u.seq.items[6000];
-    if (no_gravity) {
-        ng = ck_obj_field(obj, "noGravity");
-        if (ng && ng->kind == TR_CK_KIND_BOOL)
-            ng->b = 1u;
-    }
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= sx;
-        vel->u.vec2.y *= sy;
-    }
-    return TR_TICK_OK;
-}
-
 static int type_speeds(int32_t type, float *num4, float *num5, float *num6,
                        int *flag2)
 {
@@ -264,11 +199,13 @@ static int style19_type_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 47:
         if (pl->wet) {
             if (tr_rng_next_max(&sim->main_rand, 2, 32879u) == 0) {
-                if (dust_on_screen(sim, pl->position)) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32880");
-                }
-                rc = dust_sentinel_mul_vel(sim, 0.1f, 0.1f, 0);
+                /* Projectile.cs 32880-32881. Trident water dust. */
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, pl->position.x, pl->position.y, pl->width, pl->height,
+                                     15, 0.0f, 0.0f, 100, 0, 0, 0, 0, 0.8f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
                 if (rc != TR_TICK_OK)
                     return rc;
             }

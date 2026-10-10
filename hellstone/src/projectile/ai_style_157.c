@@ -7,6 +7,7 @@
  * Main.dedServ / TerraRL_Headless.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -519,7 +520,14 @@ int tr_projectile_ai_style_157(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
 
-    /* Lighting.AddLight skipped under TerraRL_Headless. Projectile.cs 36116. */
+    /* Lighting.AddLight(Center, (0.5, 0.1, 0.1) * scale). Projectile.cs 36116. */
     (void)num;
+    if (proj->type == 756) {
+        rc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2),
+                              proj->position.y + (float)(proj->height / 2), 0.5f * proj->scale,
+                              0.1f * proj->scale, 0.1f * proj->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     return TR_TICK_OK;
 }

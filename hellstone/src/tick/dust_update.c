@@ -1386,6 +1386,17 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 VMUL(0.25f);
             }
         } else if (type >= 219 && type <= 223) {
+            {
+                float n110 = *SC; /* Dust.cs 1873-1889 */
+                if (n110 > 1.0f)
+                    n110 = 1.0f;
+                if (!NL) {
+                    if (type == 219) DLIGHT(n110 * 1.0f, n110 * 0.5f, n110 * 0.4f);
+                    if (type == 220) DLIGHT(n110 * 0.4f, n110 * 1.0f, n110 * 0.6f);
+                    if (type == 221) DLIGHT(n110 * 0.3f, n110 * 0.5f, n110 * 1.0f);
+                    if (type == 222) DLIGHT(n110 * 0.9f, n110 * 0.9f, n110 * 0.3f);
+                }
+            }
             if (NG) {
                 VMUL(0.93f);
                 if (*FI == 0.0f)
@@ -1394,8 +1405,28 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.97f;
             *VY *= 0.99f;
             *SC -= 0.0025f;
-            CUSTOM(1899);
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                /* Dust.cs 1899-1902: the dust rides its player. */
+                const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+            } else {
+                CUSTOM(1899);
+            }
         } else if (type == 226 || type == 272) {
+            if (type == 226) {
+                float n111 = *SC; /* Dust.cs 1905-1910 */
+                if (n111 > 1.0f)
+                    n111 = 1.0f;
+                if (!NL)
+                    DLIGHT(n111 * 0.2f, n111 * 0.7f, n111 * 1.0f);
+            } else {
+                float n112 = *SC; /* Dust.cs 1926-1931 */
+                if (n112 > 1.0f)
+                    n112 = 1.0f;
+                if (!NL)
+                    DLIGHT(n112 * 0.5f, n112 * 0.2f, n112 * 0.8f);
+            }
             if (NG) {
                 VMUL(0.93f);
                 if (*FI == 0.0f)
@@ -1404,8 +1435,13 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.97f;
             *VY *= 0.99f;
             /* Dust.cs 1918: only a Player customData moves the dust. */
-            if (sim->dust_custom.kind[i] != TR_DUST_CUSTOM_PROJ)
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+            } else if (sim->dust_custom.kind[i] != TR_DUST_CUSTOM_PROJ) {
                 CUSTOM(1918);
+            }
             *SC -= 0.01f;
         } else if (type != 304 && NG) {
             VMUL(0.92f);

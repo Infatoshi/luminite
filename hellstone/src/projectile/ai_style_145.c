@@ -5,11 +5,11 @@
  *
  * Supported type: Book Staff whirlwind 704. Unknown types fail closed.
  * SoundEngine.PlayTrackedSound / GetActiveSound return Invalid / null
- * under Main.dedServ before any RNG. Dust.NewDust screen-culls before
- * its own RNG (Dust.cs 161-165); later writes still land on
- * Main.dust[6000]. Gore.NewGore runs at netMode 0.
+ * under Main.dedServ before any RNG. Dust.NewDust is real.
+ * Gore.NewGore runs at netMode 0.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_tile.h"
@@ -60,33 +60,6 @@ static void fill_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
     ctx->world = &sim->ck->world;
     ctx->max_tiles_x = sim->world.max_tiles_x;
     ctx->max_tiles_y = sim->world.max_tiles_y;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_pos_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(x);
-    vy = tr_f32_to_i32(y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
@@ -146,35 +119,6 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
     f->u.vec2.x = x;
     f->u.vec2.y = y;
     return 0;
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
 }
 
 static int dust_set_bool(tr_ck_value_t *slot, const char *name, int v)
@@ -443,14 +387,17 @@ static int style145_storm_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     scaled.y *= 0.5f;
     vector6.x = vector.x + scaled.x + 6.0f;
     vector6.y = vector.y + scaled.y + 10.0f;
-    if (dust_pos_on_screen(sim, vector6.x, vector6.y)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs 50549");
+    {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, vector6.x, vector6.y, 0, 0, 274, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                             1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        slot = tr_npc_dust_obj(sim, ds);
+        if (!slot)
+            return dummy_fail(sim, "slot", 50549u);
     }
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
     if (dust_set_vec2(slot, "position", vector6.x, vector6.y) != 0)
         return dummy_fail(sim, "position", 50550u);
     if (dust_set_f32(slot, "fadeIn", 1.3f) != 0)
@@ -484,15 +431,23 @@ static int style145_ground_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 50564-50568. Bottom + (-25, -25), 4 NewDustDirect. */
     vector7.x = center_x(proj) - 25.0f;
     vector7.y = proj->position.y + (float)proj->height - 25.0f;
-    if (dust_pos_on_screen(sim, vector7.x, vector7.y)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDustDirect on-screen Projectile.cs 50566");
-    }
     for (k = 0; k < 4; k++) {
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
+        int32_t ds = 6000;
+        float vx = 0.0f;
+        float vy = 0.0f;
+
+        rc = tr_npc_dust_new(sim, vector7.x, vector7.y, 50, 25, 31, proj->velocity.x, -2.0f, 100,
+                             0, 0, 0, 0, 1.0f, &ds);
+        /* NewDustDirect zeroes NaN velocity. Dust.cs 125-126. */
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (rc == TR_TICK_OK && (vx != vx || vy != vy))
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
         if (rc != TR_TICK_OK)
             return rc;
+        slot = tr_npc_dust_obj(sim, ds);
+        if (!slot)
+            return dummy_fail(sim, "slot", 50566u);
         if (dust_set_f32(slot, "fadeIn", 1.1f) != 0)
             return dummy_fail(sim, "fadeIn", 50567u);
         if (dust_set_bool(slot, "noGravity", 1) != 0)

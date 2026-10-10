@@ -2,9 +2,8 @@
  * Oracle: Projectile.cs 28666-28667 dispatch and body 50303-50470.
  * Census types 701 (Dragon), 702 (Ghost), 703 (Gato), 764 (Upbeat Star).
  * Unknown types fail closed. Dust goes through the shared Dust.NewDust
- * port (tr_npc_dust_new, Dust.cs 144-273). PlotTileLine /
- * CastLightOpen is Lighting.AddLight and returns under TerraRL_Headless
- * (Lighting.cs 178) with no RNG. Sound is absent.
+ * port (tr_npc_dust_new, Dust.cs 144-273). The
+ * 702 CastLightOpen lines are ported (tr_cast_light_entity). Sound is absent.
  */
 
 #include "terraria/projectile/projectile_ai.h"
@@ -238,7 +237,17 @@ int tr_projectile_ai_style_144(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = ghost_dust(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-        /* PlotTileLine / CastLightOpen. Lighting.cs 178. */
+        /* v3_1 = (0.3, 0.5, 1); CastLightOpen lines for the pet and its
+         * owner. Projectile.cs 50347-50351. */
+        rc = tr_cast_light_entity(sim, proj->position.x, proj->position.y, proj->width,
+                                  proj->height, proj->velocity.x, proj->velocity.y, 6.0f, 20.0f,
+                                  20.0f, 0.3f, 0.5f, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_cast_light_entity(sim, player->position.x, player->position.y,
+                                      player->width, player->height, player->velocity.x,
+                                      player->velocity.y, 6.0f, 40.0f, 40.0f, 0.3f, 0.5f, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
         break;
     }
     case 703:

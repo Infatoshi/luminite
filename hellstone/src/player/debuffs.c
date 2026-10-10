@@ -523,6 +523,12 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->move_speed *= 1.1f;
         p->sunflower = 1;
         return TR_TICK_OK;
+    case 72: case 153: case 169: case 183: case 186: case 189: case 203: case 204:
+    case 307: case 309: case 310: case 313: case 315: case 316: case 319: case 326:
+    case 337: case 340: case 344:
+        /* NPC debuffs (Midas, Shadowflame, the whip tags, ...): no
+         * UpdateBuffs arm and no player-side reader (NPC.cs 75034-75097). */
+        return TR_TICK_OK;
     case 86: case 87: case 89: case 147: case 157: case 350: case 199: case 151: case 34:
         /* Water/Peace/Shadow Candle, Cozy Fire, Heart Lamp, Monster Banner,
          * Creative Shock (199, the DD2 arena build block), Life Drain (151, from
@@ -544,10 +550,10 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         tr_player_defense_add(sim, p, 5);
         return TR_TICK_OK;
     case 144:
-        /* Electrified Player.cs 8442-8445. Lighting.AddLight is the light
-         * map's (not modelled on the tick). */
+        /* Electrified Player.cs 8442-8445. */
         p->electrified = 1;
-        return TR_TICK_OK;
+        return tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16,
+                            (int32_t)(p->position.y + (float)(p->height / 2)) / 16, 0.3f, 0.8f, 1.1f);
     case 306:
         /* Titanium Barrier Player.cs 8282-8284. */
         p->has_titanium_storm_buff = 1;

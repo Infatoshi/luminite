@@ -906,6 +906,20 @@ int tr_npc_expert_mode(const tr_tick_sim_t *sim)
     return mode == 1 || mode == 2;
 }
 
+int tr_npc_master_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.masterMode. Main.cs 2644-2656: the override, getGoodWorld in an
+     * expert-mode world, then the game mode (master 2). */
+    int mode;
+
+    if (sim->world.override_for_master_mode)
+        return 1;
+    mode = identity_game_mode(sim);
+    if (sim->world.get_good_world && (mode == 1 || mode == 2))
+        return 1;
+    return mode == 2;
+}
+
 float tr_npc_town_damage_multiplier(const tr_tick_sim_t *sim)
 {
     /* Main.GameModeInfo.TownNPCDamageMultiplier (GameModeData.cs 12-46):

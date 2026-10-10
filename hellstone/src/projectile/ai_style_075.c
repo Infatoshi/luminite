@@ -9,6 +9,7 @@
  * arms a fixture does not reach stay fail-closed.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -777,8 +778,7 @@ static int ai_075_type_445(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 {
     int rc;
 
-    /* Projectile.cs 47524-47622. Lighting / PlotTileLine are presentation. */
-    (void)vector;
+    /* Projectile.cs 47524-47622. */
     if (proj->sound_delay <= 0) {
         /* SoundEngine.PlaySound skipped under Main.dedServ. Projectile.cs 47526. */
         proj->sound_delay = 23;
@@ -786,6 +786,42 @@ static int ai_075_type_445(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     proj->local_ai[0] += 1.0f;
     if (proj->local_ai[0] >= 60.0f)
         proj->local_ai[0] = 0.0f;
+    {
+        /* Laser drill beam lights. Projectile.cs 47534-47551. */
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        float ddx = vector.x - cx, ddy = vector.y - cy;
+        float dist = (float)sqrt((double)(ddx * ddx + ddy * ddy));
+
+        if (dist >= 5.0f) {
+            float num12 = proj->local_ai[0] / 60.0f;
+            float t, v5[3];
+            static const float a3[3] = { 0.0f, 1.0f, 0.7f }, b3[3] = { 0.0f, 0.7f, 1.0f };
+            int k;
+
+            if (num12 > 0.5f)
+                num12 = 1.0f - num12;
+            t = 1.0f - num12 * 2.0f;
+            for (k = 0; k < 3; k++)
+                v5[k] = (a3[k] + (b3[k] - a3[k]) * t) * 0.5f;
+            if (dist >= 30.0f) {
+                float v6x = cx - vector.x, v6y = cy - vector.y;
+                float d2;
+
+                vec_normalize_inplace(&v6x, &v6y);
+                d2 = (float)sqrt((double)(ddx * ddx + ddy * ddy)) - 30.0f;
+                v6x *= d2;
+                v6y *= d2;
+                rc = tr_cast_light_line(sim, cx - v6x, cy - v6y, cx, cy, 8.0f, v5[0] * 0.8f,
+                                        v5[1] * 0.8f, v5[2] * 0.8f, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            rc = tr_light_add(sim, (int32_t)cx / 16, (int32_t)cy / 16, v5[0], v5[1], v5[2]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (sim->world.my_player == proj->owner) {
         if (proj->local_ai[1] > 0.0f)
             proj->local_ai[1] -= 1.0f;
@@ -1252,6 +1288,13 @@ static int ai_075_melee_hold(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
+    /* Lighting.AddLight(Center + velocity * 3, 0.8, 0.8, 0.8). Projectile.cs
+     * 47900-47901 / 47945-47946. */
+    rc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2) + proj->velocity.x * 3.0f,
+                          proj->position.y + (float)(proj->height / 2) + proj->velocity.y * 3.0f,
+                          0.8f, 0.8f, 0.8f);
+    if (rc != TR_TICK_OK)
+        return rc;
     return melee_hold_dust(sim, proj, dust_type, next_site, dust_site);
 }
 
@@ -2184,7 +2227,24 @@ int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
     if (proj->type == 927) {
+        float lcx, lcy, nx = 0.0f, ny = 0.0f;
+
         rc = ai_075_type_927(sim, proj, pl, vector, &num, &num2, &num3);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* v3_1 = (0.5, 0.5, 0.5), PlotTileLine(Center - velocity, Center +
+         * velocity.SafeNormalize(Zero) * 80, 16, CastLightOpen).
+         * Projectile.cs 47991-47992. */
+        lcx = proj->position.x + (float)(proj->width / 2);
+        lcy = proj->position.y + (float)(proj->height / 2);
+        if (!(proj->velocity.x == 0.0f && proj->velocity.y == 0.0f)
+            && !vec2_has_nans(proj->velocity.x, proj->velocity.y)) {
+            nx = proj->velocity.x;
+            ny = proj->velocity.y;
+            vec_normalize_inplace(&nx, &ny);
+        }
+        rc = tr_cast_light_line(sim, lcx - proj->velocity.x, lcy - proj->velocity.y,
+                                lcx + nx * 80.0f, lcy + ny * 80.0f, 16.0f, 0.5f, 0.5f, 0.5f, 1);
         if (rc != TR_TICK_OK)
             return rc;
     }

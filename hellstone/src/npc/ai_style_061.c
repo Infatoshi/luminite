@@ -8,6 +8,9 @@
 
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
+#include "terraria/tile_query.h"
+#include "terraria/world.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 
@@ -193,8 +196,25 @@ int tr_npc_ai_style_061(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     pl_cx = entity_center_x(pl->position.x, pl->width);
     pl_cy = entity_center_y(pl->position.y, pl->height);
 
-    /* Lighting.AddLight is presentation. WorldGen.InWorld / SolidTile have
-     * no RNG. NPC.cs 24272-24275. */
+    {
+        /* NPC.cs 24272-24275: AddLight(Center) when the centre tile is in
+         * the world and not WorldGen.SolidTile (WorldGen.cs 51917). */
+        const tr_world_t *w = &sim->ck->world;
+        int32_t tx = (int32_t)(npc_cx / 16.0f), ty = (int32_t)(npc_cy / 16.0f);
+        if (tr_worldgen_in_world(tx, ty, 0, sim->world.max_tiles_x, sim->world.max_tiles_y)) {
+            size_t id = tr_tile_id(w, tx, ty);
+            uint32_t bits = w->state[id].bits;
+            uint16_t t = w->tile_type[id];
+            int solid = (bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_solid[t]
+                && !sim->world.tile_solid_top[t] && !(bits & TR_STATE_HALF_BLOCK)
+                && !(bits & TR_STATE_SLOPE_MASK) && !(bits & TR_STATE_ACTUATED);
+            if (!solid) {
+                int lrc = tr_light_add_pos(sim, npc_cx, npc_cy, 0.3f, 0.26f, 0.05f);
+                if (lrc != TR_TICK_OK)
+                    return lrc;
+            }
+        }
+    }
 
     /* NPC.cs 24277-24323. Day despawn is not in this lane's fixtures. */
     if (sim->world.day_time)

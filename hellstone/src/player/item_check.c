@@ -717,9 +717,19 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
         rc = held_simple_light(sim, p, 0.7f, 0.8f, 1.0f);
     else if (t == 3112 && !p->pulley)
         rc = held_simple_light(sim, p, 1.0f, 0.6f, 0.85f);
-    else if (t == 4776 && !p->pulley)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED held 4776 PlotTileArea spread light Player.cs:41400");
+    else if (t == 4776 && !p->pulley && sim->client.on) {
+        /* Player.cs 41400-41411: spread light from the hand tile, then the
+         * hand light. Only the client frame keeps a light map. */
+        float lx = p->item_location.x + (p->direction == -1 ? -16.0f : 6.0f) + p->velocity.x;
+        float ly = p->item_location.y - 14.0f;
+
+        rc = held_rotated_relative_point(sim, p, &lx, &ly);
+        if (rc == TR_TICK_OK)
+            rc = tr_light_plot_spread_open(sim, (int32_t)lx >> 4, (int32_t)ly >> 4,
+                                           0.9f, 0.35f, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_light_add_pos(sim, lx, ly, 0.9f, 0.35f, 1.0f);
+    }
     if (rc != TR_TICK_OK)
         return rc;
     if (t == 3542) {
@@ -916,14 +926,78 @@ static int get_melee_hitbox(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (it->type == 1450)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetMeleeHitbox 1450 Player.cs:37687");
+    if (it->type == 1450 && tr_rng_next_max(&sim->main_rand, 3, 37687u) == 0) {
+        /* Bubble Wand bubbles, Player.cs 37687-37704. Each Gore.NewGore
+         * scale draw runs before the call; slot 600 is the shared dummy. */
+        int32_t num3 = -1;
+        int32_t gt = 0;
+        float gx = (float)(x + tr_rng_next_max(&sim->main_rand, w, 37689u));
+        float gy = (float)(y + tr_rng_next_max(&sim->main_rand, h, 37690u));
+
+        if (tr_rng_next_max(&sim->main_rand, 500, 37691u) == 0)
+            gt = 415;
+        else if (tr_rng_next_max(&sim->main_rand, 250, 37693u) == 0)
+            gt = 414;
+        else if (tr_rng_next_max(&sim->main_rand, 80, 37695u) == 0)
+            gt = 413;
+        else if (tr_rng_next_max(&sim->main_rand, 10, 37697u) == 0)
+            gt = 412;
+        else if (tr_rng_next_max(&sim->main_rand, 3, 37699u) == 0)
+            gt = 411;
+        if (gt != 0) {
+            float gs = (float)tr_rng_next_range(&sim->main_rand, 51, 101, 37692u) * 0.01f;
+
+            rc = tr_npc_gore_new(sim, gx, gy, 0.0f, 0.0f, gt, gs, &num3);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (num3 >= 0) {
+            float vx;
+            float vy;
+
+            rc = tr_npc_gore_get_vec2(sim, num3, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_set_vec2(sim, num3, "velocity",
+                                          vx + (float)(p->direction * 2), vy * 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (it->type == 3542)
         *dont_attack = 1;
-    if (it->type == 3779)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetMeleeHitbox 3779 Player.cs:37711");
+    if (it->type == 3779) {
+        /* Player.cs 37711-37723. */
+        float vx = p->item_location.x + (float)(p->direction * 30);
+        float vy = p->item_location.y + -8.0f;
+        float v2x = vx - p->position.x;
+        float v2y = vy - p->position.y;
+        float num4;
+
+        *dont_attack = 1;
+        for (num4 = 0.0f; num4 < 1.0f; num4 += 0.2f) {
+            float ax = p->old_position.x + v2x + 0.0f;
+            float ay = p->old_position.y + v2y + p->gfx_off_y;
+            float v3x = ax + (vx - ax) * num4;
+            float v3y = ay + (vy - ay) * num4;
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, vx - 8.0f, vy - 8.0f, 16, 16, 27, 0.0f, -2.0f, 0,
+                                 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", v3x, v3y);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f,
+                                          (0.0f - p->grav_dir) * 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_i32(sim, ds, "alpha", 200);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     *rx = x;
     *ry = y;
     *rw = w;
@@ -2254,6 +2328,7 @@ static int emit_hammush(tr_tick_sim_t *sim, tr_tick_player_t *p,
 {
     int32_t num;
     int32_t slot;
+    int rc;
     float num2 = 0.0f;
     float num3 = 0.0f;
     float num4 = 0.0f;
@@ -2310,9 +2385,15 @@ static int emit_hammush(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!tr_projectile_new_supported_type(131))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED EmitHammush NewProjectile 131 Player.cs:37189");
-    return tr_projectile_new(sim, x, y, (float)p->direction * num3,
-                             num2 * p->grav_dir, 131, damage / 2, 0.0f,
-                             p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+    rc = tr_projectile_new(sim, x, y, (float)p->direction * num3, num2 * p->grav_dir, 131,
+                           damage / 2, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* GetProjectileSource_Item(sItem): ApplyStatsFromSource
+     * (Projectile.TML.cs 119) sets crit and originalDamage. */
+    if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+        return tr_player_apply_item_stats(sim, p, &sim->projectiles[slot], it);
+    return TR_TICK_OK;
 }
 
 static int minion_alt_feature_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -2648,9 +2729,12 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
             *used = 1;
         }
     }
-    if (it->type == 4095 && p->item_animation == 2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LocalGolfState.ResetGolfBall Player.cs:36328");
+    /* 4095 at itemAnimation 2: Main.LocalGolfState.ResetGolfBall
+     * (Player.cs 36327, GolfState.cs 142) acts only on GetLastHitBall, set
+     * by RecordSwing from GolfHelper.HitGolfBall (GolfHelper.cs 448, the
+     * only caller is AI_150 Projectile.cs 36837). That shot fails closed in
+     * ai_style_150.c and GolfState starts empty, so the last hit ball is
+     * always null here and the reset is a no-op. */
     /* PlaceThing Player.cs 32716. Dirt/torch/wall live in item_place.c. */
     rc = tr_player_place_thing(sim, p);
     if (rc != TR_TICK_OK)
@@ -3153,6 +3237,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int can_use;
     int rc;
     int auto_reuse;
+    int use_zero;
     float mount_offset;
 
     if (cced(p)) {
@@ -3564,19 +3649,23 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = owner_only_code(sim, p, item, weapon_damage, draw_w, draw_h);
         if (rc != TR_TICK_OK)
             return rc;
-        if (item->hair_dye >= 0 && p->item_time == 0 && p->item_animation > 0) {
+        /* Player.cs 35783: one ItemTimeIsZero && itemAnimation > 0 test
+         * guards the hairDye, heal, buff and 678 arms, so an earlier arm's
+         * ApplyItemTime does not skip a later one (Bottled Honey heals and
+         * adds Honey). */
+        use_zero = p->item_time == 0 && p->item_animation > 0;
+        if (item->hair_dye >= 0 && use_zero) {
             tr_player_item_apply_item_time(item, p);
             if (p->who_am_i == sim->world.my_player)
                 p->hair_dye = item->hair_dye;
         }
-        if ((item->heal_life > 0 || item->heal_mana > 0)
-            && p->item_time == 0 && p->item_animation > 0) {
+        if ((item->heal_life > 0 || item->heal_mana > 0) && use_zero) {
             rc = tr_player_item_apply_life_and_or_mana(sim, p, item);
             if (rc != TR_TICK_OK)
                 return rc;
             tr_player_item_apply_item_time(item, p);
         }
-        if (item->buff_type > 0 && p->item_time == 0 && p->item_animation > 0) {
+        if (item->buff_type > 0 && use_zero) {
             if (p->who_am_i == sim->world.my_player
                 && item->buff_type != 90 && item->buff_type != 27) {
                 rc = tr_player_item_add_buff(sim, p, item->buff_type,
@@ -3586,7 +3675,12 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             }
             tr_player_item_apply_item_time(item, p);
         }
-        if (item->type == 678 || item->type == 50 || item->type == 3124
+        if (item->type == 678 && use_zero) {
+            rc = tr_player_item_red_potion(sim, p, item);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (item->type == 50 || item->type == 3124
             || item->type == 3199 || item->type == 5358 || item->type == 4263
             || item->type == 5360 || item->type == 4819 || item->type == 5361
             || item->type == 5359 || item->type == 2350 || item->type == 4870

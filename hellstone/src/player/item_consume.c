@@ -468,8 +468,8 @@ static void vec_rotated_by(float *x, float *y, float radians)
     float nx;
     float ny;
 
-    c = cosf(radians);
-    s = sinf(radians);
+    c = (float)cos((double)radians); /* Utils.RotatedBy: double Math.Cos */
+    s = (float)sin((double)radians);
     nx = *x * c - *y * s;
     ny = *x * s + *y * c;
     *x = nx;
@@ -1094,14 +1094,20 @@ int tr_player_item_apply_potion_delay(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (pm == 0.0f)
             pm = 1.0f; /* restored: StatModifier.Default */
         actual = (int32_t)(((float)base_delay + 0.0f) * 1.0f * pm + 0.0f);
-        if (actual > 0 && it->type == TR_ITEM_MUSHROOM)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED TryToResetHungerToNeutral Player.cs:42609");
     }
     if (actual <= 0)
         return TR_TICK_OK;
     p->potion_delay = actual;
-    return tr_player_item_add_buff(sim, p, TR_BUFF_POTION_SICKNESS, p->potion_delay);
+    {
+        int rc = tr_player_item_add_buff(sim, p, TR_BUFF_POTION_SICKNESS, p->potion_delay);
+
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* Player.cs 42607-42608. */
+    if (it->type == TR_ITEM_MUSHROOM)
+        return tr_player_try_to_reset_hunger(sim, p);
+    return TR_TICK_OK;
 }
 
 static int combat_text_heal(tr_tick_sim_t *sim, const tr_tick_player_t *p)
@@ -1258,8 +1264,8 @@ int tr_player_item_emit_drink_particles(tr_tick_sim_t *sim, const tr_tick_player
         * ((float)d2 * 2.0f - 1.0f);
     sx = (float)p->direction * 0.1f;
     sy = (0.0f - p->grav_dir) * 0.1f;
-    c = cosf(ang);
-    s = sinf(ang);
+    c = (float)cos((double)ang); /* RotatedBy: double Math.Cos */
+    s = (float)sin((double)ang);
     vx = 1.3f * (sx * c - sy * s);
     vy = 1.3f * (sx * s + sy * c);
     scale = 0.8f + 0.2f * (float)nscale;

@@ -5539,6 +5539,75 @@ client (seeds 50000-50031): 32 of 32 identical, 13.75 kills per episode,
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-10: oracle 0124 (restored mount data), 0126 (player.difficulty), 0125 in progress
+
+0124 (installed, dll 59d0201d197d): a restored drill (8) or type-35 mount gets
+the _mountSpecificData SetMount creates; the port's tr_tick_sim_load gives a
+restored drill a fresh DrillMountData. h2-drill-key (player.mount=8) passes.
+
+0126 (installed, dll 7a773667079a): scenario key player.difficulty = 0..3.
+h2-mediumcore reaches mediumcore KillMe at tick 112; player-full ported
+DropItems on it (1f78bce3).
+
+0125 (candidate): the full-mode client frame runs the real client's draw-time
+state writes, in DoDraw order: DrawNPCs' spike-ball rotation (Main.cs
+19580-19583), CacheProjDraws and SortDrawCacheWorms (baby bird 759 home
+Center; Stardust Dragon segment re-spacing, 32030-32080), DrawProjectiles'
+owner itemRotation for yoyo strings and chain arms (24064-24079,
+25121-25460), and DrawDust's kill of dust outside the draw rectangle or
+black-lit (32489-32636). Particles are left to strip 0083's cosmetic-stream
+rule (draw-born, frame-count dependent). Full tapes write tape.json
+"draw_writes": 1, which turns on the port mirrors (npc-combat
+draw_writes_0125, critters draw_dust_kill) in tick_tape. liquidAlpha's extra
+step was the client's restore path (stale bootstrap camera in the scene
+positions); the client pins them, the oracle is unchanged.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: checkpoint cost, a candidate for the next format version
+
+A tick checkpoint's sections/collections.bin is 264,511,706 bytes
+(scen/am-1006): Main.player is 236,435,817 of it (89%), 256 player slots
+at about 920 KB each, where only slot 0 is a real player. Each empty slot
+encodes a full Player with about 300 Items (inventory, armor, dye, misc,
+four 40-slot banks) and every Item field. Then Main.chest 18.0 MB,
+Main.projectile 5.4 MB, Main.dust 1.7 MB, Main.npc 1.7 MB, Main.item 1.0 MB.
+zstd -3 shrinks the section 830x, so it is nearly all default values.
+
+A sparse encoding of inactive player slots (or of default-valued pool
+entries) would cut capture, hashing and the 262 MB final checkpoint write,
+but it changes every collections digest, so it needs a checkpoint format
+version and a full re-record. Batch it with the next forced full re-record;
+do not trigger one for it. Until then the digest stays byte-identical and
+the speed work is in the encoder (cached type names, compiled tile access,
+per-slot parallel encoding into one streamed hash).
+
+Per-digest section times on the live oracle (CaptureCurrent, hv-yoyo-3262
+and rk69, 40-80 captures each): Collections 1.03-1.26 s, tile chunks
+0.71-0.78 s, CollectionsHash 0.12 s, WorldGlobals 0.06 s, Work 0.03-0.05 s.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: oracle 0125 round (short full runs)
+
+0125 installed (dll 98cf10d14f84, FORCE). Determinism sweep of the 1,175
+full runs under 20,000 ticks on the candidate (digest_every = ticks): 563
+identical, 608 differ only in the final collections digest (DrawDust kills),
+4 differ in RNG (pf2-swim-384, sh-salamander2, hv-shoot-3546 and the stale
+ux-goldladybug-kill). The 612 were re-recorded (oracle.sh, at most 12 at a
+time, 1 h 35 min through slot.sh's high class) and replayed on statelog
+d4dedfdf's tick_tape, which turns the mirrors on from tape.json
+"draw_writes": 1: 557 PASS, 55 FAIL at the final digest only, each first
+differing in a dust the port kills (port light exactly 0 at the dust's tile).
+Not re-recorded again; critters and the client lane are adding the missing
+light (Dust.UpdateDust AddLight sites). The 8 runs of 20,000 ticks or more go
+one at a time with checkpoint_every (10,000 below 200k ticks, 100,000 above);
+wl-hm-30day-ck waits for a decision.
+
+The sweep's first launch was slow (258 s per run) because it dropped
+statelog without setting digest_every: the oracle then ran MeasureCost and
+digested every 3-10 ticks at about 2.3 s per CaptureCurrent. Recordings
+through run.sh always set statelog, so they digest only the final tick.
 ## 2026-10-10: world classic coverage batch 2 (chest keys, wire tools, wiring toggles)
 
 Citations now use the Tetra oracle tree (strip 0126). The Mac copy of

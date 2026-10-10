@@ -10,6 +10,7 @@
  * Type 11 calls WorldGen.Convert(..., 1, 1). Types 463 and 1019 fail closed.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -29,33 +30,6 @@ int tr_projectile_style6_supported_type(int32_t type)
             return 1;
     }
     return 0;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
 static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y)
@@ -240,11 +214,16 @@ int tr_projectile_ai_style_006(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (flag3)
             num90 = 40;
         for (num91 = 0; num91 < num90; num91++) {
-            if (dust_on_screen(sim, proj->position)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Dust.NewDust on-screen Projectile.cs 17889");
-            }
-            /* Culled NewDust returns 6000. Types 10/11 write nothing else. */
+            /* Projectile.cs 17889: NewDust(position, w, h, 10 + type, velocity,
+             * alpha 50). Types 10/11 write nothing else (the flag3 arm is
+             * type 1019, not supported). */
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 10 + proj->type, proj->velocity.x,
+                                 proj->velocity.y, 50, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
 

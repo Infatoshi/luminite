@@ -16,6 +16,7 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
+#include "terraria/world/dust_update.h"
 
 #include <math.h>
 #include <string.h>
@@ -335,7 +336,9 @@ static int style191_dust_973(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (dust_set_bool(slot, "noGravity", 1) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].noGravity Projectile.cs 29520");
-        /* customData is schema-skipped. Projectile.cs 29521. */
+        /* Projectile.cs 29521: customData = Opacity * 0.2f, outside the
+         * schema; dust 75's light reads it (Dust.cs 844-845). */
+        tr_world_dust_custom_set_float(sim, (int32_t)(slot - tr_npc_dust_obj(sim, 0)), op * 0.2f);
     }
     return TR_TICK_OK;
 }

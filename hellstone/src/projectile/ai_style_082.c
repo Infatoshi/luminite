@@ -3,6 +3,7 @@
  * (critters lane). Kill: Projectile.cs 52680-52708.
  */
 
+#include "terraria/npc/npc.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -424,7 +425,7 @@ int tr_projectile_ai_style_085(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     if (proj->ai[0] > 0.0f) {
         if (len < 20.0f && proj->local_ai[1] == 0.0f) {
-            int32_t t = sim->world.override_for_expert_mode ? 960 : 840;
+            int32_t t = tr_npc_expert_mode(sim) ? 960 : 840;
             proj->local_ai[1] = 1.0f;
             if (!pl->creative_god_mode) {
                 int rc = tr_player_add_buff(sim, pl, 145, t, 1);
