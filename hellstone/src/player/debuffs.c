@@ -649,6 +649,14 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Titan Player.cs:8329-8331. */
         p->kb_buff = 1;
         return TR_TICK_OK;
+    case 10:
+        /* Invisibility Player.cs:8208-8210. */
+        p->invis = 1;
+        return TR_TICK_OK;
+    case 63:
+        /* Panic! Player.cs:8303-8305. */
+        p->move_speed += 1.0f;
+        return TR_TICK_OK;
     case 80:
         /* Blackout Player.cs:9576. */
         p->blackout = 1;
