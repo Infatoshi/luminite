@@ -605,6 +605,8 @@ static int combat_supported_proj(int32_t type)
         /* Molotov 399 and its fires 400-402: StatusNPC buff 24 (9632) and the
          * Eater of Worlds cut (10799). */
         || (type >= 399 && type <= 402)
+        /* Flower of Frost 253: StatusNPC buff 324 (9675). */
+        || type == 253
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7573,6 +7575,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 379) /* Queen Spider spiderling. Projectile.cs 9620-9621. */
         return npc_add_buff(sim, npc, 70,
                             60 * tr_rng_next_range(&sim->main_rand, 2, 5, 9621u));
+    if (proj->type == 253) /* Flower of Frost. Projectile.cs 9675-9676. */
+        return npc_add_buff(sim, npc, 324, 480);
     if (proj->type >= 399 && proj->type <= 402) /* Molotov. Projectile.cs 9632-9633. */
         return npc_add_buff(sim, npc, 24,
                             60 * tr_rng_next_range(&sim->main_rand, 3, 7, 9633u));
