@@ -483,8 +483,6 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t child_i;
 
     if (is_head_spawn_type(type)) {
-        if (type == 117)
-            return fail_line(sim, 38608);
         if (type < 13 || type > 15) {
             npc->ai[3] = (float)npc->who_am_i;
             npc->real_life = npc->who_am_i;
@@ -504,22 +502,18 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 6, 12, 38630u);
         if (type == 98) /* World Feeder. NPC.cs 38633 (critters lane). */
             npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 20, 26, 38633u);
-        if (type == 117)
-            return fail_line(sim, 38636);
+        if (type == 117) /* Leech. NPC.cs 38636-38637. */
+            npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 3, 6, 38637u);
         if (type == 7 && sim->world.remix_world)
             npc->ai[2] *= 2.0f;
         rc = spawn_segment(sim, npc, type + 1);
         if (rc != TR_TICK_OK)
             return rc;
     } else if (is_body_spawn_type(type) && npc->ai[2] > 0.0f) {
-        if (type == 118)
-            return fail_line(sim, 38645);
         rc = spawn_segment(sim, npc, type);
         if (rc != TR_TICK_OK)
             return rc;
     } else {
-        if (type == 118)
-            return fail_line(sim, 38649);
         rc = spawn_segment(sim, npc, type + 1);
         if (rc != TR_TICK_OK)
             return rc;
@@ -571,8 +565,21 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 (int)type);
 
     /* NPC.cs 38313-38405. Unreached worm families stay fail-closed. */
-    if (type == 117)
-        return fail_line(sim, 38313);
+    if (type == 117 && npc->local_ai[1] == 0.0f) {
+        /* Leech burst. NPC.cs 38313-38322. Sound skipped. */
+        int32_t num = npc->velocity.x < 0.0f ? -1 : 1, k;
+
+        npc->local_ai[1] = 1.0f;
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+            int drc = tr_npc_dust_new(sim, npc->position.x - 20.0f, npc->position.y - 20.0f,
+                                      npc->width + 40, npc->height + 40, 5,
+                                      (float)(num * 8), -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+    }
     if (type == 454)
         return fail_line(sim, 38325);
     if (type >= 454 && type <= 459)
@@ -919,8 +926,24 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num52 = 9.0f;
         num53 = 0.3f;
     }
-    if (type == 117 && sim->world.wof_npc_index >= 0)
-        return fail_line(sim, 39015);
+    if (type == 117 && sim->world.wof_npc_index >= 0) {
+        /* Leech speeds up as the Wall of Flesh weakens. NPC.cs 39015-39031. */
+        const tr_tick_npc_t *wof = &sim->npcs[sim->world.wof_npc_index];
+        float num54 = (float)wof->life / (float)wof->life_max;
+
+        if ((double)num54 < 0.5) {
+            num52 += 1.0f;
+            num53 += 0.1f;
+        }
+        if ((double)num54 < 0.25) {
+            num52 += 1.0f;
+            num53 += 0.1f;
+        }
+        if ((double)num54 < 0.1) {
+            num52 += 2.0f;
+            num53 += 0.1f;
+        }
+    }
     if (type == 39) {
         num52 = 9.0f;
         num53 = 0.1f;
