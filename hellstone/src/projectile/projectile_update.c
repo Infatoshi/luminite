@@ -5416,11 +5416,59 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (proj->type == 83 || proj->type == 84 || proj->type == 100 || proj->type == 110
                || proj->type == 180 || proj->type == 257 || proj->type == 259
                || proj->type == 576 || proj->type == 577 || proj->type == 242
-               || proj->type == 968) {
+               || proj->type == 968 || proj->type == 285) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 472) {
+        /* Web spit. Projectile.cs 53128-53137. */
+        int32_t k;
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 30, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.45f, 0.45f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.9f,
+                                              proj->velocity.y * 0.9f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 435 || proj->type == 436) {
+        /* Martian bolts. Projectile.cs 53175-53185 (226) and 53211-53221 (220). */
+        int32_t n = tr_rng_next_range(&sim->main_rand, 5, 10, proj->type == 435 ? 53176u : 53212u);
+        int32_t k;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        for (k = 0; k < n; k++) {
+            int32_t ds = 6000;
+            float vx, vy, px, py;
+
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, proj->type == 435 ? 226 : 220, 0.0f, 0.0f,
+                                 100, 0, 0, 0, 0, 0.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 1.6f, vy * 1.6f - 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px + (cx - px) * 0.5f,
+                                          py + (cy - py) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 437 || proj->type == 299) {
+        /* No Kill visual arm (Projectile.cs 50708-57060). */
     } else if (proj->type == 462) {
         /* Phantasmal Bolt. Projectile.cs 53223-53234 (critters lane). */
         int32_t n = tr_rng_next_range(&sim->main_rand, 5, 10, 53224u), k;
@@ -5469,7 +5517,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 275 || proj->type == 276 || proj->type == 195) {
+    } else if (proj->type == 275 || proj->type == 276 || proj->type == 195
+               || proj->type == 184) {
         /* Plantera seeds. Projectile.cs 53896-53901 (critters lane). Pygmy
          * Spear 195 shares the 184 arm (53890-53894): same 5 dust 7. */
         int k;
@@ -5932,6 +5981,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Golf club helper 722 (aiStyle 150): no type or aiStyle
                     * arm in the owner block either. */
                    && proj->type != 722 && proj->type != 492
+                   /* Hostile AI_001 shots: no owner-block arm. */
+                   && proj->type != 184 && proj->type != 980 && proj->type != 285
+                   && proj->type != 299 && proj->type != 472
+                   && !(proj->type >= 435 && proj->type <= 437)
                    /* Pygmy Spear 195: no arm in the owner block either. */
                    && proj->type != 195
                    /* Scutlix laser 606: no owner-block arm either. */
