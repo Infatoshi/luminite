@@ -56,6 +56,100 @@ def cosmetic_only(pa, pb):
         return False
     return float(np.abs(pa[..., 2] - pb[..., 2]).max()) <= COSMETIC_BLUE_MAX
 
+# Known tolerance (DEVLOG 2026-10-09): the waterfall sparkle. WaterfallManager.
+# TrySparkling (WaterfallManager.cs 789-803) runs while drawing, where Main.rand
+# is the draw (cosmetic) stream: Main.rand.Next(20000) < light/30 spawns dust 43
+# (Dust.NewDust ... 43, alpha 254, white, 0.5), which then lights itself
+# (Dust.cs 1261-1295: Lighting.AddLight at the dust tile). In the real client
+# that stream also feeds the whole draw and UI, so sparkles appear at other
+# ticks and tiles than in the oracle (strip 0109 rolls them on its own draw
+# step). Scope: a P record may differ only by lights within one tile of a dust
+# 43 in either log in the ticks that record covers, when the two logs' dust 43
+# sets there differ (the timing);
+# a B record may differ only in cells within the blur reach of those lights
+# (L1 distance <= log(0.0185 / v) / log(0.91), v the light's largest channel:
+# BlurLine stops below 0.0185 and air decays by 0.91 per tile). Everything else
+# stays exact. Needs the state logs next to the light logs (statelog dirs).
+def _dust43_windows(statedir, ticks):
+    """tick -> set of (x, y) tiles of active dust 43 at the ends of ticks t-5..t
+    (a P record logged before tick t holds the lights added in ticks t-4..t-1,
+    each by a dust that existed at the end of the tick before)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import statelog as sl
+    want = {}
+    for t in ticks:
+        for k in range(t - 5, t + 1):
+            want.setdefault(k, []).append(t)
+    out = {t: set() for t in ticks}
+    if not want:
+        return out
+    last = max(want)
+    st = {}
+    for tk in sl.Reader(statedir).ticks():
+        for key, flags, n, body in tk["entries"]:
+            if key.startswith("co:Main.dust["):
+                st[key] = sl.apply(st.get(key), flags, n, body)
+        t = tk["tick"]
+        if t in want:
+            tiles = set()
+            for v in st.values():
+                d = sl.decode(v)
+                if isinstance(d, dict) and d.get("active") and d.get("type") == 43:
+                    pos = d.get("position")
+                    tiles.add((int(pos[1] / 16.0), int(pos[2] / 16.0)))
+            for rt in want[t]:
+                out[rt] |= tiles
+        if t >= last:
+            break
+    return out
+
+def _lights(r):
+    l = r["lights"][np.any(r["lights"]["c"] != 0, axis=1)]
+    from collections import Counter
+    return Counter((int(x["x"]), int(x["y"]), tuple(float(c) for c in x["c"])) for x in l)
+
+def sparkle_sources(a_dir, b_dir):
+    """tick -> list of (x, y, v) sparkle lights that explain that tick's P
+    difference, or None when the P records are equal or the difference is not
+    explained by sparkle timing."""
+    pa = {r["tick"]: r for r in records(a_dir) if r["stage"] == "P"}
+    pb = {r["tick"]: r for r in records(b_dir) if r["stage"] == "P"}
+    diffs = {}
+    for t in pa:
+        if t not in pb:
+            continue
+        ca, cb = _lights(pa[t]), _lights(pb[t])
+        if ca != cb:
+            diffs[t] = list(((ca - cb) + (cb - ca)).elements())
+    if not diffs:
+        return {}
+    sa = _dust43_windows(a_dir, sorted(diffs))
+    sb = _dust43_windows(b_dir, sorted(diffs))
+    out = {}
+    for t, lights in diffs.items():
+        # Timing: the two logs' sparkle sets differ in the window; each
+        # differing light sits at a sparkle tile of either log (the same tile
+        # can hold a different sparkle in each).
+        near = sa[t] | sb[t]
+        ok = sa[t] != sb[t] and all(any(abs(x - dx) <= 1 and abs(y - dy) <= 1 for dx, dy in near)
+                                    for x, y, _ in lights)
+        out[t] = [(x, y, max(c)) for x, y, c in lights] if ok else None
+    return out
+
+def sparkle_explains(p, q, sources):
+    """B record pair: every differing cell within blur reach of a source."""
+    if not sources:
+        return False
+    d = np.abs(p["col"] - q["col"]).max(axis=2)
+    idx = np.argwhere(d > 0)
+    import math
+    reach = [(x, y, math.log(0.0185 / v) / math.log(0.91) if v > 0.0185 else 0.0) for x, y, v in sources]
+    for i, j in idx:
+        cx, cy = p["x"] + int(i), p["y"] + int(j)
+        if not any(abs(cx - x) + abs(cy - y) <= r for x, y, r in reach):
+            return False
+    return True
+
 def diff(a):
     ra = [r for r in records(a.a) if r["stage"] == a.stage]
     rb = [r for r in records(a.b) if r["stage"] == a.stage]
@@ -63,6 +157,11 @@ def diff(a):
     shown = 0
     bad = 0
     cos = 0
+    spk = 0
+    srcs = {}
+    if a.sparkle and os.path.isdir(a.a) and os.path.isdir(a.b) \
+            and os.path.exists(os.path.join(a.a, "state.zst")) and os.path.exists(os.path.join(a.b, "state.zst")):
+        srcs = sparkle_sources(a.a, a.b)
     for p, q in zip(ra, rb):
         if p["tick"] != q["tick"] or (p.get("x"), p.get("y"), p.get("w"), p.get("h")) != (q.get("x"), q.get("y"), q.get("w"), q.get("h")):
             print(f"header differs: A tick {p['tick']} {p.get('x')},{p.get('y')} {p.get('w')}x{p.get('h')} vs B tick {q['tick']} {q.get('x')},{q.get('y')} {q.get('w')}x{q.get('h')}")
@@ -74,6 +173,9 @@ def diff(a):
             lq = q["lights"][np.any(q["lights"]["c"] != 0, axis=1)]
             p = dict(p, lights=lp); q = dict(q, lights=lq)
             if len(p["lights"]) != len(q["lights"]) or not np.array_equal(np.sort(p["lights"], order=["x", "y"]), np.sort(q["lights"], order=["x", "y"])):
+                if srcs.get(p["tick"]):
+                    spk += 1
+                    continue
                 print(f"P tick {p['tick']}: {len(p['lights'])} vs {len(q['lights'])} lights")
                 bad += 1
             continue
@@ -81,6 +183,9 @@ def diff(a):
         idx = np.argwhere(d > a.tol)
         if len(idx) and a.cosmetic and cosmetic_only(p["col"], q["col"]):
             cos += 1
+            continue
+        if len(idx) and sparkle_explains(p, q, srcs.get(p["tick"])):
+            spk += 1
             continue
         if len(idx):
             bad += 1
@@ -91,6 +196,8 @@ def diff(a):
                 if a.stage == "S" and not np.array_equal(p["mask"], q["mask"]):
                     print(f"   mask differs at {int((p['mask'] != q['mask']).sum())} cells")
     print("records differing:", bad)
+    if spk:
+        print(f"waterfall-sparkle light tolerance: {spk} records (WaterfallManager.cs 789-803 dust 43 on the draw stream)")
     if cos:
         print(f"cosmetic-stream light tolerance: {cos} records (TileLightScanner.cs:2264 surface-water Main.rand, blue only, |d| <= {COSMETIC_BLUE_MAX:.5f})")
 
@@ -103,7 +210,7 @@ def cell(a):
 ap = argparse.ArgumentParser()
 sub = ap.add_subparsers(dest="cmd", required=True)
 p = sub.add_parser("summary"); p.add_argument("log"); p.add_argument("--show", type=int, default=5)
-p = sub.add_parser("diff"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--stage", default="B"); p.add_argument("--tol", type=float, default=0.0); p.add_argument("--show", type=int, default=5); p.add_argument("--cosmetic", type=int, default=1, help="1: count the TileLightScanner.cs:2264 cosmetic-stream blue term as a tolerance, not a diff")
+p = sub.add_parser("diff"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--stage", default="B"); p.add_argument("--tol", type=float, default=0.0); p.add_argument("--show", type=int, default=5); p.add_argument("--sparkle", type=int, default=1, help="1: count waterfall-sparkle dust 43 light timing as a tolerance (needs state.zst)"); p.add_argument("--cosmetic", type=int, default=1, help="1: count the TileLightScanner.cs:2264 cosmetic-stream blue term as a tolerance, not a diff")
 p = sub.add_parser("cell"); p.add_argument("log"); p.add_argument("tick", type=int); p.add_argument("x", type=int); p.add_argument("y", type=int); p.add_argument("--stage", default="B")
 a = ap.parse_args()
 {"summary": summary, "diff": diff, "cell": cell}[a.cmd](a)

@@ -62,19 +62,20 @@ for line in open(f"logs/an-{sys.argv[1]}-fd.txt"):
         print(" ".join(line.split())[:160])
 PY
 )
-		light=""; tol=0
+		light=""; tol=0; spk=0
 		if [ -f "$R/statelog/light.zst" ] && [ -f "$CM/runs/$n/statelog/light.zst" ]; then
 			for s in S P B; do
 				out=$(cd $CM && uv run -q --no-project --with zstandard --with numpy python $CMS/lightlog.py diff $R/statelog runs/$n/statelog --stage $s --show 1)
 				bad=$(echo "$out" | sed -n 's/^records differing: //p')
 				tol=$(( tol + $(echo "$out" | sed -n 's/^cosmetic-stream light tolerance: \([0-9]*\).*/\1/p' | head -1 | grep . || echo 0) ))
+				spk=$(( ${spk:-0} + $(echo "$out" | sed -n 's/^waterfall-sparkle light tolerance: \([0-9]*\).*/\1/p' | head -1 | grep . || echo 0) ))
 				[ "${bad:-0}" != 0 ] && [ -z "$light" ] && light="light $s: $bad records differ; $(echo "$out" | grep -m1 "tick" | cut -c1-120)"
 			done
 		fi
 		if [ "$rng" != none ]; then row="DIFF rng: $rng"
 		elif [ -n "$lines" ]; then row="DIFF state ($(echo "$lines" | wc -l) groups): $(echo "$lines" | head -1)"
 		elif [ -n "$light" ]; then row="DIFF $light"
-		else row="clean"; [ $tol -gt 0 ] && row="clean (cosmetic-stream light tolerance: $tol records)"
+		else row="clean"; [ $tol -gt 0 ] && row="clean (cosmetic-stream light tolerance: $tol records)"; [ "${spk:-0}" -gt 0 ] && row="$row (waterfall-sparkle light tolerance: $spk records)"
 		fi
 	fi
 	res=${row%% *}; det=${row#"$res"}; det=${det# }
