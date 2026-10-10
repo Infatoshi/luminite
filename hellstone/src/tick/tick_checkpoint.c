@@ -1122,6 +1122,83 @@ static int wr_str(bout_t *b, const char *s, int32_t len)
     return wr_raw(b, s, (size_t)len);
 }
 
+/* The oracle writes a HashSet's elements sorted by their encoded bytes
+ * (LuminiteTickCheckpoint.WriteHashSet / CompareBytes: lexicographic, then
+ * shorter first), so set order never depends on insertion or hashing. The
+ * port's encoders do the same: encode the items in tree order into
+ * p[start..], then reorder those byte ranges. off holds n + 1 offsets.
+ * Merge sort on indices, no global state (the state log encodes on worker
+ * threads). Returns 0, or -1 when out of memory. */
+static int enc_cmp(const uint8_t *p, const size_t *off, int32_t a, int32_t b)
+{
+    size_t la = off[a + 1] - off[a];
+    size_t lb = off[b + 1] - off[b];
+    size_t n = la < lb ? la : lb;
+    int c = n ? memcmp(p + off[a], p + off[b], n) : 0;
+    if (c != 0)
+        return c;
+    return la < lb ? -1 : (la > lb ? 1 : 0);
+}
+
+static int sort_encoded_items(uint8_t *p, const size_t *off, int32_t n)
+{
+    int32_t *idx;
+    int32_t *tmp;
+    uint8_t *copy;
+    size_t start;
+    size_t total;
+    size_t o;
+    int32_t width;
+    int32_t i;
+    int sorted = 1;
+    if (n < 2)
+        return 0;
+    for (i = 1; i < n && sorted; i++)
+        if (enc_cmp(p, off, i - 1, i) > 0)
+            sorted = 0;
+    if (sorted)
+        return 0;
+    start = off[0];
+    total = off[n] - start;
+    idx = (int32_t *)malloc((size_t)n * sizeof(*idx));
+    tmp = (int32_t *)malloc((size_t)n * sizeof(*tmp));
+    copy = (uint8_t *)malloc(total);
+    if (!idx || !tmp || !copy) {
+        free(idx);
+        free(tmp);
+        free(copy);
+        return -1;
+    }
+    for (i = 0; i < n; i++)
+        idx[i] = i;
+    for (width = 1; width < n; width *= 2) {
+        int32_t lo;
+        for (lo = 0; lo < n; lo += 2 * width) {
+            int32_t mid = lo + width < n ? lo + width : n;
+            int32_t hi = lo + 2 * width < n ? lo + 2 * width : n;
+            int32_t a = lo, b = mid, k = lo;
+            while (a < mid && b < hi)
+                tmp[k++] = enc_cmp(p, off, idx[a], idx[b]) <= 0 ? idx[a++] : idx[b++];
+            while (a < mid)
+                tmp[k++] = idx[a++];
+            while (b < hi)
+                tmp[k++] = idx[b++];
+        }
+        memcpy(idx, tmp, (size_t)n * sizeof(*idx));
+    }
+    memcpy(copy, p + start, total);
+    o = start;
+    for (i = 0; i < n; i++) {
+        size_t len = off[idx[i] + 1] - off[idx[i]];
+        memcpy(p + o, copy + (off[idx[i]] - start), len);
+        o += len;
+    }
+    free(idx);
+    free(tmp);
+    free(copy);
+    return 0;
+}
+
 static int encode_value(bout_t *b, const tr_ck_value_t *v);
 
 static int encode_seq(bout_t *b, const tr_ck_value_t *v, uint8_t kind)
@@ -1138,6 +1215,25 @@ static int encode_seq(bout_t *b, const tr_ck_value_t *v, uint8_t kind)
         }
     } else {
         if (wr_i32(b, v->n) != TR_CK_OK) return b->ctx->err_code;
+    }
+    if (kind == TR_CK_KIND_HASHSET && v->n > 1) {
+        size_t *off = (size_t *)malloc(((size_t)v->n + 1) * sizeof(*off));
+        if (!off)
+            return fail(b->ctx, TR_CK_ERR_ARENA, "hashset sort out of memory");
+        for (i = 0; i < v->n; i++) {
+            off[i] = b->o;
+            if (encode_value(b, &v->u.seq.items[i]) != TR_CK_OK) {
+                free(off);
+                return b->ctx->err_code;
+            }
+        }
+        off[v->n] = b->o;
+        if (sort_encoded_items(b->p, off, v->n) != 0) {
+            free(off);
+            return fail(b->ctx, TR_CK_ERR_ARENA, "hashset sort out of memory");
+        }
+        free(off);
+        return TR_CK_OK;
     }
     for (i = 0; i < v->n; i++) {
         if (encode_value(b, &v->u.seq.items[i]) != TR_CK_OK) return b->ctx->err_code;
@@ -4726,8 +4822,28 @@ static void fx_value(fx_t *x, const tr_ck_value_t *v)
     case TR_CK_KIND_ARRAY:
     case TR_CK_KIND_LIST:
     case TR_CK_KIND_QUEUE:
+        fx_head(x, v);
+        for (i = 0; i < v->n && !x->err; i++)
+            fx_value(x, &v->u.seq.items[i]);
+        return;
     case TR_CK_KIND_HASHSET:
         fx_head(x, v);
+        if (v->n > 1) {
+            size_t *off = (size_t *)malloc(((size_t)v->n + 1) * sizeof(*off));
+            if (!off) {
+                x->err = 2;
+                return;
+            }
+            for (i = 0; i < v->n && !x->err; i++) {
+                off[i] = x->o;
+                fx_value(x, &v->u.seq.items[i]);
+            }
+            off[v->n] = x->o;
+            if (!x->err && sort_encoded_items(x->p, off, v->n) != 0)
+                x->err = 2;
+            free(off);
+            return;
+        }
         for (i = 0; i < v->n && !x->err; i++)
             fx_value(x, &v->u.seq.items[i]);
         return;
