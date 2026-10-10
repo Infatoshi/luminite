@@ -4592,6 +4592,79 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 289) {
+        /* Confetti (Flask of Party imbue). Projectile.cs 54121-54147. */
+        int32_t k, m;
+
+        for (k = 0; k < 30; k++) {
+            int32_t ds = 6000;
+            int32_t dt = tr_rng_next_range(&sim->main_rand, 139, 143, 54123u);
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, proj->velocity.x, proj->velocity.y, 0, 0, 0,
+                                 0, 0, 1.2f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54125u);
+            rc = tr_npc_dust_add_velocity(sim, ds, (float)m * 0.01f, 0.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54126u);
+            rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, (float)m * 0.01f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54127u);
+            rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f + (float)m * 0.01f, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54128u);
+            rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, 1.0f + (float)m * 0.01f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54129u);
+            rc = tr_npc_dust_add_velocity(sim, ds, (float)m * 0.05f, 0.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54130u);
+            rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, (float)m * 0.05f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            m = tr_rng_next_range(&sim->main_rand, -30, 31, 54132u);
+            rc = tr_npc_dust_scale_mul(sim, ds, 1.0f + (float)m * 0.01f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 15; k++) {
+            int32_t slot = 600;
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 276, 283, 54136u);
+            tr_ck_value_t *g, *gv;
+
+            rc = gore_new(sim, proj->position.x, proj->position.y, proj->velocity.x,
+                          proj->velocity.y, gt, 1.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            g = gore_slot_obj(sim, slot);
+            gv = g ? ck_obj_field(g, "velocity") : NULL;
+            if (gv && gv->kind != TR_CK_KIND_VEC2)
+                gv = NULL;
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54138u);
+            gore_add_vel(g, (float)m * 0.01f, 0.0f);
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54139u);
+            gore_add_vel(g, 0.0f, (float)m * 0.01f);
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54140u);
+            if (gv)
+                gv->u.vec2.x *= 1.0f + (float)m * 0.01f;
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54141u);
+            if (gv)
+                gv->u.vec2.y *= 1.0f + (float)m * 0.01f;
+            m = tr_rng_next_range(&sim->main_rand, -20, 21, 54143u);
+            if (g)
+                gore_mul_scale(g, 1.0f + (float)m * 0.01f);
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54144u);
+            gore_add_vel(g, (float)m * 0.05f, 0.0f);
+            m = tr_rng_next_range(&sim->main_rand, -50, 51, 54145u);
+            gore_add_vel(g, 0.0f, (float)m * 0.05f);
+        }
     } else if (proj->type >= 724 && proj->type <= 726) {
         /* Projectile.cs 54493-54516: star cloak stars (Sound is presentation). */
         int32_t k;
