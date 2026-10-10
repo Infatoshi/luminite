@@ -765,6 +765,9 @@ static int destroy_oldest_mines(tr_tick_sim_t *sim, const tr_tick_player_t *p, i
 static int shoot_default_type(int32_t t)
 {
     switch (t) {
+    /* Book of Skulls 1313: no item arm in ItemCheck_Shoot; verified by am-837
+     * (npc-combat lane). */
+    case 1313:
     /* Chum Bucket 4608: no item arm in ItemCheck_Shoot (Player.cs 39548);
      * verified by ux-chum (critters lane). */
     case 4608:
