@@ -462,8 +462,10 @@ int tr_world_close_door(tr_tick_sim_t *sim, int32_t i, int32_t j, int forced,
         num = -1;
         break;
     default:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CloseDoor frameX%%72 WorldGen.cs:19851");
+        /* WorldGen.cs 19825-19826 initial values stand (num 0, num2 i). */
+        num2 = i;
+        num = 0;
+        break;
     }
     num7 = num2;
     if (num == -1)
