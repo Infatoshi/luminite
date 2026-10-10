@@ -8434,10 +8434,57 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                         return rc;
                 }
             }
-            if (pl->ghost_heal || pl->ghost_hurt
-                || (pl->set_nebula && proj->ai_style == 0)) {
+            if (npc->can_ghost_heal && pl->ghost_heal && !pl->moon_leech) {
+                /* Projectile.ghostHeal. Projectile.cs 9938-9966 (called at
+                 * 11262-11263). Spectre Heal 298 from GetProjectileSource_OnHit. */
+                float gh_frac = 0.2f - (float)proj->num_hits * 0.05f;
+
+                if (gh_frac > 0.0f) {
+                    float gh_amount = (float)dealt * gh_frac;
+                    tr_tick_player_t *me = &sim->players[sim->world.my_player];
+
+                    if ((int32_t)gh_amount > 0 && !(me->life_steal <= 0.0f)) {
+                        me->life_steal -= gh_amount;
+                        if (proj_type_ok(proj->type) && proj->type < TR_PROJECTILE_DEFAULTS_COUNT
+                            && tr_projectile_defaults__damageClass_type_id(proj->type) == 5) {
+                            float gh_max = 0.0f;
+                            int32_t gh_target = proj->owner, k, ps = 1000;
+                            float pcx = proj->position.x + (float)(proj->width / 2);
+                            float pcy = proj->position.y + (float)(proj->height / 2);
+
+                            for (k = 0; k < 255 && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+                                const tr_tick_player_t *q = &sim->players[k];
+                                float dx, dy;
+
+                                if (!q->active || q->dead)
+                                    continue;
+                                if (!((!pl->hostile && !q->hostile) || pl->team == q->team))
+                                    continue;
+                                dx = pcx - (q->position.x + (float)(q->width / 2));
+                                dy = pcy - (q->position.y + (float)(q->height / 2));
+                                if (!((float)sqrt((double)(dx * dx + dy * dy)) <= 3000.0f))
+                                    continue;
+                                if ((float)(q->stat_life_max2 - q->stat_life) > gh_max) {
+                                    gh_max = (float)(q->stat_life_max2 - q->stat_life);
+                                    gh_target = k;
+                                }
+                            }
+                            rc = tr_projectile_new(sim, npc->position.x + (float)(npc->width / 2),
+                                                   npc->position.y + (float)(npc->height / 2),
+                                                   0.0f, 0.0f, 298, 0, 0.0f, proj->owner,
+                                                   (float)gh_target, gh_amount, 0.0f, &ps);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    }
+                }
+            }
+            if ((npc->can_ghost_heal && pl->ghost_hurt)
+                || (npc->can_ghost_heal && pl->set_nebula && pl->nebula_cd == 0
+                    && proj_type_ok(proj->type) && proj->type < TR_PROJECTILE_DEFAULTS_COUNT
+                    && tr_projectile_defaults__damageClass_type_id(proj->type) == 5)) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented on-hit lifesteal Projectile.cs 11258");
+                                        "unimplemented on-hit ghostHurt / nebula drop Projectile.cs 11265");
             }
             if (proj_counts_as_melee(proj->type) && pl->beetle_offense
                 && !npc->immortal) {
