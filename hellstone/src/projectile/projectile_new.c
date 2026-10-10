@@ -191,7 +191,11 @@ int tr_projectile_new_supported_type(int32_t type)
      * (AI_020, every type in ai_style_020.c), yoyos (AI_099) and boomerangs
      * (AI_003) whose AI is already ported. */
     if (tr_projectile_style20_supported_type(type) || tr_projectile_style99_supported_type(type)
-        || tr_projectile_style3_supported_type(type))
+        || tr_projectile_style3_supported_type(type)
+        /* Golf balls (AI_149), kites (AI_160), fishing bobbers (AI_061). */
+        || tr_projectile_style149_supported_type(type)
+        || tr_projectile_style160_supported_type(type)
+        || tr_projectile_style61_supported_type(type))
         return 1;
     /* AI_016 explosives family (npc-combat lane, gap probe 9159). */
     if (type == 75 || type == 303 || (type >= 776 && type <= 801) || (type >= 803 && type <= 810)
