@@ -16,6 +16,9 @@
 //   arena_steps    steps per episode (default 1000; 4 ticks a step)
 //   arena_fence    tiles from the world spawn (tick_env --fence)
 //   arena_battle   1: a Battle Potion buff at the start (tick_env --battle)
+//   arena_king     1: the King Slime arena (tick_env --king; run on the
+//                  arena-ks scenario): NPC.unlockedSlimeBlueSpawn set at the
+//                  start, the episode ends when no King Slime is left
 //   arena_out      result file (one JSON line)
 //   arena_px       1: a pixel-observation policy (the -DTG_PX_OBS trainer):
 //                  the head, 64x36x7 from the client's own light map and
@@ -49,7 +52,8 @@ internal static class LuminiteArena
 	internal static int Seed;
 	static Dictionary<string, string> _kv;
 	static Net _net;
-	static int _greedy, _steps, _fence, _battle;
+	static int _greedy, _steps, _fence, _battle, _king;
+	static bool _won;
 	static ulong _rng;
 	static readonly int[] _act = new int[5];
 	static readonly float[] _obs = new float[Obs];
@@ -83,6 +87,7 @@ internal static class LuminiteArena
 		_steps = Int("arena_steps", 1000);
 		_fence = Int("arena_fence", 0);
 		_battle = Int("arena_battle", 0);
+		_king = Int("arena_king", 0);
 		_out = kv.TryGetValue("arena_out", out string o) ? o : null;
 		if (kv.TryGetValue("arena_dump_obs", out string d))
 			_dump = File.Create(d);
@@ -113,6 +118,8 @@ internal static class LuminiteArena
 					cleared++;
 				}
 			}
+		if (_king != 0)
+			NPC.unlockedSlimeBlueSpawn = true; /* tick_env --king (pin_identity) */
 		if (_battle != 0) {
 			/* tick_env gives every player slot the buff (inactive ones too). */
 			for (int pi = 0; pi < Main.player.Length; pi++) {
@@ -178,9 +185,21 @@ internal static class LuminiteArena
 			_dead = true;
 		if (done % 4 == 0)
 			_step = done / 4;
-		bool end = _dead || done >= _steps * 4;
+		bool kingGone = false;
+		if (_king != 0 && !_dead) {
+			/* tick_env te_king_gone; a win when one died rather than despawned. */
+			kingGone = true;
+			for (int q = 0; q < 200; q++)
+				if (Main.npc[q].active && Main.npc[q].type == NPCID.KingSlime)
+					kingGone = false;
+			if (kingGone)
+				for (int q = 0; q < 200; q++)
+					if (Main.npc[q].type == NPCID.KingSlime && Main.npc[q].life <= 0)
+						_won = true;
+		}
+		bool end = _dead || kingGone || done >= _steps * 4;
 		if (end) {
-			if (_dead && done % 4 != 0)
+			if ((_dead || kingGone) && done % 4 != 0)
 				_step = done / 4 + 1;
 			Report();
 		}
@@ -190,13 +209,21 @@ internal static class LuminiteArena
 	static void Report()
 	{
 		string line = string.Format(CultureInfo.InvariantCulture,
-			"{{\"seed\": {0}, \"steps\": {1}, \"ticks\": {2}, \"kills\": {3}, \"hits\": {4}, \"dealt\": {5}, \"taken\": {6}, \"dead\": {7}, \"secs\": {8:F1}}}",
-			Seed, _step, _ticks, _kills, _hits, _dealt, _taken, _dead ? 1 : 0, _sw.Elapsed.TotalSeconds);
+			"{{\"seed\": {0}, \"steps\": {1}, \"ticks\": {2}, \"kills\": {3}, \"hits\": {4}, \"dealt\": {5}, \"taken\": {6}, \"dead\": {7}, \"won\": {8}, \"king_left\": {9:F4}, \"secs\": {10:F1}}}",
+			Seed, _step, _ticks, _kills, _hits, _dealt, _taken, _dead ? 1 : 0, _won ? 1 : 0, KingLeft(), _sw.Elapsed.TotalSeconds);
 		Console.WriteLine("[luminite-arena] " + line);
 		if (_out != null)
 			File.WriteAllText(_out, line + "\n");
 		_dump?.Dispose();
 		_dump = null;
+	}
+
+	static float KingLeft()
+	{
+		for (int q = 0; q < 200; q++)
+			if (Main.npc[q].active && Main.npc[q].type == NPCID.KingSlime && Main.npc[q].lifeMax > 0)
+				return (float)Main.npc[q].life / Main.npc[q].lifeMax;
+		return 0f;
 	}
 
 	static bool IsMonster(NPC n) => n.active && !n.townNPC && !n.friendly && n.catchItem == 0 && n.lifeMax > 1;

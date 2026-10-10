@@ -5,7 +5,17 @@ code needs it; gen_slim.py takes its C type from the layout. Each block is
 owned by one subsystem (comments) so parallel edits do not collide.
 """
 
-CAPS = {"npc": 16, "projectile": 8, "item": 8}
+import os
+
+# Slot caps per build variant (gen_slim.py writes both; a build picks one
+# with -DTG_CAPS_KS). The King Slime arena needs room for its minions,
+# loot and dust; the old arena keeps the small caps (a 99 KB env is 26%
+# slower at 65k envs than a 64 KB one, DEVLOG 2026-10-09).
+CAPS_VARIANTS = {
+    "base": ({"npc": 16, "projectile": 8, "item": 8}, 384),
+    "ks": ({"npc": 32, "projectile": 8, "item": 32}, 1024),
+}
+CAPS, DUST_CAP = CAPS_VARIANTS[os.environ.get("ARENA_CAPS", "base")]
 
 # Per-environment world scalars and small arrays.
 WORLD = [
@@ -64,6 +74,9 @@ WORLD = [
 ]
 
 # Full Player.Update: Collision statics.
+# Long-distance sign hover (door.c long_distance_sign).
+WORLD += ["sign_bubble", "sign_hover", "sign_x", "sign_y"]
+
 WORLD += ["collision_up", "collision_down", "collision_stair", "collision_stair_fall",
           "collision_sloping"]
 
@@ -307,3 +320,21 @@ PLAYER += ["projectiles_to_interact_with", "minecart_left", "mana_sick_reduction
 WORLD += ["dd2_event_arena_hitbox"]
 # WorldGen.KillTile dust / breakability for SlopeTile (pass_015_support.c).
 WORLD_SHARED += ["tile_stone", "tile_moss", "tile_alch"]
+# King Slime (arena-ks): AI_015 and its death events.
+NPC += ["hide"]
+WORLD += ["npc_downed_slime_king", "npc_unlocked_slime_blue_spawn",
+          "lantern_night_next_night_is_lantern_night"]
+# Item.Prefix (prefix.c, lifted) on a dropped King Slime weapon.
+ITEM += ["accessory", "vanity", "current_use_animation_compensation"]
+WORLD += ["npc_downed_plant_boss"]
+WORLD += ["ignore_errors"]
+# statelog e6b68da8 (strip 0104 SmartInteract / hasFocus, the client frame's
+# MoonlordDeathDrama.Update, item frame / weapons rack hover).
+WORLD += ["has_focus", "smart_cursor_showing", "smart_cursor_wanted_mouse",
+          "smart_interact_potion_of_return", "smart_interact_showing_fake",
+          "smart_interact_tile_coords", "smart_interact_tile_coords_selected",
+          "tile_entities_te_item_frame_my_entity_id", "tile_entities_te_weapons_rack_my_entity_id",
+          "tile_interaction_hx", "tile_interaction_hy", "tile_interaction_lx", "tile_interaction_ly",
+          "moonlord_death_drama_pieces", "moonlord_death_drama_explosions",
+          "moonlord_death_drama_light_sources", "moonlord_death_drama_requested_light",
+          "moonlord_death_drama_whitening"]

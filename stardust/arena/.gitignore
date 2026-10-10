@@ -5,3 +5,5 @@ arena_dev_gen.inc
 __pycache__/
 arena_player_gen.inc
 gen_lift/
+arena_state_*.h
+arena_import_*.inc
