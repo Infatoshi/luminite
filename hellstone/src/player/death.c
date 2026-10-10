@@ -884,9 +884,18 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
                 it->favorited = 0;
                 it->new_and_shiny = 0;
             }
-            rc = tr_item_set_defaults(src, 0);
-            if (rc != TR_TICK_OK)
-                return rc;
+            {
+                /* inventory[i].SetDefaults() Player.cs:32094: ResetStats keeps
+                 * width and height; netMode 0 reserves for myPlayer. */
+                int32_t keep_w = src->width;
+                int32_t keep_h = src->height;
+                rc = tr_item_set_defaults(src, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                src->width = keep_w;
+                src->height = keep_h;
+                src->player_index_the_item_is_reserved_for = sim->world.my_player;
+            }
             if (inv && inv->kind == TR_CK_KIND_ARRAY && i < inv->n) {
                 rc = tr_tick_sim_store_item(sim, &inv->u.seq.items[i], src);
                 if (rc != TR_TICK_OK)
