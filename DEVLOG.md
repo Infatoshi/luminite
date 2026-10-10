@@ -5556,5 +5556,8 @@ episode; eoc_v1 on arena-night 10.06 (unchanged); night_ft1 23.56 / 23.46
 night monsters are never one-hit); night_ft1 on arena-dawn 0.25 (was
 0.18); dawn_ft1 15.90 / 15.63 / 15.56 on arena-dawn (was 14.05 / 13.89 /
 13.85; green slimes, 14 life, die to one crit). Deaths and errors
-unchanged. These replace the step-2 and step-3 figures above.
+unchanged. These replace the step-2 and step-3 figures above. Live client
+rebuilt with the corrected driver, dawn_ft1 1.89B on arena-dawn (seeds
+50000-50031): 32 of 32 identical to real_eval, 15.75 kills per episode
+(was 13.75), 0 deaths.
 <!-- /ai -->
