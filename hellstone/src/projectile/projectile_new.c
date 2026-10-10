@@ -301,6 +301,9 @@ int tr_projectile_new_supported_type(int32_t type)
     /* The Grand Design's wire kite (aiStyle 125, ai_style_125.c). */
     if (type == 651)
         return 1;
+    /* Golf club helper (aiStyle 150, ai_style_150.c). */
+    if (tr_projectile_style150_supported_type(type))
+        return 1;
     if (tr_projectile_style50_supported_type(type))
         return 1;
     if (tr_projectile_style64_supported_type(type))

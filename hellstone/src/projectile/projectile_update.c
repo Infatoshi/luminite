@@ -544,6 +544,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_124(sim, proj);
     if (proj->ai_style == 125)
         return tr_projectile_ai_style_125(sim, proj);
+    if (proj->ai_style == 150)
+        return tr_projectile_ai_style_150(sim, proj);
     if (proj->ai_style == 130)
         return tr_projectile_ai_style_130(sim, proj);
     if (proj->ai_style == 131)
