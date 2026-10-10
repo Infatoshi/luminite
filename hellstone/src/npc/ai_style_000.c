@@ -15,7 +15,9 @@
 #include <string.h>
 
 static const int32_t k_style0_types[] = {
-    105, 106, 123, 354, 376, 579, 589
+    105, 106, 123, 354, 376, 579, 589,
+    /* No bound-NPC arm: TargetClosest and the plain slow-down. NPC.cs 12960-13047. */
+    76, 146, 403, 404, 408, 664
 };
 
 int tr_npc_style0_supported_type(int32_t type)
@@ -363,6 +365,21 @@ int tr_npc_find_frame_style0(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.y -= npc->net_offset.y;
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame style-0 type NPC.cs 50557");
+    }
+    if (npc->type == 664) {
+        /* The bat-style case for 664. NPC.cs 56747-56789. */
+        if (npc->velocity.x > 0.0f)
+            npc->sprite_direction = 1;
+        if (npc->velocity.x < 0.0f)
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.1f;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y >= num * sim->world.npc_frame_count[664])
+            npc->frame.y = 0;
     }
     if (npc->type == 376) {
         /* Sleeping Angler. NPC.cs 53962-53969. */

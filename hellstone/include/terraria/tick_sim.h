@@ -275,6 +275,11 @@ typedef struct tr_tick_sim {
      * return before any Main.rand draw (Gore.cs 1094, CombatText.cs 44).
      * The tape itself runs netMode 0; tr_tick_cosmetic_server reads both. */
     int server_cosmetics;
+    /* 1 for abort tapes recorded at oracle strip 0131 or later (tape.json
+     * "server_particles": 1): ParticleOrchestrator.SpawnParticlesDirect
+     * spawns nothing, as on a dedicated server (netMode 2,
+     * ParticleOrchestrator.cs 59). Read through tr_tick_particle_server. */
+    int server_particles;
     /* 1 for the client-faithful full mode (oracle strip 0083): the
      * LightingEngine ExportMetrics state runs SceneMetrics.ScanAndExportToMain
      * (LightingEngine.cs:79-87, src/player/biomes.c). The state counter and
@@ -397,6 +402,14 @@ typedef struct tr_tick_sim {
 static inline int tr_tick_cosmetic_server(const tr_tick_sim_t *sim)
 {
     return sim->world.net_mode == 2 || sim->server_cosmetics;
+}
+
+/* ParticleOrchestrator.SpawnParticlesDirect's netMode != 2 gate, which abort
+ * tapes recorded at oracle 0131 or later take as a dedicated server would.
+ * Gate every port of a Spawn_* body (its Main.rand draws and dust) on it. */
+static inline int tr_tick_particle_server(const tr_tick_sim_t *sim)
+{
+    return sim->world.net_mode == 2 || sim->server_particles;
 }
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);
