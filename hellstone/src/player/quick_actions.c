@@ -167,7 +167,7 @@ static int update_hunger_buffs(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
-static int try_to_reset_hunger(tr_tick_sim_t *sim, tr_tick_player_t *p)
+int tr_player_try_to_reset_hunger(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     int32_t i;
     int flag;
@@ -394,7 +394,7 @@ static int player_quick_heal(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (rc != TR_TICK_OK)
         return rc;
     if (item->type == TR_ITEM_MUSHROOM) {
-        rc = try_to_reset_hunger(sim, p);
+        rc = tr_player_try_to_reset_hunger(sim, p);
         if (rc != TR_TICK_OK)
             return rc;
     }

@@ -80,6 +80,11 @@ void tr_light_update_global_brightness(struct tr_tick_sim *sim);
 int tr_light_add(struct tr_tick_sim *sim, int32_t i, int32_t j, float r, float g, float b);
 /* Lighting.AddLight(Vector2 position, float r, float g, float b). */
 int tr_light_add_pos(struct tr_tick_sim *sim, float px, float py, float r, float g, float b);
+/* Utils.PlotTileArea(px, py, DelegateMethods.SpreadLightOpen_StopForSolids)
+ * with v2_1 = (px, py), f_1 = 4.5 (Utils.cs 1376, DelegateMethods.cs 587).
+ * Defined in src/projectile/projectile_update.c. */
+int tr_light_plot_spread_open(struct tr_tick_sim *sim, int32_t px, int32_t py, float r, float g,
+                              float b);
 /* Lighting.AddLight(int i, int j, int torchID, float lightAmount). */
 int tr_light_add_torch(struct tr_tick_sim *sim, int32_t i, int32_t j, int32_t torch_id, float amount);
 /* TorchID.TorchColor. */
