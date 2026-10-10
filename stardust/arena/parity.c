@@ -337,6 +337,7 @@ enum { PB_MAGIC = 0x41524e41 /* ARNA */, PB_VERSION = 2 };
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tile_query.h"
+#include "terraria/world/game_mode.h"
 
 /* The item types the arena can put in the world: Gel, the slime banners,
  * coins, heart and star pickups, and what a slime can carry
@@ -593,12 +594,15 @@ static int32_t tg_wf_src_build(const tr_world_t *w, int32_t *out)
 
 static int tg_import_all(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
 {
+    int import_rc;
     if (tg_check_solid_tables(sim, msg, len))
         return 1;
 
     if (tg_import(slim, sim, msg, len) || tg_import_signs(slim, sim, msg, len))
         return 1;
-    return tg_import_dust(slim, sim, msg, len);
+    import_rc = tg_import_dust(slim, sim, msg, len);
+    slim->tgs_game_mode = tr_main_game_mode(sim);
+    return import_rc;
 }
 
 /* First slim dust slot that differs from the real pool; 0 when equal. */

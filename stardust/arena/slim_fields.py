@@ -338,3 +338,7 @@ WORLD += ["has_focus", "smart_cursor_showing", "smart_cursor_wanted_mouse",
           "moonlord_death_drama_pieces", "moonlord_death_drama_explosions",
           "moonlord_death_drama_light_sources", "moonlord_death_drama_requested_light",
           "moonlord_death_drama_whitening"]
+# statelog de66f1a3
+PLAYER += ["face_flower"]
+PLAYER += ["is_performing_pogostick_tricks"]
+WORLD_SHARED += ["chest_chest_type_to_icon", "chest_chest_type_to_icon2"]

@@ -119,7 +119,7 @@ static int g_fence = 0;
 static int g_battle = 0;
 static int g_king = 0;
 static int g_king_life = 0;
-static int g_waterfall = 0;
+static int g_waterfall = 1; /* 0109 is live */
 static int g_player_full = 1;
 static int g_client = 1;
 static char g_frames[4096];
@@ -251,9 +251,12 @@ static void pin_identity(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
      * unlockedSlimeBlueSpawn is set, so King Slime's first death does not
      * spawn the Nerdy Slime town NPC (NPC.cs 60588); the episode ends when
      * no King Slime is left (te_king_gone). */
-    /* --waterfall 1: the client frame's waterfall walk (tick_tape key
-     * waterfall_lights; oracle strip 0109 turns it on by default). */
+    /* --waterfall 0|1 (default 1): the client frame's waterfall walk
+     * (tick_tape key waterfall_lights; oracle strip 0109, live). */
     sim->waterfall_lights = g_waterfall ? 1 : 0;
+    /* The client frame's real skies (strip 0107, tick_tape client_skies,
+     * default on since 0107 is live). */
+    sim->client_skies = 1;
     if (g_king)
         sim->world.npc_unlocked_slime_blue_spawn = 1;
     /* --king-life N: King Slime starts at N life (below lifeMax), as the

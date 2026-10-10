@@ -622,6 +622,9 @@ typedef struct tg_sim_s {
     tg_rng_t gen_rand; /* WorldGen._genRand: only drawn while world_gen_gen */
     /* hurt.c file statics, per env (gen_device.py SIM_LIFT renames). */
     float tgs_hurt_incoming_mul;
+    float tgs_hurt_source_mul; /* hurt.c s_hurt_source_mul, per env */
+    int32_t tgs_game_mode; /* Main.GameMode from the checkpoint identity (parity.c) */
+    int32_t client_skies; /* sim->client_skies (strip 0107) */
     int32_t tgs_hurt_proj_type;
     const tg_npc_t *tgs_hurt_npc;
     int32_t tgs_hurt_pvp;
@@ -793,6 +796,8 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->gen_rand.draw_count = s->gen_rand.draw_count;
     d->player_update_full = s->player_update_full ? 1 : 0;
     d->tgs_hurt_incoming_mul = 1.0f;
+    d->tgs_hurt_source_mul = 1.0f;
+    d->client_skies = s->client_skies ? 1 : 0;
     d->tgs_hurt_proj_type = -1;
     d->tgs_hurt_npc = NULL;
     d->tgs_hurt_pvp = 0;
