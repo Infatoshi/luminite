@@ -195,7 +195,10 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Golf balls (AI_149), kites (AI_160), fishing bobbers (AI_061). */
         || tr_projectile_style149_supported_type(type)
         || tr_projectile_style160_supported_type(type)
-        || tr_projectile_style61_supported_type(type))
+        || tr_projectile_style61_supported_type(type)
+        /* Rope coils (AI_035) and held channel weapons (AI_075). */
+        || tr_projectile_style35_supported_type(type)
+        || tr_projectile_style75_supported_type(type))
         return 1;
     /* AI_016 explosives family (npc-combat lane, gap probe 9159). */
     if (type == 75 || type == 303 || (type >= 776 && type <= 801) || (type >= 803 && type <= 810)
