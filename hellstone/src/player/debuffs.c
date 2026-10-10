@@ -576,6 +576,10 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Frostbite Player.cs:9610. */
         p->on_frost_burn2 = 1;
         return TR_TICK_OK;
+    case 120:
+        /* Stinky Player.cs:8419-8421. */
+        p->stinky = 1;
+        return TR_TICK_OK;
     case 108:
         /* Titan Player.cs:8329-8331. */
         p->kb_buff = 1;
