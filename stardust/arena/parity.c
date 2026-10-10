@@ -355,7 +355,9 @@ static const int32_t k_item_def_types[] = {
     1618, 4012, 323,
     /* King Slime (arena-ks): trophy, saddle, mask, ninja armor, hook, slime
      * gun, solidifier, Lesser Healing Potion */
-    2489, 2430, 2493, 256, 257, 258, 2585, 2610, 998, 28
+    2489, 2430, 2493, 256, 257, 258, 2585, 2610, 998, 28,
+    /* Slime Staff (rule 43, 1/10000; common with King Slime's minions) */
+    1309
 };
 enum { TG_N_ITEM_DEFS = (int)(sizeof(k_item_def_types) / sizeof(k_item_def_types[0])) };
 

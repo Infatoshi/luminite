@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # build_rdc.sh MAIN.cu OUT [nvcc flags...]: the GPU arena in separate units.
+# UNITS_ONLY=1 builds and prints only the lift unit objects.
 #
 # One translation unit per lifted hellstone file (gen_device.py writes
 # gen_lift/NS.inc and gen_lift/units.txt) plus MAIN.cu (bench_env.cu,
@@ -38,10 +39,19 @@ units="$(cat "$here/gen_lift/units.txt")"
         echo "	@/usr/bin/time -f '%e s $u' $nv $flags $inc -dc $w -o $dir/$u.o"
         objs="$objs $dir/$u.o"
     done
+    echo "units: $objs"
     echo "$dir/main.o: $main $here/*.h $here/*.inc $repo/stardust/puffer/terraria/terraria.cu"
     echo "	@/usr/bin/time -f '%e s main' $nv $flags -DTG_RDC_MAIN $inc -dc $main -o $dir/main.o"
     echo "$out: $dir/main.o$objs"
     echo "	@/usr/bin/time -f '%e s link' nvcc -arch=sm_120 -rdc=true $dir/main.o$objs -o $out -lcurand"
 } > "$dir/Makefile"
+# UNITS_ONLY=1: compile the lift units only and print their objects (the
+# rdc trainer build, stardust/puffer/build_rdc_trainer.sh, links them).
+if [ -n "${UNITS_ONLY:-}" ]; then
+    make -s -j"${JOBS:-32}" -f "$dir/Makefile" units >&2
+    for u in $units; do printf '%s ' "$dir/$u.o"; done
+    echo
+    exit 0
+fi
 make -s -j"${JOBS:-32}" -f "$dir/Makefile"
 echo "built $out"

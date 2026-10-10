@@ -4869,5 +4869,35 @@ ai[0] += up to 13 below 10%), so a low starting life is not an easy boss.
 Curriculum: GPU env keys king_life_lo / king_life_hi draw each episode's
 starting life uniformly in [lo, hi] (the trainer cannot start from a
 checkpoint, so the curriculum is a per-episode mix rather than stages).
-Trainer puffer_terraria_ks2 building (blob arena_init_ks2.bin).
+The 72-minute single-unit trainer build was stopped for a faster path.
+
+Armor (real_eval only, the same policy, scenarios arena-ks-iron and
+arena-ks-gold: arena-ks plus `player.armor`, the training scenario
+unchanged), 128 episodes:
+
+| armor | defense per hit | contact hits/ep | King Slime life left | steps/ep | wins |
+|---|---|---|---|---|---|
+| none | 38.9 | 9.89 | 0.372 | 1,247 | 0 |
+| iron (90/81/77) | 34.1 | 11.73 | 0.312 | 1,416 | 0 |
+| gold (92/83/79) | 31.4 | 12.95 | 0.284 | 1,473 | 0 |
+
+Armor buys about three more hits and 9 points of King Slime life; the gap
+is mostly the policy (it still stands in contact about ten times).
+
+Trainer in -rdc units (stardust/puffer/build_rdc_trainer.sh): the lift
+units come from stardust/arena/build_rdc.sh UNITS_ONLY=1 (make + ccache),
+pufferl.cu + terraria.cu compile with -DTG_RDC -rdc=true, and PufferLib's
+build.sh links the units (PUF_EXTRA_OBJS, a one-line change in
+~/dev/pufferlib-lum-v2/build.sh). 96 s cold, 101 s after an
+arena_combat.h edit (every unit depends on the headers), against 72
+minutes single-unit. The env keys (king_life_lo / hi and the rest) were
+already runtime [env] values; a rebuild is needed only for new env code.
+Smoke test (16k agents, GPU 1): 742K steps/s, 13% wins within 150M steps
+on the mixed curriculum. The Slime Staff drop (1309, 1/10000, hit 193
+times in that test because the policy kills hundreds of minions) is now
+ported (item def plus the lifted prefix).
+
+Run `ks_c1` (GPU 1, launched 7:28 pm): puffer_terraria_ks3r, 16k agents,
+lr 0.005, r_win 20, r_taken 0.05, r_kill 0.3, king_life 40-2000, 3B
+steps, blob arena_init_ks3.bin; train.sh's real_eval is at full life.
 <!-- /ai -->
