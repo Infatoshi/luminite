@@ -2761,6 +2761,8 @@ static int tape_main(int argc, char **argv)
                     sim->film_quick_keys = 1;
             }
         }
+        /* Oracle 0123: abort tapes take NewGore/CombatText's server return. */
+        sim->server_cosmetics = !cfg.full_update;
         if (cfg.full_update) {
             /* LuminiteTickTape.PinTickIdentity with player_update = full:
              * releaseUseItem true, the interact list kept, no abort. */

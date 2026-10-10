@@ -291,6 +291,23 @@ internal static class LuminiteClient
 			.GetSetMethod(nonPublic: true).Invoke(null, new object[] { schema.Sha256 });
 		if (_pinClock)
 			LuminiteTickClock.Pin(_config.CalendarDate);
+		/* 0085 (LuminiteTickHarness.BeginTape): StartHardmode's smCallBack on
+		 * the game thread at the trigger, the oracle's schedule. Queued on the
+		 * thread pool it draws genRand while the game thread ticks (the
+		 * recording would depend on thread timing) and writes the genRand
+		 * trace from two threads (fk-wof-musket aborted in StreamWriter). */
+		LuminiteTickHarness.SyncHardmode = true;
+		/* 0119: film_double_tap = 1 runs the cardinal double-tap and hold-down
+		 * step for the film-controlled player (Player.cs 20542). */
+		LuminiteTickHarness.FilmDoubleTap = LuminiteTickTape.OptionalInt(_extra, "film_double_tap", 0) != 0;
+		/* 0099 arena tapes edit the world at the start and every tick
+		 * (LuminiteTickTape.ArenaStart, fence, despawn): not run here. */
+		foreach (string k in new[] { "arena", "arena.fence", "arena.battle" })
+			if (LuminiteTickTape.OptionalInt(_extra, k, 0) != 0)
+				Fail("arena tapes (" + k + ") are not supported by the client mod");
+		foreach (string k in new[] { "arena.tile_updates", "arena.spawns" })
+			if (LuminiteTickTape.OptionalInt(_extra, k, 1) == 0)
+				Fail("arena tapes (" + k + " = 0) are not supported by the client mod");
 
 		var repairs = new List<string>();
 		Vector2 screenBefore = Main.screenPosition;
@@ -306,6 +323,11 @@ internal static class LuminiteClient
 		LuminiteTickTape.RestoreCheckpoint(_config.InputPath);
 		KeepClientStatics(saved, repairs);
 		PinClientIdentity(repairs);
+		/* 0103: main.rand_seed reseeds Main.rand after the restore. */
+		if (_config.MainRandSeed.HasValue) {
+			Main.rand = new UnifiedRandom(_config.MainRandSeed.Value);
+			repairs.Add("0103 main.rand_seed " + _config.MainRandSeed.Value.ToString(CultureInfo.InvariantCulture) + ": Main.rand reseeded after the restore");
+		}
 		/* 0083 client frame, the same state LuminiteClientFrame.Start gives the
 		 * oracle: settings, camera (DoDraw_UpdateCameraPosition's formula), all
 		 * sections framed, the lighting engine at ExportMetrics so the scene
@@ -379,6 +401,30 @@ internal static class LuminiteClient
 			MonoModHooks.Add(m, (Action<Action<Player>, Player>)((orig, self) => {
 				_log?.Event("stack", "LockGamepadTileInteractions <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
 				orig(self);
+			}));
+		}
+		/* debug = water: the first draws of the tape (ticks 0-3): Main.DoDraw's
+		 * renderNow, renderCount and drawToScreen on entry, and each
+		 * DrawWaters call with its stack (event "water"). */
+		if (_extraDebug.Contains("water")) {
+			const BindingFlags IN = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+			MethodInfo doDraw = typeof(Main).GetMethod("DoDraw", IN);
+			MethodInfo drawWaters = typeof(Main).GetMethod("DrawWaters", IN);
+			if (doDraw == null || drawWaters == null)
+				Fail("debug water: Main.DoDraw or Main.DrawWaters is missing");
+			MonoModHooks.Add(doDraw, (Action<Action<Main, GameTime>, Main, GameTime>)((orig, self, gt) => {
+				if (_phase == Phase.Running && _done <= 3)
+					_log?.Event("water", "DoDraw enter after tick " + _done + " renderNow " + Main.renderNow + " renderCount " + Main.renderCount + " drawToScreen " + Main.drawToScreen
+						+ " liquidAlpha[0] " + Main.liquidAlpha[0].ToString("R", CultureInfo.InvariantCulture) + " waterStyle " + Main.waterStyle);
+				orig(self, gt);
+			}));
+			MonoModHooks.Add(drawWaters, (Action<Action<Main, bool>, Main, bool>)((orig, self, bg) => {
+				float before = Main.liquidAlpha[0];
+				orig(self, bg);
+				if (_phase == Phase.Running && _done <= 3)
+					_log?.Event("water", "DrawWaters(isBackground " + bg + ") after tick " + _done + " renderNow " + Main.renderNow + " renderCount " + Main.renderCount
+						+ " liquidAlpha[0] " + before.ToString("R", CultureInfo.InvariantCulture) + " -> " + Main.liquidAlpha[0].ToString("R", CultureInfo.InvariantCulture)
+						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
 			}));
 		}
 		_sw = Stopwatch.StartNew();
@@ -593,9 +639,10 @@ internal static class LuminiteClient
 	 * drew before the restore (the bootstrap world's warmup, or in a warm
 	 * client the previous tape), set to a fresh client's: the oracle's 0109
 	 * client frame starts from a new WaterfallManager (LuminiteClientFrame),
-	 * and the tile-placement preview and its caches keep the size of the
+	 * the tile-placement preview and its caches keep the size of the
 	 * largest object they have shown (TileObjectPreviewData.AllocateData,
-	 * CopyFrom). */
+	 * CopyFrom), and a sky the previous tape activated (Moon Lord, pillars)
+	 * would still tint Main.tileColor (SkyManager.ProcessTileColor). */
 	static readonly string[] WaterfallCounters = { "currentMax", "findWaterfallCount", "wFallFrCounter", "regularFrame", "wFallFrCounter2", "slowFrame",
 		"rainFrameCounter", "rainFrameForeground", "rainFrameBackground", "snowFrameCounter", "snowFrameForeground" };
 	static string FreshClientState()
@@ -610,7 +657,8 @@ internal static class LuminiteClient
 		TileObject.objectPreview = new TileObjectPreviewData();
 		TileObjectPreviewData.placementCache = null;
 		TileObjectPreviewData.randomCache = null;
-		return "fresh client state before the restore: WaterfallManager " + string.Join(", ", WaterfallCounters) + " = 0 (no waterfalls found yet); TileObject.objectPreview new, TileObjectPreviewData placementCache and randomCache null";
+		Terraria.Graphics.Effects.SkyManager.Instance.Reset();
+		return "fresh client state before the restore: WaterfallManager " + string.Join(", ", WaterfallCounters) + " = 0 (no waterfalls found yet); TileObject.objectPreview new, TileObjectPreviewData placementCache and randomCache null; SkyManager.Reset (every sky reset, none active)";
 	}
 
 	static string Describe(Vector2 screenBefore)

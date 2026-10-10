@@ -68,7 +68,7 @@ static int combat_text_heal(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     /* CombatText.NewText CombatText.cs 42. netMode 0 so the slot writes
      * run; combatText is schema-skipped (presentation). The two Next
      * draws still happen. Culled HealEffect / ManaEffect site. */
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     w = p->width;
     h = p->height;
