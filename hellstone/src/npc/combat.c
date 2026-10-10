@@ -637,6 +637,8 @@ static int combat_supported_proj(int32_t type)
         || type == 837 || (type >= 158 && type <= 161)
         /* Rolling cactus spike 763 (hostile and friendly) and Geode 772: no arms. */
         || type == 763 || type == 772
+        /* Clothier's curse 585: StatusNPC buff 153 (Projectile.cs 9546). */
+        || type == 585
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7689,6 +7691,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || (proj->type >= 158 && proj->type <= 161) || proj->type == 763
         || proj->type == 772)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
+    if (proj->type == 585) /* Clothier's curse. Projectile.cs 9546-9547. */
+        return npc_add_buff(sim, npc, 153,
+                            60 * tr_rng_next_range(&sim->main_rand, 5, 11, 9547u));
     if (proj->type == 287) /* Golden Bullet. Projectile.cs 9650-9651. */
         return npc_add_buff(sim, npc, 72, 120);
     if (proj->type == 285) { /* Nano Bullet. Projectile.cs 9653-9658. */

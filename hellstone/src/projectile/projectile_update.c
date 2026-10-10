@@ -4882,6 +4882,37 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
         for (k = 0; k < 5; k++)
             (void)rng_next_float(sim, 1038u);
+    } else if (proj->type == 585) {
+        /* Clothier's curse. Projectile.cs 52314-52329. Sound skipped. */
+        int32_t k;
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 26, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.2f, 1.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, -(proj->old_velocity.x * 0.3f),
+                                              -(proj->old_velocity.y * 0.3f));
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x + 4.0f, proj->position.y + 4.0f,
+                                 proj->width - 8, proj->height - 8, 27, 0.0f, 0.0f, 100, 0, 0, 0,
+                                 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 772) {
         /* Geode. Projectile.cs 54368-54395. Sound skipped; velocity *= 1.9
          * sits inside the first loop as written. */
@@ -6755,6 +6786,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Queen Slime spikes: no owner-only Kill arm (critters lane). */
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
                    && proj->type != 605 && proj->type != 763 && proj->type != 772
+                   && proj->type != 585
                    && proj->type != 467 && proj->type != 468 && proj->type != 259
                    && proj->type != 526 && proj->type != 576 && proj->type != 577
                    && proj->type != 581 && proj->type != 538 && proj->type != 462 && proj->type != 622 && proj->type != 593
