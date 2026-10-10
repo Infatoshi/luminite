@@ -200,6 +200,9 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Santank rocket 930 (AI_016) from Mount.UseAbility. Mount.cs 2550. */
     if (type == 930)
         return 1;
+    /* Smolstar 864 (AI_169) from Blade Staff 4758; fixture ux-bladestaff. */
+    if (type == 864)
+        return 1;
     /* Thrown explosives (AI_016) from their items; fixtures ex-* (npc-combat lane). */
     if (type == 28 || type == 29 || type == 37 || type == 397 || type == 470 || type == 516
         || type == 517 || type == 519 || type == 588 || type == 637)

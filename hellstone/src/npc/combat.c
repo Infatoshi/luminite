@@ -602,6 +602,10 @@ static int combat_supported_proj(int32_t type)
         || type == 536
         /* Vampire Frog 758: no Damage or StatusNPC arm. */
         || type == 758
+        /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
+         * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
+         * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
+        || type == 864
         /* Thrown explosives: only the expert Eater of Worlds arm at
          * Projectile.cs 10993 (fails closed below); no StatusNPC arm. */
         || type == 28 || type == 29 || type == 37 || type == 397 || type == 470
@@ -7576,6 +7580,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
+        || proj->type == 864
         || proj->type == 28 || proj->type == 29 || proj->type == 37 || proj->type == 397
         || proj->type == 470 || proj->type == 516 || proj->type == 517 || proj->type == 519
         || proj->type == 588 || proj->type == 637
@@ -8316,7 +8321,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 659
         || proj->type == 246 || proj->type == 249
         || proj->type == 409 || proj->type == 311 || proj->type == 582
-        || proj->type == 902 || proj->type == 451 || proj->type == 864
+        || proj->type == 902 || proj->type == 451
         || proj->type == 866) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented immunity type=%d Projectile.cs 11353",
@@ -8346,6 +8351,17 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Projectile.cs 11395-11397. */
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 5;
+    } else if (proj->type == 864) {
+        /* Smolstar. Projectile.cs 11436-11442. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = 10;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+        if (proj->ai[0] > 0.0f) {
+            proj->ai[0] = -1.0f;
+            proj->ai[1] = 0.0f;
+            proj->net_update = 1;
+        }
     } else if (proj->type == 856 || proj->type == 661) {
         /* Projectile.cs 11443-11446. */
         if (i >= 0 && i < 200)
