@@ -164,6 +164,11 @@ static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char
 }
 
 static int32_t s_logic_trip_n;
+/* TELogicSensor.tripPoints (Point16, PlayerAbove) in Update order. */
+enum { TR_LOGIC_TRIP_CAP = 4096 };
+static int16_t s_logic_trip_x[TR_LOGIC_TRIP_CAP];
+static int16_t s_logic_trip_y[TR_LOGIC_TRIP_CAP];
+static uint8_t s_logic_trip_pa[TR_LOGIC_TRIP_CAP];
 /* tick_checkpoint.c supplies the strong body; world-only test links get
  * this no-op. */
 __attribute__((weak)) void tr_tick_collections_touch(tr_tick_checkpoint_t *ck, const char *name)
@@ -220,6 +225,28 @@ static int rect_hit(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
 {
     /* Rectangle.Intersects. */
     return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
+}
+
+int tr_world_logic_sensor_player_above(tr_tick_sim_t *sim, int32_t x, int32_t y, int *on)
+{
+    static int32_t hint = -1;
+    tr_ck_value_t *pb = wu_section_field(
+        sim, 0, "Terraria.GameContent.Tile_Entities.TELogicSensor.playerBox", &hint);
+    int32_t i;
+    if (!pb || pb->kind != TR_CK_KIND_DICT)
+        return WU_UNIMP(sim, 193, "TELogicSensor.playerBox missing (TELogicSensor.cs:193)");
+    for (i = 0; i < pb->n; i++) {
+        const tr_ck_value_t *r = &pb->u.dict.vals[i];
+        if (r->kind != TR_CK_KIND_RECT)
+            return WU_UNIMP(sim, 197, "TELogicSensor.playerBox value kind");
+        if (rect_hit(r->u.rect.x, r->u.rect.y, r->u.rect.w, r->u.rect.h,
+                     x * 16 - 32 - 1, y * 16 - 160 - 1, 82, 162)) {
+            *on = 1;
+            return TR_TICK_OK;
+        }
+    }
+    *on = 0;
+    return TR_TICK_OK;
 }
 
 /* ByID and ByPosition hold separate copies of each entity in the
@@ -403,8 +430,17 @@ static int logic_sensor_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t px
             tr_tick_dirty_xy(px, py);
             onv->b = (uint8_t)(state ? 1 : 0);
             te_sync_field(sim, te, "On");
-            if (trip && sim->world.net_mode != 1)
+            if (trip && sim->world.net_mode != 1) {
+                /* TELogicSensor.cs 132-133: tripPoints.Add(Position,
+                 * logicCheck == PlayerAbove). */
+                if (s_logic_trip_n >= TR_LOGIC_TRIP_CAP)
+                    return WU_UNIMP(sim, 133, "TELogicSensor.tripPoints over %d",
+                                    (int)TR_LOGIC_TRIP_CAP);
+                s_logic_trip_x[s_logic_trip_n] = px;
+                s_logic_trip_y[s_logic_trip_n] = py;
+                s_logic_trip_pa[s_logic_trip_n] = (uint8_t)(lc == 3);
                 s_logic_trip_n++;
+            }
         }
     }
     return TR_TICK_OK;
@@ -499,8 +535,17 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
     }
     /* TELogicSensor.UpdateEndInternal (TELogicSensor.cs 78-100). */
     sim->world.tile_entities_te_logic_sensor_in_update_loop = 0;
-    if (s_logic_trip_n > 0)
-        return WU_UNIMP(sim, 83, "TELogicSensor trip Wiring.HitSwitch (TELogicSensor.cs:83)");
+    /* TELogicSensor.cs 81-89: HitSwitch each trip point with
+     * blockPlayerTeleportationForOneIteration set for PlayerAbove ones. */
+    for (i = 0; i < s_logic_trip_n; i++) {
+        int rc;
+        sim->world.wiring_block_player_teleportation_for_one_iteration = s_logic_trip_pa[i];
+        rc = tr_wiring_hit_switch(sim, s_logic_trip_x[i], s_logic_trip_y[i]);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    sim->world.wiring_block_player_teleportation_for_one_iteration = 0;
+    s_logic_trip_n = 0;
     return TR_TICK_OK;
 }
 
