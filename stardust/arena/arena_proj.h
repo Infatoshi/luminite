@@ -280,6 +280,7 @@ TG_HD static inline tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *
     (void)name;
     return NULL;
 }
+
 TG_HD static inline int dust_sentinel_mul_scale(tg_sim_t *sim, float s)
 {
     (void)sim; (void)s;
@@ -454,6 +455,18 @@ TG_HD static inline int apply_trail_cache_length(tg_sim_t *sim, int32_t slot, in
 {
     (void)sim; (void)slot; (void)type;
     return TG_OK;
+}
+}
+
+/* time_events.c world_field (Main.UpdateTime_StartDay's
+ * Main.anglerWhoFinishedToday clear): a checkpoint-tree field, none in the
+ * slim; the count lives in sim->world.angler_who_finished_today. */
+namespace tgl_start_day {
+TG_HD static inline tr_ck_value_t *world_field(tg_sim_t *sim, const char *name)
+{
+    (void)sim;
+    (void)name;
+    return NULL;
 }
 }
 

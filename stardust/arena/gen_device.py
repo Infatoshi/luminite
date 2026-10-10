@@ -96,7 +96,7 @@ DEVICE_ROOTS = [
         "tr_npc_sets_counts_as_critter", "tr_npc_sets_can_hit_past_shimmer",
         "tr_npc_sets_belongs_to_invasion_pirate", "tr_npc_sets_belongs_to_invasion_martian_madness",
         "tr_npc_sets_belongs_to_invasion_goblin_army", "tr_npc_sets_belongs_to_invasion_frost_legion",
-        "tr_npc_sets_trailing_mode",
+        "tr_npc_sets_trailing_mode", "tr_npc_sets_is_town_pet",
     ], "nsets_"),
     ("src/tables/item_sets.c", [
         "tr_item_sets_items_that_allow_repeated_right_click",
@@ -610,6 +610,19 @@ SIM_LIFT = [
     ("src/npc/ai_style_015.c", ["tr_npc_ai_style_015", "tr_npc_find_frame_style15"],
      ["style15_slime_dust", "ck_obj_field", "can_hit_line_centers", "fill_cq"], {}, None,
      {"ns": "tgl_npc_ai015"}),
+    # Shared projectile helpers the npc-combat lane moved into their own
+    # files (statelog 9112e416): Main.hslToRgb and FindTargetWithLineOfSight.
+    ("src/projectile/ai_style_001.c", ["tr_projectile_hsl_to_rgb"], [], {}, None,
+     {"ns": "tgl_proj_hsl"}),
+    ("src/projectile/ai_style_171.c", ["tr_projectile_find_target_los"], [], {}, None,
+     {"ns": "tgl_proj_los"}),
+    # Dawn (step 3): Main.UpdateTime_StartDay and its invasion rolls. The
+    # checkpoint-only list clear (Main.anglerWhoFinishedToday) reads
+    # world_field, which the slim answers with NULL (no tree).
+    ("src/world/time_events.c", ["tr_tick_time_start_day"], ["world_field", "set_celebrating"], {},
+     None, {"ns": "tgl_start_day"}),
+    ("src/world/invasion_start.c", ["tr_tick_update_time_start_day_invasions"],
+     ["tr_tick_start_invasion"], {}, None, {"ns": "tgl_start_day_inv"}),
     ("src/player/player_update_full.c", ["tr_player_update_full_tail"],
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
       "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
@@ -797,6 +810,10 @@ STUB_RULES = [
     (r"tr_collision_solid_tiles", "FAIL:990239"),
     # Zombies at a door: KillTile(fail) bashing, OpenDoor, tall gates.
     (r"tr_tick_kill_tile_fail", "FAIL:990240"),
+    # StartDay: an invasion start (goblins after a shadow orb, pirates in
+    # hardmode) and a party (BirthdayParty with 5 town NPCs) fail closed.
+    (r"tr_tick_start_invasion", "FAIL:56777"),
+    (r"set_celebrating", "FAIL:283"),
     (r"tr_world_(open_door|shift_tall_gate)", "FAIL:990241"),
     (r"tr_player_item_cut_tiles", "FAIL:990234"),
     (r"tr_player_mow_grass_tile", "FAIL:990235"),
@@ -852,7 +869,7 @@ def stubs(bodies, protos):
                         break
             if not pm:
                 raise SystemExit("stub %s: no prototype in %s" % (name, STUB_HEADERS))
-            ret = pm.group(1).strip()
+            ret = re.sub(r"\bstatic\s+", "", pm.group(1)).strip()
             params = " ".join(pm.group(2).split())
             names = [re.findall(r"(\w+)\s*$", q.strip())[0] for q in params.split(",")
                      if q.strip() and q.strip() != "void"]

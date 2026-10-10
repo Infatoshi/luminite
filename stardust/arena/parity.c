@@ -1162,6 +1162,11 @@ int main(int argc, char **argv)
     g_host_ck.world_owned = 1;
     {
         char pmsg[256];
+        if (sim->server_cosmetics) {
+            /* arena_player_full.h tr_tick_cosmetic_server reads netMode only. */
+            fprintf(stderr, "server_cosmetics (abort tapes) is not an arena mode\n");
+            return 1;
+        }
         if (tg_import_player(&g_player_ext, &sim->players[255], pmsg, sizeof(pmsg))) {
             fprintf(stderr, "player 255: %s\n", pmsg);
             return 1;

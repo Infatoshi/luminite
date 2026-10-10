@@ -1790,6 +1790,14 @@ TG_HD static inline int vx_chase(float cx, float cy, float speed, float rx, floa
     return 0;
 }
 
+/* tick_sim.h tr_tick_cosmetic_server (Gore.NewGore / CombatText.NewText's
+ * netMode == 2 return): the arena runs full-mode client frames, where
+ * server_cosmetics (abort tapes only) is 0; parity.c checks it at import. */
+TG_HD static inline int tr_tick_cosmetic_server(const tg_sim_t *sim)
+{
+    return sim->world.net_mode == 2;
+}
+
 /* npc_new.c tr_npc_expert_mode (Main.expertMode, Main.cs 2661-2673): the
  * override, getGoodWorld, then the imported game mode (expert 1, master 2). */
 TG_HD static inline int tr_npc_expert_mode(const tg_sim_t *sim)
