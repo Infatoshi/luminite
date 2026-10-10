@@ -6584,6 +6584,11 @@ static int32_t chair_item(int32_t style)
     return 34;
 }
 
+int32_t tr_worldgen_get_item_drop_chair(int32_t style)
+{
+    return chair_item(style);
+}
+
 /* WorldGen.GetItemDrop_Toilet WorldGen.cs 29124. */
 static int32_t toilet_item(int32_t style)
 {

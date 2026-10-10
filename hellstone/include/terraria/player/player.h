@@ -84,6 +84,9 @@ int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    int32_t hit_direction, int32_t cooldown_counter,
                                    int dodgeable, double *damage_out);
 int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site);
+/* Player.ApplyDamageToNPC (with crit). hurt.c. */
+int tr_player_apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,
+                                  int32_t damage, float knockback, int32_t direction, int crit);
 int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Skipped SceneMetrics environment properties (SceneMetrics.cs:60-70). */
@@ -321,6 +324,14 @@ int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t
 /* Player.Teleport Player.cs (style 0-3, 8, 10). */
 int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y, int32_t style);
 int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot);
+/* PlayerSittingHelper and Main.sittingManager. sitting.c. */
+int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y);
+void tr_player_sit_up(tr_tick_player_t *p);
+int tr_player_within_snapping_range(const tr_tick_player_t *p, int32_t x, int32_t y,
+                                    int32_t dist);
+void tr_sitting_clear_player_anchors(void);
+void tr_sitting_clear_npc_anchors(void);
+void tr_sitting_add_npc(int32_t x, int32_t y);
 int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t *p);

@@ -758,6 +758,43 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         return TR_TICK_OK;
     }
+    if ((type == 15 || type == 497 || type == 89 || type == 487 || type == 102)
+        && tr_player_within_snapping_range(p, my_x, my_y, 40)) {
+        /* Seats. Player.cs 27894-27926 (IsWithinSnappngRangeToTile 40). */
+        static const int16_t k_bench[47] = {
+            335, 2397, 2398, 2399, 2400, 2401, 2402, 2403, 2404, 2405, 2406, 2407, 2408,
+            2409, 2410, 2411, 2412, 2413, 2414, 2415, 2416, 2521, 2527, 2539, 858, 2582,
+            2634, 2635, 2636, 2823, 3150, 3152, 3151, 3918, 3919, 3947, 3973, 4161, 4182,
+            4203, 4224, 4313, 4582, 4993, 5164, 5185, 5206
+        };
+        int32_t fx = (int32_t)tile_frame_x(w, my_x, my_y);
+        int32_t fy = (int32_t)tile_frame_y(w, my_x, my_y);
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (type == 15) {
+            p->cursor_item_icon_id = tr_worldgen_get_item_drop_chair(fy / 40);
+            if (fx / 18 < 1)
+                p->cursor_item_icon_reversed = 1;
+        } else if (type == 102) {
+            p->cursor_item_icon_id = 355;
+        } else if (type == 89) {
+            int32_t st = fx / 54;
+            p->cursor_item_icon_id = (st >= 0 && st < 47) ? k_bench[st] : 335;
+        } else if (type == 487) {
+            /* GetItemDrop_PicnicTables WorldGen.cs 29019-29025. */
+            p->cursor_item_icon_id = fx / 72 == 1 ? 4065 : 4064;
+        } else {
+            /* GetItemDrop_Toilet WorldGen.cs 29124-29160. */
+            static const int16_t k_toilet[11] = { 4141, 4165, 4186, 4207, 4228, 4316, 4586,
+                                                  4731, 5168, 5189, 5210 };
+            int32_t st = fy / 40;
+            int32_t num = (st >= 32 && st <= 42) ? k_toilet[st - 32] : 4096 + st;
+            p->cursor_item_icon_id = num > 5210 ? 5210 : num;
+            if (fx / 18 < 1)
+                p->cursor_item_icon_reversed = 1;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 597) {
         /* Pylon. Player.cs 27317-27346 (GetPylonStyleFromTile frameX / 54,
          * GetPylonItemTypeFromTileStyle TETeleportationPylon.cs 116-140). */
@@ -879,6 +916,21 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
 /* Worldgen tools link door.c without tile_object.c; the tick build's
  * strong definition replaces this one. */
+__attribute__((weak)) int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
+                                             int32_t y)
+{
+    (void)p; (void)x; (void)y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED SitDown outside the tick build");
+}
+
+__attribute__((weak)) int tr_player_within_snapping_range(const tr_tick_player_t *p, int32_t x,
+                                                          int32_t y, int32_t dist)
+{
+    (void)p; (void)x; (void)y; (void)dist;
+    return 0;
+}
+
 __attribute__((weak)) int tr_player_te_holder_interaction(tr_tick_sim_t *sim,
                                                           tr_tick_player_t *p, int32_t type,
                                                           int32_t click_x, int32_t click_y)
@@ -994,6 +1046,14 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED door type=%d not closed/open id Player.cs:26522",
                                 (int)type);
+    } else if (type == 15 || type == 497 || type == 89 || type == 102 || type == 487) {
+        /* Player.cs 26119-26132: sitting.SitDown within 40 px. */
+        if (tr_player_within_snapping_range(p, my_x, my_y, 40)) {
+            flag2 = 1;
+            rc = tr_player_sit_down(sim, p, my_x, my_y);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (type == 395 || type == 471) {
         /* Player.cs 26326-26337: TEItemFrame / TEWeaponsRack
          * .OnPlayerInteraction. */
