@@ -859,8 +859,47 @@ int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     proj->direction = pl->direction;
     proj->sprite_direction = pl->direction;
 
-    /* Projectile.cs 27413-27440. PlotTileLine / CastLightOpen is Lighting
-     * presentation; TerraRL_Headless AddLight returns before work. */
+    /* Projectile.cs 27413-27440. Pet CastLightOpen lines. */
+    if (proj->type == 650 || proj->type == 895 || proj->type == 896) {
+        float b3[3];
+        float pv[3], mv[3];
+        int k;
+        int lrc;
+
+        if (proj->type == 650) {
+            b3[0] = 0.5f; b3[1] = 0.9f; b3[2] = 1.0f;
+            for (k = 0; k < 3; k++)
+                pv[k] = b3[k] * 2.0f;
+            lrc = tr_cast_light_entity(sim, proj->position.x, proj->position.y, proj->width,
+                                       proj->height, proj->velocity.x, proj->velocity.y, 6.0f,
+                                       20.0f, 20.0f, pv[0], pv[1], pv[2]);
+            if (lrc == TR_TICK_OK)
+                lrc = tr_cast_light_entity(sim, pl->position.x, pl->position.y, pl->width,
+                                           pl->height, pl->velocity.x, pl->velocity.y, 6.0f,
+                                           40.0f, 40.0f, pv[0], pv[1], pv[2]);
+        } else {
+            if (proj->type == 895) {
+                b3[0] = 1.0f; b3[1] = 0.6f; b3[2] = 1.0f;
+            } else {
+                b3[0] = 1.0f; b3[1] = 0.7f; b3[2] = 0.05f;
+            }
+            for (k = 0; k < 3; k++) {
+                float v = b3[k] * 1.5f;
+
+                mv[k] = v * 0.75f;
+                pv[k] = v * 1.5f;
+            }
+            lrc = tr_cast_light_entity(sim, pl->position.x, pl->position.y, pl->width,
+                                       pl->height, pl->velocity.x, pl->velocity.y, 6.0f, 40.0f,
+                                       40.0f, mv[0], mv[1], mv[2]);
+            if (lrc == TR_TICK_OK)
+                lrc = tr_cast_light_entity(sim, proj->position.x, proj->position.y, proj->width,
+                                           proj->height, proj->velocity.x, proj->velocity.y,
+                                           6.0f, 30.0f, 20.0f, pv[0], pv[1], pv[2]);
+        }
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     /* Projectile.cs 27443-27479. */
     num964 = 30.0f;
