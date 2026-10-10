@@ -109,6 +109,11 @@ typedef struct {
      * a client but the world update with Main.dedServ true, so the frame can
      * be checked while the dedServ-false paths of other lanes are missing. */
     int client_ded_world;
+    /* server_cosmetics = 0 or 1 (debug): override the oracle-0123 abort
+     * default (1 for abort tapes, 0 for full) to replay a tape recorded
+     * before strip 0123. */
+    int server_cosmetics_set;
+    int server_cosmetics;
 } tape_cfg;
 
 typedef struct {
@@ -425,6 +430,13 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strcmp(value, "aimed") != 0 && strcmp(value, "all") != 0)
             return fail_cfg(err, "abort_pins must be aimed or all", value);
         c->abort_pins_all = strcmp(value, "all") == 0;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "server_cosmetics") == 0) {
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "server_cosmetics must be 0 or 1", value);
+        c->server_cosmetics_set = 1;
+        c->server_cosmetics = value[0] == '1';
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "client_ded_world") == 0) {
@@ -2762,7 +2774,7 @@ static int tape_main(int argc, char **argv)
             }
         }
         /* Oracle 0123: abort tapes take NewGore/CombatText's server return. */
-        sim->server_cosmetics = !cfg.full_update;
+        sim->server_cosmetics = cfg.server_cosmetics_set ? cfg.server_cosmetics : !cfg.full_update;
         if (cfg.full_update) {
             /* LuminiteTickTape.PinTickIdentity with player_update = full:
              * releaseUseItem true, the interact list kept, no abort. */
