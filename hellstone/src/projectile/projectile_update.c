@@ -373,6 +373,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_015(sim, proj);
     if (proj->ai_style == 16)
         return tr_projectile_ai_style_016(sim, proj);
+    if (proj->ai_style == 129)
+        return tr_projectile_ai_style_129(sim, proj);
     if (proj->ai_style == 132)
         return tr_projectile_ai_style_132(sim, proj);
     if (proj->ai_style == 133)
@@ -6047,6 +6049,91 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 }
             }
         }
+    } else if (proj->type == 659) {
+        /* Spirit Flame. Projectile.cs 52220-52256. Sound skipped. */
+        if (proj->ai[0] >= 0.0f) {
+            int32_t k;
+            float cx, cy;
+
+            proj->position.x += (float)(proj->width / 2);
+            proj->position.y += (float)(proj->height / 2);
+            proj->width = 80;
+            proj->height = 80;
+            proj->position.x -= (float)(proj->width / 2);
+            proj->position.y -= (float)(proj->height / 2);
+            rc = tr_projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            cx = proj->position.x + (float)(proj->width / 2);
+            cy = proj->position.y + (float)(proj->height / 2);
+            for (k = 0; k < 30; k++) {
+                int32_t ds = 6000;
+                float sc = 2.0f + rng_next_float(sim, 52230u) * 0.5f;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 27, 0.0f, 0.0f, 0, 0, 0, 0, 0, sc, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (k < 15) {
+                    float a = (float)(k + 1) / 15.0f * 6.28318548f;
+                    float fi = 1.5f + rng_next_float(sim, 52234u) * 0.5f;
+                    tr_tick_vec2_t r = tr_rotated_by(0.0f, 1.0f, (double)a);
+                    float m;
+
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", fi);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
+                    m = 5.0f + rng_next_float(sim, 52236u) * 1.5f;
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", r.x * m, r.y * m);
+                } else {
+                    tr_tick_vec2_t r = tr_rotated_by_random(sim, 0.0f, 1.0f,
+                                                            3.1415927410125732, 52239u);
+                    float nf = rng_next_float(sim, 52239u);
+                    float third = 1.0f / 3.0f;
+                    float fi;
+
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                              cx + r.x * nf * (float)proj->width * third,
+                                              cy + r.y * nf * (float)proj->width * third);
+                    fi = 0.5f + rng_next_float(sim, 52240u) * 0.5f;
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", fi);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+                }
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (k = 0; k < 10; k++) {
+                int32_t ds = 6000;
+                tr_tick_vec2_t r;
+                float third = 1.0f / 3.0f, fi;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 31, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.5f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                r = tr_rotated_by_random(sim, 1.0f, 0.0f, 3.1415927410125732, 52249u);
+                r = tr_rotated_by(r.x, r.y,
+                                  (double)(float)atan2((double)proj->velocity.y,
+                                                       (double)proj->velocity.x));
+                rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                          cx + r.x * (float)proj->width * third,
+                                          cy + r.y * (float)proj->width * third);
+                fi = 0.5f + rng_next_float(sim, 52250u) * 0.5f;
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", fi);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     } else if (proj->type == 474) {
         /* Merchant Bone Arrow. Projectile.cs 54751-54756. Sound skipped. */
         int32_t k;
@@ -8383,6 +8470,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     * (57066-57600 has no arm). */
                    && proj->type != 183 && proj->type != 483 && proj->type != 249
                    && proj->type != 370 && proj->type != 371 && proj->type != 936
+                   && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
                    /* Santank rocket 930: not in the ExplodeTiles list (57089). */
