@@ -677,7 +677,11 @@ static int combat_supported_proj(int32_t type)
         || (type >= 625 && type <= 628)
         /* Bee Gun / Hive Pack bees 181 and 566 (hv-shoot-1121): only the
          * expert Eater of Worlds arm at Projectile.cs 10993 (fails closed). */
-        || type == 181 || type == 566;
+        || type == 181 || type == 566
+        /* AI_026 minions: Baby Slime 266 (no Damage arm), spiders 390-392
+         * (StatusNPC 9623, localAI[1] = 20 at 11344); fixtures mn-1309,
+         * mn-2551 (npc-combat lane). */
+        || type == 266 || (type >= 390 && type <= 392);
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -7355,6 +7359,13 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
+    if (proj->type >= 390 && proj->type <= 392) {
+        /* Spider minions. Projectile.cs 9623-9624. */
+        roll = tr_rng_next_range(&sim->main_rand, 2, 5, 9624u);
+        rc = npc_add_buff(sim, npc, 70, 60 * roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 195) {
         roll = tr_rng_next_range(&sim->main_rand, 5, 11, 9454u);
         rc = npc_add_buff(sim, npc, 70, 60 * roll);
@@ -7483,6 +7494,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Minions: no StatusNPC arm except 374 above. */
         || (proj->type >= 393 && proj->type <= 395) || proj->type == 374
         || proj->type == 376 || proj->type == 755 || proj->type == 946
+        /* AI_026 minions: 266 has no StatusNPC arm; 390-392 above (9623). */
+        || proj->type == 266 || (proj->type >= 390 && proj->type <= 392)
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
@@ -8189,6 +8202,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented SendStrikeNPC Projectile.cs 11331");
     }
+    if (proj->type >= 390 && proj->type <= 392) /* Projectile.cs 11344-11345. */
+        proj->local_ai[1] = 20.0f;
 
     /* Immunity. Projectile.cs 11347-11479. Type 1 uses the default arm.
      * Type 3 shuriken with usesLocalNPCImmunity uses localNPCImmunity. */

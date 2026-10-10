@@ -461,6 +461,27 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         }
         return TR_PLAYER_BUFF_HANDLED;
     }
+    if (type == 49) {
+        /* Pygmy buff. Player.cs:8636-8648. */
+        int32_t num18;
+
+        for (num18 = 191; num18 <= 194; num18++) {
+            count = owned_count(p, num18);
+            if (count < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED UpdateBuffs ownedProjectileCounts type %d Player.cs:8638",
+                                        (int)num18);
+            if (count > 0)
+                p->pygmy = 1;
+        }
+        if (!p->pygmy) {
+            tr_player_del_buff(p, *j);
+            (*j)--;
+        } else {
+            p->buff_time[*j] = 18000;
+        }
+        return TR_PLAYER_BUFF_HANDLED;
+    }
     if (type == TR_BUFF_BABY_SLIME) {
         /* Player.cs:8662. */
         count = owned_count(p, TR_PROJ_BABY_SLIME);
