@@ -4297,6 +4297,65 @@ static int hit_effect_dutchman(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int daybreak_death(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int i;
+    int rc;
+    static const int32_t k_daybreak_dust[3] = { 6, 259, 158 };
+
+    /* VanillaHitEffect daybreak. NPC.cs 66142-66160. */
+    for (i = 0; i < 20; i++) {
+        int32_t idx = tr_rng_next_max(&sim->main_rand, 3, 66145u);
+        int32_t dslot = TR_DUST_DUMMY;
+        int32_t dtype;
+
+        if (idx < 0 || idx > 2)
+            idx = 0;
+        dtype = k_daybreak_dust[idx];
+        rc = dust_new(sim, npc->position, npc->width, npc->height, dtype,
+                      0.0f, -2.5f, 0, 0, 0, 0, 0, 1.0f, &dslot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = dust_daybreak_post(sim, dslot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (sim->world.net_mode != 1) {
+        int32_t j;
+        int32_t n;
+        float cx;
+        float cy;
+
+        cx = npc->position.x + (float)(npc->width / 2);
+        cy = npc->position.y + (float)(npc->height / 2);
+        n = sim->npc_count;
+        if (n > TR_TICK_SIM_NPC_CAP)
+            n = TR_TICK_SIM_NPC_CAP;
+        for (j = 0; j < n && j < 200; j++) {
+            tr_tick_npc_t *other = &sim->npcs[j];
+            float ox;
+            float oy;
+            float dx;
+            float dy;
+
+            if (!other->active || other->buff_immune[189]
+                || other->dont_take_damage || other->life_max <= 5
+                || other->friendly || other->town_npc)
+                continue;
+            ox = other->position.x + (float)(other->width / 2);
+            oy = other->position.y + (float)(other->height / 2);
+            dx = cx - ox;
+            dy = cy - oy;
+            if (dx * dx + dy * dy >= 100.0f * 100.0f)
+                continue;
+            rc = npc_add_buff(sim, other, 189, 300);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int party_hat_gore(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* VanillaHitEffect NPC.cs 66069-66140: a town NPC dying in its party
@@ -4390,68 +4449,21 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
          * no town slime is listed, so flag stays false and no gore spawns. */
         if (npc->life > 0)
             return TR_TICK_OK;
-        if (npc->daybreak)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect town slime daybreak NPC.cs 66142");
+        if (npc->daybreak) {
+            int drc = daybreak_death(sim, npc);
+
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
         if (tr_npc_sets_is_town_pet(npc->type))
             return town_pet_death(sim, npc);
         return TR_TICK_OK;
     }
     if (npc->daybreak && npc->life <= 0) {
-        int i;
-        int rc;
-        static const int32_t k_daybreak_dust[3] = { 6, 259, 158 };
+        int drc = daybreak_death(sim, npc);
 
-        /* VanillaHitEffect daybreak. NPC.cs 66142-66160. */
-        for (i = 0; i < 20; i++) {
-            int32_t idx = tr_rng_next_max(&sim->main_rand, 3, 66145u);
-            int32_t dslot = TR_DUST_DUMMY;
-            int32_t dtype;
-
-            if (idx < 0 || idx > 2)
-                idx = 0;
-            dtype = k_daybreak_dust[idx];
-            rc = dust_new(sim, npc->position, npc->width, npc->height, dtype,
-                          0.0f, -2.5f, 0, 0, 0, 0, 0, 1.0f, &dslot);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_daybreak_post(sim, dslot);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-        if (sim->world.net_mode != 1) {
-            int32_t j;
-            int32_t n;
-            float cx;
-            float cy;
-
-            cx = npc->position.x + (float)(npc->width / 2);
-            cy = npc->position.y + (float)(npc->height / 2);
-            n = sim->npc_count;
-            if (n > TR_TICK_SIM_NPC_CAP)
-                n = TR_TICK_SIM_NPC_CAP;
-            for (j = 0; j < n && j < 200; j++) {
-                tr_tick_npc_t *other = &sim->npcs[j];
-                float ox;
-                float oy;
-                float dx;
-                float dy;
-
-                if (!other->active || other->buff_immune[189]
-                    || other->dont_take_damage || other->life_max <= 5
-                    || other->friendly || other->town_npc)
-                    continue;
-                ox = other->position.x + (float)(other->width / 2);
-                oy = other->position.y + (float)(other->height / 2);
-                dx = cx - ox;
-                dy = cy - oy;
-                if (dx * dx + dy * dy >= 100.0f * 100.0f)
-                    continue;
-                rc = npc_add_buff(sim, other, 189, 300);
-                if (rc != TR_TICK_OK)
-                    return rc;
-            }
-        }
+        if (drc != TR_TICK_OK)
+            return drc;
     }
     if (npc->type == 82 || npc->type == 158 || npc->type == 159
         || npc->type == 250 || npc->type == 253
@@ -4529,12 +4541,15 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     }
     if (npc->type == 594) {
         /* Windy Balloon. NPC.cs 66197-66222; no other branch matches 594
-         * (daybreak 66142 stays fail-closed). */
+         * (daybreak 66142 runs first). */
         if (npc->life > 0)
             return TR_TICK_OK;
-        if (npc->daybreak)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect daybreak NPC.cs 66142");
+        if (npc->daybreak) {
+            int drc = daybreak_death(sim, npc);
+
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
         return windy_balloon_death(sim, npc);
     }
     if (npc->type == 359 || npc->type == 360) {
