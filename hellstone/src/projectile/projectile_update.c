@@ -6980,14 +6980,11 @@ int tr_plot_tile_line(tr_tick_sim_t *sim, double sx, double sy, double ex, doubl
     y0 = to_tile_coord_d(sy);
     x1 = to_tile_coord_d(ex);
     y1 = to_tile_coord_d(ey);
-    if (!(len > 0.0) || len != len) {
-        /* 0/0 is NaN; ToTileCoordinates(NaN) is 0. */
-        minx = 0 - x0;
-        miny = 0 - y0;
-        maxx = 0 - x0;
-        maxy = 0 - y0;
-    } else {
-        /* ReLogic Vector2D / double multiplies by 1.0 / divider. */
+    {
+        /* ReLogic Vector2D / double multiplies by 1.0 / divider. A zero-length
+         * line gives NaN offsets; (int)NaN is INT32_MIN on the x86-64 oracle
+         * (numeric.h), so the perpendicular points land far out of the
+         * world and the first plot stops the walk. */
         double ux = dx * (1.0 / len), uy = dy * (1.0 / len);
         double px = (0.0 - uy) * num, py = ux * num;
 
