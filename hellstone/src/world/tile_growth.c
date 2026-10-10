@@ -1548,7 +1548,7 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
             || ((int)wu_liq(w, i, j) / 16 >= 9 && wu_solid_tile(sim, i, j - 1))
             || (wu_liq(w, i, j - 1) > 0 && wu_active(w, i, j - 1)))
         {
-            /* WorldGen.cs 52272: KillTile; netMode 0 sends nothing. */
+            /* WorldGen.cs 53228: KillTile; netMode 0 sends nothing. */
             rc = tr_tick_kill_tile(sim, i, j);
             if (rc != TR_TICK_OK) return rc;
         } else {

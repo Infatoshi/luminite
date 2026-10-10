@@ -4696,9 +4696,9 @@ it records through the candidate's ORACLE_BIN.
 Ported in `hellstone/src/world/liquid.c` (commit 1f2cc67d): StartPanic
 (Liquid.cs 749-761, including GenVars.waterLine), the UpdateLiquid panic
 branch (793-818, five QuickWater rows a tick, then WorldGen.WaterCheck at
-WorldGen.cs 58546), QuickWater and SettleWaterAt (79-224) with
+WorldGen.cs 59563), QuickWater and SettleWaterAt (79-224) with
 AttemptToMoveLava/Honey/Shimmer, and the stuck-liquid wipe (884-891).
-UpdateWorld lily pad 518 KillTile (WorldGen.cs 52272) also landed, since
+UpdateWorld lily pad 518 KillTile (WorldGen.cs 53228) also landed, since
 the fixtures reach it.
 
 Fixtures:
