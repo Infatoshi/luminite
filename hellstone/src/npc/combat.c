@@ -4617,18 +4617,23 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
                         npc->velocity.y, is359 ? 548 : 550, npc->scale);
     }
-    if (npc->type == 30 || npc->type == 665) {
-        /* Chaos Ball / Shadowflame. NPC.cs 73168-73178, alive or dead. */
+    if (npc->type == 30 || npc->type == 665 || npc->type == 25 || npc->type == 33) {
+        /* Chaos Ball / Shadowflame (NPC.cs 73168-73178), Burning Sphere 25
+         * (73016-73027, dust 6) and Water Sphere 33 (73028-73039, dust 172 at
+         * 1.2 / 0.6), alive or dead. */
         int32_t k;
         int rc;
+        int32_t dt = npc->type == 25 ? 6 : npc->type == 33 ? 172 : 27;
+        float s1 = npc->type == 33 ? 1.2f : 2.0f;
+        float s2 = npc->type == 33 ? 0.6f : 1.0f;
 
         for (k = 0; k < 20; k++) {
             int32_t ds = TR_DUST_DUMMY;
 
-            rc = dust_new(sim, npc->position, npc->width, npc->height, 27,
+            rc = dust_new(sim, npc->position, npc->width, npc->height, dt,
                           (0.0f - npc->velocity.x) * 0.2f,
                           (0.0f - npc->velocity.y) * 0.2f, 100, 0, 0, 0, 0,
-                          2.0f, &ds);
+                          s1, &ds);
             if (rc == TR_TICK_OK)
                 rc = dust_set_no_gravity(sim, ds);
             if (rc == TR_TICK_OK)
@@ -4636,10 +4641,10 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             if (rc != TR_TICK_OK)
                 return rc;
             ds = TR_DUST_DUMMY;
-            rc = dust_new(sim, npc->position, npc->width, npc->height, 27,
+            rc = dust_new(sim, npc->position, npc->width, npc->height, dt,
                           (0.0f - npc->velocity.x) * 0.2f,
                           (0.0f - npc->velocity.y) * 0.2f, 100, 0, 0, 0, 0,
-                          1.0f, &ds);
+                          s2, &ds);
             if (rc == TR_TICK_OK)
                 rc = dust_mul_vel(sim, ds, 2.0f);
             if (rc != TR_TICK_OK)
