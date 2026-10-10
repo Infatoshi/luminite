@@ -743,8 +743,9 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented ScaleStats journey/getGoodWorld mode=%d NPC.cs 11706",
                                 mode);
-    if (npc->net_id >= -65 && npc->net_id <= -11 && npc->net_id != -14
-        && npc->net_id != -15 && tr_npc_defaults_index(npc->type) >= 0) {
+    if (npc->net_id >= -65 && npc->net_id <= -11
+        && (mode >= 1 || (npc->net_id != -14 && npc->net_id != -15))
+        && tr_npc_defaults_index(npc->type) >= 0) {
         /* SetDefaultsFromNetId flag false (NPC.cs 1903-2584): ScaleStats ran
          * on the base type inside SetDefaults_ForNetId, then the variant
          * scales defense, damage, life and value by `scale` and
@@ -766,8 +767,15 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented ScaleStats scale change on net base NPC.cs 11891");
         npc->defense = (int32_t)((float)f.defense * s);
-        npc->damage = (int32_t)((float)f.damage * s);
-        npc->life_max = (int32_t)((float)f.life_max * s);
+        if (npc->net_id == -14 || npc->net_id == -15) {
+            /* NPC.cs 2043-2063. */
+            npc->damage = (int32_t)((double)((float)f.damage * s) * 1.1);
+            npc->life_max = npc->net_id == -14
+                ? (int32_t)((double)((float)f.life_max * s) * 1.1) : 400;
+        } else {
+            npc->damage = (int32_t)((float)f.damage * s);
+            npc->life_max = (int32_t)((float)f.life_max * s);
+        }
         npc->value = (float)(int32_t)(f.value * s);
         npc->knock_back_resist = f.kbr * (2.0f - s);
         if (mode >= 1)
@@ -777,12 +785,10 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->def_defense = npc->defense;
         return TR_TICK_OK;
     }
-    if (npc->net_id < 0 && mode >= 1)
-        /* Flag-true variants run ScaleStats twice (base, then variant), so
-         * knockBackResist takes the multiplier twice around the variant's
-         * own factor, which the defaults table does not carry. */
+    if (mode >= 1
+        && (npc->net_id < -10 || (npc->net_id < 0 && tr_npc_defaults_index(npc->type) < 0)))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented expert ScaleStats net variant %d NPC.cs 2581",
+                                "unimplemented ScaleStats net variant %d NPC.cs 1903",
                                 (int)npc->net_id);
     f.type = npc->type;
     f.life_max = npc->life_max;
@@ -790,6 +796,36 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     f.defense = npc->defense;
     f.value = npc->value;
     f.kbr = npc->knock_back_resist;
+    if (npc->net_id < 0 && mode >= 1) {
+        /* Flag-true variants -1..-10 (NPC.cs 1903-2040, 2577-2581): the base
+         * SetDefaults ran ScaleStats first, whose only surviving write is
+         * knockBackResist *= knock; the variant then multiplies its own
+         * factor and the second ScaleStats below applies knock again. The
+         * table holds base * factor from a normal-mode dump. */
+        static const float knock_m[3] = { 1.0f, 0.9f, 0.8f };
+        int32_t b = npc->type;
+        float kb = (float)tr_npc_defaults_knockBackResist(b);
+        float factor = 1.0f;
+        int has_factor = 1;
+
+        switch (npc->net_id) {
+        case -1: case -2: case -3: factor = 1.2f; break;
+        case -4: factor = 1.4f; break;
+        case -5: factor = 0.95f; break;
+        case -7: factor = 0.9f; break;
+        default: has_factor = 0; break;
+        }
+        if (!(tr_npc_sets_needs_expert_scaling(b))
+            && (tr_npc_defaults_lifeMax(b) <= 5 || tr_npc_defaults_damage(b) == 0
+                || tr_npc_defaults_friendly(b) || tr_npc_defaults_townNPC(b))) {
+            /* The base ScaleStats returned early. */
+        } else {
+            kb *= knock_m[mode];
+        }
+        if (has_factor)
+            kb *= factor;
+        f.kbr = kb;
+    }
     f.scale = npc->scale;
     f.boss = npc->boss;
     rc = scale_stats_fields(sim, mode, &f);
