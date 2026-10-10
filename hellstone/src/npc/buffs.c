@@ -1290,8 +1290,19 @@ static int npc_get_shimmered(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return rc;
         npc_shimmer_vanish(sim, npc);
     } else if (tr_npc_sets_shimmer_town_transform(npc->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented town NPC shimmer transform NPC.cs 74665");
+        /* A town NPC starts its shimmer state. NPC.cs 74667-74677. */
+        int32_t k;
+
+        npc->ai[0] = 25.0f;
+        npc->ai[1] = 0.0f;
+        npc->ai[2] = 0.0f;
+        npc->ai[3] = 0.0f;
+        npc->net_update = 1;
+        npc->shimmer_transparency = 0.89f;
+        for (k = 0; k < 20; k++) {
+            if (npc->buff_type[k] == 353)
+                return tr_npc_del_buff(sim, npc, k);
+        }
     }
     return TR_TICK_OK;
 }
