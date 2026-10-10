@@ -65,16 +65,10 @@ static void safe_normalize(float *x, float *y, float dx, float dy)
 static int stop_vanity_actions(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.StopVanityActions. Player.cs 27064-27068. */
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
-    if (p->sitting.is_sitting) {
+    if (p->sleeping.is_sleeping)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SitUp isSitting Player.cs:27067");
-    }
-    if (p->sleeping.is_sleeping) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StopSleeping isSleeping Player.cs:27068");
-    }
+                                "UNIMPLEMENTED grapple StopSleeping Player.cs:27068");
+    tr_player_stop_vanity_actions(p);
     return TR_TICK_OK;
 }
 

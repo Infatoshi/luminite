@@ -544,6 +544,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_124(sim, proj);
     if (proj->ai_style == 125)
         return tr_projectile_ai_style_125(sim, proj);
+    if (proj->ai_style == 150)
+        return tr_projectile_ai_style_150(sim, proj);
     if (proj->ai_style == 130)
         return tr_projectile_ai_style_130(sim, proj);
     if (proj->ai_style == 131)
@@ -4356,6 +4358,27 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style11_supported_type(proj->type)) {
         /* No Kill visuals. Projectile.cs 50708. */
+    } else if (proj->type >= 191 && proj->type <= 194) {
+        /* Pygmy Kill gore. Projectile.cs 54302-54306. */
+        int32_t gslot = 600;
+        float gvx = 0.0f, gvy = 0.0f;
+        int32_t gtype = tr_rng_next_range(&sim->main_rand, 61, 64, 54303u);
+
+        rc = tr_npc_gore_new(sim, proj->position.x - (float)(proj->width / 2),
+                             proj->position.y - (float)(proj->height / 2), 0.0f, 0.0f, gtype,
+                             proj->scale, &gslot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (gslot >= 0 && gslot < 600) {
+            rc = tr_npc_gore_get_vec2(sim, gslot, "velocity", &gvx, &gvy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_set_vec2(sim, gslot, "velocity", gvx * 0.1f, gvy * 0.1f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (tr_projectile_style150_supported_type(proj->type)) {
+        /* Golf club helper 722: no Kill arm (Projectile.cs 50708-55500 has no
+         * type 722 case). */
     } else if (tr_projectile_style18_supported_type(proj->type)) {
         rc = kill_style18_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -5225,8 +5248,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 275 || proj->type == 276) {
-        /* Plantera seeds. Projectile.cs 53896-53901 (critters lane). */
+    } else if (proj->type == 275 || proj->type == 276 || proj->type == 195) {
+        /* Plantera seeds. Projectile.cs 53896-53901 (critters lane). Pygmy
+         * Spear 195 shares the 184 arm (53890-53894): same 5 dust 7. */
         int k;
         for (k = 0; k < 5; k++) {
             int32_t ds = 6000;
@@ -5683,7 +5707,12 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !(proj->type >= 724 && proj->type <= 726)
                    /* Wire kite 651 (aiStyle 125): no type or aiStyle arm
                     * in the owner block (Projectile.cs 57066-57600). */
-                   && proj->type != 651) {
+                   && proj->type != 651
+                   /* Golf club helper 722 (aiStyle 150): no type or aiStyle
+                    * arm in the owner block either. */
+                   && proj->type != 722
+                   /* Pygmy Spear 195: no arm in the owner block either. */
+                   && proj->type != 195) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);

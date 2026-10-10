@@ -667,9 +667,14 @@ TG_HD static TG_FN int tg_npc_update_collision(tg_sim_t *sim, tg_npc_t *npc, flo
         npc->wet_count = (uint8_t)(npc->wet_count - 1u);
 
     /* Collision_DecideFallThroughPlatforms. NPC.cs 75790-75893
-     * (npc_collision.c decide_fall_through): of the covered NPCs only the
-     * flying fish (aiStyle 44) falls through platforms. */
+     * (npc_collision.c decide_fall_through): of the covered NPCs the
+     * flying fish (aiStyle 44) falls through platforms, and King Slime
+     * (50) while its target's top is below its bottom (fall_target: a
+     * target past the arena's player reads player 0). */
     fall = npc->ai_style == 44 ? 1 : 0;
+    if (npc->type == 50 && npc->target >= 0
+        && sim->players[0].position.y > npc->position.y + (float)npc->height)
+        fall = 1;
     npc->old_velocity = npc->velocity;
     npc->collide_x = 0;
     npc->collide_y = 0;
@@ -1139,6 +1144,8 @@ TG_HD static TG_FN int tg_npc_supported(int32_t type, int32_t ai_style)
         return 1;
     if (ai_style == 44 && type == 224)
         return 1;
+    if (ai_style == 15 && type == 50)
+        return 1; /* King Slime (arena-ks), AI lifted from ai_style_015.c */
     return 0;
 }
 
@@ -2377,6 +2384,12 @@ TG_HD static TG_FN int tg_npc_find_frame_style44(tg_sim_t *sim, tg_npc_t *npc)
 
 /* ---- npc_update.c update_inner. UpdateNPC_Inner NPC.cs 73645-73879. ---- */
 
+/* King Slime's AI and FindFrame, lifted (gen_device.py, ai_style_015.c). */
+namespace tgl_npc_ai015 {
+TG_HD TG_LIFT_PUB int tr_npc_ai_style_015(tg_sim_t *sim, tg_npc_t *npc);
+TG_HD TG_LIFT_PUB int tr_npc_find_frame_style15(tg_sim_t *sim, tg_npc_t *npc);
+}
+
 TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t slot)
 {
     float gravity;
@@ -2458,6 +2471,8 @@ TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t
         rc = tg_npc_ai_style_019(sim, npc);
     else if (npc->ai_style == 44)
         rc = tg_npc_ai_style_044(sim, npc);
+    else if (npc->ai_style == 15)
+        rc = tgl_npc_ai015::tr_npc_ai_style_015(sim, npc);
     else
         rc = tg_npc_ai_style_115(sim, npc);
     if (rc) return rc;
@@ -2533,6 +2548,8 @@ TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t
         rc = tg_npc_find_frame_style19(sim, npc);
     else if (npc->ai_style == 44)
         rc = tg_npc_find_frame_style44(sim, npc);
+    else if (npc->ai_style == 15)
+        rc = tgl_npc_ai015::tr_npc_find_frame_style15(sim, npc);
     else
         rc = tg_npc_find_frame_style115(sim, npc);
     if (rc) return rc;

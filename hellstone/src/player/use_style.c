@@ -668,8 +668,79 @@ int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 p->item_rotation * p->grav_dir - pi_f() / 2.0f * dir);
         return TR_TICK_OK;
     }
-    case 8:
-        return unimp(sim, "useStyle 8 golf", 42255);
+    case 8: {
+        /* Golf clubs. Player.cs 42253-42339. num25 is forced to 1 at 42268,
+         * so the type 722 search and its distance lerp above it are dead. */
+        tr_tick_vec2_t mc = mounted_center(p, mount_offset);
+        int32_t ua = it->use_animation;
+        float rf, rb, vx, vy;
+        int32_t sb = ARM_THREE_QUARTERS;
+
+        if (p->item_animation >= ua - 1 && p->item_animation <= ua) {
+            float num26 = (float)atan2(10.0, (double)(10 * p->direction)) + pi_f() / 4.0f;
+            float num27 = -pi_f() / 10.0f;
+            float num28;
+
+            p->item_rotation = num26;
+            if (p->direction == -1)
+                p->item_rotation += pi_f() / 2.0f;
+            if (p->direction == -1)
+                num27 *= -1.0f;
+            num28 = p->item_rotation - pi_f() / 4.0f + pi_f();
+            if (p->direction == 1)
+                num28 += pi_f() / 2.0f;
+            rf = num28 + num27;
+            rb = num28 - num27;
+            vx = (float)cos((double)(num28 + pi_f() / 2.0f)) * -2.0f;
+            vy = (float)sin((double)(num28 + pi_f() / 2.0f)) * -2.0f;
+        } else if (p->item_animation > ua) {
+            float num29 = 0.0f - lerp_value_clamped((float)p->item_animation_max,
+                                                    (float)(p->item_animation_max * 5),
+                                                    (float)p->item_animation);
+            float num30 = -pi_f() / 10.0f;
+            float num31;
+
+            num29 *= 1.0f;
+            num30 *= 0.0f - num29;
+            p->item_rotation = pi_f() / 2.0f * (float)(-p->direction) + pi_f()
+                + pi_f() * num29 * (float)(-p->direction);
+            num31 = -pi_f() / 5.0f * dir;
+            if (p->direction < 1)
+                num30 *= -1.0f;
+            rf = num31 + num30;
+            rb = num31 - num30;
+            vx = (float)(10 * p->direction);
+            vy = num29 * -6.0f;
+        } else {
+            float num32 = 1.0f - (float)p->item_animation / (float)p->item_animation_max;
+            float num33 = -pi_f() / 10.0f;
+            float num34;
+            float m;
+
+            if (num32 > 0.6f)
+                sb = ARM_QUARTER;
+            if (p->direction == -1)
+                num33 *= -1.0f;
+            num33 *= 1.0f - num32 * 2.2f;
+            p->item_rotation = (num32 * pi_f() * 1.6f + -pi_f() / 2.0f) * 1.0f
+                * (float)(-p->direction) + pi_f();
+            num34 = (num32 * pi_f() * 0.6f + pi_f() * 2.0f / 5.0f) * (float)(-p->direction)
+                + pi_f() - pi_f() / 4.0f + pi_f();
+            if (p->direction == 1)
+                num34 += pi_f() / 2.0f;
+            rf = num34 + num33;
+            rb = num34 - num33;
+            m = -5.0f * (1.0f - num32);
+            vx = (float)cos((double)(num34 + pi_f() / 2.0f)) * m;
+            vy = (float)sin((double)(num34 + pi_f() / 2.0f)) * m;
+        }
+        p->item_location.x = floorf(mc.x + vx);
+        p->item_location.y = floorf(mc.y + vy);
+        set_arm(&p->composite_front_arm, p, ARM_FULL, rf);
+        set_arm(&p->composite_back_arm, p, sb, rb);
+        flip_for_gravity(p);
+        return TR_TICK_OK;
+    }
     case 12: {
         /* Guitars. Player.cs 42344-42378. */
         tr_tick_vec2_t off = {0.0f, 0.0f};

@@ -29,9 +29,11 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/tick_checkpoint.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/world.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -420,15 +422,45 @@ static int extra_jump_enable(tr_tick_player_t *p, int idx, int set_available)
     return TR_TICK_OK;
 }
 
+/* WorldGen.InAPlaceWithWind(position, width, height) WorldGen.cs
+ * 65117-65149. -1 when the box leaves the tile array (C# would throw). */
+static int place_with_wind(const tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t x0 = (int32_t)(p->position.x / 16.0f);
+    int32_t y0 = (int32_t)(p->position.y / 16.0f);
+    int32_t x1 = (int32_t)((p->position.x + (float)p->width) / 16.0f);
+    int32_t y1 = (int32_t)((p->position.y + (float)p->height) / 16.0f);
+    int32_t i, j;
+    int blows = (double)y0 < sim->world.world_surface;
+
+    if (sim->world.remix_world)
+        blows = !blows;
+    if (!blows)
+        return 0;
+    for (i = x0; i <= x1; i++) {
+        for (j = y0; j <= y1; j++) {
+            size_t id;
+            if (i < 0 || j < 0 || i >= w->width || j >= w->height)
+                return -1;
+            id = tr_tile_id(w, i, j);
+            if (w->liquid[id].amount > 0
+                || (w->wall_type[id] > 0 && !tr_wall_sets_allows_wind(w->wall_type[id])))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* Player.MountFishronSpecial Player.cs:2834. -1 as place_with_wind. */
 static int mount_fishron_special(const tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
-    /* Player.MountFishronSpecial Player.cs:2834. */
     if (p->stat_life >= p->stat_life_max2 / 2
         && (!p->wet || p->lava_wet || p->honey_wet)
         && !p->dripping
         && !(p->mount_fishron_special_counter > 0.0f)) {
         if (sim->world.raining)
-            return 1;
+            return place_with_wind(sim, p);
         return 0;
     }
     return 1;
@@ -810,8 +842,10 @@ static int gore_set_vel_rot(tr_tick_sim_t *sim, int32_t slot, float mul)
     if (!vel || vel->kind != TR_CK_KIND_VEC2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.gore[%d].velocity Gore.cs:4834", (int)slot);
-    vel->u.vec2.x = cosf((float)ang) * mul;
-    vel->u.vec2.y = sinf((float)ang) * mul;
+    /* Vector2.Transform((1, 0), Matrix.CreateRotationZ((float)a)): FNA's
+     * CreateRotationZ takes (float)Math.Cos / Math.Sin of the float angle. */
+    vel->u.vec2.x = (float)cos((double)(float)ang) * mul;
+    vel->u.vec2.y = (float)sin((double)(float)ang) * mul;
     return TR_TICK_OK;
 }
 
@@ -1229,6 +1263,7 @@ int tr_mount_dismount(tr_tick_sim_t *sim, tr_tick_player_t *p)
     p->full_rotation = 0.0f;
     p->full_rotation_origin.x = 0.0f;
     p->full_rotation_origin.y = 0.0f;
+    sim->mount_specific_flag[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
     rc = do_spawn_dust(sim, p, d, type, 1);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1315,6 +1350,7 @@ int tr_mount_set(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int face
         p->full_rotation_origin.x = (float)(p->width / 2);
         p->full_rotation_origin.y = (float)(p->height / 2);
     }
+    sim->mount_specific_flag[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
     if (type == 8 && p->who_am_i >= 0 && p->who_am_i < TR_TICK_SIM_PLAYER_CAP) {
         /* new DrillMountData() Mount.cs:4779 / 42-48. */
         int32_t k;
@@ -1398,47 +1434,6 @@ static int update_drill(tr_tick_sim_t *sim, tr_tick_player_t *p)
         + 0.15f * sim->mount_drill[w].diode_rotation_target;
     if (sim->mount_drill[w].beam_cooldown > 0)
         sim->mount_drill[w].beam_cooldown--;
-    return TR_TICK_OK;
-}
-
-static int gem_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type)
-{
-    /* Mount.DoGemMinecartEffect Mount.cs:3546. */
-    tr_ck_value_t *dust = NULL;
-    int32_t idx = 6000;
-    float ox;
-    float oy;
-    int rc;
-
-    if (tr_rng_next_max(&sim->main_rand, 10, 3548u) != 0)
-        return TR_TICK_OK;
-    /* NextVector2Square(-1,1) * (22,10). Utils.cs:760. */
-    ox = (1.0f - (-1.0f)) * rng_next_float(sim, 3549u) + -1.0f;
-    oy = (1.0f - (-1.0f)) * rng_next_float(sim, 3549u) + -1.0f;
-    ox *= 22.0f;
-    oy *= 10.0f;
-    {
-        float posx = p->position.x + (float)p->width * 0.5f
-            + 0.0f * (float)p->direction + ox;
-        float posy = p->position.y + (float)p->height * 0.5f + 10.0f + oy;
-
-        rc = new_dust(sim, posx, posy, 0, 0, dust_type, 0.0f, 0.0f, 0,
-                      0, 0, 0, 0, 1.0f, &dust, &idx);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    if (idx != 6000)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoGemMinecartEffect on-screen Mount.cs:3553");
-    if (dust) {
-        ck_set_vec2(dust, "position",
-                    p->position.x + (float)p->width * 0.5f + ox,
-                    p->position.y + (float)p->height * 0.5f + 10.0f + oy);
-        dust_set_nogravity(dust);
-        ck_set_f32(dust, "fadeIn", 0.6f);
-        ck_set_f32(dust, "scale", 0.4f);
-        dust_mul_vel(dust, 0.25f);
-    }
     return TR_TICK_OK;
 }
 
@@ -1538,6 +1533,325 @@ static int broom_new_dust_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_
     TR_TRY(tr_npc_dust_set_vec2(sim, *ds, "position", pos.x, pos.y));
     TR_TRY(tr_npc_dust_set_vec2(sim, *ds, "velocity", 0.0f, 0.0f));
     return TR_TICK_OK;
+}
+
+static int gem_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type);
+
+static tr_tick_vec2_t next_vec2_square(tr_tick_sim_t *sim, float sx, float sy, uint32_t site)
+{
+    /* Utils.NextVector2Square(-1, 1) Utils.cs 760, then * (sx, sy). */
+    tr_tick_vec2_t v;
+    v.x = 2.0f * (float)tr_rng_next_double(&sim->main_rand, site) + -1.0f;
+    v.y = 2.0f * (float)tr_rng_next_double(&sim->main_rand, site) + -1.0f;
+    v.x *= sx;
+    v.y *= sy;
+    return v;
+}
+
+static tr_tick_vec2_t next_vec2_circular(tr_tick_sim_t *sim, float hw, float hh, uint32_t site)
+{
+    /* Utils.NextVector2Circular Utils.cs 763: NextVector2Unit (0 + 2pi *
+     * NextFloat).ToRotationVector2() * (hw, hh) * NextFloat. */
+    tr_tick_vec2_t v;
+    float a = 0.0f + 6.28318548f * rng_next_float(sim, site);
+    float m;
+    v.x = (float)cos((double)a) * hw;
+    v.y = (float)sin((double)a) * hh;
+    m = rng_next_float(sim, site);
+    v.x *= m;
+    v.y *= m;
+    return v;
+}
+
+static int cart_dust_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type, int32_t *ds)
+{
+    /* Dust.NewDustPerfect(pos, type) Dust.cs 98-105 (alpha 0, default color,
+     * scale 1, no velocity). */
+    int rc;
+    *ds = 6000;
+    rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_dust_set_vec2(sim, *ds, "position", pos.x, pos.y);
+}
+
+static int cart_trail_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t ds, float scale,
+                           float vel_mul, float speed)
+{
+    /* The shared tail of DoExhaust / DoConfetti: noGravity, fadeIn 0.6,
+     * scale, velocity *= vel_mul, and the slow-cart kick. */
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.6f));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", scale));
+    TR_TRY(tr_npc_dust_scale_velocity(sim, ds, vel_mul, vel_mul));
+    if (speed < 1.0f)
+        TR_TRY(tr_npc_dust_add_velocity(sim, ds, -0.5f * (float)p->direction, 0.0f));
+    return TR_TICK_OK;
+}
+
+static int steam_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type)
+{
+    /* Mount.DoSteamMinecartEffect Mount.cs 3562-3577. */
+    float num = fabsf(p->velocity.x);
+    tr_tick_vec2_t v;
+    tr_tick_vec2_t pos;
+    int32_t ds;
+    float vx;
+    float vy;
+
+    if (num < 1.0f || (num < 6.0f && p->mount.frame != 0))
+        return TR_TICK_OK;
+    v = next_vec2_square(sim, 3.0f, 3.0f, 3566u);
+    pos.x = p->position.x + (float)(p->width / 2) + -10.0f * (float)p->direction + v.x;
+    pos.y = p->position.y + (float)(p->height / 2) + -4.0f * p->grav_dir + v.y;
+    TR_TRY(rotated_relative_point(sim, p, pos, &pos));
+    TR_TRY(cart_dust_perfect(sim, pos, dust_type, &ds));
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.6f));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 1.8f));
+    TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f));
+    TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy));
+    return tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy - 2.0f);
+}
+
+static int exhaust_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type)
+{
+    /* Mount.DoExhaustMinecartEffect Mount.cs 3579-3609. */
+    float num = (float)sqrt((double)(p->velocity.x * p->velocity.x
+                                     + p->velocity.y * p->velocity.y));
+    int32_t num2;
+
+    if (num < 1.0f && tr_rng_next_max(&sim->main_rand, 4, 3583u) != 0)
+        return TR_TICK_OK;
+    num2 = 1 + (int32_t)num / 6;
+    while (num2 > 0) {
+        tr_tick_vec2_t v;
+        tr_tick_vec2_t v2;
+        tr_tick_vec2_t pos;
+        int32_t ds;
+
+        num2--;
+        v = next_vec2_square(sim, 3.0f, 3.0f, 3589u);
+        v2.x = -18.0f * (float)p->direction;
+        v2.y = 20.0f * p->grav_dir;
+        if (num > 6.0f)
+            v2.x += (float)(4 * p->direction);
+        if (num2 > 0) {
+            v2.x += p->velocity.x * (float)(num2 / 3);
+            v2.y += p->velocity.y * (float)(num2 / 3);
+        }
+        pos.x = p->position.x + (float)(p->width / 2) + v2.x + v.x;
+        pos.y = p->position.y + (float)(p->height / 2) + v2.y + v.y;
+        TR_TRY(rotated_relative_point(sim, p, pos, &pos));
+        TR_TRY(cart_dust_perfect(sim, pos, dust_type, &ds));
+        TR_TRY(cart_trail_dust(sim, p, ds, 1.2f, 0.2f, num));
+    }
+    return TR_TICK_OK;
+}
+
+static int confetti_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Mount.DoConfettiMinecartEffect Mount.cs 3611-3639. */
+    float num = (float)sqrt((double)(p->velocity.x * p->velocity.x
+                                     + p->velocity.y * p->velocity.y));
+    int32_t num2;
+
+    if ((num < 1.0f && tr_rng_next_max(&sim->main_rand, 6, 3614u) != 0)
+        || (num < 3.0f && tr_rng_next_max(&sim->main_rand, 3, 3614u) != 0))
+        return TR_TICK_OK;
+    num2 = 1 + (int32_t)num / 6;
+    while (num2 > 0) {
+        tr_tick_vec2_t v;
+        tr_tick_vec2_t v2;
+        tr_tick_vec2_t pos;
+        int32_t ds;
+        int32_t type;
+        float num3;
+
+        num2--;
+        num3 = rng_next_float(sim, 3620u) * 2.0f;
+        v = next_vec2_square(sim, 3.0f, 8.0f, 3621u);
+        v2.x = -18.0f * (float)p->direction;
+        v2.y = 4.0f * p->grav_dir;
+        v2.x += num * (float)p->direction * 0.5f + (float)(p->direction * num2) * num3;
+        if (num2 > 0) {
+            v2.x += p->velocity.x * (float)(num2 / 3);
+            v2.y += p->velocity.y * (float)(num2 / 3);
+        }
+        pos.x = p->position.x + (float)(p->width / 2) + v2.x + v.x;
+        pos.y = p->position.y + (float)(p->height / 2) + v2.y + v.y;
+        TR_TRY(rotated_relative_point(sim, p, pos, &pos));
+        type = 139 + tr_rng_next_max(&sim->main_rand, 4, 3628u);
+        TR_TRY(cart_dust_perfect(sim, pos, type, &ds));
+        TR_TRY(cart_trail_dust(sim, p, ds, 0.5f + num3 / 2.0f, 0.2f, num));
+    }
+    return TR_TICK_OK;
+}
+
+static int hell_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Mount.UpdateEffects case 22 Mount.cs 3879-3907. */
+    tr_tick_vec2_t vec;
+    tr_tick_vec2_t pos;
+    tr_tick_vec2_t pos2;
+    tr_tick_vec2_t value;
+    tr_tick_vec2_t v2;
+    tr_tick_vec2_t v3;
+    float cx = p->position.x + (float)(p->width / 2);
+    float cy = p->position.y + (float)(p->height / 2);
+    float num2;
+    float num3;
+
+    p->lava_max += 420;
+    vec.x = cx + 20.0f * (float)p->direction;
+    vec.y = cy + 10.0f * p->grav_dir;
+    pos.x = vec.x + p->velocity.x;
+    pos.y = vec.y + p->velocity.y;
+    pos2.x = vec.x + -1.0f * (float)p->direction;
+    pos2.y = vec.y + -0.5f * p->grav_dir;
+    TR_TRY(rotated_relative_point(sim, p, vec, &vec));
+    TR_TRY(rotated_relative_point(sim, p, pos, &pos));
+    TR_TRY(rotated_relative_point(sim, p, pos2, &pos2));
+    value.x = p->shadow_pos[2].x - p->position.x + vec.x;
+    value.y = p->shadow_pos[2].y - p->position.y + vec.y;
+    v2.x = pos.x - vec.x;
+    v2.y = pos.y - vec.y;
+    vec.x += v2.x;
+    vec.y += v2.y;
+    value.x += v2.x;
+    value.y += v2.y;
+    v3.x = pos.x - pos2.x;
+    v3.y = pos.y - pos2.y;
+    num2 = (float)sqrt((double)(p->velocity.x * p->velocity.x
+                                + p->velocity.y * p->velocity.y)) / 5.0f;
+    if (num2 < 0.0f)
+        num2 = 0.0f;
+    if (num2 > 1.0f)
+        num2 = 1.0f;
+    for (num3 = 0.0f; num3 <= 1.0f; num3 += 0.1f) {
+        tr_tick_vec2_t at;
+        tr_tick_vec2_t vel;
+        int32_t ds;
+        float vx;
+        float vy;
+
+        if (rng_next_float(sim, 3891u) < num2)
+            continue;
+        at.x = value.x + (vec.x - value.x) * num3;
+        at.y = value.y + (vec.y - value.y) * num3;
+        vel = next_vec2_circular(sim, 0.5f, 0.5f, 3892u);
+        vel.x *= num2;
+        vel.y *= num2;
+        TR_TRY(cart_dust_perfect(sim, at, 65, &ds));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y));
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.6f));
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.0f));
+        TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy));
+        vx *= -1.0f;
+        vy *= -1.0f;
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        vx -= v3.x;
+        vy -= v3.y;
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy));
+        if (tr_rng_next_max(&sim->main_rand, 10, 3901u) == 0) {
+            tr_tick_vec2_t v4;
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.3f));
+            v4 = next_vec2_circular(sim, 3.0f, 3.0f, 3903u);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", v4.x * num2, v4.y * num2));
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int mech_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_mount_data_t *d)
+{
+    /* Mount.UpdateEffects case 11 Mount.cs 3824-3877. Lighting.AddLight is
+     * not modelled here (as case 24). */
+    const float qpi = 3.14159274f / 4.0f;
+    int32_t num5 = p->velocity.x > 0.0f ? 1 : (p->velocity.x < 0.0f ? -1 : 0);
+    float fr = p->full_rotation;
+    float num6;
+    tr_tick_vec2_t v5;
+    tr_tick_vec2_t v6;
+    tr_tick_vec2_t v7;
+    tr_tick_vec2_t v8;
+    float dist;
+    int32_t sfr = fr > 0.0f ? 1 : (fr < 0.0f ? -1 : 0);
+
+    (void)d;
+    if (num5 == 0)
+        num5 = p->direction;
+    if (sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    num6 = -24.0f;
+    if (p->direction != num5)
+        num6 = -22.0f;
+    if (num5 == -1)
+        num6 += 1.0f;
+    v5.x = num6 * (float)num5;
+    v5.y = -19.0f;
+    v5 = v2_rot(v5, (double)fr);
+    v6.x = 0.0f + (-8.0f - 0.0f) * (fr / qpi);
+    v6.y = 0.0f + (2.0f - 0.0f) * fabsf(fr / qpi);
+    v6 = v2_rot(v6, (double)fr);
+    if (num5 == sfr) {
+        float m = 1.0f + (0.6f - 1.0f) * fabsf(fr / qpi);
+        v6.x *= m;
+        v6.y *= m;
+    }
+    v7.x = p->position.x + (float)(p->width / 2) + v5.x + v6.x;
+    v7.y = p->position.y + (float)p->height + v5.y + v6.y;
+    v8.x = p->old_position.x + (float)p->width * 0.5f + v5.x + v6.x;
+    v8.y = p->old_position.y + (float)p->height * 1.0f + v5.y + v6.y;
+    dist = (float)sqrt((double)((v7.x - v8.x) * (v7.x - v8.x) + (v7.y - v8.y) * (v7.y - v8.y)));
+    if (dist > 3.0f) {
+        int32_t num7 = (int32_t)dist / 3;
+        float num8;
+        if (fmodf(dist, 3.0f) != 0.0f)
+            num7++;
+        for (num8 = 1.0f; num8 <= (float)num7; num8 += 1.0f) {
+            int32_t ds;
+            float t = num8 / (float)num7;
+            TR_TRY(tr_npc_dust_new(sim, p->position.x + (float)(p->width / 2),
+                                   p->position.y + (float)(p->height / 2), 0, 0, 182, 0.0f,
+                                   0.0f, 0, 0, 0, 0, 0, 1.0f, &ds));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", v8.x + (v7.x - v8.x) * t,
+                                        v8.y + (v7.y - v8.y) * t));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
+            tr_world_dust_custom_set_player(ds, p->who_am_i);
+        }
+    } else {
+        int32_t ds;
+        TR_TRY(tr_npc_dust_new(sim, p->position.x + (float)(p->width / 2),
+                               p->position.y + (float)(p->height / 2), 0, 0, 182, 0.0f, 0.0f, 0,
+                               0, 0, 0, 0, 1.0f, &ds));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", v7.x, v7.y));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
+        tr_world_dust_custom_set_player(ds, p->who_am_i);
+    }
+    return TR_TICK_OK;
+}
+
+static int gem_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type)
+{
+    /* Mount.DoGemMinecartEffect Mount.cs 3546-3560. */
+    tr_tick_vec2_t v;
+    tr_tick_vec2_t pos;
+    int32_t ds;
+
+    if (tr_rng_next_max(&sim->main_rand, 10, 3548u) != 0)
+        return TR_TICK_OK;
+    v = next_vec2_square(sim, 22.0f, 10.0f, 3549u);
+    pos.x = p->position.x + (float)(p->width / 2) + 0.0f * (float)p->direction + v.x;
+    pos.y = p->position.y + (float)(p->height / 2) + 10.0f * p->grav_dir + v.y;
+    TR_TRY(rotated_relative_point(sim, p, pos, &pos));
+    TR_TRY(cart_dust_perfect(sim, pos, dust_type, &ds));
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.6f));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.4f));
+    return tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
 }
 
 static int witch_broom_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
@@ -1640,6 +1954,8 @@ static int witch_broom_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static float mount_rs(const tr_tick_player_t *p);
+
 int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_tick_player_t *p = NULL;
@@ -1715,7 +2031,7 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
     }
     case 10:
         extra_jump_enable(p, TR_EXTRA_JUMP_UNICORN, 0);
-        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+        if (fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f)
             p->no_knockback = 1;
         if (p->item_animation > 0 && p->inventory[p->selected_item].type == 1260)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1723,77 +2039,63 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
         break;
     case 47:
         extra_jump_enable(p, TR_EXTRA_JUMP_GOAT, 0);
-        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+        if (fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f)
             p->no_knockback = 1;
         break;
     case 14:
         extra_jump_enable(p, TR_EXTRA_JUMP_BASILISK, 0);
-        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+        if (fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f)
             p->no_knockback = 1;
         break;
     case 40:
     case 41:
     case 42:
-        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+        if (fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f)
             p->no_knockback = 1;
         break;
-    case 12:
-        if (mount_fishron_special(sim, p))
+    case 12: {
+        /* Mount.cs 3797-3819. Lighting.AddLight is the light map's. */
+        int fs = mount_fishron_special(sim, p);
+        if (fs < 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED MountFishronSpecial allDamage Mount.cs:3798");
+                                    "UNIMPLEMENTED InAPlaceWithWind off the map WorldGen.cs:65141");
+        if (fs) {
+            /* Player.cs:3802 allDamage = GetDamage(Generic). */
+            tr_player_damage_add(sim, p, 1, 0.15f);
+        }
         if (p->stat_life <= p->stat_life_max2 / 2)
             p->mount_fishron_special_counter = 60.0f;
-        if (p->wet || sim->world.raining)
+        if (p->wet)
             p->mount_fishron_special_counter = 420.0f;
+        else if (sim->world.raining) {
+            int wnd = place_with_wind(sim, p);
+            if (wnd < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED InAPlaceWithWind off the map WorldGen.cs:65141");
+            if (wnd)
+                p->mount_fishron_special_counter = 420.0f;
+        }
         break;
+    }
     case 8:
         if (p->owned_projectile_counts[453] < 1)
             p->mount.ability_active = 0;
         break;
     case 11:
-        if (sim->world.net_mode == 2)
-            break;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateEffects mech cart dust Mount.cs:3831");
+        return mech_minecart_effect(sim, p, d);
     case 22:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateEffects hell cart Mount.cs:3879");
+        return hell_minecart_effect(sim, p);
     case 16:
         p->ignore_water = 1;
         break;
     case 24:
         break;
-    case 36: {
-        float num = fabsf(p->velocity.x);
-
-        if (num >= 1.0f && (num >= 6.0f || p->mount.frame == 0))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED DoSteamMinecartEffect Mount.cs:3564");
-        break;
-    }
-    case 32: {
-        float num;
-        float vx = p->velocity.x;
-        float vy = p->velocity.y;
-
-        num = sqrtf(vx * vx + vy * vy);
-        if (num < 1.0f && tr_rng_next_max(&sim->main_rand, 4, 3583u) != 0)
-            break;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoExhaustMinecartEffect Mount.cs:3586");
-    }
-    case 34: {
-        float num;
-        float vx = p->velocity.x;
-        float vy = p->velocity.y;
-
-        num = sqrtf(vx * vx + vy * vy);
-        if ((num < 1.0f && tr_rng_next_max(&sim->main_rand, 6, 3614u) != 0)
-            || (num < 3.0f && tr_rng_next_max(&sim->main_rand, 3, 3614u) != 0))
-            break;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoConfettiMinecartEffect Mount.cs:3617");
-    }
+    case 36:
+        return steam_minecart_effect(sim, p, 303);
+    case 32:
+        return exhaust_minecart_effect(sim, p, 31);
+    case 34:
+        return confetti_minecart_effect(sim, p);
     case 37:
         p->can_float_in_water = 1;
         extra_jump_enable(p, TR_EXTRA_JUMP_FLIPPER, 1);
@@ -1980,6 +2282,55 @@ static float get_tile_rotation(const tr_tick_sim_t *sim, float px, float py)
     return 0.0f;
 }
 
+/* The 20-dust burst mounts 44 and 45 throw when they reach speed
+ * (Mount.cs 2992-3010, 3046-3064). Shaders are presentation. */
+/* Mount.RunSpeed (Mount.cs 285-311) where UpdateFrame reads it. The super
+ * cart arm is not ported: tr_mount_run_speed reports it and UpdateEffects
+ * fails closed on CastSuperCartLaser before a super cart frames. */
+static float mount_rs(const tr_tick_player_t *p)
+{
+    int ok = 0;
+    return tr_mount_run_speed(p, &ok);
+}
+
+static int speed_burst(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                       const tr_mount_data_t *d, int32_t dtype)
+{
+    float cx = p->position.x + (float)(p->width / 2) + (float)(p->width * p->direction);
+    float cy = p->position.y + (float)(p->height / 2);
+    float num17 = 6.2831855f * (float)tr_rng_next_double(&sim->main_rand, 2995u);
+    float k;
+    float sg = (p->velocity.x != 0.0f || p->velocity.y != 0.0f) ? 1.0f : 0.0f;
+
+    for (k = 0.0f; k < 20.0f; k += 1.0f) {
+        int32_t ds;
+        float ang = k * 6.2831855f / 20.0f + num17;
+        float c = (float)cos((double)ang);
+        float sn = (float)sin((double)ang);
+        float vx = (0.0f * c - 1.0f * sn) * 0.8f;
+        float vy = (0.0f * sn + 1.0f * c) * 0.8f;
+        float dvx, dvy;
+        int rc = tr_npc_dust_new(sim, cx, cy, 0, 0, dtype, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", cx + vx * 40.0f, cy + vy * 30.0f));
+        dvx = vx + (mount_rs(p) - sg);
+        dvy = vy + 0.0f;
+        if (p->velocity.x > 0.0f)
+            dvx *= -1.0f;
+        if (tr_rng_next_max(&sim->main_rand, 2, 3003u) == 0) {
+            dvx *= 0.5f;
+            dvy *= 0.5f;
+        }
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dvx, dvy));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                                  1.5f + (float)tr_rng_next_double(&sim->main_rand, 3007u) * 0.8f));
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.0f));
+    }
+    return TR_TICK_OK;
+}
+
 static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
 {
     const tr_mount_data_t *d;
@@ -2040,7 +2391,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED UpdateFrame pogo tricks Mount.cs:2824");
         {
-            float lim = d->run_speed - 0.2f;
+            float lim = mount_rs(p) - 0.2f;
             float t = 0.0f;
 
             if (lim > 0.0f) {
@@ -2240,26 +2591,239 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
     case 41:
     case 42:
     case 47: {
-        int flag5 = fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f;
+        int flag5 = fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f;
+        int32_t mt = p->mount.type;
 
-        if (state == 1 && flag5)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateFrame dash dust Mount.cs:2920");
-        if (p->mount.type == 10 && flag5)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateFrame unicorn dust Mount.cs:2958");
-        if (p->mount.type == 47 && flag5 && p->velocity.y == 0.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateFrame goat flames Mount.cs:2967");
-        if (state == 1 && !flag5)
-            p->mount.frame_extra = 0;
+        /* Mount.cs 2914-2976. Dust shaders are presentation. */
+        if (state == 1) {
+            int flag6 = 0;
+            if (flag5) {
+                state = 5;
+                if (p->mount.frame_extra < 6)
+                    flag6 = 1;
+                p->mount.frame_extra++;
+            } else {
+                p->mount.frame_extra = 0;
+            }
+            if ((mt == 10 || mt == 47) && flag6) {
+                int32_t dtype = 6;
+                float cx, cy, num22, num23;
+                if (mt == 10) {
+                    static const int32_t k_sel[3] = { 176, 177, 179 };
+                    dtype = k_sel[tr_rng_next_max(&sim->main_rand, 3, 2932u)];
+                }
+                cx = p->position.x + (float)(p->width / 2) + (float)(p->width * p->direction);
+                cy = p->position.y + (float)(p->height / 2);
+                num22 = 6.2831855f * (float)tr_rng_next_double(&sim->main_rand, 2936u);
+                for (num23 = 0.0f; num23 < 14.0f; num23 += 1.0f) {
+                    int32_t ds;
+                    float ang = num23 * 6.2831855f / 14.0f + num22;
+                    float c = (float)cos((double)ang);
+                    float sn = (float)sin((double)ang);
+                    /* Vector2.UnitY.RotatedBy(ang). */
+                    float vx = 0.0f * c - 1.0f * sn;
+                    float vy = 0.0f * sn + 1.0f * c;
+                    int32_t sg = p->velocity.x > 0.0f ? 1 : (p->velocity.x < 0.0f ? -1 : 0);
+                    int rc = tr_npc_dust_new(sim, cx, cy, 0, 0, dtype, 0.0f, 0.0f, 0,
+                                             0, 0, 0, 0, 1.0f, &ds);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    vx *= 0.2f * (float)p->mount.frame_extra;
+                    vy *= 0.2f * (float)p->mount.frame_extra;
+                    TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", cx + vx * 40.0f,
+                                                cy + vy * 30.0f));
+                    TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                                vx + (mount_rs(p)
+                                                      - (float)(sg * p->mount.frame_extra * 2)),
+                                                vy + 0.0f));
+                    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                    if (mt == 47)
+                        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
+                    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                                              1.0f + (float)tr_rng_next_double(&sim->main_rand, 2949u) * 0.8f));
+                    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                              (float)tr_rng_next_double(&sim->main_rand, 2950u) * 2.0f));
+                }
+            }
+        }
+        if (mt == 10 && flag5) {
+            static const int32_t k_sel[3] = { 176, 177, 179 };
+            int32_t ds;
+            int32_t dtype = k_sel[tr_rng_next_max(&sim->main_rand, 3, 2958u)];
+            int rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height,
+                                     dtype, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 2961u) * 0.8f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                      1.0f + (float)tr_rng_next_double(&sim->main_rand, 2962u) * 2.0f));
+        }
+        if (mt == 47 && flag5 && p->velocity.y == 0.0f) {
+            /* Mount.cs 2966-2973, then ParticleOrchestrator
+             * Spawn_WallOfFleshGoatMountFlames (netMode 0 spawns it,
+             * ParticleOrchestrator.cs 1474-1511): the flame particles are
+             * drawing state; their RNG and dust are not. */
+            const tr_world_t *w = &sim->ck->world;
+            int32_t num24 = tr_f32_to_i32(p->position.x + (float)(p->width / 2)) / 16;
+            int32_t num25 = tr_f32_to_i32(p->position.y + (float)p->height - 1.0f) / 16;
+            int32_t ty = num25 + 1;
+            int ok = 0;
+            if (num24 >= 0 && ty >= 0 && num24 < w->width && ty < w->height) {
+                size_t id = tr_tile_id(w, num24, ty);
+                uint32_t bits = w->state[id].bits;
+                int32_t t = (int32_t)w->tile_type[id];
+                if ((bits & TR_STATE_ACTIVE) && w->liquid[id].amount == 0 && t < 699
+                    && (sim->world.tile_solid[t] || sim->world.tile_solid_top[t])) {
+                    int32_t sl = (int32_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+                    if (sl == 1 || sl == 2) {
+                        if (tr_tile_sets_platforms(t))
+                            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                    "UNIMPLEMENTED SolidTileAllowBottomSlope platform frame WorldGen.cs:51975");
+                    } else if (!(bits & TR_STATE_HALF_BLOCK) && !(bits & TR_STATE_ACTUATED)) {
+                        ok = 1;
+                    }
+                }
+            } else {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED goat flames tile off the map Mount.cs:2969");
+            }
+            if (ok) {
+                float px = (float)(num24 * 16 + 8);
+                float py = (float)(num25 * 16 + 16);
+                int32_t i;
+                for (i = -1; i <= 1; i++) {
+                    float vxp = px + (float)i * 5.3333335f;
+                    (void)tr_rng_next_max(&sim->main_rand, 3, 1476u);
+                    (void)tr_rng_next_double(&sim->main_rand, 1486u);
+                    if (tr_rng_next_max(&sim->main_rand, 8, 1495u) == 0) {
+                        int32_t ds;
+                        int rc = tr_npc_dust_new(sim, vxp, py, 4, 4, 6, 0.0f, 0.0f, 100,
+                                                 0, 0, 0, 0, 1.0f, &ds);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        if (tr_rng_next_max(&sim->main_rand, 2, 1497u) == 0) {
+                            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.15f));
+                        } else {
+                            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.6f));
+                        }
+                        TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.6f, 0.6f));
+                        TR_TRY(tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.2f));
+                        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+                        TR_TRY(tr_npc_dust_add_position(sim, ds, 0.0f, -4.0f));
+                    }
+                }
+            }
+        }
         break;
     }
-    case 44:
+    case 44: {
+        /* Mount.cs 2980-3033. */
+        int8_t *msd = &sim->mount_specific_flag[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        int flag3 = fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 4.0f;
+        int32_t num19;
         state = 1;
-        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 4.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateFrame pirate ship Mount.cs:2980");
+        if (*msd && !flag3) {
+            *msd = 0;
+        } else if (!*msd && flag3) {
+            *msd = 1;
+            TR_TRY(speed_burst(sim, p, d, 228));
+        }
+        num19 = (int32_t)mount_rs(p) - (int32_t)fabsf(p->velocity.x);
+        if (num19 <= 0)
+            num19 = 1;
+        if (tr_rng_next_max(&sim->main_rand, num19, 3017u) == 0) {
+            int32_t num20 = 22;
+            int32_t num21 = p->width / 2 + 10;
+            float bx = p->position.x + (float)(p->width / 2) - (float)num21;
+            float by = p->position.y + (float)p->height - (float)(num20 - 6);
+            int32_t ds;
+            int rc = tr_npc_dust_new(sim, bx, by, num21 * 2, num20, 228, 0.0f, 0.0f, 0,
+                                     0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                                      0.25f + (float)tr_rng_next_double(&sim->main_rand, 3028u) * 0.8f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 3029u) * 2.0f));
+        }
+        break;
+    }
+    case 45: {
+        /* Mount.cs 3035-3091. */
+        int8_t *msd = &sim->mount_specific_flag[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        int flag = fabsf(p->velocity.x) > tr_mount_dash_speed(p) * 0.9f;
+        if (*msd && !flag) {
+            *msd = 0;
+        } else if (!*msd && flag) {
+            *msd = 1;
+            TR_TRY(speed_burst(sim, p, d, 6));
+        }
+        if (flag) {
+            static const int32_t k_sel[3] = { 6, 6, 31 };
+            int32_t num15 = k_sel[tr_rng_next_max(&sim->main_rand, 3, 3067u)];
+            int32_t num16 = 6;
+            float cx = p->position.x + (float)(p->width / 2);
+            float cy = p->position.y + (float)(p->height / 2);
+            int32_t ds;
+            int rc = tr_npc_dust_new(sim, cx - (float)num16, cy - (float)(num16 - 12),
+                                     num16 * 2, num16 * 2, num15, 0.0f, 0.0f, 0,
+                                     0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", p->velocity.x * 0.1f,
+                                        p->velocity.y * 0.1f));
+            if (tr_rng_next_max(&sim->main_rand, 2, 3076u) == 0)
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                                      0.7f + (float)tr_rng_next_double(&sim->main_rand, 3079u) * 0.8f));
+            if (tr_rng_next_max(&sim->main_rand, 3, 3080u) == 0)
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.1f));
+            if (num15 == 31) {
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_scale_mul(sim, ds, 1.5f));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.2f));
+            }
+        }
+        break;
+    }
+    case 48:
+        state = 1;
+        break;
+    case 39:
+        /* Mount.cs 3095-3103. */
+        p->mount.frame_extra_counter += 1.0f;
+        if (p->mount.frame_extra_counter > 6.0f) {
+            p->mount.frame_extra_counter = 0.0f;
+            p->mount.frame_extra++;
+            if (p->mount.frame_extra > 5)
+                p->mount.frame_extra = 0;
+        }
+        break;
+    case 50:
+        /* Mount.cs 3104-3121. Flight() spends a fly tick. */
+        if (p->velocity.y == 0.0f) {
+            p->mount.frame_extra_counter = 0.0f;
+            p->mount.frame_extra = 3;
+            break;
+        }
+        p->mount.frame_extra_counter += 1.0f;
+        if (p->mount.fly_time > 0) {
+            p->mount.fly_time--;
+            p->mount.frame_extra_counter += 1.0f;
+        }
+        if (p->mount.frame_extra_counter > 7.0f) {
+            p->mount.frame_extra_counter = 0.0f;
+            p->mount.frame_extra++;
+            if (p->mount.frame_extra > 3)
+                p->mount.frame_extra = 0;
+        }
         break;
     default:
         break;
@@ -2448,9 +3012,40 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             p->mount.frame = 4;
         return TR_TICK_OK;
     }
-    case 5:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateFrame dashing state Mount.cs:3365");
+    case 5: {
+        /* Mount.cs 3365-3404. */
+        switch (p->mount.type) {
+        case 9:
+            num26 = !p->mount.flip_draw ? fabsf(p->velocity.x) : 0.0f - fabsf(p->velocity.x);
+            break;
+        case 6:
+        case 13:
+            num26 = p->mount.flip_draw ? p->velocity.x : 0.0f - p->velocity.x;
+            break;
+        default:
+            num26 = fabsf(p->velocity.x);
+            break;
+        }
+        p->mount.frame_counter += num26;
+        if (num26 >= 0.0f) {
+            if (p->mount.frame_counter > (float)d->dashing_frame_delay) {
+                p->mount.frame_counter -= (float)d->dashing_frame_delay;
+                p->mount.frame++;
+            }
+            if (p->mount.frame < d->dashing_frame_start
+                || p->mount.frame >= d->dashing_frame_start + d->dashing_frame_count)
+                p->mount.frame = d->dashing_frame_start;
+        } else {
+            if (p->mount.frame_counter < 0.0f) {
+                p->mount.frame_counter += (float)d->dashing_frame_delay;
+                p->mount.frame--;
+            }
+            if (p->mount.frame < d->dashing_frame_start
+                || p->mount.frame >= d->dashing_frame_start + d->dashing_frame_count)
+                p->mount.frame = d->dashing_frame_start + d->dashing_frame_count - 1;
+        }
+        return TR_TICK_OK;
+    }
     default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UpdateFrame state %d Mount.cs:3179",
@@ -2596,6 +3191,9 @@ int tr_mount_run_speeds(tr_tick_sim_t *sim, int32_t slot)
     }
     p->acc_run_speed = d->dash_speed;
     p->run_acceleration = d->acceleration;
+    if (p->mount.type == 12 && mount_fishron_special(sim, p) < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED InAPlaceWithWind off the map WorldGen.cs:65141");
     if (p->mount.type == 12 && !mount_fishron_special(sim, p)) {
         p->run_acceleration /= 2.0f;
         p->max_run_speed /= 2.0f;
@@ -2819,6 +3417,9 @@ int tr_mount_hover(tr_tick_sim_t *sim, tr_tick_player_t *p)
             else
                 flag3 = 0;
         }
+        if (t == 12 && mount_fishron_special(sim, p) < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED InAPlaceWithWind off the map WorldGen.cs:65141");
         if (t == 12 && !mount_fishron_special(sim, p))
             num = 0.5f;
         num3 = p->mount.fatigue / p->mount.fatigue_max;
@@ -2917,6 +3518,290 @@ int tr_mount_hover(tr_tick_sim_t *sim, tr_tick_player_t *p)
         p->full_rotation = num11 + num12;
         p->full_rotation_origin.x = (float)(p->width / 2);
         p->full_rotation_origin.y = (float)p->height;
+    }
+    return TR_TICK_OK;
+}
+
+/* ---- Mount.UseDrill (Mount.cs 2348-2449) -------------------------------- */
+
+typedef struct {
+    tr_tick_sim_t *sim;
+    int32_t w;
+    int purpose;
+    int32_t tx;
+    int32_t ty;
+    int err;
+} drill_cursor_t;
+
+/* The callback of DrillSmartCursor_Blocks / _Walls (Mount.cs 2464-2475,
+ * 2495-2507): 1 keeps walking (the tile is no target), 0 stops on a target,
+ * negative is an error. */
+static int drill_plot(drill_cursor_t *c, int32_t x, int32_t y)
+{
+    tr_tick_sim_t *sim = c->sim;
+    const tr_world_t *w = &sim->ck->world;
+    int32_t i;
+    size_t id;
+
+    c->tx = x;
+    c->ty = y;
+    for (i = 0; i < 8; i++)
+        if (sim->mount_drill[c->w].beams[i].x == x && sim->mount_drill[c->w].beams[i].y == y
+            && sim->mount_drill[c->w].beams[i].last_purpose == c->purpose)
+            return 1;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height) {
+        c->err = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                  "UNIMPLEMENTED drill cursor off the map Mount.cs:2474");
+        return -1;
+    }
+    id = tr_tile_id(w, x, y);
+    if (c->purpose == 0) {
+        int ok = 0;
+        int rc = tr_player_can_kill_tile(sim, x, y, &ok);
+        if (rc != TR_TICK_OK) {
+            c->err = rc;
+            return -1;
+        }
+        if (!ok)
+            return 1;
+        if ((w->state[id].bits & TR_STATE_ACTUATED) || !(w->state[id].bits & TR_STATE_ACTIVE))
+            return 1;
+        return 0;
+    }
+    if (w->wall_type[id] <= 0 || !tr_player_can_smash_wall(sim, x, y))
+        return 1;
+    return 0;
+}
+
+/* Utils.PlotLine Utils.cs 1260-1303. */
+static int drill_plot_line(drill_cursor_t *c, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                           int jump)
+{
+    int flag;
+    int32_t num, num2, num3, num4, num5, num6, i, t;
+    int r;
+
+    if (x0 == x1 && y0 == y1)
+        return drill_plot(c, x0, y0);
+    flag = abs(y1 - y0) > abs(x1 - x0);
+    if (flag) {
+        t = x0; x0 = y0; y0 = t;
+        t = x1; x1 = y1; y1 = t;
+    }
+    num = abs(x1 - x0);
+    num2 = abs(y1 - y0);
+    num3 = num / 2;
+    num4 = y0;
+    num5 = x0 < x1 ? 1 : -1;
+    num6 = y0 < y1 ? 1 : -1;
+    for (i = x0; i != x1; i += num5) {
+        r = flag ? drill_plot(c, num4, i) : drill_plot(c, i, num4);
+        if (r <= 0)
+            return r;
+        num3 -= num2;
+        if (num3 >= 0)
+            continue;
+        num4 += num6;
+        if (!jump) {
+            r = flag ? drill_plot(c, num4, i) : drill_plot(c, i, num4);
+            if (r <= 0)
+                return r;
+        }
+        num3 += num;
+    }
+    return 1;
+}
+
+static int32_t tile_coord_d(double v)
+{
+    /* Vector2D.ToTileCoordinates: (int)v >> 4. */
+    return (int32_t)v >> 4;
+}
+
+/* Utils.PlotTileLine(Vector2, Vector2, float) Utils.cs 1332-1347. */
+static int drill_plot_tile_line(drill_cursor_t *c, float sxf, float syf, float exf, float eyf,
+                                float widthf)
+{
+    double sx = sxf, sy = syf, ex = exf, ey = eyf;
+    double num = (double)widthf / 2.0;
+    double dx = ex - sx, dy = ey - sy;
+    double len = sqrt(dx * dx + dy * dy);
+    double inv = 1.0 / len;
+    double ux = dx * inv, uy = dy * inv;
+    double px = (0.0 - uy) * num, py = ux * num;
+    int32_t p0x = tile_coord_d(sx - px), p0y = tile_coord_d(sy - py);
+    int32_t p1x = tile_coord_d(sx + px), p1y = tile_coord_d(sy + py);
+    int32_t p2x = tile_coord_d(sx), p2y = tile_coord_d(sy);
+    int32_t p3x = tile_coord_d(ex), p3y = tile_coord_d(ey);
+    int32_t minx = p0x - p2x, miny = p0y - p2y, maxx = p1x - p2x, maxy = p1y - p2y;
+    int flag;
+    int32_t n, n2, n3, n4, n5, n6, i, t, x0 = p2x, y0 = p2y, x1 = p3x, y1 = p3y;
+    int r;
+
+    if (len != len || !(len > 0.0)) {
+        c->err = tr_tick_sim_fail(c->sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                  "UNIMPLEMENTED drill PlotTileLine zero length Utils.cs:1338");
+        return -1;
+    }
+    /* The outer PlotLine (jump defaults to true) over the centre line; each
+     * point plots the cross segment with jump false. */
+    if (x0 == x1 && y0 == y1)
+        return drill_plot_line(c, x0 + minx, y0 + miny, x0 + maxx, y0 + maxy, 0);
+    flag = abs(y1 - y0) > abs(x1 - x0);
+    if (flag) {
+        t = x0; x0 = y0; y0 = t;
+        t = x1; x1 = y1; y1 = t;
+    }
+    n = abs(x1 - x0);
+    n2 = abs(y1 - y0);
+    n3 = n / 2;
+    n4 = y0;
+    n5 = x0 < x1 ? 1 : -1;
+    n6 = y0 < y1 ? 1 : -1;
+    for (i = x0; i != x1; i += n5) {
+        int32_t qx = flag ? n4 : i, qy = flag ? i : n4;
+        r = drill_plot_line(c, qx + minx, qy + miny, qx + maxx, qy + maxy, 0);
+        if (r <= 0)
+            return r;
+        n3 -= n2;
+        if (n3 >= 0)
+            continue;
+        n4 += n6;
+        n3 += n;
+    }
+    return 1;
+}
+
+/* DrillSmartCursor_Blocks / _Walls Mount.cs 2451-2511: *found 1 with the
+ * target in c->tx/ty, 0 for Point16.NegativeOne. */
+static int drill_smart_cursor(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t w,
+                              int purpose, int *found, int32_t *tx, int32_t *ty)
+{
+    drill_cursor_t c;
+    float mx = sim->world.screen_position.x + (float)sim->world.mouse_x;
+    float my = sim->world.screen_position.y + (float)sim->world.mouse_y;
+    float cx = p->position.x + (float)(p->width / 2);
+    float cy = p->position.y + (float)(p->height / 2);
+    float vx = mx - cx, vy = my - cy;
+    float num = (float)sqrt((double)(vx * vx + vy * vy));
+    float inv;
+    int r;
+
+    if (p->who_am_i != sim->world.my_player)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED drill crosshairPosition remote Mount.cs:2453");
+    if (num > 224.0f)
+        num = 224.0f;
+    num += 32.0f;
+    if (purpose == 1)
+        num += 16.0f;
+    /* Vector2.Normalize (FNA): multiply by 1 / sqrt. */
+    inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+    vx *= inv;
+    vy *= inv;
+    c.sim = sim;
+    c.w = w;
+    c.purpose = purpose;
+    c.tx = -1;
+    c.ty = -1;
+    c.err = TR_TICK_OK;
+    r = drill_plot_tile_line(&c, cx, cy, cx + vx * num, cy + vy * num,
+                             purpose == 0 ? 65.6f : 97.6f);
+    if (r < 0)
+        return c.err != TR_TICK_OK ? c.err : TR_TICK_ERR_STATE;
+    *found = r == 0;
+    *tx = c.tx;
+    *ty = c.ty;
+    return TR_TICK_OK;
+}
+
+int tr_mount_use_drill(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t w = p->who_am_i;
+    int purpose;
+    int flag;
+
+    if (p->mount.type != 8 || !p->mount.ability_active)
+        return TR_TICK_OK;
+    if (w < 0 || w >= TR_TICK_SIM_PLAYER_CAP || !sim->mount_drill[w].has)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UseDrill _mountSpecificData null Mount.cs:2353");
+    flag = w == sim->world.my_player;
+    for (purpose = 0; purpose < 2; purpose++) {
+        int32_t i;
+        if (purpose == 0 ? !p->control_use_item : !p->control_use_tile)
+            continue;
+        for (i = 0; i < 2; i++) { /* amountOfBeamsAtOnce Mount.cs:198 */
+            int32_t j;
+            if (sim->mount_drill[w].beam_cooldown != 0)
+                break;
+            for (j = 0; j < 8; j++) {
+                int found = 0;
+                int32_t tx = -1, ty = -1, k;
+                float vxp, vyp, num;
+                int rc;
+                if (sim->mount_drill[w].beams[j].cooldown != 0)
+                    continue;
+                rc = drill_smart_cursor(sim, p, w, purpose, &found, &tx, &ty);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (!found)
+                    continue;
+                if (purpose == 1)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED drill wall beam Mount.cs:2418 (no fixture)");
+                sim->mount_drill[w].beams[j].x = (int16_t)tx;
+                sim->mount_drill[w].beams[j].y = (int16_t)ty;
+                if (flag) {
+                    if (purpose == 0) {
+                        const tr_world_t *wd = &sim->ck->world;
+                        int ok = 1;
+                        if (tx >= 0 && ty >= 0 && tx < wd->width && ty < wd->height
+                            && wd->tile_type[tr_tile_id(wd, tx, ty)] == 26
+                            && !sim->world.hard_mode)
+                            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                    "UNIMPLEMENTED drill demon altar Hurt Mount.cs:2374");
+                        if (p->no_building)
+                            ok = 0;
+                        if (ok) {
+                            rc = tr_player_pick_tile(sim, p, tx, ty, 210); /* drillPickPower */
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    } else if (!p->no_building) {
+                        rc = tr_player_pick_wall(sim, tx, ty, 210);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+                vxp = (float)((tx << 4)) + 8.0f;
+                vyp = (float)((ty << 4)) + 8.0f;
+                num = (float)atan2((double)(vyp - (p->position.y + (float)(p->height / 2))),
+                                   (double)(vxp - (p->position.x + (float)(p->width / 2))));
+                for (k = 0; k < 2; k++) {
+                    int32_t ds;
+                    float sgn = tr_rng_next_max(&sim->main_rand, 2, 2387u) == 1 ? -1.0f : 1.0f;
+                    float num2 = num + sgn * 1.5707964f;
+                    float num3 = (float)tr_rng_next_double(&sim->main_rand, 2388u) * 2.0f + 2.0f;
+                    float dvx = (float)cos((double)num2) * num3;
+                    float dvy = (float)sin((double)num2) * num3;
+                    rc = tr_npc_dust_new(sim, vxp, vyp, 0, 0, 230, dvx, dvy, 0, 0, 0, 0, 0,
+                                         1.0f, &ds);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                    tr_world_dust_custom_set_player(ds, p->who_am_i);
+                }
+                if (purpose == 0 && flag) {
+                    rc = tr_tick_smooth_slope(sim, tx, ty, 1);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                sim->mount_drill[w].beams[j].cooldown = 1; /* drillPickTime */
+                sim->mount_drill[w].beams[j].last_purpose = purpose;
+                break;
+            }
+        }
     }
     return TR_TICK_OK;
 }

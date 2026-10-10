@@ -9,6 +9,7 @@
 #include "terraria/world/door.h"
 #include "terraria/item/item.h"
 #include "terraria/world/wiring.h"
+#include "world_update_priv.h"
 
 #include "terraria/player/player.h"
 #include "terraria/collision_query.h"
@@ -711,6 +712,32 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
             {386, 3239}, {387, 3239} /* trapdoors, Player.cs 27869 */
         };
         size_t n;
+        if (type == 411 && tile_frame_x(w, my_x, my_y) < 36) {
+            /* Detonator, Player.cs 27972-27976. */
+            p->no_throw = 2;
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = 3545;
+            return TR_TICK_OK;
+        }
+        if (type == 441 || type == 468) {
+            /* Trapped chests, Player.cs 27461-27490: Chest.chestTypeToIcon
+             * (2) by frameX / 36. */
+            int32_t st = tile_frame_x(w, my_x, my_y) / 36;
+            if (type == 441) {
+                if (st < 0 || st >= 52)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "chestTypeToIcon[%d] Player.cs:27472", (int)st);
+                p->cursor_item_icon_id = sim->world.chest_chest_type_to_icon[st];
+            } else {
+                if (st < 0 || st >= 17)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "chestTypeToIcon2[%d] Player.cs:27488", (int)st);
+                p->cursor_item_icon_id = sim->world.chest_chest_type_to_icon2[st];
+            }
+            p->no_throw = 2;
+            p->cursor_item_icon_enabled = 1;
+            return TR_TICK_OK;
+        }
         for (n = 0; n < sizeof(k_simple) / sizeof(k_simple[0]); n++) {
             if (k_simple[n][0] == type) {
                 p->no_throw = 2;
@@ -719,6 +746,119 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return TR_TICK_OK;
             }
         }
+    }
+    if (type == 33) {
+        /* Candles. Player.cs 27356-27453. */
+        static const int16_t k_candle_hi[17] = { 2651, 2818, 3171, 3173, 3172, 3890, 3936,
+                                                 3962, 4150, 4171, 4192, 4213, 4303, 4571,
+                                                 5153, 5174, 5195 };
+        static const int16_t k_candle_mid[8] = { 2236, 2523, 2542, 2556, 2571, 2648, 2649, 2650 };
+        int32_t num2 = (int32_t)tile_frame_y(w, my_x, my_y) / 22;
+        int32_t id = 105;
+        if (num2 >= 1 && num2 <= 3)
+            id = 1404 + num2;
+        else if (num2 >= 4 && num2 <= 13)
+            id = 2045 + num2 - 4;
+        else if (num2 >= 14 && num2 <= 16)
+            id = 2153 + num2 - 14;
+        else if (num2 >= 17 && num2 <= 24)
+            id = k_candle_mid[num2 - 17];
+        else if (num2 >= 25 && num2 <= 41)
+            id = k_candle_hi[num2 - 25];
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = id;
+        return TR_TICK_OK;
+    }
+    if (type == 441 || type == 468)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED chest switch TileInteractionsMouseOver Player.cs:27461");
+    if (type == 88)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED dresser TileInteractionsMouseOver Player.cs:27493");
+    if (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED sign TileInteractionsMouseOver Player.cs:28396");
+    if (type == 216) {
+        /* Fireworks rocket. Player.cs 27856-27866. */
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = 970 + (int32_t)tile_frame_y(w, my_x, my_y) / 40;
+        return TR_TICK_OK;
+    }
+    if (type == 388 || type == 389 || (type == 411 && tile_frame_x(w, my_x, my_y) < 36)) {
+        /* Tall gate Player.cs 27878-27882; detonator 27972-27976. */
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = type == 411 ? 3545 : 3240;
+        return TR_TICK_OK;
+    }
+    if (type == 410) {
+        /* Lunar monoliths. Player.cs 27924-27928. */
+        int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 36;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = 3536 + (st < 3 ? st : 3);
+        return TR_TICK_OK;
+    }
+    if (type == 215) {
+        /* Campfires. Player.cs 28011-28050. */
+        int32_t num14 = (int32_t)tile_frame_x(w, my_x, my_y) / 54;
+        int32_t id;
+        if (num14 == 0) id = 966;
+        else if (num14 == 14) id = 5299;
+        else if (num14 == 15) id = 5357;
+        else if (num14 >= 8 && num14 <= 13) id = 4689 + num14 - 8;
+        else if (num14 == 7) id = 3724;
+        else if (num14 == 6) id = 3723;
+        else if (num14 == 5) id = 3050;
+        else id = 3046 + num14 - 1;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = id;
+        return TR_TICK_OK;
+    }
+    if (type == 13) {
+        /* Bottles. Player.cs 28114-28158. */
+        static const int16_t k_bottle[9] = { 31, 28, 110, 350, 351, 2234, 2244, 2257, 2258 };
+        int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 18;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = (st >= 1 && st <= 8) ? k_bottle[st] : 31;
+        return TR_TICK_OK;
+    }
+    if (type == 510 || type == 511) {
+        /* Statues 510/511. Player.cs 28160-28187. */
+        int32_t q;
+        for (q = (int32_t)tile_frame_x(w, my_x, my_y) / 18; q >= 2; q -= 2)
+            ;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = type == 510 ? 4319 : 4320;
+        p->cursor_item_icon_reversed = q == 0 ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (type == 50) {
+        /* Books. Player.cs 28212-28218. */
+        p->no_throw = 2;
+        if (tile_frame_x(w, my_x, my_y) == 90) {
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = 165;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 207) {
+        /* Water fountains. Player.cs 28354-28394. */
+        static const int16_t k_fountain[10] = { 909, 910, 940, 941, 942, 943, 944, 945,
+                                                4922, 4417 };
+        int32_t num20 = 0, q;
+        for (q = (int32_t)tile_frame_x(w, my_x, my_y) / 18; q >= 2; q -= 2)
+            num20++;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (num20 >= 0 && num20 < 10)
+            p->cursor_item_icon_id = k_fountain[num20];
+        return TR_TICK_OK;
     }
     if (type == 144) {
         /* Timer. Player.cs 28463-28470. */
@@ -755,6 +895,43 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (f > 0) {
             p->cursor_item_icon_enabled = 1;
             p->cursor_item_icon_id = f - 1;
+        }
+        return TR_TICK_OK;
+    }
+    if ((type == 15 || type == 497 || type == 89 || type == 487 || type == 102)
+        && tr_player_within_snapping_range(p, my_x, my_y, 40)) {
+        /* Seats. Player.cs 27894-27926 (IsWithinSnappngRangeToTile 40). */
+        static const int16_t k_bench[47] = {
+            335, 2397, 2398, 2399, 2400, 2401, 2402, 2403, 2404, 2405, 2406, 2407, 2408,
+            2409, 2410, 2411, 2412, 2413, 2414, 2415, 2416, 2521, 2527, 2539, 858, 2582,
+            2634, 2635, 2636, 2823, 3150, 3152, 3151, 3918, 3919, 3947, 3973, 4161, 4182,
+            4203, 4224, 4313, 4582, 4993, 5164, 5185, 5206
+        };
+        int32_t fx = (int32_t)tile_frame_x(w, my_x, my_y);
+        int32_t fy = (int32_t)tile_frame_y(w, my_x, my_y);
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (type == 15) {
+            p->cursor_item_icon_id = tr_worldgen_get_item_drop_chair(fy / 40);
+            if (fx / 18 < 1)
+                p->cursor_item_icon_reversed = 1;
+        } else if (type == 102) {
+            p->cursor_item_icon_id = 355;
+        } else if (type == 89) {
+            int32_t st = fx / 54;
+            p->cursor_item_icon_id = (st >= 0 && st < 47) ? k_bench[st] : 335;
+        } else if (type == 487) {
+            /* GetItemDrop_PicnicTables WorldGen.cs 29019-29025. */
+            p->cursor_item_icon_id = fx / 72 == 1 ? 4065 : 4064;
+        } else {
+            /* GetItemDrop_Toilet WorldGen.cs 29124-29160. */
+            static const int16_t k_toilet[11] = { 4141, 4165, 4186, 4207, 4228, 4316, 4586,
+                                                  4731, 5168, 5189, 5210 };
+            int32_t st = fy / 40;
+            int32_t num = (st >= 32 && st <= 42) ? k_toilet[st - 32] : 4096 + st;
+            p->cursor_item_icon_id = num > 5210 ? 5210 : num;
+            if (fx / 18 < 1)
+                p->cursor_item_icon_reversed = 1;
         }
         return TR_TICK_OK;
     }
@@ -879,6 +1056,29 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
 /* Worldgen tools link door.c without tile_object.c; the tick build's
  * strong definition replaces this one. */
+__attribute__((weak)) int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
+                                             int32_t y)
+{
+    (void)p; (void)x; (void)y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED SitDown outside the tick build");
+}
+
+__attribute__((weak)) int tr_player_add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                             int32_t type, int32_t time_to_add, int quiet)
+{
+    (void)p; (void)type; (void)time_to_add; (void)quiet;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED AddBuff outside the tick build");
+}
+
+__attribute__((weak)) int tr_player_within_snapping_range(const tr_tick_player_t *p, int32_t x,
+                                                          int32_t y, int32_t dist)
+{
+    (void)p; (void)x; (void)y; (void)dist;
+    return 0;
+}
+
 __attribute__((weak)) int tr_player_te_holder_interaction(tr_tick_sim_t *sim,
                                                           tr_tick_player_t *p, int32_t type,
                                                           int32_t click_x, int32_t click_y)
@@ -923,9 +1123,15 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->tile_interaction_happened = 1;
         return TR_TICK_OK;
     }
-    if (type == 411 && tile_frame_x(w, my_x, my_y) < 36)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED detonator TileInteractionsUse Player.cs:26138");
+    if (type == 441 || type == 468 || (type == 411 && tile_frame_x(w, my_x, my_y) < 36)) {
+        /* Trapped chest Player.cs 26042-26053 (Animation.NewTemporaryAnimation
+         * only draws) and detonator Player.cs 26133-26137: HitSwitch. */
+        rc = tr_wiring_hit_switch(sim, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->tile_interaction_happened = 1;
+        return TR_TICK_OK;
+    }
 
     if (is_closed_door(type)) {
         flag2 = 1;
@@ -994,6 +1200,15 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED door type=%d not closed/open id Player.cs:26522",
                                 (int)type);
+    } else if (type == 15 || type == 497 || type == 89 || type == 102 || type == 487) {
+        /* Player.cs 26119-26132: sitting.SitDown within 40 px. */
+        if (tr_player_within_snapping_range(p, my_x, my_y, 40)) {
+            flag2 = 1;
+            p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown. */
+            rc = tr_player_sit_down(sim, p, my_x, my_y);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (type == 395 || type == 471) {
         /* Player.cs 26326-26337: TEItemFrame / TEWeaponsRack
          * .OnPlayerInteraction. */
@@ -1024,17 +1239,137 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else {
-        rc = tr_player_chest_tile_use(sim, p, my_x, my_y, &flag2);
+    } else if (type == 139 || type == 207 || type == 410 || type == 480 || type == 509
+               || type == 657 || type == 658) {
+        /* Player.cs 26055-26089: WorldGen.SwitchMB / SwitchFountain /
+         * SwitchMonolith (sounds skipped: dedServ). Monoliths also call
+         * GamepadEnableGrappleCooldown. */
+        flag2 = 1;
+        if (type != 139 && type != 207)
+            p->quick_grapple_cooldown = 3;
+        rc = tr_world_switch_block(sim, my_x, my_y, type);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (type == 215) {
+        /* Campfire toggle. Player.cs 26060-26078. */
+        tr_world_t *mw = &sim->ck->world;
+        int32_t num15 = my_x - tile_frame_x(w, my_x, my_y) % 54 / 18;
+        int32_t num16 = my_y - tile_frame_y(w, my_x, my_y) % 36 / 18;
+        int16_t num17 = 36;
+        int32_t i, j;
+        flag2 = 1;
+        if (!tile_in(w, num15, num16) || !tile_in(w, num15 + 2, num16 + 1))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED campfire toggle off the map Player.cs:26070");
+        if (tile_frame_y(w, num15, num16) >= 36)
+            num17 = -36;
+        for (i = num15; i < num15 + 3; i++)
+            for (j = num16; j < num16 + 2; j++)
+                wu_set_frame_y(mw, i, j, (int16_t)(tile_frame_y(w, i, j) + num17));
+    } else if (type == 455) {
+        /* Player.cs 26090-26095: BirthdayParty.ToggleManualParty
+         * (BirthdayParty.cs 120, netMode 0; the achievement is client-only). */
+        flag2 = 1;
+        p->quick_grapple_cooldown = 3;
+        sim->world.birthday_party_manual_party = sim->world.birthday_party_manual_party ? 0 : 1;
+    } else if (type == 386 || type == 387) {
+        /* Trapdoor. Player.cs 26100-26109. */
+        float center_y = p->position.y + (float)p->height * 0.5f;
+        int sh = 0;
+        flag2 = 1;
+        rc = tr_world_shift_trapdoor(sim, my_x, my_y, (float)(my_y * 16) > center_y, -1, &sh);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!sh) {
+            rc = tr_world_shift_trapdoor(sim, my_x, my_y, (float)(my_y * 16) <= center_y, -1, &sh);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (type == 388 || type == 389) {
+        /* Tall gate. Player.cs 26110-26115. */
+        int sh = 0;
+        flag2 = 1;
+        rc = tr_world_shift_tall_gate(sim, my_x, my_y, type == 389, 0, &sh);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (type == 33 || type == 49 || type == 372 || type == 174 || type == 646) {
+        /* Candle toggle. Player.cs 26168-26179. */
+        int16_t num21 = 18;
+        if (tile_frame_x(w, my_x, my_y) > 0)
+            num21 = -18;
+        wu_set_frame_x(&sim->ck->world, my_x, my_y,
+                       (int16_t)(tile_frame_x(w, my_x, my_y) + num21));
+        flag2 = 1;
+        p->quick_grapple_cooldown = 3;
+    } else if ((type < TR_TILE_SETS_COUNT && tr_tile_sets_torch((int32_t)type)) || type == 13
+               || (type == 50 && tile_frame_x(w, my_x, my_y) == 90)
+               || (type < TR_TILE_SETS_COUNT && tr_tile_sets_can_drop_from_right_click((int32_t)type))) {
+        /* Player.cs 26182-26189: WorldGen.KillTile. */
+        rc = tr_tick_kill_tile(sim, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        flag2 = 1;
+        p->quick_grapple_cooldown = 3;
+    } else if (type == 377) {
+        /* Sharpening station: buff 159 adds melee armor penetration, which
+         * the port does not carry yet. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED sharpening station buff 159 Player.cs:26357");
+    } else if (type == 125 || type == 621 || type == 464 || type == 354 || type == 287) {
+        /* Buff stations. Player.cs 26342-26371 (sounds skipped: dedServ). */
+        int32_t buff = type == 125 ? 29 : type == 621 ? 192 : type == 464 ? 348
+                     : type == 354 ? 150 : 93;
+        int32_t time = type == 621 ? 7200 : 108000;
+        flag2 = 1;
+        rc = tr_player_add_buff(sim, p, buff, time, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (type == 356) {
+        /* Enchanted sundial. Player.cs 26372-26378, Main.Sundialing Main.cs 5621. */
+        flag2 = 1;
+        if (!sim->world.fast_forward_time_to_dawn && sim->world.sundial_cooldown == 0) {
+            sim->world.fast_forward_time_to_dawn = 1;
+            sim->world.sundial_cooldown = 8;
+        }
+    } else if (type == 663) {
+        /* Enchanted moondial. Player.cs 26379-26385, Main.Moondialing Main.cs 5635. */
+        flag2 = 1;
+        if (!sim->world.fast_forward_time_to_dusk && sim->world.moondial_cooldown == 0) {
+            sim->world.fast_forward_time_to_dusk = 1;
+            sim->world.moondial_cooldown = 8;
+        }
+    } else if (type == 104) {
+        /* Grandfather clock. Player.cs 26466-26495: Main.NewText only. */
+        flag2 = 1;
+    } else if (type == 597 || type == 441 || type == 468 || type == 216 || type == 335
+               || type == 494 || type == 338 || type == 334 || type == 520 || type == 209
+               || type == 510 || type == 511
+               || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED TileInteractionsUse type=%d Player.cs:%d",
+                                (int)type,
+                                type == 597 ? 26038 : (type == 441 || type == 468) ? 26042
+                                : type == 216 ? 26096 : type == 335 ? 26130
+                                : type == 494 ? 26139 : type == 338 ? 26149
+                                : type == 334 ? 26225 : type == 520 ? 26326
+                                : type == 209 ? 26649 : (type == 510 || type == 511) ? 26709
+                                : 26427);
+    } else if (type == 466) {
+        rc = tr_player_dd2_stand_tile_use(sim, p, my_x, my_y, &flag2);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (type == 79) {
         rc = tr_player_bed_tile_use(sim, p, slot, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (type == 237) {
         rc = tr_player_altar_tile_use(sim, p, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = tr_player_dd2_stand_tile_use(sim, p, my_x, my_y, &flag2);
+    } else if (type != 314) {
+        /* Dressers, chests, and every type with no arm (Player.cs
+         * 26578-26922; TileLoader.RightClick is empty for vanilla). */
+        rc = tr_player_chest_tile_use(sim, p, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)
             return rc;
     }

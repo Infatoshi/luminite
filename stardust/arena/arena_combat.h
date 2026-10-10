@@ -25,6 +25,7 @@
 enum {
     TG_ITEM_GEL = 23,
     TG_ITEM_COPPER_SHORTSWORD = 3507,
+    TG_ITEM_PLATINUM_SHORTSWORD = 3483, /* arena-ks */
     TG_PROJ_COPPER_STAB = 938,
     TG_INVENTORY = 59
 };
@@ -212,6 +213,10 @@ TG_HD static TG_FN int tg_item_can_combine_stack_in_world(const tg_item_t *it)
     return 1;
 }
 
+namespace tgl_prefix {
+TG_HD TG_LIFT_PUB int tr_item_prefix(tg_sim_t *sim, tg_item_t *it, int32_t prefix_we_want);
+}
+
 /* Item.NewItem_Inner, item_new.c 263 / Item.cs 50476-50572, for the
  * def-table types. Item.Prefix (prefix.c 703) returns before any draw for
  * pfix 0, for items that cannot take prefixes, and for pfix -1 with
@@ -240,8 +245,7 @@ TG_HD static TG_FN int tg_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, int
         return TG_UNPORTED(sim, 50486);
     if (sim->world.item_cached_item_spawns_by_type[type] != -1)
         return TG_UNPORTED(sim, 50500);
-    if (pfix != 0 && def->prefix_draws)
-        return TG_UNPORTED(sim, 50542);
+
     /* Item.cs 50525: Main.item[400] = new Item() is the dummy slot. */
     /* PickAnItemSlotToSpawnItemOn Item.cs 50575 (item_new.c 236). */
     for (i = 0; i < TG_ITEM_CAP; i++) {
@@ -255,6 +259,14 @@ TG_HD static TG_FN int tg_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, int
     sim->world.time_item_slot_cannot_be_reused_for[slot] = 0;
     it = &sim->items[slot];
     *it = def->it;
+    /* Item.Prefix Item.cs 50542 (prefix.c, lifted): returns before any
+     * draw for pfix 0, items that cannot take prefixes, and pfix -1 with
+     * maxStack > 1 (the def row's prefix_draws is 0). */
+    if (pfix != 0 && def->prefix_draws) {
+        int prc = tgl_prefix::tr_item_prefix(sim, it, pfix);
+        if (prc != TG_OK)
+            return prc;
+    }
     it->stack = stack;
     it->position.x = (float)(x + width / 2 - it->width / 2);
     it->position.y = (float)(y + height / 2 - it->height / 2);
@@ -380,15 +392,14 @@ TG_HD static inline int32_t tg_c_kills_to_banner(int32_t item)
  * banner. */
 TG_HD static inline int tg_c_combat_npc(int32_t type)
 {
-    return type == 1 || type == 61 || type == 69 || type == 224 || type == 225;
+    return type == 1 || type == 61 || type == 69 || type == 224 || type == 225
+        || type == 50; /* King Slime (arena-ks) */
 }
 
 /* Gore.NewGore Gore.cs 1092-1260 (combat.c gore_new_slot) for the arena's
- * gore types. The CPU port keeps Main.gore in the checkpoint tree and never
- * updates it (tick_in_world.c tr_tick_phase_gore), so a gore stays active
- * once spawned: the slot is the next free one, the two velocity draws
+ * gore types: the slot is the next free one, the two velocity draws
  * happen while one is free, and a gore spawned outside the world is
- * deactivated at once. The slim keeps the live count (parity.c checks it
+ * deactivated at once; the gore phase resets it (tg_phase_gore). The slim keeps the live count (parity.c checks it
  * against Main.gore). */
 TG_HD static TG_FN int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type)
 {
@@ -398,9 +409,10 @@ TG_HD static TG_FN int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type
         return TG_OK;
     if (type <= 0)
         return TG_OK;
-    /* Vulture 86-88, flying fish 312-313, umbrella slime 314: none has a
+    /* Vulture 86-88, flying fish 312-313, umbrella slime 314, King Slime 734: none has a
      * NewGore type arm (Gore.cs 1153) or SpecialAI 3. */
-    if (!(type >= 86 && type <= 88) && !(type >= 97 && type <= 98) && !(type >= 312 && type <= 314))
+    if (!(type >= 86 && type <= 88) && !(type >= 97 && type <= 98) && !(type >= 312 && type <= 314)
+        && type != 734 /* King Slime: death and teleport */)
         return TG_UNPORTED(sim, 1153);
     if (sim->gore_count >= 600)
         return TG_OK;
@@ -412,6 +424,22 @@ TG_HD static TG_FN int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type
     if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x || ty >= sim->world.max_tiles_y)
         return TG_OK;
     sim->gore_count++;
+    return TG_OK;
+}
+
+/* The gore phase (Main.DoUpdateInWorld gore loop, combat.c
+ * tr_npc_gore_update, after the NPCs): with Main.ignoreErrors on (the
+ * env's setting) a sticky gore's Gore.Update throws at its texture read
+ * (Gore.cs 799) and the slot becomes new Gore(), drawing nothing. Every
+ * arena gore type is sticky while goreTime is nonzero (combat.c
+ * gore_new_slot), so every live gore dies here; other cases fail closed. */
+TG_HD static TG_FN int tg_phase_gore(tg_sim_t *sim)
+{
+    if (sim->gore_count == 0 || sim->world.net_mode == 2)
+        return TG_OK;
+    if (!sim->world.ignore_errors || sim->world.gore_gore_time == 0)
+        return TG_UNPORTED(sim, 15354);
+    sim->gore_count = 0;
     return TG_OK;
 }
 
@@ -431,6 +459,54 @@ TG_HD static TG_FN int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit
         return TG_OK;
     if (npc->daybreak && npc->life <= 0)
         return TG_UNPORTED(sim, 66142);
+    if (npc->type == 50) {
+        /* VanillaHitEffect type 50, combat.c hit_effect_king_slime / NPC.cs
+         * 69476-69505: dust 4 (alpha 175), on death 200 more, gore 734 and
+         * 4-7 blue slimes from the next slots. */
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 300.0; i++) {
+                rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 4,
+                                 (float)hit_direction, -1.0f, 175, 1.0f, NULL);
+                if (rc != TG_OK)
+                    return rc;
+            }
+            return TG_OK;
+        }
+        for (i = 0; i < 200; i++) {
+            rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 4,
+                             (float)(2 * hit_direction), -2.0f, 175, 1.0f, NULL);
+            if (rc != TG_OK)
+                return rc;
+        }
+        rc = tg_gore_new(sim, npc->position.x + (float)(npc->width / 2) - 40.0f, npc->position.y, 734);
+        if (rc != TG_OK)
+            return rc;
+        if (sim->world.net_mode == 1)
+            return TG_OK;
+        {
+            int32_t n = tr_rng_next_max(&sim->main_rand, 4, 69493u) + 4;
+            for (i = 0; i < n; i++) {
+                int32_t x = tr_f32_to_i32(npc->position.x)
+                    + tr_rng_next_max(&sim->main_rand, npc->width - 32, 69495u);
+                int32_t y = tr_f32_to_i32(npc->position.y)
+                    + tr_rng_next_max(&sim->main_rand, npc->height - 32, 69496u);
+                int32_t slot = -1;
+                tg_npc_t *m;
+                rc = tg_npc_new(sim, x, y, 1, npc->who_am_i + 1, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TG_OK)
+                    return rc;
+                m = &sim->npcs[slot];
+                rc = tg_npc_set_defaults_keep_place(sim, m, 1);
+                if (rc != TG_OK)
+                    return rc;
+                m->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -15, 16, 69499u) * 0.1f;
+                m->velocity.y = (float)tr_rng_next_range(&sim->main_rand, -30, 1, 69500u) * 0.1f;
+                m->ai[0] = (float)(-1000 * tr_rng_next_max(&sim->main_rand, 3, 69501u));
+                m->ai[1] = 0.0f;
+            }
+        }
+        return TG_OK;
+    }
     /* NewDust alpha: the slime's own (type 1), hfx HFX_DUST_BLUE 100 (225),
      * 0 (61). */
     alpha = npc->type == 1 ? npc->alpha : (npc->type == 225 ? 100 : 0);
@@ -804,8 +880,9 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
          * 1/10000 normal. */
         roll = tg_c_roll_luck(sim, pl, tg_c_expert_mode(sim) ? 7000 : 10000, 35u);
         if (roll < 1) {
-            (void)tr_rng_next_range(&sim->main_rand, 1, 2, 36u);
-            return TG_UNPORTED(sim, 1309);
+            rc = tg_c_drop_item_from_npc(sim, npc, 1309, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+            if (rc != TG_OK)
+                return rc;
         }
     } else if (npc->type == 225) {
         /* Umbrella slime rules 5610-5611: CommonDrop Umbrella Hat 1243 1/45,
@@ -846,6 +923,66 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
             if (rc != TG_OK)
                 return rc;
         }
+    } else if (npc->type == 50) {
+        /* King Slime rows 1282-1296 (dump order; ItemDropDatabase.cs 389-402
+         * and the trophy, 875). Normal mode only: the bag (expert), the
+         * master-mode relic and pet are DropNothing / a false condition and
+         * draw nothing. */
+        if (tg_c_expert_mode(sim) || sim->world.override_for_master_mode)
+            return TG_UNPORTED(sim, 389);
+        /* Trophy 2489 1/10, LegacyHack_IsABoss (Conditions.cs 358). */
+        if (npc->boss) {
+            roll = tg_c_roll_luck(sim, pl, 10, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, 2489, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+        /* LeadingConditionRule NotExpert: every TryIfSucceeded child runs. */
+        roll = tg_c_roll_luck(sim, pl, 4, 35u); /* Slimy Saddle 2430 1/4 */
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 2430, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+            if (rc != TG_OK)
+                return rc;
+        }
+        roll = tg_c_roll_luck(sim, pl, 7, 35u); /* King Slime Mask 2493 1/7 */
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 2493, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+            if (rc != TG_OK)
+                return rc;
+        }
+        /* OneFromOptions(1, 256, 257, 258) ninja armor (loot.c
+         * try_one_from_options): RollLuck(1), then the pick. */
+        roll = tg_c_roll_luck(sim, pl, 1, 26u);
+        if (roll < 1) {
+            static const int32_t k_ninja[3] = {256, 257, 258};
+            int32_t pick = tr_rng_next_max(&sim->main_rand, 3, 27u);
+            rc = tg_c_drop_item_from_npc(sim, npc, k_ninja[pick], 1);
+            if (rc != TG_OK)
+                return rc;
+        }
+        /* NotScalingWithLuck Slime Hook 2585 1/3 (Next, not RollLuck),
+         * OnFailedRoll Common Slime Gun 2610. */
+        roll = tr_rng_next_max(&sim->main_rand, 3, 18u);
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 2585, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+            if (rc != TG_OK)
+                return rc;
+        } else {
+            roll = tg_c_roll_luck(sim, pl, 1, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, 2610, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+        roll = tg_c_roll_luck(sim, pl, 1, 35u); /* Solidifier 998 */
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 998, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+            if (rc != TG_OK)
+                return rc;
+        }
     } else if (npc->type == 69) {
         /* Antlion rules 1731-1732: 4012 1/50 (NotFromStatue), Antlion
          * Mandible 323 1/3, 1-2. */
@@ -866,12 +1003,44 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
     /* DoDeathEvents NPC.cs 60414 (death_events.c 1137). */
     if (sim->world.slime_rain)
         return TG_UNPORTED(sim, 60319);
-    if (npc->life_max > 100 && npc->value > 0.0f)
+    /* DoDeathEvents_SummonDungeonSpirit (death_events.c 668): needs
+     * hardMode and Plantera down. */
+    if (npc->life_max > 100 && npc->value > 0.0f && npc->type != 288 && npc->target >= 0
+        && npc->target < 255 && sim->world.hard_mode && sim->world.npc_downed_plant_boss)
         return TG_UNPORTED(sim, 60307);
     if (sim->world.remix_world)
         return TG_UNPORTED(sim, 60418);
-    if (npc->boss)
-        return TG_UNPORTED(sim, 60197);
+    if (npc->type == 50) {
+        /* NPC.cs 60584-60596 (death_events.c case 50). The arena-ks setup
+         * sets NPC.unlockedSlimeBlueSpawn, so the Nerdy Slime town NPC is
+         * not spawned; SetEventFlagCleared(downedSlimeKing, 11). */
+        if (sim->world.net_mode != 1 && !sim->world.npc_unlocked_slime_blue_spawn)
+            return TG_UNPORTED(sim, 60590);
+        if (!sim->world.npc_downed_slime_king) {
+            sim->world.npc_downed_slime_king = 1;
+            sim->world.lantern_night_next_night_is_lantern_night = 1;
+        }
+    }
+    if (npc->boss) {
+        /* DoDeathEvents_DropBossPotionsAndHearts NPC.cs 60197-60243
+         * (death_events.c 733): King Slime's are Lesser Healing Potions. */
+        int32_t stack;
+        int32_t n;
+        int32_t k;
+        if (npc->type != 50)
+            return TG_UNPORTED(sim, 60197);
+        stack = tr_rng_next_range(&sim->main_rand, 5, 16, 60199u);
+        rc = tg_c_drop_item_npc_rect(sim, npc, 28, stack);
+        if (rc != TG_OK)
+            return rc;
+        n = tr_rng_next_max(&sim->main_rand, 5, 60229u) + 5;
+        for (k = 0; k < n; k++) {
+            rc = tg_c_drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TG_OK)
+                return rc;
+        }
+        /* EoC / WoF killed-today flags: not King Slime. */
+    }
     rc = tg_c_drop_money(sim, npc, pl);
     if (rc != TG_OK)
         return rc;
@@ -1527,9 +1696,18 @@ TG_HD static inline int tg_c_item_is_air(const tg_item_t *it)
  * CatchingTool / IsRangedSpecialistWeapon / UsesBetterMeleeItemLocation
  * false, DrinkParticleColors absent, UseLimitPerAnimation null and
  * UseTurnOnAnimationStart false (generated item_sets / item_defaults). */
+TG_HD static inline int tg_c_arena_sword(int32_t type)
+{
+    /* Copper (3507, stab 938) and Platinum (3483, stab 945) shortswords:
+     * both SetDefaults1(6) (Item.cs 34084, 34317), so the same use style,
+     * damage class and sets; only damage, times, knockback, scale, value
+     * and the stab projectile differ. */
+    return type == TG_ITEM_COPPER_SHORTSWORD || type == TG_ITEM_PLATINUM_SHORTSWORD;
+}
+
 TG_HD static inline int tg_c_item_check_ported(int32_t type)
 {
-    return type == 0 || type == TG_ITEM_COPPER_SHORTSWORD;
+    return type == 0 || tg_c_arena_sword(type);
 }
 
 /* item_update.c item_visual_effects (lifted, arena_player_gen.inc). */
@@ -1583,7 +1761,7 @@ TG_HD static TG_FN int tg_c_item_check_shoot(tg_sim_t *sim, tg_player_t *p, tg_i
     int32_t slot = 0;
     int rc;
 
-    if (sitem->type != TG_ITEM_COPPER_SHORTSWORD)
+    if (!tg_c_arena_sword(sitem->type))
         return TG_UNPORTED(sim, 39548);
     proj_to_shoot = sitem->shoot;
     speed = sitem->shoot_speed;
@@ -1856,7 +2034,7 @@ TG_HD static TG_FN int tg_item_check(tg_sim_t *sim, int32_t slot)
     if (item->auto_reuse)
         auto_reuse = 1;
     else {
-        if (p->auto_reuse_glove && item->type == TG_ITEM_COPPER_SHORTSWORD)
+        if (p->auto_reuse_glove && tg_c_arena_sword(item->type))
             auto_reuse = 1;
         if (p->auto_reuse_all_weapons && item->damage > 0 && (!item->channel || !p->channel))
             auto_reuse = 1;

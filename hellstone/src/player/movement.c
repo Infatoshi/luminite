@@ -139,22 +139,6 @@ static int tile_active_type(const tr_tick_sim_t *sim, int32_t x, int32_t y,
     return 0;
 }
 
-int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot)
-{
-    tr_tick_player_t *p = NULL;
-    int rc;
-
-    /* PlayerSittingHelper.UpdateSitting PlayerSittingHelper.cs:45
-     * invoked from Player.cs:21791. */
-    rc = require_slot(sim, slot, &p);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!p->sitting.is_sitting)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED sitting.isSitting PlayerSittingHelper.cs:47");
-}
-
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_tick_player_t *p = NULL;
@@ -165,12 +149,7 @@ int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot)
     rc = require_slot(sim, slot, &p);
     if (rc != TR_TICK_OK)
         return rc;
-    if (!p->sleeping.is_sleeping) {
-        p->sleeping.time_sleeping = 0;
-        return TR_TICK_OK;
-    }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED sleeping.isSleeping PlayerSleepingHelper.cs:73");
+    return tr_player_update_sleeping_state(sim, p);
 }
 
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot)

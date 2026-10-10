@@ -224,6 +224,31 @@ int tr_wiring_skip_wire(tr_tick_sim_t *sim, int32_t x, int32_t y)
 static int wr_trip_wire(tr_tick_sim_t *sim, int32_t left, int32_t top,
                         int32_t width, int32_t height);
 
+/* Wiring.GeyserTrap Wiring.cs 2521-2546: projectile 654. */
+static int wr_geyser_trap(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = wu_w(sim);
+    if (wu_type(w, i, j) != 443)
+        return TR_TICK_OK;
+    int32_t num = wu_frame_x(w, i, j) / 36;
+    int32_t num2 = i - (wu_frame_x(w, i, j) - num * 36) / 18;
+    int32_t slot = -1;
+    float zx, zy, vy;
+    if (!wr_check_mech(sim, num2, j, 200))
+        return TR_TICK_OK;
+    if (num < 2) {
+        zx = (float)(num2 + 1) * 16.0f;
+        zy = (float)j * 16.0f;
+        vy = -8.0f;
+    } else {
+        zx = (float)(num2 + 1) * 16.0f;
+        zy = (float)(j + 1) * 16.0f;
+        vy = 8.0f;
+    }
+    return tr_projectile_new(sim, (float)(int32_t)zx, (float)(int32_t)zy, 0.0f, vy,
+                             654, 20, 2.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+}
+
 static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     /* Wiring.HitSwitch Wiring.cs:220. Pressure plates 135/136 trip;
@@ -256,7 +281,7 @@ static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return wr_trip_wire(sim, i, j, 1, 1);
     }
     if (type == 443)
-        return WR_UNIMP(sim, 246, "HitSwitch GeyserTrap");
+        return wr_geyser_trap(sim, i, j); /* Wiring.cs 245-246 */
     if (type == 144) {
         if (wu_frame_y(w, i, j) == 0) {
             wu_set_frame_y(w, i, j, 18);
@@ -268,15 +293,25 @@ static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
         /* SoundEngine.PlaySound skipped: dedServ. Wiring.cs:258. */
         return TR_TICK_OK;
     }
-    if (type == 441 || type == 468)
-        return WR_UNIMP(sim, 260, "HitSwitch chest %u", (unsigned)type);
-    if (type == 467)
-        return WR_UNIMP(sim, 272, "HitSwitch 467");
+    if (type == 441 || type == 468 || type == 467) {
+        /* Trapped chests. Wiring.cs 259-285: 467 only for frameX / 36 == 4
+         * (the trapped style); TripWire 2x2 from the chest origin. */
+        int32_t n = wu_frame_x(w, i, j) / 18 * -1;
+        int32_t n2 = wu_frame_y(w, i, j) / 18 * -1;
+        if (type == 467 && wu_frame_x(w, i, j) / 36 != 4)
+            return TR_TICK_OK;
+        n %= 4;
+        if (n < -1)
+            n += 2;
+        n += i;
+        n2 += j;
+        return wr_trip_wire(sim, n, n2, 2, 2);
+    }
     if (type != 132 && type != 411)
         return TR_TICK_OK;
     {
-        /* Lever 132 (2x2). Wiring.cs:287-314. The detonator 411 also arms
-         * a CheckMech whose UpdateMech arm is not ported. */
+        /* Lever 132 and detonator 411 (2x2). Wiring.cs:287-314; the
+         * detonator arms CheckMech(60), reset in UpdateMech. */
         int16_t num5 = 36;
         int32_t num6 = wu_frame_x(w, i, j) / 18 * -1;
         int32_t num7 = wu_frame_y(w, i, j) / 18 * -1;
@@ -284,8 +319,6 @@ static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
         int32_t l;
         int rc;
 
-        if (type == 411)
-            return WR_UNIMP(sim, 300, "HitSwitch detonator 411");
         num6 %= 4;
         if (num6 < -1) {
             num6 += 2;
@@ -296,8 +329,8 @@ static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
         if (!wu_in_array(w, num6, num7) || !wu_in_array(w, num6 + 1, num7 + 1))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "HitSwitch lever outside the world Wiring.cs:303");
-        if (wu_type(w, num6, num7) == 411)
-            return WR_UNIMP(sim, 300, "HitSwitch lever onto detonator 411");
+        if (sim->world.net_mode != 1 && wu_type(w, num6, num7) == 411)
+            wr_check_mech(sim, num6, num7, 60);
         for (k = num6; k < num6 + 2; k++) {
             for (l = num7; l < num7 + 2; l++) {
                 uint16_t t = wu_type(w, k, l);
@@ -871,7 +904,7 @@ static int wr_toggle(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
         return TR_TICK_OK;
     }
     case 425: {
-        /* Announcement Box Wiring.cs:1021: SkipWire the 2x2; the sign text
+        /* Announcement Box Wiring.cs:1022: SkipWire the 2x2; the sign text
          * goes to chat only (no sim state). */
         x0 = i - fx % 36 / 18;
         y0 = j - fy % 36 / 18;
@@ -1630,9 +1663,17 @@ static int wr_misc(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
     }
 }
 
-/* WorldGen.SwitchMB / SwitchFountain / SwitchMonolith WorldGen.cs
- * 36042-36188 (SwitchMB 36042, SwitchMonolith 36080, SwitchFountain 36150): frame toggles over the block, then SkipWire while
+/* WorldGen.SwitchMB (WorldGen.cs 36042-36078), WorldGen.SwitchMonolith
+ * (WorldGen.cs 36080-36148) and WorldGen.SwitchFountain (WorldGen.cs
+ * 36150-36190): frame toggles over the block, then SkipWire while
  * Wiring.running (SendTileSquare is netMode 0 no-op). */
+static int wr_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type);
+
+int tr_world_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
+{
+    return wr_switch_block(sim, i, j, type);
+}
+
 static int wr_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
 {
     tr_world_t *w = wu_w(sim);
@@ -1912,26 +1953,8 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return tr_projectile_new(sim, (float)(i * 16 + 8), (float)(j * 16 + 8), 0.0f, 0.0f,
                                  164, 250, 10.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
     }
-    case 443: {
-        /* Wiring.GeyserTrap Wiring.cs 2521-2543: projectile 654. */
-        int32_t num = wu_frame_x(w, i, j) / 36;
-        int32_t num2 = i - (wu_frame_x(w, i, j) - num * 36) / 18;
-        int32_t slot = -1;
-        float zx, zy, vy;
-        if (!wr_check_mech(sim, num2, j, 200))
-            return TR_TICK_OK;
-        if (num < 2) {
-            zx = (float)(num2 + 1) * 16.0f;
-            zy = (float)j * 16.0f;
-            vy = -8.0f;
-        } else {
-            zx = (float)(num2 + 1) * 16.0f;
-            zy = (float)(j + 1) * 16.0f;
-            vy = 8.0f;
-        }
-        return tr_projectile_new(sim, (float)(int32_t)zx, (float)(int32_t)zy, 0.0f, vy,
-                                 654, 20, 2.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
-    }
+    case 443:
+        return wr_geyser_trap(sim, i, j);
     case 531: {
         /* Boulder trap. Wiring.cs 1706-1721: projectile 99 under CheckMech 900. */
         int32_t n126 = wu_frame_x(w, i, j) / 36;
@@ -1952,7 +1975,10 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         sim->world.birthday_party_manual_party = sim->world.birthday_party_manual_party ? 0 : 1;
         return TR_TICK_OK;
     case 314:
-        return WR_UNIMP(sim, 1278, "HitWireSingle type %u", (unsigned)type);
+        /* Wiring.cs 1483-1486. */
+        if (wr_check_mech(sim, i, j, 5))
+            return tr_tick_minecart_flip_switch_track(sim, i, j);
+        return TR_TICK_OK;
     default:
         /* Dirt, stone, and other non-mechanism tiles: no-op, then
          * TileLoader.HitWire which is empty for vanilla. */
@@ -2474,8 +2500,21 @@ int tr_wiring_update_mech(tr_tick_sim_t *sim)
             if (wu_active(w, num2, num3) && wu_type(w, num2, num3) == 144)
                 wu_set_frame_y(wu_w(sim), num2, num3, 0);
             if (wu_active(wu_wc(sim), num2, num3)
-                && wu_type(wu_wc(sim), num2, num3) == 411)
-                return WR_UNIMP(sim, 173, "UpdateMech detonator 411");
+                && wu_type(wu_wc(sim), num2, num3) == 411) {
+                /* Wiring.cs 173-191: the detonator pops back up. */
+                tr_world_t *ww = wu_w(sim);
+                int32_t num7 = num2 - wu_frame_x(ww, num2, num3) % 36 / 18;
+                int32_t num8 = num3 - wu_frame_y(ww, num2, num3) % 36 / 18;
+                int32_t num9 = 36;
+                int32_t ii, jj;
+                if (wu_frame_x(ww, num7, num8) >= 36)
+                    num9 = -36;
+                for (ii = num7; ii < num7 + 2; ii++)
+                    for (jj = num8; jj < num8 + 2; jj++)
+                        if (wr_in_world(sim, ii, jj, 1))
+                            wu_set_frame_x(ww, ii, jj,
+                                           (int16_t)(wu_frame_x(ww, ii, jj) + num9));
+            }
             for (k = num; k < sim->world.wiring_num_mechs; k++) {
                 if (k + 1 >= TR_WR_MECH_MAX)
                     break;
@@ -2631,8 +2670,8 @@ static int wr_sign(int32_t v)
 int tr_wiring_mass_wire_operation(tr_tick_sim_t *sim, int32_t psx, int32_t psy, int32_t pex,
                                   int32_t pey, tr_tick_player_t *master, int mode)
 {
-    /* Wiring.MassWireOperation Wiring.cs 347-376 and MassWireOperationInner
-     * 2636-2720. */
+    /* Wiring.MassWireOperation Wiring.cs 347-376 and
+     * Wiring.MassWireOperationInner Wiring.cs 2636-2720. */
     int32_t wires = 0, actuators = 0, used_w, used_a;
     int32_t num = wr_sign(pex - psx), num2 = wr_sign(pey - psy);
     int32_t ptx = 0, pty = 0, a, b, step, i;

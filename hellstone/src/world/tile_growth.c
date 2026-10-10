@@ -1476,8 +1476,13 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         for (n = 0; n < sim->npc_count && n < TR_TICK_SIM_NPC_CAP; n++) {
             if (sim->npcs[n].active && sim->npcs[n].type == 262) found = 1;
         }
-        if (!found)
-            return WU_UNIMP(sim, 53163, "Plantera bulb KillTile");
+        if (!found) {
+            /* WorldGen.cs 53163: Plantera's thorns (655) die once no NPC 262 is
+             * alive; KillTile, then the rest reads the new type. */
+            rc = tr_tick_kill_tile(sim, i, j);
+            if (rc != TR_TICK_OK) return rc;
+            type = wu_type(w, i, j);
+        }
     }
     if (type == 85) {
         rc = try_growing_abigails_flower(sim, i, j);
@@ -1548,7 +1553,7 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
             || ((int)wu_liq(w, i, j) / 16 >= 9 && wu_solid_tile(sim, i, j - 1))
             || (wu_liq(w, i, j - 1) > 0 && wu_active(w, i, j - 1)))
         {
-            /* WorldGen.cs 52272: KillTile; netMode 0 sends nothing. */
+            /* WorldGen.cs 53228: KillTile; netMode 0 sends nothing. */
             rc = tr_tick_kill_tile(sim, i, j);
             if (rc != TR_TICK_OK) return rc;
         } else {
@@ -1856,8 +1861,13 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         for (n = 0; n < sim->npc_count && n < TR_TICK_SIM_NPC_CAP; n++) {
             if (sim->npcs[n].active && sim->npcs[n].type == 262) found = 1;
         }
-        if (!found)
-            return WU_UNIMP(sim, 54092, "Plantera bulb underground");
+        if (!found) {
+            /* WorldGen.cs 54092: Plantera's thorns (655) die once no NPC 262 is
+             * alive; KillTile, then the rest reads the new type. */
+            rc = tr_tick_kill_tile(sim, i, j);
+            if (rc != TR_TICK_OK) return rc;
+            type = wu_type(w, i, j);
+        }
     }
     if (wu_alch(sim, type)) {
         rc = grow_alch(sim, i, j);

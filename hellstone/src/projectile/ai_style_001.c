@@ -29,7 +29,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1038,6 +1038,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (proj->wet && !proj->lava_wet)
                 return tr_projectile_kill(sim, proj);
         }
+    } else if (proj->type == 195 && proj->ai[1] == 0.0f) {
+        /* Pygmy Spear. Projectile.cs 39293-39296. Sound is presentation. */
+        proj->ai[1] = 1.0f;
     } else if ((proj->type == 275 || proj->type == 276) && proj->ai[1] == 0.0f) {
         /* Plantera seeds. Projectile.cs 39297-39304 (critters lane). */
         proj->ai[1] = 1.0f;
@@ -2160,6 +2163,17 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (sim->world.override_for_expert_mode || sim->world.get_good_world)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented AI_001 expert seed homing Projectile.cs 40834");
+    } else if (proj->type == 195) {
+        /* Pygmy Spear. Projectile.cs 40875-40885. */
+        int32_t num220 = 40;
+
+        if (proj->ai[0] >= (float)num220) {
+            proj->ai[0] = (float)num220;
+            proj->velocity.y += 0.15f;
+            proj->tile_collide = 1;
+        } else {
+            proj->tile_collide = proj->velocity.y > 0.0f;
+        }
     } else if (proj->type == 81) {
         /* Projectile.cs 40576-40581. */
         if (proj->ai[0] >= 20.0f) {

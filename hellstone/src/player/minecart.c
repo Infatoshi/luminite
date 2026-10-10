@@ -415,9 +415,11 @@ int tr_minecart_get_on_track(tr_tick_sim_t *sim, int32_t tx, int32_t ty, float *
     return 1;
 }
 
-static int mc_sparks(tr_tick_sim_t *sim, float dx, float dy, float rotation)
+static int mc_sparks(tr_tick_sim_t *sim, float dx, float dy, float rotation, int mech)
 {
-    /* DelegateMethods.Minecart.Sparks DelegateMethods.cs:136-151. */
+    /* DelegateMethods.Minecart.Sparks DelegateMethods.cs:136-151 (SparksMeow
+     * 291-307 differs only in the shader); SparksMech 274-289: dust 260 and
+     * fadeIn scale + 0.5. */
     float ox = tr_rng_next_max(&sim->main_rand, 2, 138u) == 0 ? 13.0f : -13.0f;
     float c = (float)cos((double)rotation);
     float s = (float)sin((double)rotation);
@@ -435,11 +437,12 @@ static int mc_sparks(tr_tick_sim_t *sim, float dx, float dy, float rotation)
     dy += ox * s;
     sx = tr_rng_next_range(&sim->main_rand, -2, 3, 139u);
     sy = tr_rng_next_range(&sim->main_rand, -2, 3, 139u);
-    rc = tr_npc_dust_new(sim, dx, dy, 1, 1, 213, (float)sx, (float)sy, 0, 0, 0, 0, 0, 1.0f, &ds);
+    rc = tr_npc_dust_new(sim, dx, dy, 1, 1, mech ? 260 : 213, (float)sx, (float)sy, 0, 0, 0, 0,
+                         0, 1.0f, &ds);
     if (rc != TR_TICK_OK)
         return rc;
     TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
-    fade = tr_npc_dust_get_scale(sim, ds) + 1.0f
+    fade = tr_npc_dust_get_scale(sim, ds) + (mech ? 0.5f : 1.0f)
         + 0.01f * (float)tr_rng_next_range(&sim->main_rand, 0, 51, 141u);
     TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", fade));
     if (tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy) != TR_TICK_OK) {
@@ -473,14 +476,14 @@ int tr_minecart_wheel_sparks(tr_tick_sim_t *sim, const tr_tick_player_t *p, floa
     int32_t t = p->mount.type;
     int32_t i;
     int rc;
-    /* Sparks: the default Minecart delegate and carts 6, 13, 15, 16, 18-22,
-     * 24-30 and others not listed below. Meow (11?), fart, terra fart and
-     * mech carts use other delegates (Mount.cs 746, 831, 839, 1215). */
-    if (t != 13 && t != 6 && t != 15 && t != 16)
+    /* MountDelegatesData.MinecartDust: Sparks for every SetAsMinecart cart
+     * (Mount.cs 2120) and 13; SparksMeow for 33 (746); SparksMech for 11
+     * (1215); the fart carts 51 / 53 (831, 839) are not ported. */
+    if (t == 51 || t == 53)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MinecartDust delegate for cart %d", (int)t);
+                                "UNIMPLEMENTED MinecartDust SparksFart cart %d Mount.cs:831", (int)t);
     for (i = 0; i < count; i++) {
-        rc = mc_sparks(sim, dx, dy, rotation);
+        rc = mc_sparks(sim, dx, dy, rotation, t == 11);
         if (rc != TR_TICK_OK)
             return rc;
     }

@@ -9,6 +9,7 @@
  * BiomeLoader hook so the captured after-state matches.
  */
 
+#include "terraria/client_frame.h"
 #include "terraria/player/player.h"
 
 #include "terraria/numeric.h"
@@ -1284,7 +1285,9 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
     /* ManageSpecialBiomeVisuals Player.cs:14188. SkyManager.Instance and
      * Filters.Scene are null on the dedicated-server oracle. The NRE is
      * swallowed by Main.ignoreErrors (Main.cs:533) and aborts Player.Update.
-     * Returning here reproduces that after-state. */
+     * Returning here reproduces that after-state. Under strip 0107 (client
+     * mode) the SkyManager part runs on the real skies. */
+    tr_client_skies_update_biomes(sim, p);
     return TR_TICK_OK;
 }
 

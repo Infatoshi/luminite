@@ -4630,6 +4630,77 @@ for one tick; not gameplay.
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-09: arena policy fixtures under 0103; King Slime arena (arena-ks), parity clean
+
+Gate fixtures arena-pol-{vec-s3,px-s1}-{50000,50001}: the tick_tape
+binary in lane/arena predated the arena-options merge (rebuilt), and the
+px tapes hovered a world sign, an UNIMPLEMENTED stub; the long-distance
+sign hover (Player.cs 24234, Sign.ReadSign without create) is ported in
+door.c and in the slim (Main.sign table imported). Re-recorded under
+oracle 0103 (main.rand_seed in tape mode): all four replay PASS, real_eval
+kills 5 / 7 / 7 / 7 as before, and the oracle state log equals real_eval's
+except tick 0 Main.ignoreErrors (the full-mode pin). 0104 needs one more
+record.
+
+King Slime arena: scenario arena-ks (base-v2 keys, Platinum Shortsword
+3483, King Slime spawned at 34000,3300, player life 400; built by
+out/arena/ks/mkscen.sh). Option `--king 1` (tick_env, real_eval, parity,
+GPU env `king`, client `arena_king`): NPC.unlockedSlimeBlueSpawn set at
+the start (no Nerdy Slime on the first kill), the episode ends when no King
+Slime is left; won = it died. Slim: AI_015 and FindFrame lifted from
+ai_style_015.c; King Slime hit effect, normal-mode loot rules (trophy,
+saddle, mask, ninja armor, hook or Slime Gun, solidifier), death events,
+boss potions and hearts; Item.Prefix lifted (the Slime Gun drops with
+prefix -1); the gore phase (a sticky gore resets at its texture read under
+ignoreErrors). Port: ItemCheck_Shoot default arm for 3483 (5b39a5af, its
+own commit for the player lane).
+
+Slot caps are per build: the King Slime arena needs npc 32, item 32, dust
+1024 (a 99,464-byte env); the old arena keeps npc 16, item 8, dust 384
+(64,104 bytes). gen_slim.py writes both (arena_state_{base,ks}.h); a build
+picks the large ones with -DTG_CAPS_KS (parity_ks, puffer_terraria_ks).
+Measured first with the large caps global, bench_env -rdc -O3, battle
+blob, gpu3, two runs each (identical to 0.003M):
+
+| caps | 1k envs | 4k | 16k | 65k steps/s |
+|---|---|---|---|---|
+| small (64 KB env) | 0.148M | 0.547M | 1.468M | 1.732M |
+| large (99 KB env) | 0.142M | 0.502M | 1.169M | 1.283M |
+
+A 20-26% drop at 16k-65k envs, so the old arena builds stay on the small
+caps (the base variant is the same generated header as the small row).
+
+Sweep c18 (21 configs x 128: the 12 old ones plus hunt/mix/random on
+arena-ks with and without battle and on arena-ks-t1, a 40-life King Slime
+next to the player): 2,688 of 2,688 clean; every arena-ks-t1 episode ends
+with the King Slime killed. gpu_parity 2,048 of 2,048 identical on the
+plain, battle and arena-ks blobs.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 evening: King Slime retrain ks_v1 on GPU 2
+
+Run `out/arena/runs/ks_v1`, trainer puffer_terraria_ks (large caps), GPU 2
+(nvidia-smi empty at launch, 4:52 pm), 2B steps, 2,048 agents, the
+cmpq hyperparameters, blob arena_init_ks.bin (arena-ks, no battle),
+env king 1, r_win 10, max_steps 2000 (8,000 ticks), fence 150, r_taken
+0.02. A 20M-step smoke test ran at 113K steps/s with no errors except one
+Slime Staff drop (site 1309, a 1/10000 roll). train.sh evaluates the last
+checkpoint with real_eval --king 1 on arena-ks, 2,000 steps. The oracle
+fixture scenario arena-ks-o (0105 key npc.unlocked_slime_blue_spawn=1) is
+built for the gate fixtures that follow.
+
+ks_v1 trains at 83-85K steps/s with GPU 2 at 100% and the env rollout at
+99% of the step time (learner 7 ms per epoch): 2,048 envs leave the step
+kernel latency-bound (bench_env, no policy: 0.142M at 1k envs, 0.502M at
+4k). Second run `ks_v1b` on GPU 3 (code-search embed server idle, 1.7 GB):
+the same settings with 16,384 agents, minibatch 32,768 and lr 0.015 as
+the v2a/v3b 32k-agent configs used (no rescaling): 522K steps/s, rollout
+93%, learner 6%. ks_v1 keeps running as the control; the two are compared
+at equal steps.
+<!-- /ai -->
+
+<!-- ai: Claude -->
 ## 2026-10-09: oracle strip 0104; the Steam content is Terraria 1.4.5.6
 
 The `content_directory` every oracle run reads (Steam Terraria) is version
@@ -4696,9 +4767,9 @@ it records through the candidate's ORACLE_BIN.
 Ported in `hellstone/src/world/liquid.c` (commit 1f2cc67d): StartPanic
 (Liquid.cs 749-761, including GenVars.waterLine), the UpdateLiquid panic
 branch (793-818, five QuickWater rows a tick, then WorldGen.WaterCheck at
-WorldGen.cs 58546), QuickWater and SettleWaterAt (79-224) with
+WorldGen.cs 59563), QuickWater and SettleWaterAt (79-224) with
 AttemptToMoveLava/Honey/Shimmer, and the stuck-liquid wipe (884-891).
-UpdateWorld lily pad 518 KillTile (WorldGen.cs 52272) also landed, since
+UpdateWorld lily pad 518 KillTile (WorldGen.cs 53228) also landed, since
 the fixtures reach it.
 
 Fixtures:
@@ -4716,4 +4787,211 @@ Fixtures:
   enters and leaves panic, and `wl-liq-stuck-short` (500 ticks,
   liquid.stuck_count=9990, liquid.stuck_amount=24999) runs the wipe
   (numLiquid 24999 -> 9480). Both pass; the long runs stay as backup.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 night: ks_v1b collapsed after 1.25B; policy of record; King Slime fixtures
+
+ks_v1b (16,384 agents, lr 0.015) training curve, the trainer's own
+episodes (env/score is kills per episode, mostly the slimes King Slime
+sheds):
+
+| steps | kills/ep | episode steps | King Slime life left | wins |
+|---|---|---|---|---|
+| 0.25B | 7.99 | 543 | 0.732 | 0 |
+| 0.75B | 17.10 | 1,065 | 0.503 | 0 |
+| 1.25B | 18.23 | 1,067 | 0.468 | 4e-6 |
+| 1.75B | 2.51 | 617 | 0.834 | 0 |
+| 2.00B | 0.005 | 413 | 0.902 | 0 |
+
+It peaked near 1.25B and then collapsed; the final checkpoint is
+useless (real_eval: 0 wins, King Slime at 88%). Real tick (real_eval,
+128 episodes, 2,000 steps, fence 150, --king 1, sampled):
+
+| checkpoint | kills/1000 steps | steps/ep | deaths | King Slime life left | wins |
+|---|---|---|---|---|---|
+| 1.05B | 17.44 | 1,316 | 84% | 0.373 | 0 |
+| 1.26B | 18.47 | 903 | 100% | 0.519 | 0 |
+| 1.47B | 18.05 | 1,247 | 92% | 0.372 | 0 |
+
+Policy of record: ks_v1b checkpoint 0000001468006400 (1.47B), the one
+used for the gate fixtures and the live client check. The control ks_v1
+(2,048 agents) is at 0.53B: 22.1 kills, 1,249-step episodes, King Slime at
+0.374, ahead of ks_v1b at equal steps. ks_v2 (16k agents, lr 0.005, r_win
+20, r_taken 0.05, r_kill 0.3, 4B steps, GPU 3) runs as the next try.
+
+Gate fixtures on the 0105 candidate oracle: arena-ks-pol-50000 and -50001
+(the policy of record on scen/arena-ks-o, which sets
+npc.unlocked_slime_blue_spawn=1; 2,090 and 5,660 ticks, ending in the
+player's death) and arena-ks-kill-50002 (a random policy kills a 40-life
+King Slime on scen/arena-ks-t1o at tick 435; padded with idle ticks to
+1,000 for the loot, potions, hearts and death slimes). After merging
+statelog e6b68da8 (0104 SmartInteract in the port) all three PASS.
+
+Merge e6b68da8 on the slim side: the critters lane's sign hover in
+chest.c replaces this lane's door.c helper (the slim's chest_check_long
+ports its sign arm); the port's collision now reads the live
+Main.tileSolid, which differs from the worldgen dump only for types the
+arena world does not hold, so the slim keeps the dump tables and the
+import fails if such a tile is in the world (parity.c
+tg_check_solid_tables); MoonlordDeathDrama.Update runs its whitening fade
+with empty lists; faelings, the portal gun and mass wiring fail closed.
+Sweep c19 after the merge (the 21 c18 configs; King Slime ones on
+parity_ks): 2,688 of 2,688 clean, the same tick counts as c18. gpu_parity
+2,048 of 2,048 identical on the plain and battle blobs (base caps) and the
+arena-ks blob (-DTG_CAPS_KS build).
+
+Live client: the policy of record in the real tModLoader client
+(`arena_king=1`, scen/arena-ks, 2,000 steps, seeds 50000-50031) is 32 of
+32 identical to real_eval: 17.93 kills / 1000 steps, 30 deaths, 0 wins,
+King Slime at 0.409 of its life on average.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 night: why the King Slime policy dies; life curriculum
+
+real_eval now reports King Slime diagnostics with --king 1: ticks with
+King Slime's center within 10 tiles of the player, life lost on ticks the
+player's hitbox touches King Slime's (contact) or not, and contact hits.
+Policy of record (ks_v1b 1.47B), 128 episodes, full life: near 63% of
+ticks; taken 384.8 per episode by contact and 77.0 otherwise; 9.89 contact
+hits per episode at 38.9 each (King Slime's 40 contact damage against the
+player's 0 defense). Ten contact hits kill the 400-life player; the policy
+takes King Slime to 37% in about 5,000 ticks, and a kill needs about 8,000.
+A random policy also eats 9.55 contact hits before dying.
+
+The same policy with King Slime starting lower (--king-life N, the
+scenario key npc.life; tick_env, real_eval, parity), 64 episodes: 100
+life: 73% wins; 400: 0 wins, 11.6% left (233 life); 1,000: 0 wins, 33.2%
+left. King Slime's jump rate rises as life / lifeMax falls (AI_015
+ai[0] += up to 13 below 10%), so a low starting life is not an easy boss.
+
+Curriculum: GPU env keys king_life_lo / king_life_hi draw each episode's
+starting life uniformly in [lo, hi] (the trainer cannot start from a
+checkpoint, so the curriculum is a per-episode mix rather than stages).
+The 72-minute single-unit trainer build was stopped for a faster path.
+
+Armor (real_eval only, the same policy, scenarios arena-ks-iron and
+arena-ks-gold: arena-ks plus `player.armor`, the training scenario
+unchanged), 128 episodes:
+
+| armor | defense per hit | contact hits/ep | King Slime life left | steps/ep | wins |
+|---|---|---|---|---|---|
+| none | 38.9 | 9.89 | 0.372 | 1,247 | 0 |
+| iron (90/81/77) | 34.1 | 11.73 | 0.312 | 1,416 | 0 |
+| gold (92/83/79) | 31.4 | 12.95 | 0.284 | 1,473 | 0 |
+
+Armor buys about three more hits and 9 points of King Slime life; the gap
+is mostly the policy (it still stands in contact about ten times).
+
+Trainer in -rdc units (stardust/puffer/build_rdc_trainer.sh): the lift
+units come from stardust/arena/build_rdc.sh UNITS_ONLY=1 (make + ccache),
+pufferl.cu + terraria.cu compile with -DTG_RDC -rdc=true, and PufferLib's
+build.sh links the units (PUF_EXTRA_OBJS, a one-line change in
+~/dev/pufferlib-lum-v2/build.sh). 96 s cold, 101 s after an
+arena_combat.h edit (every unit depends on the headers), against 72
+minutes single-unit. The env keys (king_life_lo / hi and the rest) were
+already runtime [env] values; a rebuild is needed only for new env code.
+Smoke test (16k agents, GPU 1): 742K steps/s, 13% wins within 150M steps
+on the mixed curriculum. The Slime Staff drop (1309, 1/10000, hit 193
+times in that test because the policy kills hundreds of minions) is now
+ported (item def plus the lifted prefix).
+
+Run `ks_c1` (GPU 1, launched 7:28 pm): puffer_terraria_ks3r, 16k agents,
+lr 0.005, r_win 20, r_taken 0.05, r_kill 0.3, king_life 40-2000, 3B
+steps, blob arena_init_ks3.bin; train.sh's real_eval is at full life.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 evening: strips 0106-0109, teleports, mass wiring
+
+Strips waiting on the oracle lock behind the long 0104 re-records:
+- **0106** (sim-neutral): tape directives `@T npc[N].teleport = X,Y,STYLE[,EXTRA]`
+  and `@T player.teleport = ...`.
+- **0107** (sim-changing):
+  - the real Moon Lord, pillar and credits-roll skies;
+  - SkyManager.Update and CheckMonoliths in the client frame;
+  - PortalHelper.UpdatePortalPoints before DoUpdateInWorld in both modes.
+- **0108** (sim-neutral): no player save in a tick oracle run. The save
+  crashed abort runs where the player died (exit 134). Also the scenario
+  key `player.misc_equips`.
+- **0109** (sim-changing): waterfall lights. FindWaterfalls and a
+  light-only WaterfallManager.Draw run in the full-mode frame. The sparkle
+  dust 43 is drawn from the cosmetic stream.
+
+`h2-0107/pipeline.sh` installs 0105 to 0107 unattended, then re-records the
+13 sky and portal runs. `h2-0108d/after.sh` then installs 0108. 0109 has
+to re-record every full-mode run: the base world's water fall at
+(2087, 313) is in range of nearly every fixture.
+
+Port changes:
+- Main.TeleportEffect covers every style. NPC.Teleport is ported, and
+  teleporters now move NPCs.
+- Abort mode runs the fall block.
+- Wiring.MassWireOperation is ported for the Multicolor Wrench and the
+  Grand Design's wire kite (aiStyle 125).
+- Fixtures: tele-npc, tele-styles, wire-wrench, wire-kite, wire-kite-short,
+  die-respawn and die-eol.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: known restore gap, seat anchors
+
+Seated NPCs are tracked in Main.sittingManager, an AnchoredEntitiesCollection
+holding `_anchoredNPCs` and `_anchoredPlayers` as lists of (index, tile).
+Main.sleepingManager has the same type but only ever holds players.
+
+Order within DoUpdateInWorld:
+1. ClearPlayerAnchors (Main.cs 15236).
+2. Players update. PlayerSittingHelper calls
+   GetNextPlayerStackIndexInCoords, which counts NPC anchors as well.
+3. ClearNPCAnchors (Main.cs 15299).
+4. NPCs re-add their anchors (NPC.cs 40964).
+
+So sittingManager.`_anchoredNPCs` carries over from one tick to the
+next. The checkpoint schema leaves out both managers on purpose
+(LuminiteTickSchema.cs 688, and the AnchoredEntitiesCollection type rule
+at 693). A scenario restored while an NPC is seated therefore starts with
+an empty anchor list. The player's own sitting state is in the checkpoint.
+Closing the gap means a schema strip of its own: capture `_anchoredNPCs`,
+add a port reader, and regenerate the tick schema.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: world coverage batch (coverage-map work list)
+
+From `scripts/coverage-map.py` on lane/world (statelog e6b68da8). Citations
+must use line numbers from cs/tModLoader/src/tModLoader/Terraria, not the
+decompiled copy; WorldGen.cs differs by about 1000 lines between the two.
+Fixed: WaterCheck 59563, lily KillTile 53228, the TileFrame generic table
+(63949-64272), and the SwitchMB/Monolith/Fountain and announcement box
+citations.
+
+Ported, each with a short fixture that passes:
+- Plantera's thorns (655) die by KillTile once no NPC 262 is alive, on the
+  overground and underground tile updates (WorldGen.cs 53163, 54092).
+  Fixture: `wl-thorns-kill` (300 ticks).
+- Minecart.FlipSwitchTrack on a wired 314 (Wiring.cs 1483, Minecart.cs
+  1136): track type 0 swaps FrontTrack and BackTrack; type 2 runs
+  FrameTrack(pound, mute). Fixture: `wl-wire-track` (lever, 200 ticks
+  full).
+- Expert-mode falling stars aim at the closest surface player (WorldGen.cs
+  53099-53107). Fixture: `wl-star-expert` (main.override_expert=1,
+  world_event_updates=300, 45 ticks; aims at ticks 9 and 40). At tick 46 an
+  NPC spawn reaches the NPC lane's expert ScaleStats, which fails closed.
+  Main.expertMode here counts only _overrideForExpertMode and getGoodWorld
+  (as regen.c does): _currentGameModeInfo is not bound, and the identity's
+  game_mode (ActiveWorldFileData.GameMode, which world.game_mode=1 sets) is
+  not what the oracle reads.
+- Detonator 411 (HitSwitch, the UpdateMech pop-up at Wiring.cs 173-191,
+  player use and mouse-over), trapped chests 441/468/467 (HitSwitch
+  TripWire 2x2, player use and mouse-over), and HitSwitch on a geyser.
+  Fixtures: `wl-wire-detonator`, `wl-wire-trapchest`.
+- The KillTile cobweb-on-spider-wall noItem roll (WorldGen.cs 46519).
+  Fixture: `wl-cobweb` (70 ticks). `wl-cobweb-2web` (300 ticks, four
+  webs) stays failing on purpose: at tick 76 the port kills the second
+  cobweb, which the oracle's pickaxe hit leaves standing (player hit
+  damage; handed to the player-full lane).
+- KillTile_DropBait gold critters now use GetClosestRollLuck for any luck.
+  No fixture reaches a nonzero-luck bait roll yet.
 <!-- /ai -->

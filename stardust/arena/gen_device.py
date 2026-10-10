@@ -89,6 +89,8 @@ DEVICE_ROOTS = [
         "tr_tile_sets_tile_cut_ignore_none", "tr_tile_sets_main_tile_solid_top",
         "tr_tile_sets_tile_cut_ignore_ignore_dont_hurt_nature", "tr_tile_sets_main_tile_solid",
         "tr_tile_sets_falling",
+        # WorldGen tile framing (statelog e6b68da8)
+        "tr_tile_sets_main_tile_brick", "tr_tile_sets_gemspark_framing_types",
     ], "tsets_"),
     ("src/tables/npc_sets.c", [
         "tr_npc_sets_counts_as_critter", "tr_npc_sets_can_hit_past_shimmer",
@@ -110,6 +112,8 @@ DEVICE_ROOTS = [
         "tr_item_sets_banner_strength_is_null",
         "tr_item_sets_banner_strength_expert_damage_received_bits",
         "tr_item_sets_banner_strength_normal_damage_received_bits",
+        # Item.Prefix (prefix.c)
+        "tr_item_sets_can_get_prefixes",
     ], "isets_"),
     ("src/npc/loot.c", ["tr_item_npc_to_banner", "tr_item_banner_to_item"], "loot_"),
     ("src/tables/proj_sets.c", [
@@ -140,7 +144,8 @@ DEVICE_ROOTS = [
     ("src/tables/item_defaults.c", ["tr_item_defaults_damage_class_type_id",
                                     "tr_item_defaults_armor_penetration", "tr_item_defaults_crit",
                                     "tr_item_defaults_damage",
-                                    "tr_item_defaults_attack_speed_only_affects_weapon_animation"],
+                                    "tr_item_defaults_attack_speed_only_affects_weapon_animation",
+                                    "tr_item_defaults_allow_reforge_for_stackable_item"],
      "idef_"),
     ("src/tables/texture_sizes.c", ["tr_npc_texture_size", "tr_item_texture_size"], "tex_"),
     ("src/rng/fast_random.c", ["tr_fast_random_init_i32", "tr_fast_random_next_range",
@@ -362,6 +367,16 @@ def lift(path, roots, prefix=""):
                         "        if (tg_tile_pack_get(ctx, x, y, &p))\n"
                         "            " + FAST[base_nm] + "\n"
                         "    }\n#endif" + body[brace:])
+            if path.endswith("collision_tile.c"):
+                # The live Main.tileSolid / tileSolidTop (ctx tables or the
+                # tick-sim-load copy) differ from the worldgen dump only for
+                # tile types no arena world holds (parity.c
+                # tg_check_solid_tables fails the import otherwise), so the
+                # slim reads the dump tables.
+                for a in ("ctx->tile_solid_top", "ctx->tile_solid"):
+                    body = body.replace(a, "((const uint8_t *)0)")
+                body = re.sub(r"\bs_live_set\b", "0", body)
+                body = re.sub(r"\bs_live_solid(_top)?\[type\]", "0", body)
             # Diagnostics to stderr have no device version.
             body = re.sub(r"fprintf\s*\(\s*stderr[^;]*;", "(void)0;", body)
             body = re.sub(r"\babort\s*\(\s*\)", "tg_abort()", body)
@@ -441,7 +456,8 @@ SIM_LIFT = [
     ("src/world/pressure_plate.c", ["tr_tick_player_switch_tiles"], ["tr_world_switch_tiles"]),
     ("src/world/door.c", ["tr_tick_player_look_for_tile_interactions",
                           "tr_player_in_tile_interaction_range"],
-     ["tr_tick_mark_tile_dirty", "tr_tick_tile_frame_ex", "tile_interactions_use"]),
+     ["tr_tick_mark_tile_dirty", "tr_tick_tile_frame_ex", "tile_interactions_use",
+      "read_sign_no_create"]),
     # ItemCheck_ApplyUseStyle / ApplyHoldStyle and Item.GetDrawHitbox (the
     # client's held-item frame); arena_combat.h tg_item_check calls them.
     ("src/player/use_style.c",
@@ -494,7 +510,8 @@ SIM_LIFT = [
       "tr_projectile_dust_dummy_no_gravity", "dust_dummy_scale_velocity",
       "splash_dummy_writes"],
      {"tr_player_hurt_set_pvp": "sim->tgs_hurt_pvp = ",
-      "tr_player_hurt_set_death_player": "sim->tgs_hurt_death_player = "}),
+      "tr_player_hurt_set_death_player": "sim->tgs_hurt_death_player = ",
+      "s_trail_pos_only": "sim->tgs_trail_pos_only"}),
     ("src/projectile/ai_style_010.c",
      ["tr_projectile_ai_style_010", "tr_projectile_ai_style_010_kill_visuals",
       "tr_projectile_style10_supported_type"],
@@ -549,6 +566,15 @@ SIM_LIFT = [
     ("src/world/tile_fall.c", ["tr_worldgen_spawn_falling_block_projectile"], [],
      {"re:tr_tick_wg_current\\(\\)": "sim->tick"}, None,
      {"ns": "tgl_tile_fall", "remap": [("tr_worldgen_sim_t", "tg_wg_t", None)]}),
+    # Item.Prefix (King Slime's Slime Gun drops with prefix -1).
+    ("src/item/prefix.c", ["tr_item_prefix"], [], {}, None, {"ns": "tgl_prefix"}),
+    # King Slime (NPC aiStyle 15, the arena-ks scenario): AI and FindFrame.
+    # Dust, gore, NewNPC and TargetClosest resolve to the slim's own ports
+    # (arena_player_full.h); the per-tick slime dust is replaced there
+    # (style15_slime_dust writes the dust through the checkpoint tree).
+    ("src/npc/ai_style_015.c", ["tr_npc_ai_style_015", "tr_npc_find_frame_style15"],
+     ["style15_slime_dust", "ck_obj_field", "can_hit_line_centers", "fill_cq"], {}, None,
+     {"ns": "tgl_npc_ai015"}),
     ("src/player/player_update_full.c", ["tr_player_update_full_tail"],
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
       "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
@@ -719,6 +745,10 @@ STUB_RULES = [
     # Mounts and minecarts: the arena player never mounts.
     (r"tr_mount_(set|hover)", "FAIL:990210"),
     (r"tr_projectile_spawn_princess_weapon", "FAIL:990220"),
+    (r"tr_projectile_try_placing_portal", "FAIL:990222"),
+    (r"tr_projectile_kill_601", "FAIL:990223"),
+    (r"tr_wiring_mass_wire_operation", "FAIL:990224"),
+    (r"tr_npc_spawn_faelings", "FAIL:14384"),
     (r"tr_projectile_hsl_full_sat_half_lum", "FAIL:990221"),
     (r"tr_minecart_(wheel_sparks|track_rotation|track_collision|on_track|get_on_track)", "FAIL:990211"),
     (r"tr_tick_kill_tile_effect_only", "FAIL:990202"),
@@ -729,7 +759,7 @@ STUB_RULES = [
      r"|minecart_place_track|new_item_stack|orb_smash_drops|place_bamboo|place_cat_tail"
      r"|place_lily_pad|place_underwater_plant|plantera_bulb_spawn|pot_break|sign_broken"
      r"|tile_break_item|wall_multitile_drop|add_water|weapons_rack_te|tile_break_projectile"
-     r"|smash_altar|food_platter_te)", "WG_FAIL"),
+     r"|smash_altar|food_platter_te|te_kill)", "WG_FAIL"),
     (r"tr_projectile_style(\d+)_\w+", "FAIL"),
     (r"tr_projectile_ai_style_(\d+)(?:_\w+)?", "FAIL"),
 ]

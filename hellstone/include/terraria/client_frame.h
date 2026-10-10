@@ -99,6 +99,12 @@ int tr_client_frame_start(struct tr_tick_sim *sim);
 
 /* LuminiteClientFrame.BeforeTick: before the tape line of tick `tick`. */
 int tr_client_frame_before_tick(struct tr_tick_sim *sim, int32_t tick);
+/* The waterfall walk (src/tick/waterfall.c), behind sim->waterfall_lights:
+ * FindWaterfalls (DoDraw, Main.cs:53462), the light-only DrawWaterfall passes
+ * (DoDraw_Waterfalls, Main.cs:54961) and the start state. */
+int tr_waterfall_find(struct tr_tick_sim *sim);
+int tr_waterfall_draw(struct tr_tick_sim *sim);
+void tr_waterfall_reset(struct tr_tick_sim *sim);
 
 /* LuminiteTickTape.ApplyAction under 0083: mouse = target - screenPosition;
  * remembers the triggers for the next draw's stackSplit rule. */

@@ -124,6 +124,22 @@ PRESENTATION = {
     ("Cloud", "addCloud"): "background clouds",
     ("Main", "GetInputText"): "text input",
     ("Main", "DoUpdate_WhilePaused"): "paused game",
+    # Cloud.Update (Cloud.cs 264-339): writes only the Cloud instance's own
+    # fields (position, Alpha, kill, ...) and draws Cloud's private static
+    # UnifiedRandom (Cloud.cs 24), not Main.rand or WorldGen.genRand; Main.cloud
+    # is outside the tick schema (LuminiteTickSchema.cs 671), so nothing it
+    # writes is checkpoint or state-log state. Coordinator, 2026-10-09.
+    ("Cloud", "Update"): "background clouds: own Cloud.rand stream, Main.cloud not in the schema",
+    # NPC.UpdateRGBPeriheralProbe (NPC.cs 1358-1430): no random draws; its only
+    # write is CommonConditions.Boss.HighestTierBossOrEvent, which only the RGB
+    # keyboard conditions read (GameContent/RGB/CommonConditions.cs) and which
+    # is not a tick-schema field.
+    ("NPC", "UpdateRGBPeriheralProbe"): "RGB peripheral lighting: HighestTierBossOrEvent is read only by GameContent/RGB, not in the schema",
+    # Animation.SetDefaults (Animation.cs 29-95): no random draws; fills the
+    # tile Animation's own frame fields. Animation's statics (_animations,
+    # _temporaryAnimations) are outside the tick schema and are read only by
+    # TileDrawing (GetTemporaryFrame, TileDrawing.cs 3970-4093).
+    ("Animation", "SetDefaults"): "tile frame animations: read only by TileDrawing, not in the schema",
 }
 
 

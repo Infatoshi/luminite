@@ -701,12 +701,15 @@ internal static class LuminiteClient
 		if (i == 0 || !a.SameInput(_actions[i - 1]))
 			_log.Event("input", a.Describe());
 		Player player = Main.player[Main.myPlayer];
+		/* As the oracle's tape loop: 0093 directives ("@T npc[N].life = V") and
+		 * the aim-at-NPC state, then the action. With FullUpdate set, ApplyAction
+		 * itself converts the tape's world target (or the 0093 aim point) to
+		 * the mouse: mouse = target - screenPosition. */
+		if (i == 0)
+			LuminiteTickTape.AimWorldX = int.MinValue;
+		LuminiteTickTape.ApplyDirectives(i, _log);
 		LuminiteTickTape.ApplyAction(player, a);
-		/* The oracle's screen is at (0,0), so its mouse is the world pixel.
-		 * Here the camera moved; aim at the same world pixel. */
 		Vector2 sp = Main.screenPosition;
-		Main.mouseX = a.MouseX - (int)sp.X;
-		Main.mouseY = a.MouseY - (int)sp.Y;
 		if (sp != _lastScreen) {
 			_log.Event("camera", "screenPosition " + sp.X.ToString("R", CultureInfo.InvariantCulture) + "," + sp.Y.ToString("R", CultureInfo.InvariantCulture)
 				+ " mouse " + Main.mouseX + "," + Main.mouseY + " MouseWorld " + Main.MouseWorld.X.ToString("R", CultureInfo.InvariantCulture) + "," + Main.MouseWorld.Y.ToString("R", CultureInfo.InvariantCulture));

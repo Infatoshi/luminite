@@ -57,11 +57,18 @@ struct Log {
     float err_rate;
     float spawns;         /* monsters spawned per episode */
     float kill_share;     /* kills / (monsters at start + spawned) */
+    float win;            /* [env] king 1: King Slime killed */
+    float king_left;      /* [env] king 1: King Slime life / lifeMax at the end */
     float n;
 };
 
 typedef struct {
-    float r_kill, r_dealt, r_hit, r_approach, r_err, r_gel, r_taken;
+    float r_kill, r_dealt, r_hit, r_approach, r_err, r_gel, r_taken, r_win;
+    int32_t king; /* tick_env --king: the episode ends when no King Slime is left */
+    /* [env] king_life_lo / king_life_hi > 0: each episode starts King Slime
+     * at a life drawn uniformly in [lo, hi] (capped at lifeMax), a training
+     * curriculum; the same start as the scenario key npc.life. */
+    int32_t king_life_lo, king_life_hi;
     int32_t max_steps;
     int32_t frame_skip;
     uint32_t seed;
@@ -147,6 +154,16 @@ __device__ static void tg_begin_episode(Env* e, const tg_sim_t* init, const tg_c
     seed = (int32_t)(tg_hash(cfg->seed * 0x9e3779b9U ^ tg_hash((uint32_t)idx * 0x85ebca6bU
                                                                + e->episode)) & 0x7fffffff);
     tr_rng_stream_seed(&e->sim.main_rand, seed);
+    if (cfg->king_life_hi > 0) {
+        uint32_t h = tg_hash((uint32_t)seed ^ 0x6b696e67u);
+        int32_t span = cfg->king_life_hi - cfg->king_life_lo + 1;
+        int32_t life = cfg->king_life_lo + (int32_t)(h % (uint32_t)(span > 0 ? span : 1));
+        for (int q = 0; q < e->sim.npc_count; q++) {
+            tg_npc_t* n = &e->sim.npcs[q];
+            if (n->active && n->type == 50 && life > 0 && life < n->life_max)
+                n->life = life;
+        }
+    }
     e->steps = 0;
     e->ticks = 0;
     e->ret = 0.0f;
@@ -264,6 +281,30 @@ __global__ void __launch_bounds__(TG_PX_THREADS) tg_k_obs_px(Env* envs, int n, T
 }
 #endif
 
+/* [env] king 1 (tick_env te_king_gone): no King Slime (type 50) is active;
+ * *won is 1 when one died (life <= 0) rather than despawned. */
+__device__ static int tg_king_gone(const tg_sim_t* s, int* won)
+{
+    int q;
+    *won = 0;
+    for (q = 0; q < s->npc_count; q++)
+        if (s->npcs[q].active && s->npcs[q].type == 50)
+            return 0;
+    for (q = 0; q < s->npc_count; q++)
+        if (s->npcs[q].type == 50 && s->npcs[q].life <= 0)
+            *won = 1;
+    return 1;
+}
+
+__device__ static float tg_king_left(const tg_sim_t* s)
+{
+    int q;
+    for (q = 0; q < s->npc_count; q++)
+        if (s->npcs[q].active && s->npcs[q].type == 50 && s->npcs[q].life_max > 0)
+            return (float)s->npcs[q].life / (float)s->npcs[q].life_max;
+    return 0.0f;
+}
+
 __global__ void tg_k_reset(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg, float* rewards,
                            float* terminals, obs_t* obs)
 {
@@ -290,6 +331,8 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
     int32_t a[6];
     float dealt = 0.0f, kills = 0.0f, hits = 0.0f, taken = 0.0f;
     int dead = 0;
+    int won = 0;
+    int king_gone = 0;
     int err = 0;
     int k;
     float r;
@@ -312,6 +355,10 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
             dead = 1;
             break;
         }
+        if (cfg.king && tg_king_gone(&e->sim, &won)) {
+            king_gone = 1;
+            break;
+        }
     }
     e->steps++;
     {
@@ -326,7 +373,7 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
         r = cfg.r_kill * kills + cfg.r_dealt * dealt + cfg.r_hit * hits
             + cfg.r_approach * approach - cfg.r_err * (float)err
             + cfg.r_gel * fminf(fmaxf(gel - e->prev_gel, 0.0f), 5.0f) - cfg.r_taken * taken
-            - 2.0f * (float)dead;
+            - 2.0f * (float)dead + cfg.r_win * (float)won;
         e->prev_nearest = near;
         e->prev_gel = gel;
     }
@@ -335,7 +382,7 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
     e->hits += hits;
     e->dealt += dealt;
     rewards[i] = r;
-    if (err || dead || e->steps >= cfg.max_steps) {
+    if (err || dead || king_gone || e->steps >= cfg.max_steps) {
         terminals[i] = 1.0f;
         e->log.score += e->kills;
         e->log.perf += e->kills * 1000.0f / (float)e->steps;
@@ -349,6 +396,10 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
             float supply = (float)(e->track.spawns + e->start_monsters);
             e->log.spawns += (float)e->track.spawns;
             e->log.kill_share += supply > 0.0f ? e->kills / supply : 0.0f;
+        }
+        if (cfg.king) {
+            e->log.win += (float)won;
+            e->log.king_left += tg_king_left(&e->sim);
         }
         e->log.n += 1.0f;
         e->episode++;
@@ -532,6 +583,10 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     g_tg.cfg.r_err = tg_kw(env_kwargs, "r_err", 1.0f);
     g_tg.cfg.r_gel = tg_kw(env_kwargs, "r_gel", 0.0f);
     g_tg.cfg.r_taken = tg_kw(env_kwargs, "r_taken", 0.0f);
+    g_tg.cfg.r_win = tg_kw(env_kwargs, "r_win", 0.0f);
+    g_tg.cfg.king = (int32_t)tg_kw(env_kwargs, "king", 0);
+    g_tg.cfg.king_life_lo = (int32_t)tg_kw(env_kwargs, "king_life_lo", 0);
+    g_tg.cfg.king_life_hi = (int32_t)tg_kw(env_kwargs, "king_life_hi", 0);
     g_tg_l2_mb = tg_kw(env_kwargs, "l2_persist_mb", 0.0f);
     assert(cudaMalloc(&g_tg.envs, (size_t)n * sizeof(Env)) == cudaSuccess);
     g_tg.n = n;
@@ -662,6 +717,8 @@ void puf_log(Log* log, Dict* out)
     dict_set(out, "err_rate", log->err_rate);
     dict_set(out, "spawns", log->spawns);
     dict_set(out, "kill_share", log->kill_share);
+    dict_set(out, "win", log->win);
+    dict_set(out, "king_left", log->king_left);
 }
 
 #endif

@@ -31,6 +31,11 @@ sync_lane() {
 	# source would still be compiled). Tetra's build output lives in out/.
 	rsync -a --delete --exclude out --exclude .git --exclude '*.o' \
 		"$src/hellstone" "$src/scripts" "$src/verify" "tetra:$LANES_TETRA/$name/"
+	# coverage-map.py reads docs/subsystems.tsv (subsystem anchors).
+	if [ -f "$src/docs/subsystems.tsv" ]; then
+		ssh tetra "mkdir -p $LANES_TETRA/$name/docs"
+		rsync -a "$src/docs/subsystems.tsv" "tetra:$LANES_TETRA/$name/docs/"
+	fi
 	# The real-client harness sources (scripts/client-sweep.sh runs them).
 	if [ -d "$src/cs/client-mod" ]; then
 		ssh tetra "mkdir -p $LANES_TETRA/$name/cs"
