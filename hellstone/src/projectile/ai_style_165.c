@@ -26,7 +26,7 @@ static const int32_t k_style165_types[] = {
     841, 847, 848, 849, 912, 913, 914, 915, 952
 };
 
-static tr_ck_value_t g_whip_pts[k_whip_pts_cap];
+/* Per-sim pool 24 (tr_tick_sim_pool; npc-combat id table in npc_shell.c). */
 
 int tr_projectile_style165_supported_type(int32_t type)
 {
@@ -216,6 +216,7 @@ static int store_whip_points(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 {
     tr_ck_value_t *obj;
     tr_ck_value_t *list;
+    tr_ck_value_t *g_whip_pts;
     int32_t i;
     int32_t slot;
 
@@ -236,6 +237,9 @@ static int store_whip_points(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "WhipPointsForCollision list Projectile.cs 34370");
     }
+    g_whip_pts = tr_tick_sim_pool(sim, 24, sizeof(tr_ck_value_t) * k_whip_pts_cap);
+    if (!g_whip_pts)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "whip points pool");
     for (i = 0; i < n; i++) {
         memset(&g_whip_pts[i], 0, sizeof(g_whip_pts[i]));
         g_whip_pts[i].kind = TR_CK_KIND_VEC2;

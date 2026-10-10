@@ -137,12 +137,29 @@ static const char *const k_piece_names[DRAMA_FIELDS] = { "_origin", "_position",
 static const char k_explosion_type[] = "Terraria.GameContent.Events.MoonlordDeathDrama+MoonlordExplosion";
 static const char k_piece_type[] = "Terraria.GameContent.Events.MoonlordDeathDrama+MoonlordPiece";
 
+/* Per-sim pool 31 (tr_tick_sim_pool; npc-combat id table in npc_shell.c):
+ * backing storage for the _explosions / _pieces / _lightSources lists. */
+typedef struct {
+    tr_ck_value_t ex_items[DRAMA_CAP];
+    tr_ck_value_t ex_fields[DRAMA_CAP][DRAMA_FIELDS];
+    tr_ck_value_t pc_items[DRAMA_CAP];
+    tr_ck_value_t pc_fields[DRAMA_CAP][DRAMA_FIELDS];
+    tr_ck_value_t light[8192];
+} drama_pool_t;
+
+static drama_pool_t *drama_pool(tr_tick_sim_t *sim)
+{
+    return tr_tick_sim_pool(sim, 31, sizeof(drama_pool_t));
+}
+
 static int drama_list_append(tr_tick_sim_t *sim, const char *name, tr_ck_value_t *items,
                              tr_ck_value_t (*fields)[DRAMA_FIELDS], const char *type_name,
                              const char *const *names, const tr_ck_value_t *vals)
 {
     tr_ck_value_t *list = ck_named(&sim->ck->bin_section[0], name);
     int32_t n, k;
+    if (!items || !fields)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "drama pool for %s", name);
     if (!list)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing %s NPC.cs 26846", name);
     if (list->kind == TR_CK_KIND_NULL) {
@@ -163,6 +180,7 @@ static int drama_list_append(tr_tick_sim_t *sim, const char *name, tr_ck_value_t
     /* Repack every entry into rows 0..n-1: removals in
      * tr_moonlord_death_drama_update shift items but not their field rows. */
     {
+        /* Per-call scratch: fully rewritten before the copy back. */
         static tr_ck_value_t tmp[DRAMA_CAP][DRAMA_FIELDS];
         for (k = 0; k < n; k++) {
             const tr_ck_value_t *o = &list->u.seq.items[k];
@@ -356,8 +374,9 @@ static int add_explosion(tr_tick_sim_t *sim, float x, float y)
 {
     /* MoonlordDeathDrama.AddExplosion. MoonlordDeathDrama.cs 206-209, 92-99.
      * The Explosion texture is 98 x 686, framed 1 x 7 (patch 0102). */
-    static tr_ck_value_t items[DRAMA_CAP];
-    static tr_ck_value_t fields[DRAMA_CAP][DRAMA_FIELDS];
+    drama_pool_t *dp = drama_pool(sim);
+    tr_ck_value_t *items = dp ? dp->ex_items : NULL;
+    tr_ck_value_t (*fields)[DRAMA_FIELDS] = dp ? dp->ex_fields : NULL;
     tr_ck_value_t v[DRAMA_FIELDS];
     int32_t speed = tr_rng_next_range(&sim->main_rand, 2, 4, 208u);
     memset(v, 0, sizeof(v));
@@ -380,8 +399,9 @@ int tr_npc_moonlord_throw_pieces(tr_tick_sim_t *sim, float cx, float cy, int32_t
 {
     /* MoonlordDeathDrama.ThrowPieces. MoonlordDeathDrama.cs 189-199
      * (critters lane). Spine, Shoulder, Torso, Head. */
-    static tr_ck_value_t items[DRAMA_CAP];
-    static tr_ck_value_t fields[DRAMA_CAP][DRAMA_FIELDS];
+    drama_pool_t *dp = drama_pool(sim);
+    tr_ck_value_t *items = dp ? dp->pc_items : NULL;
+    tr_ck_value_t (*fields)[DRAMA_FIELDS] = dp ? dp->pc_fields : NULL;
     static const float origin[4][2] = { { 64.0f, 150.0f }, { 40.0f, 120.0f },
                                         { 192.0f, 252.0f }, { 138.0f, 185.0f } };
     static const float off[4][2] = { { 0.0f, 50.0f }, { 50.0f, -120.0f }, { 0.0f, 0.0f },
@@ -420,13 +440,14 @@ static int request_light(tr_tick_sim_t *sim, float light, float spot_x, float sp
     /* MoonlordDeathDrama.RequestLight. MoonlordDeathDrama.cs 211-218. */
     /* tr_moonlord_death_drama_update clears _lightSources each frame. */
     enum { CAP = 8192 };
-    static tr_ck_value_t extra[CAP];
+    drama_pool_t *dp = drama_pool(sim);
+    tr_ck_value_t *extra = dp ? dp->light : NULL;
     tr_ck_value_t *list;
     int32_t n;
 
     list = ck_named(&sim->ck->bin_section[0],
                     "Terraria.GameContent.Events.MoonlordDeathDrama._lightSources");
-    if (!list)
+    if (!list || !extra)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "missing MoonlordDeathDrama._lightSources NPC.cs 26712");
     if (list->kind == TR_CK_KIND_NULL) {

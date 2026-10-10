@@ -17,7 +17,7 @@
 
 #include <string.h>
 
-static const int32_t k_style8_types[] = { 15, 27, 96, 258 };
+static const int32_t k_style8_types[] = { 15, 27, 96, 253, 258 };
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
@@ -177,6 +177,21 @@ int tr_projectile_ai_style_008(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 253) {
+        /* Flower of Frost. Projectile.cs 18079-18086. */
+        int k;
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 135, proj->velocity.x * 0.2f,
+                                     proj->velocity.y * 0.2f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 15 || proj->type == 258) {
         /* Projectile.cs 18032-18035 (258 sound) and 18086-18097 (critters
          * lane: real Dust.NewDust; culled calls write Main.dust[6000]). */
@@ -307,12 +322,6 @@ int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
         return TR_TICK_OK;
     }
 
-    {
-        int rc_dc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
-                                                proj->width, proj->height, 128, "ai_style_008.c tr_projectile_ai_style_008_kill_visuals");
-        if (rc_dc != TR_TICK_OK)
-            return rc_dc;
-    }
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 8 kill visuals has no sim");
     if (!tr_projectile_style8_supported_type(proj->type)) {
@@ -320,31 +329,51 @@ int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
                                 "unimplemented Kill type=%d Projectile.cs 55210",
                                 (int)proj->type);
     }
+    (void)slot;
+    /* SoundEngine skipped under Main.dedServ. Real Dust.NewDust; off-screen
+     * the dummy 6000 takes the writes. */
+    if (proj->type == 15 || proj->type == 253) {
+        /* Projectile.cs 55210-55220 (15: dust 6) and 55222-55232 (253: dust 135). */
+        int32_t dt = proj->type == 15 ? 6 : 135;
 
-    /* SoundEngine skipped under Main.dedServ. NewDust is culled; dummy writes remain. */
-    if (proj->type == 15) {
-        /* Projectile.cs 55210-55220. */
         for (i = 0; i < 20; i++) {
-            rc = dust_dummy(sim, &slot);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, (0.0f - proj->velocity.x) * 0.2f,
+                                 (0.0f - proj->velocity.y) * 0.2f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
             if (rc != TR_TICK_OK)
                 return rc;
-            rc = dust_dummy_nogravity(sim);
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, (0.0f - proj->velocity.x) * 0.2f,
+                                 (0.0f - proj->velocity.y) * 0.2f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (dust_dummy_mul_vel(slot, 2.0f) != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-            rc = dust_dummy(sim, &slot);
-            if (rc != TR_TICK_OK)
-                return rc;
-            if (dust_dummy_mul_vel(slot, 2.0f) != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
         }
         return TR_TICK_OK;
     }
-
-    /* Projectile.cs 55338-55344. Type 27. Second NewDust return is unused. */
+    /* Projectile.cs 55338-55344. Type 27. */
     for (i = 0; i < 30; i++) {
-        rc = dust_dummy_nogravity(sim);
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             172, proj->velocity.x * 0.1f, proj->velocity.y * 0.1f, 100, 0, 0,
+                             0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             172, proj->velocity.x * 0.1f, proj->velocity.y * 0.1f, 100, 0, 0,
+                             0, 0, 0.5f, &ds);
         if (rc != TR_TICK_OK)
             return rc;
     }

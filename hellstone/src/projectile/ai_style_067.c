@@ -10,6 +10,7 @@
  * Main.dedServ.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
@@ -701,10 +702,8 @@ static tr_tick_vec2_t rotated_by(float x, float y, double rad)
 static tr_tick_vec2_t rotated_by_random(tr_tick_sim_t *sim, float x, float y,
                                         double max_radians, uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. */
-    double rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    return rotated_by(x, y, rad);
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    return tr_rotated_by_random(sim, x, y, max_radians, site);
 }
 
 static int new_dust(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h,

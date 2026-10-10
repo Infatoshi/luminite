@@ -306,7 +306,9 @@ static int sign_read_and_text(tr_tick_sim_t *sim, int32_t i, int32_t j,
     int32_t text_len;
     /* One field block per Main.sign slot: a shared block made every new
      * sign alias the previous ones. */
-    static tr_ck_value_t s_fields_pool[1000][TR_SIGN_LAYOUT_N];
+    /* Per-sim pool 27 (tr_tick_sim_pool; npc-combat id table in npc_shell.c). */
+    tr_ck_value_t (*s_fields_pool)[TR_SIGN_LAYOUT_N] =
+        tr_tick_sim_pool(sim, 27, sizeof(tr_ck_value_t) * 1000 * TR_SIGN_LAYOUT_N);
     tr_ck_value_t *s_fields;
 
     w = &sim->ck->world;
@@ -384,6 +386,8 @@ static int sign_read_and_text(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 obj->u.object.type_len = (int32_t)(sizeof(k_sign_type) - 1);
             }
             obj->u.object.names = names;
+            if (!s_fields_pool)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "sign fields pool");
             s_fields = s_fields_pool[slot];
             obj->u.object.fields = s_fields;
             memset(s_fields, 0, sizeof(s_fields_pool[slot]));

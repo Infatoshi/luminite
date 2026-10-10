@@ -11,6 +11,7 @@
  * dedServ plus the Dust.NewDust screen cull skip them before RNG.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/dust_cull.h"
 #include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
@@ -29,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41 };
 
 static int32_t p587_round_even(double x)
 {
@@ -197,11 +198,11 @@ static void rot_by(float x, float y, double r, float *ox, float *oy)
 static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max, uint32_t site,
                           float *ox, float *oy)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. */
-    double a = tr_rng_next_double(&sim->main_rand, site) * max;
-    double b = tr_rng_next_double(&sim->main_rand, site) * max;
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, x, y, max, site);
 
-    rot_by(x, y, a - b, ox, oy);
+    *ox = r.x;
+    *oy = r.y;
 }
 
 static int p634_side_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, double spread,
@@ -1158,6 +1159,22 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* 100 Death Laser: Projectile.cs 39277-39280 (critters lane). */
         /* Projectile.cs 39216-39219 / 39265-39268 (lasers; 84 critters lane). */
         proj->ai[1] = 1.0f;
+    } else if (proj->type == 41) {
+        /* Hellfire Arrow. Projectile.cs 39418-39423. */
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.6f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 55) {
         /* Hornet stinger. Projectile.cs 39424-39427. Culled dust. */
         int32_t ds = 6000;
@@ -1374,7 +1391,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 39516-39542. Musket ball alpha fade. */
     if (proj->type == 14 || proj->type == 83 || proj->type == 84 || proj->type == 100
-        || proj->type == 110 || proj->type == 180) {
+        || proj->type == 110 || proj->type == 180 || proj->type == 20 || proj->type == 36) {
         if (proj->alpha > 0)
             proj->alpha -= 15;
         if (proj->alpha < 0)
@@ -2489,6 +2506,18 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->ai[0] >= 15.0f) {
             proj->ai[0] = 15.0f;
             proj->velocity.y += 0.05f;
+        }
+    } else if (proj->type == 172) {
+        /* Frostburn Arrow. Projectile.cs 40854-40859. */
+        if (proj->ai[0] >= 17.0f) {
+            proj->ai[0] = 17.0f;
+            proj->velocity.y += 0.085f;
+        }
+    } else if (proj->type == 117) {
+        /* Bone Arrow. Projectile.cs 40860-40865. */
+        if (proj->ai[0] >= 35.0f) {
+            proj->ai[0] = 35.0f;
+            proj->velocity.y += 0.06f;
         }
     } else if (proj->type == 498) {
         /* Nailhead nail. Projectile.cs 41045-41060; the sound is

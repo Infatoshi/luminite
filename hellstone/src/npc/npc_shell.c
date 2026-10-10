@@ -17,6 +17,13 @@
  * Collision.SwitchTiles for NPCs calls Wiring.HitSwitch through wiring.c
  * the same way pressure_plate.c does. */
 
+/* npc-combat per-sim pool ids (tr_tick_sim_pool, tick_sim.h; range 24-39
+ * shared with critters, which keeps 32-39):
+ *   24 whip control points (ai_style_165.c)    25 NPC edge tiles (npc_collision.c)
+ *   26 medusa target list (ai_style_100.c)     27 sign fields (ai_style_017.c)
+ *   28 NPC trail arrays (npc_update.c)         29 projectile trails (projectile_new.c)
+ *   30 DD2 goblin spots / lights (ai_style_105.c)
+ *   31 Moonlord death drama lists (ai_style_077.c) */
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"

@@ -9,6 +9,7 @@
  * netMode 0 (Gore.cs 1094).
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -112,13 +113,8 @@ static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, double radians)
 static tr_tick_vec2_t vec_rotated_by_random(tr_tick_sim_t *sim, tr_tick_vec2_t p,
                                             double max_rad, uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. Two NextDouble draws. */
-    double a;
-    double b;
-
-    a = tr_rng_next_double(&sim->main_rand, site) * max_rad;
-    b = tr_rng_next_double(&sim->main_rand, site) * max_rad;
-    return vec_rotated_by(p, a - b);
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    return tr_rotated_by_random(sim, p.x, p.y, max_rad, site);
 }
 
 static int32_t math_sign_f(float v)
