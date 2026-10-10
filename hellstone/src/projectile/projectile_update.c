@@ -6519,7 +6519,8 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
              * have no StatusPlayer body. */
             if (proj->type != 28 && proj->type != 29 && proj->type != 37
                 && proj->type != 108 && proj->type != 30 && proj->type != 516
-                && proj->type != 519) {
+                && proj->type != 519 && proj->type != 397 && proj->type != 470
+                && proj->type != 517 && proj->type != 588 && proj->type != 637) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented BombsHurtPlayers Hurt Projectile.cs 11929");
             }
