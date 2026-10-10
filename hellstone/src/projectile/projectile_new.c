@@ -398,7 +398,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * Shadow Orb 18 (AI_011), Magic Lantern 492 (AI_090), 650 (AI_124). */
     if (type == 18 || type == 492 || type == 650
         /* Fairy light pets 72, 86, 87 (AI_011; buffs 27, 101, 102). */
-        || type == 72 || type == 86 || type == 87)
+        || type == 72 || type == 86 || type == 87
+        /* Crystal Leaf 226 (AI_042; Chlorophyte set buff 60). */
+        || type == 226)
         return 1;
     /* Golf club helper (aiStyle 150, ai_style_150.c). */
     if (tr_projectile_style150_supported_type(type))
