@@ -80,7 +80,4 @@ int tr_item_liquids_clip(tr_tick_sim_t *sim, tr_tick_item_t *it,
 /* Item.CheckLavaDeath Item.cs 49552-49614. */
 int tr_item_check_lava_death(tr_tick_sim_t *sim, int32_t slot);
 
-/* Item.Shimmering Item.cs 48972. Fail-closed until a fixture reaches it. */
-int tr_item_shimmering(tr_tick_sim_t *sim, int32_t slot);
-
 #endif
