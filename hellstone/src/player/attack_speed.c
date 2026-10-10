@@ -29,6 +29,7 @@ void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     for (i = 0; i < 10; i++) {
         sim->player_attack_speed[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i] = 1.0f;
         sim->player_crit_bonus[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i] = 0.0f;
+        sim->player_armor_pen[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i] = 0.0f;
         sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].additive = 1.0f;
         sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].multiplicative = 1.0f;
         sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].flat = 0.0f;
@@ -262,6 +263,46 @@ int32_t tr_player_weapon_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *
         + tr_player_total_crit_chance(
             sim, p, it->type > 0 ? tr_item_defaults_damage_class_type_id((uint32_t)it->type) : 0);
     return tr_f32_to_i32(crit + 5.0e-6f);
+}
+
+void tr_player_armor_pen_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc,
+                             float add)
+{
+    /* GetArmorPenetration(class) += add (armorPenetration is Generic,
+     * Player.cs 1278). */
+    if (dc < 0 || dc >= 10)
+        return;
+    sim->player_armor_pen[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][dc] += add;
+}
+
+float tr_player_total_armor_pen(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc)
+{
+    /* Player.GetTotalArmorPenetration Player.TML.cs 350: armorPenInheritance
+     * is the crit inheritance (StatInheritanceData.Full / None,
+     * VanillaDamageClasses.cs). */
+    const float *ap = sim->player_armor_pen[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+    float stat;
+    int32_t i;
+
+    if (dc < 0 || dc >= 10)
+        dc = 0;
+    stat = ap[dc];
+    for (i = 0; i < 10; i++) {
+        if (i != dc)
+            stat += ap[i] * crit_inheritance(dc, i);
+    }
+    return stat;
+}
+
+int32_t tr_player_weapon_armor_pen(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                   const tr_tick_item_t *it)
+{
+    /* Player.GetWeaponArmorPenetration Player.TML.cs 380:
+     * (int)(sItem.ArmorPenetration + GetTotalArmorPenetration(DamageType)). */
+    return tr_f32_to_i32((float)it->armor_penetration
+                         + tr_player_total_armor_pen(
+                             sim, p, it->type > 0
+                                 ? tr_item_defaults_damage_class_type_id((uint32_t)it->type) : 0));
 }
 
 void tr_player_attack_speed_add(tr_tick_sim_t *sim, const tr_tick_player_t *p,

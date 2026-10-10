@@ -224,8 +224,11 @@ static int mount_stomp(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot, in
             dir = -1;
         if (p->velocity.x > 0.0f)
             dir = 1;
+        /* Slime mount (bounce) passes DamageClass.Summon Player.cs:17392;
+         * the UFO stomp none (Generic) Player.cs:17424. */
         if (p->who_am_i == sim->world.my_player)
-            TR_TRY(tr_player_apply_damage_to_npc(sim, p, n, damage, 5.0f, dir, 0));
+            TR_TRY(tr_player_apply_damage_to_npc_dc(sim, p, n, damage, 5.0f, dir, 0,
+                                                    bounce ? 6 : 1));
         npc->immune[slot] = npc_immune;
         if (bounce)
             p->velocity.y = -10.0f;
