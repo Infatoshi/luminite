@@ -51,6 +51,7 @@ SOUND_SLOTS = {
 # Projectiles that keep a tracked sound's SlotId in localAI the same way.
 PROJ_SOUND_SLOTS = {
     (706, 0),               # Phantom Phoenix shot, AI_001 Projectile.cs 39670-39687
+    (1020, 2),              # Jim's Drone, AI_195_JimsDrone Projectile.cs 28882-28885
 }
 NPC_LOCALAI = re.compile(r"^(co:Main\.(npc|projectile)\[\d+\])\.localAI\[(\d)\]$")
 def slot_float(v):

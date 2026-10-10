@@ -403,6 +403,30 @@ internal static class LuminiteClient
 				orig(self);
 			}));
 		}
+		/* debug = water: the first draws of the tape (ticks 0-3): Main.DoDraw's
+		 * renderNow, renderCount and drawToScreen on entry, and each
+		 * DrawWaters call with its stack (event "water"). */
+		if (_extraDebug.Contains("water")) {
+			const BindingFlags IN = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+			MethodInfo doDraw = typeof(Main).GetMethod("DoDraw", IN);
+			MethodInfo drawWaters = typeof(Main).GetMethod("DrawWaters", IN);
+			if (doDraw == null || drawWaters == null)
+				Fail("debug water: Main.DoDraw or Main.DrawWaters is missing");
+			MonoModHooks.Add(doDraw, (Action<Action<Main, GameTime>, Main, GameTime>)((orig, self, gt) => {
+				if (_phase == Phase.Running && _done <= 3)
+					_log?.Event("water", "DoDraw enter after tick " + _done + " renderNow " + Main.renderNow + " renderCount " + Main.renderCount + " drawToScreen " + Main.drawToScreen
+						+ " liquidAlpha[0] " + Main.liquidAlpha[0].ToString("R", CultureInfo.InvariantCulture) + " waterStyle " + Main.waterStyle);
+				orig(self, gt);
+			}));
+			MonoModHooks.Add(drawWaters, (Action<Action<Main, bool>, Main, bool>)((orig, self, bg) => {
+				float before = Main.liquidAlpha[0];
+				orig(self, bg);
+				if (_phase == Phase.Running && _done <= 3)
+					_log?.Event("water", "DrawWaters(isBackground " + bg + ") after tick " + _done + " renderNow " + Main.renderNow + " renderCount " + Main.renderCount
+						+ " liquidAlpha[0] " + before.ToString("R", CultureInfo.InvariantCulture) + " -> " + Main.liquidAlpha[0].ToString("R", CultureInfo.InvariantCulture)
+						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
+			}));
+		}
 		_sw = Stopwatch.StartNew();
 		_phase = Phase.Running;
 		/* the rest of this frame is cosmetic (PreUpdateEntities onward, up to DoUpdateInWorld) */

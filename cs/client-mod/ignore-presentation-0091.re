@@ -26,9 +26,10 @@
 # Main.DoUpdate every frame (Main.cs 14450), read only by
 # DrawInterface_40_InteractItemIcon (Main.cs 38521).
 ^co:Main\.player\[\d+\]\.cursorItemIconReversed$
-# Player.ghostFade: advanced by LegacyPlayerRenderer (333-383), read only by
-# draw code (PlayerDrawSet.cs 713, DrawProj_DrawNormalProjs Main.cs 28898).
-^co:Main\.player\[\d+\]\.ghostFade$
+# Player.ghostFade and ghostDir: advanced by LegacyPlayerRenderer (333-383),
+# read only by draw code (PlayerDrawSet.cs 713, DrawProj_DrawNormalProjs
+# Main.cs 28898).
+^co:Main\.player\[\d+\]\.(ghostFade|ghostDir)$
 # Main.TOWMusicUnlocked: set by UpdateAudio (Main.cs 10096), read by the music
 # choice and the config (Main.cs 3681, 33606).
 ^wg:Main\.TOWMusicUnlocked$
@@ -40,3 +41,12 @@
 # copy the items in and run ResetEffects, UpdateDyes, PlayerFrame and so on
 # on _dollPlayer every draw (TEDisplayDoll.cs 211-240); only draw reads it.
 ^co:TileEntity\.By(ID|Position)\{[^}]*\}\._dollPlayer\.
+# Draw-only player and boss-bar state: Player.shadowDodgeCount
+# (LegacyPlayerRenderer 441-456), flameRingRot and flameRingScale
+# (DrawInfernoRings, Main.cs 55830-55853), head/body/legPosition (Y set by
+# PlayerDrawSet.BoringSetup_2 1346-1364 under gravity flip, read by
+# PlayerDrawLayers; update code only adds the death animation's velocities,
+# Player.cs 14645-14647), Main.destroyerHB
+# (DrawInterface_14_EntityHealthBars, Main.cs 39349-39364).
+^co:Main\.player\[\d+\]\.(shadowDodgeCount|flameRingRot|flameRingScale|bodyPosition|headPosition|legPosition)$
+^wg:Main\.destroyerHB$
