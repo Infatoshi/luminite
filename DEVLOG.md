@@ -5626,3 +5626,19 @@ the worm, a Vile Spit hit that applies Weak, the whole-worm despawn when the
 player leaves the corruption, and a policy win with the boss flag on the
 last segment and downedBoss2 set.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+Step 4 brief, amended (2026-10-10, after the first CPU work): the normal-mode
+Eater of Worlds never spits; Vile Spit (112) comes from Corruptors and
+VileSpitEaterOfWorlds (666) from Eaters of Souls in getGoodWorld (NPC.cs
+38196, 38218), so the Weak fixture is dropped (AI_009 and Weak stay ported,
+unreachable). The arena runs with the new oracle option arena.liquid = 0
+(strip 0127): the corruption tiles' digging dust picks its type with
+WorldGen.genRand, which the real tick's Liquid.UpdateLiquid also draws and
+the read-only GPU world cannot follow. Earlier arenas ran with liquids on in
+the real tick and the oracle (the slim never read the genRand stream). That
+makes the EoW game differ from the stock world, so the success bar adds a
+real-tick eval with liquids on (real_eval --liquid 1, 256 episodes) next to
+the liquid-off one, and reports the gap; the live-client identity check
+under liquid-off proves parity, not transfer.
+<!-- /ai -->
