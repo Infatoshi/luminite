@@ -1827,8 +1827,29 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         return TR_TICK_OK;
     }
-    if (it->type == 3620)
-        return TR_TICK_OK; /* no use branch (Player.cs 39046-39214) */
+    if (it->type == 3620) {
+        /* Actuation Rod Player.cs 39182-39192: Wiring.Actuate when the
+         * rod lock allows it; a toggle locks the rod to the new setting. */
+        size_t id;
+        int flag;
+        int ok = 0;
+        if (!wu_in_array(w, tx, ty))
+            return TR_TICK_OK;
+        id = wu_id(w, tx, ty);
+        if ((w->state[id].bits & TR_STATE_ACTUATOR) == 0)
+            return TR_TICK_OK;
+        flag = (w->state[id].bits & TR_STATE_ACTUATED) != 0;
+        if (p->actuation_rod_lock && (int)p->actuation_rod_lock_setting != flag)
+            return TR_TICK_OK;
+        rc = tr_wiring_actuate(sim, tx, ty, &ok);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!ok || flag == ((w->state[id].bits & TR_STATE_ACTUATED) != 0))
+            return TR_TICK_OK;
+        p->actuation_rod_lock = 1;
+        p->actuation_rod_lock_setting = (w->state[id].bits & TR_STATE_ACTUATED) == 0;
+        return apply_item_time(sim, p, it);
+    }
     if (it->type == 849) {
         /* Actuator. Player.cs 39169-39177, WorldGen.PlaceActuator. */
         uint32_t *bits;

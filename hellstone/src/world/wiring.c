@@ -214,6 +214,25 @@ static int wr_skip_wire(int32_t x, int32_t y)
     return map_add(&s_wire_skip, (int16_t)x, (int16_t)y, 1);
 }
 
+static int wr_actuate_forced(tr_tick_sim_t *sim, int32_t i, int32_t j);
+
+/* Wiring.Actuate Wiring.cs 325-337 */
+int tr_wiring_actuate(tr_tick_sim_t *sim, int32_t i, int32_t j, int *ok)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int rc;
+
+    *ok = 0;
+    if (!wu_in_array(w, i, j)
+        || (w->state[wu_id(w, i, j)].bits & TR_STATE_ACTUATOR) == 0)
+        return TR_TICK_OK;
+    rc = wr_actuate_forced(sim, i, j);
+    if (rc != TR_TICK_OK)
+        return rc;
+    *ok = 1;
+    return TR_TICK_OK;
+}
+
 int tr_wiring_skip_wire(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     /* Wiring.SkipWire for WorldGen.OpenDoor/CloseDoor while Wiring.running. */
@@ -532,7 +551,9 @@ static int wr_can_kill_tile(tr_tick_sim_t *sim, int32_t i, int32_t j, int *ok)
 
 static int wr_actuate_forced(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
-    /* Wiring.ActuateForced Wiring.cs:339, DeActive 2611, ReActive 2629. */
+    /* Wiring.ActuateForced Wiring.cs:339.
+     * Wiring.ReActive Wiring.cs 2629-2635
+     * Wiring.DeActive Wiring.cs 2611-2627 */
     tr_world_t *w = wu_w(sim);
     uint32_t *bits = &w->state[wu_id(w, i, j)].bits;
     uint16_t type;

@@ -2830,7 +2830,9 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
                 if (rc > 0)
                     return TR_WG15_OK;
             }
-            /* Doll / hat rack holding items survive (46375). */
+            /* Doll / hat rack holding items survive (46375).
+             * TEDisplayDoll.IsBreakable GameContent/Tile_Entities/TEDisplayDoll.cs 528-541
+             * TEHatRack.IsBreakable GameContent/Tile_Entities/TEHatRack.cs 450-461 */
             return TR_WG15_OK;
         }
     }

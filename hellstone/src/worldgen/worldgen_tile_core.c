@@ -4599,7 +4599,7 @@ static int platform_proper_top(int16_t frame_x)
     return 1;
 }
 
-/* WorldGen.cs 64505-64515 TopEdgeCanBeAttachedTo. */
+/* WorldGen.TopEdgeCanBeAttachedTo WorldGen.cs 52056-52070 */
 static int top_edge_attach(const tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 {
     const tr_world_t *w = sim->world;

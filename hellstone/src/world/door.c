@@ -141,6 +141,96 @@ static int unlock_door(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return TR_TICK_OK;
 }
 
+/* TileEntity.IsOccupied DataStructures/TileEntity.cs 146-158 */
+static int te_is_occupied(const tr_tick_sim_t *sim, int32_t id, int32_t *who)
+{
+    int32_t i;
+    *who = -1;
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        const tr_tick_player_t *q = &sim->players[i];
+        if (q->active && !q->dead && q->tile_entity_anchor.interact_entity_id == id) {
+            *who = i;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* TEDisplayDoll.OnPlayerInteraction GameContent/Tile_Entities/TEDisplayDoll.cs 253-267
+ * TEHatRack.OnPlayerInteraction GameContent/Tile_Entities/TEHatRack.cs 279-291
+ * TileEntity.BasicOpenCloseInteraction DataStructures/TileEntity.cs 175-209 (netMode != 1 arm)
+ * TileEntity.SetInteractionAnchor DataStructures/TileEntity.cs 211-229 */
+static int te_doll_rack_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, uint16_t type,
+                                    int32_t click_x, int32_t click_y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num = click_x;
+    int32_t num2 = click_y;
+    int32_t id = -1;
+    int32_t who = -1;
+    int rc;
+
+    if (sim->world.net_mode == 1)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED BasicOpenCloseInteraction netMode 1 TileEntity.cs:192");
+    if (type == 470) {
+        if ((int32_t)tile_frame_x(w, num, num2) % 36 != 0)
+            num--;
+        num2 -= (int32_t)tile_frame_y(w, num, num2) / 18;
+        rc = tr_tick_te_find(sim, num, num2,
+                             sim->world.tile_entities_te_display_doll_my_entity_id, &id);
+    } else {
+        num -= (int32_t)tile_frame_x(w, num, num2) % 54 / 18;
+        num2 -= (int32_t)tile_frame_y(w, num, num2) / 18;
+        rc = tr_tick_te_find(sim, num, num2,
+                             sim->world.tile_entities_te_hat_rack_my_entity_id, &id);
+    }
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (id == -1)
+        return TR_TICK_OK;
+    num2++;
+    if (type == 470)
+        sim->world.tile_entities_te_display_doll_accessory_target_slot = 3;
+    else
+        num++;
+    /* player.CloseSign() Player.cs 27131-27139. */
+    if (p->sign > -1) {
+        p->sign = -1;
+        sim->world.edit_sign = 0;
+        rc = tr_tick_sim_intern_empty(sim, &sim->world.npc_chat_text);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    sim->world.stack_split = 600;
+    p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown. */
+    if (te_is_occupied(sim, id, &who)) {
+        if (who == p->who_am_i) {
+            rc = tr_recipe_find_recipes(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+            p->tile_entity_anchor.interact_entity_id = -1;
+            p->tile_entity_anchor.x = -1;
+            p->tile_entity_anchor.y = -1;
+        }
+        return TR_TICK_OK;
+    }
+    /* SetInteractionAnchor: chest -1, SetTalkNPC(-1) (talkNPC only for -1;
+     * shopping settings unbound), the inventory opens for the local player;
+     * CreativeMenu, input triggers and the sound are presentation. */
+    p->chest = -1;
+    if (p->who_am_i >= 0 && p->who_am_i < TR_TICK_SIM_PLAYER_CAP)
+        sim->player_talk_npc[p->who_am_i] = -1;
+    if (p->who_am_i == sim->world.my_player) {
+        sim->world.player_inventory = 1;
+        sim->world.rec_big_list = 0;
+    }
+    p->tile_entity_anchor.interact_entity_id = id;
+    p->tile_entity_anchor.x = num;
+    p->tile_entity_anchor.y = num2;
+    return TR_TICK_OK;
+}
+
 static int is_locked_door(const tr_world_t *w, int32_t x, int32_t y)
 {
     int32_t fy;
@@ -1279,9 +1369,10 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
     } else if (type == 470 || type == 475) {
         /* Player.cs 26338-26345: the display doll / hat rack UI. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED %s.OnPlayerInteraction UI Player.cs:26340",
-                                type == 470 ? "TEDisplayDoll" : "TEHatRack");
+        flag2 = 1;
+        rc = te_doll_rack_interaction(sim, p, type, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (type == 314 && p->grav_dir == 1.0f) {
         /* Player.cs:26927-26938. */
         int flag17 = 1;
