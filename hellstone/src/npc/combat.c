@@ -625,6 +625,8 @@ static int combat_supported_proj(int32_t type)
          * 284 have none. */
         || type == 103 || type == 104 || type == 120 || type == 278 || type == 279
         || type == 282 || type == 283 || type == 284 || type == 287 || type == 495
+        /* Holy Arrow 91 and star 92: no Damage or StatusNPC arms. */
+        || type == 91 || type == 92
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7602,7 +7604,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 4 || proj->type == 5 || proj->type == 20 || proj->type == 36
         || proj->type == 51 || proj->type == 117 || proj->type == 41
         || proj->type == 469 || proj->type == 474 || proj->type == 485 || proj->type == 507
-        || proj->type == 981 || proj->type == 1006 || proj->type == 120 || proj->type == 284)
+        || proj->type == 981 || proj->type == 1006 || proj->type == 120 || proj->type == 284
+        || proj->type == 91 || proj->type == 92)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 287) /* Golden Bullet. Projectile.cs 9650-9651. */
         return npc_add_buff(sim, npc, 72, 120);

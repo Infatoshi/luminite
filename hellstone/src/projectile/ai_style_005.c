@@ -18,7 +18,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style5_types[] = { 9, 12, 503, 724, 725, 726 };
+static const int32_t k_style5_types[] = { 9, 12, 92, 503, 724, 725, 726 };
 
 int tr_projectile_style5_supported_type(int32_t type)
 {
@@ -100,6 +100,10 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 17712-17731. Types 503/723/92 fail closed above. */
     if (proj->type == 503 || (proj->type >= 724 && proj->type <= 726)) {
         if (proj->position.y + (float)(proj->height / 2) > proj->ai[1])
+            proj->tile_collide = 1;
+    } else if (proj->type == 92) {
+        /* Holy Arrow star. Projectile.cs 17716-17719. */
+        if (proj->position.y > proj->ai[1])
             proj->tile_collide = 1;
     } else if (proj->type == 9) {
         /* tileCollide = Bottom.Y >= ai[1]. Entity.cs 129-131. */
@@ -287,6 +291,27 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 2, 17854u) == 0)
                 rc = tr_npc_dust_add_position(sim, ds, -(proj->velocity.x * 4.0f),
                                               -(proj->velocity.y * 4.0f));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->ai[1] == 1.0f || proj->type == 92) {
+        /* Projectile.cs 17860-17866. Light is presentation. */
+        proj->light = 0.9f;
+        if (tr_rng_next_max(&sim->main_rand, 10, 17862u) == 0) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 58, proj->velocity.x * 0.5f,
+                                 proj->velocity.y * 0.5f, 150, 0, 0, 0, 0, 1.2f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 20, 17865u) == 0) {
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 16, 18, 17865u);
+
+            rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y,
+                                 proj->velocity.x * 0.2f, proj->velocity.y * 0.2f, gt, 1.0f,
+                                 NULL);
             if (rc != TR_TICK_OK)
                 return rc;
         }

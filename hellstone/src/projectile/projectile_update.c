@@ -4829,6 +4829,61 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
         for (k = 0; k < 5; k++)
             (void)rng_next_float(sim, 1038u);
+    } else if (proj->type == 91 || proj->type == 92) {
+        /* Holy Arrow and its star. Projectile.cs 54516-54549. Sound skipped. */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 58, proj->velocity.x * 0.1f,
+                                 proj->velocity.y * 0.1f, 150, 0, 0, 0, 0, 1.2f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 3; k++) {
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 16, 18, 54523u);
+
+            rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y,
+                                 proj->velocity.x * 0.05f, proj->velocity.y * 0.05f, gt, 1.0f,
+                                 NULL);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if ((proj->type == 91 || (proj->type == 92 && proj->ai[0] > 0.0f))
+            && proj->owner == sim->world.my_player) {
+            float x = proj->position.x
+                + (float)tr_rng_next_range(&sim->main_rand, -400, 400, 54527u);
+            float y = proj->position.y
+                - (float)tr_rng_next_range(&sim->main_rand, 600, 900, 54528u);
+            float num590 = proj->position.x + (float)(proj->width / 2) - x;
+            float num591 = proj->position.y + (float)(proj->height / 2) - y;
+            float num593 = (float)sqrt((double)(num590 * num590 + num591 * num591));
+            int32_t num594 = proj->damage;
+            int32_t ps = 1000;
+            size_t pk = (size_t)(proj - sim->projectiles);
+
+            num593 = 22.0f / num593;
+            num590 *= num593;
+            num591 *= num593;
+            if (proj->type == 91)
+                num594 /= 3;
+            rc = tr_projectile_new(sim, x, y, num590, num591, 92, num594, proj->knock_back,
+                                   proj->owner, 0.0f, 0.0f, 0.0f, &ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* GetProjectileSource_FromThis (Projectile.TML.cs 143-159). */
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                sim->projectiles[ps].ai[1] = proj->position.y;
+                if (proj->type == 91)
+                    sim->projectiles[ps].ai[0] = 1.0f;
+            }
+        }
     } else if (proj->type == 289) {
         /* Confetti (Flask of Party imbue). Projectile.cs 54121-54147. */
         rc = confetti_kill(sim, proj, 30, proj->velocity.x, proj->velocity.y, 15,
@@ -6213,7 +6268,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 103 && proj->type != 104 && proj->type != 120
                    && proj->type != 278 && proj->type != 279 && proj->type != 282
                    && proj->type != 283 && proj->type != 284 && proj->type != 287
-                   && proj->type != 495
+                   && proj->type != 495 && proj->type != 91 && proj->type != 92
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
