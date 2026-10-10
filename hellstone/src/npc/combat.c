@@ -632,6 +632,9 @@ static int combat_supported_proj(int32_t type)
         /* Chlorophyte 207/225 (no arms), Nano Bullet 285 (StatusNPC 9653),
          * Exploding Bullet 286 (immune 5 at 11386, no StatusNPC arm). */
         || type == 207 || type == 225 || type == 285 || type == 286
+        /* Book of Skulls skull 837 and Coin Gun coins 158-161: no Damage or
+         * StatusNPC arms. */
+        || type == 837 || (type >= 158 && type <= 161)
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7641,7 +7644,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 469 || proj->type == 474 || proj->type == 485 || proj->type == 507
         || proj->type == 981 || proj->type == 1006 || proj->type == 120 || proj->type == 284
         || proj->type == 91 || proj->type == 92 || proj->type == 89 || proj->type == 207
-        || proj->type == 225 || proj->type == 286)
+        || proj->type == 225 || proj->type == 286 || proj->type == 837
+        || (proj->type >= 158 && proj->type <= 161))
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 287) /* Golden Bullet. Projectile.cs 9650-9651. */
         return npc_add_buff(sim, npc, 72, 120);
@@ -8450,7 +8454,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     } else if (proj->type == 598 || proj->type == 636
         || proj->type == 614 || proj->type == 632 || proj->type == 514
         || proj->type == 595 || proj->type == 735
-        || proj->type == 286 || proj->type == 443
+        || proj->type == 443
         || proj->type == 659
         || proj->type == 246 || proj->type == 249
         || proj->type == 409 || proj->type == 311 || proj->type == 582
