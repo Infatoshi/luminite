@@ -34,7 +34,9 @@ static const int32_t k_style26_types[] = { 111, 112, 127, 175, 210, 313, 314, 31
                                            /* Minions: pygmies, Baby Slime, spiders. */
                                            191, 192, 193, 194, 266, 390, 391, 392,
                                            /* Walker pets, batch 1. */
-                                           200, 208, 209, 236, 268, 269, 398 };
+                                           200, 208, 209, 236, 268, 269, 398,
+                                           /* Walker pets, batch 2. */
+                                           825, 884, 890, 900, 958, 994, 998, 1004 };
 
 int tr_projectile_style26_supported_type(int32_t type)
 {
@@ -639,6 +641,111 @@ static int fly_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         return TR_TICK_OK;
     }
+    if (IN(t, 900, 890, 884)) {
+        /* Projectile.cs 43257-43276 (900), 43339-43358 (890), 43359-43380 (884). */
+        int32_t lo = t == 900 ? 10 : 9;
+
+        proj->sprite_direction = -1;
+        if (proj->velocity.x > 0.0f)
+            proj->sprite_direction = 1;
+        proj->frame_counter++;
+        if (proj->frame < lo) {
+            proj->frame = lo;
+            proj->frame_counter = 0;
+        }
+        if (proj->frame_counter > 3) {
+            proj->frame_counter = 0;
+            proj->frame++;
+            if (proj->frame >= tr_proj_sets_main_proj_frames(t))
+                proj->frame = lo;
+        }
+        if (t == 900) {
+            proj->rotation = proj->velocity.x * 0.125f;
+        } else if (t == 890) {
+            proj->rotation = proj->velocity.x * 0.025f;
+        } else {
+            float vx = proj->velocity.x, vy = proj->velocity.y;
+
+            vnorm(&vx, &vy);
+            proj->rotation = to_rotation(vx, vy) + (float)3.14159265358979323846 / 2.0f;
+        }
+        return TR_TICK_OK;
+    }
+    if (t == 825) {
+        /* Projectile.cs 43415-43424. */
+        if (++proj->frame_counter > 4) {
+            proj->frame++;
+            proj->frame_counter = 0;
+        }
+        if (proj->frame < 21 || proj->frame > 25)
+            proj->frame = 21;
+        proj->rotation = proj->velocity.x * 0.025f;
+        return TR_TICK_OK;
+    }
+    if (t == 958) {
+        /* Projectile.cs 43506-43525. */
+        float r;
+
+        proj->sprite_direction = -1;
+        if (proj->velocity.x > 0.0f)
+            proj->sprite_direction = 1;
+        if (proj->frame < 13) {
+            proj->frame = 13;
+            proj->frame_counter = 0;
+        }
+        if (++proj->frame_counter > 4) {
+            proj->frame++;
+            proj->frame_counter = 0;
+        }
+        if (proj->frame > 16)
+            proj->frame = 13;
+        r = proj->velocity.x * 0.025f;
+        proj->rotation = r > 0.4f ? 0.4f : (r < -0.4f ? -0.4f : r);
+        return TR_TICK_OK;
+    }
+    if (t == 994 || t == 998) {
+        /* Projectile.cs 43556-43571 (994), 43572-43587 (998). */
+        float r;
+        int32_t lim = t == 994 ? 5 : 4, lo = t == 994 ? 13 : 6, hi = t == 994 ? 15 : 9;
+
+        if (t == 994) {
+            proj->sprite_direction = -1;
+            if (proj->velocity.x > 0.0f)
+                proj->sprite_direction = 1;
+        } else {
+            proj->sprite_direction = 1;
+            if (proj->velocity.x > 0.0f)
+                proj->sprite_direction = -1;
+        }
+        proj->frame_counter++;
+        if (proj->frame_counter > lim) {
+            proj->frame++;
+            proj->frame_counter = 0;
+        }
+        if (proj->frame < lo || proj->frame > hi)
+            proj->frame = lo;
+        r = proj->velocity.x * 0.025f;
+        proj->rotation = r > 0.4f ? 0.4f : (r < -0.4f ? -0.4f : r);
+        return TR_TICK_OK;
+    }
+    if (t == 1004) {
+        /* Projectile.cs 43604-43618. */
+        float r;
+
+        proj->sprite_direction = 1;
+        if (proj->velocity.x > 0.0f)
+            proj->sprite_direction = -1;
+        proj->frame_counter++;
+        if (proj->frame_counter > 3) {
+            proj->frame++;
+            proj->frame_counter = 0;
+        }
+        if (proj->frame < 10 || proj->frame > 14)
+            proj->frame = 10;
+        r = proj->velocity.x * 0.025f;
+        proj->rotation = r > 0.35f ? 0.35f : (r < -0.35f ? -0.35f : r);
+        return TR_TICK_OK;
+    }
     if (t == 269) {
         /* Projectile.cs 43692-43709. */
         if (proj->frame == 6) {
@@ -945,7 +1052,8 @@ static int fly_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     float cx = proj->position.x + (float)(proj->width / 2);
     float cy = proj->position.y + (float)(proj->height / 2);
 
-    if (IS_PYGMY(t) || IN(t, 499, 765, 816, 821, 960, 1003))
+    if (IS_PYGMY(t)
+        || IN(t, 499, 765, 816, 821, 825, 884, 890, 900, 958, 960, 994, 998, 1003, 1004))
         return TR_TICK_OK;
     if (t == 858 || t == 112) {
         int32_t dt = 6;
@@ -1067,11 +1175,12 @@ static int fly_mode(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_play
     tr_collision_ctx_t ctx;
     tr_vec2_t pos;
     int rc;
-    int group = IS_PYGMY(t) || IN(t, 816, 821, 854, 858, 960, 1003);
+    int group = IS_PYGMY(t)
+        || IN(t, 816, 821, 825, 854, 858, 958, 960, 994, 998, 1003, 1004);
 
     if (t == 127)
         num84 = 100;
-    if (IS_PYGMY(t) || IN(t, 816, 821, 854, 858)) {
+    if (IS_PYGMY(t) || IN(t, 816, 821, 825, 854, 858)) {
         num83 = 0.5f;
         num84 = 100;
     }
@@ -1899,6 +2008,173 @@ static int walk_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_p
     }
     if (IS_SPIDER(t))
         return spider_walk_frames(sim, proj, pl, flag16);
+    if (IN(t, 958, 994, 998, 1004)) {
+        /* Projectile.cs 44592-44630 (958), 44658-44684 (998),
+         * 44712-44738 (1004), 44739-44772 (994). */
+        if (proj->velocity.y != 0.0f) {
+            if (t == 958)
+                proj->local_ai[0] = 0.0f;
+            proj->frame = (t == 958 || t == 994) ? 4 : 1;
+        } else if (flag16) {
+            if (t == 958 || t == 994) {
+                proj->sprite_direction = 1;
+                if (pcx < cx)
+                    proj->sprite_direction = -1;
+            } else {
+                proj->sprite_direction = -1;
+                if (pcx < cx)
+                    proj->sprite_direction = 1;
+            }
+            if (t == 958) {
+                proj->local_ai[0] += 1.0f;
+                if (proj->local_ai[0] > 200.0f) {
+                    proj->frame = 1 + (int32_t)(proj->local_ai[0] - 200.0f) / 6;
+                    if (proj->local_ai[0] >= 218.0f) {
+                        proj->frame = 0;
+                        proj->local_ai[0] = (float)tr_rng_next_max(&sim->main_rand, 100, 44607u);
+                    }
+                } else {
+                    proj->frame = 0;
+                }
+            } else if (t == 994) {
+                proj->frame_counter++;
+                if (proj->frame_counter > 5) {
+                    proj->frame++;
+                    proj->frame_counter = 0;
+                }
+                if (proj->frame > 3)
+                    proj->frame = 0;
+            } else {
+                proj->frame = 0;
+            }
+        } else {
+            float sp = vlen(proj->velocity.x, proj->velocity.y);
+            int32_t lo = (t == 958 || t == 994) ? 5 : (t == 998 ? 0 : 2);
+            int32_t hi = (t == 958 || t == 994) ? 12 : (t == 998 ? 5 : 9);
+
+            if (t == 958)
+                proj->local_ai[0] = 0.0f;
+            proj->frame_counter += (int32_t)sp;
+            if (proj->frame_counter > 6) {
+                proj->frame++;
+                proj->frame_counter = 0;
+            }
+            if (proj->frame < lo || proj->frame > hi)
+                proj->frame = lo;
+        }
+        gravity_pet(proj, 10.0f);
+        return TR_TICK_OK;
+    }
+    if (IN(t, 900, 890, 884)) {
+        /* Projectile.cs 45041-45074 (900), 45174-45207 (890), 45208-45240 (884). */
+        proj->sprite_direction = proj->direction;
+        if (proj->velocity.y != 0.0f) {
+            if (t == 884 && proj->velocity.y < 0.0f)
+                proj->frame = 9;
+            else
+                proj->frame = 1;
+            proj->frame_counter = 0;
+        } else if (flag16) {
+            proj->sprite_direction = 1;
+            if (pcx < cx)
+                proj->sprite_direction = -1;
+            proj->frame = 0;
+            proj->frame_counter = 0;
+        } else if (t == 884) {
+            proj->frame_counter += 1 + (int32_t)fabsf(proj->velocity.x * 0.5f);
+            if (proj->frame_counter > 6) {
+                proj->frame++;
+                proj->frame_counter = 0;
+            }
+            if (proj->frame > 8)
+                proj->frame = 2;
+        } else {
+            proj->frame_counter += 1 + (int32_t)fabsf(proj->velocity.x * 0.3f);
+            if (proj->frame < 2) {
+                proj->frame = 2;
+                proj->frame_counter = 0;
+            }
+            if (proj->frame_counter > 4) {
+                proj->frame++;
+                proj->frame_counter = 0;
+            }
+            if (proj->frame > (t == 900 ? 9 : 7))
+                proj->frame = 2;
+        }
+        gravity_pet(proj, 10.0f);
+        return TR_TICK_OK;
+    }
+    if (t == 825) {
+        /* Projectile.cs 45361-45446. */
+        if (proj->velocity.y != 0.0f) {
+            proj->local_ai[0] = 0.0f;
+            proj->frame = 12;
+        } else if (flag16) {
+            proj->sprite_direction = -1;
+            if (pcx < cx)
+                proj->sprite_direction = 1;
+            if (proj->frame >= 1 && proj->frame <= 2) {
+                proj->local_ai[0] = 0.0f;
+                if (++proj->frame_counter > 5) {
+                    proj->frame++;
+                    proj->frame_counter = 0;
+                }
+                if (proj->frame > 2)
+                    proj->frame = 0;
+            } else if (proj->frame >= 3 && proj->frame <= 11) {
+                proj->local_ai[0] = 0.0f;
+                if (++proj->frame_counter > 5) {
+                    proj->frame++;
+                    proj->frame_counter = 0;
+                }
+                if (proj->frame > 11)
+                    proj->frame = 0;
+            } else {
+                if (proj->frame == 13) {
+                    if (++proj->frame_counter > 8) {
+                        proj->frame++;
+                        proj->frame_counter = 0;
+                    }
+                    if (proj->frame == 14)
+                        proj->frame = 0;
+                }
+                if (proj->frame != 0)
+                    proj->frame = 13;
+                else
+                    proj->frame = 0;
+                if (proj->frame == 0) {
+                    proj->local_ai[0] += 1.0f;
+                    if (proj->local_ai[0] > 300.0f
+                        && tr_rng_next_max(&sim->main_rand, 50, 45409u) == 0) {
+                        switch (tr_rng_next_max(&sim->main_rand, 2, 45410u)) {
+                        case 0: proj->frame = 1; break;
+                        case 1: proj->frame = 3; break;
+                        default: break;
+                        }
+                    }
+                }
+            }
+        } else {
+            int32_t num187 = 3;
+            float num188 = vlen(proj->velocity.x, proj->velocity.y);
+
+            proj->local_ai[0] = 0.0f;
+            if (num188 > 4.0f)
+                num187 = 2;
+            else if (num188 > 2.0f)
+                num187 = 1;
+            if (++proj->frame_counter > num187) {
+                proj->frame++;
+                proj->frame_counter = 0;
+            }
+            if (proj->frame < 13)
+                proj->frame = 13;
+            if (proj->frame > 19)
+                proj->frame = 14;
+        }
+        gravity_pet(proj, 10.0f);
+        return TR_TICK_OK;
+    }
     if (t == 209) {
         /* Projectile.cs 46377-46417. */
         if (proj->alpha > 0) {
@@ -2640,7 +2916,7 @@ static int walk_mode(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         num164 = 0.3f;
         num165 = 7.0f;
     }
-    if (IS_MINION26(t) || IN(t, 816, 821, 960, 1003)) {
+    if (IS_MINION26(t) || IN(t, 816, 821, 825, 884, 890, 900, 958, 960, 994, 998, 1003, 1004)) {
         num165 = 6.0f;
         num164 = 0.2f;
         if (num165 < fabsf(pl->velocity.x) + fabsf(pl->velocity.y)) {
@@ -2760,7 +3036,7 @@ static int walk_mode(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->direction == 1)
             proj->sprite_direction = -1;
     }
-    if (t == 960 || t == 398)
+    if (IN(t, 398, 958, 960, 994))
         proj->sprite_direction = proj->direction;
     flag16 = proj->position.x - proj->old_position.x == 0.0f;
     s_walk_flag2 = flag2;
@@ -3497,8 +3773,10 @@ int tr_projectile_ai_style_026(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num = 100;
     if (t == 127)
         num = 50;
-    if (IN(t, 816, 821, 854, 858))
+    if (IN(t, 816, 821, 825, 854, 858, 900))
         num = 95;
+    if (IN(t, 884, 890))
+        num = 80; /* Projectile.cs 41476-41479 */
     if (t == 960) {
         sim->had_active_interactible_projectile = 1; /* Projectile.cs 41488 */
         flag = 1;
@@ -3528,6 +3806,14 @@ int tr_projectile_ai_style_026(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     case 960: pet_flag(pl, proj, &pl->pet_flag_chester_pet); break;
     case 1003: pet_flag(pl, proj, &pl->pet_flag_spiffo); break;
     case 266: pet_flag(pl, proj, &pl->slime); break;
+    case 825: pet_flag(pl, proj, &pl->pet_flag_baby_red_panda); break;
+    case 884: pet_flag(pl, proj, &pl->pet_flag_brain_of_cthulhu_pet); break;
+    case 890: pet_flag(pl, proj, &pl->pet_flag_plantera_pet); break;
+    case 900: pet_flag(pl, proj, &pl->pet_flag_dd2_ogre_pet); break;
+    case 958: pet_flag(pl, proj, &pl->pet_flag_deerclops_pet); break;
+    case 994: pet_flag(pl, proj, &pl->pet_flag_junimo_pet); break;
+    case 998: pet_flag(pl, proj, &pl->pet_flag_blue_chicken_pet); break;
+    case 1004: pet_flag(pl, proj, &pl->pet_flag_caveling); break;
     case 200: pet_flag(pl, proj, &pl->lizard); break;
     case 208: pet_flag(pl, proj, &pl->parrot); break;
     case 209: pet_flag(pl, proj, &pl->truffle); break;
@@ -3620,7 +3906,7 @@ int tr_projectile_ai_style_026(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num78 = 200;
         if (t == 208)
             num78 = 300; /* Projectile.cs 42966 */
-        if (IN(t, 816, 854, 858))
+        if (IN(t, 816, 825, 854, 858, 884, 890, 900))
             num78 = 400;
         if (IS_MINION26(t)) {
             /* Projectile.cs 42991-43001. */
