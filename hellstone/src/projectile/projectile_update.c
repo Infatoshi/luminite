@@ -3250,21 +3250,18 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
             }
         } else if (!flag5 && num1025 > 0) {
-            /* Type 109 far-from-player snowball drop leaves NewItem
-             * newAndShiny. Projectile.cs 57268, Item.cs 50562. Other
-             * style-10 drops keep the existing clear. */
+            /* Item.NewItem keeps newAndShiny (Item.cs 50562); the aiStyle
+             * 10 drop does not clear it. Projectile.cs 57304-57305 (dr-114). */
             rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
                                tr_f32_to_i32(proj->position.y),
-                               proj->width, proj->height, num1025, 1,
-                               (proj->type == 109 && num1025 == 593) ? 2 : 0);
+                               proj->width, proj->height, num1025, 1, 2);
             if (rc != TR_TICK_OK)
                 return rc;
         }
     } else if (num1025 > 0) {
         rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
                            tr_f32_to_i32(proj->position.y),
-                           proj->width, proj->height, num1025, 1,
-                           (proj->type == 109 && num1025 == 593) ? 2 : 0);
+                           proj->width, proj->height, num1025, 1, 2);
         if (rc != TR_TICK_OK)
             return rc;
     }
