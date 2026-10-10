@@ -3,10 +3,11 @@
  * projectile style=45 types 237, 238, 239, 243, 244, 245, 264.
  *
  * Kill: 237/243 spawn the parked cloud (238/244) at Projectile.cs 54070-54075;
- * 239/245/264 write culled rain-drop dust at 54016-54053. Sound and lighting
+ * 239/245/264 write rain-drop dust at 54016-54053. Sound and lighting
  * are skipped under Main.dedServ. Other style-45 types fail closed.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -128,110 +129,29 @@ static uint8_t tile_liquid_type_at(const tr_world_t *w, int32_t x, int32_t y)
     return (uint8_t)(w->liquid[tr_tile_id(w, x, y)].flags & TR_LIQUID_TYPE_MASK);
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static tr_ck_value_t *dummy_dust_obj(tr_tick_sim_t *sim)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim || !sim->ck)
-        return NULL;
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return NULL;
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return NULL;
-    return &arr->u.seq.items[6000];
-}
-
 static int rain_drop_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int no_gravity)
 {
-    tr_ck_value_t *obj;
-    tr_ck_value_t *v;
-    tr_tick_vec2_t pos;
+    int32_t ds;
+    int32_t dtype = proj->type == 239 ? 154 : proj->type == 245 ? 114 : 54;
+    int rc;
 
-    /* Projectile.cs 54016-54053. NewDust is screen-culled before RNG. */
-    pos.x = proj->position.x;
-    pos.y = proj->position.y + (float)proj->height - 2.0f;
-    if (dust_on_screen(sim, pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill Dust.NewDust on-screen type=%d Projectile.cs 54016",
-                                (int)proj->type);
-    }
-    obj = dummy_dust_obj(sim);
-    if (!obj)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for culled NewDust Dust.cs 165");
-    if (no_gravity) {
-        v = ck_obj_field(obj, "noGravity");
-        if (!v || v->kind != TR_CK_KIND_BOOL)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].noGravity Projectile.cs 54031");
-        v->b = 1u;
-    }
-    v = ck_obj_field(obj, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].position Projectile.cs 54019");
-    v->u.vec2.x -= 2.0f;
-    v = ck_obj_field(obj, "alpha");
-    if (!v || v->kind != TR_CK_KIND_I32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].alpha Projectile.cs 54020");
-    v->u.i32 = 38;
-    v = ck_obj_field(obj, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity Projectile.cs 54022");
-    v->u.vec2.x *= 0.1f;
-    v->u.vec2.y *= 0.1f;
-    v->u.vec2.x += (0.0f - proj->old_velocity.x) * 0.25f;
-    v->u.vec2.y += (0.0f - proj->old_velocity.y) * 0.25f;
-    v = ck_obj_field(obj, "scale");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].scale Projectile.cs 54025");
-    v->u.f32 = 0.95f;
-    return TR_TICK_OK;
+    /* Projectile.cs 54016-54053. */
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y + (float)proj->height - 2.0f,
+                         2, 2, dtype, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK && no_gravity)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_add_position(sim, ds, -2.0f, 0.0f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_i32(sim, ds, "alpha", 38);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_add_velocity(sim, ds, (0.0f - proj->old_velocity.x) * 0.25f,
+                                      (0.0f - proj->old_velocity.y) * 0.25f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.95f);
+    return rc;
 }
 
 static int style45_new_child(tr_tick_sim_t *sim, const tr_tick_projectile_t *parent,
