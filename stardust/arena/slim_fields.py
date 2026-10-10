@@ -345,3 +345,6 @@ WORLD_SHARED += ["chest_chest_type_to_icon", "chest_chest_type_to_icon2"]
 NPC += ["net_spam"]
 WORLD += ["world_gen_spawn_meteor", "eclipse"]
 WORLD += ["npc_downed_boss1", "npc_eo_c_killed_today", "npc_wo_f_killed_today", "world_gen_crimson"]
+# statelog ece92b93: the Torch God event in Player.Update (player_update_full.c).
+PLAYER += ["torch_fun_timer", "number_of_torch_attacks_made", "unlit_torch_x", "unlit_torch_y"]
+WORLD += ["player_max_torch_attacks"]

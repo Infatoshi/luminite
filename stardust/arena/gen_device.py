@@ -587,7 +587,7 @@ SIM_LIFT = [
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
       "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
       "movement_cache_paste_into", "quick_grapple", "update_blacklist_for_grappling",
-      "s_bl_items", "grapple_blacklist"]),
+      "s_bl_items", "grapple_blacklist", "torch_attack", "relight_torches"]),
 ]
 
 
@@ -759,6 +759,8 @@ STUB_RULES = [
     (r"tr_npc_spawn_faelings", "FAIL:14384"),
     (r"tr_mount_use_drill", "FAIL:990226"),
     (r"tr_minecart_spawn_fart_cloud", "FAIL:990227"),
+    (r"tr_player_item_cut_tiles", "FAIL:990234"),
+    (r"tr_player_mow_grass_tile", "FAIL:990235"),
     (r"tr_projectile_scarab_explode", "FAIL:990228"),
     (r"tr_projectile_scarab_dig_snap8", "FAILV:990229"),
     (r"tr_projectile_spear_extension_hitbox", "FAIL:990233"),

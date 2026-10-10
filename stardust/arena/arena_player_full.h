@@ -1694,6 +1694,21 @@ TG_HD static inline int tr_item_set_defaults_in_place(tg_item_t *it, uint32_t ty
     return TG_ERR_UNPORTED;
 }
 
+/* player_update_full.c torch_attack / relight_torches: the Torch God event
+ * (happyFunTorchTime, 100+ torches near the player underground) never
+ * starts in the arena; both fail closed. */
+TG_HD static TG_FN int torch_attack(tg_sim_t *sim, tg_player_t *p)
+{
+    (void)p;
+    return TG_UNPORTED(sim, 15429);
+}
+TG_HD static TG_FN void relight_torches(tg_sim_t *sim, tg_player_t *p)
+{
+    if (p->number_of_torch_attacks_made > 0)
+        (void)TG_UNPORTED(sim, 15201);
+    p->torch_god_cooldown = 3600;
+}
+
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs
  * 15932-15935): NewDust 4, then noGravity and velocity * 0.5. */
 TG_HD static TG_FN int style15_slime_dust(tg_sim_t *sim, tg_npc_t *npc)
