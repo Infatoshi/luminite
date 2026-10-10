@@ -765,6 +765,22 @@ static int destroy_oldest_mines(tr_tick_sim_t *sim, const tr_tick_player_t *p, i
 static int shoot_default_type(int32_t t)
 {
     switch (t) {
+    /* No sItem.type arm in ItemCheck_Shoot (Player.cs 39260-40910) and no
+     * sItem.shoot == 18/72/500/650 arm: Enchanted Boomerang 55, Flower of
+     * Fire 112, Throwing Knife 279, Handgun 164, Flintlock Pistol 95, 219,
+     * Diamond Staff 744, 1325, 3051, Glowstick 282, 3069; fixtures
+     * pf-explore-2/3/4 (player-full lane). */
+    case 55:
+    case 112:
+    case 279:
+    case 164:
+    case 95:
+    case 219:
+    case 744:
+    case 1325:
+    case 3051:
+    case 282:
+    case 3069:
     /* Book of Skulls 1313: no item arm in ItemCheck_Shoot; verified by am-837
      * (npc-combat lane). */
     case 1313:
