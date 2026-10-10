@@ -4882,6 +4882,25 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
         for (k = 0; k < 5; k++)
             (void)rng_next_float(sim, 1038u);
+    } else if (proj->type >= 158 && proj->type <= 161) {
+        /* Coin Gun coins. Projectile.cs 54266-54301. Sound skipped. */
+        static const int32_t k_coin_dust[4] = { 9, 11, 19, 11 };
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, k_coin_dust[proj->type - 158], 0.0f, 0.0f, 0, 0,
+                                 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, -(proj->velocity.x * 0.5f),
+                                              -(proj->velocity.y * 0.5f));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 837) {
         /* Book of Skulls skull. Projectile.cs 53910-53942 (837 arm). Sound
          * skipped. */
@@ -6470,6 +6489,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 495 && proj->type != 91 && proj->type != 92
                    && proj->type != 89 && proj->type != 207 && proj->type != 225
                    && proj->type != 285 && proj->type != 286 && proj->type != 837
+                   && !(proj->type >= 158 && proj->type <= 161)
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
