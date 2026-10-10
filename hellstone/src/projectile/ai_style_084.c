@@ -107,6 +107,17 @@ static void set_opacity(tr_tick_projectile_t *proj, float value)
     proj->alpha = tr_f32_to_i32(a);
 }
 
+static float ent_cx(const tr_tick_projectile_t *p)
+{
+    /* Entity.Center X: int half width. */
+    return p->position.x + (float)(p->width / 2);
+}
+
+static float ent_cy(const tr_tick_projectile_t *p)
+{
+    return p->position.y + (float)(p->height / 2);
+}
+
 static float center_x(const tr_tick_projectile_t *p)
 {
     return p->position.x + (float)p->width * 0.5f;
@@ -661,9 +672,9 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
         /* v3_1 = (0.3, 0.65, 0.7), CastLight along the beam. Projectile.cs 24191-24192. */
-        rc = tr_cast_light_line(sim, center_x(proj), center_y(proj),
-                                center_x(proj) + proj->velocity.x * proj->local_ai[1],
-                                center_y(proj) + proj->velocity.y * proj->local_ai[1],
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
                                 (float)proj->width * proj->scale, 0.3f, 0.65f, 0.7f, 0);
         if (rc != TR_TICK_OK)
             return rc;
@@ -674,9 +685,9 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
         /* Projectile.cs 24213-24214. */
-        rc = tr_cast_light_line(sim, center_x(proj), center_y(proj),
-                                center_x(proj) + proj->velocity.x * proj->local_ai[1],
-                                center_y(proj) + proj->velocity.y * proj->local_ai[1],
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
                                 (float)proj->width * proj->scale, 0.3f, 0.65f, 0.7f, 0);
         if (rc != TR_TICK_OK)
             return rc;
@@ -689,9 +700,9 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
         /* Projectile.cs 24236-24237. */
-        rc = tr_cast_light_line(sim, center_x(proj), center_y(proj),
-                                center_x(proj) + proj->velocity.x * proj->local_ai[1],
-                                center_y(proj) + proj->velocity.y * proj->local_ai[1],
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
                                 (float)proj->width * proj->scale, 0.4f, 0.85f, 0.9f, 0);
         if (rc != TR_TICK_OK)
             return rc;
@@ -718,9 +729,9 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
         /* Projectile.cs 24264-24265. */
-        rc = tr_cast_light_line(sim, center_x(proj), center_y(proj),
-                                center_x(proj) + proj->velocity.x * proj->local_ai[1],
-                                center_y(proj) + proj->velocity.y * proj->local_ai[1],
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
                                 (float)proj->width * proj->scale, 0.4f, 0.85f, 0.9f, 0);
         if (rc != TR_TICK_OK)
             return rc;
