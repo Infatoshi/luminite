@@ -1463,8 +1463,13 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     apply_defense(sim, npc, &num2);
 
-    if (type == 142 && sim->world.net_mode != 1 && !sim->world.x_mas)
-        return fail_line(sim, "Santa strike", 40064);
+    if (type == 142 && sim->world.net_mode != 1 && !sim->world.x_mas) {
+        /* Santa outside Christmas: StrikeNPCNoInteraction(9999), and the AI
+         * runs on. NPC.cs 40064-40068. */
+        int src = tr_npc_strike_no_interaction_kill(sim, npc);
+        if (src != TR_TICK_OK)
+            return src;
+    }
     if ((type == 148 || type == 149) && npc->local_ai[0] == 0.0f)
         npc->local_ai[0] = (float)tr_rng_next_range(&sim->main_rand, 1, 5, 40071u);
     if (type == 124) {
@@ -1756,8 +1761,52 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (npc->velocity.y < -15.0f)
             npc->velocity.y = -15.0f;
     }
-    if ((c.flag6 || c.flag7) && npc->wet)
-        return fail_line(sim, "frog/goldfish wet", 41816);
+    if ((c.flag6 || c.flag7) && npc->wet) {
+        /* Town frogs and goldfish float to the water line. NPC.cs 41816-41845. */
+        const tr_world_t *w = &sim->ck->world;
+        float cx = npc->position.x + (float)(npc->width / 2);
+        float cy = npc->position.y + (float)(npc->height / 2);
+        int32_t num86 = tr_f32_to_i32(cx / 16.0f);
+        int32_t wx = num86, wy = tr_f32_to_i32(cy / 16.0f);
+        float line = 0.0f;
+        int has_line = 0;
+
+        if (c.flag7)
+            npc->ai[1] = 50.0f;
+        if (npc->collide_x || (num86 < 5 && npc->direction == -1)
+            || (num86 > sim->world.max_tiles_x - 5 && npc->direction == 1)) {
+            npc->direction *= -1;
+            npc->velocity.x *= -0.25f;
+            npc->net_update = 1;
+        }
+        /* Collision.GetWaterLine Collision.cs 1076-1113. */
+        if (tile_liquid(w, wx, wy - 2) == 0) {
+            int32_t k;
+            for (k = -1; k <= 1 && !has_line; k++) {
+                uint8_t l = tile_liquid(w, wx, wy + k);
+                if (l > 0) {
+                    line = (float)((wy + k + 1) * 16);
+                    line -= (float)((int32_t)l / 16);
+                    has_line = 1;
+                }
+            }
+        }
+        if (has_line) {
+            float num88 = cy + 1.0f;
+            if (cy > line) {
+                npc->velocity.y -= 0.8f;
+                if (npc->velocity.y < -4.0f)
+                    npc->velocity.y = -4.0f;
+                if (num88 + npc->velocity.y < line)
+                    npc->velocity.y = line - num88;
+            } else {
+                float lim = line - num88;
+                npc->velocity.y = npc->velocity.y < lim ? npc->velocity.y : lim;
+            }
+        } else {
+            npc->velocity.y -= 0.2f;
+        }
+    }
 
     rc = tr_npc_ai_007_social_attack(sim, npc, c.flag3, c.flag13, flag14, num,
                                      num11, num12, num13);

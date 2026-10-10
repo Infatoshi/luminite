@@ -5603,6 +5603,45 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return gore_new(sim, npc->position.x, npc->position.y,
                         npc->velocity.x, npc->velocity.y, 29, npc->scale);
     }
+    if (npc->type == 142) {
+        /* Santa Claus. NPC.cs 71692-71711: the head gore only when
+         * altTexture == 0; IsShimmerVariant picks 1338/1340/1341. */
+        int rc;
+        int32_t i;
+        int shimmer = npc->town_npc_variation_index == 1
+            && tr_npc_sets_shimmer_town_transform(npc->type);
+        static const int32_t k_gy[4] = { 20, 20, 34, 34 };
+
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+                rc = dust_new_npc(sim, npc, 5, (float)hit_direction, -1.0f,
+                                  0, 0, 0, 0, 0, 1.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (i = 0; i < 50; i++) {
+            rc = dust_new_npc(sim, npc, 5, 2.5f * (float)hit_direction, -2.5f,
+                              0, 0, 0, 0, 0, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->alt_texture == 0) {
+            rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                          npc->velocity.y, shimmer ? 1338 : 157, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < 4; i++) {
+            rc = gore_new(sim, npc->position.x, npc->position.y + (float)k_gy[i],
+                          npc->velocity.x, npc->velocity.y,
+                          i < 2 ? (shimmer ? 1340 : 158) : (shimmer ? 1341 : 159), 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 22 || npc->type == 37 || npc->type == 54 || npc->type == 19
         || npc->type == 20 || npc->type == 208 || npc->type == 209) {
         /* VanillaHitEffect town NPCs with five body gores: Guide 22 (71474),
