@@ -322,6 +322,11 @@ typedef struct tr_tick_sim {
      * spike-ball rotation, baby bird and Stardust Dragon draw-cache writes,
      * DrawProj itemRotation. Default 0; tick_tape sets it for 0125 tapes. */
     int draw_writes_0125;
+    /* 1 runs Main.DrawDust's deactivations in the client frame's draw: a
+     * dust outside the cull rectangle or lit Color.Black goes inactive
+     * (strip 0125, src/tick/dust_update.c). Off until 0125 is live;
+     * tick_tape draw_dust_kill. */
+    int draw_dust_kill;
     struct {
         uint8_t active[10];     /* CustomSky._isActive */
         float fade[10];         /* _fadeOpacity */
