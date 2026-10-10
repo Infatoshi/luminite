@@ -237,20 +237,43 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return TR_TICK_OK;
     if (p->no_items)
         return TR_TICK_OK;
-    if (p->mount.active)
-        return fail_line(sim, "QuickGrapple mount.Dismount Player.cs:4398");
-    /* miscEquips[4] first. */
+    if (p->mount.active) {
+        /* Player.cs:4387-4388. */
+        rc = tr_mount_dismount(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* QuickGrapple_GetItemToUse Player.cs:4602: miscEquips[4] first. It lives
+     * in the checkpoint's item array; SetDefaults of its type gives the hook
+     * stats (a prefixed hook fails closed). Scratch rebuilt on each use. */
     pl = ck_player(sim, p->who_am_i);
     {
+        static tr_tick_item_t s_misc_hook;
         tr_ck_value_t *me = pl ? ck_field(pl, "miscEquips") : NULL;
         if (me && me->kind == TR_CK_KIND_ARRAY && me->n > 4) {
-            tr_ck_value_t *h = ck_field(&me->u.seq.items[4], "shoot");
+            tr_ck_value_t *it = &me->u.seq.items[4];
+            tr_ck_value_t *h;
+            if (it->kind == TR_CK_KIND_NULLABLE)
+                it = it->u.inner;
+            h = it ? ck_field(it, "shoot") : NULL;
             if (h && h->kind == TR_CK_KIND_I32 && h->u.i32 > 0 && h->u.i32 < 1022
-                && sim->world.proj_hook[h->u.i32])
-                return fail_line(sim, "QuickGrapple miscEquips[4] hook Player.cs:4605");
+                && sim->world.proj_hook[h->u.i32]) {
+                tr_ck_value_t *tf = ck_field(it, "type");
+                tr_ck_value_t *pf = ck_field(it, "prefix");
+                if (!tf || tf->kind != TR_CK_KIND_I32 || tf->u.i32 <= 0)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] type Player.cs:4605");
+                if (pf && pf->kind == TR_CK_KIND_I32 && pf->u.i32 != 0)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] prefixed hook Player.cs:4605");
+                rc = tr_item_set_defaults_in_place(&s_misc_hook, (uint32_t)tf->u.i32);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (s_misc_hook.shoot != h->u.i32)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] shoot vs defaults Player.cs:4605");
+                item = &s_misc_hook;
+            }
         }
     }
-    for (i = 0; i < 58 && i < (int32_t)(sizeof(p->inventory) / sizeof(p->inventory[0])); i++) {
+    for (i = 0; !item && i < 58 && i < (int32_t)(sizeof(p->inventory) / sizeof(p->inventory[0])); i++) {
         int32_t sh = p->inventory[i].shoot;
         if (sh >= 0 && sh < 1022 && sim->world.proj_hook[sh]) {
             item = &p->inventory[i];
@@ -265,9 +288,22 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (!can_use)
         return TR_TICK_OK;
     shoot = item->shoot;
-    if (item->type == 3572)
-        return fail_line(sim, "QuickGrapple Lunar Hook Player.cs:4448");
-    {
+    if (shoot != 73 && shoot != 165 && shoot != 372 && shoot != 652 && item->type == 3572) {
+        /* Player.cs:4438-4450: at most 4 lunar hooks (3 unless one is
+         * latched). */
+        int32_t num6 = 0;
+        int flag2 = 0;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == sim->world.my_player && q->type >= 646 && q->type <= 649) {
+                num6++;
+                if (q->ai[0] == 2.0f)
+                    flag2 = 1;
+            }
+        }
+        if (num6 > 4 || (!flag2 && num6 > 3))
+            return TR_TICK_OK;
+    } else {
         /* Player.cs 4401-4458: per-hook projectile limits. */
         int32_t lim = -1;
         int32_t cnt = 0;
@@ -331,6 +367,27 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    }
+    if (item->type == 3572) {
+        /* Player.cs:4550-4575: the next lunar hook after the newest one. */
+        int32_t num18 = -1;
+        int32_t num19 = -1;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == p->who_am_i && q->type >= 646 && q->type <= 649
+                && (num19 == -1 || num19 < q->time_left)) {
+                num18 = q->type;
+                num19 = q->time_left;
+            }
+        }
+        if (num18 == 646)
+            shoot = 647;
+        else if (num18 == 647)
+            shoot = 648;
+        else if (num18 == 648)
+            shoot = 649;
+        else if (num18 == -1 || num18 == 649)
+            shoot = 646;
     }
     if (shoot == 73) {
         /* Player.cs 4542-4546: the second Dual Hook shot is 74. */
