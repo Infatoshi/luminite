@@ -29,7 +29,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 285, 299, 435, 436, 437, 472 };
 
 static int32_t p587_round_even(double x)
 {
@@ -742,6 +742,61 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
+    if (proj->type == 472) {
+        /* Web spit. Projectile.cs 38263-38280. Sound is presentation. */
+        int32_t ds = 6000, k;
+        int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 30, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.75f,
+                                          proj->velocity.y * 0.75f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj->local_ai[0] == 0.0f) {
+            proj->local_ai[0] = 1.0f;
+            for (k = 0; k < 20; k++) {
+                float vx = 0.0f, vy = 0.0f;
+
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 30, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x, proj->velocity.y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                vx *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 38276u) * 0.01f;
+                vy *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 38277u) * 0.01f;
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if (proj->type == 436) {
+        /* Martian blaster bolt. Projectile.cs 38288-38302. Sound skipped. */
+        if (proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+        proj->alpha -= 40;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        proj->sprite_direction = proj->direction;
+        proj->frame_counter++;
+        if (proj->frame_counter >= 3) {
+            if (++proj->frame >= 5)
+                proj->frame = 0;
+        }
+    }
     if (proj->type == 634 || proj->type == 635) {
         int killed = 0;
         int rc = p634_ai(sim, proj, &killed);
@@ -868,9 +923,80 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
+    if (proj->type == 437) {
+        /* Martian brain-scrambler bolt. Projectile.cs 38920-38947. */
+        int32_t k;
+        int rc;
+
+        if (proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+        if (proj->local_ai[0] == 0.0f) {
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+
+            proj->local_ai[0] = 1.0f;
+            for (k = 0; k < 4; k++) {
+                int32_t ds = 6000;
+                float dx = 0.0f, dy = 0.0f;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 226, proj->velocity.x, 0.0f, 0, 0, 0, 0, 0,
+                                     1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "position", &dx, &dy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", dx + (cx - dx) * 0.25f,
+                                              dy + (cy - dy) * 0.25f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.5f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.66f,
+                                                  proj->velocity.y * 0.66f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (proj->ai[0] < 16.0f) {
+            for (k = 0; k < 2; k++) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 226, proj->velocity.x, 0.0f, 0, 0, 0, 0, 0,
+                                     1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(
+                        sim, ds, "position",
+                        proj->position.x + (float)((proj->direction == 1 ? 1 : 0) * proj->width),
+                        proj->position.y + (float)(2 + (proj->height - 4) * k));
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.3f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+
     /* Projectile.cs 38213-39514: type-specific dust/sound/kill. Types 1, 2,
-     * and 14 take none of those branches. */
-    if (proj->type == 174) {
+     * and 14 take none of those branches. The C# chain opens with 435
+     * (Projectile.cs 38949-38960). */
+    if (proj->type == 435) {
+        /* Martian ray gun bolt. Sound is presentation. */
+        if (proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+        proj->alpha -= 40;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        proj->sprite_direction = proj->direction;
+        proj->frame_counter++;
+    } else if (proj->type == 174) {
         /* Projectile.cs 39061-39076. Culled dust at oldPosition - v * 3. */
         if (proj->alpha == 0) {
             int32_t ds = 6000;
@@ -1130,7 +1256,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if ((proj->type == 275 || proj->type == 276) && proj->ai[1] == 0.0f) {
         /* Plantera seeds. Projectile.cs 39297-39304 (critters lane). */
         proj->ai[1] = 1.0f;
-    } else if (proj->type == 98 && proj->ai[1] == 0.0f) {
+    } else if ((proj->type == 98 || proj->type == 184 || proj->type == 980)
+               && proj->ai[1] == 0.0f) {
+        /* 184 and 980 share the dart arm. Projectile.cs 39285-39292. */
         /* PoisonDartTrap. Projectile.cs 39281-39284. Sound is presentation. */
         proj->ai[1] = 1.0f;
     } else if ((proj->type == 81 || proj->type == 82) && proj->ai[1] == 0.0f) {
