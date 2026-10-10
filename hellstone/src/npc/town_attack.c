@@ -1693,8 +1693,14 @@ static int attack_state_15(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num2,
         num76 = 5.0f;
         filled = 1;
     } else if (tr_npc_sets_is_town_pet(type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 town pet melee NPC.cs 41701");
+        /* NPC.cs 41701-41707. */
+        num75 = 10;
+        num77 = 32;
+        num78 = 32;
+        num74 = 15;
+        max_value4 = 8;
+        num76 = 3.0f;
+        filled = 1;
     }
     if (!filled)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
