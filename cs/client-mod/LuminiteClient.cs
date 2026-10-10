@@ -307,8 +307,10 @@ internal static class LuminiteClient
 		 * hooks (NPC.cs, Main.cs) read the same statics. */
 		LuminiteTickTape.ArenaOn = LuminiteTickTape.OptionalInt(_extra, "arena", 0) != 0;
 		LuminiteTickTape.ArenaFence = LuminiteTickTape.OptionalInt(_extra, "arena.fence", 0);
+		LuminiteTickTape.ArenaFenceX = LuminiteTickTape.OptionalInt(_extra, "arena.fence_x", 0);
 		LuminiteTickTape.ArenaBattle = LuminiteTickTape.OptionalInt(_extra, "arena.battle", 0) != 0;
 		LuminiteTickTape.ArenaTileUpdatesOff = LuminiteTickTape.OptionalInt(_extra, "arena.tile_updates", 1) == 0;
+		LuminiteTickTape.ArenaLiquidOff = LuminiteTickTape.OptionalInt(_extra, "arena.liquid", 1) == 0;
 		LuminiteTickTape.ArenaSpawnsOff = LuminiteTickTape.OptionalInt(_extra, "arena.spawns", 1) == 0;
 
 		var repairs = new List<string>();
