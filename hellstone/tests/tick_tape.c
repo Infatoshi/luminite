@@ -1,3 +1,4 @@
+#define _GNU_SOURCE 1
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
@@ -8,6 +9,7 @@
 #include <signal.h>
 #include <linux/perf_event.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <sys/stat.h>
@@ -2525,7 +2527,36 @@ static int statelog_tick(tr_tick_statelog_t *log, tr_tick_sim_t *sim, tr_tick_ch
     return 0;
 }
 
-int main(int argc, char **argv)
+/* --batch LIST: a fork server. The parent creates one shared memory file
+ * the size of the load arena; each line forks a child that maps it
+ * (MAP_POPULATE: the pages, once faulted by an earlier child, map in one
+ * pass instead of a zero-fill fault per 4 KB page) and runs one replay with
+ * fresh process state (every module static starts as in a new process),
+ * then re-zeroes the arena bytes it used and exits (a coverage build dumps
+ * its gcda files to that child's GCOV_PREFIX). A line is
+ * "GCOV_PREFIX<TAB>arg<TAB>arg..." (an empty prefix leaves it unset).
+ * Output per run sits between "BATCH-BEGIN <n>" and "BATCH-END <rc> <n>"
+ * (stderr joins stdout). */
+static void *g_prealloc_arena;
+static tr_ck_arena_t *g_tape_arena_ref;
+static size_t g_arena_high;
+
+static void tape_free_mem(void *m)
+{
+    if (m && m == g_prealloc_arena) {
+        if (g_tape_arena_ref && g_tape_arena_ref->high > g_arena_high)
+            g_arena_high = g_tape_arena_ref->high;
+        return;
+    }
+    free(m);
+}
+
+static void tape_free_sim(tr_tick_sim_t *s)
+{
+    free(s);
+}
+
+static int tape_main(int argc, char **argv)
 {
     tape_cfg cfg;
     tape_meta meta;
@@ -2565,6 +2596,10 @@ int main(int argc, char **argv)
     rc = parse_args(&cfg, argc, argv, stderr);
     if (rc != TR_TICK_TAPE_OK)
         return rc;
+    if (g_prealloc_arena && cfg.workers > 1) {
+        fprintf(stderr, "batch needs workers = 1\n");
+        return TR_TICK_TAPE_CONFIG;
+    }
     OPENSSL_init_crypto(OPENSSL_INIT_ATFORK, NULL);
     tr_tick_set_col_shift_hook(col_hash_drain_hook);
     if (join2(json_path, sizeof(json_path), cfg.tape_dir, "tape.json") != 0) {
@@ -2594,17 +2629,18 @@ int main(int argc, char **argv)
         return TR_TICK_TAPE_FAIL;
     }
 
-    mem = malloc(TR_TICK_TAPE_ARENA);
+    mem = g_prealloc_arena ? g_prealloc_arena : malloc(TR_TICK_TAPE_ARENA);
     sim = (tr_tick_sim_t *)calloc(1, sizeof(*sim));
     if (!mem || !sim) {
         fprintf(stderr, "out of memory\n");
-        free(mem);
-        free(sim);
+        tape_free_mem(mem);
+        tape_free_sim(sim);
         free(actions);
         free(meta.recs);
         return TR_TICK_TAPE_FAIL;
     }
     tr_ck_arena_init(&arena, mem, TR_TICK_TAPE_ARENA);
+    g_tape_arena_ref = &arena;
     tr_tick_checkpoint_init(&ck);
     tr_tick_sim_init(sim);
     err[0] = 0;
@@ -2615,8 +2651,8 @@ int main(int argc, char **argv)
     tprof_end(TPROF_LOAD);
     if (rc != TR_CK_OK) {
         fprintf(stderr, "load input failed rc=%d %s\n", rc, err);
-        free(mem);
-        free(sim);
+        tape_free_mem(mem);
+        tape_free_sim(sim);
         free(actions);
         free(meta.recs);
         return TR_TICK_TAPE_FAIL;
@@ -2627,8 +2663,8 @@ int main(int argc, char **argv)
     if (rc != TR_TICK_OK) {
         fprintf(stderr, "sim load failed rc=%d %s\n", rc, sim->err);
         tr_tick_checkpoint_release(&ck);
-        free(mem);
-        free(sim);
+        tape_free_mem(mem);
+        tape_free_sim(sim);
         free(actions);
         free(meta.recs);
         return TR_TICK_TAPE_FAIL;
@@ -2956,8 +2992,8 @@ int main(int argc, char **argv)
                cfg.tape_dir, cfg.workers, ok, (int)run_ticks, win,
                win > 0.0 ? (double)ok * (double)run_ticks / win : 0.0, sum);
         tr_tick_checkpoint_release(&ck);
-        free(mem);
-        free(sim);
+        tape_free_mem(mem);
+        tape_free_sim(sim);
         free(actions);
         free(meta.recs);
         return ok == cfg.workers ? TR_TICK_TAPE_OK : TR_TICK_TAPE_FAIL;
@@ -3504,8 +3540,8 @@ worker:
                 cfg.tape_dir, (int)run_ticks, elapsed,
                 elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0, cfg.budget_s);
         tr_tick_checkpoint_release(&ck);
-        free(mem);
-        free(sim);
+        tape_free_mem(mem);
+        tape_free_sim(sim);
         free(actions);
         free(meta.recs);
         return TR_TICK_TAPE_FAIL;
@@ -3531,8 +3567,8 @@ worker:
                insn >= 0 ? insn / (long long)run_ticks : -1LL,
                cyc >= 0 ? cyc / (long long)run_ticks : -1LL);
         tr_tick_checkpoint_release(&ck);
-        free(mem);
-        free(sim);
+        tape_free_mem(mem);
+        tape_free_sim(sim);
         free(actions);
         free(meta.recs);
         return TR_TICK_TAPE_OK;
@@ -3604,8 +3640,8 @@ worker:
         free(mem2);
     }
     tr_tick_checkpoint_release(&ck);
-    free(mem);
-    free(sim);
+    tape_free_mem(mem);
+    tape_free_sim(sim);
     free(actions);
     free(meta.recs);
     return TR_TICK_TAPE_OK;
@@ -3641,9 +3677,142 @@ fail:
     elapsed = wall_seconds() - t0;
     fprintf(stderr, "tape_wall_s=%.4f\n", elapsed);
     tr_tick_checkpoint_release(&ck);
-    free(mem);
-    free(sim);
+    tape_free_mem(mem);
+    tape_free_sim(sim);
     free(actions);
     free(meta.recs);
     return TR_TICK_TAPE_FAIL;
+}
+
+int main(int argc, char **argv)
+{
+    FILE *list;
+    static char line[16384];
+    int worst = TR_TICK_TAPE_OK;
+    long n = 0;
+    int fd;
+    void *zero_view = NULL;
+    size_t max_high = 0;
+    size_t *shared_high;
+
+    if (argc != 3 || strcmp(argv[1], "--batch") != 0)
+        return tape_main(argc, argv);
+    list = fopen(argv[2], "r");
+    if (!list) {
+        fprintf(stderr, "cannot open batch list %s\n", argv[2]);
+        return TR_TICK_TAPE_CONFIG;
+    }
+    fd = memfd_create("tick_tape_arena", 0);
+    if (fd < 0 || ftruncate(fd, (off_t)TR_TICK_TAPE_ARENA) != 0) {
+        fprintf(stderr, "memfd arena failed\n");
+        return TR_TICK_TAPE_FAIL;
+    }
+    shared_high = (size_t *)mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (shared_high == MAP_FAILED)
+        shared_high = NULL;
+    dup2(fileno(stdout), fileno(stderr));
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    setvbuf(stderr, NULL, _IOLBF, 0);
+    /* Read the whole list first: a child's exit() would move the shared
+     * file offset of a FILE the parent is still reading. */
+    {
+        static char *lines[100000];
+        int nl = 0;
+        int li;
+        while (nl < 100000 && fgets(line, sizeof(line), list))
+            lines[nl++] = strdup(line);
+        fclose(list);
+        list = NULL;
+        for (li = 0; li < nl; li++) {
+    {
+        char *a[64];
+        int ac = 0;
+        char *p;
+        snprintf(line, sizeof(line), "%s", lines[li]);
+        p = line;
+        char *tab;
+        size_t len = strlen(line);
+        int rc;
+        int status = 0;
+        pid_t pid;
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+            line[--len] = 0;
+        if (len == 0)
+            continue;
+        tab = strchr(p, '\t');
+        if (!tab)
+            continue;
+        *tab = 0;
+        a[ac++] = argv[0];
+        {
+            char *q = tab + 1;
+            while (q && *q && ac < 63) {
+                char *t2 = strchr(q, '\t');
+                if (t2)
+                    *t2 = 0;
+                a[ac++] = q;
+                q = t2 ? t2 + 1 : NULL;
+            }
+        }
+        a[ac] = NULL;
+        n++;
+        printf("BATCH-BEGIN %ld\n", n);
+        fflush(stdout);
+        pid = fork();
+        if (pid == 0) {
+            void *arena;
+            if (*p)
+                setenv("GCOV_PREFIX", p, 1);
+            else
+                unsetenv("GCOV_PREFIX");
+            arena = mmap(NULL, TR_TICK_TAPE_ARENA, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            if (arena == MAP_FAILED) {
+                fprintf(stderr, "child arena map failed\n");
+                exit(TR_TICK_TAPE_FAIL);
+            }
+#ifndef MADV_POPULATE_WRITE
+#define MADV_POPULATE_WRITE 23 /* Linux 5.14 */
+#endif
+#ifdef MADV_POPULATE_WRITE
+            /* Map in one pass the pages earlier children used (they stay in
+             * the memory file); the rest fault on first touch. */
+            if (max_high > 0)
+                (void)madvise(arena, (max_high + 4095) & ~(size_t)4095, MADV_POPULATE_WRITE);
+#endif
+            g_prealloc_arena = arena;
+            rc = tape_main(ac, a);
+            fflush(stdout);
+            fflush(stderr);
+            memset(arena, 0, g_arena_high);
+            if (shared_high)
+                *shared_high = g_arena_high;
+            exit(rc);
+        }
+        if (pid < 0) {
+            fprintf(stderr, "fork failed\n");
+            rc = TR_TICK_TAPE_FAIL;
+        } else {
+            (void)waitpid(pid, &status, 0);
+            if (shared_high && *shared_high > max_high)
+                max_high = *shared_high;
+            if (WIFEXITED(status)) {
+                rc = WEXITSTATUS(status);
+            } else {
+                /* The child died before re-zeroing: zero the whole arena. */
+                rc = TR_TICK_TAPE_FAIL;
+                printf("child killed by signal %d\n", WIFSIGNALED(status) ? WTERMSIG(status) : -1);
+                if (!zero_view)
+                    zero_view = mmap(NULL, TR_TICK_TAPE_ARENA, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+                if (zero_view != MAP_FAILED && zero_view)
+                    memset(zero_view, 0, TR_TICK_TAPE_ARENA);
+            }
+        }
+        printf("BATCH-END %d %ld\n", rc, n);
+        fflush(stdout);
+        if (rc != TR_TICK_TAPE_OK)
+            worst = rc;
+    }
+        }
+    }
+    return worst;
 }
