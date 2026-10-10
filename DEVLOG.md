@@ -5561,3 +5561,68 @@ rebuilt with the corrected driver, dawn_ft1 1.89B on arena-dawn (seeds
 50000-50031): 32 of 32 identical to real_eval, 15.75 kills per episode
 (was 13.75), 0 deaths.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Step 4 brief, Eater of Worlds arena (for the owner's decision)
+
+Measured (oracle fixture fk-eow, this world, normal mode): the Eater of
+Worlds is 67 NPCs (head 13, 65 bodies 14, tail 15), every segment 150 life
+(10,050 in total), defense 2 / 4 / 8, contact damage 22 / 13 / 11, head
+npcSlots 5. Segments 13-15 do not use realLife (ai_style_006.c gives realLife
+only to other worms), so the slim's realLife fail-closed paths stay
+untouched. In fk-eow the player is outside the corruption and the whole
+worm despawns at tick 898: AI_006 sends 13 down and deactivates every
+segment when no player is in the corruption (ZoneCorrupt), so the arena must
+sit in the corruption. A census of corruption tiles above the cavern layer
+finds two surface patches, x 1150-1600 and x 2950-3350 (spawn is x 2095);
+the fence (now centred on the spawn column) needs a centre option.
+
+What the arena needs and what the slim has:
+- AI: AI_006 (worm, 1,297 lines in the port, segment spawn chain, split
+  retype, dig and tile scans) and AI_009 for Vile Spit (112, 472 lines);
+  both to lift, plus their FindFrame. The port registers 13-15 and 112.
+- Spawn: a scenario `spawn=13@x,y` in the corruption, as fk-eow / bs-eow
+  do. Worm Food (an item use that calls NPC.SpawnOnPlayer) and the natural
+  third-shadow-orb spawn are not needed for the arena; natural spawns off
+  (`arena.spawns = 0`) while the worm lives, like step 1.
+- Combat: hit effects and gores for 13-15 and 112, per-segment loot
+  (NPC.DropEoWLoot: the last segment carries the boss flag), boss potions,
+  downedBoss2; Weak (buff 33) from Vile Spit is not in the slim's buff set.
+- Caps: the KS caps hold 32 NPCs; the worm alone is 67. A new caps variant
+  with 128 NPCs: tg_npc_t is 696 bytes, so the sim grows from 105.7 KB to
+  about 172 KB per env, about 2.8 GB at 16,384 envs.
+- Zone: ZoneCorrupt (zone1 bit 1 from the scene metrics' evil count) is
+  already computed in the slim.
+- Observation: the 6 nearest NPCs carry position, life fraction and a
+  monster flag, no type; against 67 segments they would all be body parts.
+  Add a segment kind (head / body / tail), the worm's total life fraction,
+  heads alive, and the nearest head's offset. The input layer grows, so a
+  fine-tune from dawn_ft1 needs the new inputs zero-initialised.
+
+Parity risks: slot allocation and segment linkage (ai[0] / ai[1]) across a
+split, where one wrong slot diverges every later tick; the digging tile
+scans per segment per tick on the shared read-only world; the whole-worm
+despawn when the player leaves the corruption (an episode-ending event that
+must match); Vile Spit's debuff timing; and GPU warp divergence across 67
+segments in one env, a speed risk rather than a correctness one.
+
+Episode: eoc_v1 dealt about 2,900 damage in 7,100 ticks on the real tick;
+at that rate 10,050 life takes about 24,600 ticks, and splitting puts more
+heads in reach. Proposal: max_steps 8,000 (32,000 ticks, about 9 minutes of
+game time), same Platinum Shortsword loadout, arena in the right-hand
+corruption patch.
+
+Cost (projection, not measured): the env carries 67 more NPCs with tile
+scans, so 150K-350K steps/s against 860K on arena-night; a fine-tune plus a
+from-scratch control at 4-8B steps each is about 9-30 GPU-hours on two of
+Tetra's GPUs, plus 2-4 lane days of lifting and fixtures before training.
+
+Success bar: on the real tick, 256 episodes, at least 80% wins (every
+segment dead), at most 5% deaths, 0 errors; live client 32 of 32 identical;
+CPU parity clean over the usual sweep with the EoW config at 128 episodes;
+gpu_parity 256 x 32,000 and 2048 x 8,000 identical; oracle fixtures, each
+read back from the oracle statelog: a random-policy segment kill that splits
+the worm, a Vile Spit hit that applies Weak, the whole-worm despawn when the
+player leaves the corruption, and a policy win with the boss flag on the
+last segment and downedBoss2 set.
+<!-- /ai -->
