@@ -2837,15 +2837,53 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
             }
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
-        } else if (npc->type == 160) {
-            /* Truffle glow, NPC.cs 75295-75311: Lighting.AddLight is
-             * presentation, as for 254-261 below; the Next still runs. */
-            (void)tr_rng_next_range(&sim->main_rand, 28, 42, 75296u);
         }
-        if ((npc->type >= 254 && npc->type <= 261) || npc->type == 634
-            || npc->type == 635) {
-            /* Lighting.AddLight is presentation. Next still runs. NPC.cs 75316. */
-            (void)tr_rng_next_range(&sim->main_rand, 28, 42, 75316u);
+        {
+            int32_t lx = (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16;
+            int32_t ly = (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16;
+            float mt = (float)(270 - (int32_t)sim->world.mouse_text_color) / 500.0f;
+
+            if (npc->type == 160) {
+                /* Truffle glow. NPC.cs 75295-75311. */
+                float n3 = (float)tr_rng_next_range(&sim->main_rand, 28, 42, 75296u) * 0.005f + mt;
+                float n4 = 0.1f, n5 = 0.3f + n3 / 2.0f, n6 = 0.6f + n3;
+                if (npc->town_npc_variation_index == 1) {
+                    float t = n4;
+                    n4 = n6;
+                    n6 = t;
+                }
+                rc = tr_light_add(sim, lx, ly, n4 * 0.35f, n5 * 0.35f, n6 * 0.35f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if ((npc->type >= 254 && npc->type <= 261) || npc->type == 634
+                || npc->type == 635) {
+                /* Glowing mushroom enemies. NPC.cs 75313-75327. */
+                float n9 = (float)tr_rng_next_range(&sim->main_rand, 28, 42, 75316u) * 0.005f + mt;
+                float n13 = npc->type == 634 ? 0.65f : 0.35f;
+                rc = tr_light_add(sim, lx, ly, 0.1f * n13, (0.3f + n9 / 2.0f) * n13,
+                                  (0.6f + n9) * n13);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (npc->type == 209) {
+                /* Cyborg. NPC.cs 75329-75342. */
+                float n14 = (float)tr_rng_next_range(&sim->main_rand, 28, 42, 75330u) * 0.005f + mt;
+                rc = tr_light_add(sim, lx, ly, 0.1f * 0.35f, (0.3f + n14 / 2.0f) * 0.35f,
+                                  (0.4f + n14 / 2.0f) * 0.35f);
+                if (rc == TR_TICK_OK && npc->ai[0] == 12.0f)
+                    rc = tr_light_add_pos(sim, npc->position.x + (float)(npc->width / 2),
+                                          npc->position.y, 0.3f, 0.1f, 0.1f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (npc->type == 44) {
+                /* Undead Miner's lamp. NPC.cs 75344-75345. */
+                rc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16,
+                                  (int32_t)(npc->position.y + 4.0f) / 16, 0.9f, 0.75f, 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     if (npc->teleport_time > 0.0f) {

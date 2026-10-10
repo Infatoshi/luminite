@@ -9,6 +9,7 @@
 #include "terraria/player/player.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -1320,7 +1321,13 @@ int tr_npc_ai_style_105(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=105 NPC.cs 31712",
                                 (int)npc->type);
 
-    /* Lighting.AddLight is presentation and has no RNG. NPC.cs 31714-31715. */
+    /* NPC.cs 31714-31715. */
+    if (npc->alpha == 0) {
+        int lrc = tr_light_add_pos(sim, npc->position.x + (float)(npc->width / 2),
+                                   npc->position.y + (float)(npc->height / 2), 1.3f, 0.5f, 1.5f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     if (npc->ai[1] == 0.0f) {
         /* NPC.cs 31717-31737. */
