@@ -4721,3 +4721,26 @@ Port changes:
 - Fixtures: tele-npc, tele-styles, wire-wrench, wire-kite, wire-kite-short,
   die-respawn and die-eol.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: known restore gap, seat anchors
+
+Seated NPCs are tracked in Main.sittingManager, an AnchoredEntitiesCollection
+holding `_anchoredNPCs` and `_anchoredPlayers` as lists of (index, tile).
+Main.sleepingManager has the same type but only ever holds players.
+
+Order within DoUpdateInWorld:
+1. ClearPlayerAnchors (Main.cs 15236).
+2. Players update. PlayerSittingHelper calls
+   GetNextPlayerStackIndexInCoords, which counts NPC anchors as well.
+3. ClearNPCAnchors (Main.cs 15299).
+4. NPCs re-add their anchors (NPC.cs 40964).
+
+So sittingManager.`_anchoredNPCs` carries over from one tick to the
+next. The checkpoint schema leaves out both managers on purpose
+(LuminiteTickSchema.cs 688, and the AnchoredEntitiesCollection type rule
+at 693). A scenario restored while an NPC is seated therefore starts with
+an empty anchor list. The player's own sitting state is in the checkpoint.
+Closing the gap means a schema strip of its own: capture `_anchoredNPCs`,
+add a port reader, and regenerate the tick schema.
+<!-- /ai -->
