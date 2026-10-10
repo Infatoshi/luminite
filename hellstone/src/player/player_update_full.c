@@ -523,8 +523,9 @@ static int torch_consume_and_calculate(tr_tick_sim_t *sim, tr_tick_player_t *p)
 
     p->lucky_torch_counter = 0;
     p->torch_luck = 0.0f;
-    p->next_torch_luck_check_center.x = p->position.x + (float)p->width * 0.5f;
-    p->next_torch_luck_check_center.y = p->position.y + (float)p->height * 0.5f;
+    /* Entity.Center halves width and height as ints (Entity.cs 77). */
+    p->next_torch_luck_check_center.x = p->position.x + (float)(p->width / 2);
+    p->next_torch_luck_check_center.y = p->position.y + (float)(p->height / 2);
     if (it->create_tile == 4 && it->place_style < TR_PUF_TORCH_COUNT)
         p->nearby_torch[it->place_style] = 1;
     if (!zone_dungeon(p) && !zone_lihzhard(p)) {

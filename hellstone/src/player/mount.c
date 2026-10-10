@@ -2235,6 +2235,15 @@ static float get_tile_rotation(const tr_tick_sim_t *sim, float px, float py)
 
 /* The 20-dust burst mounts 44 and 45 throw when they reach speed
  * (Mount.cs 2992-3010, 3046-3064). Shaders are presentation. */
+/* Mount.RunSpeed (Mount.cs 285-311) where UpdateFrame reads it. The super
+ * cart arm is not ported: tr_mount_run_speed reports it and UpdateEffects
+ * fails closed on CastSuperCartLaser before a super cart frames. */
+static float mount_rs(const tr_tick_player_t *p)
+{
+    int ok = 0;
+    return tr_mount_run_speed(p, &ok);
+}
+
 static int speed_burst(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                        const tr_mount_data_t *d, int32_t dtype)
 {
@@ -2256,7 +2265,7 @@ static int speed_burst(tr_tick_sim_t *sim, const tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
         TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", cx + vx * 40.0f, cy + vy * 30.0f));
-        dvx = vx + (d->run_speed - sg);
+        dvx = vx + (mount_rs(p) - sg);
         dvy = vy + 0.0f;
         if (p->velocity.x > 0.0f)
             dvx *= -1.0f;
@@ -2333,7 +2342,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED UpdateFrame pogo tricks Mount.cs:2824");
         {
-            float lim = d->run_speed - 0.2f;
+            float lim = mount_rs(p) - 0.2f;
             float t = 0.0f;
 
             if (lim > 0.0f) {
@@ -2533,7 +2542,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
     case 41:
     case 42:
     case 47: {
-        int flag5 = fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f;
+        int flag5 = fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f;
         int32_t mt = p->mount.type;
 
         /* Mount.cs 2914-2976. Dust shaders are presentation. */
@@ -2575,7 +2584,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
                     TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", cx + vx * 40.0f,
                                                 cy + vy * 30.0f));
                     TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity",
-                                                vx + (d->run_speed
+                                                vx + (mount_rs(p)
                                                       - (float)(sg * p->mount.frame_extra * 2)),
                                                 vy + 0.0f));
                     TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
@@ -2665,7 +2674,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
     case 44: {
         /* Mount.cs 2980-3033. */
         int8_t *msd = &sim->mount_specific_flag[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)];
-        int flag3 = fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 4.0f;
+        int flag3 = fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 4.0f;
         int32_t num19;
         state = 1;
         if (*msd && !flag3) {
@@ -2674,7 +2683,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             *msd = 1;
             TR_TRY(speed_burst(sim, p, d, 228));
         }
-        num19 = (int32_t)d->run_speed - (int32_t)fabsf(p->velocity.x);
+        num19 = (int32_t)mount_rs(p) - (int32_t)fabsf(p->velocity.x);
         if (num19 <= 0)
             num19 = 1;
         if (tr_rng_next_max(&sim->main_rand, num19, 3017u) == 0) {
@@ -2700,7 +2709,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
     case 45: {
         /* Mount.cs 3035-3091. */
         int8_t *msd = &sim->mount_specific_flag[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)];
-        int flag = fabsf(p->velocity.x) > d->dash_speed * 0.9f;
+        int flag = fabsf(p->velocity.x) > tr_mount_dash_speed(p) * 0.9f;
         if (*msd && !flag) {
             *msd = 0;
         } else if (!*msd && flag) {
