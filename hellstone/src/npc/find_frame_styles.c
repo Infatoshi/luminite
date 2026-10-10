@@ -1168,9 +1168,11 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
             npc->frame.y = num * num261;
             return TR_TICK_OK;
         }
-        if (npc->ai[0] == 25.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=25 NPC.cs 52547");
+        if (npc->ai[0] == 25.0f) {
+            /* Shimmer state. NPC.cs 52547-52549. */
+            npc->frame.y = num;
+            return TR_TICK_OK;
+        }
         if (npc->ai[0] == 12.0f) {
             /* Shooting frames. NPC.cs 52550-52560. Town-attack Guide/Arms Dealer. */
             int32_t num262;

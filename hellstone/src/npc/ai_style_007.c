@@ -781,6 +781,64 @@ static void step_up(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int holds_matching)
     }
 }
 
+/* ParticleOrchestrator spawns the shimmer state reaches. They run in
+ * SpawnParticlesDirect (netMode != 2) and draw Main.rand; the particles are
+ * presentation (ParticleOrchestrator.cs 57-60). */
+static void shimmer_sparkles(tr_tick_sim_t *sim, uint32_t site)
+{
+    /* Spawn_ShimmerTownNPC / Spawn_ShimmerTownNPCSend loop: Next(20, 40),
+     * NextFloat (hue), NextVector2FromRectangle, Scale (2), the second
+     * sparkle's NextVector2FromRectangle. ParticleOrchestrator.cs 1269-1340. */
+    int32_t k;
+    for (k = 0; k < 20; k++) {
+        (void)tr_rng_next_range(&sim->main_rand, 20, 40, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+    }
+}
+
+static int shimmer_town_npc_burst(tr_tick_sim_t *sim, float cx, float cy)
+{
+    /* Spawn_ShimmerTownNPC: the sparkles, then 20 dust 308 in
+     * CenteredRectangle(center, 30x60) with a Next(6) colour. */
+    static const uint8_t k_col[4][3] = {
+        { 255, 255, 210 }, { 190, 245, 255 }, { 255, 150, 255 }, { 190, 175, 255 }
+    };
+    float rx = (float)(int32_t)(cx - 15.0f), ry = (float)(int32_t)(cy - 30.0f);
+    int32_t k;
+    int rc;
+
+    if (sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    shimmer_sparkles(sim, 1301u);
+    for (k = 0; k < 20; k++) {
+        int32_t ds = 6000, c;
+        rc = tr_npc_dust_new(sim, rx, ry, 30, 60, 308, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -8.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        c = tr_rng_next_max(&sim->main_rand, 6, 1306u);
+        if (c > 3)
+            c = 3;
+        rc = tr_npc_dust_set_color(sim, ds, "color", k_col[c][0], k_col[c][1], k_col[c][2], 255);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 /* ShimmerHelper.IsSpotShimmerFree. ShimmerHelper.cs 57-69. */
 static int spot_shimmer_free(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float x, float y,
                              int allow_top, int *out)
@@ -897,9 +955,12 @@ static int shimmer_teleport_to_landing_spot(tr_tick_sim_t *sim, tr_tick_npc_t *n
 
         npc->position.x = rx;
         npc->position.y = ry;
-        /* ParticleOrchestrator ShimmerTownNPCSend is presentation. */
-        if ((float)sqrt((double)(mx * mx + my * my)) >= 560.0f)
+        if ((float)sqrt((double)(mx * mx + my * my)) >= 560.0f) {
+            /* BroadcastParticleSpawn(ShimmerTownNPCSend) loops back. */
             npc->ai[2] = 30.0f;
+            if (sim->world.net_mode != 2)
+                shimmer_sparkles(sim, 1272u);
+        }
         npc->net_update = 1;
     }
     return TR_TICK_OK;
@@ -1013,6 +1074,12 @@ static int shimmer_state(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             (void)tr_rng_next_double(&sim->main_rand, 40152u);
             (void)tr_rng_next_max(&sim->main_rand, 2, 40155u);
             (void)tr_rng_next_double(&sim->main_rand, 40155u);
+            if (sim->world.net_mode != 2) {
+                /* Spawn_ShimmerBlock: hue, rotation, scale. 302-307. */
+                (void)tr_rng_next_double(&sim->main_rand, 302u);
+                (void)tr_rng_next_double(&sim->main_rand, 306u);
+                (void)tr_rng_next_double(&sim->main_rand, 307u);
+            }
         }
     }
     rc = tr_npc_target_closest(sim, npc, 1);
@@ -1031,6 +1098,10 @@ static int shimmer_state(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->net_update = 1;
         npc->town_npc_variation_index = npc->town_npc_variation_index != 1 ? 1 : 0;
         rc = tr_npc_teleport(sim, npc, npc->position.x, npc->position.y, 12, 0);
+        if (rc != TR_TICK_OK) return rc;
+        /* BroadcastParticleSpawn(ShimmerTownNPC, Center) loops back. */
+        rc = shimmer_town_npc_burst(sim, npc->position.x + (float)(npc->width / 2),
+                                    npc->position.y + (float)(npc->height / 2));
         if (rc != TR_TICK_OK) return rc;
     }
     return TR_TICK_OK;
