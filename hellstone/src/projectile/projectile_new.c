@@ -187,6 +187,11 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* AI_016 explosives family (npc-combat lane, gap probe 9159). */
+    if (type == 75 || type == 303 || (type >= 776 && type <= 801) || (type >= 803 && type <= 810)
+        || type == 862 || type == 863 || (type >= 903 && type <= 906) || type == 910
+        || type == 911 || type == 1002)
+        return 1;
     /* AI_002 thrown family (npc-combat lane, gap probe 9159): ai_style_002.c
      * ports their AI; Kill arms that are not ported stay fail-closed there. */
     if (type == 21 || type == 54 || type == 93 || type == 249 || type == 300 || type == 306
