@@ -5537,3 +5537,27 @@ deaths, 0 errors. Policy of record dawn_ft1 1.89B (0000001887436800). Live
 client (seeds 50000-50031): 32 of 32 identical, 13.75 kills per episode,
 0 deaths.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: kill counter fix and re-evaluation
+
+The arena kill counters (tick_env track_step, arena_core.h tg_track_step,
+real_eval's other-kills count, the client driver) skipped a kill when the
+NPC died from full life in one hit. arena-dawn-pol-50000: a green slime at
+14/14 takes a 26 crit at tick 7,365 (oracle statelog), so the oracle has 19
+deaths and the counter had 18. A kill is now alive last tick, inactive with
+life <= 0 (a netMode-0 despawn keeps life > 0); that episode counts 19.
+Reward accounting only; no sim code changed.
+
+Real tick under the corrected counter (256 episodes, seeds 50000-50255,
+sampled): eoc_v1 on arena-eoc 92.2% wins (unchanged), 17.77 kills per
+episode; eoc_v1 on arena-night 10.06 (unchanged); night_ft1 23.56 / 23.46
+/ 23.38 and night_sc1 21.70 / 22.06 / 22.02 on arena-night (unchanged:
+night monsters are never one-hit); night_ft1 on arena-dawn 0.25 (was
+0.18); dawn_ft1 15.90 / 15.63 / 15.56 on arena-dawn (was 14.05 / 13.89 /
+13.85; green slimes, 14 life, die to one crit). Deaths and errors
+unchanged. These replace the step-2 and step-3 figures above. Live client
+rebuilt with the corrected driver, dawn_ft1 1.89B on arena-dawn (seeds
+50000-50031): 32 of 32 identical to real_eval, 15.75 kills per episode
+(was 13.75), 0 deaths.
+<!-- /ai -->
