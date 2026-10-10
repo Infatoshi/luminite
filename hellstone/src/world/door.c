@@ -744,20 +744,9 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->cursor_item_icon_id = id;
         return TR_TICK_OK;
     }
-    if (type == 441 || type == 468) {
-        /* Chest switches. Player.cs 27461-27492. */
-        int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 36;
-        int32_t lim = type == 441 ? 52 : 17;
-        if (st < 0 || st >= lim)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "chestTypeToIcon index %d out of range Player.cs:27471",
-                                    (int)st);
-        p->cursor_item_icon_id = type == 441 ? sim->world.chest_chest_type_to_icon[st]
-                                             : sim->world.chest_chest_type_to_icon2[st];
-        p->no_throw = 2;
-        p->cursor_item_icon_enabled = 1;
-        return TR_TICK_OK;
-    }
+    if (type == 441 || type == 468)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED chest switch TileInteractionsMouseOver Player.cs:27461");
     if (type == 88)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED dresser TileInteractionsMouseOver Player.cs:27493");
@@ -1320,21 +1309,15 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     } else if (type == 104) {
         /* Grandfather clock. Player.cs 26466-26495: Main.NewText only. */
         flag2 = 1;
-    } else if (type == 441 || type == 468) {
-        /* Trapped chests. Player.cs 26042-26054: the temporary animation is
-         * drawing state; then Wiring.HitSwitch. */
-        flag2 = 1;
-        rc = tr_wiring_hit_switch(sim, my_x, my_y);
-        if (rc != TR_TICK_OK)
-            return rc;
-    } else if (type == 597 || type == 216 || type == 335
+    } else if (type == 597 || type == 441 || type == 468 || type == 216 || type == 335
                || type == 494 || type == 338 || type == 334 || type == 520 || type == 209
                || type == 510 || type == 511
                || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED TileInteractionsUse type=%d Player.cs:%d",
                                 (int)type,
-                                type == 597 ? 26038 : type == 216 ? 26096 : type == 335 ? 26130
+                                type == 597 ? 26038 : (type == 441 || type == 468) ? 26042
+                                : type == 216 ? 26096 : type == 335 ? 26130
                                 : type == 494 ? 26139 : type == 338 ? 26149
                                 : type == 334 ? 26225 : type == 520 ? 26326
                                 : type == 209 ? 26649 : (type == 510 || type == 511) ? 26709

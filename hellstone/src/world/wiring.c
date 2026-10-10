@@ -268,15 +268,8 @@ static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
         /* SoundEngine.PlaySound skipped: dedServ. Wiring.cs:258. */
         return TR_TICK_OK;
     }
-    if (type == 441 || type == 468) {
-        /* Trapped chests. Wiring.cs 260-270. */
-        int32_t num = wu_frame_x(w, i, j) / 18 * -1;
-        int32_t num2 = wu_frame_y(w, i, j) / 18 * -1;
-        num %= 4;
-        if (num < -1)
-            num += 2;
-        return wr_trip_wire(sim, num + i, num2 + j, 2, 2);
-    }
+    if (type == 441 || type == 468)
+        return WR_UNIMP(sim, 260, "HitSwitch chest %u", (unsigned)type);
     if (type == 467)
         return WR_UNIMP(sim, 272, "HitSwitch 467");
     if (type != 132 && type != 411)
