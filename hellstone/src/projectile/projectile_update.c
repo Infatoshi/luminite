@@ -4882,6 +4882,29 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
         for (k = 0; k < 5; k++)
             (void)rng_next_float(sim, 1038u);
+    } else if (proj->type == 763) {
+        /* Rolling cactus spike. Projectile.cs 54397-54406: velocity *= 1.9
+         * inside the loop, as written. */
+        int32_t k;
+
+        for (k = 0; k < 4; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 40, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 54400u) == 0) {
+                rc = tr_npc_dust_scale_mul(sim, ds, 0.8f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            proj->velocity.x *= 1.9f;
+            proj->velocity.y *= 1.9f;
+        }
     } else if (proj->type >= 158 && proj->type <= 161) {
         /* Coin Gun coins. Projectile.cs 54266-54301. Sound skipped. */
         static const int32_t k_coin_dust[4] = { 9, 11, 19, 11 };
@@ -6668,7 +6691,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 55 && proj->type != 572 && proj->type != 719 && proj->type != 962
                    /* Queen Slime spikes: no owner-only Kill arm (critters lane). */
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
-                   && proj->type != 605
+                   && proj->type != 605 && proj->type != 763
                    && proj->type != 467 && proj->type != 468 && proj->type != 259
                    && proj->type != 526 && proj->type != 576 && proj->type != 577
                    && proj->type != 581 && proj->type != 538 && proj->type != 462 && proj->type != 622 && proj->type != 593
