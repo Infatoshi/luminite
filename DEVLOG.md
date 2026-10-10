@@ -5223,8 +5223,16 @@ fixtures in `scen/h2cov.sh` (full mode, short, the wire-batch arena).
   directive `@T call WorldGen.SpawnTravelNPC` (oracle LuminiteTickTape and
   tests/tick_tape.c; only tapes that use it). `h2-travel-spawn` (a housed
   Guide, directive at tick 5): the Traveling Merchant (368) appears at tick
-  6 after Chest.SetupTravelShop's roll; the port passes 120 ticks (the
-  shop itself is schema-skipped, its Main.rand draws are compared).
+  6 after Chest.SetupTravelShop's roll; the port passes 120 ticks.
+  Main.travelShop is outside the tick schema by accident (LuminiteTickSchema's
+  `Name.Contains("Shop")` presentation rule), but strip 0096 already hashes
+  it into aux.jsonl at tick 0 and each digest tick. The port now keeps
+  `sim->travel_shop` and tick_tape compares its hash (same encoding) at
+  digest ticks once SetupTravelShop has run in the replay; at tick 0 the
+  oracle holds the roll Main.Initialize made at process boot (Main.cs
+  5970), which no checkpoint carries. h2-travel-spawn: "travelShop matches
+  the oracle at tick 120". A schema field instead would change every
+  recording's world_globals digest.
 - Player.CollectTaxes and type_to_default_head (~110 lines): `h2-tax-collect`
   (a housed Tax Collector, player.taxTimer 3590). The oracle collects at
   tick 10 (taxMoney 0 to 50); the port fails closed at tick 1 on

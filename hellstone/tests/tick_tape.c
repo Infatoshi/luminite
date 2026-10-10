@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include <openssl/crypto.h>
+#include <openssl/sha.h>
 
 #include "terraria/tick_driver.h"
 #include "terraria/tick_weather.h"
@@ -1254,8 +1255,28 @@ static int join2(char *dst, size_t cap, const char *a, const char *b)
 enum { AUX_CAP = 4096 };
 static int32_t g_aux_tick[AUX_CAP];
 static char g_aux_bestiary[AUX_CAP][17];
+static char g_aux_travel[AUX_CAP][17];
 static int32_t g_aux_n;
 static int g_aux_bestiary_on;
+static int g_aux_travel_on;
+static int g_aux_travel_compared;
+
+/* LuminiteTickAux's hash of Main.travelShop: Enc of an int[40] is "[" then
+ * "v," per entry then "]", SHA-256, first 8 bytes as lowercase hex. */
+static void travel_shop_aux_hash(const tr_tick_sim_t *sim, char out[17])
+{
+    char text[40 * 12 + 4];
+    unsigned char h[SHA256_DIGEST_LENGTH];
+    size_t o = 0;
+    int i;
+    text[o++] = '[';
+    for (i = 0; i < 40; i++)
+        o += (size_t)snprintf(text + o, sizeof(text) - o, "%d,", (int)sim->travel_shop[i]);
+    text[o++] = ']';
+    SHA256((const unsigned char *)text, o, h);
+    for (i = 0; i < 8; i++)
+        snprintf(out + 2 * i, 3, "%02x", h[i]);
+}
 
 static void aux_value(const char *line, const char *key, char out[17])
 {
@@ -1281,6 +1302,7 @@ static void aux_load(const char *tape_dir, const tr_tick_sim_t *sim)
 
     g_aux_n = 0;
     g_aux_bestiary_on = 0;
+    g_aux_travel_on = 0;
     if (join2(path, sizeof(path), tape_dir, "aux.jsonl") != 0 || read_all(path, &buf, &n) != 0)
         return;
     for (line = strtok_r(buf, "\n", &save); line && g_aux_n < AUX_CAP;
@@ -1290,9 +1312,18 @@ static void aux_load(const char *tape_dir, const tr_tick_sim_t *sim)
             continue;
         g_aux_tick[g_aux_n] = (int32_t)tick;
         aux_value(line, "BestiaryTracker", g_aux_bestiary[g_aux_n]);
+        aux_value(line, "travelShop", g_aux_travel[g_aux_n]);
         g_aux_n++;
     }
     free(buf);
+    if (g_aux_n > 0 && g_aux_tick[0] == 0 && g_aux_travel[0][0]) {
+        travel_shop_aux_hash(sim, mine);
+        if (strcmp(mine, g_aux_travel[0]) == 0)
+            g_aux_travel_on = 1;
+        else
+            fprintf(stderr, "aux: travelShop starts at %s (the oracle's boot roll), not the port's %s; compared once SetupTravelShop runs\n",
+                    g_aux_travel[0], mine);
+    }
     if (g_aux_n > 0 && g_aux_tick[0] == 0 && tr_bestiary_aux_hash(sim, mine) == 0) {
         if (strcmp(mine, g_aux_bestiary[0]) == 0)
             g_aux_bestiary_on = 1;
@@ -1306,6 +1337,21 @@ static int aux_check(const tr_tick_sim_t *sim, int32_t tick, FILE *err)
 {
     int32_t i;
     char mine[17];
+    if (g_aux_travel_on || sim->travel_shop_set) {
+        for (i = 0; i < g_aux_n; i++) {
+            if (g_aux_tick[i] != tick)
+                continue;
+            travel_shop_aux_hash(sim, mine);
+            if (strcmp(mine, g_aux_travel[i]) != 0) {
+                fprintf(err, "FAIL tick=%d aux travelShop expected=%s actual=%s\n", (int)tick,
+                        g_aux_travel[i], mine);
+                return -1;
+            }
+            g_aux_travel_compared = 1;
+            printf("aux: travelShop matches the oracle at tick %d\n", (int)tick);
+            break;
+        }
+    }
     if (!g_aux_bestiary_on)
         return 0;
     for (i = 0; i < g_aux_n; i++) {
@@ -1375,7 +1421,8 @@ static int aux_report(const char *tape_dir)
                 nf++;
             } else if (k < nf && !changed[k] && strcmp(names[k], key) == 0
                        && strcmp(first[k], val) != 0
-                       && !(g_aux_bestiary_on && strcmp(key, "BestiaryTracker") == 0)) {
+                       && !(g_aux_bestiary_on && strcmp(key, "BestiaryTracker") == 0)
+                       && !((g_aux_travel_on || g_aux_travel_compared) && strcmp(key, "travelShop") == 0)) {
                 changed[k] = 1;
                 nchanged++;
                 printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",
