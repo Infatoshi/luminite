@@ -707,12 +707,8 @@ static int32_t count_stick_projs(tr_tick_sim_t *sim, int32_t proj_type,
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode Main.cs 2661-2673. GameModeData is unbound. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode Main.cs 2661-2673. */
+    return tr_npc_expert_mode(sim);
 }
 
 static int combat_text_dot_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)

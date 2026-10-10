@@ -7244,6 +7244,8 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (crit)
             num3 *= 1.4f;
         num8 = (int32_t)num * 10;
+        if (tr_npc_expert_mode(sim)) /* NPC.cs 65882-65883. */
+            num8 = (int32_t)num * 15;
         if (num8 > npc->life_max) {
             if (hit_direction < 0 && npc->velocity.x > 0.0f - num3) {
                 if (npc->velocity.x > 0.0f)
