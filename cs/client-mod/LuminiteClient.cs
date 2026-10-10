@@ -543,7 +543,14 @@ internal static class LuminiteClient
 	 * UpdateWeather); tile, wall and item icon animation run on _anim (seeded
 	 * like the oracle's LuminiteClientFrame.Anim); everything else (music,
 	 * clouds, rain, ambience, UI, draw) runs on _cos. Main.cs call sites:
-	 * apply_client.py. No-ops until the tape runs. */
+	 * apply_client.py. No-ops until the tape runs.
+	 * Draw-born state follows the same rule: dust born on _cos updates on _cos
+	 * (MarkDust, DustSlot), draw-born gore takes the high slots (GoreSlot), and
+	 * the particle systems (draw-time spawns such as TileDrawing's poo flies)
+	 * update on _cos inside DoUpdateInWorld. Their numbers ride on the frame
+	 * count, so on the world stream they are not reproducible run to run
+	 * (pf-poo's first world-RNG difference moved t31, t33, t37, t49 across four
+	 * client runs); the oracle (dedServ) has none of them. */
 	static ClientRand _cos, _anim;
 	static TimeSpan _clockOrigin = TimeSpan.Zero;
 	static bool _clockArm;
@@ -896,9 +903,27 @@ internal static class LuminiteClient
 			}
 	}
 
+	/* debug = dustkill: dust active at the capture and inactive after the
+	 * draw that follows (event "dustkill", with the dust's tile light). */
+	static bool[] _dustActive;
+	static void DustKill(string when)
+	{
+		if (!_extraDebug.Contains("dustkill"))
+			return;
+		_dustActive ??= new bool[6000];
+		for (int i = 0; i < 6000; i++) {
+			Dust d = Main.dust[i];
+			if (when == "draw" && _dustActive[i] && !d.active)
+				_log?.Event("dustkill", "draw after tick " + _done + " dust " + i + " type " + d.type + " position " + R(d.position.X) + "," + R(d.position.Y)
+					+ " light " + Lighting.GetColor((int)((d.position.X + 4f) / 16f), (int)((d.position.Y + 4f) / 16f)).ToString());
+			_dustActive[i] = d.active;
+		}
+	}
+
 	static void Capture()
 	{
 		ProjPos("capture");
+		DustKill("capture");
 		UnifiedRandom held = Main.rand;
 		var plain = new UnifiedRandom(0);
 		CopyRand(_rand, plain);
@@ -913,8 +938,10 @@ internal static class LuminiteClient
 	static void OnPostDraw(GameTime gt)
 	{
 		_draws++;
-		if (_phase == Phase.Running)
+		if (_phase == Phase.Running) {
 			ProjPos("draw");
+			DustKill("draw");
+		}
 		if (_phase == Phase.Running)
 			_tag = "draw";
 		if (!_shotPending)
