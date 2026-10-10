@@ -6,6 +6,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
@@ -427,7 +428,7 @@ int tr_npc_find_frame_style0(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num = 1;
 
-    /* VanillaFindFrame has no bound-NPC case. NPC.cs 50557 switch. Frame
+    /* VanillaFindFrame: Sleeping Angler 376 and bound Golfer 589. Frame
      * height: NPC.cs 50535-50547 (1 under dedServ). */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
@@ -453,6 +454,71 @@ int tr_npc_find_frame_style0(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->frame.y += num;
             if (npc->frame.y >= num * 2)
                 npc->frame.y = 0;
+        }
+    }
+    if (npc->type == 589) {
+        /* Bound Golfer. NPC.cs 53971-54036 (critters lane). */
+        int32_t num72 = npc->frame.y / num;
+        npc->frame_counter += 1.0;
+        if (npc->velocity.y != 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+        }
+        if (num72 >= 12) {
+            if (npc->frame_counter > 6.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y >= num * tr_npc_sets_main_npc_frame_count(npc->type))
+                    npc->frame.y = 0;
+            }
+        } else if (num72 >= 11) {
+            if (npc->frame_counter > (double)tr_rng_next_range(&sim->main_rand, 40, 140, 53988u)) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+            }
+        } else if (num72 >= 8) {
+            if (npc->frame_counter > 3.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y == num * 9) {
+                    float vx = npc->position.x, vy = npc->position.y + (float)(npc->height - 6);
+                    int j;
+                    if (npc->direction == 1)
+                        vx += 30.0f;
+                    else
+                        vx -= 22.0f;
+                    for (j = 0; j < 4; j++) {
+                        int32_t ds = 6000;
+                        int rc = tr_npc_dust_new(sim, vx, vy, 1, 1, 32, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                                 1.0f, &ds);
+                        if (rc != TR_TICK_OK) {
+                            npc->position.x -= npc->net_offset.x;
+                            npc->position.y -= npc->net_offset.y;
+                            return rc;
+                        }
+                    }
+                }
+            }
+        } else if (num72 >= 7) {
+            if (npc->frame_counter > (double)tr_rng_next_range(&sim->main_rand, 30, 90, 54013u)) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+            }
+        } else if (num72 >= 4) {
+            if (npc->frame_counter > 4.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+            }
+        } else if (num72 >= 1) {
+            if (npc->frame_counter > 4.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y >= num * 4 && tr_rng_next_max(&sim->main_rand, 3, 54028u) != 0)
+                    npc->frame.y = 0;
+            }
+        } else if (npc->frame_counter > (double)tr_rng_next_range(&sim->main_rand, 90, 450, 54032u)) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
         }
     }
     npc->position.x -= npc->net_offset.x;

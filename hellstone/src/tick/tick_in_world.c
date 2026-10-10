@@ -229,7 +229,9 @@ static int run_in_world(tr_tick_sim_t *sim)
      * not set that flag, but the method is presentation. tileSolid[379] is
      * toggled around the entity loop; native tile-solid tables stay as dumped. */
 
-    /* sittingManager / sleepingManager anchors are unbound presentation. */
+    /* Main.cs 15236: sittingManager.ClearPlayerAnchors (sitting.c). The
+     * sleepingManager feeds drawing only. */
+    tr_sitting_clear_player_anchors();
 
     tprof_begin(TPROF_PLAYER);
     rc = tr_tick_phase_run(sim, "player", TR_TICK_SLOT_NONE);
@@ -274,7 +276,31 @@ static int run_in_world(tr_tick_sim_t *sim)
         int blood_visuals = slot >= 0 && slot < sim->player_count
             && slot < TR_TICK_SIM_PLAYER_CAP
             && (sim->world.blood_moon || sim->players[slot].blood_moon_monolith_shader);
+        int dead_done = 0;
+        /* The underworld (UpdateBiomes' flag9, Center tile y > maxTilesY -
+         * 320) ends the dedicated Update the same way: Filters.Scene
+         * ["HeatDistortion"].GetShader().UseIntensity (Player.cs 14239-14243)
+         * throws before the 14245 stores. Seen on conch-demon: after the
+         * Demon Conch lands, tileTarget, fallStart2 and the later Update
+         * fields stop changing in the oracle. */
         if (!blood_visuals && slot >= 0 && slot < sim->player_count
+            && slot < TR_TICK_SIM_PLAYER_CAP) {
+            const tr_tick_player_t *bp = &sim->players[slot];
+            int32_t cty = tr_f32_to_i32(bp->position.y + (float)(bp->height / 2)) >> 4;
+            if (cty > sim->world.max_tiles_y - 320)
+                blood_visuals = 1;
+        }
+        if (!blood_visuals && slot >= 0 && slot < sim->player_count
+            && slot < TR_TICK_SIM_PLAYER_CAP && sim->players[slot].active
+            && (sim->players[slot].dead || sim->players[slot].ghost)) {
+            /* UpdateBiomes' tail (Player.cs 14245, 14345-14379) precedes
+             * the dead return at 20524. */
+            tr_player_update_biomes_tail(&sim->players[slot]);
+            rc = tr_player_update_abort_dead(sim, slot, &dead_done);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (!blood_visuals && !dead_done && slot >= 0 && slot < sim->player_count
             && slot < TR_TICK_SIM_PLAYER_CAP) {
             tr_tick_player_t *p = &sim->players[slot];
             int32_t tx;
@@ -447,6 +473,8 @@ static int run_in_world(tr_tick_sim_t *sim)
         && !npc_active_type(sim, sim->world.npc_brain_of_gravity, 266))
         sim->world.npc_brain_of_gravity = -1;
 
+    /* Main.cs 15299: sittingManager.ClearNPCAnchors. */
+    tr_sitting_clear_npc_anchors();
     tprof_begin(TPROF_NPC);
     rc = run_slots(sim, "npc", 200);
     tprof_end(TPROF_NPC);

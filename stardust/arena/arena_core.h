@@ -168,6 +168,9 @@ TG_HD static TG_FN int tg_run_in_world(tg_sim_t *sim)
         if (rc)
             return rc;
     }
+    rc = tg_phase_gore(sim);
+    if (rc)
+        return rc;
     for (i = 0; i < sim->projectile_count; i++) {
         rc = tg_phase_projectile(sim, i);
         if (rc)

@@ -67,10 +67,7 @@ static int stop_vanity_actions(tr_tick_sim_t *sim, tr_tick_player_t *p)
     /* Player.StopVanityActions. Player.cs 27064-27068. */
     p->is_petting_animal = 0;
     p->is_the_animal_being_pet_small = 0;
-    if (p->sitting.is_sitting) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SitUp isSitting Player.cs:27067");
-    }
+    tr_player_sit_up(p);
     if (p->sleeping.is_sleeping) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED StopSleeping isSleeping Player.cs:27068");

@@ -14,6 +14,11 @@
 # when the tool exits 0 and prints a PASS line. OUT.summary: counts per tool
 # and every failure. OUT.logs/: the full output of each failing conf.
 set -u
+# TERM/INT (a stopped gate) take down every job this sweep started, not
+# just the foreground pipeline: the pipelines run in the background and the
+# script waits, so the trap fires at once.
+sweep_killtree() { local c; for c in $(pgrep -P "$1"); do sweep_killtree "$c"; done; kill -TERM "$1" 2>/dev/null; }
+trap 'trap - TERM INT; for c in $(pgrep -P $$); do sweep_killtree "$c"; done; exit 143' TERM INT
 W=${1:?usage: accept-sweep.sh WORKTREE OUT}
 OUT=${2:?usage: accept-sweep.sh WORKTREE OUT}
 SLOT=${SLOT:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/slot.sh}
@@ -44,7 +49,8 @@ run_one() {
 }
 export -f run_one
 
-ls */*.conf | xargs -P "$JOBS" -I{} bash -c 'run_one "$1"' _ {} | sort -k3,3 > "$OUT"
+ls */*.conf | xargs -P "$JOBS" -I{} bash -c 'run_one "$1"' _ {} | sort -k3,3 > "$OUT" &
+wait $!
 {
 	echo "accept: $(grep -c '^PASS' "$OUT") pass, $(grep -vc '^PASS' "$OUT") fail of $(wc -l < "$OUT")"
 	for t in tick_accept tick_tape; do

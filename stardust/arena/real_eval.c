@@ -6,7 +6,8 @@
  *             [--episodes N] [--workers K] [--steps S] [--seed0 S]
  *             [--greedy 0|1] [--random 0|1] [--frames DIR] [--json OUT]
  *             [--precision bf16|fp32] [--align 8|4] [--input CHECKPOINT]
- *             [--dump-obs PATH] [--dump-logits PATH] [--px 0|1]
+ *             [--dump-obs PATH] [--dump-logits PATH] [--px 0|1] [--tape PATH]
+ *             [--statelog DIR]
  *
  * --px 1 feeds a pixel-observation policy (the -DTG_PX_OBS trainer build):
  * tick_env's 11 head scalars, the 64x36x7 pixel observation of
@@ -50,7 +51,15 @@ typedef struct {
     int32_t steps;
     int32_t ticks;
     int32_t dead;
+    int32_t won; /* --king 1: King Slime killed (te_king_gone) */
     int32_t err;
+    float king_frac; /* --king 1: King Slime's life / lifeMax at the end */
+    /* --king 1 diagnostics: ticks with King Slime's center within 10 tiles
+     * of the player's; life lost on ticks the player's hitbox touches King
+     * Slime's (contact) and on the other ticks; touching hits. */
+    int32_t king_near;
+    float taken_king, taken_other;
+    int32_t king_touch_hits;
     float kills;
     float hits;
     float dealt;
@@ -69,6 +78,7 @@ typedef struct {
     char dump_obs[4096];
     char dump_logits[4096];
     char statelog[4096];
+    char tape[4096];
     int hidden;
     int layers;
     int episodes;
@@ -120,6 +130,8 @@ static int parse(re_cfg *c, int argc, char **argv)
         else if (!strcmp(k, "--frames")) snprintf(c->frames, sizeof(c->frames), "%s", v);
         else if (!strcmp(k, "--fence")) g_fence = atoi(v);
         else if (!strcmp(k, "--battle")) g_battle = atoi(v);
+        else if (!strcmp(k, "--king")) g_king = atoi(v);
+        else if (!strcmp(k, "--king-life")) g_king_life = atoi(v);
         else if (!strcmp(k, "--player-full")) g_player_full = atoi(v);
         else if (!strcmp(k, "--client")) g_client = atoi(v);
         else if (!strcmp(k, "--json")) snprintf(c->json, sizeof(c->json), "%s", v);
@@ -127,6 +139,7 @@ static int parse(re_cfg *c, int argc, char **argv)
         else if (!strcmp(k, "--px")) c->px = atoi(v);
         else if (!strcmp(k, "--dump-logits")) snprintf(c->dump_logits, sizeof(c->dump_logits), "%s", v);
         else if (!strcmp(k, "--statelog")) snprintf(c->statelog, sizeof(c->statelog), "%s", v);
+        else if (!strcmp(k, "--tape")) snprintf(c->tape, sizeof(c->tape), "%s", v);
         else if (!strcmp(k, "--hidden")) c->hidden = atoi(v);
         else if (!strcmp(k, "--layers")) c->layers = atoi(v);
         else if (!strcmp(k, "--episodes")) c->episodes = atoi(v);
@@ -335,6 +348,7 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
     FILE *dump = e == 0 && c->dump_obs[0] ? fopen(c->dump_obs, "wb") : NULL;
     FILE *dlog = e == 0 && c->dump_logits[0] ? fopen(c->dump_logits, "wb") : NULL;
     tr_tick_statelog_t *slog = NULL;
+    FILE *tape = e == 0 && c->tape[0] ? fopen(c->tape, "w") : NULL;
     if (e == 0 && c->statelog[0]) {
         char serr[512];
         slog = tr_tick_statelog_open(c->statelog, g_re_ck, serr, sizeof(serr));
@@ -383,7 +397,22 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
         }
         a[4] = 0; /* item fixed to hotbar slot 0 */
         for (k = 0; k < 4; k++) {
-            int rc = te_tick(sim, a);
+            int rc;
+            if (tape) {
+                /* The tick's tape line (oracle tape format, LuminiteTickTape
+                 * ParseActionLine): tick, keys, mouse x, y, mouse buttons,
+                 * selected item. */
+                tr_tick_action_t ta;
+                char keys[64] = "";
+                make_action(sim, a, &ta);
+                if (ta.left) strcat(keys, keys[0] ? "+left" : "left");
+                if (ta.right) strcat(keys, keys[0] ? "+right" : "right");
+                if (ta.jump) strcat(keys, keys[0] ? "+jump" : "jump");
+                if (ta.use) strcat(keys, keys[0] ? "+use" : "use");
+                fprintf(tape, "%d, %s, %d, %d, 0, 0, %d\n", (int)r->ticks, keys, (int)ta.mouse_x,
+                        (int)ta.mouse_y, (int)ta.selected_item);
+            }
+            rc = te_tick(sim, a);
             r->ticks++;
             if (slog && re_slog_tick(slog, sim, r->ticks) != 0)
                 slog = NULL;
@@ -391,9 +420,46 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
                 err = rc == TR_TICK_ERR_UNIMPLEMENTED ? 1 : 2;
                 break;
             }
-            track_step(sim, &tr, &r->dealt, &r->kills, &r->hits, &r->taken);
+            {
+                float before = r->taken;
+                track_step(sim, &tr, &r->dealt, &r->kills, &r->hits, &r->taken);
+                if (g_king) {
+                    const tr_tick_player_t *pp = &sim->players[0];
+                    float pcx = pp->position.x + (float)pp->width * 0.5f;
+                    float pcy = pp->position.y + (float)pp->height * 0.5f;
+                    int touch = 0;
+                    int32_t q;
+                    for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++) {
+                        const tr_tick_npc_t *kn = &sim->npcs[q];
+                        float dx, dy;
+                        if (!kn->active || kn->type != 50)
+                            continue;
+                        dx = kn->position.x + (float)kn->width * 0.5f - pcx;
+                        dy = kn->position.y + (float)kn->height * 0.5f - pcy;
+                        if (dx * dx + dy * dy < 160.0f * 160.0f)
+                            r->king_near++;
+                        if (pp->position.x < kn->position.x + (float)kn->width
+                            && kn->position.x < pp->position.x + (float)pp->width
+                            && pp->position.y < kn->position.y + (float)kn->height
+                            && kn->position.y < pp->position.y + (float)pp->height)
+                            touch = 1;
+                    }
+                    if (r->taken > before) {
+                        if (touch) {
+                            r->taken_king += r->taken - before;
+                            r->king_touch_hits++;
+                        } else {
+                            r->taken_other += r->taken - before;
+                        }
+                    }
+                }
+            }
             if (te_dead(sim)) {
                 dead = 1;
+                break;
+            }
+            if (te_king_gone(sim)) {
+                r->won = 1;
                 break;
             }
         }
@@ -413,11 +479,31 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
             r->dead = 1;
             break;
         }
+        if (r->won)
+            break;
+    }
+    if (g_king) {
+        int32_t q;
+        r->king_frac = 0.0f;
+        for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
+            if (sim->npcs[q].active && sim->npcs[q].type == 50 && sim->npcs[q].life_max > 0)
+                r->king_frac = (float)sim->npcs[q].life / (float)sim->npcs[q].life_max;
+        /* Despawned without dying is not a win. */
+        if (r->won) {
+            int32_t killed = 0;
+            for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
+                if (sim->npcs[q].type == 50 && sim->npcs[q].life <= 0)
+                    killed = 1;
+            if (!killed)
+                r->won = 0;
+        }
     }
     if (dump)
         fclose(dump);
     if (dlog)
         fclose(dlog);
+    if (tape)
+        fclose(tape);
     if (slog)
         (void)tr_tick_statelog_close(slog, g_re_ck, "{}");
     r->secs = now_s() - t0;
@@ -516,7 +602,8 @@ int main(int argc, char **argv)
         int n = c.episodes;
         double sk = 0, sk2 = 0, tot_k = 0, tot_s = 0, tot_h = 0, tot_d = 0, tot_g = 0,
                tot_t = 0, tot_steps_ticks = 0;
-        int errs = 0, deaths = 0;
+        int errs = 0, deaths = 0, wins = 0;
+        double king_left = 0.0, k_near = 0.0, k_tk = 0.0, k_to = 0.0, k_hits = 0.0, k_ticks = 0.0;
         double mean;
         double sd;
         for (e = 0; e < n; e++) {
@@ -533,6 +620,13 @@ int main(int argc, char **argv)
             tot_steps_ticks += r->ticks;
             errs += r->err != 0;
             deaths += r->dead;
+            wins += r->won;
+            king_left += r->king_frac;
+            k_near += r->king_near;
+            k_tk += r->taken_king;
+            k_to += r->taken_other;
+            k_hits += r->king_touch_hits;
+            k_ticks += r->ticks;
         }
         mean = sk / n;
         sd = n > 1 ? sqrt(fmax(0.0, (sk2 - sk * sk / n) / (n - 1))) : 0.0;
@@ -551,6 +645,14 @@ int main(int argc, char **argv)
                "ticks/s=%.0f\n",
                (double)errs / n, errs, n, (double)deaths / n, wall, n / wall, tot_s / wall,
                tot_steps_ticks / wall);
+        if (g_king)
+        {
+            printf("king: win_rate=%.4f (%d/%d) mean_life_left=%.4f\n", (double)wins / n, wins, n,
+                   king_left / n);
+            printf("king diag: near(10 tiles) %.3f of ticks | taken/ep contact %.1f other %.1f | "
+                   "contact hits/ep %.2f (%.1f per hit)\n", k_ticks > 0 ? k_near / k_ticks : 0.0,
+                   k_tk / n, k_to / n, k_hits / n, k_hits > 0 ? k_tk / k_hits : 0.0);
+        }
         if (c.json[0]) {
             FILE *f = fopen(c.json, "w");
             if (!f) {
@@ -562,10 +664,10 @@ int main(int argc, char **argv)
             fprintf(f, ", \"random\": %d, \"hidden\": %d, \"layers\": %d, \"precision\": \"%s\", "
                     "\"episodes\": %d, \"workers\": %d, \"steps\": %d, \"seed0\": %d, "
                     "\"greedy\": %d, \"frame_skip\": 4, \"player_full\": %d, \"client\": %d, \"locomotion\": %d, "
-                    "\"tile_updates\": 0, \"arena\": 1, \"fence\": %d, \"battle\": %d, \"input\": ",
+                    "\"tile_updates\": 0, \"arena\": 1, \"fence\": %d, \"battle\": %d, \"king\": %d, \"input\": ",
                     c.random, net.hidden, net.layers, c.precision == EN_BF16 ? "bf16" : "fp32",
                     n, c.workers, c.steps, c.seed0, c.greedy, g_player_full, g_player_full && g_client, g_player_full ? 0 : 1,
-                    g_fence, g_battle);
+                    g_fence, g_battle, g_king);
             json_str(f, c.input);
             fprintf(f, "},\n  \"summary\": {\"kills_per_1000_mean\": %.6f, "
                     "\"kills_per_1000_std\": %.6f, \"kills_per_1000_pooled\": %.6f, "
@@ -573,18 +675,20 @@ int main(int argc, char **argv)
                     "\"dealt_per_episode\": %.6f, \"taken_per_episode\": %.6f, "
                     "\"gel_per_episode\": %.6f, \"steps_per_episode\": %.3f, "
                     "\"error_rate\": %.6f, \"errors\": %d, \"death_rate\": %.6f, "
+                    "\"win_rate\": %.6f, \"king_life_left\": %.6f, "
                     "\"wall_s\": %.3f, \"eps_per_s\": %.4f, \"steps_per_s\": %.1f},\n"
                     "  \"episodes\": [\n",
                     mean, sd, tot_s > 0 ? tot_k * 1000.0 / tot_s : 0.0, tot_k / n, tot_h / n,
                     tot_d / n, tot_t / n, tot_g / n, tot_s / n, (double)errs / n, errs,
-                    (double)deaths / n, wall, n / wall, tot_s / wall);
+                    (double)deaths / n, (double)wins / n, king_left / n, wall, n / wall,
+                    tot_s / wall);
             for (e = 0; e < n; e++) {
                 re_result *r = &res[e];
                 fprintf(f, "    {\"ep\": %d, \"seed\": %d, \"steps\": %d, \"ticks\": %d, "
                         "\"kills\": %.0f, \"hits\": %.0f, \"dealt\": %.0f, \"taken\": %.0f, "
-                        "\"gel\": %.0f, \"dead\": %d, \"err\": %d, \"site\": ",
+                        "\"gel\": %.0f, \"dead\": %d, \"won\": %d, \"king_left\": %.4f, \"err\": %d, \"site\": ",
                         e, c.seed0 + e, r->steps, r->ticks, r->kills, r->hits, r->dealt,
-                        r->taken, r->gel, r->dead, r->err);
+                        r->taken, r->gel, r->dead, r->won, r->king_frac, r->err);
                 json_str(f, r->site);
                 fprintf(f, ", \"secs\": %.3f}%s\n", r->secs, e + 1 < n ? "," : "");
             }

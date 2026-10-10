@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 39790-42373. Combat states, the hostile search and the
  * social chain live in town_attack.c. Unreached branches stay fail-closed. */
 
+#include "terraria/player/player.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -1323,7 +1324,7 @@ static int state_pause(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *
         npc->net_update = 1;
     }
     if (npc->ai[0] == 5.0f) {
-        /* Main.sittingManager.AddNPC only feeds drawing. */
+        /* Main.sittingManager.AddNPC NPC.cs 40964 (player sitting reads it). */
         int32_t x;
         int32_t y;
         sit_point(npc, &x, &y);
@@ -1332,6 +1333,8 @@ static int state_pause(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *
         if (!tr_tile_sets_can_be_sat_on_for_npcs(
                 (int32_t)tile_type_at(&sim->ck->world, x, y)))
             npc->ai[1] = 0.0f;
+        else
+            tr_sitting_add_npc(x, y);
     }
     if (npc->ai[1] <= 0.0f) {
         npc->ai[0] = 0.0f;

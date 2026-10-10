@@ -71,8 +71,8 @@ int main(void)
     check(rc == TR_TICK_OK, "sitting idle");
     sim->players[0].sitting.is_sitting = 1;
     rc = tr_player_update_sitting(sim, 0);
-    check(rc == TR_TICK_ERR_UNIMPLEMENTED, "sitting occupied fails closed");
-    check(strstr(sim->err, "PlayerSittingHelper.cs:47") != NULL, "sitting line");
+    /* No seat under the player (no world): UpdateSitting sits up. */
+    check(rc == TR_TICK_OK && !sim->players[0].sitting.is_sitting, "sitting without a seat sits up");
 
     sim->err[0] = 0;
     sim->players[0].sitting.is_sitting = 0;
