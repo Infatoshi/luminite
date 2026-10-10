@@ -292,17 +292,27 @@ int tr_world_open_door(tr_tick_sim_t *sim, int32_t i, int32_t j,
             continue;
         if (tile_active(w, num7, k)) {
             uint16_t t = tile_type_at(w, num7, k);
+            int krc;
             if (!door_open_cuttable(sim, t))
                 return TR_TICK_OK;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED OpenDoor KillTile WorldGen.cs:27274 type=%d",
-                                    (int)t);
+            /* WorldGen.cs 27274: grass, vines and the like in the swing
+             * are killed. */
+            krc = tr_tick_kill_tile(sim, num7, k);
+            if (krc != TR_TICK_OK)
+                return krc;
         }
     }
 
-    if (sim->world.net_mode != 1 && sim->world.wiring_running)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED OpenDoor Wiring.SkipWire WorldGen.cs:27278");
+    if (sim->world.net_mode != 1 && sim->world.wiring_running) {
+        /* WorldGen.cs 27277-27284. */
+        int32_t sx, sy;
+        for (sx = num6; sx <= num6 + 1; sx++)
+            for (sy = num; sy < num + 3; sy++) {
+                int src = tr_wiring_skip_wire(sim, sx, sy);
+                if (src != TR_TICK_OK)
+                    return src;
+            }
+    }
 
     num8 = num4 % 36 * 54;
     /* SoundEngine.PlaySound(8) WorldGen.cs:27288. dedServ no-op. */
