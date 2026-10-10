@@ -98,8 +98,8 @@ int tr_projectile_ai_style_044_kill_visuals(tr_tick_sim_t *sim,
         cx = center_x(proj);
         cy = center_y(proj);
         for (i = 0; i < n; i++) {
-            float vx;
-            float vy;
+            float vx = 0.0f;
+            float vy = 0.0f;
             float px;
             float py;
             float frac = (float)i / (float)n;
@@ -108,9 +108,8 @@ int tr_projectile_ai_style_044_kill_visuals(tr_tick_sim_t *sim,
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_scale_velocity(sim, ds, 1.6f, 1.6f);
             if (rc == TR_TICK_OK)
-                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.0f);
-            if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            vy -= 1.0f;
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
                                           vx * 0.5f + proj->velocity.x * frac * 0.7f,
