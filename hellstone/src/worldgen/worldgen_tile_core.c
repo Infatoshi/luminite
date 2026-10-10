@@ -7138,8 +7138,10 @@ static int check_3x3(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
     if (sim->destroy_object)
         return TR_WG_OK;
-    /* WorldGen.cs:38136 adds 455 (and 499/406/412/452/491) to Place3x3's list. */
-    if (!place_3x3_floor_type(type) && type != 455)
+    /* WorldGen.cs 38144: Check3x3's floor list is Place3x3's plus
+     * 455, 499, 406, 412, 452 and 491. The ceiling arm stays fail-closed. */
+    if (!place_3x3_floor_type(type) && type != 455 && type != 499 && type != 406
+        && type != 412 && type != 452 && type != 491)
         return TR_WG_ERR_UNIMPLEMENTED;
     if (!in_array(w, i, j))
         return TR_WG_OK;
@@ -10410,9 +10412,13 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 355:
         case 455:
         case 642:
+        case 406:
+        case 412:
+        case 452:
+        case 491:
+        case 499:
             /* WorldGen.cs 60821 and 61252-61270 TileFrame Check3x3.
-             * 354/355/455/642 goto case 106 (406/412/452/491/499 too,
-             * not yet covered by a fixture: they stay fail-closed). */
+             * 354/355/406/412/452/455/491/499/642 goto case 106. */
             return check_3x3(sim, i, j, num);
         case 373:
         case 374:
