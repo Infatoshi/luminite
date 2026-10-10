@@ -113,12 +113,9 @@ static int consume_item_stack(tr_tick_item_t *it)
 
 static int find_recipes_after_use(tr_tick_sim_t *sim)
 {
-    /* Recipe.FindRecipes Recipe.cs:443. availableRecipe is bound. Potion
-     * stack changes are not recipe ingredients on these fixtures, so the
-     * rebuilt list matches the captured before-state. The call has no RNG.
-     * A later fixture that changes craftable rows must port the rebuild. */
-    (void)sim;
-    return TR_TICK_OK;
+    /* Recipe.FindRecipes Recipe.cs:443 (Player.cs:3930, 3994, 4133). It
+     * reads Main.player[Main.myPlayer]. */
+    return tr_tick_player_find_recipes(sim, sim->world.my_player);
 }
 
 static int32_t count_buffs(const tr_tick_player_t *p)

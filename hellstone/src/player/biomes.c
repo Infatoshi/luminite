@@ -110,7 +110,7 @@ static int32_t underworld_layer(const tr_tick_sim_t *sim)
     return sim->world.max_tiles_y - 200;
 }
 
-static int ocean_depths(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+int tr_tick_ocean_depths(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     double ocean;
     /* WorldGen.oceanDepths WorldGen.cs:6132. beachDistance is readonly 380. */
@@ -323,7 +323,7 @@ static int scene_acc_rect(tr_tick_sim_t *sim, const tr_world_t *w,
             }
             type = w->tile_type[id];
             if (!(tr_tile_sets_is_desert_biome_sand((int32_t)type)
-                  && ocean_depths(sim, i, j))) {
+                  && tr_tick_ocean_depths(sim, i, j))) {
                 if ((int32_t)type < tile_cap)
                     acc->tile_counts[type] += sign;
             }
@@ -601,7 +601,7 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                 last_desert = tr_tile_sets_is_desert_biome_sand(last_type);
             }
             /* SceneMetrics.cs:164: skip desert-biome sand in ocean depths. */
-            if (!(last_desert && ocean_depths(sim, i, j))) {
+            if (!(last_desert && tr_tick_ocean_depths(sim, i, j))) {
                 if ((int32_t)type < tile_cap)
                     sm->tile_counts[type]++;
                 if ((int32_t)type < TR_TILE_SETS_COUNT)
@@ -1182,7 +1182,7 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
               && (double)cy > sim->world.world_surface * 0.3499999940395355) ? 1 : 0);
     bits_set(&p->zone3, 0,
              ((double)cy <= sim->world.world_surface * 0.3499999940395355) ? 1 : 0);
-    bits_set(&p->zone3, 5, ocean_depths(sim, cx, cy) ? 1 : 0);
+    bits_set(&p->zone3, 5, tr_tick_ocean_depths(sim, cx, cy) ? 1 : 0);
     bits_set(&p->zone3, 6,
              (sim->world.raining && (double)cy <= sim->world.world_surface) ? 1 : 0);
     if (sim->world.remix_world) {

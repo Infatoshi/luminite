@@ -83,6 +83,8 @@ int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    const tr_tick_projectile_t *proj, int32_t damage,
                                    int32_t hit_direction, int32_t cooldown_counter,
                                    int dodgeable, double *damage_out);
+/* WorldGen.oceanDepths WorldGen.cs:6132 on the tick world. */
+int tr_tick_ocean_depths(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site);
 /* Player.ApplyDamageToNPC (with crit). hurt.c. */
 int tr_player_apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,

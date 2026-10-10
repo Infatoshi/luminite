@@ -532,8 +532,15 @@ static int torch_consume_and_calculate(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (!zone_dungeon(p) && !zone_lihzhard(p)) {
         if (t[9]) { if (snow) num2 += 1.0f; else num += 1.0f; }
         if (t[16]) { if (desert) num2 += 1.0f; else num += 1.0f; }
-        if (t[17])
-            return fail_line(sim, "torch luck coral torch oceanDepths Player.cs:15334");
+        if (t[17]) {
+            /* Player.cs:15333: (int)Center.X / 16, (int)Center.Y / 16. */
+            float ccx = p->position.x + (float)(p->width / 2);
+            float ccy = p->position.y + (float)(p->height / 2);
+            if (tr_tick_ocean_depths(sim, tr_f32_to_i32(ccx) / 16, tr_f32_to_i32(ccy) / 16))
+                num2 += 1.0f;
+            else if (p->dry_coral_torch)
+                num += 1.0f;
+        }
         if (t[21]) { if (jungle) num2 += 1.0f; else num += 1.0f; }
         if (t[22]) { if (shroom) num2 += 1.0f; else num += 1.0f; }
         if (t[18]) { if (corrupt) num2 += 1.0f; else num += 1.0f; }
@@ -5505,17 +5512,51 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
         && p->release_use_item && !p->control_use_item && !p->mouse_interface
         && !sim->world.hovering_over_an_npc && !sim->world.smart_interact_showing_genuine;
     int flag2 = flag;
+    int should_guard;
     if (!tr_item_sets_items_that_allow_repeated_right_click(type)
         && !sim->world.mouse_right_release)
         flag2 = 0;
     if (flag2 && p->alt_function_use == 0) {
-        if (p->item_time == 0 && p->item_animation == 0
-            && (type == 5324 || type == 5329 || type == 5330 || type == 4346 || type == 5391
-                || type == 5325 || type == 4131 || type == 5323 || type == 5455
-                || type == 4767 || type == 5453 || type == 5309 || type == 5454
-                || type == 5358 || type == 5360 || type == 5361 || type == 5359
-                || type == 5437))
-            return fail_line(sim, "right-click ChangeItemType Player.cs:25499");
+        if (p->item_time == 0 && p->item_animation == 0) {
+            /* Player.cs:25424-25499. PlaySound draws nothing. */
+            int32_t to = -1;
+            switch (type) {
+            case 5324: to = 5329; break;
+            case 5329: to = 5330; break;
+            case 5330: to = 5324; break;
+            case 4346: to = 5391; break;
+            case 5391: to = 4346; break;
+            case 5325: to = 4131; break;
+            case 4131: to = 5325; break;
+            case 5323: to = 5455; break;
+            case 5455: to = 5323; break;
+            case 4767: to = 5453; break;
+            case 5453: to = 4767; break;
+            case 5309: to = 5454; break;
+            case 5454: to = 5309; break;
+            case 5358: to = 5360; break;
+            case 5360: to = 5361; break;
+            case 5361: to = 5359; break;
+            case 5359: to = 5358; break;
+            case 5437: to = 5358; break;
+            default: break;
+            }
+            if (to != -1) {
+                /* Item.ChangeItemType Item.cs:47373 keeps favorited. */
+                tr_tick_item_t *ci = &p->inventory[p->selected_item];
+                uint8_t fav = ci->favorited;
+                p->release_use_tile = 0;
+                sim->world.mouse_right_release = 0;
+                TR_TRY(tr_item_set_defaults_in_place(ci, (uint32_t)to));
+                /* SetDefaults at netMode 0 reserves the item for myPlayer
+                 * (Item.cs:48335); the dumped table holds 255. */
+                ci->player_index_the_item_is_reserved_for = sim->world.my_player;
+                ci->favorited = fav;
+                TR_TRY(tr_recipe_find_recipes(sim, p));
+                it = held_item(p);
+                type = it->type;
+            }
+        }
         if (type == 3384 || type == 3858 || type == 4673
             || (type == 3852 && p->item_animation == 0))
             return fail_line(sim, "right-click altFunctionUse Player.cs:25507");
@@ -5529,18 +5570,49 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     if (!p->control_use_item && p->alt_function_use == 1)
         p->alt_function_use = 0;
-    /* ItemCheck_ManageRightClickFeatures_ShieldRaise Player.cs:25545. */
-    if (flag && (type == 3823 || type == 4760) && p->has_raisable_shield)
-        return fail_line(sim, "shield raise Player.cs:25555");
+    /* ItemCheck_ManageRightClickFeatures_ShieldRaise Player.cs:25545. The
+     * tape sets only PlayerInput.Triggers.Current (LuminiteTickTape.cs:573),
+     * so JustPressed.MouseRight stays false: the guard needs itemAnimation 0. */
+    should_guard = flag && (type == 3823 || type == 4760) && p->has_raisable_shield
+        && !p->mount.active && p->item_animation == 0;
     if (p->shield_parry_cooldown > 0) {
         p->shield_parry_cooldown--;
-        if (p->shield_parry_cooldown == 0)
-            return fail_line(sim, "shield parry ready dust Player.cs:25560");
+        if (p->shield_parry_cooldown == 0) {
+            /* Player.cs:25561-25567. PlaySound(25) draws nothing. */
+            int32_t i;
+            float cx = p->position.x + (float)(p->width / 2);
+            float cy = p->position.y + (float)(p->height / 2);
+            float ox = (float)(p->direction * 6 + (p->direction == -1 ? -10 : 0));
+            for (i = 0; i < 10; i++) {
+                int32_t slot;
+                float scale = (float)tr_rng_next_range(&sim->main_rand, 10, 16, 25562u) * 0.1f;
+                TR_TRY(tr_npc_dust_new(sim, cx + ox, cy + -14.0f, 10, 16, 45, 0.0f, 0.0f, 255,
+                                       255, 100, 0, 127, scale, &slot));
+                TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+                TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.5f, 0.5f));
+            }
+        }
     }
     if (p->shield_parry_time_left > 0 && ++p->shield_parry_time_left > 20)
         p->shield_parry_time_left = 0;
-    if (p->shield_raised)
-        return fail_line(sim, "TryTogglingShield lower Player.cs:25577");
+    /* TryTogglingShield Player.cs:25573. */
+    if (should_guard != (p->shield_raised != 0)) {
+        p->shield_raised = should_guard ? 1u : 0u;
+        if (p->shield_raised) {
+            if (p->shield_parry_cooldown == 0)
+                p->shield_parry_time_left = 1;
+            p->item_animation = 0;
+            p->item_time = 0;
+            p->reuse_delay = 0;
+        } else {
+            p->shield_parry_cooldown = 15;
+            p->shield_parry_time_left = 0;
+            /* ApplyAttackCooldown(20) Player.cs:37024. */
+            if (p->attack_cd < 20)
+                p->attack_cd = 20;
+        }
+    }
     return TR_TICK_OK;
 }
 
