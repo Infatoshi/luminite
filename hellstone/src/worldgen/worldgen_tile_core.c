@@ -740,6 +740,7 @@ static void merge_eight_dirt(int32_t my_type, int32_t *up, int32_t *down,
     merge_lookfor_dirt(my_type, down_right);
 }
 
+/* WorldGen.TileMergeAttempt(bool[] lookfor, bool[] exclude) WorldGen.cs 60141-60166 */
 static void merge_eight_brick_exclude(int32_t my_type,
                                       tr_brick_merge_exclude_t exclude,
                                       int32_t *up, int32_t *down, int32_t *left,
@@ -826,6 +827,7 @@ static void merge_weird_nonsolid(const tr_worldgen_sim_t *sim, int32_t my_type,
         *v = -1;
 }
 
+/* WorldGen.TileMergeAttemptWeird(changeTo -1, Main.tileSolid) WorldGen.cs 60168-60193 */
 static void merge_weird_eight(const tr_worldgen_sim_t *sim, int32_t my_type,
                               int32_t *up, int32_t *down, int32_t *left,
                               int32_t *right, int32_t *up_left,
@@ -901,6 +903,7 @@ static void tile_core_merge_lookfor_set(int32_t my_type,
         *v = my_type;
 }
 
+/* WorldGen.TileMergeAttempt(bool[] lookfor, 8 refs) WorldGen.cs 60113-60139 */
 static void tile_core_merge_eight_pred(int32_t my_type,
                                        tr_tile_core_merge_predicate_t pred,
                              int32_t *up, int32_t *down, int32_t *left,
@@ -918,6 +921,7 @@ static void tile_core_merge_eight_pred(int32_t my_type,
     tile_core_merge_lookfor_set(my_type, pred, down_right);
 }
 
+/* WorldGen.TileMergeAttempt(int lookfor, 8 refs) WorldGen.cs 60086-60111 */
 static void merge_eight_val(int32_t my_type, int32_t lookfor, int32_t *up,
                             int32_t *down, int32_t *left, int32_t *right,
                             int32_t *up_left, int32_t *up_right,
@@ -961,6 +965,7 @@ static void merge_lookfor_set(int32_t my_type, int (*pred)(int32_t), int32_t *v)
         *v = my_type;
 }
 
+/* WorldGen.TileMergeAttempt(bool[] lookfor, 8 refs) WorldGen.cs 60113-60139 */
 static void merge_eight_set(int32_t my_type, int (*pred)(int32_t), int32_t *up,
                             int32_t *down, int32_t *left, int32_t *right,
                             int32_t *up_left, int32_t *up_right,
@@ -1703,6 +1708,7 @@ static int frame_dirt_cardinal(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     return TR_WG_OK;
 }
 
+/* WorldGen.TileMergeAttemptFrametest(int lookfor) WorldGen.cs 59978-60015 */
 static int merge_frametest(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                            int32_t i, int32_t j, int32_t my, int32_t look,
                            int32_t *up, int32_t *down, int32_t *left,
@@ -1750,7 +1756,7 @@ static int merge_frametest(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     return TR_WG_OK;
 }
 
-/* WorldGen.cs 60009-60046 TileMergeAttemptFrametest(bool[] lookfor). */
+/* WorldGen.TileMergeAttemptFrametest(bool[] lookfor) WorldGen.cs 60017-60054 */
 static int merge_frametest_set(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                                int32_t i, int32_t j, int32_t my,
                                int (*lookfor)(int32_t), int32_t *up,
@@ -1931,7 +1937,7 @@ static int can_kill_tile_basic(const tr_worldgen_sim_t *sim, int32_t x, int32_t 
     return 1;
 }
 
-/* WorldGen.CanPoundTile WorldGen.cs 59749-59806 */
+/* WorldGen.CanPoundTile WorldGen.cs 59757-59814 */
 int tr_worldgen_can_pound_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w;
@@ -2407,7 +2413,7 @@ static int check_orb(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     return TR_WG_OK;
 }
 
-/* WorldGen.CheckTight WorldGen.cs 28352-28489 */
+/* WorldGen.CheckTight WorldGen.cs 28360-28497 */
 static int check_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
 {
     tr_world_t *w = sim->world;
@@ -11381,6 +11387,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         slope_frames(w, i, j, num, block_type_at(w, id), up, down, left, right,
                      up_left, up_right, down_left, down_right, &rx, &ry);
 
+    /* WorldGen.TileFrame generic fallback WorldGen.cs 63942-63956 */
     if (rx < 0 || ry < 0) {
         if (!flag) {
             flag = 1;

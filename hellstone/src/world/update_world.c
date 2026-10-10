@@ -891,6 +891,7 @@ static int update_world_inner(tr_tick_sim_t *sim)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "skipCount reset");
     }
 
+    /* WorldGen.GetWorldUpdateRate WorldGen.cs 53138-53145 (inlined above). */
     world_update_rate = get_world_update_rate(sim);
     if (world_update_rate == 0)
         return TR_TICK_OK;

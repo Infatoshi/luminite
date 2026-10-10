@@ -781,7 +781,9 @@ static int wr_toggle(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
     case 406:
     case 452:
         /* Chimney (frameY 54/-108) and Silly Balloon Machine (frameX
-         * +-54), 3x3. Wiring.cs:925, 945. */
+         * +-54), 3x3.
+         * Wiring.HitWireSingle type 406 Wiring.cs 926-945
+         * Wiring.HitWireSingle type 452 Wiring.cs 946-965 */
         x0 = i - fx % 54 / 18;
         y0 = j - fy % 54 / 18;
         if (!wu_in_array(w, x0, y0))
@@ -1829,8 +1831,9 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return wr_enqueue_lamp(sim, i, j);
     }
     if (type == 356 || type == 663) {
-        /* Sundial / Moondial Wiring.cs:985, 1004: SkipWire the 2x3, then
-         * Main.Sundialing / Moondialing (Main.cs 5621, 5635). */
+        /* Sundial / Moondial: SkipWire the 2x3, then Main.Sundialing /
+         * Moondialing (Main.cs 5621-5633, 5635).
+         * Wiring.HitWireSingle type 356 Wiring.cs 986-1003 */
         int32_t sx0 = i - wu_frame_x(w, i, j) % 36 / 18;
         int32_t sy0 = j - wu_frame_y(w, i, j) % 54 / 18;
         rc = wr_shift_block(sim, sx0, sy0, 2, 3, 0, 0, 1);

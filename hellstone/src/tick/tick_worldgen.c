@@ -908,8 +908,9 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
         }
         fossil_done = 1;
     }
-    /* WorldGen.cs 46516-46517 CheckTileBreakability2_ShouldTileSurvive
-     * (45296-45333): a chest or dresser that still holds items stays. */
+    /* WorldGen.CheckTileBreakability2_ShouldTileSurvive WorldGen.cs 45305-45342
+     * (called at 46524): a chest or dresser that still holds items stays.
+     * The 470/475 arms already returned at the 46383 test above. */
     if (wu_in_array(w, x, y) && wu_active(w, x, y)
         && (tr_tile_sets_basic_chest((int32_t)wu_type(w, x, y))
             || tr_tile_sets_basic_dresser((int32_t)wu_type(w, x, y)))
@@ -3433,7 +3434,7 @@ static int slope_or_pound(tr_tick_sim_t *sim, int32_t i, int32_t j, int pound,
     int32_t ry;
 
     /* WorldGen.SlopeTile WorldGen.cs 59808-59833 (slope).
-     * WorldGen.PoundTile WorldGen.cs 59835-59861 (pound: toggle halfBrick).
+     * WorldGen.PoundTile WorldGen.cs 59843-59869 (pound: toggle halfBrick).
      * SoundEngine is presentation. */
     if (!sim)
         return TR_TICK_ERR_ARG;
@@ -3529,7 +3530,7 @@ int tr_tick_slope_tile_to(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t slop
     return slope_or_pound(sim, i, j, 0, slope);
 }
 
-/* WorldGen.PoundTile WorldGen.cs 59835-59861 */
+/* WorldGen.PoundTile WorldGen.cs 59843-59869 */
 int tr_tick_pound_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     return slope_or_pound(sim, i, j, 1, 0);
@@ -3773,7 +3774,7 @@ static int oasis_plant_water_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     return (num4 / 255 >= num3) ? 1 : 0;
 }
 
-/* WorldGen.SeaOatWaterCheck WorldGen.cs 41965-42003 */
+/* WorldGen.SeaOatWaterCheck WorldGen.cs 41973-42011 */
 static int sea_oat_water_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w = sim->world;
@@ -3826,7 +3827,7 @@ static void write_oasis_cell(tr_world_t *w, int32_t x, int32_t y, uint16_t type,
     w->tile_type[id] = type;
 }
 
-/* WorldGen.PlaceOasisPlant WorldGen.cs 32883-32937 */
+/* WorldGen.PlaceOasisPlant WorldGen.cs 32891-32945 */
 int tr_tick_place_oasis_plant(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int rc;
@@ -3919,7 +3920,7 @@ int tr_tick_place_oasis_plant(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return TR_TICK_OK;
 }
 
-/* WorldGen.PlantSeaOat WorldGen.cs 42005-42024 */
+/* WorldGen.PlantSeaOat WorldGen.cs 42013-42032 */
 int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted)
 {
     int rc;
@@ -3999,7 +4000,7 @@ int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted
     return TR_TICK_OK;
 }
 
-/* WorldGen.CheckSeaOat WorldGen.cs 42026-42037 */
+/* WorldGen.CheckSeaOat WorldGen.cs 42034-42045 */
 int tr_tick_check_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
 {
     int rc;

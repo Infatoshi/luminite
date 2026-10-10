@@ -18,6 +18,8 @@
  * no-ops.
  */
 
+#include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
 #include "terraria/player/player.h"
 
 #include "terraria/tables/tile_sets.h"
@@ -321,6 +323,153 @@ static int chest_name_empty(const tr_tick_sim_t *sim, int32_t index, int *empty)
     return TR_TICK_OK;
 }
 
+/* Chest.Unlock Chest.cs 501-596. Vanilla 21 / 467 only (IsLocked gates
+ * the caller); the sound and achievements are presentation. *ok is the
+ * C# return value. */
+static int chest_unlock(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+{
+    tr_world_t *w = &sim->ck->world;
+    int16_t num = 0;
+    int32_t dust_type = 0;
+    uint16_t type2;
+    int32_t num2;
+    int32_t i;
+    int32_t j;
+    int32_t k;
+
+    *ok = 0;
+    if (!tile_in(w, x, y) || !tile_in(w, x + 1, y + 1))
+        return TR_TICK_OK;
+    type2 = tile_type_at(w, x, y);
+    num2 = (int32_t)tile_frame_x(w, x, y) / 36;
+    if (type2 == TR_TILE_CHEST) {
+        switch (num2) {
+        case 2:
+        case 4:
+        case 36:
+        case 38:
+        case 40:
+            num = 36;
+            dust_type = 11;
+            break;
+        case 23:
+        case 24:
+        case 25:
+        case 26:
+        case 27:
+            if (!sim->world.npc_downed_plant_boss)
+                return TR_TICK_OK;
+            num = 180;
+            dust_type = 11;
+            break;
+        default:
+            return TR_TICK_OK;
+        }
+    } else if (type2 == TR_TILE_CHEST2) {
+        if (num2 != 13 || !sim->world.npc_downed_plant_boss)
+            return TR_TICK_OK;
+        num = 36;
+        dust_type = 11;
+    }
+    /* Chest.cs 577-592: shift each 2x2 cell of the same type, 4 dust each. */
+    for (i = x; i <= x + 1; i++) {
+        for (j = y; j <= y + 1; j++) {
+            size_t id = tr_tile_id(w, i, j);
+            if (tile_type_at(w, i, j) != type2)
+                continue;
+            w->state[id].frame_x = (int16_t)(w->state[id].frame_x - num);
+            tr_tick_mark_tile_dirty(sim->ck, i, j);
+            for (k = 0; k < 4; k++) {
+                int32_t slot = -1;
+                int rc = tr_npc_dust_new(sim, (float)(i * 16), (float)(j * 16), 16, 16,
+                                         dust_type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    *ok = 1;
+    return TR_TICK_OK;
+}
+
+/* Player.TileInteractionsUse locked chest key loop Player.cs 26830-26893:
+ * the key type for the chest style, then every inventory slot holding it
+ * tries Chest.Unlock (the loop does not break), then the Void Bag. */
+static int chest_key_unlock(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                            int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    uint16_t type2 = tile_type_at(w, x, y);
+    int32_t fx = (int32_t)tile_frame_x(w, x, y);
+    int32_t num72 = 327;
+    int flag15 = 0;
+    int flag16;
+    int32_t k;
+    int ok;
+    int rc;
+
+    if (type2 == TR_TILE_CHEST) {
+        if (fx >= 144 && fx <= 178)
+            num72 = 329;
+        if (fx >= 828 && fx <= 1006) {
+            int32_t num74 = fx / 18;
+            int32_t num75 = 0;
+            while (num74 >= 2) {
+                num74 -= 2;
+                num75++;
+            }
+            num75 -= 23;
+            num72 = 1533 + num75;
+        }
+    } else if (type2 == TR_TILE_CHEST2) {
+        if (fx / 36 == 13)
+            num72 = 4714;
+    }
+    flag16 = num72 != 329;
+    for (k = 0; k < 58; k++) {
+        tr_tick_item_t *it = &p->inventory[k];
+        if (it->type != num72 || it->stack <= 0)
+            continue;
+        rc = chest_unlock(sim, x, y, &ok);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!ok)
+            continue;
+        flag15 = 1;
+        if (flag16) {
+            /* ItemLoader.ConsumeItem is true without mods. */
+            it->stack--;
+            if (it->stack <= 0)
+                tr_item_construct_new(it); /* new Item() */
+        }
+    }
+    if (!flag15) {
+        int vb = 0;
+        /* Player.useVoidBag Player.cs 19239. */
+        for (k = 0; k < 58; k++)
+            if (p->inventory[k].stack > 0 && p->inventory[k].type == 4131)
+                vb = 1;
+        if (vb) {
+            for (k = 0; k < 40; k++) {
+                tr_tick_item_t *it = &p->bank4_item[k];
+                if (it->type != num72 || it->stack <= 0)
+                    continue;
+                rc = chest_unlock(sim, x, y, &ok);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (!ok)
+                    continue;
+                if (num72 != 329) {
+                    it->stack--;
+                    if (it->stack <= 0)
+                        tr_item_construct_new(it);
+                }
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
 /* Chest.IsLocked Chest.cs:324. Vanilla type 21 / 467 only. */
 static int chest_is_locked(const tr_world_t *w, int32_t x, int32_t y)
 {
@@ -407,9 +556,13 @@ static int mouse_over_containers(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 (int)style);
     empty = 1;
     if (num3 < 0) {
-        if (style != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED missing chest Lang text Player.cs:28627");
+        /* Player.cs 28634-28635: no Chest entry shows Lang.chestType[0]
+         * ("Chest", Legacy.json LegacyChestType.0) and no icon. */
+        if (tr_tick_sim_intern(sim, "Chest", 5, &p->cursor_item_icon_text) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "intern Chest text");
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        return TR_TICK_OK;
     } else {
         rc = chest_name_empty(sim, num3, &empty);
         if (rc != TR_TICK_OK)
@@ -521,9 +674,9 @@ static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
     num71 = -1;
     flag14 = 0;
     if (chest_is_locked(w, num69, num70)) {
-        /* Player.inventory is unbound (array of Item). The key-consume
-         * loop Player.cs:26854 and Chest.Unlock stay unported. Fixtures
-         * must not hold keys 327/329/1533-1537/4714. */
+        rc = chest_key_unlock(sim, p, num69, num70);
+        if (rc != TR_TICK_OK)
+            return rc;
         flag14 = 1;
     }
     if (!flag14) {
