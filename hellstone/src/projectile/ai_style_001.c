@@ -47,7 +47,7 @@ static int light_center(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, fl
                             proj->position.y + (float)(proj->height / 2), r, g, b);
 }
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270 };
+static const int32_t k_style1_types[] = { 357, 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270 };
 
 static int32_t p587_round_even(double x)
 {
@@ -3021,6 +3021,34 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         } else {
             proj->tile_collide = proj->velocity.y > 0.0f;
         }
+    } else if (proj->type == 357) {
+        /* Pulse Bolt trail. Projectile.cs 40467-40485. */
+        if (proj->alpha < 170) {
+            int32_t k;
+
+            for (k = 0; k < 10; k++) {
+                float x = proj->position.x - proj->velocity.x / 10.0f * (float)k;
+                float y = proj->position.y - proj->velocity.y / 10.0f * (float)k;
+                int32_t ds = 6000;
+                int rc = tr_npc_dust_new(sim, x, y, 1, 1, 206, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                                         &ds);
+
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_i32(sim, ds, "alpha", proj->alpha);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", x, y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (proj->alpha > 0)
+            proj->alpha -= 25;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
     } else if (proj->type == 207 || proj->type == 837) {
         /* Chlorophyte Bullet 207 and Book of Skulls skull 837. Projectile.cs
          * 40487-40574. */

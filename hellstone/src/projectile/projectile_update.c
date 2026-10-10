@@ -7519,7 +7519,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                || proj->type == 968 || proj->type == 285 || proj->type == 20
                || proj->type == 36 || proj->type == 104 || proj->type == 279
                || proj->type == 287 || proj->type == 207 || proj->type == 389
-               || proj->type == 302) {
+               || proj->type == 302 || proj->type == 357) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
@@ -10433,10 +10433,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
-            } else if ((proj->type == 181 || proj->type == 189
+            } else if ((proj->type == 181 || proj->type == 189 || proj->type == 357
                         || proj->type == 566) && proj->penetrate > 0) {
-                /* Projectile.cs 14747-14756. Type 357 damage scale is not
-                 * in this lane. */
+                /* Projectile.cs 14747-14756. */
+                if (proj->type == 357)
+                    proj->damage = (int32_t)((double)proj->damage * 0.9);
                 proj->penetrate--;
                 if (proj->velocity.x != last_velocity.x)
                     proj->velocity.x = 0.0f - last_velocity.x;
