@@ -11,6 +11,7 @@
  * timeLeft=180.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -123,25 +124,6 @@ static int dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
     return 0;
 }
 
-static int dust_set_i32(tr_ck_value_t *slot, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-static int dust_vel_mul(tr_ck_value_t *slot, float s)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x *= s;
-    f->u.vec2.y *= s;
-    return 0;
-}
-
 static int dust_vel_add(tr_ck_value_t *slot, float dx, float dy)
 {
     tr_ck_value_t *f = ck_obj_field(slot, "velocity");
@@ -149,32 +131,6 @@ static int dust_vel_add(tr_ck_value_t *slot, float dx, float dy)
         return -1;
     f->u.vec2.x += dx;
     f->u.vec2.y += dy;
-    return 0;
-}
-
-static int dust_zero_vel_if_nan(tr_ck_value_t *slot)
-{
-    /* Dust.NewDustDirect Dust.cs 125-126. */
-    tr_ck_value_t *f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    if (f->u.vec2.x != f->u.vec2.x || f->u.vec2.y != f->u.vec2.y) {
-        f->u.vec2.x = 0.0f;
-        f->u.vec2.y = 0.0f;
-    }
-    return 0;
-}
-
-static int dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
-                          uint8_t a)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, "color");
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
     return 0;
 }
 
@@ -385,7 +341,6 @@ int tr_projectile_ai_style_043(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int rc;
     int n;
-    tr_ck_value_t *slot;
     color_t value3;
 
     if (!sim || !proj)
@@ -405,24 +360,22 @@ int tr_projectile_ai_style_043(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->sound_delay = -1;
         for (n = 0; n < 8; n++) {
             float nf;
-            rc = require_culled(sim, proj, 20822u);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 157, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.5f);
             if (rc != TR_TICK_OK)
                 return rc;
-            slot = NULL;
-            rc = dust_dummy_slot(sim, &slot);
-            if (rc != TR_TICK_OK)
-                return rc;
-            if (!slot)
-                continue;
-            if (dust_set_bool(slot, "noGravity", 1) != 0)
-                return dummy_fail(sim, "noGravity", 20823u);
-            if (dust_vel_mul(slot, 3.0f) != 0)
-                return dummy_fail(sim, "velocity", 20825u);
-            if (dust_set_f32(slot, "scale", 1.5f) != 0)
-                return dummy_fail(sim, "scale", 20826u);
             nf = rng_next_float(sim, 20828u);
-            if (dust_vel_add(slot, proj->velocity.x * nf, proj->velocity.y * nf) != 0)
-                return dummy_fail(sim, "velocity", 20828u);
+            rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * nf, proj->velocity.y * nf);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
 
@@ -438,34 +391,35 @@ int tr_projectile_ai_style_043(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 20847-20858. */
     if (tr_rng_next_max(&sim->main_rand, 5, 20847u) == 0) {
-        float nf;
-        rc = require_culled(sim, proj, 20848u);
+        float nf, vx = 0.0f, vy = 0.0f;
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, 63, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        /* NewDustDirect zeroes a NaN velocity (Dust.cs 125-126). */
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (rc == TR_TICK_OK && (vx != vx || vy != vy))
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.5f);
         if (rc != TR_TICK_OK)
             return rc;
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
+        nf = rng_next_float(sim, 20854u);
+        rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * nf, proj->velocity.y * nf);
+        value3.a = (uint8_t)(value3.a / 4);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_color(sim, ds, "color", value3.r, value3.g, value3.b, value3.a);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
         if (rc != TR_TICK_OK)
             return rc;
-        if (slot) {
-            if (dust_zero_vel_if_nan(slot) != 0)
-                return dummy_fail(sim, "velocity", 20848u);
-            if (dust_set_bool(slot, "noGravity", 1) != 0)
-                return dummy_fail(sim, "noGravity", 20849u);
-            if (dust_vel_mul(slot, 0.1f) != 0)
-                return dummy_fail(sim, "velocity", 20851u);
-            if (dust_set_f32(slot, "scale", 1.5f) != 0)
-                return dummy_fail(sim, "scale", 20852u);
-            nf = rng_next_float(sim, 20854u);
-            if (dust_vel_add(slot, proj->velocity.x * nf, proj->velocity.y * nf) != 0)
-                return dummy_fail(sim, "velocity", 20854u);
-            value3.a = (uint8_t)(value3.a / 4);
-            if (dust_set_color(slot, value3.r, value3.g, value3.b, value3.a) != 0)
-                return dummy_fail(sim, "color", 20855u);
-            if (dust_set_i32(slot, "alpha", 100) != 0)
-                return dummy_fail(sim, "alpha", 20857u);
-            if (dust_set_bool(slot, "noLight", 1) != 0)
-                return dummy_fail(sim, "noLight", 20858u);
-        }
     }
     return TR_TICK_OK;
 }
