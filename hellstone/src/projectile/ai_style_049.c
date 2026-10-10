@@ -10,7 +10,9 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
 #include "terraria/npc/npc.h"
 #include "terraria/projectile/projectile.h"
 
@@ -146,10 +148,67 @@ int tr_projectile_ai_style_049(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return TR_TICK_OK;
         proj->alpha = 0;
         if (proj->ai[0] == 3.0f) {
-            /* Projectile.cs 21244-21276. Launch puff: 10+10 Dust.NewDust
-             * and one Gore.NewGore. Unreached by this lane's fixtures. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 49 ai[0]==3 dust/gore Projectile.cs 21244");
+            /* Projectile.cs 21244-21276. Launch puff (real Dust.NewDust;
+             * off-screen the dummy 6000 takes the writes). */
+            int k, rc;
+            int32_t gs = 600, gt;
+            float gx = 0.0f, gy = 0.0f;
+
+            for (k = 0; k < 10; k++) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.1f,
+                                                  proj->velocity.y * 0.1f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (k = 0; k < 5; k++) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.2f,
+                                                  proj->velocity.y * 0.2f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.3f,
+                                                  proj->velocity.y * 0.3f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 21269u);
+            rc = tr_npc_gore_new_slot(sim, proj->position.x - 10.0f, proj->position.y - 10.0f,
+                                      0.0f, 0.0f, gt, 1.5f, &gs);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_gore_get_vec2(sim, gs, "position", &gx, &gy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_set_vec2(sim, gs, "position", gx + proj->velocity.x * 1.25f,
+                                          gy + proj->velocity.y * 1.25f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gx, &gy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_set_vec2(sim, gs, "velocity",
+                                          (gx + proj->velocity.x * 0.5f) * 0.02f,
+                                          (gy + proj->velocity.y * 0.5f) * 0.02f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         return TR_TICK_OK;
     }

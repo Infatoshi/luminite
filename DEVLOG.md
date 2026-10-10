@@ -5067,6 +5067,44 @@ hover. Sweep c20: 21 of 21 configs 128 of 128 clean; gpu_parity 2,048 of
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-09 npc-combat: expert support and the expert backlog
+
+Expert and master worlds now replay where the NPC lane's code is
+concerned:
+- NPC ScaleStats (npc_new.c apply_live_scale) covers ApplyExpertTweaks,
+  ApplyGameMode and single-player ApplyMultiplayerStats, including the
+  net variants.
+- GetAttackDamage_ScaledByStrength now takes EnemyDamageMultiplier
+  (tr_npc_enemy_damage_multiplier).
+- SpawnNPC has its expert arms.
+- AI_003 has the expert hop.
+- AI_004 (Eye of Cthulhu) is expert-complete.
+
+Fixtures, on the 0111 candidate in abort mode: xs-gm1/2, xs-hm1/2, xs-wb1/2,
+xs-night1/2 and xs-eoc1600/1000/400/100. Classic mode stays the first tick
+scope (SPEC.md); the coordinator stopped further expert work on 2026-10-09.
+
+Expert backlog, still fail-closed (file: message):
+- ai_style_011.c (Skeletron): expert skull NPC.cs 14529, expert spin
+  14669, expert GetAttackDamage 1181.
+- ai_style_012.c (Skeletron hands): expert timer 14810, hover 14819,
+  windup 14906, slam 14922, side-swipe 14941.
+- ai_style_027.c (Wall of Flesh): expert Hungry spawn NPC.cs 17842.
+- ai_style_029.c (Wall of Flesh eyes): expertMode 18077, expert speed 18142.
+- ai_style_039.c: expert GetAttackDamage NPC.cs 1181.
+- ai_style_040.c: expert projectile NPC.cs 21028.
+- ai_style_051.c (Plantera): expert hook tentacles 22818, tentacle regrow
+  22829.
+- ai_style_074.c: expertMode knockback NPC.cs 25590.
+- ai_style_108.c: expert knockback 49591, expert blast damage 49750.
+- combat.c: HitEffect expert lava slime spill NPC.cs 69441; expert Eater of
+  Worlds damage /5 Projectile.cs 10993.
+- projectile/ai_style_001.c: expert Plantera seed homing Projectile.cs 40834.
+- projectile/projectile_shell.c: StatusPlayer expert poison Projectile.cs
+  10063, expert freeze 10119.
+- Player side (player lane): EnemyDamageMultiplier in hurt.c
+  (CombinedHooks.cs 193).
+
 ## 2026-10-09 late: waterfall walk (0109) in the arena; King Slime summary; next step
 
 Waterfall walk. Oracle 0109 runs WaterfallManager.FindWaterfalls every
@@ -5136,6 +5174,19 @@ adds to the oracle so fixtures stay exact. Step 2: lift AI_002 and the
 large AI_003 (doors, tall gates) and drop the suppression for the real
 night. Step 1 reuses everything King Slime built (boss loot, death events,
 caps, the rdc trainer).
+## 2026-10-09 night: critters lane expert backlog (classic-first scope)
+
+SPEC puts the first tick scope at classic mode, so the critters lane stops
+expanding expert paths. Done and passing: Lunatic Cultist expert timings,
+the clone cap and Ancient Doom (65a3379a, fk-cultist-expert on the 0111
+candidate, game_mode 1). Open expert-only arms in the lane's files: none
+fail closed. The Moon Lord, pillar, lunar enemy, critter, fairy and Faeling
+AIs have no expertMode branch in C#; the Solar rider line (NPC.cs 25881)
+and town NPC defense (NPC.cs 39977-39982) read the expert override flags
+that world's game-mode binding sets from the identity. fk-town-expert
+(Dryad's Ward in an expert world, defense 15 to 25 at tick 193) stops
+first at the Dryad's Ward projectile dust (Projectile.cs 29050, projectile
+lane), so town expert defense is ported but not yet covered.
 <!-- /ai -->
 
 <!-- ai: Claude -->
@@ -5176,4 +5227,99 @@ Expert backlog, still fail-closed (file: message):
   10063, expert freeze 10119.
 - Player side (player lane): EnemyDamageMultiplier in hurt.c
   (CombinedHooks.cs 193).
+## 2026-10-09 late: stale worldgen accept confs, strips 0110-0112, the long re-records
+
+The 321 confs in `out/hellstone/accept` (Tetra) that failed before running
+are fixed or moved; all 528 left there pass `worldgen_accept`.
+- 318 isolated-pass confs (`passNNN-crimson`, `-p2-large`, `-p2-medium`,
+  passes 1-106) had no `fixture.boundary_0`, so the gate stopped at
+  "missing fixture: prefix input". Each now has
+  `fixture.boundary_0 = .../schema-v2-20260827/<variant>/capture-a/b000`
+  (variant `p2-crimson` for the crimson confs), the line the `-p2-secret`
+  confs already carried. All pass on the canonical binary.
+- `p2-medium-capture-a.conf` and `-b.conf` are oracle capture configs, not
+  accept confs ("unknown key: world.size"). Moved next to their captures,
+  `out/cs/schema-v2-20260827/p2-medium/capture-{a,b}.conf`.
+- `pass020-frame-diff.conf` belongs to the one-off
+  `tests/worldgen_pass_020_frame_diff.c` (no make target), not to
+  `worldgen_accept` ("unknown key: prefix.start"). Moved to
+  `out/hellstone/frame-diff/`.
+
+Strips 0110 (23:37, cultist ritual keys, npc.downedGolemBoss), 0111
+(23:45, game mode from the checkpoint identity, spawn.projectile damage)
+and 0112 (23:50, `arena.spawns = 0`) are installed. 0112 turns off natural
+NPC spawning for a tape at the Journey spawn slider's "disabled" stops
+(NPC.SpawnNPC per-player continue, NPC.SlimeRainSpawns return) in any game
+mode; scenario spawns and AI summons are untouched.
+
+Long oracle recordings must not hold the live oracle lock: the three long
+0109 re-records (two weeks, 30 days, ~6 h) held it shared and the 0110
+install waited 45 minutes for the exclusive lock. They now record from a
+copy of the whole candidate tree (`out/oracle-long`; the oracle reads its
+own source beside the bin, so a bare bin copy fails "tick source file
+missing"). The 840-run 0109 re-record at 32 slots (about 4.5 GB per
+oracle) drove Tetra into a global OOM at 22:01 that killed cswap; 20 slots
+is the ceiling while other lanes run oracles.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: evil-grass trees, oasis plants, fossil shattering
+
+- Sakura and willow trees (596/616, 595/615) die on corrupt or crimson
+  grass (WorldGen.cs 53217-53221). Fixture `wl-evil-sakura` (400 ticks).
+  The overground GrassGrowth switch has no default (WorldGen.cs 55031), so
+  other types are now a no-op instead of failing closed.
+- Oasis plants (530) die without water: OasisPlantWaterCheck with boost
+  (WorldGen.cs 53313-53318, 32856-32880). Fixture `wl-oasis-dry` (600
+  ticks). The coverage cache confirms the check runs there.
+- Desert fossil (404): KillTile(fail) now runs AttemptFossilShattering
+  (WorldGen.cs 46386). On a kill, the shattering runs before the drops, as
+  in the C#. The one-shot skip for kill_tile_basic's dust loop is set only
+  after the shattered neighbours have done their own dust; it used to be
+  consumed by the first neighbour. Fixture `wl-fossil` (240 ticks full,
+  pickaxe on a 3x3 block).
+- With the expert slime-rain roll (player-full b1730dde) and the game-mode
+  binding, all ten xs-* runs pass.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: harness-scope coverage fixtures (coverage-map unexercised list)
+
+From `scripts/coverage-map.py --unexercised` on the gate2 cache (1,379
+runs). Harness and tick-driver units no tape run reached, largest first;
+fixtures in `scen/h2cov.sh` (full mode, short, the wire-batch arena).
+- WorldGen.SpawnTravelNPC (phase_weather.c spawn_travel_npc and
+  shop_get_item, ~300 lines): Main.UpdateTime draws it with chance
+  dayRate / 108000 per day tick before 27000, so strip 0113 adds the tape
+  directive `@T call WorldGen.SpawnTravelNPC` (oracle LuminiteTickTape and
+  tests/tick_tape.c; only tapes that use it). `h2-travel-spawn` (a housed
+  Guide, directive at tick 5): the Traveling Merchant (368) appears at tick
+  6 after Chest.SetupTravelShop's roll; the port passes 120 ticks.
+  Main.travelShop is outside the tick schema by accident (LuminiteTickSchema's
+  `Name.Contains("Shop")` presentation rule), but strip 0096 already hashes
+  it into aux.jsonl at tick 0 and each digest tick. The port now keeps
+  `sim->travel_shop` and tick_tape compares its hash (same encoding) at
+  digest ticks once SetupTravelShop has run in the replay; at tick 0 the
+  oracle holds the roll Main.Initialize made at process boot (Main.cs
+  5970), which no checkpoint carries. h2-travel-spawn: "travelShop matches
+  the oracle at tick 120". A schema field instead would change every
+  recording's world_globals digest.
+- Player.CollectTaxes and type_to_default_head (~110 lines): `h2-tax-collect`
+  (a housed Tax Collector, player.taxTimer 3590). The oracle collects at
+  tick 10 (taxMoney 0 to 50); the port fails closed at tick 1 on
+  "AI_007 Tax Collector GivenName NPC.cs 39958", and ai_style_007.c does
+  not set NPC.taxCollector (NPC.cs 40221-40222). Handed to the critters lane.
+- WorldGen.UnspawnTravelNPC (37 lines): `h2-travel-unspawn` (a Traveling
+  Merchant off screen at time 48590). The oracle unspawns it at tick 11
+  (time 48601); the port passes 60 ticks.
+- WorldGen.ReplaceWall via PlaceThing_TryReplacingWalls (24 lines):
+  `h2-replace-wall` (Wood Wall on a Stone Wall with a walled neighbour;
+  PlaceThing_Walls returns early for a wall with no neighbouring tile or
+  wall). Tile (2046,338) changes at tick 3; the port passes 100 ticks.
+- WorldGen.BunnyCannonCanFire (22 lines): `h2-bunny-cannon` (a wired Bunny
+  Cannon fired twice from a lever; the wire enters at column 3, since a
+  column-0 hit turns the cannon and skips the rest). The oracle fires two
+  Explosive Bunnies (281); the port reaches the check and fails closed at
+  tick 3 on NewProjectile type=281 (projectile lane).
+portal.c lines_intersect / point_on_line (154 lines) stay with npc-combat.
 <!-- /ai -->

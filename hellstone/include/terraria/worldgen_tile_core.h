@@ -217,4 +217,9 @@ int32_t tr_music_box_item(int32_t type, int32_t num3);
 /* Grandfather clock (104) item for style frameX / 36. */
 int32_t tr_clock_item(int32_t num7);
 
+/* WorldGen.KillTile cracked-brick projectile hook (WorldGen.cs 46504-46514);
+ * the tick build supplies it (src/world/tile_fall.c). */
+int tr_worldgen_cracked_brick_projectile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                         int32_t proj_type);
+
 #endif

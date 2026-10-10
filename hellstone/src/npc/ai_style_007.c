@@ -1437,8 +1437,14 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         sim->world.npc_shimmered_town_npcs[type] =
             (npc->town_npc_variation_index == 1
              && tr_npc_sets_shimmer_town_transform(type)) ? 1u : 0u;
-    if (type == 441 && npc->given_name != 0)
-        return fail_line(sim, "Tax Collector GivenName", 39958);
+    if (type == 441) {
+        /* NPC.cs 39958-39959: the Tax Collector named Andrew gets 200
+         * defense (critters lane). */
+        int32_t g = npc->given_name;
+        if (g >= 0 && g < sim->str_n && sim->str_len[g] == 6
+            && memcmp(sim->str_buf + sim->str_off[g], "Andrew", 6) == 0)
+            npc->def_defense = 200;
+    }
 
     apply_defense(sim, npc, &num2);
 
@@ -1526,6 +1532,9 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     c.num7 = tr_f32_to_i32(npc->position.y + (float)npc->height + 1.0f) / 16;
     rc = find_resting_spot(sim, npc, c.num6, c.num7, &c.floor_x, &c.floor_y);
     if (rc != TR_TICK_OK) return rc;
+    /* NPC.cs 40221-40222 (critters lane). */
+    if (type == 441)
+        sim->world.npc_tax_collector = 1;
 
     npc->direction_y = -1;
     if (npc->direction == 0)

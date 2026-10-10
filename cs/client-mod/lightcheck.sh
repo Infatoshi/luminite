@@ -11,7 +11,7 @@ $S/analyze.sh $N $B/statelog > /dev/null
 grep -v "^ *[0-9]" logs/an-$N-rng.txt | sed -n 2,2p
 python3 - $N <<'PY'
 import re, sys
-pat = re.compile("|".join(l.strip() for l in open(__import__("os").environ["S"] + "/" + __import__("os").environ.get("IGNORE", "ignore-presentation-0091.re")) if l.strip()))
+pat = re.compile("|".join(l.strip() for l in open(__import__("os").environ["S"] + "/" + __import__("os").environ.get("IGNORE", "ignore-presentation-0091.re")) if l.strip() and not l.lstrip().startswith("#")))
 n = 0
 for line in open(f"logs/an-{sys.argv[1]}-fd.txt"):
     f = line.split()

@@ -600,6 +600,24 @@ static int combat_supported_proj(int32_t type)
         || type == 255
         /* Medusa ray 536 (its head 535 never deals damage, Projectile.cs 10188). */
         || type == 536
+        /* Vampire Frog 758: no Damage or StatusNPC arm. */
+        || type == 758
+        /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
+         * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
+         * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
+        || type == 864
+        /* Thrown explosives: only the expert Eater of Worlds arm at
+         * Projectile.cs 10993 (fails closed below); no StatusNPC arm. */
+        || type == 28 || type == 29 || type == 37 || type == 397 || type == 470
+        || type == 516 || type == 517 || type == 519 || type == 588 || type == 637 || type == 773
+        /* Launcher rockets I-IV and Snowman Cannon rockets: no Damage or
+         * StatusNPC arm (Projectile.cs 9427-11900). */
+        || (type >= 133 && type <= 144) || (type >= 338 && type <= 341)
+        /* Spears (aiStyle 19): Damage only gates them at the dontTakeDamage
+         * jellyfish check (Projectile.cs 10388); Dark Lance 46 has StatusNPC
+         * 9605. Daybreak / spear-throw 877-879 keep failing closed (10226,
+         * 12250). */
+        || (tr_projectile_style19_supported_type(type) && !(type >= 877 && type <= 879))
         /* Bubble 410, Toxic Bubble 523, Vortex Beater rocket 616: no Damage arm. */
         || type == 410 || type == 523 || type == 616
         /* Phantom Phoenix 706: 0.95 per hit (11570), StatusNPC 9540. */
@@ -1513,7 +1531,7 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         || (type >= 1202 && type <= 1204)
         || (type >= 706 && type <= 717) || type == 943 || type == 1147
         || (type >= 1160 && type <= 1162) || (type >= 411 && type <= 430)
-        || (type >= 907 && type <= 909) || type == 1201 || type == 1208)
+        || (type >= 907 && type <= 909))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Gore.NewGore extra type=%d Gore.cs 1153",
                                 (int)type);
@@ -1584,6 +1602,9 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         ck_set_f32(obj, "scale", 0.7f);
         ck_set_f32(obj, "light", 1.0f);
     }
+    if ((type == 1201 || type == 1208) && frame && frame->kind == TR_CK_KIND_OBJECT)
+        /* Chum gore: new SpriteFrame(1, 4). Gore.cs 1168-1169 (critters lane). */
+        ck_set_u8(frame, "RowCount", 4);
     if ((type == 1217 || type == 1218) && frame && frame->kind == TR_CK_KIND_OBJECT)
         /* Maggot / coin gore: new SpriteFrame(1, 3). Gore.cs 1171-1172. */
         ck_set_u8(frame, "RowCount", 3);
@@ -5518,8 +5539,11 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return gore_new(sim, npc->position.x, npc->position.y,
                         npc->velocity.x, npc->velocity.y, 29, npc->scale);
     }
-    if (npc->type == 22) {
-        /* VanillaHitEffect type 22 NPC.cs 71474. */
+    if (npc->type == 22 || npc->type == 37 || npc->type == 54 || npc->type == 19
+        || npc->type == 20 || npc->type == 208 || npc->type == 209) {
+        /* VanillaHitEffect town NPCs with five body gores: Guide 22 (71474),
+         * Old Man 37 (71757), Clothier 54 (71776), Arms Dealer 19 (71835),
+         * Dryad 20 (71875), Party Girl 208 (71915), Cyborg 209 (71946). */
         int rc;
         int32_t i;
 
@@ -5539,15 +5563,27 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
         {
-            /* Guide gores, shimmer variant 1314-1316. NPC.cs 71487-71491. */
+            /* Head, two arm, two leg gores; IsShimmerVariant picks the
+             * second set. */
             int shimmer = npc->town_npc_variation_index == 1
                 && tr_npc_sets_shimmer_town_transform(npc->type);
             static const int32_t k_gy[5] = { 0, 20, 20, 34, 34 };
-            int32_t k;
+            /* { type, normal head, shimmer head }; arms and legs follow. */
+            static const int32_t k_tg[7][3] = {
+                { 22, 73, 1314 }, { 37, 58, 1328 }, { 54, 58, 1291 }, { 19, 36, 1288 },
+                { 20, 39, 1301 }, { 208, 286, 1335 }, { 209, 289, 1294 }
+            };
+            int32_t k, base = 0, sbase = 0;
 
+            for (k = 0; k < 7; k++) {
+                if (k_tg[k][0] == npc->type) {
+                    base = k_tg[k][1];
+                    sbase = k_tg[k][2];
+                }
+            }
             for (k = 0; k < 5; k++) {
-                int32_t g = k == 0 ? (shimmer ? 1314 : 73)
-                    : k < 3 ? (shimmer ? 1315 : 74) : (shimmer ? 1316 : 75);
+                int32_t part = k == 0 ? 0 : k < 3 ? 1 : 2;
+                int32_t g = (shimmer ? sbase : base) + part;
 
                 rc = gore_new(sim, npc->position.x,
                               npc->position.y + (float)k_gy[k],
@@ -7214,6 +7250,8 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (crit)
             num3 *= 1.4f;
         num8 = (int32_t)num * 10;
+        if (tr_npc_expert_mode(sim)) /* NPC.cs 65882-65883. */
+            num8 = (int32_t)num * 15;
         if (num8 > npc->life_max) {
             if (hit_direction < 0 && npc->velocity.x > 0.0f - num3) {
                 if (npc->velocity.x > 0.0f)
@@ -7532,6 +7570,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 379) /* Queen Spider spiderling. Projectile.cs 9620-9621. */
         return npc_add_buff(sim, npc, 70,
                             60 * tr_rng_next_range(&sim->main_rand, 2, 5, 9621u));
+    if (proj->type == 46) /* Dark Lance. Projectile.cs 9605-9606. */
+        return npc_add_buff(sim, npc, 153,
+                            tr_rng_next_range(&sim->main_rand, 240, 300, 9606u));
     if (proj->type == 496) /* Shadowflame Hex Doll. Projectile.cs 9601-9602. */
         return npc_add_buff(sim, npc, 153,
                             tr_rng_next_range(&sim->main_rand, 240, 480, 9602u));
@@ -7561,7 +7602,14 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 606 || proj->type == 930 || proj->type == 591
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
-        || proj->type == 48 || proj->type == 255 || proj->type == 536
+        || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
+        || proj->type == 864
+        || proj->type == 28 || proj->type == 29 || proj->type == 37 || proj->type == 397
+        || proj->type == 470 || proj->type == 516 || proj->type == 517 || proj->type == 519
+        || proj->type == 588 || proj->type == 637 || proj->type == 773
+        || (proj->type >= 133 && proj->type <= 144) || (proj->type >= 338 && proj->type <= 341)
+        /* Spears other than 46 (above): no StatusNPC arm. */
+        || (tr_projectile_style19_supported_type(proj->type) && proj->type != 46)
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
@@ -7694,8 +7742,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 (int)proj->type);
     }
 
-    if ((sim->world.override_for_expert_mode || sim->world.get_good_world)
-        && (proj->type == 30 || proj->type == 181 || proj->type == 566)
+    if (tr_npc_expert_mode(sim)
+        && (proj->type == 30 || proj->type == 397 || proj->type == 517 || proj->type == 28
+            || proj->type == 37 || proj->type == 516 || proj->type == 29 || proj->type == 470
+            || proj->type == 637 || proj->type == 108 || proj->type == 281 || proj->type == 588
+            || proj->type == 519 || proj->type == 773 || proj->type == 183 || proj->type == 181
+            || proj->type == 566 || proj->type == 1002)
         && npc->type >= 13 && npc->type <= 15)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented expert Eater of Worlds damage /5 Projectile.cs 10993");
@@ -8293,7 +8345,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 659
         || proj->type == 246 || proj->type == 249
         || proj->type == 409 || proj->type == 311 || proj->type == 582
-        || proj->type == 902 || proj->type == 451 || proj->type == 864
+        || proj->type == 902 || proj->type == 451
         || proj->type == 866) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented immunity type=%d Projectile.cs 11353",
@@ -8323,6 +8375,17 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Projectile.cs 11395-11397. */
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 5;
+    } else if (proj->type == 864) {
+        /* Smolstar. Projectile.cs 11436-11442. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = 10;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+        if (proj->ai[0] > 0.0f) {
+            proj->ai[0] = -1.0f;
+            proj->ai[1] = 0.0f;
+            proj->net_update = 1;
+        }
     } else if (proj->type == 856 || proj->type == 661) {
         /* Projectile.cs 11443-11446. */
         if (i >= 0 && i < 200)
@@ -8691,6 +8754,59 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                     hit = rect_intersects(tr_f32_to_i32(v.x), tr_f32_to_i32(v.y), hw, hh, nx, ny,
                                           npc->width, npc->height);
                 }
+            }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->ai_style == 19) {
+            /* Spear extension box. Projectile.cs 12389-12407, then myRect
+             * (12415). */
+            int32_t ex, ey, ew, eh;
+            int hit = 0;
+
+            if (tr_projectile_spear_extension_hitbox(sim, proj, &ex, &ey, &ew, &eh)) {
+                float ccx = proj->position.x + (float)(proj->width / 2);
+                float ccy = proj->position.y + (float)(proj->height / 2);
+                float v10x = (float)(ex + ew / 2), v10y = (float)(ey + eh / 2);
+                float ddx = v10x - ccx, ddy = v10y - ccy;
+                float num17 = (float)sqrt((double)(ddx * ddx + ddy * ddy));
+                float num18 = (float)(ew > eh ? ew : eh), num19;
+
+                if (num18 < 12.0f)
+                    num18 = 12.0f;
+                for (num19 = num18; num19 < num17 && !hit; num19 += num18) {
+                    float a = num19 / num17;
+                    float lx = ccx + (v10x - ccx) * a, ly = ccy + (v10y - ccy) * a;
+
+                    hit = rect_intersects((int32_t)(lx - (float)ew / 2.0f),
+                                          (int32_t)(ly - (float)eh / 2.0f), ew, eh, nx, ny,
+                                          npc->width, npc->height);
+                }
+                if (!hit)
+                    hit = rect_intersects(ex, ey, ew, eh, nx, ny, npc->width, npc->height);
+            }
+            if (!hit)
+                hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 758) {
+            /* Vampire Frog lunge box. Projectile.cs 12361-12363: in ai[0] == 2,
+             * CenteredRectangle(Center + (spriteDirection * 30, 0), (50, 20))
+             * also hits; then the usual myRect.Intersects (12415). */
+            int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
+
+            if (!hit && proj->ai[0] == 2.0f) {
+                float ccx = proj->position.x + (float)(proj->width / 2)
+                    + (float)(proj->sprite_direction * 30);
+                float ccy = proj->position.y + (float)(proj->height / 2) + 0.0f;
+
+                hit = rect_intersects((int32_t)(ccx - 50.0f / 2.0f), (int32_t)(ccy - 20.0f / 2.0f),
+                                      50, 20, nx, ny, npc->width, npc->height);
             }
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
@@ -9969,8 +10085,141 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
             scale = 0.1f;
             alpha = 255;
         }
-    } else if (type == 1201 || type == 1208) {
-        return gore_fail(sim, "bubble/chum", type, 461);
+    } else if (type == 1201) {
+        /* Chum. Gore.cs 461-490 (critters lane). */
+        const tr_world_t *w = &sim->ck->world;
+        int32_t num6, num7;
+        uint8_t liq = 0;
+        if (ck_get_u8(obj, "frameCounter") == 0) {
+            tr_ck_value_t *fr = ck_obj_field(obj, "Frame");
+            int32_t row = tr_rng_next_max(&sim->main_rand, 4, 464u);
+            ck_set_u8(obj, "frameCounter", 1);
+            if (fr && fr->kind == TR_CK_KIND_OBJECT)
+                ck_set_u8(fr, "_currentRow", (uint8_t)row);
+        }
+        scale -= 0.002f;
+        if ((double)scale < 0.1) {
+            scale = 0.1f;
+            alpha = 255;
+        }
+        rotation += vx * 0.1f;
+        num6 = (int32_t)(px + 6.0f) / 16;
+        num7 = (int32_t)(py - 6.0f) / 16;
+        if (num6 < 0 || num7 < 0 || num6 >= w->width || num7 >= w->height)
+            return gore_fail(sim, "chum tile index", type, 474);
+        liq = w->liquid[tr_tile_id(w, num6, num7)].amount;
+        if (liq <= 0) {
+            vy += 0.2f;
+            if (vy < 0.0f) {
+                vx *= 0.92f;
+                vy *= 0.92f;
+            }
+        } else {
+            float num8;
+            vy += 0.005f;
+            num8 = (float)sqrt((double)(vx * vx + vy * vy));
+            if (num8 > 1.0f) {
+                vx *= 0.1f;
+                vy *= 0.1f;
+            } else if (num8 > 0.1f) {
+                vx *= 0.98f;
+                vy *= 0.98f;
+            }
+        }
+    } else if (type == 1208) {
+        /* Floating chum chunk. Gore.cs 489-555 (critters lane). */
+        const tr_world_t *w = &sim->ck->world;
+        tr_ck_value_t *fr = ck_obj_field(obj, "Frame");
+        int32_t gw = 0, gh = 0, cols = 0, rows = 0, num9, num10;
+        float wdt, hgt, cx, cy;
+        int flag2;
+        if (ck_get_u8(obj, "frameCounter") == 0) {
+            int32_t row = tr_rng_next_max(&sim->main_rand, 4, 493u);
+            ck_set_u8(obj, "frameCounter", 1);
+            if (fr && fr->kind == TR_CK_KIND_OBJECT)
+                ck_set_u8(fr, "_currentRow", (uint8_t)row);
+        }
+        if (!tr_gore_texture_size(type, &gw, &gh))
+            return gore_fail(sim, "chum chunk texture missing", type, 496);
+        if (fr && fr->kind == TR_CK_KIND_OBJECT) {
+            cols = ck_get_u8(fr, "ColumnCount");
+            rows = ck_get_u8(fr, "RowCount");
+        }
+        if (cols == 0 || rows == 0)
+            return gore_fail(sim, "chum chunk frame", type, 496);
+        /* Width/Height: scale * GetSourceRectangle. Gore.cs 30-46. */
+        wdt = scale * (float)(gw / cols - (cols != 1 ? 2 : 0));
+        hgt = scale * (float)(gh / rows - (rows != 1 ? 2 : 0));
+        cx = px + wdt / 2.0f;
+        cy = py + hgt / 2.0f;
+        num9 = (int32_t)cx / 16;
+        num10 = (int32_t)cy / 16;
+        if (num9 < 1 || num10 < 1 || num9 >= w->width - 1 || num10 >= w->height - 1)
+            return gore_fail(sim, "chum chunk tile index", type, 499);
+        flag2 = w->liquid[tr_tile_id(w, num9, num10)].amount > 0;
+        scale -= 0.0005f;
+        if ((double)scale < 0.1) {
+            scale = 0.1f;
+            alpha = 255;
+        }
+        rotation += vx * 0.1f;
+        if (flag2) {
+            int32_t x = (int32_t)(cx / 16.0f), y = (int32_t)(cy / 16.0f);
+            float num14 = py + hgt;
+            uint8_t l0, l1, l2;
+            int flag3, max_value;
+            vx *= 0.9f;
+            if (vy > 0.0f)
+                vy *= 0.5f;
+            /* ChumFloatingChunk_GetWaterLine. Gore.cs 217-243. */
+            l0 = w->liquid[tr_tile_id(w, x, y - 1)].amount;
+            l1 = w->liquid[tr_tile_id(w, x, y)].amount;
+            l2 = w->liquid[tr_tile_id(w, x, y + 1)].amount;
+            if (l0 > 0)
+                num14 = (float)(y * 16) - (float)((int32_t)l0 / 16);
+            else if (l1 > 0)
+                num14 = (float)((y + 1) * 16) - (float)((int32_t)l1 / 16);
+            else if (l2 > 0)
+                num14 = (float)((y + 2) * 16) - (float)((int32_t)l2 / 16);
+            if (cy > num14) {
+                vy -= 0.1f;
+                if (vy < -8.0f)
+                    vy = -8.0f;
+                if (cy + vy < num14)
+                    vy = num14 - cy;
+            } else {
+                vy = num14 - cy;
+            }
+            flag3 = !flag2 && (float)sqrt((double)(vx * vx + vy * vy)) < 0.8f;
+            max_value = flag2 ? 270 : 15;
+            if (tr_rng_next_max(&sim->main_rand, max_value, 538u) == 0 && !flag3) {
+                int32_t gs = 600;
+                int rc = tr_npc_gore_new_slot(sim, px + 0.0f, py + 6.0f, 0.0f, 0.0f, 1201,
+                                              scale * 0.7f, &gs);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (flag2) {
+                    float d = (float)tr_rng_next_double(&sim->main_rand, 541u) * 2.0f - 1.0f;
+                    float f = (float)tr_rng_next_double(&sim->main_rand, 541u);
+                    rc = tr_npc_gore_set_vec2(sim, gs, "velocity", 1.0f * d * 0.5f + 0.0f * f,
+                                              0.0f * d * 0.5f + 1.0f * f);
+                } else {
+                    float gx = 0.0f, gy = 0.0f;
+                    rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gx, &gy);
+                    if (rc == TR_TICK_OK && gy < 0.0f)
+                        rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gx, 0.0f - gy);
+                }
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            if (vy == 0.0f)
+                vx *= 0.95f;
+            vx *= 0.98f;
+            vy += 0.3f;
+            if (vy > 15.9f)
+                vy = 15.9f;
+        }
     } else if (type == 331) {
         alpha += 5;
         vy *= 0.95f;

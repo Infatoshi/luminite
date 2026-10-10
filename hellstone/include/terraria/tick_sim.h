@@ -163,6 +163,14 @@ typedef struct tr_tick_sim {
     int frame_any_active_boss_npc;
     int frame_any_active_boss_ready;
     int8_t proj_damage_class[TR_TICK_SIM_PROJECTILE_CAP];
+    /* Main.travelShop (Chest.SetupTravelShop). The tick schema skips it
+     * (LuminiteTickSchema's "Shop" name rule); tick_tape compares it with
+     * the oracle's aux.jsonl hash (strip 0096) once SetupTravelShop has run
+     * in the replay (travel_shop_set): before that the oracle holds the roll
+     * Main.Initialize made at process boot (Main.cs 5970), which no
+     * checkpoint carries. */
+    int32_t travel_shop[40];
+    uint8_t travel_shop_set;
     int32_t proj_original_crit[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t proj_original_armor_pen[TR_TICK_SIM_PROJECTILE_CAP];
     /* Player.damageData[].critChance minus its SetDefaultStats value (Generic

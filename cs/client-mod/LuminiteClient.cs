@@ -517,7 +517,13 @@ internal static class LuminiteClient
 	internal static bool SuppressLight;
 	static readonly bool[] _drawDust = new bool[6001];
 	static UnifiedRandom _dustWorld;
-	internal static void MarkDust(int i) { if (i >= 0 && i < 6000) _drawDust[i] = _phase == Phase.Running && Main.rand == _cos; }
+	/* WaterfallManager.TrySparkling's dust 43 (WaterfallManager.cs 799-802) is
+	 * born while drawing but is an ordinary dust in the real game: it lights
+	 * itself and updates with the world. The oracle (strip 0109) models it the
+	 * same way, so it is not marked draw-born (no cosmetic update, no
+	 * SuppressLight). */
+	internal static bool InWaterfallSparkle;
+	internal static void MarkDust(int i) { if (i >= 0 && i < 6000) _drawDust[i] = _phase == Phase.Running && Main.rand == _cos && !InWaterfallSparkle; }
 	internal static void DustLoopEnter() { _dustWorld = Main.rand; }
 	internal static void DustSlot(int i)
 	{

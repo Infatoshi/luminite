@@ -707,12 +707,8 @@ static int32_t count_stick_projs(tr_tick_sim_t *sim, int32_t proj_type,
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode Main.cs 2661-2673. GameModeData is unbound. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode Main.cs 2661-2673. */
+    return tr_npc_expert_mode(sim);
 }
 
 static int combat_text_dot_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
@@ -1187,10 +1183,8 @@ int tr_npc_buff_apply_dots(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             num12 += 0.15f;
         if (sim->world.npc_downed_ancient_cultist)
             num12 += 0.15f;
-        if (expert_mode(sim)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented dryadBane TownNPCDamageMultiplier NPC.cs 74885");
-        }
+        if (expert_mode(sim)) /* NPC.cs 74884-74885. */
+            num12 *= tr_npc_town_damage_multiplier(sim);
         num11 = tr_f32_to_i32((float)num11 * num12);
         npc->life_regen -= 2 * num11;
         if (num < num11)

@@ -127,25 +127,6 @@ static float cs_fmin(float a, float b)
     return (a < b) ? a : b;
 }
 
-static int32_t cs_math_round(double x)
-{
-    /* System.Math.Round MidpointRounding.ToEven. Main.cs:57341. */
-    double floor_v;
-    double diff;
-    int64_t n;
-
-    floor_v = floor(x);
-    diff = x - floor_v;
-    if (diff > 0.5)
-        return (int32_t)(floor_v + 1.0);
-    if (diff < 0.5)
-        return (int32_t)floor_v;
-    n = (int64_t)floor_v;
-    if ((n % 2) == 0)
-        return (int32_t)n;
-    return (int32_t)(n + 1);
-}
-
 static int point_in(const tr_player_point_t *pts, int32_t n, tr_player_point_t p)
 {
     int32_t i;
@@ -846,17 +827,9 @@ static int apply_touch_damage(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     num = tr_tile_sets_touch_damage_immediate(tile_id);
     if (num > 0) {
-        int32_t roll;
-        float varied;
-
-        if (p->luck != 0.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED DamageVar luck Player.cs:23657");
-        roll = tr_rng_next_range(&sim->main_rand, -TR_PLAYER_DAMAGE_VAR_PERCENT,
-                                 TR_PLAYER_DAMAGE_VAR_PERCENT + 1,
+        /* Main.DamageVar(num, -luck) Player.cs:23657. */
+        num = tr_main_damage_var(sim, (float)num, 0.0f - p->luck,
                                  TR_PLAYER_HURT_DAMAGEVAR_SITE);
-        varied = (float)num * (1.0f + (float)roll * 0.01f);
-        num = cs_math_round((double)varied);
         rc = player_hurt(sim, p, num, 0, 0);
         if (rc != TR_TICK_OK)
             return rc;

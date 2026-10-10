@@ -323,6 +323,9 @@ int tr_projectile_damage_hostile(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 int tr_projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 void tr_projectile_resize(tr_tick_projectile_t *proj, int32_t nw, int32_t nh);
+/* Projectile.GetScarabBombDigDirectionSnap8. Projectile.cs 50622-50633. */
+void tr_projectile_scarab_dig_snap8(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                    int32_t *sx, int32_t *sy);
 
 int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
