@@ -31,7 +31,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gcda_touched import gcno_functions, touched, touched_idents  # noqa: E402
 
-GLOBAL = ["Makefile", "tick.mk", "tests/tick_tape.c"]
+# The replay harness and the light-map check it runs on light recordings.
+GLOBAL = ["Makefile", "tick.mk", "tests/tick_tape.c", "../scripts/tape-replay.sh", "../scripts/light-check.sh", "../cs/client-mod/lightlog.py"]
 
 
 def sha(path):
