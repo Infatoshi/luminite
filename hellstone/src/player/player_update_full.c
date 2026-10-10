@@ -4756,9 +4756,12 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             for (b = 0; b < TR_PUF_MAX_BUFFS; b++) {
                 if (p->buff_time[b] >= 1 && p->buff_type[b] == 21) {
                     float t;
-                    /* A restored all-zero modifier (om 0) divides by zero:
-                     * +inf, which (int) turns into int.MinValue; the
-                     * oracle shows the same (pf-sick-nostone). */
+                    /* ORACLE RESTORE ARTIFACT, pending the harness fix
+                     * (strip 0118): the restore leaves PotionDelayModifier
+                     * all zero (a real client has 1x), so om 0 divides by
+                     * zero to +inf and (int) gives int.MinValue, mirroring
+                     * the current oracle (pf-sick-nostone). Drop the om 0
+                     * state once the restore is fixed. */
                     t = ((float)p->buff_time[b] - 0.0f) / (om * 1.0f) - 0.0f;
                     t = (t + 0.0f) * 1.0f * nm + 0.0f;
                     if (t < 1.0f)
