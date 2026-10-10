@@ -555,13 +555,19 @@ static int get_pickaxe_damage(tr_tick_sim_t *sim, int32_t x, int32_t y,
         num = 0;
     else if ((type == 226 || type == 237) && pick_power < 210)
         num = 0;
-    else if (type == 137 && pick_power < 210)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetPickaxeDamage 137 Player.cs:44348");
-    else if (sim->world.tile_dungeon[type] && pick_power < 100
-             && (double)y > sim->world.world_surface)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetPickaxeDamage dungeon Player.cs:44353");
+    else if (type == 137 && pick_power < 210) {
+        /* Lihzahrd traps Player.cs:44348-44352: frameY / 18 in 1..4. */
+        int32_t num2 = sim->ck->world.state[tile_id(sim, x, y)].frame_y / 18;
+        if ((uint32_t)(num2 - 1) <= 3u)
+            num = 0;
+    } else if (sim->world.tile_dungeon[type] && pick_power < 100
+               && (double)y > sim->world.world_surface) {
+        /* Dungeon bricks Player.cs:44353-44356: only outside the middle
+         * 35%-65% of the world. */
+        if ((double)x < (double)sim->world.max_tiles_x * 0.35
+            || (double)x > (double)sim->world.max_tiles_x * 0.65)
+            num = 0;
+    }
     else if (type == 107 && pick_power < 100)
         num = 0;
     else if (type == 108 && pick_power < 110)

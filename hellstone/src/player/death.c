@@ -846,6 +846,54 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
                                 "UNIMPLEMENTED KillMe difficulty %d Player.cs:32080",
                                 (int)p->difficulty);
     }
+    if (p->who_am_i == sim->world.my_player) {
+        /* Softcore drops the large gems and Large Amber Player.cs:32081-32096. */
+        tr_ck_value_t *inv = player_inventory(sim, slot);
+        int32_t i;
+        for (i = 0; i < 59; i++) {
+            tr_tick_item_t *src = &p->inventory[i];
+            int32_t item_slot = -1;
+            if (src->stack <= 0
+                || !((src->type >= 1522 && src->type <= 1527) || src->type == 3643))
+                continue;
+            rc = tr_item_new_item(sim, (int32_t)p->position.x, (int32_t)p->position.y,
+                                  p->width, p->height, src->type, 1, 0, &item_slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (item_slot < 0 || item_slot >= TR_TICK_SIM_ITEM_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED KillMe large gem NewItem slot %d Player.cs:32084",
+                                        (int)item_slot);
+            {
+                tr_tick_item_t *it = &sim->items[item_slot];
+                /* netDefaults(netID) on the spawned item: SetDefaults in
+                 * place (positive netIDs; large gems have no negative one). */
+                if (src->net_id <= 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED KillMe large gem netID %d Player.cs:32085",
+                                            (int)src->net_id);
+                rc = tr_item_set_defaults_in_place(it, (uint32_t)src->net_id);
+                if (rc == TR_TICK_OK)
+                    rc = tr_item_prefix(sim, it, src->prefix);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                it->stack = src->stack;
+                it->velocity.y = (float)tr_rng_next_range(&sim->main_rand, -20, 1, 32088u) * 0.2f;
+                it->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 32089u) * 0.2f;
+                it->no_grab_delay = 100;
+                it->favorited = 0;
+                it->new_and_shiny = 0;
+            }
+            rc = tr_item_set_defaults(src, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (inv && inv->kind == TR_CK_KIND_ARRAY && i < inv->n) {
+                rc = tr_tick_sim_store_item(sim, &inv->u.seq.items[i], src);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
     /* SoundEngine is a no-op on dedServ before RNG. SoundEngine.cs:87.
      * tenthAnniversaryWorld dust/gore skipped. Dust.NewDust is off-screen
      * (netMode 0, spawn far from default screen) so the 100-iteration
