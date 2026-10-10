@@ -50,6 +50,11 @@ if [ -n "$ck" ] && [ -x "$repo/out/arena/real_eval" ]; then
         king=""; boss=""
         nightin="$HOME/dev/luminite/out/cs/statelog-dev/scen/arena-night/scenario"
     fi
+    # The dawn-crossing arena (blob arena_init_dawn*): arena-dawn, no boss.
+    if grep -q arena_init_dawn "$dir/args"; then
+        king=""; boss=""
+        nightin="$HOME/dev/luminite/out/cs/statelog-dev/scen/arena-dawn/scenario"
+    fi
     steps="$(grep -oE 'env.max_steps=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
     for g in 0 1; do
         # Tetra shares heavy CPU work through slot.sh (6 machine-wide slots).
