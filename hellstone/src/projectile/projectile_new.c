@@ -184,6 +184,9 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Santank rocket 930 (AI_016) from Mount.UseAbility. Mount.cs 2550. */
     if (type == 930)
         return 1;
+    /* MinecartMechLaser 591 (AI_101) from Player.CastSuperCartLaser. Mount.cs 3971. */
+    if (tr_projectile_style101_supported_type(type))
+        return 1;
     /* Pygmy Spear 195 (AI_001) thrown by AI_026 pygmies. Projectile.cs 44101. */
     if (type == 195)
         return 1;

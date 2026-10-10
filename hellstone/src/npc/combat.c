@@ -684,7 +684,9 @@ static int combat_supported_proj(int32_t type)
         || type == 266 || (type >= 390 && type <= 392)
         /* Mount shots: Scutlix laser 606 and Santank rocket 930 have no
          * type arm in Damage (930 takes the aiStyle 16 fuse cut). */
-        || type == 606 || type == 930;
+        || type == 606 || type == 930
+        /* Super cart laser 591 (AI_101): no Damage arm. */
+        || type == 591;
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -7516,7 +7518,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* AI_026 minions: 266 has no StatusNPC arm; 390-392 above (9623). */
         || proj->type == 266 || (proj->type >= 390 && proj->type <= 392)
-        || proj->type == 606 || proj->type == 930
+        || proj->type == 606 || proj->type == 930 || proj->type == 591
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
