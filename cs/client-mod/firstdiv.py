@@ -58,6 +58,21 @@ def sound_slot(k, f, fa, fb):
     return (ta == tb and (ta, int(m.group(2))) in SOUND_SLOTS
             and slot_float(fa.get(f)) and slot_float(fb.get(f)))
 
+# Draw-time projectile alpha (type-aware, fail-closed): Projectile.GetAlpha
+# writes alpha while drawing for types 575, 596 and 659 once timeLeft < 30
+# (Projectile.cs 57859-57863: alpha = (int)(255 - 255 * timeLeft / 30)); the
+# tick reads their alpha only while timeLeft > 30 (Projectile.cs ~25838). The
+# real client draws, the oracle does not. Skipped only for those types, only
+# the alpha field, and only when timeLeft < 30 in both logs.
+PROJ_KEY = re.compile(r"^co:Main\.projectile\[\d+\]$")
+def draw_alpha(k, f, fa, fb):
+    if f != k + ".alpha" or PROJ_KEY.match(k) is None:
+        return False
+    ta, tb = fa.get(k + ".type"), fb.get(k + ".type")
+    la, lb = fa.get(k + ".timeLeft"), fb.get(k + ".timeLeft")
+    return (ta == tb and ta in (575, 596, 659) and isinstance(la, int) and isinstance(lb, int)
+            and la < 30 and lb < 30)
+
 for ta, tb in zip(ra.ticks(), rb.ticks()):
     t = ta["tick"]
     if t > x.until: break
@@ -89,6 +104,7 @@ for ta, tb in zip(ra.ticks(), rb.ticks()):
             if va == vb: continue
             if ign and ign.search(f): continue
             if sound_slot(k, f, fa, fb): continue
+            if draw_alpha(k, f, fa, fb): continue
             diff_fields.append(f)
             count[f] = count.get(f, 0) + 1
             if f not in first:
