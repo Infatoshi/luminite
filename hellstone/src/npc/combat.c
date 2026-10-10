@@ -799,6 +799,10 @@ static int combat_supported_proj(int32_t type)
         || type == 181 || type == 566
         /* Tiny Eater 307 (306 Kill children): no Damage or StatusNPC arm. */
         || type == 307
+        /* Flails (AI_015): StatusNPC 35 / 63 / 948 above, the rest none;
+         * Damage only the aiStyle 15 knockback and direction (11176-11183). */
+        || type == 25 || type == 26 || type == 35 || type == 63 || type == 154 || type == 247
+        || type == 757 || type == 947 || type == 948
         /* Spear children: Mushroom spore 131, Chlorophyte Orb 228, North Pole
          * snowflake 343, Ghastly Glaive shot 732: no Damage or StatusNPC arm
          * (Projectile.cs 9427-11400). */
@@ -8346,6 +8350,23 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                             60 * tr_rng_next_range(&sim->main_rand, 3, 7, 9615u));
     if (proj->type == 497) /* Projectile.cs 9599-9600. */
         return npc_add_buff(sim, npc, 153, tr_rng_next_range(&sim->main_rand, 60, 180, 9600u));
+    if (proj->type == 948) { /* Projectile.cs 9698-9701. */
+        if (tr_rng_next_max(&sim->main_rand, 6, 9699u) == 0)
+            return npc_add_buff(sim, npc, 24,
+                                60 * tr_rng_next_range(&sim->main_rand, 2, 4, 9700u));
+        return TR_TICK_OK;
+    }
+    if (proj->type == 35) { /* Sunfury. Projectile.cs 9702-9705. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 9703u) == 0)
+            return npc_add_buff(sim, npc, 24, 300);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 63) { /* The Dao of Pow. Projectile.cs 9716-9719. */
+        if (tr_rng_next_max(&sim->main_rand, 5, 9717u) != 0)
+            return npc_add_buff(sim, npc, 31,
+                                60 * tr_rng_next_range(&sim->main_rand, 2, 5, 9718u));
+        return TR_TICK_OK;
+    }
     if (proj->type == 54) { /* Projectile.cs 9706-9708. */
         if (tr_rng_next_max(&sim->main_rand, 2, 9707u) == 0)
             return npc_add_buff(sim, npc, 20, 600);
@@ -8423,7 +8444,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
-        || proj->type == 181 || proj->type == 566 || proj->type == 307 || proj->type == 131 || proj->type == 228 || proj->type == 343 || proj->type == 732 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
+        || proj->type == 181 || proj->type == 566 || proj->type == 307 || proj->type == 25 || proj->type == 26 || proj->type == 154 || proj->type == 247 || proj->type == 757 || proj->type == 947 || proj->type == 131 || proj->type == 228 || proj->type == 343 || proj->type == 732 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
         || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 710 || proj->type == 631
         || (proj->type >= 715 && proj->type <= 718) || proj->type == 707
         || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79
@@ -8960,6 +8981,13 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 num19 *= 3.0f; /* Projectile.cs 11016-11017. */
             if (num19 != 1000.0f)
                 tmul *= num19 / 1000.0f;
+            if (proj->ai_style == 15) {
+                /* Projectile.cs 11176-11183. */
+                if (proj->ai[0] == 0.0f)
+                    num3 *= 0.35f;
+                if (proj->ai[0] == 6.0f)
+                    num3 *= 0.5f;
+            }
             rc = to_hit_info(sim, npc, proj, crit, num3, luck,
                              (float)tag_flat, scaling, tmul,
                              source_mul, source_base, &hit_damage, &hit_knockback, &hit_dir);
@@ -8967,8 +8995,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (rc != TR_TICK_OK)
             return rc;
         hit_dir = dir_at_modifiers;
-        if (proj->type == 707 || proj->type == 699) {
-            /* HitDirectionOverride. Projectile.cs 11162-11169, 11187. */
+        if (proj->type == 707 || proj->type == 699 || proj->ai_style == 15) {
+            /* HitDirectionOverride. Projectile.cs 11162-11169, 11176-11177, 11187. */
             float ocx = pl->position.x + (float)(pl->width / 2);
 
             hit_dir = ocx < npc->position.x + (float)(npc->width / 2) ? 1 : -1;
