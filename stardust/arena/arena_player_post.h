@@ -77,12 +77,15 @@ TG_HD static TG_FN int update_touching_and_bounce(tg_sim_t *sim, tg_player_t *p,
  * make_floor_dust): Dust.NewDust (Player.cs:20006) through arena_dust.h,
  * then the writes to the returned slot. A culled call returns the dummy
  * slot 6000, whose writes are presentation; the draws happen either way. */
-TG_HD static TG_FN int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type)
+TG_HD static TG_FN int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type,
+                                 int32_t paint_color)
 {
     int32_t num2 = falling ? 20 : 1;
     int32_t k;
     if (falling && type == 666)
         return fail_line(sim, "MakeFloorDust 666 falling Player.cs:19896");
+    if (type == 666 && paint_color != 0)
+        return TG_OK; /* Player.cs:19902-19907: painted poo makes no dust */
     for (k = 0; k < num2; k++) {
         int flag2 = 1;
         int32_t num3 = 76;

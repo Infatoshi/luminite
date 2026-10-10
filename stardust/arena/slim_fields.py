@@ -348,3 +348,4 @@ WORLD += ["npc_downed_boss1", "npc_eo_c_killed_today", "npc_wo_f_killed_today", 
 # statelog ece92b93: the Torch God event in Player.Update (player_update_full.c).
 PLAYER += ["torch_fun_timer", "number_of_torch_attacks_made", "unlit_torch_x", "unlit_torch_y"]
 WORLD += ["player_max_torch_attacks"]
+PLAYER += ["builder_acc_status", "unlocked_biome_torches"]

@@ -418,7 +418,12 @@ SIM_LIFT = [
                                    "tr_player_total_use_time",
                                    "tr_player_total_animation_time",
                                    "tr_player_total_crit_chance", "tr_player_weapon_crit",
-                                   "tr_player_total_damage_apply", "tr_player_damage_mul"], []),
+                                   "tr_player_total_damage_apply", "tr_player_damage_mul",
+                                   "tr_player_knockback_mul", "tr_player_knockback_base_add",
+                                   "tr_player_total_knockback_apply"], []),
+    # Player.BiomeTorchHoldStyle (Player.Update's body frame for a held torch).
+    ("src/player/item_check.c", ["tr_player_biome_torch_hold_style"], [], {}, None,
+     {"ns": "tgl_item_check_bt"}),
     ("src/player/fall.c", ["tr_player_fall"], []),
     ("src/player/regen.c", ["tr_tick_player_update_life_regen", "tr_tick_player_update_mana_regen"],
      []),

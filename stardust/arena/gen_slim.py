@@ -613,10 +613,20 @@ typedef struct tg_sim_s {
         float base;
         int set;
     } player_damage[1][10], player_ammo_damage[1][3];
+    /* sim->player_knockback (tick_sim.h): DamageClassData knockback
+     * StatModifiers. */
+    struct {
+        float additive;
+        float multiplicative;
+        float flat;
+        float base;
+    } player_knockback[1][10];
     int8_t proj_damage_class[TG_PROJECTILE_CAP];
     int32_t proj_original_crit[TG_PROJECTILE_CAP];
     int32_t proj_original_armor_pen[TG_PROJECTILE_CAP];
     int32_t player_talk_npc[1];
+    float potion_delay_mult[1]; /* sim->potion_delay_mult (tick_sim.h) */
+    float potion_delay_old_mult[1];
     int32_t film_quick_keys;
     int32_t film_quick_buff_held;
     tg_rng_t gen_rand; /* WorldGen._genRand: only drawn while world_gen_gen */
@@ -803,6 +813,8 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->tgs_hurt_npc = NULL;
     d->tgs_hurt_pvp = 0;
     d->player_talk_npc[0] = s->player_talk_npc[0];
+    d->potion_delay_mult[0] = s->potion_delay_mult[0];
+    d->potion_delay_old_mult[0] = s->potion_delay_old_mult[0];
     d->film_quick_keys = s->film_quick_keys;
     d->death_proj_plus1 = s->death_proj_plus1;
     d->had_active_interactible_projectile = s->had_active_interactible_projectile;
@@ -814,6 +826,7 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     memcpy(d->player_star_cloak_override, s->player_star_cloak_override, sizeof(d->player_star_cloak_override));
     memcpy(d->player_damage, s->player_damage, sizeof(d->player_damage));
     memcpy(d->player_ammo_damage, s->player_ammo_damage, sizeof(d->player_ammo_damage));
+    memcpy(d->player_knockback, s->player_knockback, sizeof(d->player_knockback));
     memcpy(d->proj_damage_class, s->proj_damage_class, sizeof(d->proj_damage_class));
     memcpy(d->proj_original_crit, s->proj_original_crit, sizeof(d->proj_original_crit));
     memcpy(d->proj_original_armor_pen, s->proj_original_armor_pen, sizeof(d->proj_original_armor_pen));
@@ -954,6 +967,15 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
     }
     if (memcmp(a->player_crit_bonus, s->player_crit_bonus, sizeof(a->player_crit_bonus))) {
         snprintf(msg, len, "player_crit_bonus");
+        return 1;
+    }
+    if (memcmp(a->player_knockback, s->player_knockback, sizeof(a->player_knockback))) {
+        snprintf(msg, len, "player_knockback");
+        return 1;
+    }
+    if (a->potion_delay_mult[0] != s->potion_delay_mult[0]
+        || a->potion_delay_old_mult[0] != s->potion_delay_old_mult[0]) {
+        snprintf(msg, len, "potion_delay_mult");
         return 1;
     }
     if (memcmp(a->player_defense, s->player_defense, sizeof(a->player_defense))) {

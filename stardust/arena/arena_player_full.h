@@ -1401,7 +1401,8 @@ namespace tgl_player_update_full {
 TG_HD static TG_FN int update_touching_and_bounce(tg_sim_t *sim, tg_player_t *p, int32_t i,
                                             int falling);
 TG_HD static TG_FN int step_conveyor_belt(tg_sim_t *sim, tg_player_t *p);
-TG_HD static TG_FN int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type);
+TG_HD static TG_FN int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type,
+                                 int32_t paint_color);
 TG_HD static TG_FN int movement_cache_copy_from(tg_sim_t *sim, tg_player_t *p);
 TG_HD static TG_FN int movement_cache_paste_into(tg_sim_t *sim, tg_player_t *p);
 /* Player.QuickGrapple Player.cs:4398 (player_update_full.c quick_grapple):
