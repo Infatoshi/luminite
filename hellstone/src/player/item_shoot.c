@@ -768,6 +768,9 @@ static int shoot_default_type(int32_t t)
     /* Book of Skulls 1313: no item arm in ItemCheck_Shoot; verified by am-837
      * (npc-combat lane). */
     case 1313:
+    /* Coin Gun 905: no item arm in ItemCheck_Shoot; verified by am-158 and
+     * am-160 (npc-combat lane). */
+    case 905:
     /* Chum Bucket 4608: no item arm in ItemCheck_Shoot (Player.cs 39548);
      * verified by ux-chum (critters lane). */
     case 4608:
