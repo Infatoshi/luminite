@@ -26,7 +26,7 @@ int main(void)
     check(tr_projectile_style16_supported_type(37), "sticky bomb");
     check(tr_projectile_style16_supported_type(108), "explosives");
     check(!tr_projectile_style16_supported_type(0), "type 0 closed");
-    check(!tr_projectile_style16_supported_type(75), "happy bomb closed");
+    check(tr_projectile_style16_supported_type(75), "happy bomb ported");
     check(tr_projectile_kill_explode_tiles(NULL, NULL) == TR_TICK_ERR_ARG,
           "explode null");
 

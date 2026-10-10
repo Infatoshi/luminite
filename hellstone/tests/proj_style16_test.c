@@ -26,7 +26,7 @@ int main(void)
     check(tr_projectile_style16_supported_type(108), "explosives");
     check(!tr_projectile_style16_supported_type(0), "type 0 closed");
     check(!tr_projectile_style16_supported_type(1), "arrow closed");
-    check(!tr_projectile_style16_supported_type(75), "happy bomb closed");
+    check(tr_projectile_style16_supported_type(75), "happy bomb ported");
     check(!tr_projectile_style16_supported_type(-1), "type -1 closed");
     check(!tr_projectile_style16_supported_type(1021), "type 1021 closed");
 
