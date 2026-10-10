@@ -59,7 +59,11 @@ sync_lane() {
 	  git -C "$src" status --porcelain --untracked-files=no -- hellstone scripts verify | grep -q . && echo " +uncommitted" || true
 	} | tr -d '\n' > "$tmp/.synced-commit"
 	srcs+=("$tmp/./.synced-commit")
-	retry rsync -aR --delete --exclude out --exclude .git --exclude '*.o' --exclude __pycache__ --exclude .venv \
+	# --no-times --checksum: a changed file lands with Tetra's current mtime, so
+	# make rebuilds it even when a Tetra build ran after the Mac edit (with
+	# -a's preserved Mac mtime the source looked older than its object and
+	# make kept the stale binary). Unchanged files are skipped by checksum.
+	retry rsync -aR --no-times --checksum --delete --exclude out --exclude .git --exclude '*.o' --exclude __pycache__ --exclude .venv \
 		"${srcs[@]}" "tetra:$LANES_TETRA/$name/" && rc=0 || rc=$?
 	rm -rf "$tmp"
 	return $rc
