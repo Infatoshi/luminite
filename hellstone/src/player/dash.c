@@ -906,7 +906,10 @@ static int eoc_hit_loop(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (p->velocity.x > 0.0f)
             num3 = 1;
         if (p->who_am_i == sim->world.my_player) {
-            rc = apply_damage_to_npc(sim, p, npc, i, 30, 9.0f, num3, crit);
+            /* Player.cs:17801-17802: GetTotalDamage / GetTotalKnockback(Melee). */
+            rc = apply_damage_to_npc(sim, p, npc, i,
+                                     tr_f32_to_i32(tr_player_total_damage_apply(sim, p, 2, 30.0f)),
+                                     tr_player_total_knockback_apply(sim, p, 2, 9.0f), num3, crit);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -977,7 +980,10 @@ static int tabi_hit_loop(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (p->velocity.x > 0.0f)
             num6 = 1;
         if (p->who_am_i == sim->world.my_player) {
-            rc = apply_damage_to_npc(sim, p, npc, j, 150, 9.0f, num6, crit);
+            /* Player.cs:17859-17860. */
+            rc = apply_damage_to_npc(sim, p, npc, j,
+                                     tr_f32_to_i32(tr_player_total_damage_apply(sim, p, 2, 150.0f)),
+                                     tr_player_total_knockback_apply(sim, p, 2, 9.0f), num6, crit);
             if (rc != TR_TICK_OK)
                 return rc;
             cx = p->position.x + (float)(p->width / 2);

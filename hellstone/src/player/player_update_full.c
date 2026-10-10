@@ -836,8 +836,9 @@ static int update_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
     p->luck += (float)(int32_t)p->luck_potion * 0.1f;
     if (p->used_galaxy_pearl)
         p->luck += 0.03f;
+    /* LanternNight.LanternsUp Player.cs:23779 (LanternNight.cs:14). */
     if (sim->world.lantern_night_genuine_lanterns || sim->world.lantern_night_manual_lanterns)
-        return fail_line(sim, "LanternNight.LanternsUp luck Player.cs:23780");
+        p->luck += 0.3f;
     if (p->has_garden_gnome_nearby)
         p->luck += 0.2f;
     p->luck += p->equipment_based_luck_bonus;
@@ -1056,9 +1057,93 @@ static int spawn_fast_run_particles(tr_tick_sim_t *sim, tr_tick_player_t *p)
         num -= p->height;
     if (p->run_sound_delay == 0 && p->velocity.y == 0.0f)
         p->run_sound_delay = p->legs == 140 ? 6 : 9;
-    if (p->wings == 3 || p->sail_dash || p->desert_dash || p->cold_dash || p->fairy_boots
-        || p->hellfire_treads)
-        return fail_line(sim, "SpawnFastRunParticles accessory arm Player.cs:17065");
+    {
+        float bx = p->position.x - 4.0f;
+        float by = p->position.y + (float)p->height + (float)num;
+        float svx = (0.0f - p->velocity.x) * 0.5f;
+        float svy = p->velocity.y * 0.5f;
+        float dvx;
+        float dvy;
+        if (p->wings == 3) {
+            /* Player.cs:17065-17072. */
+            TR_TRY(tr_npc_dust_new(sim, bx, by, p->width + 8, 4, 186, svx, svy, 50, 0, 0, 0, 0,
+                                   1.5f, &ds));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.025f, 0.025f));
+            TR_TRY(tr_npc_dust_new(sim, bx, by, p->width + 8, 4, 186, svx, svy, 50, 0, 0, 0, 0,
+                                   1.5f, &ds));
+            return tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+        }
+        if (p->sail_dash) {
+            /* Player.cs:17073-17085; the normalized vector is unused. */
+            int32_t i;
+            for (i = 0; i < 4; i++) {
+                TR_TRY(tr_npc_dust_new(sim, p->position.x - 4.0f, p->position.y, p->width + 8,
+                                       p->height, 253, svx, svy, 100, 0, 0, 0, 0, 1.5f, &ds));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds)
+                    + (float)tr_rng_next_range(&sim->main_rand, -5, 3, 17080u) * 0.1f));
+                (void)tr_rng_next_range(&sim->main_rand, -100, 101, 17081u);
+                (void)tr_rng_next_range(&sim->main_rand, -100, 101, 17081u);
+                (void)tr_rng_next_max(&sim->main_rand, 81, 17083u);
+            }
+            return TR_TICK_OK;
+        }
+        if (p->desert_dash) {
+            /* Player.cs:17086-17091. */
+            TR_TRY(tr_npc_dust_new(sim, bx, by, p->width + 8, 4, 32, svx, svy, 0, 0, 0, 0, 0,
+                                   1.0f, &ds));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f));
+            return tr_npc_dust_add_velocity(sim, ds, 0.0f, 0.0f - p->grav_dir * 2.0f);
+        }
+        if (p->cold_dash) {
+            /* Player.cs:17092-17103. */
+            int32_t j;
+            for (j = 0; j < 2; j++) {
+                float x = j != 0 ? p->position.x + (float)(p->width / 2) : p->position.x;
+                TR_TRY(tr_npc_dust_new(sim, x, p->position.y + (float)p->height + p->gfx_off_y,
+                                       p->width / 2, 6, 76, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.35f,
+                                       &ds));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds)
+                    * (1.0f + (float)tr_rng_next_range(&sim->main_rand, 20, 40, 17095u) * 0.01f)));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.001f, 0.001f));
+                TR_TRY(tr_npc_dust_add_velocity(sim, ds, 0.0f, -0.003f));
+            }
+            return TR_TICK_OK;
+        }
+        if (p->fairy_boots) {
+            /* Player.cs:17104-17126. */
+            static const int32_t k_types[6] = { 61, 61, 61, 242, 64, 63 };
+            int32_t type = k_types[tr_rng_next_max(&sim->main_rand, 6, 17105u)];
+            int32_t k;
+            for (k = 1; k < 3; k++) {
+                float scale = k == 2 ? 1.0f : 1.5f;
+                TR_TRY(tr_npc_dust_new(sim, bx, by, p->width + 8, 4, type, svx, svy, 0, 0, 0, 0,
+                                       0, scale, &ds));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f));
+                if (k == 2) {
+                    TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy));
+                    TR_TRY(tr_npc_dust_add_position(sim, ds, dvx, dvy));
+                }
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
+            }
+            return TR_TICK_OK;
+        }
+        if (p->hellfire_treads) {
+            /* Player.cs:17127-17134. */
+            float r;
+            TR_TRY(tr_npc_dust_new(sim, bx, by, p->width + 8, 4, 6, svx, svy, 50, 0, 0, 0, 0,
+                                   2.0f, &ds));
+            TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy));
+            r = (float)tr_rng_next_double(&sim->main_rand, 17130u);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dvx * 0.2f, -1.5f - r * 0.5f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f));
+            return tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        }
+    }
     rc = tr_npc_dust_new(sim, p->position.x - 4.0f, p->position.y + (float)p->height + (float)num,
                          p->width + 8, 4, 16, (0.0f - p->velocity.x) * 0.5f,
                          p->velocity.y * 0.5f, 50, 0, 0, 0, 0, 1.5f, &ds);
@@ -2487,7 +2572,7 @@ static void dd_i32(tr_ck_value_t *d, const char *name, int32_t v)
 }
 
 static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
-                           int32_t type)
+                           int32_t type, int32_t paint_color)
 {
     /* Player.MakeFloorDust Player.cs:19864, walk-dust arm. Dust.NewDust
      * (Player.cs:20006) through the shared NPC-combat dust (Dust.cs 144-273);
@@ -2498,14 +2583,17 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
     float *scale;
     tr_ck_value_t *vel;
     tr_ck_value_t *pos;
-    if (falling && type == 666)
-        return fail_line(sim, "MakeFloorDust 666 falling Player.cs:19896");
+    /* Falling on 666 plays Item177 (no state). */
     for (k = 0; k < num2; k++) {
         int flag2 = 1;
         int32_t num3 = 76;
         float num5;
-        if (type == 666)
-            return fail_line(sim, "MakeFloorDust 666 paint Player.cs:19903");
+        if (type == 666) {
+            /* Player.cs:19902-19907: painted poo makes no dust. */
+            if (paint_color != 0)
+                break;
+            num3 = 322;
+        }
         if (type == 53) num3 = 32;
         if (type == 189) num3 = 16;
         if (type == 0) num3 = 0;
@@ -2586,8 +2674,15 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
         if (num3 == 5)
             *scale += (float)tr_rng_next_range(&sim->main_rand, 2, 8, 20025u) * 0.1f;
         dd_bool(d, "noGravity", 1);
-        if (num3 == 322)
-            return fail_line(sim, "MakeFloorDust 322 Player.cs:20028");
+        if (num3 == 322) {
+            /* Player.cs:20028-20035. */
+            if (tr_rng_next_max(&sim->main_rand, 4, 20029u) == 0) {
+                dd_bool(d, "noGravity", 0);
+                *scale *= 1.1f;
+            } else {
+                *scale *= 1.2f;
+            }
+        }
         if (num2 > 1) {
             vel->u.vec2.x *= 1.2f;
             vel->u.vec2.y *= 0.8f;
@@ -2644,12 +2739,12 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
                           || tr_tile_sets_conversion_sandstone(num3)
                           || tr_tile_sets_conversion_hardened_sand(num3)) ? 1 : 0;
     if (num3 == 666 && p->who_am_i == sim->world.my_player)
-        return fail_line(sim, "FloorVisuals AddBuff 120 Player.cs:19815");
+        TR_TRY(tr_player_add_buff(sim, p, 120, 180, 1)); /* Player.cs:19814-19815 */
     if (t_slope(sim, num - 1, num2) != 0 || t_slope(sim, num, num2) != 0
         || t_slope(sim, num + 1, num2) != 0)
         num3 = -1;
-    if (!p->wet) {
-        /* MakeFloorDust Player.cs:19864. */
+    if (!p->wet && !(p->mount.active && tr_mount_is_cart(p->mount.type))) {
+        /* MakeFloorDust Player.cs:19823-19824, 19864. */
         if (num3 == 659 || num3 == 667)
             return fail_line(sim, "MakeFloorDust shimmer block Player.cs:19866");
         if (num3 != 147 && num3 != 25 && num3 != 53 && num3 != 189 && num3 != 0
@@ -2657,7 +2752,9 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
             && num3 != 193 && num3 != 195 && num3 != 197 && num3 != 199 && num3 != 229
             && num3 != 234 && num3 != 371 && num3 != 460 && num3 != 666)
             return TR_TICK_OK;
-        return make_floor_dust(sim, p, falling, num3);
+        return make_floor_dust(sim, p, falling, num3,
+                               (int32_t)((t_bits(sim, fx, num2) & TR_STATE_TILE_COLOR_MASK)
+                                         >> TR_STATE_TILE_COLOR_SHIFT));
     }
     return TR_TICK_OK;
 }
@@ -3651,13 +3748,12 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     } else if (p->pulley) {
         p->body_frame.y = p->pulley_dir == 2 ? bh : bh * 2;
-    } else if (flag3 && it->hold_style == 1 && (!p->wet || !it->no_wet)
+    } else if (flag3 && it->hold_style == 1
+               && (!p->wet || !it->no_wet
+                   || tr_item_sets_water_torches(tr_player_biome_torch_hold_style(sim, p, it->type)))
                && (!p->happy_fun_torch_time || it->create_tile != 4)) {
-        /* Player.cs:30086. The WaterTorches arm only matters when wet with
-         * a noWet item, which fails closed below. */
+        /* Player.cs:30111. */
         p->body_frame.y = bh * 3;
-    } else if (flag3 && it->hold_style == 1 && p->wet && it->no_wet) {
-        return fail_line(sim, "PlayerFrame holdStyle 1 wet BiomeTorchHoldStyle Player.cs:30086");
     } else if (flag3 && it->hold_style == 2 && (!p->wet || !it->no_wet)) {
         p->body_frame.y = bh * 2;
     } else if (flag3 && it->hold_style == 3) {
@@ -4524,8 +4620,10 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->potion_delay_time = sim->world.item_potion_delay;
     p->restoration_delay_time = sim->world.item_restoration_delay;
     p->mushroom_delay_time = sim->world.item_mushroom_delay;
-    if (p->p_stone)
-        return fail_line(sim, "PotionDelayModifier pStone Player.cs:21272");
+    /* Player.cs:21260-21273: oldPotionDelay, then Default (*= 0.75 with pStone). */
+    sim->potion_delay_old_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)]
+        = sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+    sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)] = p->p_stone ? 1.0f * 0.75f : 1.0f;
     if (p->yoraiz0r_eye > 0)
         return fail_line(sim, "Yoraiz0rEye Player.cs:21281");
     rc = tr_tick_player_reset_effects(sim, i);
@@ -4594,8 +4692,8 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     rc = tr_tick_player_update_buffs(sim, i);
     if (rc != TR_TICK_OK)
         return rc;
-    if (p->kb_buff)
-        return fail_line(sim, "kbBuff allKB Player.cs:21347");
+    if (p->kb_buff) /* allKB *= 1.5f, Player.cs:21348-21349. */
+        tr_player_knockback_mul(sim, p, 1, 1.5f);
     if (p->who_am_i == sim->world.my_player) {
         if (!p->on_fire && !p->poisoned)
             p->trap_debuff_source = 0;
@@ -4743,8 +4841,32 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         return rc;
     /* Main.npcShop is an unbound property, 0 on the tape. Player.cs:21399. */
     p->discount_available = p->discount_equipped;
-    if (p->p_stone)
-        return fail_line(sim, "AdjustRemainingPotionSickness Player.cs:21402");
+    {
+        float om = sim->potion_delay_old_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        float nm = sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        if (om != nm && p->who_am_i == sim->world.my_player && !p->buff_immune[21]) {
+            /* AdjustRemainingPotionSickness Player.cs:23598: FindBuffIndex(21)
+             * (Player.cs:3011), time = new.ApplyTo(old.Undo(buffTime)). */
+            int32_t b;
+            for (b = 0; b < TR_PUF_MAX_BUFFS; b++) {
+                if (p->buff_time[b] >= 1 && p->buff_type[b] == 21) {
+                    float t;
+                    /* ORACLE RESTORE ARTIFACT, pending the harness fix
+                     * (strip 0118): the restore leaves PotionDelayModifier
+                     * all zero (a real client has 1x), so om 0 divides by
+                     * zero to +inf and (int) gives int.MinValue, mirroring
+                     * the current oracle (pf-sick-nostone). Drop the om 0
+                     * state once the restore is fixed. */
+                    t = ((float)p->buff_time[b] - 0.0f) / (om * 1.0f) - 0.0f;
+                    t = (t + 0.0f) * 1.0f * nm + 0.0f;
+                    if (t < 1.0f)
+                        t = 1.0f;
+                    p->buff_time[b] = tr_f32_to_i32(t);
+                    break;
+                }
+            }
+        }
+    }
     /* UpdatePermanentBoosters Player.cs:10463. */
     if (p->used_aegis_fruit)
         tr_player_defense_add(sim, p, 4);
@@ -4805,10 +4927,15 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                 inv->mount_type = -1;
                 inv->active = 0;
             }
-            if (inv->type >= 1522 && inv->type <= 1527)
-                return fail_line(sim, "large gem ownership Player.cs:21433");
-            if (inv->type == 3643)
-                return fail_line(sim, "large gem 3643 Player.cs:21438");
+            /* Player.cs:21437-21445: large gems 1522-1527 and Large Amber 3643. */
+            if (inv->type >= 1522 && inv->type <= 1527) {
+                p->gem = inv->type - 1522;
+                p->owned_large_gems.value = (uint8_t)(p->owned_large_gems.value | (1u << p->gem));
+            }
+            if (inv->type == 3643) {
+                p->gem = 6;
+                p->owned_large_gems.value = (uint8_t)(p->owned_large_gems.value | (1u << 6));
+            }
         }
     }
     /* UpdateArmorLights Player.cs:21453 -> 25069. */

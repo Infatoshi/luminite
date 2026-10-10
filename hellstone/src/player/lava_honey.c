@@ -900,14 +900,23 @@ static int player_lava_honey_flags(tr_tick_sim_t *sim, tr_tick_player_t *p,
         switch (p->mount.type) {
         case 5:
         case 7:
-            if (p->who_am_i == sim->world.my_player)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED mount.Dismount Player.cs:23261");
+            /* Player.cs:23259-23262. */
+            if (p->who_am_i == sim->world.my_player) {
+                rc = tr_mount_dismount(sim, p);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             break;
         case 3:
         case 50:
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED wetSlime mount Player.cs:23265");
+            /* Player.cs:23263-23271. */
+            p->wet_slime = 30;
+            if (p->velocity.y > 2.0f)
+                p->velocity.y *= 0.9f;
+            p->velocity.y -= 0.5f;
+            if (p->velocity.y < -4.0f)
+                p->velocity.y = -4.0f;
+            break;
         default:
             break;
         }
