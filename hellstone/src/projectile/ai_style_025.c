@@ -211,6 +211,44 @@ int tr_projectile_ai_style_025(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static int cactus_spikes(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 14853-14861 / 14868-14876: Next(3, 6) spikes 763 at
+     * NextFloat-offset even angles, speed 2, damage 30, knockback 2;
+     * downward ones flip to * -0.7. GetProjectileSource_FromThis stacks
+     * crit / armor pen (Projectile.TML.cs 143-159). */
+    int32_t num43 = tr_rng_next_range(&sim->main_rand, 3, 6, 14853u);
+    float num44 = (float)tr_rng_next_double(&sim->main_rand, 14854u);
+    float num45;
+    size_t pk = (size_t)(proj - sim->projectiles);
+    float cx = proj->position.x + (float)(proj->width / 2);
+    float cy = proj->position.y + (float)(proj->height / 2);
+
+    for (num45 = 0.0f; num45 < 1.0f; num45 += 1.0f / (float)num43) {
+        float a = (num44 + num45) * 6.28318548f;
+        float vx = (float)cos((double)a) * 2.0f;
+        float vy = (float)sin((double)a) * 2.0f;
+        int32_t ps = 1000;
+        int rc;
+
+        if (vy > 0.0f) {
+            vx *= -0.7f;
+            vy *= -0.7f;
+        }
+        rc = tr_projectile_new(sim, cx, cy, vx, vy, 763, 30, 2.0f, sim->world.my_player, 0.0f,
+                               0.0f, 0.0f, &ps);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+            sim->projectiles[ps].crit += proj->crit;
+            sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+            sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+            sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_projectile_ai_style_025_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last)
@@ -324,16 +362,16 @@ int tr_projectile_ai_style_025_on_tile_collide(tr_tick_sim_t *sim,
     }
 
     if (proj->type == 727) {
-        /* Projectile.cs 14844-14878. Sound skipped. Shard NewProjectile
-         * is not ported. */
+        /* Rolling cactus. Projectile.cs 14844-14878. Sound skipped. */
         if (proj->velocity.y != last.y && last.y > 5.0f) {
             rc = tr_projectile_hit_tiles(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
             proj->velocity.y = (0.0f - last.y) * 0.65f;
             if (proj->owner == sim->world.my_player) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented type 727 bounce NewProjectile Projectile.cs 14852");
+                rc = cactus_spikes(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
         if (proj->velocity.x != last.x) {
@@ -341,8 +379,9 @@ int tr_projectile_ai_style_025_on_tile_collide(tr_tick_sim_t *sim,
             if (rc != TR_TICK_OK)
                 return rc;
             if (proj->owner == sim->world.my_player) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented type 727 wall NewProjectile Projectile.cs 14867");
+                rc = cactus_spikes(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
         return TR_TICK_OK;
