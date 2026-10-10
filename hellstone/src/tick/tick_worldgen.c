@@ -26,6 +26,7 @@
 #include "terraria/worldgen_grow_tree.h"
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/worldgen_minecart.h"
+#include "terraria/world/game_mode.h"
 #include "terraria/worldgen_convert.h"
 #include "terraria/wall_frame.h"
 #include "terraria/worldgen_place_wall.h"
@@ -1626,38 +1627,10 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
     return map_rc(sim, rc, 46406, "KillTile fail SquareTileFrame", x, y);
 }
 
-static int pot_identity_game_mode(const tr_tick_sim_t *sim)
-{
-    const tr_ck_json_t *id;
-    int32_t i;
-    if (!sim || !sim->ck || !sim->ck->identity.json)
-        return 0;
-    id = sim->ck->identity.json;
-    if (id->kind != TR_CK_JSON_OBJECT)
-        return 0;
-    for (i = 0; i < id->count; i++) {
-        if (!id->keys[i] || strcmp(id->keys[i], "game_mode") != 0)
-            continue;
-        return id->items[i].kind == TR_CK_JSON_I64 ? (int)id->items[i].i64 : 0;
-    }
-    return 0;
-}
-
-/* Main.expertMode. Main.cs 2661-2673. */
-static int pot_expert(const tr_tick_sim_t *sim);
-
-int tr_tick_main_expert_mode(const tr_tick_sim_t *sim)
-{
-    return pot_expert(sim);
-}
-
+/* Main.expertMode. Main.cs 2661-2673 (world/game_mode.c). */
 static int pot_expert(const tr_tick_sim_t *sim)
 {
-    int mode;
-    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-        return 1;
-    mode = pot_identity_game_mode(sim);
-    return mode == 1 || mode == 2;
+    return tr_main_expert_mode(sim);
 }
 
 static int pot_fail(tr_tick_sim_t *sim, const char *what, int32_t line)
