@@ -5945,6 +5945,106 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_damage(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 370 || proj->type == 371 || proj->type == 936) {
+        /* Love / Stink / Shimmer-colour potions. Projectile.cs 56997-57040
+         * visuals, then the owner buff ring 57044-57063. Sound skipped. */
+        int32_t k;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        if (proj->type != 936) {
+            for (k = 0; k < 5; k++) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 13, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (k = 0; k < 30; k++) {
+                float vx = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 57004u);
+                float vy = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 57004u);
+                float inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                float m, gvx, gvy, sc;
+                int32_t gt, gs = 600;
+                tr_ck_value_t *g;
+
+                vx *= inv;
+                vy *= inv;
+                if (proj->type == 371) {
+                    vx *= 0.4f;
+                    vy *= 0.4f;
+                }
+                m = (float)tr_rng_next_range(&sim->main_rand, 4, 9, 57006u);
+                gvx = vx * m * 0.66f + 0.0f;
+                gvy = vy * m * 0.66f + 1.5f;
+                gt = proj->type == 370 ? 331
+                                       : tr_rng_next_range(&sim->main_rand, 435, 438, 57020u);
+                sc = proj->type == 370
+                    ? (float)tr_rng_next_range(&sim->main_rand, 40, 141, 57006u) * 0.01f
+                    : (float)tr_rng_next_range(&sim->main_rand, 20, 100, 57020u) * 0.01f;
+                rc = gore_new(sim, cx + vx * 10.0f, cy + vy * 10.0f, gvx, gvy, gt, sc, &gs);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                g = gore_slot_obj(sim, gs);
+                if (g)
+                    ck_set_bool(g, "sticky", 0);
+            }
+        } else {
+            for (k = 0; k < 20; k++) {
+                int32_t ds = 6000;
+                uint8_t cr, cg, cb;
+
+                tr_projectile_hsl_to_rgb(0.7f + 0.2f * rng_next_float(sim, 57027u), 1.0f, 0.7f,
+                                         &cr, &cg, &cb);
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 4, 0.0f, 0.0f, 150, cr, cg, cb, 127, 1.0f,
+                                     &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                tr_projectile_hsl_to_rgb(0.7f + 0.2f * rng_next_float(sim, 57032u), 1.0f, 0.5f,
+                                         &cr, &cg, &cb);
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 4, 0.0f, 0.0f, 150, cr, cg, cb, 127, 1.8f,
+                                     &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (proj->owner == sim->world.my_player) {
+            int32_t bt = proj->type == 371 ? 120 : proj->type == 936 ? 320 : 119;
+            int32_t n = sim->npc_count < 200 ? sim->npc_count : 200;
+
+            for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+                tr_tick_player_t *pp = &sim->players[k];
+                float px = pp->position.x + (float)(pp->width / 2) - cx;
+                float py = pp->position.y + (float)(pp->height / 2) - cy;
+
+                if (pp->active && !pp->dead && (float)sqrt((double)(px * px + py * py)) < 80.0f) {
+                    rc = tr_player_add_buff(sim, pp, bt, 1800, 0);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+            for (k = 0; k < n; k++) {
+                tr_tick_npc_t *o = &sim->npcs[k];
+                float ox = o->position.x + (float)(o->width / 2) - cx;
+                float oy = o->position.y + (float)(o->height / 2) - cy;
+
+                if (o->active && o->life > 0 && (float)sqrt((double)(ox * ox + oy * oy)) < 80.0f) {
+                    rc = tr_npc_add_buff(sim, o, bt, 1800, 0);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
     } else if (proj->type == 474) {
         /* Merchant Bone Arrow. Projectile.cs 54751-54756. Sound skipped. */
         int32_t k;
@@ -8278,6 +8378,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Beenade 183, Seedler Nut 483 and Stynger shrapnel 249
                     * (57066-57600 has no arm). */
                    && proj->type != 183 && proj->type != 483 && proj->type != 249
+                   && proj->type != 370 && proj->type != 371 && proj->type != 936
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
                    /* Santank rocket 930: not in the ExplodeTiles list (57089). */
