@@ -180,16 +180,15 @@ static int style39_type154_roll_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 static int attack_damage_lerp(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                               float normal, float expert, int32_t *out)
 {
-    /* NPC.GetAttackDamage_LerpBetweenFinalValues. NPC.cs 1179-1185.
-     * Classic amount is 0, so the result is (int)normalDamage. */
-    if (sim->world.override_for_expert_mode)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented expert GetAttackDamage NPC.cs 1181");
+    /* NPC.GetAttackDamage_LerpBetweenFinalValues. NPC.cs 1179-1185:
+     * amount = expertMode ? 1 : 0 (Journey mode reads strengthMultiplier,
+     * not ported: fail closed), (int)MathHelper.Lerp(normal, expert, amount). */
+    float amount = tr_npc_expert_mode(sim) ? 1.0f : 0.0f;
+
     if (npc->strength_multiplier != 1.0f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented journey GetAttackDamage NPC.cs 1182");
-    (void)expert;
-    *out = tr_f32_to_i32(normal);
+    *out = tr_f32_to_i32(normal + (expert - normal) * amount);
     return TR_TICK_OK;
 }
 

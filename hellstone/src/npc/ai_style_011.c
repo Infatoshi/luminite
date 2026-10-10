@@ -7,7 +7,9 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/tick_checkpoint.h"
@@ -31,12 +33,8 @@ int tr_npc_style11_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int is_it_day(const tr_tick_sim_t *sim)
@@ -102,16 +100,76 @@ static int dust_style11_body(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 static int attack_damage_lerp(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                               float normal, float expert, int32_t *out)
 {
-    /* NPC.GetAttackDamage_LerpBetweenFinalValues. NPC.cs 1179-1185.
-     * Classic amount is 0, so the result is (int)normalDamage. */
-    if (sim->world.override_for_expert_mode)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented expert GetAttackDamage NPC.cs 1181");
+    /* NPC.GetAttackDamage_LerpBetweenFinalValues. NPC.cs 1179-1185:
+     * amount = expertMode ? 1 : 0 (Journey mode reads strengthMultiplier,
+     * not ported: fail closed), (int)MathHelper.Lerp(normal, expert, amount). */
+    float amount = tr_npc_expert_mode(sim) ? 1.0f : 0.0f;
+
     if (npc->strength_multiplier != 1.0f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented journey GetAttackDamage NPC.cs 1182");
-    (void)expert;
-    *out = tr_f32_to_i32(normal);
+    *out = tr_f32_to_i32(normal + (expert - normal) * amount);
+    return TR_TICK_OK;
+}
+
+static int expert_skull_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num149)
+{
+    /* NPC.cs 14529-14554: an aimed Skeletron skull 270 (damage
+     * GetAttackDamage_ForProjectiles(17, 17) = 17, timeLeft 300, ai0 -1)
+     * when the target is in line of sight. */
+    tr_tick_player_t *pl = player_at(sim, npc->target);
+    tr_collision_query_t cq;
+    float cx, cy, num155, num156, num157, num158, vx, vy, inv;
+    int32_t slot = -1;
+    int rc;
+
+    if (!pl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_011 skull target NPC.cs 14530");
+    cx = npc->position.x + (float)(npc->width / 2);
+    cy = npc->position.y + (float)(npc->height / 2);
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    if (!tr_collision_can_hit(&cq, cx, cy, 1, 1, pl->position.x, pl->position.y, pl->width,
+                              pl->height))
+        return TR_TICK_OK;
+    num155 = 3.0f;
+    if (num149 == 0)
+        num155 += 2.0f;
+    num156 = pl->position.x + (float)pl->width * 0.5f - cx
+        + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 14538u);
+    num157 = pl->position.y + (float)pl->height * 0.5f - cy
+        + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 14539u);
+    num158 = (float)sqrt((double)(num156 * num156 + num157 * num157));
+    num158 = num155 / num158;
+    num156 *= num158;
+    num157 *= num158;
+    /* new Vector2(x + Next * 0.01f, y + Next * 0.01f): left argument first. */
+    vx = num156 * 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 14544u) * 0.01f;
+    vy = num157 * 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 14544u) * 0.01f;
+    inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+    vx *= inv;
+    vy *= inv;
+    vx *= num155;
+    vy *= num155;
+    vx += npc->velocity.x;
+    vy += npc->velocity.y;
+    cx += vx * 5.0f;
+    cy += vy * 5.0f;
+    rc = tr_projectile_new(sim, cx, cy, vx, vy, 270, 17, 0.0f, sim->world.my_player, -1.0f,
+                           0.0f, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+        sim->projectiles[slot].time_left = 300;
     return TR_TICK_OK;
 }
 
@@ -247,9 +305,11 @@ int tr_npc_ai_style_011(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (sim->world.get_good_world)
                 num151 *= 0.8f;
             if (sim->world.net_mode != 1
-                && fmodf(npc->ai[2], num151) == 0.0f)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_011 expert skull NPC.cs 14529");
+                && fmodf(npc->ai[2], num151) == 0.0f) {
+                rc = expert_skull_shot(sim, npc, num149);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
 
@@ -352,9 +412,23 @@ int tr_npc_ai_style_011(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
         npc->damage = n;
-        if (expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_011 expert spin NPC.cs 14669");
+        if (expert_mode(sim)) {
+            /* NPC.cs 14669-14708: faster spin, ramping with distance and
+             * with fewer hands left. */
+            static const float k_steps[10] = { 150.0f, 200.0f, 250.0f, 300.0f, 350.0f,
+                                               400.0f, 450.0f, 500.0f, 550.0f, 600.0f };
+            int32_t k;
+
+            num175 = 3.5f;
+            for (k = 0; k < 10; k++) {
+                if (num174 > k_steps[k])
+                    num175 *= k == 0 ? 1.05f : 1.1f;
+            }
+            if (num149 == 0)
+                num175 *= 1.1f;
+            else if (num149 == 1)
+                num175 *= 1.05f;
+        }
         if (sim->world.get_good_world)
             num175 *= 1.3f;
 

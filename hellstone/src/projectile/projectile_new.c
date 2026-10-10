@@ -235,8 +235,19 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 89 || type == 90
         /* Chlorophyte Bullet 207, Chlorophyte Arrow 225, Nano Bullet 285. */
         || type == 207 || type == 225 || type == 285
-        /* Exploding Bullet 286, Book of Skulls skull 837. */
-        || type == 286 || type == 837
+        /* Exploding Bullet 286, Book of Skulls skull 837, Geode 772. */
+        || type == 286 || type == 837 || type == 772
+        /* Skeletron skull 270 (expert AI_011 shots); Clothier's curse 585 (town
+         * NPC attack); Spectre Heal 298 and Spectre
+         * Wrath 356 from ghostHeal / ghostHurt (Projectile.cs 9890-9966). */
+        || type == 270 || type == 585 || type == 298 || type == 356
+        /* Player-lane shoot fixtures: 6, 126, 273, 50, 954. */
+        || type == 6 || type == 126 || type == 273 || type == 50 || type == 954
+        /* Demon Scythe 45 (AI_018) and Ice Block 80 (AI_022). */
+        || type == 45 || type == 80
+        /* Player-lane shoot fixtures (15690091). */
+        || type == 22 || type == 27 || (type >= 122 && type <= 125) || type == 52 || type == 33
+        || (type >= 542 && type <= 555) || type == 272 || type == 274 || type == 95
         /* Coin Gun coins 158-161. */
         || (type >= 158 && type <= 161))
         return 1;
@@ -392,7 +403,11 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     /* Light pets from their buffs (player lane fixtures pf-pet-19/152/190):
      * Shadow Orb 18 (AI_011), Magic Lantern 492 (AI_090), 650 (AI_124). */
-    if (type == 18 || type == 492 || type == 650)
+    if (type == 18 || type == 492 || type == 650
+        /* Fairy light pets 72, 86, 87 (AI_011; buffs 27, 101, 102). */
+        || type == 72 || type == 86 || type == 87
+        /* Crystal Leaf 226 (AI_042; Chlorophyte set buff 60). */
+        || type == 226)
         return 1;
     /* Golf club helper (aiStyle 150, ai_style_150.c). */
     if (tr_projectile_style150_supported_type(type))

@@ -284,8 +284,7 @@ int tr_npc_ai_style_013(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 15151u);
                 float len = (float)sqrt((double)(dx * dx + dy * dy));
                 /* GetAttackDamage_ForProjectiles(22, 17.6). NPC.cs 1188. */
-                int32_t dmg = tr_f32_to_i32((sim->world.override_for_expert_mode
-                                              || sim->world.get_good_world) ? 17.6f : 22.0f);
+                int32_t dmg = tr_f32_to_i32(tr_npc_expert_mode(sim) ? 17.6f : 22.0f);
                 int32_t slot = -1;
                 int rc2;
                 len = 10.0f / len;

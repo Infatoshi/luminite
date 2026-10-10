@@ -310,6 +310,10 @@ int tr_projectile_ai158_home_location(tr_tick_sim_t *sim, const tr_tick_player_t
  * (src/projectile/draw_writes.c). No-op unless sim->draw_writes_0125. */
 int tr_tick_draw_writes(tr_tick_sim_t *sim);
 
+/* Player.FindClosest (Player.cs 3342-3363). */
+int32_t tr_projectile_find_closest_player(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
+                                          int32_t width, int32_t height);
+
 /* Projectile.CutTiles / CutTilesAt / HandleMovement KillTile of cuttable
  * tiles. Projectile.cs 12057-12128 and 14131-14186. Cracked dungeon bricks
  * 481-483 spawn debris projectiles and stay fail-closed. */

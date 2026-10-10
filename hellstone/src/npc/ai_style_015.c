@@ -81,7 +81,7 @@ static int main_tile_solid_top(const tr_tick_sim_t *sim, int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    return sim->world.override_for_expert_mode || sim->world.get_good_world;
+    return tr_npc_expert_mode(sim);
 }
 
 /* Player.FindClosest(position, width, height). Player.cs 3342. */

@@ -1,8 +1,8 @@
 /* Exact port of Projectile.VanillaAI aiStyle 117 (daybreak / solar
  * explosion / stardust cell / helfire). Oracle: Projectile.cs 26762-26918
  * dispatch and Kill type 608 at 51885-51936. Census types 608, 612, 624,
- * 953. Unknown types fail closed. Dust.NewDust screen-culls before RNG
- * (Dust.cs 161-165); later writes land on Main.dust[6000]. PlaySound and
+ * 953. Unknown types fail closed. Dust.NewDust is real.
+ * PlaySound and
  * Lighting.AddLight return under dedServ / TerraRL_Headless before RNG.
  * Gore.NewGore runs at netMode 0.
  */
@@ -35,27 +35,6 @@ int tr_projectile_style117_supported_type(int32_t type)
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
 {
     return (float)tr_rng_next_double(&sim->main_rand, site);
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    int32_t num;
-    int32_t rx, ry, rw, rh, vx, vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
@@ -115,35 +94,6 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
     f->u.vec2.x = x;
     f->u.vec2.y = y;
     return 0;
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
 }
 
 static int dummy_fail(tr_tick_sim_t *sim, const char *field, uint32_t site)
@@ -215,16 +165,6 @@ static tr_tick_vec2_t vec_normalize(tr_tick_vec2_t v)
     v.x *= 1.0f / len;
     v.y *= 1.0f / len;
     return v;
-}
-
-static int require_culled(tr_tick_sim_t *sim, tr_tick_vec2_t pos, uint32_t site)
-{
-    if (dust_on_screen(sim, pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs %u",
-                                (unsigned)site);
-    }
-    return TR_TICK_OK;
 }
 
 static int dust_set_bool(tr_ck_value_t *slot, const char *name, int v)
@@ -367,12 +307,14 @@ static int flag55_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
 static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    /* Projectile.cs 26834-26917. PlaySound skipped. Shader is presentation. */
+    /* Projectile.cs 26834-26917. PlaySound skipped. Shader is presentation.
+     * NewDust runs before each position expression's RNG. */
     int i;
     int rc;
     tr_ck_value_t *slot;
     tr_tick_vec2_t c;
     tr_tick_vec2_t spin;
+    tr_tick_vec2_t vel;
     double nd;
     float half_w;
     float num922;
@@ -385,54 +327,40 @@ static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     float two_pi;
     uint32_t site = 26835u;
 
-    rc = require_culled(sim, proj->position, site);
-    if (rc != TR_TICK_OK)
-        return rc;
     c = proj_center(proj);
     half_w = (float)proj->width / 2.0f;
     for (i = 0; i < 20; i++) {
-        tr_tick_vec2_t vel;
-        spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
-        nd = tr_rng_next_double(&sim->main_rand, site);
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
+        rc = ai117_dust(sim, proj, 135, 100, 1.5f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        if (!slot)
-            continue;
+        spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
+        nd = tr_rng_next_double(&sim->main_rand, site);
         spin.x = c.x + spin.x * (float)nd * half_w;
         spin.y = c.y + spin.y * (float)nd * half_w;
-        if (dust_set_vec2(slot, "position", spin) != 0)
+        if (dust_set_vec2(slot, "position", spin) != 0
+            || dust_get_vec2(slot, "velocity", &vel) != 0)
             return dummy_fail(sim, "position", site);
-        if (dust_get_vec2(slot, "velocity", &vel) != 0)
-            return dummy_fail(sim, "velocity", site);
         vel.x *= 2.0f;
         vel.y *= 2.0f;
-        if (dust_set_vec2(slot, "velocity", vel) != 0)
-            return dummy_fail(sim, "velocity", site);
-        if (dust_set_bool(slot, "noGravity", 1) != 0)
-            return dummy_fail(sim, "noGravity", site);
-        if (dust_set_f32(slot, "fadeIn", 2.5f) != 0)
+        if (dust_set_vec2(slot, "velocity", vel) != 0
+            || dust_set_bool(slot, "noGravity", 1) != 0
+            || dust_set_f32(slot, "fadeIn", 2.5f) != 0)
             return dummy_fail(sim, "fadeIn", site);
     }
     for (i = 0; i < 15; i++) {
-        tr_tick_vec2_t vel;
-        float rot = atan2f(proj->velocity.y, proj->velocity.x);
-        spin = rotated_by_random(sim, unit_x(), 3.1415927410125732, site);
-        spin = rotated_by(spin, (double)rot);
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
+        float rot;
+
+        rc = ai117_dust(sim, proj, 135, 0, 2.7f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        if (!slot)
-            continue;
+        rot = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+        spin = rotated_by_random(sim, unit_x(), 3.1415927410125732, site);
+        spin = rotated_by(spin, (double)rot);
         spin.x = c.x + spin.x * half_w;
         spin.y = c.y + spin.y * half_w;
-        if (dust_set_vec2(slot, "position", spin) != 0)
-            return dummy_fail(sim, "position", site);
-        if (dust_set_bool(slot, "noGravity", 1) != 0)
-            return dummy_fail(sim, "noGravity", site);
-        if (dust_get_vec2(slot, "velocity", &vel) != 0)
+        if (dust_set_vec2(slot, "position", spin) != 0
+            || dust_set_bool(slot, "noGravity", 1) != 0
+            || dust_get_vec2(slot, "velocity", &vel) != 0)
             return dummy_fail(sim, "velocity", site);
         vel.x *= 3.0f;
         vel.y *= 3.0f;
@@ -453,12 +381,10 @@ static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num928 = num927;
     for (i = 0; i < 200; i++) {
         tr_tick_vec2_t vector143;
-        tr_tick_vec2_t vel;
         float num931;
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
+        float fade;
+        int32_t ds = 6000;
+
         num931 = num928;
         if (i > 50)
             num931 = num926;
@@ -466,17 +392,17 @@ static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num931 = num925;
         if (i > 150)
             num931 = num927;
-        if (slot) {
-            if (dust_get_vec2(slot, "velocity", &vector143) != 0)
-                return dummy_fail(sim, "velocity", 26880u);
-        } else {
-            vector143.x = 0.0f;
-            vector143.y = 0.0f;
-        }
-        if (slot) {
-            if (dust_set_vec2(slot, "position", c) != 0)
-                return dummy_fail(sim, "position", 26881u);
-        }
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, 6, 6, 135, 0.0f, 0.0f,
+                             100, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        slot = tr_npc_dust_obj(sim, ds);
+        if (!slot)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] Projectile.cs 26878",
+                                    (int)ds);
+        if (dust_get_vec2(slot, "velocity", &vector143) != 0
+            || dust_set_vec2(slot, "position", c) != 0)
+            return dummy_fail(sim, "velocity", 26880u);
         vector143 = vec_normalize(vector143);
         vector143.x *= num931;
         vector143.y *= num931;
@@ -490,44 +416,36 @@ static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             vector143.y *= 0.5f;
             vector143 = rotated_by(vector143, (double)num923);
         }
-        if (slot) {
-            if (dust_get_vec2(slot, "velocity", &vel) != 0)
-                return dummy_fail(sim, "velocity", 26898u);
-            vel.x *= 0.2f;
-            vel.y *= 0.2f;
-            vel.x += vector143.x;
-            vel.y += vector143.y;
-            if (dust_set_vec2(slot, "velocity", vel) != 0)
-                return dummy_fail(sim, "velocity", 26900u);
+        if (dust_get_vec2(slot, "velocity", &vel) != 0)
+            return dummy_fail(sim, "velocity", 26898u);
+        vel.x *= 0.2f;
+        vel.y *= 0.2f;
+        vel.x += vector143.x;
+        vel.y += vector143.y;
+        if (dust_set_vec2(slot, "velocity", vel) != 0
+            || dust_set_f32(slot, "scale", 2.0f) != 0
+            || dust_set_bool(slot, "noGravity", 1) != 0)
+            return dummy_fail(sim, "velocity", 26900u);
+        fade = rng_next_float(sim, 26905u) * 2.0f;
+        if (dust_set_f32(slot, "fadeIn", fade) != 0)
+            return dummy_fail(sim, "fadeIn", 26905u);
+        if (tr_rng_next_max(&sim->main_rand, 4, 26906u) == 0) {
+            if (dust_set_f32(slot, "fadeIn", 2.5f) != 0)
+                return dummy_fail(sim, "fadeIn", 26907u);
         }
-        {
-            float fade = rng_next_float(sim, 26905u) * 2.0f;
-            if (tr_rng_next_max(&sim->main_rand, 4, 26906u) == 0)
-                fade = 2.5f;
-            if (slot) {
-                if (dust_set_f32(slot, "scale", 2.0f) != 0)
-                    return dummy_fail(sim, "scale", 26903u);
-                if (dust_set_bool(slot, "noGravity", 1) != 0)
-                    return dummy_fail(sim, "noGravity", 26904u);
-                if (dust_set_f32(slot, "fadeIn", fade) != 0)
-                    return dummy_fail(sim, "fadeIn", 26905u);
-                if (dust_set_bool(slot, "noLight", 1) != 0)
-                    return dummy_fail(sim, "noLight", 26909u);
-                if (i < 100) {
-                    if (dust_get_vec2(slot, "velocity", &vel) != 0)
-                        return dummy_fail(sim, "velocity", 26912u);
-                    if (dust_get_vec2(slot, "position", &spin) != 0)
-                        return dummy_fail(sim, "position", 26912u);
-                    spin.x += vel.x * 20.0f;
-                    spin.y += vel.y * 20.0f;
-                    if (dust_set_vec2(slot, "position", spin) != 0)
-                        return dummy_fail(sim, "position", 26912u);
-                    vel.x *= -1.0f;
-                    vel.y *= -1.0f;
-                    if (dust_set_vec2(slot, "velocity", vel) != 0)
-                        return dummy_fail(sim, "velocity", 26914u);
-                }
-            }
+        if (dust_set_bool(slot, "noLight", 1) != 0)
+            return dummy_fail(sim, "noLight", 26909u);
+        if (i < 100) {
+            if (dust_get_vec2(slot, "velocity", &vel) != 0
+                || dust_get_vec2(slot, "position", &spin) != 0)
+                return dummy_fail(sim, "position", 26912u);
+            spin.x += vel.x * 20.0f;
+            spin.y += vel.y * 20.0f;
+            vel.x *= -1.0f;
+            vel.y *= -1.0f;
+            if (dust_set_vec2(slot, "position", spin) != 0
+                || dust_set_vec2(slot, "velocity", vel) != 0)
+                return dummy_fail(sim, "velocity", 26914u);
         }
     }
     return TR_TICK_OK;
@@ -638,20 +556,15 @@ int tr_projectile_ai_style_117_kill_visuals(tr_tick_sim_t *sim,
 
     if (proj->type != 608)
         return TR_TICK_OK;
-    rc = require_culled(sim, proj->position, site);
-    if (rc != TR_TICK_OK)
-        return rc;
     c = proj_center(proj);
     half_w = (float)proj->width / 2.0f;
+    /* NewDust runs before each position expression's RNG. */
     for (i = 0; i < 4; i++) {
-        spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
-        nd = tr_rng_next_double(&sim->main_rand, site);
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
+        rc = ai117_dust(sim, proj, 31, 100, 1.5f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        if (!slot)
-            continue;
+        spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
+        nd = tr_rng_next_double(&sim->main_rand, site);
         spin.x = c.x + spin.x * (float)nd * half_w;
         spin.y = c.y + spin.y * (float)nd * half_w;
         if (dust_set_vec2(slot, "position", spin) != 0)
@@ -659,100 +572,67 @@ int tr_projectile_ai_style_117_kill_visuals(tr_tick_sim_t *sim,
     }
     for (i = 0; i < 30; i++) {
         tr_tick_vec2_t vel;
+
+        rc = ai117_dust(sim, proj, 6, 200, 3.7f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
         spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
         nd = tr_rng_next_double(&sim->main_rand, site);
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (slot) {
-            spin.x = c.x + spin.x * (float)nd * half_w;
-            spin.y = c.y + spin.y * (float)nd * half_w;
-            if (dust_set_vec2(slot, "position", spin) != 0)
-                return dummy_fail(sim, "position", site);
-            if (dust_set_bool(slot, "noGravity", 1) != 0)
-                return dummy_fail(sim, "noGravity", site);
-            if (dust_get_vec2(slot, "velocity", &vel) != 0)
-                return dummy_fail(sim, "velocity", site);
-            vel.x *= 3.0f;
-            vel.y *= 3.0f;
-            if (dust_set_vec2(slot, "velocity", vel) != 0)
-                return dummy_fail(sim, "velocity", site);
-        }
-        /* Player.ArmorSetDye. Player.cs 8056. */
-        (void)tr_rng_next_max(&sim->main_rand, 3, site);
-        spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
-        nd = tr_rng_next_double(&sim->main_rand, site);
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (slot) {
-            spin.x = c.x + spin.x * (float)nd * half_w;
-            spin.y = c.y + spin.y * (float)nd * half_w;
-            if (dust_set_vec2(slot, "position", spin) != 0)
-                return dummy_fail(sim, "position", site);
-            if (dust_get_vec2(slot, "velocity", &vel) != 0)
-                return dummy_fail(sim, "velocity", site);
-            vel.x *= 2.0f;
-            vel.y *= 2.0f;
-            if (dust_set_vec2(slot, "velocity", vel) != 0)
-                return dummy_fail(sim, "velocity", site);
-            if (dust_set_bool(slot, "noGravity", 1) != 0)
-                return dummy_fail(sim, "noGravity", site);
-            if (dust_set_f32(slot, "fadeIn", 2.5f) != 0)
-                return dummy_fail(sim, "fadeIn", site);
-        }
-        (void)tr_rng_next_max(&sim->main_rand, 3, site);
-    }
-    for (i = 0; i < 10; i++) {
-        tr_tick_vec2_t vel;
-        float rot = atan2f(proj->velocity.y, proj->velocity.x);
-        spin = rotated_by_random(sim, unit_x(), 3.1415927410125732, site);
-        spin = rotated_by(spin, (double)rot);
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (slot) {
-            spin.x = c.x + spin.x * half_w;
-            spin.y = c.y + spin.y * half_w;
-            if (dust_set_vec2(slot, "position", spin) != 0)
-                return dummy_fail(sim, "position", site);
-            if (dust_set_bool(slot, "noGravity", 1) != 0)
-                return dummy_fail(sim, "noGravity", site);
-            if (dust_get_vec2(slot, "velocity", &vel) != 0)
-                return dummy_fail(sim, "velocity", site);
-            vel.x *= 3.0f;
-            vel.y *= 3.0f;
-            if (dust_set_vec2(slot, "velocity", vel) != 0)
-                return dummy_fail(sim, "velocity", site);
-        }
-        (void)tr_rng_next_max(&sim->main_rand, 3, site);
-    }
-    for (i = 0; i < 10; i++) {
-        tr_tick_vec2_t vel;
-        float rot = atan2f(proj->velocity.y, proj->velocity.x);
-        spin = rotated_by_random(sim, unit_x(), 3.1415927410125732, site);
-        spin = rotated_by(spin, (double)rot);
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (!slot)
-            continue;
-        spin.x = c.x + spin.x * half_w;
-        spin.y = c.y + spin.y * half_w;
-        if (dust_set_vec2(slot, "position", spin) != 0)
-            return dummy_fail(sim, "position", site);
-        if (dust_set_bool(slot, "noGravity", 1) != 0)
-            return dummy_fail(sim, "noGravity", site);
-        if (dust_get_vec2(slot, "velocity", &vel) != 0)
+        spin.x = c.x + spin.x * (float)nd * half_w;
+        spin.y = c.y + spin.y * (float)nd * half_w;
+        if (dust_set_vec2(slot, "position", spin) != 0
+            || dust_set_bool(slot, "noGravity", 1) != 0
+            || dust_get_vec2(slot, "velocity", &vel) != 0)
             return dummy_fail(sim, "velocity", site);
         vel.x *= 3.0f;
         vel.y *= 3.0f;
         if (dust_set_vec2(slot, "velocity", vel) != 0)
             return dummy_fail(sim, "velocity", site);
+        /* Player.ArmorSetDye. Player.cs 8056. */
+        (void)tr_rng_next_max(&sim->main_rand, 3, site);
+        rc = ai117_dust(sim, proj, 6, 100, 1.5f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
+        nd = tr_rng_next_double(&sim->main_rand, site);
+        spin.x = c.x + spin.x * (float)nd * half_w;
+        spin.y = c.y + spin.y * (float)nd * half_w;
+        if (dust_set_vec2(slot, "position", spin) != 0
+            || dust_get_vec2(slot, "velocity", &vel) != 0)
+            return dummy_fail(sim, "velocity", site);
+        vel.x *= 2.0f;
+        vel.y *= 2.0f;
+        if (dust_set_vec2(slot, "velocity", vel) != 0
+            || dust_set_bool(slot, "noGravity", 1) != 0
+            || dust_set_f32(slot, "fadeIn", 2.5f) != 0)
+            return dummy_fail(sim, "fadeIn", site);
+        (void)tr_rng_next_max(&sim->main_rand, 3, site);
+    }
+    for (i = 0; i < 20; i++) {
+        tr_tick_vec2_t vel;
+        float rot;
+
+        if (i < 10)
+            rc = ai117_dust(sim, proj, 6, 0, 2.7f, &slot);
+        else
+            rc = ai117_dust(sim, proj, 31, 0, 1.5f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rot = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+        spin = rotated_by_random(sim, unit_x(), 3.1415927410125732, site);
+        spin = rotated_by(spin, (double)rot);
+        spin.x = c.x + spin.x * half_w;
+        spin.y = c.y + spin.y * half_w;
+        if (dust_set_vec2(slot, "position", spin) != 0
+            || dust_set_bool(slot, "noGravity", 1) != 0
+            || dust_get_vec2(slot, "velocity", &vel) != 0)
+            return dummy_fail(sim, "velocity", site);
+        vel.x *= 3.0f;
+        vel.y *= 3.0f;
+        if (dust_set_vec2(slot, "velocity", vel) != 0)
+            return dummy_fail(sim, "velocity", site);
+        if (i < 10)
+            (void)tr_rng_next_max(&sim->main_rand, 3, site);
     }
     for (i = 0; i < 2; i++) {
         int32_t gx;

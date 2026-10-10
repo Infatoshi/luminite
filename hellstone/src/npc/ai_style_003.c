@@ -3085,11 +3085,8 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int bash_door(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t tx,

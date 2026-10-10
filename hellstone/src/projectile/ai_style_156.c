@@ -874,11 +874,19 @@ int tr_projectile_ai_style_156(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 "AI_156 owner=%d Projectile.cs 36140",
                                 (int)proj->owner);
     if (proj->type == 946) {
-        /* Projectile.cs 36166-36175; CastLightOpen is presentation. */
+        /* Projectile.cs 36166-36175. AI_156_GetColor is Transparent for 946. */
+        int rc;
+
         if (pl->dead)
             pl->empress_blade = 0;
         if (pl->empress_blade)
             proj->time_left = 2;
+        rc = tr_cast_light_point(sim,
+                                 tr_f32_to_i32(proj->position.x + (float)(proj->width / 2)) >> 4,
+                                 tr_f32_to_i32(proj->position.y + (float)(proj->height / 2)) >> 4,
+                                 0.0f, 0.0f, 0.0f, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
         return think_946(sim, proj);
     }
 
@@ -887,7 +895,17 @@ int tr_projectile_ai_style_156(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         pl->bats_of_light = 0;
     if (pl->bats_of_light)
         proj->time_left = 2;
-    /* DelegateMethods.CastLightOpen -> Lighting.AddLight. Presentation. */
+    /* DelegateMethods.v3_1 = Color.Crimson.ToVector3(), CastLightOpen at the
+     * Center tile. Projectile.cs 36150-36152, 36182-36193. */
+    {
+        int rc = tr_cast_light_point(
+            sim, tr_f32_to_i32(proj->position.x + (float)(proj->width / 2)) >> 4,
+            tr_f32_to_i32(proj->position.y + (float)(proj->height / 2)) >> 4,
+            220.0f / 255.0f, 20.0f / 255.0f, 60.0f / 255.0f, 1);
+
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     frames = 0;
     if (proj->type >= 0 && proj->type < 1022)
