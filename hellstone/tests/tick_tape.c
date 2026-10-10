@@ -150,6 +150,9 @@ typedef struct {
     /* Oracle strip 0125: tape.json "draw_writes": 1 (full tapes recorded
      * with the client frame's draw-time writes). */
     int draw_writes;
+    /* Oracle strip 0131: tape.json "server_particles": 1 (abort tapes whose
+     * SpawnParticlesDirect spawns nothing, as on a dedicated server). */
+    int server_particles;
     char input[TR_TICK_TAPE_PATH];
     char action_tape[TR_TICK_TAPE_PATH];
     int32_t n_rec;
@@ -825,6 +828,7 @@ static int parse_tape_json(const char *path, tape_meta *m, FILE *err)
         m->arena = json_find_number_at(json, "arena", &av) == 0 ? (int32_t)av : 0;
         m->film_double_tap = json_find_number_at(json, "film_double_tap", &av) == 0 && av == 1;
         m->draw_writes = json_find_number_at(json, "draw_writes", &av) == 0 && av == 1;
+        m->server_particles = json_find_number_at(json, "server_particles", &av) == 0 && av == 1;
         m->arena_fence = json_find_number_at(json, "arena_fence", &av) == 0 ? (int32_t)av : 0;
         m->arena_battle = json_find_number_at(json, "arena_battle", &av) == 0 ? (int32_t)av : 0;
         m->arena_tile_updates_off = json_find_number_at(json, "arena_tile_updates", &av) == 0 && av == 0;
@@ -2796,6 +2800,7 @@ static int tape_main(int argc, char **argv)
     }
     sim->draw_dust_kill = cfg.draw_dust_kill;
     sim->draw_writes_0125 = cfg.draw_writes;
+    sim->server_particles = meta.server_particles;
     /* Tape runs many ticks; skip per-draw transcripts. draw_count still
      * advances. */
     sim->main_rand.verify = 0;
