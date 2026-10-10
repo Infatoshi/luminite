@@ -563,9 +563,58 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation = 0.0f;
     }
 
-    if (expert_mode(sim) && sim->world.net_mode != 1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_027 expert Hungry spawn NPC.cs 17842");
+    if (expert_mode(sim) && sim->world.net_mode != 1) {
+        /* Expert extra Hungry 115. NPC.cs 17842-17887. */
+        int32_t num378 = (int32_t)(1.0f + (float)npc->life / (float)npc->life_max * 10.0f);
+
+        num378 *= num378;
+        if (num378 < 400)
+            num378 = (num378 * 19 + 400) / 20;
+        if (num378 < 60)
+            num378 = (num378 * 3 + 60) / 4;
+        if (num378 < 20)
+            num378 = (num378 + 20) / 2;
+        num378 = (int32_t)((double)num378 * 0.7);
+        if (tr_rng_next_max(&sim->main_rand, num378, 17856u) == 0) {
+            float arr[10];
+            int32_t num379 = 0, k, max_value;
+
+            for (k = 0; k < 200 && k < sim->npc_count; k++) {
+                if (num379 < 10 && sim->npcs[k].active && sim->npcs[k].type == 115)
+                    arr[num379++] = sim->npcs[k].ai[0];
+            }
+            max_value = 1 + num379 * 2;
+            if (num379 < 10 && tr_rng_next_max(&sim->main_rand, max_value, 17866u) <= 1) {
+                int32_t num381 = -1, it;
+
+                for (it = 0; it < 1000; it++) {
+                    int32_t num383 = tr_rng_next_max(&sim->main_rand, 10, 17869u);
+                    float num384 = (float)num383 * 0.1f - 0.05f;
+                    int ok = 1, q;
+
+                    for (q = 0; q < num379; q++) {
+                        if (num384 == arr[q]) {
+                            ok = 0;
+                            break;
+                        }
+                    }
+                    if (ok) {
+                        num381 = num383;
+                        break;
+                    }
+                }
+                if (num381 >= 0) {
+                    int32_t hslot = -1;
+
+                    rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x), tr_f32_to_i32(num368),
+                                    115, npc->who_am_i, (float)num381 * 0.1f - 0.05f, 0.0f, 0.0f,
+                                    0.0f, 255, &hslot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+    }
 
     if (sim->world.net_mode != 1 && npc->local_ai[0] == 1.0f) {
         rc = spawn_first_tick(sim, npc, num368);
