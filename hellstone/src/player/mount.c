@@ -420,15 +420,45 @@ static int extra_jump_enable(tr_tick_player_t *p, int idx, int set_available)
     return TR_TICK_OK;
 }
 
+/* WorldGen.InAPlaceWithWind(position, width, height) WorldGen.cs
+ * 65117-65149. -1 when the box leaves the tile array (C# would throw). */
+static int place_with_wind(const tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t x0 = (int32_t)(p->position.x / 16.0f);
+    int32_t y0 = (int32_t)(p->position.y / 16.0f);
+    int32_t x1 = (int32_t)((p->position.x + (float)p->width) / 16.0f);
+    int32_t y1 = (int32_t)((p->position.y + (float)p->height) / 16.0f);
+    int32_t i, j;
+    int blows = (double)y0 < sim->world.world_surface;
+
+    if (sim->world.remix_world)
+        blows = !blows;
+    if (!blows)
+        return 0;
+    for (i = x0; i <= x1; i++) {
+        for (j = y0; j <= y1; j++) {
+            size_t id;
+            if (i < 0 || j < 0 || i >= w->width || j >= w->height)
+                return -1;
+            id = tr_tile_id(w, i, j);
+            if (w->liquid[id].amount > 0
+                || (w->wall_type[id] > 0 && !tr_wall_sets_allows_wind(w->wall_type[id])))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* Player.MountFishronSpecial Player.cs:2834. -1 as place_with_wind. */
 static int mount_fishron_special(const tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
-    /* Player.MountFishronSpecial Player.cs:2834. */
     if (p->stat_life >= p->stat_life_max2 / 2
         && (!p->wet || p->lava_wet || p->honey_wet)
         && !p->dripping
         && !(p->mount_fishron_special_counter > 0.0f)) {
         if (sim->world.raining)
-            return 1;
+            return place_with_wind(sim, p);
         return 0;
     }
     return 1;
@@ -1922,6 +1952,8 @@ static int witch_broom_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static float mount_rs(const tr_tick_player_t *p);
+
 int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_tick_player_t *p = NULL;
@@ -1997,7 +2029,7 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
     }
     case 10:
         extra_jump_enable(p, TR_EXTRA_JUMP_UNICORN, 0);
-        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+        if (fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f)
             p->no_knockback = 1;
         if (p->item_animation > 0 && p->inventory[p->selected_item].type == 1260)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -2005,29 +2037,44 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
         break;
     case 47:
         extra_jump_enable(p, TR_EXTRA_JUMP_GOAT, 0);
-        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+        if (fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f)
             p->no_knockback = 1;
         break;
     case 14:
         extra_jump_enable(p, TR_EXTRA_JUMP_BASILISK, 0);
-        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+        if (fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f)
             p->no_knockback = 1;
         break;
     case 40:
     case 41:
     case 42:
-        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+        if (fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f)
             p->no_knockback = 1;
         break;
-    case 12:
-        if (mount_fishron_special(sim, p))
+    case 12: {
+        /* Mount.cs 3797-3819. Lighting.AddLight is the light map's. */
+        int fs = mount_fishron_special(sim, p);
+        if (fs < 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED MountFishronSpecial allDamage Mount.cs:3798");
+                                    "UNIMPLEMENTED InAPlaceWithWind off the map WorldGen.cs:65141");
+        if (fs) {
+            /* Player.cs:3802 allDamage = GetDamage(Generic). */
+            tr_player_damage_add(sim, p, 1, 0.15f);
+        }
         if (p->stat_life <= p->stat_life_max2 / 2)
             p->mount_fishron_special_counter = 60.0f;
-        if (p->wet || sim->world.raining)
+        if (p->wet)
             p->mount_fishron_special_counter = 420.0f;
+        else if (sim->world.raining) {
+            int wnd = place_with_wind(sim, p);
+            if (wnd < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED InAPlaceWithWind off the map WorldGen.cs:65141");
+            if (wnd)
+                p->mount_fishron_special_counter = 420.0f;
+        }
         break;
+    }
     case 8:
         if (p->owned_projectile_counts[453] < 1)
             p->mount.ability_active = 0;
@@ -3142,6 +3189,9 @@ int tr_mount_run_speeds(tr_tick_sim_t *sim, int32_t slot)
     }
     p->acc_run_speed = d->dash_speed;
     p->run_acceleration = d->acceleration;
+    if (p->mount.type == 12 && mount_fishron_special(sim, p) < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED InAPlaceWithWind off the map WorldGen.cs:65141");
     if (p->mount.type == 12 && !mount_fishron_special(sim, p)) {
         p->run_acceleration /= 2.0f;
         p->max_run_speed /= 2.0f;
@@ -3365,6 +3415,9 @@ int tr_mount_hover(tr_tick_sim_t *sim, tr_tick_player_t *p)
             else
                 flag3 = 0;
         }
+        if (t == 12 && mount_fishron_special(sim, p) < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED InAPlaceWithWind off the map WorldGen.cs:65141");
         if (t == 12 && !mount_fishron_special(sim, p))
             num = 0.5f;
         num3 = p->mount.fatigue / p->mount.fatigue_max;
