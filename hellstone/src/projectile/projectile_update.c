@@ -8129,7 +8129,9 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 && proj->type != 108 && proj->type != 30 && proj->type != 516
                 && proj->type != 519 && proj->type != 397 && proj->type != 470
                 && proj->type != 517 && proj->type != 588 && proj->type != 637
-                && proj->type != 773 && !(proj->type >= 133 && proj->type <= 144)) {
+                && proj->type != 773 && !(proj->type >= 133 && proj->type <= 144)
+                /* No explosive has a StatusPlayer arm (Projectile.cs 9978-10184). */
+                && !tr_projectile_style16_supported_type(proj->type)) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented BombsHurtPlayers Hurt Projectile.cs 11929");
             }
