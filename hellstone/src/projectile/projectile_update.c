@@ -2066,9 +2066,131 @@ static int fluid_empty_liquid(tr_tick_sim_t *sim, int32_t x, int32_t y, int *emp
     return tr_liquid_add_water(sim, x, y);
 }
 
+static int dirt_tile_type(tr_tick_sim_t *sim, int32_t x, int32_t y, uint32_t *bits)
+{
+    const tr_world_t *w = &sim->ck->world;
+    size_t id = tr_tile_id(w, x, y);
+
+    *bits = w->state[id].bits;
+    return (int32_t)w->tile_type[id];
+}
+
+static int dirt_solid_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile(i, j). WorldGen.cs 51917-51934; out of range throws
+     * and the catch returns false. */
+    uint32_t bits;
+    int32_t t;
+
+    if (x < 0 || y < 0 || x >= sim->world.max_tiles_x || y >= sim->world.max_tiles_y)
+        return 0;
+    t = dirt_tile_type(sim, x, y, &bits);
+    return (bits & TR_STATE_ACTIVE) != 0 && t < 699 && sim->world.tile_solid[t]
+        && !sim->world.tile_solid_top[t] && (bits & (UINT32_C(1) << 24)) == 0
+        && ((bits >> 25) & 7u) == 0 && (bits & TR_STATE_ACTUATED) == 0;
+}
+
+static int dirt_plot(tr_tick_sim_t *sim, fluid_ctx_t *c, int32_t x, int32_t y)
+{
+    /* DelegateMethods.SpreadDirt. DelegateMethods.cs 325-385. */
+    float dx = c->ox - (float)x, dy = c->oy - (float)y;
+    uint32_t bits;
+    int32_t t, i, j, k, l, m;
+    int placed = 0;
+
+    if ((float)sqrt((double)(dx * dx + dy * dy)) > c->size)
+        return 0;
+    /* WorldGen.TryKillingReplaceableTile(x, y, 0). WorldGen.cs 42815-42840.
+     * tileAlch[0] is false, so only the tile-below test decides. */
+    if (x >= 2 && y >= 2 && x < sim->world.max_tiles_x - 2 && y < sim->world.max_tiles_y - 2) {
+        t = dirt_tile_type(sim, x, y, &bits);
+        if ((bits & TR_STATE_ACTIVE) != 0
+            && (tr_tile_sets_main_tile_cut(t) || tr_tile_sets_breakable_when_placing(t)
+                || (t >= 373 && t <= 375) || t == 461)
+            && t != 0) {
+            uint32_t bb;
+            int32_t tb = dirt_tile_type(sim, x, y + 1, &bb);
+
+            if (tb != 78 && tb != 380 && tb != 579) {
+                c->rc = tr_tick_kill_tile(sim, x, y);
+                if (c->rc != TR_TICK_OK)
+                    return -1;
+            }
+        }
+    }
+    c->rc = tr_tick_place_tile_result(sim, x, y, 0, 0, 0, -1, 0, &placed);
+    if (c->rc != TR_TICK_OK)
+        return -1;
+    if (!placed)
+        return 1;
+    for (i = 0; i < 3; i++) {
+        int32_t ds = 6000;
+        float vx = 0.0f, vy = 0.0f;
+
+        c->rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16, 0, 0.0f, 0.0f,
+                                100, 0, 0, 0, 0, 2.2f, &ds);
+        if (c->rc == TR_TICK_OK)
+            c->rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (c->rc == TR_TICK_OK)
+            c->rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (c->rc == TR_TICK_OK)
+            c->rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 4.0f, (vy - 1.2f) * 4.0f);
+        if (c->rc != TR_TICK_OK)
+            return -1;
+        ds = 6000;
+        c->rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16, 0, 0.0f, 0.0f,
+                                100, 0, 0, 0, 0, 1.3f, &ds);
+        if (c->rc == TR_TICK_OK)
+            c->rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (c->rc == TR_TICK_OK)
+            c->rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 2.0f, (vy - 1.2f) * 2.0f);
+        if (c->rc != TR_TICK_OK)
+            return -1;
+    }
+    t = dirt_tile_type(sim, x, y + 1, &bits);
+    if (!tr_tile_sets_platforms(t)
+        && ((((bits >> 25) & 7u) == 1 || ((bits >> 25) & 7u) == 2)
+            || (bits & (UINT32_C(1) << 24)) != 0)) {
+        c->rc = tr_tick_slope_tile(sim, x, y + 1);
+        if (c->rc != TR_TICK_OK)
+            return -1;
+    }
+    t = dirt_tile_type(sim, x, y - 1, &bits);
+    if (!tr_tile_sets_platforms(t)
+        && (((bits >> 25) & 7u) == 3 || ((bits >> 25) & 7u) == 4)) {
+        c->rc = tr_tick_slope_tile(sim, x, y - 1);
+        if (c->rc != TR_TICK_OK)
+            return -1;
+    }
+    for (j = x - 1; j <= x + 1; j++) {
+        for (k = y - 1; k <= y + 1; k++) {
+            int flag = 1;
+
+            t = dirt_tile_type(sim, j, k, &bits);
+            if ((bits & TR_STATE_ACTIVE) == 0 || t == 0
+                || (t != 2 && t != 23 && t != 60 && t != 70 && t != 109 && t != 199 && t != 477
+                    && t != 492))
+                continue;
+            for (l = j - 1; l <= j + 1; l++)
+                for (m = k - 1; m <= k + 1; m++)
+                    if (!dirt_solid_tile(sim, l, m))
+                        flag = 0;
+            if (flag) {
+                c->rc = tr_tick_kill_tile_fail(sim, j, k);
+                if (c->rc != TR_TICK_OK)
+                    return -1;
+            }
+        }
+    }
+    return 1;
+}
+
 static int fluid_plot(tr_tick_sim_t *sim, void *vctx, int32_t x, int32_t y)
 {
     fluid_ctx_t *c = (fluid_ctx_t *)vctx;
+
+    if (c->kind == 4)
+        return dirt_plot(sim, c, x, y);
     float dx = c->ox - (float)x, dy = c->oy - (float)y;
     int done = 0, i;
     int32_t dt;
@@ -2455,6 +2577,68 @@ static int kill_fluid_rocket(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int
     if (sim->world.net_mode == 1)
         return TR_TICK_OK;
     return kill_fluid_spread(sim, proj, kind == 3 ? 3.5f : 3.0f, kind);
+}
+
+static int kill_dirt_bomb(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Dirt Bomb 910 / Sticky Dirt Bomb 911. Projectile.cs 55963-56003.
+     * Sound skipped. */
+    static const float k_s[4][2] = { { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } };
+    int32_t n, k, gt;
+    int rc;
+
+    tr_projectile_resize(proj, 22, 22);
+    for (n = 0; n < 30; n++) {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (n = 0; n < 80; n++) {
+        int32_t ds = 6000;
+        float vx = 0.0f, vy = 0.0f;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             0, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.2f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 4.0f, (vy - 1.2f) * 4.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             0, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.3f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 2.0f, (vy - 1.2f) * 2.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (n = 1; n <= 2; n++) {
+        for (k = 0; k < 4; k++) {
+            int32_t gs = 600;
+            tr_ck_value_t *g;
+
+            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 55990u);
+            rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
+            if (rc != TR_TICK_OK)
+                return rc;
+            g = gore_slot_obj(sim, gs);
+            gore_mul_vel(g, n == 1 ? 0.4f : 0.8f);
+            gore_add_vel(g, k_s[k][0], k_s[k][1]);
+        }
+    }
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    return kill_fluid_spread(sim, proj, 4.2f, 4);
 }
 
 static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -3040,6 +3224,8 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         return TR_TICK_OK;
     }
+    if (proj->type == 910 || proj->type == 911)
+        return kill_dirt_bomb(sim, proj);
     if (proj->type == 784 || proj->type == 785 || proj->type == 786 || proj->type == 805
         || proj->type == 903)
         return kill_fluid_rocket(sim, proj, 0);
