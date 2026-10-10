@@ -917,6 +917,8 @@ static int combat_listed_npc(int32_t type)
         || type == 115 || type == 116 || type == 668 || type == 59
         /* Werewolf 104 (am-981w, Silver Bullet x3 at Projectile.cs 11016). */
         || type == 104
+        /* Brain of Cthulhu Creeper 267 (pf-boss-crimson). */
+        || type == 267
         || combat_lane_verified_npc(type)
         /* Town critters (critters lane). */
         || (type >= 0 && tr_npc_sets_town_critter(type));
@@ -1838,6 +1840,32 @@ static int hit_effect_boc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return rc;
     }
     return TR_TICK_OK;
+}
+
+static int hit_effect_creeper(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                              int32_t hit_direction, double dmg)
+{
+    int i;
+    int rc;
+
+    /* VanillaHitEffect type 267 NPC.cs 70848-70860. */
+    if (npc->life > 0) {
+        for (i = 0; (double)i < dmg / (double)npc->life_max * 50.0; i++) {
+            rc = dust_new_npc(sim, npc, 5, (float)hit_direction, -1.0f,
+                              0, 0, 0, 0, 0, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    for (i = 0; i < 20; i++) {
+        rc = dust_new_npc(sim, npc, 5, (float)(2 * hit_direction), -2.0f,
+                          0, 0, 0, 0, 0, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                    402, 1.0f);
 }
 
 static int hit_effect_skeletron(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -5522,6 +5550,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return hit_effect_lava_bat_slime(sim, npc, hit_direction, dmg);
     if (npc->type == 266)
         return hit_effect_boc(sim, npc, hit_direction, dmg);
+    if (npc->type == 267)
+        return hit_effect_creeper(sim, npc, hit_direction, dmg);
     if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
         /* VanillaHitEffect type 13/14/15 NPC.cs 71193-71217. */
         int rc;
