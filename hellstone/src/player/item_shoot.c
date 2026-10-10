@@ -728,6 +728,9 @@ static int spawn_one(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int shoot_default_type(int32_t t)
 {
     switch (t) {
+    /* Chum Bucket 4608: no item arm in ItemCheck_Shoot (Player.cs 39548);
+     * verified by ux-chum (critters lane). */
+    case 4608:
     /* Spear 280, Trident 277, Wooden Yoyo 3278, kites 4367/4368: default arm
      * verified by hv-spear-280, hv-spear-277, hv-yoyo-3278, hv-kite-4367,
      * hv-kite-4368 (scripts/shoot-probe workflow, harness2 lane). */
