@@ -2,6 +2,7 @@
 #include "terraria/tables/projectile_defaults.h"
 #include "terraria/collision_tile.h"
 #include "terraria/tick_sim.h"
+#include <stdlib.h>
 #include "terraria/item/item.h"
 
 #include <stdarg.h>
@@ -9,6 +10,31 @@
 #include <string.h>
 
 #include "tick_sim_bind.inc"
+
+void *tr_tick_sim_pool(tr_tick_sim_t *sim, int id, size_t size)
+{
+    if (!sim || id < 0 || id >= TR_TICK_SIM_POOL_IDS || size == 0)
+        return NULL;
+    if (sim->pool_ptr[id])
+        return sim->pool_size[id] == size ? sim->pool_ptr[id] : NULL;
+    sim->pool_ptr[id] = calloc(1, size);
+    if (!sim->pool_ptr[id])
+        return NULL;
+    sim->pool_size[id] = size;
+    return sim->pool_ptr[id];
+}
+
+void tr_tick_sim_free_pools(tr_tick_sim_t *sim)
+{
+    int i;
+    if (!sim)
+        return;
+    for (i = 0; i < TR_TICK_SIM_POOL_IDS; i++) {
+        free(sim->pool_ptr[i]);
+        sim->pool_ptr[i] = NULL;
+        sim->pool_size[i] = 0;
+    }
+}
 
 void tr_tick_sim_init(tr_tick_sim_t *sim)
 {
