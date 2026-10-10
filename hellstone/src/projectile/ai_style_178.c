@@ -4,13 +4,13 @@
  * Unknown types fail closed.
  *
  * First tick (localAI[0] == 0): SoundEngine.PlaySound is skipped under
- * Main.dedServ (SoundEngine.cs 87). Dust.NewDust screen-culls before its
- * own RNG (Dust.cs 161-165); RotatedByRandom / NextDouble writes still
- * land on Main.dust[6000]. Gore.NewGore runs at netMode 0 (Gore.cs 1094).
+ * Main.dedServ (SoundEngine.cs 87). Dust.NewDust is real.
+ * Gore.NewGore runs at netMode 0 (Gore.cs 1094).
  * Later ticks increment localAI[0] and Kill at >= 10. Kill visuals for
  * type 918 are empty; the explosion dust/gore live here, not in Kill.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -25,33 +25,6 @@
 int tr_projectile_style178_supported_type(int32_t type)
 {
     return type == 918;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
@@ -111,23 +84,6 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
     f->u.vec2.x = x;
     f->u.vec2.y = y;
     return 0;
-}
-
-static tr_ck_value_t *dummy_dust(tr_tick_sim_t *sim)
-{
-    tr_ck_field_t *f;
-    tr_ck_value_t *arr;
-
-    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
-    if (!sim || !sim->ck)
-        return NULL;
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
-        return NULL;
-    arr = &f->value;
-    if (arr->n < 6001)
-        return NULL;
-    return &arr->u.seq.items[6000];
 }
 
 static void dust_set_pos(tr_ck_value_t *obj, float x, float y)
@@ -333,6 +289,25 @@ static float proj_center_y(const tr_tick_projectile_t *proj)
     return proj->position.y + (float)(proj->height / 2);
 }
 
+static int dust178(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t type,
+                   int32_t alpha, float scale, tr_ck_value_t **out)
+{
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             type, 0.0f, 0.0f, alpha, 0, 0, 0, 0, scale, &ds);
+
+    *out = rc == TR_TICK_OK ? tr_npc_dust_obj(sim, ds) : NULL;
+    return rc;
+}
+
+/* NewDust runs before the position expression's RNG. */
+#define ND178(t, a, sc)                                    \
+    do {                                                   \
+        rc = dust178(sim, proj, (t), (a), (sc), &dust);    \
+        if (rc != TR_TICK_OK)                              \
+            return rc;                                     \
+    } while (0)
+
 static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     const double k_pi = 3.1415927410125732;
@@ -355,18 +330,13 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* SoundEngine.PlaySound(Item14). SoundEngine.cs 87. skipped under dedServ. */
 
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs 32251");
-    }
-
     cx = proj_center_x(proj);
     cy = proj_center_y(proj);
     half_w = (float)proj->width / 2.0f;
-    dust = dummy_dust(sim);
 
-    /* Projectile.cs 32250-32253. Four smoke dusts. NewDust culled. */
+    /* Projectile.cs 32250-32253. Four smoke dusts. */
     for (i = 0; i < 4; i++) {
+        ND178(31, 100, 1.5f);
         spin = rotated_by_random(sim, 0.0f, 1.0f, k_pi, 32252u);
         nd = (float)tr_rng_next_double(&sim->main_rand, 32252u);
         dust_set_pos(dust, cx + spin.x * nd * half_w, cy + spin.y * nd * half_w);
@@ -374,12 +344,14 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 32255-32265. Thirty fire dust pairs. */
     for (i = 0; i < 30; i++) {
+        ND178(6, 200, 3.7f);
         spin = rotated_by_random(sim, 0.0f, 1.0f, k_pi, 32257u);
         nd = (float)tr_rng_next_double(&sim->main_rand, 32257u);
         dust_set_pos(dust, cx + spin.x * nd * half_w, cy + spin.y * nd * half_w);
         dust_set_no_gravity(dust);
         dust_mul_vel(dust, 3.0f);
 
+        ND178(6, 100, 1.5f);
         spin = rotated_by_random(sim, 0.0f, 1.0f, k_pi, 32261u);
         nd = (float)tr_rng_next_double(&sim->main_rand, 32261u);
         dust_set_pos(dust, cx + spin.x * nd * half_w, cy + spin.y * nd * half_w);
@@ -391,6 +363,7 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 32267-32272. Ten fire dusts along velocity. */
     rot = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
     for (i = 0; i < 10; i++) {
+        ND178(6, 0, 2.7f);
         spin = rotated_by_random(sim, 1.0f, 0.0f, k_pi, 32269u);
         spin2 = rotated_by(spin.x, spin.y, (double)rot);
         dust_set_pos(dust, cx + spin2.x * half_w, cy + spin2.y * half_w);
@@ -400,6 +373,7 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 32274-32279. Ten smoke dusts along velocity. */
     for (i = 0; i < 10; i++) {
+        ND178(31, 0, 1.5f);
         spin = rotated_by_random(sim, 1.0f, 0.0f, k_pi, 32276u);
         spin2 = rotated_by(spin.x, spin.y, (double)rot);
         dust_set_pos(dust, cx + spin2.x * half_w, cy + spin2.y * half_w);
