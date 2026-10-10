@@ -184,6 +184,13 @@ void tr_player_ammo_damage_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, in
 float tr_player_total_damage_apply_ammo(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                         int32_t dc, int32_t kind, float value, int override_flat,
                                         float flat);
+/* GetKnockback(class) *= mul / .Base += add, and
+ * GetTotalKnockback(class).ApplyTo(value) (src/player/attack_speed.c). */
+void tr_player_knockback_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float mul);
+void tr_player_knockback_base_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc,
+                                  float add);
+float tr_player_total_knockback_apply(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                      int32_t dc, float value);
 /* GetTotalDamage(class).ApplyTo(value) Player.TML.cs:302, StatModifier.cs:121. */
 float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                    int32_t dc, float value);

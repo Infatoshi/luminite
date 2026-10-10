@@ -2389,11 +2389,11 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->magma_stone = 1;
     }
     if (type == 1167) {
-        { /* skipped minionKB += 2.0f */ }
+        tr_player_knockback_base_add(sim, p, 6, 2.0f); /* minionKB Player.cs:12611/12616 */
         { tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f */ }
     }
     if (type == 1864) {
-        { /* skipped minionKB += 2.0f */ }
+        tr_player_knockback_base_add(sim, p, 6, 2.0f); /* minionKB Player.cs:12611/12616 */
         { tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f */ }
         p->max_minions++;
     }
@@ -2988,7 +2988,8 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     }
 
     /* PlayerLoader.UpdateEquips: no ModPlayer. */
-    /* kbGlove GetKnockback(Melee) *= 2f: damageData skipped. Player.cs:10559. */
+    if (p->kb_glove) /* GetKnockback(Melee) *= 2f, Player.cs:10559-10560. */
+        tr_player_knockback_mul(sim, p, 2, 2.0f);
     if (p->acc_fishing_bobber)
         p->fishing_skill += 10;
     if (p->sky_stone_effects) {
@@ -2998,7 +2999,7 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
         tr_player_crit_add(sim, p, 1, 2.0f); /* allCrit Player.cs:10570 */
         tr_player_damage_add(sim, p, 1, 0.1f); /* allDamage Player.cs:10569 */
         p->pick_speed -= 0.15f;
-        /* minionKB += 0.5f: GetKnockback Summon, damageData skipped. */
+        tr_player_knockback_base_add(sim, p, 6, 0.5f); /* minionKB Player.cs:10583 */
     }
     if (p->dd2_accessory) {
         tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage Player.cs:10587 */
