@@ -8479,12 +8479,70 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     }
                 }
             }
-            if ((npc->can_ghost_heal && pl->ghost_hurt)
-                || (npc->can_ghost_heal && pl->set_nebula && pl->nebula_cd == 0
+            if (npc->can_ghost_heal && pl->ghost_hurt && proj_type_ok(proj->type)
+                && proj->type < TR_PROJECTILE_DEFAULTS_COUNT
+                && tr_projectile_defaults__damageClass_type_id(proj->type) == 5
+                && proj->damage > 0 && dealt > 1) {
+                /* Projectile.ghostHurt. Projectile.cs 9890-9936 (called at
+                 * 11265-11266): Spectre Wrath 356 at a chaseable NPC. */
+                tr_tick_player_t *me = &sim->players[sim->world.my_player];
+
+                if (!(me->ghost_dmg > 1500.0f)) {
+                    static int32_t gh_list[200];
+                    int32_t num4 = 0, num5 = 0, k;
+                    tr_collision_query_t gcq;
+
+                    me->ghost_dmg += (float)proj->damage;
+                    combat_init_cq(sim, &gcq);
+                    for (k = 0; k < 200 && k < sim->npc_count; k++) {
+                        const tr_tick_npc_t *o = &sim->npcs[k];
+                        float num6;
+
+                        /* NPC.CanBeChasedBy. NPC.cs 73489-73494. */
+                        if (!(o->active && o->chaseable && o->life_max > 5 && !o->dont_take_damage
+                              && !o->friendly && !o->immortal))
+                            continue;
+                        num6 = fabsf(o->position.x + (float)(o->width / 2) - proj->position.x
+                                     + (float)(proj->width / 2))
+                            + fabsf(o->position.y + (float)(o->height / 2) - proj->position.y
+                                    + (float)(proj->height / 2));
+                        if (!(num6 < 800.0f))
+                            continue;
+                        if (tr_collision_can_hit(&gcq, proj->position.x, proj->position.y, 1, 1,
+                                                 o->position.x, o->position.y, o->width,
+                                                 o->height)
+                            && num6 > 50.0f) {
+                            gh_list[num5++] = k;
+                        } else if (num5 == 0) {
+                            gh_list[num4++] = k;
+                        }
+                    }
+                    if (num4 != 0 || num5 != 0) {
+                        int32_t num2 = num5 <= 0
+                            ? gh_list[tr_rng_next_max(&sim->main_rand, num4, 9927u)]
+                            : gh_list[tr_rng_next_max(&sim->main_rand, num5, 9927u)];
+                        float num7 = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 9928u);
+                        float num8 = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 9929u);
+                        float num9 = (float)sqrt((double)(num7 * num7 + num8 * num8));
+                        int32_t ps = 1000;
+
+                        num9 = 4.0f / num9;
+                        num7 *= num9;
+                        num8 *= num9;
+                        rc = tr_projectile_new(sim, npc->position.x + (float)(npc->width / 2),
+                                               npc->position.y + (float)(npc->height / 2), num7,
+                                               num8, 356, proj->damage, 0.0f, proj->owner,
+                                               (float)num2, 0.0f, 0.0f, &ps);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+            }
+            if ((npc->can_ghost_heal && pl->set_nebula && pl->nebula_cd == 0
                     && proj_type_ok(proj->type) && proj->type < TR_PROJECTILE_DEFAULTS_COUNT
                     && tr_projectile_defaults__damageClass_type_id(proj->type) == 5)) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented on-hit ghostHurt / nebula drop Projectile.cs 11265");
+                                        "unimplemented on-hit Nebula drop Projectile.cs 11268");
             }
             if (proj_counts_as_melee(proj->type) && pl->beetle_offense
                 && !npc->immortal) {
