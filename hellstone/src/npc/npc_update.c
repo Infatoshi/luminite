@@ -7,6 +7,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/light.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/numeric.h"
@@ -2792,13 +2793,40 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         sim->world.npc_travel_npc = 1;
     if (sim->world.net_mode != 2) {
         /* UpdateNPC_CastLights. NPC.cs 75273-75348. Lighting.AddLight is
-         * presentation. GetColor is Vector3.Zero off-screen on dedServ so
-         * Next(300) does not run. netOffset add/subtract cancels. */
+         * presentation. Gold critters sparkle by Lighting.GetColor at the
+         * centre (zero off the light map, as on dedServ). */
         if ((npc->type >= 442 && npc->type <= 448) || npc->type == 539
             || npc->type == 592 || npc->type == 593 || npc->type == 601
             || npc->type == 605 || npc->type == 627) {
+            uint8_t cr, cg, cb;
+
             npc->position.x += npc->net_offset.x;
             npc->position.y += npc->net_offset.y;
+            tr_light_get_color_rgb(sim,
+                                   tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16,
+                                   tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)) / 16,
+                                   &cr, &cg, &cb);
+            if (cr > 20 || cb > 20 || cg > 20) {
+                int32_t num = cr;
+
+                if (cg > num)
+                    num = cg;
+                if (cb > num)
+                    num = cb;
+                num /= 30;
+                if (tr_rng_next_max(&sim->main_rand, 300, 75287u) < num) {
+                    /* NPC.cs 75288-75289. */
+                    int32_t ds = 6000;
+
+                    rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                         npc->height, 43, 0.0f, 0.0f, 254, 255, 255, 0, 255,
+                                         0.5f, &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
         } else if (npc->type == 160) {
