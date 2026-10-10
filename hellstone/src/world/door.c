@@ -721,6 +721,119 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         }
     }
+    if (type == 33) {
+        /* Candles. Player.cs 27356-27453. */
+        static const int16_t k_candle_hi[17] = { 2651, 2818, 3171, 3173, 3172, 3890, 3936,
+                                                 3962, 4150, 4171, 4192, 4213, 4303, 4571,
+                                                 5153, 5174, 5195 };
+        static const int16_t k_candle_mid[8] = { 2236, 2523, 2542, 2556, 2571, 2648, 2649, 2650 };
+        int32_t num2 = (int32_t)tile_frame_y(w, my_x, my_y) / 22;
+        int32_t id = 105;
+        if (num2 >= 1 && num2 <= 3)
+            id = 1404 + num2;
+        else if (num2 >= 4 && num2 <= 13)
+            id = 2045 + num2 - 4;
+        else if (num2 >= 14 && num2 <= 16)
+            id = 2153 + num2 - 14;
+        else if (num2 >= 17 && num2 <= 24)
+            id = k_candle_mid[num2 - 17];
+        else if (num2 >= 25 && num2 <= 41)
+            id = k_candle_hi[num2 - 25];
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = id;
+        return TR_TICK_OK;
+    }
+    if (type == 441 || type == 468)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED chest switch TileInteractionsMouseOver Player.cs:27461");
+    if (type == 88)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED dresser TileInteractionsMouseOver Player.cs:27493");
+    if (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED sign TileInteractionsMouseOver Player.cs:28396");
+    if (type == 216) {
+        /* Fireworks rocket. Player.cs 27856-27866. */
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = 970 + (int32_t)tile_frame_y(w, my_x, my_y) / 40;
+        return TR_TICK_OK;
+    }
+    if (type == 388 || type == 389 || (type == 411 && tile_frame_x(w, my_x, my_y) < 36)) {
+        /* Tall gate Player.cs 27878-27882; detonator 27972-27976. */
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = type == 411 ? 3545 : 3240;
+        return TR_TICK_OK;
+    }
+    if (type == 410) {
+        /* Lunar monoliths. Player.cs 27924-27928. */
+        int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 36;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = 3536 + (st < 3 ? st : 3);
+        return TR_TICK_OK;
+    }
+    if (type == 215) {
+        /* Campfires. Player.cs 28011-28050. */
+        int32_t num14 = (int32_t)tile_frame_x(w, my_x, my_y) / 54;
+        int32_t id;
+        if (num14 == 0) id = 966;
+        else if (num14 == 14) id = 5299;
+        else if (num14 == 15) id = 5357;
+        else if (num14 >= 8 && num14 <= 13) id = 4689 + num14 - 8;
+        else if (num14 == 7) id = 3724;
+        else if (num14 == 6) id = 3723;
+        else if (num14 == 5) id = 3050;
+        else id = 3046 + num14 - 1;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = id;
+        return TR_TICK_OK;
+    }
+    if (type == 13) {
+        /* Bottles. Player.cs 28114-28158. */
+        static const int16_t k_bottle[9] = { 31, 28, 110, 350, 351, 2234, 2244, 2257, 2258 };
+        int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 18;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = (st >= 1 && st <= 8) ? k_bottle[st] : 31;
+        return TR_TICK_OK;
+    }
+    if (type == 510 || type == 511) {
+        /* Statues 510/511. Player.cs 28160-28187. */
+        int32_t q;
+        for (q = (int32_t)tile_frame_x(w, my_x, my_y) / 18; q >= 2; q -= 2)
+            ;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = type == 510 ? 4319 : 4320;
+        p->cursor_item_icon_reversed = q == 0 ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (type == 50) {
+        /* Books. Player.cs 28212-28218. */
+        p->no_throw = 2;
+        if (tile_frame_x(w, my_x, my_y) == 90) {
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = 165;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 207) {
+        /* Water fountains. Player.cs 28354-28394. */
+        static const int16_t k_fountain[10] = { 909, 910, 940, 941, 942, 943, 944, 945,
+                                                4922, 4417 };
+        int32_t num20 = 0, q;
+        for (q = (int32_t)tile_frame_x(w, my_x, my_y) / 18; q >= 2; q -= 2)
+            num20++;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (num20 >= 0 && num20 < 10)
+            p->cursor_item_icon_id = k_fountain[num20];
+        return TR_TICK_OK;
+    }
     if (type == 144) {
         /* Timer. Player.cs 28463-28470. */
         int32_t num27 = (int32_t)tile_frame_x(w, my_x, my_y) / 18;
