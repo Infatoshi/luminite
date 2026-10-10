@@ -5261,3 +5261,23 @@ missing"). The 840-run 0109 re-record at 32 slots (about 4.5 GB per
 oracle) drove Tetra into a global OOM at 22:01 that killed cswap; 20 slots
 is the ceiling while other lanes run oracles.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: evil-grass trees, oasis plants, fossil shattering
+
+- Sakura and willow trees (596/616, 595/615) die on corrupt or crimson
+  grass (WorldGen.cs 53217-53221). Fixture `wl-evil-sakura` (400 ticks).
+  The overground GrassGrowth switch has no default (WorldGen.cs 55031), so
+  other types are now a no-op instead of failing closed.
+- Oasis plants (530) die without water: OasisPlantWaterCheck with boost
+  (WorldGen.cs 53313-53318, 32856-32880). Fixture `wl-oasis-dry` (600
+  ticks). The coverage cache confirms the check runs there.
+- Desert fossil (404): KillTile(fail) now runs AttemptFossilShattering
+  (WorldGen.cs 46386). On a kill, the shattering runs before the drops, as
+  in the C#. The one-shot skip for kill_tile_basic's dust loop is set only
+  after the shattered neighbours have done their own dust; it used to be
+  consumed by the first neighbour. Fixture `wl-fossil` (240 ticks full,
+  pickaxe on a 3x3 block).
+- With the expert slime-rain roll (player-full b1730dde) and the game-mode
+  binding, all ten xs-* runs pass.
+<!-- /ai -->
