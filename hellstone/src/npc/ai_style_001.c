@@ -151,6 +151,109 @@ static int spiked_ice_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int slime_spike_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y,
+                            float vx, float vy)
+{
+    int32_t slot = -1;
+    int rc = tr_projectile_new(sim, x, y, vx, vy, 605, 9, 0.0f, sim->world.my_player, 0.0f,
+                               0.0f, 0.0f, &slot);
+
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_projectile_from_npc(sim, npc, slot);
+}
+
+static int spiked_slime_535(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* NPC 535 spike shots. NPC.cs 46017-46062. GetAttackDamage_ForProjectiles
+     * (9f, 9f) is 9 in every mode. */
+    const tr_tick_player_t *pl;
+    tr_collision_query_t cq;
+    float cx, cy, num16, num17, num18;
+    int ti, can;
+
+    if (npc->local_ai[0] > 0.0f)
+        npc->local_ai[0] -= 1.0f;
+    ti = npc->target;
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC 535 target NPC.cs 46022");
+    pl = &sim->players[ti];
+    if (npc->wet || pl->npc_type_no_aggro[npc->type])
+        return TR_TICK_OK;
+    cx = npc->position.x + (float)npc->width * 0.5f;
+    cy = npc->position.y + (float)npc->height * 0.5f;
+    num16 = pl->position.x + (float)pl->width * 0.5f - cx;
+    num17 = pl->position.y - cy;
+    num18 = (float)sqrt((double)(num16 * num16 + num17 * num17));
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    if (tr_npc_expert_mode(sim) && num18 < 120.0f) {
+        can = tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                   npc->height, pl->position.x, pl->position.y, pl->width,
+                                   pl->height);
+        if (can && npc->velocity.y == 0.0f) {
+            /* NPC.cs 46029-46043. */
+            int32_t j;
+
+            npc->ai[0] = -40.0f;
+            if (npc->velocity.y == 0.0f)
+                npc->velocity.x *= 0.9f;
+            if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f) {
+                for (j = 0; j < 5; j++) {
+                    float vx = (float)(j - 2), vy = -4.0f, inv;
+                    int rc;
+
+                    vx *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 46036u)
+                        * 0.005f;
+                    vy *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 46037u)
+                        * 0.005f;
+                    inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                    vx *= inv;
+                    vy *= inv;
+                    {
+                        float m = 4.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51,
+                                                                   46039u) * 0.01f;
+
+                        vx *= m;
+                        vy *= m;
+                    }
+                    rc = slime_spike_shot(sim, npc, cx, cy, vx, vy);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    npc->local_ai[0] = 30.0f;
+                }
+            }
+            return TR_TICK_OK;
+        }
+    }
+    if (!(num18 < 200.0f))
+        return TR_TICK_OK;
+    can = tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width, npc->height,
+                               pl->position.x, pl->position.y, pl->width, pl->height);
+    if (!can || npc->velocity.y != 0.0f)
+        return TR_TICK_OK;
+    /* NPC.cs 46045-46059. */
+    npc->ai[0] = -40.0f;
+    if (npc->velocity.y == 0.0f)
+        npc->velocity.x *= 0.9f;
+    if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f) {
+        num17 = pl->position.y - cy - (float)tr_rng_next_range(&sim->main_rand, 0, 200, 46052u);
+        num18 = (float)sqrt((double)(num16 * num16 + num17 * num17));
+        num18 = 4.5f / num18;
+        num16 *= num18;
+        num17 *= num18;
+        npc->local_ai[0] = 50.0f;
+        return slime_spike_shot(sim, npc, cx, cy, num16, num17);
+    }
+    return TR_TICK_OK;
+}
+
 static int qs_minion_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* Crystal and Bouncy Slimes (658, 659). NPC.cs 46064-46160 (critters
@@ -480,8 +583,13 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return src;
         flag = 1;
     }
-    if (type == 535)
-        return fail_proj(sim, 46017);
+    if (type == 535) {
+        int src = spiked_slime_535(sim, npc);
+
+        if (src != TR_TICK_OK)
+            return src;
+        flag = 1;
+    }
     if (type == 658 || type == 659) {
         int src = qs_minion_shot(sim, npc);
 
