@@ -196,6 +196,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style149_supported_type(type)
         || tr_projectile_style160_supported_type(type)
         || tr_projectile_style61_supported_type(type)
+        || tr_projectile_style29_supported_type(type)
         /* Rope coils (AI_035) and held channel weapons (AI_075). */
         || tr_projectile_style35_supported_type(type)
         || tr_projectile_style75_supported_type(type))

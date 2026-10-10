@@ -563,6 +563,9 @@ static int combat_supported_proj(int32_t type)
      * Damage arm of its own (9427-12400). */
     if (tr_projectile_style16_supported_type(type))
         return 1;
+    /* Gem staff bolts and the Crystal Serpent family (AI_029): no arm. */
+    if (tr_projectile_style29_supported_type(type))
+        return 1;
     /* AI_001 88, 248, 302, 389, 484, 592 (no arm) and Stake 323 (x10 vs
      * vampires, 0.9 cut). */
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
@@ -8367,6 +8370,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 515 || proj->type == 928
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
         || proj->type == 389 || proj->type == 484 || proj->type == 592
+        || tr_projectile_style29_supported_type(proj->type)
         /* Boomerangs other than 19 / 33 / 113 (arms above). */
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
             && proj->type != 33 && proj->type != 113)
