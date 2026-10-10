@@ -224,34 +224,34 @@ static int owner_center(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
 
 static int style19_dust_46(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
+    /* Dark Lance dust. Projectile.cs 32953-32961, real Dust.NewDust. */
     int rc;
-    tr_tick_vec2_t back;
+    int32_t ds;
 
-    /* Projectile.cs 32953-32961. Next(5) always runs. Culled NewDust still
-     * receives the later noGravity / velocity writes on slot 6000. */
     if (tr_rng_next_max(&sim->main_rand, 5, 32954u) == 0) {
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32955");
-        }
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             14, 0.0f, 0.0f, 150, 0, 0, 0, 0, 1.4f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32957");
-    }
-    rc = dust_sentinel_mul_vel(sim, 0.5f, 0.5f, 1);
+    ds = 6000;
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height, 27,
+                         proj->velocity.x * 0.2f + (float)(proj->direction * 3),
+                         proj->velocity.y * 0.2f, 100, 0, 0, 0, 0, 1.2f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f); /* velocity /= 2f */
     if (rc != TR_TICK_OK)
         return rc;
-    back.x = proj->position.x - proj->velocity.x * 2.0f;
-    back.y = proj->position.y - proj->velocity.y * 2.0f;
-    if (dust_on_screen(sim, back)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32960");
-    }
-    rc = dust_sentinel_mul_vel(sim, 0.2f, 0.2f, 0);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return TR_TICK_OK;
+    ds = 6000;
+    rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x * 2.0f,
+                         proj->position.y - proj->velocity.y * 2.0f, proj->width, proj->height,
+                         27, 0.0f, 0.0f, 150, 0, 0, 0, 0, 1.4f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f / 5.0f, 1.0f / 5.0f); /* velocity /= 5f */
+    return rc;
 }
 
 static int style19_type_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,

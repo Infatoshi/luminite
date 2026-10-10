@@ -602,6 +602,11 @@ static int combat_supported_proj(int32_t type)
         || type == 536
         /* Vampire Frog 758: no Damage or StatusNPC arm. */
         || type == 758
+        /* Spears (aiStyle 19): Damage only gates them at the dontTakeDamage
+         * jellyfish check (Projectile.cs 10388); Dark Lance 46 has StatusNPC
+         * 9605. Daybreak / spear-throw 877-879 keep failing closed (10226,
+         * 12250). */
+        || (tr_projectile_style19_supported_type(type) && !(type >= 877 && type <= 879))
         /* Bubble 410, Toxic Bubble 523, Vortex Beater rocket 616: no Damage arm. */
         || type == 410 || type == 523 || type == 616
         /* Phantom Phoenix 706: 0.95 per hit (11570), StatusNPC 9540. */
@@ -7534,6 +7539,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 379) /* Queen Spider spiderling. Projectile.cs 9620-9621. */
         return npc_add_buff(sim, npc, 70,
                             60 * tr_rng_next_range(&sim->main_rand, 2, 5, 9621u));
+    if (proj->type == 46) /* Dark Lance. Projectile.cs 9605-9606. */
+        return npc_add_buff(sim, npc, 153,
+                            tr_rng_next_range(&sim->main_rand, 240, 300, 9606u));
     if (proj->type == 496) /* Shadowflame Hex Doll. Projectile.cs 9601-9602. */
         return npc_add_buff(sim, npc, 153,
                             tr_rng_next_range(&sim->main_rand, 240, 480, 9602u));
@@ -7564,6 +7572,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
+        /* Spears other than 46 (above): no StatusNPC arm. */
+        || (tr_projectile_style19_supported_type(proj->type) && proj->type != 46)
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
