@@ -9,6 +9,7 @@
 #include "terraria/world/door.h"
 #include "terraria/item/item.h"
 #include "terraria/world/wiring.h"
+#include "world_update_priv.h"
 
 #include "terraria/player/player.h"
 #include "terraria/collision_query.h"
@@ -1050,6 +1051,7 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Player.cs 26119-26132: sitting.SitDown within 40 px. */
         if (tr_player_within_snapping_range(p, my_x, my_y, 40)) {
             flag2 = 1;
+            p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown. */
             rc = tr_player_sit_down(sim, p, my_x, my_y);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -1084,17 +1086,133 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else {
-        rc = tr_player_chest_tile_use(sim, p, my_x, my_y, &flag2);
+    } else if (type == 139 || type == 207 || type == 410 || type == 480 || type == 509
+               || type == 657 || type == 658) {
+        /* Player.cs 26055-26089: WorldGen.SwitchMB / SwitchFountain /
+         * SwitchMonolith (sounds skipped: dedServ). Monoliths also call
+         * GamepadEnableGrappleCooldown. */
+        flag2 = 1;
+        if (type != 139 && type != 207)
+            p->quick_grapple_cooldown = 3;
+        rc = tr_world_switch_block(sim, my_x, my_y, type);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (type == 215) {
+        /* Campfire toggle. Player.cs 26060-26078. */
+        tr_world_t *mw = &sim->ck->world;
+        int32_t num15 = my_x - tile_frame_x(w, my_x, my_y) % 54 / 18;
+        int32_t num16 = my_y - tile_frame_y(w, my_x, my_y) % 36 / 18;
+        int16_t num17 = 36;
+        int32_t i, j;
+        flag2 = 1;
+        if (!tile_in(w, num15, num16) || !tile_in(w, num15 + 2, num16 + 1))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED campfire toggle off the map Player.cs:26070");
+        if (tile_frame_y(w, num15, num16) >= 36)
+            num17 = -36;
+        for (i = num15; i < num15 + 3; i++)
+            for (j = num16; j < num16 + 2; j++)
+                wu_set_frame_y(mw, i, j, (int16_t)(tile_frame_y(w, i, j) + num17));
+    } else if (type == 455) {
+        /* Player.cs 26090-26095: BirthdayParty.ToggleManualParty
+         * (BirthdayParty.cs 120, netMode 0; the achievement is client-only). */
+        flag2 = 1;
+        p->quick_grapple_cooldown = 3;
+        sim->world.birthday_party_manual_party = sim->world.birthday_party_manual_party ? 0 : 1;
+    } else if (type == 386 || type == 387) {
+        /* Trapdoor. Player.cs 26100-26109. */
+        float center_y = p->position.y + (float)p->height * 0.5f;
+        int sh = 0;
+        flag2 = 1;
+        rc = tr_world_shift_trapdoor(sim, my_x, my_y, (float)(my_y * 16) > center_y, -1, &sh);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!sh) {
+            rc = tr_world_shift_trapdoor(sim, my_x, my_y, (float)(my_y * 16) <= center_y, -1, &sh);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (type == 388 || type == 389) {
+        /* Tall gate. Player.cs 26110-26115. */
+        int sh = 0;
+        flag2 = 1;
+        rc = tr_world_shift_tall_gate(sim, my_x, my_y, type == 389, 0, &sh);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (type == 33 || type == 49 || type == 372 || type == 174 || type == 646) {
+        /* Candle toggle. Player.cs 26168-26179. */
+        int16_t num21 = 18;
+        if (tile_frame_x(w, my_x, my_y) > 0)
+            num21 = -18;
+        wu_set_frame_x(&sim->ck->world, my_x, my_y,
+                       (int16_t)(tile_frame_x(w, my_x, my_y) + num21));
+        flag2 = 1;
+        p->quick_grapple_cooldown = 3;
+    } else if ((type < TR_TILE_SETS_COUNT && tr_tile_sets_torch((int32_t)type)) || type == 13
+               || (type == 50 && tile_frame_x(w, my_x, my_y) == 90)
+               || (type < TR_TILE_SETS_COUNT && tr_tile_sets_can_drop_from_right_click((int32_t)type))) {
+        /* Player.cs 26182-26189: WorldGen.KillTile. */
+        rc = tr_tick_kill_tile(sim, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        flag2 = 1;
+        p->quick_grapple_cooldown = 3;
+    } else if (type == 125 || type == 621 || type == 464 || type == 377 || type == 354
+               || type == 287) {
+        /* Buff stations. Player.cs 26342-26371 (sounds skipped: dedServ). */
+        int32_t buff = type == 125 ? 29 : type == 621 ? 192 : type == 464 ? 348
+                     : type == 377 ? 159 : type == 354 ? 150 : 93;
+        int32_t time = type == 621 ? 7200 : 108000;
+        flag2 = 1;
+        rc = tr_player_add_buff(sim, p, buff, time, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (type == 356) {
+        /* Enchanted sundial. Player.cs 26372-26378, Main.Sundialing Main.cs 5621. */
+        flag2 = 1;
+        if (!sim->world.fast_forward_time_to_dawn && sim->world.sundial_cooldown == 0) {
+            sim->world.fast_forward_time_to_dawn = 1;
+            sim->world.sundial_cooldown = 8;
+        }
+    } else if (type == 663) {
+        /* Enchanted moondial. Player.cs 26379-26385, Main.Moondialing Main.cs 5635. */
+        flag2 = 1;
+        if (!sim->world.fast_forward_time_to_dusk && sim->world.moondial_cooldown == 0) {
+            sim->world.fast_forward_time_to_dusk = 1;
+            sim->world.moondial_cooldown = 8;
+        }
+    } else if (type == 104) {
+        /* Grandfather clock. Player.cs 26466-26495: Main.NewText only. */
+        flag2 = 1;
+    } else if (type == 597 || type == 441 || type == 468 || type == 216 || type == 335
+               || type == 494 || type == 338 || type == 334 || type == 520 || type == 209
+               || type == 510 || type == 511
+               || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED TileInteractionsUse type=%d Player.cs:%d",
+                                (int)type,
+                                type == 597 ? 26038 : (type == 441 || type == 468) ? 26042
+                                : type == 216 ? 26096 : type == 335 ? 26130
+                                : type == 494 ? 26139 : type == 338 ? 26149
+                                : type == 334 ? 26225 : type == 520 ? 26326
+                                : type == 209 ? 26649 : (type == 510 || type == 511) ? 26709
+                                : 26427);
+    } else if (type == 466) {
+        rc = tr_player_dd2_stand_tile_use(sim, p, my_x, my_y, &flag2);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (type == 79) {
         rc = tr_player_bed_tile_use(sim, p, slot, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (type == 237) {
         rc = tr_player_altar_tile_use(sim, p, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = tr_player_dd2_stand_tile_use(sim, p, my_x, my_y, &flag2);
+    } else if (type != 314) {
+        /* Dressers, chests, and every type with no arm (Player.cs
+         * 26578-26922; TileLoader.RightClick is empty for vanilla). */
+        rc = tr_player_chest_tile_use(sim, p, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)
             return rc;
     }
