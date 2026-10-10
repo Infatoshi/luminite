@@ -7,6 +7,7 @@
  */
 
 #include "terraria/rotate.h"
+#include "terraria/world/tile_frame.h"
 #include "terraria/npc/combat.h"
 #include "terraria/world/dust_update.h"
 
@@ -877,6 +878,7 @@ static int combat_lane_pending_npc(int32_t type)
 }
 
 static int combat_listed_npc(int32_t type);
+static int lava_slime_pool(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 static int combat_supported_npc(int32_t type)
 {
@@ -2026,14 +2028,47 @@ static int hit_effect_lava_bat_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     }
     if (npc->life > 0)
         return TR_TICK_OK;
-    if ((sim->world.override_for_expert_mode || sim->world.get_good_world) && npc->type == 59
-        && sim->world.net_mode != 1 && !sim->world.remix_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect expert lava slime spill NPC.cs 69441");
-    if ((npc->type == 151 || npc->type == 60) && sim->world.net_mode != 1
-        && sim->world.remix_world && sim->world.get_good_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect remix lava spill NPC.cs 69455");
+    return lava_slime_pool(sim, npc);
+}
+
+static int lava_slime_pool(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* NPC.cs 69440-69468: the expert lava slime 59 (not remix) and the
+     * remix + getGoodWorld 151/60 drop a lava pool at their centre tile
+     * when it is not solid and dry. The try/catch swallows out-of-world
+     * tiles. */
+    int expert59 = tr_npc_expert_mode(sim) && npc->type == 59 && sim->world.net_mode != 1
+        && !sim->world.remix_world;
+    int remix = (npc->type == 151 || npc->type == 60) && sim->world.net_mode != 1
+        && sim->world.remix_world && sim->world.get_good_world;
+    int pass;
+
+    for (pass = 0; pass < 2; pass++) {
+        tr_world_t *w = &sim->ck->world;
+        int32_t x, y;
+        size_t id;
+        int rc;
+
+        if (pass == 0 ? !expert59 : !remix)
+            continue;
+        x = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)) / 16.0f);
+        y = tr_f32_to_i32((npc->position.y + (float)(npc->height / 2)) / 16.0f);
+        if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+            continue;
+        if (tr_player_worldgen_solid_tile(sim, x, y))
+            continue;
+        id = tr_tile_id(w, x, y);
+        if (w->liquid[id].amount != 0)
+            continue;
+        w->liquid[id].amount = (uint8_t)tr_rng_next_range(&sim->main_rand, 50, 150,
+                                                          pass == 0 ? 69445u : 69460u);
+        /* lava(true) then honey(false): the liquid type becomes lava. */
+        w->liquid[id].flags = (uint8_t)((w->liquid[id].flags & (uint8_t)~TR_LIQUID_TYPE_MASK)
+                                        | (uint8_t)TR_LIQUID_LAVA);
+        rc = tr_world_square_tile_frame(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     return TR_TICK_OK;
 }
 
@@ -6020,16 +6055,7 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         if (npc->life > 0)
             return TR_TICK_OK;
-        if (npc->type == 59 && (sim->world.override_for_expert_mode || sim->world.get_good_world)
-            && sim->world.net_mode != 1
-            && !sim->world.remix_world)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect lava slime pool NPC.cs 69440");
-        if ((npc->type == 151 || npc->type == 60) && sim->world.net_mode != 1
-            && sim->world.remix_world && sim->world.get_good_world)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect remix lava pool NPC.cs 69458");
-        return TR_TICK_OK;
+        return lava_slime_pool(sim, npc);
     }
     if (npc->type == 482 || npc->type == 483) {
         /* Granite Golem / Granite Elemental NPC.cs 68639-68656. The living
