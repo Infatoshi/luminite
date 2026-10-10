@@ -5174,6 +5174,19 @@ adds to the oracle so fixtures stay exact. Step 2: lift AI_002 and the
 large AI_003 (doors, tall gates) and drop the suppression for the real
 night. Step 1 reuses everything King Slime built (boss loot, death events,
 caps, the rdc trainer).
+## 2026-10-09 night: critters lane expert backlog (classic-first scope)
+
+SPEC puts the first tick scope at classic mode, so the critters lane stops
+expanding expert paths. Done and passing: Lunatic Cultist expert timings,
+the clone cap and Ancient Doom (65a3379a, fk-cultist-expert on the 0111
+candidate, game_mode 1). Open expert-only arms in the lane's files: none
+fail closed. The Moon Lord, pillar, lunar enemy, critter, fairy and Faeling
+AIs have no expertMode branch in C#; the Solar rider line (NPC.cs 25881)
+and town NPC defense (NPC.cs 39977-39982) read the expert override flags
+that world's game-mode binding sets from the identity. fk-town-expert
+(Dryad's Ward in an expert world, defense 15 to 25 at tick 193) stops
+first at the Dryad's Ward projectile dust (Projectile.cs 29050, projectile
+lane), so town expert defense is ported but not yet covered.
 <!-- /ai -->
 
 <!-- ai: Claude -->
