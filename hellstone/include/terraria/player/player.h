@@ -67,6 +67,11 @@ int tr_player_item_consume_stack(tr_tick_sim_t *sim, tr_tick_player_t *p,
 int tr_tick_player_update_touching_tiles(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_apply_touch_damage(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot);
+/* Player.armor[k] as a full Item (equips.c). */
+int tr_player_armor_load(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t k,
+                         tr_tick_item_t *out);
+int tr_player_armor_store(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
+                          const tr_tick_item_t *it);
 int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                    int32_t hit_direction, int32_t cooldown_counter, int dodgeable,
                    double *damage_out);
