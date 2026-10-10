@@ -5413,11 +5413,16 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (proj->type == 80) {
         /* Projectile.cs 54701-54716. Sound skipped under dedServ. */
         if (proj->ai[0] >= 0.0f) {
-            if (dust_on_screen(sim, proj->position)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Kill Dust.NewDust on-screen Projectile.cs 54705");
+            int32_t k;
+
+            for (k = 0; k < 10; k++) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 67, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
-            /* 10 culled NewDust calls; no RNG and no extra writes. */
         }
         {
             int32_t tx = tr_f32_to_i32(proj->position.x) / 16;
