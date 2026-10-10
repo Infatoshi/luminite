@@ -75,6 +75,14 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
     }
 
     switch (type) {
+    case 165:
+        /* Dryad's Blessing Player.cs:8435-8441 (npc-combat lane). */
+        p->life_regen += 6;
+        tr_player_defense_add(sim, p, 8);
+        p->dryad_ward = 1;
+        if (p->thorns < 1.0f)
+            p->thorns += 0.5f;
+        return TR_TICK_OK;
     case 2:
         /* Regeneration Player.cs:8181. */
         p->life_regen += 4;

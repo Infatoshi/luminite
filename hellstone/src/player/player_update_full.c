@@ -532,8 +532,15 @@ static int torch_consume_and_calculate(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (!zone_dungeon(p) && !zone_lihzhard(p)) {
         if (t[9]) { if (snow) num2 += 1.0f; else num += 1.0f; }
         if (t[16]) { if (desert) num2 += 1.0f; else num += 1.0f; }
-        if (t[17])
-            return fail_line(sim, "torch luck coral torch oceanDepths Player.cs:15334");
+        if (t[17]) {
+            /* Player.cs:15333: (int)Center.X / 16, (int)Center.Y / 16. */
+            float ccx = p->position.x + (float)(p->width / 2);
+            float ccy = p->position.y + (float)(p->height / 2);
+            if (tr_tick_ocean_depths(sim, tr_f32_to_i32(ccx) / 16, tr_f32_to_i32(ccy) / 16))
+                num2 += 1.0f;
+            else if (p->dry_coral_torch)
+                num += 1.0f;
+        }
         if (t[21]) { if (jungle) num2 += 1.0f; else num += 1.0f; }
         if (t[22]) { if (shroom) num2 += 1.0f; else num += 1.0f; }
         if (t[18]) { if (corrupt) num2 += 1.0f; else num += 1.0f; }
@@ -565,9 +572,165 @@ static int torch_consume_and_calculate(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (p->torch_luck < 0.0f)
         p->torch_luck = 0.0f;
     if (p->torch_god_cooldown <= 0 && !p->unlocked_biome_torches && p->nearby_torches > 100
-        && !p->happy_fun_torch_time && (double)p->position.y > sim->world.world_surface * 16.0)
-        return fail_line(sim, "TorchGod start Player.cs:15411");
+        && !p->happy_fun_torch_time && (double)p->position.y > sim->world.world_surface * 16.0) {
+        /* Player.cs:15417-15429: no Torch God's Favor (5043) in inventory. */
+        int32_t j;
+        int has = 0;
+        for (j = 0; j < 59; j++) {
+            if (p->inventory[j].type == 5043) {
+                has = 1;
+                break;
+            }
+        }
+        if (!has) {
+            p->happy_fun_torch_time = 1;
+            p->number_of_torch_attacks_made = 0;
+        }
+    }
     p->nearby_torches = 0;
+    return TR_TICK_OK;
+}
+
+static void relight_torches(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.RelightTorches Player.cs:15201. */
+    tr_world_t *w = &sim->ck->world;
+    int32_t i;
+    p->torch_god_cooldown = 3600;
+    for (i = 0; i < p->number_of_torch_attacks_made && i < 200; i++) {
+        int32_t x = p->unlit_torch_x[i];
+        int32_t y = p->unlit_torch_y[i];
+        if (t_in(sim, x, y) && tr_tile_sets_torch(t_type(sim, x, y)) && t_frame_x(sim, x, y) >= 66)
+        {
+            w->state[tr_tile_id(w, x, y)].frame_x = (int16_t)(w->state[tr_tile_id(w, x, y)].frame_x - 66);
+            tr_tick_mark_tile_dirty(sim->ck, x, y);
+        }
+    }
+}
+
+int tr_player_end_torch_god_event(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.EndOngoingTorchGodEvent Player.cs:15124. */
+    if (p->happy_fun_torch_time) {
+        relight_torches(sim, p);
+        p->happy_fun_torch_time = 0;
+    }
+    return TR_TICK_OK;
+}
+
+static int32_t clamp_tiles(int32_t v, int32_t lo, int32_t hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static int torch_attack(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.TorchAttack Player.cs:15215. */
+    static const int32_t k_torch_dust[TR_PUF_TORCH_COUNT] = {
+        6, 59, 60, 61, 62, 63, 64, 65, 75, 135, 158, 169, 156, 234, 66, 242,
+        293, 294, 295, 296, 297, 298, 307, 310
+    };
+    tr_world_t *w = &sim->ck->world;
+    int32_t *posx = sim->world.player_torch_attack_pos_x;
+    int32_t *posy = sim->world.player_torch_attack_pos_y;
+    int32_t max_attacks = sim->world.player_max_torch_attacks;
+    int32_t num = 0;
+    int32_t cx;
+    int32_t cy;
+    int32_t x0;
+    int32_t x1;
+    int32_t y0;
+    int32_t y1;
+    int32_t i;
+    int32_t j;
+    if (p->who_am_i != sim->world.my_player)
+        return TR_TICK_OK;
+    if ((double)p->position.y < sim->world.world_surface * 16.0)
+        return tr_player_end_torch_god_event(sim, p);
+    TR_TRY(tr_player_add_buff(sim, p, 80, 2, 1));
+    p->torch_fun_timer++;
+    if (p->torch_fun_timer <= 20)
+        return TR_TICK_OK;
+    p->torch_fun_timer = 0;
+    cx = tr_f32_to_i32(p->position.x + (float)(p->width / 2)) / 16;
+    cy = tr_f32_to_i32(p->position.y + (float)(p->height / 2)) / 16;
+    x0 = clamp_tiles(cx - 100, 10, sim->world.max_tiles_x - 10);
+    x1 = clamp_tiles(cx + 100, 10, sim->world.max_tiles_x - 10);
+    y0 = clamp_tiles(cy - 100, 10, sim->world.max_tiles_y - 10);
+    y1 = clamp_tiles(cy + 100, 10, sim->world.max_tiles_y - 10);
+    for (i = x0; i <= x1; i++) {
+        for (j = y0; j <= y1; j++) {
+            if (t_active(sim, i, j) && tr_tile_sets_torch(t_type(sim, i, j))
+                && t_frame_x(sim, i, j) < 66) {
+                posx[num] = i;
+                posy[num] = j;
+                num++;
+                if (num >= 400)
+                    break;
+            }
+        }
+        if (num >= 400)
+            break;
+    }
+    if (num == 0 || p->number_of_torch_attacks_made >= max_attacks) {
+        relight_torches(sim, p);
+        p->happy_fun_torch_time = 0;
+        if (p->number_of_torch_attacks_made >= 95) {
+            int32_t slot;
+            TR_TRY(tr_item_new_item(sim, tr_f32_to_i32(p->position.x),
+                                    tr_f32_to_i32(p->position.y), p->width, p->height, 5043,
+                                    1, 0, &slot));
+        }
+        return TR_TICK_OK;
+    }
+    {
+        int32_t k = tr_rng_next_max(&sim->main_rand, num, 15273u);
+        int32_t tx = posx[k];
+        int32_t ty = posy[k];
+        if (tr_tile_sets_torch(t_type(sim, tx, ty)) && t_frame_x(sim, tx, ty) < 66) {
+            float speed = 8.0f;
+            int32_t dmg = 20;
+            int32_t style = t_frame_y(sim, tx, ty) / 22;
+            float dust;
+            float vx;
+            float vy;
+            float len;
+            float nx;
+            float ny;
+            int32_t slot;
+            size_t id = tr_tile_id(w, tx, ty);
+            if (style < 0)
+                style = 0;
+            if (style > TR_PUF_TORCH_COUNT - 1)
+                style = TR_PUF_TORCH_COUNT - 1;
+            dust = (float)k_torch_dust[style];
+            w->state[id].frame_x = (int16_t)(w->state[id].frame_x + 66);
+            tr_tick_mark_tile_dirty(sim->ck, tx, ty);
+            if (p->number_of_torch_attacks_made >= 200)
+                return fail_line(sim, "TorchAttack unlitTorchX overflow Player.cs:15283");
+            p->unlit_torch_x[p->number_of_torch_attacks_made] = tx;
+            p->unlit_torch_y[p->number_of_torch_attacks_made] = ty;
+            p->number_of_torch_attacks_made++;
+            vx = p->position.x + (float)(p->width / 2) - (float)(tx * 16 + 8);
+            vy = p->position.y + (float)(p->height / 2) - (float)(ty * 16);
+            len = (float)sqrt((double)(vx * vx + vy * vy));
+            /* Vector2.Normalize: 1 / (float)Math.Sqrt(x*x + y*y). */
+            {
+                float inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                nx = vx * inv;
+                ny = vy * inv;
+            }
+            TR_TRY(tr_projectile_new(sim, (float)(tx * 16 + 8), (float)(ty * 16), nx * speed,
+                                     ny * speed, 949, dmg, 1.0f, p->who_am_i, dust, len, 0.0f,
+                                     &slot));
+            sim->projectiles[slot].ai[0] = dust;
+            sim->projectiles[slot].ai[1] = len;
+            sim->projectiles[slot].net_update = 1;
+            if ((num == 1 && p->number_of_torch_attacks_made >= 95)
+                || p->number_of_torch_attacks_made >= max_attacks)
+                p->torch_fun_timer = -180;
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -582,8 +745,10 @@ static int try_recalculating_torch_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int32_t value2;
     int32_t num4;
     int32_t j;
-    if (p->happy_fun_torch_time)
-        return fail_line(sim, "TorchAttack happyFunTorchTime Player.cs:15136");
+    if (p->happy_fun_torch_time) {
+        p->lucky_torch_counter = 0;
+        return torch_attack(sim, p);
+    }
     if (p->torch_god_cooldown > 0)
         p->torch_god_cooldown--;
     if ((double)cyf < sim->world.world_surface * 16.0 || p->dead)
@@ -933,6 +1098,80 @@ static int cart_run_sparks(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return rc;
 }
 
+static int mow_the_lawn(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.MowTheLawn Player.cs:17145. */
+    float vx;
+    float vy;
+    float num;
+    float ax;
+    float ay;
+    float bx;
+    float by;
+    float dvx;
+    float dvy;
+    int32_t slot;
+    int32_t rx;
+    int32_t ry;
+    int32_t rw = 8;
+    int32_t rh = 20;
+    if (p->misc_counter % 2 != 0 || p->velocity.y != 0.0f || p->grappling[0] != -1
+        || p->item_animation < 1)
+        return TR_TICK_OK;
+    vx = p->position.x + (float)(p->width / 2) + (float)(p->direction * 38);
+    vy = p->position.y + (float)(p->height / 2) + (float)(p->height / 2 + 4) * p->grav_dir;
+    num = 1.0f - (float)p->item_animation / (float)p->item_animation_max;
+    num *= 2.0f;
+    num = !(num < 1.0f) ? num - 1.0f : 1.0f - num;
+    ax = vx + (float)(p->direction * -16);
+    ay = vy + p->grav_dir * -4.0f;
+    bx = vx + (float)(p->direction * -6);
+    by = vy + p->grav_dir * -4.0f;
+    /* Dust.NewDustDirect(Vector2.Lerp(value, value2, num), 0, 0, 31, 0,
+     * -gravDir * 0.25, 127). */
+    TR_TRY(tr_npc_dust_new(sim, ax + (bx - ax) * num, ay + (by - ay) * num, 0, 0, 31, 0.0f,
+                           (0.0f - p->grav_dir) * 0.25f, 127, 0, 0, 0, 0, 1.0f, &slot));
+    TR_TRY(tr_npc_dust_set_f32(sim, slot, "scale", 0.9f));
+    TR_TRY(tr_npc_dust_add_position(sim, slot, -4.0f, -4.0f));
+    TR_TRY(tr_npc_dust_get_vec2(sim, slot, "velocity", &dvx, &dvy));
+    if (dvy > 0.0f)
+        dvy *= -1.0f;
+    TR_TRY(tr_npc_dust_set_vec2(sim, slot, "velocity", dvx * 0.25f, dvy * 0.25f));
+    /* Utils.CenteredRectangle(vector, (8, 20)). */
+    rx = tr_f32_to_i32(vx - 4.0f);
+    ry = tr_f32_to_i32(vy - 10.0f);
+    if (p->velocity.x * (float)p->direction > 0.0f || p->velocity.y * p->grav_dir > 0.0f) {
+        /* CollideWithNPCs(myRect, 8, 2, 12, 6) Player.cs:17214: fail closed
+         * when an NPC could be struck. */
+        int32_t my = ry + 2;
+        int32_t mh = rh - 4;
+        int32_t ni;
+        for (ni = 0; ni < 200 && ni < sim->npc_count; ni++) {
+            const tr_tick_npc_t *n = &sim->npcs[ni];
+            int32_t nx;
+            int32_t ny;
+            if (!n->active || n->dont_take_damage || n->friendly)
+                continue;
+            nx = tr_f32_to_i32(n->position.x);
+            ny = tr_f32_to_i32(n->position.y);
+            if (rx < nx + n->width && nx < rx + rw && my < ny + n->height && ny < my + mh)
+                return fail_line(sim, "MowTheLawn CollideWithNPCs Player.cs:17170");
+        }
+    }
+    rx -= p->direction * 10;
+    if (p->who_am_i == sim->world.my_player) {
+        int32_t tx = tr_f32_to_i32(vx / 16.0f);
+        int32_t ty = tr_f32_to_i32(vy / 16.0f);
+        TR_TRY(tr_player_item_cut_tiles(sim, p, held_item(p), rx, ry, rw, rh));
+        TR_TRY(tr_player_mow_grass_tile(sim, tx, ty));
+        if (!tr_player_worldgen_solid_tile(sim, tx, ty)) {
+            float wy = vy + 16.0f * p->grav_dir;
+            TR_TRY(tr_player_mow_grass_tile(sim, tx, tr_f32_to_i32(wy / 16.0f)));
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.HorizontalMovement Player.cs:16687. Mounts fail closed by the
@@ -1193,7 +1432,7 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     /* TryUsingDiggerCart needs a mount. MowTheLawn is item 4049. */
     if (it->type == 4049 && p->who_am_i == sim->world.my_player)
-        return fail_line(sim, "MowTheLawn Player.cs:17027");
+        return mow_the_lawn(sim, p);
     return TR_TICK_OK;
 }
 
@@ -1275,13 +1514,38 @@ static int carpet_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.CarpetMovement Player.cs:18230. */
     int flag = 0;
+    (void)sim;
     if (p->grappling[0] == -1 && p->carpet && !any_extra_jump_usable(p) && p->jump == 0
         && p->velocity.y != 0.0f && p->rocket_time == 0 && p->wing_time == 0.0f
-        && !p->mount.active)
-        return fail_line(sim, "CarpetMovement carpet Player.cs:18233");
-    (void)sim;
+        && !p->mount.active) {
+        if (p->control_jump && p->can_carpet) {
+            p->can_carpet = 0;
+            p->carpet_time = 300;
+        }
+        if (p->carpet_time > 0 && p->control_jump) {
+            float num = p->gravity;
+            p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
+            flag = 1;
+            p->carpet_time--;
+            if (p->grav_dir == 1.0f && p->velocity.y > 0.0f - num)
+                p->velocity.y = 0.0f - (num + 1E-06f);
+            else if (p->grav_dir == -1.0f && p->velocity.y < num)
+                p->velocity.y = num + 1E-06f;
+            p->carpet_frame_counter += 1.0f + fabsf(p->velocity.x * 0.5f);
+            if (p->carpet_frame_counter > 8.0f) {
+                p->carpet_frame_counter = 0.0f;
+                p->carpet_frame++;
+            }
+            if (p->carpet_frame < 0)
+                p->carpet_frame = 0;
+            if (p->carpet_frame > 5)
+                p->carpet_frame = 0;
+        }
+    }
     if (!flag)
         p->carpet_frame = -1;
+    else
+        p->slow_fall = 0;
     return TR_TICK_OK;
 }
 
@@ -5505,17 +5769,51 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
         && p->release_use_item && !p->control_use_item && !p->mouse_interface
         && !sim->world.hovering_over_an_npc && !sim->world.smart_interact_showing_genuine;
     int flag2 = flag;
+    int should_guard;
     if (!tr_item_sets_items_that_allow_repeated_right_click(type)
         && !sim->world.mouse_right_release)
         flag2 = 0;
     if (flag2 && p->alt_function_use == 0) {
-        if (p->item_time == 0 && p->item_animation == 0
-            && (type == 5324 || type == 5329 || type == 5330 || type == 4346 || type == 5391
-                || type == 5325 || type == 4131 || type == 5323 || type == 5455
-                || type == 4767 || type == 5453 || type == 5309 || type == 5454
-                || type == 5358 || type == 5360 || type == 5361 || type == 5359
-                || type == 5437))
-            return fail_line(sim, "right-click ChangeItemType Player.cs:25499");
+        if (p->item_time == 0 && p->item_animation == 0) {
+            /* Player.cs:25424-25499. PlaySound draws nothing. */
+            int32_t to = -1;
+            switch (type) {
+            case 5324: to = 5329; break;
+            case 5329: to = 5330; break;
+            case 5330: to = 5324; break;
+            case 4346: to = 5391; break;
+            case 5391: to = 4346; break;
+            case 5325: to = 4131; break;
+            case 4131: to = 5325; break;
+            case 5323: to = 5455; break;
+            case 5455: to = 5323; break;
+            case 4767: to = 5453; break;
+            case 5453: to = 4767; break;
+            case 5309: to = 5454; break;
+            case 5454: to = 5309; break;
+            case 5358: to = 5360; break;
+            case 5360: to = 5361; break;
+            case 5361: to = 5359; break;
+            case 5359: to = 5358; break;
+            case 5437: to = 5358; break;
+            default: break;
+            }
+            if (to != -1) {
+                /* Item.ChangeItemType Item.cs:47373 keeps favorited. */
+                tr_tick_item_t *ci = &p->inventory[p->selected_item];
+                uint8_t fav = ci->favorited;
+                p->release_use_tile = 0;
+                sim->world.mouse_right_release = 0;
+                TR_TRY(tr_item_set_defaults_in_place(ci, (uint32_t)to));
+                /* SetDefaults at netMode 0 reserves the item for myPlayer
+                 * (Item.cs:48335); the dumped table holds 255. */
+                ci->player_index_the_item_is_reserved_for = sim->world.my_player;
+                ci->favorited = fav;
+                TR_TRY(tr_recipe_find_recipes(sim, p));
+                it = held_item(p);
+                type = it->type;
+            }
+        }
         if (type == 3384 || type == 3858 || type == 4673
             || (type == 3852 && p->item_animation == 0))
             return fail_line(sim, "right-click altFunctionUse Player.cs:25507");
@@ -5529,18 +5827,49 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     if (!p->control_use_item && p->alt_function_use == 1)
         p->alt_function_use = 0;
-    /* ItemCheck_ManageRightClickFeatures_ShieldRaise Player.cs:25545. */
-    if (flag && (type == 3823 || type == 4760) && p->has_raisable_shield)
-        return fail_line(sim, "shield raise Player.cs:25555");
+    /* ItemCheck_ManageRightClickFeatures_ShieldRaise Player.cs:25545. The
+     * tape sets only PlayerInput.Triggers.Current (LuminiteTickTape.cs:573),
+     * so JustPressed.MouseRight stays false: the guard needs itemAnimation 0. */
+    should_guard = flag && (type == 3823 || type == 4760) && p->has_raisable_shield
+        && !p->mount.active && p->item_animation == 0;
     if (p->shield_parry_cooldown > 0) {
         p->shield_parry_cooldown--;
-        if (p->shield_parry_cooldown == 0)
-            return fail_line(sim, "shield parry ready dust Player.cs:25560");
+        if (p->shield_parry_cooldown == 0) {
+            /* Player.cs:25561-25567. PlaySound(25) draws nothing. */
+            int32_t i;
+            float cx = p->position.x + (float)(p->width / 2);
+            float cy = p->position.y + (float)(p->height / 2);
+            float ox = (float)(p->direction * 6 + (p->direction == -1 ? -10 : 0));
+            for (i = 0; i < 10; i++) {
+                int32_t slot;
+                float scale = (float)tr_rng_next_range(&sim->main_rand, 10, 16, 25562u) * 0.1f;
+                TR_TRY(tr_npc_dust_new(sim, cx + ox, cy + -14.0f, 10, 16, 45, 0.0f, 0.0f, 255,
+                                       255, 100, 0, 127, scale, &slot));
+                TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+                TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.5f, 0.5f));
+            }
+        }
     }
     if (p->shield_parry_time_left > 0 && ++p->shield_parry_time_left > 20)
         p->shield_parry_time_left = 0;
-    if (p->shield_raised)
-        return fail_line(sim, "TryTogglingShield lower Player.cs:25577");
+    /* TryTogglingShield Player.cs:25573. */
+    if (should_guard != (p->shield_raised != 0)) {
+        p->shield_raised = should_guard ? 1u : 0u;
+        if (p->shield_raised) {
+            if (p->shield_parry_cooldown == 0)
+                p->shield_parry_time_left = 1;
+            p->item_animation = 0;
+            p->item_time = 0;
+            p->reuse_delay = 0;
+        } else {
+            p->shield_parry_cooldown = 15;
+            p->shield_parry_time_left = 0;
+            /* ApplyAttackCooldown(20) Player.cs:37024. */
+            if (p->attack_cd < 20)
+                p->attack_cd = 20;
+        }
+    }
     return TR_TICK_OK;
 }
 

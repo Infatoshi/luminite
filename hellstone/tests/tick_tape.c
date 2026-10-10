@@ -16,8 +16,10 @@
 #include <unistd.h>
 
 #include <openssl/crypto.h>
+#include <openssl/sha.h>
 
 #include "terraria/tick_driver.h"
+#include "terraria/tick_weather.h"
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
 #include "terraria/tick_profile.h"
@@ -117,7 +119,7 @@ typedef struct {
     int32_t ticks;
     int32_t digest_every;
     /* Oracle strip 0099 arena options (tape.json "arena"; 0 when absent). */
-    int32_t arena, arena_fence, arena_battle, arena_tile_updates_off;
+    int32_t arena, arena_fence, arena_battle, arena_tile_updates_off, arena_spawns_off;
     /* Oracle strip 0103: tape.json main_rand_seed (has_seed 0 when absent). */
     int has_seed;
     int32_t main_rand_seed;
@@ -757,6 +759,8 @@ static int parse_tape_json(const char *path, tape_meta *m, FILE *err)
         m->arena_fence = json_find_number_at(json, "arena_fence", &av) == 0 ? (int32_t)av : 0;
         m->arena_battle = json_find_number_at(json, "arena_battle", &av) == 0 ? (int32_t)av : 0;
         m->arena_tile_updates_off = json_find_number_at(json, "arena_tile_updates", &av) == 0 && av == 0;
+        /* Strip 0112: "arena_spawns": 0 only when set. */
+        m->arena_spawns_off = json_find_number_at(json, "arena_spawns", &av) == 0 && av == 0;
         m->has_seed = json_find_number_at(json, "main_rand_seed", &av) == 0;
         m->main_rand_seed = m->has_seed ? (int32_t)av : 0;
     }
@@ -1038,7 +1042,7 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
  * "@T player.teleport = X,Y,STYLE,EXTRA" (NPC.Teleport / the local
  * player's Player.Teleport to world (X, Y)). LuminiteTickTape.ParseDirective. */
 enum { TAPE_DIRECTIVE_CAP = 256 };
-enum { DIR_LIFE = 0, DIR_NPC_TELEPORT = 1, DIR_PLAYER_TELEPORT = 2 };
+enum { DIR_LIFE = 0, DIR_NPC_TELEPORT = 1, DIR_PLAYER_TELEPORT = 2, DIR_SPAWN_TRAVEL_NPC = 3 };
 static int32_t g_dir_tick[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_kind[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_slot[TAPE_DIRECTIVE_CAP];
@@ -1093,7 +1097,12 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
         return -1;
     }
     life = 0;
-    if (strncmp(buf, "player.teleport=", 16) == 0) {
+    if (strcmp(buf, "callWorldGen.SpawnTravelNPC") == 0) {
+        /* Oracle 0113: WorldGen.SpawnTravelNPC on that tick, without the
+         * dayRate / 108000 roll of Main.UpdateTime (Main.cs 56420). */
+        g_dir_kind[g_dir_n] = DIR_SPAWN_TRAVEL_NPC;
+        slot = 0;
+    } else if (strncmp(buf, "player.teleport=", 16) == 0) {
         if (parse_teleport_args(buf + 16, g_dir_tp[g_dir_n]) != 0)
             goto bad;
         g_dir_kind[g_dir_n] = DIR_PLAYER_TELEPORT;
@@ -1127,7 +1136,7 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
     g_dir_n++;
     return 0;
 bad:
-    fprintf(err, "tape line %d: directives are \"@T npc[N].life = V\", \"@T npc[N].teleport = X,Y,STYLE[,EXTRA]\" and \"@T player.teleport = X,Y,STYLE[,EXTRA]\" (N 0..199, V >= 0)\n",
+    fprintf(err, "tape line %d: directives are \"@T npc[N].life = V\", \"@T npc[N].teleport = X,Y,STYLE[,EXTRA]\", \"@T player.teleport = X,Y,STYLE[,EXTRA]\" and \"@T call WorldGen.SpawnTravelNPC\" (N 0..199, V >= 0)\n",
             line_no);
     return -1;
 }
@@ -1248,8 +1257,28 @@ static int join2(char *dst, size_t cap, const char *a, const char *b)
 enum { AUX_CAP = 4096 };
 static int32_t g_aux_tick[AUX_CAP];
 static char g_aux_bestiary[AUX_CAP][17];
+static char g_aux_travel[AUX_CAP][17];
 static int32_t g_aux_n;
 static int g_aux_bestiary_on;
+static int g_aux_travel_on;
+static int g_aux_travel_compared;
+
+/* LuminiteTickAux's hash of Main.travelShop: Enc of an int[40] is "[" then
+ * "v," per entry then "]", SHA-256, first 8 bytes as lowercase hex. */
+static void travel_shop_aux_hash(const tr_tick_sim_t *sim, char out[17])
+{
+    char text[40 * 12 + 4];
+    unsigned char h[SHA256_DIGEST_LENGTH];
+    size_t o = 0;
+    int i;
+    text[o++] = '[';
+    for (i = 0; i < 40; i++)
+        o += (size_t)snprintf(text + o, sizeof(text) - o, "%d,", (int)sim->travel_shop[i]);
+    text[o++] = ']';
+    SHA256((const unsigned char *)text, o, h);
+    for (i = 0; i < 8; i++)
+        snprintf(out + 2 * i, 3, "%02x", h[i]);
+}
 
 static void aux_value(const char *line, const char *key, char out[17])
 {
@@ -1275,6 +1304,7 @@ static void aux_load(const char *tape_dir, const tr_tick_sim_t *sim)
 
     g_aux_n = 0;
     g_aux_bestiary_on = 0;
+    g_aux_travel_on = 0;
     if (join2(path, sizeof(path), tape_dir, "aux.jsonl") != 0 || read_all(path, &buf, &n) != 0)
         return;
     for (line = strtok_r(buf, "\n", &save); line && g_aux_n < AUX_CAP;
@@ -1284,9 +1314,18 @@ static void aux_load(const char *tape_dir, const tr_tick_sim_t *sim)
             continue;
         g_aux_tick[g_aux_n] = (int32_t)tick;
         aux_value(line, "BestiaryTracker", g_aux_bestiary[g_aux_n]);
+        aux_value(line, "travelShop", g_aux_travel[g_aux_n]);
         g_aux_n++;
     }
     free(buf);
+    if (g_aux_n > 0 && g_aux_tick[0] == 0 && g_aux_travel[0][0]) {
+        travel_shop_aux_hash(sim, mine);
+        if (strcmp(mine, g_aux_travel[0]) == 0)
+            g_aux_travel_on = 1;
+        else
+            fprintf(stderr, "aux: travelShop starts at %s (the oracle's boot roll), not the port's %s; compared once SetupTravelShop runs\n",
+                    g_aux_travel[0], mine);
+    }
     if (g_aux_n > 0 && g_aux_tick[0] == 0 && tr_bestiary_aux_hash(sim, mine) == 0) {
         if (strcmp(mine, g_aux_bestiary[0]) == 0)
             g_aux_bestiary_on = 1;
@@ -1300,6 +1339,21 @@ static int aux_check(const tr_tick_sim_t *sim, int32_t tick, FILE *err)
 {
     int32_t i;
     char mine[17];
+    if (g_aux_travel_on || sim->travel_shop_set) {
+        for (i = 0; i < g_aux_n; i++) {
+            if (g_aux_tick[i] != tick)
+                continue;
+            travel_shop_aux_hash(sim, mine);
+            if (strcmp(mine, g_aux_travel[i]) != 0) {
+                fprintf(err, "FAIL tick=%d aux travelShop expected=%s actual=%s\n", (int)tick,
+                        g_aux_travel[i], mine);
+                return -1;
+            }
+            g_aux_travel_compared = 1;
+            printf("aux: travelShop matches the oracle at tick %d\n", (int)tick);
+            break;
+        }
+    }
     if (!g_aux_bestiary_on)
         return 0;
     for (i = 0; i < g_aux_n; i++) {
@@ -1369,7 +1423,8 @@ static int aux_report(const char *tape_dir)
                 nf++;
             } else if (k < nf && !changed[k] && strcmp(names[k], key) == 0
                        && strcmp(first[k], val) != 0
-                       && !(g_aux_bestiary_on && strcmp(key, "BestiaryTracker") == 0)) {
+                       && !(g_aux_bestiary_on && strcmp(key, "BestiaryTracker") == 0)
+                       && !((g_aux_travel_on || g_aux_travel_compared) && strcmp(key, "travelShop") == 0)) {
                 changed[k] = 1;
                 nchanged++;
                 printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",
@@ -2573,6 +2628,8 @@ int main(int argc, char **argv)
      * NPC.SpawnNPC, cuttable tiles cleared, a Battle buff on every slot. */
     if (meta.arena_tile_updates_off)
         sim->tile_updates_frozen = 1;
+    if (meta.arena_spawns_off)
+        sim->arena_no_spawns = 1;
     if (meta.arena) {
         tr_world_t *aw = &ck.world;
         int32_t ax;
@@ -2856,6 +2913,19 @@ worker:
                 char dn[96];
                 if (g_dir_tick[di] != t)
                     continue;
+                if (g_dir_kind[di] == DIR_SPAWN_TRAVEL_NPC) {
+                    int trc = tr_tick_time_spawn_travel_npc(sim);
+                    if (trc != TR_TICK_OK) {
+                        fprintf(stderr, "%s tick=%d @%d call WorldGen.SpawnTravelNPC: %s\n",
+                                trc == TR_TICK_ERR_UNIMPLEMENTED ? "UNIMPLEMENTED" : "FAIL",
+                                (int)tick_number, (int)t, sim->err);
+                        goto fail;
+                    }
+                    if (slog)
+                        tr_tick_statelog_text(slog, tick_number, "harness",
+                                              "call WorldGen.SpawnTravelNPC");
+                    continue;
+                }
                 if (g_dir_kind[di] == DIR_PLAYER_TELEPORT) {
                     const int32_t *a = g_dir_tp[di];
                     int trc = tr_player_teleport_ex(sim, &sim->players[sim->world.my_player],

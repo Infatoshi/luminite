@@ -1587,6 +1587,89 @@ TG_HD static inline int32_t tr_worldgen_get_item_drop_chair(int32_t style)
     return -1;
 }
 
+/* client_skies.c tr_client_skies_update (strip 0107): SkyManager.Update
+ * fades the active skies; a sky activates only for the pillar zones, Moon
+ * Lord or a monolith, none of which the arena reaches (its scene scan has
+ * no monolith count), so the list stays empty and the update is a no-op. */
+TG_HD static inline void tr_client_skies_update(tg_sim_t *sim)
+{
+    (void)sim;
+}
+
+/* game_mode.c tr_main_game_mode: Main.GameMode from the checkpoint
+ * identity, imported (sim->tgs_game_mode). */
+TG_HD static inline int32_t tr_main_game_mode(const tg_sim_t *sim)
+{
+    return sim->tgs_game_mode;
+}
+
+/* sitting.c PlayerSleepingHelper.UpdateState: the arena player never lies
+ * down, so only the not-sleeping arm runs; a sleeping player fails closed. */
+TG_HD static TG_FN int tr_player_update_sleeping_state(tg_sim_t *sim, tg_player_t *p)
+{
+    if (!p->sleeping.is_sleeping) {
+        p->sleeping.time_sleeping = 0;
+        return TG_OK;
+    }
+    return TG_UNPORTED(sim, 21792);
+}
+
+/* sitting.c Player.StopVanityActions / StopSleeping, verbatim. */
+TG_HD static TG_FN void tr_player_stop_vanity_actions(tg_player_t *p)
+{
+    p->is_petting_animal = 0;
+    p->is_the_animal_being_pet_small = 0;
+    tr_player_sit_up(p);
+    if (p->sleeping.is_sleeping) {
+        p->sleeping.is_sleeping = 0;
+        p->full_rotation = 0.0f;
+        p->sleeping.visual_offset_of_bed_base.x = 0.0f;
+        p->sleeping.visual_offset_of_bed_base.y = 0.0f;
+        p->sleeping.time_sleeping = 0;
+        p->sleeping.sleeping_index = -1;
+    }
+}
+
+/* client_skies.c: CheckMonoliths activates a monolith sky (none in the
+ * arena: fail closed on one); ProcessTileColor runs the active skies'
+ * OnTileColor (the list stays empty, tr_client_skies_update). */
+TG_HD static TG_FN void tr_client_skies_check_monoliths(tg_sim_t *sim, int32_t active_monolith_type)
+{
+    if (active_monolith_type > 0)
+        (void)TG_UNPORTED(sim, 53289);
+}
+TG_HD static inline void tr_client_skies_process_tile_color(tg_sim_t *sim, tr_tick_color_t *c)
+{
+    (void)sim;
+    (void)c;
+}
+
+/* npc_update.c dust_sentinel_write (the type 23 meteor head's light in
+ * FindFrame style 5): not a covered type. */
+TG_HD static TG_FN int dust_sentinel_write(tg_sim_t *sim, float r, float g, int lit)
+{
+    (void)r; (void)g; (void)lit;
+    return TG_UNPORTED(sim, 56208);
+}
+
+/* npc_slots.c NPC.EncourageDespawn, verbatim. */
+TG_HD static inline void tr_npc_encourage_despawn(tg_npc_t *npc, int32_t despawn_time)
+{
+    if (!npc)
+        return;
+    if (npc->time_left > despawn_time)
+        npc->time_left = despawn_time;
+    npc->despawn_encouraged = 1;
+}
+
+/* combat.c tr_npc_projectile_from_npc: an NPC's projectile (hornet
+ * stingers and other aiStyle 5 types); the Servant of Cthulhu shoots none. */
+TG_HD static TG_FN int tr_npc_projectile_from_npc(tg_sim_t *sim, const tg_npc_t *npc, int32_t slot)
+{
+    (void)npc; (void)slot;
+    return TG_UNPORTED(sim, 9174);
+}
+
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs
  * 15932-15935): NewDust 4, then noGravity and velocity * 0.5. */
 TG_HD static TG_FN int style15_slime_dust(tg_sim_t *sim, tg_npc_t *npc)

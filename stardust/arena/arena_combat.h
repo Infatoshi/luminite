@@ -393,7 +393,8 @@ TG_HD static inline int32_t tg_c_kills_to_banner(int32_t item)
 TG_HD static inline int tg_c_combat_npc(int32_t type)
 {
     return type == 1 || type == 61 || type == 69 || type == 224 || type == 225
-        || type == 50; /* King Slime (arena-ks) */
+        || type == 50 /* King Slime (arena-ks) */
+        || type == 4 || type == 5; /* Eye of Cthulhu, Servant (arena-eoc) */
 }
 
 /* Gore.NewGore Gore.cs 1092-1260 (combat.c gore_new_slot) for the arena's
@@ -412,7 +413,8 @@ TG_HD static TG_FN int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type
     /* Vulture 86-88, flying fish 312-313, umbrella slime 314, King Slime 734: none has a
      * NewGore type arm (Gore.cs 1153) or SpecialAI 3. */
     if (!(type >= 86 && type <= 88) && !(type >= 97 && type <= 98) && !(type >= 312 && type <= 314)
-        && type != 734 /* King Slime: death and teleport */)
+        && type != 734 /* King Slime: death and teleport */
+        && !(type >= 2 && type <= 10) /* Eye of Cthulhu and Servant gores */)
         return TG_UNPORTED(sim, 1153);
     if (sim->gore_count >= 600)
         return TG_OK;
@@ -459,6 +461,62 @@ TG_HD static TG_FN int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit
         return TG_OK;
     if (npc->daybreak && npc->life <= 0)
         return TG_UNPORTED(sim, 66142);
+    if (npc->type == 4) {
+        /* VanillaHitEffect type 4, combat.c hit_effect_eoc / NPC.cs
+         * 70863-70883: blood (dust 5); on death 150 more and the gores 2, 7,
+         * 9, 10 twice, each velocity rolled before its NewGore. */
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+                rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 5,
+                                 (float)hit_direction, -1.0f, 0, 1.0f, NULL);
+                if (rc != TG_OK)
+                    return rc;
+            }
+            return TG_OK;
+        }
+        for (i = 0; i < 150; i++) {
+            rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 5,
+                             (float)(2 * hit_direction), -2.0f, 0, 1.0f, NULL);
+            if (rc != TG_OK)
+                return rc;
+        }
+        for (i = 0; i < 2; i++) {
+            static const int32_t k_g[4] = {2, 7, 9, 10};
+            static const uint32_t k_site[4] = {70877u, 70878u, 70879u, 70881u};
+            int32_t q;
+            for (q = 0; q < 4; q++) {
+                (void)tr_rng_next_range(&sim->main_rand, -30, 31, k_site[q]);
+                (void)tr_rng_next_range(&sim->main_rand, -30, 31, k_site[q]);
+                rc = tg_gore_new(sim, npc->position.x, npc->position.y, k_g[q]);
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+        return TG_OK;
+    }
+    if (npc->type == 5) {
+        /* VanillaHitEffect type 5, combat.c k_hfx row 5 (NPC.cs 70931):
+         * dust 5 (50 per lifeMax alive, 20 on death), gores 6 and 7. */
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 50.0; i++) {
+                rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 5,
+                                 (float)hit_direction, -1.0f, 0, 1.0f, NULL);
+                if (rc != TG_OK)
+                    return rc;
+            }
+            return TG_OK;
+        }
+        for (i = 0; i < 20; i++) {
+            rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 5,
+                             (float)(2 * hit_direction), -2.0f, 0, 1.0f, NULL);
+            if (rc != TG_OK)
+                return rc;
+        }
+        rc = tg_gore_new(sim, npc->position.x, npc->position.y, 6);
+        if (rc == TG_OK)
+            rc = tg_gore_new(sim, npc->position.x, npc->position.y, 7);
+        return rc;
+    }
     if (npc->type == 50) {
         /* VanillaHitEffect type 50, combat.c hit_effect_king_slime / NPC.cs
          * 69476-69505: dust 4 (alpha 175), on death 200 more, gore 734 and
@@ -923,6 +981,45 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
             if (rc != TG_OK)
                 return rc;
         }
+    } else if (npc->type == 4) {
+        /* Eye of Cthulhu rows 114-129 (ItemDropDatabase.cs RegisterBoss_EOC),
+         * normal mode: the bag and the master drops draw nothing; the
+         * crimson rules need WorldGen.crimson. */
+        if (tg_c_expert_mode(sim) || sim->world.override_for_master_mode)
+            return TG_UNPORTED(sim, 114);
+        if (npc->boss) { /* trophy 1360 1/10, LegacyHack_IsABoss */
+            roll = tg_c_roll_luck(sim, pl, 10, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, 1360, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+        {
+            /* NotExpert 2112 1/7, 1299 1/40; then the evil's ore, arrows /
+             * seeds: crimson 880 30-90, 2171 1-3; corruption 47 20-50,
+             * 56 30-90, 59 1-3. */
+            static const int32_t k_item[7] = {2112, 1299, 880, 2171, 47, 56, 59};
+            static const int32_t k_den[7] = {7, 40, 1, 1, 1, 1, 1};
+            static const int32_t k_lo[7] = {1, 1, 30, 1, 20, 30, 1};
+            static const int32_t k_hi[7] = {1, 1, 90, 3, 50, 90, 3};
+            int32_t q;
+            for (q = 0; q < 7; q++) {
+                if (q >= 2 && q < 4 && !sim->world.world_gen_crimson)
+                    continue;
+                if (q >= 4 && sim->world.world_gen_crimson)
+                    continue;
+                roll = tg_c_roll_luck(sim, pl, k_den[q], 35u);
+                if (roll < 1) {
+                    rc = tg_c_drop_item_from_npc(sim, npc, k_item[q],
+                                                 tr_rng_next_range(&sim->main_rand, k_lo[q], k_hi[q] + 1, 36u));
+                    if (rc != TG_OK)
+                        return rc;
+                }
+            }
+        }
+    } else if (npc->type == 5) {
+        /* Servant of Cthulhu: the global rules only. */
     } else if (npc->type == 50) {
         /* King Slime rows 1282-1296 (dump order; ItemDropDatabase.cs 389-402
          * and the trophy, 875). Normal mode only: the bag (expert), the
@@ -1021,13 +1118,21 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
             sim->world.lantern_night_next_night_is_lantern_night = 1;
         }
     }
+    if (npc->type == 4) {
+        /* NPC.cs 60616-60618: SetEventFlagCleared(downedBoss1, 13). */
+        if (!sim->world.npc_downed_boss1) {
+            sim->world.npc_downed_boss1 = 1;
+            sim->world.lantern_night_next_night_is_lantern_night = 1;
+        }
+    }
     if (npc->boss) {
         /* DoDeathEvents_DropBossPotionsAndHearts NPC.cs 60197-60243
-         * (death_events.c 733): King Slime's are Lesser Healing Potions. */
+         * (death_events.c 733): Lesser Healing Potions for King Slime and
+         * the Eye of Cthulhu. */
         int32_t stack;
         int32_t n;
         int32_t k;
-        if (npc->type != 50)
+        if (npc->type != 50 && npc->type != 4)
             return TG_UNPORTED(sim, 60197);
         stack = tr_rng_next_range(&sim->main_rand, 5, 16, 60199u);
         rc = tg_c_drop_item_npc_rect(sim, npc, 28, stack);
@@ -1039,7 +1144,10 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
             if (rc != TG_OK)
                 return rc;
         }
-        /* EoC / WoF killed-today flags: not King Slime. */
+        if (npc->type == 4)
+            sim->world.npc_eo_c_killed_today = 1;
+        if (sim->world.npc_eo_c_killed_today && sim->world.npc_wo_f_killed_today)
+            return TG_UNPORTED(sim, 60190); /* the badger hat (5004) */
     }
     rc = tg_c_drop_money(sim, npc, pl);
     if (rc != TG_OK)

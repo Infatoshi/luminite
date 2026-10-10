@@ -83,6 +83,8 @@ int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    const tr_tick_projectile_t *proj, int32_t damage,
                                    int32_t hit_direction, int32_t cooldown_counter,
                                    int dodgeable, double *damage_out);
+/* WorldGen.oceanDepths WorldGen.cs:6132 on the tick world. */
+int tr_tick_ocean_depths(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site);
 /* Player.ApplyDamageToNPC (with crit). hurt.c. */
 int tr_player_apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,
@@ -372,6 +374,15 @@ int tr_player_pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int3
 int tr_player_pick_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t damage);
 int tr_player_can_smash_wall(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok);
+/* Player.ItemCheck_CutTiles Player.cs:37214 with ItemCheck_GetTileCutIgnoreList
+ * (src/player/item_check.c). */
+int tr_player_item_cut_tiles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                             const tr_tick_item_t *it, int32_t rx, int32_t ry,
+                             int32_t rw, int32_t rh);
+/* Player.EndOngoingTorchGodEvent Player.cs:15124 (player_update_full.c). */
+int tr_player_end_torch_god_event(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Player.MowGrassTile Player.cs:17185 (src/player/item_check.c). */
+int tr_player_mow_grass_tile(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* Mount.UseDrill (Mount.cs 2348). */
 int tr_mount_use_drill(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* ParticleOrchestrator flame RNG + dust (src/player/mount.c). */

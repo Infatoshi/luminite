@@ -789,6 +789,23 @@ static int drop_kill_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     return TR_TICK_OK;
 }
 
+/* KillWall_DropItems WorldGen.cs:43723: a bare Item.NewItem. Unlike the
+ * KillTile drops (WorldGen.cs:46594) it does not TryCombiningIntoNearbyItems
+ * at spawn; the item merges on its own UpdateItem. */
+static int drop_wall_item(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    int rc;
+    int32_t slot;
+
+    if (type <= 0)
+        return TR_TICK_OK;
+    rc = tr_item_new_item(sim, x * 16, y * 16, 16, 16, type, 1, -1, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    s_wg.main_rand = sim->main_rand;
+    return TR_TICK_OK;
+}
+
 static int kill_tile_weapon_rack(tr_tick_sim_t *sim, int32_t i, int32_t j);
 static int kill_tile_mannequin(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
@@ -3128,7 +3145,7 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
             tr_tick_wg_detach(sim);
         return rc;
     }
-    rc = drop_kill_item(sim, x, y, drop, 1);
+    rc = drop_wall_item(sim, x, y, drop);
     if (rc != TR_TICK_OK) {
         if (attached_here)
             tr_tick_wg_detach(sim);
@@ -3225,7 +3242,7 @@ int tr_tick_replace_wall(tr_tick_sim_t *sim, int32_t x, int32_t y,
             tr_tick_wg_detach(sim);
         return rc;
     }
-    rc = drop_kill_item(sim, x, y, drop, 1);
+    rc = drop_wall_item(sim, x, y, drop);
     if (rc != TR_TICK_OK) {
         if (attached_here)
             tr_tick_wg_detach(sim);

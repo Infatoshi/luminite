@@ -899,8 +899,28 @@ int tr_player_apply_hold_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
         } else if (tr_item_sets_is_food(it->type)) {
             p->item_location.x = cx + (float)(4 * p->direction);
             p->item_location.y = mc.y + (float)(fh / 2);
-        } else if (it->type == 4049) {
-            return unimp(sim, "holdStyle 1 type 4049 Main.rand dust", 41654);
+        } else if (it->type == 4049
+                   && tr_rng_next_max(&sim->main_rand, 4, 41650u) == 0) {
+            /* Player.cs:41650-41654: Dust.NewDustPerfect(Center + (dir * 23,
+             * gravDir * 6), 31, Vector2.Zero, 127, default, 0.7), noGravity,
+             * velocity = NextVector2Circular(1, 1) + (0, -1). */
+            int32_t ds = 6000;
+            float dx = p->position.x + (float)(p->width / 2) + (float)(p->direction * 23);
+            float dy = p->position.y + (float)(p->height / 2) + p->grav_dir * 6.0f;
+            float a;
+            float m;
+            float ux;
+            float uy;
+            TR_TRY(tr_npc_dust_new(sim, dx, dy, 0, 0, 31, 0.0f, 0.0f, 127, 0, 0, 0, 0, 0.7f, &ds));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", dx, dy));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            /* Utils.NextVector2Circular Utils.cs:763. */
+            a = 0.0f + 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 41653u);
+            ux = (float)cos((double)a) * 1.0f;
+            uy = (float)sin((double)a) * 1.0f;
+            m = (float)tr_rng_next_double(&sim->main_rand, 41653u);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", ux * m + 0.0f, uy * m + -1.0f));
         }
         p->item_rotation = 0.0f;
         if (p->grav_dir == -1.0f) {

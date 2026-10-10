@@ -163,6 +163,14 @@ typedef struct tr_tick_sim {
     int frame_any_active_boss_npc;
     int frame_any_active_boss_ready;
     int8_t proj_damage_class[TR_TICK_SIM_PROJECTILE_CAP];
+    /* Main.travelShop (Chest.SetupTravelShop). The tick schema skips it
+     * (LuminiteTickSchema's "Shop" name rule); tick_tape compares it with
+     * the oracle's aux.jsonl hash (strip 0096) once SetupTravelShop has run
+     * in the replay (travel_shop_set): before that the oracle holds the roll
+     * Main.Initialize made at process boot (Main.cs 5970), which no
+     * checkpoint carries. */
+    int32_t travel_shop[40];
+    uint8_t travel_shop_set;
     int32_t proj_original_crit[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t proj_original_armor_pen[TR_TICK_SIM_PROJECTILE_CAP];
     /* Player.damageData[].critChance minus its SetDefaultStats value (Generic
@@ -297,6 +305,13 @@ typedef struct tr_tick_sim {
      * catchItem (critters), so a critter never runs AI_007 and never
      * meets a sword. The spawn's Main.rand draws are kept. */
     int arena_despawn_critters;
+    /* RL arena option (oracle strip 0112, tape key arena.spawns = 0;
+     * tick_env --spawns 0): no natural NPC spawning. NPC.SpawnNPC's
+     * per-player loop skips the player right before its IsJourneyMode
+     * block and SlimeRainSpawns returns at the same point (spawn_npc.c),
+     * the Journey spawn slider's disabled stop in every game mode.
+     * NPC.NewNPC from scenarios and NPC AIs is untouched. 0 off. */
+    int arena_no_spawns;
     /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
      * return when all are done (tick_tape sets the state log's pool).
      * NULL runs them in order. Store fingerprints entity slots with it. */

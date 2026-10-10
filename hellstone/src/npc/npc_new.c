@@ -865,6 +865,30 @@ float tr_npc_enemy_damage_multiplier(const tr_tick_sim_t *sim)
     return (mode >= 0 && mode <= 3) ? m[mode] : 1.0f;
 }
 
+int tr_npc_expert_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.expertMode. Main.cs 2661-2673: the override, getGoodWorld, then
+     * the game mode (expert 1, master 2). */
+    int mode;
+
+    if (sim->world.override_for_expert_mode)
+        return 1;
+    if (sim->world.get_good_world)
+        return 1;
+    mode = identity_game_mode(sim);
+    return mode == 1 || mode == 2;
+}
+
+float tr_npc_town_damage_multiplier(const tr_tick_sim_t *sim)
+{
+    /* Main.GameModeInfo.TownNPCDamageMultiplier (GameModeData.cs 12-46):
+     * normal 1, expert 1.5, master 1.75, journey 2. */
+    static const float m[4] = { 1.0f, 1.5f, 1.75f, 2.0f };
+    int mode = identity_game_mode(sim);
+
+    return (mode >= 0 && mode <= 3) ? m[mode] : 1.0f;
+}
+
 int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who)
 {
     /* NPC.CanReleaseNPCs. NPC.cs 61111-61137. */

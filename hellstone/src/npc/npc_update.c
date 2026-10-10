@@ -2014,7 +2014,9 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return frc;
         }
     }
-    if (npc->type >= 0 && tr_npc_sets_town_critter(npc->type))
+    /* Explosive Bunny 614 shares the bunny frames (NPC.cs 58329-58375)
+     * without being a TownCritter. */
+    if (npc->type >= 0 && (tr_npc_sets_town_critter(npc->type) || npc->type == 614))
         rc = tr_npc_find_frame_critter(sim, npc, num);
     else
         rc = tr_npc_find_frame_town_like(sim, npc, num);

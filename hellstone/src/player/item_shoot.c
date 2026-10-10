@@ -725,6 +725,42 @@ static int spawn_one(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int is_prox_mine(int32_t t)
+{
+    return t == 135 || t == 138 || t == 141 || t == 144 || t == 778 || t == 782 || t == 786
+        || t == 789 || t == 792 || t == 795 || t == 798 || t == 801;
+}
+
+static int destroy_oldest_mines(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t cap)
+{
+    /* Player.DestroyOldestProximityMinesOverMinesCap. Player.cs 39221-39258. */
+    int32_t list[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t n = 0, i;
+    int rc;
+
+    for (i = 0; i < TR_TICK_SIM_PROJECTILE_CAP && i < 1000; i++) {
+        const tr_tick_projectile_t *q = &sim->projectiles[i];
+
+        if (q->active && q->owner == p->who_am_i && is_prox_mine(q->type))
+            list[n++] = i;
+    }
+    while (n > cap) {
+        int32_t best = 0, j;
+
+        for (j = 1; j < n; j++) {
+            if (sim->projectiles[list[j]].time_left < sim->projectiles[list[best]].time_left)
+                best = j;
+        }
+        rc = tr_projectile_kill(sim, &sim->projectiles[list[best]]);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (j = best; j + 1 < n; j++)
+            list[j] = list[j + 1];
+        n--;
+    }
+    return TR_TICK_OK;
+}
+
 static int shoot_default_type(int32_t t)
 {
     switch (t) {
@@ -790,6 +826,8 @@ static int shoot_default_type(int32_t t)
     case 724:
     case 676:
     case 739:
+    case 760: /* Proximity Mine Launcher: mines cap below; rk-760. */
+    case 1946: /* Snowman Cannon: default arm; rk-1946. */
     case 758:
     case 759:
     case 779:
@@ -910,9 +948,7 @@ static int post_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p,
     proj = &sim->projectiles[slot];
     /* .magic / .melee write DamageType, which is schema-skipped. Player.cs 40876. */
     (void)sitem;
-    if (sitem->type == 760)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED post-spawn type 760 Player.cs:40888");
+    /* Item 760 mines cap ran in the default arm (Player.cs 40887-40888). */
     if (proj_to_shoot == 80) {
         proj->ai[0] = (float)sim->world.player_tile_target_x;
         proj->ai[1] = (float)sim->world.player_tile_target_y;
@@ -3562,5 +3598,10 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (rc != TR_TICK_OK)
         return rc;
     (void)used_ammo;
+    if (sitem->type == 760) {
+        rc = destroy_oldest_mines(sim, p, 20);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     return post_spawn(sim, p, sitem, proj_to_shoot, slot);
 }

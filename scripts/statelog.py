@@ -32,6 +32,7 @@ mtime changes.
 from __future__ import annotations
 
 import argparse
+import bisect
 import io
 import json
 import os
@@ -363,8 +364,23 @@ def build_index(path, quiet=False):
     return meta
 
 
+# show/diff/summary build a missing index inline only for small logs; a
+# big one (a week run's index takes minutes) must be indexed on its own:
+# `statelog.py index LOG` (oracle.sh does it after recording long runs).
+INLINE_INDEX_MB = int(os.environ.get("STATELOG_INLINE_INDEX_MB", "64"))
+
+
 def ensure_index(path):
-    return load_index(path) or build_index(path)
+    meta = load_index(path)
+    if meta is not None:
+        return meta
+    size_mb = os.stat(_state_path(path)).st_size / 1048576
+    if size_mb > INLINE_INDEX_MB:
+        raise SystemExit(
+            f"statelog: {path} has no seek index and its state.zst is {size_mb:.0f} MB "
+            f"(> {INLINE_INDEX_MB} MB): run `statelog.py index {path}` first "
+            f"(detached; minutes on a week-long log), or set STATELOG_INLINE_INDEX_MB")
+    return build_index(path)
 
 
 def _unz(path):
@@ -629,6 +645,197 @@ def field_diff(key: str, old: bytes | None, new: bytes, limit: int = 40):
     return lines
 
 
+# --- fused decode + flatten (same output as flatten(decode(x))) -------------
+
+_SCU = {k: (s.unpack_from, s.size) for k, s in (
+    (2, struct.Struct("<b")), (4, struct.Struct("<h")), (5, struct.Struct("<H")), (6, struct.Struct("<i")),
+    (7, struct.Struct("<I")), (8, struct.Struct("<q")), (9, struct.Struct("<Q")), (10, struct.Struct("<f")),
+    (11, struct.Struct("<d")))}
+_TUP = {k: (name, s.unpack_from, s.size) for k, (name, s) in (
+    (20, ("point", struct.Struct("<ii"))), (21, ("point16", struct.Struct("<hh"))),
+    (22, ("rect", struct.Struct("<iiii"))), (23, ("vec2", struct.Struct("<ff"))),
+    (24, ("vec2d", struct.Struct("<dd"))), (25, ("color", struct.Struct("<BBBB"))),
+    (29, ("datetime", struct.Struct("<qi"))))}
+_I32U = I32.unpack_from
+
+
+def _leaf(k, d, o):
+    """A fixed-size scalar's value from its payload at o."""
+    sc = _SCU.get(k)
+    if sc is not None:
+        return sc[0](d, o)[0]
+    if k == 1:
+        return bool(d[o])
+    if k == 3:
+        return d[o]
+    t = _TUP[k]
+    return (t[0], *t[1](d, o))
+
+
+def _ff(d, o, path, out, sp):
+    """Decode one value at o straight into out (flatten's paths); returns
+    the offset after it. sp gets (start, end, path, kind) for every
+    fixed-size scalar payload, in byte order."""
+    k = d[o]
+    o += 1
+    sc = _SCU.get(k)
+    if sc is not None:
+        e = o + sc[1]
+        out[path] = sc[0](d, o)[0]
+        sp.append((o, e, path, k))
+        return e
+    if k == 1 or k == 3:
+        out[path] = bool(d[o]) if k == 1 else d[o]
+        sp.append((o, o + 1, path, k))
+        return o + 1
+    if k == 14 or k == 15 or k == 16 or k == 17 or k == 19:
+        n = _I32U(d, o)[0]
+        o += 4 + (n if n > 0 else 0)
+        if k == 19:
+            n = _I32U(d, o)[0]
+            o += 4
+            for _ in range(n):
+                ln = _I32U(d, o)[0]
+                o += 4
+                if ln < 0:
+                    name = None
+                else:
+                    name = d[o:o + ln].decode("utf-8")
+                    o += ln
+                o = _ff(d, o, f"{path}.{name}", out, sp)
+            return o
+        if k == 14:
+            rank = _I32U(d, o)[0]
+            o += 4
+            total = 1
+            for _ in range(rank):
+                total *= _I32U(d, o)[0]
+                o += 4
+        else:
+            total = _I32U(d, o)[0]
+            o += 4
+        out[path + ".count"] = total
+        for i in range(total):
+            o = _ff(d, o, f"{path}[{i}]", out, sp)
+        return o
+    if k == 26:
+        return _ff(d, o, path, out, sp)
+    t = _TUP.get(k)
+    if t is not None:
+        e = o + t[2]
+        out[path] = (t[0], *t[1](d, o))
+        sp.append((o, e, path, k))
+        return e
+    if k == 0:
+        out[path] = None
+        return o
+    if k == 12:
+        n = _I32U(d, o)[0]
+        o += 4
+        if n < 0:
+            out[path] = None
+            return o
+        out[path] = d[o:o + n].decode("utf-8")
+        return o + n
+    # Rare kinds (enum, dict, pair, guid, slot): the reference decoder.
+    dec = Dec(d)
+    dec.o = o - 1
+    flatten(dec.value(), path, out)
+    return dec.o
+
+
+class Flat:
+    """One entry's flattened value plus where each fixed-size scalar lives
+    in its bytes, so an in-place patch re-reads only the scalars it hits."""
+
+    __slots__ = ("vals", "sp", "starts")
+
+    def __init__(self, key, data):
+        self.vals = {}
+        self.sp = []
+        _ff(data, 0, key, self.vals, self.sp)
+        self.starts = [s[0] for s in self.sp]
+
+    def patch(self, old, new, body):
+        """The changed (path, old value, new value) in byte order, or None
+        when a patch touches anything but scalar payloads (then decode
+        all of new)."""
+        if len(old) != len(new):
+            return None
+        sp, starts, vals = self.sp, self.starts, self.vals
+        hit = {}
+        for off, data in body:
+            end = off + len(data)
+            pos = off
+            i = max(bisect.bisect_right(starts, off) - 1, 0)
+            while pos < end:
+                while i < len(sp) and sp[i][1] <= pos:
+                    i += 1
+                if i < len(sp) and sp[i][0] <= pos:
+                    hit[i] = None
+                    pos = sp[i][1]
+                    i += 1
+                    continue
+                # Bytes outside every scalar payload (kinds, counts,
+                # strings): fine only when unchanged (patches span gaps).
+                stop = min(sp[i][0], end) if i < len(sp) else end
+                if old[pos:stop] != new[pos:stop]:
+                    return None
+                pos = stop
+        out = []
+        for i in sorted(hit):
+            s, _, path, k = sp[i]
+            nv = _leaf(k, new, s)
+            ov = vals[path]
+            if ov != nv and not (ov != ov and nv != nv):
+                out.append((path, ov, nv))
+            vals[path] = nv
+        return out
+
+
+def field_diff_flat(a, b, limit=40):
+    """field_diff on already flattened values."""
+    lines = []
+    for p, bv in b.items():
+        if p not in a:
+            lines.append(f"{p}: (absent) -> {fmt(bv)}")
+            continue
+        av = a[p]
+        if av != bv and not (av != av and bv != bv):
+            lines.append(f"{p}: {fmt(av)} -> {fmt(bv)}")
+    for p in a:
+        if p not in b:
+            lines.append(f"{p}: {fmt(a[p])} -> (absent)")
+    if len(lines) > limit:
+        lines = lines[:limit] + [f"... {len(lines) - limit} more"]
+    return lines
+
+
+def show_lines(flats, key, old, new, flags, body, limit):
+    """field_diff(key, old, new, limit) for show, decoding as little as
+    possible: the flattened value of every shown key is kept; an in-place
+    patch re-reads only the scalars it touches, otherwise only new is
+    decoded."""
+    f = flats.get(key)
+    try:
+        if f is None:
+            f = Flat(key, old)
+        if not flags & FLAG_FULL:
+            ch = f.patch(old, new, body)
+            if ch is not None:
+                lines = [f"{p}: {fmt(a)} -> {fmt(b)}" for p, a, b in ch]
+                if len(lines) > limit:
+                    lines = lines[:limit] + [f"... {len(lines) - limit} more"]
+                flats[key] = f
+                return lines
+        g = Flat(key, new)
+    except Exception:  # noqa: BLE001
+        flats.pop(key, None)
+        return field_diff(key, old, new, limit)
+    flats[key] = g
+    return field_diff_flat(f.vals, g.vals, limit)
+
+
 # --- commands ---------------------------------------------------------------
 
 def cmd_summary(args):
@@ -660,6 +867,11 @@ def cmd_show(args):
     pat = re.compile(args.key) if args.key else None
     it = r.ticks(first)
     state = r.base_state
+    flats = {}
+    w = sys.stdout.write
+
+    def out(line):
+        w(line + "\n")
     for t in it:
         if t["tick"] < first:
             for key, flags, n, body in t["entries"]:
@@ -671,11 +883,14 @@ def cmd_show(args):
         for ch, txt in t["texts"]:
             print(f"  [{ch}] {txt}")
         for key, flags, n, body in t["entries"]:
-            new = apply(state.get(key), flags, n, body)
-            if pat is None or pat.search(key):
+            old = state.get(key)
+            new = apply(old, flags, n, body)
+            # No old value prints nothing (tick 0, new keys); equal bytes
+            # (cold refreshes) print nothing either.
+            if old is not None and t["tick"] > 0 and new != old and (pat is None or pat.search(key)):
                 tag = " (cold refresh)" if flags & FLAG_COLD else ""
-                for line in field_diff(key, state.get(key) if t["tick"] > 0 else None, new, args.limit):
-                    print(f"  {line}{tag}")
+                for line in show_lines(flats, key, old, new, flags, body, args.limit):
+                    out(f"  {line}{tag}")
             state[key] = new
         for (cx, cy), flags, n, body in t["chunks"]:
             if flags & FLAG_FULL:

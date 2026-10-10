@@ -280,6 +280,7 @@ TG_HD static TG_FN int tg_phase_time(tg_sim_t *sim)
     double rate;
     double slime_time;
     double time;
+    double prev_time;
     double day_rate;
     int ff;
     int stop_events;
@@ -361,6 +362,7 @@ TG_HD static TG_FN int tg_phase_time(tg_sim_t *sim)
     if (sim->world.game_menu)
         sim->world.world_event_updates = 1;
     time = sim->world.time;
+    prev_time = time; /* num4, phase_time.c 529 */
     day_rate = sim->world.day_rate;
     time += day_rate;
     sim->world.time = time;
@@ -450,8 +452,25 @@ TG_HD static TG_FN int tg_phase_time(tg_sim_t *sim)
                     && sim->world.npc_moon_lord_countdown <= 0)
         || tg_lanterns_up(sim);
     (void)stop_events;
-    if (!sim->world.day_time)
-        return TG_UNPORTED(sim, 56437); /* night: boss events, StartDay, meteors */
+    if (!sim->world.day_time) {
+        /* Main.UpdateTime night (phase_time.c 585-595). */
+        sim->world.eclipse = 0;
+        if (!ff && !stop_events) {
+            /* boss_night_spawn.c tr_tick_boss_night_event_spawns: the Eye's
+             * and the mechs' natural spawns need their WorldGen flags; the
+             * Deerclops roll needs rain at the 16200 crossing. */
+            if (sim->world.world_gen_spawn_eye || sim->world.world_gen_spawn_hard_boss > 0)
+                return TG_UNPORTED(sim, 56441);
+            if (sim->world.raining && prev_time < 16200.0 && time >= 16200.0)
+                return TG_UNPORTED(sim, 56485);
+        }
+        if (time > 32400.0)
+            return TG_UNPORTED(sim, 56496); /* UpdateTime_StartDay */
+        /* Main.HandleMeteorFall (meteor.c): only with WorldGen.spawnMeteor. */
+        if (sim->world.world_gen_spawn_meteor)
+            return TG_UNPORTED(sim, 56790);
+        return TG_OK;
+    }
     sim->world.world_gen_spawn_hard_boss = 0;
     sim->world.world_gen_spawn_eye = 0;
     sim->world.blood_moon = 0;

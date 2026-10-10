@@ -20,7 +20,7 @@ set -u
 L=/home/infatoshi/dev/luminite
 CM=${CLIENT_MOD_WORK:-$L/out/client-mod}          # client work dir: tml build, runs, logs
 CMS=$(cd "$(dirname "$0")/../cs/client-mod" && pwd)  # client mod sources and tools
-D=$L/out/cs/statelog-dev
+D=${FIXTURE_DIR:-$L/out/cs/statelog-dev}
 OUT=${1:-/home/infatoshi/dev/luminite-lanes/out-client-sweep}
 mkdir -p "$OUT/cache" "$OUT/rows"
 FIXTURES=${FIXTURES:-"v3-walk-256 v3-full-day-54000 v3-cycle-86400 v3-biome-beach v3-biome-jungle finv-goblin-hm fk-prime-kill fk-qs-kill pf3-wings-fishron-400 pf3-hook-webslinger-300 hm-hallow-night ev-eclipse-1500 pf-mount-240 pf3-minecart-520 wire-mech-a fdd2-w5 fpm-w10 fk-moonlord fk-eol-kill wl-hm-200k hv-pet-5098 pf-dd2-sentry-3824 pf3-armor-molten-400 hv-shoot-674"}
@@ -46,7 +46,7 @@ run_one() {
 		sed 's/$/  (cached)/' "$cache" > "$OUT/rows/$r"; return
 	fi
 	n=cs-$r; nt=$(ticks_of "$R"); t0=$SECONDS
-	( cd $CM && TIMEOUT=$(( nt / 6 + 900 )) $D/slot.sh $CMS/run.sh $n $R > logs/$n.out 2>&1 )
+	( cd $CM && TIMEOUT=$(( nt / 6 + 900 )) $L/out/cs/statelog-dev/slot.sh $CMS/run.sh $n $R > logs/$n.out 2>&1 )
 	ct=$(ticks_of "$CM/runs/$n")
 	if [ "${ct:-0}" != "$nt" ]; then
 		row="incomplete client ran ${ct:-0} of $nt ticks ($(tail -n 1 $CM/logs/$n.out))"
@@ -55,26 +55,27 @@ run_one() {
 		rng=$(grep -m1 '^first in-update difference' $CM/logs/an-$n-rng.txt | sed 's/.*: //')
 		lines=$(cd $CM && IGNORE=$IGNORE CMS=$CMS python3 - $n <<'PY'
 import os, re, sys
-pat = re.compile("|".join(l.strip() for l in open(os.environ["CMS"] + "/" + os.environ["IGNORE"]) if l.strip()))
+pat = re.compile("|".join(l.strip() for l in open(os.environ["CMS"] + "/" + os.environ["IGNORE"]) if l.strip() and not l.lstrip().startswith("#")))
 for line in open(f"logs/an-{sys.argv[1]}-fd.txt"):
     f = line.split()
     if len(f) >= 4 and f[0].startswith("t") and f[0][1:].isdigit() and not pat.search(f[3].replace("[*]", "[0]")):
         print(" ".join(line.split())[:160])
 PY
 )
-		light=""; tol=0
+		light=""; tol=0; spk=0
 		if [ -f "$R/statelog/light.zst" ] && [ -f "$CM/runs/$n/statelog/light.zst" ]; then
 			for s in S P B; do
 				out=$(cd $CM && uv run -q --no-project --with zstandard --with numpy python $CMS/lightlog.py diff $R/statelog runs/$n/statelog --stage $s --show 1)
 				bad=$(echo "$out" | sed -n 's/^records differing: //p')
 				tol=$(( tol + $(echo "$out" | sed -n 's/^cosmetic-stream light tolerance: \([0-9]*\).*/\1/p' | head -1 | grep . || echo 0) ))
+				spk=$(( ${spk:-0} + $(echo "$out" | sed -n 's/^waterfall-sparkle light tolerance: \([0-9]*\).*/\1/p' | head -1 | grep . || echo 0) ))
 				[ "${bad:-0}" != 0 ] && [ -z "$light" ] && light="light $s: $bad records differ; $(echo "$out" | grep -m1 "tick" | cut -c1-120)"
 			done
 		fi
 		if [ "$rng" != none ]; then row="DIFF rng: $rng"
 		elif [ -n "$lines" ]; then row="DIFF state ($(echo "$lines" | wc -l) groups): $(echo "$lines" | head -1)"
 		elif [ -n "$light" ]; then row="DIFF $light"
-		else row="clean"; [ $tol -gt 0 ] && row="clean (cosmetic-stream light tolerance: $tol records)"
+		else row="clean"; [ $tol -gt 0 ] && row="clean (cosmetic-stream light tolerance: $tol records)"; [ "${spk:-0}" -gt 0 ] && row="$row (waterfall-sparkle light tolerance: $spk records)"
 		fi
 	fi
 	res=${row%% *}; det=${row#"$res"}; det=${det# }

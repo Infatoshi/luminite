@@ -200,12 +200,20 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Santank rocket 930 (AI_016) from Mount.UseAbility. Mount.cs 2550. */
     if (type == 930)
         return 1;
+    /* Explosive Bunny 281 (AI_049) from WorldGen.ShootFromCannon (Bunny
+     * Cannon, Wiring); fixture h2-bunny-cannon. */
+    if (type == 281)
+        return 1;
+    /* Chum 820 (AI_163) from Chum Bucket 4608; fixture ux-chum. */
+    if (type == 820)
+        return 1;
     /* Smolstar 864 (AI_169) from Blade Staff 4758; fixture ux-bladestaff. */
     if (type == 864)
         return 1;
     /* Thrown explosives (AI_016) from their items; fixtures ex-* (npc-combat lane). */
     if (type == 28 || type == 29 || type == 37 || type == 397 || type == 470 || type == 516
-        || type == 517 || type == 519 || type == 588 || type == 637 || type == 773)
+        || type == 517 || type == 519 || type == 588 || type == 637 || type == 773
+        || (type >= 133 && type <= 144) || (type >= 338 && type <= 341))
         return 1;
     /* MinecartMechLaser 591 (AI_101) from Player.CastSuperCartLaser. Mount.cs 3971. */
     if (tr_projectile_style101_supported_type(type))
@@ -280,6 +288,9 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 453)
         return 1;
     /* Pets from ItemCheck_Shoot (Player.cs:40476) and their pet buffs. */
+    /* Player.TorchAttack fires the Torch God flame 949 (AI_184). Player.cs:15295. */
+    if (tr_projectile_style184_supported_type(type))
+        return 1;
     if (tr_projectile_style26_supported_type(type))
         return 1;
     if (tr_projectile_style67_supported_type(type))
@@ -342,6 +353,10 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     /* The Grand Design's wire kite (aiStyle 125, ai_style_125.c). */
     if (type == 651)
+        return 1;
+    /* Light pets from their buffs (player lane fixtures pf-pet-19/152/190):
+     * Shadow Orb 18 (AI_011), Magic Lantern 492 (AI_090), 650 (AI_124). */
+    if (type == 18 || type == 492 || type == 650)
         return 1;
     /* Golf club helper (aiStyle 150, ai_style_150.c). */
     if (tr_projectile_style150_supported_type(type))

@@ -337,6 +337,7 @@ enum { PB_MAGIC = 0x41524e41 /* ARNA */, PB_VERSION = 2 };
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tile_query.h"
+#include "terraria/world/game_mode.h"
 
 /* The item types the arena can put in the world: Gel, the slime banners,
  * coins, heart and star pickups, and what a slime can carry
@@ -357,7 +358,10 @@ static const int32_t k_item_def_types[] = {
      * gun, solidifier, Lesser Healing Potion */
     2489, 2430, 2493, 256, 257, 258, 2585, 2610, 998, 28,
     /* Slime Staff (rule 43, 1/10000; common with King Slime's minions) */
-    1309
+    1309,
+    /* Eye of Cthulhu (arena-eoc): trophy, 2112, 1299, crimson 880 / 2171,
+     * corruption 47 / 56 / 59 */
+    1360, 2112, 1299, 880, 2171, 47, 56, 59
 };
 enum { TG_N_ITEM_DEFS = (int)(sizeof(k_item_def_types) / sizeof(k_item_def_types[0])) };
 
@@ -593,12 +597,15 @@ static int32_t tg_wf_src_build(const tr_world_t *w, int32_t *out)
 
 static int tg_import_all(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
 {
+    int import_rc;
     if (tg_check_solid_tables(sim, msg, len))
         return 1;
 
     if (tg_import(slim, sim, msg, len) || tg_import_signs(slim, sim, msg, len))
         return 1;
-    return tg_import_dust(slim, sim, msg, len);
+    import_rc = tg_import_dust(slim, sim, msg, len);
+    slim->tgs_game_mode = tr_main_game_mode(sim);
+    return import_rc;
 }
 
 /* First slim dust slot that differs from the real pool; 0 when equal. */
@@ -967,8 +974,10 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fence")) g_fence = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--battle")) g_battle = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--king")) g_king = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--boss")) { g_boss = atoi(argv[i + 1]); g_king = g_boss > 0; }
         else if (!strcmp(argv[i], "--king-life")) g_king_life = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--waterfall")) g_waterfall = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--spawns")) g_spawns = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--player-full")) g_player_full = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--client")) g_client = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--slim")) g_slim = atoi(argv[i + 1]);
@@ -1303,6 +1312,9 @@ int main(int argc, char **argv)
                         }
                         if (verbose) {
                             int q;
+                            fprintf(stderr, "D detail: spawnRate real %d slim %d maxSpawns real %d slim %d\n",
+                                    (int)sim->world.npc_spawn_rate, (int)slim->world.npc_spawn_rate,
+                                    (int)sim->world.npc_max_spawns, (int)slim->world.npc_max_spawns);
                             const tr_ck_value_t *dp = real_dust_pool(sim);
                             for (q = 0; dp && q < dp->n && q < 6000; q++) {
                                 real_dust_t rd;

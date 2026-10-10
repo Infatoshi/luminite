@@ -8,3 +8,9 @@
 ^co:Main\.projectile\[[0-9]+\]\.gfxOffY$
 ^co:Main\.player\[[0-9]+\]\.mount\._data\.texture(Width|Height)$
 ^wg:Main\.tileShine2\[[0-9]+\]$
+# ScreenObstruction.Update (DoUpdate, Main.cs 14751) fades it toward 0.95 while
+# the local player is headcovered; only ScreenObstruction.Draw reads it.
+^wg:Terraria\.GameContent\.Events\.ScreenObstruction\.screenObstruction$
+# Set by tile hover (Player.cs 25968, 28407), read and cleared only by
+# DrawInterface_19_SignTileBubble (Main.cs 39029-39048).
+^wg:Main\.signBubble$
