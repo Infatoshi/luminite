@@ -405,7 +405,7 @@ static inline int tr_tick_cosmetic_server(const tr_tick_sim_t *sim)
 }
 
 /* ParticleOrchestrator.SpawnParticlesDirect's netMode != 2 gate, which abort
- * tapes recorded at oracle 0130 or later take as a dedicated server would.
+ * tapes recorded at oracle 0131 or later take as a dedicated server would.
  * Gate every port of a Spawn_* body (its Main.rand draws and dust) on it. */
 static inline int tr_tick_particle_server(const tr_tick_sim_t *sim)
 {
