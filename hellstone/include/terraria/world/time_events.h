@@ -6,11 +6,7 @@
 
 #include "terraria/tick_sim.h"
 
-/* Main.StartSlimeRain / StopSlimeRain.
- * HARNESS MIRROR, not game behaviour: the sky_threw path below copies a
- * headless-oracle artifact and should come out once the harness installs the
- * placeholder skies in abort mode (or confirms a dedicated server throws too)
- * and the abort runs are re-recorded. In an abort-mode tape the oracle has
+/* Main.StartSlimeRain / StopSlimeRain. In an abort-mode tape the oracle has
  * no "Slime" sky (only full mode installs SkyManager placeholders,
  * LuminiteClientFrame.Install), so SkyManager.Activate/Deactivate("Slime")
  * throws ("Unable to find effect named: Slime"): *sky_threw is set where the
