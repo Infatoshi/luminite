@@ -782,6 +782,210 @@ static int64_t coins_count(tr_tick_sim_t *sim, int32_t slot)
     return num;
 }
 
+
+static void item_set_defaults_zero(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    /* Item.SetDefaults() on an existing Item (Item.cs 48324): ResetStats
+     * keeps width and height; netMode 0 reserves for myPlayer. */
+    int32_t keep_w = it->width;
+    int32_t keep_h = it->height;
+    (void)tr_item_set_defaults(it, 0);
+    it->width = keep_w;
+    it->height = keep_h;
+    it->player_index_the_item_is_reserved_for = sim->world.my_player;
+}
+
+static void item_turn_to_air_partial(tr_tick_item_t *it)
+{
+    /* Item.TurnToAir() Item.cs:50742-50752. */
+    it->type = 0;
+    it->stack = 0;
+    it->prefix = 0;
+    it->net_id = 0;
+    it->dye = 0;
+    it->shoot = 0;
+    it->mount_type = -1;
+    it->active = 0;
+}
+
+static int try_dropping_single_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                    tr_tick_item_t *it)
+{
+    /* Player.TryDroppingSingleItem Player.cs:44781: Item.NewItem with the
+     * item to clone (Item.TML.cs:234, NewItem_Inner Item.cs 50475), then
+     * the drop velocity; theItem.TurnToAir(fullReset: true). */
+    if (it->stack > 0) {
+        size_t cache_n = sizeof(sim->world.item_cached_item_spawns_by_type)
+            / sizeof(sim->world.item_cached_item_spawns_by_type[0]);
+        int32_t num = -1;
+        tr_tick_item_t spawned;
+        int rc;
+        if (it->type >= 0 && (size_t)it->type < cache_n
+            && sim->world.item_cached_item_spawns_by_type[it->type] != -1)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED NewItem clone vs cache type=%d Item.cs:50520",
+                                    (int)it->type);
+        rc = tr_item_new_item(sim, (int32_t)p->position.x, (int32_t)p->position.y, p->width,
+                              p->height, it->type, it->stack, 0, &num);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (num < 0 || num >= TR_TICK_SIM_ITEM_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED DropItems NewItem slot %d Player.cs:44787",
+                                    (int)num);
+        /* The clone replaces the new Item; NewItem_Inner then writes
+         * position, wet, velocity, active, timeSinceItemSpawned and the
+         * reservation on it. */
+        spawned = sim->items[num];
+        sim->items[num] = *it;
+        sim->items[num].position = spawned.position;
+        sim->items[num].wet = spawned.wet;
+        sim->items[num].velocity = spawned.velocity;
+        sim->items[num].active = spawned.active;
+        sim->items[num].time_since_item_spawned = spawned.time_since_item_spawned;
+        sim->items[num].new_and_shiny = spawned.new_and_shiny;
+        sim->items[num].player_index_the_item_is_reserved_for =
+            spawned.player_index_the_item_is_reserved_for;
+        sim->items[num].velocity.y =
+            (float)tr_rng_next_range(&sim->main_rand, -20, 1, 44791u) * 0.2f;
+        sim->items[num].velocity.x =
+            (float)tr_rng_next_range(&sim->main_rand, -20, 21, 44792u) * 0.2f;
+        sim->items[num].no_grab_delay = 100;
+        sim->items[num].new_and_shiny = 0;
+    }
+    item_set_defaults_zero(sim, it);
+    return TR_TICK_OK;
+}
+
+static int drop_ck_items(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_ck_value_t *arr,
+                         int32_t i)
+{
+    /* TryDroppingSingleItem on an untyped Item[] slot of the checkpoint. */
+    tr_tick_item_t it;
+    int rc;
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY || i >= arr->n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "DropItems Item[] slot %d", (int)i);
+    if (arr->u.seq.items[i].kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "DropItems Item[%d] not an object",
+                                (int)i);
+    rc = tr_tick_sim_load_item_object(sim, &arr->u.seq.items[i], &it);
+    if (rc == TR_TICK_OK)
+        rc = try_dropping_single_item(sim, p, &it);
+    if (rc == TR_TICK_OK)
+        rc = tr_tick_sim_store_item_object(sim, &it, &arr->u.seq.items[i]);
+    return rc;
+}
+
+static int drop_items(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
+{
+    /* Player.DropItems Player.cs:44691 (mediumcore KillMe). No mods: the
+     * starting items are DropItems_GetDefaults (copper shortsword, pickaxe,
+     * axe, each Prefix(-1)); modded accessory slots are empty. */
+    static const int32_t k_start[3] = { 3507, 3509, 3506 };
+    tr_tick_item_t start[3];
+    int32_t start_count[3];
+    tr_ck_value_t *pl = &sim->ck->players.objects[slot];
+    tr_ck_value_t *inv = player_inventory(sim, slot);
+    tr_ck_value_t *dye = obj_field(pl, "dye");
+    tr_ck_value_t *misc = obj_field(pl, "miscEquips");
+    tr_ck_value_t *misc_dye = obj_field(pl, "miscDyes");
+    tr_ck_value_t *loadouts = obj_field(pl, "Loadouts");
+    int32_t i;
+    int32_t k;
+    int rc;
+
+    for (k = 0; k < 3; k++) {
+        tr_item_construct_new(&start[k]);
+        rc = tr_item_set_defaults(&start[k], k_start[k]);
+        if (rc == TR_TICK_OK)
+            rc = tr_item_prefix(sim, &start[k], -1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        start[k].player_index_the_item_is_reserved_for = sim->world.my_player;
+        start_count[k] = start[k].stack;
+    }
+    for (i = 0; i < 59; i++) {
+        tr_tick_item_t *it = &p->inventory[i];
+        if (it->stack > 0) {
+            for (k = 0; k < 3; k++) {
+                if (it->type == start[k].type && start_count[k] > 0) {
+                    int32_t n = it->stack < start_count[k] ? it->stack : start_count[k];
+                    it->stack -= n;
+                    start_count[k] -= n;
+                    break;
+                }
+            }
+            if (it->stack > 0) {
+                rc = try_dropping_single_item(sim, p, it);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        item_turn_to_air_partial(it);
+        if (i < 20) {
+            tr_tick_item_t a;
+            rc = tr_player_armor_load(sim, p, i, &a);
+            if (rc == TR_TICK_OK)
+                rc = try_dropping_single_item(sim, p, &a);
+            if (rc == TR_TICK_OK)
+                rc = tr_player_armor_store(sim, p, i, &a);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (i < 10) {
+            rc = drop_ck_items(sim, p, dye, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (i < 5) {
+            rc = drop_ck_items(sim, p, misc, i);
+            if (rc == TR_TICK_OK)
+                rc = drop_ck_items(sim, p, misc_dye, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    /* EquipmentLoadout.TryDroppingItems EquipmentLoadout.cs:79 for each
+     * loadout: its stored Armor then Dye. */
+    if (!loadouts || loadouts->kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Player.Loadouts missing");
+    for (k = 0; k < loadouts->n; k++) {
+        tr_ck_value_t *lo = &loadouts->u.seq.items[k];
+        tr_ck_value_t *la = lo->kind == TR_CK_KIND_OBJECT ? obj_field(lo, "Armor") : NULL;
+        tr_ck_value_t *ld = lo->kind == TR_CK_KIND_OBJECT ? obj_field(lo, "Dye") : NULL;
+        if (!la || !ld || la->kind != TR_CK_KIND_ARRAY || ld->kind != TR_CK_KIND_ARRAY)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Loadouts[%d] Armor/Dye", (int)k);
+        for (i = 0; i < la->n; i++) {
+            rc = drop_ck_items(sim, p, la, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < ld->n; i++) {
+            rc = drop_ck_items(sim, p, ld, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    /* DropItems_End: PlayerLoader.SetStartInventory PlayerLoader.cs:150
+     * (three items: slots 0-2, then SetDefaults() on 3-49), and
+     * Main.mouseItem.TurnToAir(). */
+    for (k = 0; k < 50; k++) {
+        if (k < 3)
+            p->inventory[k] = start[k];
+        else
+            item_set_defaults_zero(sim, &p->inventory[k]);
+    }
+    item_turn_to_air_partial(&sim->world.mouse_item);
+    if (inv && inv->kind == TR_CK_KIND_ARRAY) {
+        for (i = 0; i < 59 && i < inv->n; i++) {
+            rc = tr_tick_sim_store_item(sim, &inv->u.seq.items[i], &p->inventory[i]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
 {
     tr_tick_player_t *p = NULL;
@@ -841,7 +1045,12 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (p->difficulty != 0 && p->difficulty != 3) {
+    if (p->who_am_i == sim->world.my_player && p->difficulty == 1) {
+        /* Mediumcore Player.cs:32097-32099. */
+        rc = drop_items(sim, p, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (p->difficulty != 0 && p->difficulty != 3) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED KillMe difficulty %d Player.cs:32080",
                                 (int)p->difficulty);
