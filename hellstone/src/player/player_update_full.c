@@ -2907,9 +2907,13 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
                 (void)tr_rng_next_double(&sim->main_rand, 19876u); /* 6 * NextFloat */
                 (void)tr_rng_next_double(&sim->main_rand, 19877u); /* NextVector2Circular */
                 (void)tr_rng_next_double(&sim->main_rand, 19877u);
-                (void)tr_rng_next_double(&sim->main_rand, 302u);   /* hue */
-                (void)tr_rng_next_double(&sim->main_rand, 306u);   /* rotation */
-                (void)tr_rng_next_double(&sim->main_rand, 307u);   /* scale */
+                /* Spawn_ShimmerBlock body; skipped on a dedicated server
+                 * (ParticleOrchestrator.cs 59). */
+                if (!tr_tick_particle_server(sim)) {
+                    (void)tr_rng_next_double(&sim->main_rand, 302u);   /* hue */
+                    (void)tr_rng_next_double(&sim->main_rand, 306u);   /* rotation */
+                    (void)tr_rng_next_double(&sim->main_rand, 307u);   /* scale */
+                }
             }
         }
         if (num3 != 147 && num3 != 25 && num3 != 53 && num3 != 189 && num3 != 0
