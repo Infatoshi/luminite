@@ -27,4 +27,11 @@ int tr_world_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t typ
  * Wiring.running. */
 int tr_wiring_skip_wire(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
+/* Wiring.MassWireOperation Wiring.cs 347-376 (with MassWireOperationInner
+ * and Step 2636-2799) from tile ps to tile pe for master, in tool mode
+ * mode (WiresUI.Settings.MultiToolMode bits: Red 1, Green 2, Blue 4,
+ * Yellow 8, Actuator 16, Cutter 32). */
+int tr_wiring_mass_wire_operation(tr_tick_sim_t *sim, int32_t psx, int32_t psy, int32_t pex,
+                                  int32_t pey, tr_tick_player_t *master, int mode);
+
 #endif

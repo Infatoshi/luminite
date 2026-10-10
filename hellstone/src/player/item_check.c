@@ -4,6 +4,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/world/wiring.h"
 #include "terraria/world/dust_update.h"
 #include "terraria/player/fishing.h"
 #include "terraria/player/melee_hit.h"
@@ -132,6 +133,12 @@ static int32_t get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_player_
     return v;
 }
 
+
+int32_t tr_player_weapon_damage_of(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                    const tr_tick_item_t *it)
+{
+    return get_weapon_damage(sim, p, it);
+}
 
 static float get_weapon_knockback(const tr_tick_item_t *it)
 {
@@ -1205,6 +1212,9 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
         damage = 1.0f;
     if (flag3)
         damage *= 2.0f;
+    /* GetIncomingStrikeModifiers: FinalDamage *= takenDamageMultiplier.
+     * NPC.cs 65618 (critters lane; the Selenian takes 3x while rolling). */
+    damage *= n->taken_damage_multiplier;
     varied = tr_f32_to_i32(damage);
     if (varied < 1)
         varied = 1;
@@ -1480,6 +1490,8 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
     return TR_TICK_OK;
 }
 
+static int32_t s_release_slot = -1;
+
 static int release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
                        int32_t y, int32_t type, int32_t style)
 {
@@ -1487,12 +1499,14 @@ static int release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
     int rc;
 
     /* NPC.ReleaseNPC NPC.cs 61140 / CanReleaseNPCs 61111. netMode 0. */
+    s_release_slot = -1;
     if (type < 0)
         return TR_TICK_OK;
     if (!tr_npc_can_release_npcs(sim, p->who_am_i))
         return TR_TICK_OK;
     if (type == 583 || type == 584 || type == 585) {
         rc = tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, 2.0f, 0.0f, 255, &slot);
+    s_release_slot = slot;
         if (rc != TR_TICK_OK)
             return rc;
         if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
@@ -1507,6 +1521,7 @@ static int release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
     if (type == 356) {
         rc = tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, (float)style, 0.0f,
                         255, &slot);
+    s_release_slot = slot;
         if (rc != TR_TICK_OK)
             return rc;
         if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP)
@@ -1518,6 +1533,7 @@ static int release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
 
         num3 = type + tr_rng_next_max(&sim->main_rand, 2, 61164u);
         rc = tr_npc_new(sim, x, y, num3, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+    s_release_slot = slot;
         if (rc != TR_TICK_OK)
             return rc;
         if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP)
@@ -1530,6 +1546,7 @@ static int release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
 
         st = style;
         rc = tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+    s_release_slot = slot;
         if (rc != TR_TICK_OK)
             return rc;
         if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP)
@@ -1550,11 +1567,22 @@ static int release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
         return TR_TICK_OK;
     }
     rc = tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+    s_release_slot = slot;
     if (rc != TR_TICK_OK)
         return rc;
     if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP)
         sim->npcs[slot].release_owner = (int16_t)p->who_am_i;
     return TR_TICK_OK;
+}
+
+int tr_player_release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y,
+                          int32_t type, int32_t style, int32_t *out_slot)
+{
+    /* NPC.ReleaseNPC for callers outside ItemCheck (Item.GetShimmered). */
+    int rc = release_npc(sim, p, x, y, type, style);
+    if (out_slot)
+        *out_slot = s_release_slot;
+    return rc;
 }
 
 static int release_critter(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -1697,6 +1725,15 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (it->stack <= 0)
             tr_item_construct_new(it);
         return TR_TICK_OK;
+    }
+    if (it->type == 3625) {
+        /* Multicolor Wrench, Player.cs 39192-39203: ApplyItemTime, then
+         * MassWireOperation(point, point) with the Actuator bit masked out
+         * of WiresUI.Settings.ToolMode (Red on a tape). */
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_wiring_mass_wire_operation(sim, tx, ty, tx, ty, p, 1 & ~16);
     }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED UseWiringTools type %d Player.cs:39046",

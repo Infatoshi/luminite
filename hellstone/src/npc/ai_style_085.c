@@ -8,6 +8,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/player/player.h"
 
 #include <math.h>
 #include <string.h>
@@ -473,9 +474,12 @@ int tr_npc_ai_style_085(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->gfx_off_y = pl->gfx_off_y;
             npc->velocity.x = 0.0f;
             npc->velocity.y = 0.0f;
-            if (!pl->creative_god_mode)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AddBuff 163 NPC.cs 28719");
+            /* Obstructed. NPC.cs 28718-28719 (critters lane). */
+            if (!pl->creative_god_mode) {
+                int brc = tr_player_add_buff(sim, pl, 163, 59, 1);
+                if (brc != TR_TICK_OK)
+                    return brc;
+            }
         }
     }
 

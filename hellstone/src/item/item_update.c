@@ -15,9 +15,12 @@
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/recipes.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/world.h"
+#include "terraria/player/player.h"
+#include "terraria/npc/npc.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -39,8 +42,6 @@ static int money_ping_dummy(tr_tick_sim_t *sim);
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type);
 static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim);
-static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
-                              uint32_t site);
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
 static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y);
 static int aabb_v_line2(float ax, float ay, float aw, float ah,
@@ -636,18 +637,6 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
     return 0;
 }
 
-static int ck_set_color(tr_ck_value_t *obj, uint8_t r, uint8_t g, uint8_t b,
-                        uint8_t a)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, "color");
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
-    return 0;
-}
 
 static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim)
 {
@@ -662,23 +651,6 @@ static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim)
     return &dusts->u.seq.items[6000];
 }
 
-static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
-                              uint32_t site)
-{
-    int32_t pick;
-
-    pick = tr_rng_next_max(&sim->main_rand, 6, site);
-    switch (pick) {
-    case 0:
-        return ck_set_color(slot, 255, 255, 210, 255);
-    case 1:
-        return ck_set_color(slot, 190, 245, 255, 255);
-    case 2:
-        return ck_set_color(slot, 255, 150, 255, 255);
-    default:
-        return ck_set_color(slot, 190, 175, 255, 255);
-    }
-}
 
 static int i32_sign(int32_t v)
 {
@@ -756,122 +728,357 @@ static int set_defaults_keep_pose(tr_tick_sim_t *sim, tr_tick_item_t *it,
     return TR_TICK_OK;
 }
 
-static int can_shimmer(tr_tick_sim_t *sim, const tr_tick_item_t *it)
+static int recipe_row(int32_t idx)
 {
-    int32_t eq;
+    /* The recipe dump is one row per Main.recipe index, in order. */
+    if (idx < 0 || idx >= tr_recipes_count() || tr_recipes_index(idx) != idx)
+        return -1;
+    return idx;
+}
 
-    eq = shimmer_equiv_type(it->type);
-    /* ShimmerTransforms.IsItemTransformLocked Item.cs 48953. PostSkeletron
-     * / PostGolem recipe sets are unbound; a decraft recipe is fail-closed. */
-    if (tr_item_sets_crafting_recipe_indices_count(eq) > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer IsItemTransformLocked Item.cs:48953");
+static int decraft_available(const tr_tick_sim_t *sim, int row)
+{
+    /* RecipeLoader.DecraftAvailable. RecipeLoader.cs 168-171. The only
+     * DecraftConditions in the dump are the world-evil ones (Recipe.cs
+     * 16013-16014). */
+    int k, n = tr_recipes_decraft_condition_names_count(row);
+    if (tr_recipes_not_decraftable(row))
+        return 0;
+    for (k = 0; k < n; k++) {
+        const char *c = tr_recipes_decraft_condition_names_at(row, k);
+        if (strcmp(c, "Conditions.WorldCrimson") == 0) {
+            if (!sim->world.world_gen_crimson)
+                return 0;
+        } else if (strcmp(c, "Conditions.WorldCorrupt") == 0) {
+            if (sim->world.world_gen_crimson)
+                return 0;
+        } else {
+            return -1;
+        }
     }
-    if ((it->type == 1326 || it->type == 779 || it->type == 3031
-         || it->type == 5364) && sim->world.npc_downed_moonlord) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer moonlord Item.cs:48957");
+    return 1;
+}
+
+static int decraft_index(tr_tick_sim_t *sim, int32_t eq, int32_t *out)
+{
+    /* ShimmerTransforms.GetDecraftingRecipeIndex. ShimmerTransforms.cs
+     * 14-35 (critters lane). */
+    int32_t k, n = tr_item_sets_crafting_recipe_indices_count(eq);
+    *out = -1;
+    for (k = 0; k < n; k++) {
+        int32_t idx = tr_item_sets_crafting_recipe_indices_at(eq, k);
+        int row = recipe_row(idx), ok;
+        if (row < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "recipe %d not in the recipe table ShimmerTransforms.cs:30",
+                                    (int)idx);
+        ok = decraft_available(sim, row);
+        if (ok < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DecraftCondition %s RecipeLoader.cs:170",
+                                    tr_recipes_decraft_condition_names_at(row, 0));
+        if (ok) {
+            *out = idx;
+            return TR_TICK_OK;
+        }
     }
-    if (it->type == 4986 && !sim->world.npc_unlocked_slime_rainbow_spawn) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer type 4986 Item.cs:48960");
-    }
-    if (it->type == 3461 || it->create_tile == 139) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer music box Item.cs:48963");
-    }
-    if (tr_item_sets_shimmer_transform_to_item(eq) > 0)
-        return 1;
-    if (tr_item_sets_coin_luck_value(it->type) > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer coin luck Item.cs:48966");
-    }
-    if (it->make_npc > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer makeNPC Item.cs:48967");
+    return TR_TICK_OK;
+}
+
+static int recipe_contains(int row, int32_t type)
+{
+    /* Recipe.ContainsIngredient over requiredItemQuickLookup (Recipe.cs
+     * 16063, 14670-14691). A required item in an accepted group becomes the
+     * group's fake id there; groups never hold 154 or 1101, so a plain type
+     * match is enough. */
+    int k, n = tr_recipes_required_item_count(row);
+    for (k = 0; k < n; k++) {
+        int32_t t = tr_recipes_required_item_type(row, k);
+        if (t == 0)
+            break;
+        if (t == type)
+            return 1;
     }
     return 0;
 }
 
-static int shimmer_effect(tr_tick_sim_t *sim, float cx, float cy)
+static int transform_locked(tr_tick_sim_t *sim, int32_t eq, int32_t *idx_out)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int i;
+    /* ShimmerTransforms.IsItemTransformLocked. ShimmerTransforms.cs 37-53.
+     * Returns 1 locked, 0 not, <0 on a sim failure. */
+    int32_t idx;
+    int rc = decraft_index(sim, eq, &idx), row;
+    if (rc != TR_TICK_OK)
+        return -rc;
+    *idx_out = idx;
+    if (idx < 0)
+        return 0;
+    row = recipe_row(idx);
+    if (!sim->world.npc_downed_boss3 && recipe_contains(row, 154))
+        return 1;
+    if (!sim->world.npc_downed_golem_boss && recipe_contains(row, 1101))
+        return 1;
+    return decraft_available(sim, row) ? 0 : 1;
+}
 
-    /* Item.ShimmerEffect Item.cs 49263. PlaySound skipped under dedServ.
-     * NewDust culls off-screen; dummy slot 6000 still takes scale and color. */
-    {
-        int rc = tr_dust_require_culled_near(sim, cx, cy, 0, 0, 64, "Item.ShimmerEffect Item.cs:49263");
+static int can_shimmer(tr_tick_sim_t *sim, const tr_tick_item_t *it)
+{
+    /* Item.CanShimmer. Item.cs 48950-48970 (critters lane). */
+    int32_t eq = shimmer_equiv_type(it->type), idx = -1;
+    int flag = 0, locked;
+
+    locked = transform_locked(sim, eq, &idx);
+    if (locked < 0)
+        return locked; /* negative: the sim already failed with -locked */
+    if (locked)
+        return 0;
+    if ((it->type == 1326 || it->type == 779 || it->type == 3031 || it->type == 5364)
+        && sim->world.npc_downed_moonlord)
+        flag = 1;
+    if (it->type == 4986 && !sim->world.npc_unlocked_slime_rainbow_spawn)
+        flag = 1;
+    if (it->type == 3461 || it->create_tile == 139)
+        flag = 1;
+    /* FindDecraftAmount. Item.cs 48999-49006. */
+    if (!flag && tr_item_sets_shimmer_transform_to_item(eq) <= 0
+        && !(idx >= 0 && it->stack / tr_recipes_create_item_stack(recipe_row(idx)) > 0)
+        && tr_item_sets_coin_luck_value(it->type) <= 0)
+        return it->make_npc > 0;
+    return 1;
+}
+
+int tr_item_shimmer_effect(tr_tick_sim_t *sim, float cx, float cy)
+{
+    /* Item.ShimmerEffect. Item.cs 49263-49284 (real dust, critters lane).
+     * The sound is presentation. */
+    static const uint8_t col[4][3] = { { 255, 255, 210 }, { 190, 245, 255 },
+                                       { 255, 150, 255 }, { 190, 175, 255 } };
+    int i, rc;
+    for (i = 0; i < 20; i++) {
+        int32_t ds = 6000, k;
+        rc = tr_npc_dust_new(sim, cx, cy, 1, 1, 309, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_mul(sim, ds, 1.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        k = tr_rng_next_max(&sim->main_rand, 6, 49269u);
+        if (k > 3)
+            k = 3;
+        rc = tr_npc_dust_set_color(sim, ds, "color", col[k][0], col[k][1], col[k][2], 255);
         if (rc != TR_TICK_OK)
             return rc;
     }
-    slot = dust_dummy(sim);
-    if (!slot)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing for ShimmerEffect Item.cs 49267");
-    for (i = 0; i < 20; i++) {
-        f = ck_obj_field(slot, "scale");
-        if (f && f->kind == TR_CK_KIND_F32)
-            f->u.f32 *= 1.2f;
-        if (shimmer_dust_color(sim, slot, 49269u) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].color missing Item.cs 49269");
+    return TR_TICK_OK;
+}
+
+static int shimmer_spawn_rest(tr_tick_sim_t *sim, const tr_tick_item_t *it, int32_t stack_size)
+{
+    /* Item.cs 49120-49136: the overflow stacks. */
+    while (stack_size > 0) {
+        int32_t slot = -1;
+        tr_tick_item_t *n;
+        int rc = tr_item_new_item(sim, (int32_t)it->position.x, (int32_t)it->position.y, it->width,
+                                  it->height, it->type, 1, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot < 0 || slot >= TR_TICK_SIM_ITEM_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "GetShimmered NewItem Item.cs:49123");
+        n = &sim->items[slot];
+        n->stack = stack_size;
+        if (n->stack > it->max_stack)
+            n->stack = it->max_stack;
+        stack_size -= n->stack;
+        n->shimmer_time = 1.0f;
+        n->shimmered = 1;
+        n->shimmer_wet = 1;
+        n->wet = 1;
+        n->velocity.x *= 0.1f;
+        n->velocity.y *= 0.1f;
+        n->player_index_the_item_is_reserved_for = sim->world.my_player;
+    }
+    return TR_TICK_OK;
+}
+
+static int shimmer_decraft(tr_tick_sim_t *sim, tr_tick_item_t *it, int row)
+{
+    /* Decrafting. Item.cs 49179-49235 (critters lane). Net messages are
+     * presentation; num14 is never incremented, so every spread item's
+     * velocity.X is negated. */
+    int32_t num13 = it->stack / tr_recipes_create_item_stack(row);
+    int custom = tr_recipes_custom_shimmer_results_count(row) > 0;
+    int32_t n = custom ? tr_recipes_custom_shimmer_results_count(row)
+                       : tr_recipes_required_item_count(row);
+    int flag = tr_recipes_required_item_count(row) > 1;
+    int32_t num15 = 0, k;
+    for (k = 0; k < n; k++) {
+        int32_t type = custom ? tr_recipes_custom_shimmer_results_type(row, k)
+                              : tr_recipes_required_item_type(row, k);
+        int32_t st = custom ? tr_recipes_custom_shimmer_results_stack(row, k)
+                            : tr_recipes_required_item_stack(row, k);
+        int32_t num16, mx;
+        if (type <= 0)
+            break;
+        num15++;
+        num16 = num13 * st;
+        if (tr_recipes_alchemy(row)) {
+            /* IngredientQuantityRules.Alchemy with isDecrafting. Recipe.TML.cs 32-39. */
+            int32_t q;
+            for (q = num16; q > 0; q--)
+                if (tr_rng_next_max(&sim->main_rand, 3, 36u) == 0)
+                    num16--;
+        }
+        mx = tr_item_defaults_max_stack((uint32_t)type);
+        while (num16 > 0) {
+            int32_t num18 = num16 > mx ? mx : num16, slot = -1;
+            tr_tick_item_t *ni;
+            int rc;
+            num16 -= num18;
+            rc = tr_item_new_item(sim, (int32_t)it->position.x, (int32_t)it->position.y, it->width,
+                                  it->height, type, 1, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot < 0 || slot >= TR_TICK_SIM_ITEM_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "decraft NewItem Item.cs:49210");
+            ni = &sim->items[slot];
+            ni->stack = num18;
+            ni->shimmer_time = 1.0f;
+            ni->shimmered = 1;
+            ni->shimmer_wet = 1;
+            ni->wet = 1;
+            ni->velocity.x *= 0.1f;
+            ni->velocity.y *= 0.1f;
+            ni->player_index_the_item_is_reserved_for = sim->world.my_player;
+            if (flag) {
+                ni->velocity.x = 1.0f * (float)num15;
+                ni->velocity.x *= 1.0f + (float)num15 * 0.05f;
+                ni->velocity.x *= -1.0f;
+            }
+        }
+    }
+    it->stack -= num13 * tr_recipes_create_item_stack(row);
+    if (it->stack <= 0) {
+        it->stack = 0;
+        it->type = 0;
     }
     return TR_TICK_OK;
 }
 
 static int get_shimmered(tr_tick_sim_t *sim, tr_tick_item_t *it)
 {
-    int32_t eq;
-    int32_t dest;
-    int32_t stack_size;
+    /* Item.GetShimmered. Item.cs 49017-49261 (critters lane). Net messages
+     * and achievements are presentation. */
+    int32_t eq = shimmer_equiv_type(it->type), dest, stack_size, didx = -1;
     int rc;
 
-    eq = shimmer_equiv_type(it->type);
-    if (tr_item_sets_coin_luck_value(eq) > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered coin luck Item.cs:49021");
-    }
-    if ((eq == 1326 || eq == 779 || eq == 3031 || eq == 5364)
-        && sim->world.npc_downed_moonlord) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered moonlord Item.cs:49045");
-    }
-    if (eq == 3461) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered type 3461 Item.cs:49069");
-    }
-    if (it->create_tile == 139) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered music box Item.cs:49103");
-    }
-    dest = tr_item_sets_shimmer_transform_to_item(eq);
-    if (dest <= 0) {
-        if (it->type == 4986) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Item.GetShimmered type 4986 Item.cs:49139");
-        }
-        if (it->make_npc > 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Item.GetShimmered makeNPC Item.cs:49159");
-        }
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered decraft Item.cs:49179");
-    }
-    /* Item.cs 49109-49137. Fixture types 12 and 67 stay in one stack. */
-    stack_size = it->stack;
-    rc = set_defaults_keep_pose(sim, it, (uint32_t)dest);
+    rc = decraft_index(sim, eq, &didx);
     if (rc != TR_TICK_OK)
         return rc;
-    it->stack = stack_size;
-    if (it->stack > it->max_stack)
-        it->stack = it->max_stack;
-    stack_size -= it->stack;
-    it->shimmered = 1;
-    if (stack_size > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered extra NewItem Item.cs:49120");
+    dest = tr_item_sets_shimmer_transform_to_item(eq);
+    if (tr_item_sets_coin_luck_value(eq) > 0) {
+        /* Player.AddCoinLuck. Player.cs 15435-15444. */
+        tr_tick_player_t *pl = &sim->players[sim->world.my_player];
+        float cx = it->position.x + (float)(it->width / 2);
+        float cy = it->position.y + (float)(it->height / 2);
+        float dx = cx - (pl->position.x + (float)(pl->width / 2));
+        float dy = cy - (pl->position.y + (float)(pl->height / 2));
+        it->stack *= tr_item_sets_coin_luck_value(eq);
+        if (!pl->dead && (float)sqrt((double)(dx * dx + dy * dy)) < 1000.0f) {
+            pl->coin_luck += (float)it->stack;
+            if (pl->coin_luck > 1000000.0f)
+                pl->coin_luck = 1000000.0f;
+            pl->luck_needs_sync = 1;
+        }
+        it->type = 0;
+        it->stack = 0;
+    } else if ((eq == 1326 || eq == 779 || eq == 3031 || eq == 5364)
+               && sim->world.npc_downed_moonlord) {
+        int32_t to = eq == 1326 ? 5335 : (eq == 779 ? 5134 : (eq == 3031 ? 5364 : 3031));
+        stack_size = it->stack;
+        rc = set_defaults_keep_pose(sim, it, (uint32_t)to);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it->stack = stack_size;
+        it->shimmered = 1;
+    } else if (eq == 3461) {
+        static const int32_t by_phase[8] = { 5408, 5401, 5403, 5402, 5406, 5407, 5405, 5404 };
+        int32_t ph = sim->world.moon_phase;
+        int32_t to = ph >= 0 && ph < 8 ? by_phase[ph] : 5406;
+        stack_size = it->stack;
+        rc = set_defaults_keep_pose(sim, it, (uint32_t)to);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it->stack = stack_size;
+        it->shimmered = 1;
+    } else if (it->create_tile == 139) {
+        stack_size = it->stack;
+        rc = set_defaults_keep_pose(sim, it, 576u);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it->stack = stack_size;
+        it->shimmered = 1;
+    } else if (dest > 0) {
+        stack_size = it->stack;
+        rc = set_defaults_keep_pose(sim, it, (uint32_t)dest);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it->stack = stack_size;
+        if (it->stack > it->max_stack)
+            it->stack = it->max_stack;
+        stack_size -= it->stack;
+        it->shimmered = 1;
+        rc = shimmer_spawn_rest(sim, it, stack_size);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (it->type == 4986) {
+        int32_t slot = -1;
+        if (sim->world.npc_unlocked_slime_rainbow_spawn)
+            return TR_TICK_OK;
+        sim->world.npc_unlocked_slime_rainbow_spawn = 1;
+        rc = tr_npc_new(sim, (int32_t)(it->position.x + (float)(it->width / 2)) + 4,
+                        (int32_t)(it->position.y + (float)(it->height / 2)), 681, 0, 0.0f, 0.0f,
+                        0.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot >= 0 && slot < 200) {
+            sim->npcs[slot].velocity = it->velocity;
+            sim->npcs[slot].net_update = 1;
+            sim->npcs[slot].shimmer_transparency = 1.0f;
+        }
+        it->stack--;
+        if (it->stack <= 0)
+            it->type = 0;
+    } else if (it->make_npc > 0) {
+        int32_t num10 = 50, num11 = 0, k;
+        for (k = 0; k < 200 && k < TR_TICK_SIM_NPC_CAP; k++) {
+            if (!sim->npcs[k].active && ++num11 >= it->stack)
+                break;
+        }
+        if (it->stack <= 0)
+            num11 = 0;
+        else if (num11 > it->stack)
+            num11 = it->stack;
+        while (num10 > 0 && num11 > 0 && it->stack > 0) {
+            int32_t slot = -1, to = tr_npc_sets_shimmer_transform_to_npc(it->make_npc);
+            tr_tick_player_t *pl = &sim->players[sim->world.my_player];
+            int32_t bx = (int32_t)(it->position.x + (float)(it->width / 2));
+            int32_t by = (int32_t)(it->position.y + (float)it->height);
+            num10--;
+            num11--;
+            it->stack--;
+            rc = to < 0 ? tr_player_release_npc(sim, pl, bx, by, it->make_npc, it->place_style, &slot)
+                        : tr_player_release_npc(sim, pl, bx, by, to, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < 200)
+                sim->npcs[slot].shimmer_transparency = 1.0f;
+        }
+        it->shimmered = 1;
+        if (it->stack <= 0)
+            it->type = 0;
+    } else if (didx >= 0) {
+        rc = shimmer_decraft(sim, it, recipe_row(didx));
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (it->stack > 0)
         it->shimmer_time = 1.0f;
@@ -882,7 +1089,7 @@ static int get_shimmered(tr_tick_sim_t *sim, tr_tick_item_t *it)
     it->velocity.x *= 0.1f;
     it->velocity.y *= 0.1f;
     if (sim->world.net_mode == 0) {
-        rc = shimmer_effect(sim, it->position.x + (float)(it->width / 2),
+        rc = tr_item_shimmer_effect(sim, it->position.x + (float)(it->width / 2),
                             it->position.y + (float)(it->height / 2));
         if (rc != TR_TICK_OK)
             return rc;
@@ -902,7 +1109,7 @@ static int item_shimmering(tr_tick_sim_t *sim, tr_tick_item_t *it)
 
     can = can_shimmer(sim, it);
     if (can < 0)
-        return can;
+        return -can;
     if (can) {
         tx = tr_f32_to_i32((it->position.x + (float)(it->width / 2)) / 16.0f);
         ty = tr_f32_to_i32(it->position.y / 16.0f - 1.0f);
@@ -1094,8 +1301,8 @@ static void vec_rotated_by(float x, float y, float radians, float *ox, float *oy
 {
     float c = (float)cos((double)radians);
     float s = (float)sin((double)radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static int aabb_line_width(float ox, float oy, float ow, float oh,
@@ -1562,35 +1769,36 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
 
     if (!it->being_grabbed) {
         if (it->shimmered) {
-            tr_ck_value_t *slot;
-            tr_ck_value_t *f;
             int32_t pick;
             /* Item.cs 49367-49415. Lighting.AddLight skipped under TerraRL. */
             pick = tr_rng_next_max(&sim->main_rand, 30, 49368u);
             if (pick == 0) {
-                int32_t dx, dy;
-                slot = dust_dummy(sim);
-                if (!slot)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Main.dust[6000] missing Item.cs 49369");
+                /* Real dust (critters lane). */
+                static const uint8_t col[4][3] = { { 255, 255, 210 }, { 190, 245, 255 },
+                                                   { 255, 150, 255 }, { 190, 175, 255 } };
+                int32_t ds = 6000, dx, dy, c;
+                float px, py;
+                int src = tr_npc_dust_new(sim, it->position.x, it->position.y, it->width,
+                                          it->height, 309, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (src != TR_TICK_OK)
+                    return src;
                 dx = tr_rng_next_range(&sim->main_rand, -8, 5, 49370u);
                 dy = tr_rng_next_range(&sim->main_rand, -8, 5, 49371u);
-                f = ck_obj_field(slot, "position");
-                if (f && f->kind == TR_CK_KIND_VEC2) {
-                    f->u.vec2.x += (float)dx;
-                    f->u.vec2.y += (float)dy;
-                }
-                f = ck_obj_field(slot, "scale");
-                if (f && f->kind == TR_CK_KIND_F32)
-                    f->u.f32 *= 1.1f;
-                f = ck_obj_field(slot, "velocity");
-                if (f && f->kind == TR_CK_KIND_VEC2) {
-                    f->u.vec2.x *= 0.3f;
-                    f->u.vec2.y *= 0.3f;
-                }
-                if (shimmer_dust_color(sim, slot, 49374u) != 0)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Main.dust[6000].color missing Item.cs 49374");
+                src = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+                if (src == TR_TICK_OK)
+                    src = tr_npc_dust_set_vec2(sim, ds, "position", px + (float)dx, py + (float)dy);
+                if (src == TR_TICK_OK)
+                    src = tr_npc_dust_scale_mul(sim, ds, 1.1f);
+                if (src == TR_TICK_OK)
+                    src = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+                if (src != TR_TICK_OK)
+                    return src;
+                c = tr_rng_next_max(&sim->main_rand, 6, 49374u);
+                if (c > 3)
+                    c = 3;
+                src = tr_npc_dust_set_color(sim, ds, "color", col[c][0], col[c][1], col[c][2], 255);
+                if (src != TR_TICK_OK)
+                    return src;
             }
             gravity = 0.0f;
             if (it->shimmer_wet) {

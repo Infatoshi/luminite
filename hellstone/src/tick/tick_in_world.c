@@ -302,6 +302,13 @@ static int run_in_world(tr_tick_sim_t *sim)
             /* Player.cs 14245-14246. Filter/Sky calls are presentation;
              * these two stores still run on the tape after they succeed. */
             tr_player_update_biomes_tail(p);
+            /* Player.cs 21104-21171, the fall block (fallStart2, fallStart,
+             * fall damage), also before the 21230 abort. A teleport (0106
+             * directive) is the first thing that moves an abort-mode player
+             * between Updates. */
+            rc = tr_player_fall(sim, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
             /* lastChest is Player.cs 21187, before the 21230 abort. */
             p->last_chest = p->chest;
             /* Player.ResetEffects / UpdateImmunity / 21244-21264 run after

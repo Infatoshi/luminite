@@ -11,6 +11,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/tile_collision.h"
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
 
 #include <math.h>
@@ -188,7 +189,8 @@ static int sandstorm_dust_persist(const tr_tick_sim_t *sim)
 #define CUSTOM(line)                                                             \
     do {                                                                         \
         if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER                             \
-            || s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER)                        \
+            || s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER                         \
+            || s_dust_custom[i] == TR_DUST_CUSTOM_PROJ)                          \
             DFAIL(line, "customData");                                           \
     } while (0)
 
@@ -453,8 +455,18 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 VMUL(0.25f);
             }
         }
-        if (type == 263 || type == 264)
-            CUSTOM(569);
+        if (type == 263 || type == 264) {
+            /* Dust.cs 563-575. Lighting is presentation. A Player customData
+             * moves the dust with the player once, then clears. */
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+                s_dust_custom[i] = TR_DUST_CUSTOM_NULL;
+            } else
+                CUSTOM(569);
+        }
         if (type == 230) {
             *SC += 0.02f;
             CUSTOM(590);
@@ -523,14 +535,23 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 *VY += 0.05f;
             if (type == 229 || type == 228 || type == 279) {
                 CUSTOM(815);
-                if (s_dust_custom[i] == TR_DUST_CUSTOM_VEC2) {
-                    /* Dust.cs 823-829. */
+                if (s_dust_custom[i] == TR_DUST_CUSTOM_NPC) {
+                    /* Dust.cs 815-818: follow the NPC's oldPos[1] step
+                     * (critters lane, Moon Lord head). */
+                    int32_t ni = s_dust_custom_npc[i];
+                    float ox, oy;
+                    if (ni < 0 || ni >= TR_TICK_SIM_NPC_CAP
+                        || tr_npc_old_pos_at(sim, ni, 1, &ox, &oy) != 0)
+                        DFAIL(816, "customData NPC oldPos");
+                    *PX += sim->npcs[ni].position.x - ox;
+                    *PY += sim->npcs[ni].position.y - oy;
+                } else if (s_dust_custom[i] == TR_DUST_CUSTOM_VEC2) {
+                    /* Dust.cs 823-829 (critters lane). FNA Vector2 / float
+                     * multiplies by 1 / divider. */
                     float dx = s_dust_custom_v[i][0] - *PX, dy = s_dust_custom_v[i][1] - *PY;
                     float len = (float)sqrt((double)(*VX * *VX + *VY * *VY));
-
-                    if (!(dx == 0.0f && dy == 0.0f)) {
+                    if (dx != 0.0f || dy != 0.0f) {
                         float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
-
                         dx *= inv;
                         dy *= inv;
                     }
@@ -1099,7 +1120,9 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             }
             *VX *= 0.97f;
             *VY *= 0.99f;
-            CUSTOM(1918);
+            /* Dust.cs 1918: only a Player customData moves the dust. */
+            if (s_dust_custom[i] != TR_DUST_CUSTOM_PROJ)
+                CUSTOM(1918);
             *SC -= 0.01f;
         } else if (type != 304 && NG) {
             VMUL(0.92f);

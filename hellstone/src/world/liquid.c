@@ -49,9 +49,41 @@ static uint8_t round_u8(float v)
     return (uint8_t)i;
 }
 
+/* GenVars.waterLine lives in a bound section; find it by name. */
+static tr_ck_value_t *genvars_water_line(tr_tick_sim_t *sim)
+{
+    int32_t s, i;
+    if (!sim || !sim->ck) return NULL;
+    for (s = 0; s < TR_TICK_BIN_SECTION_COUNT; s++) {
+        tr_ck_section_t *sec = &sim->ck->bin_section[s];
+        for (i = 0; i < sec->field_count; i++) {
+            if (sec->fields[i].name
+                && strcmp(sec->fields[i].name, "GenVars.waterLine") == 0
+                && sec->fields[i].value.kind == TR_CK_KIND_I32)
+                return &sec->fields[i].value;
+        }
+    }
+    return NULL;
+}
+
+/* Liquid.StartPanic. Liquid.cs 749-761. The dedServ console line is
+ * presentation. */
 static int start_panic(tr_tick_sim_t *sim)
 {
-    return WU_UNIMP_LIQ(sim, 784, "StartPanic");
+    tr_ck_value_t *wl;
+    if (wu_work_bool(sim, TR_WU_FLD_PANIC_MODE))
+        return TR_TICK_OK;
+    wl = genvars_water_line(sim);
+    if (!wl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "GenVars.waterLine missing (Liquid.cs:752)");
+    wl->u.i32 = sim->world.max_tiles_y;
+    wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID, 0);
+    wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER, 0);
+    wu_set_work_i32(sim, TR_WU_FLD_PANIC_COUNTER, 0);
+    wu_set_work_bool(sim, TR_WU_FLD_PANIC_MODE, 1);
+    wu_set_work_i32(sim, TR_WU_FLD_PANIC_Y, sim->world.max_tiles_y - 3);
+    return TR_TICK_OK;
 }
 
 /* TileObjectData.CheckLavaDeath Liquid.cs:933 / TileObjectData.cs:4954.
@@ -354,9 +386,224 @@ int tr_liquid_liquid_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int this_ty
     return TR_TICK_OK;
 }
 
+/* Liquid.LavaCheck Liquid.cs 1160-1171. The UndergroundDesertCheck
+ * branch needs generatingWorld. */
+static int lava_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (!sim->world.world_gen_remix_world_gen && sim->world.world_gen_generating_world)
+        return WU_UNIMP_LIQ(sim, 1162, "LavaCheck generatingWorld %d,%d", x, y);
+    return tr_liquid_liquid_check(sim, x, y, 1);
+}
+
+static int liquid_type_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int t)
+{
+    if (t == 1) return lava_check(sim, x, y);
+    /* HoneyCheck 1173, ShimmerCheck 1178. */
+    return tr_liquid_liquid_check(sim, x, y, t);
+}
+
+/* AttemptToMoveLava/Honey/Shimmer Liquid.cs 226-301: the first of left,
+ * right, up, down whose liquid differs in kind runs the check on the
+ * moved tile (if it has the kind) or on that neighbour. */
+static int attempt_to_move(tr_tick_sim_t *sim, int32_t x, int32_t y, int t, int has)
+{
+    static const int32_t dx[4] = { -1, 1, 0, 0 };
+    static const int32_t dy[4] = { 0, 0, -1, 1 };
+    const tr_world_t *w = wu_wc(sim);
+    int k;
+    for (k = 0; k < 4; k++) {
+        int32_t nx = x + dx[k], ny = y + dy[k];
+        if (wu_liq(w, nx, ny) > 0 && (wu_liq_type(w, nx, ny) == t) != (has != 0)) {
+            if (has)
+                return liquid_type_check(sim, x, y, t);
+            return liquid_type_check(sim, nx, ny, t);
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int settle_open(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    uint16_t t;
+    if (!wu_nactive(w, x, y)) return 1;
+    t = wu_type(w, x, y);
+    return !wu_solid(sim, t) || wu_solid_top(sim, t);
+}
+
+/* Liquid.SettleWaterAt. Liquid.cs 111-224. WorldGen.gen is false at
+ * runtime, so the waterLine/lavaLine retype at 132-137 does not run. */
 int tr_liquid_settle_water_at(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
-    return WU_UNIMP_LIQ(sim, 111, "SettleWaterAt %d,%d", x, y);
+    tr_world_t *w = wu_w(sim);
+    int32_t max_x = sim->world.max_tiles_x, max_y = sim->world.max_tiles_y;
+    int32_t num = x, num2 = y, num3;
+    int has_lava, has_honey, has_shimmer, flag3 = 1;
+    int b;
+    int rc;
+
+    tiles_ignore_water(sim, 1);
+    if (wu_liq(w, x, y) == 0)
+        return TR_TICK_OK;
+    if (sim->world.world_gen_gen)
+        return WU_UNIMP_LIQ(sim, 132, "SettleWaterAt WorldGen.gen");
+    has_lava = wu_lava(w, x, y);
+    has_honey = wu_honey(w, x, y);
+    has_shimmer = wu_shimmer(w, x, y);
+    num3 = wu_liq(w, x, y);
+    b = wu_liq_type(w, x, y);
+    wu_set_liq(w, x, y, 0);
+    for (;;) {
+        int32_t num4 = -1, num5 = 0, num6 = -1, num7 = 0;
+        int flag5 = 0, flag6 = 0, flag7 = 0;
+        while (num2 < max_y - 5 && wu_liq(w, num, num2 + 1) == 0
+               && settle_open(sim, num, num2 + 1)) {
+            num2++;
+            flag3 = 0;
+        }
+        for (;;) {
+            int32_t cx = num + num5 * num4;
+            int32_t nx = num + (num5 + 1) * num4;
+            uint8_t l2;
+            if (wu_liq(w, cx, num2) == 0) {
+                num6 = num4;
+                num7 = num5;
+            }
+            if (num4 == -1 && cx < 5)
+                flag6 = 1;
+            else if (num4 == 1 && cx > max_x - 5)
+                flag5 = 1;
+            l2 = wu_liq(w, cx, num2 + 1);
+            if (l2 != 0 && l2 != 255 && wu_liq_type(w, cx, num2 + 1) == b) {
+                int32_t num8 = 255 - l2;
+                if (num8 > num3) num8 = num3;
+                wu_set_liq(w, cx, num2 + 1, (uint8_t)(l2 + num8));
+                num3 -= num8;
+                if (num3 == 0) break;
+            }
+            if (num2 < max_y - 5 && wu_liq(w, cx, num2 + 1) == 0
+                && settle_open(sim, cx, num2 + 1)) {
+                flag7 = 1;
+                break;
+            }
+            if ((wu_liq(w, nx, num2) != 0 && (!flag3 || num4 != 1))
+                || !settle_open(sim, nx, num2)) {
+                if (num4 == 1) flag5 = 1;
+                else flag6 = 1;
+            }
+            if (flag6 && flag5) break;
+            if (flag5) {
+                num4 = -1;
+                num5++;
+            } else if (flag6) {
+                if (num4 == 1) num5++;
+                num4 = 1;
+            } else {
+                if (num4 == 1) num5++;
+                num4 = -num4;
+            }
+        }
+        num += num7 * num6;
+        if (num3 == 0 || !flag7)
+            break;
+        num2++;
+    }
+    wu_set_liq(w, num, num2, (uint8_t)num3);
+    wu_set_liq_type(w, num, num2, b);
+    if (wu_liq(w, num, num2) > 0) {
+        rc = attempt_to_move(sim, num, num2, 1, has_lava);
+        if (rc != TR_TICK_OK) return rc;
+        rc = attempt_to_move(sim, num, num2, 2, has_honey);
+        if (rc != TR_TICK_OK) return rc;
+        rc = attempt_to_move(sim, num, num2, 3, has_shimmer);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    tiles_ignore_water(sim, 0);
+    return TR_TICK_OK;
+}
+
+/* Liquid.QuickWater Liquid.cs 79-109 with WorldGen.gen false. */
+static int quick_water(tr_tick_sim_t *sim, int32_t min_y, int32_t max_y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t i, j;
+    int rc;
+    sim->world.tile_solid[379] = 1;
+    tiles_ignore_water(sim, 1);
+    if (min_y == -1) min_y = 3;
+    if (max_y == -1) max_y = sim->world.max_tiles_y - 3;
+    for (j = max_y; j >= min_y; j--) {
+        for (i = 4; i < sim->world.max_tiles_x - 4; i++) {
+            if (wu_liq(w, i, j) != 0) {
+                rc = tr_liquid_settle_water_at(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            }
+        }
+    }
+    tiles_ignore_water(sim, 0);
+    return TR_TICK_OK;
+}
+
+static int open_cell(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return settle_open(sim, x, y);
+}
+
+/* WorldGen.WaterCheck WorldGen.cs 58546-58597 at runtime (KillTile is the
+ * full runtime KillTile; AddWater runs its non-gen death checks). */
+static int water_check(tr_tick_sim_t *sim)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t i, j;
+    int rc;
+    tiles_ignore_water(sim, 1);
+    wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID, 0);
+    wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER, 0);
+    for (i = 1; i < sim->world.max_tiles_x - 1; i++) {
+        for (j = sim->world.max_tiles_y - 2; j > 0; j--) {
+            uint8_t l;
+            wu_set_checking(w, i, j, 0);
+            l = wu_liq(w, i, j);
+            if (l > 0 && !open_cell(sim, i, j)) {
+                wu_set_liq(w, i, j, 0);
+                continue;
+            }
+            if (l == 0)
+                continue;
+            if (wu_active(w, i, j)) {
+                int die = wu_lava(w, i, j) ? check_lava_death(sim, w, i, j)
+                                           : check_water_death(sim, w, i, j);
+                if (die) {
+                    rc = tr_tick_kill_tile(sim, i, j);
+                    if (rc != TR_TICK_OK) return rc;
+                }
+            }
+            if (open_cell(sim, i, j + 1) && wu_liq(w, i, j + 1) < 255) {
+                if (wu_liq(w, i, j + 1) > 250) {
+                    wu_set_liq(w, i, j + 1, 255);
+                } else {
+                    rc = tr_liquid_add_water(sim, i, j);
+                    if (rc != TR_TICK_OK) return rc;
+                }
+            }
+            if ((open_cell(sim, i - 1, j) && wu_liq(w, i - 1, j) != wu_liq(w, i, j))
+                || (open_cell(sim, i + 1, j) && wu_liq(w, i + 1, j) != wu_liq(w, i, j))) {
+                rc = tr_liquid_add_water(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            }
+            if (wu_lava(w, i, j)) {
+                if ((wu_liq(w, i - 1, j) > 0 && !wu_lava(w, i - 1, j))
+                    || (wu_liq(w, i + 1, j) > 0 && !wu_lava(w, i + 1, j))
+                    || (wu_liq(w, i, j - 1) > 0 && !wu_lava(w, i, j - 1))
+                    || (wu_liq(w, i, j + 1) > 0 && !wu_lava(w, i, j + 1))) {
+                    rc = tr_liquid_add_water(sim, i, j);
+                    if (rc != TR_TICK_OK) return rc;
+                }
+            }
+        }
+    }
+    tiles_ignore_water(sim, 0);
+    return TR_TICK_OK;
 }
 
 static int add_if_liq_type(tr_tick_sim_t *sim, int32_t x, int32_t y, int want)
@@ -853,8 +1100,26 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
                 wu_set_work_i32(sim, TR_WU_FLD_PANIC_COUNTER, 0);
             }
         }
-        if (wu_work_bool(sim, TR_WU_FLD_PANIC_MODE))
-            return WU_UNIMP_LIQ(sim, 793, "UpdateLiquid panicMode");
+        if (wu_work_bool(sim, TR_WU_FLD_PANIC_MODE)) {
+            /* Liquid.cs 793-818: settle five rows a tick, then WaterCheck.
+             * netMode 2 already failed closed above. */
+            int32_t num3 = 0;
+            while (wu_work_i32(sim, TR_WU_FLD_PANIC_Y) >= 3 && num3 < 5) {
+                int32_t py = wu_work_i32(sim, TR_WU_FLD_PANIC_Y);
+                num3++;
+                rc = quick_water(sim, py, py);
+                if (rc != TR_TICK_OK) return rc;
+                py--;
+                wu_set_work_i32(sim, TR_WU_FLD_PANIC_Y, py);
+                if (py >= 3)
+                    continue;
+                wu_set_work_i32(sim, TR_WU_FLD_PANIC_COUNTER, 0);
+                wu_set_work_bool(sim, TR_WU_FLD_PANIC_MODE, 0);
+                rc = water_check(sim);
+                if (rc != TR_TICK_OK) return rc;
+            }
+            return TR_TICK_OK;
+        }
     }
     quick = wu_work_bool(sim, TR_WU_FLD_QUICK_SETTLE);
     if (sim->world.setting_use_reduced_max_liquids
@@ -956,8 +1221,17 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
             if (num_liquid > 0 && num_liquid > stuck_amt - 50 && num_liquid < stuck_amt + 50) {
                 int32_t sc = wu_work_i32(sim, TR_WU_FLD_STUCK_COUNT) + 1;
                 wu_set_work_i32(sim, TR_WU_FLD_STUCK_COUNT, sc);
-                if (sc >= 10000)
-                    return WU_UNIMP_LIQ(sim, 884, "UpdateLiquid stuck wipe");
+                if (sc >= 10000) {
+                    /* Liquid.cs 884-891. */
+                    int32_t n10;
+                    wu_set_work_bool(sim, TR_WU_FLD_STUCK, 1);
+                    for (n10 = num_liquid - 1; n10 >= 0; n10--) {
+                        rc = tr_liquid_del_water(sim, n10);
+                        if (rc != TR_TICK_OK) return rc;
+                    }
+                    wu_set_work_bool(sim, TR_WU_FLD_STUCK, 0);
+                    wu_set_work_i32(sim, TR_WU_FLD_STUCK_COUNT, 0);
+                }
             } else {
                 wu_set_work_i32(sim, TR_WU_FLD_STUCK_COUNT, 0);
                 wu_set_work_i32(sim, TR_WU_FLD_STUCK_AMOUNT, num_liquid);

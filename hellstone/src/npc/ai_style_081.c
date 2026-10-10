@@ -9,6 +9,9 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 
@@ -231,6 +234,8 @@ static int style81_hover(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return hover_separate(sim, npc);
 }
 
+static void elipse30(float ang, float scale, float *ox, float *oy);
+
 static int style81_attack1(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                            float num1281, float num1282)
 {
@@ -281,8 +286,351 @@ static int style81_attack1(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if ((num1281 == num1282 - 14.0f || num1281 == num1282 - 7.0f
          || num1281 == num1282)
         && sim->world.net_mode != 1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Phantasmal Bolt NewProjectile NPC.cs 28020");
+        /* Phantasmal Bolt. NPC.cs 28017-28021 (critters lane). */
+        float ex, ey, nx, ny;
+        int32_t slot = -1;
+        elipse30(npc->local_ai[0], npc->local_ai[1], &ex, &ey);
+        vec2_normalize(v11x, v11y, &nx, &ny);
+        rc = tr_projectile_new(sim, npc_cx + ex, npc_cy + ey, nx * 8.0f, ny * 8.0f, 462, 35, 0.0f,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_projectile_from_npc(sim, npc, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static float angle_towards(float cur, float target, float max_change)
+{
+    /* Utils.AngleTowards. Utils.cs 1162-1176. */
+    float d;
+    cur = mathhelper_wrap_angle(cur);
+    target = mathhelper_wrap_angle(target);
+    if (cur < target) {
+        if (target - cur > k_pi)
+            cur += k_pi * 2.0f;
+    } else if (cur - target > k_pi) {
+        cur -= k_pi * 2.0f;
+    }
+    d = target - cur;
+    if (d < 0.0f - max_change)
+        d = 0.0f - max_change;
+    if (d > max_change)
+        d = max_change;
+    cur += d;
+    return mathhelper_wrap_angle(cur);
+}
+
+static void elipse30(float ang, float scale, float *ox, float *oy)
+{
+    /* Utils.Vector2FromElipse(ang.ToRotationVector2(), (30, 30) * scale).
+     * Utils.cs 561-575. */
+    float ax = (float)cos((double)ang), ay = (float)sin((double)ang), sx = 30.0f * scale,
+          sy = 30.0f * scale, vx, vy;
+    if ((sx == 0.0f && sy == 0.0f) || (ax == 0.0f && ay == 0.0f)) {
+        *ox = 0.0f;
+        *oy = 0.0f;
+        return;
+    }
+    vec2_normalize(ax, ay, &ax, &ay);
+    vec2_normalize(sx, sy, &vx, &vy);
+    vx = 1.0f / vx;
+    vy = 1.0f / vy;
+    ax *= vx;
+    ay *= vy;
+    vec2_normalize(ax, ay, &ax, &ay);
+    *ox = ax * sx / 2.0f;
+    *oy = ay * sy / 2.0f;
+}
+
+static int new_proj81(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, float vx, float vy,
+                      int32_t type, int32_t dmg, float ai0, float ai1)
+{
+    int32_t slot = -1;
+    int rc = tr_projectile_new(sim, x, y, vx, vy, type, dmg, 0.0f, sim->world.my_player, ai0, ai1,
+                               0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_projectile_from_npc(sim, npc, slot);
+}
+
+static int style81_spheres(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1281)
+{
+    /* Phantasmal Spheres in a ring. NPC.cs 28023-28128 (critters lane). */
+    float cx = entity_center_x(npc->position.x, npc->width);
+    float cy = entity_center_y(npc->position.y, npc->height);
+    int32_t k;
+    int rc;
+    if (num1281 < 15.0f) {
+        npc->local_ai[1] -= 0.07f;
+        if (npc->local_ai[1] < 0.0f)
+            npc->local_ai[1] = 0.0f;
+        npc->local_ai[2] = mathhelper_lerp(npc->local_ai[2], 0.4f, 0.2f);
+        npc->velocity.x *= 0.8f;
+        npc->velocity.y *= 0.8f;
+        if (vec2_len(npc->velocity.x, npc->velocity.y) < 1.0f) {
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+        }
+    } else if (num1281 < 75.0f) {
+        static const int32_t a[6] = { 0, 2, 5, 3, 1, 4 }, b[6] = { 2, 5, 3, 1, 4, 0 };
+        float num1291 = (num1281 - 15.0f) / 10.0f, t, r8, r9, v8x, v8y, v9x, v9y, x234, y234;
+        int32_t sel = (int32_t)num1291, n92 = 0, n93 = 0;
+        if (sel >= 0 && sel < 6) {
+            n92 = a[sel];
+            n93 = b[sel];
+        }
+        r8 = (float)n92 * (k_pi * 2.0f) / 6.0f;
+        r9 = (float)n93 * (k_pi * 2.0f) / 6.0f;
+        /* (UnitY * -30).RotatedBy(r). UnitY * -30 is (-0, -30). */
+        v8x = 0.0f + (-0.0f * (float)cos((double)r8) - -30.0f * (float)sin((double)r8));
+        v8y = 0.0f + (-0.0f * (float)sin((double)r8) + -30.0f * (float)cos((double)r8));
+        v9x = 0.0f + (-0.0f * (float)cos((double)r9) - -30.0f * (float)sin((double)r9));
+        v9y = 0.0f + (-0.0f * (float)sin((double)r9) + -30.0f * (float)cos((double)r9));
+        t = num1291 - (float)(int32_t)num1291;
+        x234 = v8x + (v9x - v8x) * t;
+        y234 = v8y + (v9y - v8y) * t;
+        npc->local_ai[0] = vec2_to_rotation(x234, y234);
+        npc->local_ai[1] = mathhelper_lerp(npc->local_ai[1], vec2_len(x234, y234) / 30.0f, 0.5f);
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            float vx, vy;
+            rc = tr_npc_dust_new(sim, cx + x234 - 1.0f * 4.0f, cy + y234 - 1.0f * 4.0f, 0, 0, 229,
+                                 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            /* FNA Vector2 / float multiplies by 1 / divider. */
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx + x234 * (1.0f / 15.0f),
+                                          vy + y234 * (1.0f / 15.0f));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (fmodf(num1281 - 15.0f, 10.0f) == 0.0f && sim->world.net_mode != 1) {
+            float nx, ny;
+            vec2_normalize(x234, y234, &nx, &ny);
+            if (nx != nx || ny != ny) {
+                nx = 0.0f * -1.0f;
+                ny = 1.0f * -1.0f;
+            }
+            rc = new_proj81(sim, npc, cx + x234, cy + y234, nx * 4.0f, ny * 4.0f, 454, 40, 30.0f,
+                            (float)npc->who_am_i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (num1281 < 105.0f) {
+        const tr_tick_player_t *pl;
+        npc->local_ai[0] = angle_lerp(npc->local_ai[0], npc->ai[2] - k_pi / 2.0f, 0.2f);
+        npc->local_ai[2] = mathhelper_lerp(npc->local_ai[2], 0.75f, 0.2f);
+        if (num1281 == 75.0f) {
+            rc = tr_npc_target_closest(sim, npc, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->net_update = 1;
+            npc->velocity.x = 0.0f * -7.0f;
+            npc->velocity.y = 1.0f * -7.0f;
+            for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+                tr_tick_projectile_t *pr = &sim->projectiles[k];
+                if (pr->active && pr->type == 454 && pr->ai[1] == (float)npc->who_am_i
+                    && pr->ai[0] != -1.0f) {
+                    pr->velocity.x += npc->velocity.x;
+                    pr->velocity.y += npc->velocity.y;
+                    pr->net_update = 1;
+                }
+            }
+        }
+        npc->velocity.y *= 0.96f;
+        pl = player_at(sim, npc->target);
+        if (!pl)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_081 target NPC.cs 28097");
+        npc->ai[2] = vec2_to_rotation(entity_center_x(pl->position.x, pl->width) - cx,
+                                      entity_center_y(pl->position.y, pl->height) - cy)
+            + k_pi / 2.0f;
+        npc->rotation = angle_towards(npc->rotation, npc->ai[2], k_pi / 30.0f);
+    } else if (num1281 < 120.0f) {
+        float vx, vy;
+        if (num1281 == 105.0f)
+            npc->net_update = 1;
+        vx = (float)cos((double)(npc->ai[2] - k_pi / 2.0f)) * 12.0f;
+        vy = (float)sin((double)(npc->ai[2] - k_pi / 2.0f)) * 12.0f;
+        npc->velocity.x = vx * 2.0f;
+        npc->velocity.y = vy * 2.0f;
+        for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+            tr_tick_projectile_t *pr = &sim->projectiles[k];
+            if (pr->active && pr->type == 454 && pr->ai[1] == (float)npc->who_am_i
+                && pr->ai[0] != -1.0f) {
+                pr->ai[0] = -1.0f;
+                pr->velocity.x = vx;
+                pr->velocity.y = vy;
+                pr->net_update = 1;
+            }
+        }
+    } else {
+        npc->velocity.x *= 0.92f;
+        npc->velocity.y *= 0.92f;
+        npc->rotation = angle_lerp(npc->rotation, 0.0f, 0.2f);
+    }
+    return TR_TICK_OK;
+}
+
+static int style81_circle(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1281)
+{
+    /* Circling Phantasmal Eyes. NPC.cs 28130-28183 (critters lane). */
+    float cx = entity_center_x(npc->position.x, npc->width);
+    float cy = entity_center_y(npc->position.y, npc->height);
+    int rc;
+    if (num1281 < 15.0f) {
+        npc->local_ai[1] -= 0.07f;
+        if (npc->local_ai[1] < 0.0f)
+            npc->local_ai[1] = 0.0f;
+        npc->local_ai[2] = mathhelper_lerp(npc->local_ai[2], 0.4f, 0.2f);
+        npc->velocity.x *= 0.9f;
+        npc->velocity.y *= 0.9f;
+        if (vec2_len(npc->velocity.x, npc->velocity.y) < 1.0f) {
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+        }
+    } else if (num1281 < 45.0f) {
+        npc->local_ai[0] = 0.0f;
+        npc->local_ai[1] = (float)sin((double)((num1281 - 15.0f) * (k_pi * 2.0f) / 15.0f)) * 0.5f;
+        if (npc->local_ai[1] < 0.0f)
+            npc->local_ai[0] = k_pi;
+    } else if (num1281 < 185.0f) {
+        float vx, vy, nx, ny, num1299;
+        if (num1281 == 45.0f) {
+            npc->ai[2] = (float)(tr_rng_next_max(&sim->main_rand, 2, 28150u) == 0 ? 1 : -1)
+                * (k_pi * 2.0f) / 40.0f;
+            npc->net_update = 1;
+        }
+        if (fmodf(num1281 - 15.0f - 30.0f, 40.0f) == 0.0f)
+            npc->ai[2] *= 0.95f;
+        npc->local_ai[0] += npc->ai[2];
+        npc->local_ai[1] += 0.05f;
+        if (npc->local_ai[1] > 1.0f)
+            npc->local_ai[1] = 1.0f;
+        vx = (float)cos((double)npc->local_ai[0]) * 30.0f * npc->local_ai[1];
+        vy = (float)sin((double)npc->local_ai[0]) * 30.0f * npc->local_ai[1];
+        num1299 = mathhelper_lerp(8.0f, 20.0f, (num1281 - 15.0f - 30.0f) / 140.0f);
+        vec2_normalize(vx, vy, &nx, &ny);
+        npc->velocity.x = nx * num1299;
+        npc->velocity.y = ny * num1299;
+        npc->rotation = angle_lerp(npc->rotation,
+                                   vec2_to_rotation(npc->velocity.x, npc->velocity.y) + k_pi / 2.0f,
+                                   0.2f);
+        if (fmodf(num1281 - 15.0f - 30.0f, 10.0f) == 0.0f && sim->world.net_mode != 1) {
+            float len = vec2_len(30.0f, 30.0f);
+            float ai3 = (k_pi * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 28171u) - k_pi)
+                    / 30.0f
+                + k_pi / 180.0f * npc->ai[2];
+            rc = new_proj81(sim, npc, cx + nx * len * 0.4f, cy + ny * len * 0.4f, nx * 8.0f,
+                            ny * 8.0f, 452, 35, 0.0f, ai3);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else {
+        npc->velocity.x *= 0.88f;
+        npc->velocity.y *= 0.88f;
+        npc->rotation = angle_lerp(npc->rotation, 0.0f, 0.2f);
+        npc->local_ai[1] -= 0.07f;
+        if (npc->local_ai[1] < 0.0f)
+            npc->local_ai[1] = 0.0f;
+        npc->local_ai[2] = mathhelper_lerp(npc->local_ai[2], 1.0f, 0.2f);
+    }
+    return TR_TICK_OK;
+}
+
+static int style81_deathray(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1281, float num1282)
+{
+    /* Phantasmal Deathray. NPC.cs 28185-28258 (critters lane). */
+    float cx = entity_center_x(npc->position.x, npc->width);
+    float cy = entity_center_y(npc->position.y, npc->height);
+    int rc;
+    if (num1281 == 0.0f) {
+        rc = tr_npc_target_closest(sim, npc, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->net_update = 1;
+    }
+    if (num1281 < 180.0f) {
+        npc->local_ai[2] = mathhelper_lerp(npc->local_ai[2], 1.0f, 0.2f);
+        npc->local_ai[1] -= 0.05f;
+        if (npc->local_ai[1] < 0.0f)
+            npc->local_ai[1] = 0.0f;
+        npc->velocity.x *= 0.95f;
+        npc->velocity.y *= 0.95f;
+        if (vec2_len(npc->velocity.x, npc->velocity.y) < 1.0f) {
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+        }
+        if (num1281 >= 60.0f) {
+            int32_t num1300 = num1281 >= 120.0f ? 1 : 0, k;
+            for (k = 0; k < 1 + num1300; k++) {
+                float sc = k % 2 == 1 ? 1.65f : 0.8f;
+                float a = (float)tr_rng_next_double(&sim->main_rand, 28212u) * (k_pi * 2.0f);
+                float px = cx + (float)cos((double)a) * 30.0f * (1.0f / 2.0f);
+                float py = cy + (float)sin((double)a) * 30.0f * (1.0f / 2.0f), nx, ny;
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, px - 1.0f * 8.0f, py - 1.0f * 8.0f, 16, 16, 229,
+                                     npc->velocity.x / 2.0f, npc->velocity.y / 2.0f, 0, 0, 0, 0, 0,
+                                     1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                vec2_normalize(cx - px, cy - py, &nx, &ny);
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                          nx * 3.5f * (10.0f - (float)num1300 * 2.0f) * (1.0f / 10.0f),
+                                          ny * 3.5f * (10.0f - (float)num1300 * 2.0f) * (1.0f / 10.0f));
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", sc);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                tr_world_dust_custom_set_npc(ds, npc->who_am_i);
+            }
+        }
+    } else if (num1281 < num1282 - 15.0f) {
+        float num1306, num1307;
+        if (num1281 == 180.0f && sim->world.net_mode != 1) {
+            const tr_tick_player_t *pl;
+            float sx, sy, s5, rx, ry;
+            double r;
+            rc = tr_npc_target_closest(sim, npc, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+            pl = player_at(sim, npc->target);
+            if (!pl)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_081 target NPC.cs 28226");
+            vec2_normalize(entity_center_x(pl->position.x, pl->width) - cx,
+                           entity_center_y(pl->position.y, pl->height) - cy, &sx, &sy);
+            s5 = sx < 0.0f ? 1.0f : -1.0f;
+            r = (double)((0.0f - s5) * (k_pi * 2.0f) / 6.0f);
+            rx = 0.0f + (sx * (float)cos(r) - sy * (float)sin(r));
+            ry = 0.0f + (sx * (float)sin(r) + sy * (float)cos(r));
+            rc = new_proj81(sim, npc, cx, cy, rx, ry, 455, 50, s5 * (k_pi * 2.0f) / 540.0f,
+                            (float)npc->who_am_i);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->ai[2] = (vec2_to_rotation(rx, ry) + k_pi * 3.0f) * s5;
+            npc->net_update = 1;
+        }
+        npc->local_ai[1] += 0.05f;
+        if (npc->local_ai[1] > 1.0f)
+            npc->local_ai[1] = 1.0f;
+        num1306 = npc->ai[2] >= 0.0f ? 1.0f : -1.0f;
+        num1307 = npc->ai[2];
+        if (num1307 < 0.0f)
+            num1307 *= -1.0f;
+        num1307 += k_pi * -3.0f;
+        num1307 += num1306 * (k_pi * 2.0f) / 540.0f;
+        npc->local_ai[0] = num1307;
+        npc->ai[2] = (num1307 + k_pi * 3.0f) * num1306;
+    } else {
+        npc->local_ai[1] -= 0.07f;
+        if (npc->local_ai[1] < 0.0f)
+            npc->local_ai[1] = 0.0f;
     }
     return TR_TICK_OK;
 }
@@ -309,8 +657,13 @@ int tr_npc_ai_style_081(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         (void)tr_rng_next_range(&sim->main_rand, 100, 101, 27895u);
 
     if (!parent_is_moon_lord_core(sim, npc)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented parent-missing HitEffect NPC.cs 27899");
+        /* NPC.cs 27898-27902: no HitEffect arm for 400; the AI goes on. */
+        int rc;
+        npc->life = 0;
+        rc = tr_npc_combat_hit_effect(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->active = 0;
     }
 
     /* NPC.cs 27904-27928. */
@@ -343,15 +696,12 @@ int tr_npc_ai_style_081(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (npc->ai[0] == 1.0f)
         return style81_attack1(sim, npc, num1281, num1282);
     if (npc->ai[0] == 2.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_081 Phantasmal Sphere NPC.cs 28023");
+        return style81_spheres(sim, npc, num1281);
     if (npc->ai[0] == 3.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_081 Phantasmal Eye NPC.cs 28130");
+        return style81_circle(sim, npc, num1281);
     if (npc->ai[0] != 4.0f)
         return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_081 Phantasmal Deathray NPC.cs 28185");
+    return style81_deathray(sim, npc, num1281, num1282);
 }
 
 int tr_npc_find_frame_style81(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

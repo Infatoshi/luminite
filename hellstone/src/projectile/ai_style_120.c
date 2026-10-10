@@ -11,8 +11,10 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/rng_stream.h"
 
 #include <math.h>
 
@@ -166,6 +168,44 @@ static tr_tick_vec2_t vec_move_towards(tr_tick_vec2_t cur, tr_tick_vec2_t target
     return v;
 }
 
+static int guardian_burst(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t n, int no_light)
+{
+    /* n x (NewDust(135, 200, 1.7) noGravity vel *= 3 [noLight];
+     * NewDust(135, 100) vel *= 2 noGravity fadeIn 2.5 [noLight]).
+     * Projectile.cs 31738-31748 / 31948-31972. The armor shader is
+     * presentation. */
+    int32_t k;
+
+    for (k = 0; k < n; k++) {
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 135, 0.0f, 0.0f, 200, 0, 0, 0, 0, 1.7f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+        if (rc == TR_TICK_OK && no_light)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             135, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 2.5f);
+        if (rc == TR_TICK_OK && no_light)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static void find_target(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
                         float lookup_range, int *target_npc_index,
                         float *distance_to_closest)
@@ -249,8 +289,13 @@ int tr_projectile_ai_style_120(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         vector.x -= (float)((5 + pl->width / 2) * pl->direction);
         vector.y -= 25.0f;
         if (proj->ai[0] != 3.0f && proj->alpha == 255) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_120 spawn dust Projectile.cs 31737");
+            /* Projectile.cs 31737-31749. */
+            int rcs;
+
+            proj->alpha = 0;
+            rcs = guardian_burst(sim, proj, 30, 0);
+            if (rcs != TR_TICK_OK)
+                return rcs;
         }
     }
 
@@ -330,8 +375,86 @@ int tr_projectile_ai_style_120(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             }
         }
     } else if (proj->ai[0] == 1.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_120 rest-target idle Projectile.cs 31802");
+        /* Rest-target idle. Projectile.cs 31802-31872. */
+        int target_npc_index2 = -1;
+        float distance_to_closest2 = num2;
+        int flag4 = 1;
+
+        if (pl->minion_rest_target_point.x != 0.0f || pl->minion_rest_target_point.y != 0.0f) {
+            vector = pl->minion_rest_target_point;
+        } else {
+            proj->ai[0] = 0.0f;
+            proj->net_update = 1;
+        }
+        cc = entity_center(proj->position, proj->width, proj->height);
+        if (flag && f32_abs(cc.x - vector.x) > num + 20.0f)
+            flag4 = 0;
+        if (flag4)
+            find_target(sim, pl, num2, &target_npc_index2, &distance_to_closest2);
+        if (target_npc_index2 != -1) {
+            tr_tick_npc_t *npc2;
+            tr_tick_vec2_t npc_c, bottom;
+            float num11, num12, num13, num14, num15;
+
+            if (target_npc_index2 < 0 || target_npc_index2 >= sim->npc_count)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "AI_120 rest target Projectile.cs 31817");
+            npc2 = &sim->npcs[target_npc_index2];
+            npc_c = entity_center(npc2->position, npc2->width, npc2->height);
+            bottom = entity_bottom(proj->position, proj->width, proj->height);
+            proj->sprite_direction = to_direction_int(npc_c.x > cc.x);
+            proj->direction = proj->sprite_direction;
+            num11 = f32_abs(vector.x - cc.x);
+            num12 = f32_abs(npc_c.x - cc.x);
+            num13 = f32_abs(vector.y - cc.y);
+            num14 = f32_abs(npc_c.y - bottom.y);
+            num15 = (float)to_direction_int(npc_c.y > bottom.y);
+            if ((num11 < num || (vector.x - cc.x) * (float)proj->direction < 0.0f)
+                && num12 > 20.0f && num12 < num - num11 + 100.0f)
+                proj->velocity.x += 0.1f * (float)proj->direction;
+            else
+                proj->velocity.x *= 0.7f;
+            if ((num13 < num4 || (vector.y - bottom.y) * num15 < 0.0f) && num14 > 10.0f
+                && num14 < num4 - num13 + 10.0f)
+                proj->velocity.y += 0.1f * num15;
+            else
+                proj->velocity.y *= 0.7f;
+            if (owner == sim->world.my_player && num12 < num3) {
+                proj->ai[0] = 2.0f;
+                proj->ai[1] = (float)target_npc_index2;
+                proj->net_update = 1;
+            }
+        } else {
+            tr_tick_vec2_t plc = entity_center(pl->position, pl->width, pl->height);
+
+            if (f32_abs(vector.x - cc.x) > num + 40.0f) {
+                proj->ai[0] = 3.0f;
+                proj->net_update = 1;
+            } else if (f32_abs(vector.x - cc.x) > 20.0f) {
+                proj->sprite_direction = to_direction_int(vector.x > cc.x);
+                proj->direction = proj->sprite_direction;
+                proj->velocity.x += 0.06f * (float)proj->direction;
+            } else {
+                proj->velocity.x *= 0.8f;
+                proj->sprite_direction = to_direction_int(plc.x < cc.x);
+                proj->direction = proj->sprite_direction;
+            }
+            if (f32_abs(vector.y - cc.y) > num4) {
+                proj->ai[0] = 3.0f;
+                proj->net_update = 1;
+            } else if (f32_abs(vector.y - cc.y) > 10.0f) {
+                float d = vector.y - cc.y;
+
+                proj->velocity.y += 0.06f * (float)(d > 0.0f ? 1 : d < 0.0f ? -1 : 0);
+            } else {
+                proj->velocity.y *= 0.8f;
+            }
+        }
+        if (flag && ++proj->frame_counter >= 9) {
+            proj->frame_counter = 0;
+            if (++proj->frame >= sim->world.proj_frames[proj->type] - 4)
+                proj->frame = 0;
+        }
     } else if (proj->ai[0] == 2.0f) {
         /* Projectile.cs 31876-31929. */
         int flag5;
@@ -417,15 +540,38 @@ int tr_projectile_ai_style_120(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 }
             }
         }
-    } else if (proj->ai[0] == 3.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_120 teleport Projectile.cs 31936");
-    } else {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_120 ai[0]=%g Projectile.cs 31931",
-                                (double)proj->ai[0]);
     }
 
-    /* Projectile.cs 31936-31937. ai[0]==3 is fail-closed above. */
+    /* Projectile.cs 31936-31985. The ai[0] == 1 arm above may have set 3. */
+    if (proj->ai[0] != 3.0f)
+        return TR_TICK_OK;
+    if (pl->minion_rest_target_point.x != 0.0f || pl->minion_rest_target_point.y != 0.0f) {
+        vector = pl->minion_rest_target_point;
+    } else {
+        proj->ai[0] = 0.0f;
+        proj->net_update = 1;
+    }
+    {
+        int rc3;
+        tr_tick_vec2_t cc3;
+
+        if (proj->alpha == 0) {
+            proj->alpha = 255;
+            rc3 = guardian_burst(sim, proj, 30, 0);
+        } else {
+            rc3 = guardian_burst(sim, proj, 2, 1);
+        }
+        if (rc3 != TR_TICK_OK)
+            return rc3;
+        proj->velocity.x *= 0.7f;
+        proj->velocity.y *= 0.7f;
+        cc3 = entity_center(proj->position, proj->width, proj->height);
+        set_center(&proj->position, proj->width, proj->height, vec_lerp(cc3, vector, 0.2f));
+        cc3 = entity_center(proj->position, proj->width, proj->height);
+        if (vec_dist(cc3, vector) < 10.0f) {
+            proj->ai[0] = 1.0f;
+            proj->net_update = 1;
+        }
+    }
     return TR_TICK_OK;
 }

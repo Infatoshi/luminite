@@ -196,6 +196,16 @@ int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_player_update_max_turrets(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* GetCritChance(class), no inheritance (meleeCrit is class 2). */
 float tr_player_class_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc);
+/* Player.PickAmmo (dontConsume false). Player.cs 43905. */
+int tr_player_pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *sitem,
+                        int32_t *proj_to_shoot, float *speed, int *can_shoot,
+                        int32_t *total_damage, float *knock_back, int32_t *used_ammo_item_id);
+/* Projectile.ApplyStatsFromSource for an item use source. Projectile.TML.cs 119. */
+int tr_player_apply_item_stats(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                               tr_tick_projectile_t *proj, const tr_tick_item_t *sitem);
+/* Player.GetWeaponDamage. Player.cs 43708. */
+int32_t tr_player_weapon_damage_of(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                    const tr_tick_item_t *it);
 int32_t tr_player_weapon_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                               const tr_tick_item_t *it);
 void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
@@ -266,6 +276,9 @@ int tr_player_place_thing(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_tick_player_update_dyes(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_visible_accessories(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_reset_visible_accessories(tr_tick_sim_t *sim, int32_t slot);
+/* NPC.ReleaseNPC; *out_slot gets the NPC slot or -1 (critters lane). */
+int tr_player_release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y,
+                          int32_t type, int32_t style, int32_t *out_slot);
 int tr_player_add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
                        int32_t time_to_add, int quiet);
 int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -323,6 +336,22 @@ int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t
                                    int32_t height);
 /* Player.Teleport Player.cs (style 0-3, 8, 10). */
 int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y, int32_t style);
+/* Player.Teleport with extraInfo (portal color index, pylon style). */
+int tr_player_teleport_ex(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y,
+                          int32_t style, int32_t extra_info);
+/* PortalHelper.GetPortalColor(colorIndex), netMode 0. */
+void tr_portal_color(int32_t color_index, uint8_t c[4]);
+/* TeleportPylonsSystem.SpawnInWorldDust on rect (rx, ry, rw, rh). */
+int tr_pylon_world_dust(tr_tick_sim_t *sim, int32_t tile_style, int32_t rx, int32_t ry,
+                        int32_t rw, int32_t rh);
+/* Main.TeleportEffect Main.cs 11830-12039 on effectRect (rx, ry, rw, rh);
+ * (other_x, other_y) is TeleportEffect's otherPosition (style 10). */
+int tr_main_teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t rw,
+                            int32_t rh, int32_t style, int32_t extra_info, float mult,
+                            float other_x, float other_y);
+/* NPC.Teleport NPC.cs 65450-65470. */
+int tr_npc_teleport(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, int32_t style,
+                    int32_t extra_info);
 int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot);
 /* PlayerSittingHelper and Main.sittingManager. sitting.c. */
 int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y);
