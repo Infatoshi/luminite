@@ -5449,7 +5449,8 @@ both PASS, read back from the oracle statelog: arena-dawn-rand-50001
 slimes (netID -3) spawn after dawn, 3 killed) and arena-dawn-pol-50000
 (policy of record, dayTime at 4,001, Bald Zombie 132 despawns at 4,011, 7
 green slimes after dawn; 19 NPC deaths in the oracle log against
-real_eval's 18 kills, whose tracker skips an NPC killed from full life).
+real_eval's 18 kills; its tracker does not count an NPC killed from full
+life in one hit, the likely difference, not checked).
 
 Training: dawn_ft1 fine-tunes night_ft1 1.89B on the dawn blob (GPU 1,
 2B steps, the night_ft1 hyperparameters and rewards). Real tick
