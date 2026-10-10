@@ -418,7 +418,7 @@ def classify(u):
         return "deferred"
     if u["presentation"] and not u["cites"]:
         return "presentation"
-    if u["unreachable"] and not u["cites"]:
+    if u["unreachable"] and u["cites"] == u["unimp"]:
         return "unreachable"
     ported = u["cites"] - u["unimp"]
     if u["exec"]:
