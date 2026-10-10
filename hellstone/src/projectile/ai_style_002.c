@@ -20,7 +20,7 @@
 static const int32_t k_style2_types[] = { 3, 48, 162, 166, 240, 304, 347, 501, 968,
                                            21, 54, 93, 520, 583, 589, 599, 249, 69, 70, 621,
                                            300, 370, 371, 936, 497, 504, 954, 979, 306, 909,
-                                           318, 330, 471, 510, 868, 869, 996, 1012 };
+                                           318, 330, 471, 510, 868, 869, 996, 1012, 861 };
 
 int tr_projectile_style2_supported_type(int32_t type)
 {
@@ -384,6 +384,73 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         } else {
             proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
                 + 1.57f;
+        }
+        if (proj->velocity.y > 16.0f)
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
+    if (proj->type == 861) {
+        /* Football. Projectile.cs 16948-16997. Kill does not return. */
+        int rc;
+
+        if (sim->world.my_player == proj->owner) {
+            int32_t k;
+            const tr_tick_player_t *op = &sim->players[proj->owner];
+
+            proj->local_ai[0] += 1.0f;
+            if (proj->local_ai[0] > 30.0f)
+                proj->local_ai[0] = 30.0f;
+            for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+                const tr_tick_player_t *p2 = &sim->players[k];
+                int32_t ax = tr_f32_to_i32(proj->position.x), ay = tr_f32_to_i32(proj->position.y);
+                int32_t bx = tr_f32_to_i32(p2->position.x), by = tr_f32_to_i32(p2->position.y);
+
+                if (!p2->active || p2->dead)
+                    continue;
+                if (!(p2 != op || !(proj->local_ai[0] < 30.0f)))
+                    continue;
+                /* Colliding(Hitbox, player.Hitbox): Rectangle.Intersects. */
+                if (ax < bx + p2->width && bx < ax + proj->width && ay < by + p2->height
+                    && by < ay + proj->height) {
+                    rc = tr_projectile_kill(sim, proj);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    break;
+                }
+            }
+        }
+        if (proj->velocity.y == 0.0f)
+            proj->velocity.x *= 0.95f;
+        else
+            proj->velocity.x *= 0.995f;
+        if (fabsf(proj->velocity.x) < 0.5f)
+            proj->velocity.x = 0.0f;
+        if (proj->velocity.x == 0.0f && proj->velocity.y == 0.0f) {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->velocity.y += 0.1f;
+        if (proj->ai[1] == 1.0f) {
+            proj->frame = 0;
+            proj->frame_counter = 0;
+            proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y)) * 0.03f
+                * (float)proj->direction;
+        } else {
+            if (proj->frame == 0)
+                proj->frame = 1;
+            proj->frame_counter++;
+            if (proj->frame_counter > 4) {
+                proj->frame_counter = 0;
+                proj->frame++;
+                if (proj->frame >= sim->world.proj_frames[proj->type])
+                    proj->frame = 1;
+            }
+            proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+                + 3.14159274f / 4.0f;
+            proj->sprite_direction = !(proj->velocity.x < 0.0f) ? 1 : -1;
+            if (proj->sprite_direction == -1)
+                proj->rotation += 3.14159274f / 2.0f;
         }
         if (proj->velocity.y > 16.0f)
             proj->velocity.y = 16.0f;

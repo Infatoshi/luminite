@@ -7965,7 +7965,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 88 && proj->type != 248 && proj->type != 592
                    /* AI_014 53, 185, 196, 450, 480, 515: no Kill arm either. */
                    && proj->type != 53 && proj->type != 185 && proj->type != 196
-                   && proj->type != 450 && proj->type != 480 && proj->type != 515) {
+                   && proj->type != 450 && proj->type != 480 && proj->type != 515
+                   /* Football 861: only the owner-block item drop (57365). */
+                   && proj->type != 861) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -8012,6 +8014,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
                 }
             }
+        } else if (proj->type == 861) {
+            /* Projectile.cs 57365. Football item 4743. */
+            rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
+                               tr_f32_to_i32(proj->position.y),
+                               proj->width, proj->height, 4743, 1, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
         } else if (proj->type == 155) {
             /* Projectile.cs 57362. Beach Ball item 859. */
             rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
@@ -10102,6 +10111,19 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->type == 861) {
+                /* Football. Projectile.cs 14408-14423. */
+                float num27 = proj->ai[1] == 1.0f ? -0.6f : -1.0f;
+
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = last_velocity.x * num27;
+                if (proj->velocity.y != last_velocity.y && (double)last_velocity.y > 0.7)
+                    proj->velocity.y = last_velocity.y * num27;
+                if (fabsf(proj->velocity.y) < 0.5f)
+                    proj->velocity.y = 0.0f;
+                if (proj->ai[1] != 1.0f)
+                    proj->net_update = 1;
+                proj->ai[1] = 1.0f;
             } else if ((proj->type >= 515 && proj->type <= 517) || proj->type == 637) {
                 /* Bouncy explosives. Projectile.cs 14477-14483. */
                 if (proj->velocity.x != last_velocity.x && fabsf(last_velocity.x) > 1.0f)
