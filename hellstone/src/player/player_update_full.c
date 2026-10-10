@@ -4894,8 +4894,35 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     /* UpdatePortableStoolUsage Player.cs:23794. */
     if (p->portable_stool_info.has_a_stool && p->control_up && !p->grav_control
         && !p->mount.active && p->velocity.x == 0.0f && p->velocity.y == 0.0f
-        && !p->pulley && p->grappling[0] == -1)
-        return fail_line(sim, "UpdatePortableStoolUsage CanFitSpace Player.cs:23797");
+        && !p->pulley && p->grappling[0] == -1) {
+        /* CanFitSpace Player.cs:4254: Collision.IsClearSpotTest(position +
+         * (0, height - num) + velocity, 16, width, num, fallThrough, fall2). */
+        tr_collision_ctx_t ctx;
+        tr_vec2_t pos;
+        int32_t num = 42 + p->portable_stool_info.height_boost;
+        int fit;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.world = &sim->ck->world;
+        ctx.max_tiles_x = sim->world.max_tiles_x;
+        ctx.max_tiles_y = sim->world.max_tiles_y;
+        pos.x = p->position.x + 0.0f + p->velocity.x;
+        pos.y = p->position.y + (float)(p->height - num) + p->velocity.y;
+        fit = tr_collision_is_clear_spot_test(&ctx, pos, 16.0f, p->width, num, 1, 1, 1, 1, 0);
+        /* TileCollision leaves the Collision statics of its last call. */
+        sim->world.collision_down = ctx.down ? 1 : 0;
+        sim->world.collision_up = ctx.up ? 1 : 0;
+        sim->world.collision_sloping = ctx.sloping ? 1 : 0;
+        sim->world.collision_stair = ctx.stair ? 1 : 0;
+        sim->world.collision_stair_fall = ctx.stair_fall ? 1 : 0;
+        if (fit) {
+            /* Player.cs:23801-23802, ResizeHitbox 23806 (HeightOffsetBoost is
+             * the stool's HeightBoost without a mount). */
+            p->portable_stool_info.is_in_use = 1;
+            p->position.y += (float)p->height;
+            p->height = 42 + p->portable_stool_info.height_boost;
+            p->position.y -= (float)p->height;
+        }
+    }
     if (p->velocity.y == 0.0f || p->control_jump)
         p->portal_physics_flag = 0;
     if (held_item(p)->type == 3384 || p->portal_physics_flag)
@@ -4942,8 +4969,14 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     rc = tr_tick_player_update_armor_sets(sim, i);
     if (rc != TR_TICK_OK)
         return rc;
-    if (p->shadow_dodge && !p->on_hit_dodge)
-        return fail_line(sim, "ClearBuff 59 shadowDodge Player.cs:21447");
+    if (p->shadow_dodge && !p->on_hit_dodge) {
+        /* ClearBuff(59) Player.cs:21451-21452, 3873. */
+        int32_t b;
+        for (b = 0; b < TR_PUF_MAX_BUFFS; b++) {
+            if (p->buff_type[b] == 59)
+                tr_player_del_buff(p, b);
+        }
+    }
     if (p->max_turrets_old != p->max_turrets) {
         /* Player.cs 21461-21464. */
         rc = tr_player_update_max_turrets(sim, p);
