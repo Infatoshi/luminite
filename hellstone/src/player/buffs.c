@@ -113,7 +113,7 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
     case 123: p->crate_potion = 1; return TR_TICK_OK;             /* 8321 */
     case 124: p->resist_cold = 1; return TR_TICK_OK;              /* 8422 */
     case 137: p->dripping_slime = 1; return TR_TICK_OK;           /* 9589 */
-    case 149:                                                     /* 9676 */
+    case 149:                                                     /* 9676-9690 */
         p->webbed = 1;
         if (p->velocity.y != 0.0f) {
             p->velocity.x = 0.0f;
@@ -122,7 +122,13 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
             p->velocity.x = 0.0f;
             p->velocity.y = 0.0f;
         }
-        return TR_TICK_OK;
+        sim->world.player_jump_height = 0;
+        p->gravity = 0.0f;
+        p->move_speed = 0.0f;
+        p->dash = 0;
+        p->dash_type = 0;
+        p->no_knockback = 1;
+        return tr_player_remove_all_grappling_hooks(sim, p);
     case 197: p->slow_ogre_spit = 1; return TR_TICK_OK;           /* 9667 */
     case 198: p->parry_damage_buff = 1; return TR_TICK_OK;        /* 9670 */
     case 205: p->ballista_panic = 1; return TR_TICK_OK;           /* 9661 */
