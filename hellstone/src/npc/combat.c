@@ -9667,7 +9667,27 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
 
         nx = tr_f32_to_i32(npc->position.x);
         ny = tr_f32_to_i32(npc->position.y);
-        if (npc->type == 414) {
+        if (proj->ai_style == 15 && proj->ai[0] == 0.0f) {
+            /* Flail spin: ClosestPointInRect(MountedCenter) - MountedCenter,
+             * Y / 0.8, length <= 55. Projectile.cs 12156-12163; the 414
+             * hitbox is inflated by 8 first. */
+            const tr_tick_player_t *op = &sim->players[owner];
+            float mx = op->position.x + (float)(op->width / 2);
+            float my = op->position.y + 21.0f;
+            int32_t g = npc->type == 414 ? 8 : 0;
+            float l = (float)(nx - g), t = (float)(ny - g);
+            float r = (float)(nx - g + npc->width + g * 2);
+            float b = (float)(ny - g + npc->height + g * 2);
+            float px = mx < l ? l : mx > r ? r : mx;
+            float py = my < t ? t : my > b ? b : my;
+            float dx = px - mx, dy = (py - my) / 0.8f;
+
+            if (!((float)sqrt((double)(dx * dx + dy * dy)) <= 55.0f)) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (npc->type == 414) {
             int32_t num2 = 8;
 
             nx -= num2;
