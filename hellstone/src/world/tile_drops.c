@@ -1408,9 +1408,37 @@ int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
             break;
         }
         return TR_TICK_OK;
-    case 428:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops PressurePlateHelper.DestroyPlate WorldGen.cs:47761");
+    case 428: {
+        /* Weighted pressure plates, WorldGen.cs 47746-47761. DestroyPlate
+         * (PressurePlateHelper.cs 82-88) only acts on a pressed plate; that
+         * arm (PokeLocation) fails closed. */
+        static const int32_t k_plate[4] = { 3630, 3632, 3631, 3626 };
+        int32_t sct, i;
+        if (frame_y / 18 >= 0 && frame_y / 18 < 4)
+            *drop_item = k_plate[frame_y / 18];
+        for (sct = 0; sct < TR_TICK_BIN_SECTION_COUNT; sct++) {
+            const tr_ck_section_t *sec = &sim->ck->bin_section[sct];
+            for (i = 0; i < sec->field_count; i++) {
+                const tr_ck_value_t *d;
+                int32_t k;
+                if (!sec->fields[i].name
+                    || strcmp(sec->fields[i].name,
+                              "Terraria.GameContent.PressurePlateHelper.PressurePlatesPressed") != 0)
+                    continue;
+                d = &sec->fields[i].value;
+                if (d->kind != TR_CK_KIND_DICT)
+                    continue;
+                for (k = 0; k < d->n; k++) {
+                    const tr_ck_value_t *key = &d->u.dict.keys[k];
+                    if (key->kind == TR_CK_KIND_POINT && key->u.point.x == x
+                        && key->u.point.y == y)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                "UNIMPLEMENTED PressurePlateHelper.DestroyPlate pressed plate PressurePlateHelper.cs:84");
+                }
+            }
+        }
+        return TR_TICK_OK;
+    }
     case 420:
         switch (frame_y / 18) {
         case 0:
