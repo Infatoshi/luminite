@@ -4496,7 +4496,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = kill_explode_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (proj->type == 3 || proj->type == 48) {
+    } else if (proj->type == 3 || proj->type == 48 || proj->type == 54 || proj->type == 599
+               || proj->type == 909) {
         /* Projectile.cs 54789-54793. Sound skipped under dedServ. Real
          * Dust.NewDust (off-screen it returns before any RNG). */
         int32_t k;
@@ -6144,6 +6145,72 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 330) {
+        /* Projectile.cs 54795-54800. */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 0, proj->velocity.x * 0.4f,
+                                 proj->velocity.y * 0.4f, 0, 0, 0, 0, 0, 0.75f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 497) {
+        /* Projectile.cs 53300-53310. */
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t k;
+
+        for (k = 0; k < 15; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, cx, cy, 10, 10, 27, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, -(proj->old_velocity.x * 0.3f),
+                                              -(proj->old_velocity.y * 0.3f));
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_scale_plus(
+                sim, ds, (float)tr_rng_next_max(&sim->main_rand, 150, 53309u) * 0.001f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 318) {
+        /* Projectile.cs 53856-53861. */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 30, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 53859u) == 0) {
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    } else if (proj->type == 471) {
+        /* Projectile.cs 55315-55320 (the 21 / 471 / 532 arm). */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 26, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0.8f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 21 || proj->type == 583) {
         /* Bone 21 (Projectile.cs 55315-55320) and 583 (55321-55326). Sound
          * is presentation. */
@@ -6554,7 +6621,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* 755 / 946: no Kill visual (Projectile.cs 50708-57404). */
                    && !tr_projectile_style156_supported_type(proj->type)
                    /* Molotov fire 400-402: no Kill visual either. */
-                   && !(proj->type >= 400 && proj->type <= 402)) {
+                   && !(proj->type >= 400 && proj->type <= 402)
+                   /* 300 and 504 / 954 / 979: no Kill arm (50708-57404). */
+                   && proj->type != 300 && proj->type != 504 && proj->type != 954
+                   && proj->type != 979) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -6844,6 +6914,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Thrown bones 21 / 583 and Magic Dagger 93: no owner-block arm. */
                    && proj->type != 21 && proj->type != 583 && proj->type != 93
                    && proj->type != 520 && proj->type != 589
+                   && proj->type != 54 && proj->type != 599 && proj->type != 909
+                   && proj->type != 330 && proj->type != 497 && proj->type != 318
+                   && proj->type != 471 && proj->type != 300 && proj->type != 504
+                   && proj->type != 954 && proj->type != 979
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
                    /* Santank rocket 930: not in the ExplodeTiles list (57089). */

@@ -187,6 +187,15 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* AI_002 thrown family (npc-combat lane, gap probe 9159): ai_style_002.c
+     * ports their AI; Kill arms that are not ported stay fail-closed there. */
+    if (type == 21 || type == 54 || type == 93 || type == 249 || type == 300 || type == 306
+        || type == 318 || type == 330 || type == 370 || type == 371 || type == 471
+        || type == 497 || type == 504 || type == 510 || type == 520 || type == 583
+        || type == 589 || type == 599 || type == 621 || type == 69 || type == 70
+        || type == 868 || type == 869 || type == 909 || type == 936 || type == 954
+        || type == 979 || type == 996 || type == 1012)
+        return 1;
     /* Scutlix laser 606 (AI_001) from Mount.UseAbility. Mount.cs 2539. */
     if (type == 606)
         return 1;
