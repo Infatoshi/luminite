@@ -2488,7 +2488,7 @@ static void dd_i32(tr_ck_value_t *d, const char *name, int32_t v)
 }
 
 static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
-                           int32_t type)
+                           int32_t type, int32_t paint_color)
 {
     /* Player.MakeFloorDust Player.cs:19864, walk-dust arm. Dust.NewDust
      * (Player.cs:20006) through the shared NPC-combat dust (Dust.cs 144-273);
@@ -2499,14 +2499,17 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
     float *scale;
     tr_ck_value_t *vel;
     tr_ck_value_t *pos;
-    if (falling && type == 666)
-        return fail_line(sim, "MakeFloorDust 666 falling Player.cs:19896");
+    /* Falling on 666 plays Item177 (no state). */
     for (k = 0; k < num2; k++) {
         int flag2 = 1;
         int32_t num3 = 76;
         float num5;
-        if (type == 666)
-            return fail_line(sim, "MakeFloorDust 666 paint Player.cs:19903");
+        if (type == 666) {
+            /* Player.cs:19902-19907: painted poo makes no dust. */
+            if (paint_color != 0)
+                break;
+            num3 = 322;
+        }
         if (type == 53) num3 = 32;
         if (type == 189) num3 = 16;
         if (type == 0) num3 = 0;
@@ -2587,8 +2590,15 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
         if (num3 == 5)
             *scale += (float)tr_rng_next_range(&sim->main_rand, 2, 8, 20025u) * 0.1f;
         dd_bool(d, "noGravity", 1);
-        if (num3 == 322)
-            return fail_line(sim, "MakeFloorDust 322 Player.cs:20028");
+        if (num3 == 322) {
+            /* Player.cs:20028-20035. */
+            if (tr_rng_next_max(&sim->main_rand, 4, 20029u) == 0) {
+                dd_bool(d, "noGravity", 0);
+                *scale *= 1.1f;
+            } else {
+                *scale *= 1.2f;
+            }
+        }
         if (num2 > 1) {
             vel->u.vec2.x *= 1.2f;
             vel->u.vec2.y *= 0.8f;
@@ -2645,12 +2655,12 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
                           || tr_tile_sets_conversion_sandstone(num3)
                           || tr_tile_sets_conversion_hardened_sand(num3)) ? 1 : 0;
     if (num3 == 666 && p->who_am_i == sim->world.my_player)
-        return fail_line(sim, "FloorVisuals AddBuff 120 Player.cs:19815");
+        TR_TRY(tr_player_add_buff(sim, p, 120, 180, 1)); /* Player.cs:19814-19815 */
     if (t_slope(sim, num - 1, num2) != 0 || t_slope(sim, num, num2) != 0
         || t_slope(sim, num + 1, num2) != 0)
         num3 = -1;
-    if (!p->wet) {
-        /* MakeFloorDust Player.cs:19864. */
+    if (!p->wet && !(p->mount.active && tr_mount_is_cart(p->mount.type))) {
+        /* MakeFloorDust Player.cs:19823-19824, 19864. */
         if (num3 == 659 || num3 == 667)
             return fail_line(sim, "MakeFloorDust shimmer block Player.cs:19866");
         if (num3 != 147 && num3 != 25 && num3 != 53 && num3 != 189 && num3 != 0
@@ -2658,7 +2668,9 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
             && num3 != 193 && num3 != 195 && num3 != 197 && num3 != 199 && num3 != 229
             && num3 != 234 && num3 != 371 && num3 != 460 && num3 != 666)
             return TR_TICK_OK;
-        return make_floor_dust(sim, p, falling, num3);
+        return make_floor_dust(sim, p, falling, num3,
+                               (int32_t)((t_bits(sim, fx, num2) & TR_STATE_TILE_COLOR_MASK)
+                                         >> TR_STATE_TILE_COLOR_SHIFT));
     }
     return TR_TICK_OK;
 }
@@ -4832,10 +4844,15 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                 inv->mount_type = -1;
                 inv->active = 0;
             }
-            if (inv->type >= 1522 && inv->type <= 1527)
-                return fail_line(sim, "large gem ownership Player.cs:21433");
-            if (inv->type == 3643)
-                return fail_line(sim, "large gem 3643 Player.cs:21438");
+            /* Player.cs:21437-21445: large gems 1522-1527 and Large Amber 3643. */
+            if (inv->type >= 1522 && inv->type <= 1527) {
+                p->gem = inv->type - 1522;
+                p->owned_large_gems.value = (uint8_t)(p->owned_large_gems.value | (1u << p->gem));
+            }
+            if (inv->type == 3643) {
+                p->gem = 6;
+                p->owned_large_gems.value = (uint8_t)(p->owned_large_gems.value | (1u << 6));
+            }
         }
     }
     /* UpdateArmorLights Player.cs:21453 -> 25069. */
