@@ -5397,3 +5397,58 @@ gen_device.py header_lift: the hellstone headers' static inline helpers
 the lifted text calls are included as-is unless the slim defines them
 (rotate.h after statelog a7258201).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: swallowed exceptions inside abort ticks; oracle 0122-0124
+
+The 1,238 "Object reference not set" lines in runs/ oracle.logs are tML's
+first-chance log, which prints each distinct stack once per process
+(Logging.ExceptionHandling.cs pastExceptions), so they count stacks, not
+throws. The per-run tml-server.log copies are unreliable: concurrent
+recordings share and rotate the bin's tModLoader-Logs. Grouped over every
+copy and confirmed by re-running abort runs on the live oracle with a private
+log, there are three in-tick sites, all in abort mode only (full mode sets
+Main.ignoreErrors false, so any throw stops the tape):
+
+1. Player.UpdateNearbyInteractibleProjectilesList (Player.cs 19212, from
+   Player.Update 21237). The abort cut by design: LuminiteTickTape nulls
+   _projectilesToInteractWith in abort mode so Player.Update stops there.
+   Every tick of every abort run; the port mirrors it. Stays.
+2. Filter.Activate (Filter.cs 33) via ManageSpecialBiomeVisuals (Player.cs
+   14193) from UpdateBiomes (Player.Update 20516). LuminiteTickTape binds the
+   presentation filters as Filter(null); on blood-moon ticks (and lunar
+   tower / Moon Lord zones) Player.Update stops at UpdateBiomes instead of
+   21237. 18 abort runs set blood_moon; the port mirrors it. Stays as part of
+   the documented abort cut.
+3. Gore.Update (Gore.cs 799, sticky gore with no texture) and Gore.Width in
+   Gore_UpdateLeaf (Gore.cs 33). The catch in DoUpdateInWorld replaces the
+   gore. The real defect is that gores exist at all: abort tapes run dedServ
+   with netMode 0, and Gore.NewGore returns early only for netMode 2
+   (Gore.cs 1094), so 189 of 511 abort runs drew Main.rand in NewGore
+   (Gore.cs 1127-1128). CombatText.NewText (CombatText.cs 44) did the same in
+   339 runs. A real dedicated server makes none of these draws. GOAL.md D2
+   assumed dedServ suppresses gore before any RNG; under netMode 0 it does
+   not.
+
+Fix, strip 0123 (installed FORCE): in abort mode NewGore returns 600 and
+CombatText.NewText returns 100 before any draw (MonoMod hooks on both; the
+combat_text state-log event stays). Sample before install: 8 unaffected
+abort and 6 full runs equal, affected ones changed. The 366 abort runs with
+gore or CombatText draws were re-recorded. Port, d27b1d83:
+sim->server_cosmetics (tick_tape sets it for abort tapes) and
+tr_tick_cosmetic_server(sim) at every NewGore and CombatText port; callers
+may write the Main.gore[600] dummy as C# does. All 510 cached abort runs
+replay, 509 PASS (wl-liq-panic2 stops UNIMPLEMENTED at AI_007 swim jump).
+The re-records reached runs/ before the port, so the gate on 2aeadf14 had
+22 abort FAILs until d27b1d83; next time the port lands first behind a flag.
+
+0122: abort mode binds the full-mode SkyManager placeholders. A real server
+never calls SkyManager from Start/StopSlimeRain; the tape threw "Unable to
+find effect named: Slime" and dropped the rest of UpdateTime. Only
+wl-slimerain-stop had the throw; re-recorded, world mirror removed.
+
+0124 (written, installs after the round): a restored drill (8) or type-35
+mount gets the _mountSpecificData SetMount creates (Mount.cs 4778-4782);
+the player.mount=8 scenario key threw at tick 1 (Mount.cs 2332). Port half in
+d27b1d83 (tr_tick_sim_load).
+<!-- /ai -->
