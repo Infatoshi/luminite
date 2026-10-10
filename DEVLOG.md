@@ -5419,7 +5419,8 @@ still had the old train.sh; those numbers are void.)
 Policy of record night_ft1 1.89B (0000001887436800). Gate fixture
 arena-night-ft-50000 (live oracle, 8,000 ticks): PASS; its oracle statelog
 has 28 NPC deaths (demon eyes 2/191/193, zombies 3/132/186-189/200 and the
-Torch Zombie 590), the same 28 kills real_eval counts.
+Torch Zombie 590), the same 28 kills real_eval counts. Live client (seeds 50000-50031): 32 of 32 identical to
+real_eval, 22.28 kills per episode, 0 deaths.
 
 Fixture check (oracle statelogs, NPC deaths and spawns by type):
 arena-night-z-kill-50008 type 3 dies at tick 130; arena-night-e-kill-50015
