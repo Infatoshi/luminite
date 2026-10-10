@@ -7690,9 +7690,9 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (proj->velocity.y != last_velocity.y)
                     proj->velocity.y = 0.0f - last_velocity.y;
             } else if (proj->ai_style == 68) {
-                /* Projectile.cs 15110-15115. */
-                proj->velocity.x = 0.0f;
-                proj->velocity.y = 0.0f;
+                /* Projectile.cs 15110-15115: velocity *= 0f keeps the sign. */
+                proj->velocity.x *= 0.0f;
+                proj->velocity.y *= 0.0f;
                 proj->alpha = 255;
                 proj->time_left = 3;
                 proj->net_update = 1;
