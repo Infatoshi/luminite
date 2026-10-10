@@ -781,6 +781,8 @@ static int shoot_default_type(int32_t t)
     case 3051:
     case 282:
     case 3069:
+    case 120: /* Molten Fury: its only arm (wooden arrow 1 -> 2, Player.cs
+               * 39341) is ported above; fixture pf-combo-ranged. */
     /* Same check, second batch (bows, magic, yoyos, boomerangs, thrown):
      * fixtures pf-shoot-<item> (player-full lane). */
     case 44:
