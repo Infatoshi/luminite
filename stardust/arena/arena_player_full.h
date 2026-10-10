@@ -1670,6 +1670,30 @@ TG_HD static TG_FN int tr_npc_projectile_from_npc(tg_sim_t *sim, const tg_npc_t 
     return TG_UNPORTED(sim, 9174);
 }
 
+/* npc_new.c tr_npc_enemy_damage_multiplier: GameModeData
+ * EnemyDamageMultiplier (normal 1, expert 2, master 3, journey 1) from the
+ * imported game mode. */
+TG_HD static inline float tr_npc_enemy_damage_multiplier(const tg_sim_t *sim)
+{
+    int32_t mode = sim->tgs_game_mode;
+    return mode == 1 ? 2.0f : (mode == 2 ? 3.0f : 1.0f);
+}
+
+/* biomes.c tr_tick_ocean_depths: arena_world_player.h tg_ocean_depths. */
+TG_HD static inline int tr_tick_ocean_depths(const tg_sim_t *sim, int32_t x, int32_t y)
+{
+    return tg_ocean_depths(sim, x, y);
+}
+
+/* item_new.c tr_item_set_defaults_in_place on an inventory item (the
+ * Shellphone mode switch in player_update_full.c): not an arena item. */
+TG_HD static inline int tr_item_set_defaults_in_place(tg_item_t *it, uint32_t type)
+{
+    (void)it;
+    (void)type;
+    return TG_ERR_UNPORTED;
+}
+
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs
  * 15932-15935): NewDust 4, then noGravity and velocity * 0.5. */
 TG_HD static TG_FN int style15_slime_dust(tg_sim_t *sim, tg_npc_t *npc)

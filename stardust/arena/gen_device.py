@@ -758,6 +758,10 @@ STUB_RULES = [
     (r"tr_wiring_mass_wire_operation", "FAIL:990224"),
     (r"tr_npc_spawn_faelings", "FAIL:14384"),
     (r"tr_mount_use_drill", "FAIL:990226"),
+    (r"tr_minecart_spawn_fart_cloud", "FAIL:990227"),
+    (r"tr_projectile_scarab_explode", "FAIL:990228"),
+    (r"tr_projectile_scarab_dig_snap8", "FAILV:990229"),
+    (r"tr_projectile_spear_extension_hitbox", "FAIL:990233"),
     (r"tr_projectile_hsl_full_sat_half_lum", "FAIL:990221"),
     (r"tr_minecart_(wheel_sparks|track_rotation|track_collision|on_track|get_on_track)", "FAIL:990211"),
     (r"tr_tick_kill_tile_effect_only", "FAIL:990202"),
@@ -815,6 +819,9 @@ def stubs(bodies, protos):
             if body == "WG_FAIL":
                 params = params.replace("tr_worldgen_sim_t", "tg_wg_t")
                 text = voids + ("" if ret == "void" else "return TR_WG_ERR_UNIMPLEMENTED;")
+            elif body.startswith("FAILV:"):
+                # a void function that records the unported site
+                text = voids + "(void)tg_sim_fail_at(sim, %du);" % int(body[6:])
             elif body.startswith("FAIL"):
                 site = int(body[5:]) if body.startswith("FAIL:") else 990100 + int(m.group(1))
                 if ret == "void":
