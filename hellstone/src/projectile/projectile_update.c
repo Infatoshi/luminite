@@ -4358,6 +4358,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style11_supported_type(proj->type)) {
         /* No Kill visuals. Projectile.cs 50708. */
+    } else if (tr_projectile_style150_supported_type(proj->type)) {
+        /* Golf club helper 722: no Kill arm (Projectile.cs 50708-55500 has no
+         * type 722 case). */
     } else if (tr_projectile_style18_supported_type(proj->type)) {
         rc = kill_style18_visuals(sim, proj);
         if (rc != TR_TICK_OK)
