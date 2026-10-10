@@ -7,6 +7,10 @@
 #include "terraria/checkpoint.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
+#include "terraria/tables/npc_sets.h"
+#include "terraria/tick_checkpoint.h"
+#include "terraria/projectile/projectile_ai.h"
+#include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
@@ -208,6 +212,131 @@ static int butterfly_color_roll(int32_t num16)
     return num9;
 }
 
+/* Utils.GetLerpValue(clamped: true). */
+static float lerp_value01(float from, float to, float v)
+{
+    if (from < to) {
+        if (v < from) return 0.0f;
+        if (v > to) return 1.0f;
+    } else {
+        if (v < to) return 1.0f;
+        if (v > from) return 0.0f;
+    }
+    return (v - from) / (to - from);
+}
+
+/* The Prismatic Lacewing (661) arm of AI_065_Butterflies. NPC.cs 33110-33160. */
+static int lacewing(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
+    int32_t num3 = 60, num4 = 50;
+    int flag = 0, valid = 0;
+    float a2;
+    tr_light_vec3_t c;
+    int rc;
+
+    tr_light_hsl_to_rgb(fmodf(sim->world.global_time_wrapped_hourly * 0.33f, 1.0f), 1.0f, 0.5f, &c);
+    rc = tr_light_add_pos(sim, cx, cy, c.x * 0.3f + 0.1f, c.y * 0.3f + 0.1f, c.z * 0.3f + 0.1f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* GetTargetData: HasValidTarget, a player target (NPC.cs 795-805, 983-992). */
+    if (tr_npc_sets_uses_new_targetting(npc->type) && npc->target >= 300 && npc->target < 500)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_065 661 NPC target NPC.cs 33117");
+    if (npc->target >= 0 && npc->target < 255 && npc->target < TR_TICK_SIM_PLAYER_CAP) {
+        const tr_tick_player_t *pl = &sim->players[npc->target];
+        if (pl->active && !pl->dead && !pl->ghost) {
+            float tx = pl->position.x + (float)(pl->width / 2) - cx;
+            float ty = pl->position.y + (float)(pl->height / 2) - cy;
+            valid = 1;
+            if ((float)sqrt((double)(tx * tx + ty * ty)) >= 300.0f)
+                flag = 1;
+            /* !remixWorld and the target outside the Hallow (zone1 bit 2). */
+            if (!sim->world.remix_world && (pl->zone1.value & (1u << 2)) == 0) {
+                num4 = num3;
+                flag = 1;
+            }
+        }
+    }
+    if (!valid)
+        flag = 1;
+    a2 = npc->ai[2] + (flag ? 1.0f : -1.0f);
+    npc->ai[2] = a2 < 0.0f ? 0.0f : a2 > (float)num4 ? (float)num4 : a2;
+    if (npc->ai[2] >= (float)num3) {
+        npc->active = 0;
+        return TR_TICK_OK;
+    }
+    {
+        /* Opacity = GetLerpValue(60, num4 / 2f, ai[2]); the setter stores alpha. */
+        float op = lerp_value01((float)num3, (float)num4 / 2.0f, npc->ai[2]);
+        float al = (1.0f - op) * 255.0f;
+        npc->alpha = (int32_t)(al < 0.0f ? 0.0f : al > 255.0f ? 255.0f : al);
+    }
+    if (npc->ai[2] > 0.0f && tr_rng_next_max(&sim->main_rand, 5, 33134u) == 0) {
+        float op = 1.0f - (float)npc->alpha / 255.0f;
+        float num6 = 0.9f + (0.6f - 0.9f) * op;
+        uint8_t r, g, b;
+        int32_t ds = 6000;
+        float rot, ux, uy, f;
+
+        tr_projectile_hsl_full_sat_half_lum(fmodf(sim->world.global_time_wrapped_hourly * 0.3f, 1.0f),
+                                            &r, &g, &b);
+        /* Color * 0.5f truncates each channel (alpha 255 -> 127). */
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                             267, 0.0f, 0.0f, 0, (uint8_t)(int32_t)((float)r * 0.5f),
+                             (uint8_t)(int32_t)((float)g * 0.5f),
+                             (uint8_t)(int32_t)((float)b * 0.5f), 127, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* position = Center + NextVector2Circular(width, height). */
+        rot = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 33138u);
+        ux = (float)cos((double)rot);
+        uy = (float)sin((double)rot);
+        f = (float)tr_rng_next_double(&sim->main_rand, 33138u);
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + ux * (float)npc->width * f,
+                                  cy + uy * (float)npc->height * f);
+        if (rc == TR_TICK_OK) {
+            f = (float)tr_rng_next_double(&sim->main_rand, 33139u) * 0.8f;
+            rc = tr_npc_dust_scale_velocity(sim, ds, f, f);
+        }
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.6f, npc->velocity.y * 0.6f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                     0.6f + (float)tr_rng_next_double(&sim->main_rand, 33142u)
+                                     * 0.7f * num6);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.35f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (ds != 6000) {
+            /* Dust.CloneDust; scale / 2, fadeIn * 0.85, color White * 0.5. */
+            int32_t cl = ds;
+            struct tr_ck_value *o;
+            rc = tr_npc_dust_clone(sim, ds, &cl);
+            if (rc != TR_TICK_OK)
+                return rc;
+            o = tr_npc_dust_obj(sim, cl);
+            if (o) {
+                tr_ck_value_t *v = tr_ck_obj_field_fast(o, "scale");
+                if (v && v->kind == TR_CK_KIND_F32)
+                    v->u.f32 /= 2.0f;
+                v = tr_ck_obj_field_fast(o, "fadeIn");
+                if (v && v->kind == TR_CK_KIND_F32)
+                    v->u.f32 *= 0.85f;
+            }
+            rc = tr_npc_dust_set_color(sim, cl, "color", 127, 127, 127, 127);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    npc->dont_take_damage = npc->ai[2] >= (float)(num4 / 2);
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_065(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     float num;
@@ -233,9 +362,11 @@ int tr_npc_ai_style_065(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num2 = npc->ai[1];
 
     /* NPC.cs 33110-33160. Prismatic Lacewing. */
-    if (type == 661)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_065 type 661 NPC.cs 33110");
+    if (type == 661) {
+        rc = lacewing(sim, npc);
+        if (rc != TR_TICK_OK || !npc->active)
+            return rc;
+    }
 
     if (sim->world.net_mode != 1) {
         if (npc->ai[2] == 0.0f && type != 661) {
