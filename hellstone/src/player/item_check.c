@@ -381,17 +381,6 @@ static int counts_as_melee_or_whip(const tr_tick_item_t *it)
     return (dc == 2 || dc == 3 || dc == 7) ? 1 : 0;
 }
 
-static int32_t damage_var(tr_tick_sim_t *sim, float dmg, int32_t percent)
-{
-    /* Main.DamageVar Main.cs 57325. luck == 0 skips reroll. */
-    int32_t roll;
-    float num;
-
-    roll = tr_rng_next_range(&sim->main_rand, -percent, percent + 1, 57327u);
-    num = dmg * (1.0f + (float)roll * 0.01f);
-    return cs_math_round((double)num);
-}
-
 static int can_auto_reuse(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                           const tr_tick_item_t *it, int *out)
 {
@@ -1233,7 +1222,9 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* ApplyBannerOffenseBuff Player.cs:36901 -> TargetDamageMultiplier
          * (NPC.TML.Hit.cs:215). */
         damage *= tr_player_banner_offense_mul(sim, n);
-        varied = damage_var(sim, damage, 15);
+        /* Main.DamageVar(damage, 15, luck): ToHitInfo passes Player.luck
+         * (Player.cs 36981, NPC.TML.Hit.cs 219). */
+        varied = tr_main_damage_var(sim, damage, p->luck, 57327u);
         damage = (float)varied;
         def += def_flat;
         if (def < 0.0f)

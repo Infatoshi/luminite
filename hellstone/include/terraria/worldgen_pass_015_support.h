@@ -34,6 +34,10 @@ _Static_assert(TR_WG15_CS_EXCEPTION == TR_WG_CS_EXCEPTION,
 
 int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* Chest.CanDestroyChest (1 or 0) and GetChestItemDrop outside worldgen. */
+int tr_worldgen_chest_can_destroy(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+int tr_worldgen_chest_item_drop(tr_worldgen_sim_t *sim, int32_t type, int32_t frame_x,
+                                int32_t *out);
 /* WorldGen.AttemptFossilShattering (WorldGen.cs 46171-46194) for the tick's
  * KillTile(fail: true) path; neighbours die through kill_tile_basic. */
 int tr_worldgen_attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
