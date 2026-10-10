@@ -5065,3 +5065,43 @@ hover. Sweep c20: 21 of 21 configs 128 of 128 clean; gpu_parity 2,048 of
   `wl-star-gamemode` (world.game_mode=1, 45 ticks, 0111 candidate).
   Expert NPC ScaleStats (NPC.cs 11706) still fails closed in the NPC lane.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 npc-combat: expert support and the expert backlog
+
+Expert and master worlds now replay where the NPC lane's code is
+concerned:
+- NPC ScaleStats (npc_new.c apply_live_scale) covers ApplyExpertTweaks,
+  ApplyGameMode and single-player ApplyMultiplayerStats, including the
+  net variants.
+- GetAttackDamage_ScaledByStrength now takes EnemyDamageMultiplier
+  (tr_npc_enemy_damage_multiplier).
+- SpawnNPC has its expert arms.
+- AI_003 has the expert hop.
+- AI_004 (Eye of Cthulhu) is expert-complete.
+
+Fixtures, on the 0111 candidate in abort mode: xs-gm1/2, xs-hm1/2, xs-wb1/2,
+xs-night1/2 and xs-eoc1600/1000/400/100. Classic mode stays the first tick
+scope (SPEC.md); the coordinator stopped further expert work on 2026-10-09.
+
+Expert backlog, still fail-closed (file: message):
+- ai_style_011.c (Skeletron): expert skull NPC.cs 14529, expert spin
+  14669, expert GetAttackDamage 1181.
+- ai_style_012.c (Skeletron hands): expert timer 14810, hover 14819,
+  windup 14906, slam 14922, side-swipe 14941.
+- ai_style_027.c (Wall of Flesh): expert Hungry spawn NPC.cs 17842.
+- ai_style_029.c (Wall of Flesh eyes): expertMode 18077, expert speed 18142.
+- ai_style_039.c: expert GetAttackDamage NPC.cs 1181.
+- ai_style_040.c: expert projectile NPC.cs 21028.
+- ai_style_051.c (Plantera): expert hook tentacles 22818, tentacle regrow
+  22829.
+- ai_style_074.c: expertMode knockback NPC.cs 25590.
+- ai_style_108.c: expert knockback 49591, expert blast damage 49750.
+- combat.c: HitEffect expert lava slime spill NPC.cs 69441; expert Eater of
+  Worlds damage /5 Projectile.cs 10993.
+- projectile/ai_style_001.c: expert Plantera seed homing Projectile.cs 40834.
+- projectile/projectile_shell.c: StatusPlayer expert poison Projectile.cs
+  10063, expert freeze 10119.
+- Player side (player lane): EnemyDamageMultiplier in hurt.c
+  (CombinedHooks.cs 193).
+<!-- /ai -->
