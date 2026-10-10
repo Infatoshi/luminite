@@ -9558,7 +9558,9 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
-            } else if (proj->ai_style == 14) {
+            } else if (proj->ai_style == 14 && proj->type != 515) {
+                /* Bouncy Glowstick 515 takes the bouncy arm at Projectile.cs
+                 * 14477, which comes before aiStyle 14 (15022). */
                 if (proj->type == 870) {
                     rc = tr_projectile_ai_style_170_style14_on_tile_collide(
                         sim, proj, last_velocity);
