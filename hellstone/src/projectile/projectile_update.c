@@ -5504,7 +5504,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 349 && proj->type != 345 && proj->type != 346 && proj->type != 347 && proj->type != 162 && proj->type != 166 && proj->type != 242 && proj->type != 265 && proj->type != 355 && proj->type != 336 && proj->type != 337 && proj->type != 819 && proj->type != 660 && proj->type != 503 && proj->type != 968 && proj->type != 587 && proj->type != 304 && !(proj->type >= 424 && proj->type <= 426) && proj->type != 645
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                && proj->type != 50
-               && proj->type != 538 && proj->type != 622 /* no Kill visual arm (critters lane) */
+               && proj->type != 538 && proj->type != 622 && proj->type != 593 /* no Kill visual arm (critters lane) */
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
                && !tr_projectile_style7_supported_type(proj->type)
@@ -5768,7 +5768,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
                    && proj->type != 467 && proj->type != 468 && proj->type != 259
                    && proj->type != 526 && proj->type != 576 && proj->type != 577
-                   && proj->type != 581 && proj->type != 538 && proj->type != 462 && proj->type != 622
+                   && proj->type != 581 && proj->type != 538 && proj->type != 462 && proj->type != 622 && proj->type != 593
                    && proj->type != 38
                    && proj->type != 38 && proj->type != 594
                    && proj->type != 374 && proj->type != 376 && proj->type != 682

@@ -2574,9 +2574,13 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
     case 43:
         if (p->velocity.y == 0.0f)
             p->is_performing_pogostick_tricks = 0;
-        if (p->is_performing_pogostick_tricks)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateFrame pogo tricks Mount.cs:2824");
+        if (p->is_performing_pogostick_tricks) {
+            /* Mount.cs 2823-2824. */
+            p->full_rotation += (float)p->direction * (3.14159274f * 2.0f) / 30.0f;
+            p->full_rotation_origin.x = (float)(p->width / 2);
+            p->full_rotation_origin.y = (float)p->height * 0.8f;
+            break;
+        }
         {
             float lim = mount_rs(p) - 0.2f;
             float t = 0.0f;

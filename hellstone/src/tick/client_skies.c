@@ -9,7 +9,7 @@
  *  - SkyManager.ProcessTileColor at the end of ApplyColorOfTheSkiesToTiles
  *    (Main.cs 54850): each active sky's OnTileColor in list order.
  * The skies' own UnifiedRandom (pillar meteors) feeds only drawing. Behind
- * sim->client_skies (off until 0107 is live). */
+ * sim->client_skies (tick_tape default on since 0107 is live). */
 
 #include "terraria/client_frame.h"
 #include "terraria/numeric.h"
