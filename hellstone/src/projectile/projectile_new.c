@@ -235,8 +235,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 89 || type == 90
         /* Chlorophyte Bullet 207, Chlorophyte Arrow 225, Nano Bullet 285. */
         || type == 207 || type == 225 || type == 285
-        /* Exploding Bullet 286, Book of Skulls skull 837. */
-        || type == 286 || type == 837
+        /* Exploding Bullet 286, Book of Skulls skull 837, Geode 772. */
+        || type == 286 || type == 837 || type == 772
         /* Coin Gun coins 158-161. */
         || (type >= 158 && type <= 161))
         return 1;

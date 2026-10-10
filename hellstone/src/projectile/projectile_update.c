@@ -4882,6 +4882,69 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
         for (k = 0; k < 5; k++)
             (void)rng_next_float(sim, 1038u);
+    } else if (proj->type == 772) {
+        /* Geode. Projectile.cs 54368-54395. Sound skipped; velocity *= 1.9
+         * sits inside the first loop as written. */
+        static const int32_t k_gem_dust[5] = { 86, 87, 88, 89, 90 };
+        int32_t k;
+
+        for (k = 0; k < 6; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 1, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            proj->velocity.x *= 1.9f;
+            proj->velocity.y *= 1.9f;
+        }
+        for (k = 0; k < 27; k++) {
+            int32_t dt = k_gem_dust[tr_rng_next_max(&sim->main_rand, 5, 54375u)];
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0.7f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK) {
+                vx *= 2.9f;
+                vy *= 2.9f;
+                vy *= 0.8f;
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.1f);
+            if (rc == TR_TICK_OK && k >= 20)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->owner == sim->world.my_player) {
+            /* Projectile.DropGeodeLoot (Projectile.TML.cs 183-200) over
+             * ItemID.Sets.GeodeDrops in insertion order (ItemID.TML.cs
+             * 179-187): two distinct gems, stacks Next(3, 7). */
+            int32_t list[7] = { 177, 178, 179, 180, 181, 182, 999 };
+            int32_t n = 7, att;
+
+            for (att = 0; att < 2 && n > 0; att++) {
+                int32_t pick = tr_rng_next_max(&sim->main_rand, n, 57188u);
+                int32_t item = list[pick];
+                int32_t stack, j;
+
+                for (j = pick; j + 1 < n; j++)
+                    list[j] = list[j + 1];
+                n--;
+                stack = tr_rng_next_range(&sim->main_rand, 3, 7, 57189u);
+                rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
+                                   tr_f32_to_i32(proj->position.y), proj->width, proj->height,
+                                   item, stack, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     } else if (proj->type == 763) {
         /* Rolling cactus spike. Projectile.cs 54397-54406: velocity *= 1.9
          * inside the loop, as written. */
@@ -6691,7 +6754,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 55 && proj->type != 572 && proj->type != 719 && proj->type != 962
                    /* Queen Slime spikes: no owner-only Kill arm (critters lane). */
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
-                   && proj->type != 605 && proj->type != 763
+                   && proj->type != 605 && proj->type != 763 && proj->type != 772
                    && proj->type != 467 && proj->type != 468 && proj->type != 259
                    && proj->type != 526 && proj->type != 576 && proj->type != 577
                    && proj->type != 581 && proj->type != 538 && proj->type != 462 && proj->type != 622 && proj->type != 593

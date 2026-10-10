@@ -30,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1289,6 +1289,26 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
+        }
+    } else if (proj->type == 772) {
+        /* Geode. Projectile.cs 39457-39465. */
+        if (tr_rng_next_max(&sim->main_rand, 7, 39458u) == 0) {
+            static const int32_t k_geode[7] = { 86, 87, 88, 89, 90, 91, 138 };
+            int32_t dt = k_geode[tr_rng_next_max(&sim->main_rand, 7, 39460u)];
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x,
+                                     proj->position.y - proj->velocity.y, proj->width,
+                                     proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0.7f, &ds);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", proj->velocity.x * 0.6f,
+                                          proj->velocity.y * 0.6f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.8f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     } else if (proj->type == 374) {
         /* Hornet minion stinger. Projectile.cs 39467-39477; sound skipped. */
@@ -3255,6 +3275,11 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->rotation += 3.14159265358979323846f;
         if (proj->direction == -1)
             proj->rotation += 3.14159265358979323846f;
+    } else if (proj->type == 772) {
+        /* Geode. Projectile.cs 41190-41192. */
+        float sg = proj->velocity.x > 0.0f ? 1.0f : (proj->velocity.x < 0.0f ? -1.0f : 0.0f);
+
+        proj->rotation += sg * (fabsf(proj->velocity.x) + fabsf(proj->velocity.y)) * 0.05f;
     } else if (proj->type == 485) {
         /* Hellwing bat. Projectile.cs 41193-41215. */
         int32_t ds = 6000;
