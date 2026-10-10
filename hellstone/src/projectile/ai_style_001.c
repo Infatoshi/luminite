@@ -30,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837 };
 
 static int32_t p587_round_even(double x)
 {
@@ -2072,6 +2072,36 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
+    if (proj->type == 837) {
+        /* Book of Skulls skull. Projectile.cs 40388-40420 (the 270 || 837
+         * arm of the 299 chain; 270 is not admitted). */
+        int32_t k;
+
+        if (proj->alpha > 0)
+            proj->alpha -= 50;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        proj->frame++;
+        if (proj->frame > 2)
+            proj->frame = 0;
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->position.x + 4.0f, proj->position.y + 4.0f,
+                                     proj->width - 8, proj->height - 8, 6,
+                                     proj->velocity.x * 0.2f, proj->velocity.y * 0.2f, 100, 0, 0,
+                                     0, 0, 2.0f, &ds);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_position(sim, ds, -(proj->velocity.x * 2.0f),
+                                              -(proj->velocity.y * 2.0f));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (proj->type == 299) {
         /* Hostile magic bolt 299. Projectile.cs 40366-40386. */
         int32_t k;
@@ -2575,8 +2605,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         } else {
             proj->tile_collide = proj->velocity.y > 0.0f;
         }
-    } else if (proj->type == 207) {
-        /* Chlorophyte Bullet (837 shares the arm, not admitted). Projectile.cs
+    } else if (proj->type == 207 || proj->type == 837) {
+        /* Chlorophyte Bullet 207 and Book of Skulls skull 837. Projectile.cs
          * 40487-40574. */
         float num184, num185, num186, num187, num188 = 300.0f;
         float pcx = proj->position.x + (float)(proj->width / 2);
@@ -2584,7 +2614,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         int flag5 = 0;
         int32_t num189 = 0;
 
-        if (proj->alpha < 170) {
+        if (proj->type == 207 && proj->alpha < 170) {
             int32_t k;
 
             for (k = 0; k < 10; k++) {
@@ -2689,8 +2719,10 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num200 = num185 / num200;
             num198 *= num200;
             num199 *= num200;
-            proj->velocity.x = (proj->velocity.x * 7.0f + num198) / 8.0f;
-            proj->velocity.y = (proj->velocity.y * 7.0f + num199) / 8.0f;
+            float n201 = proj->type == 837 ? 32.0f : 8.0f;
+
+            proj->velocity.x = (proj->velocity.x * (n201 - 1.0f) + num198) / n201;
+            proj->velocity.y = (proj->velocity.y * (n201 - 1.0f) + num199) / n201;
         }
     } else if (proj->type == 81 || proj->type == 91) {
         /* Projectile.cs 40576-40581. */
@@ -3148,7 +3180,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
      * Projectile.cs 41224). */
     if (proj->type == 921 || proj->type == 926)
         proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y)) * 0.05f;
-    else if (proj->type == 601 || proj->type == 706) {
+    else if (proj->type == 601 || proj->type == 706 || proj->type == 837) {
         /* Projectile.cs 41120-41126. */
         proj->sprite_direction = proj->direction;
         if (proj->direction < 0)
