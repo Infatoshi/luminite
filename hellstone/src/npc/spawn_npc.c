@@ -3214,9 +3214,14 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4, float n
     }
 
     /* Strip 0112 arena.spawns = 0: the per-player loop's `continue` before
-     * the IsJourneyMode block (NPC.cs ~61697-61699). */
-    if (sim->arena_no_spawns)
+     * the IsJourneyMode block (NPC.cs ~61697-61699). The C# writes the
+     * statics NPC.spawnRate / maxSpawns as it goes; this port keeps locals
+     * and stores them at the end (below), so store them here too. */
+    if (sim->arena_no_spawns) {
+        sim->world.npc_spawn_rate = spawn_rate;
+        sim->world.npc_max_spawns = max_spawns;
         return TR_TICK_OK;
+    }
 
     /* GameModeData is unbound; classic fixtures are game_mode 0. */
     if ((sim->world.pumpkin_moon || sim->world.snow_moon)
