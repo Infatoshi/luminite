@@ -2395,9 +2395,10 @@ int tr_npc_old_pos_at(tr_tick_sim_t *sim, int32_t slot, int32_t j, float *x, flo
 /* Grown NPC trail arrays, one buffer per NPC slot (oldPos, oldRot). The
  * longest TrailCacheLength is 60 (type 677). Critters lane. */
 enum { TR_NPC_TRAIL_MAX = 64 };
-static tr_ck_value_t s_npc_trail_buf[TR_TICK_SIM_NPC_CAP][2][TR_NPC_TRAIL_MAX];
+typedef tr_ck_value_t npc_trail_rows_t[2][TR_NPC_TRAIL_MAX];
+/* Per-sim pool 28 (tr_tick_sim_pool; npc-combat id table in npc_shell.c). */
 
-static int npc_trail_resize(tr_ck_value_t *arr, uint8_t kind, int32_t want, int32_t slot,
+static int npc_trail_resize(tr_tick_sim_t *sim, tr_ck_value_t *arr, uint8_t kind, int32_t want, int32_t slot,
                             int which)
 {
     int32_t i;
@@ -2414,7 +2415,14 @@ static int npc_trail_resize(tr_ck_value_t *arr, uint8_t kind, int32_t want, int3
             arr->u.seq.lengths[0] = want;
         return 0;
     }
-    dst = s_npc_trail_buf[slot][which];
+    {
+        npc_trail_rows_t *s_npc_trail_buf =
+            tr_tick_sim_pool(sim, 28, sizeof(npc_trail_rows_t) * TR_TICK_SIM_NPC_CAP);
+
+        if (!s_npc_trail_buf)
+            return -1;
+        dst = s_npc_trail_buf[slot][which];
+    }
     for (i = 0; i < want; i++) {
         if (i < arr->n && arr->u.seq.items)
             dst[i] = arr->u.seq.items[i];
@@ -2437,8 +2445,8 @@ int tr_npc_trail_resize_ck(tr_tick_sim_t *sim, int32_t slot, int32_t want)
     tr_ck_value_t *obj = npc_ck_slot(sim, slot);
     if (!obj || slot < 0 || slot >= TR_TICK_SIM_NPC_CAP)
         return TR_TICK_OK;
-    if (npc_trail_resize(ck_obj_field(obj, "oldPos"), TR_CK_KIND_VEC2, want, slot, 0) != 0
-        || npc_trail_resize(ck_obj_field(obj, "oldRot"), TR_CK_KIND_F32, want, slot, 1) != 0)
+    if (npc_trail_resize(sim, ck_obj_field(obj, "oldPos"), TR_CK_KIND_VEC2, want, slot, 0) != 0
+        || npc_trail_resize(sim, ck_obj_field(obj, "oldRot"), TR_CK_KIND_F32, want, slot, 1) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "NPC TrailCacheLength %d NPC.cs 2706",
                                 (int)want);
     return TR_TICK_OK;
@@ -2802,8 +2810,9 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
         } else if (npc->type == 160) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateNPC_CastLights type 160 NPC.cs 75295");
+            /* Truffle glow, NPC.cs 75295-75311: Lighting.AddLight is
+             * presentation, as for 254-261 below; the Next still runs. */
+            (void)tr_rng_next_range(&sim->main_rand, 28, 42, 75296u);
         }
         if ((npc->type >= 254 && npc->type <= 261) || npc->type == 634
             || npc->type == 635) {

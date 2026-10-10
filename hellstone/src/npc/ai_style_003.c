@@ -2,6 +2,7 @@
  * walk/jump path other census style-3 types share. Unreached type-specific
  * branches stay fail-closed. Oracle: NPC.cs 42405-45796. */
 
+#include "terraria/rotate.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -146,10 +147,9 @@ static int32_t attack_damage_for_projectiles(tr_tick_sim_t *sim, float normal,
     return tr_f32_to_i32(normal + (expert - normal) * amount);
 }
 static void v2_normalize(float *x, float *y);
-static float vx_chase_time;
 static int vx_grow(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done);
 static int vx_chase(float cx, float cy, float speed, float rx, float ry, float rvx, float rvy,
-                    float *ovx, float *ovy);
+                    float *ovx, float *ovy, float *otime);
 
 static float npc_center_x(const tr_tick_npc_t *npc)
 {
@@ -366,13 +366,10 @@ static int medusa_dust(tr_tick_sim_t *sim, float ox, float oy, float radius,
     /* One gaze dust. NPC.cs 42883-42889 / 42917-42923: RotatedByRandom (two
      * NextDouble), length NextFloat, culled NewDust(228), then the dummy
      * slot takes position, noGravity, velocity and scale (one NextFloat). */
-    double rad = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465
-        - tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
-    float c = (float)cos(rad);
-    float sn = (float)sin(rad);
+    tr_tick_vec2_t u = tr_rotated_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, site);
     float len = (float)tr_rng_next_double(&sim->main_rand, site) * 0.5f + 0.5f;
-    float vx = (0.0f * c - 1.0f * sn) * len;
-    float vy = (0.0f * sn + 1.0f * c) * len;
+    float vx = u.x * len;
+    float vy = u.y * len;
     int32_t ds = 6000;
     int rc;
 
@@ -2170,11 +2167,10 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     + (float)tr_rng_next_double(&sim->main_rand, 45204u) * (float)pl->width;
                 float ry = (float)tr_f32_to_i32(pl->position.y)
                     + (float)tr_rng_next_double(&sim->main_rand, 45204u) * (float)pl->height;
-                float ivx, ivy;
+                float ivx, ivy, t = 0.0f;
                 if (vx_chase(chx, chy, num159, rx, ry, pl->velocity.x, pl->velocity.y, &ivx,
-                             &ivy)) {
+                             &ivy, &t)) {
                     /* Utils.FactorAcceleration. Utils.cs 279-284. */
-                    float t = vx_chase_time;
                     float n = t - 15.0f > 0.0f ? t - 15.0f : 0.0f;
                     num160 = ivx - 0.0f * (n * n) * (1.0f / 2.0f) * (1.0f / t);
                     num162 = ivy - 0.1f * (n * n) * (1.0f / 2.0f) * (1.0f / t);
@@ -2496,17 +2492,15 @@ static int vx_solve_quadratic(float a, float b, float c, float *r1, float *r2)
     return 1;
 }
 
-static float vx_chase_time; /* InterceptionTime of the last vx_chase hit. */
-
 static int vx_chase(float cx, float cy, float speed, float rx, float ry, float rvx, float rvy,
-                    float *ovx, float *ovy)
+                    float *ovx, float *ovy, float *otime)
 {
     /* Utils.GetChaseResults. Utils.cs 235-277. Returns InterceptionHappens. */
     float vx, vy, num, num2, t, ix, iy, inv;
     if (cx == rx && cy == ry) {
         *ovx = 0.0f;
         *ovy = 0.0f;
-        vx_chase_time = 0.0f;
+        *otime = 0.0f;
         return 1;
     }
     if (speed <= 0.0f)
@@ -2534,7 +2528,7 @@ static int vx_chase(float cx, float cy, float speed, float rx, float ry, float r
         iy = ry + rvy * t;
     }
     /* FNA Vector2 / float multiplies by 1 / divider. */
-    vx_chase_time = t;
+    *otime = t; /* InterceptionTime. */
     inv = 1.0f / t;
     *ovx = (ix - cx) * inv;
     *ovy = (iy - cy) * inv;
@@ -2603,7 +2597,7 @@ static int vx_storm_diver(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
                 rc = tr_npc_dust_set_vec2(sim, ds, "velocity", v26x, v26y);
             if (rc != TR_TICK_OK)
                 return rc;
-            tr_world_dust_custom_set_npc(ds, npc->who_am_i);
+            tr_world_dust_custom_set_npc(sim, ds, npc->who_am_i);
         }
         vx_separate(sim, npc, 0.15f);
     } else {
@@ -2647,7 +2641,7 @@ static int vx_storm_diver(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         if (sim->world.net_mode != 1 && npc->ai[3] == (float)num114) {
             const int32_t num117 = 20, num118 = 2;
             float chx = cx + (float)(npc->direction * 30), chy = cy + 2.0f;
-            float v28x = pcx - cx, v28y = pcy - cy, ivx, ivy;
+            float v28x = pcx - cx, v28y = pcy - cy, ivx, ivy, ivt = 0.0f;
             int32_t dmg, k;
             npc->ai[3] += 1.0f;
             npc->net_update = 1;
@@ -2660,7 +2654,8 @@ static int vx_storm_diver(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
             }
             if (vx_chase(chx, chy, (float)num117, pcx, pcy,
                          tp->velocity.x * 0.5f * (1.0f / (float)num118),
-                         tp->velocity.y * 0.5f * (1.0f / (float)num118), &ivx, &ivy)) {
+                         tp->velocity.y * 0.5f * (1.0f / (float)num118), &ivx, &ivy,
+                         &ivt)) {
                 v28x = ivx * (1.0f / (float)num118);
                 v28y = ivy * (1.0f / (float)num118);
             }

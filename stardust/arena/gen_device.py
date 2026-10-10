@@ -96,6 +96,7 @@ DEVICE_ROOTS = [
         "tr_npc_sets_counts_as_critter", "tr_npc_sets_can_hit_past_shimmer",
         "tr_npc_sets_belongs_to_invasion_pirate", "tr_npc_sets_belongs_to_invasion_martian_madness",
         "tr_npc_sets_belongs_to_invasion_goblin_army", "tr_npc_sets_belongs_to_invasion_frost_legion",
+        "tr_npc_sets_trailing_mode",
     ], "nsets_"),
     ("src/tables/item_sets.c", [
         "tr_item_sets_items_that_allow_repeated_right_click",
@@ -156,7 +157,7 @@ DEVICE_ROOTS = [
         "tr_wall_sets_main_wall_house", "tr_wall_sets_conversion_sandstone",
         "tr_wall_sets_conversion_hardened_sand",
         "tr_wall_sets_allows_underground_desert_enemies_to_spawn", "tr_wall_sets_main_wall_light",
-        "tr_wall_sets_allows_plants_to_grow",
+        "tr_wall_sets_allows_plants_to_grow", "tr_wall_sets_allows_wind",
     ], "wsets_"),
 ]
 
@@ -418,7 +419,13 @@ SIM_LIFT = [
                                    "tr_player_total_use_time",
                                    "tr_player_total_animation_time",
                                    "tr_player_total_crit_chance", "tr_player_weapon_crit",
-                                   "tr_player_total_damage_apply", "tr_player_damage_mul"], []),
+                                   "tr_player_total_damage_apply", "tr_player_damage_mul",
+                                   "tr_player_damage_add", "tr_player_crit_add",
+                                   "tr_player_knockback_mul", "tr_player_knockback_base_add",
+                                   "tr_player_total_knockback_apply"], []),
+    # Player.BiomeTorchHoldStyle (Player.Update's body frame for a held torch).
+    ("src/player/item_check.c", ["tr_player_biome_torch_hold_style"], [], {}, None,
+     {"ns": "tgl_item_check_bt"}),
     ("src/player/fall.c", ["tr_player_fall"], []),
     ("src/player/regen.c", ["tr_tick_player_update_life_regen", "tr_tick_player_update_mana_regen"],
      []),
@@ -573,6 +580,24 @@ SIM_LIFT = [
     # Dust, gore, NewNPC and TargetClosest resolve to the slim's own ports
     # (arena_player_full.h); the per-tick slime dust is replaced there
     # (style15_slime_dust writes the dust through the checkpoint tree).
+    # The night surface (arena-eoc with natural spawns): SpawnNPC's night
+    # table, demon eyes (aiStyle 2) and zombies (aiStyle 3), FindFrame 2 / 3.
+    ("src/npc/npc_spawn_tables.c", ["tr_npc_spawn_night_surface"], [], {}, None,
+     {"ns": "tgl_spawn_night"}),
+    # NPC Collision_DecideFallThroughPlatforms (npc_collision.c), for every
+    # covered type.
+    ("src/npc/npc_collision.c", ["decide_fall_through"], [], {}, None,
+     {"ns": "tgl_npc_fall", "players_ext": True,
+      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1")]}),
+    ("src/npc/ai_style_002.c", ["tr_npc_ai_style_002"], [], {}, None,
+     {"ns": "tgl_npc_ai002", "players_ext": True,
+      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1")]}),
+    ("src/npc/ai_style_003.c", ["tr_npc_ai_style_003"], ["vx_chase"],
+     {"vx_chase_time": "sim->tgs_vx_chase_time"}, None,
+     {"ns": "tgl_npc_ai003", "players_ext": True,
+      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1")]}),
+    ("src/npc/npc_update.c", ["tr_npc_find_frame_style2", "tr_npc_find_frame_style3"],
+     ["dust_sentinel_write"], {}, None, {"ns": "tgl_npc_ff23", "export": False}),
     # Eye of Cthulhu (aiStyle 4) and the Servants of Cthulhu (aiStyle 5), the
     # arena-eoc scenario.
     ("src/npc/ai_style_004.c", ["tr_npc_ai_style_004", "tr_npc_find_frame_style4"], [], {}, None,
@@ -587,7 +612,7 @@ SIM_LIFT = [
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
       "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
       "movement_cache_paste_into", "quick_grapple", "update_blacklist_for_grappling",
-      "s_bl_items", "grapple_blacklist"]),
+      "s_bl_items", "grapple_blacklist", "torch_attack", "relight_torches"]),
 ]
 
 
@@ -728,6 +753,10 @@ def sim_lift(path, roots, skip, statics=None, opts=None):
         t = t[:brace] + re.sub(r"(\n\s*)static\s+const\b", r"\1const", t[brace:])
         t = re.sub(r"^\s*static\s+", "", t)
         t = re.sub(r"\bsim->ck->world\b", "sim->tiles.world", t)
+        if opts.get("players_ext"):
+            # Main.player[i] for any slot: the slim keeps player 0; slots
+            # 1-255 read the shared player_ext record (tg_player_ref).
+            t = re.sub(r"\bsim->players\[([^\[\]]+)\]", r"(*tg_player_ref(sim, \1))", t)
         body.append(("TG_HD TG_LIFT_PUB TG_LIFT_ATTR " if nm in public else "TG_HD static TG_LIFT_ATTR ")
                     + tile_rw(t))
     body.append("}")
@@ -758,6 +787,20 @@ STUB_RULES = [
     (r"tr_wiring_mass_wire_operation", "FAIL:990224"),
     (r"tr_npc_spawn_faelings", "FAIL:14384"),
     (r"tr_mount_use_drill", "FAIL:990226"),
+    (r"tr_minecart_spawn_fart_cloud", "FAIL:990227"),
+    # NPC paths outside the night-surface types (fail closed).
+    (r"tr_npc_find_frame_(style2_extra|critter|town_like)", "FAIL:990236"),
+    (r"tr_npc_transform", "FAIL:990237"),
+    (r"tr_npc_attempt_teleport_spot", "FAIL:990238"),
+    (r"tr_collision_solid_tiles", "FAIL:990239"),
+    # Zombies at a door: KillTile(fail) bashing, OpenDoor, tall gates.
+    (r"tr_tick_kill_tile_fail", "FAIL:990240"),
+    (r"tr_world_(open_door|shift_tall_gate)", "FAIL:990241"),
+    (r"tr_player_item_cut_tiles", "FAIL:990234"),
+    (r"tr_player_mow_grass_tile", "FAIL:990235"),
+    (r"tr_projectile_scarab_explode", "FAIL:990228"),
+    (r"tr_projectile_scarab_dig_snap8", "FAILV:990229"),
+    (r"tr_projectile_spear_extension_hitbox", "FAIL:990233"),
     (r"tr_projectile_hsl_full_sat_half_lum", "FAIL:990221"),
     (r"tr_minecart_(wheel_sparks|track_rotation|track_collision|on_track|get_on_track)", "FAIL:990211"),
     (r"tr_tick_kill_tile_effect_only", "FAIL:990202"),
@@ -815,6 +858,9 @@ def stubs(bodies, protos):
             if body == "WG_FAIL":
                 params = params.replace("tr_worldgen_sim_t", "tg_wg_t")
                 text = voids + ("" if ret == "void" else "return TR_WG_ERR_UNIMPLEMENTED;")
+            elif body.startswith("FAILV:"):
+                # a void function that records the unported site
+                text = voids + "(void)tg_sim_fail_at(sim, %du);" % int(body[6:])
             elif body.startswith("FAIL"):
                 site = int(body[5:]) if body.startswith("FAIL:") else 990100 + int(m.group(1))
                 if ret == "void":
@@ -827,6 +873,58 @@ def stubs(bodies, protos):
             out.append("TG_HD static %s %s(%s) { %s }" % (ret, name, params, text))
             break
     return "/* Fail-closed stubs (gen_device.py STUB_RULES). */\n" + "\n".join(out)
+
+
+# Shared pure helpers: the static inline functions of the hellstone headers
+# (rotate.h, numeric.h, ...) that lifted text calls are included as-is (with
+# TG_HD) unless the slim's hand-written headers already define the name.
+# tick_sim.h and the worldgen headers hold full-sim or worldgen state helpers
+# and are never taken.
+HEADER_LIFT_SKIP = ("tick_sim.h",)
+
+
+def header_inlines():
+    idx = {}
+    root = os.path.join(HS, "include/terraria")
+    for dp, _, fs in sorted(os.walk(root)):
+        for f in sorted(fs):
+            if not f.endswith(".h") or f.startswith("worldgen") or f in HEADER_LIFT_SKIP:
+                continue
+            rel = os.path.relpath(os.path.join(dp, f), HS)
+            src = strip_comments(open(os.path.join(dp, f)).read())
+            for pos, (kind, name, text) in enumerate(top_items(src)):
+                if kind == "fn" and name and re.match(r"\s*static\s+inline\b", text):
+                    idx.setdefault(name, (rel, pos, text))
+    return idx
+
+
+def slim_defined():
+    names = set()
+    for f in sorted(os.listdir(HERE)):
+        if f.startswith("arena_") and f.endswith((".h", ".cpp", ".cu")):
+            txt = strip_comments(open(os.path.join(HERE, f)).read())
+            names.update(re.findall(r"\b([A-Za-z_]\w*)\s*\([^;{}()]*(?:\([^()]*\)[^;{}()]*)*\)\s*\{", txt))
+            names.update(re.findall(r"#\s*define\s+([A-Za-z_]\w*)", txt))
+    return names
+
+
+def header_lift(bodies, protos):
+    lifted = set(re.findall(r"TG_HD (?:static|TG_LIFT_PUB) [^;(]*?\b(\w+)\s*\(",
+                            "\n".join(protos + bodies)))
+    have = slim_defined() | lifted
+    idx = header_inlines()
+    take = {}
+    todo = set(re.findall(r"\b([a-z_][a-z0-9_]*)\s*\(", "\n".join(bodies)))
+    while todo:
+        nm = todo.pop()
+        if nm in take or nm in have or nm not in idx:
+            continue
+        take[nm] = idx[nm]
+        todo |= set(re.findall(r"\b([a-z_][a-z0-9_]*)\s*\(", idx[nm][2]))
+    out = ["/* Shared inline helpers from the hellstone headers (gen_device.py header_lift). */"]
+    for nm, (rel, pos, text) in sorted(take.items(), key=lambda kv: (kv[1][0], kv[1][1])):
+        out.append("/* %s */\nTG_HD %s" % (rel, text.strip()))
+    return "\n".join(out)
 
 
 def main():
@@ -856,7 +954,8 @@ def main():
     write_if_changed(os.path.join(HERE, "arena_player_gen.inc"),
         "/* Generated by gen_device.py (SIM_LIFT) from hellstone sources. Do not hand-edit. */\n"
         + "\n\n".join(heads) + "\n\n" + "\n\n".join(protos) + "\n\n"
-        + stubs(bodies, protos) + "\n\n#include \"arena_proj.h\"\n\n#ifndef TG_RDC\n"
+        + header_lift(bodies, protos) + "\n\n"
+        + stubs(bodies, protos + [header_lift(bodies, protos)]) + "\n\n#include \"arena_proj.h\"\n\n#ifndef TG_RDC\n"
         + "\n\n".join(bodies) + "\n#endif\n")
     print("arena_dev_gen.inc, arena_player_gen.inc written")
 

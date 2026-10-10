@@ -207,6 +207,7 @@ static int zone_purity(const tr_tick_player_t *p)
 static void probe_town_npcs(tr_tick_sim_t *sim, emote_list_t *l, int32_t type)
 {
     /* EmoteBubble.cs 471-488. */
+    /* Per-call scratch: cleared or rewritten before every read (docs/mutable-statics.tsv). */
     static int32_t counts[688];
     int32_t j, k;
     memset(counts, 0, sizeof(counts));
@@ -579,6 +580,7 @@ static void probe_exceptions(tr_tick_sim_t *sim, emote_list_t *l, const tr_tick_
 static void new_bubble_npc(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, const tr_tick_npc_t *other)
 {
     /* EmoteBubble.NewBubbleNPC + PickNPCEmote (netMode != 1). */
+    /* Per-call scratch: cleared or rewritten before every read (docs/mutable-statics.tsv). */
     static emote_list_t l;
     const tr_tick_player_t *plr;
     int32_t i;
@@ -817,12 +819,98 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
             npc->sprite_direction *= -1;
         count = sim->world.npc_frame_count[type];
         num237 = count - tr_npc_sets_attack_frame_count(type);
-        if (npc->ai[0] == 23.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=23 NPC.cs 52176");
-        if (npc->ai[0] >= 20.0f && npc->ai[0] <= 22.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0] 20-22 NPC.cs 52192");
+        if (npc->ai[0] == 23.0f) {
+            /* NPC.cs 52176-52190. */
+            int32_t num238, num17, num239;
+
+            npc->frame_counter += 1.0;
+            num238 = npc->frame.y / num;
+            num17 = num237 - num238;
+            if ((uint32_t)(num17 - 1) > 1u && (uint32_t)(num17 - 4) > 1u && num238 != 0) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            num239 = !(npc->frame_counter < 6.0) ? num237 - 4 : num237 - 5;
+            if (npc->ai[1] < 6.0f)
+                num239 = num237 - 5;
+            npc->frame.y = num * num239;
+            return TR_TICK_OK;
+        }
+        if (npc->ai[0] >= 20.0f && npc->ai[0] <= 22.0f) {
+            /* Town slimes and pets sitting / resting. NPC.cs 52191-52352. */
+            int32_t n = npc->frame.y / num;
+            int flag11 = tr_npc_sets_is_town_slime(type);
+            int sel = (int32_t)npc->ai[0];
+            float a1 = npc->ai[1];
+#define TOWN_PET_STEP(lo, hi, cap_hi, cap_to, wrap, thr, gt)                          \
+            do {                                                                      \
+                if (a1 > 30.0f && (n < (lo) || n > (hi)))                             \
+                    n = (lo);                                                         \
+                if (n > 0)                                                            \
+                    npc->frame_counter += 1.0;                                        \
+                if (gt ? npc->frame_counter > (thr) : npc->frame_counter >= (thr)) {  \
+                    npc->frame_counter = 0.0;                                         \
+                    n++;                                                              \
+                    if (n > (cap_hi) && a1 > 30.0f)                                   \
+                        n = (cap_to);                                                 \
+                    if (n > (wrap))                                                   \
+                        n = 0;                                                        \
+                }                                                                     \
+            } while (0)
+            if (sel == 20) {
+                if (flag11)
+                    TOWN_PET_STEP(8, 13, 13, 8, 13, 12.0, 0);
+                if (type == 656)
+                    TOWN_PET_STEP(7, 9, 8, 8, 9, 4.0, 1);
+                if (type == 637)
+                    TOWN_PET_STEP(10, 16, 13, 13, 16, 4.0, 1);
+                if (type == 638)
+                    TOWN_PET_STEP(23, 27, 26, 24, 27, 4.0, 1);
+            } else if (sel == 21) {
+                if (type == 656)
+                    TOWN_PET_STEP(10, 16, 13, 13, 16, 4.0, 1);
+                if (type == 637)
+                    TOWN_PET_STEP(17, 21, 19, 19, 21, 4.0, 1);
+                if (type == 638)
+                    TOWN_PET_STEP(17, 22, 21, 18, 22, 4.0, 1);
+            } else {
+                if (type == 656) {
+                    int32_t num241 = sim->world.npc_frame_count[type];
+
+                    if (npc->ai[1] > 40.0f && (n < 17 || n >= num241))
+                        n = 17;
+                    if (n > 0)
+                        npc->frame_counter += 1.0;
+                    if (npc->frame_counter > 4.0) {
+                        npc->frame_counter = 0.0;
+                        n++;
+                        if (n > 20 && npc->ai[1] > 40.0f)
+                            n = 19;
+                        if (n >= num241)
+                            n = 0;
+                    }
+                }
+                if (type == 637) {
+                    if (a1 > 30.0f && (n < 17 || n > 27))
+                        n = 17;
+                    if (n > 0)
+                        npc->frame_counter += 1.0;
+                    if (npc->frame_counter > 4.0) {
+                        npc->frame_counter = 0.0;
+                        n++;
+                        if (n > 27)
+                            n = !(a1 <= 30.0f) ? 22 : 20;
+                        else if (a1 <= 30.0f && n == 22)
+                            n = 0;
+                        else if (a1 > 30.0f && n > 19 && n < 22)
+                            n = 22;
+                    }
+                }
+            }
+#undef TOWN_PET_STEP
+            npc->frame.y = n * num;
+            return TR_TICK_OK;
+        }
         if (npc->ai[0] == 2.0f) {
             /* NPC.cs 52354-52368. */
             npc->frame_counter += 1.0;

@@ -11,6 +11,7 @@
  * type 918 are empty; the explosion dust/gore live here, not in Kill.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -190,12 +191,8 @@ static tr_tick_vec2_t rotated_by(float x, float y, double radians)
 static tr_tick_vec2_t rotated_by_random(tr_tick_sim_t *sim, float x, float y,
                                         double max_radians, uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988 then RotatedBy 966-974. */
-    double rad;
-
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    return rotated_by(x, y, rad);
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    return tr_rotated_by_random(sim, x, y, max_radians, site);
 }
 
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,

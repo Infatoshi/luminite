@@ -55,6 +55,13 @@ static const char *const k_travel_names[] = {
     "Riley", "Rawleigh", "Shipton", "Romeo", "Aedan", "Mercer", "Willy"
 };
 
+/* TruffleNames, Localization/Content/en-US/Town.json order (world lane;
+ * Truffle move-in fixture wl-truffle). */
+static const char *const k_truffle_names[] = {
+    "Reishi", "Maitake", "Chanterelle", "Porcini", "Shimeji", "Amanita", "Muscaria",
+    "Agaric", "Cremini", "Morel", "Enoki", "Shiitake", "Leinspores"
+};
+
 static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type)
 {
     const char *const *names;
@@ -87,6 +94,9 @@ static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
         /* Merchant (world lane; town NPC move-in fixture wl-movein). */
         names = k_merchant_names;
         count = (int32_t)(sizeof(k_merchant_names) / sizeof(k_merchant_names[0]));
+    } else if (type == 160) {
+        names = k_truffle_names;
+        count = (int32_t)(sizeof(k_truffle_names) / sizeof(k_truffle_names[0]));
     } else if (type == 368) {
         names = k_travel_names;
         count = (int32_t)(sizeof(k_travel_names) / sizeof(k_travel_names[0]));

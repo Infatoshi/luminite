@@ -12,7 +12,9 @@ set -euo pipefail
 HERE=${CLIENT_MOD_WORK:-/home/infatoshi/dev/luminite/out/client-mod}  # work dir: tml copy, runs, logs
 SRC=${SRC:-/home/infatoshi/dev/luminite/cs/tModLoader}  # live oracle tree (strip 0083 installed)
 export PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
-rsync -a --delete --exclude obj/ --exclude bin/ "$SRC/" "$HERE/tml/"
+# --no-times --checksum: a changed source file gets a fresh mtime in the copy,
+# so the incremental build (obj/ is kept) cannot think it is up to date.
+rsync -rlpD --no-times --checksum --delete --exclude obj/ --exclude bin/ "$SRC/" "$HERE/tml/"
 # A real client has audio: undo strip 0003 (IsAudioSupported = false, PlaySound no-op).
 patch -s -R -p1 -d "$HERE/tml" < /home/infatoshi/dev/luminite/cs/strip/0003-audio.patch
 python3 "$P/apply.py" "$HERE/tml"

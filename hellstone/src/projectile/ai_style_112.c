@@ -8,6 +8,7 @@
  * Type 644 Kill / localAI[1]==30 Damage stay fail-closed.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
 #include "terraria/npc/combat.h"
@@ -121,8 +122,8 @@ static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, float radians)
 
     c = (float)cos((double)radians);
     s = (float)sin((double)radians);
-    r.x = p.x * c - p.y * s;
-    r.y = p.x * s + p.y * c;
+    r.x = 0.0f + (p.x * c - p.y * s); /* center (0, 0) + ...: -0 becomes +0 */
+    r.y = 0.0f + (p.x * s + p.y * c);
     return r;
 }
 
@@ -317,16 +318,8 @@ static int rainbow_explosion(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     uint8_t cr, cg, cb;
     int pass;
     int rc;
-    double a = tr_rng_next_double(&sim->main_rand, 1u) * 3.1415927410125732;
-    double b = tr_rng_next_double(&sim->main_rand, 1u) * 3.1415927410125732;
-
-    {
-        /* RotatedByRandom keeps the double angle. Utils.cs 966, 988. */
-        float c0 = (float)cos(a - b), s0 = (float)sin(a - b);
-
-        sp.x = 0.0f * c0 - -3.0f * s0;
-        sp.y = 0.0f * s0 + -3.0f * c0;
-    }
+    /* RotatedByRandom keeps the double angle. Utils.cs 966, 988. */
+    sp = tr_rotated_by_random(sim, 0.0f, -3.0f, 3.1415927410125732, 1u);
     num = (float)tr_rng_next_range(&sim->main_rand, 7, 13, 2u);
     tr_projectile_hsl_full_sat_half_lum(proj->ai[0], &cr, &cg, &cb);
     for (pass = 0; pass < 2; pass++) {

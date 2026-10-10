@@ -108,7 +108,7 @@ static int style82_dust_ring(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
         }
         if (rc != TR_TICK_OK)
             return rc;
-        tr_world_dust_custom_set_npc(ds, npc->who_am_i);
+        tr_world_dust_custom_set_npc(sim, ds, npc->who_am_i);
     }
     return TR_TICK_OK;
 }

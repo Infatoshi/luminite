@@ -66,55 +66,51 @@ static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
  * as NewDust only reuses inactive slots and nulls customData (Dust.cs 220).
  * Int 0/1 drive the 259/6/158/135 arm; other kinds fail closed in the arms
  * that read customData. */
-static uint8_t s_dust_custom[TR_DUST_POOL + 1];
-static uint8_t s_dust_custom_player[TR_DUST_POOL + 1];
-static int16_t s_dust_custom_npc[TR_DUST_POOL + 1];
-static float s_dust_custom_f[TR_DUST_POOL + 1];
-static float s_dust_custom_v[TR_DUST_POOL + 1][2];
+_Static_assert(TR_TICK_DUST_CUSTOM_N == TR_DUST_POOL + 1, "dust customData size");
 
-int tr_world_dust_custom_get(int32_t slot)
+int tr_world_dust_custom_get(const tr_tick_sim_t *sim, int32_t slot)
 {
     if (slot >= 0 && slot <= TR_DUST_POOL)
-        return s_dust_custom[slot];
+        return sim->dust_custom.kind[slot];
     return TR_DUST_CUSTOM_NULL;
 }
 
-void tr_world_dust_custom_set_npc(int32_t slot, int32_t npc_index)
+void tr_world_dust_custom_set_npc(tr_tick_sim_t *sim, int32_t slot, int32_t npc_index)
 {
     if (slot >= 0 && slot <= TR_DUST_POOL) {
-        s_dust_custom[slot] = TR_DUST_CUSTOM_NPC;
-        s_dust_custom_npc[slot] = (int16_t)npc_index;
+        sim->dust_custom.kind[slot] = TR_DUST_CUSTOM_NPC;
+        sim->dust_custom.npc[slot] = (int16_t)npc_index;
     }
 }
 
-void tr_world_dust_custom_set_float(int32_t slot, float value)
+void tr_world_dust_custom_set_float(tr_tick_sim_t *sim, int32_t slot, float value)
 {
     if (slot >= 0 && slot <= TR_DUST_POOL) {
-        s_dust_custom[slot] = TR_DUST_CUSTOM_FLOAT;
-        s_dust_custom_f[slot] = value;
+        sim->dust_custom.kind[slot] = TR_DUST_CUSTOM_FLOAT;
+        sim->dust_custom.f[slot] = value;
     }
 }
 
-void tr_world_dust_custom_set_vec2(int32_t slot, float x, float y)
+void tr_world_dust_custom_set_vec2(tr_tick_sim_t *sim, int32_t slot, float x, float y)
 {
     if (slot >= 0 && slot <= TR_DUST_POOL) {
-        s_dust_custom[slot] = TR_DUST_CUSTOM_VEC2;
-        s_dust_custom_v[slot][0] = x;
-        s_dust_custom_v[slot][1] = y;
+        sim->dust_custom.kind[slot] = TR_DUST_CUSTOM_VEC2;
+        sim->dust_custom.v[slot][0] = x;
+        sim->dust_custom.v[slot][1] = y;
     }
 }
 
-void tr_world_dust_custom_set(int32_t slot, int kind)
+void tr_world_dust_custom_set(tr_tick_sim_t *sim, int32_t slot, int kind)
 {
     if (slot >= 0 && slot <= TR_DUST_POOL)
-        s_dust_custom[slot] = (uint8_t)kind;
+        sim->dust_custom.kind[slot] = (uint8_t)kind;
 }
 
-void tr_world_dust_custom_set_player(int32_t slot, int32_t who)
+void tr_world_dust_custom_set_player(tr_tick_sim_t *sim, int32_t slot, int32_t who)
 {
     if (slot >= 0 && slot <= TR_DUST_POOL && who >= 0 && who < 256) {
-        s_dust_custom[slot] = TR_DUST_CUSTOM_PLAYER;
-        s_dust_custom_player[slot] = (uint8_t)who;
+        sim->dust_custom.kind[slot] = TR_DUST_CUSTOM_PLAYER;
+        sim->dust_custom.player[slot] = (uint8_t)who;
     }
 }
 
@@ -124,7 +120,7 @@ void tr_world_dust_custom_set_obj(tr_tick_sim_t *sim, const tr_ck_value_t *obj, 
     if (!pool || pool->kind != TR_CK_KIND_ARRAY || !obj)
         return;
     if (obj >= pool->u.seq.items && obj < pool->u.seq.items + pool->n)
-        tr_world_dust_custom_set((int32_t)(obj - pool->u.seq.items), kind);
+        tr_world_dust_custom_set(sim, (int32_t)(obj - pool->u.seq.items), kind);
 }
 
 /* WorldGen.SolidTile(Framing.GetTileSafely(position)). */
@@ -188,9 +184,9 @@ static int sandstorm_dust_persist(const tr_tick_sim_t *sim)
                             (int)type, what, (int)(line))
 #define CUSTOM(line)                                                             \
     do {                                                                         \
-        if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER                             \
-            || s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER                         \
-            || s_dust_custom[i] == TR_DUST_CUSTOM_PROJ)                          \
+        if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_OTHER                             \
+            || sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER                         \
+            || sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PROJ)                          \
             DFAIL(line, "customData");                                           \
     } while (0)
 
@@ -388,7 +384,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             continue;
         }
         if (!act->b) {
-            s_dust_custom[i] = TR_DUST_CUSTOM_NULL;
+            sim->dust_custom.kind[i] = TR_DUST_CUSTOM_NULL;
             continue;
         }
         /* Dust.cs 421: the static Dust.dCount itself, which a NewDust from
@@ -445,11 +441,11 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             CUSTOM(540);
         if (type == 259 || type == 6 || type == 158 || type == 135) {
             CUSTOM(546);
-            if (s_dust_custom[i] == TR_DUST_CUSTOM_INT1) {
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_INT1) {
                 *SC *= 0.98f;
                 *VY *= 0.98f;
             }
-            if ((s_dust_custom[i] == TR_DUST_CUSTOM_INT0 || s_dust_custom[i] == TR_DUST_CUSTOM_INT1)
+            if ((sim->dust_custom.kind[i] == TR_DUST_CUSTOM_INT0 || sim->dust_custom.kind[i] == TR_DUST_CUSTOM_INT1)
                 && solid_coll(sim, *PX - 5.0f, *PY - 5.0f, 10, 10) && *FI == 0.0f) {
                 *SC *= 0.9f;
                 VMUL(0.25f);
@@ -458,12 +454,12 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
         if (type == 263 || type == 264) {
             /* Dust.cs 563-575. Lighting is presentation. A Player customData
              * moves the dust with the player once, then clears. */
-            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
-                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
 
                 *PX += cp->position.x - cp->old_position.x;
                 *PY += cp->position.y - cp->old_position.y;
-                s_dust_custom[i] = TR_DUST_CUSTOM_NULL;
+                sim->dust_custom.kind[i] = TR_DUST_CUSTOM_NULL;
             } else
                 CUSTOM(569);
         }
@@ -476,8 +472,8 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                                num9 * (num9 * 0.5f), num9 * (num9 * 0.9f), num9 * (num9 * 1.0f));
             if (rcl != TR_TICK_OK)
                 return rcl;
-            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
-                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
                 float cx = cp->position.x + (float)(cp->width / 2);
                 float cy = cp->position.y + (float)(cp->height / 2);
                 float vx = *PX - cx, vy = *PY - cy;
@@ -512,13 +508,13 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 if (rcl != TR_TICK_OK)
                     return rcl;
             }
-            if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER)
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_OTHER)
                 DFAIL(635, "customData");
-            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
-                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
                 *PX += cp->position.x - cp->old_position.x;
                 *PY += cp->position.y - cp->old_position.y;
-                s_dust_custom[i] = TR_DUST_CUSTOM_NULL;
+                sim->dust_custom.kind[i] = TR_DUST_CUSTOM_NULL;
             }
         }
         if (type == 261) {
@@ -557,21 +553,28 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             if (!NG)
                 *VY += 0.05f;
             if (type == 229 || type == 228 || type == 279) {
-                CUSTOM(815);
-                if (s_dust_custom[i] == TR_DUST_CUSTOM_NPC) {
+                if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_OTHER
+                    || sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PROJ)
+                    DFAIL(815, "customData");
+                if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                    /* Dust.cs 819-822: follow the player's step. */
+                    const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
+                    *PX += cp->position.x - cp->old_position.x;
+                    *PY += cp->position.y - cp->old_position.y;
+                } else if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_NPC) {
                     /* Dust.cs 815-818: follow the NPC's oldPos[1] step
                      * (critters lane, Moon Lord head). */
-                    int32_t ni = s_dust_custom_npc[i];
+                    int32_t ni = sim->dust_custom.npc[i];
                     float ox, oy;
                     if (ni < 0 || ni >= TR_TICK_SIM_NPC_CAP
                         || tr_npc_old_pos_at(sim, ni, 1, &ox, &oy) != 0)
                         DFAIL(816, "customData NPC oldPos");
                     *PX += sim->npcs[ni].position.x - ox;
                     *PY += sim->npcs[ni].position.y - oy;
-                } else if (s_dust_custom[i] == TR_DUST_CUSTOM_VEC2) {
+                } else if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_VEC2) {
                     /* Dust.cs 823-829 (critters lane). FNA Vector2 / float
                      * multiplies by 1 / divider. */
-                    float dx = s_dust_custom_v[i][0] - *PX, dy = s_dust_custom_v[i][1] - *PY;
+                    float dx = sim->dust_custom.v[i][0] - *PX, dy = sim->dust_custom.v[i][1] - *PY;
                     float len = (float)sqrt((double)(*VX * *VX + *VY * *VY));
                     if (dx != 0.0f || dy != 0.0f) {
                         float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
@@ -583,7 +586,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 }
             }
             {
-                int rcl = dust_torch_light(sim, type, *PX, *PY, *SC, NL, NLE, s_dust_custom[i], s_dust_custom_f[i]);
+                int rcl = dust_torch_light(sim, type, *PX, *PY, *SC, NL, NLE, sim->dust_custom.kind[i], sim->dust_custom.f[i]);
                 if (rcl != TR_TICK_OK)
                     return rcl;
             }
@@ -597,9 +600,9 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             }
         } else if (type == 269) {
             CUSTOM(981);
-            if (s_dust_custom[i] == TR_DUST_CUSTOM_VEC2) {
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_VEC2) {
                 /* Dust.cs 981-984. */
-                float dx = s_dust_custom_v[i][0] - *PX;
+                float dx = sim->dust_custom.v[i][0] - *PX;
 
                 *VX += 1.0f * (float)(dx > 0.0f ? 1 : dx < 0.0f ? -1 : 0) * *SC;
             }
@@ -692,11 +695,11 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.98f;
             if (type == 31) {
                 CUSTOM(1153);
-                if (s_dust_custom[i] == TR_DUST_CUSTOM_FLOAT)
-                    *VY += s_dust_custom_f[i]; /* Dust.cs 1153-1156. */
-                if (s_dust_custom[i] == TR_DUST_CUSTOM_NPC) {
+                if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_FLOAT)
+                    *VY += sim->dust_custom.f[i]; /* Dust.cs 1153-1156. */
+                if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_NPC) {
                     /* Dust.cs 1158-1170 (critters lane). */
-                    int32_t ni = s_dust_custom_npc[i];
+                    int32_t ni = sim->dust_custom.npc[i];
                     if (ni < 0 || ni >= TR_TICK_SIM_NPC_CAP)
                         DFAIL(1158, "customData NPC slot");
                     {
@@ -815,11 +818,11 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 if (rcl != TR_TICK_OK)
                     return rcl;
             }
-            if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER)
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_OTHER)
                 DFAIL(1291, "customData Player");
-            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
                 /* Dust.cs 1288-1291: follow the player. */
-                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+                const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
                 *PX += cp->position.x - cp->old_position.x;
                 *PY += cp->position.y - cp->old_position.y;
             }
@@ -1144,7 +1147,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.97f;
             *VY *= 0.99f;
             /* Dust.cs 1918: only a Player customData moves the dust. */
-            if (s_dust_custom[i] != TR_DUST_CUSTOM_PROJ)
+            if (sim->dust_custom.kind[i] != TR_DUST_CUSTOM_PROJ)
                 CUSTOM(1918);
             *SC -= 0.01f;
         } else if (type != 304 && NG) {
@@ -1168,7 +1171,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
         if (*SC < num113)
             act->b = 0;
         if (!act->b)
-            s_dust_custom[i] = TR_DUST_CUSTOM_NULL;
+            sim->dust_custom.kind[i] = TR_DUST_CUSTOM_NULL;
     }
     /* num is never counted, so dCount ends at 0. Dust.cs 2002-2014. */
     sim->world.dust_d_count = 0.0f;

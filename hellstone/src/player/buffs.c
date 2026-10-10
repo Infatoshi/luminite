@@ -5,6 +5,8 @@
 
 #include "terraria/player/player.h"
 #include "terraria/light.h"
+#include "terraria/npc/npc.h"
+#include "terraria/tables/npc_sets.h"
 
 #include "terraria/tables/buff.h"
 
@@ -83,6 +85,130 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         if (p->thorns < 1.0f)
             p->thorns += 0.5f;
         return TR_TICK_OK;
+    /* Flag and stat buffs, Player.cs UpdateBuffs (line of each arm). */
+    case 4: p->gills = 1; return TR_TICK_OK;                      /* 8187 */
+    case 17: p->detect_creature = 1; return TR_TICK_OK;           /* 8233 */
+    case 43: p->defended_by_paladin = 1; return TR_TICK_OK;       /* 9691 */
+    case 58: p->palladium_regen = 1; return TR_TICK_OK;           /* 8279 */
+    case 88: p->chaos_state = 1; return TR_TICK_OK;               /* 8285 */
+    case 103: p->dripping = 1; return TR_TICK_OK;                 /* 9586 */
+    case 104: p->pick_speed -= 0.25f; return TR_TICK_OK;          /* 8306 */
+    case 105: p->life_magnet = 1; return TR_TICK_OK;              /* 8309 */
+    case 106: p->calmed = 1; return TR_TICK_OK;                   /* 8312 */
+    case 107:                                                     /* 8324 */
+        p->tile_speed += 0.25f;
+        p->wall_speed += 0.25f;
+        p->block_range++;
+        return TR_TICK_OK;
+    case 109:                                                     /* 8332 */
+        p->ignore_water = 1;
+        extra_jump_enable_flipper(p);
+        return TR_TICK_OK;
+    case 110: p->max_minions++; return TR_TICK_OK;                /* 8336 */
+    case 111: p->danger_sense = 1; return TR_TICK_OK;             /* 8345 */
+    case 112: p->ammo_potion = 1; return TR_TICK_OK;              /* 8348 */
+    case 114: p->endurance += 0.1f; return TR_TICK_OK;            /* 8355 */
+    case 115: tr_player_crit_add(sim, p, 1, 10.0f); return TR_TICK_OK; /* 8358 allCrit */
+    case 119: p->love_struck = 1; return TR_TICK_OK;              /* 8416 */
+    case 257:                                                     /* 8425-8433 */
+        if (sim->world.my_player == p->who_am_i) {
+            if (p->buff_time[idx] > 36000)
+                p->luck_potion = 3;
+            else if (p->buff_time[idx] > 18000)
+                p->luck_potion = 2;
+            else
+                p->luck_potion = 1;
+        }
+        return TR_TICK_OK;
+    case 116: {
+        /* Inferno Player.cs:8366-8406. */
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        int flag = p->inferno_counter % 60 == 0;
+        int32_t k;
+        int rc;
+
+        p->inferno = 1;
+        rc = tr_light_add(sim, (int32_t)(cx / 16.0f), (int32_t)(cy / 16.0f), 0.65f, 0.4f, 0.1f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (p->who_am_i != sim->world.my_player)
+            return TR_TICK_OK;
+        for (k = 0; k < 200 && k < sim->npc_count; k++) {
+            tr_tick_npc_t *n = &sim->npcs[k];
+            float dx;
+            float dy;
+            int32_t b;
+            int has = 0;
+            if (!n->active || n->friendly || n->damage <= 0 || n->dont_take_damage
+                || n->buff_immune[323])
+                continue;
+            /* CanNPCBeHitByPlayerOrPlayerProjectile Player.cs:17359. */
+            if (p->dont_hurt_critters && tr_npc_sets_counts_as_critter(n->type))
+                continue;
+            dx = cx - (n->position.x + (float)(n->width / 2));
+            dy = cy - (n->position.y + (float)(n->height / 2));
+            if (!((float)sqrt((double)(dx * dx + dy * dy)) <= 200.0f))
+                continue;
+            for (b = 0; b < 20; b++) {
+                if (n->buff_time[b] >= 1 && n->buff_type[b] == 323) {
+                    has = 1;
+                    break;
+                }
+            }
+            if (!has) {
+                rc = tr_npc_add_buff(sim, n, 323, 120, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (flag) {
+                rc = tr_player_apply_damage_to_npc(sim, p, k, 20, 0.0f, 0, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (p->hostile)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED Inferno hostile players Player.cs:8390");
+        return TR_TICK_OK;
+    }
+    case 121: p->fishing_skill += 15; return TR_TICK_OK;          /* 8315 */
+    case 122: p->sonar_potion = 1; return TR_TICK_OK;             /* 8318 */
+    case 123: p->crate_potion = 1; return TR_TICK_OK;             /* 8321 */
+    case 124: p->resist_cold = 1; return TR_TICK_OK;              /* 8422 */
+    case 137: p->dripping_slime = 1; return TR_TICK_OK;           /* 9589 */
+    case 149:                                                     /* 9676-9690 */
+        p->webbed = 1;
+        if (p->velocity.y != 0.0f) {
+            p->velocity.x = 0.0f;
+            p->velocity.y = 1E-06f;
+        } else {
+            p->velocity.x = 0.0f;
+            p->velocity.y = 0.0f;
+        }
+        sim->world.player_jump_height = 0;
+        p->gravity = 0.0f;
+        p->move_speed = 0.0f;
+        p->dash = 0;
+        p->dash_type = 0;
+        p->no_knockback = 1;
+        return tr_player_remove_all_grappling_hooks(sim, p);
+    case 197: p->slow_ogre_spit = 1; return TR_TICK_OK;           /* 9667 */
+    case 198: p->parry_damage_buff = 1; return TR_TICK_OK;        /* 9670 */
+    case 205: p->ballista_panic = 1; return TR_TICK_OK;           /* 9661 */
+    case 312: p->cool_whip_buff = 1; return TR_TICK_OK;           /* 8300 */
+    case 320: p->dripping_sparkle_slime = 1; return TR_TICK_OK;   /* 9592 */
+    case 336: p->hearty_meal = 1; return TR_TICK_OK;              /* 9831 */
+    case 343: p->biome_sight = 1; return TR_TICK_OK;              /* 8205 */
+    /* Weapon imbues: meleeEnchant 1-8, Player.cs 9834-9856. */
+    case 71: p->melee_enchant = 1; return TR_TICK_OK;
+    case 73: p->melee_enchant = 2; return TR_TICK_OK;
+    case 74: p->melee_enchant = 3; return TR_TICK_OK;
+    case 75: p->melee_enchant = 4; return TR_TICK_OK;
+    case 76: p->melee_enchant = 5; return TR_TICK_OK;
+    case 77: p->melee_enchant = 6; return TR_TICK_OK;
+    case 78: p->melee_enchant = 7; return TR_TICK_OK;
+    case 79: p->melee_enchant = 8; return TR_TICK_OK;
     case 2:
         /* Regeneration Player.cs:8181. */
         p->life_regen += 4;

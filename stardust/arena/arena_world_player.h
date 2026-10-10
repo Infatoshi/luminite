@@ -748,7 +748,12 @@ TG_HD static TG_FN int tg_player_update(tg_sim_t *sim, int32_t i)
     p->max_regen_delay = (1.0f - (float)p->stat_mana / (float)p->stat_mana_max2) * 60.0f * 4.0f + 45.0f;
     p->max_regen_delay *= 0.7f;
 
-    /* UpdateSocialShadow Player.cs:13842: presentation (shadowPos etc.). */
+    /* UpdateSocialShadow Player.cs:13842 (player_update.c): shadowDirection
+     * is read by Player.Update (player_update_full.c, a shield's offset);
+     * shadowPos / Rotation / Origin and the count are presentation. */
+    p->shadow_direction[2] = p->shadow_direction[1];
+    p->shadow_direction[1] = p->shadow_direction[0];
+    p->shadow_direction[0] = p->direction;
 
     /* UpdateTeleportVisuals Player.cs:13869. Styles 0/1 draw Next(100) and
      * write a culled dust slot (checkpoint only); the draw is kept. */

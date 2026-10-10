@@ -988,6 +988,55 @@ int tr_player_honey_collision(tr_tick_sim_t *sim, int32_t slot)
     return try_floating_in_fluid(sim, p);
 }
 
+int tr_player_shimmer_collision(tr_tick_sim_t *sim, int32_t slot, int fall_through,
+                                int ignore_plats, int no_collision)
+{
+    /* Player.ShimmerCollision Player.cs:19526. */
+    tr_tick_player_t *p = NULL;
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    tr_vec2_t vel;
+    tr_vec2_t vector2;
+    int32_t num;
+    int rc;
+
+    rc = require_slot(sim, slot, &p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    num = p->on_track ? (p->height - 20) : p->height;
+    vel.x = p->velocity.x;
+    vel.y = p->velocity.y;
+    if (!no_collision) {
+        tr_vec2_t clipped;
+        if (!sim->ck || !sim->ck->world_owned)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "ShimmerCollision missing world tiles Player.cs:19531");
+        pos.x = p->position.x;
+        pos.y = p->position.y;
+        init_collision_ctx(sim, &ctx);
+        clipped = tr_collision_tile_collision(&ctx, pos, vel, p->width, num, fall_through,
+                                              ignore_plats, tr_f32_to_i32(p->grav_dir));
+        sim->world.collision_up = ctx.up ? 1 : 0;
+        sim->world.collision_down = ctx.down ? 1 : 0;
+        sim->world.collision_stair = ctx.stair ? 1 : 0;
+        sim->world.collision_stair_fall = ctx.stair_fall ? 1 : 0;
+        sim->world.collision_sloping = ctx.sloping ? 1 : 0;
+        p->velocity.x = clipped.x;
+        p->velocity.y = clipped.y;
+    }
+    vector2.x = p->velocity.x * 0.375f;
+    vector2.y = p->velocity.y * 0.375f;
+    if (p->velocity.x != vel.x)
+        vector2.x = p->velocity.x;
+    if (p->velocity.y != vel.y)
+        vector2.y = p->velocity.y;
+    p->position.x += vector2.x;
+    p->position.y += vector2.y;
+    if (p->shimmer_immune && !no_collision)
+        return try_floating_in_fluid(sim, p);
+    return TR_TICK_OK;
+}
+
 int tr_tick_player_lava_honey(tr_tick_sim_t *sim, int32_t slot)
 {
     return tr_player_lava_honey(sim, slot);

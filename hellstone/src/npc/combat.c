@@ -6,6 +6,7 @@
  * Death / checkDead when life <= 0 is npc-death-loot; fail-closed here.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/npc/combat.h"
 #include "terraria/world/dust_update.h"
 
@@ -602,6 +603,18 @@ static int combat_supported_proj(int32_t type)
         || type == 536
         /* Vampire Frog 758: no Damage or StatusNPC arm. */
         || type == 758
+        /* Molotov 399 and its fires 400-402: StatusNPC buff 24 (9632) and the
+         * Eater of Worlds cut (10799). */
+        || (type >= 399 && type <= 402)
+        /* Flower of Frost 253: StatusNPC buff 324 (9675). */
+        || type == 253
+        /* Classic ammo: Unholy 4 and Jester's 5 arrows (penetration cuts
+         * 11078-11082), Green Laser 20, Meteor Shot 36, Seed 51, Bone Arrow
+         * 117 (no arms), Frostburn Arrow 172 (StatusNPC 9663). */
+        || type == 4 || type == 5 || type == 20 || type == 36 || type == 51
+        || type == 117 || type == 172
+        /* Hellfire Arrow 41: timeLeft = 1 on hit (10938), no StatusNPC arm. */
+        || type == 41
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -1518,9 +1531,9 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         return TR_TICK_OK;
     if (out_slot)
         *out_slot = 600;
-    /* Falling leaves (SpecialAI 3) are ported for full mode, where the
-     * gore textures are loaded (oracle strip 0080). */
-    if (gore_special_ai(type) == 3 && !sim->world.ignore_errors) {
+    /* Falling leaves (SpecialAI 3): NewGore reads no texture, so abort mode
+     * spawns them as full mode does (critters lane, ux-vanity-trees-abort). */
+    if (gore_special_ai(type) == 3) {
         /* handled below */
     } else if (type == 825
         || type == 826 || type == 827 || type == 1014 || type == 1015
@@ -3546,12 +3559,11 @@ static int32_t hfx_count_npcs(const tr_tick_sim_t *sim, int32_t type)
 
 static void hfx_unit_y_rbr(tr_tick_sim_t *sim, uint32_t site, float *ox, float *oy)
 {
-    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 966-974. */
-    double a = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
-    double b = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
-    float c = (float)cos(a - b), sn = (float)sin(a - b);
-    *ox = 0.0f + (0.0f * c - 1.0f * sn);
-    *oy = 0.0f + (0.0f * sn + 1.0f * c);
+    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, site);
+
+    *ox = r.x;
+    *oy = r.y;
 }
 
 static int hfx_429_portal(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -7570,6 +7582,19 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 379) /* Queen Spider spiderling. Projectile.cs 9620-9621. */
         return npc_add_buff(sim, npc, 70,
                             60 * tr_rng_next_range(&sim->main_rand, 2, 5, 9621u));
+    if (proj->type == 172) { /* Frostburn Arrow. Projectile.cs 9663-9666. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9664u) == 0)
+            return npc_add_buff(sim, npc, 44, 180);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 4 || proj->type == 5 || proj->type == 20 || proj->type == 36
+        || proj->type == 51 || proj->type == 117 || proj->type == 41)
+        return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
+    if (proj->type == 253) /* Flower of Frost. Projectile.cs 9675-9676. */
+        return npc_add_buff(sim, npc, 324, 480);
+    if (proj->type >= 399 && proj->type <= 402) /* Molotov. Projectile.cs 9632-9633. */
+        return npc_add_buff(sim, npc, 24,
+                            60 * tr_rng_next_range(&sim->main_rand, 3, 7, 9633u));
     if (proj->type == 46) /* Dark Lance. Projectile.cs 9605-9606. */
         return npc_add_buff(sim, npc, 153,
                             tr_rng_next_range(&sim->main_rand, 240, 300, 9606u));
@@ -7646,6 +7671,8 @@ static int32_t *proj_npc_immunity_array(tr_tick_sim_t *sim, tr_tick_projectile_t
 /* Projectile.Damage source multiplier `num`, computed once before the NPC
  * loop and applied as modifiers.SourceDamage *= num. Projectile.cs
  * 10209-10308, 10575. */
+/* Per-call scratch, not sim state: written before every read in the same call
+ * (docs/mutable-statics.tsv review, npc-combat lane). */
 static float s_damage_num = 1.0f;
 
 static float damage_num(const tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
@@ -8002,6 +8029,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             else
                 proj->direction = -1;
         }
+        if (proj->type == 41 && proj->time_left > 1)
+            proj->time_left = 1; /* Hellfire Arrow. Projectile.cs 10938-10939. */
 
         if (proj->ai_style == 99) {
             /* Yoyo hit. Projectile.cs 10941-10960. */
@@ -8056,6 +8085,13 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             float num19 = 1000.0f;
             float tmul = flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f;
 
+            if ((proj->type >= 400 && proj->type <= 402) && npc->type >= 13
+                && npc->type <= 15) {
+                /* Molotov fire on the Eater of Worlds. Projectile.cs 10799-10803. */
+                num19 = (float)(int32_t)((double)num19 * 0.65);
+                if (proj->penetrate > 1)
+                    proj->penetrate--;
+            }
             if (proj->type == 710) {
                 /* Projectile.cs 10805: no solid tile in Searches.Down(12). */
                 const tr_world_t *w710 = &sim->ck->world;
@@ -8134,6 +8170,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 848: proj->damage = (int32_t)((double)proj->damage * 0.95); break;
     case 849: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
     case 915: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
+    case 5: proj->damage = (int32_t)((double)proj->damage * 0.9); break; /* 11078 */
+    case 4: proj->damage = (int32_t)((double)proj->damage * 0.95); break; /* 11081 */
     default: break;
     }
 
@@ -9486,7 +9524,7 @@ int tr_npc_dust_clone(tr_tick_sim_t *sim, int32_t src, int32_t *out)
     if (!pv || pv->kind != TR_CK_KIND_VEC2 || !tv || tv->kind != TR_CK_KIND_I32)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] CloneDust Dust.cs 285",
                                 (int)src);
-    if (tr_world_dust_custom_get(src) != TR_DUST_CUSTOM_NULL)
+    if (tr_world_dust_custom_get(sim, src) != TR_DUST_CUSTOM_NULL)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented CloneDust customData Dust.cs 300");
     rc = tr_npc_dust_new(sim, pv->u.vec2.x, pv->u.vec2.y, 0, 0, tv->u.i32, 0.0f, 0.0f, 0, 0, 0,
@@ -10572,6 +10610,23 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
                 }
                 goto reset_gore;
             }
+        }
+        if (gore_special_ai(type) == 3) {
+            /* Falling leaf without textures: the sticky out-of-world check
+             * (Gore.cs 270-272), then the first Width read throws and the
+             * slot becomes new Gore() with no draws (ux-vanity-trees-abort,
+             * critters lane). */
+            v = ck_obj_field(obj, "position");
+            px = (v && v->kind == TR_CK_KIND_VEC2) ? v->u.vec2.x : 0.0f;
+            py = (v && v->kind == TR_CK_KIND_VEC2) ? v->u.vec2.y : 0.0f;
+            tx = tr_f32_to_i32(px) >> 4;
+            ty = tr_f32_to_i32(py) >> 4;
+            if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
+                || ty >= sim->world.max_tiles_y) {
+                ck_set_bool(obj, "active", 0);
+                continue;
+            }
+            goto reset_gore;
         }
         if (!gore_update_plain(type))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

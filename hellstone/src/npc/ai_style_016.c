@@ -88,6 +88,8 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
     return &sim->players[i];
 }
 
+/* Per-call scratch, not sim state: written before every read in the same call
+ * (docs/mutable-statics.tsv review, npc-combat lane). */
 static int ai16_returned;
 
 /* Collision.GetWaterLine Collision.cs 1076-1113. */

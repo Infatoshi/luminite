@@ -237,7 +237,7 @@ static int head_deathray(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1247, 
                     rc = tr_npc_dust_set_f32(sim, ds, "scale", sc);
                 if (rc != TR_TICK_OK)
                     return rc;
-                tr_world_dust_custom_set_npc(ds, npc->who_am_i);
+                tr_world_dust_custom_set_npc(sim, ds, npc->who_am_i);
             }
         }
     } else if (num1247 < num1248 - 15.0f) {

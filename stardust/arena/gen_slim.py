@@ -381,6 +381,10 @@ typedef struct {
     tr_world_t world;
     const int32_t *scene_sat; /* biome scan summed-area tables or NULL */
     const int32_t *wf_src; /* half blocks, x * 2048 + y ascending (tg_wf_src_build) */
+    /* Main.player[1..255] (inactive in single player; an NPC's target 255
+     * reads it): one shared read-only copy of the real sim's players[255]
+     * (blob version 3). */
+    const tg_player_t *player_ext;
     int32_t wf_src_n;
     const uint32_t *tile_pack; /* GPU: packed tile records (arena_dev.h) or NULL */
     const struct tg_item_def_s *item_defs;
@@ -613,11 +617,22 @@ typedef struct tg_sim_s {
         float base;
         int set;
     } player_damage[1][10], player_ammo_damage[1][3];
+    /* sim->player_knockback (tick_sim.h): DamageClassData knockback
+     * StatModifiers. */
+    struct {
+        float additive;
+        float multiplicative;
+        float flat;
+        float base;
+    } player_knockback[1][10];
     int8_t proj_damage_class[TG_PROJECTILE_CAP];
     int32_t proj_original_crit[TG_PROJECTILE_CAP];
     int32_t proj_original_armor_pen[TG_PROJECTILE_CAP];
     int32_t player_talk_npc[1];
+    float potion_delay_mult[1]; /* sim->potion_delay_mult (tick_sim.h) */
+    float potion_delay_old_mult[1];
     int32_t film_quick_keys;
+    int32_t film_double_tap;
     int32_t film_quick_buff_held;
     tg_rng_t gen_rand; /* WorldGen._genRand: only drawn while world_gen_gen */
     /* hurt.c file statics, per env (gen_device.py SIM_LIFT renames). */
@@ -630,6 +645,7 @@ typedef struct tg_sim_s {
     int32_t tgs_hurt_pvp;
     int32_t tgs_touched_bouncy; /* a TouchedTiles entry is bouncy this tick */
     int32_t tgs_trail_pos_only; /* projectile_update.c s_trail_pos_only, per env */
+    float tgs_vx_chase_time; /* ai_style_003.c vx_chase_time, per env */
     int32_t tgs_waterfall_lights; /* sim->waterfall_lights (tick_env --waterfall) */
     int32_t tgs_wf_find_count; /* sim->waterfall.find_count (waterfall.c) */
     int32_t despawn_critters; /* sim->arena_despawn_critters (tick_env --arena 1) */
@@ -764,6 +780,10 @@ typedef struct tg_sim_s {
             cmp_lines("tr_tick_item_t", F.ITEM, "(*a)", "(*b)", "item", "idx")]
     imp.append("    (void)label;\n    return 0;\n}\n")
 
+    imp.append("/* One real player into a slim player record (player_ext, blob v3). */")
+    imp.append("static int tg_import_player(tg_player_t *dp, const tr_tick_player_t *sp, char *msg, int len)\n{")
+    imp += copy_lines("tr_tick_player_t", F.PLAYER, "(*dp)", "(*sp)", (), set(F.PLAYER_ITEM_ARRAYS))
+    imp.append("    (void)msg;\n    (void)len;\n    return 0;\n}\n")
     imp.append("""/* Copy the real sim into the slim one. World shared tables point into
  * the real sim (host parity only). Slots past a cap must be inactive. */
 static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
@@ -803,7 +823,10 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->tgs_hurt_npc = NULL;
     d->tgs_hurt_pvp = 0;
     d->player_talk_npc[0] = s->player_talk_npc[0];
+    d->potion_delay_mult[0] = s->potion_delay_mult[0];
+    d->potion_delay_old_mult[0] = s->potion_delay_old_mult[0];
     d->film_quick_keys = s->film_quick_keys;
+    d->film_double_tap = s->film_double_tap;
     d->death_proj_plus1 = s->death_proj_plus1;
     d->had_active_interactible_projectile = s->had_active_interactible_projectile;
     d->death_proj_player_plus1 = s->death_proj_player_plus1;
@@ -814,6 +837,7 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     memcpy(d->player_star_cloak_override, s->player_star_cloak_override, sizeof(d->player_star_cloak_override));
     memcpy(d->player_damage, s->player_damage, sizeof(d->player_damage));
     memcpy(d->player_ammo_damage, s->player_ammo_damage, sizeof(d->player_ammo_damage));
+    memcpy(d->player_knockback, s->player_knockback, sizeof(d->player_knockback));
     memcpy(d->proj_damage_class, s->proj_damage_class, sizeof(d->proj_damage_class));
     memcpy(d->proj_original_crit, s->proj_original_crit, sizeof(d->proj_original_crit));
     memcpy(d->proj_original_armor_pen, s->proj_original_armor_pen, sizeof(d->proj_original_armor_pen));
@@ -954,6 +978,15 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
     }
     if (memcmp(a->player_crit_bonus, s->player_crit_bonus, sizeof(a->player_crit_bonus))) {
         snprintf(msg, len, "player_crit_bonus");
+        return 1;
+    }
+    if (memcmp(a->player_knockback, s->player_knockback, sizeof(a->player_knockback))) {
+        snprintf(msg, len, "player_knockback");
+        return 1;
+    }
+    if (a->potion_delay_mult[0] != s->potion_delay_mult[0]
+        || a->potion_delay_old_mult[0] != s->potion_delay_old_mult[0]) {
+        snprintf(msg, len, "potion_delay_mult");
         return 1;
     }
     if (memcmp(a->player_defense, s->player_defense, sizeof(a->player_defense))) {

@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 30620-30657. Census ai_styles.json style=96.
  * Fixtures reach type 407. Unknown types fail closed. */
 
+#include "terraria/rotate.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -98,19 +99,12 @@ static int32_t npc_to_banner(int32_t id)
 
 static void rotated_by_random_unit_y(tr_tick_sim_t *sim, float *x, float *y)
 {
-    /* Vector2.UnitY.RotatedByRandom(1.5707963705062866). Utils.cs 988 / 966-974. */
-    double max_radians = 1.5707963705062866;
-    double rad;
-    float c;
-    float s;
+    /* Vector2.UnitY.RotatedByRandom(1.5707963705062866). Utils.cs 988
+     * (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, 0.0f, 1.0f, 1.5707963705062866, 30652u);
 
-    rad = tr_rng_next_double(&sim->main_rand, 30652u) * max_radians
-        - tr_rng_next_double(&sim->main_rand, 30652u) * max_radians;
-    c = (float)cos(rad);
-    s = (float)sin(rad);
-    /* UnitY (0, 1) rotated about origin. */
-    *x = 0.0f * c - 1.0f * s;
-    *y = 0.0f * s + 1.0f * c;
+    *x = r.x;
+    *y = r.y;
 }
 
 static int fire_stardust_javelin(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
