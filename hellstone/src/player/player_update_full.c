@@ -237,20 +237,43 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return TR_TICK_OK;
     if (p->no_items)
         return TR_TICK_OK;
-    if (p->mount.active)
-        return fail_line(sim, "QuickGrapple mount.Dismount Player.cs:4398");
-    /* miscEquips[4] first. */
+    if (p->mount.active) {
+        /* Player.cs:4387-4388. */
+        rc = tr_mount_dismount(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* QuickGrapple_GetItemToUse Player.cs:4602: miscEquips[4] first. It lives
+     * in the checkpoint's item array; SetDefaults of its type gives the hook
+     * stats (a prefixed hook fails closed). Scratch rebuilt on each use. */
     pl = ck_player(sim, p->who_am_i);
     {
+        static tr_tick_item_t s_misc_hook;
         tr_ck_value_t *me = pl ? ck_field(pl, "miscEquips") : NULL;
         if (me && me->kind == TR_CK_KIND_ARRAY && me->n > 4) {
-            tr_ck_value_t *h = ck_field(&me->u.seq.items[4], "shoot");
+            tr_ck_value_t *it = &me->u.seq.items[4];
+            tr_ck_value_t *h;
+            if (it->kind == TR_CK_KIND_NULLABLE)
+                it = it->u.inner;
+            h = it ? ck_field(it, "shoot") : NULL;
             if (h && h->kind == TR_CK_KIND_I32 && h->u.i32 > 0 && h->u.i32 < 1022
-                && sim->world.proj_hook[h->u.i32])
-                return fail_line(sim, "QuickGrapple miscEquips[4] hook Player.cs:4605");
+                && sim->world.proj_hook[h->u.i32]) {
+                tr_ck_value_t *tf = ck_field(it, "type");
+                tr_ck_value_t *pf = ck_field(it, "prefix");
+                if (!tf || tf->kind != TR_CK_KIND_I32 || tf->u.i32 <= 0)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] type Player.cs:4605");
+                if (pf && pf->kind == TR_CK_KIND_I32 && pf->u.i32 != 0)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] prefixed hook Player.cs:4605");
+                rc = tr_item_set_defaults_in_place(&s_misc_hook, (uint32_t)tf->u.i32);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (s_misc_hook.shoot != h->u.i32)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] shoot vs defaults Player.cs:4605");
+                item = &s_misc_hook;
+            }
         }
     }
-    for (i = 0; i < 58 && i < (int32_t)(sizeof(p->inventory) / sizeof(p->inventory[0])); i++) {
+    for (i = 0; !item && i < 58 && i < (int32_t)(sizeof(p->inventory) / sizeof(p->inventory[0])); i++) {
         int32_t sh = p->inventory[i].shoot;
         if (sh >= 0 && sh < 1022 && sim->world.proj_hook[sh]) {
             item = &p->inventory[i];
@@ -265,9 +288,22 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (!can_use)
         return TR_TICK_OK;
     shoot = item->shoot;
-    if (item->type == 3572)
-        return fail_line(sim, "QuickGrapple Lunar Hook Player.cs:4448");
-    {
+    if (shoot != 73 && shoot != 165 && shoot != 372 && shoot != 652 && item->type == 3572) {
+        /* Player.cs:4438-4450: at most 4 lunar hooks (3 unless one is
+         * latched). */
+        int32_t num6 = 0;
+        int flag2 = 0;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == sim->world.my_player && q->type >= 646 && q->type <= 649) {
+                num6++;
+                if (q->ai[0] == 2.0f)
+                    flag2 = 1;
+            }
+        }
+        if (num6 > 4 || (!flag2 && num6 > 3))
+            return TR_TICK_OK;
+    } else {
         /* Player.cs 4401-4458: per-hook projectile limits. */
         int32_t lim = -1;
         int32_t cnt = 0;
@@ -331,6 +367,27 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    }
+    if (item->type == 3572) {
+        /* Player.cs:4550-4575: the next lunar hook after the newest one. */
+        int32_t num18 = -1;
+        int32_t num19 = -1;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == p->who_am_i && q->type >= 646 && q->type <= 649
+                && (num19 == -1 || num19 < q->time_left)) {
+                num18 = q->type;
+                num19 = q->time_left;
+            }
+        }
+        if (num18 == 646)
+            shoot = 647;
+        else if (num18 == 647)
+            shoot = 648;
+        else if (num18 == 648)
+            shoot = 649;
+        else if (num18 == -1 || num18 == 649)
+            shoot = 646;
     }
     if (shoot == 73) {
         /* Player.cs 4542-4546: the second Dual Hook shot is 74. */
@@ -2746,8 +2803,26 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
         num3 = -1;
     if (!p->wet && !(p->mount.active && tr_mount_is_cart(p->mount.type))) {
         /* MakeFloorDust Player.cs:19823-19824, 19864. */
-        if (num3 == 659 || num3 == 667)
-            return fail_line(sim, "MakeFloorDust shimmer block Player.cs:19866");
+        if (num3 == 659 || num3 == 667) {
+            /* Player.cs:19866-19884 and ParticleOrchestrator
+             * Spawn_ShimmerBlock (ParticleOrchestrator.cs:295): the particle
+             * draws hue, rotation and scale; only the RNG is state. */
+            int flag = 1;
+            if (!falling) {
+                float n = fabsf(p->velocity.x) / 3.0f;
+                if ((float)tr_rng_next_max(&sim->main_rand, 100, 19870u) > n * 50.0f)
+                    flag = 0;
+            }
+            if (flag) {
+                (void)tr_rng_next_double(&sim->main_rand, 19876u); /* width * NextFloat */
+                (void)tr_rng_next_double(&sim->main_rand, 19876u); /* 6 * NextFloat */
+                (void)tr_rng_next_double(&sim->main_rand, 19877u); /* NextVector2Circular */
+                (void)tr_rng_next_double(&sim->main_rand, 19877u);
+                (void)tr_rng_next_double(&sim->main_rand, 302u);   /* hue */
+                (void)tr_rng_next_double(&sim->main_rand, 306u);   /* rotation */
+                (void)tr_rng_next_double(&sim->main_rand, 307u);   /* scale */
+            }
+        }
         if (num3 != 147 && num3 != 25 && num3 != 53 && num3 != 189 && num3 != 0
             && num3 != 123 && num3 != 57 && num3 != 112 && num3 != 116 && num3 != 196
             && num3 != 193 && num3 != 195 && num3 != 197 && num3 != 199 && num3 != 229
@@ -4275,6 +4350,12 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
         /* Player.cs:21071. */
         p->release_throw = p->control_throw ? 0 : 1;
     }
+    /* Strip 0119: LuminiteTickHarness.ApplyFilmDoubleTap (Player.cs:20543). */
+    if (i == sim->world.my_player && p->is_controlled_by_film && sim->film_double_tap) {
+        rc = tr_player_double_tap(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* Player.cs:20539. isControlledByFilm skips the local input block. */
     if (i == sim->world.my_player && !p->is_controlled_by_film)
         return fail_line(sim, "Player.Update local input block Player.cs:20539");
@@ -4988,8 +5069,6 @@ static int stealth_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->stealth_timer--;
     } else if (p->set_vortex) {
         int flag14 = 0;
-        if (p->vortex_stealth_active)
-            return fail_line(sim, "vortex stealth active (no fixture) Player.cs:21548");
         if (p->vortex_stealth_active) {
             p->stealth -= 0.04f;
             if (p->stealth < 0.0f)
@@ -5018,9 +5097,10 @@ static int stealth_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
             float cy = p->position.y + (float)(p->height / 2);
             for (pass = 0; pass < 2; pass++) {
                 if (tr_rng_next_max(&sim->main_rand, 2, 21590u) == 0) {
-                    /* Vector2.UnitY.RotatedByRandom(2 pi). */
-                    double a = tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465
-                        - 6.2831854820251465 / 2.0;
+                    /* Vector2.UnitY.RotatedByRandom(2 pi) Utils.cs:988:
+                     * NextDouble * max - NextDouble * max. */
+                    double a0 = tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465;
+                    double a = a0 - tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465;
                     float c = (float)cos(a);
                     float sn = (float)sin(a);
                     float vx = 0.0f * c - 1.0f * sn;

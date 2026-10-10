@@ -286,6 +286,10 @@ typedef struct tr_tick_sim {
      * quickheal/quickmana/quickbuff/mount/throw key somewhere, so the full
      * Player.Update runs ApplyFilmQuickKeys. QuickBuffHeld for this tick. */
     int film_quick_keys;
+    /* Strip 0119 LuminiteTickHarness.FilmDoubleTap: tape.json
+     * "film_double_tap": 1 runs the cardinal double-tap / hold-down step
+     * (Player.cs 20733-20772) for the film player. */
+    int film_double_tap;
     int film_quick_buff_held;
     tr_ck_field_t *world_bind_fp[TR_TICK_SIM_WORLD_BOUND];
     uint64_t world_proj_id_fp;
