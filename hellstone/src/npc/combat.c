@@ -649,6 +649,11 @@ static int combat_supported_proj(int32_t type)
         || type == 954 || type == 15
         /* Crystal Leaf shot 227 and Demon Scythe 44/45: no arms. */
         || type == 227 || type == 44 || type == 45 || type == 80
+        /* Player-lane shoot fixtures (15690091): 22, 27, 122-125, 52, 33, 272,
+         * 274, yoyos 542-555, Vilethorn 8, 24. */
+        || type == 22 || type == 27 || (type >= 122 && type <= 125) || type == 52
+        || type == 33 || type == 272 || type == 274 || (type >= 542 && type <= 555)
+        || type == 8 || type == 24
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7870,11 +7875,34 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || (proj->type >= 158 && proj->type <= 161) || proj->type == 763
         || proj->type == 772 || proj->type == 356 || proj->type == 6 || proj->type == 126
         || proj->type == 273 || proj->type == 50 || proj->type == 494 || proj->type == 227
-        || proj->type == 44 || proj->type == 45 || proj->type == 80)
+        || proj->type == 44 || proj->type == 45 || proj->type == 80 || proj->type == 22
+        || proj->type == 27 || (proj->type >= 122 && proj->type <= 125) || proj->type == 52
+        || proj->type == 272 || proj->type == 274 || proj->type == 8 || proj->type == 24
+        || (proj->type >= 542 && proj->type <= 555 && proj->type != 545 && proj->type != 552
+            && proj->type != 553))
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 585) /* Clothier's curse. Projectile.cs 9546-9547. */
         return npc_add_buff(sim, npc, 153,
                             60 * tr_rng_next_range(&sim->main_rand, 5, 11, 9547u));
+    if (proj->type == 545) { /* Projectile.cs 9587-9588. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9587u) == 0)
+            return npc_add_buff(sim, npc, 24,
+                                tr_rng_next_range(&sim->main_rand, 60, 240, 9588u));
+        return TR_TICK_OK;
+    }
+    if (proj->type == 553) /* Projectile.cs 9590-9591. */
+        return npc_add_buff(sim, npc, 323, tr_rng_next_range(&sim->main_rand, 180, 480, 9591u));
+    if (proj->type == 552) { /* Projectile.cs 9593-9594. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9593u) != 0)
+            return npc_add_buff(sim, npc, 324,
+                                tr_rng_next_range(&sim->main_rand, 120, 320, 9594u));
+        return TR_TICK_OK;
+    }
+    if (proj->type == 33) { /* Thorn Chakram. Projectile.cs 9686-9689. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 9687u) == 0)
+            return npc_add_buff(sim, npc, 20, 420);
+        return TR_TICK_OK;
+    }
     if (proj->type == 954 && tr_rng_next_max(&sim->main_rand, 2, 9555u) == 0) {
         /* Projectile.cs 9555-9564. */
         int32_t bt = sim->world.remix_world ? 323 : 24;

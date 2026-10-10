@@ -245,6 +245,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 6 || type == 126 || type == 273 || type == 50 || type == 954
         /* Demon Scythe 45 (AI_018) and Ice Block 80 (AI_022). */
         || type == 45 || type == 80
+        /* Player-lane shoot fixtures (15690091). */
+        || type == 22 || type == 27 || (type >= 122 && type <= 125) || type == 52 || type == 33
+        || (type >= 542 && type <= 555) || type == 272 || type == 274
         /* Coin Gun coins 158-161. */
         || (type >= 158 && type <= 161))
         return 1;
