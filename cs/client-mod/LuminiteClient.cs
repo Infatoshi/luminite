@@ -677,8 +677,10 @@ internal static class LuminiteClient
 	 * client frame starts from a new WaterfallManager (LuminiteClientFrame),
 	 * the tile-placement preview and its caches keep the size of the
 	 * largest object they have shown (TileObjectPreviewData.AllocateData,
-	 * CopyFrom), and a sky the previous tape activated (Moon Lord, pillars)
-	 * would still tint Main.tileColor (SkyManager.ProcessTileColor). */
+	 * CopyFrom), a sky the previous tape activated (Moon Lord, pillars)
+	 * would still tint Main.tileColor (SkyManager.ProcessTileColor), and the
+	 * lighting engine's maps still hold the previous frames' light (a warm
+	 * v3-walk-256 after fk-moonlord differed at B tick 3 by 0.4 in 7 cells). */
 	static readonly string[] WaterfallCounters = { "currentMax", "findWaterfallCount", "wFallFrCounter", "regularFrame", "wFallFrCounter2", "slowFrame",
 		"rainFrameCounter", "rainFrameForeground", "rainFrameBackground", "snowFrameCounter", "snowFrameForeground" };
 	static string FreshClientState()
@@ -694,7 +696,8 @@ internal static class LuminiteClient
 		TileObjectPreviewData.placementCache = null;
 		TileObjectPreviewData.randomCache = null;
 		Terraria.Graphics.Effects.SkyManager.Instance.Reset();
-		return "fresh client state before the restore: WaterfallManager " + string.Join(", ", WaterfallCounters) + " = 0 (no waterfalls found yet); TileObject.objectPreview new, TileObjectPreviewData placementCache and randomCache null; SkyManager.Reset (every sky reset, none active)";
+		Lighting.Clear();
+		return "fresh client state before the restore: WaterfallManager " + string.Join(", ", WaterfallCounters) + " = 0 (no waterfalls found yet); TileObject.objectPreview new, TileObjectPreviewData placementCache and randomCache null; SkyManager.Reset (every sky reset, none active); Lighting.Clear (light maps empty, as in a process that has not lit a frame)";
 	}
 
 	static string R(float v) => v.ToString("R", CultureInfo.InvariantCulture);
@@ -760,6 +763,20 @@ internal static class LuminiteClient
 				LuminiteTickTape.RepairNullFields(slot, template, "player[" + i.ToString(CultureInfo.InvariantCulture) + "]");
 			if (slot.active)
 				LuminiteClientFrame.RepairValueDefaults(slot, template, "player[" + i.ToString(CultureInfo.InvariantCulture) + "]", LuminiteTickTape.Repairs);
+			/* 0124 (LuminiteTickTape.PinTickIdentity): Mount._mountSpecificData
+			 * is schema-skipped; a restored drill (8) or type-35 mount gets the
+			 * data SetMount creates (Mount.cs 4778-4782). Without it Mount.Draw
+			 * threw on the first draw (h2-drill-key, Mount.cs 4433). */
+			if (slot.active && slot.mount != null && slot.mount.Active && slot.mount._mountSpecificData == null) {
+				string dataType = slot.mount.Type == 8 ? "DrillMountData" : slot.mount.Type == 35 ? "ExtraFrameMountData" : null;
+				if (dataType != null) {
+					Type t = typeof(Mount).GetNestedType(dataType, BindingFlags.NonPublic);
+					if (t == null)
+						Fail("Mount." + dataType + " is missing");
+					slot.mount._mountSpecificData = Activator.CreateInstance(t, true);
+					repairs.Add("0124 player[" + i.ToString(CultureInfo.InvariantCulture) + "] mount " + slot.mount.Type + ": new " + dataType);
+				}
+			}
 		}
 		repairs.AddRange(LuminiteTickTape.Repairs);
 		int fixedItems = 0;

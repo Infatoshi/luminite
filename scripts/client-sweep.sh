@@ -128,7 +128,7 @@ LEVELS=$(for r in $FIXTURES; do
 	f=$D/runs/$r/statelog/statelog.json; [ -f "$f" ] || { echo none; continue; }
 	awk -v t="$(stat -c %Y "$f")" '$1 <= t { n = $2 } END { print n ? n : "?" }' "$OUT/patches.txt"
 done | sort | uniq -c | awk '{printf "%s%s x%s", (NR > 1 ? ", " : ""), $2, $1}')
-echo "client-sweep start $(date '+%F %T %Z'): oracle dll $ORACLE_H, patch level $(tail -1 "$OUT/patches.txt" | cut -d' ' -f2), client $CLIENT_H, tools $TOOLS_H"
+echo "client-sweep start $(date '+%F %T %Z'): oracle dll $ORACLE_H, sim patch level $(tail -1 "$OUT/patches.txt" | cut -d' ' -f2) (newest installed $(ls $L/cs/strip/ | grep -oE '^[0-9]{4}' | sort | tail -1)), client $CLIENT_H, tools $TOOLS_H"
 echo "recording levels: $LEVELS"
 T0=$SECONDS
 rm -f "$OUT"/rows/*
