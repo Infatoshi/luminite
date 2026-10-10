@@ -1278,6 +1278,8 @@ static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
     return tr_ck_section_field_fast(sec, name);
 }
 
+/* Per-call scratch, not sim state: written before every read in the same call
+ * (docs/mutable-statics.tsv review, npc-combat lane). */
 static int s_trail_pos_only;
 /* One trail point of the 686 Kill burst. Projectile.cs 52481-52540.
  * kind 0: three of SelectRandom(6, 55, 158), alpha 200, Red-Gold; kind 1:

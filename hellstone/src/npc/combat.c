@@ -7652,6 +7652,8 @@ static int32_t *proj_npc_immunity_array(tr_tick_sim_t *sim, tr_tick_projectile_t
 /* Projectile.Damage source multiplier `num`, computed once before the NPC
  * loop and applied as modifiers.SourceDamage *= num. Projectile.cs
  * 10209-10308, 10575. */
+/* Per-call scratch, not sim state: written before every read in the same call
+ * (docs/mutable-statics.tsv review, npc-combat lane). */
 static float s_damage_num = 1.0f;
 
 static float damage_num(const tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
