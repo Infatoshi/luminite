@@ -6,6 +6,7 @@
  * Death / checkDead when life <= 0 is npc-death-loot; fail-closed here.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/npc/combat.h"
 #include "terraria/world/dust_update.h"
 
@@ -3551,12 +3552,11 @@ static int32_t hfx_count_npcs(const tr_tick_sim_t *sim, int32_t type)
 
 static void hfx_unit_y_rbr(tr_tick_sim_t *sim, uint32_t site, float *ox, float *oy)
 {
-    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 966-974. */
-    double a = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
-    double b = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
-    float c = (float)cos(a - b), sn = (float)sin(a - b);
-    *ox = 0.0f + (0.0f * c - 1.0f * sn);
-    *oy = 0.0f + (0.0f * sn + 1.0f * c);
+    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, site);
+
+    *ox = r.x;
+    *oy = r.y;
 }
 
 static int hfx_429_portal(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

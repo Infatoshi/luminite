@@ -6,6 +6,7 @@
  * screen cull); customData Vector2 is recorded for Dust.cs 823-829.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
@@ -43,11 +44,11 @@ static void rot(float x, float y, double rad, float *ox, float *oy)
 static void rot_random(tr_tick_sim_t *sim, float x, float y, double max, float *ox, float *oy,
                        uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. */
-    double a = tr_rng_next_double(&sim->main_rand, site) * max;
-    double b = tr_rng_next_double(&sim->main_rand, site) * max;
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, x, y, max, site);
 
-    rot(x, y, a - b, ox, oy);
+    *ox = r.x;
+    *oy = r.y;
 }
 
 static int can_be_chased(const tr_tick_npc_t *npc)

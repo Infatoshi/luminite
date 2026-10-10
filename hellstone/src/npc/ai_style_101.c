@@ -4,6 +4,7 @@
  * FindFrame: NPC.cs 54816-54821. Projectile.NewProjectile type 593 at 31229.
  * HitEffect has no type-523 body; despawn is active=false. NPC.cs 31234-31237. */
 
+#include "terraria/rotate.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -68,13 +69,11 @@ static void rot_by(float x, float y, double radians, float *ox, float *oy)
 static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max_radians,
                           uint32_t site, float *ox, float *oy)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. */
-    double rad;
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, x, y, max_radians, site);
 
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    /* C# evaluates the two draws left to right; C does not promise that. */
-    rad -= tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    rot_by(x, y, rad, ox, oy);
+    *ox = r.x;
+    *oy = r.y;
 }
 
 static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)

@@ -9,6 +9,7 @@
  * Tile collide lives in the Update shell (Projectile.cs 14373-14376).
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/world/dust_update.h"
 #include "terraria/npc/combat.h"
@@ -124,20 +125,8 @@ static tr_tick_vec2_t vec_safe_norm(tr_tick_vec2_t v)
 static tr_tick_vec2_t rotated_by_random(tr_tick_sim_t *sim, float x, float y,
                                         double max_radians, uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988 then RotatedBy 966-974. */
-    double rad;
-    float c;
-    float s;
-    tr_tick_vec2_t out;
-
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    /* C# evaluates the two draws left to right; C does not promise that. */
-    rad -= tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    c = (float)cos(rad);
-    s = (float)sin(rad);
-    out.x = 0.0f + (x * c - y * s);
-    out.y = 0.0f + (x * s + y * c);
-    return out;
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    return tr_rotated_by_random(sim, x, y, max_radians, site);
 }
 
 static tr_tick_vec2_t entity_center(tr_tick_vec2_t pos, int32_t width, int32_t height)

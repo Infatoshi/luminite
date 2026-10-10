@@ -11,6 +11,7 @@
  * dedServ plus the Dust.NewDust screen cull skip them before RNG.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/dust_cull.h"
 #include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
@@ -197,11 +198,11 @@ static void rot_by(float x, float y, double r, float *ox, float *oy)
 static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max, uint32_t site,
                           float *ox, float *oy)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. */
-    double a = tr_rng_next_double(&sim->main_rand, site) * max;
-    double b = tr_rng_next_double(&sim->main_rand, site) * max;
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, x, y, max, site);
 
-    rot_by(x, y, a - b, ox, oy);
+    *ox = r.x;
+    *oy = r.y;
 }
 
 static int p634_side_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, double spread,

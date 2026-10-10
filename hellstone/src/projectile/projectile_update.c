@@ -4,6 +4,7 @@
  * AI_001 at 38211, HandleMovement at 13654, Kill at 50708.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/world/wiring.h"
 #include "terraria/projectile/explosion.h"
@@ -1087,13 +1088,8 @@ static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, double radians)
 static tr_tick_vec2_t vec_rotated_by_random(tr_tick_sim_t *sim, tr_tick_vec2_t p,
                                             double max_rad, uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. Two NextDouble draws. */
-    double a;
-    double b;
-
-    a = tr_rng_next_double(&sim->main_rand, site) * max_rad;
-    b = tr_rng_next_double(&sim->main_rand, site) * max_rad;
-    return vec_rotated_by(p, a - b);
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    return tr_rotated_by_random(sim, p.x, p.y, max_rad, site);
 }
 
 static tr_tick_vec2_t next_vector2_square(tr_tick_sim_t *sim, float min, float max,
@@ -5563,23 +5559,23 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                         return rc;
                     a = (float)0.0f;
                     {
-                        double r1 = tr_rng_next_double(&sim->main_rand, 52754u) * pi_d;
-                        double r2 = tr_rng_next_double(&sim->main_rand, 52754u) * pi_d;
-                        float c = (float)cos(r1 - r2), s = (float)sin(r1 - r2);
+                        double rr = tr_random_rotation(sim, pi_d, 52754u);
+                        tr_tick_vec2_t u0;
                         if (part <= 1) {
                             /* UnitY.RotatedByRandom(pi) * NextDouble * width / 2f. */
-                            ux = 0.0f * c - 1.0f * s;
-                            uy = 0.0f * s + 1.0f * c;
+                            u0 = tr_rotated_by(0.0f, 1.0f, rr);
+                            ux = u0.x;
+                            uy = u0.y;
                             m = (float)tr_rng_next_double(&sim->main_rand, 52754u);
                             ux *= m;
                             uy *= m;
                         } else {
                             /* UnitX.RotatedByRandom(pi).RotatedBy(velocity.ToRotation()). */
                             float vr = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
-                            float c2 = (float)cos((double)vr), s2 = (float)sin((double)vr);
-                            float x0 = 1.0f * c - 0.0f * s, y0 = 1.0f * s + 0.0f * c;
-                            ux = x0 * c2 - y0 * s2;
-                            uy = x0 * s2 + y0 * c2;
+                            u0 = tr_rotated_by(1.0f, 0.0f, rr);
+                            u0 = tr_rotated_by(u0.x, u0.y, (double)vr);
+                            ux = u0.x;
+                            uy = u0.y;
                         }
                     }
                     (void)a;

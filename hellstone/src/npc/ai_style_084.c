@@ -6,6 +6,7 @@
  * (ai[0] 8), covered by fk-cultist-expert.
  * SoundEngine.PlaySound is presentation under dedServ; Next still runs. */
 
+#include "terraria/rotate.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -300,9 +301,11 @@ static int has_nans(float x, float y)
 static void rotated_by_random(tr_tick_sim_t *sim, float x, float y, double max, uint32_t site,
                               float *ox, float *oy)
 {
-    double a = tr_rng_next_double(&sim->main_rand, site) * max;
-    double b = tr_rng_next_double(&sim->main_rand, site) * max;
-    vec2_rotated_by(x, y, a - b, ox, oy);
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, x, y, max, site);
+
+    *ox = r.x;
+    *oy = r.y;
 }
 
 /* Kill a clone or the boss in place: life = 0; HitEffect(); active = false. */
