@@ -119,3 +119,12 @@ __attribute__((weak)) int tr_tick_minecart_flip_switch_track(tr_tick_sim_t *sim,
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented Minecart.FlipSwitchTrack without tick_worldgen.c");
 }
+
+/* Utils.PoofOfSmoke lives in npc/combat.c (tick build). */
+__attribute__((weak)) int tr_npc_poof_of_smoke(tr_tick_sim_t *sim, float px, float py)
+{
+    (void)px;
+    (void)py;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented Utils.PoofOfSmoke without combat.c");
+}
