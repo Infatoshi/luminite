@@ -18,6 +18,7 @@
 #include <openssl/crypto.h>
 
 #include "terraria/tick_driver.h"
+#include "terraria/tick_weather.h"
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
 #include "terraria/tick_profile.h"
@@ -1038,7 +1039,7 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
  * "@T player.teleport = X,Y,STYLE,EXTRA" (NPC.Teleport / the local
  * player's Player.Teleport to world (X, Y)). LuminiteTickTape.ParseDirective. */
 enum { TAPE_DIRECTIVE_CAP = 256 };
-enum { DIR_LIFE = 0, DIR_NPC_TELEPORT = 1, DIR_PLAYER_TELEPORT = 2 };
+enum { DIR_LIFE = 0, DIR_NPC_TELEPORT = 1, DIR_PLAYER_TELEPORT = 2, DIR_SPAWN_TRAVEL_NPC = 3 };
 static int32_t g_dir_tick[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_kind[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_slot[TAPE_DIRECTIVE_CAP];
@@ -1093,7 +1094,12 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
         return -1;
     }
     life = 0;
-    if (strncmp(buf, "player.teleport=", 16) == 0) {
+    if (strcmp(buf, "callWorldGen.SpawnTravelNPC") == 0) {
+        /* Oracle 0113: WorldGen.SpawnTravelNPC on that tick, without the
+         * dayRate / 108000 roll of Main.UpdateTime (Main.cs 56420). */
+        g_dir_kind[g_dir_n] = DIR_SPAWN_TRAVEL_NPC;
+        slot = 0;
+    } else if (strncmp(buf, "player.teleport=", 16) == 0) {
         if (parse_teleport_args(buf + 16, g_dir_tp[g_dir_n]) != 0)
             goto bad;
         g_dir_kind[g_dir_n] = DIR_PLAYER_TELEPORT;
@@ -1127,7 +1133,7 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
     g_dir_n++;
     return 0;
 bad:
-    fprintf(err, "tape line %d: directives are \"@T npc[N].life = V\", \"@T npc[N].teleport = X,Y,STYLE[,EXTRA]\" and \"@T player.teleport = X,Y,STYLE[,EXTRA]\" (N 0..199, V >= 0)\n",
+    fprintf(err, "tape line %d: directives are \"@T npc[N].life = V\", \"@T npc[N].teleport = X,Y,STYLE[,EXTRA]\", \"@T player.teleport = X,Y,STYLE[,EXTRA]\" and \"@T call WorldGen.SpawnTravelNPC\" (N 0..199, V >= 0)\n",
             line_no);
     return -1;
 }
@@ -2856,6 +2862,19 @@ worker:
                 char dn[96];
                 if (g_dir_tick[di] != t)
                     continue;
+                if (g_dir_kind[di] == DIR_SPAWN_TRAVEL_NPC) {
+                    int trc = tr_tick_time_spawn_travel_npc(sim);
+                    if (trc != TR_TICK_OK) {
+                        fprintf(stderr, "%s tick=%d @%d call WorldGen.SpawnTravelNPC: %s\n",
+                                trc == TR_TICK_ERR_UNIMPLEMENTED ? "UNIMPLEMENTED" : "FAIL",
+                                (int)tick_number, (int)t, sim->err);
+                        goto fail;
+                    }
+                    if (slog)
+                        tr_tick_statelog_text(slog, tick_number, "harness",
+                                              "call WorldGen.SpawnTravelNPC");
+                    continue;
+                }
                 if (g_dir_kind[di] == DIR_PLAYER_TELEPORT) {
                     const int32_t *a = g_dir_tp[di];
                     int trc = tr_player_teleport_ex(sim, &sim->players[sim->world.my_player],
