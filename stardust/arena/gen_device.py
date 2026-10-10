@@ -813,6 +813,10 @@ STUB_RULES = [
     # StartDay: an invasion start (goblins after a shadow orb, pirates in
     # hardmode) and a party (BirthdayParty with 5 town NPCs) fail closed.
     (r"tr_tick_start_invasion", "FAIL:56777"),
+    # statelog ca282f02 (player lane): ghost player (Player.Ghost) and the
+    # chest gas trap; the arena player is never a ghost and opens no chest.
+    (r"tr_player_ghost", "FAIL:990242"),
+    (r"tr_player_gas_trap_check", "FAIL:990243"),
     (r"set_celebrating", "FAIL:283"),
     (r"tr_world_(open_door|shift_tall_gate)", "FAIL:990241"),
     (r"tr_player_item_cut_tiles", "FAIL:990234"),
