@@ -418,6 +418,15 @@ static int rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl
 }
 
 static int get_home_location(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
+                             int32_t stacked_index, tr_tick_vec2_t *out);
+
+int tr_projectile_ai158_home_location(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
+                                      int32_t stacked_index, tr_tick_vec2_t *out)
+{
+    return get_home_location(sim, pl, stacked_index, out);
+}
+
+static int get_home_location(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
                              int32_t stacked_index, tr_tick_vec2_t *out)
 {
     /* Projectile.AI_158_GetHomeLocation. Projectile.cs 34849-34887. */
