@@ -143,12 +143,14 @@ int32_t tr_player_weapon_damage_of(const tr_tick_sim_t *sim, const tr_tick_playe
     return get_weapon_damage(sim, p, it);
 }
 
-static float get_weapon_knockback(const tr_tick_item_t *it)
+static float get_weapon_knockback(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                  const tr_tick_item_t *it)
 {
-    /* Player.GetWeaponKnockback Player.cs 43657. Default modifier. */
-    if (it->knock_back < 0.0f)
-        return 0.0f;
-    return it->knock_back;
+    /* Player.GetWeaponKnockback Player.cs 43657: Math.Max(0,
+     * GetTotalKnockback(item.DamageType).ApplyTo(knockBack)). */
+    int32_t dc = it->type > 0 ? tr_item_defaults_damage_class_type_id((uint32_t)it->type) : 0;
+    float kb = tr_player_total_knockback_apply(sim, p, dc, it->knock_back);
+    return kb > 0.0f ? kb : 0.0f;
 }
 
 static int apply_item_time(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *it)
@@ -2498,7 +2500,7 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
             for (i = 0; i < TR_NPC_SLOTS; i++)
                 p->melee_npc_hit_cooldown[i]--;
         }
-        knock_back = get_weapon_knockback(it);
+        knock_back = get_weapon_knockback(sim, p, it);
         rc = cut_tiles(sim, p, it, rx, ry, rw, rh);
         if (rc != TR_TICK_OK)
             return rc;

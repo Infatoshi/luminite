@@ -836,8 +836,9 @@ static int update_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
     p->luck += (float)(int32_t)p->luck_potion * 0.1f;
     if (p->used_galaxy_pearl)
         p->luck += 0.03f;
+    /* LanternNight.LanternsUp Player.cs:23779 (LanternNight.cs:14). */
     if (sim->world.lantern_night_genuine_lanterns || sim->world.lantern_night_manual_lanterns)
-        return fail_line(sim, "LanternNight.LanternsUp luck Player.cs:23780");
+        p->luck += 0.3f;
     if (p->has_garden_gnome_nearby)
         p->luck += 0.2f;
     p->luck += p->equipment_based_luck_bonus;
@@ -4524,8 +4525,10 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->potion_delay_time = sim->world.item_potion_delay;
     p->restoration_delay_time = sim->world.item_restoration_delay;
     p->mushroom_delay_time = sim->world.item_mushroom_delay;
-    if (p->p_stone)
-        return fail_line(sim, "PotionDelayModifier pStone Player.cs:21272");
+    /* Player.cs:21260-21273: oldPotionDelay, then Default (*= 0.75 with pStone). */
+    sim->potion_delay_old_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)]
+        = sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+    sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)] = p->p_stone ? 1.0f * 0.75f : 1.0f;
     if (p->yoraiz0r_eye > 0)
         return fail_line(sim, "Yoraiz0rEye Player.cs:21281");
     rc = tr_tick_player_reset_effects(sim, i);
@@ -4594,8 +4597,8 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     rc = tr_tick_player_update_buffs(sim, i);
     if (rc != TR_TICK_OK)
         return rc;
-    if (p->kb_buff)
-        return fail_line(sim, "kbBuff allKB Player.cs:21347");
+    if (p->kb_buff) /* allKB *= 1.5f, Player.cs:21348-21349. */
+        tr_player_knockback_mul(sim, p, 1, 1.5f);
     if (p->who_am_i == sim->world.my_player) {
         if (!p->on_fire && !p->poisoned)
             p->trap_debuff_source = 0;
@@ -4743,8 +4746,29 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         return rc;
     /* Main.npcShop is an unbound property, 0 on the tape. Player.cs:21399. */
     p->discount_available = p->discount_equipped;
-    if (p->p_stone)
-        return fail_line(sim, "AdjustRemainingPotionSickness Player.cs:21402");
+    {
+        float om = sim->potion_delay_old_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        float nm = sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        if (om != nm && p->who_am_i == sim->world.my_player && !p->buff_immune[21]) {
+            /* AdjustRemainingPotionSickness Player.cs:23598: FindBuffIndex(21)
+             * (Player.cs:3011), time = new.ApplyTo(old.Undo(buffTime)). */
+            int32_t b;
+            for (b = 0; b < TR_PUF_MAX_BUFFS; b++) {
+                if (p->buff_time[b] >= 1 && p->buff_type[b] == 21) {
+                    float t;
+                    /* A restored all-zero modifier (om 0) divides by zero:
+                     * +inf, which (int) turns into int.MinValue; the
+                     * oracle shows the same (pf-sick-nostone). */
+                    t = ((float)p->buff_time[b] - 0.0f) / (om * 1.0f) - 0.0f;
+                    t = (t + 0.0f) * 1.0f * nm + 0.0f;
+                    if (t < 1.0f)
+                        t = 1.0f;
+                    p->buff_time[b] = tr_f32_to_i32(t);
+                    break;
+                }
+            }
+        }
+    }
     /* UpdatePermanentBoosters Player.cs:10463. */
     if (p->used_aegis_fruit)
         tr_player_defense_add(sim, p, 4);

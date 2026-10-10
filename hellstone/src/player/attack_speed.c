@@ -35,6 +35,12 @@ void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].base = 0.0f;
         sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].set = 1;
     }
+    for (i = 0; i < 10; i++) {
+        sim->player_knockback[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].additive = 1.0f;
+        sim->player_knockback[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].multiplicative = 1.0f;
+        sim->player_knockback[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].flat = 0.0f;
+        sim->player_knockback[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].base = 0.0f;
+    }
     for (i = 0; i < 3; i++) {
         sim->player_ammo_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].additive = 1.0f;
         sim->player_ammo_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].multiplicative = 1.0f;
@@ -379,4 +385,80 @@ int32_t tr_player_ammo_kind(int32_t ammo)
     default:
         return -1;
     }
+}
+
+static stat_mod_t knockback_mod(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc)
+{
+    stat_mod_t m;
+    const int32_t w = p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1);
+    m.additive = sim->player_knockback[w][dc].additive;
+    m.multiplicative = sim->player_knockback[w][dc].multiplicative;
+    m.flat = sim->player_knockback[w][dc].flat;
+    m.base = sim->player_knockback[w][dc].base;
+    /* Before the first ResetEffects the slots are zero: StatModifier.Default. */
+    if (m.additive == 0.0f && m.multiplicative == 0.0f) {
+        m.additive = 1.0f;
+        m.multiplicative = 1.0f;
+    }
+    return m;
+}
+
+void tr_player_knockback_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float mul)
+{
+    /* GetKnockback(class) *= mul (StatModifier.cs 79). */
+    stat_mod_t m;
+    const int32_t w = p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1);
+    if (dc < 0 || dc >= 10)
+        return;
+    m = knockback_mod(sim, p, dc);
+    sim->player_knockback[w][dc].additive = m.additive;
+    sim->player_knockback[w][dc].multiplicative = m.multiplicative * mul;
+    sim->player_knockback[w][dc].flat = m.flat;
+    sim->player_knockback[w][dc].base = m.base;
+}
+
+void tr_player_knockback_base_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc,
+                                  float add)
+{
+    /* GetKnockback(class).Base += add (minionKB, Player.cs 1654). */
+    stat_mod_t m;
+    const int32_t w = p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1);
+    if (dc < 0 || dc >= 10)
+        return;
+    m = knockback_mod(sim, p, dc);
+    sim->player_knockback[w][dc].additive = m.additive;
+    sim->player_knockback[w][dc].multiplicative = m.multiplicative;
+    sim->player_knockback[w][dc].flat = m.flat;
+    sim->player_knockback[w][dc].base = m.base + add;
+}
+
+float tr_player_total_knockback_apply(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                      int32_t dc, float value)
+{
+    /* GetTotalKnockback Player.TML.cs:366: CombineWith(other.Scale(
+     * knockbackInheritance)); for the vanilla classes knockbackInheritance
+     * equals critChanceInheritance (VanillaDamageClasses.cs). Then
+     * StatModifier.ApplyTo (StatModifier.cs:121). */
+    stat_mod_t s;
+    int32_t i;
+    if (dc < 0 || dc >= 10)
+        dc = 0;
+    s = knockback_mod(sim, p, dc);
+    for (i = 0; i < 10; i++) {
+        stat_mod_t o;
+        float sc;
+        if (i == dc)
+            continue;
+        o = knockback_mod(sim, p, i);
+        sc = crit_inheritance(dc, i);
+        o.additive = 1.0f + (o.additive - 1.0f) * sc;
+        o.multiplicative = 1.0f + (o.multiplicative - 1.0f) * sc;
+        o.flat = o.flat * sc;
+        o.base = o.base * sc;
+        s.additive = s.additive + o.additive - 1.0f;
+        s.multiplicative = s.multiplicative * o.multiplicative;
+        s.flat = s.flat + o.flat;
+        s.base = s.base + o.base;
+    }
+    return (value + s.base) * s.additive * s.multiplicative + s.flat;
 }

@@ -153,6 +153,12 @@ typedef struct tr_tick_sim {
      * 2983-2992, 3037-3046): null reads as false; SetMount and Dismount
      * null it (Mount.cs 4689, 4730). */
     int8_t mount_specific_flag[TR_TICK_SIM_PLAYER_CAP];
+    /* Player.PotionDelayModifier (Player.TML.cs:101), schema-skipped. Only
+     * its Multiplicative varies in vanilla (1, or 0.75 with pStone); 0
+     * stands for the restored all-zero StatModifier before the first full
+     * Player.Update. */
+    float potion_delay_mult[TR_TICK_SIM_PLAYER_CAP];
+    float potion_delay_old_mult[TR_TICK_SIM_PLAYER_CAP];
     /* Main.CurrentFrameFlags (Main.cs 106-116), schema-skipped: active and
      * fully asleep players counted in the player loop (Main.cs 15238-15254),
      * AnyActiveBossNPC from the NPC loop (15333-15348). The boss flag is
@@ -196,6 +202,14 @@ typedef struct tr_tick_sim {
         float base;
         int set;
     } player_ammo_damage[TR_TICK_SIM_PLAYER_CAP][3];
+    /* Player.damageData[].knockback StatModifier (DamageClassData.cs),
+     * schema-skipped, reset with the damage modifiers in ResetEffects. */
+    struct {
+        float additive;
+        float multiplicative;
+        float flat;
+        float base;
+    } player_knockback[TR_TICK_SIM_PLAYER_CAP][10];
     /* Player.honeyCombItem / starCloakItem (unbound Item references): the
      * equipped item type, 0 for null. ResetEffects clears both
      * (Player.cs 15614, 15914). */
