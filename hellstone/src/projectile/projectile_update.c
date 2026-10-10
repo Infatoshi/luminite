@@ -235,12 +235,9 @@ static void construct_new(tr_tick_projectile_t *p)
     p->misc_text = -1;
 }
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos);
 static int proj_counts_as_melee(int32_t type);
 static int proj_counts_as_ranged(int32_t type);
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site);
-static int dust_dummy_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
-                              tr_tick_vec2_t vel);
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_slot);
 static tr_ck_value_t *gore_slot_obj(tr_tick_sim_t *sim, int32_t slot);
@@ -1006,27 +1003,6 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 enum {
     TR_DAMAGE_CLASS_MELEE = 2,
     TR_DAMAGE_CLASS_MELEE_NO_SPEED = 3,
@@ -1765,50 +1741,6 @@ static void gore_mul_vel(tr_ck_value_t *obj, float s)
     }
 }
 
-
-static int dust_dummy_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
-                              tr_tick_vec2_t vel)
-{
-    /* NewDustPerfect writes Main.dust[6000] after a culled NewDust.
-     * Dust.cs 98-105. Unbound Main.dust stays in collections. */
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int32_t i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDustPerfect Dust.cs 100");
-    slot = &arr->u.seq.items[6000];
-    if (slot->kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
-    v->u.vec2.x = pos.x;
-    v->u.vec2.y = pos.y;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    v->u.vec2.x = vel.x;
-    v->u.vec2.y = vel.y;
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-    v->b = 1;
-    return TR_TICK_OK;
-}
 
 int tr_projectile_dust_dummy_no_gravity(tr_tick_sim_t *sim)
 {
@@ -8298,33 +8230,46 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                         bounce_vel = vec_rotated_by(spinning,
                                              (double)((float)3.14159265358979323846
                                                       / 4.0f * dir));
-                        bounce_vel.x *= 0.6f * mag;
-                        bounce_vel.y *= 0.6f * mag;
-                        (void)rng_next_float(sim, 15152u);
-                        if (dust_on_screen(sim, hit)) {
-                            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                    "unimplemented LightDisc_Bounce Projectile.cs 14960");
-                        }
-                        rc = dust_dummy_perfect(sim, hit, bounce_vel);
-                        if (rc != TR_TICK_OK)
-                            return rc;
+                        /* (v * 0.6f) * NextFloat, left to right. */
+                        bounce_vel.x = bounce_vel.x * 0.6f * mag;
+                        bounce_vel.y = bounce_vel.y * 0.6f * mag;
                         {
-                            tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3],
-                                                             "Main.dust");
-                            tr_ck_value_t *sc;
-                            tr_ck_value_t *al;
-                            if (f && (f->value.kind == TR_CK_KIND_ARRAY
-                                      || f->value.kind == TR_CK_KIND_LIST)
-                                && f->value.n >= 6001) {
-                                sc = ck_obj_field(&f->value.u.seq.items[6000],
-                                                  "scale");
-                                if (sc && sc->kind == TR_CK_KIND_F32)
-                                    sc->u.f32 = 1.0f;
-                                al = ck_obj_field(&f->value.u.seq.items[6000],
-                                                  "alpha");
-                                if (al && al->kind == TR_CK_KIND_I32)
-                                    al->u.i32 = 50;
+                            /* Projectile.cs 15151-15156. */
+                            int32_t ds = 6000;
+                            int32_t d2 = 6000;
+                            float t;
+                            uint8_t cc[4];
+                            static const uint8_t c0[4] = { 219, 253, 0, 255 };
+                            static const uint8_t c1[4] = { 0, 255, 255, 255 };
+                            int k;
+
+                            rc = tr_npc_dust_new(sim, hit.x, hit.y, 0, 0, 306, 0.0f, 0.0f, 200,
+                                                 0, 0, 0, 0, 1.6f, &ds);
+                            if (rc == TR_TICK_OK)
+                                rc = tr_npc_dust_set_vec2(sim, ds, "position", hit.x, hit.y);
+                            if (rc == TR_TICK_OK)
+                                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", bounce_vel.x,
+                                                          bounce_vel.y);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                            t = rng_next_float(sim, 15152u);
+                            for (k = 0; k < 4; k++) {
+                                int32_t n = (int32_t)((float)c0[k]
+                                                      + ((float)c1[k] - (float)c0[k]) * t);
+                                cc[k] = (uint8_t)(n < 0 ? 0 : n > 255 ? 255 : n);
                             }
+                            rc = tr_npc_dust_set_color(sim, ds, "color", cc[0], cc[1], cc[2],
+                                                       cc[3]);
+                            if (rc == TR_TICK_OK)
+                                rc = tr_npc_dust_clone(sim, ds, &d2);
+                            if (rc == TR_TICK_OK)
+                                rc = tr_npc_dust_set_color(sim, d2, "color", 255, 255, 255, 255);
+                            if (rc == TR_TICK_OK)
+                                rc = tr_npc_dust_set_f32(sim, d2, "scale", 1.0f);
+                            if (rc == TR_TICK_OK)
+                                rc = tr_npc_dust_set_i32(sim, d2, "alpha", 50);
+                            if (rc != TR_TICK_OK)
+                                return rc;
                         }
                     }
                 }
