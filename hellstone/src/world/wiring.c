@@ -1630,8 +1630,9 @@ static int wr_misc(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
     }
 }
 
-/* WorldGen.SwitchMB / SwitchFountain / SwitchMonolith WorldGen.cs
- * 36042-36188 (SwitchMB 36042, SwitchMonolith 36080, SwitchFountain 36150): frame toggles over the block, then SkipWire while
+/* WorldGen.SwitchMB (WorldGen.cs 36042-36078), WorldGen.SwitchMonolith
+ * (WorldGen.cs 36080-36148) and WorldGen.SwitchFountain (WorldGen.cs
+ * 36150-36190): frame toggles over the block, then SkipWire while
  * Wiring.running (SendTileSquare is netMode 0 no-op). */
 static int wr_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type);
 
@@ -2638,8 +2639,8 @@ static int wr_sign(int32_t v)
 int tr_wiring_mass_wire_operation(tr_tick_sim_t *sim, int32_t psx, int32_t psy, int32_t pex,
                                   int32_t pey, tr_tick_player_t *master, int mode)
 {
-    /* Wiring.MassWireOperation Wiring.cs 347-376 and MassWireOperationInner
-     * 2636-2720. */
+    /* Wiring.MassWireOperation Wiring.cs 347-376 and
+     * Wiring.MassWireOperationInner Wiring.cs 2636-2720. */
     int32_t wires = 0, actuators = 0, used_w, used_a;
     int32_t num = wr_sign(pex - psx), num2 = wr_sign(pey - psy);
     int32_t ptx = 0, pty = 0, a, b, step, i;

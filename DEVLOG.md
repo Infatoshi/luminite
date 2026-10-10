@@ -4901,3 +4901,58 @@ Run `ks_c1` (GPU 1, launched 7:28 pm): puffer_terraria_ks3r, 16k agents,
 lr 0.005, r_win 20, r_taken 0.05, r_kill 0.3, king_life 40-2000, 3B
 steps, blob arena_init_ks3.bin; train.sh's real_eval is at full life.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 evening: strips 0106-0109, teleports, mass wiring
+
+Strips waiting on the oracle lock behind the long 0104 re-records:
+- **0106** (sim-neutral): tape directives `@T npc[N].teleport = X,Y,STYLE[,EXTRA]`
+  and `@T player.teleport = ...`.
+- **0107** (sim-changing):
+  - the real Moon Lord, pillar and credits-roll skies;
+  - SkyManager.Update and CheckMonoliths in the client frame;
+  - PortalHelper.UpdatePortalPoints before DoUpdateInWorld in both modes.
+- **0108** (sim-neutral): no player save in a tick oracle run. The save
+  crashed abort runs where the player died (exit 134). Also the scenario
+  key `player.misc_equips`.
+- **0109** (sim-changing): waterfall lights. FindWaterfalls and a
+  light-only WaterfallManager.Draw run in the full-mode frame. The sparkle
+  dust 43 is drawn from the cosmetic stream.
+
+`h2-0107/pipeline.sh` installs 0105 to 0107 unattended, then re-records the
+13 sky and portal runs. `h2-0108d/after.sh` then installs 0108. 0109 has
+to re-record every full-mode run: the base world's water fall at
+(2087, 313) is in range of nearly every fixture.
+
+Port changes:
+- Main.TeleportEffect covers every style. NPC.Teleport is ported, and
+  teleporters now move NPCs.
+- Abort mode runs the fall block.
+- Wiring.MassWireOperation is ported for the Multicolor Wrench and the
+  Grand Design's wire kite (aiStyle 125).
+- Fixtures: tele-npc, tele-styles, wire-wrench, wire-kite, wire-kite-short,
+  die-respawn and die-eol.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: known restore gap, seat anchors
+
+Seated NPCs are tracked in Main.sittingManager, an AnchoredEntitiesCollection
+holding `_anchoredNPCs` and `_anchoredPlayers` as lists of (index, tile).
+Main.sleepingManager has the same type but only ever holds players.
+
+Order within DoUpdateInWorld:
+1. ClearPlayerAnchors (Main.cs 15236).
+2. Players update. PlayerSittingHelper calls
+   GetNextPlayerStackIndexInCoords, which counts NPC anchors as well.
+3. ClearNPCAnchors (Main.cs 15299).
+4. NPCs re-add their anchors (NPC.cs 40964).
+
+So sittingManager.`_anchoredNPCs` carries over from one tick to the
+next. The checkpoint schema leaves out both managers on purpose
+(LuminiteTickSchema.cs 688, and the AnchoredEntitiesCollection type rule
+at 693). A scenario restored while an NPC is seated therefore starts with
+an empty anchor list. The player's own sitting state is in the checkpoint.
+Closing the gap means a schema strip of its own: capture `_anchoredNPCs`,
+add a port reader, and regenerate the tick schema.
+<!-- /ai -->

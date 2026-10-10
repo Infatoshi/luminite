@@ -277,6 +277,19 @@ static int run_in_world(tr_tick_sim_t *sim)
             && slot < TR_TICK_SIM_PLAYER_CAP
             && (sim->world.blood_moon || sim->players[slot].blood_moon_monolith_shader);
         int dead_done = 0;
+        /* The underworld (UpdateBiomes' flag9, Center tile y > maxTilesY -
+         * 320) ends the dedicated Update the same way: Filters.Scene
+         * ["HeatDistortion"].GetShader().UseIntensity (Player.cs 14239-14243)
+         * throws before the 14245 stores. Seen on conch-demon: after the
+         * Demon Conch lands, tileTarget, fallStart2 and the later Update
+         * fields stop changing in the oracle. */
+        if (!blood_visuals && slot >= 0 && slot < sim->player_count
+            && slot < TR_TICK_SIM_PLAYER_CAP) {
+            const tr_tick_player_t *bp = &sim->players[slot];
+            int32_t cty = tr_f32_to_i32(bp->position.y + (float)(bp->height / 2)) >> 4;
+            if (cty > sim->world.max_tiles_y - 320)
+                blood_visuals = 1;
+        }
         if (!blood_visuals && slot >= 0 && slot < sim->player_count
             && slot < TR_TICK_SIM_PLAYER_CAP && sim->players[slot].active
             && (sim->players[slot].dead || sim->players[slot].ghost)) {

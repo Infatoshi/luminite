@@ -689,6 +689,11 @@ static int potion_of_return(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slo
     return TR_TICK_OK;
 }
 
+static int conch_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *item,
+                     int demon);
+static int shellphone_spawn_arm(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                const tr_tick_item_t *item);
+
 int tr_player_item_check_recall(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 int32_t slot, const tr_tick_item_t *item)
 {
@@ -718,11 +723,17 @@ int tr_player_item_check_recall(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         return TR_TICK_OK;
     }
-    if (item->type == 4263 || item->type == 5360 || item->type == 4819
-        || item->type == 5361 || item->type == 5359
-        || item->type == 2756)
+    /* Magic Conch / Shellphone (Ocean), Player.cs 35921-35946; Demon Conch /
+     * Shellphone (Underworld), 35948-35972; Shellphone (Spawn), 35974-36006. */
+    if ((item->type == 4263 || item->type == 5360) && p->item_animation > 0)
+        return conch_arm(sim, p, item, 0);
+    if ((item->type == 4819 || item->type == 5361) && p->item_animation > 0)
+        return conch_arm(sim, p, item, 1);
+    if (item->type == 5359 && p->item_animation > 0)
+        return shellphone_spawn_arm(sim, p, item);
+    if (item->type == 2756)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED conch/potion recall Player.cs:35918");
+                                "UNIMPLEMENTED potion 2756 Player.cs:36076");
     return TR_TICK_OK;
 }
 
@@ -1151,6 +1162,14 @@ int tr_player_teleport_ex(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, floa
             sim->world.screen_position.y = p->position.y + (float)(p->height / 2)
                 - (float)(sim->world.screen_height / 2);
             sim->client.instant_bg_counter = 10;
+            /* A dedicated (abort-mode) tape: ForceUpdateBiomes' scene scan
+             * (SceneMetrics.ScanAndExportToMain) throws there, and Teleport's
+             * catch (Player.cs 30988) drops the rest of the teleport: no
+             * biomes, shadows, oldPosition, exit effect or teleportTime.
+             * Seen on conch-magic: position, screenPosition, BlackFadeIn and
+             * NPC.offSetDelayTime change, nothing after. */
+            if (!sim->player_update_full)
+                return TR_TICK_OK;
             /* ForceUpdateBiomes Player.cs:13939. */
             rc = tr_player_update_biomes_ex(sim, p, 2);
             if (rc != TR_TICK_OK)
@@ -1377,5 +1396,260 @@ static int teleportation_potion(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return rc;
     p->velocity.x = 0.0f;
     p->velocity.y = 0.0f;
+    return TR_TICK_OK;
+}
+
+/* TeleportHelpers.TileIsDangerous, TeleportHelpers.cs 92-104. */
+static int conch_tile_dangerous(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    size_t id;
+    uint16_t wall;
+
+    if (!tile_in_world(sim, x, y))
+        return 0;
+    id = tr_tile_id(w, x, y);
+    if (w->liquid[id].amount > 0 && (w->liquid[id].flags & TR_LIQUID_TYPE_MASK) == 1)
+        return 1;
+    wall = w->wall_type[id];
+    if (wall == 87 && (double)y > sim->world.world_surface && !sim->world.npc_downed_plant_boss)
+        return 1;
+    if (wall < 348 && sim->world.wall_dungeon[wall] && (double)y > sim->world.world_surface
+        && !sim->world.npc_downed_boss3)
+        return 1;
+    return 0;
+}
+
+/* WorldGen.SolidOrSlopedTile(Tile), WorldGen.cs 51879-51885. */
+static int conch_solid_or_sloped(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    uint32_t bits;
+    uint16_t t;
+
+    if (!tile_in_world(sim, x, y))
+        return 0;
+    bits = w->state[tr_tile_id(w, x, y)].bits;
+    t = w->tile_type[tr_tile_id(w, x, y)];
+    if ((bits & TR_STATE_ACTIVE) && sim->world.tile_solid[t] && !sim->world.tile_solid_top[t])
+        return (bits & TR_STATE_ACTUATED) == 0;
+    return 0;
+}
+
+/* TeleportHelpers.IsInSolidTilesExtended, TeleportHelpers.cs 106-133. */
+static int conch_in_solid(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx, const tr_tick_player_t *p,
+                          tr_vec2_t v)
+{
+    if (tr_collision_lava_collision(ctx, v, p->width, p->height))
+        return 1;
+    if (tr_collision_any_hurting_tiles(sim, v.x, v.y, p->width, p->height))
+        return 1;
+    if (tr_collision_solid_collision(ctx, v, p->width, p->height))
+        return 1;
+    if (!tp_tile_collision_clear(ctx, p, v, 16.0f, 0.0f)
+        || !tp_tile_collision_clear(ctx, p, v, -16.0f, 0.0f)
+        || !tp_tile_collision_clear(ctx, p, v, 0.0f, 16.0f)
+        || !tp_tile_collision_clear(ctx, p, v, 0.0f, -16.0f))
+        return 1;
+    return 0;
+}
+
+/* TeleportHelpers.RequestMagicConchTeleportPosition, TeleportHelpers.cs
+ * 7-90. Returns 1 with the landing tile, else 0. */
+static int conch_request_position(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx,
+                                  const tr_tick_player_t *p, int32_t crawl, int32_t start_x,
+                                  int32_t *lx, int32_t *ly)
+{
+    int32_t px = start_x, py = 50, steps = 0, crawls = 0;
+    float vx = (float)p->width * 0.5f, vy = (float)p->height;
+    int flag = conch_solid_or_sloped(sim, px, py);
+
+    while (steps < 5000 && crawls < 400) {
+        int flag2, flag3;
+        tr_vec2_t t;
+        steps++;
+        if (!tile_in_world(sim, px, py) || !tile_in_world(sim, px, py + 1))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "RequestMagicConchTeleportPosition tile out of range") == TR_TICK_OK ? 0 : -1;
+        flag2 = conch_solid_or_sloped(sim, px, py) || tile_liquid(sim, px, py) > 0;
+        flag3 = conch_solid_or_sloped(sim, px, py + 1) || tile_liquid(sim, px, py + 1) > 0;
+        t.x = (float)(px * 16 + 8) - vx;
+        t.y = (float)(py * 16 + 15) - vy;
+        if (conch_in_solid(sim, ctx, p, t) || flag2) {
+            py += flag ? 1 : -1;
+            continue;
+        }
+        flag = 0;
+        t.y = (float)(py * 16 + 15 + 16) - vy;
+        if (!conch_in_solid(sim, ctx, p, t) && !flag3 && (double)py < sim->world.world_surface) {
+            py += 1;
+            continue;
+        }
+        if (tile_liquid(sim, px, py + 1) > 0 || conch_tile_dangerous(sim, px, py)
+            || conch_tile_dangerous(sim, px, py + 1)) {
+            px += crawl;
+            crawls++;
+            continue;
+        }
+        if (py >= 40)
+            break;
+        py += 1;
+    }
+    if (steps == 5000 || crawls >= 400)
+        return 0;
+    if (!(px >= 40 && py >= 40 && px < sim->world.max_tiles_x - 40
+          && py < sim->world.max_tiles_y - 40))
+        return 0;
+    *lx = px;
+    *ly = py;
+    return 1;
+}
+
+/* Player.MagicConch (Player.cs 46406-46459) and Player.DemonConch
+ * (46478-46521): the teleport (styles 5 and 7) and velocity = 0. */
+static int conch_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, int demon)
+{
+    float nx = p->position.x, ny = p->position.y;
+
+    if (!demon) {
+        tr_collision_ctx_t ctx;
+        int flag = p->position.x / 16.0f < (float)(sim->world.max_tiles_x / 2);
+        int num4 = flag ? 1 : -1;
+        int32_t start = flag ? sim->world.max_tiles_x - 50 : 50, lx = 0, ly = 0;
+        int ok;
+
+        tp_fill_ctx(sim, &ctx);
+        ok = conch_request_position(sim, &ctx, p, -num4, start, &lx, &ly);
+        if (ok < 0)
+            return TR_TICK_ERR_STATE;
+        if (!ok) {
+            start = !flag ? sim->world.max_tiles_x - 50 : 50;
+            ok = conch_request_position(sim, &ctx, p, num4, start, &lx, &ly);
+            if (ok < 0)
+                return TR_TICK_ERR_STATE;
+        }
+        tp_store_ctx(sim, &ctx);
+        if (ok) {
+            /* Point.ToWorldCoordinates(8, 16) - (width / 2, height). */
+            nx = (float)(lx * 16) + 8.0f - (float)(p->width / 2);
+            ny = (float)(ly * 16) + 16.0f - (float)p->height;
+        }
+        TR_TRY(tr_player_teleport(sim, p, nx, ny, 5));
+    } else {
+        tp_settings_t st;
+        int can_spawn = 0;
+        tr_vec2_t v;
+        int32_t num = sim->world.max_tiles_x / 2, num2 = 100, num3 = 50;
+        int32_t sy = sim->world.max_tiles_y - 200 + 20;
+
+        memset(&st, 0, sizeof(st));
+        st.mostly_solid_floor = 1;
+        st.avoid_any_liquid = 1;
+        st.avoid_lava = 1;
+        st.avoid_hurt_tiles = 1;
+        st.avoid_walls = 1;
+        st.attempts = 1000;
+        st.max_fall = 30;
+        TR_TRY(check_good_tp_spot(sim, p, &can_spawn, num - num3, num2, sy, 80, &st, &v));
+        if (!can_spawn)
+            TR_TRY(check_good_tp_spot(sim, p, &can_spawn, num - num2, num3, sy, 80, &st, &v));
+        if (!can_spawn)
+            TR_TRY(check_good_tp_spot(sim, p, &can_spawn, num + num3, num3, sy, 80, &st, &v));
+        if (can_spawn) {
+            nx = v.x;
+            ny = v.y;
+        }
+        TR_TRY(tr_player_teleport(sim, p, nx, ny, 7));
+    }
+    p->velocity.x = 0.0f;
+    p->velocity.y = 0.0f;
+    return TR_TICK_OK;
+}
+
+static int conch_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *item,
+                     int demon)
+{
+    /* Player.cs 35921-35972: two swirl dusts (NewDustPerfect at Bottom plus
+     * a rotating offset), then ApplyItemTime or, at half the use time, the
+     * conch teleport (netMode 0). */
+    float a = (float)p->item_animation * 6.28318548f / 30.0f;
+    float c = (float)cos((double)a), sn = (float)sin((double)a);
+    float ox = (0.0f * c - 1.0f * sn) * 15.0f;
+    float oy = (0.0f * sn + 1.0f * c) * 0.0f;
+    int n;
+
+    for (n = 0; n < 2; n++) {
+        if (tr_rng_next_max(&sim->main_rand, 3, demon ? 35951u : 35924u) == 0) {
+            int32_t ds = 6000;
+            float px = p->position.x + (float)(p->width / 2) + ox;
+            float py = p->position.y + (float)p->height + oy;
+            float vx, vy;
+            /* Dust.NewDustPerfect (Dust.cs 98-105). */
+            TR_TRY(tr_npc_dust_new(sim, px, py, 0, 0, demon ? 35 : te_dust_water(sim), 0.0f,
+                                   0.0f, 0, 0, 0, 0, 0, 1.0f, &ds));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", px, py));
+            TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy));
+            vy *= 0.0f;
+            vy -= 4.5f;
+            vx *= 1.5f;
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.8f));
+            TR_TRY(tr_npc_dust_set_i32(sim, ds, "alpha", 130));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.1f));
+        }
+    }
+    if (p->item_time == 0)
+        return apply_item_time(p, item);
+    if (p->item_time == item->use_time / 2 && sim->world.net_mode == 0)
+        return conch_teleport(sim, p, demon);
+    return TR_TICK_OK;
+}
+
+static int shellphone_spawn_arm(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                const tr_tick_item_t *item)
+{
+    /* Player.cs 35974-36006: one sparkle in two, then ApplyItemTime or, at
+     * half the use time, Player.Shellphone_Spawn (46461-46476). */
+    if (tr_rng_next_max(&sim->main_rand, 2, 35975u) == 0) {
+        uint8_t col[3] = {0, 128, 0}; /* Color.Green */
+        int32_t ds = 6000;
+        float px, py, vx, vy;
+        switch (tr_rng_next_max(&sim->main_rand, 4, 35976u)) {
+        case 0:
+        case 1:
+            col[0] = 100; col[1] = 255; col[2] = 100;
+            break;
+        case 2:
+            col[0] = 255; col[1] = 255; col[2] = 0;
+            break;
+        case 3:
+            col[0] = 255; col[1] = 255; col[2] = 255;
+            break;
+        }
+        /* Utils.NextVector2FromRectangle(Hitbox), Utils.cs 761. */
+        px = (float)tr_f32_to_i32(p->position.x) + te_next_float(sim, 35991u) * (float)p->width;
+        py = (float)tr_f32_to_i32(p->position.y) + te_next_float(sim, 35991u) * (float)p->height;
+        TR_TRY(tr_npc_dust_new(sim, px, py, 0, 0, 267, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", px, py));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_color(sim, ds, "color", col[0], col[1], col[2], 255));
+        TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 2.0f, vy * 2.0f));
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.8f + te_next_float(sim, 35995u) * 0.6f));
+    }
+    if (p->item_time == 0)
+        return apply_item_time(p, item);
+    if (p->item_time == item->use_time / 2 && sim->world.net_mode == 0) {
+        int32_t fx = sim->world.spawn_tile_x, fy = sim->world.spawn_tile_y;
+        (void)spawn_get_world(sim, &fx, &fy);
+        if (!spawn_area_valid(sim, fx, fy))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED Shellphone_Spawn Spawn_ForceClearArea Player.cs:46466");
+        TR_TRY(tr_player_teleport(sim, p, (float)(fx * 16) + 8.0f - (float)(p->width / 2),
+                                  (float)(fy * 16) - (float)p->height, 11));
+        p->velocity.x = 0.0f;
+        p->velocity.y = 0.0f;
+    }
     return TR_TICK_OK;
 }
