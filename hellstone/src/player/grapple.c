@@ -6,8 +6,7 @@
  *
  * Invoked as phase player.GrappleMovement. The rest of Player.Update
  * (pulley clear at 21926, grappling reset at 23484) is not this method.
- * ExtraJumpLoader.RefreshJumps writes ExtraJumpState, which is not bound;
- * vanilla extra jumps are disabled on the copper loadout so it is a no-op.
+ * ExtraJumpLoader.RefreshJumps sets Available on every enabled extra jump.
  * ProjectileLoader.GrappleTargetPoint / GrapplePullSpeed are no-ops
  * without mods. NetMessage is net-only.
  */
@@ -23,6 +22,18 @@
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+
+
+static void grapple_refresh_extra_jumps(tr_tick_player_t *p)
+{
+    /* ExtraJumpLoader.RefreshJumps ExtraJumpLoader.cs:157: every enabled
+     * jump becomes Available (vanilla OnRefreshed is empty). */
+    size_t k;
+    for (k = 0; k < sizeof(p->extra_jumps) / sizeof(p->extra_jumps[0]); k++) {
+        if (p->extra_jumps[k].enabled && !p->extra_jumps[k].disabled)
+            p->extra_jumps[k].available = 1;
+    }
+}
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
 {
@@ -373,8 +384,8 @@ int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot)
     p->wing_time = (float)p->wing_time_max;
     p->rocket_time = p->rocket_time_max;
     p->rocket_delay = 0;
-    /* RefreshDoubleJumps -> ExtraJumpLoader.RefreshJumps. ExtraJumpState is
-     * not bound; Enabled is false without extra-jump equipment. */
+    /* RefreshDoubleJumps -> ExtraJumpLoader.RefreshJumps Player.cs:18993. */
+    grapple_refresh_extra_jumps(p);
 
     p->rocket_frame = 0;
     p->can_rocket = 0;
@@ -444,6 +455,8 @@ int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot)
                 p->velocity.y += 0.01f;
                 p->release_jump = 0;
             }
+            /* RefreshDoubleJumps Player.cs:18867. */
+            grapple_refresh_extra_jumps(p);
             rc = tr_player_remove_all_grappling_hooks(sim, p);
             if (rc != TR_TICK_OK)
                 return rc;

@@ -162,8 +162,11 @@ static int drop_selected_item_slot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = tr_player_drop_interrupt_animations(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
-    /* Recipe.FindRecipes Player.cs:3656 skipped: isolated oracle restores
-     * availableRecipe. NetMessage Player.cs:3658 is netMode 1. */
+    /* Recipe.FindRecipes Player.cs:3656 (Main.myPlayer's inventory). The
+     * isolated phase oracle restores availableRecipe, so only in-world ticks
+     * run it. NetMessage Player.cs:3658 is netMode 1. */
+    if (sim->in_world_tick)
+        return tr_tick_player_find_recipes(sim, sim->world.my_player);
     return TR_TICK_OK;
 }
 
