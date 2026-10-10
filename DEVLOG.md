@@ -4995,3 +4995,24 @@ an empty anchor list. The player's own sitting state is in the checkpoint.
 Closing the gap means a schema strip of its own: capture `_anchoredNPCs`,
 add a port reader, and regenerate the tick schema.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: logic sensor trips; game mode bound from the identity
+
+- TELogicSensor trip points now HitSwitch at UpdateEnd, with
+  blockPlayerTeleportationForOneIteration set for PlayerAbove sensors
+  (TELogicSensor.cs 78-89, 132-133). Placing a PlayerAbove sensor reads the
+  static playerBox (TELogicSensor.cs 193-205); the liquid sensors have no
+  instance at placement, so they read false. Fixture: `wl-logic-sensor`
+  (220 ticks full): a moon sensor placed by day trips a music box at dusk.
+- Main.expertMode / masterMode (Main.cs 2645-2673): `src/world/game_mode.c`
+  reads Main.GameMode from the checkpoint identity's game_mode, which the
+  oracle restores from since strip 0111. After tr_tick_sim_load,
+  tr_main_bind_game_mode sets the bound _overrideForExpertMode /
+  _overrideForMasterMode bools to the world's mode where the checkpoint
+  holds null. The many port checks that read those fields then see expert
+  and master worlds. A null field is never written back (tick_sim.c
+  scalar_out_real), so the state log keeps the null. Fixture:
+  `wl-star-gamemode` (world.game_mode=1, 45 ticks, 0111 candidate).
+  Expert NPC ScaleStats (NPC.cs 11706) still fails closed in the NPC lane.
+<!-- /ai -->
