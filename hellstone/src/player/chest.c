@@ -165,6 +165,43 @@ static int chest_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
     return TR_TICK_OK;
 }
 
+/* Chest.CanDestroyChest Chest.cs 886-902 (world lane): false when the chest
+ * at (x, y) holds any item. */
+int tr_player_chest_can_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+{
+    int32_t num = -1, j;
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *obj, *items;
+    int rc;
+
+    *ok = 1;
+    rc = chest_find(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num < 0)
+        return rc;
+    f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    obj = unwrap_obj(&f->value.u.seq.items[num]);
+    items = obj ? obj_field(obj, "item") : NULL;
+    if (items && items->kind == TR_CK_KIND_NULLABLE)
+        items = items->u.inner;
+    if (!items || (items->kind != TR_CK_KIND_ARRAY && items->kind != TR_CK_KIND_LIST))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest[%d].item Chest.cs:893",
+                                (int)num);
+    for (j = 0; j < items->n && j < 40; j++) {
+        const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[j]);
+        const tr_ck_value_t *t, *st;
+        if (!it)
+            continue;
+        t = obj_field(it, "type");
+        st = obj_field(it, "stack");
+        if (t && st && t->kind == TR_CK_KIND_I32 && st->kind == TR_CK_KIND_I32
+            && t->u.i32 > 0 && st->u.i32 > 0) {
+            *ok = 0;
+            return TR_TICK_OK;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 /* Sign.ReadSign(i, j, CreateIfMissing: false). Sign.cs 27-60 (critters
  * lane). The KillSign arm (no sign tile at the origin) fails closed. */
 static int sign_read(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t *out)

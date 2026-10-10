@@ -177,7 +177,9 @@ static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char
 }
 
 static int32_t s_logic_trip_n;
-/* TELogicSensor.tripPoints (Point16, PlayerAbove) in Update order. */
+/* TELogicSensor.tripPoints (Point16, PlayerAbove) in Update order. Scratch:
+ * the count is zeroed at UpdateStart and on sim load, and the list is
+ * consumed at UpdateEnd within the same phase. */
 enum { TR_LOGIC_TRIP_CAP = 4096 };
 static int16_t s_logic_trip_x[TR_LOGIC_TRIP_CAP];
 static int16_t s_logic_trip_y[TR_LOGIC_TRIP_CAP];
