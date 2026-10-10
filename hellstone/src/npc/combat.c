@@ -8210,7 +8210,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 595 || proj->type == 735
         || proj->type == 286 || proj->type == 443
         || proj->type == 659
-        || proj->type == 246 || proj->type == 249 || proj->type == 16
+        || proj->type == 246 || proj->type == 249
         || proj->type == 409 || proj->type == 311 || proj->type == 582
         || proj->type == 902 || proj->type == 451 || proj->type == 864
         || proj->type == 866) {
