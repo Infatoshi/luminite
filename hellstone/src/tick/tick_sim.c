@@ -1,4 +1,5 @@
 #include "terraria/world/game_mode.h"
+#include "terraria/world/update_world.h"
 #include "terraria/tables/projectile_defaults.h"
 #include "terraria/collision_tile.h"
 #include "terraria/tick_sim.h"
@@ -1374,6 +1375,8 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     /* Main.expertMode / masterMode from the identity's game mode when the
      * overrides are null (world/game_mode.c). */
     tr_main_bind_game_mode(sim);
+    /* Per-call statics in src/world and src/worldgen (world/update_world.c). */
+    tr_world_reset_process_state();
     return TR_TICK_OK;
 }
 
