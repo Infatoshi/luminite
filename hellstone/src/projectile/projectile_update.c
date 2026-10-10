@@ -5688,7 +5688,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !(proj->type >= 724 && proj->type <= 726)
                    /* Wire kite 651 (aiStyle 125): no type or aiStyle arm
                     * in the owner block (Projectile.cs 57066-57600). */
-                   && proj->type != 651) {
+                   && proj->type != 651
+                   /* Golf club helper 722 (aiStyle 150): no type or aiStyle
+                    * arm in the owner block either. */
+                   && proj->type != 722) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
