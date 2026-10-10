@@ -1988,14 +1988,49 @@ static int use_teleport_rod(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     pos.x = point.x;
     pos.y = point.y;
+    {
+        /* Lihzahrd wall before Plantera Player.cs:38028. */
+        int32_t num = (int32_t)(point.x / 16.0f);
+        int32_t num2 = (int32_t)(point.y / 16.0f);
+        const tr_world_t *w = wu_w(sim);
+        if (wu_in_array(w, num, num2) && wu_wall(w, num, num2) == 87
+            && !sim->world.npc_downed_plant_boss
+            && (sim->world.remix_world || (double)num2 > sim->world.world_surface))
+            return TR_TICK_OK;
+    }
     fill_collision_ctx(sim, &ctx);
     if (tr_collision_solid_collision(&ctx, pos, p->width, p->height)) {
         store_collision_ctx(sim, &ctx);
         return TR_TICK_OK;
     }
     store_collision_ctx(sim, &ctx);
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED UseTeleportRod Teleport Player.cs:38037");
+    /* CombinedHooks.CanBeTeleportedTo: no mods. Teleport(point, 1)
+     * Player.cs:38034; SendData is a no-op at netMode 0. */
+    rc = tr_player_teleport(sim, p, point.x, point.y, 1);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (it->type != 1326)
+        return TR_TICK_OK;
+    if (p->chaos_state) {
+        /* Rod of Discord with Chaos State Player.cs:38040-38051. */
+        int32_t reason = 13;
+        p->stat_life -= p->stat_life_max2 / 7;
+        if (tr_rng_next_max(&sim->main_rand, 2, 38043u) == 0) {
+            int32_t sv = p->skin_variant;
+            int male = sv == 0 || sv == 1 || sv == 2 || sv == 3 || sv == 8 || sv == 10;
+            reason = male ? 14 : 15;
+        }
+        if (p->stat_life <= 0) {
+            sim->death_other_reason_plus1 = reason + 1;
+            rc = tr_player_kill_me(sim, p->who_am_i, 0);
+            sim->death_other_reason_plus1 = 0;
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        p->life_regen_count = 0;
+        p->life_regen_time = 0.0f;
+    }
+    return tr_player_add_buff(sim, p, 88, 360, 1);
 }
 
 static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
