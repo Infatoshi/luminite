@@ -7052,6 +7052,22 @@ static int cast_light_plot(tr_tick_sim_t *sim, void *vctx, int32_t x, int32_t y)
     return c->rc == TR_TICK_OK ? 1 : -1;
 }
 
+int tr_cast_light_entity(tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h, float vx,
+                         float vy, float vel_mul, float w_line, float w_lr, float r, float g,
+                         float b)
+{
+    /* PlotTileLine(Center, Center + velocity * vel_mul, w_line, CastLightOpen)
+     * then PlotTileLine(Left, Right, w_lr, CastLightOpen). Entity.Center /
+     * Left / Right use int halves (Entity.cs). */
+    float cx = px + (float)(w / 2), cy = py + (float)(h / 2);
+    int rc = tr_cast_light_line(sim, cx, cy, cx + vx * vel_mul, cy + vy * vel_mul, w_line, r, g,
+                                b, 1);
+
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_cast_light_line(sim, px, cy, px + (float)w, cy, w_lr, r, g, b, 1);
+}
+
 int tr_cast_light_point(tr_tick_sim_t *sim, int32_t x, int32_t y, float r, float g, float b,
                         int open)
 {
