@@ -6,11 +6,11 @@
  * Type 917 is the fixture path: nearest-NPC homing, ai[0] target slot,
  * velocity lerp in the oracle float order, rotation, Main.rand.Next(3)
  * dust, timeLeft, and Kill. Type 969 sound, lifetime, frames, and dust
- * stay fail-closed. Dust.NewDust screen-culls before its own RNG;
- * writes after a culled NewDustDirect still land on Main.dust[6000].
+ * stay fail-closed. Dust.NewDust is real.
  * SoundEngine is skipped under Main.dedServ.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -31,33 +31,6 @@ int tr_projectile_style177_supported_type(int32_t type)
             return 1;
     }
     return 0;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(x);
-    vy = tr_f32_to_i32(y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
 static float center_x(float pos_x, int32_t width)
@@ -149,32 +122,6 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return tr_ck_obj_field_fast(obj, name);
 }
 
-static tr_ck_value_t *dummy_dust(tr_tick_sim_t *sim)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
-    if (!sim || !sim->ck)
-        return NULL;
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
-        return NULL;
-    if (arr->n < 6001)
-        return NULL;
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return NULL;
-    return &arr->u.seq.items[6000];
-}
-
 static void dust_zero_vel_if_nan(tr_ck_value_t *obj)
 {
     /* Dust.NewDustDirect HasNaNs. Dust.cs 125-126. */
@@ -257,11 +204,15 @@ static int style177_type917_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     cx = center_x(proj->position.x, proj->width);
     cy = center_y(proj->position.y, proj->height);
     /* NewDustDirect(Center, 0, 0, ...). Dust.cs 122-128. */
-    if (dust_on_screen(sim, cx, cy)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs 32238");
+    {
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 43, proj->velocity.x, proj->velocity.y, 254,
+                                 255, 255, 255, 255, 0.5f, &ds);
+
+        if (rc != TR_TICK_OK)
+            return rc;
+        dust = tr_npc_dust_obj(sim, ds);
     }
-    dust = dummy_dust(sim);
     dust_zero_vel_if_nan(dust);
     vector3 = next_vector2_circular(sim, 1.0f, 1.0f, 32239u);
     dust_set_vec2(dust, "position", cx + vector3.x * 10.0f, cy + vector3.y * 10.0f);
