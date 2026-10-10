@@ -366,3 +366,6 @@ WORLD += ["angler_quest", "angler_quest_finished", "angler_who_finished_today",
           "npc_wave_kills", "npc_wave_number", "world_gen_altar_count",
           "world_gen_num_tree_shakes", "world_gen_prioritized_town_npc_type"]
 WORLD_SHARED += ["angler_quest_item_net_ids"]
+
+# statelog 9112e416 (player lane): Player.armor types.
+PLAYER += ["armor_type"]

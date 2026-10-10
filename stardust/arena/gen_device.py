@@ -610,6 +610,12 @@ SIM_LIFT = [
     ("src/npc/ai_style_015.c", ["tr_npc_ai_style_015", "tr_npc_find_frame_style15"],
      ["style15_slime_dust", "ck_obj_field", "can_hit_line_centers", "fill_cq"], {}, None,
      {"ns": "tgl_npc_ai015"}),
+    # Shared projectile helpers the npc-combat lane moved into their own
+    # files (statelog 9112e416): Main.hslToRgb and FindTargetWithLineOfSight.
+    ("src/projectile/ai_style_001.c", ["tr_projectile_hsl_to_rgb"], [], {}, None,
+     {"ns": "tgl_proj_hsl"}),
+    ("src/projectile/ai_style_171.c", ["tr_projectile_find_target_los"], [], {}, None,
+     {"ns": "tgl_proj_los"}),
     # Dawn (step 3): Main.UpdateTime_StartDay and its invasion rolls. The
     # checkpoint-only list clear (Main.anglerWhoFinishedToday) reads
     # world_field, which the slim answers with NULL (no tree).
