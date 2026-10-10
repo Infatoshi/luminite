@@ -72,10 +72,18 @@ else
 	: > "$LOGS/tape.list"
 	for i in $(seq 0 $((CH - 1))); do : > "$LOGS/chunk$i.list"; done
 	i=0
-	for c in */*.conf; do
+	# SHUFFLE=N deals the confs in a seeded random order (a batch process
+	# then runs them in an order no other sweep used: a check that no state
+	# leaks between confs in one process).
+	if [ -n "${SHUFFLE:-}" ]; then
+		ls */*.conf | shuf --random-source=<(yes "$SHUFFLE")
+	else
+		ls */*.conf
+	fi > "$LOGS/order.txt"
+	while read -r c; do
 		if grep -Eq '^[[:space:]]*tape[[:space:]]*=' "$c"; then echo "$c" >> "$LOGS/tape.list"; continue; fi
 		echo "$PWD/$c" >> "$LOGS/chunk$((i % CH)).list"; i=$((i + 1))
-	done
+	done < "$LOGS/order.txt"
 	run_chunk() {
 		"$SLOT" "$W/out/hellstone/tick_accept" --batch "$LOGS/$1.list" > "$LOGS/$1.out" 2>&1
 		awk -v base="$PWD/" '

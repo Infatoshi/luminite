@@ -350,9 +350,32 @@ typedef struct tr_tick_sim {
     int32_t ambient_wind_spot[64][2];
     /* The 0083 client frame's light map (src/tick/light.c). */
     tr_light_t light;
+    /* Per-sim buffers (tr_tick_sim_pool). */
+    void *pool_ptr[64];
+    size_t pool_size[64];
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);
+
+/* Per-sim storage for module state that must outlive one call: checkpoint
+ * tree backing storage (values a tr_ck_value_t points into after the call
+ * returns), trail buffers, caches. A file-scope static would be shared by
+ * every sim in the process (tick_accept --batch, tick_env's many envs) and
+ * survive a sim's reuse; a pool block belongs to one sim.
+ *
+ * tr_tick_sim_pool(sim, id, size) returns this sim's block for id, zeroed
+ * and allocated on the first call (one allocation per id per sim, not per
+ * call, so it is fine inside a phase), the same block afterwards. A
+ * different size for the same id, or an allocation failure, returns NULL:
+ * fail closed. Blocks persist across tr_tick_sim_load (a reload rebuilds
+ * the tree and rewrites them). tr_tick_sim_free_pools frees every block;
+ * call it before tr_tick_sim_init or memset reuses or discards a sim that
+ * may have pools. Ids by owner, so lanes never collide:
+ *   0-7 harness2, 8-23 world, 24-39 npc-combat (and critters),
+ *   40-55 player-full, 56-63 client-world. */
+enum { TR_TICK_SIM_POOL_IDS = 64 };
+void *tr_tick_sim_pool(tr_tick_sim_t *sim, int id, size_t size);
+void tr_tick_sim_free_pools(tr_tick_sim_t *sim);
 
 /* LuminiteTickStep.RepairOneProjectileDamageType: the tape harness calls it
  * after tr_tick_sim_load, before tick 1. */
