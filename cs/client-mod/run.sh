@@ -41,6 +41,11 @@ case "${BACKEND:-llvmpipe}" in
     timeout ${TIMEOUT:-1800} "${ARGS[@]}" > "$RUN/stdout.log" 2>&1 & ;;
   llvmpipe)  # Xvfb + Mesa llvmpipe, CPU only
     export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe __GLX_VENDOR_LIBRARY_NAME=mesa LP_NUM_THREADS=${LP_NUM_THREADS:-4}
+    # GL draws as no-ops (Mesa GALLIUM_NOOP): the C# draw code still runs, only
+    # rasterisation is skipped (256 ticks 10.7 s -> 4.4 s, same verdicts). A run
+    # that takes screenshots (shots=...) draws for real; GALLIUM_NOOP=0 forces it.
+    noop=1; for kv in "$@"; do case $kv in shots=*) noop=0 ;; esac; done
+    export GALLIUM_NOOP=${GALLIUM_NOOP:-$noop}
     timeout ${TIMEOUT:-1800} xvfb-run -a -s "-screen 0 ${W}x${H}x24 +extension GLX" "${ARGS[@]}" > "$RUN/stdout.log" 2>&1 & ;;
 esac
 PID=$!
