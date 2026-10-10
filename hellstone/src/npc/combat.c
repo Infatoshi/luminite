@@ -1495,7 +1495,7 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         || (type >= 1113 && type <= 1121)
         || (type >= 1248 && type <= 1255) || type == 1257 || type == 1278
         || type == 1007 || type == 1008
-        || (type >= 1202 && type <= 1204) || type == 1225
+        || (type >= 1202 && type <= 1204)
         || (type >= 706 && type <= 717) || type == 943 || type == 1147
         || (type >= 1160 && type <= 1162) || (type >= 411 && type <= 430)
         || (type >= 907 && type <= 909) || type == 1201 || type == 1208)
@@ -1572,6 +1572,23 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
     if ((type == 1217 || type == 1218) && frame && frame->kind == TR_CK_KIND_OBJECT)
         /* Maggot / coin gore: new SpriteFrame(1, 3). Gore.cs 1171-1172. */
         ck_set_u8(frame, "RowCount", 3);
+    if (type == 1225) {
+        /* Lightning bunny sparks. Gore.cs 1174-1181 (textures load in full mode). */
+        int32_t gw = 0, gh = 0;
+
+        if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+            ck_set_u8(frame, "ColumnCount", 1);
+            ck_set_u8(frame, "RowCount", 3);
+            ck_set_u8(frame, "_currentColumn", 0);
+            ck_set_u8(frame, "_currentRow", 0);
+        }
+        ck_set_i32(obj, "timeLeft", 10 + tr_rng_next_max(&sim->main_rand, 6, 1176u));
+        ck_set_bool(obj, "sticky", 0);
+        if (sim->world.ignore_errors || !tr_gore_texture_size(type, &gw, &gh))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Gore.NewGore 1225 without texture Gore.cs 1178");
+        ck_set_vec2(obj, "position", x - (float)(gw / 2) * scale, y - (float)gh * scale / 2.0f);
+    }
     ck_set_i32(obj, "realType", 0);
     ck_set_vec2(obj, "drawOffset", 0.0f, 0.0f);
     if (gore_special_ai(type) == 3) {
@@ -9824,6 +9841,29 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
         ck_set_i32(obj, "alpha", alpha);
         ck_set_i32(obj, "timeLeft", time_left);
         ck_set_bool(obj, "active", active);
+        return TR_TICK_OK;
+    }
+    if (sa == 7) {
+        /* Gore.UpdateLightningBunnySparks. Gore.cs 197-215. AddLight is
+         * presentation. */
+        if (ck_get_u8(obj, "frameCounter") == 0) {
+            tr_ck_value_t *fr = ck_obj_field(obj, "Frame");
+            int32_t row = tr_rng_next_max(&sim->main_rand, 3, 201u);
+
+            ck_set_u8(obj, "frameCounter", 1);
+            if (fr && fr->kind == TR_CK_KIND_OBJECT)
+                ck_set_u8(fr, "_currentRow", (uint8_t)row);
+        }
+        time_left -= gore_disappear_speed(type);
+        ck_set_i32(obj, "timeLeft", time_left);
+        if (time_left <= 0) {
+            ck_set_bool(obj, "active", 0);
+            return TR_TICK_OK;
+        }
+        alpha = (int32_t)(255.0f + (0.0f - 255.0f) * ((float)time_left / 15.0f));
+        ck_set_i32(obj, "alpha", alpha);
+        ck_set_vec2(obj, "position", px + vx, py + vy);
+        ck_set_vec2(obj, "velocity", vx, vy);
         return TR_TICK_OK;
     }
     if (sa >= 6)
