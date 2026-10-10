@@ -1719,6 +1719,34 @@ TG_HD static inline void tr_world_dust_custom_set_player(int32_t slot, int32_t w
     (void)who;
 }
 
+/* dust_update.c tr_world_dust_custom_set_npc (Dust.customData = an NPC):
+ * after NewDust of types the slim pool does not port (229), which fail
+ * closed first. */
+TG_HD static inline void tr_world_dust_custom_set_npc(int32_t slot, int32_t who)
+{
+    (void)slot;
+    (void)who;
+}
+
+/* ai_style_003.c vx_chase (Utils.GetChaseResults for the Vortex fighters):
+ * not a covered type; no interception. */
+TG_HD static inline int vx_chase(float cx, float cy, float speed, float rx, float ry, float rvx, float rvy,
+                                 float *ovx, float *ovy)
+{
+    (void)cx; (void)cy; (void)speed; (void)rx; (void)ry; (void)rvx; (void)rvy;
+    *ovx = 0.0f;
+    *ovy = 0.0f;
+    return 0;
+}
+
+/* find_frame_styles.c tr_npc_find_frame_is_town_like_type: no covered
+ * fighter (zombies) is town-like. */
+TG_HD static inline int tr_npc_find_frame_is_town_like_type(int32_t type)
+{
+    (void)type;
+    return 0;
+}
+
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs
  * 15932-15935): NewDust 4, then noGravity and velocity * 0.5. */
 TG_HD static TG_FN int style15_slime_dust(tg_sim_t *sim, tg_npc_t *npc)

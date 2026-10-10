@@ -62,6 +62,7 @@ typedef struct {
     int32_t king_touch_hits;
     int32_t wf_max; /* --waterfall 1: most waterfalls FindWaterfalls held */
     float kills;
+    float kills_other; /* kills of types other than the boss and its servants (5) */
     float hits;
     float dealt;
     float taken;
@@ -428,6 +429,16 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
             }
             {
                 float before = r->taken;
+                {
+                    int32_t q;
+                    for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++) {
+                        const tr_tick_npc_t *kn = &sim->npcs[q];
+                        if (tr.npc_live[q] && !kn->active && tr.npc_life[q] > 0
+                            && tr.npc_life[q] < kn->life_max && kn->life <= 0
+                            && tr.npc_type[q] != g_boss && tr.npc_type[q] != 5)
+                            r->kills_other += 1.0f;
+                    }
+                }
                 track_step(sim, &tr, &r->dealt, &r->kills, &r->hits, &r->taken);
                 if (g_king) {
                     const tr_tick_player_t *pp = &sim->players[0];
@@ -607,7 +618,7 @@ int main(int argc, char **argv)
     {
         int n = c.episodes;
         double sk = 0, sk2 = 0, tot_k = 0, tot_s = 0, tot_h = 0, tot_d = 0, tot_g = 0,
-               tot_t = 0, tot_steps_ticks = 0;
+               tot_t = 0, tot_steps_ticks = 0, tot_ko = 0;
         int errs = 0, deaths = 0, wins = 0;
         double king_left = 0.0, k_near = 0.0, k_tk = 0.0, k_to = 0.0, k_hits = 0.0, k_ticks = 0.0;
         double mean;
@@ -618,6 +629,7 @@ int main(int argc, char **argv)
             sk += k;
             sk2 += k * k;
             tot_k += r->kills;
+            tot_ko += r->kills_other;
             tot_s += r->steps;
             tot_h += r->hits;
             tot_d += r->dealt;
@@ -651,6 +663,7 @@ int main(int argc, char **argv)
                "ticks/s=%.0f\n",
                (double)errs / n, errs, n, (double)deaths / n, wall, n / wall, tot_s / wall,
                tot_steps_ticks / wall);
+        printf("other kills/ep=%.3f (types other than %d and 5)\n", tot_ko / n, g_boss);
         if (g_waterfall) {
             int32_t wm = 0;
             for (e = 0; e < n; e++)
@@ -698,9 +711,9 @@ int main(int argc, char **argv)
             for (e = 0; e < n; e++) {
                 re_result *r = &res[e];
                 fprintf(f, "    {\"ep\": %d, \"seed\": %d, \"steps\": %d, \"ticks\": %d, "
-                        "\"kills\": %.0f, \"hits\": %.0f, \"dealt\": %.0f, \"taken\": %.0f, "
+                        "\"kills\": %.0f, \"kills_other\": %.0f, \"hits\": %.0f, \"dealt\": %.0f, \"taken\": %.0f, "
                         "\"gel\": %.0f, \"dead\": %d, \"won\": %d, \"king_left\": %.4f, \"err\": %d, \"site\": ",
-                        e, c.seed0 + e, r->steps, r->ticks, r->kills, r->hits, r->dealt,
+                        e, c.seed0 + e, r->steps, r->ticks, r->kills, r->kills_other, r->hits, r->dealt,
                         r->taken, r->gel, r->dead, r->won, r->king_frac, r->err);
                 json_str(f, r->site);
                 fprintf(f, ", \"secs\": %.3f}%s\n", r->secs, e + 1 < n ? "," : "");

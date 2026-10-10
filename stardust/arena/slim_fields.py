@@ -351,3 +351,8 @@ WORLD += ["player_max_torch_attacks"]
 PLAYER += ["builder_acc_status", "unlocked_biome_torches"]
 # statelog da9d9312
 PLAYER += ["eye_color", "shadow_direction", "under_shirt_color"]
+# The night surface (demon eyes, zombies; arena-eoc with natural spawns).
+NPC += ["old_pos"]
+WORLD += ["npc_fire_fly_chance"]
+NPC += ["old_rot"]
+NPC += ["home_tile_y"]

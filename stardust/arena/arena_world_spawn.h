@@ -866,6 +866,12 @@ TG_HD static TG_FN int tg_water_chain(tg_sim_t *sim, tg_player_t *p, int32_t num
 
 /* spawn_npc.c select_and_spawn: ChooseSpawn and the table order of NPC.cs
  * 62194-64333 up to the day-surface table; other tables fail closed. */
+namespace tgl_spawn_night {
+TG_HD TG_LIFT_PUB int tr_npc_spawn_night_surface(tg_sim_t *sim, tg_player_t *p, int32_t k, int32_t num,
+                                            int32_t num2, int32_t num3, int32_t num49, int too_windy,
+                                            int32_t *new_npc);
+}
+
 TG_HD static TG_FN int tg_select_and_spawn(tg_sim_t *sim, tg_player_t *p, int32_t num, int32_t num2,
                                      int32_t num3, int32_t num49, int32_t num50, int32_t num8,
                                      int32_t num9, int flag3, int flag6, int flag7, int flag11,
@@ -1019,7 +1025,13 @@ TG_HD static TG_FN int tg_select_and_spawn(tg_sim_t *sim, tg_player_t *p, int32_
                 return rc;
             goto done;
         }
-        return TG_UNPORTED(sim, 64080); /* night surface table */
+        /* NPC.cs:64080 night surface table, lifted (npc_spawn_tables.c);
+         * the arena's one player is slot 0. */
+        rc = tgl_spawn_night::tr_npc_spawn_night_surface(sim, p, 0, num, num2, num3, num49, too_windy,
+                                                         &new_npc);
+        if (rc)
+            return rc;
+        goto done;
     }
     if (flag17)
         return TG_UNPORTED(sim, 64200); /* underground table */

@@ -381,6 +381,10 @@ typedef struct {
     tr_world_t world;
     const int32_t *scene_sat; /* biome scan summed-area tables or NULL */
     const int32_t *wf_src; /* half blocks, x * 2048 + y ascending (tg_wf_src_build) */
+    /* Main.player[1..255] (inactive in single player; an NPC's target 255
+     * reads it): one shared read-only copy of the real sim's players[255]
+     * (blob version 3). */
+    const tg_player_t *player_ext;
     int32_t wf_src_n;
     const uint32_t *tile_pack; /* GPU: packed tile records (arena_dev.h) or NULL */
     const struct tg_item_def_s *item_defs;
@@ -640,6 +644,7 @@ typedef struct tg_sim_s {
     int32_t tgs_hurt_pvp;
     int32_t tgs_touched_bouncy; /* a TouchedTiles entry is bouncy this tick */
     int32_t tgs_trail_pos_only; /* projectile_update.c s_trail_pos_only, per env */
+    float tgs_vx_chase_time; /* ai_style_003.c vx_chase_time, per env */
     int32_t tgs_waterfall_lights; /* sim->waterfall_lights (tick_env --waterfall) */
     int32_t tgs_wf_find_count; /* sim->waterfall.find_count (waterfall.c) */
     int32_t despawn_critters; /* sim->arena_despawn_critters (tick_env --arena 1) */
@@ -774,6 +779,10 @@ typedef struct tg_sim_s {
             cmp_lines("tr_tick_item_t", F.ITEM, "(*a)", "(*b)", "item", "idx")]
     imp.append("    (void)label;\n    return 0;\n}\n")
 
+    imp.append("/* One real player into a slim player record (player_ext, blob v3). */")
+    imp.append("static int tg_import_player(tg_player_t *dp, const tr_tick_player_t *sp, char *msg, int len)\n{")
+    imp += copy_lines("tr_tick_player_t", F.PLAYER, "(*dp)", "(*sp)", (), set(F.PLAYER_ITEM_ARRAYS))
+    imp.append("    (void)msg;\n    (void)len;\n    return 0;\n}\n")
     imp.append("""/* Copy the real sim into the slim one. World shared tables point into
  * the real sim (host parity only). Slots past a cap must be inactive. */
 static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
