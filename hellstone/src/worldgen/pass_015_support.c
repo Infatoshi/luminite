@@ -2249,7 +2249,7 @@ static int apply_fail_convert(tr_world_t *w, size_t id, int32_t type)
     return TR_WG15_OK;
 }
 
-/* WorldGen.KillTile_GetTileDustAmount_Vanilla WorldGen.cs 49073-49142 */
+/* WorldGen.KillTile_GetTileDustAmount_Vanilla WorldGen.cs 49081-49150 */
 static int kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
 {
     switch (type) {
@@ -2312,7 +2312,7 @@ static int kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
     }
 }
 
-/* WorldGen.KillTile_GetTileDustAmount WorldGen.cs 49064-49071; TileLoader.NumDust is a no-op without mods. */
+/* WorldGen.KillTile_GetTileDustAmount WorldGen.cs 49072-49079; TileLoader.NumDust is a no-op without mods. */
 int tr_worldgen_kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
 {
     return kill_tile_dust_amount(type, frame_x, fail);
@@ -2830,7 +2830,9 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
                 if (rc > 0)
                     return TR_WG15_OK;
             }
-            /* Doll / hat rack holding items survive (46375). */
+            /* Doll / hat rack holding items survive (46375).
+             * TEDisplayDoll.IsBreakable GameContent/Tile_Entities/TEDisplayDoll.cs 528-541
+             * TEHatRack.IsBreakable GameContent/Tile_Entities/TEHatRack.cs 450-461 */
             return TR_WG15_OK;
         }
     }

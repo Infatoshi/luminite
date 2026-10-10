@@ -661,7 +661,7 @@ static int no_plant_near(const tr_tick_sim_t *sim, int32_t i, int32_t j,
     return 1;
 }
 
-/* WorldGen.GrowMoreVines WorldGen.cs 30982-31009 */
+/* WorldGen.GrowMoreVines WorldGen.cs 30990-31017 */
 static int grow_more_vines(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w = wu_wc(sim);

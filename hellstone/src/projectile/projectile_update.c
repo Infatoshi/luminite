@@ -38,21 +38,19 @@
 #define PL_ADD(r, g, b) do { rc = tr_light_add(sim, (int32_t)((pr->position.x + (float)(pr->width / 2)) / 16.0f), \
         (int32_t)((pr->position.y + (float)(pr->height / 2)) / 16.0f), (r), (g), (b)); if (rc != TR_TICK_OK) return rc; } while (0)
 #define PL_UNIMP(m) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "UNIMPLEMENTED " m)
-/* Projectile.cs:12972-12977 (type 870): Utils.PlotTileArea (Utils.cs:1376)
- * from the centre tile with DelegateMethods.SpreadLightOpen_StopForSolids
+/* Projectile.cs:12972-12977 (type 870) and the held 4776 light
+ * (Player.cs:41400): Utils.PlotTileArea (Utils.cs:1376) from a tile with DelegateMethods.SpreadLightOpen_StopForSolids
  * (DelegateMethods.cs:587, radius 4.5), then the centre light. The flood keeps
  * the C# list order, duplicates included (a point queued twice is plotted
  * twice). */
-static int proj_spread_light(tr_tick_sim_t *sim, const tr_tick_projectile_t *pr, float r, float g, float b)
+int tr_light_plot_spread_open(tr_tick_sim_t *sim, int32_t px, int32_t py, float r, float g,
+                              float b)
 {
     enum { CAP = 4096 };
     /* Per-call scratch: cleared or rewritten before every read (docs/mutable-statics.tsv). */
     static int32_t cur_x[CAP], cur_y[CAP], nxt_x[CAP], nxt_y[CAP];
     static uint8_t seen[64][64];
     const tr_world_t *w = &sim->ck->world;
-    float cx = pr->position.x + (float)(pr->width / 2);
-    float cy = pr->position.y + (float)(pr->height / 2);
-    int32_t px = (int32_t)cx >> 4, py = (int32_t)cy >> 4;
     int32_t ncur, nnxt = 0, k;
     int rc;
     memset(seen, 0, sizeof(seen));
@@ -108,6 +106,17 @@ static int proj_spread_light(tr_tick_sim_t *sim, const tr_tick_projectile_t *pr,
             }
         }
     }
+    return TR_TICK_OK;
+}
+
+static int proj_spread_light(tr_tick_sim_t *sim, const tr_tick_projectile_t *pr, float r, float g, float b)
+{
+    float cx = pr->position.x + (float)(pr->width / 2);
+    float cy = pr->position.y + (float)(pr->height / 2);
+    int rc = tr_light_plot_spread_open(sim, (int32_t)cx >> 4, (int32_t)cy >> 4, r, g, b);
+
+    if (rc != TR_TICK_OK)
+        return rc;
     /* Lighting.AddLight(base.Center, rgb). */
     return tr_light_add_pos(sim, cx, cy, r, g, b);
 }
@@ -10770,7 +10779,8 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if (tr_proj_sets_trail_cache_length(proj->type) > 10) {
-                /* oldPos only (Thunder Staff 731 is 20). */
+                /* oldPos only (Thunder Staff 731 and golf balls 721/739-752
+                 * are 20 long). */
                 s_trail_pos_only = 1;
                 rc = shift_extra_trail(sim, slot, saved_pos9, 0.0f, 0);
                 s_trail_pos_only = 0;

@@ -5539,6 +5539,176 @@ client (seeds 50000-50031): 32 of 32 identical, 13.75 kills per episode,
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-10: oracle 0124 (restored mount data), 0126 (player.difficulty), 0125 in progress
+
+0124 (installed, dll 59d0201d197d): a restored drill (8) or type-35 mount gets
+the _mountSpecificData SetMount creates; the port's tr_tick_sim_load gives a
+restored drill a fresh DrillMountData. h2-drill-key (player.mount=8) passes.
+
+0126 (installed, dll 7a773667079a): scenario key player.difficulty = 0..3.
+h2-mediumcore reaches mediumcore KillMe at tick 112; player-full ported
+DropItems on it (1f78bce3).
+
+0125 (candidate): the full-mode client frame runs the real client's draw-time
+state writes, in DoDraw order: DrawNPCs' spike-ball rotation (Main.cs
+19580-19583), CacheProjDraws and SortDrawCacheWorms (baby bird 759 home
+Center; Stardust Dragon segment re-spacing, 32030-32080), DrawProjectiles'
+owner itemRotation for yoyo strings and chain arms (24064-24079,
+25121-25460), and DrawDust's kill of dust outside the draw rectangle or
+black-lit (32489-32636). Particles are left to strip 0083's cosmetic-stream
+rule (draw-born, frame-count dependent). Full tapes write tape.json
+"draw_writes": 1, which turns on the port mirrors (npc-combat
+draw_writes_0125, critters draw_dust_kill) in tick_tape. liquidAlpha's extra
+step was the client's restore path (stale bootstrap camera in the scene
+positions); the client pins them, the oracle is unchanged.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: checkpoint cost, a candidate for the next format version
+
+A tick checkpoint's sections/collections.bin is 264,511,706 bytes
+(scen/am-1006): Main.player is 236,435,817 of it (89%), 256 player slots
+at about 920 KB each, where only slot 0 is a real player. Each empty slot
+encodes a full Player with about 300 Items (inventory, armor, dye, misc,
+four 40-slot banks) and every Item field. Then Main.chest 18.0 MB,
+Main.projectile 5.4 MB, Main.dust 1.7 MB, Main.npc 1.7 MB, Main.item 1.0 MB.
+zstd -3 shrinks the section 830x, so it is nearly all default values.
+
+A sparse encoding of inactive player slots (or of default-valued pool
+entries) would cut capture, hashing and the 262 MB final checkpoint write,
+but it changes every collections digest, so it needs a checkpoint format
+version and a full re-record. Batch it with the next forced full re-record;
+do not trigger one for it. Until then the digest stays byte-identical and
+the speed work is in the encoder (cached type names, compiled tile access,
+per-slot parallel encoding into one streamed hash).
+
+Per-digest section times on the live oracle (CaptureCurrent, hv-yoyo-3262
+and rk69, 40-80 captures each): Collections 1.03-1.26 s, tile chunks
+0.71-0.78 s, CollectionsHash 0.12 s, WorldGlobals 0.06 s, Work 0.03-0.05 s.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: oracle 0125 round (short full runs)
+
+0125 installed (dll 98cf10d14f84, FORCE). Determinism sweep of the 1,175
+full runs under 20,000 ticks on the candidate (digest_every = ticks): 563
+identical, 608 differ only in the final collections digest (DrawDust kills),
+4 differ in RNG (pf2-swim-384, sh-salamander2, hv-shoot-3546 and the stale
+ux-goldladybug-kill). The 612 were re-recorded (oracle.sh, at most 12 at a
+time, 1 h 35 min through slot.sh's high class) and replayed on statelog
+d4dedfdf's tick_tape, which turns the mirrors on from tape.json
+"draw_writes": 1: 557 PASS, 55 FAIL at the final digest only, each first
+differing in a dust the port kills (port light exactly 0 at the dust's tile).
+Not re-recorded again; critters and the client lane are adding the missing
+light (Dust.UpdateDust AddLight sites). The 8 runs of 20,000 ticks or more go
+one at a time with checkpoint_every (10,000 below 200k ticks, 100,000 above);
+wl-hm-30day-ck waits for a decision.
+
+The sweep's first launch was slow (258 s per run) because it dropped
+statelog without setting digest_every: the oracle then ran MeasureCost and
+digested every 3-10 ticks at about 2.3 s per CaptureCurrent. Recordings
+through run.sh always set statelog, so they digest only the final tick.
+## 2026-10-10: world classic coverage batch 2 (chest keys, wire tools, wiring toggles)
+
+Citations now use the Tetra oracle tree (strip 0126). The Mac copy of
+cs/tModLoader is at strip 0105 and runs 5 to 8 lines behind in WorldGen.cs
+and Main.cs, so today's earlier citations were shifted to the Tetra numbers.
+Small static helpers that the -O2 coverage build inlines never show up in the
+executed-function list, so their citation also sits at the call site in the
+executed caller (UpdateSlimeRainWarning, GetWorldUpdateRate,
+ShouldNormalEventsBeAbleToStart).
+
+Ported:
+- Chest.Unlock and the key loop in TileInteractionsUse (Player.cs
+  26830-26893, Chest.cs 501-596): key type per chest style, every inventory
+  slot holding it tries Unlock, keys other than the Shadow Key are consumed
+  (new Item()), then the Void Bag. Hovering a chest with no Chest entry shows
+  "Chest" (Lang.chestType[0]) with no icon.
+- Wire tools (Player.cs 39088-39171): blue, green and yellow wrenches
+  (PlaceWire2/3/4) and the Wire Cutter (KillActuator, KillWire4..KillWire,
+  item drop 849/530 and 5 dust 50). An emptied stack takes Item.SetDefaults(),
+  which leaves playerIndexTheItemIsReservedFor at myPlayer; the red-wire and
+  actuator branches now do the same (they used new Item()).
+
+Fixtures (full mode), oracle evidence:
+- wl-chest-unlock: gold chest frameX 72 -> 36 at tick 3 and the Golden Key
+  slot becomes new Item(); shadow chest 144 -> 108 at tick 41, Shadow Key kept.
+- wl-wire-cut: cell 2044,340 state bits 0x10000000 -> actuator 0x...04 (t3),
+  blue (t41), green (t81), yellow (t121); the cutter then clears actuator,
+  yellow, green, blue, red at ticks 161/166/171/176/181 with items 849 and 530
+  dropped.
+- wl-wire-toggle: one lever flip; Chimney 406 frameY +54, Silly Balloon
+  Machine 452 frameX +54, Sundial sets fastForwardTimeToDawn and
+  sundialCooldown 8, all at tick 3.
+
+Left on the world-scope list: the PlaceTile multi-tile arms and PlaceObject
+(no tick caller passes those types), Player.UpdateBiomes blizzard graphics and
+sound, Item.FindOwner (UpdateServer only), the DoUpdate outer-loop chunks,
+PullItem_Pickup and LockGamepadTileInteractions (player lane).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: world coverage batch 3 (actuation rod, doll UI, ash shake, hallowed leaves)
+
+Ported:
+- Actuation Rod (Player.cs 39182-39192) with Wiring.Actuate (Wiring.cs
+  325-337) exported as tr_wiring_actuate; the 3620 branch was wrongly a no-op.
+- Display doll and hat rack right-click: TEDisplayDoll / TEHatRack
+  OnPlayerInteraction, TileEntity.BasicOpenCloseInteraction, IsOccupied and
+  SetInteractionAnchor (inventory opens, stackSplit 600, anchor set; a second
+  click by the same player clears it and runs FindRecipes), and their
+  OnPlayerUpdate after HandleBeingInChestRange (Player.cs 21108) with
+  InInteractionRange under TileReachCheckSettings.Simple. Was fail-closed.
+- WorldGen.TreeGrowFX_AshShake (WorldGen.cs 17999-18027) for ash trees (was
+  fail-closed), and the hallowed arm of GetTreeLeaf with
+  GetHollowTreeFoliageStyle, which also adds 5 to treeHeight.
+- TileEntity lookups tr_tick_te_find / tr_tick_te_type_by_id.
+- Tetra-tree citations: TE Kill / Find / ContainsItems, TETrainingDummy
+  Activate/Deactivate, TileEntity.UpdateStart/UpdateEnd, Wiring
+  DeActive/ReActive, PlaceWall, TopEdgeCanBeAttachedTo, Minecart.PlaceTrack and
+  GetNearbyTilesSetLookupIndex, Liquid.tilesIgnoreWater, TEDisplayDoll /
+  TEHatRack IsBreakable.
+
+Fixtures (full mode), oracle evidence:
+- wl-actuation-rod: actuator placed on stone 2045,340 (state 0x1 -> 0x5 at
+  tick 3); the rod deactivates it at tick 41 (0x7) and reactivates it at
+  tick 81 (0x5).
+- wl-doll-ui: a Mannequin placed at tick 3 (TileEntity.ByID{0} type 3);
+  right-click at tick 41 sets tileEntityAnchor to (id 0, 2044, 340),
+  Main.playerInventory and stackSplit 600; the right-click at tick 131 is the
+  same player again, so the anchor goes back to (-1, -1, -1). The Hat Rack placement at tick 21 did not take in the oracle, so
+  the rack clicks are no-ops in both.
+- wl-ash-shake: copper axe on a hand-built ash tree; tick 3 numTreeShakes
+  0 -> 1, an Ash Wood fruit item 5277, and 16 dust type 6 (9 noGravity) from
+  the AshShake ember loop.
+- wl-hallow-shake: the same on a hallowed tree (5 on 109); tick 3 eight leaf
+  gores of type 1121 (917 + 196 + 8: hallowBG 2/3, x % 6 == 5).
+
+Also: Player.CloseSign in TileInteractionsUse (was fail-closed) and the
+remixWorld bounds of MysticLogFairiesEvent.ScanWholeOverworldForLogs.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Check3x3 floor types, food platter
+
+- TileFrame now sends 406, 412, 452, 491 and 499 to Check3x3's floor arm
+  (WorldGen.cs 38144, 60829). Player-full's pending pf-voidvault-open places
+  its Void Vault with this and stops at its own use arm (Player.cs 26748).
+- Food platter (tile 520): TEFoodPlatter.OnPlayerInteraction,
+  FitsFoodPlatter, PlaceItemInFrame, TryPlacing and DropItem, and the KillTile
+  and CheckFoodPlatter drop of a held food item (WorldGen.cs 46371-46379,
+  60242-60247). Was fail-closed. A placed item leaves the hand slot through
+  ItemLoader.TransferWithLimit, i.e. Item.TurnToAir (holdStyle kept), not
+  new Item(). The platter mouse-over now reads the TE through the sim (it
+  read nothing outside a worldgen attach).
+- wl-food-platter: platter placed at tick 3 (ByID{0} type 6); Cooked Fish
+  placed at tick 21 (item.type 2425); Apple Pie at tick 55 drops the fish
+  (Main.item[0] 2425) and takes its place (4011); empty-handed click at tick
+  85 drops the pie (Main.item[0] 4011, platter item.stack 0).
+
+Merged statelog ca282f02: player-full had ported Chest.Unlock and the
+container arms in chest.c as well; their copy is kept and mine dropped, with
+the world CloseSign kept.
 ## 2026-10-10: kill counter fix and re-evaluation
 
 The arena kill counters (tick_env track_step, arena_core.h tg_track_step,

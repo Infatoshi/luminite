@@ -1084,6 +1084,7 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
     int rc;
     if (!work_ok(sim))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquid work section missing");
+    /* Liquid.tilesIgnoreWater Liquid.cs 45-50 (inlined above). */
     tiles_ignore_water(sim, 1);
     if (sim->world.net_mode == 2)
         return WU_UNIMP_LIQ(sim, 765, "UpdateLiquid netMode 2");

@@ -166,6 +166,9 @@ int tr_tile_object_custom_place(int32_t type, int32_t style);
 /* TEItemFrame / TEWeaponsRack held items: KillTile's drop branch and the
  * right-click interaction. tile_object.c. */
 int tr_player_te_kill_tile_drop(tr_tick_sim_t *sim, int32_t i, int32_t j, int *handled);
+/* TEFoodPlatter.OnPlayerInteraction (tile 520). */
+int tr_player_te_food_platter_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                          int32_t x, int32_t y);
 int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
                                     int32_t click_x, int32_t click_y);
 /* DropSelectedItem_InterruptActionsThatUseAnimations. item_drop.c. */
@@ -320,6 +323,11 @@ int tr_tick_player_quick_mana(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_quick_buff(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_quick_mount(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_quick_actions(tr_tick_sim_t *sim, int32_t slot);
+/* Player.TryToResetHungerToNeutral Player.cs:9871 (quick_actions.c). */
+int tr_player_try_to_reset_hunger(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Red Potion 678 Player.cs 35811-35894 (recall.c). */
+int tr_player_item_red_potion(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                              tr_tick_item_t *item);
 int tr_tick_player_craft(tr_tick_sim_t *sim, int32_t slot);
 int tr_recipe_find_recipes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_tick_player_find_recipes(tr_tick_sim_t *sim, int32_t slot);

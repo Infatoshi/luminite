@@ -5,7 +5,8 @@
  * projectile style=149 types 721, 739-752.
  *
  * Supported types: 721 (Golf Ball) and the 14 dyed balls 739-752. Unknown
- * types fail closed. Dust.NewDustPerfect is real. PlaySound and lighting
+ * types fail closed. Dust.NewDustPerfect screen-culls before its own RNG;
+ * later dummy writes still land on Main.dust[6000]. PlaySound and lighting
  * are skipped under Main.dedServ. Conveyor tiles 421/422 and golf hole 476
  * stay unimplemented until a fixture reaches them.
  */
@@ -228,30 +229,6 @@ static void fill_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
     ctx->max_tiles_y = sim->world.max_tiles_y;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_set_vec2(tr_ck_value_t *slot, const char *name, tr_tick_vec2_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = v.x;
-    f->u.vec2.y = v.y;
-    return 0;
-}
-
-static int dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
-    return 0;
-}
-
 static tr_tick_vec2_t next_vec2_circular_edge(tr_tick_sim_t *sim, float hw, float hh,
                                               uint32_t site)
 {
@@ -270,43 +247,33 @@ static tr_tick_vec2_t next_vec2_circular_edge(tr_tick_sim_t *sim, float hw, floa
 static int golf_bounce_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
                             tr_tick_vec2_t normal, tr_tick_vec2_t velocity)
 {
-    tr_ck_value_t *slot = NULL;
     tr_tick_vec2_t center;
     tr_tick_vec2_t edge;
-    tr_tick_vec2_t vel;
+    int32_t ds = 6000;
     int rc;
 
-    /* GolfHelper.cs 77-82. NewDustPerfect then writes + CircularEdge. */
+    /* GolfHelper.cs 77-82. Dust.NewDustPerfect(Center, 31, Normal, 127)
+     * (Dust.cs 98: NewDust at a zero-size box, then position and velocity),
+     * then scale, fadeIn and velocity * 0.5 + NextVector2CircularEdge. */
     if (!(velocity.y < -0.3f && velocity.y > -2.0f && vec_len(velocity) > 1.0f))
         return TR_TICK_OK;
     center.x = proj->position.x + (float)(proj->width / 2);
     center.y = proj->position.y + (float)(proj->height / 2);
-    {
-        int32_t ds = 6000;
-
-        rc = tr_npc_dust_new(sim, center.x, center.y, 0, 0, 31, 0.0f, 0.0f, 127, 0, 0, 0, 0,
-                             1.0f, &ds);
-        if (rc != TR_TICK_OK)
-            return rc;
-        slot = tr_npc_dust_obj(sim, ds);
-        if (!slot)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust GolfHelper.cs 78");
-    }
-    if (dust_set_vec2(slot, "position", center) != 0
-        || dust_set_vec2(slot, "velocity", normal) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] pos/vel GolfHelper.cs 78");
-    if (dust_set_f32(slot, "scale", 0.7f) != 0
-        || dust_set_f32(slot, "fadeIn", 1.0f) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] scale/fadeIn GolfHelper.cs 79");
+    rc = tr_npc_dust_new(sim, center.x, center.y, 0, 0, 31, 0.0f, 0.0f, 127, 0, 0, 0, 0,
+                         1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", center.x, center.y);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", normal.x, normal.y);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.7f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
     edge = next_vec2_circular_edge(sim, 0.5f, 0.4f, 81u);
-    vel.x = normal.x * 0.5f + edge.x;
-    vel.y = normal.y * 0.5f + edge.y;
-    if (dust_set_vec2(slot, "velocity", vel) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity GolfHelper.cs 81");
-    return TR_TICK_OK;
+    return tr_npc_dust_set_vec2(sim, ds, "velocity", normal.x * 0.5f + edge.x,
+                                normal.y * 0.5f + edge.y);
 }
 
 static int on_collision(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,

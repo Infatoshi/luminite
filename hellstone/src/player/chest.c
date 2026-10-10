@@ -16,9 +16,10 @@
  * no-ops.
  */
 
-#include "terraria/player/player.h"
-#include "terraria/npc/combat.h"
 #include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
+#include "terraria/player/player.h"
+#include "terraria/tick_worldgen.h"
 
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_checkpoint.h"
@@ -636,9 +637,14 @@ static int dresser_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CancelClothesWindow Main.cs:37799");
     sim->world.mouse_right_release = 0;
-    if (p->sign > -1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CloseSign Player.cs:27126");
+    if (p->sign > -1) {
+        /* Player.CloseSign Player.cs 27131-27139 (the sound is presentation). */
+        p->sign = -1;
+        sim->world.edit_sign = 0;
+        rc = tr_tick_sim_intern_empty(sim, &sim->world.npc_chat_text);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* SetTalkNPC(-1): talkNPC is schema-skipped. */
     sim->world.npc_chat_corner_item = 0;
     rc = intern_ok(sim, &sim->world.npc_chat_text);
@@ -1042,6 +1048,70 @@ static int in_multi_tile_range(const tr_tick_sim_t *sim, const tr_tick_player_t 
         && num2 >= tile_y - range_y && num2 <= tile_y + range_y + 1;
 }
 
+/* Player.InInteractionRange Player.cs 25858-25897 with
+ * TileReachCheckSettings.Simple (multiplier 1, reach limit 20;
+ * TileReachCheckSettings.GetRanges DataStructures/TileReachCheckSettings.cs 37-56).
+ * Tile 597 (pylon-sized) fails closed. */
+static int in_interaction_range_simple(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                       int32_t ix, int32_t iy, int *in)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num = (int32_t)(((double)p->position.x + (double)p->width * 0.5) / 16.0);
+    int32_t num2 = (int32_t)(((double)p->position.y + (double)p->height * 0.5) / 16.0);
+    int32_t x = sim->world.player_tile_range_x;
+    int32_t y = sim->world.player_tile_range_y;
+    uint16_t t;
+
+    if (x > 20)
+        x = 20;
+    if (y > 20)
+        y = 20;
+    if (!tile_in(w, ix, iy))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "InInteractionRange %d,%d", (int)ix, (int)iy);
+    t = tile_type_at(w, ix, iy);
+    if (t == 597)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED InInteractionRange 597 Player.cs:25864");
+    if (t == 475)
+        *in = num >= ix - x - 1 && num <= ix + x + 2 && num2 >= iy - y - 1 && num2 <= iy + y + 2;
+    else if (t == 470)
+        *in = num >= ix - x - 1 && num <= ix + x + 1 && num2 >= iy - y - 1 && num2 <= iy + y + 2;
+    else
+        *in = num >= ix - x && num <= ix + x + 1 && num2 >= iy - y && num2 <= iy + y + 1;
+    return TR_TICK_OK;
+}
+
+/* TEDisplayDoll.OnPlayerUpdate GameContent/Tile_Entities/TEDisplayDoll.cs 242-251
+ * TEHatRack.OnPlayerUpdate GameContent/Tile_Entities/TEHatRack.cs 268-277
+ * Other tile entities keep TileEntity.OnPlayerUpdate (empty). */
+static int te_anchor_on_player_update(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
+{
+    int32_t id = p->tile_entity_anchor.interact_entity_id;
+    int32_t te_type = -1;
+    int in = 0;
+    int rc;
+
+    if (id == -1)
+        return TR_TICK_OK;
+    rc = tr_tick_te_type_by_id(sim, id, &te_type);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (te_type == -1)
+        return TR_TICK_OK;
+    if (te_type != sim->world.tile_entities_te_display_doll_my_entity_id
+        && te_type != sim->world.tile_entities_te_hat_rack_my_entity_id)
+        return TR_TICK_OK;
+    rc = in_interaction_range_simple(sim, p, p->tile_entity_anchor.x, p->tile_entity_anchor.y, &in);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (in && p->chest == -1 && sim->player_talk_npc[slot] == -1)
+        return TR_TICK_OK;
+    p->tile_entity_anchor.interact_entity_id = -1;
+    p->tile_entity_anchor.x = -1;
+    p->tile_entity_anchor.y = -1;
+    return tr_recipe_find_recipes(sim, p);
+}
+
 int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_tick_player_t *p;
@@ -1086,7 +1156,8 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
             }
         }
     }
-    return TR_TICK_OK;
+    /* Player.cs 21108: tileEntityAnchor.GetTileEntity()?.OnPlayerUpdate. */
+    return te_anchor_on_player_update(sim, p, slot);
 }
 
 /* NPC.BigMimicSummonCheck NPC.cs 58808-58880 up to the summon (critters
