@@ -57,21 +57,27 @@ def deps_of(dfile):
     return line.split(":", 1)[1].split()
 
 
-def tick_tape_deps(hs):
-    """Headers tests/tick_tape.c includes (cc -MM, as the build sees them)."""
+def tick_tape_deps(hs, tool="tick_tape"):
+    """Headers tests/TOOL.c includes (cc -MM, as the build sees them)."""
+    main_c = "tests/%s.c" % tool
     try:
         out = subprocess.run(["cc", "-MM", "-Iinclude", "-Isrc/tick", "-Isrc/collision",
-                              "-Isrc/world", "tests/tick_tape.c"],
+                              "-Isrc/world", main_c],
                              cwd=hs, capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
-        return ["tests/tick_tape.c"]
+        return [main_c]
     out = out.replace("\\\n", " ")
-    return out.split(":", 1)[1].split() if ":" in out else ["tests/tick_tape.c"]
+    return out.split(":", 1)[1].split() if ":" in out else [main_c]
 
 
-def cmd_hashes(hs, objdir, out_path):
-    files = set(GLOBAL)
-    files.update(tick_tape_deps(hs))
+def cmd_hashes(hs, objdir, out_path, tools="tick_tape"):
+    """TOOLS (comma list, default tick_tape): the harness mains whose
+    source and headers count as global (accept-sweep: tick_accept,tick_tape)."""
+    tool_files = set()
+    for t in tools.split(","):
+        tool_files.add("tests/%s.c" % t)
+        tool_files.update(tick_tape_deps(hs, t))
+    files = set(GLOBAL) | tool_files
     for dp, _, fs in os.walk(objdir):
         for fn in fs:
             if fn.endswith(".d"):
@@ -81,7 +87,7 @@ def cmd_hashes(hs, objdir, out_path):
     except OSError:
         cc = "?"
     glob = hashlib.sha256(cc.encode())
-    for g in sorted(set(GLOBAL) | set(tick_tape_deps(hs))):
+    for g in sorted(set(GLOBAL) | tool_files):
         glob.update(g.encode() + b"\0" + sha(os.path.join(hs, g)).encode())
     with open(out_path, "w") as f:
         f.write("@global\t%s\n" % glob.hexdigest())
@@ -198,7 +204,7 @@ def cmd_select(hashes_path, cachedir, stamps_path):
 def main():
     cmd = sys.argv[1]
     if cmd == "hashes":
-        cmd_hashes(*sys.argv[2:5])
+        cmd_hashes(*sys.argv[2:6])
     elif cmd == "record":
         cmd_record(*sys.argv[2:9])
     elif cmd == "fns":

@@ -1021,6 +1021,11 @@ static int cmp_skipped_sections(const tr_tick_checkpoint_t *got,
     return 0;
 }
 
+/* A coverage build dumps and resets its counters after each conf of a
+ * batch, so each conf's gcda files land under its own GCOV_PREFIX. */
+extern void __gcov_dump(void) __attribute__((weak));
+extern void __gcov_reset(void) __attribute__((weak));
+
 /* Batch mode keeps the arenas and the sim for the next conf. */
 static int g_batch;
 static void *g_mem_before;
@@ -1294,17 +1299,34 @@ int main(int argc, char **argv)
         char *a[3];
         size_t n = strlen(line);
         int rc;
+        char *conf = line;
+        char *tab;
         while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
             line[--n] = 0;
         if (n == 0)
             continue;
+        /* "GCOV_PREFIX<TAB>conf" or just "conf". */
+        tab = strchr(line, '\t');
+        if (tab) {
+            *tab = 0;
+            conf = tab + 1;
+            if (line[0])
+                setenv("GCOV_PREFIX", line, 1);
+            else
+                unsetenv("GCOV_PREFIX");
+        }
         a[0] = argv[0];
         a[1] = (char *)"--conf";
-        a[2] = line;
-        printf("BATCH-BEGIN %s\n", line);
+        a[2] = conf;
+        printf("BATCH-BEGIN %s\n", conf);
         rc = accept_main(3, a);
         fflush(stderr);
-        printf("BATCH-END %d %s\n", rc, line);
+        if (tab && __gcov_dump) {
+            __gcov_dump();
+            if (__gcov_reset)
+                __gcov_reset();
+        }
+        printf("BATCH-END %d %s\n", rc, conf);
         fflush(stdout);
         if (rc != TR_TICK_ACCEPT_OK)
             worst = rc;
