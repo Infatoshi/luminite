@@ -547,6 +547,8 @@ static int place_flowers_on_tile(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return TR_TICK_OK;
     if (!tr_player_worldgen_solid_tile(sim, x, y + 1))
         return TR_TICK_OK;
+    /* Every path below writes Main.tile[x, y]; re-hash its chunk. */
+    tr_tick_mark_tile_dirty(sim->ck, x, y);
     w->state[id].frame_y = 0;
     w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
     w->state[id].bits &= ~TR_STATE_HALF_BLOCK;

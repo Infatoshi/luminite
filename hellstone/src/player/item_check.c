@@ -7,6 +7,8 @@
 #include "terraria/world/game_mode.h"
 #include "terraria/world/wiring.h"
 #include "terraria/world/dust_update.h"
+#include "terraria/world/tile_dust.h"
+#include "terraria/worldgen_pass_015_support.h"
 #include "terraria/player/fishing.h"
 #include "terraria/player/melee_hit.h"
 
@@ -1053,6 +1055,13 @@ static int cut_tiles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+int tr_player_item_cut_tiles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                             const tr_tick_item_t *it, int32_t rx, int32_t ry,
+                             int32_t rw, int32_t rh)
+{
+    return cut_tiles(sim, p, it, rx, ry, rw, rh);
+}
+
 static int player_can_hit_npc(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                               const tr_tick_npc_t *n)
 {
@@ -1741,13 +1750,46 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
                             (int)it->type);
 }
 
+int tr_player_mow_grass_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* Player.MowGrassTile Player.cs:17185. CanKillTile(MowingTheGrass)
+     * (WorldGen.cs:45073) is true for types 2 and 109, the only types the
+     * switch changes, and the plain CanKillTile has no side effects. The
+     * tile's type is read whether or not it is active. */
+    tr_world_t *w;
+    size_t id;
+    int32_t t;
+    int32_t next;
+    int32_t num;
+    int32_t i;
+
+    if (!sim->ck || !sim->ck->world_owned)
+        return TR_TICK_OK;
+    w = wu_w(sim);
+    if (!wu_in_array(w, x, y))
+        return TR_TICK_OK;
+    id = tr_tile_id(w, x, y);
+    t = (int32_t)w->tile_type[id];
+    next = t == 2 ? 477 : t == 109 ? 492 : 0;
+    if (next == 0)
+        return TR_TICK_OK;
+    /* KillTile_GetTileDustAmount(fail: true) and KillTile_MakeTileDust on
+     * the unchanged tile. */
+    num = tr_worldgen_kill_tile_dust_amount(t, w->state[id].frame_x, 1);
+    for (i = 0; i < num; i++)
+        TR_TRY(tr_world_make_tile_dust(sim, x, y, t, w->state[id].frame_x,
+                                       w->state[id].frame_y,
+                                       (int32_t)w->liquid[id].amount));
+    w->tile_type[id] = (uint16_t)next;
+    tr_tick_mark_tile_dirty(sim->ck, x, y);
+    return TR_TICK_OK;
+}
+
 static int use_lawn_mower(tr_tick_sim_t *sim, tr_tick_player_t *p,
                           tr_tick_item_t *it)
 {
     int32_t tx;
     int32_t ty;
-    uint16_t t;
-    uint16_t next;
     int rc;
     tr_world_t *w;
 
@@ -1763,18 +1805,8 @@ static int use_lawn_mower(tr_tick_sim_t *sim, tr_tick_player_t *p,
     w = wu_w(sim);
     tx = sim->world.player_tile_target_x;
     ty = sim->world.player_tile_target_y;
-    /* MowGrassTile Player.cs 17185. Dust on fail:true stays closed. */
-    next = 0;
-    if (wu_in_array(w, tx, ty) && wu_active(w, tx, ty)) {
-        t = wu_type(w, tx, ty);
-        if (t == 2)
-            next = 477;
-        else if (t == 109)
-            next = 492;
-        if (next != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED MowGrassTile dust Player.cs:17202");
-    }
+    (void)w;
+    TR_TRY(tr_player_mow_grass_tile(sim, tx, ty));
     rc = apply_item_time(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
@@ -3286,7 +3318,9 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 return rc;
         }
     }
-    if (!p->control_use_item)
+    /* Player.cs:35715-35720: the drill mount channels on either button. */
+    if (!(p->control_use_item
+          || (p->mount.active && p->mount.type == 8 && p->control_use_tile)))
         p->channel = 0;
     item2 = (p->item_animation > 0) ? &p->last_visualized_selected_item : item;
     /* Item.GetDrawHitbox(item2.type) Player.cs 35723; Empty under dedServ. */

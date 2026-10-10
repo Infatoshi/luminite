@@ -576,6 +576,10 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Frostbite Player.cs:9610. */
         p->on_frost_burn2 = 1;
         return TR_TICK_OK;
+    case 80:
+        /* Blackout Player.cs:9576. */
+        p->blackout = 1;
+        return TR_TICK_OK;
     default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UpdateBuffs buffType %d Player.cs:8140",
