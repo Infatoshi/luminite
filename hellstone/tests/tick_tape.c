@@ -134,6 +134,9 @@ static void cfg_init(tape_cfg *c)
     c->statelog_threads = 16;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
     c->client_skies = 1;
+    /* Strip 0109 is live and every full-mode run re-recorded on it
+     * (DRIVE109DONE 2026-10-09 22:49). */
+    c->waterfall_lights = 1;
 }
 
 /* bench = 2: user-space instructions retired by the tick loop, a
@@ -498,7 +501,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
     }
     if (strcmp(key, "waterfall_lights") == 0) {
         /* waterfall_lights = 1: the client frame's waterfall walk and lights
-         * (src/tick/waterfall.c). Default 0 until oracle strip 0108. */
+         * (src/tick/waterfall.c). Default 1 since oracle strip 0109. */
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "waterfall_lights must be 0 or 1", value);
         c->waterfall_lights = value[0] == '1';

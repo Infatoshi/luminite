@@ -4021,6 +4021,140 @@ static int minecart_hit_npcs(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     return TR_TICK_OK;
 }
 
+
+/* Player.RocketBootVisuals Player.cs 22447-22548. Shaders are presentation. */
+static int rocket_boot_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t num = p->height;
+    int i;
+    int rc;
+    if (p->grav_dir == -1.0f)
+        num = 4;
+    for (i = 0; i < 2; i++) {
+        int32_t num2 = i == 0 ? 2 : -2;
+        int32_t rx = i != 0 ? (int32_t)p->position.x + p->width - 4 : (int32_t)p->position.x - 4;
+        int32_t ry = (int32_t)p->position.y + num - 10;
+        int32_t type = 6, alpha = 100, ds = 6000;
+        float scale = 2.5f, num3 = 1.0f;
+        float vx = (float)(-num2) - p->velocity.x * 0.3f;
+        float vy = 2.0f * p->grav_dir - p->velocity.y * 0.3f;
+        float dvx, dvy;
+        if (p->direction == -1)
+            rx -= 4;
+        switch (p->vanity_rocket_boots) {
+        case 5:
+            type = 6;
+            scale = 2.5f;
+            break;
+        case 1:
+            if (p->social_shadow_rocket_boots) {
+                type = 27;
+                scale = 1.5f;
+            }
+            break;
+        case 3:
+            type = 76;
+            scale = 1.0f;
+            alpha = 20;
+            break;
+        case 2:
+            if (p->fairy_boots) {
+                static const int16_t k_fairy[6] = { 61, 61, 61, 242, 64, 63 };
+                type = k_fairy[tr_rng_next_max(&sim->main_rand, 6, 22488u)];
+                scale = 2.0f;
+                alpha = 120;
+            } else {
+                type = 16;
+                scale = 1.5f;
+                alpha = 20;
+            }
+            break;
+        case 4: {
+            int32_t num4 = tr_rng_next_max(&sim->main_rand, 6, 22505u);
+            ry += 2 * (int32_t)p->grav_dir;
+            if (num4 == 0 || num4 == 1) {
+                /* Color.Lerp(LimeGreen (50,205,50), White, NextFloat * 0.3). */
+                float t = (float)tr_rng_next_double(&sim->main_rand, 22508u) * 0.3f;
+                float px, py;
+                if (t > 1.0f) t = 1.0f;
+                rc = tr_npc_dust_new(sim, (float)rx, (float)ry, 8, 8, 278, 0.0f, 0.0f, 100,
+                                     (uint8_t)(int32_t)(50.0f + 205.0f * t),
+                                     (uint8_t)(int32_t)(205.0f + 50.0f * t),
+                                     (uint8_t)(int32_t)(50.0f + 205.0f * t), 255, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.66f));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                if (tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy) != TR_TICK_OK) {
+                    dvx = 0.0f;
+                    dvy = 0.0f;
+                }
+                dvx *= 0.25f;
+                dvy *= 0.25f;
+                dvx -= p->velocity.x * 0.5f;
+                dvy -= p->velocity.y * 0.5f;
+                dvx += vx * 0.5f;
+                dvy += vy * 0.5f;
+                TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dvx, dvy));
+                if (tr_npc_dust_get_vec2(sim, ds, "position", &px, &py) == TR_TICK_OK)
+                    TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", px + dvx * 4.0f,
+                                                py + dvy * 4.0f));
+                if (tr_rng_next_max(&sim->main_rand, 5, 22517u) == 0)
+                    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.8f));
+                continue;
+            }
+            type = 107;
+            alpha = 100;
+            scale = 0.7f;
+            num3 = 0.5f;
+            break;
+        }
+        default:
+            break;
+        }
+        rc = tr_npc_dust_new(sim, (float)rx, (float)ry, 8, 8, type, 0.0f, 0.0f, alpha, 0, 0, 0, 0,
+                             scale, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy) != TR_TICK_OK) {
+            dvx = 0.0f;
+            dvy = 0.0f;
+        }
+        dvx += vx;
+        dvy += vy;
+        dvx *= num3;
+        dvy *= num3;
+        switch (p->vanity_rocket_boots) {
+        case 5:
+        case 1:
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            break;
+        case 2:
+            dvx *= 0.1f;
+            dvy *= 0.1f;
+            break;
+        case 3:
+            dvx *= 0.05f;
+            dvy *= 0.05f;
+            dvy += 0.15f;
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+            if (tr_rng_next_max(&sim->main_rand, 2, 22537u) == 0) {
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 1.75f));
+            }
+            break;
+        default:
+            break;
+        }
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dvx, dvy));
+        if (p->fairy_boots) {
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
 {
     int rc;
@@ -4237,8 +4371,12 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->acc_merman = 0;
     p->hide_merman = 0;
     p->force_merman = 0;
-    if (p->wolf_acc && !p->merman && !sim->world.day_time && !p->were_wolf)
-        return fail_line(sim, "wolfAcc AddBuff 28 Player.cs:21376");
+    if (p->wolf_acc && !p->merman && !sim->world.day_time && !p->were_wolf) {
+        /* Player.cs 21376-21377: the Moon Charm's werewolf at night. */
+        rc = tr_player_add_buff(sim, p, 28, 60, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     p->wolf_acc = 0;
     p->hide_wolf = 0;
     p->force_werewolf = 0;
@@ -4654,8 +4792,14 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (rc != TR_TICK_OK)
         return rc;
     if (p->wings_logic > 0 && p->rocket_boots != 0 && p->velocity.y != 0.0f
-        && p->rocket_time != 0)
-        return fail_line(sim, "rocket-wing time Player.cs:22340");
+        && p->rocket_time != 0) {
+        /* Player.cs 22339-22347: unused rocket time tops up the wings. */
+        int32_t num46 = p->rocket_time * 6;
+        p->wing_time += (float)num46;
+        if (p->wing_time > (float)(p->wing_time_max + num46))
+            p->wing_time = (float)(p->wing_time_max + num46);
+        p->rocket_time = 0;
+    }
     tr_player_wing_flap_sound_p(p, flag21);
     if (p->velocity.y == 0.0f || p->sliding || (p->auto_jump && p->just_jumped))
         p->rocket_time = p->rocket_time_max;
@@ -4663,17 +4807,61 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         p->rocket_time = p->rocket_time_max;
     if ((p->wing_time == 0.0f || p->wings_logic == 0) && p->rocket_boots != 0
         && p->control_jump && p->rocket_delay == 0 && p->can_rocket && p->rocket_release
-        && !any_extra_jump_usable(p))
-        return fail_line(sim, "rocket boots Player.cs:22372");
+        && !any_extra_jump_usable(p)) {
+        /* Player.cs 22372-22398 (sounds are presentation; rocketSoundDelay
+         * still counts). */
+        if (p->rocket_time > 0) {
+            p->rocket_time--;
+            p->rocket_delay = 10;
+            if (p->rocket_delay2 <= 0) {
+                if (p->rocket_boots == 1)
+                    p->rocket_delay2 = 30;
+                else if (p->rocket_boots >= 2 && p->rocket_boots <= 5)
+                    p->rocket_delay2 = 15;
+            }
+            if (p->rocket_sound_delay <= 0) {
+                if (p->vanity_rocket_boots == 1 || p->vanity_rocket_boots == 5)
+                    p->rocket_sound_delay = 30;
+                else if (p->vanity_rocket_boots >= 2 && p->vanity_rocket_boots <= 4)
+                    p->rocket_sound_delay = 15;
+            }
+        } else {
+            p->can_rocket = 0;
+        }
+    }
     if (p->rocket_sound_delay > 0)
         p->rocket_sound_delay--;
     if (p->rocket_delay2 > 0)
         p->rocket_delay2--;
     if (p->rocket_delay == 0)
         p->rocket_frame = 0;
-    if (p->rocket_delay > 0)
-        return fail_line(sim, "RocketBootVisuals Player.cs:22405");
-    if (!flag21) {
+    if (p->rocket_delay > 0) {
+        /* Player.cs 22408-22434. */
+        float js = sim->world.player_jump_speed;
+        p->rocket_frame = 1;
+        rc = rocket_boot_visuals(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (p->rocket_delay == 0)
+            p->release_jump = 1;
+        p->rocket_delay--;
+        p->velocity.y -= 0.1f * p->grav_dir;
+        if (p->grav_dir == 1.0f) {
+            if (p->velocity.y > 0.0f)
+                p->velocity.y -= 0.5f;
+            else if ((double)p->velocity.y > (double)(0.0f - js) * 0.5)
+                p->velocity.y -= 0.1f;
+            if (p->velocity.y < (0.0f - js) * 1.5f)
+                p->velocity.y = (0.0f - js) * 1.5f;
+        } else {
+            if (p->velocity.y < 0.0f)
+                p->velocity.y += 0.5f;
+            else if ((double)p->velocity.y < (double)js * 0.5)
+                p->velocity.y += 0.1f;
+            if (p->velocity.y > js * 1.5f)
+                p->velocity.y = js * 1.5f;
+        }
+    } else if (!flag21) {
         if (tr_mount_can_hover(p)) {
             rc = tr_mount_hover(sim, p);
             if (rc != TR_TICK_OK)
@@ -5110,7 +5298,14 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             p->full_rotation_origin.x = (float)(p->width / 2);
             p->full_rotation_origin.y = (float)p->height;
         }
-        (void)flag28;
+        /* MinecartJumpingSound / BumperSound (Player.cs 23352-23368): the
+         * fart carts' JumpingSoundFart / BumperSoundFart spawn the cloud. */
+        if (flag28 && !p->on_track && (p->mount.type == 51 || p->mount.type == 53)) {
+            rc = tr_minecart_spawn_fart_cloud(sim, p, p->position.x, p->position.y, p->width,
+                                              p->height, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (bits & (1u << 1)) {
             if (p->control_left || p->control_right)
                 p->cart_flip = p->cart_flip ? 0 : 1;
@@ -5118,6 +5313,12 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                 p->direction = 1;
             else if (p->velocity.x < 0.0f)
                 p->direction = -1;
+            if (p->mount.type == 51 || p->mount.type == 53) {
+                rc = tr_minecart_spawn_fart_cloud(sim, p, p->position.x, p->position.y,
+                                                  p->width, p->height, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         p->velocity.x /= num107;
         p->velocity.y /= num107;
@@ -5241,10 +5442,15 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 || type == 5437))
             return fail_line(sim, "right-click ChangeItemType Player.cs:25499");
         if (type == 3384 || type == 3858 || type == 4673
-            || (type == 3852 && p->item_animation == 0)
-            || (it->shoot > 0 && (tr_proj_sets_turret_feature(it->shoot)
-                                  || tr_proj_sets_minion_targetting_feature(it->shoot))))
+            || (type == 3852 && p->item_animation == 0))
             return fail_line(sim, "right-click altFunctionUse Player.cs:25507");
+        /* Player.cs 25523-25534: summon staves' right click (minion target,
+         * turret clear) becomes the alternate use. */
+        if (it->shoot > 0 && (tr_proj_sets_turret_feature(it->shoot)
+                              || tr_proj_sets_minion_targetting_feature(it->shoot))) {
+            p->alt_function_use = 1;
+            p->control_use_item = 1;
+        }
     }
     if (!p->control_use_item && p->alt_function_use == 1)
         p->alt_function_use = 0;

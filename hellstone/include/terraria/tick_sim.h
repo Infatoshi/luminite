@@ -267,8 +267,8 @@ typedef struct tr_tick_sim {
      * runners). Lane tests leave it 0 and scan every call. */
     int scene_scan_cache;
     /* 1 runs the client frame's waterfall walk (WaterfallManager.FindWaterfalls
-     * and the light-only part of DrawWaterfall, src/tick/waterfall.c). Off
-     * until oracle strip 0108 records it; tick_tape key waterfall_lights. */
+     * and the light-only part of DrawWaterfall, src/tick/waterfall.c). Oracle
+     * strip 0109 records it; tick_tape key waterfall_lights, default 1. */
     int waterfall_lights;
     /* 1 runs the client frame's real skies (strip 0107, src/tick/client_skies.c):
      * SkyManager activation from Player.UpdateBiomes and CheckMonoliths,
