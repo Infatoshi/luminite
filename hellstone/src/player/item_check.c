@@ -2032,7 +2032,11 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
     /* ItemCheck_UseEventItems Player.cs 36540. Sound/NewText presentation. */
     if (p->item_time != 0 || p->item_animation <= 0)
         return TR_TICK_OK;
-    if (it->type == 361) {
+    if (it->type == 361 || it->type == 602 || it->type == 1315) {
+        /* Goblin Battle Standard, Snow Globe, Pirate Map: CanStartInvasion
+         * (1/2/3, ignoreDelay) Main.cs:55942, StartInvasion Player.cs
+         * 36542-36581. */
+        int32_t inv_type = it->type == 361 ? 1 : it->type == 602 ? 2 : 3;
         int32_t n = 0;
         int32_t i;
         int32_t cap;
@@ -2054,8 +2058,30 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
         if (sim->world.invasion_type == 0) {
             sim->world.invasion_delay = 0;
-            return tr_tick_start_invasion(sim, 1);
+            return tr_tick_start_invasion(sim, inv_type);
         }
+        return TR_TICK_OK;
+    }
+    if (it->type == 1844 || it->type == 1958) {
+        /* Pumpkin Moon Medallion / Naughty Present Player.cs 36584-36595,
+         * 36636-36647: Main.startPumpkinMoon / startSnowMoon Main.cs
+         * 10026-10066 (the wave text is chat only). */
+        if (sim->world.day_time || sim->world.pumpkin_moon || sim->world.snow_moon
+            || sim->world.dd2_event_ongoing)
+            return TR_TICK_OK;
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->world.pumpkin_moon = it->type == 1844 ? 1 : 0;
+        sim->world.snow_moon = it->type == 1958 ? 1 : 0;
+        sim->world.blood_moon = 0;
+        sim->world.invasion_progress = -1;
+        sim->world.invasion_progress_display_left = 0;
+        sim->world.invasion_progress_alpha = 0.0f;
+        sim->world.invasion_progress_icon = 0;
+        sim->world.npc_total_invasion_points = 0.0f;
+        sim->world.npc_wave_kills = 0.0f;
+        sim->world.npc_wave_number = 1;
         return TR_TICK_OK;
     }
     if (it->type == 2767) {
@@ -2078,8 +2104,7 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
             sim->world.moon_phase = 5;
         return TR_TICK_OK;
     }
-    if (it->type == 602 || it->type == 1315 || it->type == 1844
-        || it->type == 1958 || it->type == 3601)
+    if (it->type == 3601)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UseEventItems type %d Player.cs:36540",
                                 (int)it->type);
