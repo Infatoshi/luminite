@@ -2139,6 +2139,25 @@ static wr_deq_t *s_gates_next = &s_gates_a;
 static wr_deq_t *s_gates_cur = &s_gates_b;
 static wr_map_t s_gates_done;
 
+/* Wiring's queues, maps and teleport slots are per HitWire / LogicGatePass
+ * scratch whose C# statics are empty between ticks; a sim load clears
+ * them. */
+void tr_wiring_reset_process_state(void)
+{
+    deq_clear(&s_wire_list);
+    deq_clear(&s_wire_dir);
+    map_clear(&s_wire_skip);
+    map_clear(&s_to_process);
+    map_clear(&s_pixel);
+    memset(s_teleport_save, 0, sizeof(s_teleport_save));
+    deq_clear(&s_lamps);
+    deq_clear(&s_gates_a);
+    deq_clear(&s_gates_b);
+    s_gates_next = &s_gates_a;
+    s_gates_cur = &s_gates_b;
+    map_clear(&s_gates_done);
+}
+
 static void wr_sync_gate_counts(tr_tick_sim_t *sim)
 {
     sim->world.wiring_lamps_to_check = s_lamps.n;

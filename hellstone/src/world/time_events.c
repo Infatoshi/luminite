@@ -21,6 +21,9 @@
 
 enum { TR_STUMP_CAP = 256 };
 
+/* MysticLogFairiesEvent._stumpCoords: checkpoint backing storage: a checkpoint value points into this array, so it
+ * outlives the call. One sim per process until the checkpoint has an
+ * allocator for added values (docs/mutable-statics.tsv). */
 static tr_ck_value_t s_stump_pts[TR_STUMP_CAP];
 
 static int is_fast_forward(const tr_tick_sim_t *sim)
@@ -238,6 +241,9 @@ static int set_fire_fly_chance(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+/* BirthdayParty.CelebratingNPCs: checkpoint backing storage: a checkpoint value points into this array, so it
+ * outlives the call. One sim per process until the checkpoint has an
+ * allocator for added values (docs/mutable-statics.tsv). */
 static tr_ck_value_t s_celebrating[3];
 
 /* BirthdayParty.CelebratingNPCs: Clear(), then Add each whoAmI. */

@@ -20,7 +20,9 @@
 enum { TR_PYLON_CAP = 16 };
 
 /* Two buffers: after the swap _pylonsOld may still point at the list the
- * previous rebuild wrote. */
+ * previous rebuild wrote. These are checkpoint backing storage: a checkpoint value points into this array, so it
+ * outlives the call. One sim per process until the checkpoint has an
+ * allocator for added values (docs/mutable-statics.tsv). */
 static tr_ck_value_t s_pylon_objs[2][TR_PYLON_CAP];
 static tr_ck_value_t s_pylon_fields[2][TR_PYLON_CAP][2];
 static int s_pylon_buf;

@@ -6,6 +6,7 @@
 #include "terraria/tick_worldgen.h"
 #include "terraria/world/wiring.h"
 #include "terraria/world/game_mode.h"
+#include "terraria/worldgen_pass_015_support.h"
 #include "terraria/world/invasion_start.h"
 #include "terraria/npc/moon_lord_countdown.h"
 #include "terraria/projectile/projectile.h"
@@ -16,7 +17,10 @@
 #include <math.h>
 #include <stdio.h>
 
-/* Borrowed dict slots for TELogicSensor.playerBox. No heap in the phase. */
+/* Borrowed dict slots for TELogicSensor.playerBox. No heap in the phase.
+ * Refilled at every UpdateStart; still checkpoint backing storage: a checkpoint value points into this array, so it
+ * outlives the call. One sim per process until the checkpoint has an
+ * allocator for added values (docs/mutable-statics.tsv). */
 static tr_ck_value_t s_logic_pb_keys[TR_TICK_CS_MAX_PLAYERS];
 static tr_ck_value_t s_logic_pb_vals[TR_TICK_CS_MAX_PLAYERS];
 static int32_t s_logic_pb_n;
@@ -142,7 +146,8 @@ static int count_tiles(tr_tick_sim_t *sim, int32_t x)
 }
 
 /* *hint remembers the last index; it is checked by name before use, so a
- * different checkpoint only costs the full search once. */
+ * different checkpoint only costs the full search once.
+ * The function-local *_hint statics below are these hints. */
 static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char *name,
                                        int32_t *hint)
 {
@@ -194,6 +199,7 @@ __attribute__((weak)) int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, i
                             (int)type);
 }
 
+/* TETrainingDummy.playerBox slots, as above. */
 static tr_ck_value_t s_td_pb_keys[TR_TICK_CS_MAX_PLAYERS];
 static tr_ck_value_t s_td_pb_vals[TR_TICK_CS_MAX_PLAYERS];
 
@@ -276,6 +282,14 @@ static void te_sync_field(tr_tick_sim_t *sim, tr_ck_value_t *te, const char *nam
     }
     tr_tick_collections_touch(sim->ck, "TileEntity.ByID");
     tr_tick_collections_touch(sim->ck, "TileEntity.ByPosition");
+}
+
+void tr_world_reset_process_state(void)
+{
+    s_logic_trip_n = 0;
+    tr_wiring_reset_process_state();
+    tr_worldgen_pass_015_reset_process_state();
+    tr_worldgen_tile_core_reset_process_state();
 }
 
 static void te_dict_remove(tr_ck_value_t *d, int32_t k)

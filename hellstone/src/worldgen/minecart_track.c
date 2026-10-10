@@ -13,6 +13,8 @@
 
 enum { TR_MINECART_FRAMES = 36, TR_MINECART_LOOKUPS = 64 };
 
+/* Minecart.Initialize tables: built once from constants (g_inited), then
+ * read only; identical in every run. */
 static int g_inited;
 static int g_left[TR_MINECART_FRAMES];
 static int g_right[TR_MINECART_FRAMES];
