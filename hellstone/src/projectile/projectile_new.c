@@ -181,6 +181,9 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Scutlix laser 606 (AI_001) from Mount.UseAbility. Mount.cs 2539. */
     if (type == 606)
         return 1;
+    /* Counterweights 556-561 (AI_099_1) from Player.Counterweight. Player.cs 10127. */
+    if (type >= 556 && type <= 561)
+        return 1;
     /* Santank rocket 930 (AI_016) from Mount.UseAbility. Mount.cs 2550. */
     if (type == 930)
         return 1;
