@@ -4438,7 +4438,16 @@ int tr_projectile_ai_style_026(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         return TR_TICK_OK;
     }
-    if (proj->ai[0] != 0.0f && !flag7)
-        return fly_mode(sim, proj, pl);
-    return walk_mode(sim, proj, pl, flag2, flag3, flag7);
+    {
+        int mrc = (proj->ai[0] != 0.0f && !flag7) ? fly_mode(sim, proj, pl)
+                                                   : walk_mode(sim, proj, pl, flag2, flag3, flag7);
+
+        if (mrc != TR_TICK_OK || t != 891)
+            return mrc;
+    }
+    /* Golem pet 891: v3_1 = (1, 0.61, 0.16) * 1.5, CastLightOpen lines.
+     * Projectile.cs 46518-46523 (no return between 43050 and here). */
+    return tr_cast_light_entity(sim, proj->position.x, proj->position.y, proj->width,
+                                proj->height, proj->velocity.x, proj->velocity.y, 6.0f, 20.0f,
+                                20.0f, 1.0f * 1.5f, 0.61f * 1.5f, 0.16f * 1.5f);
 }
