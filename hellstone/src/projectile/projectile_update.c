@@ -8818,6 +8818,48 @@ static int splash_dummy_writes(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     return TR_TICK_OK;
 }
 
+static int shimmer_splash(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Ten NewDust(position - (6, -(h / 2 - 8)), width + 12, 24, 308): vel.Y
+     * -= 4, vel.X *= 2.5, scale 1.3, noGravity, then a Next(6) colour.
+     * Projectile.cs 13150-13173 (entry) and 13224-13247 (exit). */
+    static const uint8_t k_col[4][3] = {
+        { 255, 255, 210 }, { 190, 245, 255 }, { 255, 150, 255 }, { 190, 175, 255 }
+    };
+    float px = proj->position.x - 6.0f;
+    float py = proj->position.y + (float)(proj->height / 2) - 8.0f;
+    int n;
+
+    for (n = 0; n < 10; n++) {
+        int32_t ds = 6000, pick;
+        float vx = 0.0f, vy = 0.0f;
+        int rc = tr_npc_dust_new(sim, px, py, proj->width + 12, 24, 308, 0.0f, 0.0f, 0, 0, 0, 0,
+                                 0, 1.0f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (rc == TR_TICK_OK) {
+            vy -= 4.0f;
+            vx *= 2.5f;
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+        }
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        pick = tr_rng_next_max(&sim->main_rand, 6, 13158u);
+        if (pick > 3)
+            pick = 3;
+        rc = tr_npc_dust_set_color(sim, ds, "color", k_col[pick][0], k_col[pick][1],
+                                   k_col[pick][2], 255);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_vec2_t pos;
@@ -8876,60 +8918,10 @@ static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (flag2) {
         if (proj->type != 155 && proj->wet_count == 0 && !proj->wet) {
             if (proj->shimmer_wet) {
-                /* Projectile.cs 13150-13173. Next(6) color after culled
-                 * NewDust. SoundEngine is skipped under Main.dedServ. */
-                int n;
-                tr_tick_vec2_t splash_pos;
-                splash_pos.x = proj->position.x - 6.0f;
-                splash_pos.y = proj->position.y + (float)(proj->height / 2) - 8.0f;
-                if (dust_on_screen(sim, splash_pos)) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented shimmer splash Projectile.cs 13150");
-                }
-                for (n = 0; n < 10; n++) {
-                    tr_ck_field_t *f;
-                    tr_ck_value_t *obj = NULL;
-                    tr_ck_value_t *vel;
-                    tr_ck_value_t *sc;
-                    tr_ck_value_t *ng;
-                    int32_t pick;
-                    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-                    if (f && (f->value.kind == TR_CK_KIND_ARRAY
-                              || f->value.kind == TR_CK_KIND_LIST)
-                        && f->value.n >= 6001) {
-                        obj = &f->value.u.seq.items[6000];
-                        vel = ck_obj_field(obj, "velocity");
-                        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-                            vel->u.vec2.y -= 4.0f;
-                            vel->u.vec2.x *= 2.5f;
-                        }
-                        sc = ck_obj_field(obj, "scale");
-                        if (sc && sc->kind == TR_CK_KIND_F32)
-                            sc->u.f32 = 1.3f;
-                        ng = ck_obj_field(obj, "noGravity");
-                        if (ng && ng->kind == TR_CK_KIND_BOOL)
-                            ng->b = 1u;
-                    }
-                    pick = tr_rng_next_max(&sim->main_rand, 6, 13158u);
-                    if (obj) {
-                        tr_ck_value_t *col = ck_obj_field(obj, "color");
-                        if (col && col->kind == TR_CK_KIND_COLOR) {
-                            if (pick == 0) {
-                                col->u.color.r = 255; col->u.color.g = 255;
-                                col->u.color.b = 210; col->u.color.a = 255;
-                            } else if (pick == 1) {
-                                col->u.color.r = 190; col->u.color.g = 245;
-                                col->u.color.b = 255; col->u.color.a = 255;
-                            } else if (pick == 2) {
-                                col->u.color.r = 255; col->u.color.g = 150;
-                                col->u.color.b = 255; col->u.color.a = 255;
-                            } else {
-                                col->u.color.r = 190; col->u.color.g = 175;
-                                col->u.color.b = 255; col->u.color.a = 255;
-                            }
-                        }
-                    }
-                }
+                /* Projectile.cs 13150-13173 / 13224-13247. Sound is presentation. */
+                rc = shimmer_splash(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else {
                 rc = splash_dummy_writes(sim, proj, flag, proj->honey_wet, 13188u);
                 if (rc != TR_TICK_OK)
@@ -8944,58 +8936,10 @@ static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         } else if (proj->wet_count == 0) {
             proj->wet_count = 10;
             if (proj->shimmer_wet) {
-                int n;
-                tr_tick_vec2_t splash_pos;
-                splash_pos.x = proj->position.x - 6.0f;
-                splash_pos.y = proj->position.y + (float)(proj->height / 2) - 8.0f;
-                if (dust_on_screen(sim, splash_pos)) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented shimmer leave splash Projectile.cs 13224");
-                }
-                for (n = 0; n < 10; n++) {
-                    tr_ck_field_t *f;
-                    tr_ck_value_t *obj = NULL;
-                    tr_ck_value_t *vel;
-                    tr_ck_value_t *sc;
-                    tr_ck_value_t *ng;
-                    int32_t pick;
-                    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-                    if (f && (f->value.kind == TR_CK_KIND_ARRAY
-                              || f->value.kind == TR_CK_KIND_LIST)
-                        && f->value.n >= 6001) {
-                        obj = &f->value.u.seq.items[6000];
-                        vel = ck_obj_field(obj, "velocity");
-                        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-                            vel->u.vec2.y -= 4.0f;
-                            vel->u.vec2.x *= 2.5f;
-                        }
-                        sc = ck_obj_field(obj, "scale");
-                        if (sc && sc->kind == TR_CK_KIND_F32)
-                            sc->u.f32 = 1.3f;
-                        ng = ck_obj_field(obj, "noGravity");
-                        if (ng && ng->kind == TR_CK_KIND_BOOL)
-                            ng->b = 1u;
-                    }
-                    pick = tr_rng_next_max(&sim->main_rand, 6, 13232u);
-                    if (obj) {
-                        tr_ck_value_t *col = ck_obj_field(obj, "color");
-                        if (col && col->kind == TR_CK_KIND_COLOR) {
-                            if (pick == 0) {
-                                col->u.color.r = 255; col->u.color.g = 255;
-                                col->u.color.b = 210; col->u.color.a = 255;
-                            } else if (pick == 1) {
-                                col->u.color.r = 190; col->u.color.g = 245;
-                                col->u.color.b = 255; col->u.color.a = 255;
-                            } else if (pick == 2) {
-                                col->u.color.r = 255; col->u.color.g = 150;
-                                col->u.color.b = 255; col->u.color.a = 255;
-                            } else {
-                                col->u.color.r = 190; col->u.color.g = 175;
-                                col->u.color.b = 255; col->u.color.a = 255;
-                            }
-                        }
-                    }
-                }
+                /* Projectile.cs 13150-13173 / 13224-13247. Sound is presentation. */
+                rc = shimmer_splash(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else {
                 rc = splash_dummy_writes(sim, proj, proj->lava_wet, proj->honey_wet,
                                          proj->lava_wet ? 13276u : 13263u);
