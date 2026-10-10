@@ -7052,6 +7052,20 @@ static int cast_light_plot(tr_tick_sim_t *sim, void *vctx, int32_t x, int32_t y)
     return c->rc == TR_TICK_OK ? 1 : -1;
 }
 
+int tr_cast_light_point(tr_tick_sim_t *sim, int32_t x, int32_t y, float r, float g, float b,
+                        int open)
+{
+    /* A direct DelegateMethods.CastLight[Open](x, y) call. */
+    cast_light_ctx_t c;
+
+    c.r = r;
+    c.g = g;
+    c.b = b;
+    c.open = open;
+    c.rc = TR_TICK_OK;
+    return cast_light_plot(sim, &c, x, y) < 0 ? c.rc : TR_TICK_OK;
+}
+
 int tr_cast_light_line(tr_tick_sim_t *sim, float sx, float sy, float ex, float ey, float width,
                        float r, float g, float b, int open)
 {

@@ -1486,5 +1486,8 @@ int tr_plot_tile_line(tr_tick_sim_t *sim, double sx, double sy, double ex, doubl
  * CastLightOpen (open 1)) with v3_1 = (r, g, b). */
 int tr_cast_light_line(tr_tick_sim_t *sim, float sx, float sy, float ex, float ey, float width,
                        float r, float g, float b, int open);
+/* DelegateMethods.CastLight[Open](x, y) called directly. */
+int tr_cast_light_point(tr_tick_sim_t *sim, int32_t x, int32_t y, float r, float g, float b,
+                        int open);
 
 #endif
