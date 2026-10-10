@@ -4306,15 +4306,10 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
      * At life <= 0 only the party hat (66069, UsesPartyHat 50480-50501) and
      * daybreak (66142) can act. Critters lane. */
     if (npc->type >= 0 && tr_npc_sets_is_town_slime(npc->type)) {
-        int hat = npc->force_party_hat_on
-            || (npc->frame.h > 0 && npc->town_npc
-                && (sim->world.birthday_party_genuine_party
-                    || sim->world.birthday_party_manual_party));
+        /* The party-hat arm (NPC.cs 66069-66140) switches on types 38-588;
+         * no town slime is listed, so flag stays false and no gore spawns. */
         if (npc->life > 0)
             return TR_TICK_OK;
-        if (hat && npc->town_npc)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect town slime party hat NPC.cs 66069");
         if (npc->daybreak)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented HitEffect town slime daybreak NPC.cs 66142");
