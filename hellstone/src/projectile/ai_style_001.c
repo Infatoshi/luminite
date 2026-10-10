@@ -1594,8 +1594,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
     if (proj->type == 706) {
-        /* Phantom Phoenix shot. Projectile.cs 39663-39750. Sound and
-         * CastLightOpen are presentation. */
+        /* Phantom Phoenix shot. Projectile.cs 39663-39750. Sound is
+         * presentation. */
         float cx = proj->position.x + (float)(proj->width / 2);
         float cy = proj->position.y + (float)(proj->height / 2);
         float qx = cx - (float)proj->width / 4.0f, qy = cy - (float)proj->height / 4.0f;
@@ -1699,6 +1699,12 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
             }
         }
+        /* v3_1 = (1, 0.6, 0.2), PlotTileLine(Center, Center + velocity * 4,
+         * 40, CastLightOpen). Projectile.cs 39749-39750. */
+        rc = tr_cast_light_line(sim, cx, cy, cx + proj->velocity.x * 4.0f,
+                                cy + proj->velocity.y * 4.0f, 40.0f, 1.0f, 0.6f, 0.2f, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* Projectile.cs 39816-39909. Type 14 is in the flag3=false list. */
@@ -2256,8 +2262,24 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->alpha < 0)
             proj->alpha = 0;
     }
+    if (proj->type == 660 || proj->type == 712) {
+        /* v3_1 = (0.6, 1, 1) * 0.2 (660) or (0.4, 0.4, 0.4) * 0.7 (712),
+         * PlotTileLine(Center, Center + velocity * 10, 8, CastLightOpen).
+         * Projectile.cs 39575-39576, 39597-39598. */
+        float lcx = proj->position.x + (float)(proj->width / 2);
+        float lcy = proj->position.y + (float)(proj->height / 2);
+        int is660 = proj->type == 660;
+        int lrc = tr_cast_light_line(sim, lcx, lcy, lcx + proj->velocity.x * 10.0f,
+                                     lcy + proj->velocity.y * 10.0f, 8.0f,
+                                     is660 ? 0.6f * 0.2f : 0.4f * 0.7f,
+                                     is660 ? 1.0f * 0.2f : 0.4f * 0.7f,
+                                     is660 ? 1.0f * 0.2f : 0.4f * 0.7f, 1);
+
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
     if (proj->type == 660 && proj->alpha > 0) {
-        /* Projectile.cs 39574-39593. Sound and CastLightOpen are presentation. */
+        /* Projectile.cs 39574-39593. Sound is presentation. */
         float num111 = 16.0f;
         float vr = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
         float cx = proj->position.x + (float)(proj->width / 2);
