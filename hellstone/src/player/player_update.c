@@ -264,10 +264,16 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
         p->max_fall_speed = 35.0f;
 
     if (p->shimmer_wet || p->shimmering) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED shimmer gravity Player.cs:20278");
-    }
-    if (p->wet) {
+        /* Player.cs:20278-20287. */
+        if (p->shimmering) {
+            p->gravity *= 0.9f;
+            p->max_fall_speed *= 0.9f;
+        } else {
+            p->gravity = 0.15f;
+            sim->world.player_jump_height = 23;
+            sim->world.player_jump_speed = 5.51f;
+        }
+    } else if (p->wet) {
         /* Player.cs:20289. Honey / merman / trident / water gravity. */
         if (p->honey_wet) {
             p->gravity = 0.1f;
@@ -276,8 +282,15 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
             p->gravity = 0.3f;
             p->max_fall_speed = 7.0f;
         } else if (p->trident && !p->lava_wet) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED trident wet gravity Player.cs:20298");
+            /* Player.cs:20298-20307. */
+            p->gravity = 0.25f;
+            p->max_fall_speed = 6.0f;
+            sim->world.player_jump_height = 25;
+            sim->world.player_jump_speed = 5.51f;
+            if (p->control_up) {
+                p->gravity = 0.1f;
+                p->max_fall_speed = 2.0f;
+            }
         } else {
             p->gravity = 0.2f;
             p->max_fall_speed = 5.0f;

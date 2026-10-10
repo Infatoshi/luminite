@@ -5968,14 +5968,14 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (p->shimmering)
-        return fail_line(sim, "shimmering movement Player.cs:23300");
-    /* Player.cs:23306-23318. */
+    /* Player.cs:23300-23318: no slope or step movement while shimmering. */
     cart = p->mount.active && tr_mount_is_cart(p->mount.type);
     {
         int32_t mt = p->mount.type;
         flag27 = mt == 7 || mt == 8 || mt == 12 || mt == 44 || mt == 49;
     }
+    if (p->shimmering)
+        goto shimmer_skip_steps;
     if (!p->mount.active || p->mount.type != 48)
         slope_down_movement(sim, p);
     else
@@ -6004,6 +6004,7 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         p->velocity.x = vv.x;
         p->velocity.y = vv.y;
     }
+shimmer_skip_steps:
     p->old_position = p->position;
     p->old_direction = p->direction;
     falling = 0;
@@ -6099,7 +6100,7 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         p->position.x += p->velocity.x;
         p->position.y += p->velocity.y;
     } else if (p->shimmer_wet || p->shimmering) {
-        return fail_line(sim, "ShimmerCollision Player.cs:23393");
+        rc = tr_player_shimmer_collision(sim, i, fall_through, ignore_plats, p->shimmering);
     } else if (p->honey_wet && !p->ignore_water) {
         rc = tr_player_honey_collision(sim, i);
     } else if (p->wet && !p->merman && !p->ignore_water && !p->trident) {
