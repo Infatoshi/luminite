@@ -10,7 +10,8 @@
 # STATELOG=<dir> adds the state log: statelog=<dir>, keep_going=1,
 # rng_trace=1, and rng_trace_gen=1 when the oracle run has rng-gen.zst and
 # the binary knows the key (strip 0082). Extra arguments (--set ticks=N, an
-# XSET) go last. The caller builds tick_tape first. TICK_TAPE=<path> runs
+# XSET) go last. The caller builds tick_tape first. A run with light.zst
+# also checks the light map (below); LIGHT_CHECK=0 skips that. TICK_TAPE=<path> runs
 # another build of it (run-sweep's --coverage one).
 # PENDING=1 replays pending/RUN instead of runs/RUN; RUN may also be a run
 # directory path. Pending runs keep the c.conf written for runs/RUN, so its
@@ -45,7 +46,28 @@ if [ -n "${STATELOG:-}" ]; then
 	args+=(--set statelog="$STATELOG" --set keep_going=1 --set rng_trace=1)
 	[ -f "$R/statelog/rng-gen.zst" ] && grep -q rng_trace_gen "$TT" && args+=(--set rng_trace_gen=1)
 fi
-if [ "$conf" = "$R/c.conf" ]; then
+# A recording with a light map (light_log, statelog/light.zst): the replay
+# writes its own light log and the three stages (S scan, P per-frame lights,
+# B blurred map) must equal the oracle's (scripts/light-check.sh). A mismatch
+# is "FAIL tick=T light STAGE ..." and exit 1, after the tick_tape output;
+# run-sweep reports that line.
+# Not with STATELOG (the caller's partial replays for a state key).
+LIGHT=""
+if [ -f "$R/statelog/light.zst" ] && [ "${LIGHT_CHECK:-1}" = 1 ] && [ -z "${STATELOG:-}" ]; then
+	LIGHT=$D/tmp/light-replay/$RUN.$$
+	mkdir -p "$LIGHT"
+	cleanup() { rm -rf "$LIGHT"; [ "$conf" = "$R/c.conf" ] || rm -f "$conf"; }
+	trap cleanup EXIT
+	# The oracle's level: 1 logs B only, 2 adds S and P.
+	lvl=$(sed -n 's/^light_log = //p' "$R/run.conf" 2>/dev/null); lvl=${lvl:-2}
+	args+=(--set statelog="$LIGHT" --set light_log="$lvl")
+fi
+if [ "$conf" = "$R/c.conf" ] && [ -z "$LIGHT" ]; then
 	exec "$SLOT" "$TT" "${args[@]}" "$@"
 fi
 "$SLOT" "$TT" "${args[@]}" "$@"
+rc=$?
+# A replay that did not finish (FAIL, killed) is judged on its own line.
+[ -n "$LIGHT" ] && [ "$rc" -eq 0 ] || exit $rc
+"$W/scripts/light-check.sh" "$R/statelog" "$LIGHT" || exit 1
+exit $rc
