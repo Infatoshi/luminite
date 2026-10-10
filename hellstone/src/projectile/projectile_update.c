@@ -6965,6 +6965,63 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 306) {
+        /* Projectile.cs 55431-55461. Sound skipped. */
+        int32_t k;
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 184, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_mul(sim, ds, 1.1f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 30; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 184, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.5f, 2.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_mul(sim, ds, 0.8f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->owner == sim->world.my_player) {
+            int32_t n = tr_rng_next_range(&sim->main_rand, 2, 5, 55450u);
+            int32_t pk = (int32_t)(proj - sim->projectiles);
+
+            if (tr_rng_next_range(&sim->main_rand, 1, 101, 55451u) == 100)
+                n = 15;
+            for (k = 0; k < n; k++) {
+                float vx = (float)tr_rng_next_range(&sim->main_rand, -35, 36, 55455u) * 0.02f;
+                float vy = (float)tr_rng_next_range(&sim->main_rand, -35, 36, 55456u) * 0.02f;
+                int32_t ps = -1;
+
+                vx *= 10.0f;
+                vy *= 10.0f;
+                rc = tr_projectile_new(sim, proj->position.x, proj->position.y, vx, vy, 307,
+                                       (int32_t)((double)proj->damage * 0.75),
+                                       (float)(int32_t)((double)proj->knock_back * 0.35),
+                                       sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                    sim->projectiles[ps].crit += proj->crit;
+                    sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                    sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                    sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                }
+            }
+        }
     } else if (proj->type == 928) {
         /* Projectile.cs 54001-54006. Color.White, scale 1.3. */
         int32_t k;
@@ -7667,7 +7724,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 408
                    /* Thrown bones 21 / 583 and Magic Dagger 93: no owner-block arm. */
                    && proj->type != 21 && proj->type != 583 && proj->type != 93
-                   && proj->type != 520 && proj->type != 589
+                   && proj->type != 520 && proj->type != 589 && proj->type != 306
                    && proj->type != 54 && proj->type != 599 && proj->type != 909
                    && proj->type != 330 && proj->type != 497 && proj->type != 318
                    && proj->type != 471 && proj->type != 300 && proj->type != 504
