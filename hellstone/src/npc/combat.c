@@ -648,7 +648,7 @@ static int combat_supported_proj(int32_t type)
         || type == 6 || type == 126 || type == 273 || type == 50 || type == 494
         || type == 954 || type == 15
         /* Crystal Leaf shot 227 and Demon Scythe 44/45: no arms. */
-        || type == 227 || type == 44 || type == 45
+        || type == 227 || type == 44 || type == 45 || type == 80
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7870,7 +7870,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || (proj->type >= 158 && proj->type <= 161) || proj->type == 763
         || proj->type == 772 || proj->type == 356 || proj->type == 6 || proj->type == 126
         || proj->type == 273 || proj->type == 50 || proj->type == 494 || proj->type == 227
-        || proj->type == 44 || proj->type == 45)
+        || proj->type == 44 || proj->type == 45 || proj->type == 80)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 585) /* Clothier's curse. Projectile.cs 9546-9547. */
         return npc_add_buff(sim, npc, 153,
