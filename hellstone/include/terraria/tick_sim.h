@@ -356,6 +356,9 @@ typedef struct tr_tick_sim {
      * the Journey spawn slider's disabled stop in every game mode.
      * NPC.NewNPC from scenarios and NPC AIs is untouched. 0 off. */
     int arena_no_spawns;
+    /* Oracle tape key arena.liquid = 0 (the RL arena): WorldGen.UpdateWorld
+     * skips Liquid.UpdateLiquid (update_world.c), liquids stay frozen. */
+    int arena_liquid_off;
     /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
      * return when all are done (tick_tape sets the state log's pool).
      * NULL runs them in order. Store fingerprints entity slots with it. */

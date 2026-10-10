@@ -1039,86 +1039,8 @@ TG_HD static TG_FN int tg_npc_find_frame(tg_sim_t *sim, tg_npc_t *npc)
     return TG_OK;
 }
 
-/* ---- despawn.c: tr_npc_check_active. CheckActive. NPC.cs 59222-59326. ---- */
-
-/* Type 1: not DoesntDespawnToInactivity, not
- * DoesntDespawnToInactivityAndCountsNPCSlots, no worm or boss segment
- * case, not SavesAndLoads, not aiStyle 6. */
-TG_HD static TG_FN int tg_npc_check_active(tg_sim_t *sim, tg_npc_t *npc)
-{
-    int flag2 = 0;
-    int32_t i;
-    int32_t n;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t r2x;
-    int32_t r2y;
-    int32_t r2w;
-    int32_t r2h;
-    int32_t ax;
-    int32_t ay;
-    int32_t sw;
-    int32_t sh;
-
-    ax = sim->world.npc_active_range_x;
-    ay = sim->world.npc_active_range_y;
-    sw = sim->world.npc_s_width;
-    sh = sim->world.npc_s_height;
-    if (!npc->active)
-        return TG_OK;
-    if (npc->town_npc)
-        return TG_UNPORTED(sim, 59234); /* AddIntoPlayersTownNPCSlots */
-
-    rx = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2) - (float)ax);
-    ry = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2) - (float)ay);
-    rw = ax * 2;
-    rh = ay * 2;
-    r2x = tr_f32_to_i32((float)((double)(npc->position.x + (float)(npc->width / 2))
-                                - (double)sw * 0.5 - (double)npc->width));
-    r2y = tr_f32_to_i32((float)((double)(npc->position.y + (float)(npc->height / 2))
-                                - (double)sh * 0.5 - (double)npc->height));
-    r2w = sw + npc->width * 2;
-    r2h = sh + npc->height * 2;
-    n = sim->player_count;
-    for (i = 0; i < n && i < 255; i++) {
-        tg_player_t *pl = &sim->players[i];
-        int32_t hx;
-        int32_t hy;
-        if (!pl->active)
-            continue;
-        hx = tr_f32_to_i32(pl->position.x);
-        hy = tr_f32_to_i32(pl->position.y);
-        if (tg_npc_rect_intersects(rx, ry, rw, rh, hx, hy, pl->width, pl->height)) {
-            flag2 = 1;
-            if (npc->release_owner == 255 && npc->life_max > 0) {
-                if (sim->world.slime_rain && sim->world.slime_rain_npc[npc->type])
-                    pl->nearby_active_npcs += npc->npc_slots * sim->world.slime_rain_npc_slots;
-                else
-                    pl->nearby_active_npcs += npc->npc_slots;
-            }
-        }
-        if (tg_npc_rect_intersects(r2x, r2y, r2w, r2h, hx, hy, pl->width, pl->height)) {
-            npc->time_left = sim->world.npc_active_time;
-            npc->despawn_encouraged = 0;
-        }
-        if (npc->boss)
-            flag2 = 1;
-    }
-    npc->time_left--;
-    if (npc->time_left <= 0)
-        flag2 = 0;
-    if (!flag2 && sim->world.net_mode != 1) {
-        if (sim->world.net_mode == 2)
-            return TG_UNPORTED(sim, 59316); /* netSkip */
-        if (npc->extra_value > 0)
-            return TG_UNPORTED(sim, 59323); /* RevengeManager.CacheEnemy */
-        sim->world.npc_no_spawn_cycle = 1;
-        npc->active = 0;
-    }
-    return TG_OK;
-}
+/* ---- despawn.c tr_npc_check_active (CheckActive, NPC.cs 59222-59326) is
+ * lifted (gen_device.py, namespace tgl_despawn). ---- */
 
 /* ---- critters the arena spawns and despawns in the same tick ---- */
 
@@ -1155,6 +1077,10 @@ TG_HD static TG_FN int tg_npc_supported(int32_t type, int32_t ai_style)
         return 1; /* zombies (night surface), ai_style_003.c lifted */
     if (ai_style == 4 && type == 4)
         return 1; /* Eye of Cthulhu (arena-eoc), ai_style_004.c lifted */
+    if (ai_style == 6 && type >= 13 && type <= 15)
+        return 1; /* Eater of Worlds (step 4), ai_style_006.c lifted */
+    if (ai_style == 9 && type == 112)
+        return 1; /* Vile Spit (step 4), ai_style_009.c lifted */
     if (ai_style == 5 && type == 5)
         return 1; /* Servant of Cthulhu, ai_style_005.c lifted */
     return 0;
@@ -2400,6 +2326,19 @@ namespace tgl_npc_ai015 {
 TG_HD TG_LIFT_PUB int tr_npc_ai_style_015(tg_sim_t *sim, tg_npc_t *npc);
 TG_HD TG_LIFT_PUB int tr_npc_find_frame_style15(tg_sim_t *sim, tg_npc_t *npc);
 }
+namespace tgl_despawn {
+TG_HD TG_LIFT_PUB int tr_npc_check_active(tg_sim_t *sim, tg_npc_t *npc);
+}
+namespace tgl_npc_ai006 {
+TG_HD TG_LIFT_PUB int tr_npc_ai_style_006(tg_sim_t *sim, tg_npc_t *npc);
+}
+namespace tgl_npc_ai009 {
+TG_HD TG_LIFT_PUB int tr_npc_ai_style_009(tg_sim_t *sim, tg_npc_t *npc);
+TG_HD TG_LIFT_PUB int tr_npc_find_frame_style9(tg_sim_t *sim, tg_npc_t *npc);
+}
+namespace tgl_npc_ff6 {
+TG_HD TG_LIFT_PUB int tr_npc_find_frame_style6(tg_sim_t *sim, tg_npc_t *npc);
+}
 namespace tgl_npc_ai002 {
 TG_HD TG_LIFT_PUB int tr_npc_ai_style_002(tg_sim_t *sim, tg_npc_t *npc);
 }
@@ -2508,6 +2447,10 @@ TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t
         rc = tgl_npc_ai004::tr_npc_ai_style_004(sim, npc);
     else if (npc->ai_style == 2)
         rc = tgl_npc_ai002::tr_npc_ai_style_002(sim, npc);
+    else if (npc->ai_style == 6)
+        rc = tgl_npc_ai006::tr_npc_ai_style_006(sim, npc);
+    else if (npc->ai_style == 9)
+        rc = tgl_npc_ai009::tr_npc_ai_style_009(sim, npc);
     else if (npc->ai_style == 3)
         rc = tgl_npc_ai003::tr_npc_ai_style_003(sim, npc);
     else if (npc->ai_style == 5)
@@ -2593,6 +2536,10 @@ TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t
         rc = tgl_npc_ai004::tr_npc_find_frame_style4(sim, npc);
     else if (npc->ai_style == 2)
         rc = tgl_npc_ff23::tr_npc_find_frame_style2(sim, npc);
+    else if (npc->ai_style == 6)
+        rc = tgl_npc_ff6::tr_npc_find_frame_style6(sim, npc);
+    else if (npc->ai_style == 9)
+        rc = tgl_npc_ai009::tr_npc_find_frame_style9(sim, npc);
     else if (npc->ai_style == 3)
         rc = tgl_npc_ff23::tr_npc_find_frame_style3(sim, npc);
     else if (npc->ai_style == 5)
@@ -2652,7 +2599,7 @@ TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t
     /* UpdateNetworkCode. NPC.cs 73912. */
     if (!npc->active)
         npc->net_update = 1;
-    rc = tg_npc_check_active(sim, npc);
+    rc = tgl_despawn::tr_npc_check_active(sim, npc);
     if (rc) return rc;
     npc->net_update = 0;
     npc->just_hit = 0;

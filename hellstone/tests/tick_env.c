@@ -116,6 +116,8 @@ static int g_locomotion = 1;
 static int g_tile_updates = 1;
 static int g_arena = 0;
 static int g_fence = 0;
+/* --fence-x X: the fence centre tile column (oracle arena.fence_x; 0 = spawn). */
+static int g_fence_x = 0;
 static int g_battle = 0;
 static int g_king = 0;
 /* --boss N: the boss arena for NPC type N (--king 1 is --boss 50). */
@@ -123,6 +125,12 @@ static int g_boss = 50;
 static int g_king_life = 0;
 static int g_waterfall = 1; /* 0109 is live */
 static int g_spawns = 1;
+/* --liquid 0: Liquid.UpdateLiquid off (oracle arena.liquid = 0). */
+static int g_liquid = 1;
+/* --god 1: refill the player's life after every tick, in the env and the
+ * slim alike (parity coverage of long fights only; never an oracle or
+ * training option). */
+static int g_god = 0;
 static int g_player_full = 1;
 static int g_client = 1;
 static char g_frames[4096];
@@ -166,6 +174,8 @@ static int parse_args(te_cfg *c, int argc, char **argv)
             g_arena = atoi(v);
         else if (strcmp(k, "--fence") == 0)
             g_fence = atoi(v);
+        else if (strcmp(k, "--fence-x") == 0)
+            g_fence_x = atoi(v);
         else if (strcmp(k, "--battle") == 0)
             g_battle = atoi(v);
         else if (strcmp(k, "--king") == 0)
@@ -180,6 +190,10 @@ static int parse_args(te_cfg *c, int argc, char **argv)
             g_waterfall = atoi(v);
         else if (strcmp(k, "--spawns") == 0)
             g_spawns = atoi(v);
+        else if (strcmp(k, "--liquid") == 0)
+            g_liquid = atoi(v);
+        else if (strcmp(k, "--god") == 0)
+            g_god = atoi(v);
         else if (strcmp(k, "--player-full") == 0)
             g_player_full = atoi(v);
         else if (strcmp(k, "--client") == 0)
@@ -195,7 +209,7 @@ static int parse_args(te_cfg *c, int argc, char **argv)
         || c->max_steps < 1) {
         fprintf(stderr, "usage: tick_env --shm PATH [--envs N] [--frame-skip K] "
                         "[--max-steps S] [--input CHECKPOINT] [--locomotion 0|1] "
-                        "[--tile-updates 0|1] [--arena 0|1] [--fence N] [--battle 0|1] [--king 0|1] "
+                        "[--tile-updates 0|1] [--arena 0|1] [--fence N] [--fence-x X] [--battle 0|1] [--king 0|1] "
                         "[--player-full 0|1] [--client 0|1] [--frames DIR]\n");
         return 2;
     }
@@ -269,6 +283,7 @@ static void pin_identity(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
     /* --spawns 0 (oracle strip 0112 arena.spawns = 0): no natural NPC
      * spawning (spawn_npc.c, sim->arena_no_spawns). */
     sim->arena_no_spawns = g_spawns ? 0 : 1;
+    sim->arena_liquid_off = g_liquid ? 0 : 1;
     if (g_king && g_boss == 50)
         sim->world.npc_unlocked_slime_blue_spawn = 1;
     /* --king-life N: King Slime starts at N life (below lifeMax), as the
@@ -572,8 +587,8 @@ static void rl_locomotion(tr_tick_sim_t *sim)
     /* --fence N: keep the player within N tiles of the world spawn, the
      * way the world edge clamps it (an RL arena bound, off by default). */
     if (g_fence > 0) {
-        float lo = (float)(sim->world.spawn_tile_x - g_fence) * 16.0f;
-        float hi = (float)(sim->world.spawn_tile_x + g_fence) * 16.0f;
+        float lo = (float)((g_fence_x > 0 ? g_fence_x : sim->world.spawn_tile_x) - g_fence) * 16.0f;
+        float hi = (float)((g_fence_x > 0 ? g_fence_x : sim->world.spawn_tile_x) + g_fence) * 16.0f;
         if (p->position.x < lo)
             p->position.x = lo;
         if (p->position.x > hi)
@@ -632,8 +647,8 @@ static void te_fence(tr_tick_sim_t *sim)
     float hi;
     if (g_fence <= 0)
         return;
-    lo = (float)(sim->world.spawn_tile_x - g_fence) * 16.0f;
-    hi = (float)(sim->world.spawn_tile_x + g_fence) * 16.0f;
+    lo = (float)((g_fence_x > 0 ? g_fence_x : sim->world.spawn_tile_x) - g_fence) * 16.0f;
+    hi = (float)((g_fence_x > 0 ? g_fence_x : sim->world.spawn_tile_x) + g_fence) * 16.0f;
     if (p->position.x < lo)
         p->position.x = lo;
     if (p->position.x > hi)
@@ -669,6 +684,8 @@ static int te_tick(tr_tick_sim_t *sim, const int32_t *a)
         } else {
             te_fence(sim);
         }
+        if (g_god)
+            sim->players[0].stat_life = sim->players[0].stat_life_max2;
     }
     if (rc == TR_TICK_OK && g_arena) {
         int32_t q;

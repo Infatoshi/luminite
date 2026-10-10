@@ -14,6 +14,9 @@ import os
 CAPS_VARIANTS = {
     "base": ({"npc": 16, "projectile": 8, "item": 8}, 384),
     "ks": ({"npc": 32, "projectile": 8, "item": 32}, 1024),
+    # The Eater of Worlds arena (-DTG_CAPS_EOW): 67 worm segments, Vile Spit,
+    # per-segment loot and death dust.
+    "eow": ({"npc": 128, "projectile": 8, "item": 96}, 3072),
 }
 CAPS, DUST_CAP = CAPS_VARIANTS[os.environ.get("ARENA_CAPS", "base")]
 

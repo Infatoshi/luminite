@@ -133,6 +133,8 @@ static int parse(re_cfg *c, int argc, char **argv)
         else if (!strcmp(k, "--input")) snprintf(c->input, sizeof(c->input), "%s", v);
         else if (!strcmp(k, "--frames")) snprintf(c->frames, sizeof(c->frames), "%s", v);
         else if (!strcmp(k, "--fence")) g_fence = atoi(v);
+        else if (!strcmp(k, "--fence-x")) g_fence_x = atoi(v);
+        else if (!strcmp(k, "--liquid")) g_liquid = atoi(v);
         else if (!strcmp(k, "--battle")) g_battle = atoi(v);
         else if (!strcmp(k, "--king")) g_king = atoi(v);
         else if (!strcmp(k, "--boss")) { g_boss = atoi(v); g_king = g_boss > 0; }

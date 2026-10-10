@@ -884,7 +884,9 @@ static int update_world_inner(tr_tick_sim_t *sim)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "skipCount");
     if (skip > 1) {
         tprof_begin(TPROF_LIQUID);
-        rc = tr_liquid_update_liquid(sim);
+        /* Oracle arena.liquid = 0: the call is skipped, skipCount still
+         * resets (sim->arena_liquid_off, tick_tape / tick_env). */
+        rc = sim->arena_liquid_off ? TR_TICK_OK : tr_liquid_update_liquid(sim);
         tprof_end(TPROF_LIQUID);
         if (rc != TR_TICK_OK) return rc;
         if (wu_set_work_i32(sim, TR_WU_FLD_SKIP_COUNT, 0) != 0)

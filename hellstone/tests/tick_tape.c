@@ -131,6 +131,8 @@ typedef struct {
     int32_t digest_every;
     /* Oracle strip 0099 arena options (tape.json "arena"; 0 when absent). */
     int32_t arena, arena_fence, arena_battle, arena_tile_updates_off, arena_spawns_off;
+    int32_t arena_liquid_off; /* arena.liquid = 0 */
+    int32_t arena_fence_x; /* arena.fence_x: the fence centre tile (0 = spawn) */
     /* Oracle strip 0103: tape.json main_rand_seed (has_seed 0 when absent). */
     int has_seed;
     int32_t main_rand_seed;
@@ -802,10 +804,12 @@ static int parse_tape_json(const char *path, tape_meta *m, FILE *err)
         m->film_double_tap = json_find_number_at(json, "film_double_tap", &av) == 0 && av == 1;
         m->draw_writes = json_find_number_at(json, "draw_writes", &av) == 0 && av == 1;
         m->arena_fence = json_find_number_at(json, "arena_fence", &av) == 0 ? (int32_t)av : 0;
+        m->arena_fence_x = json_find_number_at(json, "arena_fence_x", &av) == 0 ? (int32_t)av : 0;
         m->arena_battle = json_find_number_at(json, "arena_battle", &av) == 0 ? (int32_t)av : 0;
         m->arena_tile_updates_off = json_find_number_at(json, "arena_tile_updates", &av) == 0 && av == 0;
         /* Strip 0112: "arena_spawns": 0 only when set. */
         m->arena_spawns_off = json_find_number_at(json, "arena_spawns", &av) == 0 && av == 0;
+        m->arena_liquid_off = json_find_number_at(json, "arena_liquid", &av) == 0 && av == 0;
         m->has_seed = json_find_number_at(json, "main_rand_seed", &av) == 0;
         m->main_rand_seed = m->has_seed ? (int32_t)av : 0;
     }
@@ -2874,6 +2878,8 @@ static int tape_main(int argc, char **argv)
         sim->tile_updates_frozen = 1;
     if (meta.arena_spawns_off)
         sim->arena_no_spawns = 1;
+    if (meta.arena_liquid_off)
+        sim->arena_liquid_off = 1;
     sim->film_double_tap = meta.film_double_tap ? 1 : 0;
     if (meta.arena) {
         tr_world_t *aw = &ck.world;
@@ -3283,8 +3289,8 @@ worker:
          * despawn). */
         if (meta.arena_fence > 0) {
             tr_tick_player_t *fp = &sim->players[sim->world.my_player];
-            float lo = (float)(sim->world.spawn_tile_x - meta.arena_fence) * 16.0f;
-            float hi = (float)(sim->world.spawn_tile_x + meta.arena_fence) * 16.0f;
+            float lo = (float)((meta.arena_fence_x > 0 ? meta.arena_fence_x : sim->world.spawn_tile_x) - meta.arena_fence) * 16.0f;
+            float hi = (float)((meta.arena_fence_x > 0 ? meta.arena_fence_x : sim->world.spawn_tile_x) + meta.arena_fence) * 16.0f;
             if (fp->position.x < lo)
                 fp->position.x = lo;
             if (fp->position.x > hi)
