@@ -187,6 +187,12 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* Gap probe 9159 (npc-combat lane): held drills / chainsaws / jackhammers
+     * (AI_020, every type in ai_style_020.c), yoyos (AI_099) and boomerangs
+     * (AI_003) whose AI is already ported. */
+    if (tr_projectile_style20_supported_type(type) || tr_projectile_style99_supported_type(type)
+        || tr_projectile_style3_supported_type(type))
+        return 1;
     /* AI_016 explosives family (npc-combat lane, gap probe 9159). */
     if (type == 75 || type == 303 || (type >= 776 && type <= 801) || (type >= 803 && type <= 810)
         || type == 862 || type == 863 || (type >= 903 && type <= 906) || type == 910
