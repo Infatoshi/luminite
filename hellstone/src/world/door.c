@@ -1309,10 +1309,11 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         flag2 = 1;
         p->quick_grapple_cooldown = 3;
     } else if (type == 377) {
-        /* Sharpening station: buff 159 adds melee armor penetration, which
-         * the port does not carry yet. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED sharpening station buff 159 Player.cs:26357");
+        /* Sharpening station Player.cs 26357-26361: AddBuff(159, 108000). */
+        flag2 = 1;
+        rc = tr_player_add_buff(sim, p, 159, 108000, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (type == 125 || type == 621 || type == 464 || type == 354 || type == 287) {
         /* Buff stations. Player.cs 26342-26371 (sounds skipped: dedServ). */
         int32_t buff = type == 125 ? 29 : type == 621 ? 192 : type == 464 ? 348
