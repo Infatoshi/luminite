@@ -241,6 +241,8 @@ int tr_projectile_new_supported_type(int32_t type)
          * NPC attack); Spectre Heal 298 and Spectre
          * Wrath 356 from ghostHeal / ghostHurt (Projectile.cs 9890-9966). */
         || type == 270 || type == 585 || type == 298 || type == 356
+        /* Player-lane shoot fixtures: 6, 126, 273, 50, 954. */
+        || type == 6 || type == 126 || type == 273 || type == 50 || type == 954
         /* Coin Gun coins 158-161. */
         || (type >= 158 && type <= 161))
         return 1;

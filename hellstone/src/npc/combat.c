@@ -642,6 +642,11 @@ static int combat_supported_proj(int32_t type)
         || type == 585
         /* Spectre Wrath 356 (ghostHurt): no Damage or StatusNPC arms. */
         || type == 356
+        /* Player-lane shoot fixtures: Enchanted Boomerang 6, Diamond bolt 126,
+         * 273, Glowstick 50 and Crystal Vile Shard 494 (no arms); spark 954
+         * (9555, 10806) and Ball of Fire 15 (9667). */
+        || type == 6 || type == 126 || type == 273 || type == 50 || type == 494
+        || type == 954 || type == 15
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7861,11 +7866,30 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 91 || proj->type == 92 || proj->type == 89 || proj->type == 207
         || proj->type == 225 || proj->type == 286 || proj->type == 837
         || (proj->type >= 158 && proj->type <= 161) || proj->type == 763
-        || proj->type == 772 || proj->type == 356)
+        || proj->type == 772 || proj->type == 356 || proj->type == 6 || proj->type == 126
+        || proj->type == 273 || proj->type == 50 || proj->type == 494)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 585) /* Clothier's curse. Projectile.cs 9546-9547. */
         return npc_add_buff(sim, npc, 153,
                             60 * tr_rng_next_range(&sim->main_rand, 5, 11, 9547u));
+    if (proj->type == 954 && tr_rng_next_max(&sim->main_rand, 2, 9555u) == 0) {
+        /* Projectile.cs 9555-9564. */
+        int32_t bt = sim->world.remix_world ? 323 : 24;
+
+        if (tr_rng_next_max(&sim->main_rand, 3, 9560u) == 0)
+            return npc_add_buff(sim, npc, bt, tr_rng_next_range(&sim->main_rand, 60, 240, 9561u));
+        return npc_add_buff(sim, npc, bt, tr_rng_next_range(&sim->main_rand, 60, 120, 9563u));
+    }
+    if (proj->type == 954)
+        return TR_TICK_OK;
+    if (proj->type == 15) {
+        /* Ball of Fire. Projectile.cs 9667-9673. */
+        int32_t bt = sim->world.remix_world ? 323 : 24;
+
+        if (tr_rng_next_max(&sim->main_rand, 2, 9672u) == 0)
+            return npc_add_buff(sim, npc, bt, 300);
+        return TR_TICK_OK;
+    }
     if (proj->type == 287) /* Golden Bullet. Projectile.cs 9650-9651. */
         return npc_add_buff(sim, npc, 72, 120);
     if (proj->type == 285) { /* Nano Bullet. Projectile.cs 9653-9658. */
@@ -8399,6 +8423,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 }
                 if (!found)
                     num19 = (float)(int32_t)(num19 * 1.5f);
+            }
+            if (proj->type == 504 || proj->type == 954 || proj->type == 979) {
+                /* Projectile.cs 10806-10809. */
+                float num20 = (60.0f - proj->ai[0]) / 2.0f;
+
+                proj->ai[0] += num20;
             }
             if (yoyo_cut)
                 num19 = (float)(int32_t)((double)num19 * 0.75); /* 10958 */
