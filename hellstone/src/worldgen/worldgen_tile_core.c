@@ -93,6 +93,7 @@ enum {
     SITE_PT_CORAL_FRAME = 5758,
     SITE_PT_SEASHELL_FRAME = 5759,
     SITE_TF_MUSHROOM_STEM = 5760,
+    SITE_TF_SELF_FRAME_8WAY = 5799,
     TR_TILE_CLOSED_DOOR = 10,
     /* WorldGen.cs 924: private static int catTailDistance = 8. Invariant. */
     TR_WG_CAT_TAIL_DISTANCE = 8,
@@ -591,6 +592,9 @@ static int is_supported_frame_center(int32_t type)
          * already. Pass 49 PlaceTile torch SquareTileFrames the hut shell
          * (WorldGen.cs 9628 / 43254). */
         || type == 45 || type == 119 || type == 120 || type == 175
+        /* BlocksWaterDrawingBehindSelf blocks (glass 54, 328, 459, 541): no
+         * TileFrame arm of their own, the generic merge path. */
+        || type == 54 || type == 328 || type == 459 || type == 541
         || type == 321 || type == 357 || type == 369
         || type == 561 || type == 574 || type == 575 || type == 576
         || type == 577 || type == 578
@@ -9697,6 +9701,228 @@ static int check_food_platter(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     return restore_destroy_object(sim, rc < 0 ? rc : TR_WG_OK);
 }
 
+/* Framing.SelfFrame8Way Framing.cs 221-317 (gemsparks 255-268). The
+ * lookup tables are Framing.Initialize (Framing.cs 40-96): blockType ->
+ * BlockStyle (top, bottom, left, right) and the 8-way mask -> three
+ * (frameX, frameY) cells in 18 px units ({-1} where Initialize sets none). */
+static const uint8_t k_block_style[6][4] = {
+    { 1, 1, 1, 1 }, { 0, 1, 1, 1 }, { 0, 1, 1, 0 },
+    { 0, 1, 0, 1 }, { 1, 0, 1, 0 }, { 1, 0, 0, 1 },
+};
+
+static int sf8_lookup(int32_t mask, int32_t fn, int32_t *fx, int32_t *fy)
+{
+    static const int16_t k[][7] = {
+        { 0, 9, 3, 10, 3, 11, 3 }, { 1, 6, 3, 7, 3, 8, 3 }, { 2, 12, 0, 12, 1, 12, 2 },
+        { 3, 15, 2, 15, 2, 15, 2 }, { 4, 9, 0, 9, 1, 9, 2 }, { 5, 13, 2, 13, 2, 13, 2 },
+        { 6, 6, 4, 7, 4, 8, 4 }, { 7, 14, 2, 14, 2, 14, 2 }, { 8, 6, 0, 7, 0, 8, 0 },
+        { 9, 5, 0, 5, 1, 5, 2 }, { 10, 15, 0, 15, 0, 15, 0 }, { 11, 15, 1, 15, 1, 15, 1 },
+        { 12, 13, 0, 13, 0, 13, 0 }, { 13, 13, 1, 13, 1, 13, 1 }, { 14, 14, 0, 14, 0, 14, 0 },
+        { 15, 14, 1, 14, 1, 14, 1 }, { 19, 1, 4, 3, 4, 5, 4 }, { 23, 16, 3, 16, 3, 16, 3 },
+        { 27, 17, 0, 17, 0, 17, 0 }, { 31, 13, 4, 13, 4, 13, 4 }, { 37, 0, 4, 2, 4, 4, 4 },
+        { 39, 17, 3, 17, 3, 17, 3 }, { 45, 16, 0, 16, 0, 16, 0 }, { 47, 12, 4, 12, 4, 12, 4 },
+        { 55, 1, 2, 2, 2, 3, 2 }, { 63, 6, 2, 7, 2, 8, 2 }, { 74, 1, 3, 3, 3, 5, 3 },
+        { 75, 17, 1, 17, 1, 17, 1 }, { 78, 16, 2, 16, 2, 16, 2 }, { 79, 13, 3, 13, 3, 13, 3 },
+        { 91, 4, 0, 4, 1, 4, 2 }, { 95, 11, 0, 11, 1, 11, 2 }, { 111, 17, 4, 17, 4, 17, 4 },
+        { 127, 14, 3, 14, 3, 14, 3 }, { 140, 0, 3, 2, 3, 4, 3 }, { 141, 16, 1, 16, 1, 16, 1 },
+        { 142, 17, 2, 17, 2, 17, 2 }, { 143, 12, 3, 12, 3, 12, 3 }, { 159, 16, 4, 16, 4, 16, 4 },
+        { 173, 0, 0, 0, 1, 0, 2 }, { 175, 10, 0, 10, 1, 10, 2 }, { 191, 15, 3, 15, 3, 15, 3 },
+        { 206, 1, 0, 2, 0, 3, 0 }, { 207, 6, 1, 7, 1, 8, 1 }, { 223, 14, 4, 14, 4, 14, 4 },
+        { 239, 15, 4, 15, 4, 15, 4 }, { 255, 1, 1, 2, 1, 3, 1 },
+    };
+    size_t n;
+
+    for (n = 0; n < sizeof(k) / sizeof(k[0]); n++) {
+        if (k[n][0] != mask)
+            continue;
+        if (fn < 0 || fn > 2)
+            return 0;
+        *fx = k[n][1 + 2 * fn] * 18;
+        *fy = k[n][2 + 2 * fn] * 18;
+        return 1;
+    }
+    return 0;
+}
+
+static int sf8_blend(int32_t my, int32_t other)
+{
+    /* Framing.WillItBlend Framing.cs 203-212. */
+    if (tr_tile_sets_forced_dirt_merging(my) && other == 0)
+        return 1;
+    if (tr_tile_sets_main_tile_brick(my) && tr_tile_sets_main_tile_brick(other))
+        return 1;
+    return tr_tile_sets_gemspark_framing_types(other) == tr_tile_sets_gemspark_framing_types(my);
+}
+
+/* GetTileSafely + active + WillItBlend; returns the neighbour's style or
+ * NULL. Out-of-world reads a fresh (inactive) tile. */
+static const uint8_t *sf8_neighbor(const tr_world_t *w, int32_t my, int32_t x, int32_t y)
+{
+    size_t nid;
+
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return NULL;
+    nid = tr_tile_id(w, x, y);
+    if (!(w->state[nid].bits & TR_STATE_ACTIVE) || !sf8_blend(my, (int32_t)w->tile_type[nid]))
+        return NULL;
+    return k_block_style[block_type_at(w, nid)];
+}
+
+static int self_frame_8way(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int reset_frame)
+{
+    tr_world_t *w = sim->world;
+    size_t id = tr_tile_id(w, i, j);
+    int32_t my = (int32_t)w->tile_type[id];
+    const uint8_t *c = k_block_style[block_type_at(w, id)];
+    static const uint8_t k_none[4] = { 0, 0, 0, 0 };
+    const uint8_t *s2 = k_none, *s3 = k_none, *s4 = k_none, *s5 = k_none;
+    const uint8_t *d;
+    int32_t num = 0;
+    int32_t fx;
+    int32_t fy;
+    enum { T = 0, B = 1, L = 2, R = 3 };
+
+    if (!(w->state[id].bits & TR_STATE_ACTIVE))
+        return TR_WG_OK;
+    if (c[T] && (d = sf8_neighbor(w, my, i, j - 1)) != NULL && d[B]) {
+        num |= 1;
+        s2 = d;
+    }
+    if (c[L] && (d = sf8_neighbor(w, my, i - 1, j)) != NULL && d[R]) {
+        num |= 2;
+        s3 = d;
+    }
+    if (c[R] && (d = sf8_neighbor(w, my, i + 1, j)) != NULL && d[L]) {
+        num |= 4;
+        s4 = d;
+    }
+    if (c[B] && (d = sf8_neighbor(w, my, i, j + 1)) != NULL && d[T]) {
+        num |= 8;
+        s5 = d;
+    }
+    if (s2[L] && s3[T] && (d = sf8_neighbor(w, my, i - 1, j - 1)) != NULL && d[R] && d[B])
+        num |= 0x10;
+    if (s2[R] && s4[T] && (d = sf8_neighbor(w, my, i + 1, j - 1)) != NULL && d[L] && d[B])
+        num |= 0x20;
+    if (s5[L] && s3[B] && (d = sf8_neighbor(w, my, i - 1, j + 1)) != NULL && d[R] && d[T])
+        num |= 0x40;
+    if (s5[R] && s4[B] && (d = sf8_neighbor(w, my, i + 1, j + 1)) != NULL && d[L] && d[T])
+        num |= 0x80;
+    if (reset_frame)
+        set_frame_number(w, id, tr_rng_next_range(&sim->gen_rand, 0, 3, SITE_TF_SELF_FRAME_8WAY));
+    /* selfFrame8WayLookup[num] is null for masks Initialize skips: C#
+     * throws NullReferenceException there. */
+    if (!sf8_lookup(num, frame_number_at(w, id), &fx, &fy))
+        return TR_WG_CS_EXCEPTION;
+    w->state[id].frame_x = (int16_t)fx;
+    w->state[id].frame_y = (int16_t)fy;
+    dirty_id(w, id);
+    return TR_WG_OK;
+}
+
+/* TEDisplayDoll / TEHatRack / TEWeaponsRack / TETeleportationPylon
+ * .Framing_CheckTile (TEDisplayDoll.cs 166-209, TEHatRack.cs 150-187,
+ * TEWeaponsRack.cs 109-153, TETeleportationPylon.cs 75-114): the intact
+ * check. Breaking one (TE Kill, the item drop, KillTile of the rest) is
+ * not ported and fails closed. */
+static int check_te_object(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t wd = type == 470 ? 2 : 3;
+    int32_t ht = type == 470 ? 3 : (type == 471 ? 3 : 4);
+    int32_t x0;
+    int32_t y0;
+    int32_t a;
+    int32_t b;
+    int broken = 0;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_ERR_UNIMPLEMENTED;
+    id = tr_tile_id(w, i, j);
+    x0 = i - w->state[id].frame_x / 18 % wd;
+    y0 = j - w->state[id].frame_y / 18 % ht;
+    for (a = x0; a < x0 + wd; a++) {
+        for (b = y0; b < y0 + ht; b++) {
+            size_t q;
+            if (!in_array(w, a, b))
+                return TR_WG_CS_EXCEPTION;
+            q = tr_tile_id(w, a, b);
+            if (!active_at(w, q) || w->tile_type[q] != type
+                || (type == 471 && w->wall_type[q] == 0))
+                broken = 1;
+        }
+    }
+    if (type != 471)
+        for (a = x0; a < x0 + wd; a++)
+            if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, a, y0 + ht))
+                broken = 1;
+    if (!broken)
+        return TR_WG_OK;
+    {
+        int32_t item;
+        int32_t call_fx = w->state[tr_tile_id(w, i, j)].frame_x;
+        int rc;
+
+        if (type == 471) {
+            /* TEWeaponsRack.Framing_CheckTile 133-152: a held item is
+             * dropped first (not ported), then KillTile, the rack item, Kill. */
+            int held = tr_worldgen_te_kill(sim, x0, y0, 2 | 0x100);
+            if (held < 0)
+                return held;
+            if (held > 0) {
+                fprintf(stderr, "UNIMP TEWeaponsRack.DropItem x=%d y=%d\n", (int)x0, (int)y0);
+                fflush(stderr);
+                return TR_WG_ERR_UNIMPLEMENTED;
+            }
+            sim->destroy_object = true;
+            for (a = x0; a < x0 + wd; a++)
+                for (b = y0; b < y0 + ht; b++)
+                    if (in_array(w, a, b) && active_at(w, tr_tile_id(w, a, b))
+                        && w->tile_type[tr_tile_id(w, a, b)] == 471) {
+                        rc = tr_worldgen_kill_tile(sim, a, b);
+                        if (rc < 0)
+                            return restore_destroy_object(sim, rc);
+                    }
+            rc = tr_worldgen_new_item_stack(sim, x0 * 16, y0 * 16, 48, 48, 2699, 1);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+            rc = tr_worldgen_te_kill(sim, x0, y0, 2);
+            return restore_destroy_object(sim, rc);
+        }
+        /* TEDisplayDoll 191-208 / TEHatRack 175-186 / TETeleportationPylon
+         * 101-113: Kill, the item, then KillTile of the rest. */
+        rc = tr_worldgen_te_kill(sim, x0, y0, type == 470 ? 0 : (type == 475 ? 1 : 4));
+        if (rc < 0)
+            return rc;
+        if (type == 470)
+            item = call_fx / 72 != 1 ? 498 : 1989;
+        else if (type == 475)
+            item = 3977;
+        else {
+            static const int16_t k_pylon_item[9] = { 4876, 4875, 4916, 4917, 4918, 4919,
+                                                      4920, 4921, 4951 };
+            int32_t st = call_fx / 54;
+            item = (st >= 0 && st < 9) ? k_pylon_item[st] : 4876;
+        }
+        rc = tr_worldgen_new_item_stack(sim, x0 * 16, y0 * 16, wd * 16, ht * 16, item, 1);
+        if (rc < 0)
+            return rc;
+        sim->destroy_object = true;
+        for (a = x0; a < x0 + wd; a++)
+            for (b = y0; b < y0 + ht; b++)
+                if (in_array(w, a, b) && active_at(w, tr_tile_id(w, a, b))
+                    && w->tile_type[tr_tile_id(w, a, b)] == type) {
+                    rc = tr_worldgen_kill_tile(sim, a, b);
+                    if (rc < 0)
+                        return restore_destroy_object(sim, rc);
+                }
+        return restore_destroy_object(sim, TR_WG_OK);
+    }
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -9962,6 +10188,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 186:
         case 187:
         case 488:
+        /* Rubblemaker fakes 647 / 648 / 651 share the 488 arm (WorldGen.cs
+         * 60853-60856 break to Check3x2). */
+        case 647:
+        case 648:
+        case 651:
             return tr_worldgen_check_3x2(sim, i, j, num);
         case 185:
             return check_pile(sim, i, j);
@@ -10222,6 +10453,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_sign(sim, i, j, num);
         case 334:
             return check_weapons_rack(sim, i, j);
+        case 470:
+        case 471:
+        case 475:
+        case 597:
+            return check_te_object(sim, i, j, num);
         case 529:
             return check_sea_oat_frame(sim, i, j);
         case 324:
@@ -10243,7 +10479,10 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return TR_WG_ERR_UNIMPLEMENTED;
         }
     }
-    /* Gemspark 255-268 use generic merge framing (WorldGen.cs 61305+). */
+    /* WorldGen.cs 61305 / 64406: 255-268 (gemsparks) frame with
+     * Framing.SelfFrame8Way and return. */
+    if (num >= 255 && num <= 268)
+        return self_frame_8way(sim, i, j, reset_frame);
     /* WorldGen.cs 61517-61526: non-solid cactus 80 is CactusFrame. */
     if (num == 80)
         return cactus_frame(sim, ctx, i, j);
@@ -11449,7 +11688,9 @@ static int place_tile_type_supported(int32_t num)
     case 461:
         return 1;
     default:
-        return 0;
+        /* Gemspark blocks 255-268: no PlaceTile arm (WorldGen.cs 42884+),
+         * the generic solid placement; framing is SelfFrame8Way. */
+        return num >= 255 && num <= 268;
     }
 }
 
@@ -12741,6 +12982,13 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             return rc;
         break;
     default:
+        if (num >= 255 && num <= 268) {
+            /* Gemspark blocks: WorldGen.cs 43604-43609 default branch. */
+            w->state[id].bits |= TR_STATE_ACTIVE;
+            w->tile_type[id] = (uint16_t)num;
+            dirty_id(w, id);
+            break;
+        }
         return TR_WG_ERR_UNIMPLEMENTED;
     }
 

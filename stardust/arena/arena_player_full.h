@@ -886,10 +886,44 @@ TG_HD static TG_FN int tr_player_altar_mouse_over(tg_sim_t *sim, tg_player_t *p,
     (void)p;
     return tg_cursor_tile_is(sim, x, y, 237, 237, 237) ? TG_UNPORTED(sim, 28417) : TG_OK;
 }
+TG_HD static TG_FN int read_sign_no_create(tg_sim_t *sim, int32_t x, int32_t y, int32_t *out);
+/* chest.c tr_player_chest_check_long (Player.TileInteractionsCheckLongDistance
+ * for chests and signs, Player.cs 25920-25975): the sign hover is ported
+ * (critters lane's chest.c arm, Sign.ReadSign on the env's sign table);
+ * a chest or dresser fails closed. */
 TG_HD static TG_FN int tr_player_chest_check_long(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
 {
-    (void)p; (void)x; (void)y;
-    return TG_UNPORTED(sim, 25920);
+    const tr_world_t *w = &sim->tiles.world;
+    tr_tile_state_t st;
+    int32_t type, num5, num6, num7 = -1, tx, ty;
+    int rc;
+    if (x < 10 || y < 10 || x >= sim->world.max_tiles_x - 10 || y >= sim->world.max_tiles_y - 10)
+        return TG_OK;
+    if (x >= w->width || y >= w->height)
+        return TG_OK;
+    st = tg_rd_state(w, tr_tile_id(w, x, y));
+    if (!(st.bits & TR_STATE_ACTIVE))
+        return TG_OK;
+    type = (int32_t)tg_rd_tile_type(w, tr_tile_id(w, x, y));
+    if (type >= 693 || !tr_tile_sets_main_tile_sign(type))
+        return TG_UNPORTED(sim, 25920);
+    num5 = x - ((int32_t)st.frame_x / 18) % 2;
+    num6 = y - (int32_t)st.frame_y / 18;
+    p->no_throw = 2;
+    sim->world.sign_bubble = 1;
+    sim->world.sign_x = num5 * 16 + 16;
+    sim->world.sign_y = num6 * 16;
+    rc = read_sign_no_create(sim, num5, num6, &num7);
+    if (rc != TG_OK)
+        return rc;
+    tx = sim->world.player_tile_target_x;
+    ty = sim->world.player_tile_target_y;
+    if (num7 != -1 && tx >= num5 && ty >= num6 && tx <= num5 + 1 && ty <= num6 + 1) {
+        sim->world.sign_hover = num7;
+        p->cursor_item_icon_enabled = 0;
+        p->cursor_item_icon_id = -1;
+    }
+    return TG_OK;
 }
 TG_HD static TG_FN int tr_player_chest_tile_use(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y,
                                           int *flag2)

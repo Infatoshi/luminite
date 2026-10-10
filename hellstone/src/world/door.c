@@ -19,7 +19,6 @@
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
-#include <stdint.h>
 #include <string.h>
 
 enum {
@@ -759,6 +758,68 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         return TR_TICK_OK;
     }
+    if (type == 597) {
+        /* Pylon. Player.cs 27317-27346 (GetPylonStyleFromTile frameX / 54,
+         * GetPylonItemTypeFromTileStyle TETeleportationPylon.cs 116-140). */
+        static const int16_t k_pylon_item[9] = { 4876, 4875, 4916, 4917, 4918, 4919,
+                                                  4920, 4921, 4951 };
+        int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 54;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = (st >= 0 && st < 9) ? k_pylon_item[st] : 4876;
+        return TR_TICK_OK;
+    }
+    if (type == 470) {
+        /* Display doll. Player.cs 28507-28518. */
+        int32_t n31 = (int32_t)tile_frame_x(w, my_x, my_y) % 136 / 34;
+        p->no_throw = 2;
+        if (n31 < 2) {
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = 498;
+        } else if (n31 < 4) {
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = 1989;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 395 || type == 471) {
+        /* Item frame / weapons rack. Player.cs 28533-28585: walk to the
+         * top-left by frame, then the TE's held item. */
+        int32_t cell = type == 395 ? 36 : 54;
+        int32_t tx = my_x;
+        int32_t ty = my_y;
+        int32_t fx = (int32_t)tile_frame_x(w, my_x, my_y);
+        int32_t fy = (int32_t)tile_frame_y(w, my_x, my_y);
+        int32_t item_type = 0;
+        int found;
+        p->no_throw = 2;
+        while (fy > 0) {
+            fy -= 18;
+            ty--;
+        }
+        while (fx >= cell)
+            fx -= cell;
+        while (fx > 0) {
+            fx -= 18;
+            tx--;
+        }
+        found = tr_tick_te_item_type_at(tx, ty, type == 395
+                                        ? sim->world.tile_entities_te_item_frame_my_entity_id
+                                        : sim->world.tile_entities_te_weapons_rack_my_entity_id,
+                                        &item_type);
+        if (found < 0)
+            return TR_TICK_ERR_STATE;
+        if (found) {
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = item_type;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 334) {
+        /* Weapon rack (legacy). Player.cs 28586-28588. */
+        p->no_throw = 2;
+        return TR_TICK_OK;
+    }
     if (type == 209) {
         /* Cannon. Player.cs 27950-27969. */
         int32_t fx = (int32_t)tile_frame_x(w, my_x, my_y);
@@ -814,6 +875,17 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (rc != TR_TICK_OK)
         return rc;
     return tr_player_altar_mouse_over(sim, p, my_x, my_y);
+}
+
+/* Worldgen tools link door.c without tile_object.c; the tick build's
+ * strong definition replaces this one. */
+__attribute__((weak)) int tr_player_te_holder_interaction(tr_tick_sim_t *sim,
+                                                          tr_tick_player_t *p, int32_t type,
+                                                          int32_t click_x, int32_t click_y)
+{
+    (void)p; (void)type; (void)click_x; (void)click_y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED TE holder interaction outside the tick build");
 }
 
 static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -922,6 +994,18 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED door type=%d not closed/open id Player.cs:26522",
                                 (int)type);
+    } else if (type == 395 || type == 471) {
+        /* Player.cs 26326-26337: TEItemFrame / TEWeaponsRack
+         * .OnPlayerInteraction. */
+        flag2 = 1;
+        rc = tr_player_te_holder_interaction(sim, p, (int32_t)type, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (type == 470 || type == 475) {
+        /* Player.cs 26338-26345: the display doll / hat rack UI. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED %s.OnPlayerInteraction UI Player.cs:26340",
+                                type == 470 ? "TEDisplayDoll" : "TEHatRack");
     } else if (type == 314 && p->grav_dir == 1.0f) {
         /* Player.cs:26927-26938. */
         int flag17 = 1;
@@ -977,79 +1061,6 @@ static int tile_interactions_check(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return tile_interactions_use(sim, p, slot, my_x, my_y);
 }
 
-/* Sign.ReadSign(i, j, CreateIfMissing: false) Sign.cs 18-55 on the
- * Main.sign value tree. KillSign (anchor not a sign) fails closed. */
-static int read_sign_no_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
-{
-    const tr_world_t *w = &sim->ck->world;
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr = NULL;
-    int32_t ax, ay, t, k, n;
-
-    ax = x - ((int32_t)tile_frame_x(w, x, y) / 18) % 2;
-    ay = y - (int32_t)tile_frame_y(w, x, y) / 18;
-    t = (int32_t)tile_type_at(w, ax, ay);
-    if (t >= 693 || !tr_tile_sets_main_tile_sign(t))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Sign.KillSign at %d,%d Sign.cs 26",
-                                (int)ax, (int)ay);
-    sec = &sim->ck->bin_section[3];
-    for (k = 0; k < sec->field_count; k++)
-        if (sec->fields[k].name && strcmp(sec->fields[k].name, "Main.sign") == 0)
-            arr = &sec->fields[k].value;
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 1000)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.sign missing for ReadSign Sign.cs 31");
-    *out = -1;
-    for (k = 0; k < 1000; k++) {
-        tr_ck_value_t *o = &arr->u.seq.items[k];
-        int32_t sx = INT32_MIN, sy = INT32_MIN;
-        if (o->kind != TR_CK_KIND_OBJECT)
-            continue;
-        for (n = 0; n < o->n; n++) {
-            const char *nm = o->u.object.names[n];
-            if (!nm || o->u.object.fields[n].kind != TR_CK_KIND_I32)
-                continue;
-            if (strcmp(nm, "x") == 0)
-                sx = o->u.object.fields[n].u.i32;
-            else if (strcmp(nm, "y") == 0)
-                sy = o->u.object.fields[n].u.i32;
-        }
-        if (sx == ax && sy == ay) {
-            *out = k;
-            break;
-        }
-    }
-    return TR_TICK_OK;
-}
-
-/* Player.TileInteractionsCheckLongDistance sign branch Player.cs 24234-24250. */
-static int long_distance_sign(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                              int32_t my_x, int32_t my_y)
-{
-    const tr_world_t *w = &sim->ck->world;
-    int32_t num5, num6, num7 = -1, tx, ty;
-    int rc;
-
-    p->no_throw = 2;
-    num5 = my_x - ((int32_t)tile_frame_x(w, my_x, my_y) / 18) % 2;
-    num6 = my_y - (int32_t)tile_frame_y(w, my_x, my_y) / 18;
-    sim->world.sign_bubble = 1;
-    sim->world.sign_x = num5 * 16 + 16;
-    sim->world.sign_y = num6 * 16;
-    rc = read_sign_no_create(sim, my_x, my_y, &num7);
-    if (rc != TR_TICK_OK)
-        return rc;
-    tx = sim->world.player_tile_target_x;
-    ty = sim->world.player_tile_target_y;
-    if (num7 != -1 && tx >= num5 && ty >= num6 && tx <= num5 + 1 && ty <= num6 + 1) {
-        sim->world.sign_hover = num7;
-        p->cursor_item_icon_enabled = 0;
-        p->cursor_item_icon_id = -1;
-    }
-    return TR_TICK_OK;
-}
-
 static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         int32_t my_x, int32_t my_y)
 {
@@ -1069,7 +1080,7 @@ static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED LongDistance dresser Player.cs:25925");
     if (type < 693 && tr_tile_sets_main_tile_sign((int32_t)type))
-        return long_distance_sign(sim, p, my_x, my_y);
+        return tr_player_chest_check_long(sim, p, my_x, my_y); /* sign hover (critters lane) */
     return TR_TICK_OK;
 }
 

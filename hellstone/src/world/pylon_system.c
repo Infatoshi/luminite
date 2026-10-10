@@ -19,8 +19,11 @@
 
 enum { TR_PYLON_CAP = 16 };
 
-static tr_ck_value_t s_pylon_objs[TR_PYLON_CAP];
-static tr_ck_value_t s_pylon_fields[TR_PYLON_CAP][2];
+/* Two buffers: after the swap _pylonsOld may still point at the list the
+ * previous rebuild wrote. */
+static tr_ck_value_t s_pylon_objs[2][TR_PYLON_CAP];
+static tr_ck_value_t s_pylon_fields[2][TR_PYLON_CAP][2];
+static int s_pylon_buf;
 
 static const char *k_pylon_info_names[2] = {
     "PositionInTiles",
@@ -28,7 +31,9 @@ static const char *k_pylon_info_names[2] = {
 };
 
 static const char k_pylon_info_clr[] = "Terraria.GameContent.TeleportPylonInfo";
-static const char k_pylon_type_clr[] = "Terraria.GameContent.TeleportPylonType";
+/* Enums encode the AssemblyQualifiedName (LuminiteStateLogEncoder.cs 301). */
+static const char k_pylon_type_clr[] =
+    "Terraria.GameContent.TeleportPylonType, tModLoader, Version=1.4.4.9, Culture=neutral, PublicKeyToken=null";
 
 static tr_ck_value_t *section_field(tr_tick_sim_t *sim, int sec_i, const char *name)
 {
@@ -295,7 +300,8 @@ static int rebuild_pylon_lists(tr_tick_sim_t *sim)
     pylons->kind = TR_CK_KIND_LIST;
     pylons->n = 0;
     if (found > 0) {
-        pylons->u.seq.items = s_pylon_objs;
+        s_pylon_buf ^= 1;
+        pylons->u.seq.items = s_pylon_objs[s_pylon_buf];
         if (!pylons->u.seq.type_name && pylons_old->kind == TR_CK_KIND_LIST) {
             pylons->u.seq.type_name = pylons_old->u.seq.type_name;
             pylons->u.seq.type_len = pylons_old->u.seq.type_len;
@@ -305,7 +311,7 @@ static int rebuild_pylon_lists(tr_tick_sim_t *sim)
             pylons->u.seq.type_len = tmpl->u.object.type_len;
         }
         for (i = 0; i < found; i++) {
-            fill_pylon_info(&s_pylon_objs[i], s_pylon_fields[i], tmpl,
+            fill_pylon_info(&s_pylon_objs[s_pylon_buf][i], s_pylon_fields[s_pylon_buf][i], tmpl,
                             xs[i], ys[i], types[i]);
             pylons->n = i + 1;
         }
@@ -337,4 +343,44 @@ int tr_pylon_system_update(tr_tick_sim_t *sim)
     }
     sim->world.pylon_system.cooldown_for_updating_pylons_list = INT32_MAX;
     return rebuild_pylon_lists(sim);
+}
+
+int tr_pylon_system_request_immediate_update(tr_tick_sim_t *sim)
+{
+    /* TeleportPylonsSystem.RequestImmediateUpdate TeleportPylonsSystem.cs
+     * 43-49. */
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    sim->world.pylon_system.cooldown_for_updating_pylons_list = INT32_MAX;
+    return rebuild_pylon_lists(sim);
+}
+
+int tr_pylon_system_has_type(tr_tick_sim_t *sim, int32_t pylon_type, int *has)
+{
+    /* TeleportPylonsSystem.HasPylonOfType TeleportPylonsSystem.cs 40. */
+    tr_ck_value_t *sys = section_field(sim, 0, "Main.PylonSystem");
+    tr_ck_value_t *pylons;
+    int32_t i;
+
+    *has = 0;
+    if (!sys || sys->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.PylonSystem missing TeleportPylonsSystem.cs:40");
+    pylons = obj_field(sys, "_pylons");
+    if (!pylons || pylons->kind == TR_CK_KIND_NULL)
+        return TR_TICK_OK;
+    if (pylons->kind != TR_CK_KIND_LIST)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "PylonSystem._pylons kind TeleportPylonsSystem.cs:40");
+    for (i = 0; i < pylons->n; i++) {
+        tr_ck_value_t *t = &pylons->u.seq.items[i];
+        if (t->kind != TR_CK_KIND_OBJECT || t->n < 2)
+            continue;
+        if (t->u.object.fields[1].kind == TR_CK_KIND_ENUM
+            && t->u.object.fields[1].u.enumv.raw == pylon_type)
+            *has = 1;
+    }
+    return TR_TICK_OK;
 }

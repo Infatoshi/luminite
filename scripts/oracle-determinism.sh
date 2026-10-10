@@ -27,7 +27,7 @@ N=5
 if [ $# -gt 0 ] && [[ "$1" =~ ^[0-9]+$ ]]; then N=$1; shift; fi
 OUT=${COMPARE_ONLY:-${OUT:-/home/infatoshi/dev/luminite/out/oracle-determinism/$(date +%Y%m%d-%H%M%S)}}
 mkdir -p "$OUT"
-export PATH=/data/gamer-home-20260916/dotnet:$PATH DOTNET_ROOT=/data/gamer-home-20260916/dotnet
+export PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
 
 # The newest patch that changes simulation (scripts/sim-neutral-patches.txt).
 NEUTRAL=$(grep -Eo '^[0-9]{4}' "$(dirname "$0")/sim-neutral-patches.txt" 2>/dev/null | tr '\n' ' ')
@@ -63,8 +63,10 @@ export -f record
 export OUT D BIN SLOT
 [ -n "${COMPARE_ONLY:-}" ] || xargs -P 5 -I{} bash -c 'record "$1"' _ {} < "$OUT/picked.txt" > "$OUT/record.txt"
 
-uv run -q --no-project --with zstandard python - "$D/runs" "$OUT" "$OUT/picked.txt" > "$OUT/results.txt" <<'PY'
-import json, sys, zstandard
+SCRIPTS=$(dirname "$(realpath "$0")") uv run -q --no-project --with zstandard python - "$D/runs" "$OUT" "$OUT/picked.txt" > "$OUT/results.txt" <<'PY'
+import itertools, json, os, sys, zstandard
+sys.path.insert(0, os.environ["SCRIPTS"])
+from statelog import Reader
 runs, out, picked = sys.argv[1], sys.argv[2], sys.argv[3]
 def unz(p):
     with open(p, "rb") as f:
@@ -89,9 +91,29 @@ for name in open(picked).read().split():
         sec = [k for k in ma if k not in ("root", "identity") and ma.get(k) != mb.get(k)]
         if sec:
             bad.append("final sections " + ",".join(sec))
-        for f in ("state.zst", "events.zst"):
-            if unz(f"{a}/statelog/{f}") != unz(f"{b}/statelog/{f}"):
-                bad.append(f + " differs")
+        # A new harness repair (an install note logged at tick 0) changes
+        # only the text records of state.zst and the "repair" lines of
+        # events.zst; every entry, chunk and RNG record must still match.
+        notes = []
+        if unz(f"{a}/statelog/state.zst") != unz(f"{b}/statelog/state.zst"):
+            ia, ib = Reader(a + "/statelog").ticks(), Reader(b + "/statelog").ticks()
+            for x, y in itertools.zip_longest(ia, ib):
+                if x is None or y is None:
+                    bad.append("state.zst tick count differs"); break
+                if (x["tick"], x["entries"], x["chunks"], x["rand_draws"], x["rand_state"]) != \
+                        (y["tick"], y["entries"], y["chunks"], y["rand_draws"], y["rand_state"]):
+                    bad.append(f"state.zst differs at tick {x['tick']}"); break
+                if x["texts"] != y["texts"] and not all(t[0] == "repair" for t in x["texts"] + y["texts"] if t not in x["texts"] or t not in y["texts"]):
+                    bad.append(f"state.zst notes differ at tick {x['tick']}"); break
+            else:
+                notes.append("state.zst repair notes differ")
+        ea = [l for l in unz(f"{a}/statelog/events.zst").split(b"\n")]
+        eb = [l for l in unz(f"{b}/statelog/events.zst").split(b"\n")]
+        if ea != eb:
+            if [l for l in ea if b"\trepair\t" not in l] != [l for l in eb if b"\trepair\t" not in l]:
+                bad.append("events.zst differs")
+            else:
+                notes.append("events.zst repair lines differ")
         try:
             if cols6(a + "/statelog/rng.zst") != cols6(b + "/statelog/rng.zst"):
                 bad.append("rng.zst values differ")
@@ -99,10 +121,10 @@ for name in open(picked).read().split():
             pass
     except Exception as e:
         bad.append(f"{type(e).__name__}: {e}")
-    print(("SAME " if not bad else "DIFF ") + name + ("" if not bad else ": " + "; ".join(bad)))
+    print(("SAME " if not bad else "DIFF ") + name + (": " + "; ".join(bad) if bad else (" (" + "; ".join(notes) + ")" if notes else "")))
 PY
 {
-	echo "oracle-determinism $(date '+%F %H:%M'): $(grep -c '^SAME' "$OUT/results.txt") same, $(grep -c '^DIFF' "$OUT/results.txt") different (binary $(sha256sum "$BIN/tModLoader.dll" | cut -c1-12), newest patch $(ls "$STRIP" | tail -1 | cut -c1-4))"
+	echo "oracle-determinism $(date '+%F %H:%M'): $(grep -c '^SAME' "$OUT/results.txt") same, $(grep -c '^DIFF' "$OUT/results.txt") different (binary $(sha256sum "$BIN/tModLoader.dll" | cut -c1-12), newest patch $(ls "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch | tail -1 | xargs basename | cut -c1-4))"
 	cat "$OUT/results.txt"
 } | tee "$OUT/summary.txt"
 grep -q '^DIFF' "$OUT/results.txt" && exit 1

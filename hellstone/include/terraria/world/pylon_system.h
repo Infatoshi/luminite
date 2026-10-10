@@ -10,5 +10,7 @@
 #include "terraria/tick_sim.h"
 
 int tr_pylon_system_update(tr_tick_sim_t *sim);
+int tr_pylon_system_request_immediate_update(tr_tick_sim_t *sim);
+int tr_pylon_system_has_type(tr_tick_sim_t *sim, int32_t pylon_type, int *has);
 
 #endif

@@ -1,3 +1,5 @@
+#include "terraria/tables/projectile_defaults.h"
+#include "terraria/collision_tile.h"
 #include "terraria/tick_sim.h"
 #include "terraria/item/item.h"
 
@@ -1312,6 +1314,22 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
         if (rc != TR_TICK_OK) return rc;
     }
     pack_fp_fill(sim);
+    {
+        /* Restored projectiles take DamageType from a fresh SetDefaults of
+         * their type (LuminiteTickStep.RepairOneProjectileDamageType, run by
+         * the tape harness before the first tick). */
+        int32_t k;
+
+        for (k = 0; k < sim->projectile_count && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+            int32_t t = sim->projectiles[k].type;
+
+            sim->proj_damage_class[k] = (int8_t)((t > 0 && tr_projectile_defaults_contains(t))
+                                                     ? tr_projectile_defaults__damageClass_type_id(t)
+                                                     : 0);
+        }
+    }
+    /* Collision.cs reads the live Main.tileSolid / tileSolidTop. */
+    tr_collision_set_live_tables(sim->world.tile_solid, sim->world.tile_solid_top);
     return TR_TICK_OK;
 }
 

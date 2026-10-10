@@ -63,11 +63,30 @@ int tr_player_update_teleport_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
         /* Player.cs:13894. */
         p->teleport_time = 0.005f;
     } else if (p->teleport_style == 4) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateTeleportVisuals teleportStyle 4 Player.cs:13896");
+        /* Player.cs:13896: dust 263 on position in the portal color. */
+        p->teleport_time -= 0.02f;
+        roll = tr_rng_next_max(&sim->main_rand, 100, 13898u);
+        if ((float)roll <= 100.0f * p->teleport_time) {
+            int32_t ds = 6000;
+            uint8_t c[4];
+
+            tr_portal_color(p->last_portal_color_index, c);
+            TR_TRY(tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height, 263,
+                                   0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds));
+            TR_TRY(tr_npc_dust_set_color(sim, ds, "color", c[0], c[1], c[2], c[3]));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 1.2f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.4f));
+        }
     } else if (p->teleport_style == 9) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateTeleportVisuals teleportStyle 9 Player.cs:13907");
+        /* Player.cs:13907: Hitbox inflated by 5, pylon dust. */
+        roll = tr_rng_next_max(&sim->main_rand, 100, 13910u);
+        if ((float)roll <= 100.0f * p->teleport_time)
+            TR_TRY(tr_pylon_world_dust(sim, p->last_teleport_pylon_style_used,
+                                       tr_f32_to_i32(p->position.x) - 5,
+                                       tr_f32_to_i32(p->position.y) - 5, p->width + 10,
+                                       p->height + 10));
     }
 
     p->teleport_time -= 0.005f;

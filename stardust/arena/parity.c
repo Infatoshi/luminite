@@ -510,6 +510,8 @@ static int tg_import_signs(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, 
         if (sec->fields[f].name && !strcmp(sec->fields[f].name, "Main.sign"))
             arr = &sec->fields[f].value;
     slim->sign_n = 0;
+    if (arr && arr->kind == TR_CK_KIND_NULL)
+        return 0; /* chest.c sign_read: no sign array, no sign */
     if (!arr || arr->kind != TR_CK_KIND_ARRAY) {
         snprintf(msg, len, "Main.sign missing");
         return 1;
@@ -517,6 +519,8 @@ static int tg_import_signs(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, 
     for (k = 0; k < arr->n && k < 1000; k++) {
         const tr_ck_value_t *o = &arr->u.seq.items[k];
         int32_t q, x = INT32_MIN, y = INT32_MIN;
+        while (o->kind == TR_CK_KIND_NULLABLE && o->u.inner) /* chest.c unwrap_obj */
+            o = o->u.inner;
         if (o->kind != TR_CK_KIND_OBJECT)
             continue;
         for (q = 0; q < o->n; q++) {

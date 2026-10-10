@@ -42,6 +42,14 @@ static const char *const k_skeleton_merchant_names[] = {
     "Tom", "Rattles Magoo", "Mandible Calavera", "Mika", "No-Eyed Wiley", "Victor"
 };
 
+/* Language "SlimeNames_Rainbow", en-US Town.json order (critters lane). */
+static const char *const k_slime_names_rainbow[] = {
+    "Sylvia", "Skye", "Stephanie", "Sophia", "Shanna", "Serenity", "Shian", "Slimestar",
+    "Shimmer", "Surai", "Stella", "Sasha", "Sweety", "Sparkle", "Sapphire", "Seraph",
+    "Starry", "Sprinkes", "Sherbet", "Sugar", "Stardew", "Sheena", "Sveta", "Shampoo",
+    "Sproink", "Secreta", "Sponsa", "Skyler", "Sorai"
+};
+
 static const char *const k_travel_names[] = {
     "Abraham", "Bohemas", "Eladon", "Aphraim", "Gallius", "Llewellyn",
     "Riley", "Rawleigh", "Shipton", "Romeo", "Aedan", "Mercer", "Willy"
@@ -89,6 +97,9 @@ static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
     } else if (type == 670) {
         names = k_slime_names_blue;
         count = (int32_t)(sizeof(k_slime_names_blue) / sizeof(k_slime_names_blue[0]));
+    } else if (type == 681) {
+        names = k_slime_names_rainbow;
+        count = (int32_t)(sizeof(k_slime_names_rainbow) / sizeof(k_slime_names_rainbow[0]));
     } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented GiveTownUniqueData type=%d NPC.cs 65313",
@@ -417,8 +428,13 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
     npc->last_interaction = 255;
     /* oldPos / oldRot are zeroed for the whole TrailCacheLength, including
      * the checkpoint array past the typed prefix. NPC.cs 2711-2716. */
-    if (npc >= sim->npcs && npc < sim->npcs + TR_TICK_SIM_NPC_CAP)
+    if (npc >= sim->npcs && npc < sim->npcs + TR_TICK_SIM_NPC_CAP) {
+        int32_t want = type >= 0 ? tr_npc_sets_trail_cache_length(type) : 10;
+        int trc = tr_npc_trail_resize_ck(sim, (int32_t)(npc - sim->npcs), want);
+        if (trc != TR_TICK_OK)
+            return trc;
         tr_npc_trail_reset_ck(sim, (int32_t)(npc - sim->npcs));
+    }
     return TR_TICK_OK;
 }
 
@@ -610,6 +626,10 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
     if (wet < 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "NewNPC WetCollision NPC.cs 65263");
     npc->wet = wet ? 1u : 0u;
+    /* WetCollision writes the Collision.honey / shimmer statics. Collision.cs
+     * 1139-1178 (critters lane). */
+    sim->world.collision_honey = ctx.honey ? 1u : 0u;
+    sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
     npc->ai[0] = ai0;
     npc->ai[1] = ai1;
     npc->ai[2] = ai2;

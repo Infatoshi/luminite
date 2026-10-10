@@ -393,6 +393,16 @@ int tr_npc_target_closest_old_ones(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int f
     return target_closest_old_ones(sim, npc, face);
 }
 
+static int targeting_method(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face)
+{
+    /* nPCTargetingMethod: TargetClosestOldOnesInvasion for the Old One's
+     * Army, else NPCUtils.TargetClosestCommon (TargetClosest). NPC.cs
+     * 47415-47417, NPCUtils.cs 257-260. */
+    if (tr_npc_sets_belongs_to_invasion_old_ones_army(npc->type))
+        return target_closest_old_ones(sim, npc, face);
+    return tr_npc_target_closest(sim, npc, face);
+}
+
 static int target_closest_old_ones(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face)
 {
     /* NPCUtils.TargetClosestOldOnesInvasion. NPCUtils.cs 224-232. */
@@ -947,6 +957,93 @@ static int find_frame_goblin(tr_tick_npc_t *npc, int32_t num)
     return TR_TICK_OK;
 }
 
+static int find_frame_620(tr_tick_npc_t *npc, int32_t num)
+{
+    /* VanillaFindFrame type 620. NPC.cs 51970-52061. */
+    if (npc->ai[1] > 0.0f && npc->ai[0] > 0.0f) {
+        int32_t num222 = 5;
+
+        npc->sprite_direction = npc->direction;
+        if (npc->frame.y < num * 14 || npc->frame.y > num * 20 || npc->ai[1] == 59.0f) {
+            npc->frame.y = num * 14;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y == num * 17 || npc->frame.y == num * 16)
+            num222 = 3;
+        if ((npc->frame_counter += 1.0) >= (double)num222 && npc->frame.y < num * 20) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->ai[1] > 0.0f && npc->frame.y == num * 18)
+                npc->frame.y = num * 16;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->wet) {
+        float num223;
+
+        if (npc->velocity.x < 0.0f)
+            npc->direction = -1;
+        if (npc->velocity.x > 0.0f)
+            npc->direction = 1;
+        if (npc->sprite_direction != npc->direction) {
+            npc->rotation *= -1.0f;
+            npc->sprite_direction = npc->direction;
+        }
+        num223 = (float)atan2((double)(npc->velocity.y * (float)npc->direction),
+                              (double)(npc->velocity.x * (float)npc->direction));
+        if (fabsf(npc->rotation - num223) >= 3.14159274f) {
+            if (num223 < npc->rotation)
+                npc->rotation -= 6.28318548f;
+            else
+                npc->rotation += 6.28318548f;
+        }
+        npc->rotation = (npc->rotation * 4.0f + num223) / 5.0f;
+        npc->frame_counter += (double)fabsf((float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                                                 + npc->velocity.y * npc->velocity.y)));
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 8.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y / num > 13)
+            npc->frame.y = num * 8;
+        else if (npc->frame.y / num < 8)
+            npc->frame.y = num * 13;
+        return TR_TICK_OK;
+    }
+    if ((double)npc->rotation > 3.14)
+        npc->rotation -= 6.28f;
+    if ((double)npc->rotation > -0.01 && (double)npc->rotation < 0.01)
+        npc->rotation = 0.0f;
+    else
+        npc->rotation *= 0.9f;
+    if (npc->velocity.y == 0.0f) {
+        if (npc->direction == 1)
+            npc->sprite_direction = 1;
+        if (npc->direction == -1)
+            npc->sprite_direction = -1;
+        if (npc->velocity.x == 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+            return TR_TICK_OK;
+        }
+        if (npc->frame.y < num * 2)
+            npc->frame.y = num * 2;
+        npc->frame_counter += (double)fabsf(npc->velocity.x);
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 9.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y / num > 7)
+            npc->frame.y = num * 2;
+    } else {
+        npc->frame_counter = 0.0;
+        npc->frame.y = num;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_find_frame_style107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num = 1;
@@ -997,6 +1094,9 @@ int tr_npc_find_frame_style107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 576:
     case 577:
         rc = find_frame_ogre(npc);
+        break;
+    case 620:
+        rc = find_frame_620(npc, num);
         break;
     default:
         npc->position.x -= npc->net_offset.x;
@@ -1254,7 +1354,7 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (ti < 0 || ti >= TR_TICK_SIM_NPC_CAP || ti >= sim->npc_count)
             return fail_line(sim, 47419);
         if (sim->npcs[ti].type == 548 && sim->npcs[ti].dont_take_damage_from_hostiles) {
-            rc = target_closest_old_ones(sim, npc, 1);
+            rc = targeting_method(sim, npc, 1);
             if (rc != TR_TICK_OK)
                 return rc;
             rc = get_target_data(sim, npc, &target);
@@ -1829,8 +1929,127 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->ai[0] = (float)(-num6);
         break;
     }
-    case 620:
-        return fail_line(sim, 47943);
+    case 620: {
+        /* Blood Eel / Hemogoblin Shark style walker. NPC.cs 47943-48034. Sound
+         * is presentation. */
+        int day = sim->world.day_time ? 1 : 0;
+        int32_t k;
+
+        flag27 = npc->wet ? 1 : 0;
+        flag30 = 0;
+        flag16 = 1;
+        num20 = 150.0f;
+        num19 = 20.0f;
+        flag21 = !day;
+        flag24 = 1;
+        flag12 = 1;
+        flag15 = npc->ai[1] > 40.0f;
+        num8 = 60;
+        num9 = 40;
+        if (npc->ai[1] > 10.0f && npc->ai[1] <= 40.0f && tr_f32_to_i32(npc->ai[1]) % 5 == 0)
+            num9 = tr_f32_to_i32(npc->ai[1]) - 1;
+        num12 = 811;
+        vec_x -= (float)(4 * npc->direction);
+        vec_y -= 20.0f;
+        num15 = 0.15f;
+        num16 = 2.5f;
+        num13 = 600.0f;
+        num10 = 13.0f;
+        num17 = 1;
+        num18 = 0.0f;
+        num11 = attack_damage_for_projectiles(sim, 40.0f, 30.0f);
+        num23 = 8.0f;
+        num24 *= 3.0f;
+        num25 = 0.9f;
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        if (npc->alpha == 255) {
+            npc->sprite_direction = npc->direction;
+            npc->velocity.y = -6.0f;
+            npc->net_update = 1;
+        }
+        for (k = 0; k < (npc->alpha == 255 ? 35 : 0); k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 5, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.0f + nd(sim, 47989u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f + nd(sim, 47990u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.5f,
+                                              npc->velocity.y * 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->alpha -= 15;
+        if (npc->alpha < 0)
+            npc->alpha = 0;
+        for (k = 0; k < (npc->alpha != 0 ? 2 : 0); k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 5, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.0f + nd(sim, 48001u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f + nd(sim, 48002u) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.3f,
+                                              npc->velocity.y * 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 3, 48007u) == 0) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 5, 0.0f, 0.0f, 50, 0, 0, 0, 0, 1.3f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        if (day) {
+            flag12 = 0;
+            flag24 = 0;
+            flag23 = 1;
+        } else {
+            float bottom = (float)(target.hit_y + target.hit_h);
+            float tcx = (float)(target.hit_x + target.hit_w / 2);
+
+            if (npc->velocity.y != 0.0f || !(bottom < npc->position.y)
+                || !(fabsf(npc_center_x(npc) - tcx) < (float)(npc->width * 3))
+                || !can_hit_rect(sim, (float)(int32_t)npc->position.x,
+                                 (float)(int32_t)npc->position.y, npc->width, npc->height,
+                                 (float)target.hit_x, (float)target.hit_y, target.hit_w,
+                                 target.hit_h))
+                break;
+            {
+                int32_t num32 = (int32_t)((npc->position.y + (float)npc->height - 16.0f - bottom)
+                                          / 16.0f);
+
+                if (num32 < 27) {
+                    if (num32 < 11)
+                        npc->velocity.y = -11.0f;
+                    else if (num32 < 15)
+                        npc->velocity.y = -13.0f;
+                    else if (num32 < 19)
+                        npc->velocity.y = -14.0f;
+                    else
+                        npc->velocity.y = -15.9f;
+                }
+            }
+        }
+        break;
+    }
     default:
         return fail_line(sim, 47444);
     }
@@ -1933,7 +2152,7 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (flag3 && npc->ai[0] > 0.0f) {
         /* NPC.cs 48165-48185: the Ogre's spit and stomp shots. */
         if (flag15) {
-            rc = target_closest_old_ones(sim, npc, 1);
+            rc = targeting_method(sim, npc, 1);
             if (rc != TR_TICK_OK)
                 return rc;
             rc = get_target_data(sim, npc, &target);
@@ -2052,7 +2271,7 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 (void)tr_rng_next_max(&sim->main_rand, num22, 48252u);
             {
                 int had = has_valid_target(sim, npc);
-                rc = target_closest_old_ones(sim, npc, 1);
+                rc = targeting_method(sim, npc, 1);
                 if (rc != TR_TICK_OK)
                     return rc;
                 rc = get_target_data(sim, npc, &target);
@@ -2112,7 +2331,7 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 int flag33 = 1;
 
                 if (flag15) {
-                    rc = target_closest_old_ones(sim, npc, 1);
+                    rc = targeting_method(sim, npc, 1);
                     if (rc != TR_TICK_OK)
                         return rc;
                     rc = get_target_data(sim, npc, &target);

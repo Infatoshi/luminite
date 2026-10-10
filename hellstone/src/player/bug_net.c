@@ -17,6 +17,10 @@
 
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
+#include "terraria/checkpoint.h"
+#include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/proj_sets.h"
@@ -34,6 +38,75 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
 {
     /* Microsoft.Xna.Framework.Rectangle.Intersects. */
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
+}
+
+static int poof_of_smoke(tr_tick_sim_t *sim, float px, float py)
+{
+    /* Utils.PoofOfSmoke. Utils.cs 644-659 (critters lane). */
+    const float tau = (float)3.141592653589793 * 2.0f;
+    int32_t num = tr_rng_next_range(&sim->main_rand, 3, 7, 646u), i;
+    for (i = 0; i < num; i++) {
+        float a = (float)tr_rng_next_double(&sim->main_rand, 648u) * tau;
+        float vx = (float)cos((double)a) * 2.0f * 0.7f;
+        float vy = (float)sin((double)a) * 0.7f * 0.7f;
+        int32_t type = tr_rng_next_range(&sim->main_rand, 11, 14, 648u), gs = 600;
+        struct tr_ck_value *g, *f;
+        int rc = tr_npc_gore_new_slot(sim, px, py, vx, vy, type, 1.0f, &gs);
+        if (rc != TR_TICK_OK)
+            return rc;
+        g = tr_npc_gore_obj(sim, gs);
+        f = g ? tr_ck_obj_field_fast(g, "scale") : NULL;
+        if (!f || f->kind != TR_CK_KIND_F32)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "PoofOfSmoke gore scale Utils.cs:649");
+        f->u.f32 = 0.7f;
+        rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &vx, &vy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_gore_set_vec2(sim, gs, "velocity", vx * 0.5f, vy * 0.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (i = 0; i < 10; i++) {
+        int32_t ds = 6000;
+        float dx = 0.0f, dy = 0.0f, a, m;
+        int rc = tr_npc_dust_new(sim, px, py, 14, 14, 16, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "position", &dx, &dy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", dx + 5.0f, dy + 5.0f);
+        a = (float)tr_rng_next_double(&sim->main_rand, 656u) * tau;
+        m = 0.5f + 0.5f * (float)tr_rng_next_double(&sim->main_rand, 656u);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", (float)cos((double)a) * 2.0f * 0.7f * m,
+                                      (float)sin((double)a) * 0.7f * 0.7f * m);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int poof_and_vanish(tr_tick_sim_t *sim, tr_tick_npc_t *n)
+{
+    /* Utils.PoofOfSmoke(Center - (20, 20)); active = false. */
+    int rc = poof_of_smoke(sim, n->position.x + (float)(n->width / 2) - 20.0f,
+                           n->position.y + (float)(n->height / 2) - 20.0f);
+    n->active = 0;
+    return rc;
+}
+
+static int mystic_frog_teleport(tr_tick_sim_t *sim, tr_tick_npc_t *n)
+{
+    /* NPC.TryTeleportingCaughtMysticFrog. NPC.cs 60943-60966 (critters lane). */
+    float tx = 0.0f, ty = 0.0f;
+    int found = 0, rc;
+    int32_t px = tr_f32_to_i32((n->position.x + (float)(n->width / 2)) / 16.0f);
+    int32_t py = tr_f32_to_i32((n->position.y + (float)(n->height / 2)) / 16.0f);
+    rc = tr_npc_attempt_teleport_spot(sim, n, px, py, 15, 8, &tx, &ty, &found);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (found)
+        return tr_npc_teleport(sim, n, tx * 16.0f - (float)(n->width / 2),
+                               ty * 16.0f - (float)n->height, 13, 0);
+    return poof_and_vanish(sim, n);
 }
 
 int tr_npc_catch_npc(tr_tick_sim_t *sim, int32_t npc_slot, int32_t player_slot)
@@ -70,11 +143,9 @@ int tr_npc_catch_npc(tr_tick_sim_t *sim, int32_t npc_slot, int32_t player_slot)
     if (n->catch_item <= 0)
         return TR_TICK_OK;
     if (n->type == 687)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CatchNPC mystic frog NPC.cs:60982");
+        return mystic_frog_teleport(sim, n);
     if (n->spawned_from_statue)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CatchNPC SpawnedFromStatue PoofOfSmoke NPC.cs:60985");
+        return poof_and_vanish(sim, n); /* NPC.cs 60984-60990. */
     /* Item.NewItem NPC.cs 60997. noBroadcast and noGrabDelay only affect
      * netMode 2 SendData; netMode 0 reserves the item for myPlayer. */
     cx = tr_f32_to_i32(p->position.x + (float)(p->width / 2));
@@ -109,9 +180,12 @@ static int check_catch_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!lava_proof && tr_item_sets_is_lava_bait(n->catch_item))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCatchNPC lava bait Hurt NPC.TML.cs:153");
-    if (n->type == 585 || n->type == 583 || n->type == 584)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCatchNPC fairy ai[2] NPC.TML.cs:161");
+    if (n->type == 585 || n->type == 583 || n->type == 584) {
+        /* A fairy leading to treasure (ai[2] > 1) cannot be caught.
+         * NPC.TML.cs 160-166 (critters lane). */
+        if (n->ai[2] > 1.0f)
+            return TR_TICK_OK;
+    }
     /* CombinedHooks.OnCatchNPC is a no-op with no mods. */
     return tr_npc_catch_npc(sim, npc_slot, p->who_am_i);
 }

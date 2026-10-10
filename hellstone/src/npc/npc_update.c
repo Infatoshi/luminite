@@ -7,6 +7,8 @@
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/player/player.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
@@ -1207,6 +1209,335 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 409:
+        /* Twinkle Popper. NPC.cs 53720-53734 (critters lane). */
+        if (npc->velocity.y == 0.0f && npc->ai[1] <= 30.0f && npc->ai[1] > 0.0f) {
+            npc->frame.y = num * (sim->world.npc_frame_count[type] - 1);
+            npc->frame_counter = 0.0;
+        } else {
+            if (npc->velocity.y == 0.0f)
+                npc->sprite_direction = npc->direction;
+            if ((npc->frame_counter += 1.0) >= 6.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type] - 2)
+                    npc->frame.y = 0;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 424:
+        /* Nebula Soldier. NPC.cs 53644-53677 (critters lane). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = -npc->direction;
+            if (npc->ai[2] > 0.0f) {
+                npc->frame.y = num * (npc->ai[1] > 90.0f ? sim->world.npc_frame_count[type] - 2
+                                                         : sim->world.npc_frame_count[type] - 1);
+                npc->frame_counter = 0.0;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += (double)(npc->velocity.x * 1.3f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type] - 2)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 425:
+        /* Storm Diver. NPC.cs 53443-53474 (critters lane). */
+        if (npc->direction != 0)
+            npc->sprite_direction = -npc->direction;
+        if (npc->ai[2] == 1.0f) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter >= 3.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 12 || npc->frame.y < num * 10)
+                npc->frame.y = num * 10;
+        } else if (npc->velocity.y != 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        } else if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter >= 8.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 9 || npc->frame.y < num * 2)
+                npc->frame.y = num * 2;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 427:
+        /* Alien Hornet. NPC.cs 53475-53502 (critters lane). */
+        if (npc->direction != 0)
+            npc->sprite_direction = npc->direction;
+        if (npc->velocity.y != 0.0f) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter >= 2.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y >= num * 9 || npc->frame.y < num * 6)
+                npc->frame.y = num * 6;
+        } else if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter >= 8.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 5 || npc->frame.y < num)
+                npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 426:
+        /* Alien Queen. NPC.cs 53503-53545 (critters lane). */
+        if (npc->direction != 0)
+            npc->sprite_direction = npc->direction;
+        if (npc->ai[1] >= 45.0f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->frame.y = num * 8;
+            } else {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter >= 2.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y >= num * 15 || npc->frame.y < num * 12)
+                    npc->frame.y = num * 12;
+            }
+        } else if (npc->velocity.y != 0.0f) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter >= 2.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y >= num * 12 || npc->frame.y < num * 9)
+                npc->frame.y = num * 9;
+        } else if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter >= 10.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 7 || npc->frame.y < num)
+                npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 429:
+        /* Vortexian. NPC.cs 53546-53574 (critters lane). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame.y = num;
+            npc->frame_counter = 0.0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 428:
+        /* Alien Larva. NPC.cs 53575-53604 (critters lane). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                if ((npc->frame_counter += 1.0) > 10.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type] - 1)
+                    npc->frame.y = 0;
+            }
+        } else if (npc->frame.y / num != 4) {
+            if (npc->frame_counter > 0.0)
+                npc->frame_counter = 0.0;
+            if ((npc->frame_counter -= 1.0) < -10.0 || npc->velocity.y > 0.6f) {
+                npc->frame.y = num * 4;
+                npc->frame_counter = 0.0;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 518:
+        /* Solar Spearman. NPC.cs 53361-53389 (critters lane). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame.y = num;
+            npc->frame_counter = 0.0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 415:
+        /* Drakomire. NPC.cs 53275-53317 (critters lane). */
+        if (npc->ai[2] < 0.0f) {
+            int32_t num163 = 0;
+            const int32_t num164 = 18, num165 = 4;
+            if (npc->frame.y / num != 8 && npc->frame.y / num != 9 && npc->frame.y / num != 0)
+                npc->frame_counter = 0.0;
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > (double)(num164 - num165 * 2))
+                num163 = 8 + (int32_t)npc->frame_counter / 4 % 2;
+            if (npc->frame_counter > (double)(num164 + num165 * 6)) {
+                num163 = 0;
+                npc->frame_counter = 0.0;
+            }
+            npc->frame.y = num * num163;
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->frame.y < num * 2)
+                npc->frame.y = num * 2;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 0.5f);
+            if (npc->frame_counter >= 8.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type] - 2)
+                npc->frame.y = num * 2;
+            if (npc->velocity.x == 0.0f)
+                npc->frame.y = 0;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 419:
+        /* Selenian. NPC.cs 53390-53442 (critters lane). */
+        if (npc->ai[2] < 0.0f) {
+            const int32_t num61 = 1;
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->frame.y / num >= 9) {
+                npc->frame.y = num * 2;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num < 2) {
+                npc->frame.y = num * 2;
+                npc->frame_counter = 0.0;
+            }
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter >= (double)(num61 * 4 + 6))
+                npc->frame_counter = 8.0;
+            if (npc->frame_counter < 6.0)
+                npc->frame.y = num * (int32_t)(2.0 + npc->frame_counter / 3.0);
+            else
+                npc->frame.y = num * (int32_t)(4.0 + (npc->frame_counter - 6.0) / (double)num61);
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 9;
+                if (npc->frame.y / num < 9)
+                    npc->frame.y = num * 9;
+            }
+        } else {
+            npc->frame.y = num;
+            npc->frame_counter = 0.0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 379:
+    case 380:
+        /* Cultist Archers. NPC.cs 54389-54424 (critters lane). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                npc->frame.y = num * ((int32_t)npc->ai[2] - 1 + 2);
+                npc->frame_counter = 0.0;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+            } else {
+                if (npc->frame.y < num * 7)
+                    npc->frame.y = num * 7;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 7;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 411:
         /* VanillaFindFrame Stardust Soldier. NPC.cs 53686-53718: the last
          * frame while aiming (ai[1] in [120, 240)), else walk frames 2..n-2. */
@@ -2037,6 +2368,80 @@ static tr_ck_value_t *npc_ck_slot(tr_tick_sim_t *sim, int32_t slot)
     return &npcs->u.seq.items[slot];
 }
 
+int tr_npc_old_pos_at(tr_tick_sim_t *sim, int32_t slot, int32_t j, float *x, float *y)
+{
+    /* NPC.oldPos[j]; the tail past the bind cap of 10 lives in the
+     * checkpoint tree (critters lane). -1 past oldPos.Length. */
+    tr_ck_value_t *obj, *arr;
+    if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP || j < 0)
+        return -1;
+    if (j < 10) {
+        *x = sim->npcs[slot].old_pos[j].x;
+        *y = sim->npcs[slot].old_pos[j].y;
+        return 0;
+    }
+    obj = npc_ck_slot(sim, slot);
+    arr = obj ? ck_obj_field(obj, "oldPos") : NULL;
+    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
+        || !arr->u.seq.items || j >= arr->n || arr->u.seq.items[j].kind != TR_CK_KIND_VEC2)
+        return -1;
+    *x = arr->u.seq.items[j].u.vec2.x;
+    *y = arr->u.seq.items[j].u.vec2.y;
+    return 0;
+}
+
+/* Grown NPC trail arrays, one buffer per NPC slot (oldPos, oldRot). The
+ * longest TrailCacheLength is 60 (type 677). Critters lane. */
+enum { TR_NPC_TRAIL_MAX = 64 };
+static tr_ck_value_t s_npc_trail_buf[TR_TICK_SIM_NPC_CAP][2][TR_NPC_TRAIL_MAX];
+
+static int npc_trail_resize(tr_ck_value_t *arr, uint8_t kind, int32_t want, int32_t slot,
+                            int which)
+{
+    int32_t i;
+    tr_ck_value_t *dst;
+    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
+        return 0;
+    if (want < 0 || want > TR_NPC_TRAIL_MAX)
+        return -1;
+    if (arr->n == want)
+        return 0;
+    if (want < arr->n) {
+        arr->n = want;
+        if (arr->u.seq.lengths)
+            arr->u.seq.lengths[0] = want;
+        return 0;
+    }
+    dst = s_npc_trail_buf[slot][which];
+    for (i = 0; i < want; i++) {
+        if (i < arr->n && arr->u.seq.items)
+            dst[i] = arr->u.seq.items[i];
+        else {
+            memset(&dst[i], 0, sizeof(dst[i]));
+            dst[i].kind = kind;
+        }
+    }
+    arr->u.seq.items = dst;
+    arr->n = want;
+    if (arr->u.seq.lengths)
+        arr->u.seq.lengths[0] = want;
+    return 0;
+}
+
+int tr_npc_trail_resize_ck(tr_tick_sim_t *sim, int32_t slot, int32_t want)
+{
+    /* NPC.SetDefaults: Array.Resize(oldPos/oldRot, TrailCacheLength).
+     * NPC.cs 2702-2709 (critters lane). */
+    tr_ck_value_t *obj = npc_ck_slot(sim, slot);
+    if (!obj || slot < 0 || slot >= TR_TICK_SIM_NPC_CAP)
+        return TR_TICK_OK;
+    if (npc_trail_resize(ck_obj_field(obj, "oldPos"), TR_CK_KIND_VEC2, want, slot, 0) != 0
+        || npc_trail_resize(ck_obj_field(obj, "oldRot"), TR_CK_KIND_F32, want, slot, 1) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "NPC TrailCacheLength %d NPC.cs 2706",
+                                (int)want);
+    return TR_TICK_OK;
+}
+
 void tr_npc_trail_reset_ck(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_ck_value_t *obj = npc_ck_slot(sim, slot);
@@ -2426,10 +2831,59 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-        } else if (npc->teleport_style == 4 || npc->teleport_style == 12
-                   || npc->teleport_style == 13) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateNPC_TeleportVisuals style NPC.cs 75167");
+        } else if (npc->teleport_style == 4) {
+            /* NPC.cs 75166-75176. */
+            npc->teleport_time -= 0.02f;
+            if ((float)tr_rng_next_max(&sim->main_rand, 100, 75168u)
+                <= 100.0f * npc->teleport_time) {
+                int32_t ds = 6000;
+                uint8_t c[4];
+
+                tr_portal_color(npc->last_portal_color_index, c);
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 263, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_color(sim, ds, "color", c[0], c[1], c[2], c[3]);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.4f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (npc->teleport_style == 12) {
+            /* NPC.cs 75177-75187: dust 263 on position, the visual-effects
+             * clock's hue, alpha 0. */
+            npc->teleport_time -= 0.02f;
+            if ((float)tr_rng_next_max(&sim->main_rand, 100, 75179u)
+                <= 100.0f * npc->teleport_time) {
+                int32_t ds = 6000;
+                uint8_t cr, cg, cb;
+                float hue = fmodf((float)(sim->world.time_for_visual_effects / 60.0), 1.0f);
+
+                tr_projectile_hsl_to_rgb(hue, 1.0f, 0.75f, &cr, &cg, &cb);
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 263, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_color(sim, ds, "color", cr, cg, cb, 0);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.4f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (npc->teleport_style == 13) {
+            /* NPC.cs 75188-75190. */
+            npc->teleport_time = 0.0f;
         }
         {
             float t = npc->teleport_time - 0.005f;

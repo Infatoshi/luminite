@@ -4699,3 +4699,92 @@ the v2a/v3b 32k-agent configs used (no rescaling): 522K steps/s, rollout
 93%, learner 6%. ks_v1 keeps running as the control; the two are compared
 at equal steps.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: oracle strip 0104; the Steam content is Terraria 1.4.5.6
+
+The `content_directory` every oracle run reads (Steam Terraria) is version
+1.4.5.6, updated 2026-04-28, not 1.4.4.9. tModLoader ships the 1.4.4.9
+images where 1.4.5 changed them (`release_extras/Content/Images`, 525
+files) and loads them before the vanilla content (Main.TML.cs:517-521,
+TMLContentManager.OpenStream). 82 of those differ in size from the Steam
+copy. Sim-relevant: NPC 32, 35, 36 and 396 (the Moon Lord head is 573x804
+in 1.4.5.6 and 382x536 in 1.4.4.9), 14 items and projectiles 228, 266 and
+398. Gore sizes are the same in both.
+
+Strip 0104 (live dll ae6108174780, previous binary kept as
+`net8.0.pre0104`):
+- texture sizes come from tModLoader's own Content first, then the Steam
+  content (TextureAssets.Item/Npc/Projectile/Gore, the MoonExplosion
+  textures, and the 0095 scenario NPC frame);
+- full mode runs as a focused window: `Game.IsActive` and `Main.hasFocus`
+  are true, so Player.Update runs SmartCursorLookup and SmartInteractLookup
+  (Player.cs:21236-21238);
+- the client frame calls `MoonlordDeathDrama.Update` where DoUpdate does
+  (Main.cs:14753).
+
+Against the real client: on pf3-minecart-520, 4 non-presentation diff
+groups drop to 2 (`cursorItemIconID` and `noThrow` are gone; left: mount
+texture width and height, which only drawing reads). On fk-moonlord, 6
+drop to 1 (death drama, the Moon Lord head frame; left: `Main.tileColor`
+at tick 2). Abort-mode recordings are unchanged (rk-slime1 identical).
+Every full-mode recording changes in world_globals and must be recorded
+again.
+
+The port's texture table now overlays the release_extras sizes
+(`gen_texture_sizes.py ASSET_META ITEMID_CS out/cs/assets-tml/manifest.jsonl`,
+an XnbDump of release_extras/Content).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: 0104 re-record round, statelog seek index, strip 0105
+
+All 9 scenarios that spawn NPC 32/35/36 were re-made on 0104, and 616
+runs were recorded again: every full-mode run plus the 6 abort-mode runs
+on those scenarios. None failed. The run took 2:52 pm to 4:13 pm, at up
+to 32 at a time. wl-hm-30day-ck and the two week runs follow detached
+(h2-0104/finish.sh indexes them when they land).
+
+`scripts/statelog.py` keeps a seek index in `statelog/state.idx/`:
+16 MB zstd segments, a full state snapshot every 256 MB, a delta before
+every other segment, and the summary rows. `show LOG T` and
+`diff --start T` load the nearest snapshot. On the 30-day log a lookup
+takes 1.5-2 s, against a full decompress before. `show LOG A-B` prints
+a range of ticks in one process. Building the index takes one pass:
+12 min and 3.8 GB for the 30-day log. Long logs (100k ticks or more)
+are prebuilt.
+
+Strip 0105 is sim-neutral and adds four scenario keys:
+liquid.stuck_count, liquid.stuck_amount, liquid.panic_counter and
+npc.unlocked_slime_blue_spawn. It passed its gate 5 of 5 SAME. Its
+install waits on the oracle lock behind the 30-day re-record. Until then
+it records through the candidate's ORACLE_BIN.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: liquid panic mode, SettleWaterAt and the stuck wipe ported
+
+Ported in `hellstone/src/world/liquid.c` (commit 1f2cc67d): StartPanic
+(Liquid.cs 749-761, including GenVars.waterLine), the UpdateLiquid panic
+branch (793-818, five QuickWater rows a tick, then WorldGen.WaterCheck at
+WorldGen.cs 58546), QuickWater and SettleWaterAt (79-224) with
+AttemptToMoveLava/Honey/Shimmer, and the stuck-liquid wipe (884-891).
+UpdateWorld lily pad 518 KillTile (WorldGen.cs 52272) also landed, since
+the fixtures reach it.
+
+Fixtures:
+- `wl-liq-panic` (4200 ticks) and `wl-liq-panic2` pass. On one 400x200
+  fill the buffer settles near 41k and panic never starts. Two 1200x200
+  fills keep it near 49998. panicCounter counts every other tick, so
+  panic starts near tick 8800 and the rows settle (then WaterCheck) by
+  about 9260; `wl-liq-panic2` is recorded at 9600 ticks and passes through
+  both (panicY 657 -> 652 at tick 9000). The port replay takes 485 s.
+- `wl-liq-stuck` (liquid.cycles=1, 22000 ticks) passes but does NOT reach
+  the stuck wipe: the queue drains to about 9400 and stuckCount reaches
+  only 7.
+- Short fixtures on strip 0105's keys (recorded with the candidate
+  binary): `wl-liq-panic-short` (700 ticks, liquid.panic_counter=3600)
+  enters and leaves panic, and `wl-liq-stuck-short` (500 ticks,
+  liquid.stuck_count=9990, liquid.stuck_amount=24999) runs the wipe
+  (numLiquid 24999 -> 9480). Both pass; the long runs stay as backup.
+<!-- /ai -->

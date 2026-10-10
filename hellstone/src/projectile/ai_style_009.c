@@ -14,6 +14,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -402,40 +403,30 @@ static int npc_can_be_chased(const tr_tick_npc_t *npc)
     return 0;
 }
 
-static int find_target_los(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                           int32_t *out)
+static int d_direct(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
+                    float sx, float sy, int32_t alpha, uint8_t r, uint8_t g, uint8_t b, uint8_t a,
+                    float scale, int32_t *ds)
 {
-    int32_t i;
-    int32_t n;
+    /* Dust.NewDustDirect: NewDust, then a NaN velocity becomes zero.
+     * Dust.cs 116-127. */
+    float vx = 0.0f, vy = 0.0f;
+    int rc;
 
-    /* Projectile.FindTargetWithLineOfSight. Projectile.cs 32574-32593. */
-    *out = -1;
-    n = sim->npc_count;
-    if (n > 200)
-        n = 200;
-    for (i = 0; i < n; i++) {
-        int flag;
-        if (!sim->npcs[i].active)
-            continue;
-        flag = npc_can_be_chased(&sim->npcs[i]);
-        if (proj->local_npc_immunity[i] != 0)
-            flag = 0;
-        if (!flag)
-            continue;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindTargetWithLineOfSight NPC Projectile.cs 32586");
-    }
-    return TR_TICK_OK;
+    *ds = 6000;
+    rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, r, g, b, a, scale, ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, *ds, "velocity", &vx, &vy);
+    if (rc == TR_TICK_OK && (isnan(vx) || isnan(vy)))
+        rc = tr_npc_dust_set_vec2(sim, *ds, "velocity", 0.0f, 0.0f);
+    return rc;
 }
 
 static int style9_type16_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                               int flag3)
 {
-    tr_ck_value_t *slot;
     tr_tick_vec2_t circ;
     int rc;
-    int32_t nx;
-    int32_t ny;
+    int32_t nx, ny, ds;
     int num10;
     int i;
 
@@ -447,55 +438,49 @@ static int style9_type16_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->sound_delay = 10;
     }
     if (tr_rng_next_max(&sim->main_rand, 9, 30668u) == 0) {
-        rc = require_culled(sim, proj->position, 30669);
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, 15, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_dummy(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (dust_mul_vel(slot, 0.3f) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity Projectile.cs 30670");
         nx = tr_rng_next_range(&sim->main_rand, -4, 5, 30671u);
         ny = tr_rng_next_range(&sim->main_rand, -4, 5, 30672u);
-        if (dust_set_pos(slot,
-                         proj->position.x + (float)(proj->width / 2) + 4.0f
-                             + (float)nx,
-                         proj->position.y + (float)(proj->height / 2)
-                             + (float)ny)
-            != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].position Projectile.cs 30671");
-        if (dust_set_bool(slot, "noGravity", 1) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].noGravity Projectile.cs 30673");
+        rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                  proj->position.x + (float)(proj->width / 2) + 4.0f + (float)nx,
+                                  proj->position.y + (float)(proj->height / 2) + (float)ny);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
         circ = next_vector2_circular(sim, 2.0f, 2.0f, 30674u);
-        if (dust_add_vel(slot, circ.x, circ.y) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity Projectile.cs 30674");
+        rc = tr_npc_dust_add_velocity(sim, ds, circ.x, circ.y);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (!flag3)
         return TR_TICK_OK;
     num10 = tr_rng_next_range(&sim->main_rand, 2, 5, 30678u);
     for (i = 0; i < num10; i++) {
         tr_tick_vec2_t c = center_of(proj);
-        rc = require_culled(sim, proj->position, 30680);
+
+        rc = d_direct(sim, proj->position.x, proj->position.y, proj->width, proj->height, 15,
+                      0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", c.x, c.y);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_dummy(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        dust_direct_fix_nan(slot);
-        if (dust_mul_vel(slot, 0.3f) != 0
-            || dust_set_pos(slot, c.x, c.y) != 0
-            || dust_set_bool(slot, "noGravity", 1) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] Projectile.cs 30681");
         circ = next_vector2_circular(sim, 0.5f, 0.5f, 30684u);
-        if (dust_add_vel(slot, circ.x, circ.y) != 0
-            || dust_set_f32(slot, "fadeIn", 2.2f) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] Projectile.cs 30684");
+        rc = tr_npc_dust_add_velocity(sim, ds, circ.x, circ.y);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 2.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -503,85 +488,78 @@ static int style9_type16_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 static int style9_type34_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                               int flag3)
 {
-    tr_ck_value_t *slot;
-    tr_tick_vec2_t circ;
-    tr_tick_vec2_t c;
+    tr_tick_vec2_t circ, c;
     float lerp;
     int rc;
-    int num11;
-    int j;
+    int num11, j;
+    int32_t ds;
+    uint8_t cr, cg, cb, ca;
 
-    /* Projectile.cs 30693-30719. Color.Lerp is presentation. */
+    /* Projectile.cs 30693-30719. newColor = Color.Lerp(Transparent,
+     * Crimson (220, 20, 60, 255), lerp): (int)MathHelper.Lerp per channel. */
     lerp = get_lerp_value(0.0f, 10.0f, proj->local_ai[0], 1);
+    cr = (uint8_t)(int32_t)(0.0f + 220.0f * lerp);
+    cg = (uint8_t)(int32_t)(0.0f + 20.0f * lerp);
+    cb = (uint8_t)(int32_t)(0.0f + 60.0f * lerp);
+    ca = (uint8_t)(int32_t)(0.0f + 255.0f * lerp);
     c = center_of(proj);
     if (tr_rng_next_max(&sim->main_rand, 6, 30695u) == 0) {
-        rc = require_culled(sim, c, 30696);
+        rc = d_direct(sim, c.x, c.y, 0, 0, 6, proj->velocity.x * 0.2f, proj->velocity.y * 0.2f,
+                      100, cr, cg, cb, ca, 3.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_dummy(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        dust_direct_fix_nan(slot);
-        if (dust_set_bool(slot, "noGravity", 1) != 0
-            || dust_mul_vel(slot, 1.4f) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] Projectile.cs 30697");
         circ = next_vector2_circular(sim, 1.0f, 1.0f, 30699u);
-        if (dust_add_vel(slot, circ.x, circ.y) != 0
-            || dust_add_vel(slot, proj->velocity.x * 0.15f,
-                            proj->velocity.y * 0.15f)
-            != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] Projectile.cs 30699");
+        rc = tr_npc_dust_add_velocity(sim, ds, circ.x, circ.y);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.15f,
+                                          proj->velocity.y * 0.15f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (tr_rng_next_max(&sim->main_rand, 12, 30703u) == 0) {
-        rc = require_culled(sim, c, 30704);
+        rc = d_direct(sim, c.x, c.y, 0, 0, 6, proj->velocity.x * 0.2f, proj->velocity.y * 0.2f,
+                      100, cr, cg, cb, ca, 1.5f, &ds);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_dummy(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        dust_direct_fix_nan(slot);
         circ = next_vector2_circular(sim, 1.0f, 1.0f, 30705u);
-        if (dust_add_vel(slot, circ.x, circ.y) != 0
-            || dust_add_vel(slot, proj->velocity.x * 0.15f,
-                            proj->velocity.y * 0.15f)
-            != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] Projectile.cs 30705");
+        rc = tr_npc_dust_add_velocity(sim, ds, circ.x, circ.y);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.15f,
+                                          proj->velocity.y * 0.15f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (!flag3)
         return TR_TICK_OK;
-    num11 = tr_rng_next_range(&sim->main_rand, 2, 5 + (int)(lerp * 4.0f),
-                              30710u);
+    num11 = tr_rng_next_range(&sim->main_rand, 2, 5 + (int)(lerp * 4.0f), 30710u);
     for (j = 0; j < num11; j++) {
-        float px;
-        float py;
-        rc = require_culled(sim, proj->position, 30712);
+        float px = 0.0f, py = 0.0f;
+
+        rc = d_direct(sim, proj->position.x, proj->position.y, proj->width, proj->height, 6,
+                      0.0f, 0.0f, 100, cr, cg, cb, ca, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", c.x, c.y);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_dummy(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        dust_direct_fix_nan(slot);
-        if (dust_mul_vel(slot, 0.3f) != 0
-            || dust_set_pos(slot, c.x, c.y) != 0
-            || dust_set_bool(slot, "noGravity", 1) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] Projectile.cs 30713");
         circ = next_vector2_circular(sim, 0.5f, 0.5f, 30716u);
-        if (dust_add_vel(slot, circ.x, circ.y) != 0
-            || dust_set_f32(slot, "fadeIn", 2.2f) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] Projectile.cs 30716");
-        if (dust_get_pos(slot, &px, &py) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].position Projectile.cs 30718");
-        px += (px - c.x) * lerp * 10.0f;
-        py += (py - c.y) * lerp * 10.0f;
-        if (dust_set_pos(slot, px, py) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].position Projectile.cs 30718");
+        rc = tr_npc_dust_add_velocity(sim, ds, circ.x, circ.y);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 2.2f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", px + (px - c.x) * lerp * 10.0f,
+                                      py + (py - c.y) * lerp * 10.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -652,77 +630,151 @@ int tr_projectile_ai_style_009(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->local_ai[0] += 1.0f;
     }
 
-    /* Projectile.cs 30562-30594. Channel is false on the dedicated server. */
+    /* Projectile.cs 30562-30594. */
     if (owner == sim->world.my_player) {
         if (proj->ai[0] >= 0.0f) {
-            if (player->channel) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_009 channel cursor Projectile.cs 30564");
-            }
-            proj->net_update = 1;
-            proj->ai[0] = -1.0f;
-            proj->ai[1] = -1.0f;
-            {
+            const tr_tick_item_t *held = (player->selected_item >= 0 && player->selected_item < 59)
+                ? &player->inventory[player->selected_item] : NULL;
+
+            if (player->channel && held && held->shoot == proj->type) {
+                /* Main.MouseWorld, LimitPointToPlayerReachableArea. */
+                tr_tick_vec2_t mw = tr_projectile_mouse_world(sim, player);
+                tr_tick_vec2_t pc = player_center(player);
+                float dx = mw.x - pc.x, dy = mw.y - pc.y, num3l = 1.0f;
+
+                if (fabsf(dx) > 960.0f && num3l > 960.0f / fabsf(dx))
+                    num3l = 960.0f / fabsf(dx);
+                if (fabsf(dy) > 600.0f && num3l > 600.0f / fabsf(dy))
+                    num3l = 600.0f / fabsf(dy);
+                mw.x = pc.x + dx * num3l;
+                mw.y = pc.y + dy * num3l;
+                if (proj->ai[0] != mw.x || proj->ai[1] != mw.y) {
+                    proj->net_update = 1;
+                    proj->ai[0] = mw.x;
+                    proj->ai[1] = mw.y + (float)(num2 * num3);
+                }
+            } else {
                 int32_t num4 = -1;
-                rc = find_target_los(sim, proj, &num4);
+
+                proj->net_update = 1;
+                proj->ai[0] = -1.0f;
+                proj->ai[1] = -1.0f;
+                rc = tr_projectile_find_target_los(sim, proj, &num4);
                 if (rc != TR_TICK_OK)
                     return rc;
-                if (num4 != -1) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented AI_009 FindTarget Projectile.cs 30578");
-                }
                 z.x = 0.0f;
                 z.y = 0.0f;
-                if (vec_len(proj->velocity) < 2.0f) {
+                if (num4 != -1) {
+                    proj->ai[1] = (float)num4;
+                } else if (vec_len(proj->velocity) < 2.0f) {
+                    /* DirectionFrom(player.Center) = Normalize(Center - pc). */
                     tr_tick_vec2_t pc = player_center(player);
                     tr_tick_vec2_t cc = center_of(proj);
-                    tr_tick_vec2_t d;
-                    float ln;
-                    d.x = cc.x - pc.x;
-                    d.y = cc.y - pc.y;
-                    /* DirectionFrom uses Normalize, not SafeNormalize.
-                     * Zero delta yields NaN; keep that path fail-closed. */
-                    if (vec_zero(d)) {
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "unimplemented AI_009 DirectionFrom zero Projectile.cs 30581");
-                    }
-                    ln = vec_len(d);
-                    /* Normalize multiplies by 1 / Length (FNA Vector2). */
-                    proj->velocity.x = d.x * (1.0f / ln) * (float)num;
-                    proj->velocity.y = d.y * (1.0f / ln) * (float)num;
+                    float dx = cc.x - pc.x, dy = cc.y - pc.y;
+                    float inv = 1.0f / vec_len((tr_tick_vec2_t){ dx, dy });
+
+                    proj->velocity.x = dx * inv * (float)num;
+                    proj->velocity.y = dy * inv * (float)num;
                 } else {
-                    proj->velocity = vec_scale(vec_safe_norm(proj->velocity, z),
-                                               (float)num);
+                    proj->velocity = vec_scale(vec_safe_norm(proj->velocity, z), (float)num);
                 }
             }
         }
         if (flag && proj->ai[1] == -1.0f) {
             int32_t num5 = -1;
-            rc = find_target_los(sim, proj, &num5);
+
+            rc = tr_projectile_find_target_los(sim, proj, &num5);
             if (rc != TR_TICK_OK)
                 return rc;
             if (num5 != -1) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_009 retarget Projectile.cs 30588");
+                proj->ai[1] = (float)num5;
+                proj->net_update = 1;
             }
         }
     }
 
-    /* Projectile.cs 30596-30616. Cursor / NPC steer. */
-    if (proj->ai[0] > 0.0f && proj->ai[1] > 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_009 cursor vector Projectile.cs 30598");
-    }
-    if (flag && proj->ai[1] >= 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_009 NPC steer Projectile.cs 30601");
+    {
+        /* Projectile.cs 30596-30651. */
+        int has_vec = 0;
+        tr_tick_vec2_t vec = { 0.0f, 0.0f };
+        float amount = 1.0f;
+
+        if (proj->ai[0] > 0.0f && proj->ai[1] > 0.0f) {
+            has_vec = 1;
+            vec.x = proj->ai[0];
+            vec.y = fmodf(proj->ai[1], (float)num2);
+        }
+        if (flag && proj->ai[1] >= 0.0f) {
+            int32_t num6 = (int32_t)proj->ai[1];
+
+            if (num6 >= 0 && num6 < 200) {
+                const tr_tick_npc_t *n = &sim->npcs[num6];
+
+                if (num6 < sim->npc_count && npc_can_be_chased(n)) {
+                    tr_tick_vec2_t cc = center_of(proj);
+                    float t, num7;
+
+                    has_vec = 1;
+                    vec.x = n->position.x + (float)(n->width / 2);
+                    vec.y = n->position.y + (float)(n->height / 2);
+                    t = vec_len((tr_tick_vec2_t){ cc.x - vec.x, cc.y - vec.y });
+                    num7 = get_lerp_value(0.0f, 100.0f, t, 1) * get_lerp_value(600.0f, 400.0f, t, 1);
+                    amount = 0.0f + (0.2f - 0.0f) * get_lerp_value(200.0f, 20.0f, 1.0f - num7, 1);
+                } else {
+                    proj->ai[1] = -1.0f;
+                    proj->net_update = 1;
+                }
+            }
+        }
+        flag2 = flag ? 1 : 0;
+        if (has_vec) {
+            tr_tick_vec2_t cc = center_of(proj);
+            tr_tick_vec2_t v = { vec.x - cc.x, vec.y - cc.y };
+
+            if (vec_len(v) >= 64.0f) {
+                tr_tick_vec2_t v2;
+                float num8 = vec_len(v);
+
+                z.x = 0.0f;
+                z.y = 0.0f;
+                flag2 = 1;
+                v2 = vec_safe_norm(v, z);
+                if ((float)num < num8)
+                    num8 = (float)num;
+                v2.x *= num8;
+                v2.y *= num8;
+                if (vec_len(proj->velocity) < 4.0f) {
+                    /* velocity += SafeNormalize(velocity).RotatedBy(pi/4)
+                     * .SafeNormalize * 4. */
+                    tr_tick_vec2_t sn = vec_safe_norm(proj->velocity, z), r;
+                    float c = (float)cos(0.7853981852531433), sd = (float)sin(0.7853981852531433);
+
+                    r.x = 0.0f + (sn.x * c - sn.y * sd);
+                    r.y = 0.0f + (sn.x * sd + sn.y * c);
+                    r = vec_safe_norm(r, z);
+                    proj->velocity.x += r.x * 4.0f;
+                    proj->velocity.y += r.y * 4.0f;
+                }
+                if (isnan(proj->velocity.x) || isnan(proj->velocity.y)) {
+                    rc = tr_projectile_kill(sim, proj);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                /* Vector2.Lerp. */
+                proj->velocity.x = proj->velocity.x + (v2.x - proj->velocity.x) * amount;
+                proj->velocity.y = proj->velocity.y + (v2.y - proj->velocity.y) * amount;
+            } else {
+                proj->velocity.x *= 0.3f;
+                proj->velocity.y *= 0.3f;
+                proj->velocity.x += v.x * 0.3f;
+                proj->velocity.y += v.y * 0.3f;
+                flag2 = vec_len(proj->velocity) >= 2.0f;
+            }
+            if (proj->time_left < 60)
+                proj->time_left = 60;
+        }
     }
 
-    flag2 = 0;
-    if (flag)
-        flag2 = 1;
-
-    /* vector.HasValue is false on the free-flight fixtures. */
     if (flag && proj->ai[1] < 0.0f) {
         z.x = 0.0f;
         z.y = 0.0f;
