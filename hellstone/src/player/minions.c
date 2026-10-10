@@ -315,6 +315,15 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         case 52: flag = &p->tiki; proj = 199; break;
         case 57: flag = &p->wisp; proj = 211; break;
         case 127: flag = &p->zephyrfish; proj = 380; break;
+        /* Player.cs 9448 (53), 9458 (54), 9468 (55), 9358 (61), 9378 (65),
+         * 9388 (66), 9554 (136). */
+        case 53: flag = &p->lizard; proj = 200; break;
+        case 54: flag = &p->parrot; proj = 208; break;
+        case 55: flag = &p->truffle; proj = 209; break;
+        case 61: flag = &p->dino; proj = 236; break;
+        case 65: flag = &p->eye_spring; proj = 268; break;
+        case 66: flag = &p->snowman; proj = 269; break;
+        case 136: flag = &p->mini_minotaur; proj = 398; break;
         default: break;
         }
         if (flag) {
