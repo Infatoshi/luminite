@@ -58,6 +58,11 @@
 # Output: OUT (default WORKTREE/../out-runsweep/NAME/table.txt) and per-run logs
 # beside it. Exit 1 if any row is FAIL.
 set -u
+# TERM/INT (a stopped gate) take down every job this sweep started, not
+# just the foreground pipeline: the pipelines run in the background and the
+# script waits, so the trap fires at once.
+sweep_killtree() { local c; for c in $(pgrep -P "$1"); do sweep_killtree "$c"; done; kill -TERM "$1" 2>/dev/null; }
+trap 'trap - TERM INT; for c in $(pgrep -P $$); do sweep_killtree "$c"; done; exit 143' TERM INT
 CHANGED=0
 args=()
 for a in "$@"; do
@@ -219,7 +224,8 @@ else
 	fi
 	sed -E 's/^reuse ([^\t]*)\t([^\t]*\t){5}([0-9]+).*/replay \1 \3 full/' "$O/select-full.txt" > "$O/replay.txt"
 fi
-sort -k3,3 -rn "$O/replay.txt" | cut -d' ' -f2 | xargs -P "$JOBS" -I{} bash -c 'one "$1"' _ {} >> "$O/rows.tsv"
+sort -k3,3 -rn "$O/replay.txt" | cut -d' ' -f2 | xargs -P "$JOBS" -I{} bash -c 'one "$1"' _ {} >> "$O/rows.tsv" &
+wait $!
 REPLAYED=$(wc -l < "$O/replay.txt")
 
 {
