@@ -28,6 +28,8 @@ enum {
     TS_ON_BACK = 6
 };
 
+/* Build-once table from static data (Minecart.Initialize): the same for
+ * every sim and never written after mc_init. */
 static int mc_left[36];
 static int mc_right[36];
 static int mc_tile_height[36][8];
