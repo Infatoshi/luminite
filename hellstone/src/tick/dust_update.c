@@ -1386,6 +1386,17 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 VMUL(0.25f);
             }
         } else if (type >= 219 && type <= 223) {
+            {
+                float n110 = *SC; /* Dust.cs 1873-1889 */
+                if (n110 > 1.0f)
+                    n110 = 1.0f;
+                if (!NL) {
+                    if (type == 219) DLIGHT(n110 * 1.0f, n110 * 0.5f, n110 * 0.4f);
+                    if (type == 220) DLIGHT(n110 * 0.4f, n110 * 1.0f, n110 * 0.6f);
+                    if (type == 221) DLIGHT(n110 * 0.3f, n110 * 0.5f, n110 * 1.0f);
+                    if (type == 222) DLIGHT(n110 * 0.9f, n110 * 0.9f, n110 * 0.3f);
+                }
+            }
             if (NG) {
                 VMUL(0.93f);
                 if (*FI == 0.0f)
@@ -1396,6 +1407,19 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *SC -= 0.0025f;
             CUSTOM(1899);
         } else if (type == 226 || type == 272) {
+            if (type == 226) {
+                float n111 = *SC; /* Dust.cs 1905-1910 */
+                if (n111 > 1.0f)
+                    n111 = 1.0f;
+                if (!NL)
+                    DLIGHT(n111 * 0.2f, n111 * 0.7f, n111 * 1.0f);
+            } else {
+                float n112 = *SC; /* Dust.cs 1926-1931 */
+                if (n112 > 1.0f)
+                    n112 = 1.0f;
+                if (!NL)
+                    DLIGHT(n112 * 0.5f, n112 * 0.2f, n112 * 0.8f);
+            }
             if (NG) {
                 VMUL(0.93f);
                 if (*FI == 0.0f)

@@ -52,7 +52,9 @@ def tr_line(l, ln):
     s = re.sub(r"TorchID\.TorchColor\(([^,]+), out (\w+), out (\w+), out (\w+)\)", r"lt_torch_color(s, \1, &\2, &\3, &\4)", s)
     s = re.sub(r"localRandom\.Next\(([^,()]+), ([^()]+)\)", r"tr_fast_random_next_range(localRandom, \1, \2)", s)
     s = re.sub(r"localRandom\.Next\(([^()]+)\)", r"tr_fast_random_next(localRandom, \1)", s)
-    s = re.sub(r"Main\.tile\[x, y\]\.frameY", "LT_FY", s)
+    # Main.tile[x, y] after x and y moved to a multi-tile origin (Christmas
+    # tree 171: x -= frameX, y -= frameY): the origin tile, not this one.
+    s = re.sub(r"Main\.tile\[x, y\]\.frameY", "LT_FY_AT(x, y)", s)
     s = s.replace("tile.frameX", "LT_FX").replace("tile.frameY", "LT_FY").replace("tile.type", "LT_TYPE").replace("tile.wall", "LT_WALL")
     s = s.replace("tile.invisibleBlock()", "LT_INVIS_BLOCK").replace("tile.color()", "LT_TCOLOR").replace("tile.active()", "LT_ACTIVE")
     s = re.sub(r"LightIsBlocked\(tile\)", "lt_light_blocked(s, id)", s)

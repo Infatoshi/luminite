@@ -23,6 +23,7 @@
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/gore_sizes.h"
+#include "terraria/light.h"
 #include "terraria/tile_collision.h"
 #include "terraria/tile_query.h"
 #include "terraria/tables/npc_sets.h"
@@ -10890,6 +10891,29 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
     }
     if (alpha >= 255)
         active = 0;
+    {
+        /* Gore.cs 856-874: a glowing gore lights the tile at its texture
+         * centre (the client frame's textures are loaded: true sizes). */
+        tr_ck_value_t *lv = ck_obj_field(obj, "light");
+        float light = (lv && lv->kind == TR_CK_KIND_F32) ? lv->u.f32 : 0.0f;
+        if (light > 0.0f) {
+            float n38 = light * scale, n39 = light * scale, n40 = light * scale;
+            int32_t gw = 32, gh = 32;
+            int lrc;
+            if (type == 16) {
+                n40 *= 0.3f;
+                n39 *= 0.8f;
+            } else if (type == 17) {
+                n39 *= 0.6f;
+                n38 *= 0.3f;
+            }
+            (void)tr_gore_texture_size(type, &gw, &gh);
+            lrc = tr_light_add(sim, (int32_t)((px + (float)gw * scale / 2.0f) / 16.0f),
+                               (int32_t)((py + (float)gh * scale / 2.0f) / 16.0f), n38, n39, n40);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
+    }
 
     ck_set_vec2(obj, "position", px, py);
     ck_set_vec2(obj, "velocity", vx, vy);
