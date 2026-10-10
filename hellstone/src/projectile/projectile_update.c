@@ -9019,7 +9019,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13815-13818. Beams use a 4x4 (16-12) collide box. */
             override_width = proj->width - 12;
             override_height = proj->height - 12;
-        } else if (proj->type == 3 || proj->type == 250 || proj->type == 297 || proj->type == 711) {
+        } else if (proj->type == 3 || proj->type == 250 || proj->type == 297 || proj->type == 323
+                   || proj->type == 711) {
             /* Projectile.cs 13770-13773. Shuriken, type 250 Rainbow Front,
              * and type 297 use a 6x6 collide box. */
             override_width = 6;
@@ -10508,6 +10509,13 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                        proj->old_sprite_direction[9]);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (tr_proj_sets_trail_cache_length(proj->type) > 10) {
+                /* oldPos only (Thunder Staff 731 is 20). */
+                s_trail_pos_only = 1;
+                rc = shift_extra_trail(sim, slot, saved_pos9, 0.0f, 0);
+                s_trail_pos_only = 0;
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         } else if (mode == 2) {
             int32_t ti;
@@ -10655,7 +10663,11 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             }
         } else if (mode == 5) {
             int32_t ti;
-            /* Projectile.cs 13453-13462. */
+            tr_tick_vec2_t saved_pos9 = proj->old_pos[9];
+            float saved_rot9 = proj->old_rot[9];
+            int32_t saved_dir9 = proj->old_sprite_direction[9];
+            /* Projectile.cs 13453-13462. Light Disc 106 has TrailCacheLength
+             * 15; the tail past the bind cap of 10 shifts in the checkpoint. */
             for (ti = 9; ti > 0; ti--) {
                 proj->old_pos[ti] = proj->old_pos[ti - 1];
                 proj->old_rot[ti] = proj->old_rot[ti - 1];
@@ -10664,6 +10676,9 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->old_pos[0] = proj->position;
             proj->old_rot[0] = vec_to_rotation(proj->velocity);
             proj->old_sprite_direction[0] = proj->sprite_direction;
+            rc = shift_extra_trail(sim, slot, saved_pos9, saved_rot9, saved_dir9);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
 
