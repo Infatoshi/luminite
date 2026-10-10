@@ -231,8 +231,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 282 || type == 283 || type == 284 || type == 287 || type == 495
         /* Holy Arrow 91 and its star 92 (AI_005). */
         || type == 91 || type == 92
-        /* Crystal Bullet 89 (its shards 90 are AI_024). */
-        || type == 89
+        /* Crystal Bullet 89 and its shards 90 (AI_024). */
+        || type == 89 || type == 90
         /* Chlorophyte Bullet 207, Chlorophyte Arrow 225, Nano Bullet 285. */
         || type == 207 || type == 225 || type == 285)
         return 1;

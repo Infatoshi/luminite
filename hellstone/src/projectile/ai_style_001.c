@@ -1411,9 +1411,12 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
-    /* Projectile.cs 39516-39542. Musket ball alpha fade. */
-    if (proj->type == 14 || proj->type == 83 || proj->type == 84 || proj->type == 100
-        || proj->type == 110 || proj->type == 180 || proj->type == 20 || proj->type == 36) {
+    /* Projectile.cs 39516-39542. Bullet alpha fade case list. */
+    if (proj->type == 14 || proj->type == 20 || proj->type == 36 || proj->type == 83
+        || proj->type == 84 || proj->type == 89 || proj->type == 100 || proj->type == 104
+        || proj->type == 110 || (proj->type >= 158 && proj->type <= 161)
+        || proj->type == 180 || proj->type == 279 || (proj->type >= 283 && proj->type <= 287)
+        || proj->type == 389) {
         if (proj->alpha > 0)
             proj->alpha -= 15;
         if (proj->alpha < 0)
