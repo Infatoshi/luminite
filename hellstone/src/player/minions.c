@@ -309,6 +309,12 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         case 266: flag = &p->pet_flag_dynamite_kitten; proj = 858; break;
         case 331: flag = &p->pet_flag_chester_pet; proj = 960; break;
         case 351: flag = &p->pet_flag_spiffo; proj = 1003; break;
+        /* Player.cs 9418 (50), 9428 (51), 9438 (52), 9518 (57), 9544 (127). */
+        case 50: flag = &p->skeletron; proj = 197; break;
+        case 51: flag = &p->hornet; proj = 198; break;
+        case 52: flag = &p->tiki; proj = 199; break;
+        case 57: flag = &p->wisp; proj = 211; break;
+        case 127: flag = &p->zephyrfish; proj = 380; break;
         default: break;
         }
         if (flag) {
