@@ -3410,8 +3410,38 @@ static int jump_and_step(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
                                         "unimplemented expert jump player NPC.cs 45679");
             if (pl->position.y + (float)pl->height < npc->position.y
                 && fabsf(npc_center_x(npc) - pl_center_x(pl))
-                   < (float)(pl->width * 3))
-                return fail_line(sim, 45679);
+                   < (float)(pl->width * 3)) {
+                /* NPC.cs 45679-45713: expert hop up to a player above. */
+                tr_collision_query_t cqx;
+
+                medusa_cq(sim, &cqx);
+                if (tr_collision_can_hit(&cqx, npc->position.x, npc->position.y, npc->width,
+                                         npc->height, pl->position.x, pl->position.y,
+                                         pl->width, pl->height)) {
+                    if (type == 586)
+                        return fail_line(sim, 45680);
+                    if (npc->velocity.y == 0.0f) {
+                        int32_t num200 = 6;
+
+                        if (pl->position.y + (float)pl->height
+                            > npc->position.y - (float)(num200 * 16)) {
+                            npc->velocity.y = -7.9f;
+                        } else {
+                            int32_t num201 = (int32_t)(npc_center_x(npc) / 16.0f);
+                            int32_t num202 = (int32_t)((npc->position.y + (float)npc->height) / 16.0f) - 1;
+                            int32_t num203;
+
+                            for (num203 = num202; num203 > num202 - num200; num203--) {
+                                if (tile_nactive(w, num201, num203)
+                                    && tr_tile_sets_platforms(tile_type_at(w, num201, num203))) {
+                                    npc->velocity.y = -7.9f;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

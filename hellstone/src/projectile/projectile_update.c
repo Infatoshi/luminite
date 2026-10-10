@@ -546,6 +546,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_125(sim, proj);
     if (proj->ai_style == 150)
         return tr_projectile_ai_style_150(sim, proj);
+    if (proj->ai_style == 101)
+        return tr_projectile_ai_style_101(sim, proj);
     if (proj->ai_style == 130)
         return tr_projectile_ai_style_130(sim, proj);
     if (proj->ai_style == 131)
@@ -2397,6 +2399,60 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         for (gi = 0; gi < 8; gi++)
             gore_add_vel(gore_slot_obj(sim, slots[gi]), dv[gi][0], dv[gi][1]);
         tr_projectile_resize(proj, 10, 10);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 930) {
+        /* Rocket blast (133 group). Projectile.cs 56372-56425. Sound skipped. */
+        const float sx[4] = { 1.0f, -1.0f, 1.0f, -1.0f };
+        const float sy[4] = { 1.0f, 1.0f, -1.0f, -1.0f };
+        int32_t k;
+
+        tr_projectile_resize(proj, 22, 22);
+        for (n = 0; n < 30; n++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (n = 0; n < 20; n++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 3.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 7.0f, 7.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (n = 0; n < 2; n++) {
+            float num908 = n == 1 ? 0.8f : 0.4f;
+
+            for (k = 0; k < 4; k++) {
+                int32_t gs = 600;
+                tr_ck_value_t *g;
+
+                gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56386u);
+                rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                g = gore_slot_obj(sim, gs);
+                gore_mul_vel(g, num908);
+                gore_add_vel(g, sx[k], sy[k]);
+            }
+        }
         return TR_TICK_OK;
     }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -4358,6 +4414,24 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style11_supported_type(proj->type)) {
         /* No Kill visuals. Projectile.cs 50708. */
+    } else if (proj->type == 606) {
+        /* Scutlix laser. Projectile.cs 53271-53279. */
+        int32_t num381 = tr_rng_next_range(&sim->main_rand, 3, 7, 53272u), k;
+
+        for (k = 0; k < num381; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim,
+                                 proj->position.x + (float)(proj->width / 2) - proj->velocity.x * 0.5f,
+                                 proj->position.y + (float)(proj->height / 2) - proj->velocity.y * 0.5f,
+                                 0, 0, 182, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.6f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type >= 191 && proj->type <= 194) {
         /* Pygmy Kill gore. Projectile.cs 54302-54306. */
         int32_t gslot = 600;
@@ -4376,6 +4450,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 491) {
+        /* Flying Knife: no Kill arm (Projectile.cs 50708-57060). */
+    } else if (tr_projectile_style101_supported_type(proj->type)) {
+        /* MinecartMechLaser 591: no Kill arm. */
     } else if (tr_projectile_style150_supported_type(proj->type)) {
         /* Golf club helper 722: no Kill arm (Projectile.cs 50708-55500 has no
          * type 722 case). */
@@ -5712,7 +5790,15 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     * arm in the owner block either. */
                    && proj->type != 722
                    /* Pygmy Spear 195: no arm in the owner block either. */
-                   && proj->type != 195) {
+                   && proj->type != 195
+                   /* Scutlix laser 606: no owner-block arm either. */
+                   && proj->type != 606
+                   /* Santank rocket 930: not in the ExplodeTiles list (57089). */
+                   && proj->type != 930
+                   /* MinecartMechLaser 591: no owner-block arm. */
+                   && proj->type != 591
+                   /* Flying Knife 491: no owner-block arm. */
+                   && proj->type != 491) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -6721,7 +6807,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             || proj->type == 481 || proj->type == 523 || proj->type == 598
             || proj->type == 636
             || proj->type == 867 || proj->type == 971 || proj->type == 975
-            || proj->type == 1000 || proj->type == 496) {
+            || proj->type == 1000 || proj->type == 496
+            /* The rest of the 13795 list (npc-combat lane: 491 Flying Knife). */
+            || proj->type == 491 || proj->type == 270 || proj->type == 274
+            || proj->type == 344 || proj->type == 497 || proj->type == 520
+            || proj->type == 585 || proj->type == 599 || proj->type == 837
+            || proj->type == 861) {
             /* Projectile.cs 13795-13836. Collision hitbox override. */
             override_width = 10;
             override_height = 10;
@@ -7114,12 +7205,19 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 rc = tr_projectile_ai_style_088_on_tile_collide(sim, proj, last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->type == 606) {
+                /* Scutlix laser. Projectile.cs 14366-14372: stop on the wall. */
+                if (proj->ai[1] != 1.0f) {
+                    proj->ai[1] = 1.0f;
+                    proj->position.x += proj->velocity.x;
+                    proj->position.y += proj->velocity.y;
+                    proj->velocity = last_velocity;
+                }
             } else if (proj->type == 601
                        || proj->type == 584 || proj->type == 532
                        || proj->type == 533
                        || proj->type == 502 || proj->type == 617
                        || proj->type == 440 || proj->type == 449
-                       || proj->type == 606
                        || proj->type == 640 || proj->type == 851
                        || proj->type == 855) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

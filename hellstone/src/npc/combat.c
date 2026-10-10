@@ -588,8 +588,11 @@ static int combat_supported_proj(int32_t type)
         || type == 756
         /* 931: penalty 11069, retarget 11593. */
         || type == 931
-        /* Kraken 534: aiStyle 99 hit arm (10941). */
-        || type == 534
+        /* Kraken 534: aiStyle 99 hit arm (10941). Counterweights 556-561
+         * take the same arm (AI_099_1, npc-combat lane). */
+        || type == 534 || type == 541 || (type >= 556 && type <= 561)
+        /* Flying Knife 491: no Damage arm. */
+        || type == 491
         /* Bubble 410, Toxic Bubble 523, Vortex Beater rocket 616: no Damage arm. */
         || type == 410 || type == 523 || type == 616
         /* Phantom Phoenix 706: 0.95 per hit (11570), StatusNPC 9540. */
@@ -681,7 +684,12 @@ static int combat_supported_proj(int32_t type)
         /* AI_026 minions: Baby Slime 266 (no Damage arm), spiders 390-392
          * (StatusNPC 9623, localAI[1] = 20 at 11344); fixtures mn-1309,
          * mn-2551 (npc-combat lane). */
-        || type == 266 || (type >= 390 && type <= 392);
+        || type == 266 || (type >= 390 && type <= 392)
+        /* Mount shots: Scutlix laser 606 and Santank rocket 930 have no
+         * type arm in Damage (930 takes the aiStyle 16 fuse cut). */
+        || type == 606 || type == 930
+        /* Super cart laser 591 (AI_101): no Damage arm. */
+        || type == 591;
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -7517,6 +7525,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* AI_026 minions: 266 has no StatusNPC arm; 390-392 above (9623). */
         || proj->type == 266 || (proj->type >= 390 && proj->type <= 392)
+        || proj->type == 606 || proj->type == 930 || proj->type == 591
+        /* Counterweights: no StatusNPC arm. */
+        || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908

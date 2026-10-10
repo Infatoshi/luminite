@@ -9,6 +9,7 @@
  * is skipped under Main.dedServ.
  */
 
+#include "terraria/collision_query.h"
 #include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -24,7 +25,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style16_types[] = { 28, 29, 30, 37, 102, 108, 164, 681 };
+static const int32_t k_style16_types[] = { 28, 29, 30, 37, 102, 108, 164, 681, 930 };
 
 int tr_projectile_style16_supported_type(int32_t type)
 {
@@ -173,6 +174,10 @@ int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t 
                || proj->type == 588) {
         tr_projectile_resize(proj, 128, 128);
         proj->knock_back = 8.0f;
+    } else if (proj->type == 930) {
+        /* Santank rocket shares the 133-group arm. Projectile.cs 33546-33549. */
+        tr_projectile_resize(proj, 128, 128);
+        proj->knock_back = 8.0f;
     } else if (proj->type == 681) {
         tr_projectile_resize(proj, 80, 80);
         proj->knock_back = 8.0f;
@@ -305,6 +310,132 @@ static int fuse_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return rc;
 }
 
+static int rocket_homing(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Homing rockets (Santank 930). Projectile.cs 33799-33912; num13 is 6. */
+    float x, y, num18 = 650.0f, num22 = 12.0f, tx, ty, len;
+    int flag3 = 0, l;
+    int32_t m;
+    int rc;
+
+    proj->local_ai[1] += 1.0f;
+    if (proj->local_ai[1] > 6.0f) {
+        proj->alpha = 0;
+    } else {
+        proj->alpha = (int32_t)(255.0f - 42.0f * proj->local_ai[1]) + 100;
+        if (proj->alpha > 255)
+            proj->alpha = 255;
+    }
+    for (l = 0; l < 2; l++) {
+        float num14 = 0.0f, num15 = 0.0f;
+        float bx, by;
+
+        if (l == 1) {
+            num14 = proj->velocity.x * 0.5f;
+            num15 = proj->velocity.y * 0.5f;
+        }
+        if (!(proj->local_ai[1] > 9.0f))
+            continue;
+        bx = proj->position.x + 3.0f + num14 - proj->velocity.x * 0.5f;
+        by = proj->position.y + 3.0f + num15 - proj->velocity.y * 0.5f;
+        if (tr_rng_next_max(&sim->main_rand, 2, 33818u) == 0) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, bx, by, proj->width - 8, proj->height - 8, 6, 0.0f, 0.0f,
+                                 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_mul(sim, ds,
+                                           1.4f + (float)tr_rng_next_max(&sim->main_rand, 10,
+                                                                         33820u) * 0.1f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 2, 33852u) == 0) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, bx, by, proj->width - 8, proj->height - 8, 31, 0.0f, 0.0f,
+                                 100, 0, 0, 0, 0, 0.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                         0.5f + (float)tr_rng_next_max(&sim->main_rand, 5,
+                                                                       33854u) * 0.1f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.05f, 0.05f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    x = proj->position.x;
+    y = proj->position.y;
+    proj->ai[0] += 1.0f;
+    if (proj->ai[0] > 30.0f) {
+        tr_collision_query_t cq;
+
+        proj->ai[0] = 30.0f;
+        tr_collision_query_init(&cq, &sim->ck->world);
+        cq.max_tiles_x = sim->world.max_tiles_x;
+        cq.max_tiles_y = sim->world.max_tiles_y;
+        cq.tile_solid = sim->world.tile_solid;
+        cq.tile_solid_len = 699;
+        cq.tile_solid_top = sim->world.tile_solid_top;
+        cq.tile_solid_top_len = 699;
+        for (m = 0; m < 200 && m < sim->npc_count; m++) {
+            const tr_tick_npc_t *n = &sim->npcs[m];
+            float num19, num20, num21;
+
+            /* NPC.CanBeChasedBy. NPC.cs 73489-73495. */
+            if (!(n->active && n->chaseable && n->life_max > 5 && !n->dont_take_damage
+                  && !n->friendly && !n->immortal))
+                continue;
+            num19 = n->position.x + (float)(n->width / 2);
+            num20 = n->position.y + (float)(n->height / 2);
+            num21 = fabsf(proj->position.x + (float)(proj->width / 2) - num19)
+                + fabsf(proj->position.y + (float)(proj->height / 2) - num20);
+            if (num21 < num18
+                && tr_collision_can_hit(&cq, proj->position.x, proj->position.y, proj->width,
+                                        proj->height, n->position.x, n->position.y, n->width,
+                                        n->height)) {
+                num18 = num21;
+                x = num19;
+                y = num20;
+                flag3 = 1;
+            }
+        }
+    }
+    if (!flag3) {
+        x = proj->position.x + (float)(proj->width / 2) + proj->velocity.x * 100.0f;
+        y = proj->position.y + (float)(proj->height / 2) + proj->velocity.y * 100.0f;
+    }
+    /* (target - Center).SafeNormalize(-Vector2.UnitY) * num22, then
+     * Vector2.Lerp(velocity, value2, 1f / 12f). */
+    tx = x - (proj->position.x + (float)(proj->width / 2));
+    ty = y - (proj->position.y + (float)(proj->height / 2));
+    if (tx == 0.0f && ty == 0.0f) {
+        tx = 0.0f;
+        ty = -1.0f;
+    } else {
+        float inv;
+
+        len = (float)sqrt((double)(tx * tx + ty * ty));
+        inv = 1.0f / len;
+        tx *= inv;
+        ty *= inv;
+        if (isnan(tx) || isnan(ty)) {
+            tx = 0.0f;
+            ty = -1.0f;
+        }
+    }
+    tx *= num22;
+    ty *= num22;
+    proj->velocity.x = proj->velocity.x + (tx - proj->velocity.x) * (1.0f / 12.0f);
+    proj->velocity.y = proj->velocity.y + (ty - proj->velocity.y) * (1.0f / 12.0f);
+    return TR_TICK_OK;
+}
+
 int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int flag = 0;
@@ -388,8 +519,11 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else {
         if (!keep_damage_type(proj->type))
             proj->damage = 0;
-        /* Projectile.cs 33799-33989. Rocket/smoke arms. Supported types skip. */
-        rc = fuse_dust(sim, proj);
+        /* Projectile.cs 33799-33989. Rocket/smoke arms. */
+        if (proj->type == 930)
+            rc = rocket_homing(sim, proj);
+        else
+            rc = fuse_dust(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
         if (proj->type == 681) {
@@ -419,6 +553,19 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 34025. */
     proj->ai[0] += 1.0f;
 
+    if (proj->type == 930) {
+        /* Projectile.cs 34026-34035. */
+        if (proj->velocity.x < 0.0f) {
+            proj->sprite_direction = -1;
+            proj->rotation = (float)atan2((double)(0.0f - proj->velocity.y),
+                                          (double)(0.0f - proj->velocity.x)) - 1.57f;
+        } else {
+            proj->sprite_direction = 1;
+            proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+                + 1.57f;
+        }
+        return TR_TICK_OK;
+    }
     if (rocket_rot_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_016 rotation type=%d Projectile.cs 34026",
