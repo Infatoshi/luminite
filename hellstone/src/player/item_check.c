@@ -4,6 +4,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/world/game_mode.h"
 #include "terraria/world/wiring.h"
 #include "terraria/world/dust_update.h"
 #include "terraria/player/fishing.h"
@@ -2318,10 +2319,9 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
     }
     if (it->type == 3335 && p->item_animation > 0 && !p->extra_accessory
-        && (sim->world.override_for_expert_mode || sim->world.get_good_world)
-        && p->item_time == 0) {
-        /* ItemCheck_UseDemonHeart Player.cs 37725-37732 (Main.expertMode as
-         * hurt.c reads it). */
+        && tr_main_expert_mode(sim) && p->item_time == 0) {
+        /* ItemCheck_UseDemonHeart Player.cs 37725-37732 (pf-consume-b
+         * classic no-op, pf-expert-hurt in an expert world). */
         rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;

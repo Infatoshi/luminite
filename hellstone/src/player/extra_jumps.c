@@ -67,7 +67,7 @@ static int extra_can_start(const tr_tick_player_t *p, int idx)
     /* ExtraJump.CanStart ExtraJump.cs:107. FlipperJump.CanStart
      * VanillaExtraJumps.cs:22. */
     if (idx == TR_EXTRA_JUMP_FLIPPER)
-        return p->wet;
+        return (!p->mount.active || !tr_mount_is_cart(p->mount.type)) && p->wet;
     (void)p;
     return 1;
 }
@@ -326,6 +326,15 @@ static int extra_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p, int idx)
         return tsunami_on_started(sim, p);
     if (idx == TR_EXTRA_JUMP_BLIZZARD || idx == TR_EXTRA_JUMP_SANDSTORM)
         return TR_TICK_OK;
+    if (idx == TR_EXTRA_JUMP_FLIPPER) {
+        /* FlipperJump.OnStarted VanillaExtraJumps.cs 27-38. */
+        if (p->swim_time == 0)
+            p->swim_time = 30;
+        if (p->sliding)
+            p->velocity.x = (float)(3 * -p->slide_dir);
+        p->extra_jumps[TR_EXTRA_JUMP_FLIPPER].available = 1;
+        return TR_TICK_OK;
+    }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED ExtraJump.OnStarted type %d ExtraJump.cs:118",
                             idx);
@@ -344,6 +353,8 @@ static float extra_duration(int idx)
         return 2.0f;
     if (idx == TR_EXTRA_JUMP_TSUNAMI)
         return 1.25f;
+    if (idx == TR_EXTRA_JUMP_FLIPPER)
+        return 1.0f;
     return 0.0f;
 }
 
@@ -360,7 +371,7 @@ int tr_player_process_extra_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
             continue;
         if (i != TR_EXTRA_JUMP_CLOUD && i != TR_EXTRA_JUMP_BLIZZARD
             && i != TR_EXTRA_JUMP_SANDSTORM && i != TR_EXTRA_JUMP_FART
-            && i != TR_EXTRA_JUMP_TSUNAMI) {
+            && i != TR_EXTRA_JUMP_TSUNAMI && i != TR_EXTRA_JUMP_FLIPPER) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED ExtraJumpLoader.ProcessJumps type %d ExtraJumpLoader.cs:149",
                                     i);
@@ -389,8 +400,9 @@ int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t 
     for (i = 0; i < n; i++) {
         if (!extra_active(&p->extra_jumps[i]))
             continue;
-        if (i == TR_EXTRA_JUMP_CLOUD) {
-            /* CloudInABottleJump.UpdateHorizontalSpeeds is empty. */
+        if (i == TR_EXTRA_JUMP_CLOUD || i == TR_EXTRA_JUMP_FLIPPER) {
+            /* CloudInABottleJump and FlipperJump keep the empty
+             * UpdateHorizontalSpeeds (VanillaExtraJumps.cs 18-39). */
             continue;
         }
         if (i == TR_EXTRA_JUMP_BLIZZARD) {
@@ -546,6 +558,7 @@ int tr_player_extra_jump_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
         case TR_EXTRA_JUMP_CLOUD: rc = cloud_visuals(sim, p); break;
         case TR_EXTRA_JUMP_FART: rc = fart_visuals(sim, p); break;
         case TR_EXTRA_JUMP_TSUNAMI: rc = tsunami_visuals(sim, p); break;
+        case TR_EXTRA_JUMP_FLIPPER: rc = TR_TICK_OK; break; /* no ShowVisuals */
         default:
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED ExtraJump %d ShowVisuals VanillaExtraJumps.cs", i);

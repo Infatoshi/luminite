@@ -1259,6 +1259,25 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
     return TR_TICK_OK;
 }
 
+void tr_tick_sim_repair_projectile_damage_types(tr_tick_sim_t *sim)
+{
+    /* Restored projectiles take DamageType from a fresh SetDefaults of their
+     * type (LuminiteTickStep.RepairOneProjectileDamageType). Only the tape
+     * harness runs it, before the first tick; checkpoint-pair captures
+     * (tick_accept) never did, so tr_tick_sim_load leaves the class alone. */
+    int32_t k;
+
+    if (!sim)
+        return;
+    for (k = 0; k < sim->projectile_count && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+        int32_t t = sim->projectiles[k].type;
+
+        sim->proj_damage_class[k] = (int8_t)((t > 0 && tr_projectile_defaults_contains(t))
+                                                 ? tr_projectile_defaults__damageClass_type_id(t)
+                                                 : 0);
+    }
+}
+
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
     tr_item_ammo_prop_fresh_reset();
@@ -1315,20 +1334,6 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
         if (rc != TR_TICK_OK) return rc;
     }
     pack_fp_fill(sim);
-    {
-        /* Restored projectiles take DamageType from a fresh SetDefaults of
-         * their type (LuminiteTickStep.RepairOneProjectileDamageType, run by
-         * the tape harness before the first tick). */
-        int32_t k;
-
-        for (k = 0; k < sim->projectile_count && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
-            int32_t t = sim->projectiles[k].type;
-
-            sim->proj_damage_class[k] = (int8_t)((t > 0 && tr_projectile_defaults_contains(t))
-                                                     ? tr_projectile_defaults__damageClass_type_id(t)
-                                                     : 0);
-        }
-    }
     /* Collision.cs reads the live Main.tileSolid / tileSolidTop. */
     tr_collision_set_live_tables(sim->world.tile_solid, sim->world.tile_solid_top);
     /* Main.expertMode / masterMode from the identity's game mode when the
