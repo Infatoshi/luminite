@@ -45,30 +45,6 @@ static int item_type_ok(int32_t type)
     return type > 0 && (uint32_t)type < (uint32_t)TR_ITEM_DEFAULTS_COUNT;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen_xy(const tr_tick_sim_t *sim, float px, float py)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    return rect_intersects(tr_f32_to_i32(px), tr_f32_to_i32(py), 10, 10,
-                           rx, ry, rw, rh);
-}
-
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     return tr_ck_obj_field_fast(obj, name);
@@ -304,22 +280,6 @@ static int dust_dummy_set_pos(tr_tick_sim_t *sim, float x, float y)
     return TR_TICK_OK;
 }
 
-static int dust_dummy_set_vel(tr_tick_sim_t *sim, float x, float y)
-{
-    tr_ck_value_t *slot;
-    int rc;
-
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    if (ck_set_vec2(slot, "velocity", x, y) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity Dust.cs:103");
-    return TR_TICK_OK;
-}
-
 static int dust_dummy_set_fadein(tr_tick_sim_t *sim, float v)
 {
     tr_ck_value_t *slot;
@@ -369,15 +329,6 @@ static int dust_dummy_set_color(tr_tick_sim_t *sim, uint8_t r, uint8_t g,
     if (ck_set_color(slot, "color", r, g, b, a) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000].color Player.cs:37414");
-    return TR_TICK_OK;
-}
-
-static int dust_offscreen_or_fail(tr_tick_sim_t *sim, float px, float py,
-                                  const char *site)
-{
-    s_dust_cur = 6000;
-    if (dust_on_screen_xy(sim, px, py))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "%s", site);
     return TR_TICK_OK;
 }
 
@@ -507,8 +458,9 @@ static tr_tick_vec2_t vec2_rotated_by(tr_tick_vec2_t v, double radians)
 
 static tr_tick_vec2_t to_rotation_vector2(float angle)
 {
-    /* Utils.ToRotationVector2 Utils.cs 964. */
-    return vec2(cosf(angle), sinf(angle));
+    /* Utils.ToRotationVector2 Utils.cs 964: double Math.Cos/Sin, then
+     * (float); cosf/sinf can differ by an ulp. */
+    return vec2((float)cos((double)angle), (float)sin((double)angle));
 }
 
 static tr_tick_vec2_t vec2_normalize(tr_tick_vec2_t v)
@@ -965,21 +917,6 @@ static int kill_oldest_javelin(tr_tick_sim_t *sim, int32_t protected_idx,
                             "UNIMPLEMENTED KillOldestJavelin Projectile.cs:11968");
 }
 
-static int newdust_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
-                           tr_tick_vec2_t vel, const char *site)
-{
-    int rc;
-
-    /* Dust.NewDustPerfect Dust.cs 98. NewDust then position/velocity writes. */
-    rc = dust_offscreen_or_fail(sim, pos.x, pos.y, site);
-    if (rc != TR_TICK_OK)
-        return rc;
-    rc = dust_dummy_set_pos(sim, pos.x, pos.y);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return dust_dummy_set_vel(sim, vel.x, vel.y);
-}
-
 int tr_player_item_counts_as_melee(const tr_tick_item_t *it)
 {
     int32_t dc;
@@ -1381,11 +1318,24 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                   (double)(pi_f() / 2.0f)
                                   * (double)p->direction
                                   * (double)p->grav_dir);
-            (void)tr_rng_next_double(&sim->main_rand, 37436u);
-            rc = newdust_perfect(sim, loc, vec2_scale(vel, 2.0f),
-                                 "UNIMPLEMENTED EmitUseVisuals 795-802 on-screen Player.cs:37436");
-            if (rc != TR_TICK_OK)
-                return rc;
+            {
+                /* Dust.NewDustPerfect(location2, 5, vector2 * 2, 100, default,
+                 * 0.7 + NextFloat * 0.6) Player.cs:37436 (Dust.cs 98: NewDust
+                 * at a zero-size box, then position and velocity). */
+                int32_t ds = 6000;
+                float dscale = 0.7f
+                    + (float)tr_rng_next_double(&sim->main_rand, 37436u) * 0.6f;
+                tr_tick_vec2_t dvel = vec2_scale(vel, 2.0f);
+
+                rc = tr_npc_dust_new(sim, loc.x, loc.y, 0, 0, 5, 0.0f, 0.0f, 100, 0, 0, 0, 0,
+                                     dscale, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", loc.x, loc.y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", dvel.x, dvel.y);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             if (tr_rng_next_max(&sim->main_rand, 20, 37437u) == 0) {
                 rc = emit_dust_rect(sim, p, rx, ry, rw, rh, 115, 1, 140, 0, 0, 0, 0, 0.7f);
                 if (rc != TR_TICK_OK)

@@ -1405,7 +1405,14 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.97f;
             *VY *= 0.99f;
             *SC -= 0.0025f;
-            CUSTOM(1899);
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                /* Dust.cs 1899-1902: the dust rides its player. */
+                const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+            } else {
+                CUSTOM(1899);
+            }
         } else if (type == 226 || type == 272) {
             if (type == 226) {
                 float n111 = *SC; /* Dust.cs 1905-1910 */
@@ -1428,8 +1435,13 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.97f;
             *VY *= 0.99f;
             /* Dust.cs 1918: only a Player customData moves the dust. */
-            if (sim->dust_custom.kind[i] != TR_DUST_CUSTOM_PROJ)
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+            } else if (sim->dust_custom.kind[i] != TR_DUST_CUSTOM_PROJ) {
                 CUSTOM(1918);
+            }
             *SC -= 0.01f;
         } else if (type != 304 && NG) {
             VMUL(0.92f);

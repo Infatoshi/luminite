@@ -3601,9 +3601,46 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
         return post_spawn(sim, p, sitem, proj_to_shoot, slot);
     }
-    if (tr_proj_sets_is_agolf_ball(proj_to_shoot))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ItemCheck_Shoot golf Player.cs:39654");
+    if (tr_proj_sets_is_agolf_ball(proj_to_shoot)) {
+        /* Golf balls Player.cs:39654-39667. */
+        float gx = (float)sim->world.mouse_x + sim->world.screen_position.x;
+        float gy = (float)sim->world.mouse_y + sim->world.screen_position.y;
+        float dx = gx - (p->position.x + (float)p->width * 0.5f);
+        float dy = gy - (p->position.y + (float)p->height * 0.5f);
+        float len = (float)sqrt((double)(dx * dx + dy * dy));
+        if (len < 100.0f) {
+            /* TryPlacingAGolfBallNearANearbyTee Player.cs:41031: a golf tee
+             * (494) within two tiles of the cursor places the ball. */
+            int32_t tx = (int32_t)(gx / 16.0f), ty = (int32_t)(gy / 16.0f), a, b;
+            const tr_world_t *w = &sim->ck->world;
+            for (a = -2; a <= 2; a++) {
+                for (b = -2; b <= 2; b++) {
+                    int32_t x = tx + a, y = ty + b;
+                    size_t id;
+                    if (x < 1 || y < 1 || x >= sim->world.max_tiles_x - 1
+                        || y >= sim->world.max_tiles_y - 1 || x >= w->width || y >= w->height)
+                        continue;
+                    id = tr_tile_id(w, x, y);
+                    if ((w->state[id].bits & TR_STATE_ACTIVE) && w->tile_type[id] == 494)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                "UNIMPLEMENTED golf ball on a tee Player.cs:41054");
+                }
+            }
+        }
+        if (!has_cq)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ItemCheck_Shoot golf CanHit");
+        if (len > 100.0f
+            || !tr_collision_can_hit(&cq, p->position.x + (float)p->width * 0.5f,
+                                     p->position.y + (float)p->height * 0.5f, 1, 1, gx, gy, 1, 1))
+            rc = spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, damage,
+                           knock_back, 0.0f, 0.0f, 0.0f, &slot);
+        else
+            rc = spawn_one(sim, p, sitem, gx, gy, 0.0f, 0.0f, proj_to_shoot, damage, knock_back,
+                           0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return post_spawn(sim, p, sitem, proj_to_shoot, slot);
+    }
     switch (sitem->type) {
     case 1157:
         /* Player.cs 40393-40397. */

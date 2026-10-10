@@ -517,6 +517,11 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         tr_player_knockback_base_add(sim, p, 6, k_kb[lv]);
         return TR_TICK_OK;
     }
+    case 332:
+        /* Peckish (dontStarve hunger stage 0) has no UpdateBuffs arm
+         * (Player.cs 9728-9830 test 26, 206, 207, 333, 334 only);
+         * UpdateHungerBuffs Player.cs:9891 handles it. */
+        return TR_TICK_OK;
     case 333:
     case 334: {
         /* Hungry / Starving Player.cs 9791-9830. */
