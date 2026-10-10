@@ -5562,3 +5562,27 @@ draw_writes_0125, critters draw_dust_kill) in tick_tape. liquidAlpha's extra
 step was the client's restore path (stale bootstrap camera in the scene
 positions); the client pins them, the oracle is unchanged.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: checkpoint cost, a candidate for the next format version
+
+A tick checkpoint's sections/collections.bin is 264,511,706 bytes
+(scen/am-1006): Main.player is 236,435,817 of it (89%), 256 player slots
+at about 920 KB each, where only slot 0 is a real player. Each empty slot
+encodes a full Player with about 300 Items (inventory, armor, dye, misc,
+four 40-slot banks) and every Item field. Then Main.chest 18.0 MB,
+Main.projectile 5.4 MB, Main.dust 1.7 MB, Main.npc 1.7 MB, Main.item 1.0 MB.
+zstd -3 shrinks the section 830x, so it is nearly all default values.
+
+A sparse encoding of inactive player slots (or of default-valued pool
+entries) would cut capture, hashing and the 262 MB final checkpoint write,
+but it changes every collections digest, so it needs a checkpoint format
+version and a full re-record. Batch it with the next forced full re-record;
+do not trigger one for it. Until then the digest stays byte-identical and
+the speed work is in the encoder (cached type names, compiled tile access,
+per-slot parallel encoding into one streamed hash).
+
+Per-digest section times on the live oracle (CaptureCurrent, hv-yoyo-3262
+and rk69, 40-80 captures each): Collections 1.03-1.26 s, tile chunks
+0.71-0.78 s, CollectionsHash 0.12 s, WorldGlobals 0.06 s, Work 0.03-0.05 s.
+<!-- /ai -->
