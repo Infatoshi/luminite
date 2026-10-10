@@ -241,7 +241,6 @@ static int proj_counts_as_ranged(int32_t type);
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site);
 static int dust_sentinel_mul_vel(tr_tick_sim_t *sim, float sx, float sy,
                                  int no_gravity);
-static int dust_sentinel_mul_scale(tr_tick_sim_t *sim, float s);
 static int dust_dummy_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                               tr_tick_vec2_t vel);
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
@@ -1625,25 +1624,6 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
     return 0;
 }
 
-static int dust_sentinel_mul_scale(tr_tick_sim_t *sim, float s)
-{
-    tr_ck_field_t *f;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *scale;
-
-    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
-        return TR_TICK_OK;
-    if (f->value.n < 6001)
-        return TR_TICK_OK;
-    obj = &f->value.u.seq.items[6000];
-    scale = ck_obj_field(obj, "scale");
-    if (scale && scale->kind == TR_CK_KIND_F32)
-        scale->u.f32 *= s;
-    return TR_TICK_OK;
-}
-
 static int dust_sentinel_mul_vel(tr_tick_sim_t *sim, float sx, float sy, int no_gravity)
 {
     tr_ck_field_t *f;
@@ -2706,11 +2686,6 @@ static int kill_style25_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 54319-54440. Sound skipped under dedServ. NewDust is
      * culled off-screen before RNG; Next(2) and dummy-slot scale writes
      * still run. velocity *= factor is the projectile field. */
-    if (proj->type == 655 && dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented on-screen Kill dust type=%d Projectile.cs 54319",
-                                (int)proj->type);
-    }
     if (proj->type == 1005) {
         count = 10;
         scale_mul = 1.1f;
@@ -2728,13 +2703,15 @@ static int kill_style25_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         tr_tick_vec2_t center;
         /* Projectile.cs 54409-54440. Sound skipped. Dust culled. NPC.NewNPC
          * from the projectile source. */
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill type 655 NPC spawn Projectile.cs 54409");
-        }
         for (n = 0; n < 30; n++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 147, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
             if (tr_rng_next_max(&sim->main_rand, 2, 54342u) == 0) {
-                rc = dust_sentinel_mul_scale(sim, 1.4f);
+                rc = tr_npc_dust_scale_mul(sim, ds, 1.4f);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -2775,17 +2752,18 @@ static int kill_style25_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 0.0f, 0.0f, 0.0f, 0.0f, 0, &slot);
                 if (rc != TR_TICK_OK)
                     return rc;
-                if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP
-                    && slot < sim->npc_count) {
-                    sim->npcs[slot].velocity.x
-                        = (float)tr_rng_next_range(&sim->main_rand, -200, 201,
-                                                   54436u)
+                {
+                    /* The two draws run even when NewNPC returned slot 200. */
+                    float nvx = (float)tr_rng_next_range(&sim->main_rand, -200, 201, 54436u)
                         * 0.002f;
-                    sim->npcs[slot].velocity.y
-                        = (float)tr_rng_next_range(&sim->main_rand, -200, 201,
-                                                   54437u)
+                    float nvy = (float)tr_rng_next_range(&sim->main_rand, -200, 201, 54437u)
                         * 0.002f;
-                    sim->npcs[slot].net_update = 1;
+
+                    if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP && slot < sim->npc_count) {
+                        sim->npcs[slot].velocity.x = nvx;
+                        sim->npcs[slot].velocity.y = nvy;
+                        sim->npcs[slot].net_update = 1;
+                    }
                 }
             }
         }
