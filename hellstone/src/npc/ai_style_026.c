@@ -37,12 +37,8 @@ static int fail_line(tr_tick_sim_t *sim, int32_t line)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int32_t attack_damage_for_projectiles(const tr_tick_sim_t *sim, float normal,
@@ -625,7 +621,7 @@ static int ai_423(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num9, int *flag)
             npc->velocity.x = 0.0f;
         if (npc->ai[1] == 30.0f && sim->world.net_mode != 1) {
             /* GetAttackDamage_ForProjectiles(50, 35). NPC.cs 1188-1195. */
-            float amount = sim->world.override_for_expert_mode ? 1.0f : 0.0f;
+            float amount = tr_npc_expert_mode(sim) ? 1.0f : 0.0f;
             int32_t dmg = tr_f32_to_i32(50.0f + (35.0f - 50.0f) * amount), slot = -1;
             rc = tr_projectile_new(sim, cx + (float)(npc->sprite_direction * -20), cy,
                                    (float)(npc->sprite_direction * -7), 0.0f, 575, dmg, 0.0f,

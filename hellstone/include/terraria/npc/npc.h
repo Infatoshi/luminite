@@ -436,6 +436,9 @@ float tr_npc_enemy_damage_multiplier(const tr_tick_sim_t *sim);
 float tr_npc_town_damage_multiplier(const tr_tick_sim_t *sim);
 /* Main.expertMode. Main.cs 2661-2673. */
 int tr_npc_expert_mode(const tr_tick_sim_t *sim);
+/* Main.masterMode (Main.cs 2644-2656): override, getGoodWorld in an expert
+ * game mode, then game mode 2. */
+int tr_npc_master_mode(const tr_tick_sim_t *sim);
 
 int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who);
 

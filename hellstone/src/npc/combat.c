@@ -640,6 +640,8 @@ static int combat_supported_proj(int32_t type)
         || type == 763 || type == 772
         /* Clothier's curse 585: StatusNPC buff 153 (Projectile.cs 9546). */
         || type == 585
+        /* Spectre Wrath 356 (ghostHurt): no Damage or StatusNPC arms. */
+        || type == 356
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7788,7 +7790,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 91 || proj->type == 92 || proj->type == 89 || proj->type == 207
         || proj->type == 225 || proj->type == 286 || proj->type == 837
         || (proj->type >= 158 && proj->type <= 161) || proj->type == 763
-        || proj->type == 772)
+        || proj->type == 772 || proj->type == 356)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 585) /* Clothier's curse. Projectile.cs 9546-9547. */
         return npc_add_buff(sim, npc, 153,

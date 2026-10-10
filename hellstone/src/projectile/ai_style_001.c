@@ -11,6 +11,7 @@
  * dedServ plus the Dust.NewDust screen cull skip them before RNG.
  */
 
+#include "terraria/npc/npc.h"
 #include "terraria/rotate.h"
 #include "terraria/dust_cull.h"
 #include "terraria/light.h"
@@ -2737,7 +2738,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->ai[0] = 35.0f;
             proj->velocity.y += 0.025f;
         }
-        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        if (tr_npc_expert_mode(sim))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented AI_001 expert seed homing Projectile.cs 40834");
     } else if (proj->type == 195) {

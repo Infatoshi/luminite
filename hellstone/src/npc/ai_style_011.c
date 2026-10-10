@@ -31,12 +31,8 @@ int tr_npc_style11_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int is_it_day(const tr_tick_sim_t *sim)
@@ -102,16 +98,15 @@ static int dust_style11_body(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 static int attack_damage_lerp(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                               float normal, float expert, int32_t *out)
 {
-    /* NPC.GetAttackDamage_LerpBetweenFinalValues. NPC.cs 1179-1185.
-     * Classic amount is 0, so the result is (int)normalDamage. */
-    if (sim->world.override_for_expert_mode)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented expert GetAttackDamage NPC.cs 1181");
+    /* NPC.GetAttackDamage_LerpBetweenFinalValues. NPC.cs 1179-1185:
+     * amount = expertMode ? 1 : 0 (Journey mode reads strengthMultiplier,
+     * not ported: fail closed), (int)MathHelper.Lerp(normal, expert, amount). */
+    float amount = tr_npc_expert_mode(sim) ? 1.0f : 0.0f;
+
     if (npc->strength_multiplier != 1.0f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented journey GetAttackDamage NPC.cs 1182");
-    (void)expert;
-    *out = tr_f32_to_i32(normal);
+    *out = tr_f32_to_i32(normal + (expert - normal) * amount);
     return TR_TICK_OK;
 }
 

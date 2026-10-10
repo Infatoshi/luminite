@@ -377,7 +377,7 @@ static void probe_bosses(tr_tick_sim_t *sim, emote_list_t *l)
         el_add(l, 53);
     }
 #undef BOSS_ROLL
-    if (w->npc_downed_pirates && w->override_for_expert_mode)
+    if (w->npc_downed_pirates && tr_npc_expert_mode(sim))
         el_add(l, 59);
     if (w->npc_downed_martians)
         el_add(l, 60);

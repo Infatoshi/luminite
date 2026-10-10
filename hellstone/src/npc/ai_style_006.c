@@ -136,7 +136,7 @@ static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
 static int expert_mode(const tr_tick_sim_t *sim)
 {
     /* Main.expertMode. Main.cs 2661-2673. */
-    return sim->world.override_for_expert_mode || sim->world.get_good_world;
+    return tr_npc_expert_mode(sim);
 }
 
 static int is_head_spawn_type(int32_t type)
@@ -586,7 +586,7 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (sim->world.net_mode != 1
-        && (sim->world.get_good_world || sim->world.override_for_expert_mode)
+        && tr_npc_expert_mode(sim)
         && (type == 14 || type == 13))
         return fail_line(sim, 38407);
 
@@ -894,7 +894,7 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* NPC.cs 38965-38977. Overlap: style-6 lane owns this speed table. */
         num52 = 10.0f;
         num53 = 0.07f;
-        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        if (tr_npc_expert_mode(sim))
             return fail_line(sim, 38968);
     }
     if (type == 510)

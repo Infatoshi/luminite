@@ -109,7 +109,7 @@ static int spiked_ice_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num13 = pl->position.x + (float)pl->width * 0.5f - cx;
     num14 = pl->position.y - cy;
     num15 = (float)sqrt((double)(num13 * num13 + num14 * num14));
-    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+    if (tr_npc_expert_mode(sim))
         return fail_proj(sim, 45979);
     if (!(num15 < 200.0f))
         return TR_TICK_OK;
@@ -273,7 +273,7 @@ static int qs_minion_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     pl = &sim->players[ti];
     if (npc->wet || !pl->active || pl->dead || pl->npc_type_no_aggro[npc->type])
         return TR_TICK_OK;
-    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+    if (tr_npc_expert_mode(sim))
         return fail_proj(sim, is658 ? 46076 : 46155);
     cx = npc->position.x + (float)(npc->width / 2);
     cy = npc->position.y + (float)(npc->height / 2);
@@ -344,7 +344,7 @@ static int spiked_jungle_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num28 = pl->position.x + (float)pl->width * 0.5f - cx;
     num29 = pl->position.y - cy;
     num30 = (float)sqrt((double)(num28 * num28 + num29 * num29));
-    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+    if (tr_npc_expert_mode(sim))
         return fail_proj(sim, 46177);
     if (!(num30 < 400.0f))
         return TR_TICK_OK;
