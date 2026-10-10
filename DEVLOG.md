@@ -5586,3 +5586,26 @@ Per-digest section times on the live oracle (CaptureCurrent, hv-yoyo-3262
 and rk69, 40-80 captures each): Collections 1.03-1.26 s, tile chunks
 0.71-0.78 s, CollectionsHash 0.12 s, WorldGlobals 0.06 s, Work 0.03-0.05 s.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: oracle 0125 round (short full runs)
+
+0125 installed (dll 98cf10d14f84, FORCE). Determinism sweep of the 1,175
+full runs under 20,000 ticks on the candidate (digest_every = ticks): 563
+identical, 608 differ only in the final collections digest (DrawDust kills),
+4 differ in RNG (pf2-swim-384, sh-salamander2, hv-shoot-3546 and the stale
+ux-goldladybug-kill). The 612 were re-recorded (oracle.sh, at most 12 at a
+time, 1 h 35 min through slot.sh's high class) and replayed on statelog
+d4dedfdf's tick_tape, which turns the mirrors on from tape.json
+"draw_writes": 1: 557 PASS, 55 FAIL at the final digest only, each first
+differing in a dust the port kills (port light exactly 0 at the dust's tile).
+Not re-recorded again; critters and the client lane are adding the missing
+light (Dust.UpdateDust AddLight sites). The 8 runs of 20,000 ticks or more go
+one at a time with checkpoint_every (10,000 below 200k ticks, 100,000 above);
+wl-hm-30day-ck waits for a decision.
+
+The sweep's first launch was slow (258 s per run) because it dropped
+statelog without setting digest_every: the oracle then ran MeasureCost and
+digested every 3-10 ticks at about 2.3 s per CaptureCurrent. Recordings
+through run.sh always set statelog, so they digest only the final tick.
+<!-- /ai -->
