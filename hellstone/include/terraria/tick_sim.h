@@ -317,6 +317,11 @@ typedef struct tr_tick_sim {
      * SkyManager.Update, ProcessTileColor into Main.tileColor, and the
      * CreditsRollSky length. On since 0107 is live; tick_tape client_skies. */
     int client_skies;
+    /* 1 runs Main.DrawDust's deactivations in the client frame's draw: a
+     * dust outside the cull rectangle or lit Color.Black goes inactive
+     * (strip 0125, src/tick/dust_update.c). Off until 0125 is live;
+     * tick_tape draw_dust_kill. */
+    int draw_dust_kill;
     struct {
         uint8_t active[10];     /* CustomSky._isActive */
         float fade[10];         /* _fadeOpacity */
