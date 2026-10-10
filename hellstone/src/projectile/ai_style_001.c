@@ -30,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1029,6 +1029,31 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->alpha -= 50;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        if (proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+    } else if (proj->type == 605) {
+        /* Slime spike (NPC 535). Projectile.cs 39078-39126 with num70 = 4,
+         * Color(78, 136, 255, 150), scale 1.2, noGravity, num72 = 0. */
+        if (proj->alpha == 0 && tr_rng_next_max(&sim->main_rand, 3, 39084u) == 0) {
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->position.x + proj->velocity.x,
+                                     proj->position.y + proj->velocity.y, proj->width,
+                                     proj->height, 4, 0.0f, 0.0f, 50, 78, 136, 255, 150, 1.2f,
+                                     &ds);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.3f,
+                                              proj->velocity.y * 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -2739,8 +2764,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->ai[0] = 20.0f;
             proj->velocity.y += 0.07f;
         }
-    } else if (proj->type == 174 || proj->type == 920 || proj->type == 921
-               || proj->type == 926) {
+    } else if (proj->type == 174 || proj->type == 605 || proj->type == 920
+               || proj->type == 921 || proj->type == 926) {
         if (proj->ai[0] >= 5.0f) {
             proj->ai[0] = 5.0f;
             proj->velocity.y += 0.15f;

@@ -6371,12 +6371,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
                || proj->type == 176 || proj->type == 498 || proj->type == 98
-               || proj->type == 1 || proj->type == 980 || proj->type == 2) {
+               || proj->type == 1 || proj->type == 980 || proj->type == 2
+               || proj->type == 605) {
         /* Projectile.cs 53660 (81) and 54745-54749 (82): ten dusts (real,
          * critters lane); types 174 and 176 have no Kill visual arm. Sound
          * is presentation. */
         int k;
-        for (k = 0; k < 10 && proj->type != 174 && proj->type != 176; k++) {
+        for (k = 0; k < 10 && proj->type != 174 && proj->type != 176 && proj->type != 605; k++) {
             int32_t ds = 6000;
             if (proj->type == 81 || proj->type == 98 || proj->type == 1 || proj->type == 980) /* Projectile.cs 53660 */
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
@@ -6667,6 +6668,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 55 && proj->type != 572 && proj->type != 719 && proj->type != 962
                    /* Queen Slime spikes: no owner-only Kill arm (critters lane). */
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
+                   && proj->type != 605
                    && proj->type != 467 && proj->type != 468 && proj->type != 259
                    && proj->type != 526 && proj->type != 576 && proj->type != 577
                    && proj->type != 581 && proj->type != 538 && proj->type != 462 && proj->type != 622 && proj->type != 593
