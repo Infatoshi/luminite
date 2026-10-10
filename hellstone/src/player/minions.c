@@ -506,6 +506,33 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         }
         return TR_PLAYER_BUFF_HANDLED;
     }
+    if (type == 60) {
+        /* Crystal Leaf Player.cs:9528-9543: one leaf 226 per owner; extra
+         * leaves are killed. */
+        int first = 1;
+        int32_t k;
+        p->buff_time[*j] = 18000;
+        p->crystal_leaf = 1;
+        for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[k];
+            if (q->active && q->owner == p->who_am_i && q->type == 226) {
+                if (!first) {
+                    rc = tr_projectile_kill(sim, q);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                first = 0;
+            }
+        }
+        if (first && p->who_am_i == sim->world.my_player) {
+            rc = tr_projectile_new(sim, entity_center_x(p->position.x, p->width),
+                                   entity_center_y(p->position.y, p->height), 0.0f, 0.0f, 226,
+                                   0, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_PLAYER_BUFF_HANDLED;
+    }
     if (type == TR_BUFF_BABY_SLIME) {
         /* Player.cs:8662. */
         count = owned_count(p, TR_PROJ_BABY_SLIME);
