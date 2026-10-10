@@ -178,6 +178,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* Pygmy Spear 195 (AI_001) thrown by AI_026 pygmies. Projectile.cs 44101. */
+    if (type == 195)
+        return 1;
     /* Moon Lord death drama spark 622 (AI_001). NPC.cs 26900 (critters lane). */
     if (type == 622)
         return 1;
