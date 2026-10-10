@@ -9717,6 +9717,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->alpha = 255;
                 proj->time_left = 3;
                 proj->net_update = 1;
+            } else if (proj->type == 522 || proj->type == 620) {
+                /* Crystal Serpent shards bounce. Projectile.cs 14685-14690. */
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = 0.0f - last_velocity.x;
+                if (proj->velocity.y != last_velocity.y)
+                    proj->velocity.y = 0.0f - last_velocity.y;
             } else if (proj->ai_style == 96) {
                 rc = tr_projectile_ai_style_096_on_tile_collide(sim, proj,
                                                                 last_velocity);
