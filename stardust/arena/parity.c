@@ -336,6 +336,7 @@ enum { PB_MAGIC = 0x41524e41 /* ARNA */, PB_VERSION = 2 };
 #include "terraria/tables/buff.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/npc_sets.h"
+#include "terraria/tile_query.h"
 
 /* The item types the arena can put in the world: Gel, the slime banners,
  * coins, heart and star pickups, and what a slime can carry
@@ -544,8 +545,38 @@ static int tg_import_signs(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, 
     return 0;
 }
 
+/* The slim's tile collision reads the worldgen dump tileSolid /
+ * tileSolidTop (gen_device.py, collision_tile.c); the port reads the live
+ * Main tables. They differ for a few types (gemsparks); no tile of such a
+ * type may be in the world. */
+static int tg_check_solid_tables(const tr_tick_sim_t *sim, char *msg, int len)
+{
+    const tr_world_t *w = &sim->ck->world;
+    static uint8_t bad[699];
+    int32_t t, x, y, nbad = 0;
+    for (t = 0; t < 699; t++) {
+        bad[t] = (uint8_t)((sim->world.tile_solid[t] != 0) != (tr_worldgen_tbl_solid(t) != 0)
+                           || (sim->world.tile_solid_top[t] != 0) != (tr_worldgen_tbl_solid_top(t) != 0));
+        nbad += bad[t];
+    }
+    if (!nbad)
+        return 0;
+    for (x = 0; x < w->width; x++)
+        for (y = 0; y < w->height; y++) {
+            size_t id = tr_tile_id(w, x, y);
+            uint16_t ty = w->tile_type[id];
+            if ((w->state[id].bits & TR_STATE_ACTIVE) && ty < 699 && bad[ty]) {
+                snprintf(msg, len, "tile %d at %d,%d: live tileSolid differs from the dump", (int)ty, x, y);
+                return 1;
+            }
+        }
+    return 0;
+}
+
 static int tg_import_all(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
 {
+    if (tg_check_solid_tables(sim, msg, len))
+        return 1;
     if (tg_import(slim, sim, msg, len) || tg_import_signs(slim, sim, msg, len))
         return 1;
     return tg_import_dust(slim, sim, msg, len);

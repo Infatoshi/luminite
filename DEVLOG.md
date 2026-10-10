@@ -4788,3 +4788,52 @@ Fixtures:
   liquid.stuck_count=9990, liquid.stuck_amount=24999) runs the wipe
   (numLiquid 24999 -> 9480). Both pass; the long runs stay as backup.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 night: ks_v1b collapsed after 1.25B; policy of record; King Slime fixtures
+
+ks_v1b (16,384 agents, lr 0.015) training curve, the trainer's own
+episodes (env/score is kills per episode, mostly the slimes King Slime
+sheds):
+
+| steps | kills/ep | episode steps | King Slime life left | wins |
+|---|---|---|---|---|
+| 0.25B | 7.99 | 543 | 0.732 | 0 |
+| 0.75B | 17.10 | 1,065 | 0.503 | 0 |
+| 1.25B | 18.23 | 1,067 | 0.468 | 4e-6 |
+| 1.75B | 2.51 | 617 | 0.834 | 0 |
+| 2.00B | 0.005 | 413 | 0.902 | 0 |
+
+It peaked near 1.25B and then collapsed; the final checkpoint is
+useless (real_eval: 0 wins, King Slime at 88%). Real tick (real_eval,
+128 episodes, 2,000 steps, fence 150, --king 1, sampled):
+
+| checkpoint | kills/1000 steps | steps/ep | deaths | King Slime life left | wins |
+|---|---|---|---|---|---|
+| 1.05B | 17.44 | 1,316 | 84% | 0.373 | 0 |
+| 1.26B | 18.47 | 903 | 100% | 0.519 | 0 |
+| 1.47B | 18.05 | 1,247 | 92% | 0.372 | 0 |
+
+Policy of record: ks_v1b checkpoint 0000001468006400 (1.47B), the one
+used for the gate fixtures and the live client check. The control ks_v1
+(2,048 agents) is at 0.53B: 22.1 kills, 1,249-step episodes, King Slime at
+0.374, ahead of ks_v1b at equal steps. ks_v2 (16k agents, lr 0.005, r_win
+20, r_taken 0.05, r_kill 0.3, 4B steps, GPU 3) runs as the next try.
+
+Gate fixtures on the 0105 candidate oracle: arena-ks-pol-50000 and -50001
+(the policy of record on scen/arena-ks-o, which sets
+npc.unlocked_slime_blue_spawn=1; 2,090 and 5,660 ticks, ending in the
+player's death) and arena-ks-kill-50002 (a random policy kills a 40-life
+King Slime on scen/arena-ks-t1o at tick 435; padded with idle ticks to
+1,000 for the loot, potions, hearts and death slimes). After merging
+statelog e6b68da8 (0104 SmartInteract in the port) all three PASS.
+
+Merge e6b68da8 on the slim side: the critters lane's sign hover in
+chest.c replaces this lane's door.c helper (the slim's chest_check_long
+ports its sign arm); the port's collision now reads the live
+Main.tileSolid, which differs from the worldgen dump only for types the
+arena world does not hold, so the slim keeps the dump tables and the
+import fails if such a tile is in the world (parity.c
+tg_check_solid_tables); MoonlordDeathDrama.Update runs its whitening fade
+with empty lists; faelings, the portal gun and mass wiring fail closed.
+<!-- /ai -->

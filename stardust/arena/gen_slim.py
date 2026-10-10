@@ -624,6 +624,7 @@ typedef struct tg_sim_s {
     const tg_npc_t *tgs_hurt_npc;
     int32_t tgs_hurt_pvp;
     int32_t tgs_touched_bouncy; /* a TouchedTiles entry is bouncy this tick */
+    int32_t tgs_trail_pos_only; /* projectile_update.c s_trail_pos_only, per env */
     int32_t despawn_critters; /* sim->arena_despawn_critters (tick_env --arena 1) */
     /* biomes.c g_tape_sc / g_tape_sc_owner: the last persisted scene scan
      * (the client lighting export, every fourth draw). */

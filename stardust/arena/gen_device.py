@@ -89,6 +89,8 @@ DEVICE_ROOTS = [
         "tr_tile_sets_tile_cut_ignore_none", "tr_tile_sets_main_tile_solid_top",
         "tr_tile_sets_tile_cut_ignore_ignore_dont_hurt_nature", "tr_tile_sets_main_tile_solid",
         "tr_tile_sets_falling",
+        # WorldGen tile framing (statelog e6b68da8)
+        "tr_tile_sets_main_tile_brick", "tr_tile_sets_gemspark_framing_types",
     ], "tsets_"),
     ("src/tables/npc_sets.c", [
         "tr_npc_sets_counts_as_critter", "tr_npc_sets_can_hit_past_shimmer",
@@ -365,6 +367,16 @@ def lift(path, roots, prefix=""):
                         "        if (tg_tile_pack_get(ctx, x, y, &p))\n"
                         "            " + FAST[base_nm] + "\n"
                         "    }\n#endif" + body[brace:])
+            if path.endswith("collision_tile.c"):
+                # The live Main.tileSolid / tileSolidTop (ctx tables or the
+                # tick-sim-load copy) differ from the worldgen dump only for
+                # tile types no arena world holds (parity.c
+                # tg_check_solid_tables fails the import otherwise), so the
+                # slim reads the dump tables.
+                for a in ("ctx->tile_solid_top", "ctx->tile_solid"):
+                    body = body.replace(a, "((const uint8_t *)0)")
+                body = re.sub(r"\bs_live_set\b", "0", body)
+                body = re.sub(r"\bs_live_solid(_top)?\[type\]", "0", body)
             # Diagnostics to stderr have no device version.
             body = re.sub(r"fprintf\s*\(\s*stderr[^;]*;", "(void)0;", body)
             body = re.sub(r"\babort\s*\(\s*\)", "tg_abort()", body)
@@ -498,7 +510,8 @@ SIM_LIFT = [
       "tr_projectile_dust_dummy_no_gravity", "dust_dummy_scale_velocity",
       "splash_dummy_writes"],
      {"tr_player_hurt_set_pvp": "sim->tgs_hurt_pvp = ",
-      "tr_player_hurt_set_death_player": "sim->tgs_hurt_death_player = "}),
+      "tr_player_hurt_set_death_player": "sim->tgs_hurt_death_player = ",
+      "s_trail_pos_only": "sim->tgs_trail_pos_only"}),
     ("src/projectile/ai_style_010.c",
      ["tr_projectile_ai_style_010", "tr_projectile_ai_style_010_kill_visuals",
       "tr_projectile_style10_supported_type"],
@@ -732,6 +745,10 @@ STUB_RULES = [
     # Mounts and minecarts: the arena player never mounts.
     (r"tr_mount_(set|hover)", "FAIL:990210"),
     (r"tr_projectile_spawn_princess_weapon", "FAIL:990220"),
+    (r"tr_projectile_try_placing_portal", "FAIL:990222"),
+    (r"tr_projectile_kill_601", "FAIL:990223"),
+    (r"tr_wiring_mass_wire_operation", "FAIL:990224"),
+    (r"tr_npc_spawn_faelings", "FAIL:14384"),
     (r"tr_projectile_hsl_full_sat_half_lum", "FAIL:990221"),
     (r"tr_minecart_(wheel_sparks|track_rotation|track_collision|on_track|get_on_track)", "FAIL:990211"),
     (r"tr_tick_kill_tile_effect_only", "FAIL:990202"),
@@ -742,7 +759,7 @@ STUB_RULES = [
      r"|minecart_place_track|new_item_stack|orb_smash_drops|place_bamboo|place_cat_tail"
      r"|place_lily_pad|place_underwater_plant|plantera_bulb_spawn|pot_break|sign_broken"
      r"|tile_break_item|wall_multitile_drop|add_water|weapons_rack_te|tile_break_projectile"
-     r"|smash_altar|food_platter_te)", "WG_FAIL"),
+     r"|smash_altar|food_platter_te|te_kill)", "WG_FAIL"),
     (r"tr_projectile_style(\d+)_\w+", "FAIL"),
     (r"tr_projectile_ai_style_(\d+)(?:_\w+)?", "FAIL"),
 ]

@@ -328,3 +328,13 @@ WORLD += ["npc_downed_slime_king", "npc_unlocked_slime_blue_spawn",
 ITEM += ["accessory", "vanity", "current_use_animation_compensation"]
 WORLD += ["npc_downed_plant_boss"]
 WORLD += ["ignore_errors"]
+# statelog e6b68da8 (strip 0104 SmartInteract / hasFocus, the client frame's
+# MoonlordDeathDrama.Update, item frame / weapons rack hover).
+WORLD += ["has_focus", "smart_cursor_showing", "smart_cursor_wanted_mouse",
+          "smart_interact_potion_of_return", "smart_interact_showing_fake",
+          "smart_interact_tile_coords", "smart_interact_tile_coords_selected",
+          "tile_entities_te_item_frame_my_entity_id", "tile_entities_te_weapons_rack_my_entity_id",
+          "tile_interaction_hx", "tile_interaction_hy", "tile_interaction_lx", "tile_interaction_ly",
+          "moonlord_death_drama_pieces", "moonlord_death_drama_explosions",
+          "moonlord_death_drama_light_sources", "moonlord_death_drama_requested_light",
+          "moonlord_death_drama_whitening"]

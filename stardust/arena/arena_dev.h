@@ -56,6 +56,11 @@ typedef struct tr_collision_ctx {
     int sloping;
     int honey;
     int shimmer;
+    /* Live Main.tileSolid / tileSolidTop (collision_tile.h): set by the
+     * lifted fill_ctx, never read (the slim collision reads the dump
+     * tables, gen_device.py; parity.c tg_check_solid_tables). */
+    const uint8_t *tile_solid;
+    const uint8_t *tile_solid_top;
 } tr_collision_ctx_t;
 
 /* terraria/numeric.h */

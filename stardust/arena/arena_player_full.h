@@ -1430,6 +1430,50 @@ TG_HD static TG_FN int tr_npc_target_closest(tg_sim_t *sim, tg_npc_t *npc, int f
     return tg_npc_target_closest(sim, npc, face_target);
 }
 
+/* combat.c tr_npc_gore_obj: Main.gore[slot] in the checkpoint tree. The
+ * slim keeps only the live gore count, so a gore's position and velocity
+ * writes are presentation (none is read back before the gore phase resets
+ * it, tg_phase_gore). */
+TG_HD static inline tr_ck_value_t *tr_npc_gore_obj(tg_sim_t *sim, int32_t slot)
+{
+    (void)sim;
+    (void)slot;
+    return NULL;
+}
+
+/* MoonlordDeathDrama.Update (ai_style_077.c, the 0104 client frame): the
+ * piece, explosion and light-source lists live in the checkpoint tree and
+ * are empty in the arena (their counts are kept; a nonzero count fails
+ * closed), so only the whitening fade runs. */
+TG_HD static TG_FN int tr_moonlord_death_drama_update(tg_sim_t *sim)
+{
+    float req;
+    float *wh = &sim->world.moonlord_death_drama_whitening;
+    if (sim->world.moonlord_death_drama_pieces || sim->world.moonlord_death_drama_explosions
+        || sim->world.moonlord_death_drama_light_sources)
+        return TG_UNPORTED(sim, 990225);
+    sim->world.moonlord_death_drama_light_sources = 0;
+    sim->world.moonlord_death_drama_requested_light = 0.0f; /* no light source in range */
+    req = sim->world.moonlord_death_drama_requested_light;
+    if (req != *wh) {
+        if (fabsf(req - *wh) < 0.02f)
+            *wh = req;
+        else
+            *wh += (float)(req - *wh > 0.0f ? 1 : -1) * 0.02f;
+    }
+    sim->world.moonlord_death_drama_requested_light = 0.0f;
+    return TG_OK;
+}
+
+/* tick_worldgen.c tr_tick_te_item_type_at (an item frame's or weapons
+ * rack's held item, TileEntity.ByPosition): no tile entities in the slim;
+ * the hover fails closed. */
+TG_HD static inline int tr_tick_te_item_type_at(int32_t x, int32_t y, uint8_t te_type, int32_t *item_type)
+{
+    (void)x; (void)y; (void)te_type; (void)item_type;
+    return -1;
+}
+
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs
  * 15932-15935): NewDust 4, then noGravity and velocity * 0.5. */
 TG_HD static TG_FN int style15_slime_dust(tg_sim_t *sim, tg_npc_t *npc)
