@@ -759,6 +759,15 @@ static int shoot_default_type(int32_t t)
     case 4039: /* Golf club (shoot 722, AI_150): no ItemCheck_Shoot arm;
                 * fixture golf-4039 (npc-combat lane). */
     case 168: /* Grenade: default ItemCheck_Shoot arm (critters lane EoW kill). */
+    case 166: /* Bomb, Sticky Bomb, Sticky Grenade, Sticky Dynamite, Bouncy */
+    case 235: /* Bomb, Bouncy Grenade, Bomb Fish, Bouncy Dynamite, Happy */
+    case 2586: /* Grenade, Scarab Bomb: no item or shoot arm in ItemCheck_Shoot */
+    case 2896: /* (Player.cs 39260-41100); fixtures ex-* (npc-combat lane). */
+    case 3115:
+    case 3116:
+    case 3196:
+    case 3547:
+    case 3548:
     case 39:
     case 42:
     case 65:
