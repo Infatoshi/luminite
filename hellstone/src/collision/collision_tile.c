@@ -125,6 +125,9 @@ static int tbl_solid_top(int32_t type)
 /* Runtime Main.tileSolid / tileSolidTop copied at tick-sim load. The
  * worldgen dump differs from them (gemsparks 255-268, 435-439), and
  * Collision.cs always reads the live tables. */
+/* Process-wide by design: every sim load copies the live tables here
+ * (tr_collision_set_live_tables); sims of one process share the same
+ * game data. */
 static uint8_t s_live_solid[699];
 static uint8_t s_live_solid_top[699];
 static int s_live_set;

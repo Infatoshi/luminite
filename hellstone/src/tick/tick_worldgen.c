@@ -40,6 +40,9 @@
 #include <string.h>
 
 static tr_worldgen_sim_t s_wg;
+/* Process-wide by design: the worldgen view of one sim, rebuilt by every
+ * tr_tick_wg_attach and dropped by tr_tick_wg_detach around each call, so
+ * nothing carries from one sim or call to the next. */
 static tr_worldgen_liquid_t s_liquids[TR_WG_LIQUID_CAP];
 static tr_worldgen_liquid_buffer_t s_lbuf[TR_WG_LIQUID_BUFFER_CAP];
 static tr_tick_sim_t *s_tick;
@@ -53,6 +56,7 @@ static tr_tick_checkpoint_t *s_dirty_ck;
  * outside those updaters (wiring from a player's lever, for one), so the
  * cached chunk digests and the state log went stale. */
 enum { TR_DIRTY_STACK = 16 };
+/* Process-wide by design: part of the tr_tick_wg_attach bracket above. */
 static tr_tick_checkpoint_t *s_dirty_stack[TR_DIRTY_STACK];
 static int s_dirty_depth;
 

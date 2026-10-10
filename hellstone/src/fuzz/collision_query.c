@@ -7,6 +7,7 @@
 #include <math.h>
 #include <string.h>
 
+/* Process-wide by design: fuzz driver state (one sim per fuzz process). */
 static tr_cq_entity_t g_players[TR_CQ_MAX_PLAYERS];
 static tr_cq_entity_t g_npcs[TR_CQ_MAX_NPCS];
 static int32_t g_player_n;

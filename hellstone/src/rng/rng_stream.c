@@ -36,6 +36,8 @@ static uint64_t f64_bits(double x)
     return bits;
 }
 
+/* Process-wide by design: RNG call-trace debug config from the
+ * environment (read once). */
 static int g_detail_inited;
 static int g_detail_on;
 static uint64_t g_detail_lo;
