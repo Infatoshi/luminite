@@ -1981,6 +1981,49 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
+    if (proj->type == 299) {
+        /* Hostile magic bolt 299. Projectile.cs 40366-40386. */
+        int32_t k;
+        int rc;
+
+        if (proj->local_ai[0] == 6.0f) {
+            for (k = 0; k < 40; k++) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 181, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.75f,
+                                                  proj->velocity.y * 0.75f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_mul(sim, ds, 1.2f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        proj->local_ai[0] += 1.0f;
+        if (proj->local_ai[0] > 6.0f) {
+            for (k = 0; k < 3; k++) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 181, proj->velocity.x * 0.2f,
+                                     proj->velocity.y * 0.2f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.6f, 0.6f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_mul(sim, ds, 1.4f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
     if (proj->type == 265 || proj->type == 355) {
         /* Venom / poison darts. Projectile.cs 40429-40457. */
         if (proj->alpha > 0)
@@ -2821,9 +2864,15 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         else
             proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
     }
-    else if (proj->type == 682) {
+    else if (proj->type == 682 || proj->type == 435) {
         /* Projectile.cs 41145-41149. */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+        if (proj->direction == -1)
+            proj->rotation += 3.14159265358979323846f;
+    } else if (proj->type == 436) {
+        /* Projectile.cs 41159-41164. */
+        proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+        proj->rotation += 3.14159265358979323846f;
         if (proj->direction == -1)
             proj->rotation += 3.14159265358979323846f;
     } else if (proj->type == 675)
