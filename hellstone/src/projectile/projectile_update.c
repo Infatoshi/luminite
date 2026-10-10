@@ -4,6 +4,7 @@
  * AI_001 at 38211, HandleMovement at 13654, Kill at 50708.
  */
 
+#include "terraria/world/update_world.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/world/wiring.h"
@@ -27,6 +28,7 @@
 #include "terraria/tables/projectile_defaults.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_worldgen.h"
+#include "terraria/world/tile_frame.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
@@ -1966,6 +1968,302 @@ static int scarab_rotate_dust_vel(tr_tick_sim_t *sim, int32_t ds, double rad)
                                 0.0f + (vx * sn + vy * c));
 }
 
+/* DelegateMethods.SpreadWater / SpreadLava / SpreadHoney / SpreadDry
+ * (DelegateMethods.cs 399-487) driven by Utils.PlotTileArea (Utils.cs
+ * 1376-1416) from Kill_DirtAndFluidProjectiles_RunDelegateMethodPushUpFor-
+ * HalfBricks (Projectile.cs 50637-50651). */
+typedef struct {
+    float ox, oy, size;
+    int kind; /* 0 water, 1 lava, 2 honey, 3 dry */
+    int rc;
+} fluid_ctx_t;
+
+static int32_t fluid_dust_water(const tr_tick_sim_t *sim)
+{
+    /* Dust.dustWater Dust.cs 375-404 (no modded water styles). */
+    switch (sim->world.water_style) {
+    case 2: return 98;
+    case 3: return 99;
+    case 4: return 100;
+    case 5: return 101;
+    case 6: return 102;
+    case 7: return 103;
+    case 8: return 104;
+    case 9: return 105;
+    case 10: return 123;
+    case 12: return 288;
+    default: return 33;
+    }
+}
+
+static int fluid_tile_blocks(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* tile.nactive() && tileSolid && !tileSolidTop. */
+    const tr_world_t *w = &sim->ck->world;
+    size_t id = tr_tile_id(w, x, y);
+    uint32_t bits = w->state[id].bits;
+    int32_t t = (int32_t)w->tile_type[id];
+
+    return (bits & TR_STATE_ACTIVE) != 0 && (bits & TR_STATE_ACTUATED) == 0 && t < 699
+        && sim->world.tile_solid[t] && !sim->world.tile_solid_top[t];
+}
+
+static int fluid_place_liquid(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t ltype, int *placed)
+{
+    /* WorldGen.PlaceLiquid(x, y, type, 255). WorldGen.cs 1070-1110: the
+     * merge arm (another liquid present) is fail-closed. */
+    tr_world_t *w = &sim->ck->world;
+    size_t id;
+    uint8_t b, amount = 255;
+
+    *placed = 0;
+    if (x < 0 || y < 0 || x >= sim->world.max_tiles_x || y >= sim->world.max_tiles_y)
+        return TR_TICK_OK;
+    if (fluid_tile_blocks(sim, x, y))
+        return TR_TICK_OK;
+    id = tr_tile_id(w, x, y);
+    b = (uint8_t)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK);
+    if (w->liquid[id].amount != 0 && ltype != b)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented PlaceLiquid merge WorldGen.cs 1096");
+    w->liquid[id].flags = (uint8_t)((w->liquid[id].flags & (uint8_t)~TR_LIQUID_TYPE_MASK) | ltype);
+    if ((int32_t)amount + (int32_t)w->liquid[id].amount > 255)
+        amount = (uint8_t)(255 - w->liquid[id].amount);
+    w->liquid[id].amount = (uint8_t)(w->liquid[id].amount + amount);
+    *placed = 1;
+    return tr_world_square_tile_frame(sim, x, y);
+}
+
+static int fluid_empty_liquid(tr_tick_sim_t *sim, int32_t x, int32_t y, int *emptied)
+{
+    /* WorldGen.EmptyLiquid. WorldGen.cs 1047-1068. */
+    tr_world_t *w = &sim->ck->world;
+    size_t id;
+    int rc;
+
+    *emptied = 0;
+    if (x < 0 || y < 0 || x >= sim->world.max_tiles_x || y >= sim->world.max_tiles_y)
+        return TR_TICK_OK;
+    if (fluid_tile_blocks(sim, x, y))
+        return TR_TICK_OK;
+    id = tr_tile_id(w, x, y);
+    /* Tile.Clear(TileDataType.Liquid): amount and the liquid type bits. */
+    w->liquid[id].amount = 0;
+    w->liquid[id].flags = 0;
+    *emptied = 1;
+    rc = tr_tick_square_tile_frame_reset(sim, x, y, 0);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_liquid_add_water(sim, x, y);
+}
+
+static int fluid_plot(tr_tick_sim_t *sim, void *vctx, int32_t x, int32_t y)
+{
+    fluid_ctx_t *c = (fluid_ctx_t *)vctx;
+    float dx = c->ox - (float)x, dy = c->oy - (float)y;
+    int done = 0, i;
+    int32_t dt;
+
+    if ((float)sqrt((double)(dx * dx + dy * dy)) > c->size)
+        return 0;
+    if (c->kind == 3)
+        c->rc = fluid_empty_liquid(sim, x, y, &done);
+    else
+        c->rc = fluid_place_liquid(sim, x, y, (uint8_t)(c->kind == 0 ? 0 : c->kind == 1 ? 1 : 2),
+                                   &done);
+    if (c->rc != TR_TICK_OK)
+        return -1;
+    if (!done)
+        return 0;
+    dt = c->kind == 0 ? fluid_dust_water(sim) : c->kind == 1 ? 35 : c->kind == 2 ? 152 : 31;
+    for (i = 0; i < 3; i++) {
+        int32_t ds = 6000;
+        float vx = 0.0f, vy = 0.0f;
+        float s1 = c->kind == 1 || c->kind == 3 ? 1.2f : 2.2f;
+        float s2 = c->kind == 1 || c->kind == 3 ? 0.8f : 1.3f;
+
+        c->rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16, dt, 0.0f, 0.0f,
+                                100, 0, 0, 0, 0, s1, &ds);
+        if (c->rc == TR_TICK_OK && (c->kind == 0 || c->kind == 3))
+            c->rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (c->rc == TR_TICK_OK)
+            c->rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (c->kind == 0 || c->kind == 2)
+            vy -= 1.2f;
+        if (c->rc == TR_TICK_OK)
+            c->rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 7.0f, vy * 7.0f);
+        if (c->rc != TR_TICK_OK)
+            return -1;
+        ds = 6000;
+        c->rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16, dt, 0.0f, 0.0f,
+                                100, 0, 0, 0, 0, s2, &ds);
+        if (c->rc == TR_TICK_OK)
+            c->rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (c->kind == 0 || c->kind == 2)
+            vy -= 1.2f;
+        if (c->rc == TR_TICK_OK)
+            c->rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 4.0f, vy * 4.0f);
+        if (c->rc != TR_TICK_OK)
+            return -1;
+    }
+    return 1;
+}
+
+static int plot_tile_area(tr_tick_sim_t *sim, int32_t x, int32_t y, tr_tile_plot_fn fn,
+                          void *ctx)
+{
+    /* Utils.PlotTileArea. Utils.cs 1376-1416: breadth-first in list order,
+     * duplicates kept (a point queued twice is plotted twice); the visited
+     * set is a 128x128 window around the start. */
+    enum { CAP = 8192, WIN = 128 };
+    static int32_t cur_x[CAP], cur_y[CAP], nxt_x[CAP], nxt_y[CAP];
+    static uint8_t seen[WIN][WIN];
+    int32_t ncur, nnxt = 0, k;
+
+    if (x < 0 || y < 0 || x >= sim->world.max_tiles_x || y >= sim->world.max_tiles_y)
+        return TR_TICK_OK;
+    memset(seen, 0, sizeof(seen));
+    nxt_x[0] = x;
+    nxt_y[0] = y;
+    nnxt = 1;
+    while (nnxt > 0) {
+        ncur = nnxt;
+        memcpy(cur_x, nxt_x, sizeof(int32_t) * (size_t)ncur);
+        memcpy(cur_y, nxt_y, sizeof(int32_t) * (size_t)ncur);
+        nnxt = 0;
+        for (k = 0; k < ncur; k++) {
+            int32_t px = cur_x[k], py = cur_y[k];
+            int32_t wx = px - x + WIN / 2, wy = py - y + WIN / 2;
+            int pr, q;
+
+            if (px < 1 || py < 1 || px >= sim->world.max_tiles_x - 1
+                || py >= sim->world.max_tiles_y - 1)
+                continue;
+            if (wx < 0 || wy < 0 || wx >= WIN || wy >= WIN)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "PlotTileArea outside its window");
+            seen[wx][wy] = 1;
+            pr = fn(sim, ctx, px, py);
+            if (pr < 0)
+                return TR_TICK_ERR_STATE;
+            if (pr == 0)
+                continue;
+            for (q = 0; q < 4; q++) {
+                static const int32_t ox[4] = { -1, 1, 0, 0 }, oy[4] = { 0, 0, -1, 1 };
+                int32_t nx = px + ox[q], ny = py + oy[q];
+                int32_t ex = nx - x + WIN / 2, ey = ny - y + WIN / 2;
+
+                if (ex >= 0 && ey >= 0 && ex < WIN && ey < WIN && seen[ex][ey])
+                    continue;
+                if (nnxt >= CAP)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "PlotTileArea queue overflow");
+                nxt_x[nnxt] = nx;
+                nxt_y[nnxt] = ny;
+                nnxt++;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int kill_fluid_spread(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float size,
+                             int kind)
+{
+    /* Kill_DirtAndFluidProjectiles_RunDelegateMethodPushUpForHalfBricks.
+     * Projectile.cs 50637-50651; netMode != 1. */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t px = tr_f32_to_i32(proj->position.x + (float)(proj->width / 2)) >> 4;
+    int32_t py = tr_f32_to_i32(proj->position.y + (float)(proj->height / 2)) >> 4;
+    fluid_ctx_t c;
+    int rc;
+
+    if (px >= 0 && py >= 0 && px < sim->world.max_tiles_x && py < sim->world.max_tiles_y) {
+        uint32_t bits = w->state[tr_tile_id(w, px, py)].bits;
+
+        if ((bits & TR_STATE_ACTIVE) != 0 && (bits & (UINT32_C(1) << 24)) != 0 && py - 1 >= 0
+            && !fluid_tile_blocks(sim, px, py - 1))
+            py--;
+    }
+    c.ox = (float)px;
+    c.oy = (float)py;
+    c.size = size;
+    c.kind = kind;
+    c.rc = TR_TICK_OK;
+    rc = plot_tile_area(sim, px, py, fluid_plot, &c);
+    if (rc != TR_TICK_OK)
+        return c.rc != TR_TICK_OK ? c.rc : rc;
+    return TR_TICK_OK;
+}
+
+static int kill_fluid_rocket(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int kind)
+{
+    /* Liquid / dry rockets and bombs. Projectile.cs 56004-56169. Sound
+     * skipped. kind 0 water (784-786, 805, 903), 1 lava (787-789, 806, 904),
+     * 2 honey (790-792, 807, 905), 3 dry (799-801, 810, 906). */
+    static const float k_s[4][2] = { { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } };
+    int32_t dt = kind == 0 ? fluid_dust_water(sim) : kind == 1 ? 35 : kind == 2 ? 152 : 31;
+    float s1 = kind == 1 || kind == 3 ? 1.2f : 2.2f;
+    float s2 = kind == 1 || kind == 3 ? 0.3f : 1.3f;
+    int32_t n, k, gt;
+    int rc;
+
+    tr_projectile_resize(proj, 22, 22);
+    for (n = 0; n < 30; n++) {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (n = 0; n < 80; n++) {
+        int32_t ds = 6000;
+        float vx = 0.0f, vy = 0.0f;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             dt, 0.0f, 0.0f, 100, 0, 0, 0, 0, s1, &ds);
+        if (rc == TR_TICK_OK && kind == 0)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (kind == 0)
+            vy -= 1.2f;
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 7.0f, vy * 7.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             dt, 0.0f, 0.0f, 100, 0, 0, 0, 0, s2, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (kind == 0)
+            vy -= 1.2f;
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 4.0f, vy * 4.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (n = 1; n <= 2; n++) {
+        for (k = 0; k < 4; k++) {
+            int32_t gs = 600;
+            tr_ck_value_t *g;
+
+            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56035u);
+            rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
+            if (rc != TR_TICK_OK)
+                return rc;
+            g = gore_slot_obj(sim, gs);
+            gore_mul_vel(g, n == 1 ? 0.4f : 0.8f);
+            gore_add_vel(g, k_s[k][0], k_s[k][1]);
+        }
+    }
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    return kill_fluid_spread(sim, proj, kind == 3 ? 3.5f : 3.0f, kind);
+}
+
 static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int rc;
@@ -2537,6 +2835,18 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         return TR_TICK_OK;
     }
+    if (proj->type == 784 || proj->type == 785 || proj->type == 786 || proj->type == 805
+        || proj->type == 903)
+        return kill_fluid_rocket(sim, proj, 0);
+    if (proj->type == 787 || proj->type == 788 || proj->type == 789 || proj->type == 806
+        || proj->type == 904)
+        return kill_fluid_rocket(sim, proj, 1);
+    if (proj->type == 790 || proj->type == 791 || proj->type == 792 || proj->type == 807
+        || proj->type == 905)
+        return kill_fluid_rocket(sim, proj, 2);
+    if (proj->type == 799 || proj->type == 800 || proj->type == 801 || proj->type == 810
+        || proj->type == 906)
+        return kill_fluid_rocket(sim, proj, 3);
     if (proj->type == 793 || proj->type == 796 || proj->type == 794 || proj->type == 797
         || proj->type == 795 || proj->type == 798 || proj->type == 808 || proj->type == 809) {
         /* Mini nukes. Projectile.cs 56171-56260. Sound skipped. */
