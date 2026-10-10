@@ -602,6 +602,9 @@ static int combat_supported_proj(int32_t type)
         || type == 536
         /* Vampire Frog 758: no Damage or StatusNPC arm. */
         || type == 758
+        /* Molotov 399 and its fires 400-402: StatusNPC buff 24 (9632) and the
+         * Eater of Worlds cut (10799). */
+        || (type >= 399 && type <= 402)
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7570,6 +7573,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 379) /* Queen Spider spiderling. Projectile.cs 9620-9621. */
         return npc_add_buff(sim, npc, 70,
                             60 * tr_rng_next_range(&sim->main_rand, 2, 5, 9621u));
+    if (proj->type >= 399 && proj->type <= 402) /* Molotov. Projectile.cs 9632-9633. */
+        return npc_add_buff(sim, npc, 24,
+                            60 * tr_rng_next_range(&sim->main_rand, 3, 7, 9633u));
     if (proj->type == 46) /* Dark Lance. Projectile.cs 9605-9606. */
         return npc_add_buff(sim, npc, 153,
                             tr_rng_next_range(&sim->main_rand, 240, 300, 9606u));
@@ -8056,6 +8062,13 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             float num19 = 1000.0f;
             float tmul = flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f;
 
+            if ((proj->type >= 400 && proj->type <= 402) && npc->type >= 13
+                && npc->type <= 15) {
+                /* Molotov fire on the Eater of Worlds. Projectile.cs 10799-10803. */
+                num19 = (float)(int32_t)((double)num19 * 0.65);
+                if (proj->penetrate > 1)
+                    proj->penetrate--;
+            }
             if (proj->type == 710) {
                 /* Projectile.cs 10805: no solid tile in Searches.Down(12). */
                 const tr_world_t *w710 = &sim->ck->world;
