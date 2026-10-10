@@ -7,7 +7,9 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/tick_checkpoint.h"
@@ -107,6 +109,67 @@ static int attack_damage_lerp(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented journey GetAttackDamage NPC.cs 1182");
     *out = tr_f32_to_i32(normal + (expert - normal) * amount);
+    return TR_TICK_OK;
+}
+
+static int expert_skull_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num149)
+{
+    /* NPC.cs 14529-14554: an aimed Skeletron skull 270 (damage
+     * GetAttackDamage_ForProjectiles(17, 17) = 17, timeLeft 300, ai0 -1)
+     * when the target is in line of sight. */
+    tr_tick_player_t *pl = player_at(sim, npc->target);
+    tr_collision_query_t cq;
+    float cx, cy, num155, num156, num157, num158, vx, vy, inv;
+    int32_t slot = -1;
+    int rc;
+
+    if (!pl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_011 skull target NPC.cs 14530");
+    cx = npc->position.x + (float)(npc->width / 2);
+    cy = npc->position.y + (float)(npc->height / 2);
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    if (!tr_collision_can_hit(&cq, cx, cy, 1, 1, pl->position.x, pl->position.y, pl->width,
+                              pl->height))
+        return TR_TICK_OK;
+    num155 = 3.0f;
+    if (num149 == 0)
+        num155 += 2.0f;
+    num156 = pl->position.x + (float)pl->width * 0.5f - cx
+        + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 14538u);
+    num157 = pl->position.y + (float)pl->height * 0.5f - cy
+        + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 14539u);
+    num158 = (float)sqrt((double)(num156 * num156 + num157 * num157));
+    num158 = num155 / num158;
+    num156 *= num158;
+    num157 *= num158;
+    /* new Vector2(x + Next * 0.01f, y + Next * 0.01f): left argument first. */
+    vx = num156 * 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 14544u) * 0.01f;
+    vy = num157 * 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 14544u) * 0.01f;
+    inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+    vx *= inv;
+    vy *= inv;
+    vx *= num155;
+    vy *= num155;
+    vx += npc->velocity.x;
+    vy += npc->velocity.y;
+    cx += vx * 5.0f;
+    cy += vy * 5.0f;
+    rc = tr_projectile_new(sim, cx, cy, vx, vy, 270, 17, 0.0f, sim->world.my_player, -1.0f,
+                           0.0f, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+        sim->projectiles[slot].time_left = 300;
     return TR_TICK_OK;
 }
 
@@ -242,9 +305,11 @@ int tr_npc_ai_style_011(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (sim->world.get_good_world)
                 num151 *= 0.8f;
             if (sim->world.net_mode != 1
-                && fmodf(npc->ai[2], num151) == 0.0f)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_011 expert skull NPC.cs 14529");
+                && fmodf(npc->ai[2], num151) == 0.0f) {
+                rc = expert_skull_shot(sim, npc, num149);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
 

@@ -237,9 +237,10 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 207 || type == 225 || type == 285
         /* Exploding Bullet 286, Book of Skulls skull 837, Geode 772. */
         || type == 286 || type == 837 || type == 772
-        /* Clothier's curse 585 (town NPC attack); Spectre Heal 298 and Spectre
+        /* Skeletron skull 270 (expert AI_011 shots); Clothier's curse 585 (town
+         * NPC attack); Spectre Heal 298 and Spectre
          * Wrath 356 from ghostHeal / ghostHurt (Projectile.cs 9890-9966). */
-        || type == 585 || type == 298 || type == 356
+        || type == 270 || type == 585 || type == 298 || type == 356
         /* Coin Gun coins 158-161. */
         || (type >= 158 && type <= 161))
         return 1;

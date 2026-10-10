@@ -1151,6 +1151,12 @@ static int32_t find_closest_player(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     return result;
 }
 
+int32_t tr_projectile_find_closest_player(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
+                                          int32_t width, int32_t height)
+{
+    return find_closest_player(sim, pos, width, height);
+}
+
 static int32_t get_by_uuid(const tr_tick_sim_t *sim, int32_t owner, int32_t uuid)
 {
     /* Projectile.GetByUUID. Projectile.cs 16364-16373. */
@@ -4958,10 +4964,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 837) {
-        /* Book of Skulls skull. Projectile.cs 53910-53942 (837 arm). Sound
-         * skipped. */
+    } else if (proj->type == 270 || proj->type == 837) {
+        /* Skeletron skull 270 and Book of Skulls skull 837. Projectile.cs
+         * 53910-53942. Sound skipped. */
         int32_t k;
+        int sk = proj->type == 270;
 
         for (k = 0; k < 20; k++) {
             int32_t ds = 6000;
@@ -4981,8 +4988,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
             ds = 6000;
             rc = tr_npc_dust_new(sim, proj->position.x + 4.0f, proj->position.y + 4.0f,
-                                 proj->width - 8, proj->height - 8, 6, 0.0f, 0.0f, 100, 0, 0, 0,
-                                 0, 2.0f, &ds);
+                                 proj->width - 8, proj->height - 8, sk ? 5 : 6, 0.0f, 0.0f, 100,
+                                 0, 0, 0, 0, sk ? 1.5f : 2.0f, &ds);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc == TR_TICK_OK)
@@ -6738,7 +6745,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Queen Slime spikes: no owner-only Kill arm (critters lane). */
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
                    && proj->type != 605 && proj->type != 763 && proj->type != 772
-                   && proj->type != 585
+                   && proj->type != 585 && proj->type != 270
                    && proj->type != 467 && proj->type != 468 && proj->type != 259
                    && proj->type != 526 && proj->type != 576 && proj->type != 577
                    && proj->type != 581 && proj->type != 538 && proj->type != 462 && proj->type != 622 && proj->type != 593

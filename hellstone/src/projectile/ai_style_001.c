@@ -31,7 +31,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1770,6 +1770,85 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
 
+    if (proj->type == 270) {
+        /* Skeletron skull. Projectile.cs 39920-39949. Sound skipped. */
+        tr_tick_vec2_t pc;
+        int32_t num133;
+        float num134;
+
+        /* Player.FindClosest(Center, 1, 1). */
+        pc.x = proj->position.x + (float)(proj->width / 2);
+        pc.y = proj->position.y + (float)(proj->height / 2);
+        num133 = tr_projectile_find_closest_player(sim, pc, 1, 1);
+
+        proj->ai[1] += 1.0f;
+        if (proj->ai[1] < 110.0f && proj->ai[1] > 30.0f && num133 >= 0
+            && num133 < TR_TICK_SIM_PLAYER_CAP) {
+            const tr_tick_player_t *tp = &sim->players[num133];
+            float vx, vy, inv, len2;
+
+            num134 = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                          + proj->velocity.y * proj->velocity.y));
+            vx = tp->position.x + (float)(tp->width / 2)
+                - (proj->position.x + (float)(proj->width / 2));
+            vy = tp->position.y + (float)(tp->height / 2)
+                - (proj->position.y + (float)(proj->height / 2));
+            inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+            vx *= inv;
+            vy *= inv;
+            vx *= num134;
+            vy *= num134;
+            /* (velocity * 24 + v) / 25f: Vector2 / float is * (1 / 25f). */
+            proj->velocity.x = (proj->velocity.x * 24.0f + vx) * (1.0f / 25.0f);
+            proj->velocity.y = (proj->velocity.y * 24.0f + vy) * (1.0f / 25.0f);
+            len2 = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                        + proj->velocity.y * proj->velocity.y));
+            inv = 1.0f / len2;
+            proj->velocity.x *= inv;
+            proj->velocity.y *= inv;
+            proj->velocity.x *= num134;
+            proj->velocity.y *= num134;
+        }
+        if ((float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                 + proj->velocity.y * proj->velocity.y)) < 18.0f) {
+            proj->velocity.x *= 1.02f;
+            proj->velocity.y *= 1.02f;
+        }
+        if (proj->local_ai[0] == 0.0f) {
+            int32_t k;
+            float pcx = proj->position.x + (float)(proj->width / 2);
+            float pcy = proj->position.y + (float)(proj->height / 2);
+
+            proj->local_ai[0] = 1.0f;
+            for (k = 0; k < 10; k++) {
+                int32_t ds = 6000;
+                float dx = 0.0f, dy = 0.0f, inv;
+                int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                         proj->height, 5, proj->velocity.x, proj->velocity.y, 0,
+                                         0, 0, 0, 0, 2.0f, &ds);
+
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "position", &dx, &dy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                dx = pcx - dx;
+                dy = pcy - dy;
+                inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+                dx *= inv;
+                dy *= inv;
+                dx *= -5.0f;
+                dy *= -5.0f;
+                dx += proj->velocity.x * 0.5f;
+                dy += proj->velocity.y * 0.5f;
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", dx, dy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+
     if (proj->type == 585) {
         /* Clothier's curse. Projectile.cs 39951-39989. Sound and lighting
          * are presentation. */
@@ -2219,11 +2298,14 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
-    if (proj->type == 837) {
-        /* Book of Skulls skull. Projectile.cs 40388-40420 (the 270 || 837
-         * arm of the 299 chain; 270 is not admitted). */
+    if (proj->type == 270 || proj->type == 837) {
+        /* Skeletron skull 270 and Book of Skulls skull 837. Projectile.cs
+         * 40388-40420 (the 270 || 837 arm of the 299 chain). */
         int32_t k;
+        int sk = proj->type == 270;
 
+        if (sk)
+            proj->alpha = 0;
         if (proj->alpha > 0)
             proj->alpha -= 50;
         if (proj->alpha < 0)
@@ -2234,13 +2316,15 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         for (k = 0; k < 2; k++) {
             int32_t ds = 6000;
             int rc = tr_npc_dust_new(sim, proj->position.x + 4.0f, proj->position.y + 4.0f,
-                                     proj->width - 8, proj->height - 8, 6,
+                                     proj->width - 8, proj->height - 8, sk ? 5 : 6,
                                      proj->velocity.x * 0.2f, proj->velocity.y * 0.2f, 100, 0, 0,
-                                     0, 0, 2.0f, &ds);
+                                     0, 0, sk ? 1.5f : 2.0f, &ds);
 
+            /* position -= velocity (270) or velocity * 2f (837). */
             if (rc == TR_TICK_OK)
-                rc = tr_npc_dust_add_position(sim, ds, -(proj->velocity.x * 2.0f),
-                                              -(proj->velocity.y * 2.0f));
+                rc = tr_npc_dust_add_position(sim, ds,
+                                              -(sk ? proj->velocity.x : proj->velocity.x * 2.0f),
+                                              -(sk ? proj->velocity.y : proj->velocity.y * 2.0f));
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc == TR_TICK_OK)
@@ -3327,8 +3411,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
      * Projectile.cs 41224). */
     if (proj->type == 921 || proj->type == 926)
         proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y)) * 0.05f;
-    else if (proj->type == 585 || proj->type == 601 || proj->type == 706
-             || proj->type == 837) {
+    else if (proj->type == 270 || proj->type == 585 || proj->type == 601
+             || proj->type == 706 || proj->type == 837) {
         /* Projectile.cs 41120-41126. */
         proj->sprite_direction = proj->direction;
         if (proj->direction < 0)
