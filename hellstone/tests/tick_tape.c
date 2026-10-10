@@ -46,6 +46,7 @@ typedef struct {
     int render_nticks;
     int scene_cache_off;
     int waterfall_lights;
+    int client_skies;
     double budget_s;
     /* snapshot_dir = <abs dir>, snapshot_every = K: at every K-th tick the
      * port's full state goes to <dir>/tick-N (checkpoint + sim.bin +
@@ -483,6 +484,14 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (!end || *end != 0 || v < 1 || c->render_nticks >= 8)
             return fail_cfg(err, "render_tick must be a positive tick, at most 8", value);
         c->render_ticks[c->render_nticks++] = (int32_t)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "client_skies") == 0) {
+        /* client_skies = 1: the client frame's real skies (strip 0107,
+         * src/tick/client_skies.c). Default 0 until 0107 is live. */
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "client_skies must be 0 or 1", value);
+        c->client_skies = value[0] == '1';
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "waterfall_lights") == 0) {
@@ -2458,6 +2467,7 @@ int main(int argc, char **argv)
     tr_ambient_wind_start(sim);
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
     sim->waterfall_lights = cfg.waterfall_lights;
+    sim->client_skies = cfg.client_skies;
     /* Tape runs many ticks; skip per-draw transcripts. draw_count still
      * advances. */
     sim->main_rand.verify = 0;

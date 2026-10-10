@@ -270,6 +270,18 @@ typedef struct tr_tick_sim {
      * and the light-only part of DrawWaterfall, src/tick/waterfall.c). Off
      * until oracle strip 0108 records it; tick_tape key waterfall_lights. */
     int waterfall_lights;
+    /* 1 runs the client frame's real skies (strip 0107, src/tick/client_skies.c):
+     * SkyManager activation from Player.UpdateBiomes and CheckMonoliths,
+     * SkyManager.Update, ProcessTileColor into Main.tileColor, and the
+     * CreditsRollSky length. Off until 0107 is live; tick_tape client_skies. */
+    int client_skies;
+    struct {
+        uint8_t active[10];     /* CustomSky._isActive */
+        float fade[10];         /* _fadeOpacity */
+        int32_t ml_index[2];    /* MoonLordSky._moonLordIndex (skies 0, 1) */
+        int8_t order[10];       /* SkyManager._activeSkies, first to last */
+        int32_t order_n;
+    } skies;
     struct {
         int32_t find_count;   /* WaterfallManager.findWaterfallCount */
         int32_t count;        /* currentMax */
@@ -360,5 +372,13 @@ int32_t tr_tick_sim_projectile_unbound(void);
 int32_t tr_tick_sim_item_bound(void);
 int32_t tr_tick_sim_item_unbound(void);
 int32_t tr_tick_sim_unbound_count(void);
+
+/* The real skies under strip 0107 (src/tick/client_skies.c), behind
+ * sim->client_skies. */
+void tr_client_skies_reset(tr_tick_sim_t *sim);
+void tr_client_skies_update_biomes(tr_tick_sim_t *sim, const tr_tick_player_t *p);
+void tr_client_skies_check_monoliths(tr_tick_sim_t *sim, int32_t active_monolith_type);
+void tr_client_skies_update(tr_tick_sim_t *sim);
+void tr_client_skies_process_tile_color(tr_tick_sim_t *sim, tr_tick_color_t *c);
 
 #endif

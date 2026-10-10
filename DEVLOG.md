@@ -4790,45 +4790,6 @@ Fixtures:
 <!-- /ai -->
 
 <!-- ai: Claude -->
-## 2026-10-09: world coverage batch (coverage-map work list)
-
-From `scripts/coverage-map.py` on lane/world (statelog e6b68da8). Citations
-must use line numbers from cs/tModLoader/src/tModLoader/Terraria, not the
-decompiled copy; WorldGen.cs differs by about 1000 lines between the two.
-Fixed: WaterCheck 59563, lily KillTile 53228, the TileFrame generic table
-(63949-64272), and the SwitchMB/Monolith/Fountain and announcement box
-citations.
-
-Ported, each with a short fixture that passes:
-- Plantera's thorns (655) die by KillTile once no NPC 262 is alive, on the
-  overground and underground tile updates (WorldGen.cs 53163, 54092).
-  Fixture: `wl-thorns-kill` (300 ticks).
-- Minecart.FlipSwitchTrack on a wired 314 (Wiring.cs 1483, Minecart.cs
-  1136): track type 0 swaps FrontTrack and BackTrack; type 2 runs
-  FrameTrack(pound, mute). Fixture: `wl-wire-track` (lever, 200 ticks
-  full).
-- Expert-mode falling stars aim at the closest surface player (WorldGen.cs
-  53099-53107). Fixture: `wl-star-expert` (main.override_expert=1,
-  world_event_updates=300, 45 ticks; aims at ticks 9 and 40). At tick 46 an
-  NPC spawn reaches the NPC lane's expert ScaleStats, which fails closed.
-  Main.expertMode here counts only _overrideForExpertMode and getGoodWorld
-  (as regen.c does): _currentGameModeInfo is not bound, and the identity's
-  game_mode (ActiveWorldFileData.GameMode, which world.game_mode=1 sets) is
-  not what the oracle reads.
-- Detonator 411 (HitSwitch, the UpdateMech pop-up at Wiring.cs 173-191,
-  player use and mouse-over), trapped chests 441/468/467 (HitSwitch
-  TripWire 2x2, player use and mouse-over), and HitSwitch on a geyser.
-  Fixtures: `wl-wire-detonator`, `wl-wire-trapchest`.
-- The KillTile cobweb-on-spider-wall noItem roll (WorldGen.cs 46519).
-  Fixture: `wl-cobweb` (70 ticks). `wl-cobweb-2web` (300 ticks, four
-  webs) stays failing on purpose: at tick 76 the port kills the second
-  cobweb, which the oracle's pickaxe hit leaves standing (player hit
-  damage; handed to the player-full lane).
-- KillTile_DropBait gold critters now use GetClosestRollLuck for any luck.
-  No fixture reaches a nonzero-luck bait roll yet.
-<!-- /ai -->
-
-<!-- ai: Claude -->
 ## 2026-10-09 night: ks_v1b collapsed after 1.25B; policy of record; King Slime fixtures
 
 ks_v1b (16,384 agents, lr 0.015) training curve, the trainer's own
@@ -4994,6 +4955,45 @@ at 693). A scenario restored while an NPC is seated therefore starts with
 an empty anchor list. The player's own sitting state is in the checkpoint.
 Closing the gap means a schema strip of its own: capture `_anchoredNPCs`,
 add a port reader, and regenerate the tick schema.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: world coverage batch (coverage-map work list)
+
+From `scripts/coverage-map.py` on lane/world (statelog e6b68da8). Citations
+must use line numbers from cs/tModLoader/src/tModLoader/Terraria, not the
+decompiled copy; WorldGen.cs differs by about 1000 lines between the two.
+Fixed: WaterCheck 59563, lily KillTile 53228, the TileFrame generic table
+(63949-64272), and the SwitchMB/Monolith/Fountain and announcement box
+citations.
+
+Ported, each with a short fixture that passes:
+- Plantera's thorns (655) die by KillTile once no NPC 262 is alive, on the
+  overground and underground tile updates (WorldGen.cs 53163, 54092).
+  Fixture: `wl-thorns-kill` (300 ticks).
+- Minecart.FlipSwitchTrack on a wired 314 (Wiring.cs 1483, Minecart.cs
+  1136): track type 0 swaps FrontTrack and BackTrack; type 2 runs
+  FrameTrack(pound, mute). Fixture: `wl-wire-track` (lever, 200 ticks
+  full).
+- Expert-mode falling stars aim at the closest surface player (WorldGen.cs
+  53099-53107). Fixture: `wl-star-expert` (main.override_expert=1,
+  world_event_updates=300, 45 ticks; aims at ticks 9 and 40). At tick 46 an
+  NPC spawn reaches the NPC lane's expert ScaleStats, which fails closed.
+  Main.expertMode here counts only _overrideForExpertMode and getGoodWorld
+  (as regen.c does): _currentGameModeInfo is not bound, and the identity's
+  game_mode (ActiveWorldFileData.GameMode, which world.game_mode=1 sets) is
+  not what the oracle reads.
+- Detonator 411 (HitSwitch, the UpdateMech pop-up at Wiring.cs 173-191,
+  player use and mouse-over), trapped chests 441/468/467 (HitSwitch
+  TripWire 2x2, player use and mouse-over), and HitSwitch on a geyser.
+  Fixtures: `wl-wire-detonator`, `wl-wire-trapchest`.
+- The KillTile cobweb-on-spider-wall noItem roll (WorldGen.cs 46519).
+  Fixture: `wl-cobweb` (70 ticks). `wl-cobweb-2web` (300 ticks, four
+  webs) stays failing on purpose: at tick 76 the port kills the second
+  cobweb, which the oracle's pickaxe hit leaves standing (player hit
+  damage; handed to the player-full lane).
+- KillTile_DropBait gold critters now use GetClosestRollLuck for any luck.
+  No fixture reaches a nonzero-luck bait roll yet.
 <!-- /ai -->
 
 <!-- ai: Claude -->
