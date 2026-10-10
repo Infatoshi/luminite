@@ -191,6 +191,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * Pole snowflake 343 (AI_057) from spear 342. Projectile.cs 32899 / 32905. */
     if (type == 228 || type == 343)
         return 1;
+    /* Tiny Eater 307 (AI_036) from the 306 Kill. Projectile.cs 55459. */
+    if (type == 307)
+        return 1;
     /* Gap probe 9159 (npc-combat lane): held drills / chainsaws / jackhammers
      * (AI_020, every type in ai_style_020.c), yoyos (AI_099) and boomerangs
      * (AI_003) whose AI is already ported. */
