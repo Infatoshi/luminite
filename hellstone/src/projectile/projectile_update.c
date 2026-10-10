@@ -4592,6 +4592,64 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 1006) {
+        /* Shimmer Arrow. Projectile.cs 55124-55137: HitTiles, sound skipped,
+         * one NextFloat, then ParticleOrchestrator.Spawn_ShimmerArrow
+         * (netMode 0; ParticleOrchestrator.cs 390-459). The sparkles are
+         * presentation; i == 0 makes two real NewDustPerfect 306 per num4. */
+        int32_t i;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        rc = tr_projectile_hit_tiles(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)rng_next_float(sim, 55127u);
+        for (i = 0; i < 2; i++) {
+            float nfd = (float)tr_rng_next_double(&sim->main_rand, 394u) * 2.0f - 1.0f;
+            float num2 = 6.28318548f * nfd * 0.05f;
+            uint8_t cr, cg, cb;
+            float num4;
+
+            tr_projectile_hsl_to_rgb(rng_next_float(sim, 395u), 1.0f, 0.5f, &cr, &cg, &cb);
+            if (i != 0)
+                continue;
+            for (num4 = 0.0f; num4 < 4.0f; num4 += 1.0f) {
+                float ang = 1.57079637f * num4 + num2;
+                float v2x = (float)cos((double)ang) * 4.0f;
+                float v2y = (float)sin((double)ang) * 4.0f;
+                int32_t side;
+
+                for (side = 0; side < 2; side++) {
+                    float r = (float)tr_rng_next_double(&sim->main_rand, 447u) * 2.0f - 1.0f;
+                    tr_tick_vec2_t rv = tr_rotated_by(v2x, v2y,
+                                                      (double)(r * 6.28318548f * 0.025f));
+                    float m = rng_next_float(sim, 447u);
+                    int32_t ds = 6000;
+
+                    if (side == 1) {
+                        rv.x = -rv.x;
+                        rv.y = -rv.y;
+                    }
+                    rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 306, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                         1.0f, &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", rv.x * m, rv.y * m);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.4f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.2f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_color(sim, ds, "color", cr, cg, cb, 127);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
     } else if (proj->type == 485) {
         /* Hellwing bat. Projectile.cs 52849-52856. */
         int32_t k;
@@ -6049,7 +6107,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 36 && proj->type != 41 && proj->type != 51
                    && proj->type != 117 && proj->type != 172 && proj->type != 289
                    && proj->type != 474 && proj->type != 507 && proj->type != 981
-                   && proj->type != 469 && proj->type != 485
+                   && proj->type != 469 && proj->type != 485 && proj->type != 1006
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501

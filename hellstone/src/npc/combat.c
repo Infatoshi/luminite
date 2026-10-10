@@ -618,8 +618,8 @@ static int combat_supported_proj(int32_t type)
         /* Merchant Bone Arrow 474 and Javelin 507: no arms. Silver Bullet
          * 981: num19 x3 on the Werewolf 104 (11016). */
         || type == 474 || type == 507 || type == 981
-        /* Bee Arrow 469 and Hellwing 485: no arms. */
-        || type == 469 || type == 485
+        /* Bee Arrow 469, Hellwing 485 and Shimmer Arrow 1006: no arms. */
+        || type == 469 || type == 485 || type == 1006
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7597,7 +7597,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 4 || proj->type == 5 || proj->type == 20 || proj->type == 36
         || proj->type == 51 || proj->type == 117 || proj->type == 41
         || proj->type == 469 || proj->type == 474 || proj->type == 485 || proj->type == 507
-        || proj->type == 981)
+        || proj->type == 981 || proj->type == 1006)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 253) /* Flower of Frost. Projectile.cs 9675-9676. */
         return npc_add_buff(sim, npc, 324, 480);

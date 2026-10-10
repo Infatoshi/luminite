@@ -221,8 +221,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 172 || type == 41)
         return 1;
     /* Merchant Bone Arrow 474, Javelin 507, Silver Bullet 981, Bee Arrow 469,
-     * Hellwing 485 (AI_001). */
-    if (type == 474 || type == 507 || type == 981 || type == 469 || type == 485)
+     * Hellwing 485, Shimmer Arrow 1006 (AI_001). */
+    if (type == 474 || type == 507 || type == 981 || type == 469 || type == 485
+        || type == 1006)
         return 1;
     /* Smolstar 864 (AI_169) from Blade Staff 4758; fixture ux-bladestaff. */
     if (type == 864)

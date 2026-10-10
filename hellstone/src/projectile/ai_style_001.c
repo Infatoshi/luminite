@@ -30,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1637,6 +1637,45 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     if (flag3)
         proj->ai[0] += 1.0f;
+
+    if (proj->type == 1006 && tr_rng_next_max(&sim->main_rand, 8, 39911u) == 0) {
+        /* Shimmer Arrow. Projectile.cs 39911-39918: NewDustPerfect(Center +
+         * NextVector2Circular(4, 4), 306, velocity * 1.25, 0, hslToRgb(
+         * NextFloat(), 1, 0.5), 1 + NextFloat() * 0.4), then CloneDust. */
+        float ox, oy, hue, sc;
+        uint8_t cr, cg, cb;
+        int32_t ds = 6000, ds2 = 6000;
+        int rc;
+
+        rnd_circ(sim, 4.0f, 4.0f, 39912u, &ox, &oy);
+        hue = rnd_f(sim, 39912u);
+        tr_projectile_hsl_to_rgb(hue, 1.0f, 0.5f, &cr, &cg, &cb);
+        sc = 1.0f + rnd_f(sim, 39912u) * 0.4f;
+        {
+            float px = proj->position.x + (float)(proj->width / 2) + ox;
+            float py = proj->position.y + (float)(proj->height / 2) + oy;
+
+            rc = tr_npc_dust_new(sim, px, py, 0, 0, 306, 0.0f, 0.0f, 0, cr, cg, cb, 255, sc,
+                                 &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+        }
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", proj->velocity.x * 1.25f,
+                                      proj->velocity.y * 1.25f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", tr_npc_dust_get_scale(sim, ds) + 0.05f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_clone(sim, ds, &ds2);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_color(sim, ds2, "color", 255, 255, 255, 255);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_plus(sim, ds2, -0.3f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     if (proj->type == 682) {
         /* Lightning bug zap. Projectile.cs 38971-38991; sound skipped. */
