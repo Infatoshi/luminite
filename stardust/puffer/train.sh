@@ -37,12 +37,18 @@ if [ -n "$ck" ] && [ -x "$repo/out/arena/real_eval" ]; then
     ksin=""
     [ -n "$king" ] && ksin="$HOME/dev/luminite/out/cs/statelog-dev/scen/arena-ks/scenario"
     grep -q arena_init_ks_battle "$dir/args" && battle=1
+    # The Eye of Cthulhu arena (blob arena_init_eoc*): arena-eoc, --boss 4, no natural spawns.
+    boss="$(grep -oE 'env.boss=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
+    if grep -q arena_init_eoc "$dir/args"; then
+        king=""; boss=4
+        ksin="$HOME/dev/luminite/out/cs/statelog-dev/scen/arena-eoc/scenario"
+    fi
     steps="$(grep -oE 'env.max_steps=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
     for g in 0 1; do
         # Tetra shares heavy CPU work through slot.sh (6 machine-wide slots).
         ${SLOT:-$HOME/dev/luminite/out/cs/statelog-dev/slot.sh} \
         "$repo/out/arena/real_eval" --weights "$ck" ${hidden:+--hidden $hidden} ${layers:+--layers $layers} \
-            --episodes 256 --workers 8 --steps ${steps:-1000} --seed0 50000 --greedy $g ${fence:+--fence $fence} ${battle:+--battle $battle} ${king:+--king 1 --input $ksin} \
+            --episodes 256 --workers 8 --steps ${steps:-1000} --seed0 50000 --greedy $g ${fence:+--fence $fence} ${battle:+--battle $battle} ${king:+--king 1 --input $ksin} ${boss:+--boss $boss --spawns 0 --input $ksin} \
             --json "$dir/real_eval_g$g.json" > "$dir/real_eval_g$g.log" 2>&1 || true
     done
 fi

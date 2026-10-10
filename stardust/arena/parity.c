@@ -1312,6 +1312,9 @@ int main(int argc, char **argv)
                         }
                         if (verbose) {
                             int q;
+                            fprintf(stderr, "D detail: spawnRate real %d slim %d maxSpawns real %d slim %d\n",
+                                    (int)sim->world.npc_spawn_rate, (int)slim->world.npc_spawn_rate,
+                                    (int)sim->world.npc_max_spawns, (int)slim->world.npc_max_spawns);
                             const tr_ck_value_t *dp = real_dust_pool(sim);
                             for (q = 0; dp && q < dp->n && q < 6000; q++) {
                                 real_dust_t rd;

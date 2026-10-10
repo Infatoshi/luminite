@@ -16,6 +16,9 @@
 //   arena_steps    steps per episode (default 1000; 4 ticks a step)
 //   arena_fence    tiles from the world spawn (tick_env --fence)
 //   arena_battle   1: a Battle Potion buff at the start (tick_env --battle)
+//   arena_spawns   0: no natural NPC spawning (tick_env --spawns 0, oracle
+//                  strip 0112's LuminiteTickTape.ArenaSpawnsOff)
+//   arena_boss     the boss NPC type for arena_king (default 50; 4 the Eye)
 //   arena_king     1: the King Slime arena (tick_env --king; run on the
 //                  arena-ks scenario): NPC.unlockedSlimeBlueSpawn set at the
 //                  start, the episode ends when no King Slime is left
@@ -121,6 +124,7 @@ internal static class LuminiteArena
 					cleared++;
 				}
 			}
+		LuminiteTickTape.ArenaSpawnsOff = Int("arena_spawns", 1) == 0;
 		if (_king != 0 && _boss == NPCID.KingSlime)
 			NPC.unlockedSlimeBlueSpawn = true; /* tick_env --king (pin_identity) */
 		if (_battle != 0) {
