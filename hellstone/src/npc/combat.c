@@ -591,6 +591,8 @@ static int combat_supported_proj(int32_t type)
         /* Kraken 534: aiStyle 99 hit arm (10941). Counterweights 556-561
          * take the same arm (AI_099_1, npc-combat lane). */
         || type == 534 || type == 541 || (type >= 556 && type <= 561)
+        /* Flying Knife 491: no Damage arm. */
+        || type == 491
         /* Bubble 410, Toxic Bubble 523, Vortex Beater rocket 616: no Damage arm. */
         || type == 410 || type == 523 || type == 616
         /* Phantom Phoenix 706: 0.95 per hit (11570), StatusNPC 9540. */
@@ -7521,7 +7523,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 266 || (proj->type >= 390 && proj->type <= 392)
         || proj->type == 606 || proj->type == 930 || proj->type == 591
         /* Counterweights: no StatusNPC arm. */
-        || proj->type == 541 || (proj->type >= 556 && proj->type <= 561)
+        || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908

@@ -4450,6 +4450,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 491) {
+        /* Flying Knife: no Kill arm (Projectile.cs 50708-57060). */
     } else if (tr_projectile_style101_supported_type(proj->type)) {
         /* MinecartMechLaser 591: no Kill arm. */
     } else if (tr_projectile_style150_supported_type(proj->type)) {
@@ -5794,7 +5796,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Santank rocket 930: not in the ExplodeTiles list (57089). */
                    && proj->type != 930
                    /* MinecartMechLaser 591: no owner-block arm. */
-                   && proj->type != 591) {
+                   && proj->type != 591
+                   /* Flying Knife 491: no owner-block arm. */
+                   && proj->type != 491) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
