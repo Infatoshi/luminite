@@ -1162,6 +1162,11 @@ int main(int argc, char **argv)
     g_host_ck.world_owned = 1;
     {
         char pmsg[256];
+        if (sim->draw_writes_0125 || sim->draw_dust_kill) {
+            /* arena_player_full.h: the slim has no 0125 draw-time writes. */
+            fprintf(stderr, "draw_writes_0125 / draw_dust_kill are not arena modes\n");
+            return 1;
+        }
         if (sim->server_cosmetics) {
             /* arena_player_full.h tr_tick_cosmetic_server reads netMode only. */
             fprintf(stderr, "server_cosmetics (abort tapes) is not an arena mode\n");

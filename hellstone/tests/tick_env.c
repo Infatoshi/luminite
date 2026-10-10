@@ -740,8 +740,9 @@ static void track_step(const tr_tick_sim_t *sim, te_track *t, float *dealt,
             if (n->active && n->type == t->npc_type[i] && n->life < t->npc_life[i]) {
                 *dealt += (float)(t->npc_life[i] - n->life);
                 *hits += 1.0f;
-            } else if (!n->active && t->npc_life[i] > 0 && t->npc_life[i]
-                       < n->life_max && n->life <= 0) {
+            } else if (!n->active && t->npc_life[i] > 0 && n->life <= 0) {
+                /* A kill (despawns keep life > 0 in netMode 0), one-hit kills
+                 * from full life included; arena_core.h tg_track_step. */
                 *dealt += (float)t->npc_life[i];
                 *kills += 1.0f;
                 *hits += 1.0f;
