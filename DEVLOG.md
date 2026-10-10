@@ -5751,7 +5751,7 @@ Also SpawnNPC_GetGemBunnyToSpawn / GetGemSquirrelToSpawn (NPC.cs
 64523-64569), the next stop for 14 of the probes.
 
 Probes (bulk/probe, my tick_tape): all 26 GiveTownUniqueData IDs now pass that
-site. 13 run all 600 ticks (142, 178, 207, 209, 353, 663, 678, 679, 680, 682,
+site. 12 run all 600 ticks (142, 178, 207, 209, 353, 663, 678, 679, 680, 682,
 683, 684); the rest stop later in npc-lane code (town NPC attack projectiles
 Projectile.cs 10385 / 38211 / 16716 / 16721, HitEffect 227, pet aiStyle 7 for
 637/638/656).
