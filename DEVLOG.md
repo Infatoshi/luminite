@@ -4846,3 +4846,28 @@ Live client: the policy of record in the real tModLoader client
 32 identical to real_eval: 17.93 kills / 1000 steps, 30 deaths, 0 wins,
 King Slime at 0.409 of its life on average.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 night: why the King Slime policy dies; life curriculum
+
+real_eval now reports King Slime diagnostics with --king 1: ticks with
+King Slime's center within 10 tiles of the player, life lost on ticks the
+player's hitbox touches King Slime's (contact) or not, and contact hits.
+Policy of record (ks_v1b 1.47B), 128 episodes, full life: near 63% of
+ticks; taken 384.8 per episode by contact and 77.0 otherwise; 9.89 contact
+hits per episode at 38.9 each (King Slime's 40 contact damage against the
+player's 0 defense). Ten contact hits kill the 400-life player; the policy
+takes King Slime to 37% in about 5,000 ticks, and a kill needs about 8,000.
+A random policy also eats 9.55 contact hits before dying.
+
+The same policy with King Slime starting lower (--king-life N, the
+scenario key npc.life; tick_env, real_eval, parity), 64 episodes: 100
+life: 73% wins; 400: 0 wins, 11.6% left (233 life); 1,000: 0 wins, 33.2%
+left. King Slime's jump rate rises as life / lifeMax falls (AI_015
+ai[0] += up to 13 below 10%), so a low starting life is not an easy boss.
+
+Curriculum: GPU env keys king_life_lo / king_life_hi draw each episode's
+starting life uniformly in [lo, hi] (the trainer cannot start from a
+checkpoint, so the curriculum is a per-episode mix rather than stages).
+Trainer puffer_terraria_ks2 building (blob arena_init_ks2.bin).
+<!-- /ai -->

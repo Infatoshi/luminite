@@ -65,6 +65,10 @@ struct Log {
 typedef struct {
     float r_kill, r_dealt, r_hit, r_approach, r_err, r_gel, r_taken, r_win;
     int32_t king; /* tick_env --king: the episode ends when no King Slime is left */
+    /* [env] king_life_lo / king_life_hi > 0: each episode starts King Slime
+     * at a life drawn uniformly in [lo, hi] (capped at lifeMax), a training
+     * curriculum; the same start as the scenario key npc.life. */
+    int32_t king_life_lo, king_life_hi;
     int32_t max_steps;
     int32_t frame_skip;
     uint32_t seed;
@@ -150,6 +154,16 @@ __device__ static void tg_begin_episode(Env* e, const tg_sim_t* init, const tg_c
     seed = (int32_t)(tg_hash(cfg->seed * 0x9e3779b9U ^ tg_hash((uint32_t)idx * 0x85ebca6bU
                                                                + e->episode)) & 0x7fffffff);
     tr_rng_stream_seed(&e->sim.main_rand, seed);
+    if (cfg->king_life_hi > 0) {
+        uint32_t h = tg_hash((uint32_t)seed ^ 0x6b696e67u);
+        int32_t span = cfg->king_life_hi - cfg->king_life_lo + 1;
+        int32_t life = cfg->king_life_lo + (int32_t)(h % (uint32_t)(span > 0 ? span : 1));
+        for (int q = 0; q < e->sim.npc_count; q++) {
+            tg_npc_t* n = &e->sim.npcs[q];
+            if (n->active && n->type == 50 && life > 0 && life < n->life_max)
+                n->life = life;
+        }
+    }
     e->steps = 0;
     e->ticks = 0;
     e->ret = 0.0f;
@@ -571,6 +585,8 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     g_tg.cfg.r_taken = tg_kw(env_kwargs, "r_taken", 0.0f);
     g_tg.cfg.r_win = tg_kw(env_kwargs, "r_win", 0.0f);
     g_tg.cfg.king = (int32_t)tg_kw(env_kwargs, "king", 0);
+    g_tg.cfg.king_life_lo = (int32_t)tg_kw(env_kwargs, "king_life_lo", 0);
+    g_tg.cfg.king_life_hi = (int32_t)tg_kw(env_kwargs, "king_life_hi", 0);
     g_tg_l2_mb = tg_kw(env_kwargs, "l2_persist_mb", 0.0f);
     assert(cudaMalloc(&g_tg.envs, (size_t)n * sizeof(Env)) == cudaSuccess);
     g_tg.n = n;
