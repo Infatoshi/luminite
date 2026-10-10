@@ -5881,6 +5881,64 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = kill_483(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 249) {
+        /* Stynger shrapnel. Projectile.cs 56544-56575. Sound skipped. */
+        int32_t k, gs = 600, gt;
+        float gx, gy;
+
+        for (k = 0; k < 7; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.8f, 0.8f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.5f, 2.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56562u);
+        rc = tr_npc_gore_new_slot(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f,
+                                  &gs);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gx, &gy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        gx *= 0.2f;
+        gy *= 0.2f;
+        gx += (float)tr_rng_next_range(&sim->main_rand, -1, 2, 56565u);
+        gy += (float)tr_rng_next_range(&sim->main_rand, -1, 2, 56566u);
+        rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gx, gy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 100;
+        proj->height = 100;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        proj->penetrate = -1;
+        rc = tr_projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 474) {
         /* Merchant Bone Arrow. Projectile.cs 54751-54756. Sound skipped. */
         int32_t k;
@@ -8202,8 +8260,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 53 && proj->type != 185 && proj->type != 196
                    && proj->type != 450 && proj->type != 480 && proj->type != 515
                    && proj->type != 928
-                   /* Beenade 183 and Seedler Nut 483 (57066-57600 has no arm). */
-                   && proj->type != 183 && proj->type != 483
+                   /* Beenade 183, Seedler Nut 483 and Stynger shrapnel 249
+                    * (57066-57600 has no arm). */
+                   && proj->type != 183 && proj->type != 483 && proj->type != 249
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
                    /* Santank rocket 930: not in the ExplodeTiles list (57089). */
