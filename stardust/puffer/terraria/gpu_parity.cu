@@ -105,6 +105,15 @@ int main(int argc, char** argv)
         ck_host.world.visibility = vis.data();
         off += cells * sizeof(tr_tile_state_t);
         tg_blob_item_section(hdr[1], buf.data(), buf.data(), off, &ck_host);
+        {
+            /* Waterfall sources, as terraria.cu's loader builds them. */
+            static std::vector<int32_t> wf;
+            int32_t wn = tg_wf_src_build(&ck_host.world, NULL);
+            wf.assign((size_t)(wn > 0 ? wn : 1), 0);
+            tg_wf_src_build(&ck_host.world, wf.data());
+            ck_host.wf_src = wf.data();
+            ck_host.wf_src_n = wn;
+        }
         init_host.ck = &ck_host;
         tg_bind_tiles(&init_host, &ck_host);
     }

@@ -466,6 +466,168 @@ static int mc_sparks(tr_tick_sim_t *sim, float dx, float dy, float rotation, int
     return TR_TICK_OK;
 }
 
+
+static int mc_dust_alpha_add(tr_tick_sim_t *sim, int32_t ds, int32_t add)
+{
+    tr_ck_value_t *obj = tr_npc_dust_obj(sim, ds);
+    tr_ck_value_t *f = obj ? tr_ck_obj_field_fast(obj, "alpha") : NULL;
+    if (!f || f->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust %d alpha", (int)ds);
+    f->u.i32 += add;
+    return TR_TICK_OK;
+}
+
+static uint8_t mc_lerp_ch(uint8_t a, uint8_t b, float t)
+{
+    /* Color.Lerp (FNA): clamp, then (int)MathHelper.Lerp per channel. */
+    if (t < 0.0f)
+        t = 0.0f;
+    if (t > 1.0f)
+        t = 1.0f;
+    return (uint8_t)(int32_t)((float)a + ((float)b - (float)a) * t);
+}
+
+/* The tail SparksFart and SparksTerraFart share (DelegateMethods.cs
+ * 236-249, 262-275). */
+static int mc_fart_dust_tail(tr_tick_sim_t *sim, int32_t ds, int terra)
+{
+    float vx, vy, px, py, m;
+    if (tr_rng_next_max(&sim->main_rand, 2, 237u) == 0)
+        TR_TRY(mc_dust_alpha_add(sim, ds, 25));
+    if (tr_rng_next_max(&sim->main_rand, 2, 240u) == 0)
+        TR_TRY(mc_dust_alpha_add(sim, ds, 25));
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, terra ? "noLightEmittence" : "noLight", 1));
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity",
+                                tr_rng_next_max(&sim->main_rand, 3, 244u) == 0));
+    if (tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy) != TR_TICK_OK) {
+        vx = 0.0f;
+        vy = 0.0f;
+    }
+    m = (float)tr_rng_next_range(&sim->main_rand, 15, 51, 245u) * 0.01f;
+    vx *= m;
+    vy *= m;
+    vx *= (float)tr_rng_next_range(&sim->main_rand, 25, 101, 246u) * 0.01f;
+    vy -= (float)tr_rng_next_range(&sim->main_rand, 15, 31, 247u) * 0.1f;
+    TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy));
+    if (tr_npc_dust_get_vec2(sim, ds, "position", &px, &py) == TR_TICK_OK)
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", px, py - 4.0f));
+    return TR_TICK_OK;
+}
+
+static int mc_sparks_fart(tr_tick_sim_t *sim, float dx, float dy, float rotation, int terra)
+{
+    /* DelegateMethods.Minecart.SparksFart 233-250 / SparksTerraFart 252-276. */
+    float ox, c, sn;
+    int32_t ds = 6000, sx, sy;
+    int rc;
+    if (terra && tr_rng_next_max(&sim->main_rand, 2, 254u) == 0)
+        terra = 0;
+    ox = tr_rng_next_max(&sim->main_rand, 2, 235u) == 0 ? 13.0f : -13.0f;
+    c = (float)cos((double)rotation);
+    sn = (float)sin((double)rotation);
+    dx += ox * c - 0.0f * sn;
+    dy += ox * sn + 0.0f * c;
+    sx = tr_rng_next_range(&sim->main_rand, -2, 3, 236u);
+    sy = tr_rng_next_range(&sim->main_rand, -2, 3, 236u);
+    if (!terra) {
+        rc = tr_npc_dust_new(sim, dx, dy, 1, 1, 211, (float)sx, (float)sy, 50, 0, 0, 0, 0,
+                             0.8f, &ds);
+    } else {
+        float t = (float)tr_rng_next_double(&sim->main_rand, 262u) * 0.3f;
+        rc = tr_npc_dust_new(sim, dx, dy, 1, 1, 107, (float)sx, (float)sy, 100,
+                             mc_lerp_ch(64, 255, t), mc_lerp_ch(220, 255, t),
+                             mc_lerp_ch(96, 255, t), 255, 0.8f, &ds);
+    }
+    if (rc != TR_TICK_OK)
+        return rc;
+    return mc_fart_dust_tail(sim, ds, terra);
+}
+
+int tr_minecart_spawn_fart_cloud(tr_tick_sim_t *sim, tr_tick_player_t *p, float px, float py,
+                                 int32_t w, int32_t h, int use_delay)
+{
+    /* DelegateMethods.Minecart.SpawnFartCloud DelegateMethods.cs 167-210
+     * (the fart carts' jumping, landing and bumper sounds). */
+    const float num = 10.0f, y = -4.0f;
+    float vx0 = px + (float)(w / 2 - 18), vy0 = py + (float)(h - 16);
+    float v2x = p->velocity.x * 0.1f, v2y = p->velocity.y * 0.1f;
+    float len = (float)sqrt((double)(v2x * v2x + v2y * v2y));
+    int k;
+    int rc;
+    if (use_delay) {
+        if (p->fart_kart_cloud_delay > 0)
+            return TR_TICK_OK;
+        p->fart_kart_cloud_delay = 20;
+    }
+    if (len > 2.0f) {
+        /* SafeNormalize(Vector2.Zero) * 2. */
+        if ((v2x == 0.0f && v2y == 0.0f) || v2x != v2x || v2y != v2y) {
+            v2x = 0.0f;
+            v2y = 0.0f;
+        } else {
+            float inv = 1.0f / len;
+            v2x = v2x * inv * 2.0f;
+            v2y = v2y * inv * 2.0f;
+        }
+    }
+    for (k = 0; k < 3; k++) {
+        float ox = k == 0 ? 0.0f : (k == 1 ? 0.0f - num : num);
+        int32_t type = tr_rng_next_range(&sim->main_rand, 435, 438, 181u);
+        int32_t g = 600;
+        float gx, gy;
+        rc = tr_npc_gore_new(sim, vx0 + ox, vy0 + y, 0.0f, 0.0f, type, 1.0f, &g);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_npc_gore_get_vec2(sim, g, "velocity", &gx, &gy) != TR_TICK_OK) {
+            gx = 0.0f;
+            gy = 0.0f;
+        }
+        gx *= 0.2f;
+        gy *= 0.2f;
+        gx += v2x;
+        gy += v2y;
+        gy *= 0.75f;
+        TR_TRY(tr_npc_gore_set_vec2(sim, g, "velocity", gx, gy));
+    }
+    if (p->mount.active && p->mount.type == 53) {
+        float v3x = px + (float)(w / 2), v3y = py + (float)(h + 10);
+        const float num3 = 30.0f, num4 = -16.0f;
+        int i;
+        for (i = 0; i < 15; i++) {
+            float ax = (float)tr_rng_next_double(&sim->main_rand, 198u);
+            float ay = (float)tr_rng_next_double(&sim->main_rand, 198u);
+            float dpx = v3x + (0.0f - num3 + num3 * 2.0f * ax);
+            float dpy = v3y + num4 * ay;
+            float t = (float)tr_rng_next_double(&sim->main_rand, 198u) * 0.3f;
+            float dvx, dvy, m;
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, dpx, dpy, 0, 0, 107, 0.0f, 0.0f, 100, mc_lerp_ch(64, 255, t),
+                                 mc_lerp_ch(220, 255, t), mc_lerp_ch(96, 255, t), 255, 0.6f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* NewDustPerfect: position, velocity = Vector2.Zero. */
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", dpx, dpy));
+            dvx = 0.0f;
+            dvy = 0.0f;
+            m = (float)tr_rng_next_range(&sim->main_rand, 15, 51, 199u) * 0.01f;
+            dvx *= m;
+            dvy *= m;
+            dvx *= (float)tr_rng_next_range(&sim->main_rand, 25, 101, 200u) * 0.01f;
+            dvy -= (float)tr_rng_next_range(&sim->main_rand, 15, 31, 201u) * 0.1f;
+            dvx += v2x;
+            dvy += v2y;
+            dvy *= 0.75f;
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dvx, dvy));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                       0.2f + (float)tr_rng_next_double(&sim->main_rand, 205u) * 0.1f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity",
+                                        tr_rng_next_max(&sim->main_rand, 3, 206u) == 0));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_minecart_wheel_sparks(tr_tick_sim_t *sim, const tr_tick_player_t *p, float rotation,
                              float px, float py, int32_t w, int32_t h, int32_t count)
 {
@@ -478,12 +640,13 @@ int tr_minecart_wheel_sparks(tr_tick_sim_t *sim, const tr_tick_player_t *p, floa
     int rc;
     /* MountDelegatesData.MinecartDust: Sparks for every SetAsMinecart cart
      * (Mount.cs 2120) and 13; SparksMeow for 33 (746); SparksMech for 11
-     * (1215); the fart carts 51 / 53 (831, 839) are not ported. */
-    if (t == 51 || t == 53)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MinecartDust SparksFart cart %d Mount.cs:831", (int)t);
+     * (1215); SparksFart / SparksTerraFart for the fart carts 51 / 53 (831,
+     * 839). */
     for (i = 0; i < count; i++) {
-        rc = mc_sparks(sim, dx, dy, rotation, t == 11);
+        if (t == 51 || t == 53)
+            rc = mc_sparks_fart(sim, dx, dy, rotation, t == 53); /* Mount.cs 831, 839 */
+        else
+            rc = mc_sparks(sim, dx, dy, rotation, t == 11);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -744,6 +907,13 @@ int tr_minecart_track_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, float *
                         if (!flag9 && *vel_y > default_gravity) {
                             int32_t num18 = tr_f32_to_i32(*pos_y / 16.0f);
                             if (fall_start < num18 - 1) {
+                                /* MinecartLandingSound (Minecart.cs 731):
+                                 * LandingSoundFart spawns the fart cloud. */
+                                if (p->mount.type == 51 || p->mount.type == 53) {
+                                    rc = tr_minecart_spawn_fart_cloud(sim, p, *pos_x, *pos_y, width, height, 0);
+                                    if (rc != TR_TICK_OK)
+                                        return rc;
+                                }
                                 rc = tr_minecart_wheel_sparks(sim, p, p->full_rotation, *pos_x, *pos_y, width, height, 10);
                                 if (rc != TR_TICK_OK)
                                     return rc;

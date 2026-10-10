@@ -588,8 +588,18 @@ static int combat_supported_proj(int32_t type)
         || type == 756
         /* 931: penalty 11069, retarget 11593. */
         || type == 931
-        /* Kraken 534: aiStyle 99 hit arm (10941). */
-        || type == 534
+        /* Kraken 534: aiStyle 99 hit arm (10941). Counterweights 556-561
+         * take the same arm (AI_099_1, npc-combat lane). */
+        || type == 534 || type == 541 || (type >= 556 && type <= 561)
+        /* Flying Knife 491: no Damage arm. */
+        || type == 491
+        /* Throwing Knife 48 (Merchant's town attack): no Damage or StatusNPC
+         * arm (Projectile.cs 9427-11900). */
+        || type == 48
+        /* Magnet Sphere beam 255: no Damage or StatusNPC arm. */
+        || type == 255
+        /* Medusa ray 536 (its head 535 never deals damage, Projectile.cs 10188). */
+        || type == 536
         /* Bubble 410, Toxic Bubble 523, Vortex Beater rocket 616: no Damage arm. */
         || type == 410 || type == 523 || type == 616
         /* Phantom Phoenix 706: 0.95 per hit (11570), StatusNPC 9540. */
@@ -681,7 +691,12 @@ static int combat_supported_proj(int32_t type)
         /* AI_026 minions: Baby Slime 266 (no Damage arm), spiders 390-392
          * (StatusNPC 9623, localAI[1] = 20 at 11344); fixtures mn-1309,
          * mn-2551 (npc-combat lane). */
-        || type == 266 || (type >= 390 && type <= 392);
+        || type == 266 || (type >= 390 && type <= 392)
+        /* Mount shots: Scutlix laser 606 and Santank rocket 930 have no
+         * type arm in Damage (930 takes the aiStyle 16 fuse cut). */
+        || type == 606 || type == 930
+        /* Super cart laser 591 (AI_101): no Damage arm. */
+        || type == 591;
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -6880,6 +6895,32 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 653) {
+        /* Lava critter 653. NPC.cs 68689-68699: six dusts on death only. */
+        int32_t i;
+
+        if (npc->life <= 0) {
+            for (i = 0; i < 6; i++) {
+                int32_t ds = 6000;
+                int rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                         npc->height, 174, (float)(2 * hit_direction), -2.0f, 0,
+                                         0, 0, 0, 0, 1.0f, &ds);
+
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (tr_rng_next_max(&sim->main_rand, 2, 68692u) == 0) {
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.5f * npc->scale);
+                } else {
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f * npc->scale);
+                }
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 113 || npc->type == 114) {
         /* VanillaHitEffect type 113/114 NPC.cs 70947-70971. */
         int32_t i;
@@ -7517,6 +7558,10 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* AI_026 minions: 266 has no StatusNPC arm; 390-392 above (9623). */
         || proj->type == 266 || (proj->type >= 390 && proj->type <= 392)
+        || proj->type == 606 || proj->type == 930 || proj->type == 591
+        /* Counterweights: no StatusNPC arm. */
+        || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
+        || proj->type == 48 || proj->type == 255 || proj->type == 536
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908

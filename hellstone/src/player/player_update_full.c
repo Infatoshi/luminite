@@ -14,6 +14,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
@@ -844,8 +845,11 @@ static int refresh_or_consume_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
         tr_tick_extra_jump_state_t *st = &p->extra_jumps[k];
         if (st->enabled && !st->disabled)
             continue;
+        /* CommitEnabledState (ExtraJumpState.cs 81-90); a jump that was
+         * active ends: StopJump (ExtraJumpLoader.cs 226-231, no vanilla
+         * OnEnded) and player.jump = 0 (ExtraJumpLoader.cs 196-197). */
         if (st->active)
-            return fail_line(sim, "ExtraJumpLoader.StopJump ExtraJumpLoader.cs:196");
+            p->jump = 0;
         st->active = 0;
         st->available = 0;
     }
@@ -1328,14 +1332,36 @@ static int check_cracked_brick_break(tr_tick_sim_t *sim, tr_tick_player_t *p)
         int32_t rh = p->height + 2;
         int32_t i;
         int32_t j;
+        int hit = 0;
         for (i = num; i <= num2; i++) {
             for (j = num3; j <= num3 + 1; j++) {
                 if (!t_in(sim, i, j))
                     return fail_line(sim, "CheckCrackedBrickBreak null tile Player.cs:19461");
                 if (t_nactive(sim, i, j) && !wg_solid_tile(sim, i, j - 1)
                     && tr_tile_sets_cracked_bricks(t_type(sim, i, j))
-                    && dust_rect_intersects(i * 16, j * 16, 16, 16, rx, ry, rw, rh))
-                    return fail_line(sim, "CheckCrackedBrickBreak KillTile Player.cs:19463");
+                    && dust_rect_intersects(i * 16, j * 16, 16, 16, rx, ry, rw, rh)) {
+                    /* Player.cs 19462-19467. */
+                    hit = 1;
+                    if (p->velocity.y > 1.0f)
+                        p->velocity.y = 1.0f;
+                }
+            }
+        }
+        if (!hit)
+            return TR_TICK_OK;
+        /* Player.cs 19473-19483: break every cracked brick nearby. */
+        num = tr_f32_to_i32((vx - 16.0f - 8.0f) / 16.0f);
+        num2 = tr_f32_to_i32((vx + (float)p->width + 16.0f + 8.0f) / 16.0f);
+        for (i = num; i <= num2; i++) {
+            for (j = num3; j <= num3 + 2; j++) {
+                if (!t_in(sim, i, j))
+                    return fail_line(sim, "CheckCrackedBrickBreak off the map Player.cs:19476");
+                if (t_nactive(sim, i, j) && !wg_solid_tile(sim, i, j - 1)
+                    && tr_tile_sets_cracked_bricks(t_type(sim, i, j))) {
+                    rc = tr_tick_kill_tile(sim, i, j);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             }
         }
     }
@@ -1359,9 +1385,15 @@ static int check_ice_break(tr_tick_sim_t *sim, tr_tick_player_t *p)
     num3 = tr_f32_to_i32((p->position.y + (float)p->height + 1.0f) / 16.0f);
     for (i = num; i <= num2; i++) {
         for (j = num3; j <= num3 + 1; j++) {
+            if (!t_in(sim, i, j))
+                return fail_line(sim, "CheckIceBreak off the map Player.cs:19499");
             if (t_nactive(sim, i, j) && t_type(sim, i, j) == 162
-                && !wg_solid_tile(sim, i, j - 1))
-                return fail_line(sim, "CheckIceBreak KillTile Player.cs:19502");
+                && !wg_solid_tile(sim, i, j - 1)) {
+                /* Player.cs 19500-19503: thin ice breaks. */
+                int rc = tr_tick_kill_tile(sim, i, j);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     return TR_TICK_OK;
@@ -1905,8 +1937,40 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     p->height += 5;
     p->position.y -= 5.0f;
-    if (flag && acc != 0)
-        return fail_line(sim, "StepConveyorBelt push Collision.cs:2914");
+    if (flag && acc != 0) {
+        /* Collision.cs 2914-2921: push 2.5 along the belt, then settle. */
+        tr_collision_ctx_t ctx;
+        tr_vec2_t pos, vel, got;
+        float nx = (float)(acc > 0 ? 1 : -1) * gd;
+        float ny = (float)(acc2 > 0 ? 1 : (acc2 < 0 ? -1 : 0));
+        float inv = 1.0f / (float)sqrt((double)(nx * nx + ny * ny));
+        int g = (int)gd;
+        nx *= inv;
+        ny *= inv;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.world = &sim->ck->world;
+        ctx.max_tiles_x = sim->world.max_tiles_x;
+        ctx.max_tiles_y = sim->world.max_tiles_y;
+        pos.x = p->position.x;
+        pos.y = p->position.y;
+        vel.x = nx * 2.5f;
+        vel.y = ny * 2.5f;
+        got = tr_collision_tile_collision(&ctx, pos, vel, p->width, p->height, 0, 0, g);
+        p->position.x += got.x;
+        p->position.y += got.y;
+        pos.x = p->position.x;
+        pos.y = p->position.y;
+        vel.x = 0.0f;
+        vel.y = 2.5f * gd;
+        got = tr_collision_tile_collision(&ctx, pos, vel, p->width, p->height, 0, 0, g);
+        p->position.x += got.x;
+        p->position.y += got.y;
+        sim->world.collision_up = ctx.up ? 1 : 0;
+        sim->world.collision_down = ctx.down ? 1 : 0;
+        sim->world.collision_stair = ctx.stair ? 1 : 0;
+        sim->world.collision_stair_fall = ctx.stair_fall ? 1 : 0;
+        sim->world.collision_sloping = ctx.sloping ? 1 : 0;
+    }
     return TR_TICK_OK;
 }
 
@@ -1928,12 +1992,26 @@ static int update_touching_and_bounce(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 int32_t ty = touched->u.seq.items[k].u.point.y;
                 int32_t type = t_type(sim, tx, ty);
                 if (t_active(sim, tx, ty) && t_nactive(sim, tx, ty)
-                    && type >= 0 && type < 699 && sim->world.tile_bouncy[type])
-                    return fail_line(sim, "TryBouncingBlocks bounce Player.cs:28679");
+                    && type >= 0 && type < 699 && sim->world.tile_bouncy[type]) {
+                    /* Player.cs 28679-28713 (flag2 is constant false). */
+                    p->velocity.y *= -0.8f;
+                    if (p->control_jump)
+                        p->velocity.y = p->velocity.y < -13.0f ? -13.0f
+                                        : (p->velocity.y > 13.0f ? 13.0f : p->velocity.y);
+                    p->position.y = (float)(ty * 16)
+                        - (p->velocity.y < 0.0f ? (float)p->height : -16.0f);
+                    rc = tr_player_floor_visuals(sim, p, falling);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    p->velocity.y = p->velocity.y < -20.0f ? -20.0f
+                                    : (p->velocity.y > 20.0f ? 20.0f : p->velocity.y);
+                    if (p->velocity.y * p->grav_dir < 0.0f)
+                        p->fall_start = tr_f32_to_i32(p->position.y) / 16;
+                    break;
+                }
             }
         }
     }
-    (void)falling;
     /* TryLandingOnDetonator Player.cs:28649. */
     if (p->who_am_i == sim->world.my_player && p->velocity.y >= 3.0f) {
         int32_t tx = tr_f32_to_i32((p->position.x + (float)p->width * 0.5f) / 16.0f);
@@ -2997,6 +3075,7 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int rc;
     int flag3;
     int flag4;
+    int form_flag = 0;
     int32_t lh = p->leg_frame.h;
     int32_t bh = p->body_frame.h;
 
@@ -3023,8 +3102,25 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
     rc = player_frame_armor(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
-    if (p->were_wolf || p->force_werewolf || p->merman || p->force_merman)
-        return fail_line(sim, "PlayerFrame werewolf/merman Player.cs:29634");
+    /* Player.cs 29646-29665: werewolf / merman forms. */
+    if ((p->were_wolf || p->force_werewolf) && !p->hide_wolf) {
+        p->legs = 20;
+        p->body = 21;
+        p->head = 38;
+        form_flag = 1;
+    }
+    if (p->merman || p->force_merman) {
+        int flag2 = p->wet && !p->lava_wet
+            && (!p->mount.active || !(p->mount.type == 3 || p->mount.type == 50));
+        if (!p->hide_merman) {
+            p->head = 39;
+            p->legs = 21;
+            p->body = 22;
+            form_flag = 1;
+        }
+        if (flag2)
+            p->wings = 0;
+    }
     p->social_shadow_rocket_boots = 0;
     p->social_ignore_light = 0;
     p->social_ghost = 0;
@@ -3097,6 +3193,12 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         apply_armor_sound_and_dust_changes(p);
         if (p->legs == 140 && ic && ic->kind == TR_CK_KIND_I32)
             ic->u.i32 = 6;
+    }
+    /* Player.cs 29712-29716. */
+    if (form_flag) {
+        p->face = -1;
+        p->face_flower = -1;
+        p->face_head = -1;
     }
     /* Player.cs 29722-29734: face equips over a helmet (ArmorIDs.cs 42,
      * 1251, 1257, 1277). */
@@ -3966,12 +4068,13 @@ static int minecart_hit_npcs(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         crit = (float)tr_rng_next_range(&sim->main_rand, 1, 101, 22937u) <= crit_chance;
         speed = len / p->max_run_speed;
         /* GetMinecartDamage Player.cs 23828-23874. */
-        if (p->mount.should_super_cart)
-            return fail_line(sim, "GetMinecartDamage UsingSuperCart Player.cs:23866");
         if (p->mount.type == 13)
             damage = tr_main_damage_var(sim, 15.0f + 30.0f * speed, p->luck, 23862u);
         else
             damage = tr_main_damage_var(sim, 25.0f + 55.0f * speed, p->luck, 23832u);
+        /* Player.cs 23865-23866: UsingSuperCart rolls DamageVar again. */
+        if (p->mount.should_super_cart)
+            damage = tr_main_damage_var(sim, 50.0f + 100.0f * speed, p->luck, 23866u);
         knockback = 10.0f + 40.0f * speed;
         if (sim->world.hard_mode)
             damage = (int32_t)((double)damage * 1.5);
@@ -3989,6 +4092,140 @@ static int minecart_hit_npcs(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         }
         n->immune[i] = 30;
         /* AchievementsHelper.HandleSpecialEvent(9) is presentation. */
+    }
+    return TR_TICK_OK;
+}
+
+
+/* Player.RocketBootVisuals Player.cs 22447-22548. Shaders are presentation. */
+static int rocket_boot_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t num = p->height;
+    int i;
+    int rc;
+    if (p->grav_dir == -1.0f)
+        num = 4;
+    for (i = 0; i < 2; i++) {
+        int32_t num2 = i == 0 ? 2 : -2;
+        int32_t rx = i != 0 ? (int32_t)p->position.x + p->width - 4 : (int32_t)p->position.x - 4;
+        int32_t ry = (int32_t)p->position.y + num - 10;
+        int32_t type = 6, alpha = 100, ds = 6000;
+        float scale = 2.5f, num3 = 1.0f;
+        float vx = (float)(-num2) - p->velocity.x * 0.3f;
+        float vy = 2.0f * p->grav_dir - p->velocity.y * 0.3f;
+        float dvx, dvy;
+        if (p->direction == -1)
+            rx -= 4;
+        switch (p->vanity_rocket_boots) {
+        case 5:
+            type = 6;
+            scale = 2.5f;
+            break;
+        case 1:
+            if (p->social_shadow_rocket_boots) {
+                type = 27;
+                scale = 1.5f;
+            }
+            break;
+        case 3:
+            type = 76;
+            scale = 1.0f;
+            alpha = 20;
+            break;
+        case 2:
+            if (p->fairy_boots) {
+                static const int16_t k_fairy[6] = { 61, 61, 61, 242, 64, 63 };
+                type = k_fairy[tr_rng_next_max(&sim->main_rand, 6, 22488u)];
+                scale = 2.0f;
+                alpha = 120;
+            } else {
+                type = 16;
+                scale = 1.5f;
+                alpha = 20;
+            }
+            break;
+        case 4: {
+            int32_t num4 = tr_rng_next_max(&sim->main_rand, 6, 22505u);
+            ry += 2 * (int32_t)p->grav_dir;
+            if (num4 == 0 || num4 == 1) {
+                /* Color.Lerp(LimeGreen (50,205,50), White, NextFloat * 0.3). */
+                float t = (float)tr_rng_next_double(&sim->main_rand, 22508u) * 0.3f;
+                float px, py;
+                if (t > 1.0f) t = 1.0f;
+                rc = tr_npc_dust_new(sim, (float)rx, (float)ry, 8, 8, 278, 0.0f, 0.0f, 100,
+                                     (uint8_t)(int32_t)(50.0f + 205.0f * t),
+                                     (uint8_t)(int32_t)(205.0f + 50.0f * t),
+                                     (uint8_t)(int32_t)(50.0f + 205.0f * t), 255, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.66f));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                if (tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy) != TR_TICK_OK) {
+                    dvx = 0.0f;
+                    dvy = 0.0f;
+                }
+                dvx *= 0.25f;
+                dvy *= 0.25f;
+                dvx -= p->velocity.x * 0.5f;
+                dvy -= p->velocity.y * 0.5f;
+                dvx += vx * 0.5f;
+                dvy += vy * 0.5f;
+                TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dvx, dvy));
+                if (tr_npc_dust_get_vec2(sim, ds, "position", &px, &py) == TR_TICK_OK)
+                    TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", px + dvx * 4.0f,
+                                                py + dvy * 4.0f));
+                if (tr_rng_next_max(&sim->main_rand, 5, 22517u) == 0)
+                    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.8f));
+                continue;
+            }
+            type = 107;
+            alpha = 100;
+            scale = 0.7f;
+            num3 = 0.5f;
+            break;
+        }
+        default:
+            break;
+        }
+        rc = tr_npc_dust_new(sim, (float)rx, (float)ry, 8, 8, type, 0.0f, 0.0f, alpha, 0, 0, 0, 0,
+                             scale, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy) != TR_TICK_OK) {
+            dvx = 0.0f;
+            dvy = 0.0f;
+        }
+        dvx += vx;
+        dvy += vy;
+        dvx *= num3;
+        dvy *= num3;
+        switch (p->vanity_rocket_boots) {
+        case 5:
+        case 1:
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            break;
+        case 2:
+            dvx *= 0.1f;
+            dvy *= 0.1f;
+            break;
+        case 3:
+            dvx *= 0.05f;
+            dvy *= 0.05f;
+            dvy += 0.15f;
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+            if (tr_rng_next_max(&sim->main_rand, 2, 22537u) == 0) {
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 1.75f));
+            }
+            break;
+        default:
+            break;
+        }
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dvx, dvy));
+        if (p->fairy_boots) {
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
+        }
     }
     return TR_TICK_OK;
 }
@@ -4188,9 +4425,20 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     int flag13;
 
     flag13 = p->wet && !p->lava_wet && !slime_mount(p);
-    if (p->acc_merman && flag13)
-        return fail_line(sim, "accMerman merman Player.cs:21358");
-    p->merman = 0;
+    if (p->acc_merman && flag13) {
+        /* Player.cs 21360-21366. accFlipper's setter enables and refreshes
+         * the flipper jump (Player.cs 1852-1864). */
+        p->release_jump = 1;
+        p->wings = 0;
+        p->merman = 1;
+        p->extra_jumps[0].enabled = 1;
+        p->extra_jumps[0].available = 1;
+        rc = tr_player_add_buff(sim, p, 34, 2, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else {
+        p->merman = 0;
+    }
     if (!flag13 && p->force_werewolf)
         p->force_merman = 0;
     if (p->force_merman && flag13)
@@ -4198,8 +4446,12 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->acc_merman = 0;
     p->hide_merman = 0;
     p->force_merman = 0;
-    if (p->wolf_acc && !p->merman && !sim->world.day_time && !p->were_wolf)
-        return fail_line(sim, "wolfAcc AddBuff 28 Player.cs:21376");
+    if (p->wolf_acc && !p->merman && !sim->world.day_time && !p->were_wolf) {
+        /* Player.cs 21376-21377: the Moon Charm's werewolf at night. */
+        rc = tr_player_add_buff(sim, p, 28, 60, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     p->wolf_acc = 0;
     p->hide_wolf = 0;
     p->force_werewolf = 0;
@@ -4615,8 +4867,14 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (rc != TR_TICK_OK)
         return rc;
     if (p->wings_logic > 0 && p->rocket_boots != 0 && p->velocity.y != 0.0f
-        && p->rocket_time != 0)
-        return fail_line(sim, "rocket-wing time Player.cs:22340");
+        && p->rocket_time != 0) {
+        /* Player.cs 22339-22347: unused rocket time tops up the wings. */
+        int32_t num46 = p->rocket_time * 6;
+        p->wing_time += (float)num46;
+        if (p->wing_time > (float)(p->wing_time_max + num46))
+            p->wing_time = (float)(p->wing_time_max + num46);
+        p->rocket_time = 0;
+    }
     tr_player_wing_flap_sound_p(p, flag21);
     if (p->velocity.y == 0.0f || p->sliding || (p->auto_jump && p->just_jumped))
         p->rocket_time = p->rocket_time_max;
@@ -4624,17 +4882,61 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         p->rocket_time = p->rocket_time_max;
     if ((p->wing_time == 0.0f || p->wings_logic == 0) && p->rocket_boots != 0
         && p->control_jump && p->rocket_delay == 0 && p->can_rocket && p->rocket_release
-        && !any_extra_jump_usable(p))
-        return fail_line(sim, "rocket boots Player.cs:22372");
+        && !any_extra_jump_usable(p)) {
+        /* Player.cs 22372-22398 (sounds are presentation; rocketSoundDelay
+         * still counts). */
+        if (p->rocket_time > 0) {
+            p->rocket_time--;
+            p->rocket_delay = 10;
+            if (p->rocket_delay2 <= 0) {
+                if (p->rocket_boots == 1)
+                    p->rocket_delay2 = 30;
+                else if (p->rocket_boots >= 2 && p->rocket_boots <= 5)
+                    p->rocket_delay2 = 15;
+            }
+            if (p->rocket_sound_delay <= 0) {
+                if (p->vanity_rocket_boots == 1 || p->vanity_rocket_boots == 5)
+                    p->rocket_sound_delay = 30;
+                else if (p->vanity_rocket_boots >= 2 && p->vanity_rocket_boots <= 4)
+                    p->rocket_sound_delay = 15;
+            }
+        } else {
+            p->can_rocket = 0;
+        }
+    }
     if (p->rocket_sound_delay > 0)
         p->rocket_sound_delay--;
     if (p->rocket_delay2 > 0)
         p->rocket_delay2--;
     if (p->rocket_delay == 0)
         p->rocket_frame = 0;
-    if (p->rocket_delay > 0)
-        return fail_line(sim, "RocketBootVisuals Player.cs:22405");
-    if (!flag21) {
+    if (p->rocket_delay > 0) {
+        /* Player.cs 22408-22434. */
+        float js = sim->world.player_jump_speed;
+        p->rocket_frame = 1;
+        rc = rocket_boot_visuals(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (p->rocket_delay == 0)
+            p->release_jump = 1;
+        p->rocket_delay--;
+        p->velocity.y -= 0.1f * p->grav_dir;
+        if (p->grav_dir == 1.0f) {
+            if (p->velocity.y > 0.0f)
+                p->velocity.y -= 0.5f;
+            else if ((double)p->velocity.y > (double)(0.0f - js) * 0.5)
+                p->velocity.y -= 0.1f;
+            if (p->velocity.y < (0.0f - js) * 1.5f)
+                p->velocity.y = (0.0f - js) * 1.5f;
+        } else {
+            if (p->velocity.y < 0.0f)
+                p->velocity.y += 0.5f;
+            else if ((double)p->velocity.y < (double)js * 0.5)
+                p->velocity.y += 0.1f;
+            if (p->velocity.y > js * 1.5f)
+                p->velocity.y = js * 1.5f;
+        }
+    } else if (!flag21) {
         if (tr_mount_can_hover(p)) {
             rc = tr_mount_hover(sim, p);
             if (rc != TR_TICK_OK)
@@ -5071,7 +5373,14 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             p->full_rotation_origin.x = (float)(p->width / 2);
             p->full_rotation_origin.y = (float)p->height;
         }
-        (void)flag28;
+        /* MinecartJumpingSound / BumperSound (Player.cs 23352-23368): the
+         * fart carts' JumpingSoundFart / BumperSoundFart spawn the cloud. */
+        if (flag28 && !p->on_track && (p->mount.type == 51 || p->mount.type == 53)) {
+            rc = tr_minecart_spawn_fart_cloud(sim, p, p->position.x, p->position.y, p->width,
+                                              p->height, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (bits & (1u << 1)) {
             if (p->control_left || p->control_right)
                 p->cart_flip = p->cart_flip ? 0 : 1;
@@ -5079,6 +5388,12 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                 p->direction = 1;
             else if (p->velocity.x < 0.0f)
                 p->direction = -1;
+            if (p->mount.type == 51 || p->mount.type == 53) {
+                rc = tr_minecart_spawn_fart_cloud(sim, p, p->position.x, p->position.y,
+                                                  p->width, p->height, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         p->velocity.x /= num107;
         p->velocity.y /= num107;
@@ -5202,10 +5517,15 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 || type == 5437))
             return fail_line(sim, "right-click ChangeItemType Player.cs:25499");
         if (type == 3384 || type == 3858 || type == 4673
-            || (type == 3852 && p->item_animation == 0)
-            || (it->shoot > 0 && (tr_proj_sets_turret_feature(it->shoot)
-                                  || tr_proj_sets_minion_targetting_feature(it->shoot))))
+            || (type == 3852 && p->item_animation == 0))
             return fail_line(sim, "right-click altFunctionUse Player.cs:25507");
+        /* Player.cs 25523-25534: summon staves' right click (minion target,
+         * turret clear) becomes the alternate use. */
+        if (it->shoot > 0 && (tr_proj_sets_turret_feature(it->shoot)
+                              || tr_proj_sets_minion_targetting_feature(it->shoot))) {
+            p->alt_function_use = 1;
+            p->control_use_item = 1;
+        }
     }
     if (!p->control_use_item && p->alt_function_use == 1)
         p->alt_function_use = 0;

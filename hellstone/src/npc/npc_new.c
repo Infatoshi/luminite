@@ -439,14 +439,6 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
 }
 
 
-typedef struct {
-    float life;
-    float damage;
-    float money;
-    float knock;
-    int expert;
-    int journey;
-} game_mode_t;
 
 static int identity_game_mode(const tr_tick_sim_t *sim)
 {
@@ -467,74 +459,400 @@ static int identity_game_mode(const tr_tick_sim_t *sim)
     return 0;
 }
 
-static int game_mode_read(const tr_tick_sim_t *sim, game_mode_t *gm)
-{
-    /* Main._currentGameModeInfo. The checkpoint schema stores it as an
-     * empty object; identity.game_mode picks the GameModeData (oracle patch
-     * 0081 restores it). NormalMode has every enemy multiplier 1
-     * (GameModeData.cs 9-37); expert, master and journey only set flags
-     * here because ScaleStats fails closed on them. */
-    int mode = identity_game_mode(sim);
+/* Stats one ScaleStats pass reads and writes. */
+typedef struct {
+    int32_t type;
+    int32_t life_max;
+    int32_t damage;
+    int32_t defense;
+    float value;
+    float kbr;
+    float scale;
+    int boss;
+} scale_fields_t;
 
-    memset(gm, 0, sizeof(*gm));
-    gm->life = 1.0f;
-    gm->damage = 1.0f;
-    gm->money = 1.0f;
-    gm->knock = 1.0f;
-    gm->expert = (mode == 1 || mode == 2 || sim->world.override_for_expert_mode) ? 1 : 0;
-    gm->journey = mode == 3;
-    return 1;
+static void expert_tweaks(const tr_tick_sim_t *sim, scale_fields_t *f)
+{
+    /* NPC.ScaleStats_ApplyExpertTweaks NPC.cs 11814-11854. getGoodWorld
+     * fails closed before this, so its AnyNPCs arms do not run. */
+    int flag = f->type >= 0 && tr_npc_sets_projectile_npc(f->type);
+    int flag2 = !tr_npc_sets_dont_do_hardmode_scaling(f->type);
+
+    if (flag2 && sim->world.hard_mode && !f->boss && f->life_max < 1000) {
+        int32_t num = f->damage + f->defense + f->life_max / 4;
+        int32_t num2 = 80;
+
+        if (num == 0)
+            num = 1;
+        if (sim->world.npc_downed_plant_boss)
+            num2 += 20;
+        if (num < num2) {
+            float num3 = (float)(num2 / num); /* int / int */
+
+            f->damage = (int32_t)((double)((float)f->damage * num3) * 0.9);
+            if (!flag) {
+                f->defense = (int32_t)((float)f->defense * num3);
+                f->life_max = (int32_t)((double)((float)f->life_max * num3) * 1.1);
+                f->value = (float)(int32_t)((double)(f->value * num3) * 0.8);
+            }
+        }
+    }
+    if (f->type == 210 || f->type == 211) {
+        f->damage = (int32_t)((float)f->damage * 0.6f);
+        f->life_max = (int32_t)((float)f->life_max * 0.8f);
+        f->defense = (int32_t)((float)f->defense * 0.8f);
+    }
+}
+
+#define LM_D(k) f->life_max = (int32_t)((double)f->life_max * (k) * (double)balance * (double)ba)
+#define DM_D(k) f->damage = (int32_t)((double)f->damage * (k))
+
+static int multiplayer_stats(tr_tick_sim_t *sim, scale_fields_t *f, int32_t num_players,
+                             float balance, float boost, float ba)
+{
+    /* NPC.ScaleStats_ApplyMultiplayerStats NPC.cs 11872-12128 (single
+     * player: numPlayers 1, balance 1, boost 0.35). */
+    int32_t t = f->type, num = num_players - 1;
+    float num5;
+
+    if (t == 5)
+        f->life_max = (int32_t)((float)f->life_max * 0.75f * ba);
+    if (t == 4)
+        f->life_max = (int32_t)((double)f->life_max * 0.65 * (double)balance * (double)ba);
+    if (t >= 13 && t <= 15) {
+        LM_D(0.7);
+        if (t == 13)
+            DM_D(1.1);
+        if (t == 14)
+            DM_D(0.8);
+        if (t == 15)
+            DM_D(0.8);
+        f->scale *= 1.2f;
+        f->defense += 2;
+    }
+    if (t == 266 || t == 267) {
+        float num2;
+
+        LM_D(0.85);
+        DM_D(0.9);
+        f->scale *= 1.05f;
+        for (num2 = 1.0f; num2 < balance; num2 += 0.34f) {
+            if ((double)f->kbr < 0.1) {
+                f->kbr = 0.0f;
+                break;
+            }
+            f->kbr *= 0.8f;
+        }
+    }
+    if (t == 50) {
+        LM_D(0.7);
+        DM_D(0.8);
+    }
+    if (t == 471)
+        f->life_max = (int32_t)((double)f->life_max * 0.85 * (double)(balance * 2.0f + 1.0f) / 3.0);
+    if (t == 472) {
+        f->life_max = (int32_t)((double)f->life_max * 0.85 * (double)(balance + 1.0f) / 2.0);
+        DM_D(0.8);
+    }
+    if (t == 222) {
+        LM_D(0.7);
+        DM_D(0.9);
+    }
+    if (t == 210 || t == 211)
+        f->life_max = (int32_t)((double)f->life_max * 0.75);
+    if (t == 35) {
+        f->life_max = (int32_t)((float)f->life_max * balance * ba);
+        DM_D(1.1);
+    } else if (t == 36) {
+        LM_D(1.3);
+        DM_D(1.1);
+    }
+    if (t == 668)
+        LM_D(0.85);
+    if (t == 113 || t == 114) {
+        f->defense += 6;
+        LM_D(0.7);
+        DM_D(1.5);
+    } else if (t == 115) {
+        f->life_max = (int32_t)((double)f->life_max * 0.7 * (double)balance);
+        if (num_players > 4)
+            f->kbr = 0.0f;
+        else if (num_players > 1)
+            f->kbr *= 1.0f - boost;
+        f->defense += 6;
+    } else if (t == 116) {
+        f->life_max = (int32_t)((double)f->life_max * 0.7 * (double)balance);
+        if (num_players > 4)
+            f->kbr = 0.0f;
+        else if (num_players > 1)
+            f->kbr *= 1.0f - boost;
+    } else if (t == 117 || t == 118 || t == 119) {
+        f->life_max = (int32_t)((double)f->life_max * 0.8);
+    }
+    if (t == 657)
+        f->life_max = (int32_t)((float)f->life_max * 0.8f * balance * ba);
+    if (t >= 658 && t <= 660)
+        f->life_max = (int32_t)((float)f->life_max * 0.75f * balance * ba);
+    if (t >= 134 && t <= 136) {
+        LM_D(0.75);
+        if (t == 134)
+            f->damage *= 2;
+        if (t == 135)
+            DM_D(0.85);
+        if (t == 136)
+            DM_D(0.85);
+        f->scale *= 1.05f;
+    } else if (t == 139) {
+        f->life_max = (int32_t)((double)f->life_max * 0.75 * (double)(balance * 2.0f + 1.0f) / 3.0);
+        DM_D(0.8);
+        f->scale *= 1.05f;
+    }
+    if (t >= 127 && t <= 131) {
+        LM_D(0.75);
+        DM_D(0.85);
+    }
+    if (t >= 125 && t <= 126) {
+        LM_D(0.75);
+        DM_D(0.85);
+    }
+    if (t == 262) {
+        LM_D(0.7);
+        DM_D(1.15);
+    } else if (t == 264) {
+        f->life_max = (int32_t)((float)f->life_max * balance * ba);
+        DM_D(1.15);
+    }
+    if (t == 636) {
+        LM_D(0.7);
+        DM_D(1.15);
+    }
+    if (t >= 245 && t <= 249) {
+        LM_D(0.75);
+        DM_D(0.8);
+    }
+    if (t == 370) {
+        LM_D(0.65);
+        DM_D(0.7);
+    } else if (t == 371 || t == 372 || t == 373) {
+        if (t != 371)
+            f->life_max = (int32_t)((double)f->life_max * 0.75);
+        DM_D(0.75);
+    }
+    if (t == 439 || t == 440 || (t >= 454 && t <= 459) || t == 522 || t == 523) {
+        if (t != 522)
+            f->life_max = (int32_t)((float)f->life_max * 0.75f * balance * ba);
+        DM_D(0.75);
+    }
+    if (t == 397 || t == 396 || t == 398) {
+        LM_D(0.75);
+        DM_D(0.75);
+    }
+    if (t == 551) {
+        LM_D(0.75);
+        DM_D(0.65);
+    } else if (tr_npc_sets_belongs_to_invasion_old_ones_army(t)) {
+        int32_t num3 = 7;
+        float num4 = (balance * (float)(num3 - 1) + 1.0f) / (float)num3;
+
+        f->life_max = (int32_t)((float)f->life_max * num4 * ba);
+    }
+    num5 = 1.0f + (float)num * 0.2f;
+    switch (t) {
+    case 305: case 306: case 307: case 308: case 309: case 310: case 311: case 312:
+    case 313: case 314: case 326: case 329: case 330:
+        f->life_max = (int32_t)((double)f->life_max * 0.75 * (double)num5);
+        DM_D(0.75);
+        break;
+    case 315: case 325: case 327:
+        f->life_max = (int32_t)((double)f->life_max * 0.65 * (double)ba);
+        DM_D(0.75);
+        break;
+    default:
+        break;
+    }
+    switch (t) {
+    case 338: case 339: case 340: case 341: case 342: case 343: case 347: case 348:
+    case 349: case 350: case 351: case 352:
+        f->life_max = (int32_t)((double)f->life_max * 0.75 * (double)num5);
+        DM_D(0.75);
+        break;
+    case 344: case 345: case 346:
+        f->life_max = (int32_t)((double)f->life_max * 0.65 * (double)ba);
+        DM_D(0.75);
+        break;
+    default:
+        break;
+    }
+    /* NPCLoader.ApplyDifficultyAndPlayerScaling is a no-op without mods. */
+    (void)sim;
+    return TR_TICK_OK;
+}
+
+#undef LM_D
+#undef DM_D
+
+static int scale_stats_fields(tr_tick_sim_t *sim, int mode, scale_fields_t *f)
+{
+    /* NPC.ScaleStats NPC.cs 11690-11733 for normal (0), expert (1) and
+     * master (2) with strength 1 and one active player (netMode 0). The
+     * caller handles the early return and the life/def* writes. */
+    static const float life_m[3] = { 1.0f, 2.0f, 3.0f };
+    static const float dmg_m[3] = { 1.0f, 2.0f, 3.0f };
+    static const float money_m[3] = { 1.0f, 2.5f, 2.5f };
+    static const float knock_m[3] = { 1.0f, 0.9f, 0.8f };
+    int projectile_npc = f->type >= 0 && tr_npc_sets_projectile_npc(f->type);
+    int expert = mode >= 1;
+    int rc;
+
+    if (expert)
+        expert_tweaks(sim, f);
+    /* ScaleStats_ApplyGameMode NPC.cs 11856-11870 (num2 = 0 without getGoodWorld). */
+    if (!projectile_npc) {
+        f->value = (float)(int32_t)(f->value * (money_m[mode] + 0.0f));
+        f->life_max = (int32_t)((float)f->life_max * (life_m[mode] + 0.0f));
+    }
+    f->damage = (int32_t)((float)f->damage * (dmg_m[mode] + 0.0f));
+    f->kbr *= knock_m[mode];
+    if (expert) {
+        /* GetStatScalingFactors(1): balance 1, boost 0.35 (NPC.cs 12131-12145). */
+        rc = multiplayer_stats(sim, f, 1, 1.0f, 0.35f, mode == 2 ? 0.85f : 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* ScaleStats_UseStrengthMultiplier(1f) returns at once. */
+    if ((f->type < 0 || !projectile_npc) && f->life_max < 6)
+        f->life_max = 6;
+    return TR_TICK_OK;
 }
 
 static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    /* NPC.ScaleStats NPC.cs 11690-11733 with the world's GameModeData.
-     * Normal, non-journey only. The defaults table is the raw 1x
-     * SetDefaults. Fixtures recorded before oracle patch 0081 spawned with
-     * 0x multipliers and no longer match natural spawns. */
-    game_mode_t gm;
-    int projectile_npc = npc->type >= 0 && tr_npc_sets_projectile_npc(npc->type);
+    /* NPC.ScaleStats NPC.cs 11690-11733 with the world's GameModeData:
+     * normal, expert and master. The defaults table is the raw 1x
+     * SetDefaults. Journey and getGoodWorld fail closed. */
+    int mode = identity_game_mode(sim);
+    scale_fields_t f;
+    int rc;
 
-    (void)game_mode_read(sim, &gm);
     if (!(npc->type >= 0 && tr_npc_sets_needs_expert_scaling(npc->type))
         && (npc->life_max <= 5 || npc->damage == 0 || npc->friendly
             || npc->town_npc))
         return TR_TICK_OK;
-    if (gm.expert || gm.journey || sim->world.get_good_world)
+    if (mode < 0 || mode > 2 || sim->world.get_good_world
+        || (mode == 0 && sim->world.override_for_expert_mode))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented ScaleStats expert/journey/getGoodWorld NPC.cs 11706");
-    if (npc->net_id >= -65 && npc->net_id <= -11 && npc->net_id != -14
-        && npc->net_id != -15 && tr_npc_defaults_index(npc->type) >= 0) {
+                                "unimplemented ScaleStats journey/getGoodWorld mode=%d NPC.cs 11706",
+                                mode);
+    if (npc->net_id >= -65 && npc->net_id <= -11
+        && (mode >= 1 || (npc->net_id != -14 && npc->net_id != -15))
+        && tr_npc_defaults_index(npc->type) >= 0) {
         /* SetDefaultsFromNetId flag false (NPC.cs 1903-2584): ScaleStats ran
-         * on the base type, then life/damage/value are scaled by `scale`
-         * with no second clamp. */
-        int32_t l0 = (int32_t)((float)tr_npc_defaults_lifeMax(npc->type) * gm.life);
-        int32_t d0 = (int32_t)((float)tr_npc_defaults_damage(npc->type) * gm.damage);
-        float v0 = (float)(int32_t)(tr_npc_defaults_value(npc->type) * gm.money);
+         * on the base type inside SetDefaults_ForNetId, then the variant
+         * scales defense, damage, life and value by `scale` and
+         * knockBackResist by 2 - scale, with no second ScaleStats. */
+        float s = npc->scale;
 
-        if (l0 < 6)
-            l0 = 6;
-        npc->life_max = (int32_t)((float)l0 * npc->scale);
-        npc->damage = (int32_t)((float)d0 * npc->scale);
-        npc->value = (float)(int32_t)(v0 * npc->scale);
-        npc->knock_back_resist *= gm.knock;
+        f.type = npc->type;
+        f.life_max = (int32_t)tr_npc_defaults_lifeMax(npc->type);
+        f.damage = (int32_t)tr_npc_defaults_damage(npc->type);
+        f.defense = (int32_t)tr_npc_defaults_defense(npc->type);
+        f.value = tr_npc_defaults_value(npc->type);
+        f.kbr = tr_npc_defaults_knockBackResist(npc->type);
+        f.scale = s;
+        f.boss = tr_npc_defaults_boss(npc->type);
+        rc = scale_stats_fields(sim, mode, &f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (f.scale != s)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented ScaleStats scale change on net base NPC.cs 11891");
+        npc->defense = (int32_t)((float)f.defense * s);
+        if (npc->net_id == -14 || npc->net_id == -15) {
+            /* NPC.cs 2043-2063. */
+            npc->damage = (int32_t)((double)((float)f.damage * s) * 1.1);
+            npc->life_max = npc->net_id == -14
+                ? (int32_t)((double)((float)f.life_max * s) * 1.1) : 400;
+        } else {
+            npc->damage = (int32_t)((float)f.damage * s);
+            npc->life_max = (int32_t)((float)f.life_max * s);
+        }
+        npc->value = (float)(int32_t)(f.value * s);
+        npc->knock_back_resist = f.kbr * (2.0f - s);
+        if (mode >= 1)
+            npc->stats_are_scaled_for_this_many_players = 1;
         npc->life = npc->life_max;
         npc->def_damage = npc->damage;
         npc->def_defense = npc->defense;
         return TR_TICK_OK;
     }
-    if (!projectile_npc) {
-        npc->value = (float)(int32_t)(npc->value * gm.money);
-        npc->life_max = (int32_t)((float)npc->life_max * gm.life);
+    if (mode >= 1
+        && (npc->net_id < -10 || (npc->net_id < 0 && tr_npc_defaults_index(npc->type) < 0)))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented ScaleStats net variant %d NPC.cs 1903",
+                                (int)npc->net_id);
+    f.type = npc->type;
+    f.life_max = npc->life_max;
+    f.damage = npc->damage;
+    f.defense = npc->defense;
+    f.value = npc->value;
+    f.kbr = npc->knock_back_resist;
+    if (npc->net_id < 0 && mode >= 1) {
+        /* Flag-true variants -1..-10 (NPC.cs 1903-2040, 2577-2581): the base
+         * SetDefaults ran ScaleStats first, whose only surviving write is
+         * knockBackResist *= knock; the variant then multiplies its own
+         * factor and the second ScaleStats below applies knock again. The
+         * table holds base * factor from a normal-mode dump. */
+        static const float knock_m[3] = { 1.0f, 0.9f, 0.8f };
+        int32_t b = npc->type;
+        float kb = (float)tr_npc_defaults_knockBackResist(b);
+        float factor = 1.0f;
+        int has_factor = 1;
+
+        switch (npc->net_id) {
+        case -1: case -2: case -3: factor = 1.2f; break;
+        case -4: factor = 1.4f; break;
+        case -5: factor = 0.95f; break;
+        case -7: factor = 0.9f; break;
+        default: has_factor = 0; break;
+        }
+        if (!(tr_npc_sets_needs_expert_scaling(b))
+            && (tr_npc_defaults_lifeMax(b) <= 5 || tr_npc_defaults_damage(b) == 0
+                || tr_npc_defaults_friendly(b) || tr_npc_defaults_townNPC(b))) {
+            /* The base ScaleStats returned early. */
+        } else {
+            kb *= knock_m[mode];
+        }
+        if (has_factor)
+            kb *= factor;
+        f.kbr = kb;
     }
-    npc->damage = (int32_t)((float)npc->damage * gm.damage);
-    npc->knock_back_resist *= gm.knock;
-    if (!projectile_npc && npc->life_max < 6)
-        npc->life_max = 6;
+    f.scale = npc->scale;
+    f.boss = npc->boss;
+    rc = scale_stats_fields(sim, mode, &f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->life_max = f.life_max;
+    npc->damage = f.damage;
+    npc->defense = f.defense;
+    npc->value = f.value;
+    npc->knock_back_resist = f.kbr;
+    npc->scale = f.scale;
+    if (mode >= 1)
+        npc->stats_are_scaled_for_this_many_players = 1;
     npc->life = npc->life_max;
     npc->def_damage = npc->damage;
     npc->def_defense = npc->defense;
     return TR_TICK_OK;
+}
+
+float tr_npc_enemy_damage_multiplier(const tr_tick_sim_t *sim)
+{
+    /* Main.GameModeInfo.EnemyDamageMultiplier (GameModeData.cs 9-48):
+     * normal 1, expert 2, master 3, journey 1. */
+    static const float m[4] = { 1.0f, 2.0f, 3.0f, 1.0f };
+    int mode = identity_game_mode(sim);
+
+    return (mode >= 0 && mode <= 3) ? m[mode] : 1.0f;
 }
 
 int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who)

@@ -4997,6 +4997,185 @@ Ported, each with a short fixture that passes:
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-09 night: King Slime beaten; ks_v2 is the policy of record
+
+ks_v2 (16,384 agents, lr 0.005, r_win 20, r_taken 0.05, r_kill 0.3, full
+life, 4B steps, GPU 3) training curve (trainer episodes):
+
+| steps | win | King Slime life left | episode steps |
+|---|---|---|---|
+| 0.50B | 0.000 | 0.545 | 891 |
+| 1.50B | 0.102 | 0.223 | 1,496 |
+| 2.50B | 0.433 | 0.100 | 1,629 |
+| 3.50B | 0.659 | 0.058 | 1,621 |
+| 4.00B | 0.567 | 0.076 | 1,528 |
+
+Real tick, last nine checkpoints (real_eval, 256 episodes, seeds
+50000-50255, arena-ks, 2,000 steps, fence 150, --king 1, sampled): win
+rate 0.648-0.715, flat within noise from 3.25B on; the final checkpoint
+68.4% sampled, 61.7% greedy. Policy of record: ks_v2 0000003250585600
+(3.25B): 71.5% wins (183 of 256), 27% deaths, 0 errors, 21.4 kills / 1000
+steps, King Slime at 5.0% on average. It still takes about 9.7 contact
+hits per episode (about 39 each) but now deals 2,766 damage per episode.
+
+Live client: this policy in the real tModLoader client (`arena_king=1`,
+seeds 50000-50031) is 32 of 32 identical to real_eval: King Slime killed
+in 27 of 32, 4 deaths, 21.68 kills / 1000 steps.
+
+Gate fixture arena-ks-win-50000: this policy on scen/arena-ks-o, seed
+50000, kills King Slime at tick 6,881; padded with idle ticks to 7,200
+(loot, potions, hearts, death slimes, pickups), recorded on the 0105
+candidate; tape-replay PASS on the merged port (statelog 3d950a0e).
+
+Curriculum ks_c1 (16k agents, the ks_v2 rewards, starting life uniform in
+40-2,000, 3B steps, GPU 1, the rdc trainer): the trainer's mixed-life win
+rate reached 0.918, but at full life on the real tick it wins 44.1%
+sampled and 51.2% greedy, below ks_v2. The mix spends most episodes on
+easier bosses.
+
+ks_v1 against ks_v2 at equal steps (trainer win rate): ks_v1 (2,048
+agents, lr 0.015) 0.115 at 1.0B and 0.443 at 1.4B; ks_v2 0.102 at 1.5B.
+Per step ks_v1 learns faster, per hour ks_v2 (about 490K steps/s against
+84K). ks_v1 keeps running to 2B as the control.
+
+Merge statelog 3d950a0e (fast-forward of this lane plus 82 statelog
+commits): slim shims for the sitting helper, minecart NPC damage,
+waterfall walk (off; the import requires waterfall_lights 0) and the chair
+hover. Sweep c20: 21 of 21 configs 128 of 128 clean; gpu_parity 2,048 of
+2,048 identical on all three blobs.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: logic sensor trips; game mode bound from the identity
+
+- TELogicSensor trip points now HitSwitch at UpdateEnd, with
+  blockPlayerTeleportationForOneIteration set for PlayerAbove sensors
+  (TELogicSensor.cs 78-89, 132-133). Placing a PlayerAbove sensor reads the
+  static playerBox (TELogicSensor.cs 193-205); the liquid sensors have no
+  instance at placement, so they read false. Fixture: `wl-logic-sensor`
+  (220 ticks full): a moon sensor placed by day trips a music box at dusk.
+- Main.expertMode / masterMode (Main.cs 2645-2673): `src/world/game_mode.c`
+  reads Main.GameMode from the checkpoint identity's game_mode, which the
+  oracle restores from since strip 0111. After tr_tick_sim_load,
+  tr_main_bind_game_mode sets the bound _overrideForExpertMode /
+  _overrideForMasterMode bools to the world's mode where the checkpoint
+  holds null. The many port checks that read those fields then see expert
+  and master worlds. A null field is never written back (tick_sim.c
+  scalar_out_real), so the state log keeps the null. Fixture:
+  `wl-star-gamemode` (world.game_mode=1, 45 ticks, 0111 candidate).
+  Expert NPC ScaleStats (NPC.cs 11706) still fails closed in the NPC lane.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 late: waterfall walk (0109) in the arena; King Slime summary; next step
+
+Waterfall walk. Oracle 0109 runs WaterfallManager.FindWaterfalls every
+30th frame in full mode. The slim now mirrors its cadence and window and
+applies its half-block test, on the env's tiles, to every half block in
+the window: a list of the world's half blocks (x * 2048 + y, sorted),
+built once on the host by parity.c and by terraria.cu's blob loader. A
+found fall fails closed (site 990230); otherwise the light-only Draw does
+nothing. The cloud falls (196 / 460) only draw sprites, so they are not
+checked. Option `--waterfall 1` (tick_env, real_eval, parity) turns the
+port's walk on (sim->waterfall_lights, tick_tape's waterfall_lights).
+Evidence:
+- real_eval with the walk on, 512 episodes (ks_v2 3.25B on arena-ks,
+  vector s3 on base-v2 with battle): FindWaterfalls never found a fall,
+  and the results are identical to the walk-off runs (71.48% wins; 8.910
+  kills / 1000).
+- parity with the walk on: 96 of 96 clean (mix with battle; random and
+  ks_v2 on arena-ks). gpu_parity: 2,048 of 2,048 identical on the
+  walk-on battle and arena-ks blobs.
+- Two recordings on the 0107+0109 candidate
+  (out/oracle-cand-0108/...): wf0109-arena-ks-win-50000 (7,200 ticks)
+  and wf0109-arena-pol-vec-s3-50001 (4,000 ticks). Main.ambientWaterfall*
+  and ambientLavafall* never change from their restore values on any tick
+  1-7,199 (a found fall sets them at tick 30), and no dust 43 appears.
+
+### King Slime, summary
+
+Arena: scen/arena-ks (base-v2's world, Platinum Shortsword, 400 life, King
+Slime spawned 30 tiles away, NPC.unlockedSlimeBlueSpawn set), fence 150,
+2,000 steps (8,000 ticks), the episode ends at the player's death or when
+no King Slime is left. Slim: AI_015 lifted, loot, death events, prefix,
+gore phase, per-build caps; parity 2,688 of 2,688 clean and gpu_parity
+identical across sweeps c18-c20.
+
+Policy of record: ks_v2 checkpoint 3.25B (16,384 agents, lr 0.005,
+r_win 20, r_taken 0.05, r_kill 0.3, full life, 4B steps):
+
+| | episodes | wins | deaths | kills / 1000 steps | King Slime left |
+|---|---|---|---|---|---|
+| real tick (real_eval) | 256 | 71.5% | 27% | 21.4 | 5.0% |
+| live tModLoader client | 32 | 27 (84%) | 4 | 21.68 | 1.0% |
+
+The live client agrees with real_eval on 32 of 32 episodes. Gate
+fixtures: arena-ks-pol-50000/-50001, arena-ks-kill-50002 and
+arena-ks-win-50000 (a policy kill at tick 6,881), all PASS.
+
+Findings: the earlier policy (ks_v1b) died to King Slime's contact damage
+(39 a hit against 0 defense, ten hits against 400 life) before dealing
+its 2,000 damage; armor bought three hits and no wins. The winning policy
+still takes about ten hits but deals 2,766 damage per episode. A
+starting-life curriculum (40-2,000) won 92% on its own mix and only 44%
+at full life, below plain full-life training. ks_v1 (2,048 agents, lr
+0.015) learns faster per step (44% at 1.4B against ks_v2's 10% at 1.5B),
+ks_v2 faster per hour (490K steps/s against 84K).
+
+### Proposal (not started): Eye of Cthulhu at night
+
+The next boss is the Eye of Cthulhu on the same world at night. Its AI
+(aiStyle 4, two outside calls) and its minions, the Servants of Cthulhu
+(aiStyle 5, three), are as cheap to lift as AI_015 was, and its two
+phases, dashes and minions are a harder control problem than King
+Slime's jumps. It flees at dawn, so the arena must be night, and night
+brings natural zombie (aiStyle 3) and demon eye (aiStyle 2) spawns. I
+would do it in two steps. Step 1: lift AI_004 and AI_005 behind a new
+`npc.spawn_rate` / no-natural-spawn scenario key, which the harness lane
+adds to the oracle so fixtures stay exact. Step 2: lift AI_002 and the
+large AI_003 (doors, tall gates) and drop the suppression for the real
+night. Step 1 reuses everything King Slime built (boss loot, death events,
+caps, the rdc trainer).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 npc-combat: expert support and the expert backlog
+
+Expert and master worlds now replay where the NPC lane's code is
+concerned:
+- NPC ScaleStats (npc_new.c apply_live_scale) covers ApplyExpertTweaks,
+  ApplyGameMode and single-player ApplyMultiplayerStats, including the
+  net variants.
+- GetAttackDamage_ScaledByStrength now takes EnemyDamageMultiplier
+  (tr_npc_enemy_damage_multiplier).
+- SpawnNPC has its expert arms.
+- AI_003 has the expert hop.
+- AI_004 (Eye of Cthulhu) is expert-complete.
+
+Fixtures, on the 0111 candidate in abort mode: xs-gm1/2, xs-hm1/2, xs-wb1/2,
+xs-night1/2 and xs-eoc1600/1000/400/100. Classic mode stays the first tick
+scope (SPEC.md); the coordinator stopped further expert work on 2026-10-09.
+
+Expert backlog, still fail-closed (file: message):
+- ai_style_011.c (Skeletron): expert skull NPC.cs 14529, expert spin
+  14669, expert GetAttackDamage 1181.
+- ai_style_012.c (Skeletron hands): expert timer 14810, hover 14819,
+  windup 14906, slam 14922, side-swipe 14941.
+- ai_style_027.c (Wall of Flesh): expert Hungry spawn NPC.cs 17842.
+- ai_style_029.c (Wall of Flesh eyes): expertMode 18077, expert speed 18142.
+- ai_style_039.c: expert GetAttackDamage NPC.cs 1181.
+- ai_style_040.c: expert projectile NPC.cs 21028.
+- ai_style_051.c (Plantera): expert hook tentacles 22818, tentacle regrow
+  22829.
+- ai_style_074.c: expertMode knockback NPC.cs 25590.
+- ai_style_108.c: expert knockback 49591, expert blast damage 49750.
+- combat.c: HitEffect expert lava slime spill NPC.cs 69441; expert Eater of
+  Worlds damage /5 Projectile.cs 10993.
+- projectile/ai_style_001.c: expert Plantera seed homing Projectile.cs 40834.
+- projectile/projectile_shell.c: StatusPlayer expert poison Projectile.cs
+  10063, expert freeze 10119.
+- Player side (player lane): EnemyDamageMultiplier in hurt.c
+  (CombinedHooks.cs 193).
 ## 2026-10-09 late: stale worldgen accept confs, strips 0110-0112, the long re-records
 
 The 321 confs in `out/hellstone/accept` (Tetra) that failed before running

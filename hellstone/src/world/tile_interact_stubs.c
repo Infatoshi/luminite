@@ -119,8 +119,3 @@ __attribute__((weak)) int tr_tick_minecart_flip_switch_track(tr_tick_sim_t *sim,
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented Minecart.FlipSwitchTrack without tick_worldgen.c");
 }
-
-__attribute__((weak)) int tr_tick_main_expert_mode(const tr_tick_sim_t *sim)
-{
-    return sim->world.override_for_expert_mode || sim->world.get_good_world;
-}

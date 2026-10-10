@@ -439,6 +439,19 @@ int tr_worldgen_spawn_falling_block_projectile(tr_worldgen_sim_t *sim,
                                                int32_t type);
 
 __attribute__((weak))
+int tr_worldgen_cracked_brick_projectile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                         int32_t proj_type)
+{
+    /* Worldgen tools: the projectile is not world state (the tick build
+     * spawns it, src/world/tile_fall.c). */
+    (void)sim;
+    (void)i;
+    (void)j;
+    (void)proj_type;
+    return TR_WG_OK;
+}
+
+__attribute__((weak))
 int tr_worldgen_spawn_falling_block_projectile(tr_worldgen_sim_t *sim,
                                                int32_t i, int32_t j,
                                                int32_t type)
@@ -11686,6 +11699,10 @@ static int place_tile_type_supported(int32_t num)
     case 549:
     case 571:
         return 1;
+    case 23:
+    case 199:
+    case 661:
+    case 662:
     case 0:
     case 1:
     case 2:
@@ -12382,6 +12399,13 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (!in_array(w, i, j))
         return TR_WG_ERR_INVAL;
     id = tr_tile_id(w, i, j);
+    /* WorldGen.cs 42875-42881: evil seeds on mud become jungle evil grass. */
+    if (active_at(w, id) && w->tile_type[id] == 59) {
+        if (num == 23)
+            num = 661;
+        else if (num == 199)
+            num = 662;
+    }
 
     solid_num = tr_worldgen_tile_solid(sim, num);
     if (solid_num < 0)
@@ -12615,6 +12639,10 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     case 0:
     case 1:
     case 2:
+    case 23:
+    case 199:
+    case 661:
+    case 662:
     case 30:
     case 191:
     case 373:

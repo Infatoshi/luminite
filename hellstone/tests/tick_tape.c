@@ -132,6 +132,11 @@ static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
     c->statelog_threads = 16;
+    /* Strip 0107 is live (installed 2026-10-09 21:53). */
+    c->client_skies = 1;
+    /* Strip 0109 is live and every full-mode run re-recorded on it
+     * (DRIVE109DONE 2026-10-09 22:49). */
+    c->waterfall_lights = 1;
 }
 
 /* bench = 2: user-space instructions retired by the tick loop, a
@@ -488,7 +493,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
     }
     if (strcmp(key, "client_skies") == 0) {
         /* client_skies = 1: the client frame's real skies (strip 0107,
-         * src/tick/client_skies.c). Default 0 until 0107 is live. */
+         * src/tick/client_skies.c). Default 1 since 0107 is live. */
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "client_skies must be 0 or 1", value);
         c->client_skies = value[0] == '1';
@@ -496,7 +501,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
     }
     if (strcmp(key, "waterfall_lights") == 0) {
         /* waterfall_lights = 1: the client frame's waterfall walk and lights
-         * (src/tick/waterfall.c). Default 0 until oracle strip 0108. */
+         * (src/tick/waterfall.c). Default 1 since oracle strip 0109. */
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "waterfall_lights must be 0 or 1", value);
         c->waterfall_lights = value[0] == '1';
@@ -2434,6 +2439,8 @@ int main(int argc, char **argv)
         return TR_TICK_TAPE_FAIL;
     }
     rc = tr_tick_sim_load(sim, &ck);
+    if (rc == TR_TICK_OK)
+        tr_tick_sim_repair_projectile_damage_types(sim);
     if (rc != TR_TICK_OK) {
         fprintf(stderr, "sim load failed rc=%d %s\n", rc, sim->err);
         tr_tick_checkpoint_release(&ck);

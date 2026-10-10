@@ -12,6 +12,7 @@
  * smCallBack synchronously inside the death call (oracle strip 0085). */
 
 #include "terraria/npc/npc.h"
+#include "terraria/tile_collision.h"
 #include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/collision_query.h"
@@ -1457,6 +1458,24 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     case 668:
         set_event_flag_cleared(sim, &sim->world.npc_downed_deerclops, 25);
         break;
+    case 22: {
+        /* The Guide dying in lava summons the Wall of Flesh. NPC.cs 60553-60555. */
+        tr_vec2_t pos;
+        int lava;
+
+        pos.x = npc->position.x;
+        pos.y = npc->position.y;
+        lava = tr_tick_lava_collision(sim, pos, npc->width, npc->height);
+        if (lava < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Guide LavaCollision NPC.cs 60553");
+        if (lava) {
+            int rcw = tr_npc_spawn_wof(sim, npc->position.x, npc->position.y);
+
+            if (rcw != TR_TICK_OK)
+                return rcw;
+        }
+        break;
+    }
     case 325:
         /* NPC.cs 60429-60431. */
         if (sim->world.pumpkin_moon)

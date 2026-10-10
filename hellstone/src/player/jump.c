@@ -236,8 +236,7 @@ int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
         }
         if (p->mount.active && p->mount.type == 43 && p->release_jump
             && p->velocity.y != 0.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED pogo JumpMovement Player.cs:17447");
+            p->is_performing_pogostick_tricks = 1; /* Player.cs 17447-17448 */
 
         if (p->jump > 0) {
             if (p->velocity.y == 0.0f) {
@@ -245,10 +244,12 @@ int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
             } else {
                 p->velocity.y = (0.0f - sim->world.player_jump_speed) * p->grav_dir;
                 if (p->merman && (!p->mount.active || !tr_mount_is_cart(p->mount.type))) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED merman JumpMovement Player.cs:17456");
+                    /* Player.cs 17456-17458. */
+                    if (p->swim_time <= 10)
+                        p->swim_time = 30;
+                } else {
+                    p->jump--;
                 }
-                p->jump--;
             }
         } else if ((p->sliding || p->velocity.y == 0.0f || flag
                     || any_extra_jump_usable(p))

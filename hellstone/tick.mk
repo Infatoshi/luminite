@@ -17,7 +17,7 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/item/item_update.c src/item/item_pickup.c src/item/item_new.c \
 	src/item/prefix.c \
 	src/item/item_liquids.c \
-	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c \
+	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c src/world/game_mode.c \
 	src/world/hardmode_spread.c \
 	src/world/hardmode_start.c \
 	src/world/tile_frame.c \
@@ -206,6 +206,8 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_124.c \
 	src/projectile/ai_style_125.c \
 	src/projectile/ai_style_150.c \
+	src/projectile/ai_style_101.c \
+	src/projectile/ai_style_047.c \
 	src/projectile/ai_style_130.c \
 	src/projectile/ai_style_131.c src/projectile/ai_style_132.c src/projectile/ai_style_133.c src/projectile/ai_style_134.c src/projectile/ai_style_135.c src/projectile/ai_style_136.c src/projectile/ai_style_137.c src/projectile/ai_style_139.c \
 	src/projectile/ai_style_156.c \

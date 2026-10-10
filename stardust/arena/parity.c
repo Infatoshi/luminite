@@ -575,10 +575,27 @@ static int tg_check_solid_tables(const tr_tick_sim_t *sim, char *msg, int len)
     return 0;
 }
 
+/* arena_world_player.h tg_wf_src_build (the slim headers are C++). */
+static int32_t tg_wf_src_build(const tr_world_t *w, int32_t *out)
+{
+    int32_t n = 0, x, y;
+    for (x = 0; x < w->width; x++)
+        for (y = 0; y < w->height; y++) {
+            const tr_tile_state_t *st = &w->state[(size_t)x * (size_t)w->height + (size_t)y];
+            if ((st->bits & TR_STATE_ACTIVE) && (st->bits & TR_STATE_HALF_BLOCK)) {
+                if (out)
+                    out[n] = x * 2048 + y;
+                n++;
+            }
+        }
+    return n;
+}
+
 static int tg_import_all(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
 {
     if (tg_check_solid_tables(sim, msg, len))
         return 1;
+
     if (tg_import(slim, sim, msg, len) || tg_import_signs(slim, sim, msg, len))
         return 1;
     return tg_import_dust(slim, sim, msg, len);
@@ -951,6 +968,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--battle")) g_battle = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--king")) g_king = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--king-life")) g_king_life = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--waterfall")) g_waterfall = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--player-full")) g_player_full = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--client")) g_client = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--slim")) g_slim = atoi(argv[i + 1]);
@@ -1066,6 +1084,18 @@ int main(int argc, char **argv)
     }
     g_host_ck.scene_sat = NULL;
     g_host_ck.world_owned = 1;
+    {
+        /* Waterfall sources (tg_wf_src_build): the guard of the slim's
+         * tr_waterfall_find. */
+        static int32_t *wf;
+        int32_t n = tg_wf_src_build(&g_host_ck.world, NULL);
+        wf = (int32_t *)malloc((size_t)(n > 0 ? n : 1) * sizeof(int32_t));
+        if (!wf)
+            return 1;
+        tg_wf_src_build(&g_host_ck.world, wf);
+        g_host_ck.wf_src = wf;
+        g_host_ck.wf_src_n = n;
+    }
     if (tg_build_item_defs(sim, g_item_defs, g_item_def_index)) {
         fprintf(stderr, "item defs failed\n");
         return 1;

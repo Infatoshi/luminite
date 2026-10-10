@@ -797,6 +797,8 @@ int tr_npc_ai_style_125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 /* NPC.SpawnStardustMark_StardustTower / _StardustWorm (critters lane). */
 int tr_npc_stardust_mark(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int worm);
+/* CultistRitual.CheckFloor(Center). CultistRitual.cs 74-100. */
+int tr_npc_cultist_check_floor_at(tr_tick_sim_t *sim, float cx, float cy, int *ok);
 /* NPC.GetTileCollisionParameters. NPC.cs 75682-75746 (npc_collision.c). */
 void tr_npc_tile_collision_params(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                   tr_vec2_t *cpos, int32_t *cwidth, int32_t *cheight);

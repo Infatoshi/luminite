@@ -11,6 +11,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/world/game_mode.h"
 #include "terraria/player/melee_hit.h"
 
 #include "terraria/npc/npc.h"
@@ -1219,6 +1220,8 @@ static int can_parry_against(const tr_tick_player_t *p, int32_t px, int32_t py,
 }
 
 static float s_hurt_incoming_mul = 1.0f;
+/* HurtModifiers.SourceDamage multiplicative part (CombinedHooks.cs 193). */
+static float s_hurt_source_mul = 1.0f;
 /* Hurt(pvp: true) from BombsHurtPlayers (critters lane): immune 8,
  * Player.cs:31796, defense effectiveness 0.5. Reset after each call. */
 static int s_hurt_pvp = 0;
@@ -1279,26 +1282,8 @@ static int teammate_has_paladin(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 
 static void stop_vanity_actions(tr_tick_player_t *p)
 {
-    /* Player.StopVanityActions Player.cs:27064. NetMessage is netMode 0 no-op. */
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
-    if (p->sitting.is_sitting) {
-        p->sitting.is_sitting = 0;
-        p->sitting.offset_for_seat.x = 0.0f;
-        p->sitting.offset_for_seat.y = 0.0f;
-        p->sitting.sitting_index = -1;
-    }
-    if (p->sleeping.is_sleeping) {
-        /* SetIsSleepingAndAdjustPlayerRotation(false) PlayerSleepingHelper.cs:52. */
-        p->sleeping.is_sleeping = 0;
-        p->full_rotation = 0.0f;
-        p->sleeping.visual_offset_of_bed_base.x = 0.0f;
-        p->sleeping.visual_offset_of_bed_base.y = 0.0f;
-        p->sleeping.time_sleeping = 0;
-        p->sleeping.sleeping_index = -1;
-        p->sleeping.visual_offset_of_bed_base.x = 0.0f;
-        p->sleeping.visual_offset_of_bed_base.y = 0.0f;
-    }
+    /* Player.StopVanityActions Player.cs:27064 (src/player/sitting.c). */
+    tr_player_stop_vanity_actions(p);
 }
 
 static int shadow_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
@@ -1571,7 +1556,8 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
      * Player.cs:31487, GetDamage Player.TML.Hurt.cs:136: incoming, minus
      * defense * effectiveness (no armor penetration), at least 1, then
      * FinalDamage. */
-    source_damage = damage;
+    /* HurtInfo.SourceDamage = (int)SourceDamage.ApplyTo(damage). */
+    source_damage = (int32_t)((float)damage * s_hurt_source_mul);
     if (source_damage < 1)
         source_damage = 1;
     {
@@ -1579,7 +1565,7 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
         float eff = s_hurt_pvp ? 0.5f : tr_player_defense_effectiveness(sim, p);
         float pen = def * 0.0f + 0.0f;
         def = def - pen > 0.0f ? def - pen : 0.0f;
-        applied = (float)damage * incoming;
+        applied = (float)damage * s_hurt_source_mul * incoming;
         applied = applied - def * eff;
         if (applied < 1.0f)
             applied = 1.0f;
@@ -1766,15 +1752,19 @@ int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
         s_hurt_incoming_mul *= banner_defense_mul(sim, proj->banner_id_to_respond_to);
         if (p->resist_cold && proj->cold_damage)
             s_hurt_incoming_mul *= 0.7f;
-        /* GameModeInfo.EnemyDamageMultiplier is 1 in classic (strip 0081). */
+        /* SourceDamage *= Main.GameModeInfo.EnemyDamageMultiplier
+         * (CombinedHooks.cs 184-194): 1 normal, 2 expert, 3 master
+         * (GameModeData.cs 16-35); getGoodWorld does not change it. */
         if (!proj->reflected
             && !(pt >= 0 && pt < TR_PROJ_SETS_COUNT
-                 && tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling(pt))
-            && (sim->world.override_for_expert_mode || sim->world.override_for_master_mode
-                || sim->world.get_good_world)) {
-            s_hurt_incoming_mul = 1.0f;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED EnemyDamageMultiplier != 1 CombinedHooks.cs:193");
+                 && tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling(pt))) {
+            int32_t gm = tr_main_game_mode(sim);
+            if (gm == 3) {
+                s_hurt_incoming_mul = 1.0f;
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED journey DifficultySliderPower CombinedHooks.cs:186");
+            }
+            s_hurt_source_mul = gm == 1 ? 2.0f : gm == 2 ? 3.0f : 1.0f;
         }
     }
     s_hurt_proj_type = proj->type;
@@ -1787,6 +1777,7 @@ int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
     s_hurt_death_player = -1;
     s_hurt_proj_type = -1;
     s_hurt_incoming_mul = 1.0f;
+    s_hurt_source_mul = 1.0f;
     return rc;
 }
 

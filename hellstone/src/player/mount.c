@@ -16,8 +16,10 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/projectile/projectile.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
 #include "terraria/world/dust_update.h"
 #include "terraria/world/tile_dust.h"
@@ -1361,9 +1363,8 @@ int tr_mount_set(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int face
             sim->mount_drill[p->who_am_i].beams[k].y = -1;
         }
     }
-    if (type == 35)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SetMount ExtraFrameMountData Mount.cs:4782");
+    /* type 35: new ExtraFrameMountData() (Mount.cs 4782); only Mount.Draw
+     * reads it (Mount.cs 4485-4510), so nothing in the sim carries it. */
     return do_spawn_dust(sim, p, d, type, 0);
 }
 
@@ -1954,6 +1955,124 @@ static int witch_broom_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+
+static float mc_wrap_angle(float angle)
+{
+    /* MathHelper.WrapAngle FNA MathHelper.cs 314-329. */
+    const float pi = 3.14159274f, two_pi = 6.28318548f;
+    if (angle > -pi && angle <= pi)
+        return angle;
+    angle = fmodf(angle, two_pi);
+    if (angle <= -pi)
+        return angle + two_pi;
+    if (angle > pi)
+        return angle - two_pi;
+    return angle;
+}
+
+static tr_tick_vec2_t minecart_mech_point(const tr_tick_player_t *p, int32_t off_x, int32_t off_y)
+{
+    /* Mount.GetMinecartMechPoint Mount.cs 3970-3990. */
+    const float q = 3.14159274f / 4.0f;
+    int32_t num = p->velocity.x > 0.0f ? 1 : (p->velocity.x < 0.0f ? -1 : 0);
+    float num2 = (float)off_x;
+    int32_t num3 = off_x > 0 ? 1 : (off_x < 0 ? -1 : 0);
+    tr_tick_vec2_t v, v2, out;
+    int32_t sr;
+    if (num == 0)
+        num = p->direction;
+    if (p->direction != num)
+        num2 -= (float)num3;
+    if (num == -1)
+        num2 -= (float)num3;
+    v.x = num2 * (float)num;
+    v.y = (float)off_y;
+    v = v2_rot(v, (double)p->full_rotation);
+    v2.x = 0.0f + (-8.0f - 0.0f) * (p->full_rotation / q);
+    v2.y = 0.0f + (2.0f - 0.0f) * fabsf(p->full_rotation / q);
+    v2 = v2_rot(v2, (double)p->full_rotation);
+    sr = p->full_rotation > 0.0f ? 1 : (p->full_rotation < 0.0f ? -1 : 0);
+    if (num == sr) {
+        float k = 1.0f + (0.6f - 1.0f) * fabsf(p->full_rotation / q);
+        v2.x *= k;
+        v2.y *= k;
+    }
+    out.x = p->position.x + (float)(p->width / 2) + v.x + v2.x;
+    out.y = p->position.y + (float)p->height + v.y + v2.y;
+    return out;
+}
+
+/* Mount.CastSuperCartLaser Mount.cs 3950-3968. */
+static int cast_super_cart_laser(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t num = p->velocity.x > 0.0f ? 1 : (p->velocity.x < 0.0f ? -1 : 0);
+    tr_tick_vec2_t pt;
+    tr_collision_query_t cq;
+    int32_t i;
+
+    if (num == 0)
+        num = p->direction;
+    if (p->who_am_i != sim->world.my_player || p->velocity.x == 0.0f)
+        return TR_TICK_OK;
+    pt = minecart_mech_point(p, 20, -19);
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    for (i = 0; i < 200 && i < TR_TICK_SIM_NPC_CAP; i++) {
+        tr_tick_npc_t *n = &sim->npcs[i];
+        float ncx, ncy, dx, dy, ang, want;
+        if (!n->active || n->immune[p->who_am_i] > 0 || n->dont_take_damage)
+            continue;
+        ncx = n->position.x + (float)(n->width / 2);
+        ncy = n->position.y + (float)(n->height / 2);
+        dx = ncx - pt.x;
+        dy = ncy - pt.y;
+        if (!((float)sqrt((double)(dx * dx + dy * dy)) < 300.0f))
+            continue;
+        /* NPC.CanBeChasedBy NPC.cs 73489-73494. */
+        if (!n->chaseable || n->life_max <= 5 || n->friendly || n->immortal)
+            continue;
+        if (!tr_collision_can_hit_line(&cq, n->position.x, n->position.y, n->width, n->height,
+                                       pt.x, pt.y, 0, 0))
+            continue;
+        ang = (float)atan2((double)(ncy - pt.y), (double)(ncx - pt.x));
+        want = (p->full_rotation + (float)num == -1.0f) ? 3.14159274f : 0.0f;
+        if (!(fabsf(mc_wrap_angle(mc_wrap_angle(ang) - mc_wrap_angle(want))) < 3.14159274f / 4.0f))
+            continue;
+        {
+            float rx, ry, vx, vy;
+            int32_t slot;
+            int rc;
+            tr_tick_projectile_t *pr;
+            pt = minecart_mech_point(p, -20, -39);
+            rx = 1.0f * (float)tr_rng_next_double(&sim->main_rand, 1422u) + 0.0f;
+            ry = 1.0f * (float)tr_rng_next_double(&sim->main_rand, 1422u) + 0.0f;
+            vx = n->position.x + (float)n->width * rx - pt.x;
+            vy = n->position.y + (float)n->height * ry - pt.y;
+            rc = tr_projectile_new(sim, pt.x, pt.y, vx, vy, 591, 0, 0.0f, p->who_am_i,
+                                   (float)p->who_am_i, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            tr_projectile_apply_player_source_stats(sim, slot, p);
+            pr = &sim->projectiles[slot];
+            pr->position.x = ncx - (float)(pr->width / 2);
+            pr->position.y = ncy - (float)(pr->height / 2);
+            pr->damage = 60;
+            rc = tr_projectile_damage(sim, pr);
+            if (rc != TR_TICK_OK)
+                return rc;
+            pr->damage = 0;
+            pr->position.x = pt.x - (float)(pr->width / 2);
+            pr->position.y = pt.y - (float)(pr->height / 2);
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static float mount_rs(const tr_tick_player_t *p);
 
 int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
@@ -1981,9 +2100,15 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
     p->mount.should_super_cart = (tr_mount_is_cart(p->mount.type)
                                   && p->unlocked_super_cart
                                   && p->enabled_super_cart) ? 1 : 0;
-    if (p->mount.should_super_cart)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CastSuperCartLaser Mount.cs:3648");
+    if (p->mount.should_super_cart) {
+        /* Mount.cs 3648-3652. */
+        float num;
+        rc = cast_super_cart_laser(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        num = 1.0f + fabsf(p->velocity.x) / mount_rs(p) * 2.5f;
+        tr_player_defense_add(sim, p, (int32_t)(2.0f * num));
+    }
 
     switch (p->mount.type) {
     case 23:
@@ -2007,19 +2132,80 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
         return gem_minecart_effect(sim, p, 262);
     case 9:
     case 46: {
-        int any = 0;
+        /* Mount.cs 3717-3772: aim at the nearest chaseable NPC in front. */
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+        float tx = cx, ty = cy;
+        int flag = 0;
+        float num9 = 1500.0f;
+        const float num10 = 850.0f;
+        tr_collision_query_t cq;
 
         if (p->mount.type == 46)
             extra_jump_enable(p, TR_EXTRA_JUMP_SANTANK, 0);
-        for (i = 0; i < TR_TICK_SIM_NPC_CAP; i++) {
-            if (sim->npcs[i].active) {
-                any = 1;
-                break;
+        tr_collision_query_init(&cq, &sim->ck->world);
+        cq.max_tiles_x = sim->world.max_tiles_x;
+        cq.max_tiles_y = sim->world.max_tiles_y;
+        cq.tile_solid = sim->world.tile_solid;
+        cq.tile_solid_len = 699;
+        cq.tile_solid_top = sim->world.tile_solid_top;
+        cq.tile_solid_top_len = 699;
+        for (i = 0; i < 200 && i < TR_TICK_SIM_NPC_CAP; i++) {
+            const tr_tick_npc_t *n = &sim->npcs[i];
+            float ncx, ncy, vx, vy, num11, dtx, dty;
+            /* NPC.CanBeChasedBy NPC.cs 73489-73494. */
+            if (!n->active || !n->chaseable || n->life_max <= 5 || n->dont_take_damage
+                || n->friendly || n->immortal)
+                continue;
+            ncx = n->position.x + (float)(n->width / 2);
+            ncy = n->position.y + (float)(n->height / 2);
+            vx = ncx - cx;
+            vy = ncy - cy;
+            num11 = (float)sqrt((double)(vx * vx + vy * vy));
+            dtx = tx - cx;
+            dty = ty - cy;
+            if (num11 < num10
+                && (((float)sqrt((double)(dtx * dtx + dty * dty)) > num11 && num11 < num9) || !flag)) {
+                int flag2 = 1;
+                float num12 = fabsf((float)atan2((double)vy, (double)vx));
+                if (p->direction == 1 && (double)num12 > 1.047197594907988)
+                    flag2 = 0;
+                else if (p->direction == -1 && (double)num12 < 2.0943951461045853)
+                    flag2 = 0;
+                if (tr_collision_can_hit_line(&cq, cx, cy, 0, 0, n->position.x, n->position.y,
+                                              n->width, n->height) && flag2) {
+                    num9 = num11;
+                    tx = ncx;
+                    ty = ncy;
+                    flag = 1;
+                }
             }
         }
-        if (any)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateEffects scutlix chase Mount.cs:3727");
+        if (flag) {
+            int flag3 = p->mount.ability_cooldown == 0;
+            int rc2;
+            if (p->mount.type == 46)
+                flag3 = p->mount.ability_cooldown % 10 == 0;
+            if (flag3 && p->who_am_i == sim->world.my_player) {
+                rc2 = tr_mount_aim_ability(sim, p, tx, ty);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+                if (p->mount.ability_cooldown == 0) {
+                    rc2 = tr_mount_stop_ability_charge(sim, p);
+                    if (rc2 != TR_TICK_OK)
+                        return rc2;
+                }
+                rc2 = tr_mount_use_ability(sim, p, tx, ty, 0);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+            } else {
+                rc2 = tr_mount_aim_ability(sim, p, tx, ty);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+                p->mount.ability_charging = 1;
+            }
+            break;
+        }
         p->mount.ability_charging = 0;
         if (p->mount.aiming) {
             p->mount.aiming = 0;
@@ -2287,6 +2473,37 @@ static float get_tile_rotation(const tr_tick_sim_t *sim, float px, float py)
 /* Mount.RunSpeed (Mount.cs 285-311) where UpdateFrame reads it. The super
  * cart arm is not ported: tr_mount_run_speed reports it and UpdateEffects
  * fails closed on CastSuperCartLaser before a super cart frames. */
+
+/* The RNG and dust of ParticleOrchestrator.Spawn_WallOfFleshGoatMountFlames
+ * (one_in 8, ParticleOrchestrator.cs 1474-1511) and Spawn_FlameWaders
+ * (one_in 16, 1434-1470); the flame particles are drawing state. */
+int tr_particle_flames(tr_tick_sim_t *sim, float px, float py, int32_t one_in)
+{
+    int32_t i;
+    for (i = -1; i <= 1; i++) {
+        float vxp = px + (float)i * 5.3333335f;
+        (void)tr_rng_next_max(&sim->main_rand, 3, 1476u);
+        (void)tr_rng_next_double(&sim->main_rand, 1486u);
+        if (tr_rng_next_max(&sim->main_rand, one_in, 1495u) == 0) {
+            int32_t ds;
+            int rc = tr_npc_dust_new(sim, vxp, py, 4, 4, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 1497u) == 0) {
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.15f));
+            } else {
+                TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.6f));
+            }
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.6f, 0.6f));
+            TR_TRY(tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.2f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+            TR_TRY(tr_npc_dust_add_position(sim, ds, 0.0f, -4.0f));
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static float mount_rs(const tr_tick_player_t *p)
 {
     int ok = 0;
@@ -2387,9 +2604,13 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
     case 43:
         if (p->velocity.y == 0.0f)
             p->is_performing_pogostick_tricks = 0;
-        if (p->is_performing_pogostick_tricks)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateFrame pogo tricks Mount.cs:2824");
+        if (p->is_performing_pogostick_tricks) {
+            /* Mount.cs 2823-2824. */
+            p->full_rotation += (float)p->direction * (3.14159274f * 2.0f) / 30.0f;
+            p->full_rotation_origin.x = (float)(p->width / 2);
+            p->full_rotation_origin.y = (float)p->height * 0.8f;
+            break;
+        }
         {
             float lim = mount_rs(p) - 0.2f;
             float t = 0.0f;
@@ -2693,29 +2914,10 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             if (ok) {
                 float px = (float)(num24 * 16 + 8);
                 float py = (float)(num25 * 16 + 16);
-                int32_t i;
-                for (i = -1; i <= 1; i++) {
-                    float vxp = px + (float)i * 5.3333335f;
-                    (void)tr_rng_next_max(&sim->main_rand, 3, 1476u);
-                    (void)tr_rng_next_double(&sim->main_rand, 1486u);
-                    if (tr_rng_next_max(&sim->main_rand, 8, 1495u) == 0) {
-                        int32_t ds;
-                        int rc = tr_npc_dust_new(sim, vxp, py, 4, 4, 6, 0.0f, 0.0f, 100,
-                                                 0, 0, 0, 0, 1.0f, &ds);
-                        if (rc != TR_TICK_OK)
-                            return rc;
-                        if (tr_rng_next_max(&sim->main_rand, 2, 1497u) == 0) {
-                            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
-                            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.15f));
-                        } else {
-                            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.6f));
-                        }
-                        TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.6f, 0.6f));
-                        TR_TRY(tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.2f));
-                        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
-                        TR_TRY(tr_npc_dust_add_position(sim, ds, 0.0f, -4.0f));
-                    }
-                }
+                int rc2;
+                rc2 = tr_particle_flames(sim, px, py, 8);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
             }
         }
         break;
@@ -3189,8 +3391,8 @@ int tr_mount_run_speeds(tr_tick_sim_t *sim, int32_t slot)
                                     "UNIMPLEMENTED MountRunSpeeds super cart Mount.cs:307");
         p->max_run_speed = rs;
     }
-    p->acc_run_speed = d->dash_speed;
-    p->run_acceleration = d->acceleration;
+    p->acc_run_speed = tr_mount_dash_speed(p);
+    p->run_acceleration = tr_mount_acceleration(p);
     if (p->mount.type == 12 && mount_fishron_special(sim, p) < 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED InAPlaceWithWind off the map WorldGen.cs:65141");
@@ -3337,10 +3539,8 @@ float tr_mount_run_speed(const tr_tick_player_t *p, int *ok)
         return d->run_speed + 4.0f * (1.0f - p->mount.fatigue / p->mount.fatigue_max);
     if (t == 50 && fs == 2)
         return d->run_speed + 2.0f;
-    if (p->mount.should_super_cart) {
-        *ok = 0;
-        return 0.0f;
-    }
+    if (p->mount.should_super_cart)
+        return 20.0f; /* MountData.MinecartUpgradeRunSpeed Mount.cs:165 */
     return d->run_speed;
 }
 
@@ -3353,16 +3553,22 @@ int tr_mount_allow_direction_change(const tr_tick_player_t *p)
     return 1;
 }
 
-/* Mount.DashSpeed / Acceleration Mount.cs:314-330 (no super cart). */
+/* Mount.DashSpeed / Acceleration Mount.cs:314-330; the super cart uses
+ * MinecartUpgradeDashSpeed 20 / MinecartUpgradeAcceleration 0.1
+ * (Mount.cs 167-171). */
 float tr_mount_dash_speed(const tr_tick_player_t *p)
 {
     const tr_mount_data_t *d = mount_data(p->mount.type);
+    if (d && p->mount.should_super_cart)
+        return 20.0f;
     return d ? d->dash_speed : 0.0f;
 }
 
 float tr_mount_acceleration(const tr_tick_player_t *p)
 {
     const tr_mount_data_t *d = mount_data(p->mount.type);
+    if (d && p->mount.should_super_cart)
+        return 0.1f;
     return d ? d->acceleration : 0.0f;
 }
 

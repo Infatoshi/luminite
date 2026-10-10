@@ -636,7 +636,7 @@ int tr_npc_ai_style_108(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (expert_mode(sim))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented AI_108 expert blast damage NPC.cs 49750");
-        npc->damage = tr_f32_to_i32(80.0f * 1.0f * npc->strength_multiplier);
+        npc->damage = tr_f32_to_i32(80.0f * tr_npc_enemy_damage_multiplier(sim) * npc->strength_multiplier);
         npc->alpha = 255;
         if (npc->ai[1] == 0.0f && (type == 574 || type == 575)) {
             rc = tr_npc_dd2_kobold_blast_visuals(sim, npc);
