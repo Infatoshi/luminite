@@ -4995,3 +4995,39 @@ Ported, each with a short fixture that passes:
 - KillTile_DropBait gold critters now use GetClosestRollLuck for any luck.
   No fixture reaches a nonzero-luck bait roll yet.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 late: stale worldgen accept confs, strips 0110-0112, the long re-records
+
+The 321 confs in `out/hellstone/accept` (Tetra) that failed before running
+are fixed or moved; all 528 left there pass `worldgen_accept`.
+- 318 isolated-pass confs (`passNNN-crimson`, `-p2-large`, `-p2-medium`,
+  passes 1-106) had no `fixture.boundary_0`, so the gate stopped at
+  "missing fixture: prefix input". Each now has
+  `fixture.boundary_0 = .../schema-v2-20260827/<variant>/capture-a/b000`
+  (variant `p2-crimson` for the crimson confs), the line the `-p2-secret`
+  confs already carried. All pass on the canonical binary.
+- `p2-medium-capture-a.conf` and `-b.conf` are oracle capture configs, not
+  accept confs ("unknown key: world.size"). Moved next to their captures,
+  `out/cs/schema-v2-20260827/p2-medium/capture-{a,b}.conf`.
+- `pass020-frame-diff.conf` belongs to the one-off
+  `tests/worldgen_pass_020_frame_diff.c` (no make target), not to
+  `worldgen_accept` ("unknown key: prefix.start"). Moved to
+  `out/hellstone/frame-diff/`.
+
+Strips 0110 (23:37, cultist ritual keys, npc.downedGolemBoss), 0111
+(23:45, game mode from the checkpoint identity, spawn.projectile damage)
+and 0112 (23:50, `arena.spawns = 0`) are installed. 0112 turns off natural
+NPC spawning for a tape at the Journey spawn slider's "disabled" stops
+(NPC.SpawnNPC per-player continue, NPC.SlimeRainSpawns return) in any game
+mode; scenario spawns and AI summons are untouched.
+
+Long oracle recordings must not hold the live oracle lock: the three long
+0109 re-records (two weeks, 30 days, ~6 h) held it shared and the 0110
+install waited 45 minutes for the exclusive lock. They now record from a
+copy of the whole candidate tree (`out/oracle-long`; the oracle reads its
+own source beside the bin, so a bare bin copy fails "tick source file
+missing"). The 840-run 0109 re-record at 32 slots (about 4.5 GB per
+oracle) drove Tetra into a global OOM at 22:01 that killed cswap; 20 slots
+is the ceiling while other lanes run oracles.
+<!-- /ai -->
