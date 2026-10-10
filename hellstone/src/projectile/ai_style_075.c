@@ -14,6 +14,7 @@
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
+#include "terraria/tables/item_defaults.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -1433,11 +1434,14 @@ static int start_pick(tr_tick_sim_t *sim, tr_tick_player_t *pl, const tr_tick_it
                       int32_t *proj_to_shoot, float *speed, int *can_shoot, int32_t *damage,
                       float *kb)
 {
-    /* Player.PickAmmo then GetWeaponKnockback (default modifier: clamp at 0). */
+    /* Player.PickAmmo then GetWeaponKnockback (Player.cs 43657): Math.Max(0,
+     * GetTotalKnockback(item.DamageType).ApplyTo(kb)). */
     int32_t used = 0;
     int rc = tr_player_pick_ammo(sim, pl, it, proj_to_shoot, speed, can_shoot, damage, kb,
                                  &used);
+    int32_t dc = it->type > 0 ? tr_item_defaults_damage_class_type_id((uint32_t)it->type) : 0;
 
+    *kb = tr_player_total_knockback_apply(sim, pl, dc, *kb);
     if (*kb < 0.0f)
         *kb = 0.0f;
     return rc;

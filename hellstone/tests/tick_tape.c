@@ -1049,6 +1049,10 @@ static int32_t g_dir_slot[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_life[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_tp[TAPE_DIRECTIVE_CAP][4];
 static int g_dir_n;
+/* --set ticks=N below the tape's length (a replay cut short, as lane checks
+ * and run-sweep pass 2 do at the first failing tick): actions and
+ * directives past the cut are dropped instead of rejected. */
+static int g_tape_cut;
 
 /* "X,Y,STYLE,EXTRA" (EXTRA optional, 0). */
 static int parse_teleport_args(const char *q, int32_t out[4])
@@ -1127,6 +1131,8 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
         }
     }
     if (tick >= ticks) {
+        if (g_tape_cut)
+            return 0;
         fprintf(err, "tape tick %d is outside ticks=%d\n", (int)tick, (int)ticks);
         return -1;
     }
@@ -1200,6 +1206,8 @@ static int load_actions(const char *path, int32_t ticks, tr_tick_action_t *out,
                 fclose(f);
                 return -1;
             }
+            if (a.tick >= ticks && g_tape_cut)
+                continue;
             if (a.tick >= ticks) {
                 fprintf(err, "tape tick %d is outside ticks=%d\n", (int)a.tick,
                         (int)ticks);
@@ -1263,6 +1271,80 @@ static int g_aux_bestiary_on;
 static int g_aux_travel_on;
 static int g_aux_travel_compared;
 
+/* Oracle strip 0117 aux fields: built here as the same text and hashed the
+ * same way (SHA-256, first 8 bytes hex). Each is compared at digest ticks
+ * when the oracle's tick-0 hash equals the port's start. */
+enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_N = 3 };
+static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData" };
+static char g_aux_x[AUX_X_N][AUX_CAP][17];
+static int g_aux_x_on[AUX_X_N];
+
+static int32_t f32_bits(float f)
+{
+    int32_t b;
+    memcpy(&b, &f, sizeof(b));
+    return b;
+}
+
+static size_t aux_x_text(const tr_tick_sim_t *sim, int k, char *out, size_t cap)
+{
+    int n = 0;
+    size_t o = 0;
+    if (k == AUX_X_HIT_TILE)
+        return tr_player_hit_tile_aux_text(out, cap);
+    if (k == AUX_X_CLOUD_BG) {
+        n = snprintf(out, cap, "a=%d;al=%d", (int)f32_bits(sim->client.cloud_bg_active),
+                     (int)f32_bits(sim->client.cloud_bg_alpha));
+        return (n < 0 || (size_t)n >= cap) ? 0 : (size_t)n;
+    }
+    {
+        int32_t w = sim->world.my_player;
+        int i;
+        if (w < 0 || w >= TR_TICK_SIM_PLAYER_CAP)
+            return 0;
+        if (!sim->mount_drill[w].has) {
+            n = snprintf(out, cap, "%s", sim->mount_specific_flag[w] ? "bool:1" : "none");
+            return (n < 0 || (size_t)n >= cap) ? 0 : (size_t)n;
+        }
+        n = snprintf(out, cap, "drill:%d,%d,%d,%d,%d,%d;",
+                     (int)f32_bits(sim->mount_drill[w].diode_rotation_target),
+                     (int)f32_bits(sim->mount_drill[w].diode_rotation),
+                     (int)f32_bits(sim->mount_drill[w].outer_ring_rotation),
+                     (int)sim->mount_drill[w].beam_cooldown,
+                     (int)f32_bits(sim->mount_drill[w].crosshair.x),
+                     (int)f32_bits(sim->mount_drill[w].crosshair.y));
+        if (n < 0 || (size_t)n >= cap)
+            return 0;
+        o = (size_t)n;
+        for (i = 0; i < 8; i++) {
+            n = snprintf(out + o, cap - o, "%d,%d,%d,%d;", (int)sim->mount_drill[w].beams[i].x,
+                         (int)sim->mount_drill[w].beams[i].y,
+                         (int)sim->mount_drill[w].beams[i].cooldown,
+                         (int)sim->mount_drill[w].beams[i].last_purpose);
+            if (n < 0 || (size_t)n >= cap - o)
+                return 0;
+            o += (size_t)n;
+        }
+        return o;
+    }
+}
+
+static int aux_x_hash(const tr_tick_sim_t *sim, int k, char out[17])
+{
+    static char text[40000];
+    unsigned char h[SHA256_DIGEST_LENGTH];
+    size_t n = aux_x_text(sim, k, text, sizeof(text));
+    int i;
+    if (n == 0)
+        return -1;
+    if (getenv("LUMINITE_AUX_TEXT"))
+        fprintf(stderr, "AUXTEXT %s %.*s\n", k_aux_x_name[k], (int)n, text);
+    SHA256((const unsigned char *)text, n, h);
+    for (i = 0; i < 8; i++)
+        snprintf(out + 2 * i, 3, "%02x", h[i]);
+    return 0;
+}
+
 /* LuminiteTickAux's hash of Main.travelShop: Enc of an int[40] is "[" then
  * "v," per entry then "]", SHA-256, first 8 bytes as lowercase hex. */
 static void travel_shop_aux_hash(const tr_tick_sim_t *sim, char out[17])
@@ -1315,9 +1397,27 @@ static void aux_load(const char *tape_dir, const tr_tick_sim_t *sim)
         g_aux_tick[g_aux_n] = (int32_t)tick;
         aux_value(line, "BestiaryTracker", g_aux_bestiary[g_aux_n]);
         aux_value(line, "travelShop", g_aux_travel[g_aux_n]);
+        {
+            int k;
+            for (k = 0; k < AUX_X_N; k++)
+                aux_value(line, k_aux_x_name[k], g_aux_x[k][g_aux_n]);
+        }
         g_aux_n++;
     }
     free(buf);
+    {
+        int k;
+        for (k = 0; k < AUX_X_N; k++) {
+            g_aux_x_on[k] = 0;
+            if (g_aux_n == 0 || g_aux_tick[0] != 0 || !g_aux_x[k][0][0])
+                continue;
+            if (aux_x_hash(sim, k, mine) == 0 && strcmp(mine, g_aux_x[k][0]) == 0)
+                g_aux_x_on[k] = 1;
+            else
+                fprintf(stderr, "aux: %s starts at %s, not the port's %s; not compared\n",
+                        k_aux_x_name[k], g_aux_x[k][0], mine);
+        }
+    }
     if (g_aux_n > 0 && g_aux_tick[0] == 0 && g_aux_travel[0][0]) {
         travel_shop_aux_hash(sim, mine);
         if (strcmp(mine, g_aux_travel[0]) == 0)
@@ -1339,6 +1439,27 @@ static int aux_check(const tr_tick_sim_t *sim, int32_t tick, FILE *err)
 {
     int32_t i;
     char mine[17];
+    {
+        int k;
+        for (k = 0; k < AUX_X_N; k++) {
+            if (!g_aux_x_on[k])
+                continue;
+            for (i = 0; i < g_aux_n; i++) {
+                if (g_aux_tick[i] != tick)
+                    continue;
+                if (aux_x_hash(sim, k, mine) != 0) {
+                    fprintf(err, "FAIL tick=%d aux %s encoding overflow\n", (int)tick, k_aux_x_name[k]);
+                    return -1;
+                }
+                if (strcmp(mine, g_aux_x[k][i]) != 0) {
+                    fprintf(err, "FAIL tick=%d aux %s expected=%s actual=%s\n", (int)tick,
+                            k_aux_x_name[k], g_aux_x[k][i], mine);
+                    return -1;
+                }
+                break;
+            }
+        }
+    }
     if (g_aux_travel_on || sim->travel_shop_set) {
         for (i = 0; i < g_aux_n; i++) {
             if (g_aux_tick[i] != tick)
@@ -1424,7 +1545,10 @@ static int aux_report(const char *tape_dir)
             } else if (k < nf && !changed[k] && strcmp(names[k], key) == 0
                        && strcmp(first[k], val) != 0
                        && !(g_aux_bestiary_on && strcmp(key, "BestiaryTracker") == 0)
-                       && !((g_aux_travel_on || g_aux_travel_compared) && strcmp(key, "travelShop") == 0)) {
+                       && !((g_aux_travel_on || g_aux_travel_compared) && strcmp(key, "travelShop") == 0)
+                       && !(g_aux_x_on[AUX_X_HIT_TILE] && strcmp(key, "hitTile") == 0)
+                       && !(g_aux_x_on[AUX_X_CLOUD_BG] && strcmp(key, "cloudBG") == 0)
+                       && !(g_aux_x_on[AUX_X_MOUNT_DATA] && strcmp(key, "mountData") == 0)) {
                 changed[k] = 1;
                 nchanged++;
                 printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",
@@ -2460,6 +2584,7 @@ int main(int argc, char **argv)
         free(meta.recs);
         return TR_TICK_TAPE_FAIL;
     }
+    g_tape_cut = run_ticks < meta.ticks;
     if (load_actions(meta.action_tape, run_ticks, actions, stderr) != 0) {
         free(actions);
         free(meta.recs);

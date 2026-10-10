@@ -1265,7 +1265,9 @@ int tr_mount_dismount(tr_tick_sim_t *sim, tr_tick_player_t *p)
     p->full_rotation = 0.0f;
     p->full_rotation_origin.x = 0.0f;
     p->full_rotation_origin.y = 0.0f;
+    /* Dismount nulls _mountSpecificData (Mount.cs ~4730). */
     sim->mount_specific_flag[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
+    sim->mount_drill[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)].has = 0;
     rc = do_spawn_dust(sim, p, d, type, 1);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1353,6 +1355,7 @@ int tr_mount_set(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int face
         p->full_rotation_origin.y = (float)(p->height / 2);
     }
     sim->mount_specific_flag[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
+    sim->mount_drill[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)].has = 0;
     if (type == 8 && p->who_am_i >= 0 && p->who_am_i < TR_TICK_SIM_PLAYER_CAP) {
         /* new DrillMountData() Mount.cs:4779 / 42-48. */
         int32_t k;

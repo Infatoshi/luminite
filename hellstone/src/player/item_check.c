@@ -143,12 +143,14 @@ int32_t tr_player_weapon_damage_of(const tr_tick_sim_t *sim, const tr_tick_playe
     return get_weapon_damage(sim, p, it);
 }
 
-static float get_weapon_knockback(const tr_tick_item_t *it)
+static float get_weapon_knockback(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                  const tr_tick_item_t *it)
 {
-    /* Player.GetWeaponKnockback Player.cs 43657. Default modifier. */
-    if (it->knock_back < 0.0f)
-        return 0.0f;
-    return it->knock_back;
+    /* Player.GetWeaponKnockback Player.cs 43657: Math.Max(0,
+     * GetTotalKnockback(item.DamageType).ApplyTo(knockBack)). */
+    int32_t dc = it->type > 0 ? tr_item_defaults_damage_class_type_id((uint32_t)it->type) : 0;
+    float kb = tr_player_total_knockback_apply(sim, p, dc, it->knock_back);
+    return kb > 0.0f ? kb : 0.0f;
 }
 
 static int apply_item_time(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *it)
@@ -452,24 +454,12 @@ static int held_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_
     return TR_TICK_OK;
 }
 
-static int held_torch_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                const tr_tick_item_t *it)
+int32_t tr_player_biome_torch_hold_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                         int32_t style)
 {
-    /* ItemCheck_EmitHeldItemLight Player.cs 41168-41258 (torches): the dust
-     * (on screen under the 0083 client frame) and the held light. */
-    static const int32_t k_torch_dust[24] = {
-        6, 59, 60, 61, 62, 63, 64, 65, 75, 135, 158, 169, 156, 234, 66, 242, 293,
-        294, 295, 296, 297, 298, 307, 310
-    };
-    int32_t max_value;
-    int32_t draw;
-    int32_t num2 = it->type;
-    int32_t num = 0;
-    int32_t num3;
-    float lr, lg, lb, lx, ly;
-    tr_tick_vec2_t pos;
-    int rc;
-
+    /* Player.BiomeTorchHoldStyle Player.cs:33238 (UsingBiomeTorches is
+     * unlockedBiomeTorches && builderAccStatus[11] == 0). */
+    int32_t num2 = style;
     if (p->unlocked_biome_torches && p->builder_acc_status[11] == 0 && num2 == 8) {
         /* Player.BiomeTorchHoldStyle Player.cs:33242; zone bits as in
          * item_place.c biome_torch_place_style. SceneEffect is -1. */
@@ -502,6 +492,28 @@ static int held_torch_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
             num2 = 4383;
 #undef ZB
     }
+    return num2;
+}
+
+static int held_torch_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                const tr_tick_item_t *it)
+{
+    /* ItemCheck_EmitHeldItemLight Player.cs 41168-41258 (torches): the dust
+     * (on screen under the 0083 client frame) and the held light. */
+    static const int32_t k_torch_dust[24] = {
+        6, 59, 60, 61, 62, 63, 64, 65, 75, 135, 158, 169, 156, 234, 66, 242, 293,
+        294, 295, 296, 297, 298, 307, 310
+    };
+    int32_t max_value;
+    int32_t draw;
+    int32_t num2 = it->type;
+    int32_t num = 0;
+    int32_t num3;
+    float lr, lg, lb, lx, ly;
+    tr_tick_vec2_t pos;
+    int rc;
+
+    num2 = tr_player_biome_torch_hold_style(sim, p, num2);
     /* Player.cs 41171: Torches[type] && !wet, or WaterTorches[BiomeTorchHoldStyle(type)]. */
     if (!((tr_item_sets_torches(it->type) && !p->wet) || tr_item_sets_water_torches(num2)))
         return TR_TICK_OK;
@@ -2498,7 +2510,7 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
             for (i = 0; i < TR_NPC_SLOTS; i++)
                 p->melee_npc_hit_cooldown[i]--;
         }
-        knock_back = get_weapon_knockback(it);
+        knock_back = get_weapon_knockback(sim, p, it);
         rc = cut_tiles(sim, p, it, rx, ry, rw, rh);
         if (rc != TR_TICK_OK)
             return rc;

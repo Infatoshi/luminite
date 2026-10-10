@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "terraria/tick_driver.h"
 
@@ -1020,7 +1021,22 @@ static int cmp_skipped_sections(const tr_tick_checkpoint_t *got,
     return 0;
 }
 
-int main(int argc, char **argv)
+/* Batch mode keeps the arenas and the sim for the next conf. */
+static int g_batch;
+static void *g_mem_before;
+static void *g_mem_after;
+static tr_tick_sim_t *g_sim;
+
+static void accept_free(void *before, void *after, tr_tick_sim_t *sim)
+{
+    if (g_batch)
+        return;
+    free(before);
+    free(after);
+    free(sim);
+}
+
+static int accept_main(int argc, char **argv)
 {
     accept_cfg cfg;
     const tr_tick_phase_info_t *info = NULL;
@@ -1079,12 +1095,24 @@ int main(int argc, char **argv)
     }
     if (parse_sidecar(side_path, &side, stderr) != 0) return TR_TICK_ACCEPT_FAIL;
 
-    mem_before = malloc(TR_TICK_ACCEPT_ARENA);
-    mem_after = malloc(TR_TICK_ACCEPT_ARENA);
-    sim = (tr_tick_sim_t *)calloc(1, sizeof(*sim));
+    if (g_batch && g_mem_before) {
+        mem_before = g_mem_before;
+        mem_after = g_mem_after;
+        sim = g_sim;
+        memset(sim, 0, sizeof(*sim));
+    } else {
+        mem_before = malloc(TR_TICK_ACCEPT_ARENA);
+        mem_after = malloc(TR_TICK_ACCEPT_ARENA);
+        sim = (tr_tick_sim_t *)calloc(1, sizeof(*sim));
+        if (g_batch) {
+            g_mem_before = mem_before;
+            g_mem_after = mem_after;
+            g_sim = sim;
+        }
+    }
     if (!mem_before || !mem_after || !sim) {
         fprintf(stderr, "out of memory\n");
-        free(mem_before); free(mem_after); free(sim);
+        accept_free(mem_before, mem_after, sim);
         return TR_TICK_ACCEPT_FAIL;
     }
     tr_ck_arena_init(&arena_before, mem_before, TR_TICK_ACCEPT_ARENA);
@@ -1103,7 +1131,7 @@ int main(int argc, char **argv)
                                               NULL, err, sizeof(err));
         if (rc != TR_CK_OK) {
             fprintf(stderr, "load after manifest failed rc=%d %s\n", rc, err);
-            free(mem_before); free(mem_after); free(sim);
+            accept_free(mem_before, mem_after, sim);
             return TR_TICK_ACCEPT_FAIL;
         }
         digest_copy_table(&after_digests[0][0], &after_meta.section_digest[0][0]);
@@ -1143,7 +1171,7 @@ int main(int argc, char **argv)
                                               TR_TICK_MASK_ALL, &skip_before[0][0], err, sizeof(err));
         if (rc != TR_CK_OK) {
             fprintf(stderr, "load before failed rc=%d %s\n", rc, err);
-            free(mem_before); free(mem_after); free(sim);
+            accept_free(mem_before, mem_after, sim);
             return TR_TICK_ACCEPT_FAIL;
         }
     }
@@ -1166,7 +1194,7 @@ int main(int argc, char **argv)
     if (rc != TR_CK_OK) {
         fprintf(stderr, "load after failed rc=%d %s\n", rc, err);
         tr_tick_checkpoint_release(&ck_before);
-        free(mem_before); free(mem_after); free(sim);
+        accept_free(mem_before, mem_after, sim);
         return TR_TICK_ACCEPT_FAIL;
     }
     rc = tr_tick_sim_load(sim, &ck_before);
@@ -1174,7 +1202,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "sim load failed rc=%d %s\n", rc, sim->err);
         tr_tick_checkpoint_release(&ck_before);
         tr_tick_checkpoint_release(&ck_after);
-        free(mem_before); free(mem_after); free(sim);
+        accept_free(mem_before, mem_after, sim);
         return TR_TICK_ACCEPT_FAIL;
     }
     if (cfg.have_talk_npc && sim->player_count > 0)
@@ -1186,14 +1214,14 @@ int main(int argc, char **argv)
         fprintf(stderr, "UNIMPLEMENTED phase=%s %s\n", cfg.phase, sim->err);
         tr_tick_checkpoint_release(&ck_before);
         tr_tick_checkpoint_release(&ck_after);
-        free(mem_before); free(mem_after); free(sim);
+        accept_free(mem_before, mem_after, sim);
         return TR_TICK_ACCEPT_FAIL;
     }
     if (rc != TR_TICK_OK) {
         fprintf(stderr, "phase run failed rc=%d %s\n", rc, sim->err);
         tr_tick_checkpoint_release(&ck_before);
         tr_tick_checkpoint_release(&ck_after);
-        free(mem_before); free(mem_after); free(sim);
+        accept_free(mem_before, mem_after, sim);
         return TR_TICK_ACCEPT_FAIL;
     }
     rc = tr_tick_sim_store(sim, &ck_before);
@@ -1201,28 +1229,28 @@ int main(int argc, char **argv)
         fprintf(stderr, "sim store failed rc=%d %s\n", rc, sim->err);
         tr_tick_checkpoint_release(&ck_before);
         tr_tick_checkpoint_release(&ck_after);
-        free(mem_before); free(mem_after); free(sim);
+        accept_free(mem_before, mem_after, sim);
         return TR_TICK_ACCEPT_FAIL;
     }
     native_draws = sim->main_rand.draw_count + sim->gen_rand.draw_count;
     if (cmp_sidecar(sim, &side, stdout) != 0) {
         tr_tick_checkpoint_release(&ck_before);
         tr_tick_checkpoint_release(&ck_after);
-        free(mem_before); free(mem_after); free(sim);
+        accept_free(mem_before, mem_after, sim);
         return TR_TICK_ACCEPT_FAIL;
     }
     if (cmp_skipped_sections(&ck_before, &ck_after, &arena_after, stdout,
                              native_draws, (uint64_t)side.draw_count) != 0) {
         tr_tick_checkpoint_release(&ck_before);
         tr_tick_checkpoint_release(&ck_after);
-        free(mem_before); free(mem_after); free(sim);
+        accept_free(mem_before, mem_after, sim);
         return TR_TICK_ACCEPT_FAIL;
     }
     if (cmp_checkpoint(&ck_before, &ck_after, stdout, native_draws,
                        (uint64_t)side.draw_count) != 0) {
         tr_tick_checkpoint_release(&ck_before);
         tr_tick_checkpoint_release(&ck_after);
-        free(mem_before); free(mem_after); free(sim);
+        accept_free(mem_before, mem_after, sim);
         return TR_TICK_ACCEPT_FAIL;
     }
     elapsed = wall_seconds() - t0;
@@ -1232,8 +1260,54 @@ int main(int argc, char **argv)
         printf("PASS phase=%s wall_s=%.4f\n", phase_print, elapsed);
     tr_tick_checkpoint_release(&ck_before);
     tr_tick_checkpoint_release(&ck_after);
-    free(mem_before);
-    free(mem_after);
-    free(sim);
+    accept_free(mem_before, mem_after, sim);
     return TR_TICK_ACCEPT_OK;
+}
+
+/* --batch LIST: run each conf path in LIST (one per line) in this process,
+ * reusing the two checkpoint arenas and the sim (no fresh page faults per
+ * conf). Each conf's output sits between "BATCH-BEGIN <conf>" and
+ * "BATCH-END <rc> <conf>" on stdout (stderr goes to stdout). */
+int main(int argc, char **argv)
+{
+    FILE *list;
+    char line[TR_TICK_ACCEPT_PATH];
+    int worst = TR_TICK_ACCEPT_OK;
+
+    if (argc != 3 || strcmp(argv[1], "--batch") != 0)
+        return accept_main(argc, argv);
+    list = fopen(argv[2], "r");
+    if (!list) {
+        fprintf(stderr, "cannot open batch list %s\n", argv[2]);
+        return TR_TICK_ACCEPT_CONFIG;
+    }
+    g_batch = 1;
+    /* Decoded tiles are reused across confs that share a tiles digest
+     * (TICK_TILE_CACHE=0 turns it off). */
+    if (!getenv("TICK_TILE_CACHE") || strcmp(getenv("TICK_TILE_CACHE"), "0") != 0)
+        tr_tick_checkpoint_set_tile_cache(1);
+    dup2(fileno(stdout), fileno(stderr));
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    setvbuf(stderr, NULL, _IOLBF, 0);
+    while (fgets(line, sizeof(line), list)) {
+        char *a[3];
+        size_t n = strlen(line);
+        int rc;
+        while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+            line[--n] = 0;
+        if (n == 0)
+            continue;
+        a[0] = argv[0];
+        a[1] = (char *)"--conf";
+        a[2] = line;
+        printf("BATCH-BEGIN %s\n", line);
+        rc = accept_main(3, a);
+        fflush(stderr);
+        printf("BATCH-END %d %s\n", rc, line);
+        fflush(stdout);
+        if (rc != TR_TICK_ACCEPT_OK)
+            worst = rc;
+    }
+    fclose(list);
+    return worst;
 }

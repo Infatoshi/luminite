@@ -344,17 +344,16 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
 
     /* ResizeHitbox Player.cs:23806. HeightOffsetBoost is mount.HeightBoost
      * when mount.Active (Player.cs:2260). */
-    if (p->portable_stool_info.is_in_use) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ResizeHitbox portable stool Player.cs:23809");
-    }
     if (p->mount.active && !tr_mount_supported(p->mount.type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ResizeHitbox mount type %d Player.cs:23809",
                                 (int)p->mount.type);
     }
     p->position.y += (float)p->height;
-    p->height = 42 + tr_mount_height_boost(p);
+    /* HeightOffsetBoost Player.cs:2260: the mount, else the stool in use. */
+    p->height = 42 + (p->mount.active ? tr_mount_height_boost(p)
+                      : (p->portable_stool_info.is_in_use
+                             ? p->portable_stool_info.height_boost : 0));
     p->position.y -= (float)p->height;
     if (p->mount.active && p->mount.type == 0) {
         /* Player.cs:20365-20370. */
