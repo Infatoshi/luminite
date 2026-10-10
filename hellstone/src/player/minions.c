@@ -331,8 +331,16 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         case 190: flag = &p->suspiciouslooking_tentacle; proj = 650; break;
         case 40: flag = &p->bunny; proj = 111; break;
         case 152: flag = &p->magic_lantern; proj = 492; break;
+        /* Fairies Player.cs 9241-9264: the Fairy set (head 45, body 26,
+         * legs 25) always summons the blue fairy 72. */
+        case 27: flag = &p->blue_fairy; proj = 72; break;
+        case 101: flag = &p->red_fairy; proj = 86; break;
+        case 102: flag = &p->green_fairy; proj = 87; break;
         default: break;
         }
+        if ((type == 27 || type == 101 || type == 102) && p->head == 45 && p->body == 26
+            && p->legs == 25)
+            proj = 72;
         if (flag) {
             p->buff_time[*j] = 18000;
             *flag = 1;
