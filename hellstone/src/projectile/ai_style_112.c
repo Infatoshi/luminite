@@ -2,11 +2,12 @@
  * Oracle: Projectile.cs 26323-26541. Census: TruffleSpore 590,
  * RainbowCrystalExplosion 644, DandelionSeed 836.
  *
- * Lighting.AddLight and PlotTileLine CastLight are presentation.
+ * Lighting.AddLight and the 644 CastLight line are ported.
  * Dust.NewDust is real. SoundEngine is skipped under Main.dedServ.
  * Type 644 Kill / localAI[1]==30 Damage stay fail-closed.
  */
 
+#include "terraria/light.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
@@ -186,10 +187,24 @@ static int style590(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->alpha < 0)
         proj->alpha = 0;
 
-    /* Projectile.cs 26407-26418. Lighting skipped under dedServ. The
-     * Next(28, 42) draw still runs when alpha == 0. */
-    if (proj->alpha == 0)
-        (void)tr_rng_next_range(&sim->main_rand, 28, 42, 26408u);
+    /* Projectile.cs 26407-26418. */
+    if (proj->alpha == 0) {
+        float num888 = (float)tr_rng_next_range(&sim->main_rand, 28, 42, 26408u) * 0.005f;
+        float num889 = 0.1f, num890, num891, num892 = 0.35f;
+        int lrc;
+
+        num888 += (float)(270 - (int32_t)sim->world.mouse_text_color) / 500.0f;
+        num890 = 0.3f + num888 / 2.0f;
+        num891 = 0.6f + num888;
+        num889 *= num892;
+        num890 *= num892;
+        num891 *= num892;
+        lrc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2),
+                               proj->position.y + (float)(proj->height / 2), num889, num890,
+                               num891);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     /* Projectile.cs 26420-26424. (float)Math.Sin((float)Math.PI * 2f * ai0 / 180). */
     arg = (float)k_pi() * 2.0f * proj->ai[0] / 180.0f;
@@ -302,13 +317,28 @@ static int style644(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int n;
     int rc;
 
-    /* Projectile.cs 26429-26438. hslToRgb and PlotTileLine are lighting. */
+    /* Projectile.cs 26429-26438. */
     num893 = tr_f32_to_i32(proj->ai[1]);
     if (num893 < 0 || num893 >= 1000
         || num893 >= TR_TICK_SIM_PROJECTILE_CAP
         || (!sim->projectiles[num893].active
             && sim->projectiles[num893].type != 643)) {
         proj->ai[1] = -1.0f;
+    } else {
+        /* v3_1 = hslToRgb(ai[0], 1, 0.5).ToVector3() * 0.5, CastLight to the
+         * linked projectile's Center. */
+        const tr_tick_projectile_t *o = &sim->projectiles[num893];
+        uint8_t lr, lg, lb;
+
+        tr_projectile_hsl_full_sat_half_lum(proj->ai[0], &lr, &lg, &lb);
+        rc = tr_cast_light_line(sim, proj->position.x + (float)(proj->width / 2),
+                                proj->position.y + (float)(proj->height / 2),
+                                o->position.x + (float)(o->width / 2),
+                                o->position.y + (float)(o->height / 2), 8.0f,
+                                (float)lr / 255.0f * 0.5f, (float)lg / 255.0f * 0.5f,
+                                (float)lb / 255.0f * 0.5f, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* Projectile.cs 26439-26442. */
@@ -328,7 +358,19 @@ static int style644(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->alpha < 0)
         proj->alpha = 0;
 
-    /* Projectile.cs 26451-26452 lighting skipped. 26454-26513 dust. */
+    /* Projectile.cs 26451-26452. */
+    if (proj->alpha == 0) {
+        uint8_t lr, lg, lb;
+
+        tr_projectile_hsl_full_sat_half_lum(proj->ai[0], &lr, &lg, &lb);
+        rc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2),
+                              proj->position.y + (float)(proj->height / 2),
+                              (float)lr / 255.0f * 0.5f, (float)lg / 255.0f * 0.5f,
+                              (float)lb / 255.0f * 0.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* Projectile.cs 26454-26513 dust. */
     {
         float opacity = 1.0f - (float)proj->alpha / 255.0f;
         tr_tick_vec2_t pos = entity_center(proj->position, proj->width, proj->height);
