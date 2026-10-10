@@ -6818,6 +6818,27 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_055_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 344) {
+        /* North Pole snowflake. Projectile.cs 53751-53760. */
+        int32_t k;
+
+        for (k = 0; k < 8; k++) {
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 197, 0.0f, 0.0f, 50, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                          vx * 0.75f - proj->velocity.x * 0.025f,
+                                          vy * 0.75f - proj->velocity.y * 0.025f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (tr_projectile_style57_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_057_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -8470,7 +8491,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     * (57066-57600 has no arm). */
                    && proj->type != 183 && proj->type != 483 && proj->type != 249
                    && proj->type != 370 && proj->type != 371 && proj->type != 936
-                   && proj->type != 267 && proj->type != 357
+                   && proj->type != 267 && proj->type != 357 && proj->type != 344
                    && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)

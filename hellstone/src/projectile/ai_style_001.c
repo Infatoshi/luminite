@@ -47,7 +47,7 @@ static int light_center(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, fl
                             proj->position.y + (float)(proj->height / 2), r, g, b);
 }
 
-static const int32_t k_style1_types[] = { 357, 267, 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270 };
+static const int32_t k_style1_types[] = { 357, 267, 344, 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270 };
 
 static int32_t p587_round_even(double x)
 {
@@ -673,6 +673,25 @@ static int cultist_fireball(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int 
         }
     }
     return TR_TICK_OK;
+}
+
+static int solid_tile_wg(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    /* WorldGen.SolidTile(i, j). WorldGen.cs 51917-51934: out of range
+     * throws and the catch returns false. */
+    const tr_world_t *w = &sim->ck->world;
+    size_t id;
+    uint32_t bits;
+    int32_t t;
+
+    if (i < 0 || j < 0 || i >= sim->world.max_tiles_x || j >= sim->world.max_tiles_y)
+        return 0;
+    id = tr_tile_id(w, i, j);
+    bits = w->state[id].bits;
+    t = (int32_t)w->tile_type[id];
+    return (bits & TR_STATE_ACTIVE) != 0 && t < 699 && sim->world.tile_solid[t]
+        && !sim->world.tile_solid_top[t] && (bits & (UINT32_C(1) << 24)) == 0
+        && ((bits >> 25) & 7u) == 0 && (bits & TR_STATE_ACTUATED) == 0;
 }
 
 int tr_projectile_style1_supported_type(int32_t type)
@@ -3450,6 +3469,59 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc != TR_TICK_OK)
                 return rc;
+        }
+    } else if (proj->type == 344) {
+        /* North Pole snowflake. Projectile.cs 40724-40768. */
+        int32_t ty = tr_f32_to_i32(proj->position.y + proj->velocity.y) / 16 + 1;
+
+        if (solid_tile_wg(sim, tr_f32_to_i32(proj->position.x) / 16, ty)
+            || solid_tile_wg(sim, tr_f32_to_i32(proj->position.x + (float)proj->width) / 16, ty))
+            return tr_projectile_kill(sim, proj);
+        proj->local_ai[1] += 1.0f;
+        if (proj->local_ai[1] > 5.0f) {
+            proj->alpha -= 50;
+            if (proj->alpha < 0)
+                proj->alpha = 0;
+        }
+        proj->frame = tr_f32_to_i32(proj->ai[1]);
+        if (proj->local_ai[1] >= 20.0f) {
+            proj->velocity.y += 0.15f;
+            proj->velocity.x *= 0.96f;
+        }
+        if (proj->local_ai[1] >= 25.0f) {
+            int32_t pk = (int32_t)(proj - sim->projectiles), q;
+            float zx = 0.0f, num212 = 0.0f;
+            const float num213 = 60.0f;
+
+            proj->local_ai[1] = 20.0f;
+            for (q = 0; q < 1000 && q < TR_TICK_SIM_PROJECTILE_CAP; q++) {
+                const tr_tick_projectile_t *o = &sim->projectiles[q];
+                float dx, dy, len;
+
+                if (q == pk || !o->active || o->type != proj->type)
+                    continue;
+                dx = o->position.x - proj->position.x;
+                dy = o->position.y - proj->position.y;
+                len = (float)sqrt((double)(dx * dx + dy * dy));
+                if (!(len > num213)) {
+                    /* Utils.Remap(len, 0, 60, 1, 0): clamped GetLerpValue,
+                     * then Lerp. Utils.cs 198-224. */
+                    float t = len < 0.0f ? 0.0f : len > num213 ? 1.0f : (len - 0.0f) / (num213 - 0.0f);
+                    float num215 = 1.0f + (0.0f - 1.0f) * t;
+                    int32_t sg = dx > 0.0f ? 1 : dx < 0.0f ? -1 : 0;
+
+                    num212 += 1.0f;
+                    zx += (float)(-sg) * num215;
+                }
+            }
+            if (num212 > 0.0f) {
+                float vx = zx;
+
+                if (vx == 0.0f)
+                    vx = 1.0f;
+                proj->velocity.x += vx * 0.25f;
+                proj->velocity.y += 0.0f * 0.25f;
+            }
         }
     } else if (proj->type == 345 || proj->type == 336) {
         /* Everscream needle 345 and seedler seed 336. Projectile.cs
