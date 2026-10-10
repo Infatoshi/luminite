@@ -563,6 +563,10 @@ static int combat_supported_proj(int32_t type)
      * Damage arm of its own (9427-12400). */
     if (tr_projectile_style16_supported_type(type))
         return 1;
+    /* Boomerangs: the aiStyle 3 turn-back (10813-10824) and the 19 / 33 /
+     * 113 StatusNPC arms are ported. */
+    if (tr_projectile_style3_supported_type(type))
+        return 1;
     /* AI_014: 53, 185, 196, 450, 515, 928 have no arm; 480 StatusNPC buff 39. */
     if (type == 53 || type == 185 || type == 196 || type == 450 || type == 480 || type == 515
         || type == 928)
@@ -8236,6 +8240,12 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 tr_rng_next_range(&sim->main_rand, 120, 320, 9594u));
         return TR_TICK_OK;
     }
+    if (proj->type == 19 || proj->type == 113) { /* Projectile.cs 9678-9685. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 9679u) == 0)
+            return npc_add_buff(sim, npc, proj->type == 19 ? 24 : 44,
+                                proj->type == 19 ? 360 : 180);
+        return TR_TICK_OK;
+    }
     if (proj->type == 33) { /* Thorn Chakram. Projectile.cs 9686-9689. */
         if (tr_rng_next_max(&sim->main_rand, 2, 9687u) == 0)
             return npc_add_buff(sim, npc, 20, 420);
@@ -8350,6 +8360,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
         || proj->type == 515 || proj->type == 928
+        /* Boomerangs other than 19 / 33 / 113 (arms above). */
+        || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
+            && proj->type != 33 && proj->type != 113)
         || tr_projectile_style16_supported_type(proj->type)
         || tr_projectile_style2_supported_type(proj->type))
         return TR_TICK_OK;
@@ -8823,6 +8836,22 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 float num20 = (60.0f - proj->ai[0]) / 2.0f;
 
                 proj->ai[0] += num20;
+            }
+            if (proj->ai_style == 3 && proj->type != 301 && proj->type != 866
+                && proj->type != 902) {
+                /* Boomerang turns back on its first hit. Projectile.cs
+                 * 10813-10824; 106 runs LightDisc_Bounce first. */
+                if (proj->ai[0] == 0.0f) {
+                    if (proj->type == 106) {
+                        rc = tr_projectile_light_disc_bounce_hit(sim, proj);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                    proj->velocity.x = 0.0f - proj->velocity.x;
+                    proj->velocity.y = 0.0f - proj->velocity.y;
+                    proj->net_update = 1;
+                }
+                proj->ai[0] = 1.0f;
             }
             if (yoyo_cut)
                 num19 = (float)(int32_t)((double)num19 * 0.75); /* 10958 */

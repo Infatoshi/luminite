@@ -8651,6 +8651,94 @@ static int switch_tiles_proj(tr_tick_sim_t *sim, tr_vec2_t pos, int32_t w,
     return tr_projectile_switch_tiles(sim, p, w, h, o, obj);
 }
 
+static int light_disc_bounce(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_vec2_t hit,
+                             tr_tick_vec2_t normal)
+{
+    /* Projectile.LightDisc_Bounce. Projectile.cs 15147-15157. */
+    tr_tick_vec2_t spinning;
+    float dot;
+    int bi;
+    int rc;
+
+    /* Vector2.Reflect does not normalize n. FNA Vector2.cs. */
+    dot = proj->velocity.x * normal.x
+        + proj->velocity.y * normal.y;
+    spinning.x = proj->velocity.x - 2.0f * dot * normal.x;
+    spinning.y = proj->velocity.y - 2.0f * dot * normal.y;
+    for (bi = 0; bi < 4; bi++) {
+        tr_tick_vec2_t bounce_vel;
+        float dir;
+        float mag;
+        dir = rng_next_float(sim, 15151u) * 2.0f - 1.0f;
+        mag = rng_next_float(sim, 15151u);
+        bounce_vel = vec_rotated_by(spinning,
+                             (double)((float)3.14159265358979323846
+                                      / 4.0f * dir));
+        /* (v * 0.6f) * NextFloat, left to right. */
+        bounce_vel.x = bounce_vel.x * 0.6f * mag;
+        bounce_vel.y = bounce_vel.y * 0.6f * mag;
+        {
+            /* Projectile.cs 15151-15156. */
+            int32_t ds = 6000;
+            int32_t d2 = 6000;
+            float t;
+            uint8_t cc[4];
+            static const uint8_t c0[4] = { 219, 253, 0, 255 };
+            static const uint8_t c1[4] = { 0, 255, 255, 255 };
+            int k;
+
+            rc = tr_npc_dust_new(sim, hit.x, hit.y, 0, 0, 306, 0.0f, 0.0f, 200,
+                                 0, 0, 0, 0, 1.6f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", hit.x, hit.y);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", bounce_vel.x,
+                                          bounce_vel.y);
+            if (rc != TR_TICK_OK)
+                return rc;
+            t = rng_next_float(sim, 15152u);
+            for (k = 0; k < 4; k++) {
+                int32_t n = (int32_t)((float)c0[k]
+                                      + ((float)c1[k] - (float)c0[k]) * t);
+                cc[k] = (uint8_t)(n < 0 ? 0 : n > 255 ? 255 : n);
+            }
+            rc = tr_npc_dust_set_color(sim, ds, "color", cc[0], cc[1], cc[2],
+                                       cc[3]);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_clone(sim, ds, &d2);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_color(sim, d2, "color", 255, 255, 255, 255);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, d2, "scale", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_i32(sim, d2, "alpha", 50);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+int tr_projectile_light_disc_bounce_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* NPC hit: LightDisc_Bounce(Center + velocity.SafeNormalize(UnitX) * 8,
+     * (-velocity).SafeNormalize(UnitX)). Projectile.cs 10815-10816. */
+    tr_tick_vec2_t hit = entity_center(proj->position, proj->width, proj->height);
+    tr_tick_vec2_t nrm = vec_safe_norm(proj->velocity);
+    tr_tick_vec2_t neg, normal;
+
+    if (nrm.x == 0.0f && nrm.y == 0.0f)
+        nrm.x = 1.0f;
+    hit.x += nrm.x * 8.0f;
+    hit.y += nrm.y * 8.0f;
+    neg.x = -proj->velocity.x;
+    neg.y = -proj->velocity.y;
+    normal = vec_safe_norm(neg);
+    if (normal.x == 0.0f && normal.y == 0.0f)
+        normal.x = 1.0f;
+    return light_disc_bounce(sim, proj, hit, normal);
+}
+
 static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                            tr_tick_vec2_t wet_velocity)
 {
@@ -9287,10 +9375,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                      * Argument RNG always runs; NewDustPerfect culls. */
                     tr_tick_vec2_t hit;
                     tr_tick_vec2_t normal;
-                    tr_tick_vec2_t spinning;
                     tr_tick_vec2_t nrm;
-                    float dot;
-                    int bi;
                     hit = entity_center(proj->position, proj->width,
                                         proj->height);
                     nrm = vec_safe_norm(proj->velocity);
@@ -9302,62 +9387,9 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                         ? (float)(-math_sign_f(last_velocity.x)) : 0.0f;
                     normal.y = (proj->velocity.y != last_velocity.y)
                         ? (float)(-math_sign_f(last_velocity.y)) : 0.0f;
-                    /* Vector2.Reflect does not normalize n. FNA Vector2.cs. */
-                    dot = proj->velocity.x * normal.x
-                        + proj->velocity.y * normal.y;
-                    spinning.x = proj->velocity.x - 2.0f * dot * normal.x;
-                    spinning.y = proj->velocity.y - 2.0f * dot * normal.y;
-                    for (bi = 0; bi < 4; bi++) {
-                        tr_tick_vec2_t bounce_vel;
-                        float dir;
-                        float mag;
-                        dir = rng_next_float(sim, 15151u) * 2.0f - 1.0f;
-                        mag = rng_next_float(sim, 15151u);
-                        bounce_vel = vec_rotated_by(spinning,
-                                             (double)((float)3.14159265358979323846
-                                                      / 4.0f * dir));
-                        /* (v * 0.6f) * NextFloat, left to right. */
-                        bounce_vel.x = bounce_vel.x * 0.6f * mag;
-                        bounce_vel.y = bounce_vel.y * 0.6f * mag;
-                        {
-                            /* Projectile.cs 15151-15156. */
-                            int32_t ds = 6000;
-                            int32_t d2 = 6000;
-                            float t;
-                            uint8_t cc[4];
-                            static const uint8_t c0[4] = { 219, 253, 0, 255 };
-                            static const uint8_t c1[4] = { 0, 255, 255, 255 };
-                            int k;
-
-                            rc = tr_npc_dust_new(sim, hit.x, hit.y, 0, 0, 306, 0.0f, 0.0f, 200,
-                                                 0, 0, 0, 0, 1.6f, &ds);
-                            if (rc == TR_TICK_OK)
-                                rc = tr_npc_dust_set_vec2(sim, ds, "position", hit.x, hit.y);
-                            if (rc == TR_TICK_OK)
-                                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", bounce_vel.x,
-                                                          bounce_vel.y);
-                            if (rc != TR_TICK_OK)
-                                return rc;
-                            t = rng_next_float(sim, 15152u);
-                            for (k = 0; k < 4; k++) {
-                                int32_t n = (int32_t)((float)c0[k]
-                                                      + ((float)c1[k] - (float)c0[k]) * t);
-                                cc[k] = (uint8_t)(n < 0 ? 0 : n > 255 ? 255 : n);
-                            }
-                            rc = tr_npc_dust_set_color(sim, ds, "color", cc[0], cc[1], cc[2],
-                                                       cc[3]);
-                            if (rc == TR_TICK_OK)
-                                rc = tr_npc_dust_clone(sim, ds, &d2);
-                            if (rc == TR_TICK_OK)
-                                rc = tr_npc_dust_set_color(sim, d2, "color", 255, 255, 255, 255);
-                            if (rc == TR_TICK_OK)
-                                rc = tr_npc_dust_set_f32(sim, d2, "scale", 1.0f);
-                            if (rc == TR_TICK_OK)
-                                rc = tr_npc_dust_set_i32(sim, d2, "alpha", 50);
-                            if (rc != TR_TICK_OK)
-                                return rc;
-                        }
-                    }
+                    rc = light_disc_bounce(sim, proj, hit, normal);
+                    if (rc != TR_TICK_OK)
+                        return rc;
                 }
                 rc = tr_projectile_hit_tiles(sim, proj);
                 if (rc != TR_TICK_OK)

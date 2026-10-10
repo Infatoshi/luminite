@@ -1495,4 +1495,8 @@ int tr_cast_light_entity(tr_tick_sim_t *sim, float px, float py, int32_t w, int3
 int tr_cast_light_point(tr_tick_sim_t *sim, int32_t x, int32_t y, float r, float g, float b,
                         int open);
 
+/* Light Disc NPC-hit bounce dust (Projectile.cs 10815-10816, 15147-15157).
+ * projectile_update.c. */
+int tr_projectile_light_disc_bounce_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
