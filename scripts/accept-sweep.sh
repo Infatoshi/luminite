@@ -36,7 +36,9 @@ if [ -z "${NO_BUILD:-}" ]; then
 fi
 for t in tick_accept tick_tape; do
 	[ -x "$W/out/hellstone/$t" ] || { echo "missing $W/out/hellstone/$t (make -C $W/hellstone ../out/hellstone/$t)" >&2; exit 2; }
-	newer=$(find "$W/hellstone/src" "$W/hellstone/include" "$W/hellstone/tests" -newer "$W/out/hellstone/$t" -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' \) -print -quit)
+	# Sources the tool is built from: src, include and its own tests/<tool>.c
+	# (another tool's main does not make it stale).
+	newer=$(find "$W/hellstone/src" "$W/hellstone/include" "$W/hellstone/tests/$t.c" -newer "$W/out/hellstone/$t" -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' \) -print -quit)
 	[ -z "$newer" ] || { echo "stale $W/out/hellstone/$t: $newer is newer (drop NO_BUILD)" >&2; exit 2; }
 done
 cd "$W/hellstone/tick/confs" || exit 2
@@ -59,8 +61,38 @@ run_one() {
 }
 export -f run_one
 
-ls */*.conf | xargs -P "$JOBS" -I{} bash -c 'run_one "$1"' _ {} | sort -k3,3 > "$OUT" &
-wait $!
+if [ "${BATCH:-1}" = 0 ]; then
+	ls */*.conf | xargs -P "$JOBS" -I{} bash -c 'run_one "$1"' _ {} | sort -k3,3 > "$OUT" &
+	wait $!
+else
+	# Batch mode (default): tick_accept --batch runs a chunk of confs in one
+	# process, reusing its arenas and sim; tape confs still run one per
+	# process. CHUNKS chunks (default 4 per job) dealt round-robin.
+	CH=${CHUNKS:-$((JOBS * 4))}
+	: > "$LOGS/tape.list"
+	for i in $(seq 0 $((CH - 1))); do : > "$LOGS/chunk$i.list"; done
+	i=0
+	for c in */*.conf; do
+		if grep -Eq '^[[:space:]]*tape[[:space:]]*=' "$c"; then echo "$c" >> "$LOGS/tape.list"; continue; fi
+		echo "$PWD/$c" >> "$LOGS/chunk$((i % CH)).list"; i=$((i + 1))
+	done
+	run_chunk() {
+		"$SLOT" "$W/out/hellstone/tick_accept" --batch "$LOGS/$1.list" > "$LOGS/$1.out" 2>&1
+		awk -v base="$PWD/" '
+			/^BATCH-BEGIN / { conf = substr($0, 13); if (index(conf, base) == 1) conf = substr(conf, length(base) + 1); first = ""; pass = 0; next }
+			/^BATCH-END / { rc = $2; r = (rc == 0 && pass) ? "PASS" : "FAIL"; print r " tick_accept " conf " rc=" rc " " first; next }
+			{ if (first == "" && $0 ~ /^(PASS|FAIL)|"mismatch"|error/) first = substr($0, 1, 240); if ($0 ~ /^PASS/) pass = 1 }
+		' "$LOGS/$1.out"
+	}
+	export -f run_chunk
+	{
+		ls "$LOGS" | grep -E '^chunk[0-9]+\.list$' | sed 's/\.list$//' | xargs -P "$JOBS" -I{} bash -c 'run_chunk "$1"' _ {}
+		xargs -P "$JOBS" -I{} bash -c 'run_one "$1"' _ {} < "$LOGS/tape.list"
+	} | sort -k3,3 > "$OUT" &
+	wait $!
+	n=$(wc -l < "$OUT"); want=$(ls */*.conf | wc -l)
+	[ "$n" -eq "$want" ] || echo "accept: batch produced $n result lines for $want confs (a chunk process died; see $LOGS/chunk*.out)" >&2
+fi
 {
 	echo "accept: $(grep -c '^PASS' "$OUT") pass, $(grep -vc '^PASS' "$OUT") fail of $(wc -l < "$OUT")"
 	for t in tick_accept tick_tape; do

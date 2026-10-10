@@ -288,13 +288,14 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
     case 206:
     case 207: {
         /* Well Fed / Plenty Satisfied / Exquisitely Stuffed Player.cs
-         * 9728-9789. minionKB (GetKnockback Summon) is not stored. */
+         * 9728-9789. minionKB is GetKnockback(Summon).Base. */
         int32_t lv = type == 26 ? 0 : (type == 206 ? 1 : 2);
         static const int32_t k_def[3] = { 2, 3, 4 };
         static const float k_crit[3] = { 2.0f, 3.0f, 4.0f };
         static const float k_dmg[3] = { 0.05f, 0.075f, 0.1f };
         static const float k_move[3] = { 0.2f, 0.3f, 0.4f };
         static const float k_pick[3] = { 0.05f, 0.1f, 0.15f };
+        static const float k_kb[3] = { 0.5f, 0.75f, 1.0f };
         p->well_fed = 1;
         tr_player_defense_add(sim, p, k_def[lv]);
         tr_player_crit_add(sim, p, 1, k_crit[lv]);
@@ -302,6 +303,7 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         tr_player_attack_speed_add(sim, p, 2, k_dmg[lv]);
         p->move_speed += k_move[lv];
         p->pick_speed -= k_pick[lv];
+        tr_player_knockback_base_add(sim, p, 6, k_kb[lv]);
         return TR_TICK_OK;
     }
     case 333:
@@ -317,6 +319,7 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         tr_player_damage_add(sim, p, 1, lv ? -0.1f : -0.05f);
         tr_player_attack_speed_add(sim, p, 2, lv ? -0.1f : -0.05f);
         p->pick_speed += lv ? 0.15f : 0.05f;
+        tr_player_knockback_base_add(sim, p, 6, lv ? -1.0f : -0.5f);
         return TR_TICK_OK;
     }
     case 94:

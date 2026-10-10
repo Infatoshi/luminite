@@ -98,13 +98,14 @@ static int32_t cs_math_round(double x)
 }
 
 
-static float get_weapon_knockback(const tr_tick_item_t *it, float base_kb)
+static float get_weapon_knockback(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                  const tr_tick_item_t *it, float base_kb)
 {
-    /* Player.GetWeaponKnockback Player.cs 43657. Default modifier. */
-    (void)it;
-    if (base_kb < 0.0f)
-        return 0.0f;
-    return base_kb;
+    /* Player.GetWeaponKnockback Player.cs 43657: Math.Max(0,
+     * GetTotalKnockback(item.DamageType).ApplyTo(base)). */
+    int32_t dc = it->type > 0 ? tr_item_defaults_damage_class_type_id((uint32_t)it->type) : 0;
+    float kb = tr_player_total_knockback_apply(sim, p, dc, base_kb);
+    return kb > 0.0f ? kb : 0.0f;
 }
 
 static int32_t get_mana_cost(const tr_tick_player_t *p, const tr_tick_item_t *it)
@@ -1116,7 +1117,7 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         apply_item_time(sim, sitem, p);
         return TR_TICK_OK;
     }
-    knock_back = get_weapon_knockback(sitem, knock_back);
+    knock_back = get_weapon_knockback(sim, p, sitem, knock_back);
     if (proj_to_shoot == 228)
         knock_back = 0.0f;
     if (proj_to_shoot == 1 && sitem->type == 120)

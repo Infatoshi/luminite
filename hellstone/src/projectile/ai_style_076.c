@@ -183,7 +183,33 @@ static int aim_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         return TR_TICK_OK;
     }
     if (mount_type == 8) {
-        /* Mount.cs 4175-4197. DrillMountData is schema-skipped. */
+        /* Mount.cs 4175-4197 on DrillMountData (sim->mount_drill). */
+        tr_tick_vec2_t clamped = mouse;
+        float cx = pl->position.x + (float)(pl->width / 2);
+        float cy = pl->position.y + (float)(pl->height / 2);
+        float num;
+        float num2;
+        const float two_pi = 3.14159274f * 2.0f;
+        int32_t w = pl->who_am_i;
+        if (w < 0 || w >= TR_TICK_SIM_PLAYER_CAP || !sim->mount_drill[w].has)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED AimAbility drill null _mountSpecificData Mount.cs:4177");
+        clamp_to_dead_zone(pl, 8, &clamped);
+        num = (float)atan2((double)(clamped.y - cy), (double)(clamped.x - cx));
+        if (num < 0.0f)
+            num += two_pi;
+        sim->mount_drill[w].diode_rotation_target = num;
+        num2 = fmodf(sim->mount_drill[w].diode_rotation, two_pi);
+        if (num2 < 0.0f)
+            num2 += two_pi;
+        if (num2 < num) {
+            if (num - num2 > 3.14159274f)
+                num2 += two_pi;
+        } else if (num2 - num > 3.14159274f) {
+            num2 -= two_pi;
+        }
+        sim->mount_drill[w].diode_rotation = num2;
+        sim->mount_drill[w].crosshair = mouse;
         return TR_TICK_OK;
     }
     /* default: return false, unused by VanillaAI. */
