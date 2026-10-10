@@ -532,8 +532,15 @@ static int torch_consume_and_calculate(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (!zone_dungeon(p) && !zone_lihzhard(p)) {
         if (t[9]) { if (snow) num2 += 1.0f; else num += 1.0f; }
         if (t[16]) { if (desert) num2 += 1.0f; else num += 1.0f; }
-        if (t[17])
-            return fail_line(sim, "torch luck coral torch oceanDepths Player.cs:15334");
+        if (t[17]) {
+            /* Player.cs:15333: (int)Center.X / 16, (int)Center.Y / 16. */
+            float ccx = p->position.x + (float)(p->width / 2);
+            float ccy = p->position.y + (float)(p->height / 2);
+            if (tr_tick_ocean_depths(sim, tr_f32_to_i32(ccx) / 16, tr_f32_to_i32(ccy) / 16))
+                num2 += 1.0f;
+            else if (p->dry_coral_torch)
+                num += 1.0f;
+        }
         if (t[21]) { if (jungle) num2 += 1.0f; else num += 1.0f; }
         if (t[22]) { if (shroom) num2 += 1.0f; else num += 1.0f; }
         if (t[18]) { if (corrupt) num2 += 1.0f; else num += 1.0f; }
@@ -5505,6 +5512,7 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
         && p->release_use_item && !p->control_use_item && !p->mouse_interface
         && !sim->world.hovering_over_an_npc && !sim->world.smart_interact_showing_genuine;
     int flag2 = flag;
+    int should_guard;
     if (!tr_item_sets_items_that_allow_repeated_right_click(type)
         && !sim->world.mouse_right_release)
         flag2 = 0;
@@ -5529,18 +5537,49 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     if (!p->control_use_item && p->alt_function_use == 1)
         p->alt_function_use = 0;
-    /* ItemCheck_ManageRightClickFeatures_ShieldRaise Player.cs:25545. */
-    if (flag && (type == 3823 || type == 4760) && p->has_raisable_shield)
-        return fail_line(sim, "shield raise Player.cs:25555");
+    /* ItemCheck_ManageRightClickFeatures_ShieldRaise Player.cs:25545. The
+     * tape sets only PlayerInput.Triggers.Current (LuminiteTickTape.cs:573),
+     * so JustPressed.MouseRight stays false: the guard needs itemAnimation 0. */
+    should_guard = flag && (type == 3823 || type == 4760) && p->has_raisable_shield
+        && !p->mount.active && p->item_animation == 0;
     if (p->shield_parry_cooldown > 0) {
         p->shield_parry_cooldown--;
-        if (p->shield_parry_cooldown == 0)
-            return fail_line(sim, "shield parry ready dust Player.cs:25560");
+        if (p->shield_parry_cooldown == 0) {
+            /* Player.cs:25561-25567. PlaySound(25) draws nothing. */
+            int32_t i;
+            float cx = p->position.x + (float)(p->width / 2);
+            float cy = p->position.y + (float)(p->height / 2);
+            float ox = (float)(p->direction * 6 + (p->direction == -1 ? -10 : 0));
+            for (i = 0; i < 10; i++) {
+                int32_t slot;
+                float scale = (float)tr_rng_next_range(&sim->main_rand, 10, 16, 25562u) * 0.1f;
+                TR_TRY(tr_npc_dust_new(sim, cx + ox, cy + -14.0f, 10, 16, 45, 0.0f, 0.0f, 255,
+                                       255, 100, 0, 127, scale, &slot));
+                TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+                TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.5f, 0.5f));
+            }
+        }
     }
     if (p->shield_parry_time_left > 0 && ++p->shield_parry_time_left > 20)
         p->shield_parry_time_left = 0;
-    if (p->shield_raised)
-        return fail_line(sim, "TryTogglingShield lower Player.cs:25577");
+    /* TryTogglingShield Player.cs:25573. */
+    if (should_guard != (p->shield_raised != 0)) {
+        p->shield_raised = should_guard ? 1u : 0u;
+        if (p->shield_raised) {
+            if (p->shield_parry_cooldown == 0)
+                p->shield_parry_time_left = 1;
+            p->item_animation = 0;
+            p->item_time = 0;
+            p->reuse_delay = 0;
+        } else {
+            p->shield_parry_cooldown = 15;
+            p->shield_parry_time_left = 0;
+            /* ApplyAttackCooldown(20) Player.cs:37024. */
+            if (p->attack_cd < 20)
+                p->attack_cd = 20;
+        }
+    }
     return TR_TICK_OK;
 }
 
