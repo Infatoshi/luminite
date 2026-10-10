@@ -25,6 +25,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
 #include "terraria/item/item.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/tick_profile.h"
 #include "terraria/world/ambient_wind.h"
@@ -78,6 +79,11 @@ typedef struct {
      * player-owned projectile at the player, the buff for 300 ticks. -1 none. */
     int probe;
     int32_t probe_npc, probe_item, probe_proj, probe_buff;
+    /* probe.tile / probe.wall = ID: the tile placed (forced) 3 tiles right of
+     * the player's centre on its feet row, or the wall 2 rows above that,
+     * and a Solar Flare Pickaxe (2786) or Solar Flare Hamaxe (3522) in slot 0
+     * for the tape to mine it. */
+    int32_t probe_tile, probe_wall;
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -159,7 +165,7 @@ typedef struct {
 static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
-    c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = -1;
+    c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->statelog_threads = 16;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
     c->client_skies = 1;
@@ -376,6 +382,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.item") == 0) c->probe_item = (int32_t)v;
         else if (strcmp(key, "probe.projectile") == 0) c->probe_proj = (int32_t)v;
         else if (strcmp(key, "probe.buff") == 0) c->probe_buff = (int32_t)v;
+        else if (strcmp(key, "probe.tile") == 0) c->probe_tile = (int32_t)v;
+        else if (strcmp(key, "probe.wall") == 0) c->probe_wall = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3132,6 +3140,20 @@ worker:
             prc = tr_projectile_new(sim, cx, cy, 1.f, 0.f, cfg.probe_proj, 10, 1.f, sim->world.my_player, 0.f, 0.f, 0.f, &pslot);
         if (prc == TR_TICK_OK && cfg.probe_buff >= 0)
             prc = tr_player_add_buff(sim, pp, cfg.probe_buff, 300, 1);
+        if (prc == TR_TICK_OK && (cfg.probe_tile >= 0 || cfg.probe_wall >= 0)) {
+            int32_t tx = (int32_t)(cx / 16.0f) + 3;
+            int32_t ty = (int32_t)((pp->position.y + (float)pp->height - 1.0f) / 16.0f);
+            if (cfg.probe_tile >= 0) {
+                prc = tr_tick_place_tile(sim, tx, ty, cfg.probe_tile, 1, 1, sim->world.my_player, 0);
+                if (prc == TR_TICK_OK)
+                    prc = tr_item_set_defaults(&pp->inventory[0], 2786);
+            } else {
+                prc = tr_tick_place_wall(sim, tx, ty - 2, cfg.probe_wall, 1);
+                if (prc == TR_TICK_OK)
+                    prc = tr_item_set_defaults(&pp->inventory[0], 3522);
+            }
+            pp->selected_item = 0;
+        }
         if (prc == TR_TICK_ERR_UNIMPLEMENTED) {
             fprintf(stderr, "UNIMPLEMENTED tick=0 %s\n", sim->err);
             goto fail;
