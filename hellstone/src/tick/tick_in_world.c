@@ -584,8 +584,11 @@ static int run_in_world(tr_tick_sim_t *sim)
             return rc;
     }
 
-    /* Chest.UpdateChestFrames: closed chests with frameCounter 0 are a no-op.
+    /* Chest.UpdateChestFrames Main.cs:15514 (player-full chest.c).
      * Renderers are presentation. _ambientWindSys.Update (Main.cs 15516). */
+    rc = tr_world_update_chest_frames(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = tr_ambient_wind_update(sim);
     if (rc != TR_TICK_OK)
         return rc;
