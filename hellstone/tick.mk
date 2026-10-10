@@ -744,7 +744,8 @@ $(TICK_DRIVER_SAN_STAMP): $(TICK_DRIVER_SAN_OBJS)
 # Town NPC name lists (NPC.getNewNPCName) from tModLoader's en-US Town.json,
 # generated into $(OUT)/gen at build time so the game text stays out of git.
 # The build fails closed when the file is missing (docs/BOOTSTRAP.md
-# regenerates the tML tree).
+# regenerates the tML tree). Hosts without the tML tree (Anvil) pass a copy
+# kept outside git: make TOWN_NAMES_JSON=/path/to/Town.json.
 TOWN_NAMES_JSON ?= /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/Localization/Content/en-US/Town.json
 TOWN_NAMES_INC := $(OUT)/gen/town_npc_names.inc
 
@@ -755,8 +756,8 @@ $(TOWN_NAMES_INC): tools/gen_town_npc_names.sh
 	@mv $@.tmp $@
 
 $(TICK_DRIVER_OBJ_DIR)/src/npc/npc_new.o $(TICK_DRIVER_SAN_OBJ_DIR)/src/npc/npc_new.o: $(TOWN_NAMES_INC)
-$(TICK_DRIVER_OBJ_DIR)/src/npc/npc_new.o $(TICK_DRIVER_SAN_OBJ_DIR)/src/npc/npc_new.o: CFLAGS += -I$(OUT)/gen
-$(TICK_DRIVER_SAN_OBJ_DIR)/src/npc/npc_new.o: SAN_CFLAGS += -I$(OUT)/gen
+# TICK_INC, not CFLAGS: run-sweep passes CFLAGS on the command line.
+$(TICK_DRIVER_OBJ_DIR)/src/npc/npc_new.o $(TICK_DRIVER_SAN_OBJ_DIR)/src/npc/npc_new.o: TICK_INC += -I$(OUT)/gen
 
 -include $(TICK_DRIVER_OBJS:.o=.d) $(TICK_DRIVER_SAN_OBJS:.o=.d)
 
