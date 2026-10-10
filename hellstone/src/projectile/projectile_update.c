@@ -43,6 +43,7 @@
 static int proj_spread_light(tr_tick_sim_t *sim, const tr_tick_projectile_t *pr, float r, float g, float b)
 {
     enum { CAP = 4096 };
+    /* Per-call scratch: cleared or rewritten before every read (docs/mutable-statics.tsv). */
     static int32_t cur_x[CAP], cur_y[CAP], nxt_x[CAP], nxt_y[CAP];
     static uint8_t seen[64][64];
     const tr_world_t *w = &sim->ck->world;
