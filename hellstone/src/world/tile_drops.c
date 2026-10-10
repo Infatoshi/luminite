@@ -8,6 +8,7 @@
 #include "world_update_priv.h"
 
 #include "terraria/item/item.h"
+#include "terraria/npc/npc.h"
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/tile_sets.h"
 
@@ -1474,9 +1475,39 @@ int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
             *drop_item = k_sensor[frame_y / 18];
         return TR_TICK_OK;
     }
-    case 225:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops hive honey/NPC WorldGen.cs:47850");
+    case 225: {
+        /* Hive, WorldGen.cs 47850-47868: a third of breaks leave honey;
+         * otherwise item 1124 and, half the time, one or two bees. */
+        tr_world_t *w = wu_w(sim);
+        if (tr_rng_next_max(&sim->main_rand, 3, 47851u) == 0) {
+            wu_set_liq_type(w, x, y, 2);
+            wu_set_liq(w, x, y, 255);
+            return TR_TICK_OK;
+        }
+        *drop_item = 1124;
+        if (sim->world.net_mode != 1 && tr_rng_next_max(&sim->main_rand, 2, 47857u) == 0) {
+            int32_t num3 = 1, i;
+            if (tr_rng_next_max(&sim->main_rand, 3, 47859u) == 0)
+                num3 = 2;
+            for (i = 0; i < num3; i++) {
+                int32_t btype = tr_rng_next_range(&sim->main_rand, 210, 212, 47861u);
+                int32_t slot = -1;
+                int rc = tr_npc_new(sim, x * 16 + 8, y * 16 + 15, btype, 1, 0.0f, 0.0f,
+                                    0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                    tr_tick_npc_t *n = &sim->npcs[slot];
+                    n->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -200, 201, 47863u)
+                        * 0.002f;
+                    n->velocity.y = (float)tr_rng_next_range(&sim->main_rand, -200, 201, 47864u)
+                        * 0.002f;
+                    n->net_update = 1;
+                }
+            }
+        }
+        return TR_TICK_OK;
+    }
     case 178:
         switch (frame_x / 18) {
         case 0:
