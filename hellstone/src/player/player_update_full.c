@@ -2803,8 +2803,26 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
         num3 = -1;
     if (!p->wet && !(p->mount.active && tr_mount_is_cart(p->mount.type))) {
         /* MakeFloorDust Player.cs:19823-19824, 19864. */
-        if (num3 == 659 || num3 == 667)
-            return fail_line(sim, "MakeFloorDust shimmer block Player.cs:19866");
+        if (num3 == 659 || num3 == 667) {
+            /* Player.cs:19866-19884 and ParticleOrchestrator
+             * Spawn_ShimmerBlock (ParticleOrchestrator.cs:295): the particle
+             * draws hue, rotation and scale; only the RNG is state. */
+            int flag = 1;
+            if (!falling) {
+                float n = fabsf(p->velocity.x) / 3.0f;
+                if ((float)tr_rng_next_max(&sim->main_rand, 100, 19870u) > n * 50.0f)
+                    flag = 0;
+            }
+            if (flag) {
+                (void)tr_rng_next_double(&sim->main_rand, 19876u); /* width * NextFloat */
+                (void)tr_rng_next_double(&sim->main_rand, 19876u); /* 6 * NextFloat */
+                (void)tr_rng_next_double(&sim->main_rand, 19877u); /* NextVector2Circular */
+                (void)tr_rng_next_double(&sim->main_rand, 19877u);
+                (void)tr_rng_next_double(&sim->main_rand, 302u);   /* hue */
+                (void)tr_rng_next_double(&sim->main_rand, 306u);   /* rotation */
+                (void)tr_rng_next_double(&sim->main_rand, 307u);   /* scale */
+            }
+        }
         if (num3 != 147 && num3 != 25 && num3 != 53 && num3 != 189 && num3 != 0
             && num3 != 123 && num3 != 57 && num3 != 112 && num3 != 116 && num3 != 196
             && num3 != 193 && num3 != 195 && num3 != 197 && num3 != 199 && num3 != 229
@@ -4332,6 +4350,12 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
         /* Player.cs:21071. */
         p->release_throw = p->control_throw ? 0 : 1;
     }
+    /* Strip 0119: LuminiteTickHarness.ApplyFilmDoubleTap (Player.cs:20543). */
+    if (i == sim->world.my_player && p->is_controlled_by_film && sim->film_double_tap) {
+        rc = tr_player_double_tap(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* Player.cs:20539. isControlledByFilm skips the local input block. */
     if (i == sim->world.my_player && !p->is_controlled_by_film)
         return fail_line(sim, "Player.Update local input block Player.cs:20539");
@@ -5045,8 +5069,6 @@ static int stealth_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->stealth_timer--;
     } else if (p->set_vortex) {
         int flag14 = 0;
-        if (p->vortex_stealth_active)
-            return fail_line(sim, "vortex stealth active (no fixture) Player.cs:21548");
         if (p->vortex_stealth_active) {
             p->stealth -= 0.04f;
             if (p->stealth < 0.0f)
@@ -5075,9 +5097,10 @@ static int stealth_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
             float cy = p->position.y + (float)(p->height / 2);
             for (pass = 0; pass < 2; pass++) {
                 if (tr_rng_next_max(&sim->main_rand, 2, 21590u) == 0) {
-                    /* Vector2.UnitY.RotatedByRandom(2 pi). */
-                    double a = tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465
-                        - 6.2831854820251465 / 2.0;
+                    /* Vector2.UnitY.RotatedByRandom(2 pi) Utils.cs:988:
+                     * NextDouble * max - NextDouble * max. */
+                    double a0 = tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465;
+                    double a = a0 - tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465;
                     float c = (float)cos(a);
                     float sn = (float)sin(a);
                     float vx = 0.0f * c - 1.0f * sn;

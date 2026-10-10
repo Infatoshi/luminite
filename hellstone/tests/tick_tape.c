@@ -124,6 +124,8 @@ typedef struct {
     int has_seed;
     int32_t main_rand_seed;
     int32_t checkpoint_every;
+    /* Oracle strip 0119: tape.json "film_double_tap": 1. */
+    int film_double_tap;
     char input[TR_TICK_TAPE_PATH];
     char action_tape[TR_TICK_TAPE_PATH];
     int32_t n_rec;
@@ -756,6 +758,7 @@ static int parse_tape_json(const char *path, tape_meta *m, FILE *err)
     {
         long av;
         m->arena = json_find_number_at(json, "arena", &av) == 0 ? (int32_t)av : 0;
+        m->film_double_tap = json_find_number_at(json, "film_double_tap", &av) == 0 && av == 1;
         m->arena_fence = json_find_number_at(json, "arena_fence", &av) == 0 ? (int32_t)av : 0;
         m->arena_battle = json_find_number_at(json, "arena_battle", &av) == 0 ? (int32_t)av : 0;
         m->arena_tile_updates_off = json_find_number_at(json, "arena_tile_updates", &av) == 0 && av == 0;
@@ -2755,6 +2758,7 @@ int main(int argc, char **argv)
         sim->tile_updates_frozen = 1;
     if (meta.arena_spawns_off)
         sim->arena_no_spawns = 1;
+    sim->film_double_tap = meta.film_double_tap ? 1 : 0;
     if (meta.arena) {
         tr_world_t *aw = &ck.world;
         int32_t ax;
