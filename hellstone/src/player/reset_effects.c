@@ -557,6 +557,7 @@ void tr_player_sim_reset(tr_tick_sim_t *sim)
     memset(sim->potion_delay_mult, 0, sizeof(sim->potion_delay_mult));
     memset(sim->potion_delay_old_mult, 0, sizeof(sim->potion_delay_old_mult));
     memset(sim->player_knockback, 0, sizeof(sim->player_knockback));
+    memset(sim->player_armor_pen, 0, sizeof(sim->player_armor_pen));
     memset(sim->mount_drill, 0, sizeof(sim->mount_drill));
     memset(sim->mount_specific_flag, 0, sizeof(sim->mount_specific_flag));
 }

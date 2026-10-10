@@ -188,6 +188,9 @@ typedef struct tr_tick_sim {
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */
     float player_crit_bonus[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.damageData[].armorPen (DamageClassData.cs), schema-skipped;
+     * 0 after ResetEffects (src/player/attack_speed.c). */
+    float player_armor_pen[TR_TICK_SIM_PLAYER_CAP][10];
     /* Player.damageData[].damage StatModifier (DamageClassData.cs), schema-
      * skipped: set = 0 reads as StatModifier.Default; ResetEffects sets it
      * (src/player/attack_speed.c). */

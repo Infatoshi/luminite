@@ -8230,7 +8230,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 tr_tick_projectile_t *pk = &sim->projectiles[ps];
 
                 pk->crit += tr_player_weapon_crit(sim, pl, hi);
-                pk->armor_penetration += hi->armor_penetration;
+                pk->armor_penetration += tr_player_weapon_armor_pen(sim, pl, hi);
                 if (hi->damage >= 0)
                     pk->original_damage = hi->damage;
                 sim->proj_original_crit[ps] += hi->crit;
