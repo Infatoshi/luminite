@@ -52,6 +52,7 @@ enum {
     SITE_P32_BOOK_STYLE = 30818u
 };
 
+/* worldgen-only: pass 32 tileReframeCount depth (not linked in the tick build). */
 static int g_reframe_count;
 /* Worldgen pass 32 only (not linked into the tick build): tileReframeCount
  * depth for one dungeon pass run. */

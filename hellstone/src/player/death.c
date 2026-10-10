@@ -984,6 +984,26 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         } else if (other == 18) {
             /* DeathText.Starved_ Lang.cs 1035. */
             suffix = k_starved[tr_rng_next_max(&sim->main_rand, 3, 1035u)];
+        } else if (other == 1) {
+            /* DeathText.Drowned_ Lang.cs 984. */
+            static const char *const k_drowned[7] = {
+                " forgot to breathe.", " is sleeping with the fish.", " drowned.",
+                " is shark food.", " tried to drink a lake.", " discovered Atlantis.",
+                " forgot to bring a towel."
+            };
+            suffix = k_drowned[tr_rng_next_max(&sim->main_rand, 7, 984u)];
+        } else if (other == 5) {
+            /* DeathText.Petrified_ Lang.cs 996. */
+            static const char *const k_petrified[4] = {
+                " shattered into pieces.", " can't be put back together again.",
+                " needs to be swept up.", " just became another dirt pile."
+            };
+            suffix = k_petrified[tr_rng_next_max(&sim->main_rand, 4, 996u)];
+        } else if (other == 13) {
+            suffix = " didn't materialize"; /* DeathText.Teleport_1 Lang.cs 1020 */
+        } else if (other == 14 || other == 15) {
+            /* DeathText.Teleport_2_Male / _Female Lang.cs 1023-1026. */
+            suffix = "'s legs appeared where their head should be.";
         } else if (other != -1 && other != 8) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED KillMe death text ByOther(%d) Lang.cs:945",

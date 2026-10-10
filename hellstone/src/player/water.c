@@ -231,8 +231,7 @@ static int player_check_drowning(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int rc;
     int32_t cd_max;
 
-    /* Player.CheckDrowning Player.cs:19350. armor[0] fish bowl and
-     * Breathing Reed (186) are copper-loadout absent. */
+    /* Player.CheckDrowning Player.cs:19350. */
     if (!sim->ck || !sim->ck->world_owned)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "CheckDrowning missing world tiles Player.cs:19352");
@@ -244,10 +243,34 @@ static int player_check_drowning(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "CheckDrowning DrownCollision Player.cs:19352");
 
+    /* Fish Bowl / Goldfish Bowl helmet Player.cs:19353. */
+    if (p->armor_type[0] == 250 || p->armor_type[0] == 4275)
+        drown = 1;
+    if (p->selected_item >= 0 && p->selected_item < 59
+        && p->inventory[p->selected_item].type == 186 && p->item_animation == 0) {
+        /* Breathing Reed Player.cs:19356-19370; an off-map index throws
+         * into the empty catch. */
+        const tr_world_t *w = &sim->ck->world;
+        int32_t num = (int32_t)((p->position.x + (float)(p->width / 2)
+                                 + (float)(6 * p->direction)) / 16.0f);
+        int32_t num2 = p->grav_dir == -1.0f ? p->height : 0;
+        int32_t num3 = (int32_t)((p->position.y + (float)num2 - 44.0f * p->grav_dir) / 16.0f);
+        if (num >= 0 && num3 >= 0 && num < sim->world.max_tiles_x
+            && num3 < sim->world.max_tiles_y && num < w->width && num3 < w->height) {
+            size_t id = tr_tile_id(w, num, num3);
+            uint16_t t = w->tile_type[id];
+            if (w->liquid[id].amount < 128
+                && (!(w->state[id].bits & TR_STATE_ACTIVE) || t >= 699
+                    || !sim->world.tile_solid[t] || sim->world.tile_solid_top[t]))
+                drown = 0;
+        }
+    }
     if (p->gills)
         drown = sim->world.get_good_world && !drown ? 1 : 0;
     if (p->shimmering)
         drown = 0;
+    if (p->mount.active && p->mount.type == 4)
+        drown = 0; /* Player.cs:19380 */
 
     if (sim->world.my_player == p->who_am_i) {
         if (p->acc_merman) {
@@ -267,8 +290,13 @@ static int player_check_drowning(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     p->breath = 0;
                     p->stat_life -= 2;
                     if (p->stat_life <= 0) {
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "UNIMPLEMENTED CheckDrowning KillMe Player.cs:19407");
+                        /* KillMe(ByOther(1), 10.0, 0) Player.cs:19405-19407. */
+                        p->stat_life = 0;
+                        sim->death_other_reason_plus1 = 2;
+                        rc = tr_player_kill_me(sim, p->who_am_i, 0);
+                        sim->death_other_reason_plus1 = 0;
+                        if (rc != TR_TICK_OK)
+                            return rc;
                     }
                 }
             }

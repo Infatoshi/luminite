@@ -602,6 +602,7 @@ static double pass_weight(int32_t id, const char *name)
     return 1.0;
 }
 
+/* build-once: pass table filled from constants on first use (g_table_ready). */
 static tr_worldgen_pass_info_t g_table[TR_WG_PASS_COUNT];
 static int g_table_ready;
 

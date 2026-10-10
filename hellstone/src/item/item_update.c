@@ -541,7 +541,9 @@ static int monsters_money(tr_tick_sim_t *sim, int32_t i)
 
 enum { TR_ITEM_EDGE_CAP = 64 };
 
-static tr_ck_value_t g_edge_pts[TR_ITEM_EDGE_CAP];
+/* Collision._cacheForConveyorBelts backing storage: per-sim pool id 1
+ * (tr_tick_sim_pool; the list value points into it after the call). */
+enum { TR_ITEM_POOL_EDGE_PTS = 1 };
 
 static int32_t s_conveyor_hint = -1;
 
@@ -1173,6 +1175,8 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
 
     /* Gore.NewGore Gore.cs 1092-1163. netMode 0 runs the body.
      * ChildSafety.Disabled is true. Types 16/17 from Fallen Star. */
+    if (tr_tick_cosmetic_server(sim)) /* Gore.cs 1094; abort tapes, oracle 0123 */
+        return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;
     if (!sim->ck)
@@ -1427,6 +1431,7 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
     int32_t num, num2, num3, num4, num5, num6, i, n;
     tr_ck_value_t *list;
     tr_world_t *w;
+    tr_ck_value_t *edge_pts;
 
     num = tr_f32_to_i32(it->position.x);
     num2 = tr_f32_to_i32(it->position.y);
@@ -1445,20 +1450,24 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
     num /= 16;
     num2 /= 16;
     n = 0;
+    edge_pts = (tr_ck_value_t *)tr_tick_sim_pool(sim, TR_ITEM_POOL_EDGE_PTS,
+                                                   sizeof(tr_ck_value_t) * TR_ITEM_EDGE_CAP);
+    if (!edge_pts)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "conveyor edge pool");
     for (i = num; i <= num + num5; i++) {
         if (n + 2 > TR_ITEM_EDGE_CAP) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Collision.GetEntityEdgeTiles overflow Collision.cs:2782");
         }
-        g_edge_pts[n].kind = TR_CK_KIND_POINT;
-        g_edge_pts[n].n = 0;
-        g_edge_pts[n].u.point.x = i;
-        g_edge_pts[n].u.point.y = num2;
+        edge_pts[n].kind = TR_CK_KIND_POINT;
+        edge_pts[n].n = 0;
+        edge_pts[n].u.point.x = i;
+        edge_pts[n].u.point.y = num2;
         n++;
-        g_edge_pts[n].kind = TR_CK_KIND_POINT;
-        g_edge_pts[n].n = 0;
-        g_edge_pts[n].u.point.x = i;
-        g_edge_pts[n].u.point.y = num2 + num6;
+        edge_pts[n].kind = TR_CK_KIND_POINT;
+        edge_pts[n].n = 0;
+        edge_pts[n].u.point.x = i;
+        edge_pts[n].u.point.y = num2 + num6;
         n++;
     }
     list = conveyor_list(sim);
@@ -1467,7 +1476,7 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
                                 "missing Collision._cacheForConveyorBelts");
     }
     list->n = n;
-    list->u.seq.items = g_edge_pts;
+    list->u.seq.items = edge_pts;
     sim->world.collision_cache_for_conveyor_belts = n;
 
     w = &sim->ck->world;
@@ -1478,8 +1487,8 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
         float grav_dir = 1.0f;
         float vx = 0.0001f;
         for (i = 0; i < n; i++) {
-            int32_t tx = g_edge_pts[i].u.point.x;
-            int32_t ty = g_edge_pts[i].u.point.y;
+            int32_t tx = edge_pts[i].u.point.x;
+            int32_t ty = edge_pts[i].u.point.y;
             size_t id;
             uint16_t type;
             int32_t dir;

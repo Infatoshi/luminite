@@ -14,3 +14,39 @@
 # Set by tile hover (Player.cs 25968, 28407), read and cleared only by
 # DrawInterface_19_SignTileBubble (Main.cs 39029-39048).
 ^wg:Main\.signBubble$
+# Info-accessory display state: written by Main.DrawInfoAccs (Main.cs 40064-40380:
+# critter guide and third eye counters, speedSlice, fishing power text) and the
+# fishing bobber's text (Projectile.cs 15286-15335); no update code reads them.
+^co:Main\.player\[\d+\]\.(accCritterGuideCounter|accCritterGuideNumber|accThirdEyeCounter|accThirdEyeNumber|displayedFishingInfo|speedSlice\[\d+\])$
+# Player.headRotation: PlayerDrawSet.BoringSetup_2 sets it from velocity for a
+# merman (PlayerDrawSet.cs 1384-1393); update code only adds the death
+# animation's spin to it (Player.cs 14648) and only draw code reads it.
+^co:Main\.player\[\d+\]\.headRotation$
+# Player.cursorItemIconReversed: set by tile hover in Player.Update, cleared by
+# Main.DoUpdate every frame (Main.cs 14450), read only by
+# DrawInterface_40_InteractItemIcon (Main.cs 38521).
+^co:Main\.player\[\d+\]\.cursorItemIconReversed$
+# Player.ghostFade and ghostDir: advanced by LegacyPlayerRenderer (333-383),
+# read only by draw code (PlayerDrawSet.cs 713, DrawProj_DrawNormalProjs
+# Main.cs 28898).
+^co:Main\.player\[\d+\]\.(ghostFade|ghostDir)$
+# Main.TOWMusicUnlocked: set by UpdateAudio (Main.cs 10096), read by the music
+# choice and the config (Main.cs 3681, 33606).
+^wg:Main\.TOWMusicUnlocked$
+# Main.shimmerShine: constants written by Main.shine(ref Vector3) (Main.cs
+# 18664-18666), read by the Color overload (18571); the value only says
+# whether this process has called the Vector3 overload yet.
+^wg:Main\.shimmerShine\.[XYZ]$
+# Mannequin and hat rack display players: TEDisplayDoll.Draw / TEHatRack.Draw
+# copy the items in and run ResetEffects, UpdateDyes, PlayerFrame and so on
+# on _dollPlayer every draw (TEDisplayDoll.cs 211-240); only draw reads it.
+^co:TileEntity\.By(ID|Position)\{[^}]*\}\._dollPlayer\.
+# Draw-only player and boss-bar state: Player.shadowDodgeCount
+# (LegacyPlayerRenderer 441-456), flameRingRot and flameRingScale
+# (DrawInfernoRings, Main.cs 55830-55853), head/body/legPosition (Y set by
+# PlayerDrawSet.BoringSetup_2 1346-1364 under gravity flip, read by
+# PlayerDrawLayers; update code only adds the death animation's velocities,
+# Player.cs 14645-14647), Main.destroyerHB
+# (DrawInterface_14_EntityHealthBars, Main.cs 39349-39364).
+^co:Main\.player\[\d+\]\.(shadowDodgeCount|flameRingRot|flameRingScale|bodyPosition|headPosition|legPosition)$
+^wg:Main\.destroyerHB$

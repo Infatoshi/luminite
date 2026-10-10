@@ -2185,6 +2185,7 @@ static int match_specials(const tr_worldgen_sim_t *sim, const tr_checkpoint_t *w
     return TR_WG_OK;
 }
 
+/* debug: diff-region reporting config for worldgen checkpoint diffs, not sim state. */
 static int g_diff_region_enabled;
 static int32_t g_diff_center_x;
 static int32_t g_diff_center_y;

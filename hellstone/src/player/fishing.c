@@ -1549,7 +1549,7 @@ int tr_player_fishing_bobber_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
-static int lady_bug_killed(tr_tick_sim_t *sim, tr_tick_player_t *p, int gold)
+int tr_npc_lady_bug_killed(tr_tick_sim_t *sim, float pos_x, float pos_y, int gold)
 {
     tr_tick_player_t *me;
     float vx;
@@ -1570,10 +1570,8 @@ static int lady_bug_killed(tr_tick_sim_t *sim, tr_tick_player_t *p, int gold)
     me = &sim->players[sim->world.my_player];
     if (!me->active || me->dead)
         return TR_TICK_OK;
-    vx = (p->position.x + (float)p->width * 0.5f)
-        - (me->position.x + (float)me->width * 0.5f);
-    vy = (p->position.y + (float)p->height * 0.5f)
-        - (me->position.y + (float)me->height * 0.5f);
+    vx = pos_x - (me->position.x + (float)(me->width / 2));
+    vy = pos_y - (me->position.y + (float)(me->height / 2));
     len = (float)sqrt((double)(vx * vx + vy * vy));
     if (len < (float)range) {
         if (len < 100.0f) {
@@ -1591,6 +1589,12 @@ static int lady_bug_killed(tr_tick_sim_t *sim, tr_tick_player_t *p, int gold)
         }
     }
     return TR_TICK_OK;
+}
+
+static int lady_bug_killed(tr_tick_sim_t *sim, tr_tick_player_t *p, int gold)
+{
+    return tr_npc_lady_bug_killed(sim, p->position.x + (float)(p->width / 2),
+                                  p->position.y + (float)(p->height / 2), gold);
 }
 
 static int pick_and_consume_bait(tr_tick_sim_t *sim, tr_tick_player_t *p,

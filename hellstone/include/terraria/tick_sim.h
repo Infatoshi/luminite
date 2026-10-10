@@ -270,6 +270,11 @@ typedef struct tr_tick_sim {
     /* 1 for player_update = full tapes: Player.Update runs to the end
      * (player_update_full.c), ItemCheck and GrabItems inside it. */
     int player_update_full;
+    /* 1 for abort tapes (oracle strip 0123): abort mode models a dedicated
+     * server, which runs netMode 2, so Gore.NewGore and CombatText.NewText
+     * return before any Main.rand draw (Gore.cs 1094, CombatText.cs 44).
+     * The tape itself runs netMode 0; tr_tick_cosmetic_server reads both. */
+    int server_cosmetics;
     /* 1 for the client-faithful full mode (oracle strip 0083): the
      * LightingEngine ExportMetrics state runs SceneMetrics.ScanAndExportToMain
      * (LightingEngine.cs:79-87, src/player/biomes.c). The state counter and
@@ -376,6 +381,13 @@ typedef struct tr_tick_sim {
     void *pool_ptr[64];
     size_t pool_size[64];
 } tr_tick_sim_t;
+
+/* Gore.NewGore / CombatText.NewText's netMode == 2 early return, which abort
+ * tapes take as a dedicated server would (oracle strip 0123). */
+static inline int tr_tick_cosmetic_server(const tr_tick_sim_t *sim)
+{
+    return sim->world.net_mode == 2 || sim->server_cosmetics;
+}
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);
 

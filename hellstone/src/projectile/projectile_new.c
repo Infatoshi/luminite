@@ -220,6 +220,24 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 4 || type == 5 || type == 20 || type == 36 || type == 51 || type == 117
         || type == 172 || type == 41)
         return 1;
+    /* Merchant Bone Arrow 474, Javelin 507, Silver Bullet 981, Bee Arrow 469,
+     * Hellwing 485, Shimmer Arrow 1006 (AI_001). */
+    if (type == 474 || type == 507 || type == 981 || type == 469 || type == 485
+        || type == 1006)
+        return 1;
+    /* Hardmode AI_001 ammo: Cursed 103/104, Frost Arrow 120, Ichor 278/279,
+     * Venom 282/283, Party Bullet 284, Golden Bullet 287, Shadowflame 495. */
+    if (type == 103 || type == 104 || type == 120 || type == 278 || type == 279
+        || type == 282 || type == 283 || type == 284 || type == 287 || type == 495
+        /* Holy Arrow 91 and its star 92 (AI_005). */
+        || type == 91 || type == 92
+        /* Crystal Bullet 89 and its shards 90 (AI_024). */
+        || type == 89 || type == 90
+        /* Chlorophyte Bullet 207, Chlorophyte Arrow 225, Nano Bullet 285. */
+        || type == 207 || type == 225 || type == 285
+        /* Exploding Bullet 286. */
+        || type == 286)
+        return 1;
     /* Smolstar 864 (AI_169) from Blade Staff 4758; fixture ux-bladestaff. */
     if (type == 864)
         return 1;

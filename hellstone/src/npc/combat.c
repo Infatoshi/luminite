@@ -615,6 +615,23 @@ static int combat_supported_proj(int32_t type)
         || type == 117 || type == 172
         /* Hellfire Arrow 41: timeLeft = 1 on hit (10938), no StatusNPC arm. */
         || type == 41
+        /* Merchant Bone Arrow 474 and Javelin 507: no arms. Silver Bullet
+         * 981: num19 x3 on the Werewolf 104 (11016). */
+        || type == 474 || type == 507 || type == 981
+        /* Bee Arrow 469, Hellwing 485 and Shimmer Arrow 1006: no arms. */
+        || type == 469 || type == 485 || type == 1006
+        /* Hardmode ammo: StatusNPC arms 9650 (287), 9596 (495), 9727-9734
+         * (103/104, 278/279, 282/283); Frost Arrow 120 and Party Bullet
+         * 284 have none. */
+        || type == 103 || type == 104 || type == 120 || type == 278 || type == 279
+        || type == 282 || type == 283 || type == 284 || type == 287 || type == 495
+        /* Holy Arrow 91 and star 92: no Damage or StatusNPC arms. */
+        || type == 91 || type == 92
+        /* Crystal Bullet 89: no arms. */
+        || type == 89
+        /* Chlorophyte 207/225 (no arms), Nano Bullet 285 (StatusNPC 9653),
+         * Exploding Bullet 286 (immune 5 at 11386, no StatusNPC arm). */
+        || type == 207 || type == 225 || type == 285 || type == 286
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -899,6 +916,10 @@ static int combat_listed_npc(int32_t type)
         || (type >= 420 && type <= 429)
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
+        /* Werewolf 104 (am-981w, Silver Bullet x3 at Projectile.cs 11016). */
+        || type == 104
+        /* Brain of Cthulhu Creeper 267 (pf-boss-crimson). */
+        || type == 267
         || combat_lane_verified_npc(type)
         /* Town critters (critters lane). */
         || (type >= 0 && tr_npc_sets_town_critter(type));
@@ -978,7 +999,7 @@ static int combat_text_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int cri
     int32_t xspan;
     int32_t yspan;
 
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     w = npc->width;
     h = npc->height;
@@ -1352,7 +1373,7 @@ static int gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx,
     int rc = gore_new_slot(sim, x, y, vx, vy, type, scale, &slot);
     if (rc != TR_TICK_OK)
         return rc;
-    if (sim->world.net_mode == 2 || sim->world.game_paused || sim->world.world_gen_gen || type <= 0)
+    if (tr_tick_cosmetic_server(sim) || sim->world.game_paused || sim->world.world_gen_gen || type <= 0)
         slot = 600;
     f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
     if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n) {
@@ -1524,7 +1545,7 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
 
     /* Gore.NewGore Gore.cs 1092-1260. From npc-death-events HitEffect.
      * netMode 2 returns 600 before RNG; identity netMode is 0. */
-    if (sim->world.net_mode == 2 || sim->world.game_paused
+    if (tr_tick_cosmetic_server(sim) || sim->world.game_paused
         || sim->world.world_gen_gen)
         return TR_TICK_OK;
     if (type <= 0)
@@ -1820,6 +1841,32 @@ static int hit_effect_boc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return rc;
     }
     return TR_TICK_OK;
+}
+
+static int hit_effect_creeper(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                              int32_t hit_direction, double dmg)
+{
+    int i;
+    int rc;
+
+    /* VanillaHitEffect type 267 NPC.cs 70848-70860. */
+    if (npc->life > 0) {
+        for (i = 0; (double)i < dmg / (double)npc->life_max * 50.0; i++) {
+            rc = dust_new_npc(sim, npc, 5, (float)hit_direction, -1.0f,
+                              0, 0, 0, 0, 0, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    for (i = 0; i < 20; i++) {
+        rc = dust_new_npc(sim, npc, 5, (float)(2 * hit_direction), -2.0f,
+                          0, 0, 0, 0, 0, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                    402, 1.0f);
 }
 
 static int hit_effect_skeletron(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -5504,6 +5551,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return hit_effect_lava_bat_slime(sim, npc, hit_direction, dmg);
     if (npc->type == 266)
         return hit_effect_boc(sim, npc, hit_direction, dmg);
+    if (npc->type == 267)
+        return hit_effect_creeper(sim, npc, hit_direction, dmg);
     if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
         /* VanillaHitEffect type 13/14/15 NPC.cs 71193-71217. */
         int rc;
@@ -7588,8 +7637,28 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     }
     if (proj->type == 4 || proj->type == 5 || proj->type == 20 || proj->type == 36
-        || proj->type == 51 || proj->type == 117 || proj->type == 41)
+        || proj->type == 51 || proj->type == 117 || proj->type == 41
+        || proj->type == 469 || proj->type == 474 || proj->type == 485 || proj->type == 507
+        || proj->type == 981 || proj->type == 1006 || proj->type == 120 || proj->type == 284
+        || proj->type == 91 || proj->type == 92 || proj->type == 89 || proj->type == 207
+        || proj->type == 225 || proj->type == 286)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
+    if (proj->type == 287) /* Golden Bullet. Projectile.cs 9650-9651. */
+        return npc_add_buff(sim, npc, 72, 120);
+    if (proj->type == 285) { /* Nano Bullet. Projectile.cs 9653-9658. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9654u) == 0)
+            return npc_add_buff(sim, npc, 31, 180);
+        return npc_add_buff(sim, npc, 31, 60);
+    }
+    if (proj->type == 495) /* Shadowflame Arrow. Projectile.cs 9596-9597. */
+        return npc_add_buff(sim, npc, 153,
+                            tr_rng_next_range(&sim->main_rand, 120, 300, 9597u));
+    if (proj->type == 103 || proj->type == 104) /* Projectile.cs 9727-9729. */
+        return npc_add_buff(sim, npc, 39, 420);
+    if (proj->type == 278 || proj->type == 279) /* Projectile.cs 9730-9732. */
+        return npc_add_buff(sim, npc, 69, 600);
+    if (proj->type == 282 || proj->type == 283) /* Projectile.cs 9733-9735. */
+        return npc_add_buff(sim, npc, 70, 600);
     if (proj->type == 253) /* Flower of Frost. Projectile.cs 9675-9676. */
         return npc_add_buff(sim, npc, 324, 480);
     if (proj->type >= 399 && proj->type <= 402) /* Molotov. Projectile.cs 9632-9633. */
@@ -8133,6 +8202,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                           pl->position.y, pl->width, pl->height))
                     num19 = (float)(int32_t)((double)num19 * 0.75);
             }
+            if (proj->type == 981 && npc->type == 104)
+                num19 *= 3.0f; /* Projectile.cs 11016-11017. */
             if (num19 != 1000.0f)
                 tmul *= num19 / 1000.0f;
             rc = to_hit_info(sim, npc, proj, crit, num3, luck,
@@ -8438,6 +8509,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Projectile.cs 11383-11385. */
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 4;
+    } else if (proj->type == 286) {
+        /* Exploding Bullet. Projectile.cs 11386-11388. */
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 5;
     } else if (proj->type >= 424 && proj->type <= 426) {
         /* Projectile.cs 11392-11394. */
         if (owner >= 0 && owner < 256)

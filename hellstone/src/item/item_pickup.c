@@ -226,7 +226,7 @@ static int combat_text_new(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     /* CombatText.NewText CombatText.cs 42-68. netMode 2 returns 100 with
      * no draws. The dedicated-server identity is netMode 0, so the two
      * Next draws still run. combatText is schema-skipped presentation. */
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     w = p->width;
     h = p->height;

@@ -24,6 +24,7 @@
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
 
+#include <math.h>
 #include <string.h>
 
 enum {
@@ -188,6 +189,66 @@ static int cloud_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return gore_patch_cloud(sim, slot, p->velocity.x, p->velocity.y);
 }
 
+static int mount_ring_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type)
+{
+    /* GoatMountJump / BasiliskMountJump / UnicornMountJump.OnStarted
+     * VanillaExtraJumps.cs 45-62, 76-93, 158-175: five rings of 14 dusts.
+     * dust_type < 0 is the unicorn's SelectRandom(176, 177, 179). */
+    static const int32_t k_unicorn[3] = { 176, 177, 179 };
+    float cx = p->position.x + (float)(p->width / 2);
+    float cy = p->position.y + (float)(p->height / 2);
+    float num12 = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 47u);
+    int n;
+    float num13;
+    int rc;
+
+    for (n = 0; n < 5; n++) {
+        for (num13 = 0.0f; num13 < 14.0f; num13 += 1.0f) {
+            int32_t ds = 6000;
+            int32_t type = dust_type >= 0
+                ? dust_type : k_unicorn[tr_rng_next_max(&sim->main_rand, 3, 164u)];
+            double ang = (double)(num13 * 6.28318548f / 14.0f + num12);
+            float c = (float)cos(ang);
+            float sn = (float)sin(ang);
+            float vx = 0.0f + (0.0f * c - 1.0f * sn);
+            float vy = 0.0f + (0.0f * sn + 1.0f * c);
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            vx *= 0.2f * (float)n;
+            vy *= 0.2f * (float)n;
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", cx + vx * 50.0f, cy + vy * 20.0f));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx + 0.0f, vy + p->grav_dir * 4.0f));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                                       1.0f + (float)tr_rng_next_double(&sim->main_rand, 58u) * 0.8f));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                       (float)tr_rng_next_double(&sim->main_rand, 59u) * 2.0f));
+            /* shader = GetSecondaryShader(cMount): no RNG. */
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int unicorn_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* UnicornMountJump.ShowVisuals VanillaExtraJumps.cs:177-185. */
+    static const int32_t k_unicorn[3] = { 176, 177, 179 };
+    int32_t ds = 6000;
+    int32_t type = k_unicorn[tr_rng_next_max(&sim->main_rand, 3, 179u)];
+    int rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height, type,
+                             0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                               0.5f + (float)tr_rng_next_double(&sim->main_rand, 182u) * 0.8f));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                               1.0f + (float)tr_rng_next_double(&sim->main_rand, 183u) * 2.0f));
+    return TR_TICK_OK;
+}
+
 static int fart_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* FartInAJarJump.OnStarted VanillaExtraJumps.cs:280-304. */
@@ -326,6 +387,12 @@ static int extra_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p, int idx)
         return tsunami_on_started(sim, p);
     if (idx == TR_EXTRA_JUMP_BLIZZARD || idx == TR_EXTRA_JUMP_SANDSTORM)
         return TR_TICK_OK;
+    if (idx == TR_EXTRA_JUMP_GOAT)
+        return mount_ring_on_started(sim, p, 6);
+    if (idx == TR_EXTRA_JUMP_BASILISK)
+        return mount_ring_on_started(sim, p, 31);
+    if (idx == TR_EXTRA_JUMP_UNICORN)
+        return mount_ring_on_started(sim, p, -1);
     if (idx == TR_EXTRA_JUMP_FLIPPER) {
         /* FlipperJump.OnStarted VanillaExtraJumps.cs 27-38. */
         if (p->swim_time == 0)
@@ -355,6 +422,10 @@ static float extra_duration(int idx)
         return 1.25f;
     if (idx == TR_EXTRA_JUMP_FLIPPER)
         return 1.0f;
+    if (idx == TR_EXTRA_JUMP_GOAT || idx == TR_EXTRA_JUMP_SANTANK || idx == TR_EXTRA_JUMP_UNICORN)
+        return 2.0f;
+    if (idx == TR_EXTRA_JUMP_BASILISK)
+        return 0.75f;
     return 0.0f;
 }
 
@@ -371,7 +442,9 @@ int tr_player_process_extra_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
             continue;
         if (i != TR_EXTRA_JUMP_CLOUD && i != TR_EXTRA_JUMP_BLIZZARD
             && i != TR_EXTRA_JUMP_SANDSTORM && i != TR_EXTRA_JUMP_FART
-            && i != TR_EXTRA_JUMP_TSUNAMI && i != TR_EXTRA_JUMP_FLIPPER) {
+            && i != TR_EXTRA_JUMP_TSUNAMI && i != TR_EXTRA_JUMP_FLIPPER
+            && i != TR_EXTRA_JUMP_GOAT && i != TR_EXTRA_JUMP_BASILISK
+            && i != TR_EXTRA_JUMP_UNICORN) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED ExtraJumpLoader.ProcessJumps type %d ExtraJumpLoader.cs:149",
                                     i);
@@ -403,6 +476,13 @@ int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t 
         if (i == TR_EXTRA_JUMP_CLOUD || i == TR_EXTRA_JUMP_FLIPPER) {
             /* CloudInABottleJump and FlipperJump keep the empty
              * UpdateHorizontalSpeeds (VanillaExtraJumps.cs 18-39). */
+            continue;
+        }
+        if (i == TR_EXTRA_JUMP_GOAT || i == TR_EXTRA_JUMP_BASILISK
+            || i == TR_EXTRA_JUMP_SANTANK || i == TR_EXTRA_JUMP_UNICORN) {
+            /* Mount jumps VanillaExtraJumps.cs 64-68, 95-99, 146-150, 187-191. */
+            p->run_acceleration *= 3.0f;
+            p->max_run_speed *= 1.5f;
             continue;
         }
         if (i == TR_EXTRA_JUMP_BLIZZARD) {
@@ -559,6 +639,10 @@ int tr_player_extra_jump_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
         case TR_EXTRA_JUMP_FART: rc = fart_visuals(sim, p); break;
         case TR_EXTRA_JUMP_TSUNAMI: rc = tsunami_visuals(sim, p); break;
         case TR_EXTRA_JUMP_FLIPPER: rc = TR_TICK_OK; break; /* no ShowVisuals */
+        case TR_EXTRA_JUMP_GOAT:
+        case TR_EXTRA_JUMP_BASILISK:
+        case TR_EXTRA_JUMP_SANTANK: rc = TR_TICK_OK; break; /* no ShowVisuals */
+        case TR_EXTRA_JUMP_UNICORN: rc = unicorn_visuals(sim, p); break;
         default:
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED ExtraJump %d ShowVisuals VanillaExtraJumps.cs", i);

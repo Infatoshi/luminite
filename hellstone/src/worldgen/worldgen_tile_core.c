@@ -5228,6 +5228,28 @@ static int chest_slot_empty(const tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     return 1;
 }
 
+/* Chest.CanDestroyChest and GetChestItemDrop outside worldgen (the tick's
+ * Main.chest and Chest.chestItemSpawn). Strong definitions in
+ * src/tick/tick_worldgen.c. */
+__attribute__((weak)) int tr_worldgen_chest_can_destroy(tr_worldgen_sim_t *sim, int32_t x,
+                                                        int32_t y)
+{
+    (void)sim;
+    (void)x;
+    (void)y;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+__attribute__((weak)) int tr_worldgen_chest_item_drop(tr_worldgen_sim_t *sim, int32_t type,
+                                                      int32_t frame_x, int32_t *out)
+{
+    (void)sim;
+    (void)type;
+    (void)frame_x;
+    *out = 0;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
 /* WorldGen.cs 41735-41775 CheckChest */
 static int check_chest(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
@@ -5270,14 +5292,43 @@ static int check_chest(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t typ
             return TR_WG_ERR_UNIMPLEMENTED;
         id = tr_tile_id(w, k, num2 + 2);
         /* WorldGen.cs 41767: floor failure is gated on Chest.CanDestroyChest. */
-        if ((!active_at(w, id)
-             || !tr_worldgen_tbl_solid((int32_t)w->tile_type[id]))
-            && chest_slot_empty(sim, num, num2))
-            flag = 1;
+        if (!active_at(w, id) || !tr_worldgen_tbl_solid((int32_t)w->tile_type[id])) {
+            int can = sim->gen ? chest_slot_empty(sim, num, num2)
+                               : tr_worldgen_chest_can_destroy(sim, num, num2);
+            if (can < 0)
+                return can;
+            if (can)
+                flag = 1;
+        }
     }
 
     if (!flag)
         return TR_WG_OK;
+    if (!sim->gen) {
+        /* WorldGen.cs 41773-41787 outside worldgen: GetChestItemDrop, then
+         * DestroyChest and KillTile per cell (KillTile's
+         * CheckTileBreakability2_ShouldTileSurvive keeps a filled chest's
+         * tiles, tr_worldgen_chest_tile_survives), then Item.NewItem. */
+        int32_t drop = 0;
+        int rc = tr_worldgen_chest_item_drop(sim, type,
+                                             (int32_t)w->state[tr_tile_id(w, i, j)].frame_x,
+                                             &drop);
+        if (rc < 0)
+            return rc;
+        sim->destroy_object = true;
+        for (k = num; k < num + 2; k++) {
+            for (l = num2; l < num2 + 3; l++) {
+                rc = kill_type_cell(sim, k, l, type);
+                if (rc < 0)
+                    return restore_destroy_object(sim, rc);
+            }
+        }
+        rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, drop);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+        sim->destroy_object = false;
+        return TR_WG_OK;
+    }
     /* WorldGen.cs 41775-41788 plus KillTile 46516-46518
      * CheckTileBreakability2_ShouldTileSurvive: a filled chest keeps its
      * tiles. DestroyChest only clears an empty slot. */
@@ -5949,8 +6000,8 @@ static int check_sunflower(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (!flag)
         return TR_WG_OK;
 
-    /* WorldGen.cs 38692-38706: destroy the 2x4 sunflower. Item.NewItem is
-     * skipped during gen (Dust/NewItem do not mutate committed worldgen). */
+    /* WorldGen.cs 38692-38706: destroy the 2x4 sunflower; Item.NewItem
+     * outside worldgen. */
     sim->destroy_object = true;
     for (k = num; k < num + 2; k++) {
         for (l = num2; l < num2 + 4; l++) {
@@ -5965,6 +6016,12 @@ static int check_sunflower(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                     return restore_destroy_object(sim, rc);
             }
         }
+    }
+    if (!sim->gen) {
+        /* WorldGen.cs 38707: Item.NewItem(i * 16, j * 16, 32, 32, 63). */
+        int rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, 63);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
     }
     sim->destroy_object = false;
     return TR_WG_OK;
@@ -6248,6 +6305,75 @@ static int check_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t ty
     }
 }
 
+/* Pigronata (454) break loot, WorldGen.cs 37883-37960: Main.rand picks
+ * the case; coins (72) and party items come out in random stacks. */
+static int coin_stacks(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t w, int32_t h,
+                       int32_t item, int32_t total, int32_t lo, int32_t hi, uint32_t site)
+{
+    while (total > 0) {
+        int32_t n = tr_rng_next_range(&sim->main_rand, lo, hi, site);
+        int rc;
+        if (n > total)
+            n = total;
+        total -= n;
+        rc = tr_worldgen_new_item_stack(sim, x, y, w, h, item, n);
+        if (rc < 0)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
+static int pigronata_loot(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    int rc;
+    int32_t bx = i * 16 - 10, by = j * 16 - 10;
+    switch (tr_rng_next_max(&sim->main_rand, 9, 37884u)) {
+    case 2:
+    case 3:
+    case 4:
+        return coin_stacks(sim, i * 16, j * 16, 32, 32, 72,
+                           tr_rng_next_range(&sim->main_rand, 10, 31, 37888u), 2, 11, 37890u);
+    case 5:
+    case 6:
+        rc = coin_stacks(sim, bx, by, 52, 52, 72,
+                         tr_rng_next_range(&sim->main_rand, 60, 80, 37902u), 3, 16, 37904u);
+        if (rc < 0)
+            return rc;
+        return tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 1358, 1);
+    case 7:
+        rc = coin_stacks(sim, bx, by, 52, 52, 72,
+                         tr_rng_next_range(&sim->main_rand, 10, 31, 37916u), 2, 9, 37918u);
+        if (rc < 0)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 8, 37926u) == 0) {
+            rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 3532, 1);
+            if (rc < 0)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 8, 37929u) == 0) {
+            rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 3532, 1);
+            if (rc < 0)
+                return rc;
+        }
+        return tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 73, 1);
+    case 8:
+        rc = coin_stacks(sim, bx, by, 52, 52, 72, 100, 3, 16, 37938u);
+        if (rc < 0)
+            return rc;
+        rc = coin_stacks(sim, bx, by, 52, 52, 1349,
+                         tr_rng_next_range(&sim->main_rand, 30, 91, 37946u), 7, 14, 37948u);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 1358, 1);
+        if (rc < 0)
+            return rc;
+        return tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 73, 1);
+    default:
+        return TR_WG_OK;
+    }
+}
+
+
 /* WorldGen.cs 37811-38100 CheckChand */
 static int check_chand(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
@@ -6319,8 +6445,9 @@ static int check_chand(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t typ
 
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 37873-38099. Type 454 draws Main.rand; fail closed. */
-    if (type == 454)
+    /* WorldGen.cs 37873-38099. In worldgen a 454's Main.rand loot would
+     * still draw; no worldgen pass places one, so that stays closed. */
+    if (type == 454 && sim->gen)
         return TR_WG_ERR_UNIMPLEMENTED;
     sim->destroy_object = true;
     for (k = num; k < num + num3; k++) {
@@ -6334,6 +6461,33 @@ static int check_chand(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t typ
                     return restore_destroy_object(sim, rc);
             }
         }
+    }
+    if (!sim->gen && type == 454) {
+        rc = pigronata_loot(sim, i, j);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    if (!sim->gen && type == 34) {
+        /* WorldGen.cs 37963-38095: chandelier item by style num7. The
+         * 18-21 arm's 2141 + n is overwritten by the inner switch's
+         * default (106), as in the C#. */
+        static const int16_t k_chand_22[] = {
+            2224, 2525, 2543, 2558, 2573, 2652, 2653, 2654, 2655, 2656, 2657, 2813,
+            3177, 3179, 3178, 3894, 3938, 3964, 4152, 4173, 4194, 4215, 4305, 4573,
+            5155, 5176, 5197
+        };
+        static const int16_t k_chand_1[] = { 107, 108, 710, 711, 712, 1812 };
+        int32_t item = 106;
+
+        if (num7 >= 1 && num7 <= 6)
+            item = k_chand_1[num7 - 1];
+        else if (num7 >= 7 && num7 <= 17)
+            item = 2055 + num7 - 7;
+        else if (num7 >= 22 && num7 <= 48)
+            item = k_chand_22[num7 - 22];
+        rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
     }
     sim->destroy_object = false;
     for (k = num - 1; k < num + num3 + 1; k++) {
@@ -10024,6 +10178,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     if (num == 668)
         num = 0;
 
+    /* WorldGen.cs 60281-60317: frame-important tiles dispatch to their
+     * Check* (lily pad, cattail, underwater plant, bamboo, torch, pressure
+     * pad, ...) below. */
     if (tr_worldgen_tbl_frame_important(num)) {
         if (is_platform(num))
             return frame_platform(sim, i, j);
@@ -10522,6 +10679,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     old_x = w->state[id].frame_x;
     old_y = w->state[id].frame_y;
 
+    /* WorldGen.cs 61313-61415: read the eight neighbours (tileStone maps
+     * to 1) and set up the merge tests for a non-frame-important tile. */
     rc = neighbor_id(w, i, j - 1, &up);
     if (rc != TR_WG_OK)
         return rc;

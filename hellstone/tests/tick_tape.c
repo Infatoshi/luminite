@@ -26,6 +26,7 @@
 #include "terraria/player/player.h"
 #include "terraria/tick_profile.h"
 #include "terraria/world/ambient_wind.h"
+#include "terraria/world/time_events.h"
 
 enum {
     TR_TICK_TAPE_OK = 0,
@@ -1047,7 +1048,8 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
  * "@T player.teleport = X,Y,STYLE,EXTRA" (NPC.Teleport / the local
  * player's Player.Teleport to world (X, Y)). LuminiteTickTape.ParseDirective. */
 enum { TAPE_DIRECTIVE_CAP = 256 };
-enum { DIR_LIFE = 0, DIR_NPC_TELEPORT = 1, DIR_PLAYER_TELEPORT = 2, DIR_SPAWN_TRAVEL_NPC = 3 };
+enum { DIR_LIFE = 0, DIR_NPC_TELEPORT = 1, DIR_PLAYER_TELEPORT = 2, DIR_SPAWN_TRAVEL_NPC = 3,
+       DIR_START_SLIME_RAIN = 4, DIR_STOP_SLIME_RAIN = 5 };
 static int32_t g_dir_tick[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_kind[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_slot[TAPE_DIRECTIVE_CAP];
@@ -1111,6 +1113,14 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
          * dayRate / 108000 roll of Main.UpdateTime (Main.cs 56420). */
         g_dir_kind[g_dir_n] = DIR_SPAWN_TRAVEL_NPC;
         slot = 0;
+    } else if (strcmp(buf, "callMain.StartSlimeRain") == 0) {
+        /* Oracle 0121: Main.StartSlimeRain (announce true) on that tick. */
+        g_dir_kind[g_dir_n] = DIR_START_SLIME_RAIN;
+        slot = 0;
+    } else if (strcmp(buf, "callMain.StopSlimeRain") == 0) {
+        /* Oracle 0121: Main.StopSlimeRain (announce true) on that tick. */
+        g_dir_kind[g_dir_n] = DIR_STOP_SLIME_RAIN;
+        slot = 0;
     } else if (strncmp(buf, "player.teleport=", 16) == 0) {
         if (parse_teleport_args(buf + 16, g_dir_tp[g_dir_n]) != 0)
             goto bad;
@@ -1147,7 +1157,7 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
     g_dir_n++;
     return 0;
 bad:
-    fprintf(err, "tape line %d: directives are \"@T npc[N].life = V\", \"@T npc[N].teleport = X,Y,STYLE[,EXTRA]\", \"@T player.teleport = X,Y,STYLE[,EXTRA]\" and \"@T call WorldGen.SpawnTravelNPC\" (N 0..199, V >= 0)\n",
+    fprintf(err, "tape line %d: directives are \"@T npc[N].life = V\", \"@T npc[N].teleport = X,Y,STYLE[,EXTRA]\", \"@T player.teleport = X,Y,STYLE[,EXTRA]\", \"@T call WorldGen.SpawnTravelNPC\", \"@T call Main.StartSlimeRain\" and \"@T call Main.StopSlimeRain\" (N 0..199, V >= 0)\n",
             line_no);
     return -1;
 }
@@ -2751,6 +2761,8 @@ static int tape_main(int argc, char **argv)
                     sim->film_quick_keys = 1;
             }
         }
+        /* Oracle 0123: abort tapes take NewGore/CombatText's server return. */
+        sim->server_cosmetics = !cfg.full_update;
         if (cfg.full_update) {
             /* LuminiteTickTape.PinTickIdentity with player_update = full:
              * releaseUseItem true, the interact list kept, no abort. */
@@ -3111,6 +3123,20 @@ worker:
                     if (slog)
                         tr_tick_statelog_text(slog, tick_number, "harness",
                                               "call WorldGen.SpawnTravelNPC");
+                    continue;
+                }
+                if (g_dir_kind[di] == DIR_START_SLIME_RAIN || g_dir_kind[di] == DIR_STOP_SLIME_RAIN) {
+                    int start = g_dir_kind[di] == DIR_START_SLIME_RAIN;
+                    const char *what = start ? "call Main.StartSlimeRain" : "call Main.StopSlimeRain";
+                    int trc = start ? tr_tick_time_start_slime_rain(sim) : tr_tick_time_stop_slime_rain(sim);
+                    if (trc != TR_TICK_OK) {
+                        fprintf(stderr, "%s tick=%d @%d %s: %s\n",
+                                trc == TR_TICK_ERR_UNIMPLEMENTED ? "UNIMPLEMENTED" : "FAIL",
+                                (int)tick_number, (int)t, what, sim->err);
+                        goto fail;
+                    }
+                    if (slog)
+                        tr_tick_statelog_text(slog, tick_number, "harness", what);
                     continue;
                 }
                 if (g_dir_kind[di] == DIR_PLAYER_TELEPORT) {
