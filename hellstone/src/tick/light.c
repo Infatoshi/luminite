@@ -94,6 +94,7 @@ typedef struct {
 #define LT_WALL ((int32_t)s->w->wall_type[id])
 #define LT_FX ((int32_t)s->w->state[id].frame_x)
 #define LT_FY ((int32_t)s->w->state[id].frame_y)
+#define LT_FY_AT(tx, ty) ((int32_t)s->w->state[tr_tile_id(s->w, (tx), (ty))].frame_y)
 #define LT_ACTIVE ((s->w->state[id].bits & TR_STATE_ACTIVE) != 0)
 #define LT_INVIS_BLOCK ((s->w->visibility[id] & TR_VIS_TILE_INVISIBLE) != 0)
 #define LT_TCOLOR ((int32_t)((s->w->state[id].bits >> 3) & 31u))
