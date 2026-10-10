@@ -1931,6 +1931,7 @@ static int can_kill_tile_basic(const tr_worldgen_sim_t *sim, int32_t x, int32_t 
     return 1;
 }
 
+/* WorldGen.CanPoundTile WorldGen.cs 59749-59806 */
 int tr_worldgen_can_pound_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w;
@@ -2406,6 +2407,7 @@ static int check_orb(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     return TR_WG_OK;
 }
 
+/* WorldGen.CheckTight WorldGen.cs 28352-28489 */
 static int check_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
 {
     tr_world_t *w = sim->world;

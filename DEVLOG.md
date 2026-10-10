@@ -5484,4 +5484,28 @@ wl-slimerain-stop had the throw; re-recorded, world mirror removed.
 mount gets the _mountSpecificData SetMount creates (Mount.cs 4778-4782);
 the player.mount=8 scenario key threw at tick 1 (Mount.cs 2332). Port half in
 d27b1d83 (tr_tick_sim_load).
+## 2026-10-10: world coverage citations and wl-sign-edge
+
+Coverage-map listed several world units as unexercised only because the
+executed tick functions carried no one-line citation (the cited copies were
+worldgen-only). Cited in place: CheckTight (check_tight), SeaOatWaterCheck,
+PlantSeaOat, CheckSeaOat, KillTile_GetTileDustAmount(_Vanilla), CanPoundTile,
+PoundTile, GrowMoreVines, PlaceOasisPlant, Main.AnyPlayerReadyToFightKingSlime
+(phase_time.c). Each function appears in the world sweep's executed-function
+cache.
+
+New fixture wl-sign-edge (full mode, 240 ticks): two floating signs, each with
+one dirt block below and a stone support on one side; the pickaxe removes the
+dirt and CheckSign falls through to the side edge. Oracle statelog: sign at
+2045,339 frameX 0 -> 72 at tick 7 (RightEdgeCanBeAttachedTo, num9 2); sign at
+2038,339 frameX 0 -> 108 at tick 101 (LeftEdgeCanBeAttachedTo, num9 3). Port
+passes.
+
+Still listed and left alone: the PlaceTile multi-tile arms (Place3x2, Place3x3,
+Place4x2, PlaceChand, PlaceBanner and the like) are statically reachable from
+the tick, but every tick caller found passes 1x1 types, and player placement of
+multi-tiles goes through TileObject.Place. ShimmerRemoveWater returns at once
+outside world generation. DD2Event.StartVictoryScene, SwitchTiles' legacy
+overload, IsTreeType and StopSleeping are cited from the npc, projectile and
+player lanes.
 <!-- /ai -->
