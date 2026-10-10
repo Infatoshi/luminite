@@ -221,20 +221,6 @@ static int spawn_new(tr_tick_sim_t *sim, int32_t tile_x, int32_t tile_y, int32_t
                       0.0f, 0.0f, 0.0f, 0.0f, 255, out_slot);
 }
 
-/* NPC.SpawnNPC_GetGemBunnyToSpawn / GetGemSquirrelToSpawn. NPC.cs
- * 64513-64559 (critters lane). */
-static int32_t gem_critter(tr_tick_sim_t *sim, int squirrel, uint32_t site)
-{
-    static const int32_t bunny[7] = { 651, 652, 650, 649, 648, 647, 646 };
-    static const int32_t squirrel_t[7] = { 644, 645, 643, 642, 641, 640, 639 };
-    static const int32_t cut[6] = { 5, 13, 23, 35, 51, 72 };
-    int32_t num = tr_rng_next_max(&sim->main_rand, 100, site), k;
-    for (k = 0; k < 6; k++)
-        if (num < cut[k])
-            break;
-    return squirrel ? squirrel_t[k] : bunny[k];
-}
-
 static int apply_variant(tr_tick_sim_t *sim, int32_t slot, int32_t net_id)
 {
     if (slot < 0 || slot >= 200 || slot >= sim->npc_count)
@@ -1514,9 +1500,9 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     flag33 = flag20;
     if (sim->world.raining && num2 <= underworld_layer(sim)) {
         if (flag21 && tr_rng_next_max(&sim->main_rand, 5, 62907u) == 0)
-            return spawn_at(sim, num, num2, gem_critter(sim, 1, 64539u));
+            return UNIMP(sim, 62908, "SpawnNPC_GetGemSquirrelToSpawn");
         if (flag21 && tr_rng_next_max(&sim->main_rand, 5, 62909u) == 0)
-            return spawn_at(sim, num, num2, gem_critter(sim, 0, 64515u));
+            return UNIMP(sim, 62910, "SpawnNPC_GetGemBunnyToSpawn");
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62911u);
         if (rl < 0) return UNIMP(sim, 62911, "RollLuck range<=0");
         if (rl == 0) return spawn_at(sim, num, num2, 448);
@@ -1642,7 +1628,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     if (tr_rng_next_max(&sim->main_rand, 3, 63047u) == 0) {
         if ((double)num2 >= sim->world.rock_layer && num2 <= underworld_layer(sim)) {
             if (tr_rng_next_max(&sim->main_rand, 5, 63063u) == 0)
-                return spawn_at(sim, num, num2, gem_critter(sim, 1, 64539u));
+                return UNIMP(sim, 63064, "SpawnNPC_GetGemSquirrelToSpawn");
             return TR_TICK_OK;
         }
         if (flag33)
@@ -1652,7 +1638,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     }
     if ((double)num2 >= sim->world.rock_layer && num2 <= underworld_layer(sim)) {
         if (tr_rng_next_max(&sim->main_rand, 5, 63086u) == 0)
-            return spawn_at(sim, num, num2, gem_critter(sim, 0, 64515u));
+            return UNIMP(sim, 63087, "SpawnNPC_GetGemBunnyToSpawn");
         return TR_TICK_OK;
     }
     return spawn_at(sim, num, num2, 46);
