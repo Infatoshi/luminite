@@ -102,6 +102,21 @@ int tr_player_item_check_use_boss_spawners(tr_tick_sim_t *sim, tr_tick_player_t 
         }
         return TR_TICK_OK;
     }
+    if (it->type == 1331) {
+        /* Bloody Spine (ZoneCrimson, zone1 bit 6). Player.cs 36510-36519
+         * (npc-combat lane). */
+        if ((p->zone1.value & (uint8_t)(1u << 6)) == 0)
+            return TR_TICK_OK;
+        rc = tr_player_item_apply_item_time(it, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sim->world.net_mode != 1) {
+            rc = tr_npc_spawn_on_player(sim, p->who_am_i, 266);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED UseBossSpawners type %d Player.cs:36452",
                             (int)it->type);
