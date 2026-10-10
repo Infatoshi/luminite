@@ -6144,6 +6144,49 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 21 || proj->type == 583) {
+        /* Bone 21 (Projectile.cs 55315-55320) and 583 (55321-55326). Sound
+         * is presentation. */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            if (proj->type == 21)
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 26, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0.8f, &ds);
+            else
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 4, 0.0f, 0.0f, 100, 20, 250, 20, 240, 0.8f,
+                                     &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 93) {
+        /* Magic Dagger. Projectile.cs 54308-54317. */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 57, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            vx *= 2.0f;
+            vy *= 2.0f;
+            vy -= (float)tr_rng_next_double(&sim->main_rand, 54315u) * 1.5f;
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 408) {
         /* Mini Sharkron. Projectile.cs 53446-53464. */
         float cx = proj->position.x + (float)(proj->width / 2);
@@ -6745,6 +6788,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 606
                    /* Mini Sharkron 408: no owner-block arm either. */
                    && proj->type != 408
+                   /* Thrown bones 21 / 583 and Magic Dagger 93: no owner-block arm. */
+                   && proj->type != 21 && proj->type != 583 && proj->type != 93
+                   /* Molotov fire 400-402: no owner-block arm. */
+                   && !(proj->type >= 400 && proj->type <= 402)
                    /* Santank rocket 930: not in the ExplodeTiles list (57089). */
                    && proj->type != 930
                    /* MinecartMechLaser 591: no owner-block arm. */

@@ -558,8 +558,13 @@ static int combat_supported_proj(int32_t type)
     /* Player.DashMovement solar explosion. Player.cs 17886 / type 608. */
     if (type == 608)
         return 1;
-    /* Mini Sharkron 408: no StatusNPC / damage arm of its own. */
-    if (type == 408)
+    /* Mini Sharkron 408, thrown Bone 21, Magic Dagger 93, Truffle spore 590:
+     * no StatusNPC / Damage / on-hit arm of their own (Projectile.cs
+     * 9427-12400; aiStyle 2 and 112 have none either). */
+    if (type == 408 || type == 21 || type == 93 || type == 590)
+        return 1;
+    /* 583: StatusNPC buff 20 (Projectile.cs 9549). */
+    if (type == 583)
         return 1;
     /* hv-shoot: high velocity bullet 242 (only the 0.85 multihit cut at
      * Projectile.cs 11073), venom / poison darts 265 / 355 (StatusNPC 9752,
@@ -8158,9 +8163,13 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 44 || proj->type == 45 || proj->type == 80 || proj->type == 22
         || proj->type == 27 || (proj->type >= 122 && proj->type <= 125) || proj->type == 52
         || proj->type == 272 || proj->type == 274 || proj->type == 8 || proj->type == 24
+        || proj->type == 21 || proj->type == 93 || proj->type == 590 || proj->type == 408
         || (proj->type >= 542 && proj->type <= 555 && proj->type != 545 && proj->type != 552
             && proj->type != 553))
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
+    if (proj->type == 583) /* Projectile.cs 9549-9550. */
+        return npc_add_buff(sim, npc, 20,
+                            60 * tr_rng_next_range(&sim->main_rand, 3, 6, 9550u));
     if (proj->type == 585) /* Clothier's curse. Projectile.cs 9546-9547. */
         return npc_add_buff(sim, npc, 153,
                             60 * tr_rng_next_range(&sim->main_rand, 5, 11, 9547u));
