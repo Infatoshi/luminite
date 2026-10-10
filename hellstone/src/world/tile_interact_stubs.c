@@ -108,3 +108,19 @@ __attribute__((weak)) int tr_item_set_defaults_in_place(tr_tick_item_t *it, uint
     (void)type;
     return TR_TICK_ERR_UNIMPLEMENTED;
 }
+
+/* tick_worldgen.c has the strong definitions in the tick build; world-only
+ * links (libhellstone tests) get these. */
+__attribute__((weak)) int tr_tick_minecart_flip_switch_track(tr_tick_sim_t *sim, int32_t i,
+                                                            int32_t j)
+{
+    (void)i;
+    (void)j;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented Minecart.FlipSwitchTrack without tick_worldgen.c");
+}
+
+__attribute__((weak)) int tr_tick_main_expert_mode(const tr_tick_sim_t *sim)
+{
+    return sim->world.override_for_expert_mode || sim->world.get_good_world;
+}
