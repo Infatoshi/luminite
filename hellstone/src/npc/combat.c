@@ -8461,6 +8461,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                            heal, 0.0f, &ps);
                     if (rc != TR_TICK_OK)
                         return rc;
+                    /* GetProjectileSource_OnHit is an EntitySource_Parent of
+                     * this projectile: CritChance / ArmorPenetration stack. */
+                    combat_stack_parent(sim, ps, (size_t)(proj - sim->projectiles));
                 }
             }
             if (npc->can_ghost_heal && pl->ghost_heal && !pl->moon_leech) {
@@ -8504,6 +8507,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                    (float)gh_target, gh_amount, 0.0f, &ps);
                             if (rc != TR_TICK_OK)
                                 return rc;
+                            combat_stack_parent(sim, ps, (size_t)(proj - sim->projectiles));
                         }
                     }
                 }
@@ -8564,6 +8568,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                (float)num2, 0.0f, 0.0f, &ps);
                         if (rc != TR_TICK_OK)
                             return rc;
+                        combat_stack_parent(sim, ps, (size_t)(proj - sim->projectiles));
                     }
                 }
             }
