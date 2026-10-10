@@ -9,6 +9,7 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -355,8 +356,17 @@ int tr_npc_ai_style_109(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num8 = 0.5f;
     num9 = 0.1f;
     npc->local_ai[2] = 0.0f;
-    /* DelegateMethods.v3_1 and PlotTileLine CastLightOpen are lighting.
-     * Lighting is presentation and not in the tick sim. NPC.cs 49836-49837. */
+    /* NPC.cs 49836-49837. */
+    {
+        /* DelegateMethods.v3_1 = (0.3, 0.05, 0.45) * 1.5;
+         * Utils.PlotTileLine(Top, Bottom, width, CastLightOpen). */
+        float tcx = npc->position.x + (float)(npc->width / 2);
+        int crc = tr_cast_light_line(sim, tcx, npc->position.y, tcx,
+                                     npc->position.y + (float)npc->height, (float)npc->width,
+                                     0.3f * 1.5f, 0.05f * 1.5f, 0.45f * 1.5f, 1);
+        if (crc != TR_TICK_OK)
+            return crc;
+    }
 
     if (npc->ai[0] < 0.0f) {
         npc->ai[0] += 1.0f;

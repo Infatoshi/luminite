@@ -6,6 +6,7 @@
  * skipped under Main.dedServ before any RNG. Unknown types fail closed.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -147,7 +148,15 @@ int tr_projectile_ai_style_138(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         break;
     }
 
-    /* Lighting.AddLight. Presentation. Projectile.cs 49735. */
+    /* Lighting.AddLight(Center, 0.6, 0.5, 0.3). Projectile.cs 49735. */
+    {
+        int lrc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2),
+                                   proj->position.y + (float)(proj->height / 2), 0.6f, 0.5f,
+                                   0.3f);
+
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     proj->frame_counter += 1;
     if (proj->frame_counter >= 12) {

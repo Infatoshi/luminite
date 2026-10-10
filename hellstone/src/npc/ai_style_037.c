@@ -247,7 +247,7 @@ static int body_laser(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     {
         /* NPC.cs 37414-37420 (critters lane). GetAttackDamage_ForProjectiles
          * (22, 18); classic amount 0. */
-        int32_t dmg = (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        int32_t dmg = tr_npc_expert_mode(sim)
             ? tr_f32_to_i32(22.0f + (18.0f - 22.0f) * 1.0f) : 22;
         float vx = npc->position.x + (float)npc->width * 0.5f + num8 * 5.0f;
         float vy = npc->position.y + (float)(npc->height / 2) + num9 * 5.0f;

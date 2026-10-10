@@ -10,6 +10,8 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
@@ -34,12 +36,8 @@ int tr_npc_style40_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static const tr_tick_player_t *player_at(const tr_tick_sim_t *sim, int32_t i)
@@ -418,11 +416,45 @@ int tr_npc_ai_style_040(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (sim->world.net_mode == 1)
         return TR_TICK_OK;
 
-    /* NPC.cs 21028-21044. Expert web spit. Classic fixtures skip it. */
+    /* NPC.cs 21028-21044. Expert web spit 472 (damage
+     * GetAttackDamage_ForProjectiles(18, 18) = 18) at a visible target. */
     if (sim->world.net_mode != 1 && expert_mode(sim) && npc->target >= 0
+        && npc->target < TR_TICK_SIM_PLAYER_CAP
         && (type == 163 || type == 238 || type == 236 || type == 237)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_040 expert projectile NPC.cs 21028");
+        const tr_tick_player_t *tp = &sim->players[npc->target];
+        tr_collision_query_t wcq;
+        float ncx = npc->position.x + (float)(npc->width / 2);
+        float ncy = npc->position.y + (float)(npc->height / 2);
+        float pcx = tp->position.x + (float)(tp->width / 2);
+        float pcy = tp->position.y + (float)(tp->height / 2);
+
+        fill_can_hit(sim, &wcq);
+        if (tr_collision_can_hit(&wcq, ncx, ncy, 1, 1, pcx, pcy, 1, 1)) {
+            npc->local_ai[0] += 1.0f;
+            if (npc->just_hit) {
+                npc->local_ai[0] -= (float)tr_rng_next_range(&sim->main_rand, 20, 60, 21031u);
+                if (npc->local_ai[0] < 0.0f)
+                    npc->local_ai[0] = 0.0f;
+            }
+            if (npc->local_ai[0] > (float)tr_rng_next_range(&sim->main_rand, 180, 900, 21036u)) {
+                float wvx = pcx - ncx, wvy = pcy - ncy;
+                float inv = 1.0f / (float)sqrt((double)(wvx * wvx + wvy * wvy));
+                int32_t slot = -1;
+                int wrc;
+
+                npc->local_ai[0] = 0.0f;
+                wvx *= inv;
+                wvy *= inv;
+                wvx *= 8.0f;
+                wvy *= 8.0f;
+                wrc = tr_projectile_new(sim, ncx, ncy, wvx, wvy, 472, 18, 0.0f,
+                                        sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                if (wrc == TR_TICK_OK)
+                    wrc = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (wrc != TR_TICK_OK)
+                    return wrc;
+            }
+        }
     }
 
     stick = style40_can_stick_to_walls(sim, npc);

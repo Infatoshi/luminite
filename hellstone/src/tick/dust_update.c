@@ -418,6 +418,13 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
 #define NL (nl->b != 0)
 #define NLE (nle->b != 0)
 #define VMUL(f) do { *VX *= (f); *VY *= (f); } while (0)
+/* Lighting.AddLight((int)(position.X / 16f), (int)(position.Y / 16f), r, g, b)
+ * and its Vector2 overloads (Lighting.cs 135-150, 176). */
+#define DLIGHT(r, g, b) do { int rcl_ = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f), (r), (g), (b)); \
+        if (rcl_ != TR_TICK_OK) return rcl_; } while (0)
+#define DLIGHT_TORCH(t, a) do { int rcl_ = tr_light_add_torch(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f), (t), (a)); \
+        if (rcl_ != TR_TICK_OK) return rcl_; } while (0)
+#define DCOLOR_OK (cv && cv->kind == TR_CK_KIND_COLOR)
         /* Dust.cs 426-431: ModDust none. 433: scale cap. 436-452:
          * ChildSafety.Disabled is true. */
         if (*SC > 10.0f)
@@ -434,10 +441,36 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             ng->b = 1;
             *SC += 0.015f;
         }
-        if (type == 309)
+        if (type == 309) {
+            /* Dust.cs 470-476: lit in its own colour. */
+            if (!DCOLOR_OK)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].color Dust.cs 471", (int)i);
+            DLIGHT((float)cv->u.color.r / 255.0f * *SC, (float)cv->u.color.g / 255.0f * *SC,
+                   (float)cv->u.color.b / 255.0f * *SC);
             *SC *= 0.97f;
+        }
+        if (((type >= 86 && type <= 92) || type == 286) && !NL && !NLE) {
+            /* Dust.cs 478-520. */
+            float num4 = *SC * 0.6f;
+            float n6, n7, n8;
+            if (num4 > 1.0f)
+                num4 = 1.0f;
+            n6 = n7 = n8 = num4;
+            switch (type - 85) {
+            case 3: n6 *= 0.0f; n7 *= 0.1f; n8 *= 1.3f; break;
+            case 5: n6 *= 1.0f; n7 *= 0.1f; n8 *= 0.1f; break;
+            case 4: n6 *= 0.0f; n7 *= 1.0f; n8 *= 0.1f; break;
+            case 1: n6 *= 0.9f; n7 *= 0.0f; n8 *= 0.9f; break;
+            case 6: n6 *= 1.3f; n7 *= 1.3f; n8 *= 1.3f; break;
+            case 2: n6 *= 0.9f; n7 *= 0.9f; n8 *= 0.0f; break;
+            default: break;
+            }
+            DLIGHT(num4 * n6, num4 * n7, num4 * n8);
+        }
         if ((type >= 86 && type <= 92) || type == 286)
             CUSTOM(524);
+        if (type == 262 && !NL)
+            DLIGHT(0.9f * *SC * 0.6f, 0.6f * *SC * 0.6f, 0.0f * *SC * 0.6f); /* Dust.cs 535-538 */
         if (type == 240)
             CUSTOM(540);
         if (type == 259 || type == 6 || type == 158 || type == 135) {
@@ -495,6 +528,13 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *ROT += *VX * 0.3f;
             *SC -= 0.03f;
         }
+        if (type == 172) {
+            /* Dust.cs 607-617. */
+            float n14 = *SC * 0.5f;
+            if (n14 > 1.0f)
+                n14 = 1.0f;
+            DLIGHT(n14 * (n14 * 0.0f), n14 * (n14 * 0.25f), n14 * (n14 * 1.0f));
+        }
         if (type == 182) {
             /* Dust.cs 619-638: spin, red light, then follow the player once
              * (customData = null). */
@@ -519,6 +559,13 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             }
         }
         if (type == 261) {
+            if (!NL && !NLE) {
+                /* Dust.cs 642-649. */
+                float n22 = *SC * 0.3f;
+                if (n22 > 1.0f)
+                    n22 = 1.0f;
+                DLIGHT(0.4f * n22, 0.6f * n22, 0.7f * n22);
+            }
             if (NG) {
                 VMUL(0.93f);
                 if (*FI == 0.0f)
@@ -529,18 +576,67 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *SC -= 0.0025f;
             CUSTOM(659);
         }
+        if (type == 254 || type == 255) {
+            /* Dust.cs 666-691. */
+            float n23 = *SC * (type == 254 ? 0.35f : 0.25f);
+            if (n23 > 1.0f)
+                n23 = 1.0f;
+            DLIGHT(n23 * (n23 * 0.9f), n23 * (n23 * 0.1f), n23 * (n23 * 0.75f));
+        }
         if (type == 211 && NL && solid_coll(sim, *PX, *PY, 4, 4))
             act->b = 0;
         if (type == 284 && solid_coll(sim, *PX - 4.0f, *PY - 4.0f, 8, 8) && *FI == 0.0f)
             VMUL(0.25f);
-        if (type == 213 || type == 260)
+        if (type == 213 || type == 260) {
+            /* Dust.cs 699-718: rotation 0, light (255,217,48) or (255,48,48) / 255. */
+            float n31 = *SC / 2.5f * 0.2f;
+            float vx = 255.0f, vy = type == 213 ? 217.0f : 48.0f, vz = 48.0f;
+            const float inv255 = 1.0f / 255.0f; /* FNA Vector3 / float multiplies by 1 / divider */
             *ROT = 0.0f;
-        if (type == 206)
+            vx *= inv255; vy *= inv255; vz *= inv255;
+            if (n31 > 1.0f)
+                n31 = 1.0f;
+            DLIGHT(vx * n31, vy * n31, vz * n31);
+        }
+        if (type == 157) {
+            /* Dust.cs 720-729. */
+            float n32 = *SC * 0.2f;
+            DLIGHT(n32 * (n32 * 0.25f), n32 * (n32 * 1.0f), n32 * (n32 * 0.5f));
+        }
+        if (type == 206) {
+            /* Dust.cs 731-741. */
+            float n36;
             *SC -= 0.1f;
+            n36 = *SC * 0.4f;
+            DLIGHT(n36 * (n36 * 0.1f), n36 * (n36 * 0.6f), n36 * (n36 * 1.0f));
+        }
+        if (type == 163) {
+            float n40 = *SC * 0.25f; /* Dust.cs 743-752 */
+            DLIGHT(n40 * (n40 * 0.25f), n40 * (n40 * 1.0f), n40 * (n40 * 0.05f));
+        }
+        if (type == 205) {
+            float n44 = *SC * 0.25f; /* Dust.cs 754-763 */
+            DLIGHT(n44 * (n44 * 1.0f), n44 * (n44 * 0.05f), n44 * (n44 * 1.0f));
+        }
+        if (type == 170) {
+            float n48 = *SC * 0.5f; /* Dust.cs 765-774 */
+            DLIGHT(n48 * (n48 * 1.0f), n48 * (n48 * 1.0f), n48 * (n48 * 0.05f));
+        }
+        if (type == 156)
+            DLIGHT_TORCH(12, *SC * 0.6f); /* Dust.cs 776-784 */
+        if (type == 234)
+            DLIGHT_TORCH(13, *SC * 0.6f); /* Dust.cs 786-790 */
         if (type == 175)
             *SC -= 0.05f;
-        if (type == 174)
+        if (type == 174) {
+            /* Dust.cs 795-802. */
+            float n55;
             *SC -= 0.01f;
+            n55 = *SC * 1.0f;
+            if (n55 > 0.6f)
+                n55 = 0.6f;
+            DLIGHT(n55, n55 * 0.4f, 0.0f);
+        }
         /* Main chain Dust.cs 810-1580. */
         if (type == 235) {
             (void)mr2(sim, -100, 101, 805u);
@@ -600,6 +696,13 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 VMUL(0.25f);
             }
         } else if (type == 269) {
+            if (!NL) {
+                /* Dust.cs 973-979. */
+                float n57 = *SC * 1.4f;
+                if (n57 > 1.0f)
+                    n57 = 1.0f;
+                DLIGHT(0.7f * n57, 0.65f * n57, 0.3f * n57);
+            }
             CUSTOM(981);
             if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_VEC2) {
                 /* Dust.cs 981-984. */
@@ -608,6 +711,17 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 *VX += 1.0f * (float)(dx > 0.0f ? 1 : dx < 0.0f ? -1 : 0) * *SC;
             }
         } else if (type == 159 || type == 164) {
+            if (type == 159) {
+                float n58 = *SC * 1.3f; /* Dust.cs 987-991 */
+                if (n58 > 1.0f)
+                    n58 = 1.0f;
+                DLIGHT(n58, n58, n58 * 0.1f);
+            } else {
+                float n60 = *SC; /* Dust.cs 1015-1019 */
+                if (n60 > 1.0f)
+                    n60 = 1.0f;
+                DLIGHT(n60, n60 * 0.1f, n60 * 0.8f);
+            }
             if (NG) {
                 if (*SC < 0.7f)
                     VMUL(1.075f);
@@ -629,6 +743,12 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 }
             }
         } else if (type == 173) {
+            {
+                float n62 = *SC; /* Dust.cs 1043-1047 */
+                if (n62 > 1.0f)
+                    n62 = 1.0f;
+                DLIGHT(n62 * 0.4f, n62 * 0.1f, n62);
+            }
             if (NG) {
                 VMUL(0.8f);
                 *VX += (float)mr2(sim, -20, 21, 1048u) * 0.01f;
@@ -659,6 +779,15 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 *SC -= 0.01f;
             }
         } else if (type == 160 || type == 162) {
+            {
+                float n66 = *SC * 1.3f; /* Dust.cs 1099-1106 */
+                if (n66 > 1.0f)
+                    n66 = 1.0f;
+                if (type == 162)
+                    DLIGHT(n66, n66 * 0.7f, n66 * 0.1f);
+                else
+                    DLIGHT(n66 * 0.1f, n66, n66);
+            }
             if (NG) {
                 VMUL(0.8f);
                 *VX += (float)mr2(sim, -20, 21, 1112u) * 0.04f;
@@ -675,6 +804,12 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 }
             }
         } else if (type == 168) {
+            {
+                float n68 = *SC * 0.8f; /* Dust.cs 1126-1130 */
+                if ((double)n68 > 0.55)
+                    n68 = 0.55f;
+                DLIGHT(n68, 0.0f, n68 * 0.8f);
+            }
             *SC += 0.03f;
             *VX += (float)mr2(sim, -10, 11, 1133u) * 0.02f;
             *VY += (float)mr2(sim, -10, 11, 1134u) * 0.02f;
@@ -830,8 +965,22 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
         } else if (type == 15 || type == 57 || type == 58 || type == 274 || type == 292) {
             *VY *= 0.98f;
             *VX *= 0.98f;
-            if (!NLE && NL)
-                VMUL(0.95f);
+            if (!NLE) {
+                /* Dust.cs 1301-1318. */
+                float n81 = *SC;
+                if (type != 15)
+                    n81 = *SC * 0.8f;
+                if (NL)
+                    VMUL(0.95f);
+                if (n81 > 1.0f)
+                    n81 = 1.0f;
+                if (type == 15)
+                    DLIGHT(n81 * 0.45f, n81 * 0.55f, n81);
+                else if (type == 57)
+                    DLIGHT(n81 * 0.95f, n81 * 0.95f, n81 * 0.45f);
+                else if (type == 58)
+                    DLIGHT(n81, n81 * 0.55f, n81 * 0.75f);
+            }
         } else if (type == 204) {
             if (*FI > *SC)
                 *SC += 0.02f;
@@ -839,7 +988,20 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 *SC -= 0.02f;
             VMUL(0.95f);
         } else if ((type >= 110 && type <= 114) || (type >= 311 && type <= 313)) {
-            /* Light only. */
+            /* Dust.cs 1328-1383: light only. */
+            float k = *SC * (type == 111 ? 0.125f : type == 313 ? 0.25f : 0.1f);
+            if (k > 1.0f)
+                k = 1.0f;
+            switch (type) {
+            case 110: DLIGHT(k * 0.2f, k, k * 0.5f); break;
+            case 111: DLIGHT(k * 0.2f, k * 0.7f, k); break;
+            case 112: DLIGHT(k * 0.8f, k * 0.2f, k * 0.8f); break;
+            case 113: DLIGHT(k * 0.2f, k * 0.3f, k * 1.3f); break;
+            case 114: DLIGHT(k * 1.2f, k * 0.5f, k * 0.4f); break;
+            case 311: DLIGHT_TORCH(16, k); break;
+            case 312: DLIGHT_TORCH(9, k); break;
+            default: DLIGHT(k * 1.0f, k * 0.8f, k * 0.6f); break;
+            }
         } else if (type == 66 || type == 267) {
             if (*VX < 0.0f)
                 *ROT -= 1.0f;
@@ -850,10 +1012,35 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *SC += 0.02f;
             if (type == 267 && NL)
                 nl->b = 0;
+            {
+                /* Dust.cs 1385-1420: lit in its own colour. */
+                float k = *SC * 0.8f;
+                if (k > 1.0f)
+                    k = 1.0f;
+                if (!DCOLOR_OK)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].color Dust.cs 1400", (int)i);
+                if (type == 66 || (!NL && !NLE))
+                    DLIGHT(k * ((float)cv->u.color.r / 255.0f), k * ((float)cv->u.color.g / 255.0f),
+                           k * ((float)cv->u.color.b / 255.0f));
+            }
         } else if (type == 20 || type == 21 || type == 231) {
+            float n92;
             *SC += 0.005f;
             *VY *= 0.94f;
             *VX *= 0.94f;
+            /* Dust.cs 1422-1440. */
+            n92 = *SC * 0.8f;
+            if (n92 > 1.0f)
+                n92 = 1.0f;
+            if (type == 21 && !NLE) {
+                n92 = *SC * 0.4f;
+                DLIGHT(n92 * 0.8f, n92 * 0.3f, n92);
+            } else if (type == 231) {
+                n92 = *SC * 0.4f;
+                DLIGHT(n92, n92 * 0.5f, n92 * 0.3f);
+            } else {
+                DLIGHT(n92 * 0.3f, n92 * 0.6f, n92);
+            }
         } else if (type == 27 || type == 45) {
             if (type == 27 && *FI >= 100.0f) {
                 if ((double)*SC >= 1.5)
@@ -867,7 +1054,9 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             }
             VMUL(0.94f);
             *SC += 0.002f;
+            float n93 = *SC; /* Dust.cs 1455-1473 */
             if (NL) {
+                n93 *= 0.1f;
                 *SC -= 0.06f;
                 if (*SC < 1.0f)
                     *SC -= 0.06f;
@@ -879,10 +1068,36 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                     *PY += me->velocity.y;
                 }
             }
+            if (n93 > 1.0f)
+                n93 = 1.0f;
+            DLIGHT(n93 * 0.6f, n93 * 0.2f, n93);
         } else if (type == 55 || type == 56 || type == 73 || type == 74) {
             VMUL(0.98f);
+            if (!NLE) {
+                /* Dust.cs 1477-1505. */
+                float n94 = *SC * 0.8f;
+                if (type == 55) {
+                    if (n94 > 1.0f) n94 = 1.0f;
+                    DLIGHT(n94, n94, n94 * 0.6f);
+                } else if (type == 73) {
+                    if (n94 > 1.0f) n94 = 1.0f;
+                    DLIGHT(n94, n94 * 0.35f, n94 * 0.5f);
+                } else if (type == 74) {
+                    if (n94 > 1.0f) n94 = 1.0f;
+                    DLIGHT(n94 * 0.35f, n94, n94 * 0.5f);
+                } else {
+                    n94 = *SC * 1.2f;
+                    if (n94 > 1.0f) n94 = 1.0f;
+                    DLIGHT(n94 * 0.35f, n94 * 0.5f, n94);
+                }
+            }
         } else if (type == 71 || type == 72) {
+            float n95;
             VMUL(0.98f);
+            n95 = *SC; /* Dust.cs 1507-1512 */
+            if (n95 > 1.0f)
+                n95 = 1.0f;
+            DLIGHT(n95 * 0.2f, 0.0f, n95 * 0.1f);
         } else if (type == 76) {
             float y = me->velocity.y;
             sim->world.snow_dust++;
@@ -1025,6 +1240,24 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 if ((double)*VX > 0.25)
                     *VX = 0.25f;
             }
+            if (type == 35) {
+                float n100 = *SC * 0.3f + 0.4f; /* Dust.cs 1701-1707 */
+                if (n100 > 1.0f)
+                    n100 = 1.0f;
+                DLIGHT(n100, n100 * 0.5f, n100 * 0.3f);
+            }
+        }
+        if (type == 68) {
+            float n101 = *SC * 0.3f; /* Dust.cs 1710-1716 */
+            if (n101 > 1.0f)
+                n101 = 1.0f;
+            DLIGHT(n101 * 0.1f, n101 * 0.2f, n101);
+        }
+        if (type == 70) {
+            float n102 = *SC * 0.3f; /* Dust.cs 1718-1724 */
+            if (n102 > 1.0f)
+                n102 = 1.0f;
+            DLIGHT(n102 * 0.5f, 0.0f, n102);
         }
         if (type == 41) {
             *VX += (float)mr2(sim, -10, 11, 1722u) * 0.01f;
@@ -1034,6 +1267,12 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             if ((double)*VY > 0.75) *VY = 0.75f;
             if ((double)*VY < -0.75) *VY = -0.75f;
             *SC += 0.007f;
+            {
+                float n103 = *SC * 0.7f; /* Dust.cs 1741-1746 */
+                if (n103 > 1.0f)
+                    n103 = 1.0f;
+                DLIGHT(n103 * 0.4f, n103 * 0.9f, n103);
+            }
         } else if (type == 44) {
             *VX += (float)mr2(sim, -10, 11, 1742u) * 0.003f;
             *VY += (float)mr2(sim, -10, 11, 1743u) * 0.003f;
@@ -1147,6 +1386,17 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 VMUL(0.25f);
             }
         } else if (type >= 219 && type <= 223) {
+            {
+                float n110 = *SC; /* Dust.cs 1873-1889 */
+                if (n110 > 1.0f)
+                    n110 = 1.0f;
+                if (!NL) {
+                    if (type == 219) DLIGHT(n110 * 1.0f, n110 * 0.5f, n110 * 0.4f);
+                    if (type == 220) DLIGHT(n110 * 0.4f, n110 * 1.0f, n110 * 0.6f);
+                    if (type == 221) DLIGHT(n110 * 0.3f, n110 * 0.5f, n110 * 1.0f);
+                    if (type == 222) DLIGHT(n110 * 0.9f, n110 * 0.9f, n110 * 0.3f);
+                }
+            }
             if (NG) {
                 VMUL(0.93f);
                 if (*FI == 0.0f)
@@ -1155,8 +1405,28 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.97f;
             *VY *= 0.99f;
             *SC -= 0.0025f;
-            CUSTOM(1899);
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                /* Dust.cs 1899-1902: the dust rides its player. */
+                const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+            } else {
+                CUSTOM(1899);
+            }
         } else if (type == 226 || type == 272) {
+            if (type == 226) {
+                float n111 = *SC; /* Dust.cs 1905-1910 */
+                if (n111 > 1.0f)
+                    n111 = 1.0f;
+                if (!NL)
+                    DLIGHT(n111 * 0.2f, n111 * 0.7f, n111 * 1.0f);
+            } else {
+                float n112 = *SC; /* Dust.cs 1926-1931 */
+                if (n112 > 1.0f)
+                    n112 = 1.0f;
+                if (!NL)
+                    DLIGHT(n112 * 0.5f, n112 * 0.2f, n112 * 0.8f);
+            }
             if (NG) {
                 VMUL(0.93f);
                 if (*FI == 0.0f)
@@ -1165,8 +1435,13 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.97f;
             *VY *= 0.99f;
             /* Dust.cs 1918: only a Player customData moves the dust. */
-            if (sim->dust_custom.kind[i] != TR_DUST_CUSTOM_PROJ)
+            if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+            } else if (sim->dust_custom.kind[i] != TR_DUST_CUSTOM_PROJ) {
                 CUSTOM(1918);
+            }
             *SC -= 0.01f;
         } else if (type != 304 && NG) {
             VMUL(0.92f);
@@ -1177,6 +1452,9 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
 #undef NL
 #undef NLE
 #undef VMUL
+#undef DLIGHT
+#undef DLIGHT_TORCH
+#undef DCOLOR_OK
         if (*PY > sim->world.screen_position.y + (float)sim->world.screen_height)
             act->b = 0;
         /* dCount is a whole number inside the loop, so the 0.5-0.9 steps

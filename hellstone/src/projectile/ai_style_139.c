@@ -68,8 +68,13 @@ int tr_projectile_ai_style_139(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
-    /* DelegateMethods.v3_1 and Utils.PlotTileLine(Top, Bottom, 2f,
-     * CastLightOpen). Projectile.cs 49799-49800. Lighting.AddLight
-     * returns under TerraRL_Headless before work. Lighting.cs 178. */
-    return TR_TICK_OK;
+    /* DelegateMethods.v3_1 = (1.3, 0.9, 0.2), Utils.PlotTileLine(Top,
+     * Bottom, 2f, CastLightOpen). Projectile.cs 49799-49800. */
+    {
+        float tx = proj->position.x + (float)(proj->width / 2);
+
+        return tr_cast_light_line(sim, tx, proj->position.y, tx,
+                                  proj->position.y + (float)proj->height, 2.0f, 1.3f, 0.9f, 0.2f,
+                                  1);
+    }
 }

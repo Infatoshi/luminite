@@ -140,14 +140,25 @@ one() {
 		printf 'incomplete\t%s\t%s\t%s\t%s\t%s\tno c.conf or tape.json\n' "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))"; return
 	fi
 	if [ -f "$O/runs/$r.rc" ]; then
-		# Replayed already by a batch process (BATCH=1).
+		# Replayed already by a batch process (BATCH=1); the light gate
+		# (tape-replay.sh runs it itself on the other path).
 		rc=$(cat "$O/runs/$r.rc")
+		# Light recordings: after a passing coverage replay, the light gate
+		# replays on the plain build (tape-replay.sh logs light at the
+		# oracle's level and runs scripts/light-check.sh).
+		if [ -f "$R/statelog/light.zst" ] && [ "$rc" -eq 0 ]; then
+			TICK_TAPE="$W/out/hellstone/tick_tape" "$W/scripts/tape-replay.sh" "$W" "$r" >> "$O/runs/$r.log" 2>&1 || rc=1
+		fi
 	else
-		TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
+		LIGHT_CHECK=0 TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
 			--set digest_check="${DIGEST_CHECK:-1}" > "$O/runs/$r.log" 2>&1
 		rc=$?
+		if [ -f "$R/statelog/light.zst" ] && [ "$rc" -eq 0 ]; then
+			TICK_TAPE="$W/out/hellstone/tick_tape" "$W/scripts/tape-replay.sh" "$W" "$r" >> "$O/runs/$r.log" 2>&1 || rc=1
+		fi
 	fi
-	line=$(grep -m1 -E '^(PASS|FAIL|UNIMPLEMENTED)' "$O/runs/$r.log")
+	# The light-map check (tape-replay.sh) reports after tick_tape's PASS.
+	line=$(grep -m1 -E '^FAIL tick=[0-9]+ light ' "$O/runs/$r.log" || grep -m1 -E '^(PASS|FAIL|UNIMPLEMENTED)' "$O/runs/$r.log")
 	if [ "$rc" -eq 0 ] && [ "${line%% *}" = PASS ]; then
 		# Oracle state outside the root digest that changed (aux.jsonl,
 		# strip 0096): noted on the clean row, not a failure.

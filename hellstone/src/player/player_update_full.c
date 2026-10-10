@@ -21,6 +21,7 @@
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/npc.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
@@ -1265,6 +1266,79 @@ static int cart_run_sparks(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return rc;
 }
 
+static void collide_give_immune(tr_tick_player_t *p, int32_t time)
+{
+    /* Player.GiveImmuneTimeForCollisionAttack Player.cs:17344. */
+    if (p->time_since_last_immune_get <= 20)
+        p->immune_strikes++;
+    else
+        p->immune_strikes = 1;
+    p->time_since_last_immune_get = 0;
+    if (p->immune_strikes < 3 && (!p->immune || p->immune_time <= time)) {
+        p->immune = 1;
+        p->immune_no_blink = 1;
+        p->immune_time = time;
+    }
+}
+
+static int collide_with_npcs(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t rx, int32_t ry,
+                             int32_t rw, int32_t rh, float damage, float knockback,
+                             int32_t npc_immune, int32_t player_immune, int32_t dc)
+{
+    /* Player.CollideWithNPCs Player.cs:17214-17242: the first NPC hit, then
+     * break. dc 1 stands for a null damageType. */
+    tr_collision_query_t cq;
+    int32_t slot = p->who_am_i;
+    int32_t cap = sim->npc_count < TR_TICK_SIM_NPC_CAP ? sim->npc_count : TR_TICK_SIM_NPC_CAP;
+    int32_t n;
+
+    if (slot < 0 || slot >= 256)
+        return fail_line(sim, "CollideWithNPCs whoAmI Player.cs:17219");
+    tr_collision_query_init(&cq, sim->ck ? &sim->ck->world : NULL);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    for (n = 0; n < cap && n < 200; n++) {
+        tr_tick_npc_t *npc = &sim->npcs[n];
+        int32_t nx;
+        int32_t ny;
+        int32_t dir;
+
+        if (!npc->active || npc->dont_take_damage || npc->friendly || npc->immune[slot] != 0)
+            continue;
+        /* CanNPCBeHitByPlayerOrPlayerProjectile Player.cs:17359. */
+        if (p->dont_hurt_critters && tr_npc_sets_counts_as_critter(npc->type))
+            continue;
+        nx = tr_f32_to_i32(npc->position.x);
+        ny = tr_f32_to_i32(npc->position.y);
+        if (!(rx < nx + npc->width && nx < rx + rw && ry < ny + npc->height && ny < ry + rh))
+            continue;
+        if (!npc->no_tile_collide
+            && !tr_collision_can_hit(&cq, p->position.x, p->position.y, p->width, p->height,
+                                     npc->position.x, npc->position.y, npc->width,
+                                     npc->height))
+            continue;
+        dir = p->direction;
+        if (p->velocity.x < 0.0f)
+            dir = -1;
+        if (p->velocity.x > 0.0f)
+            dir = 1;
+        if (p->who_am_i == sim->world.my_player) {
+            int rc = tr_player_apply_damage_to_npc_dc(sim, p, n, (int32_t)damage, knockback, dir,
+                                                      0, dc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->immune[slot] = npc_immune;
+        collide_give_immune(p, player_immune);
+        break;
+    }
+    return TR_TICK_OK;
+}
+
 static int mow_the_lawn(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.MowTheLawn Player.cs:17145. */
@@ -1308,22 +1382,8 @@ static int mow_the_lawn(tr_tick_sim_t *sim, tr_tick_player_t *p)
     rx = tr_f32_to_i32(vx - 4.0f);
     ry = tr_f32_to_i32(vy - 10.0f);
     if (p->velocity.x * (float)p->direction > 0.0f || p->velocity.y * p->grav_dir > 0.0f) {
-        /* CollideWithNPCs(myRect, 8, 2, 12, 6) Player.cs:17214: fail closed
-         * when an NPC could be struck. */
-        int32_t my = ry + 2;
-        int32_t mh = rh - 4;
-        int32_t ni;
-        for (ni = 0; ni < 200 && ni < sim->npc_count; ni++) {
-            const tr_tick_npc_t *n = &sim->npcs[ni];
-            int32_t nx;
-            int32_t ny;
-            if (!n->active || n->dont_take_damage || n->friendly)
-                continue;
-            nx = tr_f32_to_i32(n->position.x);
-            ny = tr_f32_to_i32(n->position.y);
-            if (rx < nx + n->width && nx < rx + rw && my < ny + n->height && ny < my + mh)
-                return fail_line(sim, "MowTheLawn CollideWithNPCs Player.cs:17170");
-        }
+        /* CollideWithNPCs(myRect, 8, 2, 12, 6) Player.cs:17164-17172. */
+        TR_TRY(collide_with_npcs(sim, p, rx, ry + 2, rw, rh - 4, 8.0f, 2.0f, 12, 6, 1));
     }
     rx -= p->direction * 10;
     if (p->who_am_i == sim->world.my_player) {
@@ -1568,33 +1628,36 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
         int f4 = mt == 40 || mt == 41 || mt == 42;
         if (!ok)
             return fail_line(sim, "mount RunSpeed super cart Mount.cs:307");
-        if (((mt == 10 || mt == 47 || f4) && ax > ds - rs / 2.0f)
-            || (mt == 44 && ax > ds - rs / 4.0f) || (mt == 45 && ax > ds * 0.9f)
-            || ((mt == 14 || mt == 17) && ax > rs / 2.0f)) {
-            /* CollideWithNPCs Player.cs:17214 only acts on an NPC in the ram
-             * rect; fail closed when one could be hit. */
+        float dmg = 0.0f;
+        float kb = 0.0f;
+        int32_t pim = 6;
+        /* Each arm: getRect, Offset(width - 1, 0) facing right, Width 2,
+         * Inflate(6, 12), CollideWithNPCs(..., 30, pim, Summon). */
+        if ((mt == 10 || mt == 47 || f4) && ax > ds - rs / 2.0f) {
+            dmg = f4 ? 30.0f : 60.0f;
+            kb = f4 ? 7.0f : 10.0f;
+        } else if (mt == 44 && ax > ds - rs / 4.0f) {
+            dmg = 100.0f;
+            kb = 12.0f;
+        } else if (mt == 45 && ax > ds * 0.9f) {
+            dmg = 120.0f;
+            kb = 12.0f;
+        } else if (mt == 14 && ax > rs / 2.0f) {
+            dmg = 90.0f;
+            kb = 10.0f;
+        } else if (mt == 17 && ax > rs / 2.0f) {
+            dmg = 40.0f;
+            kb = 10.0f;
+            pim = 12;
+        }
+        if (kb != 0.0f) {
             int32_t rx = tr_f32_to_i32(p->position.x);
             int32_t ry = tr_f32_to_i32(p->position.y);
-            int32_t rw = 2;
-            int32_t rh = p->height;
-            int32_t ni;
             if (p->direction == 1)
                 rx += p->width - 1;
-            rx -= 6;
-            ry -= 12;
-            rw += 12;
-            rh += 24;
-            for (ni = 0; ni < 200 && ni < sim->npc_count; ni++) {
-                const tr_tick_npc_t *n = &sim->npcs[ni];
-                int32_t nx;
-                int32_t ny;
-                if (!n->active || n->dont_take_damage || n->friendly)
-                    continue;
-                nx = tr_f32_to_i32(n->position.x);
-                ny = tr_f32_to_i32(n->position.y);
-                if (rx < nx + n->width && nx < rx + rw && ry < ny + n->height && ny < ry + rh)
-                    return fail_line(sim, "mount dash CollideWithNPCs Player.cs:17214");
-            }
+            TR_TRY(collide_with_npcs(sim, p, rx - 6, ry - 12, 2 + 12, p->height + 24,
+                                     tr_player_total_damage_apply(sim, p, 6, dmg), kb, 30, pim,
+                                     6));
         }
     }
     /* TryUsingDiggerCart needs a mount. MowTheLawn is item 4049. */
@@ -4298,8 +4361,14 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (p->ghost)
-        return fail_line(sim, "Player.Ghost Player.cs:20520");
+    if (p->ghost) {
+        /* Player.cs:20520-20523: Ghost(); return. */
+        rc = tr_player_ghost(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *done = 1;
+        return TR_TICK_OK;
+    }
     if (p->dead) {
         /* Player.cs:20524. UpdateDead, ResetProjectileCaches (9973),
          * UpdateProjectileCaches, return. */

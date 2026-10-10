@@ -653,8 +653,17 @@ int tr_projectile_ai_style_137(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->frame = 0;
     }
 
-    /* DelegateMethods.v3_1 and PlotTileLine CastLightOpen are lighting.
+    /* DelegateMethods.v3_1 = (0.2, 0.7, 1), PlotTileLine CastLightOpen.
      * Projectile.cs 49666-49667. */
+    {
+        float lcx = proj->position.x + (float)(proj->width / 2);
+        float lcy = proj->position.y + (float)(proj->height / 2);
+
+        rc = tr_cast_light_line(sim, lcx + -40.0f, lcy + -0.0f, lcx + 40.0f, lcy + 0.0f, 80.0f,
+                                0.2f, 0.7f, 1.0f, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     vector2x = center_x(proj);
     vector2y = proj->position.y + (float)num4;

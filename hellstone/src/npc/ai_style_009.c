@@ -69,6 +69,47 @@ static int hit_effect_type112(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int hit_effect_sphere(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* VanillaHitEffect Burning Sphere 25 (NPC.cs 73016-73027), Water Sphere
+     * 33 (73028-73039), Chaos Ball 30 / 665 (73168-73179). PlaySound is a
+     * no-op under dedServ. */
+    int32_t dtype = 6;
+    float s1 = 2.0f;
+    float s2 = 1.0f;
+    float sx = (0.0f - npc->velocity.x) * 0.2f;
+    float sy = (0.0f - npc->velocity.y) * 0.2f;
+    int i;
+    int rc;
+
+    if (npc->type == 33) {
+        dtype = 172;
+        s1 = 1.2f;
+        s2 = 0.6f;
+    } else if (npc->type == 30 || npc->type == 665) {
+        dtype = 27;
+    }
+    for (i = 0; i < 20; i++) {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                             dtype, sx, sy, 100, 0, 0, 0, 0, s1, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                             dtype, sx, sy, 100, 0, 0, 0, 0, s2, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int strike_instant(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int rc;
@@ -96,9 +137,10 @@ static int strike_instant(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         rc = hit_effect_type112(sim, npc);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (npc->type == 25) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect type 25 NPC.cs 73016");
+    } else if (npc->type == 25 || npc->type == 30 || npc->type == 665 || npc->type == 33) {
+        rc = hit_effect_sphere(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented HitEffect type NPC.cs 66064");

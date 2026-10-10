@@ -235,8 +235,19 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 89 || type == 90
         /* Chlorophyte Bullet 207, Chlorophyte Arrow 225, Nano Bullet 285. */
         || type == 207 || type == 225 || type == 285
-        /* Exploding Bullet 286, Book of Skulls skull 837. */
-        || type == 286 || type == 837
+        /* Exploding Bullet 286, Book of Skulls skull 837, Geode 772. */
+        || type == 286 || type == 837 || type == 772
+        /* Skeletron skull 270 (expert AI_011 shots); Clothier's curse 585 (town
+         * NPC attack); Spectre Heal 298 and Spectre
+         * Wrath 356 from ghostHeal / ghostHurt (Projectile.cs 9890-9966). */
+        || type == 270 || type == 585 || type == 298 || type == 356
+        /* Player-lane shoot fixtures: 6, 126, 273, 50, 954. */
+        || type == 6 || type == 126 || type == 273 || type == 50 || type == 954
+        /* Demon Scythe 45 (AI_018) and Ice Block 80 (AI_022). */
+        || type == 45 || type == 80
+        /* Player-lane shoot fixtures (15690091). */
+        || type == 22 || type == 27 || (type >= 122 && type <= 125) || type == 52 || type == 33
+        || (type >= 542 && type <= 555) || type == 272 || type == 274 || type == 95
         /* Coin Gun coins 158-161. */
         || (type >= 158 && type <= 161))
         return 1;
@@ -392,10 +403,22 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     /* Light pets from their buffs (player lane fixtures pf-pet-19/152/190):
      * Shadow Orb 18 (AI_011), Magic Lantern 492 (AI_090), 650 (AI_124). */
-    if (type == 18 || type == 492 || type == 650)
+    if (type == 18 || type == 492 || type == 650
+        /* Fairy light pets 72, 86, 87 (AI_011; buffs 27, 101, 102). */
+        || type == 72 || type == 86 || type == 87
+        /* Crystal Leaf 226 (AI_042; Chlorophyte set buff 60). */
+        || type == 226)
         return 1;
     /* Golf club helper (aiStyle 150, ai_style_150.c). */
     if (tr_projectile_style150_supported_type(type))
+        return 1;
+    /* Golf balls 721 and 739-752 (aiStyle 149, one SetDefaults arm,
+     * Projectile.cs 7102) from ItemCheck_Shoot Player.cs:39654 (player-full). */
+    if (tr_projectile_style149_supported_type(type))
+        return 1;
+    /* Hammush 787 spores (aiStyle 30, ai_style_030.c) from
+     * ItemCheck_EmitHammushProjectiles Player.cs:37189 (player-full). */
+    if (type == 131)
         return 1;
     if (tr_projectile_style50_supported_type(type))
         return 1;
@@ -818,9 +841,25 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                 proj->ai[0] = (float)num2;
         }
         if (owner == sim->world.my_player && tr_proj_sets_is_agolf_ball(type)
-            && damage <= 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented golf ball cap Projectile.cs 9250");
+            && damage <= 0) {
+            /* Projectile.cs 9250-9265: more than 10 of the owner's golf balls
+             * kills the one with the least timeLeft. Only the count is ported;
+             * the Kill fails closed. */
+            int32_t j;
+            int32_t num3 = 0;
+
+            for (j = 0; j < TR_TICK_SIM_PROJECTILE_CAP; j++) {
+                const tr_tick_projectile_t *q = &sim->projectiles[j];
+
+                if (q->active && q->type > 0 && q->type < TR_PROJ_SETS_COUNT
+                    && tr_proj_sets_is_agolf_ball(q->type) && q->owner == owner
+                    && q->damage <= 0)
+                    num3++;
+            }
+            if (num3 > 10)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented golf ball cap Kill Projectile.cs 9265");
+        }
     }
     if (owner == sim->world.my_player) {
         /* Explosive fuses. Projectile.cs 9268-9334 (critters lane). */

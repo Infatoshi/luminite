@@ -3,12 +3,13 @@
  * Census types: 13, 32, 73, 74, 165, 230-235, 256, 315, 322, 331, 332, 372,
  * 396, 403, 446, 486-489, 646-649, 652, 753, 865, 935.
  *
- * Lighting.AddLight, PlotTileLine, and SoundEngine are presentation.
+ * SoundEngine is presentation; hook lights (446, 646-649) are ported.
  * WorldGen.KillTile(fail, effectOnly) is dust; Dust.NewDust is culled
  * off-screen before RNG. Furniture and genRand dust types fail closed.
  * ProjectileLoader hook methods are no-ops without mods.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -351,11 +352,18 @@ int tr_projectile_ai_style_007(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->rotation = (float)atan2((double)num2, (double)num) + 3.9250002f;
 
     if (proj->type == 446) {
-        /* Lighting.AddLight and PlotTileLine are presentation. Projectile.cs
-         * 36967-36973. */
+        /* Projectile.cs 36966-36973. */
+        rc = tr_light_add_pos(sim, mcx, mcy, 0.0f, 0.4f, 0.3f);
+        if (rc != TR_TICK_OK)
+            return rc;
         proj->local_ai[0] += 1.0f;
         if (proj->local_ai[0] >= 28.0f)
             proj->local_ai[0] = 0.0f;
+        rc = tr_cast_light_line(sim, proj->position.x + (float)(proj->width / 2),
+                                proj->position.y + (float)(proj->height / 2), mcx, mcy, 8.0f,
+                                0.0f, 0.4f, 0.3f, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (proj->type == 652 && ++proj->frame_counter >= 7) {
@@ -368,8 +376,23 @@ int tr_projectile_ai_style_007(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->frame = 0;
     }
 
-    /* Types 646-649: Lighting.AddLight and PlotTileLine. Projectile.cs
-     * 36982-37003. Presentation. */
+    if (proj->type >= 646 && proj->type <= 649) {
+        /* Lunar hooks. Projectile.cs 36981-37003. */
+        static const float k_lc[4][3] = {
+            { 0.7f, 0.5f, 0.1f }, { 0.0f, 0.6f, 0.7f }, { 0.6f, 0.2f, 0.6f }, { 0.6f, 0.6f, 0.9f }
+        };
+        const float *c = k_lc[proj->type - 646];
+        float pcx = proj->position.x + (float)(proj->width / 2);
+        float pcy = proj->position.y + (float)(proj->height / 2);
+
+        rc = tr_light_add_pos(sim, mcx, mcy, c[0], c[1], c[2]);
+        if (rc == TR_TICK_OK)
+            rc = tr_light_add_pos(sim, pcx, pcy, c[0], c[1], c[2]);
+        if (rc == TR_TICK_OK)
+            rc = tr_cast_light_line(sim, pcx, pcy, mcx, mcy, 8.0f, c[0], c[1], c[2], 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     if (proj->ai[0] == 0.0f) {
         int32_t skip_x[256];

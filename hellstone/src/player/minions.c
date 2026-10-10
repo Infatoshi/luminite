@@ -209,6 +209,26 @@ int tr_tick_player_update_projectile_caches(tr_tick_sim_t *sim, int32_t slot)
     return TR_TICK_OK;
 }
 
+static int spawn_pet_if_needed(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t j,
+                               uint8_t *flag, int32_t proj)
+{
+    /* Player.BuffHandle_SpawnPetIfNeededAndSetTime Player.cs 9586. */
+    int32_t count;
+    int32_t slot;
+    p->buff_time[j] = 18000;
+    *flag = 1;
+    count = owned_count(p, proj);
+    if (count < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UpdateBuffs ownedProjectileCounts type %d",
+                                (int)proj);
+    if (count == 0 && p->who_am_i == sim->world.my_player)
+        return tr_projectile_new(sim, entity_center_x(p->position.x, p->width),
+                                 entity_center_y(p->position.y, p->height), 0.0f, 0.0f, proj, 0,
+                                 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+    return TR_TICK_OK;
+}
+
 int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
 {
     int32_t type;
@@ -221,6 +241,41 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
     if (*j < 0 || *j >= TR_PLAYER_MAX_BUFFS)
         return TR_TICK_ERR_ARG;
     type = p->buff_type[*j];
+    if (type == 341) {
+        /* Slime royals pet Player.cs 9203-9206: King Slime and Queen Slime. */
+        rc = spawn_pet_if_needed(sim, p, *j, &p->pet_flag_king_slime_pet, 881);
+        if (rc == TR_TICK_OK)
+            rc = spawn_pet_if_needed(sim, p, *j, &p->pet_flag_queen_slime_pet, 934);
+        return rc == TR_TICK_OK ? TR_PLAYER_BUFF_HANDLED : rc;
+    }
+    if (type == 216) {
+        /* Bird Staff minion Player.cs 8794-8820. */
+        int keep = 1;
+        int32_t c = owned_count(p, 759);
+        if (c < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateBuffs ownedProjectileCounts type 759");
+        if (c > 0) {
+            p->baby_bird = 1;
+        } else if (p->who_am_i == sim->world.my_player) {
+            if (p->num_minions < p->max_minions) {
+                int32_t k;
+                for (k = 0; k < 58; k++) {
+                    if (p->inventory[k].type == 4281 && p->inventory[k].stack > 0)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                "UNIMPLEMENTED UpdateBuffs 216 Bird Staff respawn Player.cs:8803");
+                }
+            }
+            if (!p->baby_bird) {
+                tr_player_del_buff(p, *j);
+                (*j)--;
+                keep = 0;
+            }
+        }
+        if (keep)
+            p->buff_time[*j] = 18000;
+        return TR_PLAYER_BUFF_HANDLED;
+    }
     if (type == TR_BUFF_PET_BUNNY) {
         /* Player.cs:9267. */
         p->buff_time[*j] = 18000;
@@ -331,8 +386,16 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         case 190: flag = &p->suspiciouslooking_tentacle; proj = 650; break;
         case 40: flag = &p->bunny; proj = 111; break;
         case 152: flag = &p->magic_lantern; proj = 492; break;
+        /* Fairies Player.cs 9241-9264: the Fairy set (head 45, body 26,
+         * legs 25) always summons the blue fairy 72. */
+        case 27: flag = &p->blue_fairy; proj = 72; break;
+        case 101: flag = &p->red_fairy; proj = 86; break;
+        case 102: flag = &p->green_fairy; proj = 87; break;
         default: break;
         }
+        if ((type == 27 || type == 101 || type == 102) && p->head == 45 && p->body == 26
+            && p->legs == 25)
+            proj = 72;
         if (flag) {
             p->buff_time[*j] = 18000;
             *flag = 1;
@@ -495,6 +558,33 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
             (*j)--;
         } else {
             p->buff_time[*j] = 18000;
+        }
+        return TR_PLAYER_BUFF_HANDLED;
+    }
+    if (type == 60) {
+        /* Crystal Leaf Player.cs:9528-9543: one leaf 226 per owner; extra
+         * leaves are killed. */
+        int first = 1;
+        int32_t k;
+        p->buff_time[*j] = 18000;
+        p->crystal_leaf = 1;
+        for (k = 0; k < sim->projectile_count && k < 1000; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[k];
+            if (q->active && q->owner == p->who_am_i && q->type == 226) {
+                if (!first) {
+                    rc = tr_projectile_kill(sim, q);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                first = 0;
+            }
+        }
+        if (first && p->who_am_i == sim->world.my_player) {
+            rc = tr_projectile_new(sim, entity_center_x(p->position.x, p->width),
+                                   entity_center_y(p->position.y, p->height), 0.0f, 0.0f, 226,
+                                   0, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         return TR_PLAYER_BUFF_HANDLED;
     }

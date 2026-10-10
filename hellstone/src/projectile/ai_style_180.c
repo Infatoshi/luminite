@@ -3,9 +3,10 @@
  * at 32001-32041. Census ai_styles.json projectile style=180 type 923.
  * Unknown types fail closed. No Main.rand draws. SoundEngine.PlaySound is
  * a no-op under this oracle (SlotId.Invalid). Lighting.AddLight /
- * DelegateMethods.CastLightOpen are presentation and are not captured.
+ * DelegateMethods.CastLightOpen is ported (tr_cast_light_point).
  */
 
+#include <math.h>
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -89,8 +90,32 @@ int tr_projectile_ai_style_180(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         proj->velocity.x = 0.0f;
         proj->velocity.y = 0.0f;
-        /* Projectile.cs 32029-32036. ToRotationVector2, hslToRgb, and
-         * CastLightOpen write Lighting only. Not in the tick schema. */
+        {
+            /* Projectile.cs 32029-32036: twelve-step CastLightOpen ray. */
+            float vx = (float)cos((double)proj->rotation);
+            float vy = (float)sin((double)proj->rotation);
+            float hue = fmodf(proj->ai[0] / (k_pi() * 2.0f) + proj->local_ai[0] / num, 1.0f);
+            float num4 = 800.0f * proj->scale;
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+            float num5;
+            uint8_t cr, cg, cb;
+            float lr, lg, lb;
+
+            tr_projectile_hsl_to_rgb(hue, 1.0f, 0.85f, &cr, &cg, &cb);
+            lr = (float)cr / 255.0f * proj->scale;
+            lg = (float)cg / 255.0f * proj->scale;
+            lb = (float)cb / 255.0f * proj->scale;
+            for (num5 = 0.0f; num5 <= 1.0f; num5 += 1.0f / 12.0f) {
+                int rc = tr_cast_light_point(sim,
+                                             tr_f32_to_i32(cx + vx * num4 * num5) >> 4,
+                                             tr_f32_to_i32(cy + vy * num4 * num5) >> 4, lr,
+                                             lg, lb, 1);
+
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     } else {
         return tr_projectile_kill(sim, proj);
     }

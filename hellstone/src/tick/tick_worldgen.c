@@ -864,10 +864,16 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
         rc = kill_tile_weapon_rack(sim, x, y);
     if (rc == TR_TICK_OK && wu_in_array(w, x, y) && wu_active(w, x, y)
         && wu_type(w, x, y) == 520) {
-        /* WorldGen.cs 46364-46371: a platter holding food fails closed. */
+        /* WorldGen.cs 46371-46379: a platter holding food drops it and
+         * KillTile returns. */
         int frc = tr_worldgen_food_platter_te(&s_wg, x, y, 0);
         if (frc < 0)
             rc = TR_TICK_ERR_UNIMPLEMENTED;
+        else if (frc > 0) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return TR_TICK_OK;
+        }
     }
     if (rc != TR_TICK_OK) {
         if (attached_here)
@@ -908,8 +914,9 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
         }
         fossil_done = 1;
     }
-    /* WorldGen.cs 46516-46517 CheckTileBreakability2_ShouldTileSurvive
-     * (45296-45333): a chest or dresser that still holds items stays. */
+    /* WorldGen.CheckTileBreakability2_ShouldTileSurvive WorldGen.cs 45305-45342
+     * (called at 46524): a chest or dresser that still holds items stays.
+     * The 470/475 arms already returned at the 46383 test above. */
     if (wu_in_array(w, x, y) && wu_active(w, x, y)
         && (tr_tile_sets_basic_chest((int32_t)wu_type(w, x, y))
             || tr_tile_sets_basic_dresser((int32_t)wu_type(w, x, y)))
@@ -1080,6 +1087,93 @@ static int32_t shake_closest_roll_luck(tr_tick_sim_t *sim, int32_t x, int32_t y,
     return tr_rng_next_max(&sim->main_rand, range, site);
 }
 
+/* Utils.NextVector2Circular(hw, hh) Utils.cs 762-763: NextVector2Unit (one
+ * NextFloat) times (hw, hh) times NextFloat. */
+static void ash_circular(tr_tick_sim_t *sim, float hw, float hh, uint32_t site,
+                         float *ox, float *oy)
+{
+    float a = 0.0f + 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, site);
+    float ux = (float)cos((double)a) * hw;
+    float uy = (float)sin((double)a) * hh;
+    float f = (float)tr_rng_next_double(&sim->main_rand, site);
+    *ox = ux * f;
+    *oy = uy * f;
+}
+
+/* WorldGen.TreeGrowFX_AshShake WorldGen.cs 17999-18027 */
+static int tree_grow_fx_ash(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t height,
+                            int hit_tree)
+{
+    float vx0 = (float)(x * 16) + 8.0f;
+    float vy0 = (float)(y * 16) + 8.0f;
+    int32_t num, i;
+    int rc;
+
+    for (num = 0; num > -height; num--) {
+        if (num >= -height / 2 && tr_rng_next_max(&sim->main_rand, 3, 18003u) != 0) {
+            int32_t num2 = hit_tree ? 10 : 5;
+            for (i = 0; i < num2; i++) {
+                int32_t slot = -1;
+                float rx = (float)tr_rng_next_double(&sim->main_rand, 18006u) * 60.0f + -30.0f;
+                float ry = (float)tr_rng_next_double(&sim->main_rand, 18006u) * 60.0f + -30.0f;
+                float px = vx0 + -16.0f + rx;
+                float py = vy0 + (float)(num * 16) + ry;
+                float cx, cy;
+                rc = tr_npc_dust_new(sim, px, py, 4, 4, 31, 0.0f, -3.0f, 100, 0, 0, 0, 0, 1.0f,
+                                     &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                ash_circular(sim, 2.0f, 2.0f, 18006u, &cx, &cy);
+                rc = tr_npc_dust_set_vec2(sim, slot, "velocity", cx + 0.0f, cy + -0.6f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if ((float)num >= (float)(-height) * 0.7f
+            && tr_rng_next_max(&sim->main_rand, 3, 18010u) != 0) {
+            int32_t num3 = hit_tree ? 16 : 10;
+            for (i = 0; i < num3; i++) {
+                int32_t slot = -1;
+                float rx = (float)tr_rng_next_double(&sim->main_rand, 18013u) * 60.0f + -30.0f;
+                float ry = (float)tr_rng_next_double(&sim->main_rand, 18013u) * 60.0f + -30.0f;
+                float px = vx0 + -16.0f + rx;
+                float py = vy0 + (float)(num * 16) + ry;
+                float sc = 1.0f + 0.7f * (float)tr_rng_next_double(&sim->main_rand, 18013u);
+                float vx, vy;
+                rc = tr_npc_dust_new(sim, px, py, 4, 4, 6, 0.0f, -4.0f, 0, 0, 0, 0, 0, sc, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                ash_circular(sim, 2.0f, 2.0f, 18014u, &vx, &vy);
+                vx = vx + 0.0f;
+                vy = vy + -0.6f;
+                if (tr_rng_next_max(&sim->main_rand, 2, 18015u) == 0) {
+                    vx *= 2.0f;
+                    vy *= 2.0f;
+                    rc = tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                vx = vx + 0.0f;
+                vy = vy + (hit_tree ? -1.0f : -2.0f);
+                rc = tr_npc_dust_set_vec2(sim, slot, "velocity", vx, vy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (!hit_tree) {
+            float rx = (float)tr_rng_next_double(&sim->main_rand, 18025u) * 80.0f + -40.0f;
+            float ry = (float)tr_rng_next_double(&sim->main_rand, 18025u) * 80.0f + -40.0f;
+            float px = vx0 + -16.0f + rx * 0.5f;
+            float py = vy0 + (float)(num * 16 - 40) + ry * 1.0f;
+            int32_t type = 61 + tr_rng_next_max(&sim->main_rand, 3, 18025u);
+            rc = tr_npc_gore_new_scaled_vel(sim, px, py, 0.0f, 0.0f, type, 1.0f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 /* WorldGen.TreeGrowFX(x, y, 1, treeGore, hitTree: true). WorldGen.cs 17965-17989:
  * three leaves on the row, then 5 more around the top. */
 static int tree_grow_fx_hit(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t gore)
@@ -1089,7 +1183,7 @@ static int tree_grow_fx_hit(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t go
     int k;
     int rc;
     if (gore == 1278)
-        return shake_fail(sim, "TreeGrowFX ash", 17968);
+        return tree_grow_fx_ash(sim, x, y, 1, 1);
     for (k = -1; k <= 1; k++) {
         float gx = vx0 + (float)(16 * k) - 5.0f;
         float gy = vy0 + 0.0f - 7.0f;
@@ -1116,11 +1210,18 @@ static int tree_grow_fx_hit(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t go
     return TR_TICK_OK;
 }
 
-/* WorldGen.GetTreeLeaf passStyle. WorldGen.cs 17768-17962. */
-static int tree_leaf_style(tr_tick_sim_t *sim, int32_t top_type, int32_t ground_type,
-                           int32_t *pass)
+/* WorldGen.GetTreeLeaf WorldGen.cs 17776-17971 (passStyle, treeFrame, treeHeight). */
+static int tree_leaf_style(tr_tick_sim_t *sim, int32_t x, int32_t top_type, int32_t top_fx,
+                           int32_t top_fy, int32_t ground_type, int32_t *pass,
+                           int32_t *tree_height)
 {
+    int32_t tree_frame = 0;
     *pass = -1;
+    /* WorldGen.cs 17779-17791: treeFrame from the top tile's frame. */
+    if ((top_fx == 22 || top_fx == 44 || top_fx == 66) && top_fy == 220)
+        tree_frame = 1;
+    else if ((top_fx == 22 || top_fx == 44 || top_fx == 66) && top_fy == 242)
+        tree_frame = 2;
     if (top_type == 596) { *pass = 1248; return TR_TICK_OK; }
     if (top_type == 616) { *pass = 1257; return TR_TICK_OK; }
     if (top_type == 634) { *pass = 1278; return TR_TICK_OK; }
@@ -1138,8 +1239,33 @@ static int tree_leaf_style(tr_tick_sim_t *sim, int32_t top_type, int32_t ground_
     case 116: *pass = 919; break;
     case 147: *pass = 913; break;
     case 633: *pass = 1278; break;
-    case 109: case 492:
-        return shake_fail(sim, "GetTreeLeaf hallowed", 17866);
+    case 109: case 492: {
+        /* WorldGen.cs 17849-17962 with WorldGen.GetHollowTreeFoliageStyle
+         * WorldGen.cs 45774-45786 (TreeTops.GetTreeStyle(7) is a read). */
+        static const int32_t k_hallow[9] = { 2, 1, 7, 4, 5, 6, 3, 8, 0 };
+        static const int32_t k_hallow20[18] = { 0, 0, 0, 1, 2, 1, 3, 4, 5,
+                                                6, 6, 6, 7, 7, 7, 8, 8, 8 };
+        int32_t hbg = sim->world.world_gen_hallow_bg;
+        int32_t style = hbg == 4 ? 19 : (hbg == 2 || hbg == 3) ? 20 : 3;
+        int32_t ps = -1;
+        if (style != 20) {
+            if (x % 3 == 1)
+                tree_frame += 3;
+            if (x % 3 == 2)
+                tree_frame += 6;
+            if (tree_frame >= 0 && tree_frame < 9)
+                ps = k_hallow[tree_frame];
+        } else {
+            int32_t m = x % 6;
+            tree_frame += m * 3;
+            if (tree_frame >= 0 && tree_frame < 18)
+                ps = 196 + k_hallow20[tree_frame];
+        }
+        *pass = ps + 917;
+        if (tree_height)
+            *tree_height += 5;
+        break;
+    }
     default: break;
     }
     return TR_TICK_OK;
@@ -1152,14 +1278,14 @@ static int leaf_checked(uint16_t t)
         || t == 634;
 }
 
-/* WorldGen.TreeGrowFX(x, y, height, treeGore). WorldGen.cs 17965-17989. */
+/* WorldGen.TreeGrowFX WorldGen.cs 17973-17997 */
 static int tree_grow_fx(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t height, int32_t gore)
 {
     float vx0 = (float)(x * 16) + 8.0f, vy0 = (float)(y * 16) + 8.0f;
     int32_t num, k;
     int rc;
     if (gore == 1278)
-        return shake_fail(sim, "TreeGrowFX ash", 17968);
+        return tree_grow_fx_ash(sim, x, y, height, 0);
     for (num = 0; num > -height; num--) {
         for (k = -1; k <= 1; k++) {
             float gx = vx0 + (float)(16 * k) - 5.0f;
@@ -1189,17 +1315,20 @@ static int tree_grow_fx(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t height
     return TR_TICK_OK;
 }
 
-/* WorldGen.TreeGrowFXCheck. WorldGen.cs 17734-17766 (critters lane). */
+/* WorldGen.TreeGrowFXCheck WorldGen.cs 17742-17774 (critters lane). */
 int tr_tick_tree_grow_fx_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w = wu_wc(sim);
     int32_t height = 1, pass = -1, num, i;
+    int32_t top_fx = 0, top_fy = 0;
     uint16_t top = 0;
     int rc;
     for (num = -1; num > -100; num--) {
         if (!wu_active(w, x, y + num) || !leaf_checked(wu_type(w, x, y + num)))
             break;
         top = wu_type(w, x, y + num);
+        top_fx = wu_frame_x(w, x, y + num);
+        top_fy = wu_frame_y(w, x, y + num);
         height++;
     }
     for (i = 1; i < 5; i++) {
@@ -1207,7 +1336,8 @@ int tr_tick_tree_grow_fx_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
             height++;
             continue;
         }
-        rc = tree_leaf_style(sim, (int32_t)top, (int32_t)wu_type(w, x, y + i), &pass);
+        rc = tree_leaf_style(sim, x, (int32_t)top, top_fx, top_fy, (int32_t)wu_type(w, x, y + i),
+                             &pass, &height);
         if (rc != TR_TICK_OK)
             return rc;
         break;
@@ -1426,7 +1556,8 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
 
     /* createLeaves: GetTreeLeaf(x, tile[x, y], tile[x, num]) then
      * TreeGrowFX(x, y, 1, passStyle, hitTree: true). WorldGen.cs 46103-46117. */
-    rc = tree_leaf_style(sim, (int32_t)wu_type(w, x, y), (int32_t)wu_type(w, x, num), &pass);
+    rc = tree_leaf_style(sim, x, (int32_t)wu_type(w, x, y), wu_frame_x(w, x, y), wu_frame_y(w, x, y),
+                         (int32_t)wu_type(w, x, num), &pass, NULL);
     if (rc != TR_TICK_OK)
         return rc;
     if (pass > 0 && sim->world.net_mode == 0)
@@ -1648,10 +1779,16 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
         rc = kill_tile_weapon_rack(sim, x, y);
     if (rc == TR_TICK_OK && wu_in_array(w, x, y) && wu_active(w, x, y)
         && wu_type(w, x, y) == 520) {
-        /* WorldGen.cs 46364-46371: a platter holding food fails closed. */
+        /* WorldGen.cs 46371-46379: a platter holding food drops it and
+         * KillTile returns. */
         int frc = tr_worldgen_food_platter_te(&s_wg, x, y, 0);
         if (frc < 0)
             rc = TR_TICK_ERR_UNIMPLEMENTED;
+        else if (frc > 0) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return TR_TICK_OK;
+        }
     }
     if (rc != TR_TICK_OK) {
         if (attached_here)
@@ -2450,9 +2587,105 @@ static tr_ck_value_t *ck_section3(const char *a, const char *b)
     return NULL;
 }
 
+static tr_ck_value_t *ck_section3_of(tr_tick_sim_t *sim, const char *a, const char *b)
+{
+    tr_ck_section_t *sec = &sim->ck->bin_section[3];
+    int32_t q;
+    for (q = 0; q < sec->field_count; q++)
+        if (sec->fields[q].name
+            && (strcmp(sec->fields[q].name, a) == 0 || strcmp(sec->fields[q].name, b) == 0))
+            return &sec->fields[q].value;
+    return NULL;
+}
+
+static int ck_te_int(tr_ck_value_t *v, int32_t *out)
+{
+    if (v && v->kind == TR_CK_KIND_U8) { *out = v->u8v; return 1; }
+    if (v && v->kind == TR_CK_KIND_I32) { *out = v->u.i32; return 1; }
+    return 0;
+}
+
+/* TileEntity.ByPosition[(x, y)] of TE type te_type: its ID, else -1 (the
+ * static Find of each TE class, e.g. TEDisplayDoll.Find
+ * GameContent/Tile_Entities/TEDisplayDoll.cs 90-96). */
+int tr_tick_te_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t te_type, int32_t *id)
+{
+    tr_ck_value_t *bypos;
+    int32_t k, t;
+
+    *id = -1;
+    bypos = ck_section3_of(sim, "TileEntity.ByPosition", "Terraria.DataStructures.TileEntity.ByPosition");
+    if (!bypos || bypos->kind != TR_CK_KIND_DICT)
+        return TR_TICK_OK;
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        tr_ck_value_t *te = &bypos->u.dict.vals[k];
+        if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != x || key->u.point16.y != y)
+            continue;
+        if (!ck_te_int(ck_obj_get(te, "type"), &t) || t != te_type)
+            return TR_TICK_OK;
+        if (!ck_te_int(ck_obj_get(te, "ID"), id))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TileEntity.ID missing at %d,%d",
+                                    (int)x, (int)y);
+        return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
+/* TEFoodPlatter.Find(x, y) and its item.type: *found 0 when absent. */
+int tr_tick_te_food_platter_item(tr_tick_sim_t *sim, int32_t x, int32_t y, int *found,
+                                 int32_t *item_type)
+{
+    tr_ck_value_t *bypos;
+    int32_t k, t;
+
+    *found = 0;
+    *item_type = 0;
+    bypos = ck_section3_of(sim, "TileEntity.ByPosition", "Terraria.DataStructures.TileEntity.ByPosition");
+    if (!bypos || bypos->kind != TR_CK_KIND_DICT)
+        return TR_TICK_OK;
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        tr_ck_value_t *te = &bypos->u.dict.vals[k];
+        if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != x || key->u.point16.y != y)
+            continue;
+        if (!ck_te_int(ck_obj_get(te, "type"), &t)
+            || t != (int32_t)sim->world.tile_entities_te_food_platter_my_entity_id)
+            return TR_TICK_OK;
+        if (!ck_te_int(ck_obj_get(ck_obj_get(te, "item"), "type"), item_type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TEFoodPlatter.item.type missing");
+        *found = 1;
+        return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
+/* TileEntity.ByID[id].type, or -1 when ByID has no such key
+ * (PlayerInteractionAnchor.IsInValidUseTileEntity / GetTileEntity,
+ * DataStructures/PlayerInteractionAnchor.cs 32-46). */
+int tr_tick_te_type_by_id(tr_tick_sim_t *sim, int32_t id, int32_t *te_type)
+{
+    tr_ck_value_t *byid;
+    int32_t q;
+
+    *te_type = -1;
+    byid = ck_section3_of(sim, "TileEntity.ByID", "Terraria.DataStructures.TileEntity.ByID");
+    if (!byid || byid->kind != TR_CK_KIND_DICT)
+        return TR_TICK_OK;
+    for (q = 0; q < byid->n; q++)
+        if (byid->u.dict.keys[q].kind == TR_CK_KIND_I32 && byid->u.dict.keys[q].u.i32 == id) {
+            if (!ck_te_int(ck_obj_get(&byid->u.dict.vals[q], "type"), te_type))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TileEntity.type missing id %d", (int)id);
+            return TR_TICK_OK;
+        }
+    return TR_TICK_OK;
+}
+
 /* TEFoodPlatter at (x, y) (TEFoodPlatter.Find / Kill). mode 0: the
  * KillTile and CheckFoodPlatter test, a platter holding food fails closed
- * (DropItem, WorldGen.cs 46365 / 60232); mode 1: TEFoodPlatter.Kill. */
+ * (DropItem, WorldGen.cs 46365 / 60232); mode 1: TEFoodPlatter.Kill.
+ * TEFoodPlatter.Find GameContent/Tile_Entities/TEFoodPlatter.cs 75-81
+ * TEFoodPlatter.Kill GameContent/Tile_Entities/TEFoodPlatter.cs 65-73 */
 int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int mode)
 {
     tr_ck_value_t *bypos, *byid;
@@ -2502,9 +2735,18 @@ int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, in
                 return TR_WG_ERR_INVAL;
             }
             if (st->u.i32 > 0) {
-                tr_tick_sim_fail(s_tick, TR_TICK_ERR_UNIMPLEMENTED,
-                                 "unimplemented TEFoodPlatter.DropItem WorldGen.cs:46365");
-                return TR_WG_ERR_UNIMPLEMENTED;
+                /* TEFoodPlatter.DropItem (WorldGen.cs 46371-46379, 60242-60247)
+                 * and InterruptItemUsageIfOverTile(520). Returns 1. */
+                int handled = 0;
+                int drc;
+                s_tick->gen_rand = s_wg.gen_rand;
+                s_tick->main_rand = s_wg.main_rand;
+                drc = tr_player_te_kill_tile_drop(s_tick, x, y, &handled);
+                s_wg.gen_rand = s_tick->gen_rand;
+                s_wg.main_rand = s_tick->main_rand;
+                if (drc != TR_TICK_OK)
+                    return drc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+                return handled ? 1 : TR_WG_OK;
             }
             return TR_WG_OK;
         }
@@ -3433,7 +3675,7 @@ static int slope_or_pound(tr_tick_sim_t *sim, int32_t i, int32_t j, int pound,
     int32_t ry;
 
     /* WorldGen.SlopeTile WorldGen.cs 59808-59833 (slope).
-     * WorldGen.PoundTile WorldGen.cs 59835-59861 (pound: toggle halfBrick).
+     * WorldGen.PoundTile WorldGen.cs 59843-59869 (pound: toggle halfBrick).
      * SoundEngine is presentation. */
     if (!sim)
         return TR_TICK_ERR_ARG;
@@ -3529,7 +3771,7 @@ int tr_tick_slope_tile_to(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t slop
     return slope_or_pound(sim, i, j, 0, slope);
 }
 
-/* WorldGen.PoundTile WorldGen.cs 59835-59861 */
+/* WorldGen.PoundTile WorldGen.cs 59843-59869 */
 int tr_tick_pound_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     return slope_or_pound(sim, i, j, 1, 0);
@@ -3773,7 +4015,7 @@ static int oasis_plant_water_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     return (num4 / 255 >= num3) ? 1 : 0;
 }
 
-/* WorldGen.SeaOatWaterCheck WorldGen.cs 41965-42003 */
+/* WorldGen.SeaOatWaterCheck WorldGen.cs 41973-42011 */
 static int sea_oat_water_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w = sim->world;
@@ -3826,7 +4068,7 @@ static void write_oasis_cell(tr_world_t *w, int32_t x, int32_t y, uint16_t type,
     w->tile_type[id] = type;
 }
 
-/* WorldGen.PlaceOasisPlant WorldGen.cs 32883-32937 */
+/* WorldGen.PlaceOasisPlant WorldGen.cs 32891-32945 */
 int tr_tick_place_oasis_plant(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int rc;
@@ -3919,7 +4161,7 @@ int tr_tick_place_oasis_plant(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return TR_TICK_OK;
 }
 
-/* WorldGen.PlantSeaOat WorldGen.cs 42005-42024 */
+/* WorldGen.PlantSeaOat WorldGen.cs 42013-42032 */
 int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted)
 {
     int rc;
@@ -3999,7 +4241,7 @@ int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted
     return TR_TICK_OK;
 }
 
-/* WorldGen.CheckSeaOat WorldGen.cs 42026-42037 */
+/* WorldGen.CheckSeaOat WorldGen.cs 42034-42045 */
 int tr_tick_check_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
 {
     int rc;
@@ -4358,7 +4600,15 @@ int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
      * ByPosition[(x, y)] of this TE type leaves ByID and ByPosition; a pylon
      * then runs PylonSystem.RequestImmediateUpdate (TETeleportationPylon.cs
      * 61-71). kind: 0 doll, 1 hat rack, 2 weapons rack, 3 item frame,
-     * 4 pylon. */
+     * 4 pylon. The Find (ByPosition lookup, type check) is inline.
+     * TEDisplayDoll.Kill GameContent/Tile_Entities/TEDisplayDoll.cs 80-88
+     * TEDisplayDoll.Find GameContent/Tile_Entities/TEDisplayDoll.cs 90-96
+     * TEHatRack.Kill GameContent/Tile_Entities/TEHatRack.cs 79-87
+     * TEHatRack.Find GameContent/Tile_Entities/TEHatRack.cs 89-95
+     * TEWeaponsRack.Kill GameContent/Tile_Entities/TEWeaponsRack.cs 74-82
+     * TEWeaponsRack.Find GameContent/Tile_Entities/TEWeaponsRack.cs 84-90
+     * TEItemFrame.Kill GameContent/Tile_Entities/TEItemFrame.cs 65-73
+     * TETeleportationPylon.Kill GameContent/Tile_Entities/TETeleportationPylon.cs 61-71 */
     tr_ck_value_t *bypos, *byid;
     int32_t want;
     int32_t k;
@@ -4398,7 +4648,9 @@ int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
         if (t != want)
             return TR_WG_OK;
         if (probe) {
-            /* Doll / hat rack: ContainsItems (TEDisplayDoll.cs 543-551),
+            /* TEDisplayDoll.ContainsItems GameContent/Tile_Entities/TEDisplayDoll.cs 543-551
+             * TEHatRack.ContainsItems GameContent/Tile_Entities/TEHatRack.cs 463-471
+             * Doll / hat rack: ContainsItems,
              * any non-air _items or _dyes; others: item.stack > 0. */
             if (kind <= 1) {
                 static const char *k_arr[2] = { "_items", "_dyes" };

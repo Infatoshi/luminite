@@ -16,6 +16,7 @@
 
 #include "terraria/world/dust_update.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/item/item.h"
 
@@ -1290,10 +1291,29 @@ static int npc_get_shimmered(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return rc;
         npc_shimmer_vanish(sim, npc);
     } else if (tr_npc_sets_shimmer_town_transform(npc->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented town NPC shimmer transform NPC.cs 74665");
+        /* A town NPC starts its shimmer state. NPC.cs 74667-74677. */
+        int32_t k;
+
+        npc->ai[0] = 25.0f;
+        npc->ai[1] = 0.0f;
+        npc->ai[2] = 0.0f;
+        npc->ai[3] = 0.0f;
+        npc->net_update = 1;
+        npc->shimmer_transparency = 0.89f;
+        for (k = 0; k < 20; k++) {
+            if (npc->buff_type[k] == 353)
+                return tr_npc_del_buff(sim, npc, k);
+        }
     }
     return TR_TICK_OK;
+}
+
+/* Lighting.AddLight((int)(position.X / 16f), (int)(position.Y / 16f + 1f), r, g, b)
+ * for the burning debuffs, on the netOffset position. */
+static int vfx_light(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float r, float g, float b)
+{
+    return tr_light_add(sim, (int32_t)(npc->position.x / 16.0f),
+                        (int32_t)(npc->position.y / 16.0f + 1.0f), r, g, b);
 }
 
 int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -1376,7 +1396,7 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
     if (npc->on_fire) {
-        /* NPC.cs 74359-74371. Lighting.AddLight is presentation. */
+        /* NPC.cs 74359-74371. */
         if (tr_rng_next_max(&sim->main_rand, 4, 74360u) < 3) {
             rc = vfx_new_dust(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
                               npc->width + 4, npc->height + 4, 6,
@@ -1393,6 +1413,11 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_set_bool(slot, "noGravity", 0);
                 dust_mul_scale(slot, 0.5f);
             }
+        }
+        rc = vfx_light(sim, npc, 1.0f, 0.3f, 0.1f); /* NPC.cs 74371 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
         }
     }
     if (npc->on_fire3) {
@@ -1415,6 +1440,11 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
             tr_world_dust_custom_set_obj(sim, slot, TR_DUST_CUSTOM_INT0); /* NPC.cs 74385 */
         }
+        rc = vfx_light(sim, npc, 1.0f, 0.3f, 0.1f); /* NPC.cs 74388 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
+        }
     }
     if (npc->daybreak) {
         /* NPC.cs 74391-74403. */
@@ -1435,9 +1465,14 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_mul_scale(slot, 0.5f);
             }
         }
+        rc = vfx_light(sim, npc, 1.0f, 0.3f, 0.1f); /* NPC.cs 74403 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
+        }
     }
     if (npc->betsys_curse) {
-        /* NPC.cs 74406-74418. Lighting.AddLight is presentation. */
+        /* NPC.cs 74406-74418. */
         if (tr_rng_next_max(&sim->main_rand, 4, 74407u) < 3) {
             rc = vfx_new_dust(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
                               npc->width + 4, npc->height + 4, 55,
@@ -1454,6 +1489,11 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             dust_set_f32(slot, "scale", 0.9f);
             dust_set_color(slot, 0, 0, 180, 255);
             dust_mul_velocity(slot, 0.2f);
+        }
+        rc = vfx_light(sim, npc, 0.6f, 0.1f, 0.9f); /* NPC.cs 74418 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
         }
     }
     if (npc->oiled) {
@@ -1668,7 +1708,7 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
     if (npc->on_frost_burn) {
-        /* NPC.cs 74551-74563. Lighting.AddLight is presentation. */
+        /* NPC.cs 74551-74563. */
         if (tr_rng_next_max(&sim->main_rand, 4, 74552u) < 3) {
             rc = vfx_new_dust(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
                               npc->width + 4, npc->height + 4, 135,
@@ -1685,6 +1725,11 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_set_bool(slot, "noGravity", 0);
                 dust_mul_scale(slot, 0.5f);
             }
+        }
+        rc = vfx_light(sim, npc, 0.1f, 0.6f, 1.0f); /* NPC.cs 74563 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
         }
     }
     if (npc->on_frost_burn2) {
@@ -1706,6 +1751,11 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_mul_scale(slot, 0.5f);
             }
         }
+        rc = vfx_light(sim, npc, 0.1f, 0.6f, 1.0f); /* NPC.cs 74578 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
+        }
     }
     if (npc->on_fire2) {
         /* NPC.cs 74581-74593. */
@@ -1725,6 +1775,11 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_set_bool(slot, "noGravity", 0);
                 dust_mul_scale(slot, 0.5f);
             }
+        }
+        rc = vfx_light(sim, npc, 1.0f, 0.3f, 0.1f); /* NPC.cs 74593 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
         }
     }
 

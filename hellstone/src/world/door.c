@@ -141,6 +141,96 @@ static int unlock_door(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return TR_TICK_OK;
 }
 
+/* TileEntity.IsOccupied DataStructures/TileEntity.cs 146-158 */
+static int te_is_occupied(const tr_tick_sim_t *sim, int32_t id, int32_t *who)
+{
+    int32_t i;
+    *who = -1;
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        const tr_tick_player_t *q = &sim->players[i];
+        if (q->active && !q->dead && q->tile_entity_anchor.interact_entity_id == id) {
+            *who = i;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* TEDisplayDoll.OnPlayerInteraction GameContent/Tile_Entities/TEDisplayDoll.cs 253-267
+ * TEHatRack.OnPlayerInteraction GameContent/Tile_Entities/TEHatRack.cs 279-291
+ * TileEntity.BasicOpenCloseInteraction DataStructures/TileEntity.cs 175-209 (netMode != 1 arm)
+ * TileEntity.SetInteractionAnchor DataStructures/TileEntity.cs 211-229 */
+static int te_doll_rack_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, uint16_t type,
+                                    int32_t click_x, int32_t click_y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num = click_x;
+    int32_t num2 = click_y;
+    int32_t id = -1;
+    int32_t who = -1;
+    int rc;
+
+    if (sim->world.net_mode == 1)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED BasicOpenCloseInteraction netMode 1 TileEntity.cs:192");
+    if (type == 470) {
+        if ((int32_t)tile_frame_x(w, num, num2) % 36 != 0)
+            num--;
+        num2 -= (int32_t)tile_frame_y(w, num, num2) / 18;
+        rc = tr_tick_te_find(sim, num, num2,
+                             sim->world.tile_entities_te_display_doll_my_entity_id, &id);
+    } else {
+        num -= (int32_t)tile_frame_x(w, num, num2) % 54 / 18;
+        num2 -= (int32_t)tile_frame_y(w, num, num2) / 18;
+        rc = tr_tick_te_find(sim, num, num2,
+                             sim->world.tile_entities_te_hat_rack_my_entity_id, &id);
+    }
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (id == -1)
+        return TR_TICK_OK;
+    num2++;
+    if (type == 470)
+        sim->world.tile_entities_te_display_doll_accessory_target_slot = 3;
+    else
+        num++;
+    /* player.CloseSign() Player.cs 27131-27139. */
+    if (p->sign > -1) {
+        p->sign = -1;
+        sim->world.edit_sign = 0;
+        rc = tr_tick_sim_intern_empty(sim, &sim->world.npc_chat_text);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    sim->world.stack_split = 600;
+    p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown. */
+    if (te_is_occupied(sim, id, &who)) {
+        if (who == p->who_am_i) {
+            rc = tr_recipe_find_recipes(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+            p->tile_entity_anchor.interact_entity_id = -1;
+            p->tile_entity_anchor.x = -1;
+            p->tile_entity_anchor.y = -1;
+        }
+        return TR_TICK_OK;
+    }
+    /* SetInteractionAnchor: chest -1, SetTalkNPC(-1) (talkNPC only for -1;
+     * shopping settings unbound), the inventory opens for the local player;
+     * CreativeMenu, input triggers and the sound are presentation. */
+    p->chest = -1;
+    if (p->who_am_i >= 0 && p->who_am_i < TR_TICK_SIM_PLAYER_CAP)
+        sim->player_talk_npc[p->who_am_i] = -1;
+    if (p->who_am_i == sim->world.my_player) {
+        sim->world.player_inventory = 1;
+        sim->world.rec_big_list = 0;
+    }
+    p->tile_entity_anchor.interact_entity_id = id;
+    p->tile_entity_anchor.x = num;
+    p->tile_entity_anchor.y = num2;
+    return TR_TICK_OK;
+}
+
 static int is_locked_door(const tr_world_t *w, int32_t x, int32_t y)
 {
     int32_t fy;
@@ -927,14 +1017,16 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     }
     if (type == 520) {
-        /* Food platter. Player.cs 28520-28528. */
-        int f = tr_worldgen_food_platter_te(NULL, my_x, my_y, 2);
-        if (f < 0)
-            return TR_TICK_ERR_STATE;
+        /* Food platter. Player.cs 28527-28535. */
+        int found = 0;
+        int32_t it_type = 0;
+        int frc = tr_tick_te_food_platter_item(sim, my_x, my_y, &found, &it_type);
+        if (frc != TR_TICK_OK)
+            return frc;
         p->no_throw = 2;
-        if (f > 0) {
+        if (found) {
             p->cursor_item_icon_enabled = 1;
-            p->cursor_item_icon_id = f - 1;
+            p->cursor_item_icon_id = it_type;
         }
         return TR_TICK_OK;
     }
@@ -1128,6 +1220,15 @@ __attribute__((weak)) int tr_player_te_holder_interaction(tr_tick_sim_t *sim,
                             "UNIMPLEMENTED TE holder interaction outside the tick build");
 }
 
+__attribute__((weak)) int tr_player_te_food_platter_interaction(tr_tick_sim_t *sim,
+                                                                tr_tick_player_t *p,
+                                                                int32_t x, int32_t y)
+{
+    (void)p; (void)x; (void)y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED food platter interaction outside the tick build");
+}
+
 static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  int32_t slot, int32_t my_x, int32_t my_y)
 {
@@ -1277,11 +1378,18 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         rc = tr_player_te_holder_interaction(sim, p, (int32_t)type, my_x, my_y);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (type == 520) {
+        /* Player.cs 26333-26336: TEFoodPlatter.OnPlayerInteraction. */
+        flag2 = 1;
+        rc = tr_player_te_food_platter_interaction(sim, p, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (type == 470 || type == 475) {
         /* Player.cs 26338-26345: the display doll / hat rack UI. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED %s.OnPlayerInteraction UI Player.cs:26340",
-                                type == 470 ? "TEDisplayDoll" : "TEHatRack");
+        flag2 = 1;
+        rc = te_doll_rack_interaction(sim, p, type, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (type == 314 && p->grav_dir == 1.0f) {
         /* Player.cs:26927-26938. */
         int flag17 = 1;
@@ -1404,7 +1512,7 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Grandfather clock. Player.cs 26466-26495: Main.NewText only. */
         flag2 = 1;
     } else if (type == 597 || type == 441 || type == 468 || type == 216 || type == 335
-               || type == 494 || type == 338 || type == 334 || type == 520 || type == 209
+               || type == 494 || type == 338 || type == 334 || type == 209
                || type == 510 || type == 511
                || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1413,7 +1521,7 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 type == 597 ? 26038 : (type == 441 || type == 468) ? 26042
                                 : type == 216 ? 26096 : type == 335 ? 26130
                                 : type == 494 ? 26139 : type == 338 ? 26149
-                                : type == 334 ? 26225 : type == 520 ? 26326
+                                : type == 334 ? 26225
                                 : type == 209 ? 26649 : (type == 510 || type == 511) ? 26709
                                 : 26427);
     } else if (type == 466) {

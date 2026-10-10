@@ -377,7 +377,7 @@ static void probe_bosses(tr_tick_sim_t *sim, emote_list_t *l)
         el_add(l, 53);
     }
 #undef BOSS_ROLL
-    if (w->npc_downed_pirates && w->override_for_expert_mode)
+    if (w->npc_downed_pirates && tr_npc_expert_mode(sim))
         el_add(l, 59);
     if (w->npc_downed_martians)
         el_add(l, 60);
@@ -1168,9 +1168,11 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
             npc->frame.y = num * num261;
             return TR_TICK_OK;
         }
-        if (npc->ai[0] == 25.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=25 NPC.cs 52547");
+        if (npc->ai[0] == 25.0f) {
+            /* Shimmer state. NPC.cs 52547-52549. */
+            npc->frame.y = num;
+            return TR_TICK_OK;
+        }
         if (npc->ai[0] == 12.0f) {
             /* Shooting frames. NPC.cs 52550-52560. Town-attack Guide/Arms Dealer. */
             int32_t num262;
@@ -1652,6 +1654,52 @@ int tr_npc_find_frame_critter(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t nu
         } else {
             npc->frame.y = num * 8;
         }
+        return TR_TICK_OK;
+    case 230: case 593:
+        /* Goldfish walkers. NPC.cs 57559-57590. */
+        if (npc->velocity.y == 0.0f) {
+            npc->rotation = 0.0f;
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+                return TR_TICK_OK;
+            }
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 10.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                npc->frame.y = 0;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+            if (npc->velocity.y > 4.0f)
+                npc->rotation -= npc->velocity.y * 0.01f;
+        }
+        return TR_TICK_OK;
+    case 362: case 364: case 608: case 602:
+        /* Ducks, grebe and seagull on the ground. NPC.cs 56007-56025, 56065-56081. */
+        npc->sprite_direction = npc->direction;
+        if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+            return TR_TICK_OK;
+        }
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 4.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y >= num * 10)
+            npc->frame.y = num * 3;
+        if (npc->frame.y < num * 3)
+            npc->frame.y = num * 3;
         return TR_TICK_OK;
     case 616: case 617: {
         /* Turtles. NPC.cs 58196-58235. */

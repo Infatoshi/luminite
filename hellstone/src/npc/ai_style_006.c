@@ -4,6 +4,7 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
@@ -136,7 +137,7 @@ static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
 static int expert_mode(const tr_tick_sim_t *sim)
 {
     /* Main.expertMode. Main.cs 2661-2673. */
-    return sim->world.override_for_expert_mode || sim->world.get_good_world;
+    return tr_npc_expert_mode(sim);
 }
 
 static int is_head_spawn_type(int32_t type)
@@ -483,8 +484,6 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t child_i;
 
     if (is_head_spawn_type(type)) {
-        if (type == 117)
-            return fail_line(sim, 38608);
         if (type < 13 || type > 15) {
             npc->ai[3] = (float)npc->who_am_i;
             npc->real_life = npc->who_am_i;
@@ -504,22 +503,18 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 6, 12, 38630u);
         if (type == 98) /* World Feeder. NPC.cs 38633 (critters lane). */
             npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 20, 26, 38633u);
-        if (type == 117)
-            return fail_line(sim, 38636);
+        if (type == 117) /* Leech. NPC.cs 38636-38637. */
+            npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 3, 6, 38637u);
         if (type == 7 && sim->world.remix_world)
             npc->ai[2] *= 2.0f;
         rc = spawn_segment(sim, npc, type + 1);
         if (rc != TR_TICK_OK)
             return rc;
     } else if (is_body_spawn_type(type) && npc->ai[2] > 0.0f) {
-        if (type == 118)
-            return fail_line(sim, 38645);
         rc = spawn_segment(sim, npc, type);
         if (rc != TR_TICK_OK)
             return rc;
     } else {
-        if (type == 118)
-            return fail_line(sim, 38649);
         rc = spawn_segment(sim, npc, type + 1);
         if (rc != TR_TICK_OK)
             return rc;
@@ -537,6 +532,63 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     child->ai[2] = npc->ai[2] - 1.0f;
     npc->net_update = 1;
     return TR_TICK_OK;
+}
+
+static int eow_vile_spit(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Expert Eater of Worlds vile spit 666. NPC.cs 38407-38430: body
+     * segments above the surface (or getGoodWorld) with no wall behind,
+     * and the head scaled by its life. */
+    int32_t type = npc->type;
+    int32_t chance;
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
+    tr_collision_query_t cq;
+    tr_tick_player_t *pl;
+    int32_t slot = -1;
+    int rc;
+
+    if (type == 14
+        && ((double)(npc->position.y / 16.0f) < sim->world.world_surface
+            || sim->world.get_good_world)) {
+        const tr_world_t *w = &sim->ck->world;
+        int32_t num7 = tr_f32_to_i32(cx / 16.0f);
+        int32_t num8 = tr_f32_to_i32(cy / 16.0f);
+
+        if (num7 < 0 || num8 < 0 || num7 >= w->width || num8 >= w->height)
+            return TR_TICK_OK;
+        if (w->wall_type[tr_tile_id(w, num7, num8)] != 0)
+            return TR_TICK_OK;
+        chance = 900;
+        if (sim->world.get_good_world)
+            chance /= 2;
+    } else if (type == 13) {
+        chance = 90 + (int32_t)((float)npc->life / (float)npc->life_max * 60.0f * 5.0f);
+    } else {
+        return TR_TICK_OK;
+    }
+    if (tr_rng_next_max(&sim->main_rand, chance, type == 13 ? 38425u : 38416u) != 0)
+        return TR_TICK_OK;
+    rc = tr_npc_target_closest(sim, npc, 1);
+    if (rc != TR_TICK_OK)
+        return rc;
+    pl = player_at(sim, npc->target);
+    if (!pl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_006 vile spit target NPC.cs 38418");
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    if (!tr_collision_can_hit_line(&cq, cx, cy, 1, 1, pl->position.x + (float)(pl->width / 2),
+                                   pl->position.y + (float)(pl->height / 2), 1, 1))
+        return TR_TICK_OK;
+    return tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2) + npc->velocity.x),
+                      tr_f32_to_i32(npc->position.y + (float)(npc->height / 2) + npc->velocity.y),
+                      666, 0, 0.0f, 1.0f, 0.0f, 0.0f, 255, &slot);
 }
 
 int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -571,8 +623,21 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 (int)type);
 
     /* NPC.cs 38313-38405. Unreached worm families stay fail-closed. */
-    if (type == 117)
-        return fail_line(sim, 38313);
+    if (type == 117 && npc->local_ai[1] == 0.0f) {
+        /* Leech burst. NPC.cs 38313-38322. Sound skipped. */
+        int32_t num = npc->velocity.x < 0.0f ? -1 : 1, k;
+
+        npc->local_ai[1] = 1.0f;
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+            int drc = tr_npc_dust_new(sim, npc->position.x - 20.0f, npc->position.y - 20.0f,
+                                      npc->width + 40, npc->height + 40, 5,
+                                      (float)(num * 8), -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+    }
     if (type == 454)
         return fail_line(sim, 38325);
     if (type >= 454 && type <= 459)
@@ -585,10 +650,11 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return rc;
     }
 
-    if (sim->world.net_mode != 1
-        && (sim->world.get_good_world || sim->world.override_for_expert_mode)
-        && (type == 14 || type == 13))
-        return fail_line(sim, 38407);
+    if (sim->world.net_mode != 1 && tr_npc_expert_mode(sim)) {
+        rc = eow_vile_spit(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     flag = 0;
     num11 = 0.2f;
@@ -894,7 +960,7 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* NPC.cs 38965-38977. Overlap: style-6 lane owns this speed table. */
         num52 = 10.0f;
         num53 = 0.07f;
-        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        if (tr_npc_expert_mode(sim))
             return fail_line(sim, 38968);
     }
     if (type == 510)
@@ -919,8 +985,24 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num52 = 9.0f;
         num53 = 0.3f;
     }
-    if (type == 117 && sim->world.wof_npc_index >= 0)
-        return fail_line(sim, 39015);
+    if (type == 117 && sim->world.wof_npc_index >= 0) {
+        /* Leech speeds up as the Wall of Flesh weakens. NPC.cs 39015-39031. */
+        const tr_tick_npc_t *wof = &sim->npcs[sim->world.wof_npc_index];
+        float num54 = (float)wof->life / (float)wof->life_max;
+
+        if ((double)num54 < 0.5) {
+            num52 += 1.0f;
+            num53 += 0.1f;
+        }
+        if ((double)num54 < 0.25) {
+            num52 += 1.0f;
+            num53 += 0.1f;
+        }
+        if ((double)num54 < 0.1) {
+            num52 += 2.0f;
+            num53 += 0.1f;
+        }
+    }
     if (type == 39) {
         num52 = 9.0f;
         num53 = 0.1f;

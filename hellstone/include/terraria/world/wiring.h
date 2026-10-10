@@ -36,4 +36,8 @@ int tr_wiring_skip_wire(tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_wiring_mass_wire_operation(tr_tick_sim_t *sim, int32_t psx, int32_t psy, int32_t pex,
                                   int32_t pey, tr_tick_player_t *master, int mode);
 
+/* Wiring.Actuate Wiring.cs 325-337: *ok is the C# return (the cell has an
+ * actuator); ReActive or DeActive ran when it is 1. */
+int tr_wiring_actuate(tr_tick_sim_t *sim, int32_t i, int32_t j, int *ok);
+
 #endif
