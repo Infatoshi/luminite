@@ -5831,3 +5831,15 @@ spawns npc[4] type 178 named 'Minerva', 682 'Smeagol', 20 'Elysia'.
 wl-movein-229 (Pirate 'Black Beard' at 1020, a dust/rand split at 2103) and
 wl-movein-142 (Santa at 740, then projectile 589 AI_002) are in pending/.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: town NPC ai[0] 11 FindFrame dust (wl-movein-229)
+
+NPC.VanillaFindFrame ai[0] == 11 (NPC.cs 52370-52390, the Pirate's idle
+animation) at frameCounter 50 on the last frame: 3 + Main.rand.Next(4) dust
+216 at Center - 8 * direction, with velocity halved and scale 0.8, and on
+Main.rand.Next(30) == 0 a gore of type 580-582 whose velocity is halved and
+then mirrored. The port drew the rands but spawned nothing, so it was 27 draws
+short at tick 2103 (diagnosis from the client lane). wl-movein-229 passes and
+is back in runs/. Critters confirmed no overlapping change.
+<!-- /ai -->
