@@ -7,6 +7,7 @@
 #include "terraria/fast_random.h"
 #include "terraria/numeric.h"
 #include "terraria/player/player.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/tick_driver.h"
 #include "terraria/tick_sim.h"
 #include "terraria/world.h"
@@ -1764,6 +1765,11 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         return rc;
     /* DoDraw_Waterfalls, Main.cs:54961 (off until strip 0108). */
     rc = tr_waterfall_draw(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Strip 0125: DoDraw's draw-time state writes, Main.cs:53871-53895
+     * (off unless sim->draw_writes_0125). */
+    rc = tr_tick_draw_writes(sim);
     if (rc != TR_TICK_OK)
         return rc;
     /* Strip 0091: Main.cs:53886. */
