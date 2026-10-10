@@ -1544,6 +1544,15 @@ TG_HD static TG_FN int tr_player_apply_damage_to_npc(tg_sim_t *sim, tg_player_t 
     (void)p; (void)npc_slot; (void)damage; (void)knockback; (void)dir; (void)crit;
     return TG_UNPORTED(sim, 23866);
 }
+/* hurt.c tr_player_apply_damage_to_npc_dc (mount_stomp, statelog 7b49eac3):
+ * the same mounted path with a damage class. */
+TG_HD static TG_FN int tr_player_apply_damage_to_npc_dc(tg_sim_t *sim, tg_player_t *p, int32_t npc_slot,
+                                                  int32_t damage, float knockback, int32_t dir, int crit,
+                                                  int32_t damage_class)
+{
+    (void)p; (void)npc_slot; (void)damage; (void)knockback; (void)dir; (void)crit; (void)damage_class;
+    return TG_UNPORTED(sim, 23866);
+}
 
 /* waterfall.c (statelog 3d950a0e): off unless sim->waterfall_lights, which
  * parity.c requires to be 0 at import (oracle strip 0108 turns it on). */
