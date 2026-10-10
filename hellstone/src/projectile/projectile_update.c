@@ -2484,7 +2484,8 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         return TR_TICK_OK;
     }
-    if (proj->type == 28 || proj->type == 30 || proj->type == 37 || proj->type == 102
+    if (proj->type == 28 || proj->type == 30 || proj->type == 37 || proj->type == 75
+        || proj->type == 102
         || proj->type == 164 || proj->type == 397 || proj->type == 517
         || proj->type == 516 || proj->type == 519) {
         /* Projectile.cs 56744-56791 (critters lane: real Dust.NewDust; the
@@ -2555,6 +2556,17 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->position = saved;
             proj->width = 22;
             proj->height = 22;
+        }
+        if (proj->type == 75) {
+            /* Happy Grenade. Projectile.cs 56807-56813: Resize(128, 128),
+             * damage 60, knockBack 8, Damage(), Resize(22, 22). */
+            tr_projectile_resize(proj, 128, 128);
+            proj->damage = 60;
+            proj->knock_back = 8.0f;
+            rc = tr_projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            tr_projectile_resize(proj, 22, 22);
         }
         return TR_TICK_OK;
     }
