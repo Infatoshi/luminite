@@ -5,8 +5,8 @@
  * Supported types: 17, 31, 39, 40, 42, 56, 65, 67, 68, 71, 109, 179, 241,
  * 354, 411, 412, 413, 414, 736, 737, 738, 812. Unknown types fail closed.
  * Dust.NewDust screen-culls before RNG (Dust.cs 161-165); SoundEngine is
- * skipped under Main.dedServ. Types 736-738 extra localAI/Kill branches
- * stay fail-closed until a fixture reaches them.
+ * skipped under Main.dedServ. Types 736-738 (falling cracked bricks):
+ * pf-cracked.
  */
 
 #include "terraria/projectile/projectile_ai.h"
@@ -276,8 +276,24 @@ static int style10_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (t == 241 || t == 354) {
         return style10_dust_next2(sim, proj, 41308u, 36, 0.0f, 0);
     } else if (t >= 736 && t <= 738) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_010 dungeon debris Projectile.cs 41313");
+        /* Projectile.cs 41313-41318. */
+        if (tr_rng_next_max(&sim->main_rand, 40, 41314u) == 0) {
+            int32_t ds = 6000;
+            float vx, vy;
+            int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, t - 736 + 275, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                     1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy) == TR_TICK_OK) {
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                          vx * 0.5f + proj->velocity.x * 0.5f,
+                                          vy * 0.5f + proj->velocity.y * 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
     } else if (t != 109) {
         if (tr_rng_next_max(&sim->main_rand, 20, 41320u) != 0)
             return TR_TICK_OK;
@@ -368,8 +384,12 @@ int tr_projectile_ai_style_010(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return rc;
 
     if (proj->type >= 736 && proj->type <= 738) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_010 dungeon debris localAI Projectile.cs 41324");
+        /* Projectile.cs 41324-41331. */
+        if (proj->local_ai[0] == 0.0f) {
+            proj->frame = tr_rng_next_max(&sim->main_rand, 3, 41326u);
+            proj->scale = 1.0f - (float)tr_rng_next_max(&sim->main_rand, 30, 41327u) * 0.01f;
+        }
+        proj->local_ai[0] += 1.0f;
     }
 
     /* Projectile.cs 41333-41334. */
@@ -422,7 +442,18 @@ int tr_projectile_ai_style_010(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (rc != TR_TICK_OK)
         return rc;
 
-    /* Projectile.cs 41418-41433. Types 736-738 already failed closed. */
+    /* Projectile.cs 41418-41433. */
+    if (proj->type >= 736 && proj->type <= 738) {
+        if (proj->frame == 0)
+            proj->rotation -= 0.1f;
+        else if (proj->frame == 1)
+            proj->rotation += 0.1f;
+        else
+            proj->rotation += 0.15f;
+        if (proj->velocity.y > 10.0f)
+            proj->velocity.y = 10.0f;
+        return TR_TICK_OK;
+    }
     proj->rotation += 0.1f;
     if (proj->velocity.y > 10.0f)
         proj->velocity.y = 10.0f;

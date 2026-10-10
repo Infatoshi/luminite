@@ -439,6 +439,19 @@ int tr_worldgen_spawn_falling_block_projectile(tr_worldgen_sim_t *sim,
                                                int32_t type);
 
 __attribute__((weak))
+int tr_worldgen_cracked_brick_projectile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                         int32_t proj_type)
+{
+    /* Worldgen tools: the projectile is not world state (the tick build
+     * spawns it, src/world/tile_fall.c). */
+    (void)sim;
+    (void)i;
+    (void)j;
+    (void)proj_type;
+    return TR_WG_OK;
+}
+
+__attribute__((weak))
 int tr_worldgen_spawn_falling_block_projectile(tr_worldgen_sim_t *sim,
                                                int32_t i, int32_t j,
                                                int32_t type)

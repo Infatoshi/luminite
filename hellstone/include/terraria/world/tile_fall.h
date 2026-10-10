@@ -23,6 +23,9 @@ enum {
 
 /* WorldGen.cs:64430. Returns TR_WG_OK on the oracle's false/true paths
  * (true after spawn). TR_WG_ERR_UNIMPLEMENTED for unported types/netMode. */
+/* WorldGen.KillTile cracked-brick projectile (WorldGen.cs 46504-46514). */
+int tr_worldgen_cracked_brick_projectile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                         int32_t proj_type);
 int tr_worldgen_spawn_falling_block_projectile(tr_worldgen_sim_t *sim,
                                                int32_t i, int32_t j,
                                                int32_t type);
