@@ -137,7 +137,34 @@ static int bee_spawn_tick(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num644)
     num665 = pl->position.y + (float)(pl->height / 2) - (npc->position.y + (float)npc->height * 0.5f);
     num666 = (float)sqrt((double)(num664 * num664 + num665 * num665));
     npc->ai[1] += 1.0f;
-    /* NPC.cs 21635-21653 expert extras: fail-closed at entry (21311). */
+    if (expert_mode(sim)) {
+        /* NPC.cs 21635-21653: + (players within 1000 px) / 2, then +0.25
+         * per life threshold. */
+        int32_t num667 = 0, k;
+        float ncx = npc->position.x + (float)(npc->width / 2);
+        float ncy = npc->position.y + (float)(npc->height / 2);
+
+        for (k = 0; k < 255 && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+            const tr_tick_player_t *q = &sim->players[k];
+            float dx, dy;
+
+            if (!q->active || q->dead)
+                continue;
+            dx = ncx - (q->position.x + (float)(q->width / 2));
+            dy = ncy - (q->position.y + (float)(q->height / 2));
+            if ((float)sqrt((double)(dx * dx + dy * dy)) < 1000.0f)
+                num667++;
+        }
+        npc->ai[1] += (float)(num667 / 2);
+        if ((double)npc->life < (double)npc->life_max * 0.75)
+            npc->ai[1] += 0.25f;
+        if ((double)npc->life < (double)npc->life_max * 0.5)
+            npc->ai[1] += 0.25f;
+        if ((double)npc->life < (double)npc->life_max * 0.25)
+            npc->ai[1] += 0.25f;
+        if ((double)npc->life < (double)npc->life_max * 0.1)
+            npc->ai[1] += 0.25f;
+    }
 
     flag35 = 0;
     num669 = (int32_t)(40.0f - 18.0f * num644);
@@ -193,7 +220,7 @@ static int bee_spawn_tick(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num644)
 
 static int stinger_tick(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num644)
 {
-    /* Stinger volley from above. NPC.cs 21720-21839. Classic only. */
+    /* Stinger volley from above. NPC.cs 21720-21839. */
     int rc;
     tr_tick_player_t *pl;
     float num674 = 4.0f;
@@ -206,8 +233,13 @@ static int stinger_tick(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num644)
     int32_t num679;
     float num689;
 
+    if (expert_mode(sim)) {
+        num675 = 0.075f;
+        num674 = 6.0f;
+    }
     num675 += 0.2f * num644;
     num674 += 6.0f * num644;
+    (void)num674; /* num678 = num674 / num678 is unused. */
     pl = player_at(sim, npc->target);
     if (!pl)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_043 stinger player NPC.cs 21731");
@@ -220,18 +252,31 @@ static int stinger_tick(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num644)
     num678 = (float)sqrt((double)(num676 * num676 + num677 * num677));
     npc->ai[1] += 1.0f;
     num679 = 40;
+    if (expert_mode(sim)) {
+        /* NPC.cs 21738-21739. */
+        num679 = (double)npc->life < (double)npc->life_max * 0.1 ? 15
+            : npc->life < npc->life_max / 3 ? 25 : npc->life >= npc->life_max / 2 ? 35 : 30;
+    }
     num679 -= (int32_t)(5.0f * num644);
     if (fmodf(npc->ai[1], (float)num679) == (float)(num679 - 1)
         && npc->position.y + (float)npc->height < pl->position.y
         && can_hit_player(sim, v86x, v86y, pl) && sim->world.net_mode != 1) {
         /* NPC.cs 21742-21770. Stinger 719, damage 11, timeLeft 300. */
-        float num680 = 8.0f + 7.0f * num644;
-        int32_t num681 = (int32_t)(80.0f - 39.0f * num644);
-        int32_t num682 = (int32_t)(40.0f - 19.0f * num644);
+        float num680 = 8.0f;
+        int32_t num681;
+        int32_t num682;
         float num683;
         float num684;
         float num685;
         int32_t slot = -1;
+
+        if (expert_mode(sim))
+            num680 += 2.0f;
+        if (expert_mode(sim) && (double)npc->life < (double)npc->life_max * 0.1)
+            num680 += 3.0f;
+        num680 += 7.0f * num644;
+        num681 = (int32_t)(80.0f - 39.0f * num644);
+        num682 = (int32_t)(40.0f - 19.0f * num644);
         if (num681 < 1)
             num681 = 1;
         if (num682 < 1)
@@ -304,9 +349,12 @@ int tr_npc_ai_style_043(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=43 NPC.cs 21309",
                                 (int)type);
 
-    /* NPC.cs 21311-21314. Classic fixtures skip the defense bump. */
-    if (expert_mode(sim))
-        return fail_line(sim, 21311);
+    /* NPC.cs 21311-21314. Expert defense rises as life drops. */
+    if (expert_mode(sim)) {
+        int32_t num643 = (int32_t)(20.0f * (1.0f - (float)npc->life / (float)npc->life_max));
+
+        npc->defense = npc->def_defense + num643;
+    }
 
     need_target = 0;
     if (npc->target < 0 || npc->target == 255)
@@ -408,7 +456,15 @@ int tr_npc_ai_style_043(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         int flag34;
 
         num648 = 2;
-        /* NPC.cs 21398-21407 expert charge-count extras skipped. */
+        if (expert_mode(sim)) {
+            /* NPC.cs 21398-21407 (int life / lifeMax divisions). */
+            if (npc->life < npc->life_max / 2)
+                num648++;
+            if (npc->life < npc->life_max / 3)
+                num648++;
+            if (npc->life < npc->life_max / 5)
+                num648++;
+        }
         num648 += (int32_t)(1.0f * num644);
         if (npc->ai[1] > (float)(2 * num648) && fmodf(npc->ai[1], 2.0f) == 0.0f) {
             npc->ai[0] = -1.0f;
@@ -448,7 +504,18 @@ int tr_npc_ai_style_043(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->ai[2] = 0.0f;
                 npc->net_update = 1;
                 num650 = 12.0f;
-                /* NPC.cs 21428-21441 expert charge-speed extras skipped. */
+                if (expert_mode(sim)) {
+                    /* NPC.cs 21428-21441. */
+                    num650 = 16.0f;
+                    if ((double)npc->life < (double)npc->life_max * 0.75)
+                        num650 += 2.0f;
+                    if ((double)npc->life < (double)npc->life_max * 0.5)
+                        num650 += 2.0f;
+                    if ((double)npc->life < (double)npc->life_max * 0.25)
+                        num650 += 2.0f;
+                    if ((double)npc->life < (double)npc->life_max * 0.1)
+                        num650 += 2.0f;
+                }
                 num650 += 7.0f * num644;
                 vector82_x = npc->position.x + (float)npc->width * 0.5f;
                 vector82_y = npc->position.y + (float)npc->height * 0.5f;
@@ -466,7 +533,25 @@ int tr_npc_ai_style_043(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->local_ai[0] = 0.0f;
             num654 = 12.0f;
             num655 = 0.15f;
-            /* NPC.cs 21459-21479 expert hover extras skipped. */
+            if (expert_mode(sim)) {
+                /* NPC.cs 21459-21479. */
+                if ((double)npc->life < (double)npc->life_max * 0.75) {
+                    num654 += 1.0f;
+                    num655 += 0.05f;
+                }
+                if ((double)npc->life < (double)npc->life_max * 0.5) {
+                    num654 += 1.0f;
+                    num655 += 0.05f;
+                }
+                if ((double)npc->life < (double)npc->life_max * 0.25) {
+                    num654 += 2.0f;
+                    num655 += 0.05f;
+                }
+                if ((double)npc->life < (double)npc->life_max * 0.1) {
+                    num654 += 2.0f;
+                    num655 += 0.1f;
+                }
+            }
             num654 += 3.0f * num644;
             num655 += 0.5f * num644;
             if (npc->position.y + (float)(npc->height / 2)
@@ -500,7 +585,17 @@ int tr_npc_ai_style_043(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->direction = 1;
         npc->sprite_direction = npc->direction;
         num656 = 600;
-        /* NPC.cs 21518-21527 expert charge-length extras skipped. */
+        if (expert_mode(sim)) {
+            /* NPC.cs 21518-21527. */
+            if ((double)npc->life < (double)npc->life_max * 0.1)
+                num656 = 300;
+            else if ((double)npc->life < (double)npc->life_max * 0.25)
+                num656 = 450;
+            else if ((double)npc->life < (double)npc->life_max * 0.5)
+                num656 = 500;
+            else if ((double)npc->life < (double)npc->life_max * 0.75)
+                num656 = 550;
+        }
         num657 = 1;
         pl = player_at(sim, npc->target);
         if (!pl)
@@ -541,7 +636,24 @@ int tr_npc_ai_style_043(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->velocity.x *= 0.9f;
             npc->velocity.y *= 0.9f;
             num658 = 0.1f;
-            /* NPC.cs 21554-21569 expert slowdown extras skipped. */
+            if (expert_mode(sim)) {
+                /* NPC.cs 21554-21569. */
+                if (npc->life < npc->life_max / 2) {
+                    npc->velocity.x *= 0.9f;
+                    npc->velocity.y *= 0.9f;
+                    num658 += 0.05f;
+                }
+                if (npc->life < npc->life_max / 3) {
+                    npc->velocity.x *= 0.9f;
+                    npc->velocity.y *= 0.9f;
+                    num658 += 0.05f;
+                }
+                if (npc->life < npc->life_max / 5) {
+                    npc->velocity.x *= 0.9f;
+                    npc->velocity.y *= 0.9f;
+                    num658 += 0.05f;
+                }
+            }
             if (num644 > 0.0f) {
                 npc->velocity.x *= 0.7f;
                 npc->velocity.y *= 0.7f;
@@ -571,7 +683,8 @@ int tr_npc_ai_style_043(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->sprite_direction = npc->direction;
         num659 = 12.0f;
         num660 = 0.07f;
-        /* NPC.cs 21589 expert hover accel skipped. */
+        if (expert_mode(sim))
+            num660 = 0.1f; /* NPC.cs 21589-21590. */
         pl = player_at(sim, npc->target);
         if (!pl)
             pl = player_at(sim, 0);
