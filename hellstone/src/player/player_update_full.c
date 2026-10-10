@@ -14,6 +14,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/tables/npc_sets.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc_ai.h"
@@ -3906,6 +3907,87 @@ static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     return TR_TICK_OK;
 }
 
+static int minecart_hit_npcs(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
+{
+    /* Player.cs 22903-22957: a cart faster than 4 rams NPCs. */
+    float len = (float)sqrt((double)(p->velocity.x * p->velocity.x
+                                     + p->velocity.y * p->velocity.y));
+    int32_t rx, ry, rw, rh;
+    int32_t k;
+
+    if (!p->mount.active || !tr_mount_is_cart(p->mount.type) || len <= 4.0f)
+        return TR_TICK_OK;
+    rx = (int32_t)p->position.x;
+    ry = (int32_t)p->position.y;
+    rw = p->width;
+    rh = p->height;
+    if (p->velocity.x < -1.0f)
+        rx -= 15;
+    if (p->velocity.x > 1.0f)
+        rw += 15;
+    if (p->velocity.x < -10.0f)
+        rx -= 10;
+    if (p->velocity.x > 10.0f)
+        rw += 10;
+    if (p->velocity.y < -1.0f)
+        ry -= 10;
+    if (p->velocity.y > 1.0f)
+        rh += 10;
+    for (k = 0; k < 200 && k < sim->npc_count && k < TR_TICK_SIM_NPC_CAP; k++) {
+        tr_tick_npc_t *n = &sim->npcs[k];
+        float crit_chance = -1.0e30f;
+        int32_t dc;
+        int crit;
+        float speed;
+        int32_t damage;
+        float knockback;
+        int32_t dir;
+        int rc;
+
+        if (!n->active || n->dont_take_damage || n->friendly || n->immune[i] != 0)
+            continue;
+        /* CanNPCBeHitByPlayerOrPlayerProjectile Player.cs 17359-17366. */
+        if (p->dont_hurt_critters && n->type >= 0 && tr_npc_sets_counts_as_critter(n->type))
+            continue;
+        if (!(rx < (int32_t)n->position.x + n->width && (int32_t)n->position.x < rx + rw
+              && ry < (int32_t)n->position.y + n->height && (int32_t)n->position.y < ry + rh))
+            continue;
+        /* DamageClassLoader.DamageClasses.Select(GetTotalCritChance).Max(). */
+        for (dc = 0; dc < 10; dc++) {
+            float c = tr_player_total_crit_chance(sim, p, dc);
+            if (c > crit_chance)
+                crit_chance = c;
+        }
+        crit = (float)tr_rng_next_range(&sim->main_rand, 1, 101, 22937u) <= crit_chance;
+        speed = len / p->max_run_speed;
+        /* GetMinecartDamage Player.cs 23828-23874. */
+        if (p->mount.should_super_cart)
+            return fail_line(sim, "GetMinecartDamage UsingSuperCart Player.cs:23866");
+        if (p->mount.type == 13)
+            damage = tr_main_damage_var(sim, 15.0f + 30.0f * speed, p->luck, 23862u);
+        else
+            damage = tr_main_damage_var(sim, 25.0f + 55.0f * speed, p->luck, 23832u);
+        knockback = 10.0f + 40.0f * speed;
+        if (sim->world.hard_mode)
+            damage = (int32_t)((double)damage * 1.5);
+        /* Main.expertMode as hurt.c: the pinned _overrideForExpertMode or
+         * getGoodWorld. */
+        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+            damage = (int32_t)((double)damage * 1.5);
+        dir = p->velocity.x < 0.0f ? -1 : 1;
+        if (n->knock_back_resist < 1.0f && n->knock_back_resist > 0.0f)
+            knockback /= n->knock_back_resist;
+        if (p->who_am_i == sim->world.my_player) {
+            rc = tr_player_apply_damage_to_npc(sim, p, k, damage, knockback, dir, crit);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        n->immune[i] = 30;
+        /* AchievementsHelper.HandleSpecialEvent(9) is presentation. */
+    }
+    return TR_TICK_OK;
+}
+
 static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
 {
     int rc;
@@ -4804,6 +4886,9 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             return fail_line(sim, "sign range Player.cs:22858");
         if (sim->world.edit_sign || sim->world.edit_chest)
             return fail_line(sim, "editSign/editChest Player.cs:22884");
+        rc = minecart_hit_npcs(sim, p, i);
+        if (rc != TR_TICK_OK)
+            return rc;
         rc = tr_tick_player_update_npc_collision(sim, i);
         if (rc != TR_TICK_OK)
             return rc;
