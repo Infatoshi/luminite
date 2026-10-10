@@ -304,10 +304,8 @@ int tr_projectile_style165_fill_whip_control_points(tr_tick_sim_t *sim,
                                 "unimplemented FillWhipControlPoints segments=%d Projectile.cs 34372",
                                 (int)segments);
     }
-    if (time_to_fly_out == 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FillWhipControlPoints timeToFlyOut=0 Projectile.cs 34373");
-    }
+    /* timeToFlyOut 0 (a whip with no item use): ai[0] / 0 is IEEE inf or
+     * NaN in C# too and flows on unchanged. */
 
     num = proj->ai[0] / time_to_fly_out;
     num2 = 0.5f;
@@ -460,10 +458,7 @@ static int style165_dust_switch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     float env;
 
     (void)pl;
-    if (time_to_fly_out == 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_165 timeToFlyOut=0 Projectile.cs 34181");
-    }
+    /* timeToFlyOut 0: IEEE division as in C#. Projectile.cs 34181. */
     t = proj->ai[0] / time_to_fly_out;
 
     switch (proj->type) {
