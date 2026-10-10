@@ -107,6 +107,10 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
     case 110: p->max_minions++; return TR_TICK_OK;                /* 8336 */
     case 111: p->danger_sense = 1; return TR_TICK_OK;             /* 8345 */
     case 112: p->ammo_potion = 1; return TR_TICK_OK;              /* 8348 */
+    case 113:                                                     /* 8351-8354 Lifeforce */
+        p->life_force = 1;
+        p->stat_life_max2 += p->stat_life_max / 5 / 20 * 20;
+        return TR_TICK_OK;
     case 114: p->endurance += 0.1f; return TR_TICK_OK;            /* 8355 */
     case 115: tr_player_crit_add(sim, p, 1, 10.0f); return TR_TICK_OK; /* 8358 allCrit */
     case 119: p->love_struck = 1; return TR_TICK_OK;              /* 8416 */
