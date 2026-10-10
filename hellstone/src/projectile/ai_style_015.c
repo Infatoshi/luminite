@@ -222,9 +222,51 @@ static int flails_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                    150, 0, 0, 0, 0, 1.3f, &ds);
         return TR_TICK_OK;
     }
-    if (proj->type == 757)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_015 Dust type=757 Projectile.cs 31532");
+    if (proj->type == 757) {
+        /* Projectile.cs 31531-31553. velocity / 4f is * 0.25f. */
+        const tr_tick_player_t *op = &sim->players[proj->owner];
+        float vlen = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                          + proj->velocity.y * proj->velocity.y));
+        int32_t num = vlen < 8.0f ? 10 : 4;
+        float f;
+        int i;
+
+        if (do_fast_throw_dust)
+            num /= 2;
+        for (i = 0; i < 2; i++) {
+            if (tr_rng_next_max(&sim->main_rand, num, 31540u) == 0) {
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, px, py, proj->width, proj->height, 5, 0.0f, 0.0f, 0,
+                                     0, 0, 0, 0, 0.8f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                                  proj->velocity.y * 0.25f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.3f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        num = do_fast_throw_dust ? 20 : 40;
+        for (f = 0.0f; f < 1.0f; f += 0.1f) {
+            if (tr_rng_next_max(&sim->main_rand, num, 31551u) == 0) {
+                float ax = op->position.x + (float)(op->width / 2);
+                float ay = op->position.y + (float)(op->height / 2);
+                float bx = proj_center_x(proj), by = proj_center_y(proj);
+                float t = (float)tr_rng_next_double(&sim->main_rand, 31552u);
+
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, ax + (bx - ax) * t + -8.0f, ay + (by - ay) * t + -8.0f,
+                                     16, 16, 5, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.3f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                                  proj->velocity.y * 0.25f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (proj->type == 26) {
         rc = tr_npc_dust_new(sim, px, py, proj->width, proj->height, 172,
                              proj->velocity.x * 0.4f, proj->velocity.y * 0.4f, 100, 0, 0, 0, 0,
