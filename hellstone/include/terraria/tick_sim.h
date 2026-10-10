@@ -273,7 +273,7 @@ typedef struct tr_tick_sim {
     /* 1 runs the client frame's real skies (strip 0107, src/tick/client_skies.c):
      * SkyManager activation from Player.UpdateBiomes and CheckMonoliths,
      * SkyManager.Update, ProcessTileColor into Main.tileColor, and the
-     * CreditsRollSky length. Off until 0107 is live; tick_tape client_skies. */
+     * CreditsRollSky length. On since 0107 is live; tick_tape client_skies. */
     int client_skies;
     struct {
         uint8_t active[10];     /* CustomSky._isActive */
