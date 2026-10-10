@@ -609,7 +609,7 @@ static int combat_supported_proj(int32_t type)
         /* Thrown explosives: only the expert Eater of Worlds arm at
          * Projectile.cs 10993 (fails closed below); no StatusNPC arm. */
         || type == 28 || type == 29 || type == 37 || type == 397 || type == 470
-        || type == 516 || type == 517 || type == 519 || type == 588 || type == 637
+        || type == 516 || type == 517 || type == 519 || type == 588 || type == 637 || type == 773
         /* Spears (aiStyle 19): Damage only gates them at the dontTakeDamage
          * jellyfish check (Projectile.cs 10388); Dark Lance 46 has StatusNPC
          * 9605. Daybreak / spear-throw 877-879 keep failing closed (10226,
@@ -7583,7 +7583,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 864
         || proj->type == 28 || proj->type == 29 || proj->type == 37 || proj->type == 397
         || proj->type == 470 || proj->type == 516 || proj->type == 517 || proj->type == 519
-        || proj->type == 588 || proj->type == 637
+        || proj->type == 588 || proj->type == 637 || proj->type == 773
         /* Spears other than 46 (above): no StatusNPC arm. */
         || (tr_projectile_style19_supported_type(proj->type) && proj->type != 46)
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */

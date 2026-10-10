@@ -358,3 +358,41 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
     }
     return TR_TICK_OK;
 }
+
+int tr_projectile_scarab_explode(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t sx,
+                                 int32_t sy)
+{
+    /* Scarab Bomb dig. Projectile.cs 56719-56741 (owner only). */
+    int32_t px, py, num947, k;
+    float wx, wy;
+    int wall = 0;
+    int rc;
+
+    px = tr_f32_to_i32(proj->position.x + (float)(proj->width / 2)) >> 4;
+    py = tr_f32_to_i32(proj->position.y + (float)(proj->height / 2)) >> 4;
+    wx = (float)(px * 16 + 8);
+    wy = (float)(py * 16 + 8);
+    num947 = 15;
+    if (sx == 0 || sy == 0)
+        num947 = (int32_t)(15.0 * sqrt(2.0));
+    for (k = 0; k < num947; k++) {
+        int32_t qx = tr_f32_to_i32(wx + (float)sx * 16.0f * (float)k * 1.0f) >> 4;
+        int32_t qy = tr_f32_to_i32(wy + (float)sy * 16.0f * (float)k * 1.0f) >> 4;
+
+        if (should_wall_explode(sim, (float)(qx * 16 + 8), (float)(qy * 16 + 8), 9999,
+                                qx - 1, qx + 1, qy - 1, qy + 1)) {
+            wall = 1;
+            break;
+        }
+    }
+    for (k = 0; k < num947; k++) {
+        int32_t qx = tr_f32_to_i32(wx + (float)sx * 16.0f * (float)k * 1.0f) >> 4;
+        int32_t qy = tr_f32_to_i32(wy + (float)sy * 16.0f * (float)k * 1.0f) >> 4;
+
+        rc = explode_tiles(sim, (float)(qx * 16 + 8), (float)(qy * 16 + 8), 9999, qx - 1,
+                           qx + 1, qy - 1, qy + 1, wall);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}

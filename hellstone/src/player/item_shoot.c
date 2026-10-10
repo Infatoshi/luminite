@@ -768,6 +768,7 @@ static int shoot_default_type(int32_t t)
     case 3196:
     case 3547:
     case 3548:
+    case 4423:
     case 39:
     case 42:
     case 65:

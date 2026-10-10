@@ -26,7 +26,7 @@
 #include <string.h>
 
 static const int32_t k_style16_types[] = {
-    28, 29, 30, 37, 102, 108, 164, 397, 470, 516, 517, 519, 588, 637, 681, 930
+    28, 29, 30, 37, 102, 108, 164, 397, 470, 516, 517, 519, 588, 637, 681, 773, 930
 };
 
 int tr_projectile_style16_supported_type(int32_t type)
@@ -166,6 +166,10 @@ int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t 
         tr_projectile_resize(proj, 128, 128);
         proj->damage = 100;
         proj->knock_back = 8.0f;
+    } else if (proj->type == 773) {
+        tr_projectile_resize(proj, 48, 96);
+        proj->damage = 100;
+        proj->knock_back = 8.0f;
     } else if (proj->type == 29 || proj->type == 470 || proj->type == 637) {
         tr_projectile_resize(proj, 250, 250);
         proj->damage = 250;
@@ -192,6 +196,267 @@ int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t 
     return TR_TICK_OK;
 }
 
+static const float k_pi16 = (float)3.14159265358979323846;
+static const float k_two_pi16 = (float)(3.14159265358979323846 * 2.0);
+
+static float wrap_angle16(float angle)
+{
+    /* MathHelper.WrapAngle. FNA MathHelper.cs 314-329. */
+    if (angle > -k_pi16 && angle <= k_pi16)
+        return angle;
+    angle = fmodf(angle, k_two_pi16);
+    if (angle <= -k_pi16)
+        return angle + k_two_pi16;
+    if (angle > k_pi16)
+        return angle - k_two_pi16;
+    return angle;
+}
+
+static float angle_lerp16(float cur, float target, float amount)
+{
+    /* Utils.AngleLerp. Utils.cs 1144-1159; equal angles return cur unwrapped. */
+    float angle, n;
+
+    if (target < cur) {
+        n = target + k_pi16 * 2.0f;
+        angle = (n - cur > cur - target) ? cur + (target - cur) * amount
+                                         : cur + (n - cur) * amount;
+    } else {
+        if (!(target > cur))
+            return cur;
+        n = target - k_pi16 * 2.0f;
+        angle = (target - cur > cur - n) ? cur + (n - cur) * amount
+                                         : cur + (target - cur) * amount;
+    }
+    return wrap_angle16(angle);
+}
+
+static float angle_towards16(float cur, float target, float max_change)
+{
+    /* Utils.AngleTowards. Utils.cs 1162-1176. */
+    float d;
+
+    cur = wrap_angle16(cur);
+    target = wrap_angle16(target);
+    if (cur < target) {
+        if (target - cur > k_pi16)
+            cur += k_pi16 * 2.0f;
+    } else if (cur - target > k_pi16) {
+        cur -= k_pi16 * 2.0f;
+    }
+    d = target - cur;
+    if (d > max_change)
+        d = max_change;
+    if (d < 0.0f - max_change)
+        d = 0.0f - max_change;
+    cur += d;
+    return wrap_angle16(cur);
+}
+
+static tr_tick_vec2_t vnorm16(float x, float y)
+{
+    /* FNA Vector2.Normalize: 1f / (float)Math.Sqrt(x*x + y*y), then multiply. */
+    tr_tick_vec2_t v;
+    float inv = 1.0f / (float)sqrt((double)(x * x + y * y));
+
+    v.x = x * inv;
+    v.y = y * inv;
+    return v;
+}
+
+static tr_tick_vec2_t rot_vec16(float f)
+{
+    /* Utils.ToRotationVector2. */
+    tr_tick_vec2_t v;
+
+    v.x = (float)cos((double)f);
+    v.y = (float)sin((double)f);
+    return v;
+}
+
+static tr_tick_vec2_t rotated_by16(tr_tick_vec2_t v, double rad)
+{
+    /* Utils.RotatedBy about the origin. Utils.cs 966-975. */
+    tr_tick_vec2_t r;
+    float c = (float)cos(rad), sn = (float)sin(rad);
+
+    r.x = 0.0f + (v.x * c - v.y * sn);
+    r.y = 0.0f + (v.x * sn + v.y * c);
+    return r;
+}
+
+static tr_tick_vec2_t next_circular16(tr_tick_sim_t *sim, float hw, float hh, uint32_t site)
+{
+    /* Utils.NextVector2Circular: NextVector2Unit() * (hw, hh) * NextFloat(). */
+    tr_tick_vec2_t u = rot_vec16(0.0f + k_pi16 * 2.0f
+                                 * (float)tr_rng_next_double(&sim->main_rand, site));
+    float m = (float)tr_rng_next_double(&sim->main_rand, site);
+
+    u.x = u.x * hw * m;
+    u.y = u.y * hh * m;
+    return u;
+}
+
+static tr_tick_vec2_t proj_center16(const tr_tick_projectile_t *proj)
+{
+    tr_tick_vec2_t c;
+
+    c.x = proj->position.x + (float)(proj->width / 2);
+    c.y = proj->position.y + (float)(proj->height / 2);
+    return c;
+}
+
+static tr_tick_vec2_t direction_to_owner16(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
+{
+    /* Entity.DirectionTo(player.Center) = Vector2.Normalize(dest - Center). */
+    const tr_tick_player_t *pl = &sim->players[proj->owner];
+    tr_tick_vec2_t c = proj_center16(proj);
+
+    return vnorm16(pl->position.x + (float)(pl->width / 2) - c.x,
+                   pl->position.y + (float)(pl->height / 2) - c.y);
+}
+
+void tr_projectile_scarab_dig_snap8(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                    int32_t *sx, int32_t *sy)
+{
+    /* Projectile.GetScarabBombDigDirectionSnap8. Projectile.cs 50622-50633. */
+    tr_tick_vec2_t v = direction_to_owner16(sim, proj);
+
+    *sx = !(v.x > 0.0f) ? 1 : -1;
+    *sy = !(v.y > 0.0f) ? 1 : -1;
+    if (fabsf(v.x) > fabsf(v.y) * 2.0f)
+        *sy = 0;
+    else if (fabsf(v.y) > fabsf(v.x) * 2.0f)
+        *sx = 0;
+}
+
+static int dust_perfect16(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type,
+                          tr_tick_vec2_t vel, float scale, int32_t *ds)
+{
+    /* Dust.NewDustPerfect. Dust.cs 98-106. */
+    int rc;
+
+    *ds = 6000;
+    rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, scale, ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, *ds, "position", pos.x, pos.y);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, *ds, "velocity", vel.x, vel.y);
+    return rc;
+}
+
+static int scarab_stuck(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Scarab Bomb stuck to a tile. Projectile.cs 33667-33719. */
+    const tr_tick_player_t *pl;
+    tr_tick_vec2_t v2, vector2, c, pos, vel, circ;
+    float num8, num9;
+    int32_t ds, sx, sy;
+    int flag2;
+    int rc;
+
+    if (proj->owner < 0 || proj->owner >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "AI_016 773 owner Projectile.cs 33668");
+    pl = &sim->players[proj->owner];
+    v2 = direction_to_owner16(sim, proj);
+    /* SafeNormalize(Vector2.UnitX * player.direction). Utils.cs. */
+    if ((v2.x == 0.0f && v2.y == 0.0f) || isnan(v2.x) || isnan(v2.y)) {
+        v2.x = 1.0f * (float)pl->direction;
+        v2.y = 0.0f * (float)pl->direction;
+    } else {
+        v2 = vnorm16(v2.x, v2.y);
+    }
+    num8 = proj->rotation;
+    num9 = (float)atan2((double)v2.y, (double)v2.x) + k_pi16 / 2.0f;
+    proj->rotation = angle_lerp16(proj->rotation, num9, 0.2f);
+    proj->rotation = angle_towards16(proj->rotation, num9, 0.05f);
+    vector2 = rot_vec16(proj->rotation - k_pi16 / 2.0f);
+    c = proj_center16(proj);
+
+    if (tr_rng_next_max(&sim->main_rand, 3, 33675u) == 0) {
+        pos.x = c.x + vector2.x * 10.0f;
+        pos.y = c.y + vector2.y * 10.0f;
+        circ = next_circular16(sim, 0.25f, 0.25f, 33676u);
+        vel.x = vector2.x * 2.0f + circ.x;
+        vel.y = vector2.y * 2.0f + circ.y;
+        rc = dust_perfect16(sim, pos, 59, vel, 2.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 3, 33678u) == 0) {
+            rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 0);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_mul(sim, ds, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (tr_rng_next_max(&sim->main_rand, 3, 33685u) == 0) {
+        tr_projectile_scarab_dig_snap8(sim, proj, &sx, &sy);
+        pos.x = c.x + vector2.x * -10.0f;
+        pos.y = c.y + vector2.y * -10.0f;
+        vel.x = (float)sx * 1.5f;
+        vel.y = (float)sy * 1.5f;
+        rc = dust_perfect16(sim, pos, 59, vel, 2.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (tr_rng_next_max(&sim->main_rand, 15, 33690u) == 0) {
+        pos.x = c.x + vector2.x * 10.0f;
+        pos.y = c.y + vector2.y * 10.0f;
+        circ = next_circular16(sim, 0.25f, 0.25f, 33691u);
+        vel.x = vector2.x * 3.0f + circ.x;
+        vel.y = vector2.y * 3.0f + circ.y;
+        rc = dust_perfect16(sim, pos, 88, vel, 2.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 3, 33693u) == 0) {
+            rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    flag2 = tr_rng_next_max(&sim->main_rand, 30, 33697u) == 0;
+    if (num8 != proj->rotation && tr_rng_next_max(&sim->main_rand, 40, 33698u) == 0)
+        flag2 = 1;
+    if (flag2) {
+        float num10 = k_pi16 * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 33702u);
+        float num11;
+
+        for (num11 = 0.0f; num11 < 1.0f; num11 += 1.0f / 7.0f) {
+            tr_tick_vec2_t sp = rot_vec16(num11 * (k_pi16 * 2.0f) + num10);
+
+            sp.x *= 1.0f;
+            sp.y *= 0.3f;
+            sp = rotated_by16(sp, (double)num9);
+            pos.x = c.x + sp.x + vector2.x * 8.0f;
+            pos.y = c.y + sp.y + vector2.y * 8.0f;
+            vel.x = vector2.x * 3.0f + sp.x;
+            vel.y = vector2.y * 3.0f + sp.y;
+            rc = dust_perfect16(sim, pos, 59, vel, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.6f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (++proj->frame_counter >= 3) {
+        proj->frame_counter = 0;
+        if (++proj->frame >= 4)
+            proj->frame = 0;
+    }
+    return TR_TICK_OK;
+}
+
 static int sticky_branch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int *flag)
 {
     const tr_world_t *w;
@@ -202,8 +467,8 @@ static int sticky_branch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int *fl
     *flag = 0;
     if (!sticky_type(proj->type))
         return TR_TICK_OK;
-    /* 773 and 911 add the flag arms at Projectile.cs 33639-33719. */
-    if (proj->type == 773 || proj->type == 911)
+    /* 911 adds the dig-in arm at Projectile.cs 33639-33665. */
+    if (proj->type == 911)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_016 sticky type=%d Projectile.cs 33610",
                                 (int)proj->type);
@@ -274,7 +539,7 @@ static int fuse_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return TR_TICK_OK;
     if (tr_rng_next_max(&sim->main_rand, 2, 33990u) != 0)
         return TR_TICK_OK;
-    if (proj->type == 773 || proj->type == 903 || proj->type == 904
+    if (proj->type == 903 || proj->type == 904
         || proj->type == 905 || proj->type == 910 || proj->type == 911)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_016 fuse dust type=%d Projectile.cs 33997",
@@ -299,7 +564,7 @@ static int fuse_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return rc;
     ds = 6000;
     rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
-                         6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                         proj->type == 773 ? 59 : 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_set_f32(sim, ds, "scale",
                                  1.0f + (float)tr_rng_next_max(&sim->main_rand, 5, 34013u) * 0.1f);
@@ -480,7 +745,11 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     rc = sticky_branch(sim, proj, &flag);
     if (rc != TR_TICK_OK)
         return rc;
-    (void)flag;
+    if (flag && proj->type == 773) {
+        rc = scarab_stuck(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     if (proj->type == 519) {
         /* Bomb Fish fuse frames. Projectile.cs 33721-33735. */
