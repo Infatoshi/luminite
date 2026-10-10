@@ -14,6 +14,7 @@
 
 #include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/player/fishing.h"
@@ -400,11 +401,43 @@ static int reduce_remaining_chums(tr_tick_sim_t *sim, tr_tick_projectile_t *proj
 static int do_a_splash(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
     /* Projectile.AI_061_FishingBobber_DoASplash. Projectile.cs 38108-38120.
-     * Dust.NewDust at netMode 0 culls off screen before RNG; an on-screen
-     * splash fails closed. PlaySound is presentation. */
-    return tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
-                                       proj->width, proj->height, 128,
-                                       "AI_061 DoASplash Projectile.cs 38108");
+     * Real Dust.NewDust (off-screen the dummy 6000 takes the writes);
+     * Dust.dustWater Dust.cs 375-404. PlaySound is presentation. */
+    int32_t dt;
+    int i, rc;
+
+    switch (sim->world.water_style) {
+    case 2: dt = 98; break;
+    case 3: dt = 99; break;
+    case 4: dt = 100; break;
+    case 5: dt = 101; break;
+    case 6: dt = 102; break;
+    case 7: dt = 103; break;
+    case 8: dt = 104; break;
+    case 9: dt = 105; break;
+    case 10: dt = 123; break;
+    case 12: dt = 288; break;
+    default: dt = 33; break;
+    }
+    for (i = 0; i < 100; i++) {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x - 6.0f, proj->position.y - 10.0f,
+                             proj->width + 12, 24, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -4.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.5f, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_061_on_tile_collide(tr_tick_sim_t *sim,
