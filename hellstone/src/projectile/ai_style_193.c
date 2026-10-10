@@ -205,7 +205,7 @@ static int flame_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float loca
     vy *= factor;
     rc = tr_npc_dust_add_velocity(sim, ds, vx, vy);
     /* customData = 1. Projectile.cs 29219. */
-    tr_world_dust_custom_set(ds, TR_DUST_CUSTOM_INT1);
+    tr_world_dust_custom_set(sim, ds, TR_DUST_CUSTOM_INT1);
     return rc;
 }
 
@@ -255,7 +255,7 @@ static int smoke_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (rc != TR_TICK_OK)
         return rc;
     /* customData = -0.3f - 0.15f * NextFloat(). Projectile.cs 29230. */
-    tr_world_dust_custom_set_float(ds, -0.3f - 0.15f * rng_next_float(sim, 29230u));
+    tr_world_dust_custom_set_float(sim, ds, -0.3f - 0.15f * rng_next_float(sim, 29230u));
     return TR_TICK_OK;
 }
 

@@ -37,242 +37,15 @@ static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out
     return TR_TICK_OK;
 }
 
-static int combat_text_rand(tr_tick_sim_t *sim, const tr_tick_player_t *p)
-{
-    /* CombatText.NewText CombatText.cs:42-98. netMode 0 still draws.
-     * combatText is schema-skipped presentation. */
-    int32_t xmin;
-    int32_t xmax;
-    int32_t ymin;
-    int32_t ymax;
-
-    if (sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    xmin = -tr_f64_to_i32((double)p->width * 0.5);
-    xmax = tr_f64_to_i32((double)p->width * 0.5) + 1;
-    ymin = -tr_f64_to_i32((double)p->height * 0.5);
-    ymax = tr_f64_to_i32((double)p->height * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, TR_PLAYER_HURT_COMBAT_X_SITE);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, TR_PLAYER_HURT_COMBAT_Y_SITE);
-    return TR_TICK_OK;
-}
-
-static int hurt_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, double num2,
-                     int32_t hit_direction, int flag2)
-{
-    /* Player.Hurt Player.cs:31937-31964, same as hurt.c; Dust.NewDust via
-     * tr_player_dust_new (culled off screen). */
-    double num24;
-    float num25;
-    float num26;
-    float speed_x;
-    int32_t num27;
-    int32_t dtype;
-    int32_t slot;
-    int rc;
-
-    num24 = num2 / (double)p->stat_life_max2 * 100.0;
-    num25 = (float)(2 * hit_direction);
-    num26 = 0.0f;
-    if (flag2) {
-        num24 *= 12.0;
-        num26 = 6.0f;
-    }
-    if (p->stoned)
-        dtype = 1;
-    else if (p->frost_armor)
-        dtype = 135;
-    else if (p->bone_armor)
-        dtype = 26;
-    else
-        dtype = 5;
-    for (num27 = 0; (double)num27 < num24; num27++) {
-        speed_x = num25
-            + (float)hit_direction * num26
-                * (float)tr_rng_next_double(&sim->main_rand, TR_PLAYER_HURT_DUST_SITE);
-        slot = 6000;
-        rc = tr_player_dust_new(sim, p->position, p->width, p->height, dtype, speed_x,
-                                -2.0f, 0, 1.0f, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        /* frost / bone armor: shader = ArmorSetDye() Next(3) Player.cs 8058. */
-        if (dtype == 135 || dtype == 26)
-            (void)tr_rng_next_max(&sim->main_rand, 3, 8058u);
-    }
-    return TR_TICK_OK;
-}
-
 static int player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                        int32_t hit_direction, int32_t cooldown_counter,
                        int dodgeable)
 {
     /* Player.Hurt Player.cs:31431 then Hurt(HurtInfo) Player.cs:31761.
-     * Fall calls Hurt(ByOther(0|5), damage, 0) so hitDirection is 0 and
-     * cooldownCounter defaults to -1. Overlaps npc-collision hurt.c. */
-    int flag;
-    int flag2;
-    float knockback;
-    float info_knockback;
-    int32_t info_damage;
-    double num2;
-    int32_t immune_time;
-    int rc;
-
-    if (p->shimmering)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt shimmer dodge Player.cs:31435");
-    if (p->creative_god_mode)
-        return TR_TICK_OK;
-
-    flag = p->immune ? 0 : 1;
-    flag2 = 0;
-    switch (cooldown_counter) {
-    case 0:
-    case 1:
-    case 3:
-    case 4:
-        flag = p->hurt_cooldowns[cooldown_counter] <= 0 ? 1 : 0;
-        break;
-    case 2:
-        flag2 = 1;
-        cooldown_counter = -1;
-        break;
-    default:
-        break;
-    }
-    if (!flag)
-        return TR_TICK_OK;
-
-    if (p->endurance != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt endurance Player.cs:31587");
-    if (p->set_solar && p->solar_shields > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt setSolar Player.cs:31588");
-    if (p->beetle_defense && p->beetle_orbs > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt beetleDefense Player.cs:31591");
-    if (p->defended_by_paladin)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt paladin shield Player.cs:31594");
-
-    /* ToHurtInfo Player.TML.Hurt.cs:163, GetDamage 136: identity
-     * StatModifiers, damage minus statDefense * DefenseEffectiveness. */
-    {
-        float applied = (float)damage
-            - (float)tr_player_stat_defense(sim, p) * tr_player_defense_effectiveness(sim, p);
-        if (applied < 1.0f)
-            applied = 1.0f;
-        info_damage = tr_f32_to_i32(applied);
-    }
-    if (info_damage < 1)
-        info_damage = 1;
-    knockback = 4.5f;
-    info_knockback = knockback;
-    if (p->no_knockback)
-        info_knockback = 0.0f;
-
-    if (dodgeable) {
-        if (p->who_am_i == sim->world.my_player && p->black_belt)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Hurt blackBelt Player.cs:31491");
-        if (p->who_am_i == sim->world.my_player && p->shadow_dodge)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Hurt shadowDodge Player.cs:31501");
-        /* brainOfConfusionItem is an unbound entity reference and restores
-         * null. Player.cs:31496. */
-    }
-
-    /* OnHurt_Part1 Player.cs:31517. */
-    if (p->who_am_i == sim->world.my_player && p->panic)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt panic AddBuff Player.cs:31521");
-    if (p->who_am_i == sim->world.my_player && p->set_squire_t2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt setSquireT2 AddBuff Player.cs:31524");
-    p->stealth = 1.0f;
-    if (p->who_am_i == sim->world.my_player && p->has_football)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt hasFootball Player.cs:31544");
-    if (p->channel)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt channel Player.cs:31564");
-    if (p->item_animation > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt itemAnimation Player.cs:31568");
-    if (p->invis)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt invis DelBuff Player.cs:31574");
-
-    if (p->magic_cuffs)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt magicCuffs Player.cs:31652");
-
-    rc = combat_text_rand(sim, p);
-    if (rc != TR_TICK_OK)
-        return rc;
-
-    num2 = (double)info_damage;
-    p->stat_life -= info_damage;
-    switch (cooldown_counter) {
-    case -1:
-        p->immune = 1;
-        if (p->long_invince)
-            immune_time = (num2 == 1.0) ? 40 : 80;
-        else
-            immune_time = (num2 == 1.0) ? 20 : 40;
-        p->immune_time = immune_time;
-        break;
-    case 0:
-    case 1:
-    case 3:
-    case 4:
-        if (num2 == 1.0)
-            p->hurt_cooldowns[cooldown_counter] = p->long_invince ? 40 : 20;
-        else
-            p->hurt_cooldowns[cooldown_counter] = p->long_invince ? 80 : 40;
-        break;
-    default:
-        break;
-    }
-
-    p->life_regen_time = 0.0f;
-    {
-        int arc = tr_player_hurt_on_hurt_accessories(sim, p, cooldown_counter);
-        if (arc != TR_TICK_OK)
-            return arc;
-    }
-
-    /* StopVanityActions Player.cs:27064. SitUp / StopSleeping no-op when
-     * not sitting or sleeping. */
-    tr_player_stop_vanity_actions(p);
-
-    if (info_knockback != 0.0f && hit_direction != 0) {
-        if (p->mount.active)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Hurt mount knockback Player.cs:31914");
-        p->velocity.x = info_knockback * (float)hit_direction;
-        p->velocity.y = info_knockback * -7.0f / 9.0f;
-        p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
-    }
-
-    /* SoundEngine.PlaySound is a no-op in the headless oracle.
-     * Player.cs:31920-31934. */
-
-    p->eye_helper.state = TR_PLAYER_EYE_JUST_TOOK_DAMAGE;
-    p->eye_helper.time_in_state = 0;
-
-    if (p->stat_life > 0) {
-        rc = hurt_dust(sim, p, num2, hit_direction, flag2);
-        if (rc != TR_TICK_OK)
-            return rc;
-    } else {
-        p->stat_life = 0;
-        if (p->who_am_i == sim->world.my_player)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Hurt KillMe Player.cs:31972");
-    }
-    return TR_TICK_OK;
+     * Fall calls Hurt(ByOther(0|5), damage, 0): hitDirection 0, the default
+     * cooldownCounter -1 and dodgeable. ByOther has no source NPC or
+     * projectile, so hurt.c's Hurt runs with no ModifyHurt multipliers. */
+    return tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, dodgeable, NULL);
 }
 
 static float gravity_scale_num5(const tr_tick_sim_t *sim, const tr_tick_player_t *p)
@@ -384,7 +157,10 @@ int tr_player_fall(tr_tick_sim_t *sim, int32_t slot)
         if (p->stoned) {
             num24 = tr_f32_to_i32(((float)num18 * p->grav_dir - 2.0f) * 20.0f);
             if (num24 > 0) {
+                /* PlayerDeathReason.ByOther(5) Player.cs:21151. */
+                sim->death_other_reason_plus1 = 6;
                 rc = player_hurt(sim, p, num24, 0, -1, 1);
+                sim->death_other_reason_plus1 = 0;
                 if (rc != TR_TICK_OK)
                     return rc;
                 p->immune = 0;

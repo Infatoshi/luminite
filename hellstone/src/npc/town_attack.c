@@ -1675,10 +1675,8 @@ static int attack_state_15(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num2,
         max_value4 = 3;
         num76 = 3.5f;
         {
-            /* NPC.cs 41689-41692: a Tax Collector named Andrew hits twice
-             * as hard. */
+            /* NPC.cs 41689-41692: Andrew swings twice as hard (critters lane). */
             int32_t g = npc->given_name;
-
             if (g >= 0 && g < sim->str_n && sim->str_len[g] == 6
                 && memcmp(sim->str_buf + sim->str_off[g], "Andrew", 6) == 0) {
                 num75 *= 2;

@@ -131,7 +131,7 @@ static int orbit_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t ty
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
     if (rc == TR_TICK_OK && custom)
-        tr_world_dust_custom_set_vec2(ds, c.x, c.y);
+        tr_world_dust_custom_set_vec2(sim, ds, c.x, c.y);
     return rc;
 }
 

@@ -21,7 +21,6 @@
 
 enum { TR_STUMP_CAP = 256 };
 
-static tr_ck_value_t s_stump_pts[TR_STUMP_CAP];
 
 static int is_fast_forward(const tr_tick_sim_t *sim)
 {
@@ -238,13 +237,19 @@ static int set_fire_fly_chance(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t s_celebrating[3];
 
 /* BirthdayParty.CelebratingNPCs: Clear(), then Add each whoAmI. */
 static int set_celebrating(tr_tick_sim_t *sim, const int32_t *who, int32_t n)
 {
     tr_ck_value_t *list = world_field(sim, "Terraria.GameContent.Events.BirthdayParty.CelebratingNPCs");
+    /* The list points into this per-sim block after the call. */
+    tr_ck_value_t *s_celebrating = (tr_ck_value_t *)tr_tick_sim_pool(
+        sim, TR_WPOOL_CELEBRATING, 3 * sizeof(tr_ck_value_t));
     int32_t i;
+    if (!s_celebrating)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "CelebratingNPCs pool");
+    if (n > 3)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "CelebratingNPCs over 3");
     if (!list || (list->kind != TR_CK_KIND_LIST && list->kind != TR_CK_KIND_ARRAY))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "BirthdayParty.CelebratingNPCs missing BirthdayParty.cs:14");
@@ -356,6 +361,7 @@ static int lantern_check_night(tr_tick_sim_t *sim)
 
 static int mystic_start_night(tr_tick_sim_t *sim)
 {
+    tr_ck_value_t *s_stump_pts;
     const tr_world_t *w;
     tr_ck_value_t *ev;
     tr_ck_value_t *stump;
@@ -373,6 +379,11 @@ static int mystic_start_night(tr_tick_sim_t *sim)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented MysticLogFairiesEvent.StartNight remixWorld MysticLogFairiesEvent.cs:131");
     }
+    /* _stumpCoords points into this per-sim block after the call. */
+    s_stump_pts = (tr_ck_value_t *)tr_tick_sim_pool(sim, TR_WPOOL_STUMPS,
+                                                     TR_STUMP_CAP * sizeof(tr_ck_value_t));
+    if (!s_stump_pts)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "mysticLogsEvent stump pool");
     w = wu_wc(sim);
     num = (int32_t)sim->world.world_surface - 10;
     num2 = 100;

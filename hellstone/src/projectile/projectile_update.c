@@ -5368,6 +5368,12 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
             }
         }
+        /* Projectile.cs 51347-51348: if (type == 818) Damage(). */
+        if (proj->type == 818) {
+            rc = tr_projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (tr_projectile_style168_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 857 has no Kill visual arm.
          * SoundEngine is skipped under Main.dedServ. */

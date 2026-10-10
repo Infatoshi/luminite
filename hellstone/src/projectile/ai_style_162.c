@@ -1,14 +1,14 @@
 /* Exact port of Projectile.VanillaAI aiStyle 162 (ProjAIStyleID.TigerPounce).
  * Oracle: Projectile.cs 28719-28721 dispatch and AI_162_TigerPounce at
  * 33446-33507. Census type 818 WhiteTigerPounce. Unknown types fail closed.
- * Dust.NewDust screen-culls before its own RNG; Next/NextDouble arguments
- * to NewDustPerfect still draw. Lighting and PlaySound are absent from
+ * Dust.NewDust goes through tr_npc_dust_new (screen cull inside); Next
+ * arguments to NewDustPerfect draw either way. Lighting and PlaySound are absent from
  * this body. Kill visuals stay fail-closed (Projectile.cs 51305).
  */
 
 #include "terraria/projectile/projectile_ai.h"
-#include "terraria/npc/combat.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -196,8 +196,10 @@ static tr_tick_vec2_t direction_to(const tr_tick_projectile_t *p, tr_tick_vec2_t
 static int style162_dust_perfect(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                  tr_tick_vec2_t vector3)
 {
-    /* Projectile.cs 33481-33492. Next(19) always draws. On hit, NextVector2
-     * Square/Circular and Next(5) draw even when NewDust is culled. */
+    /* Projectile.cs 33481-33492. Next(19) always draws; NextVector2Square
+     * and NextVector2Circular are argument draws before NewDustPerfect
+     * (Dust.cs 98-106: NewDust(pos, 0, 0), then position and velocity).
+     * Color.White * 0.4f is (102, 102, 102, 102). */
     tr_tick_vec2_t center;
     tr_tick_vec2_t unit_y;
     tr_tick_vec2_t dir;
@@ -205,8 +207,7 @@ static int style162_dust_perfect(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     tr_tick_vec2_t sq;
     tr_tick_vec2_t pos;
     tr_tick_vec2_t circ;
-    tr_tick_vec2_t vel;
-    int32_t ds;
+    int32_t ds = 6000;
     int rc;
 
     if (tr_rng_next_max(&sim->main_rand, 19, 33482u) != 0)
@@ -223,16 +224,13 @@ static int style162_dust_perfect(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     pos.x = center.x + (float)proj->width * sq.x;
     pos.y = center.y + (float)proj->height * sq.y;
     circ = next_vec2_circular(sim, 3.0f, 3.0f, 33484u);
-    /* Dust.NewDustPerfect(pos, 278, circ, 100, Color.White * 0.4f): real
-     * NewDust (off-screen the dummy 6000 takes the writes). */
-    ds = 6000;
-    rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, 278, 0.0f, 0.0f, 100, 102, 102, 102, 102, 1.0f,
-                         &ds);
+    rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, 278, 0.0f, 0.0f, 100, 102, 102, 102, 102,
+                         1.0f, &ds);
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_set_vec2(sim, ds, "position", pos.x, pos.y);
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_set_vec2(sim, ds, "velocity", circ.x, circ.y);
-    /* velocity.Y += -0.6f; velocity += this.velocity * 0.1f. Then overwrite. */
+    /* velocity.Y += -0.6f; velocity += this.velocity * 0.1f (33485-33486). */
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -0.6f);
     if (rc == TR_TICK_OK)
@@ -240,9 +238,8 @@ static int style162_dust_perfect(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (rc != TR_TICK_OK)
         return rc;
     (void)tr_rng_next_max(&sim->main_rand, 5, 33488u);
-    vel.x = (vector4.x - center.x) * 0.05f;
-    vel.y = (vector4.y - center.y) * 0.05f;
-    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y);
+    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", (vector4.x - center.x) * 0.05f,
+                              (vector4.y - center.y) * 0.05f);
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.0f);
     if (rc == TR_TICK_OK)
@@ -254,7 +251,7 @@ static int style162_dust_perfect(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
 static int style162_dust_269(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    /* Projectile.cs 33495-33501. Next(2) always draws; real Dust.NewDust. */
+    /* Projectile.cs 33495-33501. Next(2) always draws. */
     int32_t ds = 6000;
     int rc;
 

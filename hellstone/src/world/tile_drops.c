@@ -8,6 +8,7 @@
 #include "world_update_priv.h"
 
 #include "terraria/item/item.h"
+#include "terraria/npc/npc.h"
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/tile_sets.h"
 
@@ -1407,9 +1408,37 @@ int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
             break;
         }
         return TR_TICK_OK;
-    case 428:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops PressurePlateHelper.DestroyPlate WorldGen.cs:47761");
+    case 428: {
+        /* Weighted pressure plates, WorldGen.cs 47746-47761. DestroyPlate
+         * (PressurePlateHelper.cs 82-88) only acts on a pressed plate; that
+         * arm (PokeLocation) fails closed. */
+        static const int32_t k_plate[4] = { 3630, 3632, 3631, 3626 };
+        int32_t sct, i;
+        if (frame_y / 18 >= 0 && frame_y / 18 < 4)
+            *drop_item = k_plate[frame_y / 18];
+        for (sct = 0; sct < TR_TICK_BIN_SECTION_COUNT; sct++) {
+            const tr_ck_section_t *sec = &sim->ck->bin_section[sct];
+            for (i = 0; i < sec->field_count; i++) {
+                const tr_ck_value_t *d;
+                int32_t k;
+                if (!sec->fields[i].name
+                    || strcmp(sec->fields[i].name,
+                              "Terraria.GameContent.PressurePlateHelper.PressurePlatesPressed") != 0)
+                    continue;
+                d = &sec->fields[i].value;
+                if (d->kind != TR_CK_KIND_DICT)
+                    continue;
+                for (k = 0; k < d->n; k++) {
+                    const tr_ck_value_t *key = &d->u.dict.keys[k];
+                    if (key->kind == TR_CK_KIND_POINT && key->u.point.x == x
+                        && key->u.point.y == y)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                "UNIMPLEMENTED PressurePlateHelper.DestroyPlate pressed plate PressurePlateHelper.cs:84");
+                }
+            }
+        }
+        return TR_TICK_OK;
+    }
     case 420:
         switch (frame_y / 18) {
         case 0:
@@ -1463,12 +1492,50 @@ int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
         else if (num < 77)
             *drop_item = 169;
         return TR_TICK_OK;
-    case 423:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops TELogicSensor.Kill WorldGen.cs:47821");
-    case 225:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops hive honey/NPC WorldGen.cs:47850");
+    case 423: {
+        /* WorldGen.cs 47821-47845: TELogicSensor.Kill, then the item by
+         * sensor kind. */
+        static const int32_t k_sensor[7] = { 3613, 3614, 3615, 3726, 3727, 3728, 3729 };
+        int rc = tr_world_logic_sensor_kill(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (frame_y / 18 >= 0 && frame_y / 18 < 7)
+            *drop_item = k_sensor[frame_y / 18];
+        return TR_TICK_OK;
+    }
+    case 225: {
+        /* Hive, WorldGen.cs 47850-47868: a third of breaks leave honey;
+         * otherwise item 1124 and, half the time, one or two bees. */
+        tr_world_t *w = wu_w(sim);
+        if (tr_rng_next_max(&sim->main_rand, 3, 47851u) == 0) {
+            wu_set_liq_type(w, x, y, 2);
+            wu_set_liq(w, x, y, 255);
+            return TR_TICK_OK;
+        }
+        *drop_item = 1124;
+        if (sim->world.net_mode != 1 && tr_rng_next_max(&sim->main_rand, 2, 47857u) == 0) {
+            int32_t num3 = 1, i;
+            if (tr_rng_next_max(&sim->main_rand, 3, 47859u) == 0)
+                num3 = 2;
+            for (i = 0; i < num3; i++) {
+                int32_t btype = tr_rng_next_range(&sim->main_rand, 210, 212, 47861u);
+                int32_t slot = -1;
+                int rc = tr_npc_new(sim, x * 16 + 8, y * 16 + 15, btype, 1, 0.0f, 0.0f,
+                                    0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                    tr_tick_npc_t *n = &sim->npcs[slot];
+                    n->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -200, 201, 47863u)
+                        * 0.002f;
+                    n->velocity.y = (float)tr_rng_next_range(&sim->main_rand, -200, 201, 47864u)
+                        * 0.002f;
+                    n->net_update = 1;
+                }
+            }
+        }
+        return TR_TICK_OK;
+    }
     case 178:
         switch (frame_x / 18) {
         case 0:

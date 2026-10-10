@@ -11,6 +11,7 @@
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_worldgen.h"
+#include "terraria/npc/combat.h"
 #include "terraria/world/door.h"
 #include "terraria/world/wiring.h"
 
@@ -1089,7 +1090,10 @@ static int wr_statue(tr_tick_sim_t *sim, int32_t i, int32_t j)
             if (rc != TR_TICK_OK)
                 return rc;
         } else {
-            return WR_UNIMP(sim, 2016, "statue Utils.PoofOfSmoke");
+            /* Wiring.cs 2015-2017: blocked statue spawn. */
+            rc = tr_npc_poof_of_smoke(sim, (float)(px - 4) - 10.0f, (float)(py - 22) - 10.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     if (npc <= -1) {
@@ -1102,9 +1106,9 @@ static int wr_statue(tr_tick_sim_t *sim, int32_t i, int32_t j)
         case 7: t = 49; dx = -4; dy = -6; break;
         case 8: t = 55; break;
         case 9:
-            if (sim->world.birthday_party_genuine_party || sim->world.birthday_party_manual_party)
-                return WR_UNIMP(sim, 2035, "statue 9 during a party (type 540)");
-            t = 46;
+            /* Wiring.cs 2033-2035: BirthdayParty.PartyIsUp gives 540. */
+            t = (sim->world.birthday_party_genuine_party || sim->world.birthday_party_manual_party)
+                ? 540 : 46;
             break;
         case 10: t = 21; dy = 0; break;
         case 18: t = 67; break;
@@ -1205,9 +1209,13 @@ static int wr_statue(tr_tick_sim_t *sim, int32_t i, int32_t j)
                     rc = wr_solid_tiles(sim, x0 - 2, x0 + 3, y0, y0 + 2, &solid);
                 if (rc != TR_TICK_OK)
                     return rc;
-                if (solid)
-                    return WR_UNIMP(sim, 2054, "statue Utils.PoofOfSmoke");
-                rc = tr_npc_new(sim, px, py - 12, nt, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &npc);
+                if (solid) {
+                    /* Wiring.cs 2056-2058 / 2113-2115. */
+                    rc = tr_npc_poof_of_smoke(sim, (float)(px - 4) - 10.0f,
+                                              (float)(py - 22) - 10.0f);
+                } else {
+                    rc = tr_npc_new(sim, px, py - 12, nt, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &npc);
+                }
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -2131,6 +2139,25 @@ static wr_deq_t *s_gates_next = &s_gates_a;
 static wr_deq_t *s_gates_cur = &s_gates_b;
 static wr_map_t s_gates_done;
 
+/* Wiring's queues, maps and teleport slots are per HitWire / LogicGatePass
+ * scratch whose C# statics are empty between ticks; a sim load clears
+ * them. */
+void tr_wiring_reset_process_state(void)
+{
+    deq_clear(&s_wire_list);
+    deq_clear(&s_wire_dir);
+    map_clear(&s_wire_skip);
+    map_clear(&s_to_process);
+    map_clear(&s_pixel);
+    memset(s_teleport_save, 0, sizeof(s_teleport_save));
+    deq_clear(&s_lamps);
+    deq_clear(&s_gates_a);
+    deq_clear(&s_gates_b);
+    s_gates_next = &s_gates_a;
+    s_gates_cur = &s_gates_b;
+    map_clear(&s_gates_done);
+}
+
 static void wr_sync_gate_counts(tr_tick_sim_t *sim)
 {
     sim->world.wiring_lamps_to_check = s_lamps.n;
@@ -2231,7 +2258,11 @@ static int wr_check_logic_gate(tr_tick_sim_t *sim, int32_t lx, int32_t ly)
                     wr_sync_gate_counts(sim);
                     break;
                 }
-                return WR_UNIMP(sim, 697, "logic gate loop Utils.PoofOfSmoke");
+                /* Wiring.cs 710-712: a gate that would re-fire puffs. */
+                rc = tr_npc_poof_of_smoke(sim, (float)lx * 16.0f - 10.0f,
+                                          (float)i * 16.0f - 10.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
             break;
         }

@@ -51,7 +51,15 @@ run_one() {
 	if [ "${ct:-0}" != "$nt" ]; then
 		row="incomplete client ran ${ct:-0} of $nt ticks ($(tail -n 1 $CM/logs/$n.out))"
 	else
+		# lightlog's three stages run alongside analyze.sh (rngcmp + firstdiv): five readers at once.
+		haslight=""; [ -f "$R/statelog/light.zst" ] && [ -f "$CM/runs/$n/statelog/light.zst" ] && haslight=1
+		if [ -n "$haslight" ]; then
+			for s in S P B; do
+				( cd $CM && uv run -q --no-project --with zstandard --with numpy python $CMS/lightlog.py diff $R/statelog runs/$n/statelog --stage $s --show 1 > logs/an-$n-light$s.txt 2> logs/an-$n-light$s.err ) &
+			done
+		fi
 		( cd $CM && $CMS/analyze.sh $n $R/statelog > /dev/null )
+		wait
 		rng=$(grep -m1 '^first in-update difference' $CM/logs/an-$n-rng.txt | sed 's/.*: //')
 		lines=$(cd $CM && IGNORE=$IGNORE CMS=$CMS python3 - $n <<'PY'
 import os, re, sys
@@ -63,9 +71,9 @@ for line in open(f"logs/an-{sys.argv[1]}-fd.txt"):
 PY
 )
 		light=""; tol=0; spk=0
-		if [ -f "$R/statelog/light.zst" ] && [ -f "$CM/runs/$n/statelog/light.zst" ]; then
+		if [ -n "$haslight" ]; then
 			for s in S P B; do
-				out=$(cd $CM && uv run -q --no-project --with zstandard --with numpy python $CMS/lightlog.py diff $R/statelog runs/$n/statelog --stage $s --show 1)
+				out=$(cat $CM/logs/an-$n-light$s.txt)
 				bad=$(echo "$out" | sed -n 's/^records differing: //p')
 				tol=$(( tol + $(echo "$out" | sed -n 's/^cosmetic-stream light tolerance: \([0-9]*\).*/\1/p' | head -1 | grep . || echo 0) ))
 				spk=$(( ${spk:-0} + $(echo "$out" | sed -n 's/^waterfall-sparkle light tolerance: \([0-9]*\).*/\1/p' | head -1 | grep . || echo 0) ))

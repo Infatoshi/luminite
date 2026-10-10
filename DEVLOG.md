@@ -5334,3 +5334,29 @@ steps/s, no errors). gpu_parity screen: 256 envs x 1,000 ticks. Sweep
 c23 (30 configs x 128 with --jobs 8): 30 of 30 clean; gpu_parity screen
 256 of 256, full 2,048 of 2,048 on all four blobs.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: world items from the coverage and gate lists
+
+Each passes with a short fixture unless noted:
+- Truffle move-in (`wl-truffle`, 15000 ticks): the CheckSpecialTownNPCSpawningConditions
+  mushroom count, FindAHomelessNPC's check, QuickFindHome from
+  UpdateTime_SpawnTownNPCs, Truffle names and the Truffle CastLights draw.
+- Town pets (`wl-townslime`, 1300 ticks): the SpawnTownNPC pet room test,
+  and CanNPCsLiveWithEachOther by housing category in the three room
+  occupancy checks. `wl-townslime-15000` stops at tick 1381 on the NPC
+  lane's town-slime FindFrame (NPC.cs 52192).
+- Wired statues: blocked spawns puff smoke and statue 9 gives 540 during a
+  party (`wl-statue-poof`). The logic gate re-fire puff has no fixture.
+- Sign and dresser hover (`wl-sign-dresser`; the player lane's
+  implementation is the one kept).
+- Breaking a logic sensor (`wl-sensor-kill`), a hive (`wl-hive`; the bee
+  branch is not reached) and weighted pressure plates (`wl-wplate`).
+- OpenDoor cuts plants in the swing (`wl-door-plant`) and a Temple Key
+  unlocks Lihzahrd doors (`wl-door-locked`). A door with no block above it
+  breaks when a neighbour reframes, and tML then writes type 65535 and the
+  oracle throws. Fixtures need a ceiling (harness2's diagnosis).
+- Mutable statics: tr_world_reset_process_state runs on sim load, and the
+  checkpoint-backed arrays use tr_tick_sim_pool ids 8-12 (table in
+  world_update_priv.h).
+<!-- /ai -->

@@ -96,6 +96,7 @@ DEVICE_ROOTS = [
         "tr_npc_sets_counts_as_critter", "tr_npc_sets_can_hit_past_shimmer",
         "tr_npc_sets_belongs_to_invasion_pirate", "tr_npc_sets_belongs_to_invasion_martian_madness",
         "tr_npc_sets_belongs_to_invasion_goblin_army", "tr_npc_sets_belongs_to_invasion_frost_legion",
+        "tr_npc_sets_trailing_mode",
     ], "nsets_"),
     ("src/tables/item_sets.c", [
         "tr_item_sets_items_that_allow_repeated_right_click",
@@ -156,7 +157,7 @@ DEVICE_ROOTS = [
         "tr_wall_sets_main_wall_house", "tr_wall_sets_conversion_sandstone",
         "tr_wall_sets_conversion_hardened_sand",
         "tr_wall_sets_allows_underground_desert_enemies_to_spawn", "tr_wall_sets_main_wall_light",
-        "tr_wall_sets_allows_plants_to_grow",
+        "tr_wall_sets_allows_plants_to_grow", "tr_wall_sets_allows_wind",
     ], "wsets_"),
 ]
 
@@ -419,6 +420,7 @@ SIM_LIFT = [
                                    "tr_player_total_animation_time",
                                    "tr_player_total_crit_chance", "tr_player_weapon_crit",
                                    "tr_player_total_damage_apply", "tr_player_damage_mul",
+                                   "tr_player_damage_add", "tr_player_crit_add",
                                    "tr_player_knockback_mul", "tr_player_knockback_base_add",
                                    "tr_player_total_knockback_apply"], []),
     # Player.BiomeTorchHoldStyle (Player.Update's body frame for a held torch).
@@ -578,6 +580,24 @@ SIM_LIFT = [
     # Dust, gore, NewNPC and TargetClosest resolve to the slim's own ports
     # (arena_player_full.h); the per-tick slime dust is replaced there
     # (style15_slime_dust writes the dust through the checkpoint tree).
+    # The night surface (arena-eoc with natural spawns): SpawnNPC's night
+    # table, demon eyes (aiStyle 2) and zombies (aiStyle 3), FindFrame 2 / 3.
+    ("src/npc/npc_spawn_tables.c", ["tr_npc_spawn_night_surface"], [], {}, None,
+     {"ns": "tgl_spawn_night"}),
+    # NPC Collision_DecideFallThroughPlatforms (npc_collision.c), for every
+    # covered type.
+    ("src/npc/npc_collision.c", ["decide_fall_through"], [], {}, None,
+     {"ns": "tgl_npc_fall", "players_ext": True,
+      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1")]}),
+    ("src/npc/ai_style_002.c", ["tr_npc_ai_style_002"], [], {}, None,
+     {"ns": "tgl_npc_ai002", "players_ext": True,
+      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1")]}),
+    ("src/npc/ai_style_003.c", ["tr_npc_ai_style_003"], ["vx_chase"],
+     {"vx_chase_time": "sim->tgs_vx_chase_time"}, None,
+     {"ns": "tgl_npc_ai003", "players_ext": True,
+      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1")]}),
+    ("src/npc/npc_update.c", ["tr_npc_find_frame_style2", "tr_npc_find_frame_style3"],
+     ["dust_sentinel_write"], {}, None, {"ns": "tgl_npc_ff23", "export": False}),
     # Eye of Cthulhu (aiStyle 4) and the Servants of Cthulhu (aiStyle 5), the
     # arena-eoc scenario.
     ("src/npc/ai_style_004.c", ["tr_npc_ai_style_004", "tr_npc_find_frame_style4"], [], {}, None,
@@ -733,6 +753,10 @@ def sim_lift(path, roots, skip, statics=None, opts=None):
         t = t[:brace] + re.sub(r"(\n\s*)static\s+const\b", r"\1const", t[brace:])
         t = re.sub(r"^\s*static\s+", "", t)
         t = re.sub(r"\bsim->ck->world\b", "sim->tiles.world", t)
+        if opts.get("players_ext"):
+            # Main.player[i] for any slot: the slim keeps player 0; slots
+            # 1-255 read the shared player_ext record (tg_player_ref).
+            t = re.sub(r"\bsim->players\[([^\[\]]+)\]", r"(*tg_player_ref(sim, \1))", t)
         body.append(("TG_HD TG_LIFT_PUB TG_LIFT_ATTR " if nm in public else "TG_HD static TG_LIFT_ATTR ")
                     + tile_rw(t))
     body.append("}")
@@ -764,6 +788,14 @@ STUB_RULES = [
     (r"tr_npc_spawn_faelings", "FAIL:14384"),
     (r"tr_mount_use_drill", "FAIL:990226"),
     (r"tr_minecart_spawn_fart_cloud", "FAIL:990227"),
+    # NPC paths outside the night-surface types (fail closed).
+    (r"tr_npc_find_frame_(style2_extra|critter|town_like)", "FAIL:990236"),
+    (r"tr_npc_transform", "FAIL:990237"),
+    (r"tr_npc_attempt_teleport_spot", "FAIL:990238"),
+    (r"tr_collision_solid_tiles", "FAIL:990239"),
+    # Zombies at a door: KillTile(fail) bashing, OpenDoor, tall gates.
+    (r"tr_tick_kill_tile_fail", "FAIL:990240"),
+    (r"tr_world_(open_door|shift_tall_gate)", "FAIL:990241"),
     (r"tr_player_item_cut_tiles", "FAIL:990234"),
     (r"tr_player_mow_grass_tile", "FAIL:990235"),
     (r"tr_projectile_scarab_explode", "FAIL:990228"),

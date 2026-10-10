@@ -1,4 +1,5 @@
 #include "terraria/world/game_mode.h"
+#include "terraria/world/update_world.h"
 #include "terraria/tables/projectile_defaults.h"
 #include "terraria/collision_tile.h"
 #include "terraria/tick_sim.h"
@@ -1304,9 +1305,18 @@ void tr_tick_sim_repair_projectile_damage_types(tr_tick_sim_t *sim)
     }
 }
 
+/* Player-lane per-load reset (src/player/reset_effects.c); a no-op when the
+ * player code is not linked. */
+void tr_player_sim_reset(tr_tick_sim_t *sim);
+__attribute__((weak)) void tr_player_sim_reset(tr_tick_sim_t *sim)
+{
+    (void)sim;
+}
+
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
     tr_item_ammo_prop_fresh_reset();
+    tr_player_sim_reset(sim);
     int rc;
     if (!sim || !checkpoint) return TR_TICK_ERR_ARG;
     if (!checkpoint->has_rng) {
@@ -1322,6 +1332,8 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     sim->npc_count = checkpoint->npcs.count;
     sim->projectile_count = checkpoint->projectiles.count;
     sim->item_count = checkpoint->items.count;
+    /* Dust customData is not in the checkpoint: every slot starts null. */
+    memset(&sim->dust_custom, 0, sizeof(sim->dust_custom));
 
     tr_rng_seq_reset();
     tr_rng_stream_init(&sim->main_rand, TR_RNG_STREAM_MAIN);
@@ -1365,6 +1377,8 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     /* Main.expertMode / masterMode from the identity's game mode when the
      * overrides are null (world/game_mode.c). */
     tr_main_bind_game_mode(sim);
+    /* Per-call statics in src/world and src/worldgen (world/update_world.c). */
+    tr_world_reset_process_state();
     return TR_TICK_OK;
 }
 

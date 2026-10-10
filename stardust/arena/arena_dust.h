@@ -51,12 +51,15 @@ TG_HD static inline int tg_dust_is_water(int32_t type)
  * the lifted tile collision (arena_player_full.h). */
 TG_HD static TG_FN int tg_dust_solid_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h);
 TG_HD static TG_FN int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h);
+/* Lighting.AddLight(int, int, r, g, b) for the torch dust (defined after
+ * tr_light_add in arena_player_full.h). */
+TG_HD static TG_FN int tg_dust_light(tg_sim_t *sim, float px, float py, float r, float g, float b);
 
 /* The dust types the slim ports (see the header comment). */
 TG_HD static inline int tg_dust_type_ported(int32_t type)
 {
-    return type == 0 || type == 2 || type == 4 || type == 5 || type == 32 || type == 34 || type == 250
-        || tg_dust_is_water(type);
+    return type == 0 || type == 2 || type == 4 || type == 5 || type == 6 || type == 32 || type == 34
+        || type == 250 || tg_dust_is_water(type);
 }
 
 enum { TG_DUST_DUMMY = 6000 };
@@ -108,6 +111,12 @@ TG_HD static TG_FN int tg_dust_new(tg_sim_t *sim, float x, float y, int32_t widt
     (void)tr_rng_next_max(&sim->main_rand, 3, 161u); /* frame row */
     d->scale = (1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 161u) * 0.01f) * scale;
     d->alpha = (int16_t)alpha;
+    if (type == 6) {
+        /* Dust.cs 235-239: the torch group (combat.c dust_fill_slot). */
+        d->vy = (float)tr_rng_next_range(&sim->main_rand, -10, 6, 161u) * 0.1f;
+        d->vx *= 0.3f;
+        d->scale *= 0.7f;
+    }
     if (type == 34) {
         /* Dust.cs 265-270 (combat.c dust_fill_slot): drowning bubbles die
          * at once out of water. */
@@ -170,6 +179,18 @@ TG_HD static TG_FN int tg_dust_update(tg_sim_t *sim)
             d->vx *= 0.96f;
             if (!d->no_gravity)
                 d->vy += 0.1f;
+        } else if (d->type == 6) {
+            /* Main chain torch arm, Dust.cs 810-958 (dust_update.c 552):
+             * customData is null, noLight and noLightEmittence false. */
+            float num56 = d->scale * 1.4f;
+            int rc;
+            if (!d->no_gravity)
+                d->vy += 0.05f;
+            if (num56 > 0.6f)
+                num56 = 0.6f;
+            rc = tg_dust_light(sim, d->px, d->py, num56, num56 * 0.65f, num56 * 0.4f);
+            if (rc != TG_OK)
+                return rc;
         } else if (!d->no_gravity) {
             d->vy += 0.1f; /* main chain default, Dust.cs 1575 */
         }
