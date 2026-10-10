@@ -2274,8 +2274,67 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 56744-56791 and 56815-56867. Sound skipped. NewDust
      * culled. Gore.NewGore runs at netMode 0. */
+    if (proj->type == 588) {
+        /* Happy Grenade. Projectile.cs 56576-56630. Sound skipped. position =
+         * Center, 22x22, Center = position is Resize(22, 22). */
+        static const float k_hg[4][2] = { {1.0f, 1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f},
+                                          {-1.0f, -1.0f} };
+        tr_projectile_resize(proj, 22, 22);
+        for (n = 0; n < 8; n++) {
+            int32_t ds = 6000;
+            int32_t dt = 219 + tr_rng_next_max(&sim->main_rand, 5, 56583u);
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (n = 0; n < 15; n++) {
+            int32_t ds = 6000;
+            int32_t dt = 139 + tr_rng_next_max(&sim->main_rand, 4, 56591u);
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.6f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            dt = 139 + tr_rng_next_max(&sim->main_rand, 4, 56595u);
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.9f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (n = 0; n < 4; n++) {
+            int32_t slot = 600;
+            tr_ck_value_t *g;
+
+            if (tr_rng_next_max(&sim->main_rand, 2, 56600u + 8u * (uint32_t)n) != 0)
+                continue;
+            gt = tr_rng_next_range(&sim->main_rand, 276, 283, 56601u + 8u * (uint32_t)n);
+            rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            g = gore_slot_obj(sim, slot);
+            gore_mul_vel(g, 0.4f);
+            gore_add_vel(g, k_hg[n][0], k_hg[n][1]);
+        }
+        return TR_TICK_OK;
+    }
     if (proj->type == 28 || proj->type == 30 || proj->type == 37 || proj->type == 102
-        || proj->type == 164) {
+        || proj->type == 164 || proj->type == 397 || proj->type == 517
+        || proj->type == 516 || proj->type == 519) {
         /* Projectile.cs 56744-56791 (critters lane: real Dust.NewDust; the
          * dummy 6000 takes the writes off-screen). */
         static const float k_gd[4][2] = { {1.0f, 1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f},
@@ -2347,7 +2406,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         return TR_TICK_OK;
     }
-    if (proj->type == 29 || proj->type == 108) {
+    if (proj->type == 29 || proj->type == 108 || proj->type == 470 || proj->type == 637) {
         int32_t slots[8];
         int32_t gi;
         float gx;
@@ -7400,6 +7459,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if ((proj->type >= 515 && proj->type <= 517) || proj->type == 637) {
+                /* Bouncy explosives. Projectile.cs 14477-14483. */
+                if (proj->velocity.x != last_velocity.x && fabsf(last_velocity.x) > 1.0f)
+                    proj->velocity.x = last_velocity.x * -0.9f;
+                if (proj->velocity.y != last_velocity.y && fabsf(last_velocity.y) > 1.0f)
+                    proj->velocity.y = last_velocity.y * -0.9f;
             } else if (proj->type == 681) {
                 /* Projectile.cs 14500-14502. */
                 proj->time_left = 4;

@@ -25,7 +25,9 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style16_types[] = { 28, 29, 30, 37, 102, 108, 164, 681, 930 };
+static const int32_t k_style16_types[] = {
+    28, 29, 30, 37, 102, 108, 164, 397, 470, 516, 517, 519, 588, 637, 681, 930
+};
 
 int tr_projectile_style16_supported_type(int32_t type)
 {
@@ -119,8 +121,6 @@ static int rocket_rot_type(int32_t type)
         || type == 777 || type == 781 || type == 794 || type == 797
         || type == 800 || type == 785 || type == 788 || type == 791)
         return 1;
-    if (type == 519)
-        return 1;
     return 0;
 }
 
@@ -202,7 +202,8 @@ static int sticky_branch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int *fl
     *flag = 0;
     if (!sticky_type(proj->type))
         return TR_TICK_OK;
-    if (proj->type != 37)
+    /* 773 and 911 add the flag arms at Projectile.cs 33639-33719. */
+    if (proj->type == 773 || proj->type == 911)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_016 sticky type=%d Projectile.cs 33610",
                                 (int)proj->type);
@@ -481,6 +482,25 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return rc;
     (void)flag;
 
+    if (proj->type == 519) {
+        /* Bomb Fish fuse frames. Projectile.cs 33721-33735. */
+        float num12;
+
+        proj->local_ai[1] += 1.0f;
+        num12 = 180.0f - proj->local_ai[1];
+        if (num12 < 0.0f)
+            num12 = 0.0f;
+        proj->frame_counter++;
+        if (num12 < 15.0f)
+            proj->frame_counter++;
+        if ((float)proj->frame_counter >= (num12 / 10.0f + 6.0f) / 2.0f) {
+            proj->frame++;
+            proj->frame_counter = 0;
+            if (proj->frame >= tr_proj_sets_main_proj_frames(proj->type))
+                proj->frame = 0;
+        }
+    }
+
     if (proj->type == 681 && proj->local_ai[1] == 0.0f)
         proj->local_ai[1] = 1.0f; /* Projectile.cs 33738. */
 
@@ -594,11 +614,9 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     /* Projectile.cs 34077-34080. Default spin. */
-    if (proj->type == 519) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_016 type=519 rotation Projectile.cs 34077");
-    }
-    if (proj->type != 134 && proj->type != 137 && proj->type != 140
+    if (proj->type == 519)
+        proj->rotation += proj->velocity.x * 0.06f;
+    else if (proj->type != 134 && proj->type != 137 && proj->type != 140
         && proj->type != 143 && proj->type != 303
         && (proj->type < 338 || proj->type > 341) && proj->type != 776
         && proj->type != 780 && proj->type != 793 && proj->type != 796
