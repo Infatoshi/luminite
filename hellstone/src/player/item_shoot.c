@@ -781,6 +781,37 @@ static int shoot_default_type(int32_t t)
     case 3051:
     case 282:
     case 3069:
+    /* Bulk gap-probe batch (client lane worklist, Player.cs:39548 cluster):
+     * no sItem.type arm in ItemCheck_Shoot (Player.cs 39260-40910) and no
+     * sItem.shoot == 18/72/500/650 arm. Fixtures pf-shoot-<item>. */
+    case 6: case 66: case 67: case 119: case 160: case 167: case 286: case 287:
+    case 383: case 384: case 385: case 386: case 387: case 388: case 389: case 390:
+    case 406: case 422: case 423: case 435: case 436: case 481: case 514: case 537:
+    case 561: case 578: case 579: case 655: case 658: case 661: case 670: case 683:
+    case 723: case 756: case 788: case 796: case 801: case 859: case 923: case 985:
+    case 989: case 1000: case 1122: case 1130: case 1168: case 1178: case 1186: case 1187:
+    case 1189: case 1190: case 1193: case 1194: case 1196: case 1197: case 1200: case 1201:
+    case 1203: case 1204: case 1226: case 1228: case 1231: case 1232: case 1259: case 1260:
+    case 1262: case 1264: case 1295: case 1296: case 1297: case 1314: case 1336: case 1444:
+    case 1445: case 1446: case 1513: case 1571: case 1809: case 1825: case 1870: case 1913:
+    case 1918: case 1947: case 2272: case 2291: case 2292: case 2293: case 2294: case 2295:
+    case 2296: case 2331: case 2332: case 2342: case 2352: case 2353: case 2421: case 2422:
+    case 2424: case 2515: case 2590: case 2610: case 2622: case 2747: case 2774: case 2779:
+    case 2784: case 2798: case 2880: case 2882: case 2886: case 3002: case 3005: case 3012:
+    case 3018: case 3054: case 3079: case 3080: case 3098: case 3105: case 3112: case 3197:
+    case 3209: case 3213: case 3315: case 3316: case 3317: case 3368: case 3377: case 3379:
+    case 3389: case 3464: case 3476: case 3477: case 3480: case 3486: case 3489: case 3492:
+    case 3495: case 3498: case 3501: case 3504: case 3510: case 3513: case 3516: case 3519:
+    case 3541: case 3835: case 4061: case 4062: case 4092: case 4093: case 4094: case 4144:
+    case 4272: case 4325: case 4343: case 4344: case 4347: case 4348: case 4369: case 4370:
+    case 4371: case 4379: case 4442: case 4587: case 4588: case 4589: case 4590: case 4591:
+    case 4592: case 4593: case 4594: case 4595: case 4596: case 4597: case 4598: case 4610:
+    case 4611: case 4612: case 4613: case 4648: case 4649: case 4650: case 4651: case 4669:
+    case 4670: case 4671: case 4674: case 4675: case 4676: case 4677: case 4678: case 4679:
+    case 4680: case 4681: case 4683: case 4684: case 4702: case 4764: case 4765: case 4766:
+    case 4788: case 4789: case 4790: case 4818: case 4824: case 4825: case 4826: case 4827:
+    case 4908: case 4909: case 4911: case 4912: case 4914: case 4986: case 5011: case 5012:
+    case 5147: case 5282: case 5285: case 5294: case 5298: case 5325: case 5382: case 5438:
     case 120: /* Molten Fury: its only arm (wooden arrow 1 -> 2, Player.cs
                * 39341) is ported above; fixture pf-combo-ranged. */
     /* Same check, second batch (bows, magic, yoyos, boomerangs, thrown):
