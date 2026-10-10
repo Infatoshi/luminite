@@ -22,6 +22,24 @@ cuda="$(dirname "$(dirname "$(command -v nvcc)")")"
 key="$(echo "trainer $pl $flags" | md5sum | cut -c1-10)"
 dir="$repo/out/arena/rdc/$key"
 mkdir -p "$dir"
+# The PufferLib tree must be commit PUF_BASE with patches/*.patch applied
+# (git apply patches/*.patch inside it) and the terraria env linked in:
+# ocean/terraria -> stardust/puffer/terraria, config/terraria.ini ->
+# stardust/puffer/terraria/terraria.ini.
+PUF_BASE=6ffa5b10dbbbe4d1e8288367c7d9d3acd3bad4a2
+if [ "$(git -C "$pl" rev-parse HEAD)" != "$PUF_BASE" ]; then
+    echo "PufferLib $pl is not at $PUF_BASE (patches/ were made against it)" >&2; exit 1
+fi
+for p in "$here"/patches/*.patch; do
+    if ! git -C "$pl" apply --reverse --check "$p" 2>/dev/null; then
+        echo "PufferLib patch not applied: $p (git -C $pl apply $p)" >&2; exit 1
+    fi
+done
+for l in ocean/terraria:"$here/terraria" config/terraria.ini:"$here/terraria/terraria.ini"; do
+    if [ "$(readlink -f "$pl/${l%%:*}")" != "$(readlink -f "${l#*:}")" ]; then
+        echo "PufferLib $pl/${l%%:*} must link to ${l#*:}" >&2; exit 1
+    fi
+done
 log() { printf '%6.1f s %s\n' "$(echo "$(date +%s.%N) - $t0" | bc)" "$1" >&2; }
 t0=$(date +%s.%N)
 cd "$pl"

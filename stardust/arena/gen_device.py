@@ -421,6 +421,8 @@ SIM_LIFT = [
                                    "tr_player_total_crit_chance", "tr_player_weapon_crit",
                                    "tr_player_total_damage_apply", "tr_player_damage_mul",
                                    "tr_player_damage_add", "tr_player_crit_add",
+                                   "tr_player_armor_pen_add", "tr_player_total_armor_pen",
+                                   "tr_player_weapon_armor_pen",
                                    "tr_player_knockback_mul", "tr_player_knockback_base_add",
                                    "tr_player_total_knockback_apply"], []),
     # Player.BiomeTorchHoldStyle (Player.Update's body frame for a held torch).

@@ -735,7 +735,7 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
 
     if (out_slot)
         *out_slot = 600;
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;

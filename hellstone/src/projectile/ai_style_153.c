@@ -163,6 +163,8 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
      * identity netMode is 0, so the body runs. ChildSafety.Disabled is true. */
     if (out_index)
         *out_index = 600;
+    if (tr_tick_cosmetic_server(sim)) /* Gore.cs 1094; abort tapes, oracle 0123 */
+        return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;
     f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");

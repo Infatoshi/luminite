@@ -2323,9 +2323,15 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->dont_take_damage = 1;
         return TR_TICK_OK;
     }
-    if (npc->type == 604 || npc->type == 605)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented checkDead special type NPC.cs 59367");
+    if (npc->type == 604 || npc->type == 605) {
+        /* NPC.cs 59367-59368: LadyBugKilled(Center, gold), then the
+         * normal death. */
+        int lrc = tr_npc_lady_bug_killed(sim, npc->position.x + (float)(npc->width / 2),
+                                         npc->position.y + (float)(npc->height / 2),
+                                         npc->type == 605);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
     if (npc->type == 548 && npc->ai[1] != 1.0f) {
         /* Eternia Crystal breaks: the loss scene. NPC.cs 59402-59409. */
         npc->ai[1] = 1.0f;

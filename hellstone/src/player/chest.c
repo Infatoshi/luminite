@@ -204,8 +204,7 @@ int tr_player_chest_can_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *o
 
 /* Chest.DestroyChest Chest.cs 910-931 (world lane): *survive is 1 when the
  * chest at (x, y) holds items. With no chest entry nothing changes; removing
- * an empty entry (Main.chest[i] = null, player.chest, FindRecipes) fails
- * closed. */
+ * an empty entry clears Main.chest[i], player.chest, then FindRecipes. */
 int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *survive)
 {
     int32_t num = -1;
@@ -223,8 +222,27 @@ int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *survi
         *survive = 1;
         return TR_TICK_OK;
     }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED Chest.DestroyChest removes entry %d Chest.cs:922", (int)num);
+    {
+        /* Chest.cs 922-927: Main.chest[num] = null (a null slot's value,
+         * copied from another null slot), the player leaves it, and
+         * Recipe.FindRecipes runs (critters lane). */
+        tr_ck_field_t *fm = (tr_ck_field_t *)find_field(&sim->ck->bin_section[3], "Main.chest");
+        tr_ck_value_t *arr = &fm->value;
+        int32_t j;
+
+        for (j = 0; j < arr->n; j++) {
+            if (j != num && !unwrap_obj(&arr->u.seq.items[j]))
+                break;
+        }
+        if (j >= arr->n)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.chest has no null slot Chest.cs 922");
+        arr->u.seq.items[num] = arr->u.seq.items[j];
+        tr_tick_collections_touch(sim->ck, "Main.chest");
+        if (sim->players[sim->world.my_player].chest == num)
+            sim->players[sim->world.my_player].chest = -1;
+        return tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
+    }
 }
 
 /* Sign.ReadSign(i, j, CreateIfMissing: false). Sign.cs 27-60 (critters

@@ -213,6 +213,13 @@ static int gore_new_chum(tr_tick_sim_t *sim, float x, float y, float vx, float v
 
     if (out)
         *out = NULL;
+    if (tr_tick_cosmetic_server(sim)) { /* Gore.cs 1094; abort tapes, oracle 0123 */
+        /* NewGoreDirect then hands back the Main.gore[600] dummy. */
+        f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+        if (out && f && f->value.kind == TR_CK_KIND_ARRAY && f->value.n > 600)
+            *out = &f->value.u.seq.items[600];
+        return TR_TICK_OK;
+    }
     if (type <= 0)
         return TR_TICK_OK;
     f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");

@@ -6366,9 +6366,13 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 type = it->type;
             }
         }
-        if (type == 3384 || type == 3858 || type == 4673
-            || (type == 3852 && p->item_animation == 0))
+        if (type == 3384) {
+            /* Portal Gun: right click is the alternate use. Player.cs 25502-25505. */
+            p->alt_function_use = 1;
+            p->control_use_item = 1;
+        } else if (type == 3858 || type == 4673 || (type == 3852 && p->item_animation == 0)) {
             return fail_line(sim, "right-click altFunctionUse Player.cs:25507");
+        }
         /* Player.cs 25523-25534: summon staves' right click (minion target,
          * turret clear) becomes the alternate use. */
         if (it->shoot > 0 && (tr_proj_sets_turret_feature(it->shoot)

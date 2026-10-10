@@ -5397,3 +5397,36 @@ gen_device.py header_lift: the hellstone headers' static inline helpers
 the lifted text calls are included as-is unless the slim defines them
 (rotate.h after statelog a7258201).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: arena-night training (eoc_v1 fine-tune vs from scratch)
+
+Both runs: blob arena_init_night_m9c, 16,384 agents, 2B steps, the eoc_v1
+hyperparameters, the original reward weights (r_kill 1, r_dealt 0.1, r_hit
+0.3, r_approach 0.1, r_err 5), max_steps 2000, fence 150; about 860K
+steps/s each, about 40 minutes. night_ft1 (GPU 1) starts from eoc_v1 2.94B
+through base.init_model_path (patches/0002); night_sc1 (GPU 2) from
+scratch. GPU env score at the end: 23.9 and 22.1.
+
+Real tick (scen/arena-night, 256 episodes, seeds 50000-50255, sampled), last
+three checkpoints: night_ft1 23.56 / 23.46 / 23.38 kills per episode, 0
+deaths, 82-90 life taken per episode; night_sc1 21.70 / 22.06 / 22.02, 1.2-6.3%
+deaths, 242-249 taken; eoc_v1 zero-shot 10.06 kills, 0 deaths. 0 errors in
+every run. The fine-tune is ahead on kills and takes about a third of the
+damage. (train.sh's own end-of-run real_eval ran on base-v2 because Tetra
+still had the old train.sh; those numbers are void.)
+
+Policy of record night_ft1 1.89B (0000001887436800). Gate fixture
+arena-night-ft-50000 (live oracle, 8,000 ticks): PASS; its oracle statelog
+has 28 NPC deaths (demon eyes 2/191/193, zombies 3/132/186-189/200 and the
+Torch Zombie 590), the same 28 kills real_eval counts. Live client (seeds 50000-50031): 32 of 32 identical to
+real_eval, 22.28 kills per episode, 0 deaths.
+
+Fixture check (oracle statelogs, NPC deaths and spawns by type):
+arena-night-z-kill-50008 type 3 dies at tick 130; arena-night-e-kill-50015
+type 2 at 190; arena-night-rand-50014 10 kills over 6 night types;
+arena-night-pol-50024 14 kills over 7 types; arena-eocn-win-50005 the Eye at
+7,124 plus 16 Servants, no night spawn; arena-eoc-kill-50003 the Eye at
+1,169; arena-eoc-win-50001 the Eye at 7,714; arena-ks-kill-50002 King Slime
+at 435; arena-ks-win-50000 King Slime at 6,881.
+<!-- /ai -->

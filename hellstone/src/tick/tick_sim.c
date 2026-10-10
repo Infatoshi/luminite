@@ -1382,6 +1382,24 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     tr_main_bind_game_mode(sim);
     /* Per-call statics in src/world and src/worldgen (world/update_world.c). */
     tr_world_reset_process_state();
+    /* Oracle 0124: a restored drill mount (type 8) gets a fresh
+     * DrillMountData as SetMount gives it (Mount.cs 4778-4779, 42-48);
+     * the field is schema-skipped. */
+    {
+        int32_t k;
+        for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+            if (sim->players[k].active && sim->players[k].mount.active
+                && sim->players[k].mount.type == 8) {
+                int32_t b;
+                memset(&sim->mount_drill[k], 0, sizeof(sim->mount_drill[0]));
+                sim->mount_drill[k].has = 1;
+                for (b = 0; b < 8; b++) { /* new DrillBeam(): -1, -1 */
+                    sim->mount_drill[k].beams[b].x = -1;
+                    sim->mount_drill[k].beams[b].y = -1;
+                }
+            }
+        }
+    }
     return TR_TICK_OK;
 }
 

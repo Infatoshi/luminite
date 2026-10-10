@@ -397,6 +397,8 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
      * identity netMode is 0, so the body runs. ChildSafety.Disabled is true. */
     if (out_slot)
         *out_slot = 600;
+    if (tr_tick_cosmetic_server(sim)) /* Gore.cs 1094; abort tapes, oracle 0123 */
+        return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;
     if (!sim->ck)
@@ -911,7 +913,7 @@ static int heal_effect_rng(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t ymin;
     int32_t ymax;
 
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     xmin = -tr_f64_to_i32((double)p->width * 0.5);
     xmax = tr_f64_to_i32((double)p->width * 0.5) + 1;
@@ -1221,7 +1223,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
             rc = gore_new(sim, cx, cy, 0.0f, 0.0f, 16, 1.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (slot != 600 && sim->ck) {
+            if (sim->ck) {
                 f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
                 if (f && f->value.kind == TR_CK_KIND_ARRAY
                     && slot < f->value.n) {
@@ -1559,7 +1561,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
                               p->velocity.y, gt, 1.0f, &slot);
                 if (rc != TR_TICK_OK)
                     return rc;
-                if (slot != 600 && sim->ck) {
+                if (sim->ck) {
                     f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
                     if (f && f->value.kind == TR_CK_KIND_ARRAY
                         && slot < f->value.n) {

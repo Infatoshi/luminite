@@ -39,6 +39,7 @@ typedef struct {
     (((size_t)TR_WG_HARDENED_MAX_TILES_X * (size_t)TR_WG_HARDENED_MAX_TILES_Y \
       + 63u) / 64u)
 
+/* worldgen-only scratch: pass 105 flood-fill buffers, cleared before each use. */
 static uint64_t g_global_vis[TR_P105_VIS_WORDS];
 static uint64_t g_local_vis[TR_P105_VIS_WORDS];
 static tr_p105_pt_t g_q0[TR_P105_QUEUE_CAP];

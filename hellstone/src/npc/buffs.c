@@ -580,7 +580,7 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
      * defaults true. SpecialAI[331] is 0. */
     if (out_index)
         *out_index = TR_NPC_BUFF_GORE_DUMMY;
-    if (sim->world.net_mode == 2 || sim->world.game_paused
+    if (tr_tick_cosmetic_server(sim) || sim->world.game_paused
         || sim->world.world_gen_gen)
         return TR_TICK_OK;
     if (type <= 0)
@@ -720,7 +720,7 @@ static int combat_text_dot_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 
     /* CombatText.NewText CombatText.cs 42-98. netMode 2 returns 100 with no
      * RNG. netMode 0 runs the two Next draws; combatText is schema-skipped. */
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     xmin = -tr_f64_to_i32((double)npc->width * 0.5);
     xmax = tr_f64_to_i32((double)npc->width * 0.5) + 1;
