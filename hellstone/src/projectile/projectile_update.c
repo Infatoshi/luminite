@@ -4499,6 +4499,65 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 41) {
+        /* Hellfire Arrow blast. Projectile.cs 55359-55394. Sound skipped. */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 2; k++) {
+            int32_t gs = 600;
+            tr_ck_value_t *g;
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 55374u);
+            int32_t gx, gy;
+
+            rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
+            if (rc != TR_TICK_OK)
+                return rc;
+            g = gore_slot_obj(sim, gs);
+            gore_mul_vel(g, 0.4f);
+            gx = tr_rng_next_range(&sim->main_rand, -10, 11, 55377u);
+            gore_add_vel(g, (float)gx * 0.1f, 0.0f);
+            gy = tr_rng_next_range(&sim->main_rand, -10, 11, 55378u);
+            gore_add_vel(g, 0.0f, (float)gy * 0.1f);
+        }
+        if (proj->owner == sim->world.my_player) {
+            proj->penetrate = -1;
+            proj->position.x += (float)(proj->width / 2);
+            proj->position.y += (float)(proj->height / 2);
+            proj->width = 64;
+            proj->height = 64;
+            proj->position.x -= (float)(proj->width / 2);
+            proj->position.y -= (float)(proj->height / 2);
+            rc = tr_projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 117 || proj->type == 51 || proj->type == 172
                || proj->type == 4 || proj->type == 5) {
         /* Arrow / seed Kill dust. Projectile.cs 54251-54256 (117), 54729-54734
@@ -5807,6 +5866,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
             }
         } else if (proj->type != 1 && proj->type != 2 && proj->type != 9
+                   /* Classic ammo: no owner-block arm (Projectile.cs 57066-57480). */
+                   && proj->type != 4 && proj->type != 5 && proj->type != 20
+                   && proj->type != 36 && proj->type != 41 && proj->type != 51
+                   && proj->type != 117 && proj->type != 172
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501

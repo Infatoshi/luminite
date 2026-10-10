@@ -613,6 +613,8 @@ static int combat_supported_proj(int32_t type)
          * 117 (no arms), Frostburn Arrow 172 (StatusNPC 9663). */
         || type == 4 || type == 5 || type == 20 || type == 36 || type == 51
         || type == 117 || type == 172
+        /* Hellfire Arrow 41: timeLeft = 1 on hit (10938), no StatusNPC arm. */
+        || type == 41
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7586,7 +7588,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     }
     if (proj->type == 4 || proj->type == 5 || proj->type == 20 || proj->type == 36
-        || proj->type == 51 || proj->type == 117)
+        || proj->type == 51 || proj->type == 117 || proj->type == 41)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 253) /* Flower of Frost. Projectile.cs 9675-9676. */
         return npc_add_buff(sim, npc, 324, 480);
@@ -8027,6 +8029,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             else
                 proj->direction = -1;
         }
+        if (proj->type == 41 && proj->time_left > 1)
+            proj->time_left = 1; /* Hellfire Arrow. Projectile.cs 10938-10939. */
 
         if (proj->ai_style == 99) {
             /* Yoyo hit. Projectile.cs 10941-10960. */

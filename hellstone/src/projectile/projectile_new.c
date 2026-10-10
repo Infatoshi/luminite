@@ -218,7 +218,7 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Classic AI_001 ammo (npc-combat lane): Unholy 4, Jester's 5, Green Laser 20,
      * Meteor Shot 36, Seed 51, Bone Arrow 117, Frostburn Arrow 172. */
     if (type == 4 || type == 5 || type == 20 || type == 36 || type == 51 || type == 117
-        || type == 172)
+        || type == 172 || type == 41)
         return 1;
     /* Smolstar 864 (AI_169) from Blade Staff 4758; fixture ux-bladestaff. */
     if (type == 864)
