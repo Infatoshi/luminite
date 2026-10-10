@@ -2317,6 +2317,55 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
+    if (it->type == 3335 && p->item_animation > 0 && !p->extra_accessory
+        && (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        && p->item_time == 0) {
+        /* ItemCheck_UseDemonHeart Player.cs 37725-37732 (Main.expertMode as
+         * hurt.c reads it). */
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->extra_accessory = 1;
+    }
+    if (it->type == 5289 && p->item_animation > 0 && p->item_time == 0) {
+        /* ItemCheck_UseMinecartPowerUp Player.cs 37736-37747: unlock the
+         * super cart, then QuickSpawnItem(3353) (Player.cs 5273-5281). */
+        int32_t islot;
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->unlocked_super_cart = 1;
+        rc = tr_item_new_item(sim, tr_f32_to_i32(p->position.x), tr_f32_to_i32(p->position.y),
+                              p->width, p->height, 3353, 1, -1, &islot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (it->type == 5043 && p->item_animation > 0 && !p->unlocked_biome_torches
+        && p->item_time == 0) {
+        /* ItemCheck_UseTorchGodsFavor Player.cs 37758-37774: UsingBiomeTorches
+         * = true is builderAccStatus[11] = 0 (Player.cs 2760-2769); netMode 0
+         * registers a Torch God (NPC 664) kill in the bestiary. */
+        tr_tick_npc_t god;
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->unlocked_biome_torches = 1;
+        p->builder_acc_status[11] = 0;
+        memset(&god, 0, sizeof(god));
+        god.type = 664;
+        god.net_id = 664;
+        rc = tr_bestiary_register_kill(sim, &god);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (it->type == 5326 && p->item_animation > 0 && !p->ate_artisan_bread
+        && p->item_time == 0) {
+        /* ItemCheck_UseArtisanLoaf Player.cs 37749-37756. */
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->ate_artisan_bread = 1;
+    }
     rc = use_event_items(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
@@ -2326,6 +2375,54 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = use_combat_book(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
+    if (it->type == 5343 && !sim->world.npc_peddlers_satchel_was_used
+        && p->item_animation > 0 && p->item_time == 0) {
+        /* ItemCheck_UsePeddlersSatchel Player.cs 37923-37935 (netMode 0;
+         * Main.NewText is chat). */
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->world.npc_peddlers_satchel_was_used = 1;
+    }
+    if ((it->type == 4829 || it->type == 4830 || it->type == 4910) && p->item_animation > 0) {
+        /* ItemCheck_UsePetLicenses Player.cs 37911-37921, LicenseOrExchangePet
+         * 37923-37929, NPC.UnlockOrExchangePet (netMode 0). */
+        uint8_t *bought = it->type == 4829 ? &sim->world.npc_bought_cat
+                      : it->type == 4830 ? &sim->world.npc_bought_dog
+                      : &sim->world.npc_bought_bunny;
+        int32_t pet = it->type == 4829 ? 637 : it->type == 4830 ? 638 : 656;
+        int any = 0;
+        int32_t k;
+        for (k = 0; k < 200 && k < TR_TICK_SIM_NPC_CAP; k++)
+            if (sim->npcs[k].active && sim->npcs[k].type == pet)
+                any = 1;
+        if (p->item_time == 0 && (!*bought || any)) {
+            rc = apply_item_time(sim, p, it);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (*bought)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED pet exchange RerollVariation NPC.cs:65337");
+            *bought = 1;
+        }
+    }
+    if (it->type >= 5337 && it->type <= 5342 && p->item_animation > 0 && p->item_time == 0) {
+        /* ItemCheck_UseShimmerPermanentItems Player.cs 37937-37973. */
+        uint8_t *used = it->type == 5337 ? &p->used_aegis_crystal
+                      : it->type == 5338 ? &p->used_aegis_fruit
+                      : it->type == 5339 ? &p->used_arcane_crystal
+                      : it->type == 5340 ? &p->used_galaxy_pearl
+                      : it->type == 5341 ? &p->used_gummy_worm : &p->used_ambrosia;
+        if (!*used) {
+            rc = apply_item_time(sim, p, it);
+            if (rc != TR_TICK_OK)
+                return rc;
+            *used = 1;
+        }
+    }
+    if (it->type == 4095 && p->item_animation == 2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED LocalGolfState.ResetGolfBall Player.cs:36328");
     /* PlaceThing Player.cs 32716. Dirt/torch/wall live in item_place.c. */
     rc = tr_player_place_thing(sim, p);
     if (rc != TR_TICK_OK)
@@ -3091,6 +3188,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                            num2 - p->position.y, 0.0f, &pslot);
                     if (rc != TR_TICK_OK)
                         return rc;
+                    tr_projectile_apply_player_source_stats(sim, pslot, p);
                     p->mount.ability_active = 1;
                 }
                 p->release_use_item = 0;

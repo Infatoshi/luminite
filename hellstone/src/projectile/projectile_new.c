@@ -2,6 +2,7 @@
  * Oracle: Projectile.cs 9159-9378. Register only types a fixture reaches. */
 
 #include "terraria/projectile/projectile.h"
+#include "terraria/player/player.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -177,6 +178,21 @@ int tr_projectile_new_supported_type(int32_t type)
      * Flintlock Pistol ammo, and the Arms Dealer flintlock shot. NPC.cs 41217.
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
+        return 1;
+    /* Scutlix laser 606 (AI_001) from Mount.UseAbility. Mount.cs 2539. */
+    if (type == 606)
+        return 1;
+    /* Flying Knife 491 (AI_009 Old) from item 3030. Item.cs 31470-31476. */
+    if (type == 491)
+        return 1;
+    /* Counterweights 556-561 (AI_099_1) from Player.Counterweight. Player.cs 10127. */
+    if (type >= 556 && type <= 561)
+        return 1;
+    /* Santank rocket 930 (AI_016) from Mount.UseAbility. Mount.cs 2550. */
+    if (type == 930)
+        return 1;
+    /* MinecartMechLaser 591 (AI_101) from Player.CastSuperCartLaser. Mount.cs 3971. */
+    if (tr_projectile_style101_supported_type(type))
         return 1;
     /* Pygmy Spear 195 (AI_001) thrown by AI_026 pygmies. Projectile.cs 44101. */
     if (type == 195)
@@ -767,4 +783,16 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     }
     *out_slot = num;
     return TR_TICK_OK;
+}
+
+void tr_projectile_apply_player_source_stats(tr_tick_sim_t *sim, int32_t slot,
+                                             const tr_tick_player_t *pl)
+{
+    /* Projectile.ApplyStatsFromSource for an EntitySource_Parent whose
+     * Entity is a player and that carries no item (EntitySource_Mount,
+     * Projectile.TML.cs 138-142). The port carries no per-class armor
+     * penetration. */
+    tr_tick_projectile_t *proj = &sim->projectiles[slot];
+    proj->crit += tr_f32_to_i32(tr_player_total_crit_chance(sim, pl, sim->proj_damage_class[slot])
+                                + 5.0e-6f);
 }

@@ -383,12 +383,8 @@ static int spawn_recall(tr_tick_sim_t *sim, int32_t slot)
     /* Player.Spawn(RecallFromItem) Player.cs:31022. */
     p->creative_interface = 0;
     p->funkytown_achievement_check_cooldown = 100;
-    if (p->sitting.is_sitting || p->sleeping.is_sleeping) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Spawn StopVanityActions Player.cs:31041");
-    }
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
+    /* StopVanityActions Player.cs:31041. */
+    tr_player_stop_vanity_actions(p);
     if (p->who_am_i == sim->world.my_player) {
         if (sim->world.map_time < 5)
             sim->world.map_time = 5;
@@ -662,11 +658,7 @@ static int potion_of_return(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slo
                               p->position.y + (float)p->height);
             imm = p->immune;
             imm_time = p->immune_time;
-            if (p->sitting.is_sitting || p->sleeping.is_sleeping)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED PotionOfReturn StopVanityActions Player.cs:27064");
-            p->is_petting_animal = 0;
-            p->is_the_animal_being_pet_small = 0;
+            tr_player_stop_vanity_actions(p);
             rc = spawn_recall(sim, slot);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -1094,11 +1086,7 @@ int tr_player_teleport_ex(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, floa
             return rc;
     }
     /* StopVanityActions. */
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
-    if (p->sitting.is_sitting || p->sleeping.is_sleeping)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Teleport StopVanityActions Player.cs:27064");
+    tr_player_stop_vanity_actions(p);
     if (p->shimmering || p->shimmer_wet) {
         p->shimmering = 0;
         p->shimmer_wet = 0;

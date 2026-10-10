@@ -793,6 +793,9 @@ int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out)
     /* Skipped SceneMetrics auto-properties left by the last scan that
      * persisted (ForceUpdateBiomes, or the 0083 lighting export). */
     memset(out, 0, sizeof(*out));
+    /* SceneMetrics() calls Reset (SceneMetrics.cs 127-130, 413): no monolith
+     * before the first scan. */
+    out->active_monolith_type = -1;
     if (g_tape_sc_owner != sim)
         return 0;
     out->water_candle = g_tape_sc.water_candle;
