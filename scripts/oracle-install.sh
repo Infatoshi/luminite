@@ -108,6 +108,10 @@ install)
 		head -1 "$det/summary.txt" 2>/dev/null || true
 	fi
 	exec 9>"$LOCK"
+	# Writer preference: recordings started through oracle-lock.sh wait while
+	# this flag exists, so the install waits only for those already running.
+	touch "$LOCK.pending"
+	trap 'rm -f "$LOCK.pending"' EXIT
 	echo "waiting for running recordings (exclusive $LOCK)..."
 	flock -x 9
 	while :; do

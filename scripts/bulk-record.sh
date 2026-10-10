@@ -28,12 +28,12 @@ case $cls in
 	*) echo "unknown class $cls"; exit 2 ;;
 esac
 { sed "${sedx[@]}" "$D/scen/hv-shoot-674/scenario.conf"; [ -n "${extra:-}" ] && echo "$extra"; } > "$S/scenario.conf"
-(cd "$BIN" && TMPDIR=$S/tmp MONOMOD_HelperDropPath=$S/tmp "$D/slot.sh" flock -s "$D/oracle-bin.lock" \
+(cd "$BIN" && TMPDIR=$S/tmp MONOMOD_HelperDropPath=$S/tmp "$D/slot.sh" "$D/oracle-lock.sh" \
 	dotnet tModLoader.dll --luminite-tick scenario --conf "$S/scenario.conf" --output "$S/scenario") > "$S/scenario.log" 2>&1 \
 	|| { echo "$name scenario failed: $(tail -n 2 "$S/scenario.log" | tr '\n' ' ' | cut -c1-200)"; exit 1; }
 { cat "$D/base.conf"; echo "input = $S/scenario"; echo "ticks = $ticks"; echo "tape = $tape"; echo "statelog = $S/statelog"
   echo "player_update = full"; echo "rng_trace = 1"; echo "final_checkpoint = manifest"; } > "$S/run.conf"
-(cd "$BIN" && TMPDIR=$D/tmp MONOMOD_HelperDropPath=$D/tmp "$D/slot.sh" flock -s "$D/oracle-bin.lock" \
+(cd "$BIN" && TMPDIR=$D/tmp MONOMOD_HelperDropPath=$D/tmp "$D/slot.sh" "$D/oracle-lock.sh" \
 	dotnet tModLoader.dll --luminite-tick tape --conf "$S/run.conf" --output "$S/tape") > "$S/oracle.log" 2>&1
 rc=$?
 printf 'tape = %s\n' "$S/tape" > "$S/c.conf"
