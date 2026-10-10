@@ -128,3 +128,23 @@ __attribute__((weak)) int tr_npc_poof_of_smoke(tr_tick_sim_t *sim, float px, flo
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented Utils.PoofOfSmoke without combat.c");
 }
+
+__attribute__((weak)) int tr_player_sign_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                                   int32_t my_x, int32_t my_y)
+{
+    (void)p;
+    (void)my_x;
+    (void)my_y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented sign mouse-over without chest.c");
+}
+
+__attribute__((weak)) int tr_player_dresser_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                                      int32_t my_x, int32_t my_y)
+{
+    (void)p;
+    (void)my_x;
+    (void)my_y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented dresser mouse-over without chest.c");
+}

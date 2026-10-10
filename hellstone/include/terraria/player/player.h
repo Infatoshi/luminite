@@ -413,6 +413,12 @@ int tr_player_item_check_use_life_mana_crystals(tr_tick_sim_t *sim,
                                                 tr_tick_item_t *it);
 int tr_player_chest_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t my_x, int32_t my_y);
+/* Player.TileInteractionsMouseOver: sign (Player.cs 28396-28414) and
+ * dresser 88 (Player.cs 27493-27523) arms. */
+int tr_player_sign_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                              int32_t my_x, int32_t my_y);
+int tr_player_dresser_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                 int32_t my_x, int32_t my_y);
 int tr_player_chest_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                              int32_t my_x, int32_t my_y, int *flag2);
 int tr_player_chest_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
