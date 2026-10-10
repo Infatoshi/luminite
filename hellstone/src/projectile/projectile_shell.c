@@ -918,13 +918,8 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
          * real GameModeData: 1 in classic. Expert and master scale a float
          * modifier inside Hurt and stay closed (critters lane). */
         num54 = num51 * 2;
-        if (!proj->reflected
-            && !(proj_type_ok(proj->type)
-                 && tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling(proj->type))
-            && (sim->world.override_for_expert_mode || sim->world.override_for_master_mode
-                || sim->world.get_good_world))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED EnemyDamageMultiplier != 1 CombinedHooks.cs:193");
+        /* The SourceDamage multiply (and its fail-closed stop for expert,
+         * master and getGoodWorld) lives in tr_player_hurt_from_projectile. */
 
         if (proj->type == 961) {
             if (proj->penetrate == 1) {

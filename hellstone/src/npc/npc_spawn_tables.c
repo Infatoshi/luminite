@@ -11,6 +11,13 @@
     tr_tick_sim_fail((sim), TR_TICK_ERR_UNIMPLEMENTED, \
                      "UNIMPLEMENTED " msg " NPC.cs:%d", (line))
 
+static int spawn_expert(const tr_tick_sim_t *sim)
+{
+    /* Main.expertMode (Main.cs 2645-2653): the override, which the world
+     * binding fills from the game mode; getGoodWorld fails closed upstream. */
+    return sim->world.override_for_expert_mode || sim->world.get_good_world;
+}
+
 static int zone_bit(tr_tick_bits_byte_t z, int bit)
 {
     return (z.value & (uint8_t)(1u << bit)) != 0;
@@ -196,7 +203,7 @@ int tr_npc_spawn_night_surface(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
     }
     if (num3 == 147 || num3 == 161 || num3 == 163 || num3 == 164 || num3 == 162) {
         /* NPC.cs:64169. Hard-mode arms short-circuit before their rolls;
-         * expertMode is unbound (classic fixtures), so the last arm is 161. */
+         * the last arm is 161, or 431 on half of expert spawns. */
         int32_t st = 161;
 
         if (!zone_bit(p->zone4, 6) && sim->world.hard_mode
@@ -205,6 +212,8 @@ int tr_npc_spawn_night_surface(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
         else if (!zone_bit(p->zone4, 6) && sim->world.hard_mode
                  && tr_rng_next_max(&sim->main_rand, 3, 64169u) == 0)
             st = 155;
+        else if (spawn_expert(sim) && tr_rng_next_max(&sim->main_rand, 2, 64169u) == 0)
+            st = 431;
         rc = spawn_new(sim, num, num2, st, 0, &slot);
         if (rc != TR_TICK_OK)
             return rc;
@@ -244,8 +253,12 @@ int tr_npc_spawn_night_surface(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
             && tr_rng_next_max(&sim->main_rand, max_value4, 64195u) == 0) {
             rc = spawn_new(sim, num, num2, 632, 0, &slot);
         } else if (tr_rng_next_max(&sim->main_rand, num110, 64198u) == 0) {
-            /* expertMode is unbound; classic fixtures are game_mode 0. */
-            rc = spawn_new(sim, num, num2, 590, 0, &slot);
+            /* NPC.cs:64199: 591 on half of expert spawns. */
+            int32_t tt = 590;
+
+            if (spawn_expert(sim) && tr_rng_next_max(&sim->main_rand, 2, 64199u) == 0)
+                tt = 591;
+            rc = spawn_new(sim, num, num2, tt, 0, &slot);
         } else if (sim->world.halloween
                    && tr_rng_next_max(&sim->main_rand, 2, 64201u) == 0) {
             rc = spawn_new(sim, num, num2,
@@ -256,6 +269,13 @@ int tr_npc_spawn_night_surface(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
             rc = spawn_new(sim, num, num2,
                            tr_rng_next_range(&sim->main_rand, 331, 333, 64205u),
                            0, &slot);
+        } else if (num109 != 1 && spawn_expert(sim)
+                   && tr_rng_next_max(&sim->main_rand, 3, 64207u) == 0) {
+            /* NPC.cs:64207-64224: expert armed zombies 430, 432-436 (none for
+             * num109 == 1). */
+            static const int32_t armed[7] = { 430, 0, 432, 433, 434, 435, 436 };
+
+            rc = spawn_new(sim, num, num2, armed[num109], 0, &slot);
         } else {
             int32_t ztype = 3;
             int32_t v0 = -26;
@@ -575,6 +595,17 @@ int tr_npc_spawn_cavern(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (sim->world.halloween && tr_rng_next_max(&sim->main_rand, 2, 64437u) == 0) {
         rc = spawn_new(sim, num, num2,
                        tr_rng_next_range(&sim->main_rand, 322, 325, 64438u), 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        return TR_TICK_OK;
+    }
+    if (spawn_expert(sim) && tr_rng_next_max(&sim->main_rand, 3, 64440u) == 0) {
+        /* NPC.cs:64440-64443: num111 == 0 gives 449, else 452 (the 450/451
+         * arms are unreachable). */
+        int32_t num111 = tr_rng_next_max(&sim->main_rand, 4, 64441u);
+
+        rc = spawn_new(sim, num, num2, num111 == 0 ? 449 : 452, 0, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         *new_npc = slot;

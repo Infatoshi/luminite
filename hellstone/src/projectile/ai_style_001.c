@@ -29,7 +29,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593 };
 
 static int32_t p587_round_even(double x)
 {
@@ -806,6 +806,40 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
+    if (proj->type == 593) {
+        /* Ancient Doom bolt: frame cycle and dust 240. Projectile.cs
+         * 38882-38901 (critters lane). Lighting is presentation. */
+        if (++proj->frame_counter >= 12) {
+            if (++proj->frame >= tr_proj_sets_main_proj_frames(593))
+                proj->frame = 0;
+            proj->frame_counter = 0;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 2, 38890u) == 0) {
+            float vx, vy, cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+            int32_t ds = 6000;
+            int rc;
+            rot_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, 38891u, &vx, &vy);
+            rc = tr_npc_dust_new(sim, cx - vx * 8.0f, cy - vy * 8.0f, 0, 0, 240, 0.0f, 0.0f, 0,
+                                 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", cx - vx * 8.0f * proj->scale,
+                                          cy - vy * 8.0f * proj->scale);
+            /* velocity = rotated * 2, then Vector2.Zero. */
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         0.5f + (float)tr_rng_next_double(&sim->main_rand, 38897u));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+
     if (proj->type == 462) {
         /* Phantasmal Bolt trail. Projectile.cs 38906-38917 (critters lane). */
         int32_t ds = 6000;
@@ -952,6 +986,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 593 && proj->ai[1] == 0.0f) {
+        /* Projectile.cs 39240-39243 (critters lane). Sound is presentation. */
+        proj->ai[1] = 1.0f;
     } else if (proj->type == 462 && proj->ai[1] == 0.0f) {
         /* Projectile.cs 39248-39263: the sound pick still draws Next(2). */
         float nx, ny, inv;
@@ -1412,8 +1449,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 39816-39909. Type 14 is in the flag3=false list. */
     flag3 = 1;
     flag4 = 0;
-    if (proj->type == 257 || proj->type == 259) {
-        /* Projectile.cs 39784-39790; 259 at 40422-40428 (critters lane). */
+    if (proj->type == 257 || proj->type == 259 || proj->type == 593) {
+        /* Projectile.cs 39784-39790 (257, 593); 259 at 40422-40428 (critters lane). */
         if (proj->alpha > 0)
             proj->alpha -= 10;
         if (proj->alpha < 0)
