@@ -326,12 +326,11 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         case 66: flag = &p->snowman; proj = 269; break;
         case 136: flag = &p->mini_minotaur; proj = 398; break;
         /* Player.cs 9060 (19), 9231 (190), 9267 (40), 9322 (152,
-         * ownedProjectileCounts == 0), 9408 (45). */
+         * ownedProjectileCounts == 0). */
         case 19: flag = &p->light_orb; proj = 18; break;
         case 190: flag = &p->suspiciouslooking_tentacle; proj = 650; break;
         case 40: flag = &p->bunny; proj = 111; break;
         case 152: flag = &p->magic_lantern; proj = 492; break;
-        case 45: flag = &p->eater; proj = 175; break;
         default: break;
         }
         if (flag) {
