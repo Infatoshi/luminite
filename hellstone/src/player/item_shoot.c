@@ -750,6 +750,8 @@ static int shoot_default_type(int32_t t)
     case 113: /* Magic Missile, Flamelash, Rainbow Rod: no ItemCheck_Shoot arm */
     case 218: /* for them or their shots 16 / 34 / 79 (Player.cs 39300-41100); */
     case 495: /* fixtures mm-113, mm-218, mm-495 (npc-combat lane). */
+    case 274: /* Dark Lance and Gungnir (spears 46 / 105): no ItemCheck_Shoot */
+    case 550: /* arm; fixtures sp-274, sp-550 (npc-combat lane). */
     case 1266: /* Magnet Sphere (shoot 254): no ItemCheck_Shoot arm; fixture
                 * ms-1266 (npc-combat lane). */
     case 3030: /* Flying Knife (shoot 491): no ItemCheck_Shoot arm; fixture
