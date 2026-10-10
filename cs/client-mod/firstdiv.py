@@ -31,7 +31,8 @@ def flat(raw, key):
     return out
 # Sound-handle exception (fail-closed: an explicit list, not a key regex).
 # These Old One's Army NPCs keep a looping sound's SoundEngine SlotId in a
-# localAI slot as a float (SlotId.ToFloat). The real client has audio and the
+# localAI slot as a float (SlotId.ToFloat), as do the projectiles in
+# PROJ_SOUND_SLOTS. The real client has audio and the
 # oracle none, so the handles differ; nothing else reads them. Skipped only
 # for these (type, localAI index) pairs, and only when both values look like
 # a SlotId float (nonzero, magnitude below 1e-30: a small packed integer).
@@ -47,7 +48,11 @@ SOUND_SLOTS = {
     (574, 1), (574, 2),     # kobold gliders, AI_108 NPC.cs 49646 / 49665
     (575, 1), (575, 2),
 }
-NPC_LOCALAI = re.compile(r"^(co:Main\.npc\[\d+\])\.localAI\[(\d)\]$")
+# Projectiles that keep a tracked sound's SlotId in localAI the same way.
+PROJ_SOUND_SLOTS = {
+    (706, 0),               # Phantom Phoenix shot, AI_001 Projectile.cs 39670-39687
+}
+NPC_LOCALAI = re.compile(r"^(co:Main\.(npc|projectile)\[\d+\])\.localAI\[(\d)\]$")
 def slot_float(v):
     return isinstance(v, float) and v != 0.0 and abs(v) < 1e-30
 def sound_slot(k, f, fa, fb):
@@ -55,7 +60,8 @@ def sound_slot(k, f, fa, fb):
     if m is None or m.group(1) != k:
         return False
     ta, tb = fa.get(k + ".type"), fb.get(k + ".type")
-    return (ta == tb and (ta, int(m.group(2))) in SOUND_SLOTS
+    slots = SOUND_SLOTS if m.group(2) == "npc" else PROJ_SOUND_SLOTS
+    return (ta == tb and (ta, int(m.group(3))) in slots
             and slot_float(fa.get(f)) and slot_float(fb.get(f)))
 
 # Draw-time projectile alpha (type-aware, fail-closed): Projectile.GetAlpha
