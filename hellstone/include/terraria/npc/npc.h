@@ -433,6 +433,7 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
 /* NPC.CanReleaseNPCs. NPC.cs 61111. 1 if a release is allowed. */
 /* Main.GameModeInfo.EnemyDamageMultiplier. GameModeData.cs 9-48. */
 float tr_npc_enemy_damage_multiplier(const tr_tick_sim_t *sim);
+float tr_npc_town_damage_multiplier(const tr_tick_sim_t *sim);
 
 int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who);
 
