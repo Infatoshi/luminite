@@ -803,7 +803,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->sprite_direction = proj->direction;
         proj->frame_counter++;
         if (proj->frame_counter >= 3) {
-            if (++proj->frame >= 5)
+            proj->frame++;
+            proj->frame_counter = 0;
+            if (proj->frame >= 4)
                 proj->frame = 0;
         }
     }
@@ -1005,7 +1007,14 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->alpha < 0)
             proj->alpha = 0;
         proj->sprite_direction = proj->direction;
+        /* Projectile.cs 38960-38966. */
         proj->frame_counter++;
+        if (proj->frame_counter >= 3) {
+            proj->frame++;
+            proj->frame_counter = 0;
+            if (proj->frame >= 4)
+                proj->frame = 0;
+        }
     } else if (proj->type == 174) {
         /* Projectile.cs 39061-39076. Culled dust at oldPosition - v * 3. */
         if (proj->alpha == 0) {
