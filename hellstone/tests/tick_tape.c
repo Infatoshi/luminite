@@ -24,6 +24,8 @@
 #include "terraria/tick_weather.h"
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
+#include "terraria/item/item.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/tick_profile.h"
 #include "terraria/world/ambient_wind.h"
 #include "terraria/world/time_events.h"
@@ -68,6 +70,14 @@ typedef struct {
     /* keep_going = 1: a rand or digest mismatch is logged and the tape
      * continues; the exit status still fails. */
     int keep_going;
+    /* Bulk gap probe (scripts/gap-probe.sh): probe = 1 runs a synthesized
+     * tape (no oracle records) to its first UNIMPLEMENTED stop, without
+     * rand/digest comparison. probe.npc / probe.item / probe.projectile /
+     * probe.buff = ID mutate the restored sim before tick 1: an NPC spawned
+     * 160 px right of the player, the item in inventory slot 0 (selected), a
+     * player-owned projectile at the player, the buff for 300 ticks. -1 none. */
+    int probe;
+    int32_t probe_npc, probe_item, probe_proj, probe_buff;
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -149,6 +159,7 @@ typedef struct {
 static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
+    c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = -1;
     c->statelog_threads = 16;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
     c->client_skies = 1;
@@ -355,6 +366,19 @@ static int fail_cfg(FILE *err, const char *msg, const char *detail)
 
 static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
 {
+    if (strcmp(key, "probe") == 0 || strncmp(key, "probe.", 6) == 0) {
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end != 0)
+            return fail_cfg(err, "probe keys take an integer", value);
+        if (strcmp(key, "probe") == 0) c->probe = v != 0;
+        else if (strcmp(key, "probe.npc") == 0) c->probe_npc = (int32_t)v;
+        else if (strcmp(key, "probe.item") == 0) c->probe_item = (int32_t)v;
+        else if (strcmp(key, "probe.projectile") == 0) c->probe_proj = (int32_t)v;
+        else if (strcmp(key, "probe.buff") == 0) c->probe_buff = (int32_t)v;
+        else return fail_cfg(err, "unknown probe key", key);
+        return TR_TICK_TAPE_OK;
+    }
     if (strcmp(key, "tape") == 0) {
         if (value[0] != '/')
             return fail_cfg(err, "tape must be absolute", value);
@@ -3093,6 +3117,30 @@ worker:
             ioctl(cyc_fd, PERF_EVENT_IOC_ENABLE, 0);
         }
     }
+    if (cfg.probe) {
+        tr_tick_player_t *pp = &sim->players[sim->world.my_player];
+        float cx = pp->position.x + (float)(pp->width / 2), cy = pp->position.y + (float)(pp->height / 2);
+        int32_t pslot = -1;
+        int prc = TR_TICK_OK;
+        if (cfg.probe_npc >= 0)
+            prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
+        if (prc == TR_TICK_OK && cfg.probe_item >= 0) {
+            prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);
+            pp->selected_item = 0;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_proj >= 0)
+            prc = tr_projectile_new(sim, cx, cy, 1.f, 0.f, cfg.probe_proj, 10, 1.f, sim->world.my_player, 0.f, 0.f, 0.f, &pslot);
+        if (prc == TR_TICK_OK && cfg.probe_buff >= 0)
+            prc = tr_player_add_buff(sim, pp, cfg.probe_buff, 300, 1);
+        if (prc == TR_TICK_ERR_UNIMPLEMENTED) {
+            fprintf(stderr, "UNIMPLEMENTED tick=0 %s\n", sim->err);
+            goto fail;
+        }
+        if (prc != TR_TICK_OK) {
+            fprintf(stderr, "FAIL tick=0 probe setup rc=%d %s\n", prc, sim->err);
+            goto fail;
+        }
+    }
     int32_t aim_x = resume_aim_x;
     int32_t aim_y = resume_aim_y;
     tr_tick_action_t cur_action;
@@ -3337,7 +3385,9 @@ worker:
                     (int)tick_number, (int)rec->tick);
             goto fail;
         }
-        if ((int64_t)draws != rec->rand_draws && cfg.keep_going) {
+        if (cfg.probe) {
+            /* no oracle records: nothing to compare */
+        } else if ((int64_t)draws != rec->rand_draws && cfg.keep_going) {
             snprintf(note, sizeof(note), "rand_draws expected=%" PRId64 " actual=%" PRIu64,
                      rec->rand_draws, draws);
             fprintf(stderr, "MISMATCH tick=%d %s\n", (int)tick_number, note);
@@ -3381,7 +3431,7 @@ worker:
             }
             goto fail;
         }
-        if (strcmp(state_hex, rec->rand_state) != 0) {
+        if (!cfg.probe && strcmp(state_hex, rec->rand_state) != 0) {
             fprintf(stderr, "%s tick=%d rand_state expected=%s actual=%s\n",
                     cfg.keep_going ? "MISMATCH" : "FAIL",
                     (int)tick_number, rec->rand_state, state_hex);
