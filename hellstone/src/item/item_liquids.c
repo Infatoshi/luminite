@@ -9,6 +9,8 @@
 #include "terraria/dust_cull.h"
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
+#include "terraria/tables/npc_sets.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/rng_stream.h"
@@ -234,8 +236,88 @@ int tr_item_check_lava_death(tr_tick_sim_t *sim, int32_t i)
     it = &sim->items[i];
     /* Item.cs 49552-49614. NetMessage is culled at netMode 0. */
     if (it->type == 267) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CheckLavaDeath type 267 Item.cs:49554");
+        /* Guide Voodoo Doll in lava. Item.cs 49554-49607: kill every Guide
+         * (each kill tries SpawnWOF at the doll), then if any Guide died,
+         * spend the rest of the stack on random town NPCs. */
+        int32_t num = it->stack, j, k;
+        int flag = 0;
+        float px = it->position.x, py = it->position.y;
+
+        if (sim->world.net_mode == 1)
+            return TR_TICK_OK;
+        it->active = 0;
+        it->type = 0;
+        it->stack = 0;
+        for (j = 0; j < 200 && j < sim->npc_count; j++) {
+            tr_tick_npc_t *n = &sim->npcs[j];
+
+            if (n->active && n->type == 22) {
+                int32_t num2 = -n->direction;
+                tr_npc_hit_info_t hit;
+                int32_t dealt = 0;
+                int rc;
+
+                if (!(n->type >= 13 && n->type <= 15) || n->boss) {
+                    rc = tr_bestiary_register_kill(sim, n);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                /* StrikeNPCNoInteraction(9999, 10f, -num2): 9999 is an
+                 * InstantKill HitInfo (NPC.cs 65583-65593). */
+                memset(&hit, 0, sizeof(hit));
+                hit.knockback = 10.0f;
+                hit.hit_direction = -num2;
+                hit.instant_kill = 1;
+                rc = tr_npc_strike_npc_hit(sim, j, &hit, 0, 1, &dealt);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                num--;
+                flag = 1;
+                rc = tr_npc_spawn_wof(sim, px, py);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (flag) {
+            int32_t list[200];
+            int32_t count = 0;
+
+            for (k = 0; k < 200 && k < sim->npc_count; k++) {
+                const tr_tick_npc_t *n = &sim->npcs[k];
+
+                if (num <= 0)
+                    break;
+                if (n->active && (tr_npc_sets_acts_like_town_npc(n->type) || n->town_npc))
+                    list[count++] = k;
+            }
+            while (num > 0 && count > 0) {
+                int32_t index = tr_rng_next_max(&sim->main_rand, count, 49594u);
+                int32_t num3 = list[index];
+                tr_tick_npc_t *n = &sim->npcs[num3];
+                int32_t num4 = -n->direction;
+                tr_npc_hit_info_t hit;
+                int32_t dealt = 0;
+                int rc;
+
+                memmove(&list[index], &list[index + 1],
+                        sizeof(list[0]) * (size_t)(count - index - 1));
+                count--;
+                if (!(n->type >= 13 && n->type <= 15) || n->boss) {
+                    rc = tr_bestiary_register_kill(sim, n);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                memset(&hit, 0, sizeof(hit));
+                hit.knockback = 10.0f;
+                hit.hit_direction = -num4;
+                hit.instant_kill = 1;
+                rc = tr_npc_strike_npc_hit(sim, num3, &hit, 0, 1, &dealt);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                num--;
+            }
+        }
+        return TR_TICK_OK;
     }
     if (it->player_index_the_item_is_reserved_for == sim->world.my_player
         && it->rare == 0 && it->type >= 0

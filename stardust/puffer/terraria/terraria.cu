@@ -539,6 +539,19 @@ static void tg_load_blob(const char* path)
                == cudaSuccess);
         free(sat);
         host_ck.scene_sat = (const int32_t*)g_tg.dev_sat;
+        /* Waterfall sources for the slim's FindWaterfalls guard. */
+        {
+            int32_t wn = tg_wf_src_build(&hck.world, NULL);
+            int32_t* wf = (int32_t*)malloc((size_t)(wn > 0 ? wn : 1) * sizeof(int32_t));
+            void* dwf;
+            tg_wf_src_build(&hck.world, wf);
+            assert(cudaMalloc(&dwf, (size_t)(wn > 0 ? wn : 1) * sizeof(int32_t)) == cudaSuccess);
+            assert(cudaMemcpy(dwf, wf, (size_t)(wn > 0 ? wn : 1) * sizeof(int32_t), cudaMemcpyHostToDevice)
+                   == cudaSuccess);
+            free(wf);
+            host_ck.wf_src = (const int32_t*)dwf;
+            host_ck.wf_src_n = wn;
+        }
         /* Packed tile records for the device collision fast path. */
         {
             uint32_t* pack = (uint32_t*)malloc(cells * sizeof(uint32_t));

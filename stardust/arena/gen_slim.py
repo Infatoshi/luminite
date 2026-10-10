@@ -380,6 +380,8 @@ typedef struct tg_item_def_s {
 typedef struct {
     tr_world_t world;
     const int32_t *scene_sat; /* biome scan summed-area tables or NULL */
+    const int32_t *wf_src; /* half blocks, x * 2048 + y ascending (tg_wf_src_build) */
+    int32_t wf_src_n;
     const uint32_t *tile_pack; /* GPU: packed tile records (arena_dev.h) or NULL */
     const struct tg_item_def_s *item_defs;
     const int16_t *item_def_index; /* TG_ITEM_TYPES entries */
@@ -625,6 +627,8 @@ typedef struct tg_sim_s {
     int32_t tgs_hurt_pvp;
     int32_t tgs_touched_bouncy; /* a TouchedTiles entry is bouncy this tick */
     int32_t tgs_trail_pos_only; /* projectile_update.c s_trail_pos_only, per env */
+    int32_t tgs_waterfall_lights; /* sim->waterfall_lights (tick_env --waterfall) */
+    int32_t tgs_wf_find_count; /* sim->waterfall.find_count (waterfall.c) */
     int32_t despawn_critters; /* sim->arena_despawn_critters (tick_env --arena 1) */
     /* biomes.c g_tape_sc / g_tape_sc_owner: the last persisted scene scan
      * (the client lighting export, every fourth draw). */
@@ -809,6 +813,8 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     memcpy(d->proj_original_armor_pen, s->proj_original_armor_pen, sizeof(d->proj_original_armor_pen));
     d->film_quick_buff_held = s->film_quick_buff_held;
     d->despawn_critters = s->arena_despawn_critters ? 1 : 0;
+    d->tgs_waterfall_lights = s->waterfall_lights ? 1 : 0;
+    d->tgs_wf_find_count = s->waterfall.find_count;
     /* biomes.c g_tape_sc: no scan has persisted at an episode start (the
      * first lighting export is in tick 1's client frame). */
     d->tgs_scene_valid = 0;
