@@ -880,8 +880,9 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
          * 1/10000 normal. */
         roll = tg_c_roll_luck(sim, pl, tg_c_expert_mode(sim) ? 7000 : 10000, 35u);
         if (roll < 1) {
-            (void)tr_rng_next_range(&sim->main_rand, 1, 2, 36u);
-            return TG_UNPORTED(sim, 1309);
+            rc = tg_c_drop_item_from_npc(sim, npc, 1309, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+            if (rc != TG_OK)
+                return rc;
         }
     } else if (npc->type == 225) {
         /* Umbrella slime rules 5610-5611: CommonDrop Umbrella Hat 1243 1/45,

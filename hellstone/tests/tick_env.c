@@ -118,6 +118,7 @@ static int g_arena = 0;
 static int g_fence = 0;
 static int g_battle = 0;
 static int g_king = 0;
+static int g_king_life = 0;
 static int g_player_full = 1;
 static int g_client = 1;
 static char g_frames[4096];
@@ -165,6 +166,8 @@ static int parse_args(te_cfg *c, int argc, char **argv)
             g_battle = atoi(v);
         else if (strcmp(k, "--king") == 0)
             g_king = atoi(v);
+        else if (strcmp(k, "--king-life") == 0)
+            g_king_life = atoi(v);
         else if (strcmp(k, "--player-full") == 0)
             g_player_full = atoi(v);
         else if (strcmp(k, "--client") == 0)
@@ -247,6 +250,14 @@ static void pin_identity(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
      * no King Slime is left (te_king_gone). */
     if (g_king)
         sim->world.npc_unlocked_slime_blue_spawn = 1;
+    /* --king-life N: King Slime starts at N life (below lifeMax), as the
+     * scenario key npc.life; the GPU env's king_life_lo/hi curriculum. */
+    if (g_king && g_king_life > 0) {
+        int32_t q;
+        for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
+            if (sim->npcs[q].active && sim->npcs[q].type == 50 && g_king_life < sim->npcs[q].life_max)
+                sim->npcs[q].life = g_king_life;
+    }
     if (g_battle) {
         for (pi = 0; pi < sim->player_count && pi < TR_TICK_SIM_PLAYER_CAP; pi++) {
             tr_tick_player_t *p = &sim->players[pi];

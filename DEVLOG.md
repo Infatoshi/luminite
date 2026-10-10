@@ -4846,3 +4846,58 @@ Live client: the policy of record in the real tModLoader client
 32 identical to real_eval: 17.93 kills / 1000 steps, 30 deaths, 0 wins,
 King Slime at 0.409 of its life on average.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 night: why the King Slime policy dies; life curriculum
+
+real_eval now reports King Slime diagnostics with --king 1: ticks with
+King Slime's center within 10 tiles of the player, life lost on ticks the
+player's hitbox touches King Slime's (contact) or not, and contact hits.
+Policy of record (ks_v1b 1.47B), 128 episodes, full life: near 63% of
+ticks; taken 384.8 per episode by contact and 77.0 otherwise; 9.89 contact
+hits per episode at 38.9 each (King Slime's 40 contact damage against the
+player's 0 defense). Ten contact hits kill the 400-life player; the policy
+takes King Slime to 37% in about 5,000 ticks, and a kill needs about 8,000.
+A random policy also eats 9.55 contact hits before dying.
+
+The same policy with King Slime starting lower (--king-life N, the
+scenario key npc.life; tick_env, real_eval, parity), 64 episodes: 100
+life: 73% wins; 400: 0 wins, 11.6% left (233 life); 1,000: 0 wins, 33.2%
+left. King Slime's jump rate rises as life / lifeMax falls (AI_015
+ai[0] += up to 13 below 10%), so a low starting life is not an easy boss.
+
+Curriculum: GPU env keys king_life_lo / king_life_hi draw each episode's
+starting life uniformly in [lo, hi] (the trainer cannot start from a
+checkpoint, so the curriculum is a per-episode mix rather than stages).
+The 72-minute single-unit trainer build was stopped for a faster path.
+
+Armor (real_eval only, the same policy, scenarios arena-ks-iron and
+arena-ks-gold: arena-ks plus `player.armor`, the training scenario
+unchanged), 128 episodes:
+
+| armor | defense per hit | contact hits/ep | King Slime life left | steps/ep | wins |
+|---|---|---|---|---|---|
+| none | 38.9 | 9.89 | 0.372 | 1,247 | 0 |
+| iron (90/81/77) | 34.1 | 11.73 | 0.312 | 1,416 | 0 |
+| gold (92/83/79) | 31.4 | 12.95 | 0.284 | 1,473 | 0 |
+
+Armor buys about three more hits and 9 points of King Slime life; the gap
+is mostly the policy (it still stands in contact about ten times).
+
+Trainer in -rdc units (stardust/puffer/build_rdc_trainer.sh): the lift
+units come from stardust/arena/build_rdc.sh UNITS_ONLY=1 (make + ccache),
+pufferl.cu + terraria.cu compile with -DTG_RDC -rdc=true, and PufferLib's
+build.sh links the units (PUF_EXTRA_OBJS, a one-line change in
+~/dev/pufferlib-lum-v2/build.sh). 96 s cold, 101 s after an
+arena_combat.h edit (every unit depends on the headers), against 72
+minutes single-unit. The env keys (king_life_lo / hi and the rest) were
+already runtime [env] values; a rebuild is needed only for new env code.
+Smoke test (16k agents, GPU 1): 742K steps/s, 13% wins within 150M steps
+on the mixed curriculum. The Slime Staff drop (1309, 1/10000, hit 193
+times in that test because the policy kills hundreds of minions) is now
+ported (item def plus the lifted prefix).
+
+Run `ks_c1` (GPU 1, launched 7:28 pm): puffer_terraria_ks3r, 16k agents,
+lr 0.005, r_win 20, r_taken 0.05, r_kill 0.3, king_life 40-2000, 3B
+steps, blob arena_init_ks3.bin; train.sh's real_eval is at full life.
+<!-- /ai -->
