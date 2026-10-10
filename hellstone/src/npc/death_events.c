@@ -269,8 +269,15 @@ static void set_event_flag_cleared(tr_tick_sim_t *sim, uint8_t *flag,
             sim->world.lantern_night_next_night_is_lantern_night = 1;
         /* CreditsRollEvent.TryStartingCreditsRoll. CreditsRollEvent.cs 13-21
          * (critters lane): 28800 frames, the recorded CreditsRollSky length. */
-        if (game_event_id == 10)
+        if (game_event_id == 10) {
             sim->world.credits_roll_event_credits_roll_remaining_time = 28800;
+            /* Strip 0107: the client's registered CreditsRollSky sets its
+             * AmountOfTimeNeededForFullPlay (CreditsRollEvent.cs 16-17), which
+             * is over 28800; UpdateTime's clamp (CreditsRollEvent.cs 31) then
+             * gives 28800 at the end of this tick for any longer length. */
+            if (sim->client_skies && sim->client.on)
+                sim->world.credits_roll_event_credits_roll_remaining_time = 28801;
+        }
     }
 }
 

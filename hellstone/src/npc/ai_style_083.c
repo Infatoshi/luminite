@@ -144,8 +144,8 @@ static int collision_solid_tiles(tr_tick_sim_t *sim, int32_t x0, int32_t x1,
     return 0;
 }
 
-static int cultist_check_floor(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
-                               int32_t spawn_x[4], int32_t spawn_y[4])
+static int cultist_check_floor_at(tr_tick_sim_t *sim, float cx, float cy,
+                                  int32_t spawn_x[4], int32_t spawn_y[4])
 {
     /* CultistRitual.CheckFloor. CultistRitual.cs 74-100. */
     int32_t point_x;
@@ -153,8 +153,8 @@ static int cultist_check_floor(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
     int32_t i;
     int32_t n = 0;
 
-    point_x = to_tile(npc_center_x(npc));
-    point_y = to_tile(npc_center_y(npc));
+    point_x = to_tile(cx);
+    point_y = to_tile(cy);
     for (i = -5; i <= 5; i += 2) {
         int32_t j;
         if (i == -1 || i == 1)
@@ -204,6 +204,23 @@ static int cultist_check_floor(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
         }
     }
     return n == 4 ? 1 : 0;
+}
+
+static int cultist_check_floor(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                               int32_t spawn_x[4], int32_t spawn_y[4])
+{
+    return cultist_check_floor_at(sim, npc_center_x(npc), npc_center_y(npc), spawn_x, spawn_y);
+}
+
+int tr_npc_cultist_check_floor_at(tr_tick_sim_t *sim, float cx, float cy, int *ok)
+{
+    int32_t sx[4], sy[4];
+    /* 0 or 1, else the sim already failed with that error code. */
+    int r = cultist_check_floor_at(sim, cx, cy, sx, sy);
+    if (r != 0 && r != 1)
+        return r;
+    *ok = r;
+    return TR_TICK_OK;
 }
 
 static tr_tick_npc_t *npc_at(tr_tick_sim_t *sim, int32_t i)
@@ -347,7 +364,7 @@ int tr_npc_ai_style_083(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->local_ai[3] = 1.0f;
             npc->net_update = 1;
             floor_ok = cultist_check_floor(sim, npc, spawn_x, spawn_y);
-            if (floor_ok < 0)
+            if (floor_ok != 0 && floor_ok != 1)
                 return floor_ok;
             if (!floor_ok) {
                 npc->life = 0;

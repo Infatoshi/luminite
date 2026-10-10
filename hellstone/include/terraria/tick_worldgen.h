@@ -68,6 +68,10 @@ int tr_tick_slope_tile_to(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t slop
 int tr_tick_pound_tile(tr_tick_sim_t *sim, int32_t i, int32_t j);
 /* Minecart.FrameTrack(i, j, pound: true) on a type 314 track. */
 int tr_tick_minecart_pound_track(tr_tick_sim_t *sim, int32_t i, int32_t j);
+/* Main.expertMode Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+int tr_tick_main_expert_mode(const tr_tick_sim_t *sim);
+/* Minecart.FlipSwitchTrack Minecart.cs 1136-1156. */
+int tr_tick_minecart_flip_switch_track(tr_tick_sim_t *sim, int32_t i, int32_t j);
 /* Item type held by the item-holding tile entity of type te_type at (x, y):
  * 1 found, 0 none, -1 state error (sim failure recorded). */
 int tr_tick_te_item_type_at(int32_t x, int32_t y, uint8_t te_type, int32_t *item_type);

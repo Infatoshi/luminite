@@ -1003,6 +1003,7 @@ int tr_client_frame_start(tr_tick_sim_t *sim)
     tr_rng_stream_seed(&sim->client.anim, TR_CLIENT_ANIM_SEED);
     tr_rng_stream_seed(&sim->client.wind, TR_CLIENT_WIND_SEED);
     tr_waterfall_reset(sim);
+    tr_client_skies_reset(sim);
     /* PinTickIdentity full mode under 0083 and LuminiteClientFrame.Start. */
     g->ded_serv = 0;
     g->screen_width = TR_CLIENT_SCREEN_WIDTH;
@@ -1375,6 +1376,8 @@ static int sky_colors(tr_tick_sim_t *sim)
     g->tile_color.r = (uint8_t)((c.r + c.g + c.b + c.r * 7) / 10);
     g->tile_color.g = (uint8_t)((c.r + c.g + c.b + c.g * 7) / 10);
     g->tile_color.b = (uint8_t)((c.r + c.g + c.b + c.b * 7) / 10);
+    /* Strip 0107: SkyManager.ProcessTileColor, Main.cs:54850. */
+    tr_client_skies_process_tile_color(sim, &g->tile_color);
     /* UpdateAtmosphereTransparencyToSkyColor. */
     num = (float)g->max_tiles_x / 4200.f;
     num *= num;
@@ -1697,6 +1700,12 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     rc = update_camera(sim);
     if (rc != TR_TICK_OK)
         return rc;
+    /* Strip 0107: CheckMonoliths, Main.cs:53455 (off until 0107 is live). */
+    if (sim->client_skies) {
+        tr_scene_env_t menv;
+        (void)tr_scene_env_get(sim, &menv);
+        tr_client_skies_check_monoliths(sim, menv.active_monolith_type);
+    }
     /* WaterfallManager.FindWaterfalls, Main.cs:53462 (off until strip 0108). */
     rc = tr_waterfall_find(sim);
     if (rc != TR_TICK_OK)
@@ -1818,6 +1827,8 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     /* Strip 0104: a focused client window; DoUpdate copies Game.IsActive to
      * hasFocus (Main.cs:14709). */
     g->has_focus = 1;
+    /* Strip 0107: SkyManager.Instance.Update, Main.cs:14745. */
+    tr_client_skies_update(sim);
     /* MoonlordDeathDrama.Update, Main.cs:14750 (strip 0104, critters lane). */
     {
         int drc = tr_moonlord_death_drama_update(sim);
