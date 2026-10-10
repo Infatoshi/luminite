@@ -864,10 +864,16 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
         rc = kill_tile_weapon_rack(sim, x, y);
     if (rc == TR_TICK_OK && wu_in_array(w, x, y) && wu_active(w, x, y)
         && wu_type(w, x, y) == 520) {
-        /* WorldGen.cs 46364-46371: a platter holding food fails closed. */
+        /* WorldGen.cs 46371-46379: a platter holding food drops it and
+         * KillTile returns. */
         int frc = tr_worldgen_food_platter_te(&s_wg, x, y, 0);
         if (frc < 0)
             rc = TR_TICK_ERR_UNIMPLEMENTED;
+        else if (frc > 0) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return TR_TICK_OK;
+        }
     }
     if (rc != TR_TICK_OK) {
         if (attached_here)
@@ -1773,10 +1779,16 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
         rc = kill_tile_weapon_rack(sim, x, y);
     if (rc == TR_TICK_OK && wu_in_array(w, x, y) && wu_active(w, x, y)
         && wu_type(w, x, y) == 520) {
-        /* WorldGen.cs 46364-46371: a platter holding food fails closed. */
+        /* WorldGen.cs 46371-46379: a platter holding food drops it and
+         * KillTile returns. */
         int frc = tr_worldgen_food_platter_te(&s_wg, x, y, 0);
         if (frc < 0)
             rc = TR_TICK_ERR_UNIMPLEMENTED;
+        else if (frc > 0) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return TR_TICK_OK;
+        }
     }
     if (rc != TR_TICK_OK) {
         if (attached_here)
@@ -2695,9 +2707,18 @@ int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, in
                 return TR_WG_ERR_INVAL;
             }
             if (st->u.i32 > 0) {
-                tr_tick_sim_fail(s_tick, TR_TICK_ERR_UNIMPLEMENTED,
-                                 "unimplemented TEFoodPlatter.DropItem WorldGen.cs:46365");
-                return TR_WG_ERR_UNIMPLEMENTED;
+                /* TEFoodPlatter.DropItem (WorldGen.cs 46371-46379, 60242-60247)
+                 * and InterruptItemUsageIfOverTile(520). Returns 1. */
+                int handled = 0;
+                int drc;
+                s_tick->gen_rand = s_wg.gen_rand;
+                s_tick->main_rand = s_wg.main_rand;
+                drc = tr_player_te_kill_tile_drop(s_tick, x, y, &handled);
+                s_wg.gen_rand = s_tick->gen_rand;
+                s_wg.main_rand = s_tick->main_rand;
+                if (drc != TR_TICK_OK)
+                    return drc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+                return handled ? 1 : TR_WG_OK;
             }
             return TR_WG_OK;
         }

@@ -5605,9 +5605,9 @@ Fixtures (full mode), oracle evidence:
   tick 3); the rod deactivates it at tick 41 (0x7) and reactivates it at
   tick 81 (0x5).
 - wl-doll-ui: a Mannequin placed at tick 3 (TileEntity.ByID{0} type 3);
-  right-click at tick 41 sets Main.playerInventory and stackSplit 600; the
-  right-click at tick 131 is the same player again (stackSplit 600, anchor
-  cleared). The Hat Rack placement at tick 21 did not take in the oracle, so
+  right-click at tick 41 sets tileEntityAnchor to (id 0, 2044, 340),
+  Main.playerInventory and stackSplit 600; the right-click at tick 131 is the
+  same player again, so the anchor goes back to (-1, -1, -1). The Hat Rack placement at tick 21 did not take in the oracle, so
   the rack clicks are no-ops in both.
 - wl-ash-shake: copper axe on a hand-built ash tree; tick 3 numTreeShakes
   0 -> 1, an Ash Wood fruit item 5277, and 16 dust type 6 (9 noGravity) from
@@ -5617,4 +5617,16 @@ Fixtures (full mode), oracle evidence:
 
 Also: Player.CloseSign in TileInteractionsUse (was fail-closed) and the
 remixWorld bounds of MysticLogFairiesEvent.ScanWholeOverworldForLogs.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Check3x3 floor types, food platter
+
+- TileFrame now sends 406, 412, 452, 491 and 499 to Check3x3's floor arm
+  (WorldGen.cs 38144, 60829). Player-full's pending pf-voidvault-open places
+  its Void Vault with this and stops at its own use arm (Player.cs 26748).
+- Food platter (tile 520): TEFoodPlatter.OnPlayerInteraction,
+  FitsFoodPlatter, PlaceItemInFrame, TryPlacing and DropItem, and the KillTile
+  and CheckFoodPlatter drop of a held food item (WorldGen.cs 46371-46379,
+  60242-60247). Was fail-closed.
 <!-- /ai -->

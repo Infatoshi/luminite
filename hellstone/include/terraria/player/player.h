@@ -158,6 +158,9 @@ int tr_tile_object_custom_place(int32_t type, int32_t style);
 /* TEItemFrame / TEWeaponsRack held items: KillTile's drop branch and the
  * right-click interaction. tile_object.c. */
 int tr_player_te_kill_tile_drop(tr_tick_sim_t *sim, int32_t i, int32_t j, int *handled);
+/* TEFoodPlatter.OnPlayerInteraction (tile 520). */
+int tr_player_te_food_platter_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                          int32_t x, int32_t y);
 int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
                                     int32_t click_x, int32_t click_y);
 /* DropSelectedItem_InterruptActionsThatUseAnimations. item_drop.c. */

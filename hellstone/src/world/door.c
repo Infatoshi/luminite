@@ -1218,6 +1218,15 @@ __attribute__((weak)) int tr_player_te_holder_interaction(tr_tick_sim_t *sim,
                             "UNIMPLEMENTED TE holder interaction outside the tick build");
 }
 
+__attribute__((weak)) int tr_player_te_food_platter_interaction(tr_tick_sim_t *sim,
+                                                                tr_tick_player_t *p,
+                                                                int32_t x, int32_t y)
+{
+    (void)p; (void)x; (void)y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED food platter interaction outside the tick build");
+}
+
 static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  int32_t slot, int32_t my_x, int32_t my_y)
 {
@@ -1367,6 +1376,12 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         rc = tr_player_te_holder_interaction(sim, p, (int32_t)type, my_x, my_y);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (type == 520) {
+        /* Player.cs 26333-26336: TEFoodPlatter.OnPlayerInteraction. */
+        flag2 = 1;
+        rc = tr_player_te_food_platter_interaction(sim, p, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (type == 470 || type == 475) {
         /* Player.cs 26338-26345: the display doll / hat rack UI. */
         flag2 = 1;
@@ -1495,7 +1510,7 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Grandfather clock. Player.cs 26466-26495: Main.NewText only. */
         flag2 = 1;
     } else if (type == 597 || type == 441 || type == 468 || type == 216 || type == 335
-               || type == 494 || type == 338 || type == 334 || type == 520 || type == 209
+               || type == 494 || type == 338 || type == 334 || type == 209
                || type == 510 || type == 511
                || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1504,7 +1519,7 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 type == 597 ? 26038 : (type == 441 || type == 468) ? 26042
                                 : type == 216 ? 26096 : type == 335 ? 26130
                                 : type == 494 ? 26139 : type == 338 ? 26149
-                                : type == 334 ? 26225 : type == 520 ? 26326
+                                : type == 334 ? 26225
                                 : type == 209 ? 26649 : (type == 510 || type == 511) ? 26709
                                 : 26427);
     } else if (type == 466) {
