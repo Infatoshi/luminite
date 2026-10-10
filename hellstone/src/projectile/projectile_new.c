@@ -212,7 +212,8 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     /* Thrown explosives (AI_016) from their items; fixtures ex-* (npc-combat lane). */
     if (type == 28 || type == 29 || type == 37 || type == 397 || type == 470 || type == 516
-        || type == 517 || type == 519 || type == 588 || type == 637 || type == 773)
+        || type == 517 || type == 519 || type == 588 || type == 637 || type == 773
+        || (type >= 133 && type <= 144) || (type >= 338 && type <= 341))
         return 1;
     /* MinecartMechLaser 591 (AI_101) from Player.CastSuperCartLaser. Mount.cs 3971. */
     if (tr_projectile_style101_supported_type(type))
