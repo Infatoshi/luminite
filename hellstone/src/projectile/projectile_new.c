@@ -288,6 +288,9 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 453)
         return 1;
     /* Pets from ItemCheck_Shoot (Player.cs:40476) and their pet buffs. */
+    /* Player.TorchAttack fires the Torch God flame 949 (AI_184). Player.cs:15295. */
+    if (tr_projectile_style184_supported_type(type))
+        return 1;
     if (tr_projectile_style26_supported_type(type))
         return 1;
     if (tr_projectile_style67_supported_type(type))
@@ -350,6 +353,10 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     /* The Grand Design's wire kite (aiStyle 125, ai_style_125.c). */
     if (type == 651)
+        return 1;
+    /* Light pets from their buffs (player lane fixtures pf-pet-19/152/190):
+     * Shadow Orb 18 (AI_011), Magic Lantern 492 (AI_090), 650 (AI_124). */
+    if (type == 18 || type == 492 || type == 650)
         return 1;
     /* Golf club helper (aiStyle 150, ai_style_150.c). */
     if (tr_projectile_style150_supported_type(type))

@@ -818,10 +818,10 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (p->happy_fun_torch_time) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED EndOngoingTorchGodEvent Player.cs:32073");
-    }
+    /* EndOngoingTorchGodEvent Player.cs:32073. */
+    rc = tr_player_end_torch_god_event(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
     sim->world.map_fullscreen = 0;
     if (p->who_am_i == sim->world.my_player) {
         tr_ck_value_t *trash;

@@ -6,6 +6,14 @@ CC ?= cc
 AR ?= ar
 CCACHE ?= $(shell command -v ccache 2>/dev/null)
 COMPILE_CC := $(if $(CCACHE),$(CCACHE) )$(CC)
+# Test binaries are built by one-step "$(CC) ... -o BIN tests/X.c OBJS"
+# recipes. tools/cc-link.sh compiles each .c through ccache, then links
+# (mold when installed), so a relink after an object change no longer
+# recompiles every test source. LINK_CC=cc restores the plain driver.
+LINK_CC_REAL := $(CC)
+export LINK_CC_REAL
+LINK_CC ?= $(CURDIR)/tools/cc-link.sh
+CC := $(LINK_CC)
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
           -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror
 OUT := ../out/hellstone

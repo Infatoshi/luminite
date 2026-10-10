@@ -40,102 +40,6 @@ int tr_projectile_style10_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
-{
-    return tr_ck_section_field_fast(sec, name);
-}
-
-static int dust_sentinel_mul_vel(tr_tick_sim_t *sim, float sx, float sy,
-                                 int no_gravity)
-{
-    tr_ck_field_t *f;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *ng;
-
-    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
-    if (!sim->ck)
-        return TR_TICK_OK;
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
-        return TR_TICK_OK;
-    if (f->value.n < 6001)
-        return TR_TICK_OK;
-    obj = &f->value.u.seq.items[6000];
-    if (no_gravity) {
-        ng = ck_obj_field(obj, "noGravity");
-        if (ng && ng->kind == TR_CK_KIND_BOOL)
-            ng->b = 1u;
-    }
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= sx;
-        vel->u.vec2.y *= sy;
-    }
-    return TR_TICK_OK;
-}
-
-static int dust_sentinel_sub_vel(tr_tick_sim_t *sim, float dx, float dy,
-                                 int no_gravity)
-{
-    tr_ck_field_t *f;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *ng;
-
-    if (!sim->ck)
-        return TR_TICK_OK;
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
-        return TR_TICK_OK;
-    if (f->value.n < 6001)
-        return TR_TICK_OK;
-    obj = &f->value.u.seq.items[6000];
-    if (no_gravity) {
-        ng = ck_obj_field(obj, "noGravity");
-        if (ng && ng->kind == TR_CK_KIND_BOOL)
-            ng->b = 1u;
-    }
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x -= dx;
-        vel->u.vec2.y -= dy;
-    }
-    return TR_TICK_OK;
-}
-
 static int style10_dust_next2(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                               uint32_t site, int32_t dtype, float speed_y,
                               int both)
@@ -225,11 +129,12 @@ static int overlap_break_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             t = tile_type_at(w, i, j);
             if ((t >= 185 && t <= 187) || t == 165 || t == 12 || t == 665
                 || t == 639 || t == 105 || t == 178) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_010 KillTile type=%d Projectile.cs 41405",
-                                        (int)t);
-            }
-            if (tile_top_slope_at(w, i, j)
+                /* WorldGen.KillTile(i, j). Projectile.cs 41404-41405. */
+                int rc = tr_tick_kill_tile(sim, i, j);
+
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (tile_top_slope_at(w, i, j)
                 && !tr_tile_sets_platforms((int32_t)t)) {
                 /* WorldGen.SlopeTile(i, j) flattens it. Projectile.cs 41408-41412. */
                 int rc = tr_tick_slope_tile(sim, i, j);
@@ -243,6 +148,27 @@ static int overlap_break_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static int gem_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 41260-41266 / 55261-55273: falling gem-sand dust (9;
+     * 11 for 412/414; 19 for 413), noGravity, velocity -= velocity * 0.5. */
+    int32_t dt = 9, ds = 6000;
+    int rc;
+
+    if (proj->type == 412 || proj->type == 414)
+        dt = 11;
+    if (proj->type == 413)
+        dt = 19;
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height, dt,
+                         0.0f, proj->velocity.y / 2.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_add_velocity(sim, ds, 0.0f - proj->velocity.x * 0.5f,
+                                      0.0f - proj->velocity.y * 0.5f);
+    return rc;
+}
+
 static int style10_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int32_t t = proj->type;
@@ -253,14 +179,10 @@ static int style10_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (t == 39) {
         return style10_dust_next2(sim, proj, 41252u, 38, proj->velocity.y / 2.0f, 0);
     } else if (t >= 411 && t <= 414) {
+        /* Projectile.cs 41258-41267 (real Dust.NewDust). */
         if (tr_rng_next_max(&sim->main_rand, 3, 41258u) != 0)
             return TR_TICK_OK;
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_010 Dust.NewDust on-screen Projectile.cs 41266");
-        }
-        return dust_sentinel_sub_vel(sim, proj->velocity.x * 0.5f,
-                                     proj->velocity.y * 0.5f, 1);
+        return gem_dust(sim, proj);
     } else if (t == 40) {
         return style10_dust_next2(sim, proj, 41272u, 36, proj->velocity.y / 2.0f, 1);
     } else if (t == 42 || t == 31) {
@@ -338,25 +260,27 @@ int tr_projectile_ai_style_010_kill_visuals(tr_tick_sim_t *sim,
         return TR_TICK_OK;
     }
     if (t == 39 || t == 71 || t == 179 || t == 40 || t == 109) {
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill Dust.NewDust on-screen Projectile.cs 55255");
-        }
+        /* Projectile.cs 55276-55312: five dusts, velocity * 0.6 (109 has
+         * scale 0.6). Real Dust.NewDust. */
+        int32_t dt = t == 39 ? 38 : t == 71 ? 53 : t == 179 ? 149 : t == 40 ? 36 : 51;
+
         for (n = 0; n < 5; n++) {
-            rc = dust_sentinel_mul_vel(sim, 0.6f, 0.6f, 0);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                 t == 109 ? 0.6f : 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.6f, 0.6f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         return TR_TICK_OK;
     }
     if (t >= 411 && t <= 414) {
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill Dust.NewDust on-screen Projectile.cs 55269");
-        }
+        /* Projectile.cs 55260-55274. */
         for (n = 0; n < 5; n++) {
-            rc = dust_sentinel_sub_vel(sim, proj->velocity.x * 0.5f,
-                                       proj->velocity.y * 0.5f, 1);
+            rc = gem_dust(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -408,11 +332,31 @@ int tr_projectile_ai_style_010(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         pl = &sim->players[owner];
         if (pl->channel && (proj->type < 736 || proj->type > 738)
             && proj->type != 40) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_010 channel hold Projectile.cs 41337");
+            /* Dirt Rod style hold. Projectile.cs 41338-41365. */
+            float num13 = 12.0f, num14, num15, num16;
+            float vxc = proj->position.x + (float)proj->width * 0.5f;
+            float vyc = proj->position.y + (float)proj->height * 0.5f;
+
+            proj->local_ai[1] = -1.0f;
+            num14 = (float)sim->world.mouse_x + sim->world.screen_position.x - vxc;
+            num15 = (float)sim->world.mouse_y + sim->world.screen_position.y - vyc;
+            if (pl->grav_dir == -1.0f)
+                num15 = sim->world.screen_position.y + (float)sim->world.screen_height
+                    - (float)sim->world.mouse_y - vyc;
+            num16 = (float)sqrt((double)(num14 * num14 + num15 * num15));
+            if (num16 > num13) {
+                num16 = num13 / num16;
+                num14 *= num16;
+                num15 *= num16;
+            }
+            if (num14 != proj->velocity.x || num15 != proj->velocity.y)
+                proj->net_update = 1;
+            proj->velocity.x = num14;
+            proj->velocity.y = num15;
+        } else {
+            proj->ai[0] = 1.0f;
+            proj->net_update = 1;
         }
-        proj->ai[0] = 1.0f;
-        proj->net_update = 1;
     }
 
     if (proj->ai[0] == 1.0f && proj->type != 109) {
