@@ -3771,6 +3771,7 @@ static int oasis_plant_water_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     return (num4 / 255 >= num3) ? 1 : 0;
 }
 
+/* WorldGen.SeaOatWaterCheck WorldGen.cs 41965-42003 */
 static int sea_oat_water_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w = sim->world;
@@ -3915,6 +3916,7 @@ int tr_tick_place_oasis_plant(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return TR_TICK_OK;
 }
 
+/* WorldGen.PlantSeaOat WorldGen.cs 42005-42024 */
 int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted)
 {
     int rc;
@@ -3994,6 +3996,7 @@ int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted
     return TR_TICK_OK;
 }
 
+/* WorldGen.CheckSeaOat WorldGen.cs 42026-42037 */
 int tr_tick_check_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
 {
     int rc;
