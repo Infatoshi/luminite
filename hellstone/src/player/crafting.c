@@ -221,8 +221,10 @@ static int adj_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 continue;
             if (active) {
                 if (type >= TR_CRAFT_ADJ) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED Player.AdjTiles type=%d Player.cs:29417",
+                    /* adjTile has TileLoader.TileCount entries; no vanilla
+                     * tile type reaches 699. */
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "Player.AdjTiles tile type %d out of range",
                                             (int)type);
                 }
                 p->adj_tile[type] = 1;

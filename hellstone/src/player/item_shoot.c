@@ -747,6 +747,11 @@ static int shoot_default_type(int32_t t)
     case 3611: /* The Grand Design (wire kite 651): default arm, no 3611/651
                 * case in ItemCheck_Shoot (Player.cs 39373 is commented out);
                 * wire-kite fixture (harness2 lane). */
+    case 113: /* Magic Missile, Flamelash, Rainbow Rod: no ItemCheck_Shoot arm */
+    case 218: /* for them or their shots 16 / 34 / 79 (Player.cs 39300-41100); */
+    case 495: /* fixtures mm-113, mm-218, mm-495 (npc-combat lane). */
+    case 4039: /* Golf club (shoot 722, AI_150): no ItemCheck_Shoot arm;
+                * fixture golf-4039 (npc-combat lane). */
     case 168: /* Grenade: default ItemCheck_Shoot arm (critters lane EoW kill). */
     case 39:
     case 42:
@@ -788,6 +793,7 @@ static int shoot_default_type(int32_t t)
     case 3063:
     case 3094:
     case 3269:
+    case 3483: /* Platinum Shortsword, as 3507 (arena-ks) */
     case 3507:
     case 3779:
     case 3852:

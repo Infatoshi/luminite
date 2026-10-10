@@ -541,6 +541,11 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Bast Defense Player.cs:8288. */
         tr_player_defense_add(sim, p, 5);
         return TR_TICK_OK;
+    case 144:
+        /* Electrified Player.cs 8442-8445. Lighting.AddLight is the light
+         * map's (not modelled on the tick). */
+        p->electrified = 1;
+        return TR_TICK_OK;
     case 306:
         /* Titanium Barrier Player.cs 8282-8284. */
         p->has_titanium_storm_buff = 1;
@@ -549,6 +554,23 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Thorns Player.cs 8220-8223. */
         if (p->thorns < 1.0f)
             p->thorns = 1.0f;
+        return TR_TICK_OK;
+    case 93:
+        /* Ammo Box Player.cs 8276-8278. */
+        p->ammo_box = 1;
+        return TR_TICK_OK;
+    case 150:
+        /* Bewitched Player.cs 8339-8341. */
+        p->max_minions++;
+        return TR_TICK_OK;
+    case 348:
+        /* Strategist Player.cs 8342-8344. */
+        p->max_turrets++;
+        return TR_TICK_OK;
+    case 192:
+        /* Sugar Rush Player.cs 8167-8170. */
+        p->pick_speed -= 0.2f;
+        p->move_speed += 0.2f;
         return TR_TICK_OK;
     case 324:
         /* Frostbite Player.cs:9610. */

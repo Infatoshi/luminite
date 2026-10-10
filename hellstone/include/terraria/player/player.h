@@ -84,6 +84,9 @@ int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    int32_t hit_direction, int32_t cooldown_counter,
                                    int dodgeable, double *damage_out);
 int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site);
+/* Player.ApplyDamageToNPC (with crit). hurt.c. */
+int tr_player_apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,
+                                  int32_t damage, float knockback, int32_t direction, int crit);
 int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Skipped SceneMetrics environment properties (SceneMetrics.cs:60-70). */
@@ -350,6 +353,29 @@ int tr_main_teleport_effect(tr_tick_sim_t *sim, int32_t rx, int32_t ry, int32_t 
 int tr_npc_teleport(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, int32_t style,
                     int32_t extra_info);
 int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot);
+/* PlayerSittingHelper and Main.sittingManager. sitting.c. */
+int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y);
+void tr_player_sit_up(tr_tick_player_t *p);
+int tr_player_within_snapping_range(const tr_tick_player_t *p, int32_t x, int32_t y,
+                                    int32_t dist);
+void tr_sitting_clear_player_anchors(void);
+/* PlayerSleepingHelper (src/player/sitting.c). */
+void tr_player_stop_sleeping(tr_tick_player_t *p);
+void tr_player_stop_vanity_actions(tr_tick_player_t *p);
+int tr_player_start_sleeping(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y);
+int tr_player_update_sleeping_state(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_tick_any_active_boss_npc(tr_tick_sim_t *sim);
+/* Player.PickTile / PickWall / CanPlayerSmashWall, WorldGen.CanKillTile
+ * (src/player/item_tools.c). */
+int tr_player_pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y,
+                        int32_t pick_power);
+int tr_player_pick_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t damage);
+int tr_player_can_smash_wall(const tr_tick_sim_t *sim, int32_t x, int32_t y);
+int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok);
+/* Mount.UseDrill (Mount.cs 2348). */
+int tr_mount_use_drill(tr_tick_sim_t *sim, tr_tick_player_t *p);
+void tr_sitting_clear_npc_anchors(void);
+void tr_sitting_add_npc(int32_t x, int32_t y);
 int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t *p);
@@ -389,6 +415,7 @@ void tr_player_wing_hover_fall_p(tr_tick_player_t *p);
 /* Player.Update after UpdateBiomes for player_update = full
  * (player_update_full.c). */
 int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_update_abort_dead(tr_tick_sim_t *sim, int32_t slot, int *done);
 /* The end of Player.UpdateBiomes after ManageSpecialBiomeVisuals: shader
  * obstruction and the funkytown cooldown (Player.cs:14245-14379). */
 void tr_player_update_biomes_tail(tr_tick_player_t *p);

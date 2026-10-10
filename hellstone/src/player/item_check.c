@@ -3068,8 +3068,8 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     }
     if (p->mount.active) {
-        /* ItemCheck_HandleMount Player.cs 43294. UseAbility is empty.
-         * Type 8 is the Unicorn. Other types return. */
+        /* ItemCheck_HandleMount Player.cs 43294. MountLoader.UseAbility is
+         * empty without mods. Type 8 is the drill mount; other types return. */
         if (p->who_am_i == sim->world.my_player && p->grav_dir == -1.0f) {
             rc = tr_mount_dismount(sim, p);
             if (rc != TR_TICK_OK)
@@ -3079,9 +3079,20 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (p->control_use_item || p->control_use_tile) {
                 p->channel = 1;
                 memset(&p->channel_shot_cache, 0, sizeof(p->channel_shot_cache));
-                if (p->release_use_item && p->release_use_tile)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED ItemCheck_HandleMount type 8 UseAbility Player.cs:43311");
+                if (p->release_use_item && p->release_use_tile
+                    && p->who_am_i == sim->world.my_player && !p->mount.ability_active) {
+                    /* Mount.UseAbility type 8, toggleOn (Mount.cs 2577-2595):
+                     * the drill crosshair at the mouse. */
+                    float num = sim->world.screen_position.x + (float)sim->world.mouse_x;
+                    float num2 = sim->world.screen_position.y + (float)sim->world.mouse_y;
+                    int32_t pslot;
+                    rc = tr_projectile_new(sim, num, num2, 0.0f, 0.0f, 453, 0, 0.0f,
+                                           p->who_am_i, num - p->position.x,
+                                           num2 - p->position.y, 0.0f, &pslot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    p->mount.ability_active = 1;
+                }
                 p->release_use_item = 0;
                 p->release_use_tile = 0;
             }

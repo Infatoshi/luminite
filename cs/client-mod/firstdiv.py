@@ -29,6 +29,35 @@ def flat(raw, key):
     except Exception as e:
         out[key] = f"<undecodable {e}>"
     return out
+# Sound-handle exception (fail-closed: an explicit list, not a key regex).
+# These Old One's Army NPCs keep a looping sound's SoundEngine SlotId in a
+# localAI slot as a float (SlotId.ToFloat). The real client has audio and the
+# oracle none, so the handles differ; nothing else reads them. Skipped only
+# for these (type, localAI index) pairs, and only when both values look like
+# a SlotId float (nonzero, magnitude below 1e-30: a small packed integer).
+SOUND_SLOTS = {
+    (549, 3),               # Eternia Crystal portal, NPC.cs 31936 / 31974
+    (551, 2),               # Betsy, AI_110 NPC.cs 46670
+    (572, 0), (572, 1),     # kobolds, AI_107 NPC.cs 47641-47667
+    (573, 0), (573, 1),
+    (568, 1), (569, 1),     # wither beasts, AI_107 NPC.cs 47735
+    (558, 1), (558, 2),     # wyverns, AI_108 NPC.cs 49641 / 49643
+    (559, 1), (559, 2),
+    (560, 1), (560, 2),
+    (574, 1), (574, 2),     # kobold gliders, AI_108 NPC.cs 49646 / 49665
+    (575, 1), (575, 2),
+}
+NPC_LOCALAI = re.compile(r"^(co:Main\.npc\[\d+\])\.localAI\[(\d)\]$")
+def slot_float(v):
+    return isinstance(v, float) and v != 0.0 and abs(v) < 1e-30
+def sound_slot(k, f, fa, fb):
+    m = NPC_LOCALAI.match(f)
+    if m is None or m.group(1) != k:
+        return False
+    ta, tb = fa.get(k + ".type"), fb.get(k + ".type")
+    return (ta == tb and (ta, int(m.group(2))) in SOUND_SLOTS
+            and slot_float(fa.get(f)) and slot_float(fb.get(f)))
+
 for ta, tb in zip(ra.ticks(), rb.ticks()):
     t = ta["tick"]
     if t > x.until: break
@@ -59,6 +88,7 @@ for ta, tb in zip(ra.ticks(), rb.ticks()):
             va, vb = fa.get(f, "(absent)"), fb.get(f, "(absent)")
             if va == vb: continue
             if ign and ign.search(f): continue
+            if sound_slot(k, f, fa, fb): continue
             diff_fields.append(f)
             count[f] = count.get(f, 0) + 1
             if f not in first:

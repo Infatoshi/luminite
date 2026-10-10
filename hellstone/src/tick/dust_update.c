@@ -468,16 +468,58 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 CUSTOM(569);
         }
         if (type == 230) {
+            /* Dust.cs 580-597 (the drill beam sparks). */
+            float num9 = *SC * 0.6f;
+            int rcl;
             *SC += 0.02f;
-            CUSTOM(590);
+            rcl = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f),
+                               num9 * (num9 * 0.5f), num9 * (num9 * 0.9f), num9 * (num9 * 1.0f));
+            if (rcl != TR_TICK_OK)
+                return rcl;
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+                float cx = cp->position.x + (float)(cp->width / 2);
+                float cy = cp->position.y + (float)(cp->height / 2);
+                float vx = *PX - cx, vy = *PY - cy;
+                float num13 = (float)sqrt((double)(vx * vx + vy * vy));
+                float inv = 1.0f / num13;
+                float k;
+                vx *= inv;
+                vy *= inv;
+                *SC = fminf(*SC, num13 / 24.0f - 1.0f);
+                k = 100.0f / fmaxf(50.0f, num13);
+                *VX -= vx * k;
+                *VY -= vy * k;
+            } else {
+                CUSTOM(590);
+            }
         }
         if (type == 154 || type == 218) {
             *ROT += *VX * 0.3f;
             *SC -= 0.03f;
         }
         if (type == 182) {
+            /* Dust.cs 619-638: spin, red light, then follow the player once
+             * (customData = null). */
             *ROT += 1.0f;
-            CUSTOM(635);
+            if (!NL) {
+                float n18 = *SC * 0.25f;
+                int rcl;
+                if (n18 > 1.0f)
+                    n18 = 1.0f;
+                rcl = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f),
+                                   n18 * (n18 * 1.0f), n18 * (n18 * 0.2f), n18 * (n18 * 0.1f));
+                if (rcl != TR_TICK_OK)
+                    return rcl;
+            }
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER)
+                DFAIL(635, "customData");
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+                s_dust_custom[i] = TR_DUST_CUSTOM_NULL;
+            }
         }
         if (type == 261) {
             if (NG) {

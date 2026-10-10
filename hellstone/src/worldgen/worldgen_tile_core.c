@@ -6586,6 +6586,11 @@ static int32_t chair_item(int32_t style)
     return 34;
 }
 
+int32_t tr_worldgen_get_item_drop_chair(int32_t style)
+{
+    return chair_item(style);
+}
+
 /* WorldGen.GetItemDrop_Toilet WorldGen.cs 29124. */
 static int32_t toilet_item(int32_t style)
 {
@@ -6952,7 +6957,8 @@ static int check_3x3(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
     if (sim->destroy_object)
         return TR_WG_OK;
-    if (!place_3x3_floor_type(type))
+    /* WorldGen.cs:38136 adds 455 (and 499/406/412/452/491) to Place3x3's list. */
+    if (!place_3x3_floor_type(type) && type != 455)
         return TR_WG_ERR_UNIMPLEMENTED;
     if (!in_array(w, i, j))
         return TR_WG_OK;
@@ -10218,9 +10224,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 308:
         case 354:
         case 355:
+        case 455:
         case 642:
             /* WorldGen.cs 60821 and 61252-61270 TileFrame Check3x3.
-             * 354/355/642 goto case 106. */
+             * 354/355/455/642 goto case 106 (406/412/452/491/499 too,
+             * not yet covered by a fixture: they stay fail-closed). */
             return check_3x3(sim, i, j, num);
         case 373:
         case 374:

@@ -38,11 +38,13 @@ static struct {
 
 static int32_t s_ht_order[TR_HIT_TILE_SLOTS];
 static int32_t s_ht_buf;
+static int s_ht_ready;
 
 static void ht_reset(void)
 {
     int32_t i;
 
+    s_ht_ready = 1;
     memset(s_ht_data, 0, sizeof(s_ht_data));
     for (i = 0; i <= TR_HIT_TILE_CAP; i++)
         s_ht_order[i] = i;
@@ -129,6 +131,9 @@ static int32_t tile_frame_y(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 static int32_t ht_hit_object(int32_t x, int32_t y, int32_t hit_type)
 {
     int32_t i;
+
+    if (!s_ht_ready)
+        ht_reset();
     int32_t num;
 
     for (i = 0; i <= TR_HIT_TILE_CAP; i++) {
@@ -327,7 +332,7 @@ static int is_tile_poundable(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 0;
 }
 
-static int can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
 {
     uint16_t type;
     uint16_t atype;
@@ -561,8 +566,8 @@ static int does_pick_transform(tr_tick_sim_t *sim, int32_t hit_id, int32_t dmg,
     return TR_TICK_OK;
 }
 
-static int pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
-                     int32_t y, int32_t pick_power)
+int tr_player_pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
+                        int32_t y, int32_t pick_power)
 {
     int32_t hit_id;
     uint16_t type;
@@ -580,7 +585,7 @@ static int pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
     rc = get_pickaxe_damage(sim, x, y, pick_power, hit_id, &dmg);
     if (rc != TR_TICK_OK)
         return rc;
-    rc = can_kill_tile(sim, x, y, &can);
+    rc = tr_player_can_kill_tile(sim, x, y, &can);
     if (rc != TR_TICK_OK)
         return rc;
     if (!can)
@@ -611,7 +616,7 @@ static int pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
     return TR_TICK_OK;
 }
 
-static int pick_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t damage)
+int tr_player_pick_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t damage)
 {
     int32_t hit_id;
     int rc;
@@ -634,7 +639,7 @@ static int pick_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t damage)
     return TR_TICK_OK;
 }
 
-static int can_smash_wall(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+int tr_player_can_smash_wall(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int32_t i;
     int32_t j;
@@ -751,10 +756,10 @@ static int try_hit_wall(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return TR_TICK_OK;
     }
     if (p->tool_time != 0 || p->item_animation <= 0 || !p->control_use_item
-        || it->hammer <= 0 || !can_smash_wall(sim, w_x, w_y))
+        || it->hammer <= 0 || !tr_player_can_smash_wall(sim, w_x, w_y))
         return TR_TICK_OK;
     damage = tr_f32_to_i32((float)it->hammer * 1.5f);
-    rc = pick_wall(sim, w_x, w_y, damage);
+    rc = tr_player_pick_wall(sim, w_x, w_y, damage);
     if (rc != TR_TICK_OK)
         return rc;
     p->item_time = it->use_time / 2;
@@ -1087,7 +1092,7 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                     "UNIMPLEMENTED hammer tile %d Player.cs:38164",
                                     (int)type);
         dmg += it->hammer;
-        rc = can_kill_tile(sim, x, y, &can);
+        rc = tr_player_can_kill_tile(sim, x, y, &can);
         if (rc != TR_TICK_OK)
             return rc;
         if (!can)
@@ -1122,7 +1127,7 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (sim->world.get_good_world)
             dmg = tr_f32_to_i32((float)((double)dmg * 1.3));
         if (it->axe > 0) {
-            rc = can_kill_tile(sim, x, y, &can);
+            rc = tr_player_can_kill_tile(sim, x, y, &can);
             if (rc != TR_TICK_OK)
                 return rc;
             if (!can)
@@ -1154,7 +1159,7 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return rc;
         }
     } else if (it->pick > 0) {
-        rc = pick_tile(sim, p, x, y, it->pick);
+        rc = tr_player_pick_tile(sim, p, x, y, it->pick);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -1180,8 +1185,9 @@ int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
 
     /* Player.ItemCheck_UseMiningTools Player.cs 38092. Isolated steps
      * start with an empty HitTile (schema-skipped). In-world tape keeps
-     * the accumulator across ticks. tape-e3 tick 291. */
-    if (!sim->in_world_tick)
+     * the accumulator across ticks (tape-e3 tick 291) and starts from a
+     * new HitTile: order[i] = i, bufferLocation 0 (HitTile.cs 77-87). */
+    if (!sim->in_world_tick || !s_ht_ready)
         ht_reset();
     if (sitem->type == 4711)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

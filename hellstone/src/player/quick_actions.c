@@ -6,6 +6,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/item/item.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/collision_query.h"
@@ -720,15 +721,46 @@ static int quick_minecart(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
-static int quick_mount_get_item(tr_tick_player_t *p, tr_tick_item_t **out)
+static int quick_mount_get_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                tr_tick_item_t **out)
 {
+    static tr_tick_item_t s_misc_mount;
     int32_t i;
 
-    /* QuickMount_GetItemToUse Player.cs:4316. miscEquips is not flattened
-     * in the typed sim; scenario fixtures leave it empty (mountType -1),
-     * so equippedMountSufficient stays false. CombinedHooks.CanUseItem is
-     * true with no mods. */
+    /* QuickMount_GetItemToUse Player.cs:4316. miscEquips[3] lives in the
+     * checkpoint's item array (not typed; nothing in the tick writes it);
+     * an equipped non-cart mount wins. CombinedHooks.CanUseItem is true
+     * with no mods. */
     *out = NULL;
+    if (sim->ck && sim->ck->players.objects && p->who_am_i >= 0
+        && p->who_am_i < sim->ck->players.count) {
+        tr_ck_value_t *me = tr_ck_obj_field_fast(&sim->ck->players.objects[p->who_am_i],
+                                                 "miscEquips");
+        if (me && me->kind == TR_CK_KIND_ARRAY && me->n > 3) {
+            tr_ck_value_t *it = &me->u.seq.items[3];
+            tr_ck_value_t *f;
+            int32_t type = 0, mt = -1;
+            if (it->kind == TR_CK_KIND_NULLABLE)
+                it = it->u.inner;
+            if (it && it->kind == TR_CK_KIND_OBJECT) {
+                f = tr_ck_obj_field_fast(it, "type");
+                if (f && f->kind == TR_CK_KIND_I32) type = f->u.i32;
+                f = tr_ck_obj_field_fast(it, "mountType");
+                if (f && f->kind == TR_CK_KIND_I32) mt = f->u.i32;
+            }
+            if (mt != -1 && !tr_mount_is_cart(mt) && type > 0) {
+                int rc = tr_item_set_defaults_in_place(&s_misc_mount, (uint32_t)type);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (s_misc_mount.mount_type != mt)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "miscEquips[3] mountType %d vs defaults %d",
+                                            (int)mt, (int)s_misc_mount.mount_type);
+                *out = &s_misc_mount;
+                return TR_TICK_OK;
+            }
+        }
+    }
     for (i = 0; i < TR_PLAYER_INV_SCAN; i++) {
         if (p->inventory[i].mount_type != -1
             && !tr_mount_is_cart(p->inventory[i].mount_type)) {
@@ -753,7 +785,7 @@ static int player_quick_mount(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (p->frozen || p->tongued || p->webbed || p->stoned || p->grav_dir == -1.0f
         || p->dead || p->no_items)
         return TR_TICK_OK;
-    rc = quick_mount_get_item(p, &item);
+    rc = quick_mount_get_item(sim, p, &item);
     if (rc != TR_TICK_OK)
         return rc;
     if (item && item->mount_type != -1) {
