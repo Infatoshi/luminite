@@ -300,6 +300,12 @@ TICK_DRIVER_SAN_STAMP := $(OUT)/obj-tick-asan/.driver
 TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 	$(NPC_TICK_SRCS) $(PROJ_TICK_SRCS) $(TICK_ITEM_SUPPORT) $(TICK_WORLD_SUPPORT) $(TICK_SHARED_SUPPORT) \
 	src/tables/proj_sets.c $(TICK_TILE_CORE_SRCS)
+# 252 lane rules list $(NPC_TICK_SRCS) as prerequisites next to
+# $(TICK_DRIVER_STAMP), which already follows every one of those objects.
+# The source prerequisite relinked ~130 npc tests on any edit or touch of an
+# npc .c, even one that compiles to the same bytes. TICK_DRIVER_LINK holds
+# the list from here on; the name is empty for the lane .mk files below.
+NPC_TICK_SRCS :=
 -include tick/player-movement.mk
 -include tick/player-update-full.mk
 -include tick/player.mk
@@ -720,9 +726,14 @@ $(TICK_DRIVER_SAN_OBJ_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) $(SAN_CFLAGS) $(TICK_INC) -MMD -MP -c $< -o $@
 
+# The stamp holds a hash of the objects and is rewritten only when it
+# changes: a touched source or header that compiles to the same bytes (a
+# ccache hit, a comment edit, a sync that resets mtimes) leaves the ~310
+# tick test binaries alone instead of relinking every one.
 $(TICK_DRIVER_STAMP): $(TICK_DRIVER_OBJS)
 	@mkdir -p $(dir $@)
-	@touch $@
+	@sum=$$(cat $(TICK_DRIVER_OBJS) | md5sum); \
+		test -r $@ && test "$$(cat $@)" = "$$sum" || printf '%s\n' "$$sum" > $@
 
 $(TICK_DRIVER_SAN_STAMP): $(TICK_DRIVER_SAN_OBJS)
 	@mkdir -p $(dir $@)

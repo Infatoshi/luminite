@@ -27,25 +27,28 @@ sync_lane() {
 	local name=$1
 	local src="$LANES_MAC/$name"
 	[ -d "$src" ] || { echo "no lane $src" >&2; exit 2; }
+	# One rsync, one ssh connection. Each extra connection costs a session on
+	# the shared ControlMaster (MaxSessions 10); past that ssh opens a fresh
+	# connection, which Tetra's sshd PerSourcePenalties can refuse for up to
+	# 600 s. -R keeps the paths after each /./ (it creates docs/ and cs/).
 	# --delete keeps Tetra in step when a tracked file is removed (a stale
-	# source would still be compiled). Tetra's build output lives in out/.
-	rsync -a --delete --exclude out --exclude .git --exclude '*.o' \
-		"$src/hellstone" "$src/scripts" "$src/verify" "tetra:$LANES_TETRA/$name/"
-	# coverage-map.py reads docs/subsystems.tsv (subsystem anchors).
-	if [ -f "$src/docs/subsystems.tsv" ]; then
-		ssh tetra "mkdir -p $LANES_TETRA/$name/docs"
-		rsync -a "$src/docs/subsystems.tsv" "tetra:$LANES_TETRA/$name/docs/"
-	fi
-	# The real-client harness sources (scripts/client-sweep.sh runs them).
-	if [ -d "$src/cs/client-mod" ]; then
-		ssh tetra "mkdir -p $LANES_TETRA/$name/cs"
-		rsync -a --delete --exclude __pycache__ "$src/cs/client-mod" "tetra:$LANES_TETRA/$name/cs/"
-	fi
+	# source would still be compiled). Tetra's build output lives in out/;
+	# __pycache__ and verify/parity/.venv are made on Tetra and stay there.
+	local meta srcs
+	meta=$(mktemp -d)
 	# What was synced, for run-sweep.sh's header (the Tetra twin's git HEAD
 	# does not move with rsync).
 	{ git -C "$src" rev-parse --short HEAD
 	  git -C "$src" status --porcelain --untracked-files=no -- hellstone scripts verify | grep -q . && echo " +uncommitted" || true
-	} | tr -d '\n' | ssh tetra "cat > $LANES_TETRA/$name/.synced-commit"
+	} | tr -d '\n' > "$meta/.synced-commit"
+	srcs=("$src/./hellstone" "$src/./scripts" "$src/./verify" "$meta/./.synced-commit")
+	# coverage-map.py reads docs/subsystems.tsv (subsystem anchors).
+	[ -f "$src/docs/subsystems.tsv" ] && srcs+=("$src/./docs/subsystems.tsv")
+	# The real-client harness sources (scripts/client-sweep.sh runs them).
+	[ -d "$src/cs/client-mod" ] && srcs+=("$src/./cs/client-mod")
+	rsync -aR --delete --exclude out --exclude .git --exclude '*.o' --exclude __pycache__ --exclude .venv \
+		"${srcs[@]}" "tetra:$LANES_TETRA/$name/" || { rm -rf "$meta"; return 1; }
+	rm -rf "$meta"
 }
 
 case "$cmd" in
@@ -74,8 +77,10 @@ test)
 	sync_lane "$name"
 	# TEST_CACHE skips unit-test cases whose binary and input files match
 	# their last PASS (tests/run_tests_parallel.sh). The integrator gate
-	# runs make test without it.
-	ssh tetra "cd $LANES_TETRA/$name && TEST_CACHE=$LANES_TETRA/$name/out/hellstone/test-cache make -j32 test > ../out-test-$name.log 2>&1; rc=\$?; grep -E '^FAIL|FAIL ' ../out-test-$name.log | head; tail -1 ../out-test-$name.log; echo make-test rc=\$rc"
+	# runs make test without it. A recorded case runs under strace (about 6x
+	# a short tick test), so the ~300 tick cases an edit invalidates get 16
+	# jobs instead of the default 6.
+	ssh tetra "cd $LANES_TETRA/$name && TEST_CACHE=$LANES_TETRA/$name/out/hellstone/test-cache TEST_JOBS=16 make -j32 test > ../out-test-$name.log 2>&1; rc=\$?; grep -E '^FAIL|FAIL ' ../out-test-$name.log | head; tail -1 ../out-test-$name.log; echo make-test rc=\$rc"
 	;;
 *)
 	echo "unknown command $cmd" >&2
