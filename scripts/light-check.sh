@@ -22,7 +22,9 @@ for st in S P B; do
 	done_st="$done_st $st"
 	if [ "${n:-x}" != 0 ] || [ -z "$cnt" ] || [ "${cnt% *}" != "${cnt#* }" ]; then
 		t=$(printf '%s\n' "$out" | sed -n "s/^$st tick \([0-9]*\).*/\1/p; s/^header differs: A tick \([0-9]*\).*/\1/p" | head -1)
-		echo "FAIL tick=${t:-0} light $st: ${n:-?} records differ (${cnt:-no} records); $(printf '%s\n' "$out" | grep -m1 -E "^$st tick|^header|Error" | cut -c1-120)"
+		why=$(printf '%s\n' "$out" | grep -m1 -E "^$st tick|^header|Error" | cut -c1-120)
+		[ -z "$cnt" ] && why="light log unreadable: $why"
+		echo "FAIL tick=${t:-0} light $st: ${n:-?} records differ (${cnt:-no} records); $why"
 		exit 1
 	fi
 done

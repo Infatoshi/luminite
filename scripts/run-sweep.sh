@@ -259,7 +259,8 @@ if [ "${BATCH:-1}" != 0 ]; then
 		# Light recordings: the replay writes its light log for the light gate in one().
 		if [ -f "$R/statelog/light.zst" ]; then
 			rm -rf "$O/light/$r"; mkdir -p "$O/light/$r"
-			line="$line	--set	statelog=$O/light/$r	--set	light_log=2"
+			lvl=$(sed -n 's/^light_log = //p' "$R/run.conf" 2>/dev/null)
+			line="$line	--set	statelog=$O/light/$r	--set	light_log=${lvl:-2}"
 		fi
 		printf '%s\t--set\tdigest_check=%s\n' "$line" "${DIGEST_CHECK:-1}" >> "$O/batch/$k.list"
 		echo "$r" >> "$O/batch/$k.runs"

@@ -58,13 +58,16 @@ if [ -f "$R/statelog/light.zst" ] && [ "${LIGHT_CHECK:-1}" = 1 ] && [ -z "${STAT
 	mkdir -p "$LIGHT"
 	cleanup() { rm -rf "$LIGHT"; [ "$conf" = "$R/c.conf" ] || rm -f "$conf"; }
 	trap cleanup EXIT
-	args+=(--set statelog="$LIGHT" --set light_log=2)
+	# The oracle's level: 1 logs B only, 2 adds S and P.
+	lvl=$(sed -n 's/^light_log = //p' "$R/run.conf" 2>/dev/null); lvl=${lvl:-2}
+	args+=(--set statelog="$LIGHT" --set light_log="$lvl")
 fi
 if [ "$conf" = "$R/c.conf" ] && [ -z "$LIGHT" ]; then
 	exec "$SLOT" "$TT" "${args[@]}" "$@"
 fi
 "$SLOT" "$TT" "${args[@]}" "$@"
 rc=$?
-[ -n "$LIGHT" ] || exit $rc
+# A replay that did not finish (FAIL, killed) is judged on its own line.
+[ -n "$LIGHT" ] && [ "$rc" -eq 0 ] || exit $rc
 "$W/scripts/light-check.sh" "$R/statelog" "$LIGHT" || exit 1
 exit $rc
