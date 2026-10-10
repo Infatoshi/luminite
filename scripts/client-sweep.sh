@@ -115,6 +115,21 @@ PY
 	[ "$res" = clean ] && rm -rf "$CM/runs/$n"
 }
 
+# Header: the oracle binary and patch level the sweep starts on, and the
+# recording level of the fixtures (newest sim patch installed before each
+# recording, as run-sweep.sh dates them). The footer re-hashes the oracle.
+NEUTRAL=$(grep -Eo '^[0-9]{4}' "$(dirname "$0")/sim-neutral-patches.txt" 2>/dev/null | tr '\n' ' ')
+for p in $L/cs/strip/[0-9][0-9][0-9][0-9]-*.patch; do
+	n=$(basename "$p"); n=${n%%-*}
+	case " $NEUTRAL " in *" $n "*) continue;; esac
+	echo "$(stat -c %Y "$p") $n"
+done | sort -n > "$OUT/patches.txt"
+LEVELS=$(for r in $FIXTURES; do
+	f=$D/runs/$r/statelog/statelog.json; [ -f "$f" ] || { echo none; continue; }
+	awk -v t="$(stat -c %Y "$f")" '$1 <= t { n = $2 } END { print n ? n : "?" }' "$OUT/patches.txt"
+done | sort | uniq -c | awk '{printf "%s%s x%s", (NR > 1 ? ", " : ""), $2, $1}')
+echo "client-sweep start $(date '+%F %T %Z'): oracle dll $ORACLE_H, patch level $(tail -1 "$OUT/patches.txt" | cut -d' ' -f2), client $CLIENT_H, tools $TOOLS_H"
+echo "recording levels: $LEVELS"
 T0=$SECONDS
 rm -f "$OUT"/rows/*
 rm -rf "$OUT/warm"
@@ -195,6 +210,8 @@ for r in $FIXTURES; do
 done
 wait
 echo "client-sweep oracle $ORACLE_H client $CLIENT_H tools $TOOLS_H: $(echo $FIXTURES | wc -w) fixtures in $(( SECONDS - T0 ))s, JOBS=$JOBS"
+ORACLE_END=$(h $L/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0/tModLoader.dll)
+[ "$ORACLE_END" = "$ORACLE_H" ] || echo "WARNING: the oracle dll changed during the sweep: $ORACLE_H -> $ORACLE_END (recordings made after the change may not match rows judged before it)"
 for k in clean DIFF incomplete; do printf '  %-10s %d\n' $k "$(cat "$OUT"/rows/* | grep -c "^$k ")"; done
 echo
 printf '%-12s %-26s %8s %6s  %s\n' result fixture ticks secs detail
