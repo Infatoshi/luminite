@@ -953,8 +953,7 @@ int tr_npc_try_portal_jumping(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * 77816-77819, PortalHelper.cs 84-160. */
     if (!npc->town_npc || sim->world.net_mode == 1)
         return TR_TICK_OK;
-    return tr_projectile_portal_jump_check(sim, npc->position.x, npc->position.y, npc->width,
-                                           npc->height, npc->velocity.x, npc->velocity.y);
+    return tr_projectile_portal_try_npc(sim, npc);
 }
 
 int tr_npc_soul_drain_debuff(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
