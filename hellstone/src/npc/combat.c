@@ -4370,16 +4370,16 @@ static int party_hat_gore(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       int32_t hit_direction, double dmg)
 {
+    /* VanillaHitEffect. NPC.cs 66064. Dust.NewDust screen-culls before RNG
+     * (Dust.cs 161-165). Boss death gore comes from npc-death-events. */
+    if (!npc->active)
+        return TR_TICK_OK;
     {
         int prc = party_hat_gore(sim, npc);
 
         if (prc != TR_TICK_OK)
             return prc;
     }
-    /* VanillaHitEffect. NPC.cs 66064. Dust.NewDust screen-culls before RNG
-     * (Dust.cs 161-165). Boss death gore comes from npc-death-events. */
-    if (!npc->active)
-        return TR_TICK_OK;
     /* Town slimes have no type arm in VanillaHitEffect (NPC.cs 66064-73289).
      * At life <= 0 only the party hat (66069, UsesPartyHat 50480-50501) and
      * daybreak (66142) can act. Critters lane. */
