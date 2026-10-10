@@ -168,6 +168,10 @@ static int cultist_try_spawning(tr_tick_sim_t *sim, int32_t x, int32_t y)
     /* CultistRitual.TrySpawning. CultistRitual.cs 47-51 (critters lane). */
     int ok = 0, rc;
     int32_t slot = -1;
+    /* Fail-closed until the cultist.ritual_delay fixture covers the attempt;
+     * the follow-up removes this line. */
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented CultistRitual.TrySpawning CultistRitual.cs:47");
     if (tr_world_player_los(sim, x - 6, y) || tr_world_player_los(sim, x + 6, y))
         return TR_TICK_OK;
     rc = cultist_check_ritual(sim, x, y, &ok);
