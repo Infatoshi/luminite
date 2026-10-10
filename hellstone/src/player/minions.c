@@ -331,7 +331,6 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         case 190: flag = &p->suspiciouslooking_tentacle; proj = 650; break;
         case 40: flag = &p->bunny; proj = 111; break;
         case 152: flag = &p->magic_lantern; proj = 492; break;
-        case 45: flag = &p->eater; proj = 175; break;
         default: break;
         }
         if (flag) {
