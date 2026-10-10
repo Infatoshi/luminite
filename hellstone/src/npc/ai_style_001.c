@@ -333,7 +333,7 @@ static int qs_minion_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     float cx, cy, dx, dy, dist;
     int ti;
     int is658 = npc->type == 658;
-    int32_t dmg;
+    int32_t dmg = 15;
     int num22 = 0;
     int rc;
 
