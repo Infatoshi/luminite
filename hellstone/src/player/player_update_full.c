@@ -14,6 +14,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
@@ -1331,14 +1332,36 @@ static int check_cracked_brick_break(tr_tick_sim_t *sim, tr_tick_player_t *p)
         int32_t rh = p->height + 2;
         int32_t i;
         int32_t j;
+        int hit = 0;
         for (i = num; i <= num2; i++) {
             for (j = num3; j <= num3 + 1; j++) {
                 if (!t_in(sim, i, j))
                     return fail_line(sim, "CheckCrackedBrickBreak null tile Player.cs:19461");
                 if (t_nactive(sim, i, j) && !wg_solid_tile(sim, i, j - 1)
                     && tr_tile_sets_cracked_bricks(t_type(sim, i, j))
-                    && dust_rect_intersects(i * 16, j * 16, 16, 16, rx, ry, rw, rh))
-                    return fail_line(sim, "CheckCrackedBrickBreak KillTile Player.cs:19463");
+                    && dust_rect_intersects(i * 16, j * 16, 16, 16, rx, ry, rw, rh)) {
+                    /* Player.cs 19462-19467. */
+                    hit = 1;
+                    if (p->velocity.y > 1.0f)
+                        p->velocity.y = 1.0f;
+                }
+            }
+        }
+        if (!hit)
+            return TR_TICK_OK;
+        /* Player.cs 19473-19483: break every cracked brick nearby. */
+        num = tr_f32_to_i32((vx - 16.0f - 8.0f) / 16.0f);
+        num2 = tr_f32_to_i32((vx + (float)p->width + 16.0f + 8.0f) / 16.0f);
+        for (i = num; i <= num2; i++) {
+            for (j = num3; j <= num3 + 2; j++) {
+                if (!t_in(sim, i, j))
+                    return fail_line(sim, "CheckCrackedBrickBreak off the map Player.cs:19476");
+                if (t_nactive(sim, i, j) && !wg_solid_tile(sim, i, j - 1)
+                    && tr_tile_sets_cracked_bricks(t_type(sim, i, j))) {
+                    rc = tr_tick_kill_tile(sim, i, j);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             }
         }
     }
@@ -1362,9 +1385,15 @@ static int check_ice_break(tr_tick_sim_t *sim, tr_tick_player_t *p)
     num3 = tr_f32_to_i32((p->position.y + (float)p->height + 1.0f) / 16.0f);
     for (i = num; i <= num2; i++) {
         for (j = num3; j <= num3 + 1; j++) {
+            if (!t_in(sim, i, j))
+                return fail_line(sim, "CheckIceBreak off the map Player.cs:19499");
             if (t_nactive(sim, i, j) && t_type(sim, i, j) == 162
-                && !wg_solid_tile(sim, i, j - 1))
-                return fail_line(sim, "CheckIceBreak KillTile Player.cs:19502");
+                && !wg_solid_tile(sim, i, j - 1)) {
+                /* Player.cs 19500-19503: thin ice breaks. */
+                int rc = tr_tick_kill_tile(sim, i, j);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     return TR_TICK_OK;
@@ -1908,8 +1937,40 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     p->height += 5;
     p->position.y -= 5.0f;
-    if (flag && acc != 0)
-        return fail_line(sim, "StepConveyorBelt push Collision.cs:2914");
+    if (flag && acc != 0) {
+        /* Collision.cs 2914-2921: push 2.5 along the belt, then settle. */
+        tr_collision_ctx_t ctx;
+        tr_vec2_t pos, vel, got;
+        float nx = (float)(acc > 0 ? 1 : -1) * gd;
+        float ny = (float)(acc2 > 0 ? 1 : (acc2 < 0 ? -1 : 0));
+        float inv = 1.0f / (float)sqrt((double)(nx * nx + ny * ny));
+        int g = (int)gd;
+        nx *= inv;
+        ny *= inv;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.world = &sim->ck->world;
+        ctx.max_tiles_x = sim->world.max_tiles_x;
+        ctx.max_tiles_y = sim->world.max_tiles_y;
+        pos.x = p->position.x;
+        pos.y = p->position.y;
+        vel.x = nx * 2.5f;
+        vel.y = ny * 2.5f;
+        got = tr_collision_tile_collision(&ctx, pos, vel, p->width, p->height, 0, 0, g);
+        p->position.x += got.x;
+        p->position.y += got.y;
+        pos.x = p->position.x;
+        pos.y = p->position.y;
+        vel.x = 0.0f;
+        vel.y = 2.5f * gd;
+        got = tr_collision_tile_collision(&ctx, pos, vel, p->width, p->height, 0, 0, g);
+        p->position.x += got.x;
+        p->position.y += got.y;
+        sim->world.collision_up = ctx.up ? 1 : 0;
+        sim->world.collision_down = ctx.down ? 1 : 0;
+        sim->world.collision_stair = ctx.stair ? 1 : 0;
+        sim->world.collision_stair_fall = ctx.stair_fall ? 1 : 0;
+        sim->world.collision_sloping = ctx.sloping ? 1 : 0;
+    }
     return TR_TICK_OK;
 }
 
@@ -1931,12 +1992,26 @@ static int update_touching_and_bounce(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 int32_t ty = touched->u.seq.items[k].u.point.y;
                 int32_t type = t_type(sim, tx, ty);
                 if (t_active(sim, tx, ty) && t_nactive(sim, tx, ty)
-                    && type >= 0 && type < 699 && sim->world.tile_bouncy[type])
-                    return fail_line(sim, "TryBouncingBlocks bounce Player.cs:28679");
+                    && type >= 0 && type < 699 && sim->world.tile_bouncy[type]) {
+                    /* Player.cs 28679-28713 (flag2 is constant false). */
+                    p->velocity.y *= -0.8f;
+                    if (p->control_jump)
+                        p->velocity.y = p->velocity.y < -13.0f ? -13.0f
+                                        : (p->velocity.y > 13.0f ? 13.0f : p->velocity.y);
+                    p->position.y = (float)(ty * 16)
+                        - (p->velocity.y < 0.0f ? (float)p->height : -16.0f);
+                    rc = tr_player_floor_visuals(sim, p, falling);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    p->velocity.y = p->velocity.y < -20.0f ? -20.0f
+                                    : (p->velocity.y > 20.0f ? 20.0f : p->velocity.y);
+                    if (p->velocity.y * p->grav_dir < 0.0f)
+                        p->fall_start = tr_f32_to_i32(p->position.y) / 16;
+                    break;
+                }
             }
         }
     }
-    (void)falling;
     /* TryLandingOnDetonator Player.cs:28649. */
     if (p->who_am_i == sim->world.my_player && p->velocity.y >= 3.0f) {
         int32_t tx = tr_f32_to_i32((p->position.x + (float)p->width * 0.5f) / 16.0f);

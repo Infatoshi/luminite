@@ -2851,13 +2851,14 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         int n;
         int32_t tx;
         int32_t ty;
-        /* Projectile.cs 57146-57158. Sound skipped. Dust culled. */
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill dungeon debris Projectile.cs 57146");
+        /* Projectile.cs 57146-57158. Sound skipped. */
+        for (n = 0; n < 3; n++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, 16, 16,
+                                 proj->type - 736 + 275, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
-        for (n = 0; n < 3; n++)
-            ;
         tx = tr_f32_to_i32((proj->position.x + (float)(proj->width / 2)) / 16.0f);
         ty = tr_f32_to_i32((proj->position.y + (float)(proj->height / 2)) / 16.0f)
             + 1;

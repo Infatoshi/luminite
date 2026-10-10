@@ -2896,7 +2896,13 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         }
     }
 
-    /* WorldGen.cs 46467-46505: cracked brick cascade. */
+    if (fail) {
+        apply_fail_convert(w, id, type);
+        return square_tile_frame(sim, x, y);
+    }
+
+    /* WorldGen.cs 46458-46514: cracked brick cascade and the falling brick,
+     * after the fail return (a failed hit neither cascades nor rolls). */
     if (type >= 481 && type <= 483) {
         int m;
 
@@ -2954,12 +2960,14 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
                     return krc;
             }
         }
+        /* WorldGen.cs 46504-46514: the brick falls as projectile 736-738. */
+        {
+            int prc = tr_worldgen_cracked_brick_projectile(sim, x, y, type - 481 + 736);
+            if (prc < 0)
+                return prc;
+        }
     }
 
-    if (fail) {
-        apply_fail_convert(w, id, type);
-        return square_tile_frame(sim, x, y);
-    }
 
     if (type == 51 && w->wall_type[id] == 62u)
         (void)tr_rng_next_max(&sim->gen_rand, 4, 46519u); /* WorldGen.cs 46519 */
