@@ -1049,6 +1049,10 @@ static int32_t g_dir_slot[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_life[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_tp[TAPE_DIRECTIVE_CAP][4];
 static int g_dir_n;
+/* --set ticks=N below the tape's length (a replay cut short, as lane checks
+ * and run-sweep pass 2 do at the first failing tick): actions and
+ * directives past the cut are dropped instead of rejected. */
+static int g_tape_cut;
 
 /* "X,Y,STYLE,EXTRA" (EXTRA optional, 0). */
 static int parse_teleport_args(const char *q, int32_t out[4])
@@ -1127,6 +1131,8 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
         }
     }
     if (tick >= ticks) {
+        if (g_tape_cut)
+            return 0;
         fprintf(err, "tape tick %d is outside ticks=%d\n", (int)tick, (int)ticks);
         return -1;
     }
@@ -1200,6 +1206,8 @@ static int load_actions(const char *path, int32_t ticks, tr_tick_action_t *out,
                 fclose(f);
                 return -1;
             }
+            if (a.tick >= ticks && g_tape_cut)
+                continue;
             if (a.tick >= ticks) {
                 fprintf(err, "tape tick %d is outside ticks=%d\n", (int)a.tick,
                         (int)ticks);
@@ -2460,6 +2468,7 @@ int main(int argc, char **argv)
         free(meta.recs);
         return TR_TICK_TAPE_FAIL;
     }
+    g_tape_cut = run_ticks < meta.ticks;
     if (load_actions(meta.action_tape, run_ticks, actions, stderr) != 0) {
         free(actions);
         free(meta.recs);
