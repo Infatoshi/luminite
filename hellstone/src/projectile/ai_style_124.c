@@ -5,10 +5,10 @@
  * Supported types: 650 Suspicious Tentacle, 882 Eye of Cthulhu, 888 Twins,
  * 895 Empress, 896 Pumpking, 898 Ice Queen, 957 Glommer. Unknown types fail
  * closed. Lighting.AddLight / PlotTileLine return under TerraRL_Headless
- * before work. Dust.NewDust screen-culls before RNG; culled writes land on
- * Main.dust[6000]. SoundEngine is skipped under Main.dedServ.
+ * before work. Dust.NewDust is real. SoundEngine is skipped under Main.dedServ.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -190,102 +190,21 @@ static int pet_flag(const tr_tick_player_t *pl, int32_t type)
     }
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
+static int d124(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
+                int32_t alpha, float scale, int no_gravity, int fade_slow)
 {
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
+    /* Projectile.cs 27579, 27625 (noGravity) and 27849, 27920 (fadeIn 0.75,
+     * velocity *= 0.1). */
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, x, y, w, h, type, 0.0f, 0.0f, alpha, 0, 0, 0, 0, scale, &ds);
 
-static int dust_xy_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(x);
-    vy = tr_f32_to_i32(y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static tr_ck_value_t *dummy_dust(tr_tick_sim_t *sim)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim || !sim->ck)
-        return NULL;
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
-        return NULL;
-    if (arr->n < 6001)
-        return NULL;
-    return &arr->u.seq.items[6000];
-}
-
-static void dust_set_no_gravity(tr_ck_value_t *obj)
-{
-    tr_ck_value_t *ng;
-    if (!obj)
-        return;
-    ng = ck_obj_field(obj, "noGravity");
-    if (ng && ng->kind == TR_CK_KIND_BOOL)
-        ng->b = 1u;
-}
-
-static void dust_set_fade_in(tr_ck_value_t *obj, float v)
-{
-    tr_ck_value_t *f;
-    if (!obj)
-        return;
-    f = ck_obj_field(obj, "fadeIn");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-}
-
-static void dust_mul_vel(tr_ck_value_t *obj, float s)
-{
-    tr_ck_value_t *vel;
-    if (!obj)
-        return;
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= s;
-        vel->u.vec2.y *= s;
-    }
-}
-
-static int require_culled_dust_xy(tr_tick_sim_t *sim, float x, float y,
-                                  int32_t line)
-{
-    if (dust_xy_on_screen(sim, x, y)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 124 Dust.NewDust on-screen Projectile.cs %d",
-                                (int)line);
-    }
-    return TR_TICK_OK;
+    if (rc == TR_TICK_OK && no_gravity)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK && fade_slow)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.75f);
+    if (rc == TR_TICK_OK && fade_slow)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+    return rc;
 }
 
 static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y)
@@ -425,7 +344,6 @@ static int anim_fast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int rc;
     int32_t frames;
-    tr_tick_vec2_t pos;
     float target;
 
     frames = proj_frames(sim, proj->type);
@@ -487,11 +405,10 @@ static int anim_fast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 proj->frame = 0;
         }
         if (proj->frame_counter == 0) {
-            pos = proj->position;
-            rc = require_culled_dust_xy(sim, pos.x, pos.y, 27579);
+            rc = d124(sim, proj->position.x, proj->position.y, proj->width, proj->height, 242,
+                      50, 2.0f, 1, 0);
             if (rc != TR_TICK_OK)
                 return rc;
-            dust_set_no_gravity(dummy_dust(sim));
         }
         return TR_TICK_OK;
     }
@@ -524,11 +441,10 @@ static int anim_fast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 proj->frame = 0;
         }
         if (proj->frame_counter == 0) {
-            pos = proj->position;
-            rc = require_culled_dust_xy(sim, pos.x, pos.y, 27625);
+            rc = d124(sim, proj->position.x, proj->position.y, proj->width, proj->height, 80,
+                      50, 1.0f, 1, 0);
             if (rc != TR_TICK_OK)
                 return rc;
-            dust_set_no_gravity(dummy_dust(sim));
         }
         return TR_TICK_OK;
     }
@@ -778,12 +694,10 @@ static int tentacle_spelunk(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->ai[1] = vec_to_rot(vec_sub(tile_center, cc));
                 }
                 if (num996 < 2) {
-                    rc = require_culled_dust_xy(sim, (float)(num994 * 16),
-                                                (float)(num995 * 16), 27849);
+                    rc = d124(sim, (float)(num994 * 16), (float)(num995 * 16), 16, 16, 204,
+                              150, 0.3f, 0, 1);
                     if (rc != TR_TICK_OK)
                         return rc;
-                    dust_set_fade_in(dummy_dust(sim), 0.75f);
-                    dust_mul_vel(dummy_dust(sim), 0.1f);
                 }
             }
         }
@@ -876,13 +790,12 @@ static int tentacle_look(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         num1002 = 4;
         num1000 += (float)fsign(10.0f - num1000);
         if (tr_rng_next_max(&sim->main_rand, 10, 27919u) == 0) {
-            dust_pos = vec_sub(vec_add(cc, vec_scale(rot_to_vec(f3), 6.0f * num999)),
+            /* (v * 6f) * num999, left to right. */
+            dust_pos = vec_sub(vec_add(cc, vec_scale(vec_scale(rot_to_vec(f3), 6.0f), num999)),
                                (tr_tick_vec2_t){4.0f, 4.0f});
-            rc = require_culled_dust_xy(sim, dust_pos.x, dust_pos.y, 27920);
+            rc = d124(sim, dust_pos.x, dust_pos.y, 8, 8, 204, 150, 0.3f, 0, 1);
             if (rc != TR_TICK_OK)
                 return rc;
-            dust_set_fade_in(dummy_dust(sim), 0.75f);
-            dust_mul_vel(dummy_dust(sim), 0.1f);
         }
     } else {
         num1001 = (pl->direction == 1) ? 0.0f : 3.1416028f;
