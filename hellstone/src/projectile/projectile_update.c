@@ -6329,11 +6329,11 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         int32_t ex, ey, ew, eh;
 
         if (tr_projectile_spear_extension_hitbox(sim, proj, &ex, &ey, &ew, &eh)) {
-            tr_tick_vec2_t box;
+            tr_tick_vec2_t ebox;
 
-            box.x = (float)ex;
-            box.y = (float)ey;
-            rc = cut_tiles_at(sim, proj, box, ew, eh);
+            ebox.x = (float)ex;
+            ebox.y = (float)ey;
+            rc = cut_tiles_at(sim, proj, ebox, ew, eh);
             if (rc != TR_TICK_OK)
                 return rc;
         }
