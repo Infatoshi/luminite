@@ -1618,6 +1618,13 @@ static int pot_identity_game_mode(const tr_tick_sim_t *sim)
 }
 
 /* Main.expertMode. Main.cs 2661-2673. */
+static int pot_expert(const tr_tick_sim_t *sim);
+
+int tr_tick_main_expert_mode(const tr_tick_sim_t *sim)
+{
+    return pot_expert(sim);
+}
+
 static int pot_expert(const tr_tick_sim_t *sim)
 {
     int mode;

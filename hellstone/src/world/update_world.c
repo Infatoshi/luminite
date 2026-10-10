@@ -668,6 +668,36 @@ static int plant_alch(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+/* Player.FindClosest(Position, Width, Height) Player.cs 3342-3363. */
+static int32_t find_closest_player(const tr_tick_sim_t *sim, tr_vec2_t pos,
+                                   int32_t width, int32_t height)
+{
+    int32_t result = 0;
+    int32_t k;
+    float best = -1.0f;
+    float cx = pos.x + (float)(width / 2);
+    float cy = pos.y + (float)(height / 2);
+    for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+        if (sim->players[k].active) {
+            result = k;
+            break;
+        }
+    }
+    for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+        const tr_tick_player_t *q = &sim->players[k];
+        float d;
+        if (!q->active || q->dead)
+            continue;
+        d = fabsf(q->position.x + (float)(q->width / 2) - cx)
+            + fabsf(q->position.y + (float)(q->height / 2) - cy);
+        if (best == -1.0f || d < best) {
+            best = d;
+            result = k;
+        }
+    }
+    return result;
+}
+
 static int update_world_inner(tr_tick_sim_t *sim)
 {
     int wall_dist = 3;
@@ -815,7 +845,7 @@ static int update_world_inner(tr_tick_sim_t *sim)
         int32_t m;
         for (m = 0; m < sim->world.world_event_updates; m++) {
             double n7 = (double)sim->world.max_tiles_x / 4200.0;
-            int32_t num9, num10, slot;
+            int32_t num9, num10, num11, slot;
             float num14, num15, num16;
             tr_collision_ctx_t ctx;
             tr_vec2_t pos;
@@ -826,10 +856,22 @@ static int update_world_inner(tr_tick_sim_t *sim)
             /* WorldGen.cs 53093-53122: falling star spawner projectile 720. */
             num9 = (wu_main(sim, sim->world.max_tiles_x - 50, 53094u) + 100) * 16;
             num10 = wu_main(sim, (int32_t)((double)sim->world.max_tiles_y * 0.05), 53096u) * 16;
-            if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-                return WU_UNIMP(sim, 53100, "falling star expertMode aim");
             pos.x = (float)num9;
             pos.y = (float)num10;
+            num11 = -1;
+            /* WorldGen.cs 53099-53107: in expert mode one star in 15 aims
+             * at the closest surface player that is not AFK. */
+            if (tr_tick_main_expert_mode(sim) && wu_main(sim, 15, 53100u) == 0) {
+                int32_t num12 = find_closest_player(sim, pos, 1, 1);
+                const tr_tick_player_t *pl = &sim->players[num12];
+                if ((double)pl->position.y < sim->world.world_surface * 16.0
+                    && pl->afk_counter < 3600) {
+                    int32_t num13 = wu_main_range(sim, 1, 640, 53103u);
+                    pos.x = pl->position.x
+                        + (float)wu_main_range(sim, -num13, num13 + 1, 53103u);
+                    num11 = num12;
+                }
+            }
             memset(&ctx, 0, sizeof(ctx));
             ctx.world = &sim->ck->world;
             ctx.max_tiles_x = sim->world.max_tiles_x;
@@ -846,7 +888,7 @@ static int update_world_inner(tr_tick_sim_t *sim)
             num14 *= num16;
             num15 *= num16;
             rc = tr_projectile_new(sim, pos.x, pos.y, num14, num15, 720, 0, 0.0f,
-                                   sim->world.my_player, 0.0f, -1.0f, 0.0f, &slot);
+                                   sim->world.my_player, 0.0f, (float)num11, 0.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
         }
