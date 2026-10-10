@@ -5727,3 +5727,38 @@ the worm, a Vile Spit hit that applies Weak, the whole-worm despawn when the
 player leaves the corruption, and a policy win with the boss flag on the
 last segment and downedBoss2 set.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: GiveTownUniqueData for all town NPCs (bulk probe NPC.cs:65313)
+
+NPC.GiveTownUniqueDataToNPCsThatNeedIt now covers every type: the
+getNewNPCNameInner category (NPC.cs 1489-1574), a second getNewNPCName draw
+for legacy / stacked / transformable profiles (GameContent/TownNPCProfiles.cs
+45-86), and for the cat, dog and bunny pets RollVariation (Main.rand.Next(6))
+then a name from the variant's category (Profiles.cs 126-160). NewNPC,
+NPC.Transform (npc_shell.c) and the bound-NPC transform (ai_style_000.c) share
+tr_npc_give_town_unique_data.
+
+The name lists are not in git. tools/gen_town_npc_names.sh turns
+tModLoader's en-US Town.json (TOWN_NAMES_JSON, default the Tetra tML tree)
+into $(OUT)/gen/town_npc_names.inc at build time (tick.mk); the build fails
+closed when the file is missing. Order is the file order; a repeated key
+(Lloyd, Phi) keeps its first slot, as Newtonsoft's dictionary load does. The
+hand-written guide/merchant/... arrays that were in npc_new.c and
+ai_style_000.c are gone.
+
+Also SpawnNPC_GetGemBunnyToSpawn / GetGemSquirrelToSpawn (NPC.cs
+64523-64569), the next stop for 14 of the probes.
+
+Probes (bulk/probe, my tick_tape): all 26 GiveTownUniqueData IDs now pass that
+site. 13 run all 600 ticks (142, 178, 207, 209, 353, 663, 678, 679, 680, 682,
+683, 684); the rest stop later in npc-lane code (town NPC attack projectiles
+Projectile.cs 10385 / 38211 / 16716 / 16721, HitEffect 227, pet aiStyle 7 for
+637/638/656).
+
+Fixtures (full mode, guide pre-spawned, two scenario houses, 3000 ticks):
+wl-movein-178, wl-movein-682, wl-movein-20 PASS. At tick 1020 the oracle
+spawns npc[4] type 178 named 'Minerva', 682 'Smeagol', 20 'Elysia'.
+wl-movein-229 (Pirate 'Black Beard' at 1020, a dust/rand split at 2103) and
+wl-movein-142 (Santa at 740, then projectile 589 AI_002) are in pending/.
+<!-- /ai -->
