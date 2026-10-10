@@ -63,6 +63,8 @@ typedef struct {
     int32_t wf_max; /* --waterfall 1: most waterfalls FindWaterfalls held */
     float kills;
     float kills_other; /* kills of types other than the boss and its servants (5) */
+    int32_t seen[24]; /* NPC types other than the boss seen active (first 24) */
+    int32_t nseen;
     float hits;
     float dealt;
     float taken;
@@ -437,6 +439,13 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
                             && tr.npc_life[q] < kn->life_max && kn->life <= 0
                             && tr.npc_type[q] != g_boss && tr.npc_type[q] != 5)
                             r->kills_other += 1.0f;
+                        if (kn->active && kn->type != g_boss) {
+                            int32_t z;
+                            for (z = 0; z < r->nseen && r->seen[z] != kn->type; z++)
+                                ;
+                            if (z == r->nseen && r->nseen < 24)
+                                r->seen[r->nseen++] = kn->type;
+                        }
                     }
                 }
                 track_step(sim, &tr, &r->dealt, &r->kills, &r->hits, &r->taken);
@@ -716,7 +725,13 @@ int main(int argc, char **argv)
                         e, c.seed0 + e, r->steps, r->ticks, r->kills, r->kills_other, r->hits, r->dealt,
                         r->taken, r->gel, r->dead, r->won, r->king_frac, r->err);
                 json_str(f, r->site);
-                fprintf(f, ", \"secs\": %.3f}%s\n", r->secs, e + 1 < n ? "," : "");
+                fprintf(f, ", \"types_seen\": [");
+                {
+                    int32_t z;
+                    for (z = 0; z < r->nseen; z++)
+                        fprintf(f, "%s%d", z ? ", " : "", r->seen[z]);
+                }
+                fprintf(f, "], \"secs\": %.3f}%s\n", r->secs, e + 1 < n ? "," : "");
             }
             fprintf(f, "  ]\n}\n");
             fclose(f);

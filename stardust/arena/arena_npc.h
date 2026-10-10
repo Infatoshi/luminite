@@ -1151,7 +1151,7 @@ TG_HD static TG_FN int tg_npc_supported(int32_t type, int32_t ai_style)
     if (ai_style == 2 && (type == 2 || (type >= 190 && type <= 194)))
         return 1; /* demon eyes (night surface), ai_style_002.c lifted */
     if (ai_style == 3 && (type == 3 || type == 132 || (type >= 186 && type <= 189) || type == 200
-                          || type == 590))
+                          || type == 590 || type == 53 || type == 536 || type == 223))
         return 1; /* zombies (night surface), ai_style_003.c lifted */
     if (ai_style == 4 && type == 4)
         return 1; /* Eye of Cthulhu (arena-eoc), ai_style_004.c lifted */

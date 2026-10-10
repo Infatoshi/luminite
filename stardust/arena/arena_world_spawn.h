@@ -147,7 +147,8 @@ TG_HD static TG_FN int tg_apply_set_defaults(tg_sim_t *sim, tg_npc_t *npc, int32
     memset(npc, 0, sizeof(*npc));
     *flags = 0;
     if (!tg_npcdef_apply(npc, type, flags))
-        return TG_UNPORTED(sim, 2649); /* SetDefaults net id without a row */
+        /* SetDefaults net id without a row: site 2649xxxx, xxxx = id + 1000. */
+        return TG_UNPORTED(sim, 26490000u + (uint32_t)(type + 1000));
     /* SetDefaults frame NPC.cs 11395-11401 (npc_new.c): default under
      * dedServ, else the first texture frame of the base type (the row's
      * type column for a net id). */

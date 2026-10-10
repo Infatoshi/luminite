@@ -369,7 +369,11 @@ static const int32_t k_item_def_types[] = {
     1360, 2112, 1299, 880, 2171, 47, 56, 59,
     /* night spawns: Demon Eye and Zombie banners; Black Lens, Lens; Shackle,
      * Zombie Arm, 5332, Wooden Arrow (Torch 8 and Gel above) */
-    1639, 1701, 236, 38, 216, 1304, 5332, 40
+    1639, 1701, 236, 38, 216, 1304, 5332, 40,
+    /* The Groom and The Bride: banners, Top Hat, 4271, Wedding Veil, Wedding Dress */
+    2985, 4541, 239, 4271, 3478, 3479,
+    /* Raincoat Zombie: banner, Rain Coat / Rain Hat (1135, 1136) */
+    1678, 1135, 1136
 };
 enum { TG_N_ITEM_DEFS = (int)(sizeof(k_item_def_types) / sizeof(k_item_def_types[0])) };
 
@@ -1082,7 +1086,8 @@ int main(int argc, char **argv)
         {
             /* Mirror of tg_c_combat_npc (the slim headers are C++). */
             static const int32_t combat_npcs[] = {1, 61, 69, 224, 225, 50, 4, 5, 2, 190, 191, 192, 193, 194,
-                                                  3, 132, 186, 187, 188, 189, 200, 590};
+                                                  3, 132, 186, 187, 188, 189, 200, 590, 53, 536,
+                                                  223};
             size_t ci;
             for (ci = 0; ci < sizeof(combat_npcs) / sizeof(combat_npcs[0]); ci++) {
                 int32_t t = combat_npcs[ci];

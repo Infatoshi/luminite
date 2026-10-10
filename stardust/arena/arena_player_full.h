@@ -1358,6 +1358,11 @@ using tgl_light::tr_light_add_torch;
 using tgl_light::tr_light_torch_color;
 #endif
 
+TG_HD static TG_FN int tg_dust_light(tg_sim_t *sim, float px, float py, float r, float g, float b)
+{
+    return tr_light_add(sim, (int32_t)(px / 16.0f), (int32_t)(py / 16.0f), r, g, b);
+}
+
 /* hurt.c tr_player_dust_new on the slim pool. */
 TG_HD static TG_FN int tr_player_dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int32_t height,
                                     int32_t type, float speed_x, float speed_y, int32_t alpha,
