@@ -31,6 +31,7 @@ int tr_tick_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_dead(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_kill_me(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction);
+int tr_player_ghost(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grab_items(tr_tick_sim_t *sim, int32_t slot);
