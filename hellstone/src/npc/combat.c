@@ -608,6 +608,11 @@ static int combat_supported_proj(int32_t type)
         || (type >= 399 && type <= 402)
         /* Flower of Frost 253: StatusNPC buff 324 (9675). */
         || type == 253
+        /* Classic ammo: Unholy 4 and Jester's 5 arrows (penetration cuts
+         * 11078-11082), Green Laser 20, Meteor Shot 36, Seed 51, Bone Arrow
+         * 117 (no arms), Frostburn Arrow 172 (StatusNPC 9663). */
+        || type == 4 || type == 5 || type == 20 || type == 36 || type == 51
+        || type == 117 || type == 172
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7575,6 +7580,14 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 379) /* Queen Spider spiderling. Projectile.cs 9620-9621. */
         return npc_add_buff(sim, npc, 70,
                             60 * tr_rng_next_range(&sim->main_rand, 2, 5, 9621u));
+    if (proj->type == 172) { /* Frostburn Arrow. Projectile.cs 9663-9666. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9664u) == 0)
+            return npc_add_buff(sim, npc, 44, 180);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 4 || proj->type == 5 || proj->type == 20 || proj->type == 36
+        || proj->type == 51 || proj->type == 117)
+        return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 253) /* Flower of Frost. Projectile.cs 9675-9676. */
         return npc_add_buff(sim, npc, 324, 480);
     if (proj->type >= 399 && proj->type <= 402) /* Molotov. Projectile.cs 9632-9633. */
@@ -8153,6 +8166,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 848: proj->damage = (int32_t)((double)proj->damage * 0.95); break;
     case 849: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
     case 915: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
+    case 5: proj->damage = (int32_t)((double)proj->damage * 0.9); break; /* 11078 */
+    case 4: proj->damage = (int32_t)((double)proj->damage * 0.95); break; /* 11081 */
     default: break;
     }
 

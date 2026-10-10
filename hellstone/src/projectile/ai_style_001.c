@@ -30,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1375,7 +1375,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 39516-39542. Musket ball alpha fade. */
     if (proj->type == 14 || proj->type == 83 || proj->type == 84 || proj->type == 100
-        || proj->type == 110 || proj->type == 180) {
+        || proj->type == 110 || proj->type == 180 || proj->type == 20 || proj->type == 36) {
         if (proj->alpha > 0)
             proj->alpha -= 15;
         if (proj->alpha < 0)
@@ -2490,6 +2490,18 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->ai[0] >= 15.0f) {
             proj->ai[0] = 15.0f;
             proj->velocity.y += 0.05f;
+        }
+    } else if (proj->type == 172) {
+        /* Frostburn Arrow. Projectile.cs 40854-40859. */
+        if (proj->ai[0] >= 17.0f) {
+            proj->ai[0] = 17.0f;
+            proj->velocity.y += 0.085f;
+        }
+    } else if (proj->type == 117) {
+        /* Bone Arrow. Projectile.cs 40860-40865. */
+        if (proj->ai[0] >= 35.0f) {
+            proj->ai[0] = 35.0f;
+            proj->velocity.y += 0.06f;
         }
     } else if (proj->type == 498) {
         /* Nailhead nail. Projectile.cs 41045-41060; the sound is
