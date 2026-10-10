@@ -2,6 +2,7 @@
  * Census WorldGen.cs 53139-55280. Unknown tile-type bodies fail closed. */
 
 #include "world_update_priv.h"
+#include "terraria/world/game_mode.h"
 #include "terraria/tile_query.h"
 
 #include "terraria/collision_query.h"
@@ -638,25 +639,10 @@ static int place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
 }
 
 
-/* Main.expertMode: _overrideForExpertMode or GameModeData expert/master
- * (identity.game_mode 1 or 2, as npc_new.c reads it). */
+/* Main.expertMode (world/game_mode.c). */
 static int main_expert_mode(const tr_tick_sim_t *sim)
 {
-    const tr_ck_json_t *id;
-    int32_t k;
-
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (!sim->ck || !sim->ck->identity.json)
-        return 0;
-    id = sim->ck->identity.json;
-    if (id->kind != TR_CK_JSON_OBJECT)
-        return 0;
-    for (k = 0; k < id->count; k++)
-        if (id->keys[k] && strcmp(id->keys[k], "game_mode") == 0
-            && id->items[k].kind == TR_CK_JSON_I64)
-            return id->items[k].i64 == 1 || id->items[k].i64 == 2;
-    return 0;
+    return tr_main_expert_mode(sim);
 }
 
 /* WorldGen.cs 54957-54964 / 54983-54990: no active `type` on the even

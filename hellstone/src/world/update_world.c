@@ -5,6 +5,7 @@
 
 #include "terraria/tick_worldgen.h"
 #include "terraria/world/wiring.h"
+#include "terraria/world/game_mode.h"
 #include "terraria/world/invasion_start.h"
 #include "terraria/npc/moon_lord_countdown.h"
 #include "terraria/projectile/projectile.h"
@@ -906,12 +907,7 @@ static int update_world_inner(tr_tick_sim_t *sim)
             num11 = -1;
             /* WorldGen.cs 53099-53107: in expert mode one star in 15 aims
              * at the closest surface player that is not AFK. */
-            /* Main.expertMode (Main.cs 2661-2673): _currentGameModeInfo is
-             * not bound, so only the override and getGoodWorld count, as in
-             * regen.c. ActiveWorldFileData.GameMode (the identity's
-             * game_mode) is not what the oracle reads. */
-            if ((sim->world.override_for_expert_mode || sim->world.get_good_world)
-                && wu_main(sim, 15, 53100u) == 0) {
+            if (tr_main_expert_mode(sim) && wu_main(sim, 15, 53100u) == 0) {
                 int32_t num12 = find_closest_player(sim, pos, 1, 1);
                 const tr_tick_player_t *pl = &sim->players[num12];
                 if ((double)pl->position.y < sim->world.world_surface * 16.0
