@@ -5517,13 +5517,46 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
         && !sim->world.mouse_right_release)
         flag2 = 0;
     if (flag2 && p->alt_function_use == 0) {
-        if (p->item_time == 0 && p->item_animation == 0
-            && (type == 5324 || type == 5329 || type == 5330 || type == 4346 || type == 5391
-                || type == 5325 || type == 4131 || type == 5323 || type == 5455
-                || type == 4767 || type == 5453 || type == 5309 || type == 5454
-                || type == 5358 || type == 5360 || type == 5361 || type == 5359
-                || type == 5437))
-            return fail_line(sim, "right-click ChangeItemType Player.cs:25499");
+        if (p->item_time == 0 && p->item_animation == 0) {
+            /* Player.cs:25424-25499. PlaySound draws nothing. */
+            int32_t to = -1;
+            switch (type) {
+            case 5324: to = 5329; break;
+            case 5329: to = 5330; break;
+            case 5330: to = 5324; break;
+            case 4346: to = 5391; break;
+            case 5391: to = 4346; break;
+            case 5325: to = 4131; break;
+            case 4131: to = 5325; break;
+            case 5323: to = 5455; break;
+            case 5455: to = 5323; break;
+            case 4767: to = 5453; break;
+            case 5453: to = 4767; break;
+            case 5309: to = 5454; break;
+            case 5454: to = 5309; break;
+            case 5358: to = 5360; break;
+            case 5360: to = 5361; break;
+            case 5361: to = 5359; break;
+            case 5359: to = 5358; break;
+            case 5437: to = 5358; break;
+            default: break;
+            }
+            if (to != -1) {
+                /* Item.ChangeItemType Item.cs:47373 keeps favorited. */
+                tr_tick_item_t *ci = &p->inventory[p->selected_item];
+                uint8_t fav = ci->favorited;
+                p->release_use_tile = 0;
+                sim->world.mouse_right_release = 0;
+                TR_TRY(tr_item_set_defaults_in_place(ci, (uint32_t)to));
+                /* SetDefaults at netMode 0 reserves the item for myPlayer
+                 * (Item.cs:48335); the dumped table holds 255. */
+                ci->player_index_the_item_is_reserved_for = sim->world.my_player;
+                ci->favorited = fav;
+                TR_TRY(tr_recipe_find_recipes(sim, p));
+                it = held_item(p);
+                type = it->type;
+            }
+        }
         if (type == 3384 || type == 3858 || type == 4673
             || (type == 3852 && p->item_animation == 0))
             return fail_line(sim, "right-click altFunctionUse Player.cs:25507");
