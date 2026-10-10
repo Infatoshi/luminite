@@ -406,7 +406,8 @@ static int should_stop_events(const tr_tick_sim_t *sim)
     return 1;
 }
 
-/* Main.DoUpdateInWorld Main.cs 15445-15452: with ignoreErrors, an exception
+/* HARNESS MIRROR (see time_events.h): remove with the abort-mode sky fix.
+ * Main.DoUpdateInWorld Main.cs 15445-15452: with ignoreErrors, an exception
  * out of UpdateTime is caught and checkForSpawns = 0; the rest of UpdateTime
  * does not run. The headless oracle throws from SkyManager on the "Slime"
  * sky (time_events.h). */
