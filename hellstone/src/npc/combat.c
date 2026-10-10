@@ -5533,8 +5533,11 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return gore_new(sim, npc->position.x, npc->position.y,
                         npc->velocity.x, npc->velocity.y, 29, npc->scale);
     }
-    if (npc->type == 22) {
-        /* VanillaHitEffect type 22 NPC.cs 71474. */
+    if (npc->type == 22 || npc->type == 37 || npc->type == 54 || npc->type == 19
+        || npc->type == 20 || npc->type == 208 || npc->type == 209) {
+        /* VanillaHitEffect town NPCs with five body gores: Guide 22 (71474),
+         * Old Man 37 (71757), Clothier 54 (71776), Arms Dealer 19 (71835),
+         * Dryad 20 (71875), Party Girl 208 (71915), Cyborg 209 (71946). */
         int rc;
         int32_t i;
 
@@ -5554,15 +5557,27 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
         {
-            /* Guide gores, shimmer variant 1314-1316. NPC.cs 71487-71491. */
+            /* Head, two arm, two leg gores; IsShimmerVariant picks the
+             * second set. */
             int shimmer = npc->town_npc_variation_index == 1
                 && tr_npc_sets_shimmer_town_transform(npc->type);
             static const int32_t k_gy[5] = { 0, 20, 20, 34, 34 };
-            int32_t k;
+            /* { type, normal head, shimmer head }; arms and legs follow. */
+            static const int32_t k_tg[7][3] = {
+                { 22, 73, 1314 }, { 37, 58, 1328 }, { 54, 58, 1291 }, { 19, 36, 1288 },
+                { 20, 39, 1301 }, { 208, 286, 1335 }, { 209, 289, 1294 }
+            };
+            int32_t k, base = 0, sbase = 0;
 
+            for (k = 0; k < 7; k++) {
+                if (k_tg[k][0] == npc->type) {
+                    base = k_tg[k][1];
+                    sbase = k_tg[k][2];
+                }
+            }
             for (k = 0; k < 5; k++) {
-                int32_t g = k == 0 ? (shimmer ? 1314 : 73)
-                    : k < 3 ? (shimmer ? 1315 : 74) : (shimmer ? 1316 : 75);
+                int32_t part = k == 0 ? 0 : k < 3 ? 1 : 2;
+                int32_t g = (shimmer ? sbase : base) + part;
 
                 rc = gore_new(sim, npc->position.x,
                               npc->position.y + (float)k_gy[k],
