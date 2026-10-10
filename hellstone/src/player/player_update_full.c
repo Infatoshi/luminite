@@ -3192,8 +3192,23 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     }
     if (b == 27 && h == 46 && l == 26 && p->velocity.x != 0.0f && p->velocity.y == 0.0f
-        && p->misc_counter % 2 == 0)
-        return fail_line(sim, "PlayerFrame frost armor dust Player.cs:29864");
+        && p->misc_counter % 2 == 0) {
+        /* Frost armor Player.cs:29860-29869. */
+        for (i = 0; i < 2; i++) {
+            float x = i != 0 ? p->position.x + (float)(p->width / 2) : p->position.x;
+            slot = 6000;
+            TR_TRY(tr_npc_dust_new(sim, x, p->position.y + (float)p->height + p->gfx_off_y,
+                                   p->width / 2, 6, 76, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.35f,
+                                   &slot));
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "scale", tr_npc_dust_get_scale(sim, slot)
+                * (1.0f + (float)tr_rng_next_range(&sim->main_rand, 20, 40, 29863u) * 0.01f)));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.001f, 0.001f));
+            TR_TRY(tr_npc_dust_add_velocity(sim, slot, 0.0f, -0.003f));
+            armor_set_dye(sim);
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -3585,9 +3600,16 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (rc != TR_TICK_OK)
             return rc;
     }
+    /* Player.cs:29873-29877, ShouldDrawFootball 29520. */
     p->drawing_football = 0;
-    if (p->has_football)
-        return fail_line(sim, "ShouldDrawFootball Player.cs:29866");
+    if (p->has_football && !p->pulley && !p->composite_back_arm.enabled
+        && !(it->type == 4743 && p->item_animation > 0)) {
+        /* SetCompositeArmBack(true, Full, PI / 10 * direction * -1). */
+        p->composite_back_arm.enabled = 1;
+        p->composite_back_arm.stretch = 0;
+        p->composite_back_arm.rotation = 3.14159274f / 10.0f * (float)p->direction * -1.0f;
+        p->drawing_football = 1;
+    }
     /* Item.GetDrawHitbox has no state writes. CanVisuallyHoldItem. */
     flag3 = it->hold_style != 4 || !p->pulley;
     flag4 = it->use_style != 14;
@@ -3636,8 +3658,9 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         } else if (p->velocity.y != 0.0f || p->grappling[0] > -1) {
             p->leg_frame_counter = 0.0;
             p->leg_frame.y = lh * 5;
-            if (p->wings == 22 || p->wings == 28 || p->wings == 45)
-                return fail_line(sim, "PlayerFrame always-animated wings Player.cs:29943");
+            if ((p->wings == 22 || p->wings == 28 || p->wings == 45)
+                && always_animated_wings(p))
+                p->leg_frame.y = 0; /* Player.cs:29959-29960 */
         } else if (p->velocity.x != 0.0f) {
             if ((p->slippy || p->slippy2 || p->wind_pushed) && !p->control_left
                 && !p->control_right) {
@@ -3832,13 +3855,34 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
         p->body_frame_counter = 0.0;
     } else if (p->velocity.x != 0.0f) {
-        if (p->legs == 140)
-            return fail_line(sim, "PlayerFrame legs 140 Player.cs:30190");
-        p->body_frame_counter += (double)fabsf(p->velocity.x) * 1.5;
-        p->body_frame.y = p->leg_frame.y;
+        if (p->legs == 140) {
+            /* Player.cs:30211-30221. */
+            p->body_frame_counter += (double)(fabsf(p->velocity.x) * 0.5f);
+            while (p->body_frame_counter > 8.0) {
+                p->body_frame_counter -= 8.0;
+                p->body_frame.y += bh;
+            }
+            if (p->body_frame.y < bh * 7)
+                p->body_frame.y = bh * 19;
+            else if (p->body_frame.y > bh * 19)
+                p->body_frame.y = bh * 7;
+        } else {
+            p->body_frame_counter += (double)fabsf(p->velocity.x) * 1.5;
+            p->body_frame.y = p->leg_frame.y;
+        }
     } else {
         p->body_frame_counter = 0.0;
         p->body_frame.y = 0;
+    }
+    if (p->legs == 140) {
+        /* Player.cs:30244-30253. */
+        int32_t num23 = bh != 0 ? p->body_frame.y / bh : 0;
+        p->leg_frame_counter = 0.0;
+        p->leg_frame.y = lh * (p->velocity.y != 0.0f ? 1 : 0);
+        if (num23 >= 0 && num23 < 20 && sim->world.offsets_player_headgear[num23].y == 0.0f)
+            p->leg_frame.y = lh * 7;
+        if (p->wings == 22 || p->wings == 28)
+            p->leg_frame.y = 0;
     }
     if (p->legs == 217 && (p->sitting.is_sitting || p->sleeping.is_sleeping)) {
         p->leg_frame_counter = 0.0;
