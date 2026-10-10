@@ -149,12 +149,7 @@ int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot)
     rc = require_slot(sim, slot, &p);
     if (rc != TR_TICK_OK)
         return rc;
-    if (!p->sleeping.is_sleeping) {
-        p->sleeping.time_sleeping = 0;
-        return TR_TICK_OK;
-    }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED sleeping.isSleeping PlayerSleepingHelper.cs:73");
+    return tr_player_update_sleeping_state(sim, p);
 }
 
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot)

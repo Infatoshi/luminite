@@ -235,6 +235,10 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Bunny pet re-summon from UpdateBuffs buffType 40. Player.cs 9275. */
     if (type == 111)
         return 1;
+    /* Drill mount crosshair 453 (AI_076) from Mount.UseAbility type 8
+     * (Mount.cs 2577-2595, ItemCheck_HandleMount). pf-ride-drill. */
+    if (type == 453)
+        return 1;
     /* Pets from ItemCheck_Shoot (Player.cs:40476) and their pet buffs. */
     if (tr_projectile_style26_supported_type(type))
         return 1;

@@ -29,9 +29,11 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/tick_checkpoint.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/world.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -3516,6 +3518,290 @@ int tr_mount_hover(tr_tick_sim_t *sim, tr_tick_player_t *p)
         p->full_rotation = num11 + num12;
         p->full_rotation_origin.x = (float)(p->width / 2);
         p->full_rotation_origin.y = (float)p->height;
+    }
+    return TR_TICK_OK;
+}
+
+/* ---- Mount.UseDrill (Mount.cs 2348-2449) -------------------------------- */
+
+typedef struct {
+    tr_tick_sim_t *sim;
+    int32_t w;
+    int purpose;
+    int32_t tx;
+    int32_t ty;
+    int err;
+} drill_cursor_t;
+
+/* The callback of DrillSmartCursor_Blocks / _Walls (Mount.cs 2464-2475,
+ * 2495-2507): 1 keeps walking (the tile is no target), 0 stops on a target,
+ * negative is an error. */
+static int drill_plot(drill_cursor_t *c, int32_t x, int32_t y)
+{
+    tr_tick_sim_t *sim = c->sim;
+    const tr_world_t *w = &sim->ck->world;
+    int32_t i;
+    size_t id;
+
+    c->tx = x;
+    c->ty = y;
+    for (i = 0; i < 8; i++)
+        if (sim->mount_drill[c->w].beams[i].x == x && sim->mount_drill[c->w].beams[i].y == y
+            && sim->mount_drill[c->w].beams[i].last_purpose == c->purpose)
+            return 1;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height) {
+        c->err = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                  "UNIMPLEMENTED drill cursor off the map Mount.cs:2474");
+        return -1;
+    }
+    id = tr_tile_id(w, x, y);
+    if (c->purpose == 0) {
+        int ok = 0;
+        int rc = tr_player_can_kill_tile(sim, x, y, &ok);
+        if (rc != TR_TICK_OK) {
+            c->err = rc;
+            return -1;
+        }
+        if (!ok)
+            return 1;
+        if ((w->state[id].bits & TR_STATE_ACTUATED) || !(w->state[id].bits & TR_STATE_ACTIVE))
+            return 1;
+        return 0;
+    }
+    if (w->wall_type[id] <= 0 || !tr_player_can_smash_wall(sim, x, y))
+        return 1;
+    return 0;
+}
+
+/* Utils.PlotLine Utils.cs 1260-1303. */
+static int drill_plot_line(drill_cursor_t *c, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                           int jump)
+{
+    int flag;
+    int32_t num, num2, num3, num4, num5, num6, i, t;
+    int r;
+
+    if (x0 == x1 && y0 == y1)
+        return drill_plot(c, x0, y0);
+    flag = abs(y1 - y0) > abs(x1 - x0);
+    if (flag) {
+        t = x0; x0 = y0; y0 = t;
+        t = x1; x1 = y1; y1 = t;
+    }
+    num = abs(x1 - x0);
+    num2 = abs(y1 - y0);
+    num3 = num / 2;
+    num4 = y0;
+    num5 = x0 < x1 ? 1 : -1;
+    num6 = y0 < y1 ? 1 : -1;
+    for (i = x0; i != x1; i += num5) {
+        r = flag ? drill_plot(c, num4, i) : drill_plot(c, i, num4);
+        if (r <= 0)
+            return r;
+        num3 -= num2;
+        if (num3 >= 0)
+            continue;
+        num4 += num6;
+        if (!jump) {
+            r = flag ? drill_plot(c, num4, i) : drill_plot(c, i, num4);
+            if (r <= 0)
+                return r;
+        }
+        num3 += num;
+    }
+    return 1;
+}
+
+static int32_t tile_coord_d(double v)
+{
+    /* Vector2D.ToTileCoordinates: (int)v >> 4. */
+    return (int32_t)v >> 4;
+}
+
+/* Utils.PlotTileLine(Vector2, Vector2, float) Utils.cs 1332-1347. */
+static int drill_plot_tile_line(drill_cursor_t *c, float sxf, float syf, float exf, float eyf,
+                                float widthf)
+{
+    double sx = sxf, sy = syf, ex = exf, ey = eyf;
+    double num = (double)widthf / 2.0;
+    double dx = ex - sx, dy = ey - sy;
+    double len = sqrt(dx * dx + dy * dy);
+    double inv = 1.0 / len;
+    double ux = dx * inv, uy = dy * inv;
+    double px = (0.0 - uy) * num, py = ux * num;
+    int32_t p0x = tile_coord_d(sx - px), p0y = tile_coord_d(sy - py);
+    int32_t p1x = tile_coord_d(sx + px), p1y = tile_coord_d(sy + py);
+    int32_t p2x = tile_coord_d(sx), p2y = tile_coord_d(sy);
+    int32_t p3x = tile_coord_d(ex), p3y = tile_coord_d(ey);
+    int32_t minx = p0x - p2x, miny = p0y - p2y, maxx = p1x - p2x, maxy = p1y - p2y;
+    int flag;
+    int32_t n, n2, n3, n4, n5, n6, i, t, x0 = p2x, y0 = p2y, x1 = p3x, y1 = p3y;
+    int r;
+
+    if (len != len || !(len > 0.0)) {
+        c->err = tr_tick_sim_fail(c->sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                  "UNIMPLEMENTED drill PlotTileLine zero length Utils.cs:1338");
+        return -1;
+    }
+    /* The outer PlotLine (jump defaults to true) over the centre line; each
+     * point plots the cross segment with jump false. */
+    if (x0 == x1 && y0 == y1)
+        return drill_plot_line(c, x0 + minx, y0 + miny, x0 + maxx, y0 + maxy, 0);
+    flag = abs(y1 - y0) > abs(x1 - x0);
+    if (flag) {
+        t = x0; x0 = y0; y0 = t;
+        t = x1; x1 = y1; y1 = t;
+    }
+    n = abs(x1 - x0);
+    n2 = abs(y1 - y0);
+    n3 = n / 2;
+    n4 = y0;
+    n5 = x0 < x1 ? 1 : -1;
+    n6 = y0 < y1 ? 1 : -1;
+    for (i = x0; i != x1; i += n5) {
+        int32_t qx = flag ? n4 : i, qy = flag ? i : n4;
+        r = drill_plot_line(c, qx + minx, qy + miny, qx + maxx, qy + maxy, 0);
+        if (r <= 0)
+            return r;
+        n3 -= n2;
+        if (n3 >= 0)
+            continue;
+        n4 += n6;
+        n3 += n;
+    }
+    return 1;
+}
+
+/* DrillSmartCursor_Blocks / _Walls Mount.cs 2451-2511: *found 1 with the
+ * target in c->tx/ty, 0 for Point16.NegativeOne. */
+static int drill_smart_cursor(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t w,
+                              int purpose, int *found, int32_t *tx, int32_t *ty)
+{
+    drill_cursor_t c;
+    float mx = sim->world.screen_position.x + (float)sim->world.mouse_x;
+    float my = sim->world.screen_position.y + (float)sim->world.mouse_y;
+    float cx = p->position.x + (float)(p->width / 2);
+    float cy = p->position.y + (float)(p->height / 2);
+    float vx = mx - cx, vy = my - cy;
+    float num = (float)sqrt((double)(vx * vx + vy * vy));
+    float inv;
+    int r;
+
+    if (p->who_am_i != sim->world.my_player)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED drill crosshairPosition remote Mount.cs:2453");
+    if (num > 224.0f)
+        num = 224.0f;
+    num += 32.0f;
+    if (purpose == 1)
+        num += 16.0f;
+    /* Vector2.Normalize (FNA): multiply by 1 / sqrt. */
+    inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+    vx *= inv;
+    vy *= inv;
+    c.sim = sim;
+    c.w = w;
+    c.purpose = purpose;
+    c.tx = -1;
+    c.ty = -1;
+    c.err = TR_TICK_OK;
+    r = drill_plot_tile_line(&c, cx, cy, cx + vx * num, cy + vy * num,
+                             purpose == 0 ? 65.6f : 97.6f);
+    if (r < 0)
+        return c.err != TR_TICK_OK ? c.err : TR_TICK_ERR_STATE;
+    *found = r == 0;
+    *tx = c.tx;
+    *ty = c.ty;
+    return TR_TICK_OK;
+}
+
+int tr_mount_use_drill(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t w = p->who_am_i;
+    int purpose;
+    int flag;
+
+    if (p->mount.type != 8 || !p->mount.ability_active)
+        return TR_TICK_OK;
+    if (w < 0 || w >= TR_TICK_SIM_PLAYER_CAP || !sim->mount_drill[w].has)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UseDrill _mountSpecificData null Mount.cs:2353");
+    flag = w == sim->world.my_player;
+    for (purpose = 0; purpose < 2; purpose++) {
+        int32_t i;
+        if (purpose == 0 ? !p->control_use_item : !p->control_use_tile)
+            continue;
+        for (i = 0; i < 2; i++) { /* amountOfBeamsAtOnce Mount.cs:198 */
+            int32_t j;
+            if (sim->mount_drill[w].beam_cooldown != 0)
+                break;
+            for (j = 0; j < 8; j++) {
+                int found = 0;
+                int32_t tx = -1, ty = -1, k;
+                float vxp, vyp, num;
+                int rc;
+                if (sim->mount_drill[w].beams[j].cooldown != 0)
+                    continue;
+                rc = drill_smart_cursor(sim, p, w, purpose, &found, &tx, &ty);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (!found)
+                    continue;
+                if (purpose == 1)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED drill wall beam Mount.cs:2418 (no fixture)");
+                sim->mount_drill[w].beams[j].x = (int16_t)tx;
+                sim->mount_drill[w].beams[j].y = (int16_t)ty;
+                if (flag) {
+                    if (purpose == 0) {
+                        const tr_world_t *wd = &sim->ck->world;
+                        int ok = 1;
+                        if (tx >= 0 && ty >= 0 && tx < wd->width && ty < wd->height
+                            && wd->tile_type[tr_tile_id(wd, tx, ty)] == 26
+                            && !sim->world.hard_mode)
+                            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                    "UNIMPLEMENTED drill demon altar Hurt Mount.cs:2374");
+                        if (p->no_building)
+                            ok = 0;
+                        if (ok) {
+                            rc = tr_player_pick_tile(sim, p, tx, ty, 210); /* drillPickPower */
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    } else if (!p->no_building) {
+                        rc = tr_player_pick_wall(sim, tx, ty, 210);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+                vxp = (float)((tx << 4)) + 8.0f;
+                vyp = (float)((ty << 4)) + 8.0f;
+                num = (float)atan2((double)(vyp - (p->position.y + (float)(p->height / 2))),
+                                   (double)(vxp - (p->position.x + (float)(p->width / 2))));
+                for (k = 0; k < 2; k++) {
+                    int32_t ds;
+                    float sgn = tr_rng_next_max(&sim->main_rand, 2, 2387u) == 1 ? -1.0f : 1.0f;
+                    float num2 = num + sgn * 1.5707964f;
+                    float num3 = (float)tr_rng_next_double(&sim->main_rand, 2388u) * 2.0f + 2.0f;
+                    float dvx = (float)cos((double)num2) * num3;
+                    float dvy = (float)sin((double)num2) * num3;
+                    rc = tr_npc_dust_new(sim, vxp, vyp, 0, 0, 230, dvx, dvy, 0, 0, 0, 0, 0,
+                                         1.0f, &ds);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                    tr_world_dust_custom_set_player(ds, p->who_am_i);
+                }
+                if (purpose == 0 && flag) {
+                    rc = tr_tick_smooth_slope(sim, tx, ty, 1);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                sim->mount_drill[w].beams[j].cooldown = 1; /* drillPickTime */
+                sim->mount_drill[w].beams[j].last_purpose = purpose;
+                break;
+            }
+        }
     }
     return TR_TICK_OK;
 }
