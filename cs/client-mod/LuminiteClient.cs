@@ -543,7 +543,14 @@ internal static class LuminiteClient
 	 * UpdateWeather); tile, wall and item icon animation run on _anim (seeded
 	 * like the oracle's LuminiteClientFrame.Anim); everything else (music,
 	 * clouds, rain, ambience, UI, draw) runs on _cos. Main.cs call sites:
-	 * apply_client.py. No-ops until the tape runs. */
+	 * apply_client.py. No-ops until the tape runs.
+	 * Draw-born state follows the same rule: dust born on _cos updates on _cos
+	 * (MarkDust, DustSlot), draw-born gore takes the high slots (GoreSlot), and
+	 * the particle systems (draw-time spawns such as TileDrawing's poo flies)
+	 * update on _cos inside DoUpdateInWorld. Their numbers ride on the frame
+	 * count, so on the world stream they are not reproducible run to run
+	 * (pf-poo's first world-RNG difference moved t31, t33, t37, t49 across four
+	 * client runs); the oracle (dedServ) has none of them. */
 	static ClientRand _cos, _anim;
 	static TimeSpan _clockOrigin = TimeSpan.Zero;
 	static bool _clockArm;
