@@ -620,6 +620,11 @@ static int combat_supported_proj(int32_t type)
         || type == 474 || type == 507 || type == 981
         /* Bee Arrow 469, Hellwing 485 and Shimmer Arrow 1006: no arms. */
         || type == 469 || type == 485 || type == 1006
+        /* Hardmode ammo: StatusNPC arms 9650 (287), 9596 (495), 9727-9734
+         * (103/104, 278/279, 282/283); Frost Arrow 120 and Party Bullet
+         * 284 have none. */
+        || type == 103 || type == 104 || type == 120 || type == 278 || type == 279
+        || type == 282 || type == 283 || type == 284 || type == 287 || type == 495
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7597,8 +7602,19 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 4 || proj->type == 5 || proj->type == 20 || proj->type == 36
         || proj->type == 51 || proj->type == 117 || proj->type == 41
         || proj->type == 469 || proj->type == 474 || proj->type == 485 || proj->type == 507
-        || proj->type == 981 || proj->type == 1006)
+        || proj->type == 981 || proj->type == 1006 || proj->type == 120 || proj->type == 284)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
+    if (proj->type == 287) /* Golden Bullet. Projectile.cs 9650-9651. */
+        return npc_add_buff(sim, npc, 72, 120);
+    if (proj->type == 495) /* Shadowflame Arrow. Projectile.cs 9596-9597. */
+        return npc_add_buff(sim, npc, 153,
+                            tr_rng_next_range(&sim->main_rand, 120, 300, 9597u));
+    if (proj->type == 103 || proj->type == 104) /* Projectile.cs 9727-9729. */
+        return npc_add_buff(sim, npc, 39, 420);
+    if (proj->type == 278 || proj->type == 279) /* Projectile.cs 9730-9732. */
+        return npc_add_buff(sim, npc, 69, 600);
+    if (proj->type == 282 || proj->type == 283) /* Projectile.cs 9733-9735. */
+        return npc_add_buff(sim, npc, 70, 600);
     if (proj->type == 253) /* Flower of Frost. Projectile.cs 9675-9676. */
         return npc_add_buff(sim, npc, 324, 480);
     if (proj->type >= 399 && proj->type <= 402) /* Molotov. Projectile.cs 9632-9633. */

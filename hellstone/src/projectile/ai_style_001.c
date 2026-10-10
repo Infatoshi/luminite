@@ -30,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495 };
 
 static int32_t p587_round_even(double x)
 {
@@ -2122,6 +2122,28 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
+    if (proj->type == 282) {
+        /* Venom Arrow. Projectile.cs 39035-39042. */
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 171, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(
+                sim, ds, "scale",
+                (float)tr_rng_next_range(&sim->main_rand, 1, 10, 39037u) * 0.1f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                          proj->velocity.y * 0.25f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 981 && tr_rng_next_max(&sim->main_rand, 6, 40460u) == 0) {
         /* Silver Bullet. Projectile.cs 40460-40465. */
         int32_t ds = 6000;
@@ -2591,6 +2613,25 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->ai[0] >= 35.0f) {
             proj->ai[0] = 35.0f;
             proj->velocity.y += 0.06f;
+        }
+    } else if (proj->type == 120 || proj->type == 495) {
+        /* Frost Arrow 120 (Projectile.cs 40866-40874) and Shadowflame Arrow
+         * 495 (41036-41044). */
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x,
+                                 proj->position.y - proj->velocity.y, proj->width, proj->height,
+                                 proj->type == 120 ? 67 : 27, proj->velocity.x,
+                                 proj->velocity.y, 100, 0, 0, 0, 0, 1.2f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj->ai[0] >= 30.0f) {
+            proj->ai[0] = 30.0f;
+            proj->velocity.y += proj->type == 120 ? 0.05f : 0.04f;
         }
     } else if (proj->type == 498) {
         /* Nailhead nail. Projectile.cs 41045-41060; the sound is

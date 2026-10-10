@@ -225,6 +225,11 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 474 || type == 507 || type == 981 || type == 469 || type == 485
         || type == 1006)
         return 1;
+    /* Hardmode AI_001 ammo: Cursed 103/104, Frost Arrow 120, Ichor 278/279,
+     * Venom 282/283, Party Bullet 284, Golden Bullet 287, Shadowflame 495. */
+    if (type == 103 || type == 104 || type == 120 || type == 278 || type == 279
+        || type == 282 || type == 283 || type == 284 || type == 287 || type == 495)
+        return 1;
     /* Smolstar 864 (AI_169) from Blade Staff 4758; fixture ux-bladestaff. */
     if (type == 864)
         return 1;
