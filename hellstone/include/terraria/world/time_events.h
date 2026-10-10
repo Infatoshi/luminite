@@ -6,8 +6,15 @@
 
 #include "terraria/tick_sim.h"
 
-int tr_tick_time_start_slime_rain(tr_tick_sim_t *sim);
-int tr_tick_time_stop_slime_rain(tr_tick_sim_t *sim);
+/* Main.StartSlimeRain / StopSlimeRain. In an abort-mode tape the oracle has
+ * no "Slime" sky (only full mode installs SkyManager placeholders,
+ * LuminiteClientFrame.Install), so SkyManager.Activate/Deactivate("Slime")
+ * throws ("Unable to find effect named: Slime"): *sky_threw is set where the
+ * C# throws, after the fields it writes before that call. The caller must
+ * unwind as the C# does (UpdateTime under ignoreErrors: Main.cs 15445-15452
+ * sets checkForSpawns = 0 and skips the rest of UpdateTime). */
+int tr_tick_time_start_slime_rain(tr_tick_sim_t *sim, int *sky_threw);
+int tr_tick_time_stop_slime_rain(tr_tick_sim_t *sim, int *sky_threw);
 int tr_tick_time_start_night(tr_tick_sim_t *sim, int *stop_events);
 int tr_tick_time_start_day(tr_tick_sim_t *sim, int *stop_events);
 int tr_tick_time_night_event_spawns(tr_tick_sim_t *sim, double num4, double time);

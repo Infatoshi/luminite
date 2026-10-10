@@ -140,13 +140,15 @@ static int stop_moon_event(tr_tick_sim_t *sim)
 }
 
 /* Main.StartSlimeRain Main.cs:56211. SkyManager is presentation. */
-int tr_tick_time_start_slime_rain(tr_tick_sim_t *sim)
+int tr_tick_time_start_slime_rain(tr_tick_sim_t *sim, int *sky_threw)
 {
+    *sky_threw = 0;
     if (sim->world.remix_world || sim->world.slime_rain)
         return TR_TICK_OK;
     if (sim->world.net_mode == 1) {
         sim->world.slime_rain_time = 54000.0;
         sim->world.slime_rain = 1;
+        *sky_threw = !sim->player_update_full; /* SkyManager.Activate("Slime") Main.cs 56219 */
         return TR_TICK_OK;
     }
     if (sim->world.raining)
@@ -155,20 +157,25 @@ int tr_tick_time_start_slime_rain(tr_tick_sim_t *sim)
         sim->world.slime_rain_time = (double)tr_rng_next_range(&sim->main_rand, 32400, 54000, 56226u);
     sim->world.slime_rain = 1;
     sim->world.slime_rain_kill_count = 0;
-    if (sim->world.net_mode == 0)
-        sim->world.slime_warning_time = sim->world.slime_warning_delay;
+    if (sim->world.net_mode == 0) {
+        *sky_threw = !sim->player_update_full; /* SkyManager.Activate("Slime") Main.cs 56231, before slimeWarningTime */
+        return TR_TICK_OK;
+    }
+    sim->world.slime_warning_time = sim->world.slime_warning_delay;
     return TR_TICK_OK;
 }
 
 /* Main.StopSlimeRain Main.cs:56242. SkyManager is presentation. */
-int tr_tick_time_stop_slime_rain(tr_tick_sim_t *sim)
+int tr_tick_time_stop_slime_rain(tr_tick_sim_t *sim, int *sky_threw)
 {
     int32_t num;
+    *sky_threw = 0;
     if (!sim->world.slime_rain)
         return TR_TICK_OK;
     if (sim->world.net_mode == 1) {
         sim->world.slime_rain_time = 0.0;
         sim->world.slime_rain = 0;
+        *sky_threw = !sim->player_update_full; /* SkyManager.Deactivate("Slime") Main.cs 56250 */
         return TR_TICK_OK;
     }
     num = 86400 * 7;
@@ -177,8 +184,12 @@ int tr_tick_time_stop_slime_rain(tr_tick_sim_t *sim)
     (void)num;
     sim->world.slime_rain_time = -(double)tr_rng_next_range(&sim->main_rand, 3024, 6048, 56258u) * 100.0;
     sim->world.slime_rain = 0;
-    if (sim->world.net_mode == 0)
+    if (sim->world.net_mode == 0) {
         sim->world.slime_warning_time = sim->world.slime_warning_delay;
+        *sky_threw = !sim->player_update_full; /* SkyManager.Deactivate("Slime") Main.cs 56264 */
+        return TR_TICK_OK;
+    }
+    sim->world.slime_warning_time = sim->world.slime_warning_delay;
     return TR_TICK_OK;
 }
 

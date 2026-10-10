@@ -3126,7 +3126,12 @@ worker:
                 if (g_dir_kind[di] == DIR_START_SLIME_RAIN || g_dir_kind[di] == DIR_STOP_SLIME_RAIN) {
                     int start = g_dir_kind[di] == DIR_START_SLIME_RAIN;
                     const char *what = start ? "call Main.StartSlimeRain" : "call Main.StopSlimeRain";
-                    int trc = start ? tr_tick_time_start_slime_rain(sim) : tr_tick_time_stop_slime_rain(sim);
+                    int threw = 0;
+                    int trc = start ? tr_tick_time_start_slime_rain(sim, &threw)
+                                    : tr_tick_time_stop_slime_rain(sim, &threw);
+                    if (trc == TR_TICK_OK && threw)
+                        trc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                               "SkyManager Slime throw in an abort-mode directive (LuminiteTickTape.ApplyDirectives)");
                     if (trc != TR_TICK_OK) {
                         fprintf(stderr, "%s tick=%d @%d %s: %s\n",
                                 trc == TR_TICK_ERR_UNIMPLEMENTED ? "UNIMPLEMENTED" : "FAIL",

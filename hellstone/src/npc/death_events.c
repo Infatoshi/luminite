@@ -1347,9 +1347,13 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     case 50:
         /* NPC.cs 60584-60596. */
         if (sim->world.slime_rain) {
-            rc = tr_tick_time_stop_slime_rain(sim);
+            int threw = 0;
+            rc = tr_tick_time_stop_slime_rain(sim, &threw);
             if (rc != TR_TICK_OK)
                 return rc;
+            if (threw)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED StopSlimeRain SkyManager throw from NPC death NPC.cs 60586");
         }
         if (sim->world.net_mode != 1
             && !sim->world.npc_unlocked_slime_blue_spawn) {

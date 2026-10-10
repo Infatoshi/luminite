@@ -406,6 +406,20 @@ static int should_stop_events(const tr_tick_sim_t *sim)
     return 1;
 }
 
+/* Main.DoUpdateInWorld Main.cs 15445-15452: with ignoreErrors, an exception
+ * out of UpdateTime is caught and checkForSpawns = 0; the rest of UpdateTime
+ * does not run. The headless oracle throws from SkyManager on the "Slime"
+ * sky (time_events.h). */
+static int update_time_caught(tr_tick_sim_t *sim, int line)
+{
+    if (!sim->world.ignore_errors)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED SkyManager Slime throw without ignoreErrors Main.cs:%d",
+                                line);
+    sim->world.check_for_spawns = 0;
+    return TR_TICK_OK;
+}
+
 int tr_tick_phase_time(tr_tick_sim_t *sim)
 {
     int lantern;
@@ -454,8 +468,11 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
             slime_time -= rate;
             sim->world.slime_rain_time = slime_time;
             if (slime_time <= 0.0) {
-                rc = tr_tick_time_stop_slime_rain(sim);
+                int threw = 0;
+                rc = tr_tick_time_stop_slime_rain(sim, &threw);
                 if (rc != TR_TICK_OK) return rc;
+                if (threw)
+                    return update_time_caught(sim, 56264);
             }
         } else if (slime_time < 0.0) {
             slime_time += rate;
@@ -508,8 +525,11 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
                     if (!ready) num3 *= 5.0;
                     if (num3 > 0 && (ready || expert)) {
                         if (tr_rng_next_double(&sim->main_rand, 56349u) <= (1.0 / num3)) {
-                            rc = tr_tick_time_start_slime_rain(sim);
+                            int threw = 0;
+                            rc = tr_tick_time_start_slime_rain(sim, &threw);
                             if (rc != TR_TICK_OK) return rc;
+                            if (threw)
+                                return update_time_caught(sim, 56231);
                         }
                     }
                 }
