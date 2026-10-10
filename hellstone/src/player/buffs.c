@@ -83,6 +83,62 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         if (p->thorns < 1.0f)
             p->thorns += 0.5f;
         return TR_TICK_OK;
+    /* Flag and stat buffs, Player.cs UpdateBuffs (line of each arm). */
+    case 4: p->gills = 1; return TR_TICK_OK;                      /* 8187 */
+    case 17: p->detect_creature = 1; return TR_TICK_OK;           /* 8233 */
+    case 43: p->defended_by_paladin = 1; return TR_TICK_OK;       /* 9691 */
+    case 58: p->palladium_regen = 1; return TR_TICK_OK;           /* 8279 */
+    case 88: p->chaos_state = 1; return TR_TICK_OK;               /* 8285 */
+    case 103: p->dripping = 1; return TR_TICK_OK;                 /* 9586 */
+    case 104: p->pick_speed -= 0.25f; return TR_TICK_OK;          /* 8306 */
+    case 105: p->life_magnet = 1; return TR_TICK_OK;              /* 8309 */
+    case 106: p->calmed = 1; return TR_TICK_OK;                   /* 8312 */
+    case 107:                                                     /* 8324 */
+        p->tile_speed += 0.25f;
+        p->wall_speed += 0.25f;
+        p->block_range++;
+        return TR_TICK_OK;
+    case 109:                                                     /* 8332 */
+        p->ignore_water = 1;
+        extra_jump_enable_flipper(p);
+        return TR_TICK_OK;
+    case 110: p->max_minions++; return TR_TICK_OK;                /* 8336 */
+    case 111: p->danger_sense = 1; return TR_TICK_OK;             /* 8345 */
+    case 112: p->ammo_potion = 1; return TR_TICK_OK;              /* 8348 */
+    case 114: p->endurance += 0.1f; return TR_TICK_OK;            /* 8355 */
+    case 115: tr_player_crit_add(sim, p, 1, 10.0f); return TR_TICK_OK; /* 8358 allCrit */
+    case 119: p->love_struck = 1; return TR_TICK_OK;              /* 8416 */
+    case 121: p->fishing_skill += 15; return TR_TICK_OK;          /* 8315 */
+    case 122: p->sonar_potion = 1; return TR_TICK_OK;             /* 8318 */
+    case 123: p->crate_potion = 1; return TR_TICK_OK;             /* 8321 */
+    case 124: p->resist_cold = 1; return TR_TICK_OK;              /* 8422 */
+    case 137: p->dripping_slime = 1; return TR_TICK_OK;           /* 9589 */
+    case 149:                                                     /* 9676 */
+        p->webbed = 1;
+        if (p->velocity.y != 0.0f) {
+            p->velocity.x = 0.0f;
+            p->velocity.y = 1E-06f;
+        } else {
+            p->velocity.x = 0.0f;
+            p->velocity.y = 0.0f;
+        }
+        return TR_TICK_OK;
+    case 197: p->slow_ogre_spit = 1; return TR_TICK_OK;           /* 9667 */
+    case 198: p->parry_damage_buff = 1; return TR_TICK_OK;        /* 9670 */
+    case 205: p->ballista_panic = 1; return TR_TICK_OK;           /* 9661 */
+    case 312: p->cool_whip_buff = 1; return TR_TICK_OK;           /* 8300 */
+    case 320: p->dripping_sparkle_slime = 1; return TR_TICK_OK;   /* 9592 */
+    case 336: p->hearty_meal = 1; return TR_TICK_OK;              /* 9831 */
+    case 343: p->biome_sight = 1; return TR_TICK_OK;              /* 8205 */
+    /* Weapon imbues: meleeEnchant 1-8, Player.cs 9834-9856. */
+    case 71: p->melee_enchant = 1; return TR_TICK_OK;
+    case 73: p->melee_enchant = 2; return TR_TICK_OK;
+    case 74: p->melee_enchant = 3; return TR_TICK_OK;
+    case 75: p->melee_enchant = 4; return TR_TICK_OK;
+    case 76: p->melee_enchant = 5; return TR_TICK_OK;
+    case 77: p->melee_enchant = 6; return TR_TICK_OK;
+    case 78: p->melee_enchant = 7; return TR_TICK_OK;
+    case 79: p->melee_enchant = 8; return TR_TICK_OK;
     case 2:
         /* Regeneration Player.cs:8181. */
         p->life_regen += 4;
