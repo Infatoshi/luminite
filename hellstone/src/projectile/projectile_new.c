@@ -270,6 +270,9 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 453)
         return 1;
     /* Pets from ItemCheck_Shoot (Player.cs:40476) and their pet buffs. */
+    /* Player.TorchAttack fires the Torch God flame 949 (AI_184). Player.cs:15295. */
+    if (tr_projectile_style184_supported_type(type))
+        return 1;
     if (tr_projectile_style26_supported_type(type))
         return 1;
     if (tr_projectile_style67_supported_type(type))

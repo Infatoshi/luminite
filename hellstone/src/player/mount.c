@@ -3953,9 +3953,6 @@ int tr_mount_use_drill(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     return rc;
                 if (!found)
                     continue;
-                if (purpose == 1)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED drill wall beam Mount.cs:2418 (no fixture)");
                 sim->mount_drill[w].beams[j].x = (int16_t)tx;
                 sim->mount_drill[w].beams[j].y = (int16_t)ty;
                 if (flag) {
