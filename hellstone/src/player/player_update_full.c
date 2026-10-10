@@ -3192,8 +3192,23 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     }
     if (b == 27 && h == 46 && l == 26 && p->velocity.x != 0.0f && p->velocity.y == 0.0f
-        && p->misc_counter % 2 == 0)
-        return fail_line(sim, "PlayerFrame frost armor dust Player.cs:29864");
+        && p->misc_counter % 2 == 0) {
+        /* Frost armor Player.cs:29860-29869. */
+        for (i = 0; i < 2; i++) {
+            float x = i != 0 ? p->position.x + (float)(p->width / 2) : p->position.x;
+            slot = 6000;
+            TR_TRY(tr_npc_dust_new(sim, x, p->position.y + (float)p->height + p->gfx_off_y,
+                                   p->width / 2, 6, 76, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.35f,
+                                   &slot));
+            TR_TRY(tr_npc_dust_set_f32(sim, slot, "scale", tr_npc_dust_get_scale(sim, slot)
+                * (1.0f + (float)tr_rng_next_range(&sim->main_rand, 20, 40, 29863u) * 0.01f)));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_bool(sim, slot, "noLight", 1));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 0.001f, 0.001f));
+            TR_TRY(tr_npc_dust_add_velocity(sim, slot, 0.0f, -0.003f));
+            armor_set_dye(sim);
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -3585,9 +3600,16 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (rc != TR_TICK_OK)
             return rc;
     }
+    /* Player.cs:29873-29877, ShouldDrawFootball 29520. */
     p->drawing_football = 0;
-    if (p->has_football)
-        return fail_line(sim, "ShouldDrawFootball Player.cs:29866");
+    if (p->has_football && !p->pulley && !p->composite_back_arm.enabled
+        && !(it->type == 4743 && p->item_animation > 0)) {
+        /* SetCompositeArmBack(true, Full, PI / 10 * direction * -1). */
+        p->composite_back_arm.enabled = 1;
+        p->composite_back_arm.stretch = 0;
+        p->composite_back_arm.rotation = 3.14159274f / 10.0f * (float)p->direction * -1.0f;
+        p->drawing_football = 1;
+    }
     /* Item.GetDrawHitbox has no state writes. CanVisuallyHoldItem. */
     flag3 = it->hold_style != 4 || !p->pulley;
     flag4 = it->use_style != 14;
@@ -3636,8 +3658,9 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         } else if (p->velocity.y != 0.0f || p->grappling[0] > -1) {
             p->leg_frame_counter = 0.0;
             p->leg_frame.y = lh * 5;
-            if (p->wings == 22 || p->wings == 28 || p->wings == 45)
-                return fail_line(sim, "PlayerFrame always-animated wings Player.cs:29943");
+            if ((p->wings == 22 || p->wings == 28 || p->wings == 45)
+                && always_animated_wings(p))
+                p->leg_frame.y = 0; /* Player.cs:29959-29960 */
         } else if (p->velocity.x != 0.0f) {
             if ((p->slippy || p->slippy2 || p->wind_pushed) && !p->control_left
                 && !p->control_right) {
@@ -3832,13 +3855,34 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
         p->body_frame_counter = 0.0;
     } else if (p->velocity.x != 0.0f) {
-        if (p->legs == 140)
-            return fail_line(sim, "PlayerFrame legs 140 Player.cs:30190");
-        p->body_frame_counter += (double)fabsf(p->velocity.x) * 1.5;
-        p->body_frame.y = p->leg_frame.y;
+        if (p->legs == 140) {
+            /* Player.cs:30211-30221. */
+            p->body_frame_counter += (double)(fabsf(p->velocity.x) * 0.5f);
+            while (p->body_frame_counter > 8.0) {
+                p->body_frame_counter -= 8.0;
+                p->body_frame.y += bh;
+            }
+            if (p->body_frame.y < bh * 7)
+                p->body_frame.y = bh * 19;
+            else if (p->body_frame.y > bh * 19)
+                p->body_frame.y = bh * 7;
+        } else {
+            p->body_frame_counter += (double)fabsf(p->velocity.x) * 1.5;
+            p->body_frame.y = p->leg_frame.y;
+        }
     } else {
         p->body_frame_counter = 0.0;
         p->body_frame.y = 0;
+    }
+    if (p->legs == 140) {
+        /* Player.cs:30244-30253. */
+        int32_t num23 = bh != 0 ? p->body_frame.y / bh : 0;
+        p->leg_frame_counter = 0.0;
+        p->leg_frame.y = lh * (p->velocity.y != 0.0f ? 1 : 0);
+        if (num23 >= 0 && num23 < 20 && sim->world.offsets_player_headgear[num23].y == 0.0f)
+            p->leg_frame.y = lh * 7;
+        if (p->wings == 22 || p->wings == 28)
+            p->leg_frame.y = 0;
     }
     if (p->legs == 217 && (p->sitting.is_sitting || p->sleeping.is_sleeping)) {
         p->leg_frame_counter = 0.0;
@@ -4621,8 +4665,11 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->restoration_delay_time = sim->world.item_restoration_delay;
     p->mushroom_delay_time = sim->world.item_mushroom_delay;
     /* Player.cs:21260-21273: oldPotionDelay, then Default (*= 0.75 with pStone). */
+    /* A restored player starts at StatModifier.Default (strip 0118); the
+     * zero-initialised slot reads as 1x. */
     sim->potion_delay_old_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)]
-        = sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        = sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)] == 0.0f
+              ? 1.0f : sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
     sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)] = p->p_stone ? 1.0f * 0.75f : 1.0f;
     if (p->yoraiz0r_eye > 0)
         return fail_line(sim, "Yoraiz0rEye Player.cs:21281");
@@ -4851,12 +4898,6 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             for (b = 0; b < TR_PUF_MAX_BUFFS; b++) {
                 if (p->buff_time[b] >= 1 && p->buff_type[b] == 21) {
                     float t;
-                    /* ORACLE RESTORE ARTIFACT, pending the harness fix
-                     * (strip 0118): the restore leaves PotionDelayModifier
-                     * all zero (a real client has 1x), so om 0 divides by
-                     * zero to +inf and (int) gives int.MinValue, mirroring
-                     * the current oracle (pf-sick-nostone). Drop the om 0
-                     * state once the restore is fixed. */
                     t = ((float)p->buff_time[b] - 0.0f) / (om * 1.0f) - 0.0f;
                     t = (t + 0.0f) * 1.0f * nm + 0.0f;
                     if (t < 1.0f)
@@ -4897,8 +4938,35 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     /* UpdatePortableStoolUsage Player.cs:23794. */
     if (p->portable_stool_info.has_a_stool && p->control_up && !p->grav_control
         && !p->mount.active && p->velocity.x == 0.0f && p->velocity.y == 0.0f
-        && !p->pulley && p->grappling[0] == -1)
-        return fail_line(sim, "UpdatePortableStoolUsage CanFitSpace Player.cs:23797");
+        && !p->pulley && p->grappling[0] == -1) {
+        /* CanFitSpace Player.cs:4254: Collision.IsClearSpotTest(position +
+         * (0, height - num) + velocity, 16, width, num, fallThrough, fall2). */
+        tr_collision_ctx_t ctx;
+        tr_vec2_t pos;
+        int32_t num = 42 + p->portable_stool_info.height_boost;
+        int fit;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.world = &sim->ck->world;
+        ctx.max_tiles_x = sim->world.max_tiles_x;
+        ctx.max_tiles_y = sim->world.max_tiles_y;
+        pos.x = p->position.x + 0.0f + p->velocity.x;
+        pos.y = p->position.y + (float)(p->height - num) + p->velocity.y;
+        fit = tr_collision_is_clear_spot_test(&ctx, pos, 16.0f, p->width, num, 1, 1, 1, 1, 0);
+        /* TileCollision leaves the Collision statics of its last call. */
+        sim->world.collision_down = ctx.down ? 1 : 0;
+        sim->world.collision_up = ctx.up ? 1 : 0;
+        sim->world.collision_sloping = ctx.sloping ? 1 : 0;
+        sim->world.collision_stair = ctx.stair ? 1 : 0;
+        sim->world.collision_stair_fall = ctx.stair_fall ? 1 : 0;
+        if (fit) {
+            /* Player.cs:23801-23802, ResizeHitbox 23806 (HeightOffsetBoost is
+             * the stool's HeightBoost without a mount). */
+            p->portable_stool_info.is_in_use = 1;
+            p->position.y += (float)p->height;
+            p->height = 42 + p->portable_stool_info.height_boost;
+            p->position.y -= (float)p->height;
+        }
+    }
     if (p->velocity.y == 0.0f || p->control_jump)
         p->portal_physics_flag = 0;
     if (held_item(p)->type == 3384 || p->portal_physics_flag)
@@ -4945,8 +5013,14 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     rc = tr_tick_player_update_armor_sets(sim, i);
     if (rc != TR_TICK_OK)
         return rc;
-    if (p->shadow_dodge && !p->on_hit_dodge)
-        return fail_line(sim, "ClearBuff 59 shadowDodge Player.cs:21447");
+    if (p->shadow_dodge && !p->on_hit_dodge) {
+        /* ClearBuff(59) Player.cs:21451-21452, 3873. */
+        int32_t b;
+        for (b = 0; b < TR_PUF_MAX_BUFFS; b++) {
+            if (p->buff_type[b] == 59)
+                tr_player_del_buff(p, b);
+        }
+    }
     if (p->max_turrets_old != p->max_turrets) {
         /* Player.cs 21461-21464. */
         rc = tr_player_update_max_turrets(sim, p);

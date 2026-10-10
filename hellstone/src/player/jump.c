@@ -314,8 +314,9 @@ int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
                 p->velocity.y = (0.0f - sim->world.player_jump_speed) * p->grav_dir;
                 p->jump = sim->world.player_jump_height;
                 if (p->portable_stool_info.is_in_use) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED portableStoolInfo.IsInUse JumpMovement Player.cs:17543");
+                    /* Player.cs:17543-17546. */
+                    p->position.y -= (float)p->portable_stool_info.height_boost;
+                    p->gfx_off_y += (float)p->portable_stool_info.height_boost;
                 }
                 if (p->sliding)
                     p->velocity.x = (float)(3 * -p->slide_dir);
