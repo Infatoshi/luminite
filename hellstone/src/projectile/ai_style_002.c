@@ -17,7 +17,8 @@
 
 #include <math.h>
 
-static const int32_t k_style2_types[] = { 3, 48, 162, 166, 240, 304, 347, 501, 968 };
+static const int32_t k_style2_types[] = { 3, 48, 162, 166, 240, 304, 347, 501, 968,
+                                           21, 54, 93, 520, 583, 589, 599 };
 
 int tr_projectile_style2_supported_type(int32_t type)
 {
@@ -47,6 +48,25 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             * sim->world.wind_physics_strength;
 
     /* Projectile.cs 16725-16758: type 93 dust, 968, 304 localAI. */
+    if (proj->type == 93 && tr_rng_next_max(&sim->main_rand, 5, 16725u) == 0) {
+        int32_t ds = 6000;
+        float dvx = 0.0f, dvy = 0.0f;
+        int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 57,
+                                 proj->velocity.x * 0.2f + (float)(proj->direction * 3),
+                                 proj->velocity.y * 0.2f, 100, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", dvx * 0.3f, dvy * 0.3f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 968) {
         /* Projectile.cs 16733-16752. */
         if (proj->local_ai[0] == 0.0f) {
@@ -323,12 +343,18 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->velocity.y = 16.0f;
         return TR_TICK_OK;
     }
+    /* Projectile.cs 17131-17147. */
     num29 = 20;
+    if (proj->type == 93)
+        num29 = 28 + tr_rng_next_max(&sim->main_rand, 6, 17134u);
     proj->ai[0] += 1.0f;
     if (proj->ai[0] >= (float)num29) {
+        if (proj->type == 93)
+            proj->ai[0] = 40.0f;
         proj->velocity.y += 0.4f;
         proj->velocity.x *= 0.97f;
-    } else if (proj->type == 48) {
+    } else if (proj->type == 48 || proj->type == 54 || proj->type == 93 || proj->type == 520
+               || proj->type == 599) {
         /* Projectile.cs 17144-17146. Type 3 keeps the spin from 16763. */
         proj->rotation = (float)atan2((double)proj->velocity.y,
                                       (double)proj->velocity.x)
@@ -339,6 +365,13 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->velocity.y > 16.0f)
         proj->velocity.y = 16.0f;
 
-    /* Projectile.cs 17152-17153: type 54 dust. Types 3 and 48 skip it. */
+    /* Projectile.cs 17152-17153: type 54 dust. */
+    if (proj->type == 54 && tr_rng_next_max(&sim->main_rand, 20, 17152u) == 0) {
+        int32_t ds = 6000;
+
+        return tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                               proj->height, 40, proj->velocity.x * 0.1f,
+                               proj->velocity.y * 0.1f, 0, 0, 0, 0, 0, 0.75f, &ds);
+    }
     return TR_TICK_OK;
 }
