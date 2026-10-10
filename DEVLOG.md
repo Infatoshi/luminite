@@ -4689,3 +4689,31 @@ npc.unlocked_slime_blue_spawn. It passed its gate 5 of 5 SAME. Its
 install waits on the oracle lock behind the 30-day re-record. Until then
 it records through the candidate's ORACLE_BIN.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: liquid panic mode, SettleWaterAt and the stuck wipe ported
+
+Ported in `hellstone/src/world/liquid.c` (commit 1f2cc67d): StartPanic
+(Liquid.cs 749-761, including GenVars.waterLine), the UpdateLiquid panic
+branch (793-818, five QuickWater rows a tick, then WorldGen.WaterCheck at
+WorldGen.cs 58546), QuickWater and SettleWaterAt (79-224) with
+AttemptToMoveLava/Honey/Shimmer, and the stuck-liquid wipe (884-891).
+UpdateWorld lily pad 518 KillTile (WorldGen.cs 52272) also landed, since
+the fixtures reach it.
+
+Fixtures:
+- `wl-liq-panic` (4200 ticks) and `wl-liq-panic2` pass. On one 400x200
+  fill the buffer settles near 41k and panic never starts. Two 1200x200
+  fills keep it near 49998. panicCounter counts every other tick, so
+  panic starts near tick 8800 and the rows settle (then WaterCheck) by
+  about 9260; `wl-liq-panic2` is recorded at 9600 ticks and passes through
+  both (panicY 657 -> 652 at tick 9000). The port replay takes 485 s.
+- `wl-liq-stuck` (liquid.cycles=1, 22000 ticks) passes but does NOT reach
+  the stuck wipe: the queue drains to about 9400 and stuckCount reaches
+  only 7.
+- Short fixtures on strip 0105's keys (recorded with the candidate
+  binary): `wl-liq-panic-short` (700 ticks, liquid.panic_counter=3600)
+  enters and leaves panic, and `wl-liq-stuck-short` (500 ticks,
+  liquid.stuck_count=9990, liquid.stuck_amount=24999) runs the wipe
+  (numLiquid 24999 -> 9480). Both pass; the long runs stay as backup.
+<!-- /ai -->
