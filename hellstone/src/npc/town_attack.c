@@ -593,10 +593,9 @@ int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
     /* UpdateNPC_CastLights RNG for types this lane reaches. NPC.cs 75295 / 75331.
      * Lighting.AddLight is presentation. The draw lives in npc_update.c for
-     * other types; type 209/160 are still missing there, and this is the
-     * first AI_007 entry so the draw order matches the oracle phase. */
-    if (type == 160)
-        (void)tr_rng_next_range(&sim->main_rand, 28, 42, 75297u);
+     * other types; type 209 is still missing there (160 is drawn in
+     * npc_update.c), and this is the first AI_007 entry so the draw order
+     * matches the oracle phase. */
     if (type == 209)
         (void)tr_rng_next_range(&sim->main_rand, 28, 42, 75332u);
 
@@ -1675,9 +1674,15 @@ static int attack_state_15(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num2,
         num74 = 9;
         max_value4 = 3;
         num76 = 3.5f;
-        if (npc->given_name != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Tax Collector Andrew NPC.cs 41689");
+        {
+            /* NPC.cs 41689-41692: Andrew swings twice as hard (critters lane). */
+            int32_t g = npc->given_name;
+            if (g >= 0 && g < sim->str_n && sim->str_len[g] == 6
+                && memcmp(sim->str_buf + sim->str_off[g], "Andrew", 6) == 0) {
+                num75 *= 2;
+                num76 *= 2.0f;
+            }
+        }
         filled = 1;
     } else if (type == 353) {
         num75 = 10;
@@ -1688,8 +1693,14 @@ static int attack_state_15(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num2,
         num76 = 5.0f;
         filled = 1;
     } else if (tr_npc_sets_is_town_pet(type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 town pet melee NPC.cs 41701");
+        /* NPC.cs 41701-41707. */
+        num75 = 10;
+        num77 = 32;
+        num78 = 32;
+        num74 = 15;
+        max_value4 = 8;
+        num76 = 3.0f;
+        filled = 1;
     }
     if (!filled)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

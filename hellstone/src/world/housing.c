@@ -173,11 +173,34 @@ static int wall_house(const tr_tick_sim_t *sim, uint16_t wall)
     return sim->world.wall_house[wall] != 0;
 }
 
-static int check_special(tr_tick_sim_t *sim, int32_t type)
+static void housing_tested_bounds(const tr_tick_sim_t *sim, int32_t *sx,
+                                  int32_t *ex, int32_t *sy, int32_t *ey);
+
+static int check_special(const tr_tick_sim_t *sim, int32_t type)
 {
     /* NPCLoader.CheckConditions is a no-op without mods. WorldGen.cs 1377. */
-    if (type == 160)
-        return WU_UNIMP(sim, 1380, "CheckSpecialTownNPCSpawningConditions Truffle");
+    if (type == 160) {
+        /* Truffle, WorldGen.cs 1380-1398: a surface room needs
+         * unlockedTruffleSpawn; then at least SceneMetrics.MushroomTileThreshold
+         * (100, SceneMetrics.cs 24) mushroom tiles in the tested bounds. */
+        int32_t sx, ex, sy, ey, i, j, num = 0;
+        const tr_world_t *w = wu_wc(sim);
+        if (!sim->world.npc_unlocked_truffle_spawn
+            && (double)sim->world.world_gen_room_y2 > sim->world.world_surface)
+            return 0;
+        housing_tested_bounds(sim, &sx, &ex, &sy, &ey);
+        for (i = sx + 1; i < ex; i++) {
+            for (j = sy + 2; j < ey + 2; j++) {
+                uint16_t t;
+                if (!wu_active(w, i, j))
+                    continue;
+                t = wu_type(w, i, j);
+                if (t == 70 || t == 71 || t == 72 || t == 528)
+                    num++;
+            }
+        }
+        return num >= 100;
+    }
     return 1;
 }
 
@@ -427,7 +450,8 @@ static int find_homeless(const tr_tick_sim_t *sim)
     for (i = 0; i < n; i++) {
         const tr_tick_npc_t *npc = &sim->npcs[i];
         if (npc->active && npc->homeless && npc->type == prio) {
-            if (prio == 160) continue;
+            /* FindAHomelessNPC WorldGen.cs 1736. */
+            if (!check_special(sim, npc->type)) continue;
             return i;
         }
     }
@@ -659,7 +683,6 @@ static int is_spawnable_prio(tr_tick_sim_t *sim, int32_t x, int32_t y,
     int spec;
     (void)y;
     spec = check_special(sim, prio);
-    if (spec != 1) return spec;
     if (spec && town_any_npcs(sim, prio)) {
         *can_spawn_new = 0;
         return 1;
@@ -672,7 +695,6 @@ static int is_spawnable_prio(tr_tick_sim_t *sim, int32_t x, int32_t y,
         if (num < 0 || num >= TR_HOUSING_NPC_COUNT) continue;
         if (!sim->world.town_npc_can_spawn[num]) continue;
         ok = check_special(sim, num);
-        if (ok != 1) return ok;
         if (ok && !town_any_npcs(sim, num)) {
             sim->world.world_gen_prioritized_town_npc_type = num;
             *can_spawn_new = 1;

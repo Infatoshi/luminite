@@ -31,6 +31,7 @@
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 #include "terraria/world/door.h"
+#include "terraria/world/dust_update.h"
 
 #include <math.h>
 #include <string.h>
@@ -236,20 +237,43 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return TR_TICK_OK;
     if (p->no_items)
         return TR_TICK_OK;
-    if (p->mount.active)
-        return fail_line(sim, "QuickGrapple mount.Dismount Player.cs:4398");
-    /* miscEquips[4] first. */
+    if (p->mount.active) {
+        /* Player.cs:4387-4388. */
+        rc = tr_mount_dismount(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* QuickGrapple_GetItemToUse Player.cs:4602: miscEquips[4] first. It lives
+     * in the checkpoint's item array; SetDefaults of its type gives the hook
+     * stats (a prefixed hook fails closed). Scratch rebuilt on each use. */
     pl = ck_player(sim, p->who_am_i);
     {
+        static tr_tick_item_t s_misc_hook;
         tr_ck_value_t *me = pl ? ck_field(pl, "miscEquips") : NULL;
         if (me && me->kind == TR_CK_KIND_ARRAY && me->n > 4) {
-            tr_ck_value_t *h = ck_field(&me->u.seq.items[4], "shoot");
+            tr_ck_value_t *it = &me->u.seq.items[4];
+            tr_ck_value_t *h;
+            if (it->kind == TR_CK_KIND_NULLABLE)
+                it = it->u.inner;
+            h = it ? ck_field(it, "shoot") : NULL;
             if (h && h->kind == TR_CK_KIND_I32 && h->u.i32 > 0 && h->u.i32 < 1022
-                && sim->world.proj_hook[h->u.i32])
-                return fail_line(sim, "QuickGrapple miscEquips[4] hook Player.cs:4605");
+                && sim->world.proj_hook[h->u.i32]) {
+                tr_ck_value_t *tf = ck_field(it, "type");
+                tr_ck_value_t *pf = ck_field(it, "prefix");
+                if (!tf || tf->kind != TR_CK_KIND_I32 || tf->u.i32 <= 0)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] type Player.cs:4605");
+                if (pf && pf->kind == TR_CK_KIND_I32 && pf->u.i32 != 0)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] prefixed hook Player.cs:4605");
+                rc = tr_item_set_defaults_in_place(&s_misc_hook, (uint32_t)tf->u.i32);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (s_misc_hook.shoot != h->u.i32)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] shoot vs defaults Player.cs:4605");
+                item = &s_misc_hook;
+            }
         }
     }
-    for (i = 0; i < 58 && i < (int32_t)(sizeof(p->inventory) / sizeof(p->inventory[0])); i++) {
+    for (i = 0; !item && i < 58 && i < (int32_t)(sizeof(p->inventory) / sizeof(p->inventory[0])); i++) {
         int32_t sh = p->inventory[i].shoot;
         if (sh >= 0 && sh < 1022 && sim->world.proj_hook[sh]) {
             item = &p->inventory[i];
@@ -264,9 +288,22 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (!can_use)
         return TR_TICK_OK;
     shoot = item->shoot;
-    if (item->type == 3572)
-        return fail_line(sim, "QuickGrapple Lunar Hook Player.cs:4448");
-    {
+    if (shoot != 73 && shoot != 165 && shoot != 372 && shoot != 652 && item->type == 3572) {
+        /* Player.cs:4438-4450: at most 4 lunar hooks (3 unless one is
+         * latched). */
+        int32_t num6 = 0;
+        int flag2 = 0;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == sim->world.my_player && q->type >= 646 && q->type <= 649) {
+                num6++;
+                if (q->ai[0] == 2.0f)
+                    flag2 = 1;
+            }
+        }
+        if (num6 > 4 || (!flag2 && num6 > 3))
+            return TR_TICK_OK;
+    } else {
         /* Player.cs 4401-4458: per-hook projectile limits. */
         int32_t lim = -1;
         int32_t cnt = 0;
@@ -330,6 +367,27 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    }
+    if (item->type == 3572) {
+        /* Player.cs:4550-4575: the next lunar hook after the newest one. */
+        int32_t num18 = -1;
+        int32_t num19 = -1;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == p->who_am_i && q->type >= 646 && q->type <= 649
+                && (num19 == -1 || num19 < q->time_left)) {
+                num18 = q->type;
+                num19 = q->time_left;
+            }
+        }
+        if (num18 == 646)
+            shoot = 647;
+        else if (num18 == 647)
+            shoot = 648;
+        else if (num18 == 648)
+            shoot = 649;
+        else if (num18 == -1 || num18 == 649)
+            shoot = 646;
     }
     if (shoot == 73) {
         /* Player.cs 4542-4546: the second Dual Hook shot is 74. */
@@ -2745,8 +2803,26 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
         num3 = -1;
     if (!p->wet && !(p->mount.active && tr_mount_is_cart(p->mount.type))) {
         /* MakeFloorDust Player.cs:19823-19824, 19864. */
-        if (num3 == 659 || num3 == 667)
-            return fail_line(sim, "MakeFloorDust shimmer block Player.cs:19866");
+        if (num3 == 659 || num3 == 667) {
+            /* Player.cs:19866-19884 and ParticleOrchestrator
+             * Spawn_ShimmerBlock (ParticleOrchestrator.cs:295): the particle
+             * draws hue, rotation and scale; only the RNG is state. */
+            int flag = 1;
+            if (!falling) {
+                float n = fabsf(p->velocity.x) / 3.0f;
+                if ((float)tr_rng_next_max(&sim->main_rand, 100, 19870u) > n * 50.0f)
+                    flag = 0;
+            }
+            if (flag) {
+                (void)tr_rng_next_double(&sim->main_rand, 19876u); /* width * NextFloat */
+                (void)tr_rng_next_double(&sim->main_rand, 19876u); /* 6 * NextFloat */
+                (void)tr_rng_next_double(&sim->main_rand, 19877u); /* NextVector2Circular */
+                (void)tr_rng_next_double(&sim->main_rand, 19877u);
+                (void)tr_rng_next_double(&sim->main_rand, 302u);   /* hue */
+                (void)tr_rng_next_double(&sim->main_rand, 306u);   /* rotation */
+                (void)tr_rng_next_double(&sim->main_rand, 307u);   /* scale */
+            }
+        }
         if (num3 != 147 && num3 != 25 && num3 != 53 && num3 != 189 && num3 != 0
             && num3 != 123 && num3 != 57 && num3 != 112 && num3 != 116 && num3 != 196
             && num3 != 193 && num3 != 195 && num3 != 197 && num3 != 199 && num3 != 229
@@ -4274,6 +4350,12 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
         /* Player.cs:21071. */
         p->release_throw = p->control_throw ? 0 : 1;
     }
+    /* Strip 0119: LuminiteTickHarness.ApplyFilmDoubleTap (Player.cs:20543). */
+    if (i == sim->world.my_player && p->is_controlled_by_film && sim->film_double_tap) {
+        rc = tr_player_double_tap(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* Player.cs:20539. isControlledByFilm skips the local input block. */
     if (i == sim->world.my_player && !p->is_controlled_by_film)
         return fail_line(sim, "Player.Update local input block Player.cs:20539");
@@ -4634,6 +4716,88 @@ static int rocket_boot_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static int yoraiz0r_eye(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.Yoraiz0rEye Player.cs:10158. The eye light (PlotTileLine
+     * CastLightOpen) is presentation. */
+    int32_t num = p->body_frame.y / 56;
+    tr_tick_vec2_t hg;
+    float v2x;
+    float v2y;
+    float y;
+    float v3x;
+    float v3y;
+    float v4x;
+    float v4y;
+    float v6x;
+    float v6y;
+    float v7x;
+    float v7y;
+    float num4 = 1.0f;
+    float dist;
+    float dx;
+    float dy;
+    int32_t num5;
+    float num6;
+    float cx;
+    float cy;
+    if (p->mount.active || p->portable_stool_info.is_in_use || p->sitting.is_sitting
+        || p->full_rotation != 0.0f)
+        return fail_line(sim, "Yoraiz0rEye mount/stool/sitting/fullRotation Player.cs:10167");
+    if (num >= 20)
+        num = 0;
+    hg = sim->world.offsets_player_headgear[num];
+    /* vector *= Directions; vector2 = (width / 2, height / 2) + vector
+     * (MountedCenter - Center is 0 here). */
+    v2x = (float)(p->width / 2) + hg.x * (float)p->direction + 0.0f;
+    v2y = (float)(p->height / 2) + hg.y * p->grav_dir + 0.0f;
+    if (p->face == 19)
+        v2y -= 5.0f * p->grav_dir;
+    if (p->head == 276)
+        v2x += 2.5f * (float)p->direction;
+    y = -11.5f * p->grav_dir;
+    v3x = (float)(3 * p->direction - (p->direction == 1 ? 1 : 0)) + 0.0f * p->gfx_off_y + v2x;
+    v3y = y + 1.0f * p->gfx_off_y + v2y;
+    v4x = (float)(3 * p->shadow_direction[1] - (p->direction == 1 ? 1 : 0)) + v2x;
+    v4y = y + v2y;
+    v6x = p->position.x + v3x + 0.0f;
+    v6y = p->position.y + v3y + 0.0f;
+    v7x = p->old_position.x + v4x + 0.0f;
+    v7y = p->old_position.y + v4y + 0.0f;
+    v7y -= 0.0f / 2.0f;
+    v6y -= 0.0f / 2.0f;
+    switch (p->yoraiz0r_eye % 10) {
+    case 1: return TR_TICK_OK;
+    case 2: num4 = 0.5f; break;
+    case 3: num4 = 0.625f; break;
+    case 4: num4 = 0.75f; break;
+    case 5: num4 = 0.875f; break;
+    case 6: num4 = 1.0f; break;
+    case 7: num4 = 1.1f; break;
+    default: break;
+    }
+    dx = v6x - v7x;
+    dy = v6y - v7y;
+    dist = (float)sqrt((double)(dx * dx + dy * dy));
+    num5 = tr_f32_to_i32(dist) / 3 + 1;
+    if (fmodf(dist, 3.0f) != 0.0f)
+        num5++;
+    cx = p->position.x + (float)(p->width / 2);
+    cy = p->position.y + (float)(p->height / 2);
+    for (num6 = 1.0f; num6 <= (float)num5; num6 += 1.0f) {
+        int32_t ds = 6000;
+        float t = num6 / (float)num5;
+        TR_TRY(tr_npc_dust_new(sim, cx, cy, 0, 0, 182, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", v7x + (v6x - v7x) * t,
+                                    v7y + (v6y - v7y) * t));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
+        tr_world_dust_custom_set_player(sim, ds, p->who_am_i);
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", num4));
+    }
+    return TR_TICK_OK;
+}
+
 static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
 {
     int rc;
@@ -4672,7 +4836,7 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
               ? 1.0f : sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)];
     sim->potion_delay_mult[i & (TR_TICK_SIM_PLAYER_CAP - 1)] = p->p_stone ? 1.0f * 0.75f : 1.0f;
     if (p->yoraiz0r_eye > 0)
-        return fail_line(sim, "Yoraiz0rEye Player.cs:21281");
+        TR_TRY(yoraiz0r_eye(sim, p));
     rc = tr_tick_player_reset_effects(sim, i);
     if (rc != TR_TICK_OK)
         return rc;
@@ -4751,6 +4915,24 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     return TR_TICK_OK;
 }
 
+static tr_tick_vec2_t armor_light_point(const tr_tick_player_t *p, float x, float y)
+{
+    /* UpdateArmorLights spinning point, RotatedBy(fullRotation,
+     * fullRotationOrigin) when rotated (Player.cs:25185-25187). */
+    tr_tick_vec2_t r;
+    r.x = x;
+    r.y = y;
+    if (p->full_rotation != 0.0f) {
+        float c = (float)cos((double)p->full_rotation);
+        float sn = (float)sin((double)p->full_rotation);
+        float dx = x - p->full_rotation_origin.x;
+        float dy = y - p->full_rotation_origin.y;
+        r.x = p->full_rotation_origin.x + (dx * c - dy * sn);
+        r.y = p->full_rotation_origin.y + (dx * sn + dy * c);
+    }
+    return r;
+}
+
 static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.UpdateArmorLights Player.cs:25069-25226. */
@@ -4786,17 +4968,15 @@ static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
     case 130: num = 0.9f; num2 = 0.9f; num3 = 0.7f; break;
     default: break;
     }
-    if ((num != 0.f || num2 != 0.f || num3 != 0.f || num4 != 0.f || num5 != 0.f || num6 != 0.f
-         || num7 != 0.f || num8 != 0.f || num9 != 0.f) && p->full_rotation != 0.f)
-        return fail_line(sim, "UpdateArmorLights fullRotation RotatedBy Player.cs:25187");
     if (num != 0.f || num2 != 0.f || num3 != 0.f) {
         float num10 = 1.f;
         if (num == num4 && num2 == num5 && num3 == num6)
             num10 += 0.5f;
         if (num == num7 && num2 == num8 && num3 == num9)
             num10 += 0.5f;
-        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2 + 8 * p->direction)) / 16,
-                          (int32_t)(p->position.y + 2.f) / 16, num * num10, num2 * num10, num3 * num10);
+        tr_tick_vec2_t sp = armor_light_point(p, (float)(p->width / 2 + 8 * p->direction), 2.f);
+        rc = tr_light_add(sim, (int32_t)(p->position.x + sp.x) / 16,
+                          (int32_t)(p->position.y + sp.y) / 16, num * num10, num2 * num10, num3 * num10);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -4806,8 +4986,9 @@ static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
             num11 += 0.5f;
         if (num4 == num7 && num5 == num8 && num6 == num9)
             num11 += 0.5f;
-        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2 + 8)) / 16,
-                          (int32_t)(p->position.y + (float)(p->height / 2)) / 16,
+        tr_tick_vec2_t sp = armor_light_point(p, (float)(p->width / 2 + 8), (float)(p->height / 2));
+        rc = tr_light_add(sim, (int32_t)(p->position.x + sp.x) / 16,
+                          (int32_t)(p->position.y + sp.y) / 16,
                           num4 * num11, num5 * num11, num6 * num11);
         if (rc != TR_TICK_OK)
             return rc;
@@ -4818,11 +4999,145 @@ static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
             num12 += 0.5f;
         if (num7 == num && num8 == num2 && num9 == num3)
             num12 += 0.5f;
-        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2 + 8 * p->direction)) / 16,
-                          (int32_t)(p->position.y + (float)p->height * 0.75f) / 16,
+        tr_tick_vec2_t sp = armor_light_point(p, (float)(p->width / 2 + 8 * p->direction),
+                                              (float)p->height * 0.75f);
+        rc = tr_light_add(sim, (int32_t)(p->position.x + sp.x) / 16,
+                          (int32_t)(p->position.y + sp.y) / 16,
                           num7 * num12, num8 * num12, num9 * num12);
         if (rc != TR_TICK_OK)
             return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int stealth_still(const tr_tick_player_t *p)
+{
+    return (double)p->velocity.x > -0.1 && (double)p->velocity.x < 0.1
+        && (double)p->velocity.y > -0.1 && (double)p->velocity.y < 0.1 && !p->mount.active;
+}
+
+static int stealth_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.cs:21476-21611: Psycho Knife, shroomite, vortex stealth. */
+    if (held_item(p)->type == 3106) {
+        if (p->item_animation > 0) {
+            p->stealth_timer = 15;
+            if (p->stealth > 0.0f)
+                p->stealth += 0.1f;
+        } else if (stealth_still(p)) {
+            if (p->stealth_timer == 0 && p->stealth > 0.0f) {
+                p->stealth -= 0.02f;
+                if ((double)p->stealth <= 0.0)
+                    p->stealth = 0.0f;
+            }
+        } else {
+            if (p->stealth > 0.0f)
+                p->stealth += 0.1f;
+            if (p->mount.active)
+                p->stealth = 1.0f;
+        }
+        if (p->stealth > 1.0f)
+            p->stealth = 1.0f;
+        tr_player_damage_add(sim, p, 2, (1.0f - p->stealth) * 3.0f);
+        tr_player_crit_add(sim, p, 2, (float)tr_f32_to_i32((1.0f - p->stealth) * 30.0f));
+        tr_player_knockback_mul(sim, p, 2, 1.0f + (1.0f - p->stealth));
+        p->aggro -= tr_f32_to_i32((1.0f - p->stealth) * 750.0f);
+        if (p->stealth_timer > 0)
+            p->stealth_timer--;
+    } else if (p->shroomite_stealth) {
+        if (p->item_animation > 0)
+            p->stealth_timer = 5;
+        if (stealth_still(p)) {
+            if (p->stealth_timer == 0 && p->stealth > 0.0f) {
+                p->stealth -= 0.015f;
+                if ((double)p->stealth <= 0.0)
+                    p->stealth = 0.0f;
+            }
+        } else {
+            float num29 = fabsf(p->velocity.x) + fabsf(p->velocity.y);
+            p->stealth += num29 * 0.0075f;
+            if (p->stealth > 1.0f)
+                p->stealth = 1.0f;
+            if (p->mount.active)
+                p->stealth = 1.0f;
+        }
+        tr_player_damage_add(sim, p, 4, (1.0f - p->stealth) * 0.6f);
+        tr_player_crit_add(sim, p, 4, (float)tr_f32_to_i32((1.0f - p->stealth) * 10.0f));
+        tr_player_knockback_mul(sim, p, 4, 1.0f + (1.0f - p->stealth) * 0.5f);
+        p->aggro -= tr_f32_to_i32((1.0f - p->stealth) * 750.0f);
+        if (p->stealth_timer > 0)
+            p->stealth_timer--;
+    } else if (p->set_vortex) {
+        int flag14 = 0;
+        if (p->vortex_stealth_active) {
+            p->stealth -= 0.04f;
+            if (p->stealth < 0.0f)
+                p->stealth = 0.0f;
+            else
+                flag14 = 1;
+            tr_player_damage_add(sim, p, 4, (1.0f - p->stealth) * 0.8f);
+            tr_player_crit_add(sim, p, 4, (float)tr_f32_to_i32((1.0f - p->stealth) * 20.0f));
+            tr_player_knockback_mul(sim, p, 4, 1.0f + (1.0f - p->stealth) * 0.5f);
+            p->aggro -= tr_f32_to_i32((1.0f - p->stealth) * 1200.0f);
+            p->acc_run_speed *= 0.3f;
+            p->max_run_speed *= 0.3f;
+            if (p->mount.active)
+                p->vortex_stealth_active = 0;
+        } else {
+            p->stealth += 0.04f;
+            if (p->stealth > 1.0f)
+                p->stealth = 1.0f;
+            else
+                flag14 = 1;
+        }
+        if (flag14) {
+            /* Player.cs:21589-21607. */
+            int32_t pass;
+            float cx = p->position.x + (float)(p->width / 2);
+            float cy = p->position.y + (float)(p->height / 2);
+            for (pass = 0; pass < 2; pass++) {
+                if (tr_rng_next_max(&sim->main_rand, 2, 21590u) == 0) {
+                    /* Vector2.UnitY.RotatedByRandom(2 pi) Utils.cs:988:
+                     * NextDouble * max - NextDouble * max. */
+                    double a0 = tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465;
+                    double a = a0 - tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465;
+                    float c = (float)cos(a);
+                    float sn = (float)sin(a);
+                    float vx = 0.0f * c - 1.0f * sn;
+                    float vy = 0.0f * sn + 1.0f * c;
+                    float rc;
+                    float rs;
+                    int32_t ds = 6000;
+                    TR_TRY(tr_npc_dust_new(sim, cx - vx * 30.0f, cy - vy * 30.0f, 0, 0,
+                                           pass == 0 ? 229 : 240, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                           1.0f, &ds));
+                    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                    if (pass == 0) {
+                        float k = (float)tr_rng_next_range(&sim->main_rand, 5, 11, 21594u);
+                        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", cx - vx * k,
+                                                    cy - vy * k));
+                        rc = (float)cos(1.5707963705062866);
+                        rs = (float)sin(1.5707963705062866);
+                        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                                    (vx * rc - vy * rs) * 4.0f,
+                                                    (vx * rs + vy * rc) * 4.0f));
+                    } else {
+                        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", cx - vx * 12.0f,
+                                                    cy - vy * 12.0f));
+                        rc = (float)cos(-1.5707963705062866);
+                        rs = (float)sin(-1.5707963705062866);
+                        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                                    (vx * rc - vy * rs) * 2.0f,
+                                                    (vx * rs + vy * rc) * 2.0f));
+                    }
+                    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale",
+                        0.5f + (float)tr_rng_next_double(&sim->main_rand, 21597u)));
+                    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f));
+                }
+            }
+        }
+    } else {
+        p->stealth = 1.0f;
     }
     return TR_TICK_OK;
 }
@@ -5038,9 +5353,7 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         else if (p->aggro > -250)
             p->aggro = -250;
     }
-    if (held_item(p)->type == 3106 || p->shroomite_stealth || p->set_vortex)
-        return fail_line(sim, "stealth arms Player.cs:21476");
-    p->stealth = 1.0f;
+    TR_TRY(stealth_update(sim, p));
     if (p->mana_sick) /* Player.cs:21618-21619 */
         tr_player_damage_mul(sim, p, 5, 1.0f - p->mana_sick_reduction);
     if (p->tile_speed > 3.0f)
@@ -5108,8 +5421,8 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         tr_player_defense_div(sim, p, 2.0f); /* Player.cs:21702 */
     if (p->withered_armor)
         tr_player_defense_div(sim, p, 2.0f); /* Player.cs:21705 */
-    if (p->withered_weapon)
-        return fail_line(sim, "witheredWeapon allDamage Player.cs:21703");
+    if (p->withered_weapon) /* allDamage *= 0.5f, Player.cs:21703-21704. */
+        tr_player_damage_mul(sim, p, 1, 0.5f);
     p->last_tile_range_x = sim->world.player_tile_range_x;
     p->last_tile_range_y = sim->world.player_tile_range_y;
     /* Player.cs:21716. */
@@ -5754,14 +6067,14 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (p->shimmering)
-        return fail_line(sim, "shimmering movement Player.cs:23300");
-    /* Player.cs:23306-23318. */
+    /* Player.cs:23300-23318: no slope or step movement while shimmering. */
     cart = p->mount.active && tr_mount_is_cart(p->mount.type);
     {
         int32_t mt = p->mount.type;
         flag27 = mt == 7 || mt == 8 || mt == 12 || mt == 44 || mt == 49;
     }
+    if (p->shimmering)
+        goto shimmer_skip_steps;
     if (!p->mount.active || p->mount.type != 48)
         slope_down_movement(sim, p);
     else
@@ -5790,6 +6103,7 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         p->velocity.x = vv.x;
         p->velocity.y = vv.y;
     }
+shimmer_skip_steps:
     p->old_position = p->position;
     p->old_direction = p->direction;
     falling = 0;
@@ -5885,7 +6199,7 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         p->position.x += p->velocity.x;
         p->position.y += p->velocity.y;
     } else if (p->shimmer_wet || p->shimmering) {
-        return fail_line(sim, "ShimmerCollision Player.cs:23393");
+        rc = tr_player_shimmer_collision(sim, i, fall_through, ignore_plats, p->shimmering);
     } else if (p->honey_wet && !p->ignore_water) {
         rc = tr_player_honey_collision(sim, i);
     } else if (p->wet && !p->merman && !p->ignore_water && !p->trident) {

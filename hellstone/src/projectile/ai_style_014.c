@@ -20,7 +20,7 @@
 
 #include <math.h>
 
-static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352, 378, 538 };
+static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352, 378, 400, 401, 402, 538 };
 
 int tr_projectile_style14_supported_type(int32_t type)
 {
@@ -256,6 +256,57 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->rotation = (0.0f - proj->velocity.x) * 0.05f;
     }
 
+    if (proj->type >= 400 && proj->type <= 402) {
+        /* Molotov fires. Projectile.cs 18818-18848. Real Dust.NewDust. */
+        int32_t ds = 6000;
+        float px = 0.0f, py = 0.0f;
+        int rc;
+
+        if (proj->wet) {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", px - 2.0f, py + 2.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_plus(sim, ds,
+                                        (float)tr_rng_next_max(&sim->main_rand, 50, 18827u)
+                                            * 0.01f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -2.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 2, 18830u) == 0) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px - 2.0f, py + 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_plus(
+                    sim, ds,
+                    0.3f + (float)tr_rng_next_max(&sim->main_rand, 50, 18835u) * 0.01f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if ((double)proj->velocity.y < 0.25 && (double)proj->velocity.y > 0.15)
+            proj->velocity.x *= 0.8f;
+        proj->rotation = (0.0f - proj->velocity.x) * 0.05f;
+    }
+
     /* Projectile.cs 18851-18852. */
     if (proj->velocity.y > 16.0f)
         proj->velocity.y = 16.0f;
@@ -278,7 +329,11 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
      * and 50 skip them. */
 
     /* Projectile.cs 15056-15088. */
-    if (proj->type == 50) {
+    if (proj->type >= 400 && proj->type <= 402) {
+        /* Projectile.cs 15046-15049: no Y bounce. */
+        if (proj->velocity.x != last.x)
+            proj->velocity.x = last.x * -0.1f;
+    } else if (proj->type == 50) {
         if (proj->velocity.x != last.x)
             proj->velocity.x = last.x * -0.2f;
         if (proj->velocity.y != last.y && (double)last.y > 1.5)

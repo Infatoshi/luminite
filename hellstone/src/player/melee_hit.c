@@ -2373,3 +2373,9 @@ int tr_player_melee_add_dps(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     return TR_TICK_OK;
 }
+
+void tr_player_melee_hit_sim_reset(void)
+{
+    /* Per-load state (tr_player_sim_reset). */
+    s_dust_cur = 6000;
+}

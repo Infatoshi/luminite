@@ -38,6 +38,28 @@ __attribute__((weak)) int tr_player_chest_check_long(tr_tick_sim_t *sim,
                             "unimplemented chest long check without chest.c");
 }
 
+__attribute__((weak)) int tr_player_dresser_mouse_over(tr_tick_sim_t *sim,
+                                                       tr_tick_player_t *p, int32_t my_x,
+                                                       int32_t my_y, int long_distance)
+{
+    (void)p;
+    (void)my_x;
+    (void)my_y;
+    (void)long_distance;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented dresser hover without chest.c");
+}
+
+__attribute__((weak)) int tr_player_sign_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                                    int32_t my_x, int32_t my_y)
+{
+    (void)p;
+    (void)my_x;
+    (void)my_y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented sign hover without chest.c");
+}
+
 __attribute__((weak)) int tr_player_bed_mouse_over(tr_tick_sim_t *sim,
                                                    tr_tick_player_t *p,
                                                    int32_t my_x, int32_t my_y)

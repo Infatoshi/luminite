@@ -965,9 +965,8 @@ static int vine_from_grass(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t ty
 }
 
 /* WorldGen.AttemptToGrowTreeFromSapling WorldGen.cs:53770.
- * TreeGrowFXCheck is presentation (Gore on netMode 0); skipped like
- * tr_tick_grow_tree. Player is kept out of PlayerLOS on the fixtures. */
-static int attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x,
+ * The TreeGrowFXCheck after a grow is in the wrapper below. */
+static int attempt_grow_tree_from_sapling_inner(tr_tick_sim_t *sim, int32_t x,
                                           int32_t y, int underground)
 {
     tr_world_t *w = wu_w(sim);
@@ -1031,6 +1030,21 @@ static int attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x,
     default:
         return TR_TICK_OK;
     }
+}
+
+/* AttemptToGrowTreeFromSapling's "if (flag && PlayerLOS(x, y))
+ * TreeGrowFXCheck(x, y)" on every grow arm. WorldGen.cs 53801-53846. */
+static int attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                          int underground)
+{
+    int rc;
+    tr_tick_last_tree_grown = 0;
+    rc = attempt_grow_tree_from_sapling_inner(sim, x, y, underground);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_tick_last_tree_grown && tr_world_player_los(sim, x, y))
+        return tr_tick_tree_grow_fx_check(sim, x, y);
+    return TR_TICK_OK;
 }
 
 /* Hang a vine one tile below (i,j) if an origin tile sits within 10 up.

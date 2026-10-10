@@ -207,6 +207,7 @@ static int zone_purity(const tr_tick_player_t *p)
 static void probe_town_npcs(tr_tick_sim_t *sim, emote_list_t *l, int32_t type)
 {
     /* EmoteBubble.cs 471-488. */
+    /* Per-call scratch: cleared or rewritten before every read (docs/mutable-statics.tsv). */
     static int32_t counts[688];
     int32_t j, k;
     memset(counts, 0, sizeof(counts));
@@ -579,6 +580,7 @@ static void probe_exceptions(tr_tick_sim_t *sim, emote_list_t *l, const tr_tick_
 static void new_bubble_npc(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, const tr_tick_npc_t *other)
 {
     /* EmoteBubble.NewBubbleNPC + PickNPCEmote (netMode != 1). */
+    /* Per-call scratch: cleared or rewritten before every read (docs/mutable-statics.tsv). */
     static emote_list_t l;
     const tr_tick_player_t *plr;
     int32_t i;

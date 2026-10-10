@@ -553,8 +553,15 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             if (!NG)
                 *VY += 0.05f;
             if (type == 229 || type == 228 || type == 279) {
-                CUSTOM(815);
-                if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_NPC) {
+                if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_OTHER
+                    || sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PROJ)
+                    DFAIL(815, "customData");
+                if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
+                    /* Dust.cs 819-822: follow the player's step. */
+                    const tr_tick_player_t *cp = &sim->players[sim->dust_custom.player[i]];
+                    *PX += cp->position.x - cp->old_position.x;
+                    *PY += cp->position.y - cp->old_position.y;
+                } else if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_NPC) {
                     /* Dust.cs 815-818: follow the NPC's oldPos[1] step
                      * (critters lane, Moon Lord head). */
                     int32_t ni = sim->dust_custom.npc[i];

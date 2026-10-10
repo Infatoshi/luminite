@@ -1304,6 +1304,17 @@ __attribute__((weak)) int tr_tick_try_growing_tree_by_type(tr_tick_sim_t *sim,
     return tick_wg_unlinked(sim);
 }
 
+/* Defined in tick_worldgen.c; weak for test binaries without it. */
+__attribute__((weak)) int tr_tick_last_tree_grown;
+
+__attribute__((weak)) int tr_tick_tree_grow_fx_check(tr_tick_sim_t *sim, int32_t x,
+                                                     int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
 __attribute__((weak)) int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x,
                                             int32_t y)
 {

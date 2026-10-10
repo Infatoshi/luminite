@@ -5,9 +5,9 @@
  *
  * TryGoingThroughPortals for NPCs (tr_projectile_portal_try_npc) teleports
  * through a linked pair; the oracle runs PortalHelper.UpdatePortalPoints
- * (Main.cs 14871) since strip 0107. The player path still uses the
- * fail-closed tr_projectile_portal_jump_check. Lighting and sound are
- * presentation.
+ * (Main.cs 14871) since strip 0107; players go through
+ * tr_projectile_portal_try_player (Player.TryPortalJumping). Lighting and
+ * sound are presentation.
  */
 
 #include "terraria/projectile/projectile_ai.h"
@@ -553,53 +553,6 @@ int tr_projectile_kill_601(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
-int tr_projectile_portal_jump_check(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h,
-                                    float vx, float vy)
-{
-    /* PortalHelper.TryGoingThroughPortals up to the portal-edge test
-     * (PortalHelper.cs 84-108), with FoundPortals / anyPortalAtAll as
-     * UpdatePortalPoints (56-82) would leave them. A hit fails closed: the
-     * teleport (GetPortalOutingPoint, Teleport style 4) is not ported, and
-     * the tape oracle never runs UpdatePortalPoints, so it has no reference
-     * yet. Cooldowns only gate the teleport and are not modeled. */
-    int32_t found[256][2];
-    int32_t i, k, j;
-    int any = 0;
-
-    for (i = 0; i < 256; i++)
-        found[i][0] = found[i][1] = -1;
-    for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
-        const tr_tick_projectile_t *q = &sim->projectiles[k];
-
-        if (q->active && q->type == 602 && q->ai[1] >= 0.0f && q->ai[1] <= 1.0f && q->owner >= 0
-            && q->owner <= 255) {
-            found[q->owner][(int32_t)q->ai[1]] = k;
-            if (found[q->owner][0] != -1 && found[q->owner][1] != -1)
-                any = 1;
-        }
-    }
-    if (!any)
-        return TR_TICK_OK;
-    for (i = 0; i < 256; i++) {
-        if (found[i][0] == -1 || found[i][1] == -1)
-            continue;
-        for (j = 0; j < 2; j++) {
-            const tr_tick_projectile_t *q = &sim->projectiles[found[i][j]];
-            float sx, sy, ex, ey;
-
-            portal_edges(q->position.x + (float)(q->width / 2),
-                         q->position.y + (float)(q->height / 2), q->ai[0], &sx, &sy, &ex, &ey);
-            if (tr_collision_aabb_v_line_width(x + vx, y + vy, (float)w, (float)h, sx, sy, ex, ey,
-                                               2.0f))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented PortalHelper.TryGoingThroughPortals "
-                                        "teleport (no UpdatePortalPoints in the oracle) "
-                                        "PortalHelper.cs 108");
-        }
-    }
-    return TR_TICK_OK;
-}
-
 static void portal_norm(float x, float y, float *ox, float *oy)
 {
     /* FNA Vector2.Normalize: multiply by 1 / (float)sqrt. (0, 0) gives NaN. */
@@ -711,17 +664,28 @@ static void portal_sync_cooldowns(tr_tick_sim_t *sim)
     sim->portal_cd_stamp = now;
 }
 
-int tr_projectile_portal_try_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+typedef struct {
+    tr_tick_vec2_t *position;
+    tr_tick_vec2_t *velocity;
+    int32_t width;
+    int32_t height;
+    int32_t direction;
+    int32_t grav;
+    tr_tick_npc_t *npc;
+    tr_tick_player_t *player;
+} portal_ent_t;
+
+static int portal_try(tr_tick_sim_t *sim, portal_ent_t *e)
 {
-    /* PortalHelper.TryGoingThroughPortals for an NPC (PortalHelper.cs 84-158)
-     * with FoundPortals / anyPortalAtAll as UpdatePortalPoints (56-82) left
-     * them this tick (strip 0107 runs it in both tape modes). NPC cooldowns
-     * are never set by vanilla (the NPC arm writes PortalCooldownForPlayers),
-     * so only owners >= 200 are skipped. */
+    /* PortalHelper.TryGoingThroughPortals. PortalHelper.cs 84-158, with
+     * FoundPortals / anyPortalAtAll as UpdatePortalPoints (56-82) left them
+     * this tick (strip 0107 runs it in both tape modes). Vanilla's NPC arm
+     * writes PortalCooldownForPlayers and never PortalCooldownForNPCs, so an
+     * NPC only skips owners >= 200. */
     int32_t found[256][2];
     int32_t i, k, j;
     int any = 0;
-    const int32_t num = 1;
+    const int32_t num = e->grav;
 
     portal_sync_cooldowns(sim);
     for (i = 0; i < 256; i++)
@@ -739,7 +703,11 @@ int tr_projectile_portal_try_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!any)
         return TR_TICK_OK;
     for (i = 0; i < 256; i++) {
-        if (found[i][0] == -1 || found[i][1] == -1 || i >= 200)
+        if (found[i][0] == -1 || found[i][1] == -1)
+            continue;
+        if (e->player && sim->portal_cooldown_players[i] > 0)
+            continue;
+        if (e->npc && i >= 200)
             continue;
         for (j = 0; j < 2; j++) {
             const tr_tick_projectile_t *q = &sim->projectiles[found[i][j]];
@@ -755,14 +723,14 @@ int tr_projectile_portal_try_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             int rc;
 
             portal_edges(qcx, qcy, q->ai[0], &sx, &sy, &ex, &ey);
-            if (!tr_collision_aabb_v_line_width(npc->position.x + npc->velocity.x,
-                                                npc->position.y + npc->velocity.y,
-                                                (float)npc->width, (float)npc->height, sx, sy,
-                                                ex, ey, 2.0f))
+            if (!tr_collision_aabb_v_line_width(e->position->x + e->velocity->x,
+                                                e->position->y + e->velocity->y,
+                                                (float)e->width, (float)e->height, sx, sy, ex,
+                                                ey, 2.0f))
                 continue;
-            num2 = rect_distance(tr_f32_to_i32(npc->position.x), tr_f32_to_i32(npc->position.y),
-                                 npc->width, npc->height, qcx, qcy);
-            portal_outing_point((float)npc->width, (float)npc->height,
+            num2 = rect_distance(tr_f32_to_i32(e->position->x), tr_f32_to_i32(e->position->y),
+                                 e->width, e->height, qcx, qcy);
+            portal_outing_point((float)e->width, (float)e->height,
                                 q2->position.x + (float)(q2->width / 2),
                                 q2->position.y + (float)(q2->height / 2), q2->ai[0], &ox, &oy,
                                 &bx, &by);
@@ -782,8 +750,7 @@ int tr_projectile_portal_try_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 vel.y = k_dir[d][1];
                 pos.x = ox - vel.x;
                 pos.y = oy - vel.y;
-                out = tr_collision_tile_collision(&ctx, pos, vel, npc->width, npc->height, 1, 1,
-                                                  num);
+                out = tr_collision_tile_collision(&ctx, pos, vel, e->width, e->height, 1, 1, num);
                 if (out.x != vel.x || out.y != vel.y)
                     blocked = 1;
             }
@@ -792,45 +759,88 @@ int tr_projectile_portal_try_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             /* PortalHelper.cs 129-146. */
             if (by == -num)
                 num3 = 0.1f;
-            if (npc->velocity.x == 0.0f && npc->velocity.y == 0.0f) {
+            if (e->velocity->x == 0.0f && e->velocity->y == 0.0f) {
                 float a = q->ai[0] - (float)3.14159265358979323846 / 2.0f;
 
-                npc->velocity.x = (float)cos((double)a) * num3;
-                npc->velocity.y = (float)sin((double)a) * num3;
+                e->velocity->x = (float)cos((double)a) * num3;
+                e->velocity->y = (float)sin((double)a) * num3;
             }
-            len = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
-                                       + npc->velocity.y * npc->velocity.y));
+            len = (float)sqrt((double)(e->velocity->x * e->velocity->x
+                                       + e->velocity->y * e->velocity->y));
             if (len < num3) {
-                portal_norm(npc->velocity.x, npc->velocity.y, &vx, &vy);
-                npc->velocity.x = vx * num3;
-                npc->velocity.y = vy * num3;
+                portal_norm(e->velocity->x, e->velocity->y, &vx, &vy);
+                e->velocity->x = vx * num3;
+                e->velocity->y = vy * num3;
             }
             portal_norm((float)bx, (float)by, &vx, &vy);
             if (isnan(vx) || isnan(vy) || (vx == 0.0f && vy == 0.0f)) {
-                vx = 1.0f * (float)npc->direction;
-                vy = 0.0f * (float)npc->direction;
+                vx = 1.0f * (float)e->direction;
+                vy = 0.0f * (float)e->direction;
             }
-            len = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
-                                       + npc->velocity.y * npc->velocity.y));
-            npc->velocity.x = vx * len;
-            npc->velocity.y = vy * len;
+            len = (float)sqrt((double)(e->velocity->x * e->velocity->x
+                                       + e->velocity->y * e->velocity->y));
+            e->velocity->x = vx * len;
+            e->velocity->y = vy * len;
             {
-                int sgn = npc->velocity.y > 0.0f ? 1 : npc->velocity.y < 0.0f ? -1 : 0;
+                int sgn = e->velocity->y > 0.0f ? 1 : e->velocity->y < 0.0f ? -1 : 0;
 
-                if ((by == -num && sgn != -num) || fabsf(npc->velocity.y) < 0.1f)
-                    npc->velocity.y = (float)(-num) * 0.1f;
+                if ((by == -num && sgn != -num) || fabsf(e->velocity->y) < 0.1f)
+                    e->velocity->y = (float)(-num) * 0.1f;
             }
             num4 = (int32_t)((float)(q2->owner * 2) + q2->ai[1]);
             color = num4 + ((num4 % 2 == 0) ? 1 : -1);
-            npc->last_portal_color_index = color;
-            rc = tr_npc_teleport(sim, npc, ox, oy, 4, num4);
-            if (rc != TR_TICK_OK)
-                return rc;
-            sim->portal_cooldown_players[i] = 10;
-            if (by == -1 && npc->velocity.y > -3.0f)
-                npc->velocity.y = -3.0f;
+            if (e->player) {
+                /* PortalHelper.cs 152-161. */
+                e->player->last_portal_color_index = color;
+                rc = tr_player_teleport_ex(sim, e->player, ox, oy, 4, num4);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->portal_cooldown_players[i] = 10;
+            } else {
+                /* PortalHelper.cs 162-172. */
+                e->npc->last_portal_color_index = color;
+                rc = tr_npc_teleport(sim, e->npc, ox, oy, 4, num4);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->portal_cooldown_players[i] = 10;
+                if (by == -1 && e->velocity->y > -3.0f)
+                    e->velocity->y = -3.0f;
+            }
             return TR_TICK_OK;
         }
     }
     return TR_TICK_OK;
+}
+
+int tr_projectile_portal_try_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    portal_ent_t e;
+
+    e.position = &npc->position;
+    e.velocity = &npc->velocity;
+    e.width = npc->width;
+    e.height = npc->height;
+    e.direction = npc->direction;
+    e.grav = 1;
+    e.npc = npc;
+    e.player = NULL;
+    return portal_try(sim, &e);
+}
+
+int tr_projectile_portal_try_player(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.TryPortalJumping. Player.cs 47255-47259. */
+    portal_ent_t e;
+
+    if (p->mount.active || p->dead || p->sitting.is_sitting || p->sleeping.is_sleeping)
+        return TR_TICK_OK;
+    e.position = &p->position;
+    e.velocity = &p->velocity;
+    e.width = p->width;
+    e.height = p->height;
+    e.direction = p->direction;
+    e.grav = (int32_t)p->grav_dir;
+    e.npc = NULL;
+    e.player = p;
+    return portal_try(sim, &e);
 }

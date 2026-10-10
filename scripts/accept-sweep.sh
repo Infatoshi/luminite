@@ -36,10 +36,36 @@ if [ -z "${NO_BUILD:-}" ]; then
 fi
 for t in tick_accept tick_tape; do
 	[ -x "$W/out/hellstone/$t" ] || { echo "missing $W/out/hellstone/$t (make -C $W/hellstone ../out/hellstone/$t)" >&2; exit 2; }
-	# Sources the tool is built from: src, include and its own tests/<tool>.c
-	# (another tool's main does not make it stale).
-	newer=$(find "$W/hellstone/src" "$W/hellstone/include" "$W/hellstone/tests/$t.c" -newer "$W/out/hellstone/$t" -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' \) -print -quit)
-	[ -z "$newer" ] || { echo "stale $W/out/hellstone/$t: $newer is newer (drop NO_BUILD)" >&2; exit 2; }
+	# With NO_BUILD, a binary is stale when a file its tick objects were
+	# compiled from (their .d files) or its own tests/<tool>.c is newer: a
+	# changed file it does not link (a libhellstone-only stub) does not
+	# count. After a real build, make already decided.
+	if [ -n "${NO_BUILD:-}" ]; then
+		newer=$(python3 - "$W" "$t" <<'PY'
+import glob, os, sys
+w, t = sys.argv[1], sys.argv[2]
+hs = os.path.join(w, "hellstone")
+binary = os.path.join(w, "out/hellstone", t)
+bt = os.stat(binary).st_mtime
+deps = {os.path.join(hs, "tests", t + ".c")}
+for d in glob.glob(os.path.join(w, "out/hellstone/obj-tick/**/*.d"), recursive=True):
+    text = open(d).read().replace("\\\n", " ")
+    for line in text.split("\n"):
+        if ":" in line:
+            for f in line.split(":", 1)[1].split():
+                if f.endswith((".c", ".h", ".inc")):
+                    deps.add(os.path.normpath(os.path.join(hs, f)))
+for f in sorted(deps):
+    try:
+        if os.stat(f).st_mtime > bt:
+            print(f)
+            break
+    except OSError:
+        pass
+PY
+)
+		[ -z "$newer" ] || { echo "stale $W/out/hellstone/$t: $newer is newer (drop NO_BUILD)" >&2; exit 2; }
+	fi
 done
 cd "$W/hellstone/tick/confs" || exit 2
 export W SLOT LOGS
@@ -72,10 +98,18 @@ else
 	: > "$LOGS/tape.list"
 	for i in $(seq 0 $((CH - 1))); do : > "$LOGS/chunk$i.list"; done
 	i=0
-	for c in */*.conf; do
+	# SHUFFLE=N deals the confs in a seeded random order (a batch process
+	# then runs them in an order no other sweep used: a check that no state
+	# leaks between confs in one process).
+	if [ -n "${SHUFFLE:-}" ]; then
+		ls */*.conf | shuf --random-source=<(yes "$SHUFFLE")
+	else
+		ls */*.conf
+	fi > "$LOGS/order.txt"
+	while read -r c; do
 		if grep -Eq '^[[:space:]]*tape[[:space:]]*=' "$c"; then echo "$c" >> "$LOGS/tape.list"; continue; fi
 		echo "$PWD/$c" >> "$LOGS/chunk$((i % CH)).list"; i=$((i + 1))
-	done
+	done < "$LOGS/order.txt"
 	run_chunk() {
 		"$SLOT" "$W/out/hellstone/tick_accept" --batch "$LOGS/$1.list" > "$LOGS/$1.out" 2>&1
 		awk -v base="$PWD/" '
