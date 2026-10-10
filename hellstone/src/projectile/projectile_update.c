@@ -497,6 +497,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_077(sim, proj);
     if (proj->ai_style == 78)
         return tr_projectile_ai_style_078(sim, proj);
+    if (proj->ai_style == 79)
+        return tr_projectile_ai_style_079(sim, proj);
     if (proj->ai_style == 80)
         return tr_projectile_ai_style_080(sim, proj);
     if (proj->ai_style == 84)
@@ -8067,7 +8069,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 53 && proj->type != 185 && proj->type != 196
                    && proj->type != 450 && proj->type != 480 && proj->type != 515
                    /* Football 861: only the owner-block item drop (57365). */
-                   && proj->type != 861) {
+                   && proj->type != 861
+                   /* Saucer deathray 447: no Kill arm. */
+                   && proj->type != 447) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);

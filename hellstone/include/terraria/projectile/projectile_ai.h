@@ -718,6 +718,9 @@ int tr_projectile_ai_style_077(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * Kill 53106-53125. This lane names Xenopopper (444).
  */
 int tr_projectile_ai_style_078(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 79 Martian Saucer deathray 447. Projectile.cs 23517-23590. */
+int tr_projectile_style79_supported_type(int32_t type);
+int tr_projectile_ai_style_079(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_078_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
