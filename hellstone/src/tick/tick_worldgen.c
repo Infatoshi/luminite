@@ -607,11 +607,14 @@ static int drop_bait_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t typ
     return TR_TICK_OK;
 }
 
+static int32_t shake_closest_roll_luck(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                       int32_t range, uint32_t site);
+
 static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
                               int32_t type)
 {
     /* KillTile_DropBait WorldGen.cs 48789-48920. TileLoader.DropCritterChance
-     * is a no-op without mods. GetClosestRollLuck stays closed for luck != 0. */
+     * is a no-op without mods. Gold critters use Player.GetClosestRollLuck. */
     int32_t num = -1;
     int32_t num2 = -1;
     int32_t num3 = -1;
@@ -688,13 +691,10 @@ static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (num > 0 && count_npc_type(sim, num6) < 5
         && wu_gen(sim, num, 48866u) == 0) {
         int32_t spawn = num6;
-        if (num6 == 357) {
-            if (pl->luck != 0.0f)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED KillTile_DropBait RollLuck WorldGen.cs:48868");
-            if (wu_main(sim, sim->world.npc_gold_critter_chance, 48868u) == 0)
-                spawn = 448;
-        }
+        if (num6 == 357
+            && shake_closest_roll_luck(sim, x, y, sim->world.npc_gold_critter_chance,
+                                       48868u) == 0)
+            spawn = 448;
         rc = drop_bait_spawn(sim, x, y, spawn);
         if (rc != TR_TICK_OK)
             return rc;
@@ -702,10 +702,8 @@ static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (num2 > 0 && count_npc_type(sim, 377) < 5
         && wu_gen(sim, num2, 48879u) == 0) {
         int32_t spawn = 377;
-        if (pl->luck != 0.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED KillTile_DropBait RollLuck WorldGen.cs:48881");
-        if (wu_main(sim, sim->world.npc_gold_critter_chance, 48881u) == 0)
+        if (shake_closest_roll_luck(sim, x, y, sim->world.npc_gold_critter_chance,
+                                    48881u) == 0)
             spawn = 446;
         rc = drop_bait_spawn(sim, x, y, spawn);
         if (rc != TR_TICK_OK)
@@ -772,6 +770,7 @@ static int kill_tile_mannequin(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
 int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
+    int no_item;
     int rc;
     int attached_here = 0;
     const tr_world_t *w;
@@ -844,17 +843,21 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
         }
         tr_worldgen_kill_dust_done();
     }
-    if (wu_in_array(w, x, y) && wu_active(w, x, y)
+    /* WorldGen.cs 46519-46520: a cobweb on a spider wall drops nothing
+     * three times in four. kill_tile_basic below draws that genRand.Next(4)
+     * (pass_015_support.c); a cobweb's drops draw no genRand, so peeking a
+     * copy of the stream here gives the same value in the same order. */
+    no_item = 0;
+    if (wu_in_array(w, x, y) && wu_active(w, x, y) && wu_type(w, x, y) == 51
+        && wu_wall(w, x, y) == 62) {
+        tr_unified_random_t peek = sim->gen_rand.u;
+        if (tr_urand_next_max(&peek, 4) != 0)
+            no_item = 1;
+    }
+    if (!no_item && wu_in_array(w, x, y) && wu_active(w, x, y)
         && !sim->world.world_gen_gen && !sim->world.world_gen_stop_drops
         && sim->world.net_mode != 1) {
         type = (int32_t)wu_type(w, x, y);
-        if (type == 51 && wu_wall(w, x, y) == 62) {
-            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                  "UNIMPLEMENTED KillTile cobweb spider wall WorldGen.cs:46519");
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
-        }
         rc = drop_bait_or_unimp(sim, x, y, type);
         if (rc != TR_TICK_OK) {
             if (attached_here)
