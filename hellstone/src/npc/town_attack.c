@@ -1675,9 +1675,15 @@ static int attack_state_15(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num2,
         num74 = 9;
         max_value4 = 3;
         num76 = 3.5f;
-        if (npc->given_name != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Tax Collector Andrew NPC.cs 41689");
+        {
+            /* NPC.cs 41689-41692: Andrew swings twice as hard (critters lane). */
+            int32_t g = npc->given_name;
+            if (g >= 0 && g < sim->str_n && sim->str_len[g] == 6
+                && memcmp(sim->str_buf + sim->str_off[g], "Andrew", 6) == 0) {
+                num75 *= 2;
+                num76 *= 2.0f;
+            }
+        }
         filled = 1;
     } else if (type == 353) {
         num75 = 10;
