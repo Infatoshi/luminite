@@ -7889,15 +7889,6 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 (int)proj->type);
     }
 
-    if (tr_npc_expert_mode(sim)
-        && (proj->type == 30 || proj->type == 397 || proj->type == 517 || proj->type == 28
-            || proj->type == 37 || proj->type == 516 || proj->type == 29 || proj->type == 470
-            || proj->type == 637 || proj->type == 108 || proj->type == 281 || proj->type == 588
-            || proj->type == 519 || proj->type == 773 || proj->type == 183 || proj->type == 181
-            || proj->type == 566 || proj->type == 1002)
-        && npc->type >= 13 && npc->type <= 15)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented expert Eater of Worlds damage /5 Projectile.cs 10993");
     crit = 0;
     if (flag) {
         /* DamageType.UseStandardCritCalcs is true for Ranged/Default.
@@ -8253,6 +8244,18 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                           pl->position.y, pl->width, pl->height))
                     num19 = (float)(int32_t)((double)num19 * 0.75);
             }
+            if (tr_npc_expert_mode(sim)
+                && (proj->type == 30 || proj->type == 397 || proj->type == 517
+                    || proj->type == 28 || proj->type == 37 || proj->type == 516
+                    || proj->type == 29 || proj->type == 470 || proj->type == 637
+                    || proj->type == 108 || proj->type == 281 || proj->type == 588
+                    || proj->type == 519 || proj->type == 773 || proj->type == 183
+                    || proj->type == 181 || proj->type == 566 || proj->type == 1002)
+                && npc->type >= 13 && npc->type <= 15)
+                num19 = (float)((int32_t)num19 / 5); /* Projectile.cs 10992-10994, int num19. */
+            if (tr_npc_expert_mode(sim) && proj->type == 280
+                && ((npc->type >= 134 && npc->type <= 136) || npc->type == 139))
+                num19 = (float)(int32_t)((double)num19 * 0.75); /* Projectile.cs 10996-10997. */
             if (proj->type == 981 && npc->type == 104)
                 num19 *= 3.0f; /* Projectile.cs 11016-11017. */
             if (num19 != 1000.0f)
