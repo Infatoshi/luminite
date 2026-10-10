@@ -476,8 +476,27 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *SC -= 0.03f;
         }
         if (type == 182) {
+            /* Dust.cs 619-638: spin, red light, then follow the player once
+             * (customData = null). */
             *ROT += 1.0f;
-            CUSTOM(635);
+            if (!NL) {
+                float n18 = *SC * 0.25f;
+                int rcl;
+                if (n18 > 1.0f)
+                    n18 = 1.0f;
+                rcl = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f),
+                                   n18 * (n18 * 1.0f), n18 * (n18 * 0.2f), n18 * (n18 * 0.1f));
+                if (rcl != TR_TICK_OK)
+                    return rcl;
+            }
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER)
+                DFAIL(635, "customData");
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
+                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+                s_dust_custom[i] = TR_DUST_CUSTOM_NULL;
+            }
         }
         if (type == 261) {
             if (NG) {

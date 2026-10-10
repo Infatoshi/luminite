@@ -229,7 +229,9 @@ static int run_in_world(tr_tick_sim_t *sim)
      * not set that flag, but the method is presentation. tileSolid[379] is
      * toggled around the entity loop; native tile-solid tables stay as dumped. */
 
-    /* sittingManager / sleepingManager anchors are unbound presentation. */
+    /* Main.cs 15236: sittingManager.ClearPlayerAnchors (sitting.c). The
+     * sleepingManager feeds drawing only. */
+    tr_sitting_clear_player_anchors();
 
     tprof_begin(TPROF_PLAYER);
     rc = tr_tick_phase_run(sim, "player", TR_TICK_SLOT_NONE);
@@ -447,6 +449,8 @@ static int run_in_world(tr_tick_sim_t *sim)
         && !npc_active_type(sim, sim->world.npc_brain_of_gravity, 266))
         sim->world.npc_brain_of_gravity = -1;
 
+    /* Main.cs 15299: sittingManager.ClearNPCAnchors. */
+    tr_sitting_clear_npc_anchors();
     tprof_begin(TPROF_NPC);
     rc = run_slots(sim, "npc", 200);
     tprof_end(TPROF_NPC);

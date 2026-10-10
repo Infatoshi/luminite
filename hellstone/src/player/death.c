@@ -152,6 +152,20 @@ static const char *const k_licked[2] = {
     " got to 1st base with the Wall of Flesh!"
 };
 
+/* Main.json DeathText.Electrocuted_1-4 (775-778), Starved_1-3 (815-817). */
+static const char *const k_electrocuted[4] = {
+    " couldn't contain the watts.",
+    " was turned into a battery.",
+    "'s positive lifeforce became negative.",
+    " became a lightning rod."
+};
+
+static const char *const k_starved[3] = {
+    " starved to death.",
+    " couldn't find food.",
+    " forgot to eat."
+};
+
 static const char *const k_burned[4] = {
     " couldn't put the fire out.",
     " was reduced to charcoal.",
@@ -965,6 +979,15 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         } else if (other == 12) {
             /* DeathText.WasLicked_ Lang.cs:1017 (ByOther 12), Main.json 780-781. */
             suffix = k_licked[tr_rng_next_max(&sim->main_rand, 2, 1017u)];
+        } else if (other == 9) {
+            /* DeathText.Poisoned Lang.cs 1006, Main.json 770. */
+            suffix = " couldn't find the antidote.";
+        } else if (other == 10) {
+            /* DeathText.Electrocuted_ Lang.cs 1009. */
+            suffix = k_electrocuted[tr_rng_next_max(&sim->main_rand, 4, 1009u)];
+        } else if (other == 18) {
+            /* DeathText.Starved_ Lang.cs 1035. */
+            suffix = k_starved[tr_rng_next_max(&sim->main_rand, 3, 1035u)];
         } else if (other != -1 && other != 8) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED KillMe death text ByOther(%d) Lang.cs:945",

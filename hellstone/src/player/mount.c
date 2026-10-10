@@ -810,8 +810,10 @@ static int gore_set_vel_rot(tr_tick_sim_t *sim, int32_t slot, float mul)
     if (!vel || vel->kind != TR_CK_KIND_VEC2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.gore[%d].velocity Gore.cs:4834", (int)slot);
-    vel->u.vec2.x = cosf((float)ang) * mul;
-    vel->u.vec2.y = sinf((float)ang) * mul;
+    /* Vector2.Transform((1, 0), Matrix.CreateRotationZ((float)a)): FNA's
+     * CreateRotationZ takes (float)Math.Cos / Math.Sin of the float angle. */
+    vel->u.vec2.x = (float)cos((double)(float)ang) * mul;
+    vel->u.vec2.y = (float)sin((double)(float)ang) * mul;
     return TR_TICK_OK;
 }
 
@@ -1401,47 +1403,6 @@ static int update_drill(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
-static int gem_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type)
-{
-    /* Mount.DoGemMinecartEffect Mount.cs:3546. */
-    tr_ck_value_t *dust = NULL;
-    int32_t idx = 6000;
-    float ox;
-    float oy;
-    int rc;
-
-    if (tr_rng_next_max(&sim->main_rand, 10, 3548u) != 0)
-        return TR_TICK_OK;
-    /* NextVector2Square(-1,1) * (22,10). Utils.cs:760. */
-    ox = (1.0f - (-1.0f)) * rng_next_float(sim, 3549u) + -1.0f;
-    oy = (1.0f - (-1.0f)) * rng_next_float(sim, 3549u) + -1.0f;
-    ox *= 22.0f;
-    oy *= 10.0f;
-    {
-        float posx = p->position.x + (float)p->width * 0.5f
-            + 0.0f * (float)p->direction + ox;
-        float posy = p->position.y + (float)p->height * 0.5f + 10.0f + oy;
-
-        rc = new_dust(sim, posx, posy, 0, 0, dust_type, 0.0f, 0.0f, 0,
-                      0, 0, 0, 0, 1.0f, &dust, &idx);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    if (idx != 6000)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoGemMinecartEffect on-screen Mount.cs:3553");
-    if (dust) {
-        ck_set_vec2(dust, "position",
-                    p->position.x + (float)p->width * 0.5f + ox,
-                    p->position.y + (float)p->height * 0.5f + 10.0f + oy);
-        dust_set_nogravity(dust);
-        ck_set_f32(dust, "fadeIn", 0.6f);
-        ck_set_f32(dust, "scale", 0.4f);
-        dust_mul_vel(dust, 0.25f);
-    }
-    return TR_TICK_OK;
-}
-
 static tr_tick_vec2_t v2_rot(tr_tick_vec2_t v, double rad)
 {
     /* Utils.RotatedBy around Vector2.Zero. Utils.cs 966-974. */
@@ -1538,6 +1499,325 @@ static int broom_new_dust_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_
     TR_TRY(tr_npc_dust_set_vec2(sim, *ds, "position", pos.x, pos.y));
     TR_TRY(tr_npc_dust_set_vec2(sim, *ds, "velocity", 0.0f, 0.0f));
     return TR_TICK_OK;
+}
+
+static int gem_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type);
+
+static tr_tick_vec2_t next_vec2_square(tr_tick_sim_t *sim, float sx, float sy, uint32_t site)
+{
+    /* Utils.NextVector2Square(-1, 1) Utils.cs 760, then * (sx, sy). */
+    tr_tick_vec2_t v;
+    v.x = 2.0f * (float)tr_rng_next_double(&sim->main_rand, site) + -1.0f;
+    v.y = 2.0f * (float)tr_rng_next_double(&sim->main_rand, site) + -1.0f;
+    v.x *= sx;
+    v.y *= sy;
+    return v;
+}
+
+static tr_tick_vec2_t next_vec2_circular(tr_tick_sim_t *sim, float hw, float hh, uint32_t site)
+{
+    /* Utils.NextVector2Circular Utils.cs 763: NextVector2Unit (0 + 2pi *
+     * NextFloat).ToRotationVector2() * (hw, hh) * NextFloat. */
+    tr_tick_vec2_t v;
+    float a = 0.0f + 6.28318548f * rng_next_float(sim, site);
+    float m;
+    v.x = (float)cos((double)a) * hw;
+    v.y = (float)sin((double)a) * hh;
+    m = rng_next_float(sim, site);
+    v.x *= m;
+    v.y *= m;
+    return v;
+}
+
+static int cart_dust_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type, int32_t *ds)
+{
+    /* Dust.NewDustPerfect(pos, type) Dust.cs 98-105 (alpha 0, default color,
+     * scale 1, no velocity). */
+    int rc;
+    *ds = 6000;
+    rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_dust_set_vec2(sim, *ds, "position", pos.x, pos.y);
+}
+
+static int cart_trail_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t ds, float scale,
+                           float vel_mul, float speed)
+{
+    /* The shared tail of DoExhaust / DoConfetti: noGravity, fadeIn 0.6,
+     * scale, velocity *= vel_mul, and the slow-cart kick. */
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.6f));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", scale));
+    TR_TRY(tr_npc_dust_scale_velocity(sim, ds, vel_mul, vel_mul));
+    if (speed < 1.0f)
+        TR_TRY(tr_npc_dust_add_velocity(sim, ds, -0.5f * (float)p->direction, 0.0f));
+    return TR_TICK_OK;
+}
+
+static int steam_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type)
+{
+    /* Mount.DoSteamMinecartEffect Mount.cs 3562-3577. */
+    float num = fabsf(p->velocity.x);
+    tr_tick_vec2_t v;
+    tr_tick_vec2_t pos;
+    int32_t ds;
+    float vx;
+    float vy;
+
+    if (num < 1.0f || (num < 6.0f && p->mount.frame != 0))
+        return TR_TICK_OK;
+    v = next_vec2_square(sim, 3.0f, 3.0f, 3566u);
+    pos.x = p->position.x + (float)(p->width / 2) + -10.0f * (float)p->direction + v.x;
+    pos.y = p->position.y + (float)(p->height / 2) + -4.0f * p->grav_dir + v.y;
+    TR_TRY(rotated_relative_point(sim, p, pos, &pos));
+    TR_TRY(cart_dust_perfect(sim, pos, dust_type, &ds));
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.6f));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 1.8f));
+    TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f));
+    TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy));
+    return tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy - 2.0f);
+}
+
+static int exhaust_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type)
+{
+    /* Mount.DoExhaustMinecartEffect Mount.cs 3579-3609. */
+    float num = (float)sqrt((double)(p->velocity.x * p->velocity.x
+                                     + p->velocity.y * p->velocity.y));
+    int32_t num2;
+
+    if (num < 1.0f && tr_rng_next_max(&sim->main_rand, 4, 3583u) != 0)
+        return TR_TICK_OK;
+    num2 = 1 + (int32_t)num / 6;
+    while (num2 > 0) {
+        tr_tick_vec2_t v;
+        tr_tick_vec2_t v2;
+        tr_tick_vec2_t pos;
+        int32_t ds;
+
+        num2--;
+        v = next_vec2_square(sim, 3.0f, 3.0f, 3589u);
+        v2.x = -18.0f * (float)p->direction;
+        v2.y = 20.0f * p->grav_dir;
+        if (num > 6.0f)
+            v2.x += (float)(4 * p->direction);
+        if (num2 > 0) {
+            v2.x += p->velocity.x * (float)(num2 / 3);
+            v2.y += p->velocity.y * (float)(num2 / 3);
+        }
+        pos.x = p->position.x + (float)(p->width / 2) + v2.x + v.x;
+        pos.y = p->position.y + (float)(p->height / 2) + v2.y + v.y;
+        TR_TRY(rotated_relative_point(sim, p, pos, &pos));
+        TR_TRY(cart_dust_perfect(sim, pos, dust_type, &ds));
+        TR_TRY(cart_trail_dust(sim, p, ds, 1.2f, 0.2f, num));
+    }
+    return TR_TICK_OK;
+}
+
+static int confetti_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Mount.DoConfettiMinecartEffect Mount.cs 3611-3639. */
+    float num = (float)sqrt((double)(p->velocity.x * p->velocity.x
+                                     + p->velocity.y * p->velocity.y));
+    int32_t num2;
+
+    if ((num < 1.0f && tr_rng_next_max(&sim->main_rand, 6, 3614u) != 0)
+        || (num < 3.0f && tr_rng_next_max(&sim->main_rand, 3, 3614u) != 0))
+        return TR_TICK_OK;
+    num2 = 1 + (int32_t)num / 6;
+    while (num2 > 0) {
+        tr_tick_vec2_t v;
+        tr_tick_vec2_t v2;
+        tr_tick_vec2_t pos;
+        int32_t ds;
+        int32_t type;
+        float num3;
+
+        num2--;
+        num3 = rng_next_float(sim, 3620u) * 2.0f;
+        v = next_vec2_square(sim, 3.0f, 8.0f, 3621u);
+        v2.x = -18.0f * (float)p->direction;
+        v2.y = 4.0f * p->grav_dir;
+        v2.x += num * (float)p->direction * 0.5f + (float)(p->direction * num2) * num3;
+        if (num2 > 0) {
+            v2.x += p->velocity.x * (float)(num2 / 3);
+            v2.y += p->velocity.y * (float)(num2 / 3);
+        }
+        pos.x = p->position.x + (float)(p->width / 2) + v2.x + v.x;
+        pos.y = p->position.y + (float)(p->height / 2) + v2.y + v.y;
+        TR_TRY(rotated_relative_point(sim, p, pos, &pos));
+        type = 139 + tr_rng_next_max(&sim->main_rand, 4, 3628u);
+        TR_TRY(cart_dust_perfect(sim, pos, type, &ds));
+        TR_TRY(cart_trail_dust(sim, p, ds, 0.5f + num3 / 2.0f, 0.2f, num));
+    }
+    return TR_TICK_OK;
+}
+
+static int hell_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Mount.UpdateEffects case 22 Mount.cs 3879-3907. */
+    tr_tick_vec2_t vec;
+    tr_tick_vec2_t pos;
+    tr_tick_vec2_t pos2;
+    tr_tick_vec2_t value;
+    tr_tick_vec2_t v2;
+    tr_tick_vec2_t v3;
+    float cx = p->position.x + (float)(p->width / 2);
+    float cy = p->position.y + (float)(p->height / 2);
+    float num2;
+    float num3;
+
+    p->lava_max += 420;
+    vec.x = cx + 20.0f * (float)p->direction;
+    vec.y = cy + 10.0f * p->grav_dir;
+    pos.x = vec.x + p->velocity.x;
+    pos.y = vec.y + p->velocity.y;
+    pos2.x = vec.x + -1.0f * (float)p->direction;
+    pos2.y = vec.y + -0.5f * p->grav_dir;
+    TR_TRY(rotated_relative_point(sim, p, vec, &vec));
+    TR_TRY(rotated_relative_point(sim, p, pos, &pos));
+    TR_TRY(rotated_relative_point(sim, p, pos2, &pos2));
+    value.x = p->shadow_pos[2].x - p->position.x + vec.x;
+    value.y = p->shadow_pos[2].y - p->position.y + vec.y;
+    v2.x = pos.x - vec.x;
+    v2.y = pos.y - vec.y;
+    vec.x += v2.x;
+    vec.y += v2.y;
+    value.x += v2.x;
+    value.y += v2.y;
+    v3.x = pos.x - pos2.x;
+    v3.y = pos.y - pos2.y;
+    num2 = (float)sqrt((double)(p->velocity.x * p->velocity.x
+                                + p->velocity.y * p->velocity.y)) / 5.0f;
+    if (num2 < 0.0f)
+        num2 = 0.0f;
+    if (num2 > 1.0f)
+        num2 = 1.0f;
+    for (num3 = 0.0f; num3 <= 1.0f; num3 += 0.1f) {
+        tr_tick_vec2_t at;
+        tr_tick_vec2_t vel;
+        int32_t ds;
+        float vx;
+        float vy;
+
+        if (rng_next_float(sim, 3891u) < num2)
+            continue;
+        at.x = value.x + (vec.x - value.x) * num3;
+        at.y = value.y + (vec.y - value.y) * num3;
+        vel = next_vec2_circular(sim, 0.5f, 0.5f, 3892u);
+        vel.x *= num2;
+        vel.y *= num2;
+        TR_TRY(cart_dust_perfect(sim, at, 65, &ds));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y));
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.6f));
+        TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.0f));
+        TR_TRY(tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy));
+        vx *= -1.0f;
+        vy *= -1.0f;
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        vx -= v3.x;
+        vy -= v3.y;
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy));
+        if (tr_rng_next_max(&sim->main_rand, 10, 3901u) == 0) {
+            tr_tick_vec2_t v4;
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.3f));
+            v4 = next_vec2_circular(sim, 3.0f, 3.0f, 3903u);
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", v4.x * num2, v4.y * num2));
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int mech_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_mount_data_t *d)
+{
+    /* Mount.UpdateEffects case 11 Mount.cs 3824-3877. Lighting.AddLight is
+     * not modelled here (as case 24). */
+    const float qpi = 3.14159274f / 4.0f;
+    int32_t num5 = p->velocity.x > 0.0f ? 1 : (p->velocity.x < 0.0f ? -1 : 0);
+    float fr = p->full_rotation;
+    float num6;
+    tr_tick_vec2_t v5;
+    tr_tick_vec2_t v6;
+    tr_tick_vec2_t v7;
+    tr_tick_vec2_t v8;
+    float dist;
+    int32_t sfr = fr > 0.0f ? 1 : (fr < 0.0f ? -1 : 0);
+
+    (void)d;
+    if (num5 == 0)
+        num5 = p->direction;
+    if (sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    num6 = -24.0f;
+    if (p->direction != num5)
+        num6 = -22.0f;
+    if (num5 == -1)
+        num6 += 1.0f;
+    v5.x = num6 * (float)num5;
+    v5.y = -19.0f;
+    v5 = v2_rot(v5, (double)fr);
+    v6.x = 0.0f + (-8.0f - 0.0f) * (fr / qpi);
+    v6.y = 0.0f + (2.0f - 0.0f) * fabsf(fr / qpi);
+    v6 = v2_rot(v6, (double)fr);
+    if (num5 == sfr) {
+        float m = 1.0f + (0.6f - 1.0f) * fabsf(fr / qpi);
+        v6.x *= m;
+        v6.y *= m;
+    }
+    v7.x = p->position.x + (float)(p->width / 2) + v5.x + v6.x;
+    v7.y = p->position.y + (float)p->height + v5.y + v6.y;
+    v8.x = p->old_position.x + (float)p->width * 0.5f + v5.x + v6.x;
+    v8.y = p->old_position.y + (float)p->height * 1.0f + v5.y + v6.y;
+    dist = (float)sqrt((double)((v7.x - v8.x) * (v7.x - v8.x) + (v7.y - v8.y) * (v7.y - v8.y)));
+    if (dist > 3.0f) {
+        int32_t num7 = (int32_t)dist / 3;
+        float num8;
+        if (fmodf(dist, 3.0f) != 0.0f)
+            num7++;
+        for (num8 = 1.0f; num8 <= (float)num7; num8 += 1.0f) {
+            int32_t ds;
+            float t = num8 / (float)num7;
+            TR_TRY(tr_npc_dust_new(sim, p->position.x + (float)(p->width / 2),
+                                   p->position.y + (float)(p->height / 2), 0, 0, 182, 0.0f,
+                                   0.0f, 0, 0, 0, 0, 0, 1.0f, &ds));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", v8.x + (v7.x - v8.x) * t,
+                                        v8.y + (v7.y - v8.y) * t));
+            TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+            TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
+            tr_world_dust_custom_set_player(ds, p->who_am_i);
+        }
+    } else {
+        int32_t ds;
+        TR_TRY(tr_npc_dust_new(sim, p->position.x + (float)(p->width / 2),
+                               p->position.y + (float)(p->height / 2), 0, 0, 182, 0.0f, 0.0f, 0,
+                               0, 0, 0, 0, 1.0f, &ds));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", v7.x, v7.y));
+        TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+        TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
+        tr_world_dust_custom_set_player(ds, p->who_am_i);
+    }
+    return TR_TICK_OK;
+}
+
+static int gem_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type)
+{
+    /* Mount.DoGemMinecartEffect Mount.cs 3546-3560. */
+    tr_tick_vec2_t v;
+    tr_tick_vec2_t pos;
+    int32_t ds;
+
+    if (tr_rng_next_max(&sim->main_rand, 10, 3548u) != 0)
+        return TR_TICK_OK;
+    v = next_vec2_square(sim, 22.0f, 10.0f, 3549u);
+    pos.x = p->position.x + (float)(p->width / 2) + 0.0f * (float)p->direction + v.x;
+    pos.y = p->position.y + (float)(p->height / 2) + 10.0f * p->grav_dir + v.y;
+    TR_TRY(rotated_relative_point(sim, p, pos, &pos));
+    TR_TRY(cart_dust_perfect(sim, pos, dust_type, &ds));
+    TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.6f));
+    TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", 0.4f));
+    return tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
 }
 
 static int witch_broom_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
@@ -1751,49 +2031,20 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
             p->mount.ability_active = 0;
         break;
     case 11:
-        if (sim->world.net_mode == 2)
-            break;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateEffects mech cart dust Mount.cs:3831");
+        return mech_minecart_effect(sim, p, d);
     case 22:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateEffects hell cart Mount.cs:3879");
+        return hell_minecart_effect(sim, p);
     case 16:
         p->ignore_water = 1;
         break;
     case 24:
         break;
-    case 36: {
-        float num = fabsf(p->velocity.x);
-
-        if (num >= 1.0f && (num >= 6.0f || p->mount.frame == 0))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED DoSteamMinecartEffect Mount.cs:3564");
-        break;
-    }
-    case 32: {
-        float num;
-        float vx = p->velocity.x;
-        float vy = p->velocity.y;
-
-        num = sqrtf(vx * vx + vy * vy);
-        if (num < 1.0f && tr_rng_next_max(&sim->main_rand, 4, 3583u) != 0)
-            break;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoExhaustMinecartEffect Mount.cs:3586");
-    }
-    case 34: {
-        float num;
-        float vx = p->velocity.x;
-        float vy = p->velocity.y;
-
-        num = sqrtf(vx * vx + vy * vy);
-        if ((num < 1.0f && tr_rng_next_max(&sim->main_rand, 6, 3614u) != 0)
-            || (num < 3.0f && tr_rng_next_max(&sim->main_rand, 3, 3614u) != 0))
-            break;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoConfettiMinecartEffect Mount.cs:3617");
-    }
+    case 36:
+        return steam_minecart_effect(sim, p, 303);
+    case 32:
+        return exhaust_minecart_effect(sim, p, 31);
+    case 34:
+        return confetti_minecart_effect(sim, p);
     case 37:
         p->can_float_in_water = 1;
         extra_jump_enable(p, TR_EXTRA_JUMP_FLIPPER, 1);

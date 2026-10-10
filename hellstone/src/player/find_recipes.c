@@ -312,19 +312,19 @@ static int collect_player_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int rc;
     if (!sim->ck || !sim->ck->players.objects)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "UNIMPLEMENTED Recipe.CollectItems player.%s missing Recipe.cs:559",
+                                "Recipe.CollectItems player.%s missing Recipe.cs:559",
                                 field);
     if (p->who_am_i < 0 || p->who_am_i >= sim->ck->players.count)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
-                                "UNIMPLEMENTED Recipe.CollectItems player slot Recipe.cs:559");
+                                "Recipe.CollectItems player slot Recipe.cs:559");
     pl = unwrap_obj(&sim->ck->players.objects[p->who_am_i]);
     if (!pl)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "UNIMPLEMENTED Recipe.CollectItems player object Recipe.cs:559");
+                                "Recipe.CollectItems player object Recipe.cs:559");
     chest = unwrap_obj(ck_obj_field(pl, field));
     if (!chest)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems player.%s Recipe.cs:559",
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Recipe.CollectItems player.%s missing object Recipe.cs:559",
                                 field);
     items = ck_obj_field(chest, "item");
     rc = collect_ck_items(owned, nowned, items, TR_FIND_CHEST);
@@ -334,8 +334,8 @@ static int collect_player_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 field);
     }
     if (rc == -2) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems %s layout Recipe.cs:559",
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Recipe.CollectItems %s item layout Recipe.cs:559",
                                 field);
     }
     return TR_TICK_OK;
@@ -350,24 +350,24 @@ static int collect_world_chest(tr_tick_sim_t *sim, int32_t index,
     int rc;
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "UNIMPLEMENTED Recipe.CollectItems Main.chest Recipe.cs:562");
+                                "Recipe.CollectItems Main.chest without a checkpoint Recipe.cs:562");
     arr = ck_named(&sim->ck->bin_section[3], "Main.chest");
     if (!arr)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "missing Main.chest collections Recipe.cs:562");
     if (arr->kind == TR_CK_KIND_NULL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems null Main.chest Recipe.cs:562");
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Recipe.CollectItems null Main.chest (C# NullReference) Recipe.cs:562");
     if (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.chest is not an array Recipe.cs:562");
     if (index < 0 || index >= arr->n)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems chest index Recipe.cs:562");
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Recipe.CollectItems chest index (C# IndexOutOfRange) Recipe.cs:562");
     obj = unwrap_obj(&arr->u.seq.items[index]);
     if (!obj)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems empty chest Recipe.cs:562");
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Recipe.CollectItems null chest (C# NullReference) Recipe.cs:562");
     items = ck_obj_field(obj, "item");
     rc = collect_ck_items(owned, nowned, items, TR_FIND_CHEST);
     if (rc == -1) {
@@ -375,8 +375,8 @@ static int collect_world_chest(tr_tick_sim_t *sim, int32_t index,
                                 "UNIMPLEMENTED Recipe.CollectItems chest overflow Recipe.cs:562");
     }
     if (rc == -2) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems chest layout Recipe.cs:562");
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Recipe.CollectItems chest item layout Recipe.cs:562");
     }
     return TR_TICK_OK;
 }

@@ -85,6 +85,8 @@ enum {
 
 /* WorldGen.CanPoundTile. 1 yes, 0 no, negative fail-closed. */
 int tr_worldgen_can_pound_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* WorldGen.GetItemDrop_Chair WorldGen.cs 29027. */
+int32_t tr_worldgen_get_item_drop_chair(int32_t style);
 
 /*
  * Tile.SmoothSlope. apply_to_neighbors true visits +x, -x, +y, -y first.

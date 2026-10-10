@@ -806,9 +806,29 @@ float tr_player_banner_offense_mul(const tr_tick_sim_t *sim, const tr_tick_npc_t
     return eff;
 }
 
+static int apply_damage_to_npc_crit(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                    tr_tick_npc_t *npc, int32_t npc_slot, int32_t damage,
+                                    float knockback, int32_t direction, int crit);
+
 static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                tr_tick_npc_t *npc, int32_t npc_slot,
                                int32_t damage, float knockback, int32_t direction)
+{
+    return apply_damage_to_npc_crit(sim, p, npc, npc_slot, damage, knockback, direction, 0);
+}
+
+int tr_player_apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,
+                                  int32_t damage, float knockback, int32_t direction, int crit)
+{
+    if (npc_slot < 0 || npc_slot >= sim->npc_count || npc_slot >= TR_TICK_SIM_NPC_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ApplyDamageToNPC slot %d", (int)npc_slot);
+    return apply_damage_to_npc_crit(sim, p, &sim->npcs[npc_slot], npc_slot, damage, knockback,
+                                    direction, crit);
+}
+
+static int apply_damage_to_npc_crit(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                    tr_tick_npc_t *npc, int32_t npc_slot, int32_t damage,
+                                    float knockback, int32_t direction, int crit)
 {
     /* Player.ApplyDamageToNPC Player.cs:17284 then StrikeNPCDirect 17311.
      * GetIncomingStrikeModifiers NPC.cs:65610. damageVariation is false. */
@@ -851,6 +871,10 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     dmg = dmg - def * 0.5f;
     if (dmg < 1.0f)
         dmg = 1.0f;
+    /* (crit ? CritDamage : NonCritDamage).ApplyTo NPC.TML.Hit.cs 228:
+     * CritDamage is x2. */
+    if (crit)
+        dmg *= 2.0f;
     dmg *= npc->taken_damage_multiplier;
     hit.source_damage = damage;
     if (hit.source_damage < 1)
@@ -858,7 +882,7 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     hit.damage = tr_f32_to_i32(dmg);
     if (hit.damage < 1)
         hit.damage = 1;
-    hit.crit = 0;
+    hit.crit = crit ? 1 : 0;
     hit.hit_direction = direction;
     hit.instant_kill = 0;
     hit.hide_combat_text = 0;
