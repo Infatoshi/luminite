@@ -532,6 +532,11 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Bast Defense Player.cs:8288. */
         tr_player_defense_add(sim, p, 5);
         return TR_TICK_OK;
+    case 144:
+        /* Electrified Player.cs 8442-8445. Lighting.AddLight is the light
+         * map's (not modelled on the tick). */
+        p->electrified = 1;
+        return TR_TICK_OK;
     case 306:
         /* Titanium Barrier Player.cs 8282-8284. */
         p->has_titanium_storm_buff = 1;
