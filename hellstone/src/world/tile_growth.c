@@ -1440,6 +1440,25 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
     }
 }
 
+/* WorldGen.OasisPlantWaterCheck(x, y, boost: true). WorldGen.cs 32856-32880. */
+static int oasis_plant_water_check_boost(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t num = 45 + 4;
+    int32_t num2 = 20 + 3;
+    int32_t num4 = 0;
+    int32_t i, j;
+    for (i = x - num; i <= x + num; i++) {
+        if (x <= TR_WU_BEACH_DISTANCE || x >= sim->world.max_tiles_x - TR_WU_BEACH_DISTANCE)
+            continue;
+        for (j = y - num2; j <= y + num2; j++) {
+            if (wu_in_world(w, i, j, 0) && !wu_solid_tile(sim, i, j))
+                num4 += wu_liq(w, i, j);
+        }
+    }
+    return num4 / 255 >= 20;
+}
+
 int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                                     int check_npc_spawns, int wall_dist)
 {
@@ -1658,7 +1677,12 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 }
             }
         } else if (type == 530) {
-            return WU_UNIMP(sim, 53314, "oasis plant");
+            /* WorldGen.cs 53313-53318: an oasis plant dies without water
+             * (OasisPlantWaterCheck(boost: true), WorldGen.cs 32856-32880). */
+            if (!oasis_plant_water_check_boost(sim, i, j)) {
+                rc = tr_tick_kill_tile(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            }
         } else if (type == 147 || type == 161 || type == 163 || type == 164 || type == 200) {
             if (wu_main(sim, 10, 53322u) == 0 && !wu_active(w, i, j + 1)
                 && !wu_active(w, i, j + 2)) {
