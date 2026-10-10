@@ -405,6 +405,27 @@ internal static class LuminiteClient
 		CopyRand(new UnifiedRandom(CageSeed), _cage);
 		Main.rand = _rand;
 		Capture();
+		/* The oracle's tick is its client frame's DoUpdate part
+		 * (LuminiteClientFrame.BeforeTick: clocks, animations, clouds,
+		 * weather, UpdateWorldPreparationState) and then DoUpdateInWorld, from
+		 * tick 1 on. This frame's DoUpdate part ran before the restore
+		 * (PreUpdateEntities comes after it), so tick 1 must be the next
+		 * frame's DoUpdateInWorld, not this one's. A scenario checkpoint
+		 * restores _worldPreparationState AwaitingData, which skips this
+		 * frame's DoUpdateInWorld; a mid-run checkpoint restores Ready. Hold it
+		 * at AwaitingData after the tick-0 capture: the next DoUpdate's
+		 * UpdateWorldPreparationState sets Ready (Main.cs 3502-3505) before
+		 * tick 1, as the oracle's BeforeTick(1) does. */
+		{
+			FieldInfo wps = typeof(Main).GetField("_worldPreparationState", BindingFlags.Static | BindingFlags.NonPublic);
+			if (wps == null)
+				Fail("Main._worldPreparationState is missing");
+			object st = wps.GetValue(null);
+			if (Convert.ToInt32(st) != 0) {
+				wps.SetValue(null, Enum.ToObject(wps.FieldType, 0));
+				_log.Event("repair", "restore frame: Main._worldPreparationState " + st + " held at AwaitingData after the tick-0 capture, so tick 1 is the next frame's DoUpdateInWorld");
+			}
+		}
 		_done = 0;
 		_log.BeginTick(1);
 		LuminiteGenRandTrace.BeginTick(1, _config);
