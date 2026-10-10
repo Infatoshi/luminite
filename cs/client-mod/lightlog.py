@@ -71,7 +71,8 @@ def cosmetic_only(pa, pb):
 # BlurLine stops below 0.0185 and air decays by 0.91 per tile). Everything else
 # stays exact. Needs the state logs next to the light logs (statelog dirs).
 def _dust43_windows(statedir, ticks):
-    """tick -> set of (x, y) tiles of active dust 43 at the ends of ticks t-5..t
+    """tick -> (set of (x, y) tiles, set of (tick, x, y, scale, alpha)) of active
+    dust 43 at the ends of ticks t-5..t
     (a P record logged before tick t holds the lights added in ticks t-4..t-1,
     each by a dust that existed at the end of the tick before)."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -81,6 +82,7 @@ def _dust43_windows(statedir, ticks):
         for k in range(t - 5, t + 1):
             want.setdefault(k, []).append(t)
     out = {t: set() for t in ticks}
+    sig = {t: set() for t in ticks}
     if not want:
         return out
     last = max(want)
@@ -92,16 +94,20 @@ def _dust43_windows(statedir, ticks):
         t = tk["tick"]
         if t in want:
             tiles = set()
+            sigs = set()
             for v in st.values():
                 d = sl.decode(v)
                 if isinstance(d, dict) and d.get("active") and d.get("type") == 43:
                     pos = d.get("position")
-                    tiles.add((int(pos[1] / 16.0), int(pos[2] / 16.0)))
+                    tile = (int(pos[1] / 16.0), int(pos[2] / 16.0))
+                    tiles.add(tile)
+                    sigs.add((t,) + tile + (round(float(d.get("scale", 0.0)), 4), d.get("alpha")))
             for rt in want[t]:
                 out[rt] |= tiles
+                sig[rt] |= sigs
         if t >= last:
             break
-    return out
+    return out, sig
 
 def _lights(r):
     l = r["lights"][np.any(r["lights"]["c"] != 0, axis=1)]
@@ -123,15 +129,15 @@ def sparkle_sources(a_dir, b_dir):
             diffs[t] = list(((ca - cb) + (cb - ca)).elements())
     if not diffs:
         return {}
-    sa = _dust43_windows(a_dir, sorted(diffs))
-    sb = _dust43_windows(b_dir, sorted(diffs))
+    sa, ga = _dust43_windows(a_dir, sorted(diffs))
+    sb, gb = _dust43_windows(b_dir, sorted(diffs))
     out = {}
     for t, lights in diffs.items():
-        # Timing: the two logs' sparkle sets differ in the window; each
-        # differing light sits at a sparkle tile of either log (the same tile
-        # can hold a different sparkle in each).
+        # Timing: the two logs' sparkles differ in the window (by tile, or by
+        # age at the same tile: scale and alpha); each differing light sits at
+        # a sparkle tile of either log.
         near = sa[t] | sb[t]
-        ok = sa[t] != sb[t] and all(any(abs(x - dx) <= 1 and abs(y - dy) <= 1 for dx, dy in near)
+        ok = ga[t] != gb[t] and all(any(abs(x - dx) <= 1 and abs(y - dy) <= 1 for dx, dy in near)
                                     for x, y, _ in lights)
         out[t] = [(x, y, max(c)) for x, y, c in lights] if ok else None
     return out
