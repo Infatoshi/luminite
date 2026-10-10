@@ -548,6 +548,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_150(sim, proj);
     if (proj->ai_style == 101)
         return tr_projectile_ai_style_101(sim, proj);
+    if (proj->ai_style == 47)
+        return tr_projectile_ai_style_047(sim, proj);
     if (proj->ai_style == 130)
         return tr_projectile_ai_style_130(sim, proj);
     if (proj->ai_style == 131)
@@ -4451,10 +4453,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 491) {
-        /* Flying Knife: no Kill arm (Projectile.cs 50708-57060). */
-    } else if (tr_projectile_style101_supported_type(proj->type)) {
-        /* MinecartMechLaser 591: no Kill arm. */
+    } else if (proj->type == 491 || proj->type == 254) {
+        /* Flying Knife and Magnet Sphere: no Kill arm (Projectile.cs 50708-57060). */
+    } else if (tr_projectile_style101_supported_type(proj->type)
+               || tr_projectile_style100_supported_type(proj->type)) {
+        /* MinecartMechLaser 591, Medusa ray 536 and head 535: no Kill arm. */
     } else if (tr_projectile_style150_supported_type(proj->type)) {
         /* Golf club helper 722: no Kill arm (Projectile.cs 50708-55500 has no
          * type 722 case). */
@@ -5799,7 +5802,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* MinecartMechLaser 591: no owner-block arm. */
                    && proj->type != 591
                    /* Flying Knife 491: no owner-block arm. */
-                   && proj->type != 491) {
+                   && proj->type != 491
+                   /* Magnet Sphere 254: no owner-block arm. */
+                   && proj->type != 254
+                   /* Medusa head 535 and ray 536: no owner-block arm. */
+                   && proj->type != 535 && proj->type != 536) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -6843,7 +6850,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13803-13806. Javelins and similar: width - 12. */
             override_width = proj->width - 12;
             override_height = proj->height - 12;
-        } else if (proj->ai_style == 18) {
+        } else if (proj->ai_style == 18 || proj->type == 254) {
             /* Projectile.cs 13807-13809. Type 274 is tileCollide=false. */
             override_width = proj->width - 36;
             override_height = proj->height - 36;
@@ -7206,6 +7213,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 rc = tr_projectile_ai_style_088_on_tile_collide(sim, proj, last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->type == 254) {
+                /* Magnet Sphere. Projectile.cs 14510-14516: bounce. */
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = last_velocity.x * -1.0f;
+                if (proj->velocity.y != last_velocity.y)
+                    proj->velocity.y = last_velocity.y * -1.0f;
             } else if (proj->type == 606) {
                 /* Scutlix laser. Projectile.cs 14366-14372: stop on the wall. */
                 if (proj->ai[1] != 1.0f) {
