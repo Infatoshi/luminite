@@ -26,6 +26,7 @@
 
 static const int32_t k_ids[] = {
     1, -3, -4, -7,                     /* blue slime and its net-id variants */
+    4, 5, 50,                          /* Eye of Cthulhu, Servant, King Slime */
     46, 74, 297, 298, 299, 538, 442,   /* day surface critters */
     443, 539, 356, 444, 669, 604, 605,
     148, 149, 303, 337, 540, 595, 596,  /* day surface table, other arms */

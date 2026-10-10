@@ -118,8 +118,11 @@ static int g_arena = 0;
 static int g_fence = 0;
 static int g_battle = 0;
 static int g_king = 0;
+/* --boss N: the boss arena for NPC type N (--king 1 is --boss 50). */
+static int g_boss = 50;
 static int g_king_life = 0;
 static int g_waterfall = 1; /* 0109 is live */
+static int g_spawns = 1;
 static int g_player_full = 1;
 static int g_client = 1;
 static char g_frames[4096];
@@ -167,10 +170,16 @@ static int parse_args(te_cfg *c, int argc, char **argv)
             g_battle = atoi(v);
         else if (strcmp(k, "--king") == 0)
             g_king = atoi(v);
+        else if (strcmp(k, "--boss") == 0) {
+            g_boss = atoi(v);
+            g_king = g_boss > 0;
+        }
         else if (strcmp(k, "--king-life") == 0)
             g_king_life = atoi(v);
         else if (strcmp(k, "--waterfall") == 0)
             g_waterfall = atoi(v);
+        else if (strcmp(k, "--spawns") == 0)
+            g_spawns = atoi(v);
         else if (strcmp(k, "--player-full") == 0)
             g_player_full = atoi(v);
         else if (strcmp(k, "--client") == 0)
@@ -257,14 +266,17 @@ static void pin_identity(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
     /* The client frame's real skies (strip 0107, tick_tape client_skies,
      * default on since 0107 is live). */
     sim->client_skies = 1;
-    if (g_king)
+    /* --spawns 0 (oracle strip 0112 arena.spawns = 0): no natural NPC
+     * spawning (spawn_npc.c, sim->arena_no_spawns). */
+    sim->arena_no_spawns = g_spawns ? 0 : 1;
+    if (g_king && g_boss == 50)
         sim->world.npc_unlocked_slime_blue_spawn = 1;
     /* --king-life N: King Slime starts at N life (below lifeMax), as the
      * scenario key npc.life; the GPU env's king_life_lo/hi curriculum. */
     if (g_king && g_king_life > 0) {
         int32_t q;
         for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
-            if (sim->npcs[q].active && sim->npcs[q].type == 50 && g_king_life < sim->npcs[q].life_max)
+            if (sim->npcs[q].active && sim->npcs[q].type == g_boss && g_king_life < sim->npcs[q].life_max)
                 sim->npcs[q].life = g_king_life;
     }
     if (g_battle) {
@@ -686,7 +698,7 @@ static int te_king_gone(const tr_tick_sim_t *sim)
     if (!g_king)
         return 0;
     for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++)
-        if (sim->npcs[i].active && sim->npcs[i].type == 50)
+        if (sim->npcs[i].active && sim->npcs[i].type == g_boss)
             return 0;
     return 1;
 }

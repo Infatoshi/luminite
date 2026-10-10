@@ -573,6 +573,13 @@ SIM_LIFT = [
     # Dust, gore, NewNPC and TargetClosest resolve to the slim's own ports
     # (arena_player_full.h); the per-tick slime dust is replaced there
     # (style15_slime_dust writes the dust through the checkpoint tree).
+    # Eye of Cthulhu (aiStyle 4) and the Servants of Cthulhu (aiStyle 5), the
+    # arena-eoc scenario.
+    ("src/npc/ai_style_004.c", ["tr_npc_ai_style_004", "tr_npc_find_frame_style4"], [], {}, None,
+     {"ns": "tgl_npc_ai004"}),
+    ("src/npc/ai_style_005.c", ["tr_npc_ai_style_005"], [], {}, None, {"ns": "tgl_npc_ai005"}),
+    ("src/npc/npc_update.c", ["tr_npc_find_frame_style5"], ["dust_sentinel_write"], {}, None,
+     {"ns": "tgl_npc_ff5", "export": False}),
     ("src/npc/ai_style_015.c", ["tr_npc_ai_style_015", "tr_npc_find_frame_style15"],
      ["style15_slime_dust", "ck_obj_field", "can_hit_line_centers", "fill_cq"], {}, None,
      {"ns": "tgl_npc_ai015"}),

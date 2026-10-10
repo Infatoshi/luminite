@@ -358,7 +358,10 @@ static const int32_t k_item_def_types[] = {
      * gun, solidifier, Lesser Healing Potion */
     2489, 2430, 2493, 256, 257, 258, 2585, 2610, 998, 28,
     /* Slime Staff (rule 43, 1/10000; common with King Slime's minions) */
-    1309
+    1309,
+    /* Eye of Cthulhu (arena-eoc): trophy, 2112, 1299, crimson 880 / 2171,
+     * corruption 47 / 56 / 59 */
+    1360, 2112, 1299, 880, 2171, 47, 56, 59
 };
 enum { TG_N_ITEM_DEFS = (int)(sizeof(k_item_def_types) / sizeof(k_item_def_types[0])) };
 
@@ -971,8 +974,10 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fence")) g_fence = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--battle")) g_battle = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--king")) g_king = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--boss")) { g_boss = atoi(argv[i + 1]); g_king = g_boss > 0; }
         else if (!strcmp(argv[i], "--king-life")) g_king_life = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--waterfall")) g_waterfall = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--spawns")) g_spawns = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--player-full")) g_player_full = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--client")) g_client = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--slim")) g_slim = atoi(argv[i + 1]);

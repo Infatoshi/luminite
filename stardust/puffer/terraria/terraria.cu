@@ -64,7 +64,8 @@ struct Log {
 
 typedef struct {
     float r_kill, r_dealt, r_hit, r_approach, r_err, r_gel, r_taken, r_win;
-    int32_t king; /* tick_env --king: the episode ends when no King Slime is left */
+    int32_t king; /* tick_env --king: the episode ends when no boss is left */
+    int32_t boss; /* [env] boss: the boss NPC type (50 King Slime, 4 Eye of Cthulhu) */
     /* [env] king_life_lo / king_life_hi > 0: each episode starts King Slime
      * at a life drawn uniformly in [lo, hi] (capped at lifeMax), a training
      * curriculum; the same start as the scenario key npc.life. */
@@ -160,7 +161,7 @@ __device__ static void tg_begin_episode(Env* e, const tg_sim_t* init, const tg_c
         int32_t life = cfg->king_life_lo + (int32_t)(h % (uint32_t)(span > 0 ? span : 1));
         for (int q = 0; q < e->sim.npc_count; q++) {
             tg_npc_t* n = &e->sim.npcs[q];
-            if (n->active && n->type == 50 && life > 0 && life < n->life_max)
+            if (n->active && n->type == cfg->boss && life > 0 && life < n->life_max)
                 n->life = life;
         }
     }
@@ -283,24 +284,24 @@ __global__ void __launch_bounds__(TG_PX_THREADS) tg_k_obs_px(Env* envs, int n, T
 
 /* [env] king 1 (tick_env te_king_gone): no King Slime (type 50) is active;
  * *won is 1 when one died (life <= 0) rather than despawned. */
-__device__ static int tg_king_gone(const tg_sim_t* s, int* won)
+__device__ static int tg_king_gone(const tg_sim_t* s, int32_t boss, int* won)
 {
     int q;
     *won = 0;
     for (q = 0; q < s->npc_count; q++)
-        if (s->npcs[q].active && s->npcs[q].type == 50)
+        if (s->npcs[q].active && s->npcs[q].type == boss)
             return 0;
     for (q = 0; q < s->npc_count; q++)
-        if (s->npcs[q].type == 50 && s->npcs[q].life <= 0)
+        if (s->npcs[q].type == boss && s->npcs[q].life <= 0)
             *won = 1;
     return 1;
 }
 
-__device__ static float tg_king_left(const tg_sim_t* s)
+__device__ static float tg_king_left(const tg_sim_t* s, int32_t boss)
 {
     int q;
     for (q = 0; q < s->npc_count; q++)
-        if (s->npcs[q].active && s->npcs[q].type == 50 && s->npcs[q].life_max > 0)
+        if (s->npcs[q].active && s->npcs[q].type == boss && s->npcs[q].life_max > 0)
             return (float)s->npcs[q].life / (float)s->npcs[q].life_max;
     return 0.0f;
 }
@@ -355,7 +356,7 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
             dead = 1;
             break;
         }
-        if (cfg.king && tg_king_gone(&e->sim, &won)) {
+        if (cfg.king && tg_king_gone(&e->sim, cfg.boss, &won)) {
             king_gone = 1;
             break;
         }
@@ -399,7 +400,7 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
         }
         if (cfg.king) {
             e->log.win += (float)won;
-            e->log.king_left += tg_king_left(&e->sim);
+            e->log.king_left += tg_king_left(&e->sim, cfg.boss);
         }
         e->log.n += 1.0f;
         e->episode++;
@@ -598,6 +599,7 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     g_tg.cfg.r_taken = tg_kw(env_kwargs, "r_taken", 0.0f);
     g_tg.cfg.r_win = tg_kw(env_kwargs, "r_win", 0.0f);
     g_tg.cfg.king = (int32_t)tg_kw(env_kwargs, "king", 0);
+    g_tg.cfg.boss = (int32_t)tg_kw(env_kwargs, "boss", 50);
     g_tg.cfg.king_life_lo = (int32_t)tg_kw(env_kwargs, "king_life_lo", 0);
     g_tg.cfg.king_life_hi = (int32_t)tg_kw(env_kwargs, "king_life_hi", 0);
     g_tg_l2_mb = tg_kw(env_kwargs, "l2_persist_mb", 0.0f);

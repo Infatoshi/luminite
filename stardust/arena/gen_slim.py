@@ -633,6 +633,7 @@ typedef struct tg_sim_s {
     int32_t tgs_waterfall_lights; /* sim->waterfall_lights (tick_env --waterfall) */
     int32_t tgs_wf_find_count; /* sim->waterfall.find_count (waterfall.c) */
     int32_t despawn_critters; /* sim->arena_despawn_critters (tick_env --arena 1) */
+    int32_t arena_no_spawns; /* sim->arena_no_spawns (strip 0112, tick_env --spawns 0) */
     /* biomes.c g_tape_sc / g_tape_sc_owner: the last persisted scene scan
      * (the client lighting export, every fourth draw). */
     int32_t tgs_scene_valid;
@@ -818,6 +819,7 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     memcpy(d->proj_original_armor_pen, s->proj_original_armor_pen, sizeof(d->proj_original_armor_pen));
     d->film_quick_buff_held = s->film_quick_buff_held;
     d->despawn_critters = s->arena_despawn_critters ? 1 : 0;
+    d->arena_no_spawns = s->arena_no_spawns ? 1 : 0;
     d->tgs_waterfall_lights = s->waterfall_lights ? 1 : 0;
     d->tgs_wf_find_count = s->waterfall.find_count;
     /* biomes.c g_tape_sc: no scan has persisted at an episode start (the

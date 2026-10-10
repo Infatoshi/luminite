@@ -342,3 +342,6 @@ WORLD += ["has_focus", "smart_cursor_showing", "smart_cursor_wanted_mouse",
 PLAYER += ["face_flower"]
 PLAYER += ["is_performing_pogostick_tricks"]
 WORLD_SHARED += ["chest_chest_type_to_icon", "chest_chest_type_to_icon2"]
+NPC += ["net_spam"]
+WORLD += ["world_gen_spawn_meteor", "eclipse"]
+WORLD += ["npc_downed_boss1", "npc_eo_c_killed_today", "npc_wo_f_killed_today", "world_gen_crimson"]

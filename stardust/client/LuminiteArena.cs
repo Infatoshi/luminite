@@ -52,7 +52,7 @@ internal static class LuminiteArena
 	internal static int Seed;
 	static Dictionary<string, string> _kv;
 	static Net _net;
-	static int _greedy, _steps, _fence, _battle, _king;
+	static int _greedy, _steps, _fence, _battle, _king, _boss = 50;
 	static bool _won;
 	static ulong _rng;
 	static readonly int[] _act = new int[5];
@@ -88,6 +88,9 @@ internal static class LuminiteArena
 		_fence = Int("arena_fence", 0);
 		_battle = Int("arena_battle", 0);
 		_king = Int("arena_king", 0);
+		_boss = Int("arena_boss", 50);
+		if (_kv.ContainsKey("arena_boss"))
+			_king = 1;
 		_out = kv.TryGetValue("arena_out", out string o) ? o : null;
 		if (kv.TryGetValue("arena_dump_obs", out string d))
 			_dump = File.Create(d);
@@ -118,7 +121,7 @@ internal static class LuminiteArena
 					cleared++;
 				}
 			}
-		if (_king != 0)
+		if (_king != 0 && _boss == NPCID.KingSlime)
 			NPC.unlockedSlimeBlueSpawn = true; /* tick_env --king (pin_identity) */
 		if (_battle != 0) {
 			/* tick_env gives every player slot the buff (inactive ones too). */
@@ -190,11 +193,11 @@ internal static class LuminiteArena
 			/* tick_env te_king_gone; a win when one died rather than despawned. */
 			kingGone = true;
 			for (int q = 0; q < 200; q++)
-				if (Main.npc[q].active && Main.npc[q].type == NPCID.KingSlime)
+				if (Main.npc[q].active && Main.npc[q].type == _boss)
 					kingGone = false;
 			if (kingGone)
 				for (int q = 0; q < 200; q++)
-					if (Main.npc[q].type == NPCID.KingSlime && Main.npc[q].life <= 0)
+					if (Main.npc[q].type == _boss && Main.npc[q].life <= 0)
 						_won = true;
 		}
 		bool end = _dead || kingGone || done >= _steps * 4;
@@ -221,7 +224,7 @@ internal static class LuminiteArena
 	static float KingLeft()
 	{
 		for (int q = 0; q < 200; q++)
-			if (Main.npc[q].active && Main.npc[q].type == NPCID.KingSlime && Main.npc[q].lifeMax > 0)
+			if (Main.npc[q].active && Main.npc[q].type == _boss && Main.npc[q].lifeMax > 0)
 				return (float)Main.npc[q].life / Main.npc[q].lifeMax;
 		return 0f;
 	}

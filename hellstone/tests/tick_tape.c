@@ -117,7 +117,7 @@ typedef struct {
     int32_t ticks;
     int32_t digest_every;
     /* Oracle strip 0099 arena options (tape.json "arena"; 0 when absent). */
-    int32_t arena, arena_fence, arena_battle, arena_tile_updates_off;
+    int32_t arena, arena_fence, arena_battle, arena_tile_updates_off, arena_spawns_off;
     /* Oracle strip 0103: tape.json main_rand_seed (has_seed 0 when absent). */
     int has_seed;
     int32_t main_rand_seed;
@@ -757,6 +757,8 @@ static int parse_tape_json(const char *path, tape_meta *m, FILE *err)
         m->arena_fence = json_find_number_at(json, "arena_fence", &av) == 0 ? (int32_t)av : 0;
         m->arena_battle = json_find_number_at(json, "arena_battle", &av) == 0 ? (int32_t)av : 0;
         m->arena_tile_updates_off = json_find_number_at(json, "arena_tile_updates", &av) == 0 && av == 0;
+        /* Strip 0112: "arena_spawns": 0 only when set. */
+        m->arena_spawns_off = json_find_number_at(json, "arena_spawns", &av) == 0 && av == 0;
         m->has_seed = json_find_number_at(json, "main_rand_seed", &av) == 0;
         m->main_rand_seed = m->has_seed ? (int32_t)av : 0;
     }
@@ -2573,6 +2575,8 @@ int main(int argc, char **argv)
      * NPC.SpawnNPC, cuttable tiles cleared, a Battle buff on every slot. */
     if (meta.arena_tile_updates_off)
         sim->tile_updates_frozen = 1;
+    if (meta.arena_spawns_off)
+        sim->arena_no_spawns = 1;
     if (meta.arena) {
         tr_world_t *aw = &ck.world;
         int32_t ax;

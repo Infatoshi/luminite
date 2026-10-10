@@ -1644,6 +1644,32 @@ TG_HD static inline void tr_client_skies_process_tile_color(tg_sim_t *sim, tr_ti
     (void)c;
 }
 
+/* npc_update.c dust_sentinel_write (the type 23 meteor head's light in
+ * FindFrame style 5): not a covered type. */
+TG_HD static TG_FN int dust_sentinel_write(tg_sim_t *sim, float r, float g, int lit)
+{
+    (void)r; (void)g; (void)lit;
+    return TG_UNPORTED(sim, 56208);
+}
+
+/* npc_slots.c NPC.EncourageDespawn, verbatim. */
+TG_HD static inline void tr_npc_encourage_despawn(tg_npc_t *npc, int32_t despawn_time)
+{
+    if (!npc)
+        return;
+    if (npc->time_left > despawn_time)
+        npc->time_left = despawn_time;
+    npc->despawn_encouraged = 1;
+}
+
+/* combat.c tr_npc_projectile_from_npc: an NPC's projectile (hornet
+ * stingers and other aiStyle 5 types); the Servant of Cthulhu shoots none. */
+TG_HD static TG_FN int tr_npc_projectile_from_npc(tg_sim_t *sim, const tg_npc_t *npc, int32_t slot)
+{
+    (void)npc; (void)slot;
+    return TG_UNPORTED(sim, 9174);
+}
+
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs
  * 15932-15935): NewDust 4, then noGravity and velocity * 0.5. */
 TG_HD static TG_FN int style15_slime_dust(tg_sim_t *sim, tg_npc_t *npc)
