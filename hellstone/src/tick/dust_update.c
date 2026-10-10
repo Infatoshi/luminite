@@ -1091,6 +1091,23 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
         }
         /* Second chain Dust.cs 1817-1957. */
         if (type >= 130 && type <= 134) {
+            /* Dust.cs 1818-1832: firework sparks light their tile (no noLight
+             * test); 134 has no light. */
+            float num108 = *SC > 1.0f ? 1.0f : *SC;
+            float lr = 0.0f, lg = 0.0f, lb = 0.0f;
+            int lit = 1;
+            switch (type) {
+            case 130: lr = num108 * 1.0f; lg = num108 * 0.5f; lb = num108 * 0.4f; break;
+            case 131: lr = num108 * 0.4f; lg = num108 * 1.0f; lb = num108 * 0.6f; break;
+            case 132: lr = num108 * 0.3f; lg = num108 * 0.5f; lb = num108 * 1.0f; break;
+            case 133: lr = num108 * 0.9f; lg = num108 * 0.9f; lb = num108 * 0.3f; break;
+            default: lit = 0; break;
+            }
+            if (lit) {
+                int rcl = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f), lr, lg, lb);
+                if (rcl != TR_TICK_OK)
+                    return rcl;
+            }
             if (NG) {
                 VMUL(0.93f);
                 if (*FI == 0.0f)
