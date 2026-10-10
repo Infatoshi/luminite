@@ -3458,3 +3458,9 @@ int tr_tick_player_item_check(tr_tick_sim_t *sim, int32_t slot)
     /* Player.ItemCheck Player.cs 35545. PlayerLoader.PreItemCheck is true. */
     return item_check_inner(sim, p);
 }
+
+void tr_player_item_check_sim_reset(void)
+{
+    /* Per-load state (tr_player_sim_reset). */
+    s_release_slot = -1;
+}

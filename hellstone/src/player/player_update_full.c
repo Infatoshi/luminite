@@ -4834,6 +4834,24 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     return TR_TICK_OK;
 }
 
+static tr_tick_vec2_t armor_light_point(const tr_tick_player_t *p, float x, float y)
+{
+    /* UpdateArmorLights spinning point, RotatedBy(fullRotation,
+     * fullRotationOrigin) when rotated (Player.cs:25185-25187). */
+    tr_tick_vec2_t r;
+    r.x = x;
+    r.y = y;
+    if (p->full_rotation != 0.0f) {
+        float c = (float)cos((double)p->full_rotation);
+        float sn = (float)sin((double)p->full_rotation);
+        float dx = x - p->full_rotation_origin.x;
+        float dy = y - p->full_rotation_origin.y;
+        r.x = p->full_rotation_origin.x + (dx * c - dy * sn);
+        r.y = p->full_rotation_origin.y + (dx * sn + dy * c);
+    }
+    return r;
+}
+
 static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.UpdateArmorLights Player.cs:25069-25226. */
@@ -4869,17 +4887,15 @@ static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
     case 130: num = 0.9f; num2 = 0.9f; num3 = 0.7f; break;
     default: break;
     }
-    if ((num != 0.f || num2 != 0.f || num3 != 0.f || num4 != 0.f || num5 != 0.f || num6 != 0.f
-         || num7 != 0.f || num8 != 0.f || num9 != 0.f) && p->full_rotation != 0.f)
-        return fail_line(sim, "UpdateArmorLights fullRotation RotatedBy Player.cs:25187");
     if (num != 0.f || num2 != 0.f || num3 != 0.f) {
         float num10 = 1.f;
         if (num == num4 && num2 == num5 && num3 == num6)
             num10 += 0.5f;
         if (num == num7 && num2 == num8 && num3 == num9)
             num10 += 0.5f;
-        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2 + 8 * p->direction)) / 16,
-                          (int32_t)(p->position.y + 2.f) / 16, num * num10, num2 * num10, num3 * num10);
+        tr_tick_vec2_t sp = armor_light_point(p, (float)(p->width / 2 + 8 * p->direction), 2.f);
+        rc = tr_light_add(sim, (int32_t)(p->position.x + sp.x) / 16,
+                          (int32_t)(p->position.y + sp.y) / 16, num * num10, num2 * num10, num3 * num10);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -4889,8 +4905,9 @@ static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
             num11 += 0.5f;
         if (num4 == num7 && num5 == num8 && num6 == num9)
             num11 += 0.5f;
-        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2 + 8)) / 16,
-                          (int32_t)(p->position.y + (float)(p->height / 2)) / 16,
+        tr_tick_vec2_t sp = armor_light_point(p, (float)(p->width / 2 + 8), (float)(p->height / 2));
+        rc = tr_light_add(sim, (int32_t)(p->position.x + sp.x) / 16,
+                          (int32_t)(p->position.y + sp.y) / 16,
                           num4 * num11, num5 * num11, num6 * num11);
         if (rc != TR_TICK_OK)
             return rc;
@@ -4901,8 +4918,10 @@ static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
             num12 += 0.5f;
         if (num7 == num && num8 == num2 && num9 == num3)
             num12 += 0.5f;
-        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2 + 8 * p->direction)) / 16,
-                          (int32_t)(p->position.y + (float)p->height * 0.75f) / 16,
+        tr_tick_vec2_t sp = armor_light_point(p, (float)(p->width / 2 + 8 * p->direction),
+                                              (float)p->height * 0.75f);
+        rc = tr_light_add(sim, (int32_t)(p->position.x + sp.x) / 16,
+                          (int32_t)(p->position.y + sp.y) / 16,
                           num7 * num12, num8 * num12, num9 * num12);
         if (rc != TR_TICK_OK)
             return rc;

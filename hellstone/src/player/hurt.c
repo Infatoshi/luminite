@@ -2217,3 +2217,14 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
     }
     return TR_TICK_OK;
 }
+
+void tr_player_hurt_sim_reset(void)
+{
+    /* Per-load state (tr_player_sim_reset): the per-call Hurt modifiers. */
+    s_hurt_incoming_mul = 1.0f;
+    s_hurt_source_mul = 1.0f;
+    s_hurt_pvp = 0;
+    s_hurt_death_player = -1;
+    s_hurt_npc = NULL;
+    s_hurt_proj_type = -1;
+}

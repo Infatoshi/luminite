@@ -1314,3 +1314,11 @@ int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot)
         return TR_TICK_OK;
     return tr_player_update_biomes_ex(sim, &sim->players[slot], 1);
 }
+
+void tr_player_biomes_sim_reset(void)
+{
+    /* Per-load state (tr_player_sim_reset): the tape scene counts belong to
+     * the previous load; s_ore_points is scratch rewritten before each read. */
+    memset(&g_tape_sc, 0, sizeof(g_tape_sc));
+    g_tape_sc_owner = NULL;
+}

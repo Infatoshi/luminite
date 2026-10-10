@@ -1256,3 +1256,9 @@ int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
     }
     return TR_TICK_OK;
 }
+
+void tr_player_item_tools_sim_reset(void)
+{
+    /* Per-load state (tr_player_sim_reset): HitTile starts empty. */
+    s_ht_ready = 0;
+}

@@ -1304,9 +1304,18 @@ void tr_tick_sim_repair_projectile_damage_types(tr_tick_sim_t *sim)
     }
 }
 
+/* Player-lane per-load reset (src/player/reset_effects.c); a no-op when the
+ * player code is not linked. */
+void tr_player_sim_reset(tr_tick_sim_t *sim);
+__attribute__((weak)) void tr_player_sim_reset(tr_tick_sim_t *sim)
+{
+    (void)sim;
+}
+
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
     tr_item_ammo_prop_fresh_reset();
+    tr_player_sim_reset(sim);
     int rc;
     if (!sim || !checkpoint) return TR_TICK_ERR_ARG;
     if (!checkpoint->has_rng) {
