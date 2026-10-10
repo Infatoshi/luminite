@@ -470,8 +470,12 @@ int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
     }
     switch (type) {
     case 10:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CanKillTile door WorldGen.cs:45151");
+        /* WorldGen.cs 45150-45155: a locked door (IsLockedDoor, frameY
+         * 594-646 and frameX < 54) cannot be mined (world lane). */
+        if (tile_frame_y(sim, x, y) >= 594 && tile_frame_y(sim, x, y) <= 646
+            && tile_frame_x(sim, x, y) < 54)
+            return TR_TICK_OK;
+        break;
     case 235: {
         /* Teleporter under a container. WorldGen.cs 45157-45167 (world lane). */
         int32_t n2 = x - tile_frame_x(sim, x, y) % 54 / 18;
@@ -492,9 +496,19 @@ int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
     }
     default:
         if (tr_tile_sets_basic_chest((int32_t)type)
-            || tr_tile_sets_basic_dresser((int32_t)type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CanKillTile chest WorldGen.cs:45173");
+            || tr_tile_sets_basic_dresser((int32_t)type)) {
+            /* WorldGen.cs 45171-45179: a chest or dresser with items stays
+             * (world lane). */
+            int cok = 1, crc;
+            int32_t cx = tr_tile_sets_basic_chest((int32_t)type)
+                ? x - tile_frame_x(sim, x, y) / 18 % 2
+                : x - tile_frame_x(sim, x, y) / 18 % 3;
+            crc = tr_player_chest_can_destroy(sim, cx, y - tile_frame_y(sim, x, y) / 18, &cok);
+            if (crc != TR_TICK_OK)
+                return crc;
+            if (!cok)
+                return TR_TICK_OK;
+        }
         break;
     }
     *ok = 1;

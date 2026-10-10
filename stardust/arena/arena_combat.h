@@ -394,7 +394,11 @@ TG_HD static inline int tg_c_combat_npc(int32_t type)
 {
     return type == 1 || type == 61 || type == 69 || type == 224 || type == 225
         || type == 50 /* King Slime (arena-ks) */
-        || type == 4 || type == 5; /* Eye of Cthulhu, Servant (arena-eoc) */
+        || type == 4 || type == 5 /* Eye of Cthulhu, Servant (arena-eoc) */
+        || type == 2 || (type >= 190 && type <= 194) /* demon eyes (night spawns) */
+        || type == 3 || type == 132 || (type >= 186 && type <= 189) || type == 200
+        || type == 590 || type == 53 || type == 536 /* zombies, Groom, Bride (night spawns) */
+        || type == 223; /* Raincoat Zombie (night rain) */
 }
 
 /* Gore.NewGore Gore.cs 1092-1260 (combat.c gore_new_slot) for the arena's
@@ -414,7 +418,10 @@ TG_HD static TG_FN int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type
      * NewGore type arm (Gore.cs 1153) or SpecialAI 3. */
     if (!(type >= 86 && type <= 88) && !(type >= 97 && type <= 98) && !(type >= 312 && type <= 314)
         && type != 734 /* King Slime: death and teleport */
-        && !(type >= 2 && type <= 10) /* Eye of Cthulhu and Servant gores */)
+        && !(type >= 1 && type <= 10) /* Eye of Cthulhu, Servant, demon eye, zombie gores */
+        && type != 154 && !(type >= 241 && type <= 253) && !(type >= 262 && type <= 264)
+        && !(type >= 309 && type <= 311) /* Raincoat Zombie */
+        /* demon eye and zombie variants (combat.c k_hfx 190-194, 132, 186-189, 200) */)
         return TG_UNPORTED(sim, 1153);
     if (sim->gore_count >= 600)
         return TG_OK;
@@ -564,6 +571,110 @@ TG_HD static TG_FN int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit
             }
         }
         return TG_OK;
+    }
+    {
+        /* Demon eyes and zombies: combat.c hit_effect type 2 (NPC.cs
+         * 70140-70184) and the k_hfx rows 190-194 / 3, 132, 186-189, 200,
+         * 590, 53, 536, 223 (NPC.cs 70562-70745, hit_effect_table): dust 5 (100 per
+         * lifeMax alive, 50 on death), then the row's gores. */
+        static const int16_t k_rows[17][7] = {
+            /* type, gores (0 ends) */
+            {2, 1, 2, 0, 0, 0, 0},
+            {190, 249, 2, 0, 0, 0, 0},
+            {191, 248, 2, 0, 0, 0, 0},
+            {192, 247, 2, 0, 0, 0, 0},
+            {193, 252, 253, 0, 0, 0, 0},
+            {194, 250, 251, 0, 0, 0, 0},
+            {3, 3, 4, 4, 5, 5, 0},
+            {590, 3, 4, 4, 5, 5, 0},
+            {132, 154, 4, 4, 5, 5, 0},
+            {186, 241, 4, 4, 5, 5, 242},
+            {187, 4, 4, 5, 5, 0, 0},
+            {189, 246, 4, 4, 5, 5, 0},
+            {188, 243, 244, 244, 245, 245, 0},
+            {200, 262, 263, 263, 264, 264, 0},
+            {53, 3, 4, 4, 5, 5, 0},
+            {536, 3, 4, 4, 5, 5, 0},
+            {223, 309, 310, 310, 311, 311, 0},
+        };
+        /* Gore offsets: the eyes' second gore at x + 14; the zombie body
+         * gores (ZOMBIE_BODY / BONES) at y + 20, 20, 34, 34. */
+        int32_t r;
+        for (r = 0; r < 17; r++)
+            if (k_rows[r][0] == npc->type)
+                break;
+        if (r < 17) {
+            int eye = r < 6;
+            int32_t t = npc->type;
+            if (npc->life > 0) {
+                for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+                    rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 5,
+                                     (float)hit_direction, -1.0f, 0, 1.0f, NULL);
+                    if (rc != TG_OK)
+                        return rc;
+                }
+                if (t == 186 && tr_rng_next_max(&sim->main_rand, 5, 70568u) == 0) {
+                    rc = tg_gore_new(sim, npc->position.x, npc->position.y, 242);
+                    if (rc != TG_OK)
+                        return rc;
+                }
+                if (t == 187) {
+                    /* hfx_zombie_blue_dust: Dust.NewDust(position, width, 24, 4). */
+                    for (i = 0; (double)i < dmg / (double)npc->life_max * 200.0; i++) {
+                        rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, 24, 4,
+                                         (float)hit_direction, -1.0f, 125, 1.0f, NULL);
+                        if (rc != TG_OK)
+                            return rc;
+                    }
+                }
+                if (t == 590 && !npc->wet) {
+                    for (i = 0; i < 3; i++) {
+                        rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, 24, 6,
+                                         (float)hit_direction, -1.0f, 125, 1.0f, NULL);
+                        if (rc != TG_OK)
+                            return rc;
+                    }
+                }
+                return TG_OK;
+            }
+            for (i = 0; i < 50; i++) {
+                rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 5,
+                                 eye ? (float)(2 * hit_direction) : 2.5f * (float)hit_direction,
+                                 eye ? -2.0f : -2.5f, 0, 1.0f, NULL);
+                if (rc != TG_OK)
+                    return rc;
+            }
+            if (t == 187) {
+                for (i = 0; i < 25; i++) {
+                    rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, 24, 4,
+                                     (float)hit_direction, -1.0f, 125, 1.0f, NULL);
+                    if (rc != TG_OK)
+                        return rc;
+                }
+            }
+            {
+                int32_t q;
+                int32_t body = 0;
+                for (q = 1; q < 7 && k_rows[r][q] != 0; q++) {
+                    int32_t g = k_rows[r][q];
+                    float dx = 0.0f;
+                    float dy = 0.0f;
+                    if (eye) {
+                        dx = q == 2 ? 14.0f : 0.0f;
+                    } else if (g == 4 || g == 5 || g == 244 || g == 245 || g == 263 || g == 264
+                               || g == 310 || g == 311) {
+                        dy = body < 2 ? 20.0f : 34.0f;
+                        body++;
+                    }
+                    rc = tg_gore_new(sim, npc->position.x + dx, npc->position.y + dy, g);
+                    if (rc != TG_OK)
+                        return rc;
+                }
+            }
+            if (t == 186 && tr_rng_next_max(&sim->main_rand, 2, 70744u) == 0)
+                return tg_gore_new(sim, npc->position.x, npc->position.y, 242);
+            return TG_OK;
+        }
     }
     /* NewDust alpha: the slime's own (type 1), hfx HFX_DUST_BLUE 100 (225),
      * 0 (61). */
@@ -1020,6 +1131,103 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
         }
     } else if (npc->type == 5) {
         /* Servant of Cthulhu: the global rules only. */
+    } else if (npc->type == 2 || (npc->type >= 190 && npc->type <= 194)) {
+        /* Demon eyes, rule 21 of rows 2 and 190-194: CommonDrop Black Lens
+         * 236 1/100, chained TryIfFailedRandomRoll to CommonDrop Lens 38 1/3. */
+        roll = tg_c_roll_luck(sim, pl, 100, 35u);
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 236, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+            if (rc != TG_OK)
+                return rc;
+        } else {
+            roll = tg_c_roll_luck(sim, pl, 3, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, 38, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+    } else if (npc->type == 53 || npc->type == 536) {
+        /* The Groom (row 53: Top Hat 239, then 4271 1/5) and The Bride (row
+         * 536: Wedding Veil 3478, Wedding Dress 3479, then 4271 1/5). */
+        static const int32_t k_groom[2] = {239, 4271};
+        static const int32_t k_bride[3] = {3478, 3479, 4271};
+        const int32_t *items = npc->type == 53 ? k_groom : k_bride;
+        int32_t cnt = npc->type == 53 ? 2 : 3;
+        int32_t q;
+        for (q = 0; q < cnt; q++) {
+            roll = tg_c_roll_luck(sim, pl, items[q] == 4271 ? 5 : 1, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, items[q], tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+    } else if (npc->type == 3 || npc->type == 132 || (npc->type >= 186 && npc->type <= 189)
+               || npc->type == 200 || npc->type == 590 || npc->type == 223) {
+        /* Zombies, rows 3, 132, 186-189, 200, 590 after the globals: 186
+         * Wooden Arrow 40 1-9 first; 187 Gel 1-2 and the Slime Staff
+         * (DropBasedOnExpertMode 1/7000 expert, 1/10000 normal) first; then
+         * Shackle 216 1/50, Zombie Arm 1304 1/250, 5332 1/1500; 590 Torch 8
+         * 5-20 last. */
+        static const int32_t k_item[3] = {216, 1304, 5332};
+        static const int32_t k_den[3] = {50, 250, 1500};
+        int32_t q;
+        if (npc->type == 186) {
+            roll = tg_c_roll_luck(sim, pl, 1, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, 40, tr_rng_next_range(&sim->main_rand, 1, 10, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+        if (npc->type == 187) {
+            roll = tg_c_roll_luck(sim, pl, 1, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, 23, tr_rng_next_range(&sim->main_rand, 1, 3, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+            roll = tg_c_roll_luck(sim, pl, tg_c_expert_mode(sim) ? 7000 : 10000, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, 1309, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+        for (q = 0; q < 3; q++) {
+            roll = tg_c_roll_luck(sim, pl, k_den[q], 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, k_item[q], tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+        if (npc->type == 223) {
+            /* Row 223: OneFromOptions(20, 1135, 1136) (loot.c
+             * try_one_from_options), then Glowstick 282 1-4. */
+            roll = tg_c_roll_luck(sim, pl, 20, 26u);
+            if (roll < 1) {
+                int32_t pick = tr_rng_next_max(&sim->main_rand, 2, 27u);
+                rc = tg_c_drop_item_from_npc(sim, npc, pick == 0 ? 1135 : 1136, 1);
+                if (rc != TG_OK)
+                    return rc;
+            }
+            roll = tg_c_roll_luck(sim, pl, 1, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, 282, tr_rng_next_range(&sim->main_rand, 1, 5, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+        if (npc->type == 590) {
+            roll = tg_c_roll_luck(sim, pl, 1, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, 8, tr_rng_next_range(&sim->main_rand, 5, 21, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
     } else if (npc->type == 50) {
         /* King Slime rows 1282-1296 (dump order; ItemDropDatabase.cs 389-402
          * and the trophy, 875). Normal mode only: the bag (expert), the

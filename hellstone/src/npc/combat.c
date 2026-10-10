@@ -6,6 +6,7 @@
  * Death / checkDead when life <= 0 is npc-death-loot; fail-closed here.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/npc/combat.h"
 #include "terraria/world/dust_update.h"
 
@@ -605,6 +606,20 @@ static int combat_supported_proj(int32_t type)
         /* Molotov 399 and its fires 400-402: StatusNPC buff 24 (9632) and the
          * Eater of Worlds cut (10799). */
         || (type >= 399 && type <= 402)
+        /* Flower of Frost 253: StatusNPC buff 324 (9675). */
+        || type == 253
+        /* Classic ammo: Unholy 4 and Jester's 5 arrows (penetration cuts
+         * 11078-11082), Green Laser 20, Meteor Shot 36, Seed 51, Bone Arrow
+         * 117 (no arms), Frostburn Arrow 172 (StatusNPC 9663). */
+        || type == 4 || type == 5 || type == 20 || type == 36 || type == 51
+        || type == 117 || type == 172
+        /* Hellfire Arrow 41: timeLeft = 1 on hit (10938), no StatusNPC arm. */
+        || type == 41
+        /* Merchant Bone Arrow 474 and Javelin 507: no arms. Silver Bullet
+         * 981: num19 x3 on the Werewolf 104 (11016). */
+        || type == 474 || type == 507 || type == 981
+        /* Bee Arrow 469: no arms. */
+        || type == 469
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -889,6 +904,8 @@ static int combat_listed_npc(int32_t type)
         || (type >= 420 && type <= 429)
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
+        /* Werewolf 104 (am-981w, Silver Bullet x3 at Projectile.cs 11016). */
+        || type == 104
         || combat_lane_verified_npc(type)
         /* Town critters (critters lane). */
         || (type >= 0 && tr_npc_sets_town_critter(type));
@@ -3549,12 +3566,11 @@ static int32_t hfx_count_npcs(const tr_tick_sim_t *sim, int32_t type)
 
 static void hfx_unit_y_rbr(tr_tick_sim_t *sim, uint32_t site, float *ox, float *oy)
 {
-    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 966-974. */
-    double a = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
-    double b = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
-    float c = (float)cos(a - b), sn = (float)sin(a - b);
-    *ox = 0.0f + (0.0f * c - 1.0f * sn);
-    *oy = 0.0f + (0.0f * sn + 1.0f * c);
+    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, site);
+
+    *ox = r.x;
+    *oy = r.y;
 }
 
 static int hfx_429_portal(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -7573,6 +7589,17 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 379) /* Queen Spider spiderling. Projectile.cs 9620-9621. */
         return npc_add_buff(sim, npc, 70,
                             60 * tr_rng_next_range(&sim->main_rand, 2, 5, 9621u));
+    if (proj->type == 172) { /* Frostburn Arrow. Projectile.cs 9663-9666. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9664u) == 0)
+            return npc_add_buff(sim, npc, 44, 180);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 4 || proj->type == 5 || proj->type == 20 || proj->type == 36
+        || proj->type == 51 || proj->type == 117 || proj->type == 41
+        || proj->type == 469 || proj->type == 474 || proj->type == 507 || proj->type == 981)
+        return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
+    if (proj->type == 253) /* Flower of Frost. Projectile.cs 9675-9676. */
+        return npc_add_buff(sim, npc, 324, 480);
     if (proj->type >= 399 && proj->type <= 402) /* Molotov. Projectile.cs 9632-9633. */
         return npc_add_buff(sim, npc, 24,
                             60 * tr_rng_next_range(&sim->main_rand, 3, 7, 9633u));
@@ -8010,6 +8037,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             else
                 proj->direction = -1;
         }
+        if (proj->type == 41 && proj->time_left > 1)
+            proj->time_left = 1; /* Hellfire Arrow. Projectile.cs 10938-10939. */
 
         if (proj->ai_style == 99) {
             /* Yoyo hit. Projectile.cs 10941-10960. */
@@ -8112,6 +8141,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                           pl->position.y, pl->width, pl->height))
                     num19 = (float)(int32_t)((double)num19 * 0.75);
             }
+            if (proj->type == 981 && npc->type == 104)
+                num19 *= 3.0f; /* Projectile.cs 11016-11017. */
             if (num19 != 1000.0f)
                 tmul *= num19 / 1000.0f;
             rc = to_hit_info(sim, npc, proj, crit, num3, luck,
@@ -8149,6 +8180,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 848: proj->damage = (int32_t)((double)proj->damage * 0.95); break;
     case 849: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
     case 915: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
+    case 5: proj->damage = (int32_t)((double)proj->damage * 0.9); break; /* 11078 */
+    case 4: proj->damage = (int32_t)((double)proj->damage * 0.95); break; /* 11081 */
     default: break;
     }
 
@@ -9501,7 +9534,7 @@ int tr_npc_dust_clone(tr_tick_sim_t *sim, int32_t src, int32_t *out)
     if (!pv || pv->kind != TR_CK_KIND_VEC2 || !tv || tv->kind != TR_CK_KIND_I32)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] CloneDust Dust.cs 285",
                                 (int)src);
-    if (tr_world_dust_custom_get(src) != TR_DUST_CUSTOM_NULL)
+    if (tr_world_dust_custom_get(sim, src) != TR_DUST_CUSTOM_NULL)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented CloneDust customData Dust.cs 300");
     rc = tr_npc_dust_new(sim, pv->u.vec2.x, pv->u.vec2.y, 0, 0, tv->u.i32, 0.0f, 0.0f, 0, 0, 0,

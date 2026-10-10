@@ -331,13 +331,16 @@ static int real_phase(tr_tick_sim_t *sim, int phase, int32_t slot, const int32_t
     return TR_TICK_ERR_ARG;
 }
 
-enum { PB_MAGIC = 0x41524e41 /* ARNA */, PB_VERSION = 2 };
+enum { PB_MAGIC = 0x41524e41 /* ARNA */, PB_VERSION = 3 };
+/* Main.player[255] as a slim record (tg_ck_t player_ext, blob v3). */
+static tg_player_t g_player_ext;
 
 #include "terraria/item/item.h"
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/npc_sets.h"
+#include "terraria/npc/npc.h"
 #include "terraria/tile_query.h"
 #include "terraria/world/game_mode.h"
 
@@ -363,7 +366,14 @@ static const int32_t k_item_def_types[] = {
     1309,
     /* Eye of Cthulhu (arena-eoc): trophy, 2112, 1299, crimson 880 / 2171,
      * corruption 47 / 56 / 59 */
-    1360, 2112, 1299, 880, 2171, 47, 56, 59
+    1360, 2112, 1299, 880, 2171, 47, 56, 59,
+    /* night spawns: Demon Eye and Zombie banners; Black Lens, Lens; Shackle,
+     * Zombie Arm, 5332, Wooden Arrow (Torch 8 and Gel above) */
+    1639, 1701, 236, 38, 216, 1304, 5332, 40,
+    /* The Groom and The Bride: banners, Top Hat, 4271, Wedding Veil, Wedding Dress */
+    2985, 4541, 239, 4271, 3478, 3479,
+    /* Raincoat Zombie: banner, Rain Coat / Rain Hat (1135, 1136) */
+    1678, 1135, 1136
 };
 enum { TG_N_ITEM_DEFS = (int)(sizeof(k_item_def_types) / sizeof(k_item_def_types[0])) };
 
@@ -930,6 +940,14 @@ static int export_blob(const char *path, tr_tick_sim_t *sim, tr_tick_checkpoint_
         fwrite(g_item_def_index, sizeof(g_item_def_index), 1, f);
         fwrite(g_item_defs, sizeof(g_item_defs), 1, f);
     }
+    {
+        /* Version 3: pad to 16, then Main.player[255] (player_ext). */
+        static const char z[16];
+        long at = ftell(f);
+        if (at % 16)
+            fwrite(z, 1, (size_t)(16 - at % 16), f);
+        fwrite(&g_player_ext, sizeof(g_player_ext), 1, f);
+    }
     fclose(f);
     fprintf(stderr, "export %s: sim %zu bytes, shared %ld bytes, world %dx%d\n", path,
             sizeof(tg_sim_t), shared_end - shared_at, w->width, w->height);
@@ -1066,12 +1084,31 @@ int main(int argc, char **argv)
         }
         /* arena_combat.h tg_c_combat_npc: counted toward banners. */
         {
-            static const int32_t combat_npcs[] = {1, 61, 69, 224, 225};
-            for (q = 0; q < sizeof(combat_npcs) / sizeof(combat_npcs[0]); q++) {
-                if (tr_npc_sets_projectile_npc(combat_npcs[q])
-                    || tr_npc_sets_positive_npctypes_excluded_from_death_tally(combat_npcs[q])) {
-                    fprintf(stderr, "npc %d is excluded from the death tally\n", combat_npcs[q]);
+            /* Mirror of tg_c_combat_npc (the slim headers are C++). */
+            static const int32_t combat_npcs[] = {1, 61, 69, 224, 225, 50, 4, 5, 2, 190, 191, 192, 193, 194,
+                                                  3, 132, 186, 187, 188, 189, 200, 590, 53, 536,
+                                                  223};
+            size_t ci;
+            for (ci = 0; ci < sizeof(combat_npcs) / sizeof(combat_npcs[0]); ci++) {
+                int32_t t = combat_npcs[ci];
+                int32_t banner;
+                if (tr_npc_sets_projectile_npc(t)
+                    || tr_npc_sets_positive_npctypes_excluded_from_death_tally(t)) {
+                    fprintf(stderr, "npc %d is excluded from the death tally\n", t);
                     bad = 1;
+                }
+                /* The banner item needs a def row (NewItem every KillsToBanner kills). */
+                banner = tr_item_npc_to_banner(t);
+                if (banner > 0) {
+                    int32_t item = tr_item_banner_to_item(banner);
+                    size_t k;
+                    for (k = 0; k < (size_t)TG_N_ITEM_DEFS; k++)
+                        if (k_item_def_types[k] == item)
+                            break;
+                    if (k == (size_t)TG_N_ITEM_DEFS) {
+                        fprintf(stderr, "npc %d banner item %d has no def row\n", t, item);
+                        bad = 1;
+                    }
                 }
             }
         }
@@ -1124,6 +1161,14 @@ int main(int argc, char **argv)
     g_host_ck.scene_sat = NULL;
     g_host_ck.world_owned = 1;
     {
+        char pmsg[256];
+        if (tg_import_player(&g_player_ext, &sim->players[255], pmsg, sizeof(pmsg))) {
+            fprintf(stderr, "player 255: %s\n", pmsg);
+            return 1;
+        }
+        g_host_ck.player_ext = &g_player_ext;
+    }
+    {
         /* Waterfall sources (tg_wf_src_build): the guard of the slim's
          * tr_waterfall_find. */
         static int32_t *wf;
@@ -1134,6 +1179,30 @@ int main(int argc, char **argv)
         tg_wf_src_build(&g_host_ck.world, wf);
         g_host_ck.wf_src = wf;
         g_host_ck.wf_src_n = n;
+    }
+    if (verbose) {
+        /* Doors and tall gates (10, 11, 388, 389) above the cavern layer
+         * within 250 tiles of the spawn column: the zombie door paths fail
+         * closed (990240/990241). */
+        int32_t x, y, nd = 0;
+        int32_t sx = sim->world.spawn_tile_x;
+        for (x = sx - 250; x <= sx + 250; x++) {
+            if (x < 0 || x >= g_host_ck.world.width)
+                continue;
+            for (y = 0; y < g_host_ck.world.height; y++) {
+                size_t id = tr_tile_id(&g_host_ck.world, x, y);
+                uint16_t t = g_host_ck.world.tile_type[id];
+                if ((g_host_ck.world.state[id].bits & TR_STATE_ACTIVE)
+                    && (t == 10 || t == 11 || t == 388 || t == 389)) {
+                    if (y < sim->world.rock_layer) {
+                        if (nd < 8)
+                            fprintf(stderr, "door tile %u at %d,%d\n", (unsigned)t, x, y);
+                        nd++;
+                    }
+                }
+            }
+        }
+        fprintf(stderr, "doors above rockLayer %d within 250 tiles of spawn x %d: %d tiles\n", (int)sim->world.rock_layer, sx, nd);
     }
     if (tg_build_item_defs(sim, g_item_defs, g_item_def_index)) {
         fprintf(stderr, "item defs failed\n");

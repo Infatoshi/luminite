@@ -1,4 +1,5 @@
 #include "terraria/world/game_mode.h"
+#include "terraria/world/update_world.h"
 #include "terraria/tables/projectile_defaults.h"
 #include "terraria/collision_tile.h"
 #include "terraria/tick_sim.h"
@@ -803,6 +804,8 @@ static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t 
     return scalar_in(dst, v, row->kind, sim);
 }
 
+/* Process-wide by design: the debug poison mode (TICK_POISON) and its
+ * cursor, set per load from the environment (docs/mutable-statics.tsv). */
 static int s_poison;
 static int s_poison_skip_items;
 
@@ -846,6 +849,7 @@ static void poison_value(tr_ck_value_t *v)
 
 static int scalar_out_real(tr_ck_value_t *v, const void *src, uint8_t kind, const tr_tick_sim_t *sim);
 
+/* Process-wide by design: debug poison cursor (see s_poison). */
 static int s_poison_check;
 static const char *s_cur_row;
 static int32_t s_cur_slot;
@@ -1331,6 +1335,8 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     sim->npc_count = checkpoint->npcs.count;
     sim->projectile_count = checkpoint->projectiles.count;
     sim->item_count = checkpoint->items.count;
+    /* Dust customData is not in the checkpoint: every slot starts null. */
+    memset(&sim->dust_custom, 0, sizeof(sim->dust_custom));
 
     tr_rng_seq_reset();
     tr_rng_stream_init(&sim->main_rand, TR_RNG_STREAM_MAIN);
@@ -1374,6 +1380,8 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     /* Main.expertMode / masterMode from the identity's game mode when the
      * overrides are null (world/game_mode.c). */
     tr_main_bind_game_mode(sim);
+    /* Per-call statics in src/world and src/worldgen (world/update_world.c). */
+    tr_world_reset_process_state();
     return TR_TICK_OK;
 }
 

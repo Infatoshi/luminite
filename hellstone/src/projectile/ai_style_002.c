@@ -7,6 +7,7 @@
  * Dust.NewDust screen cull skip them before RNG.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -69,8 +70,7 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             for (i = 0; i < 8; i++) {
                 int32_t ds = 6000;
                 float sc = 0.75f + (float)tr_rng_next_double(&sim->main_rand, 16740u) * 0.3f;
-                double rad;
-                float c, sn, wx, wy, dvx, dvy, k;
+                float wx, wy, dvx, dvy, k;
                 int rc;
 
                 rc = tr_npc_dust_new(sim, bx, by, 16, 16, 31, vx, vy, 50, 0, 0, 0, 0, sc, &ds);
@@ -79,12 +79,13 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 /* (velocity * (0.2f + num2)).RotatedByRandom(0.7) + player.velocity * 0.25f */
                 wx = vx * (0.2f + num2);
                 wy = vy * (0.2f + num2);
-                rad = tr_rng_next_double(&sim->main_rand, 16741u) * 0.699999988079071
-                    - tr_rng_next_double(&sim->main_rand, 16741u) * 0.699999988079071;
-                c = (float)cos(rad);
-                sn = (float)sin(rad);
-                dvx = 0.0f + (wx * c - wy * sn) + pvx * 0.25f;
-                dvy = 0.0f + (wx * sn + wy * c) + pvy * 0.25f;
+                {
+                    tr_tick_vec2_t rw = tr_rotated_by_random(sim, wx, wy, 0.699999988079071,
+                                                             16741u);
+
+                    dvx = rw.x + pvx * 0.25f;
+                    dvy = rw.y + pvy * 0.25f;
+                }
                 k = 0.0f + (float)tr_rng_next_double(&sim->main_rand, 16743u) * 1.0f;
                 dvx *= k;
                 dvy *= k;

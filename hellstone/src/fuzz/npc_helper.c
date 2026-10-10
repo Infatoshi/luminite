@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Process-wide by design: fuzz driver state (one sim per fuzz process). */
 static tr_sim_batch_t g_batch;
 static void *g_mem;
 static tr_npc_helper_player_t g_players[TR_NPC_HELPER_PLAYER_SLOTS];

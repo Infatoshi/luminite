@@ -4824,7 +4824,7 @@ static int yoraiz0r_eye(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                     v7y + (v6y - v7y) * t));
         TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
         TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
-        tr_world_dust_custom_set_player(ds, p->who_am_i);
+        tr_world_dust_custom_set_player(sim, ds, p->who_am_i);
         TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", num4));
     }
     return TR_TICK_OK;

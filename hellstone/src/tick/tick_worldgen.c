@@ -40,6 +40,9 @@
 #include <string.h>
 
 static tr_worldgen_sim_t s_wg;
+/* Process-wide by design: the worldgen view of one sim, rebuilt by every
+ * tr_tick_wg_attach and dropped by tr_tick_wg_detach around each call, so
+ * nothing carries from one sim or call to the next. */
 static tr_worldgen_liquid_t s_liquids[TR_WG_LIQUID_CAP];
 static tr_worldgen_liquid_buffer_t s_lbuf[TR_WG_LIQUID_BUFFER_CAP];
 static tr_tick_sim_t *s_tick;
@@ -53,6 +56,7 @@ static tr_tick_checkpoint_t *s_dirty_ck;
  * outside those updaters (wiring from a player's lever, for one), so the
  * cached chunk digests and the state log went stale. */
 enum { TR_DIRTY_STACK = 16 };
+/* Process-wide by design: part of the tr_tick_wg_attach bracket above. */
 static tr_tick_checkpoint_t *s_dirty_stack[TR_DIRTY_STACK];
 static int s_dirty_depth;
 
@@ -904,6 +908,23 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
         }
         fossil_done = 1;
     }
+    /* WorldGen.cs 46516-46517 CheckTileBreakability2_ShouldTileSurvive
+     * (45296-45333): a chest or dresser that still holds items stays. */
+    if (wu_in_array(w, x, y) && wu_active(w, x, y)
+        && (tr_tile_sets_basic_chest((int32_t)wu_type(w, x, y))
+            || tr_tile_sets_basic_dresser((int32_t)wu_type(w, x, y)))
+        && sim->world.net_mode != 1) {
+        int32_t fx = wu_frame_x(w, x, y), fy = wu_frame_y(w, x, y);
+        int32_t ox = tr_tile_sets_basic_chest((int32_t)wu_type(w, x, y))
+            ? x - (fx / 18) % 2 : x - (fx / 18) % 3;
+        int survive = 0;
+        rc = tr_player_chest_destroy(sim, ox, y - fy / 18, &survive);
+        if (rc != TR_TICK_OK || survive) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+    }
     /* WorldGen.cs 46519-46520: a cobweb on a spider wall drops nothing
      * three times in four. kill_tile_basic below draws that genRand.Next(4)
      * (pass_015_support.c); a cobweb's drops draw no genRand, so peeking a
@@ -1123,8 +1144,6 @@ static int tree_leaf_style(tr_tick_sim_t *sim, int32_t top_type, int32_t ground_
     }
     return TR_TICK_OK;
 }
-
-int tr_tick_last_tree_grown;
 
 static int leaf_checked(uint16_t t)
 {
@@ -4065,7 +4084,7 @@ int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x, int32_t y)
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
-    tr_tick_last_tree_grown = grown;
+    sim->tree_grown = grown;
     return map_rc(sim, rc, 18059, "GrowTree", x, y);
 }
 
@@ -4089,7 +4108,7 @@ int tr_tick_grow_palm_tree(tr_tick_sim_t *sim, int32_t x, int32_t y)
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
-    tr_tick_last_tree_grown = grown;
+    sim->tree_grown = grown;
     return map_rc(sim, rc, 15639, "GrowPalmTree", x, y);
 }
 
@@ -4115,7 +4134,7 @@ int tr_tick_try_growing_tree_by_type(tr_tick_sim_t *sim, int32_t tree_tile_type,
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
-    tr_tick_last_tree_grown = grown;
+    sim->tree_grown = grown;
     return map_rc(sim, rc, 18547, "TryGrowingTreeByType", x, y);
 }
 

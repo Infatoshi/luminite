@@ -452,6 +452,13 @@ TG_HD static inline int tg_fail(tg_sim_t *sim, int code, uint32_t site)
 
 #define TG_UNPORTED(sim, site) tg_fail((sim), TG_ERR_UNPORTED, (site))
 
+/* Main.player[i]: the slim keeps player 0; slots 1-255 (inactive in single
+ * player, e.g. an NPC's target 255) read the shared player_ext record. */
+TG_HD static inline tg_player_t *tg_player_ref(const tg_sim_t *sim, int32_t i)
+{
+    return i == 0 ? (tg_player_t *)&sim->players[0] : (tg_player_t *)sim->ck->player_ext;
+}
+
 /* find_frame.c tr_npc_frame_height: NPC.FindFrame NPC.cs 50539-50544, the
  * frame height TextureAssets.Npc[type].Height() / Main.npcFrameCount[type]
  * on a client (texture_sizes.c), 1 under dedServ. */

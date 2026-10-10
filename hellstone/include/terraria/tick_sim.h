@@ -18,6 +18,9 @@
 
 #include "../../src/tick/tick_sim_layout.inc"
 
+/* Main.dust slots 0..6000 (Main.maxDust + 1). */
+#define TR_TICK_DUST_CUSTOM_N 6001
+
 enum {
     TR_TICK_ERR_UNKNOWN_PHASE = 20,
     TR_TICK_ERR_UNIMPLEMENTED = 21,
@@ -355,6 +358,20 @@ typedef struct tr_tick_sim {
     int32_t ambient_wind_spot[64][2];
     /* The 0083 client frame's light map (src/tick/light.c). */
     tr_light_t light;
+    /* Main.dust[slot].customData, outside the state schema (kind
+     * TR_DUST_CUSTOM_* and its value), src/tick/dust_update.c. Per sim and
+     * zeroed by tr_tick_sim_load, so a process running several sims does
+     * not carry one run's customData into the next. */
+    struct {
+        uint8_t kind[TR_TICK_DUST_CUSTOM_N];
+        uint8_t player[TR_TICK_DUST_CUSTOM_N];
+        int16_t npc[TR_TICK_DUST_CUSTOM_N];
+        float f[TR_TICK_DUST_CUSTOM_N];
+        float v[TR_TICK_DUST_CUSTOM_N][2];
+    } dust_custom;
+    /* Whether the last GrowTree / GrowPalmTree / TryGrowingTreeByType grew a
+     * tree (AttemptToGrowTreeFromSapling's flag; WorldGen.cs 53801). */
+    int32_t tree_grown;
     /* Per-sim buffers (tr_tick_sim_pool). */
     void *pool_ptr[64];
     size_t pool_size[64];

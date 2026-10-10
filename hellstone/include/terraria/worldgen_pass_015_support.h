@@ -41,6 +41,9 @@ int tr_worldgen_attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i, int
 /* WorldGen.fossilBreak: set while the tick's KillTile has already run the
  * shattering, so kill_tile_basic does not run it again. */
 void tr_worldgen_set_fossil_break(int on);
+/* Clears this file's per-call process statics (called on sim load). */
+void tr_worldgen_pass_015_reset_process_state(void);
+void tr_worldgen_tile_core_reset_process_state(void);
 /* The next kill_tile_basic skips its dust loop (the caller ran it). */
 void tr_worldgen_kill_dust_done(void);
 /* KillTile dust loop: KillTile_GetTileDustAmount calls of

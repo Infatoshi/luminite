@@ -53,6 +53,8 @@ enum {
 };
 
 static int g_reframe_count;
+/* Worldgen pass 32 only (not linked into the tick build): tileReframeCount
+ * depth for one dungeon pass run. */
 
 static int32_t cs_add(int32_t a, int32_t b)
 {

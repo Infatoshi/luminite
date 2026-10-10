@@ -7,6 +7,7 @@
  * fail-closed.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -55,13 +56,8 @@ static tr_tick_vec2_t rotated_by(tr_tick_vec2_t p, double radians)
 
 static tr_tick_vec2_t unit_y_rbr(tr_tick_sim_t *sim, uint32_t site)
 {
-    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 988. */
-    tr_tick_vec2_t u;
-    double a = tr_rng_next_double(&sim->main_rand, site) * K_TWO_PI;
-    double b = tr_rng_next_double(&sim->main_rand, site) * K_TWO_PI;
-    u.x = 0.0f;
-    u.y = 1.0f;
-    return rotated_by(u, a - b);
+    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 988 (include/terraria/rotate.h). */
+    return tr_rotated_by_random(sim, 0.0f, 1.0f, K_TWO_PI, site);
 }
 
 static tr_tick_vec2_t to_rotation_vector2(float f)
@@ -135,7 +131,7 @@ static int orbit_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t ty
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
     if (rc == TR_TICK_OK && custom)
-        tr_world_dust_custom_set_vec2(ds, c.x, c.y);
+        tr_world_dust_custom_set_vec2(sim, ds, c.x, c.y);
     return rc;
 }
 

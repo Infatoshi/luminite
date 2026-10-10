@@ -9,6 +9,7 @@
  * Main.dust[6000]. Sound is absent. Kill has no type-734 visual arm.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -100,12 +101,8 @@ static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, double radians)
 static tr_tick_vec2_t rotated_by_random(tr_tick_sim_t *sim, tr_tick_vec2_t p,
                                         double max_radians, uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. */
-    double rad;
-
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    return vec_rotated_by(p, rad);
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    return tr_rotated_by_random(sim, p.x, p.y, max_radians, site);
 }
 
 static tr_tick_vec2_t vec_safe_normalize(tr_tick_vec2_t v)

@@ -118,7 +118,7 @@ PLAYER = [
     "attack_cd", "potion_delay", "zone1", "zone2", "zone3", "zone4", "zone5", "behind_back_wall",
     "grave_immediate_time", "has_garden_gnome_nearby", "luck_needs_sync", "shimmer_monolith_shader",
     "grav_dir", "immune", "immune_time", "immune_no_blink", "immune_alpha",
-    "immune_alpha_direction", "hurt_cooldowns", "petal_timer", "shadow_dodge_timer",
+    "immune_alpha_direction", "hurt_cooldowns", "petal_timer", "stealth_timer", "shadow_dodge_timer",
     "bone_glove_timer", "crystal_leaf_cooldown",
     "luck", "nearby_active_npcs", "town_npcs", "invis", "calmed", "sunflower",
     "angler_set_spawn_reduction", "enemy_spawns", "scope", "afk_counter",
@@ -349,3 +349,10 @@ WORLD += ["npc_downed_boss1", "npc_eo_c_killed_today", "npc_wo_f_killed_today", 
 PLAYER += ["torch_fun_timer", "number_of_torch_attacks_made", "unlit_torch_x", "unlit_torch_y"]
 WORLD += ["player_max_torch_attacks"]
 PLAYER += ["builder_acc_status", "unlocked_biome_torches"]
+# statelog da9d9312
+PLAYER += ["eye_color", "shadow_direction", "under_shirt_color"]
+# The night surface (demon eyes, zombies; arena-eoc with natural spawns).
+NPC += ["old_pos"]
+WORLD += ["npc_fire_fly_chance"]
+NPC += ["old_rot"]
+NPC += ["home_tile_y"]

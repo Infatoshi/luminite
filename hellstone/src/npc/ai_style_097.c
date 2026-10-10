@@ -4,6 +4,7 @@
  * FindFrame: VanillaFindFrame case 420 at NPC.cs 53678-53685.
  * Projectile.NewProjectile type 574 (NebulaEye) at NPC.cs 30671. */
 
+#include "terraria/rotate.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -67,25 +68,14 @@ static void vec2_normalize(float x, float y, float *ox, float *oy)
     *oy = y * val;
 }
 
-static void rot_by(float x, float y, double radians, float *ox, float *oy)
-{
-    /* Utils.RotatedBy. Utils.cs 966-974. center defaults to 0. */
-    float c = (float)cos(radians);
-    float s = (float)sin(radians);
-    *ox = 0.0f + (x * c - y * s);
-    *oy = 0.0f + (x * s + y * c);
-}
-
 static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max_radians,
                           uint32_t site, float *ox, float *oy)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. */
-    double rad;
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, x, y, max_radians, site);
 
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    /* C# evaluates the two draws left to right; C does not promise that. */
-    rad -= tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    rot_by(x, y, rad, ox, oy);
+    *ox = r.x;
+    *oy = r.y;
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)

@@ -76,6 +76,9 @@ W=$(cd "${1:?usage: run-sweep.sh WORKTREE [--changed] [OUT]}" && pwd)
 D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
 STRIP=/home/infatoshi/dev/luminite/cs/strip
 SLOT=${SLOT:-$D/slot.sh}
+# Verified-section stamps (tick_checkpoint.c): inputs hashed once, not per run.
+export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-$D/verify-cache}
+mkdir -p "$TICK_VERIFY_CACHE"
 JOBS=${JOBS:-20}
 KEY_MAX_TICKS=${KEY_MAX_TICKS:-20000}
 O=$(dirname "$W")/out-runsweep/$(basename "$W")
@@ -136,9 +139,14 @@ one() {
 	if [ ! -f "$R/c.conf" ] || [ ! -f "$R/tape/tape.json" ]; then
 		printf 'incomplete\t%s\t%s\t%s\t%s\t%s\tno c.conf or tape.json\n' "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))"; return
 	fi
-	TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
-		--set digest_check="${DIGEST_CHECK:-1}" > "$O/runs/$r.log" 2>&1
-	rc=$?
+	if [ -f "$O/runs/$r.rc" ]; then
+		# Replayed already by a batch process (BATCH=1).
+		rc=$(cat "$O/runs/$r.rc")
+	else
+		TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
+			--set digest_check="${DIGEST_CHECK:-1}" > "$O/runs/$r.log" 2>&1
+		rc=$?
+	fi
 	line=$(grep -m1 -E '^(PASS|FAIL|UNIMPLEMENTED)' "$O/runs/$r.log")
 	if [ "$rc" -eq 0 ] && [ "${line%% *}" = PASS ]; then
 		# Oracle state outside the root digest that changed (aux.jsonl,
@@ -224,7 +232,41 @@ else
 	fi
 	sed -E 's/^reuse ([^\t]*)\t([^\t]*\t){5}([0-9]+).*/replay \1 \3 full/' "$O/select-full.txt" > "$O/replay.txt"
 fi
-sort -k3,3 -rn "$O/replay.txt" | cut -d' ' -f2 | xargs -P "$JOBS" -I{} bash -c 'one "$1"' _ {} >> "$O/rows.tsv" &
+sort -k3,3 -rn "$O/replay.txt" | cut -d' ' -f2 > "$O/replay-order.txt"
+if [ "${BATCH:-1}" != 0 ]; then
+	# Batch replays: tick_tape --batch is a fork server that runs a chunk
+	# of runs, one forked child per run with fresh process state, reusing
+	# a shared arena (fewer page faults); each run's output and rc land in
+	# runs/RUN.log and runs/RUN.rc, and one() below only reads them.
+	# Longest first, dealt round-robin into CHUNKS (2 per job).
+	CH=${CHUNKS:-$((JOBS * 2))}
+	rm -rf "$O/batch"; mkdir -p "$O/batch"
+	pins=0; grep -q abort_pins "$COVTT" && pins=1
+	i=0
+	while read -r r; do
+		R=$D/runs/$r
+		[ -f "$R/c.conf" ] && [ -f "$R/tape/tape.json" ] || continue
+		mode=$(sed -n 's/^player_update = //p' "$R/run.conf" 2>/dev/null); mode=${mode:-abort}
+		k=$((i % CH)); i=$((i + 1))
+		line="$O/cov/$r	--conf	$R/c.conf	--set	player_update=$mode"
+		[ "$mode" = abort ] && [ $pins = 1 ] && line="$line	--set	abort_pins=all"
+		printf '%s\t--set\tdigest_check=%s\n' "$line" "${DIGEST_CHECK:-1}" >> "$O/batch/$k.list"
+		echo "$r" >> "$O/batch/$k.runs"
+	done < "$O/replay-order.txt"
+	batch_one() {
+		GCOV_PREFIX="$O/batch/parent-gcov" "$SLOT" "$COVTT" --batch "$O/batch/$1.list" > "$O/batch/$1.out" 2>&1
+		awk -v dir="$O/runs" -v runs="$O/batch/$1.runs" '
+			BEGIN { while ((getline r < runs) > 0) name[++n] = r }
+			/^BATCH-BEGIN / { f = dir "/" name[$2] ".log"; printf "" > f; next }
+			/^BATCH-END / { close(f); print $2 > (dir "/" name[$3] ".rc"); close(dir "/" name[$3] ".rc"); f = ""; next }
+			f != "" { print >> f }
+		' "$O/batch/$1.out"
+	}
+	export -f batch_one
+	ls "$O/batch" | sed -n 's/\.list$//p' | xargs -P "$JOBS" -I{} bash -c 'batch_one "$1"' _ {} &
+	wait $!
+fi
+xargs -P "$JOBS" -I{} bash -c 'one "$1"' _ {} < "$O/replay-order.txt" >> "$O/rows.tsv" &
 wait $!
 REPLAYED=$(wc -l < "$O/replay.txt")
 

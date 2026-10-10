@@ -24,12 +24,12 @@ enum {
      * (Dust.cs 1918); every CUSTOM() site still fails closed. */
     TR_DUST_CUSTOM_PROJ = 8
 };
-void tr_world_dust_custom_set(int32_t slot, int kind);
-void tr_world_dust_custom_set_npc(int32_t slot, int32_t npc_index);
-void tr_world_dust_custom_set_player(int32_t slot, int32_t who);
-void tr_world_dust_custom_set_float(int32_t slot, float value);
-void tr_world_dust_custom_set_vec2(int32_t slot, float x, float y);
-int tr_world_dust_custom_get(int32_t slot);
+void tr_world_dust_custom_set(tr_tick_sim_t *sim, int32_t slot, int kind);
+void tr_world_dust_custom_set_npc(tr_tick_sim_t *sim, int32_t slot, int32_t npc_index);
+void tr_world_dust_custom_set_player(tr_tick_sim_t *sim, int32_t slot, int32_t who);
+void tr_world_dust_custom_set_float(tr_tick_sim_t *sim, int32_t slot, float value);
+void tr_world_dust_custom_set_vec2(tr_tick_sim_t *sim, int32_t slot, float x, float y);
+int tr_world_dust_custom_get(const tr_tick_sim_t *sim, int32_t slot);
 void tr_world_dust_custom_set_obj(tr_tick_sim_t *sim, const tr_ck_value_t *obj, int kind);
 
 #endif
