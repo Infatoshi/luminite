@@ -8,6 +8,7 @@
  * Sound is absent. Kill has no type-734 visual arm.
  */
 
+#include "terraria/world/dust_update.h"
 #include "terraria/npc/combat.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
@@ -164,6 +165,8 @@ static int write_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position,
         if (rc != TR_TICK_OK)
             return rc;
         slot = tr_npc_dust_obj(sim, ds);
+        /* customData = this (VoidLensHelper). VoidLensHelper.cs 51. */
+        tr_world_dust_custom_set(sim, ds, TR_DUST_CUSTOM_OTHER);
     }
     if (!slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
