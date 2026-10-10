@@ -1601,7 +1601,7 @@ static void apply_tile_light(lt_scan_t *s, size_t id, int32_t x, int32_t y,
                         x -= LT_FX;
                         y -= LT_FY;
                     }
-                    switch ((LT_FY & 0x3C00) >> 10) {
+                    switch ((LT_FY_AT(x, y) & 0x3C00) >> 10) {
                         case 1:;
                             R = 0.1f;
                             G = 0.1f;

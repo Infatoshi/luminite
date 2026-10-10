@@ -15,6 +15,7 @@
  * JumpMovement bodies; this file implements the mount.Active arms.
  */
 
+#include "terraria/light.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 
@@ -2569,6 +2570,14 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
     }
     if (state != 0)
         p->mount.idle_time = 0;
+    if (d->emits_light) {
+        /* Mount.cs 2784-2788: Center.ToTileCoordinates(). */
+        int lrc = tr_light_add(sim, (int32_t)((p->position.x + (float)(p->width / 2)) / 16.0f),
+                               (int32_t)((p->position.y + (float)(p->height / 2)) / 16.0f),
+                               d->light_r, d->light_g, d->light_b);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     switch (p->mount.type) {
     case 52:

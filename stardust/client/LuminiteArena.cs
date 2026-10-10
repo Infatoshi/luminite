@@ -282,7 +282,8 @@ internal static class LuminiteArena
 				if (n.active && n.type == _npcType[i] && n.life < _npcLife[i]) {
 					_dealt += _npcLife[i] - n.life;
 					_hits += 1f;
-				} else if (!n.active && _npcLife[i] > 0 && _npcLife[i] < n.lifeMax && n.life <= 0) {
+				} else if (!n.active && _npcLife[i] > 0 && n.life <= 0) {
+					// A kill, one-hit kills from full life included (tick_env track_step).
 					_dealt += _npcLife[i];
 					_kills += 1f;
 					_hits += 1f;
