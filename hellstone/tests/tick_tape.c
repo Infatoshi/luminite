@@ -2436,6 +2436,8 @@ int main(int argc, char **argv)
         return TR_TICK_TAPE_FAIL;
     }
     rc = tr_tick_sim_load(sim, &ck);
+    if (rc == TR_TICK_OK)
+        tr_tick_sim_repair_projectile_damage_types(sim);
     if (rc != TR_TICK_OK) {
         fprintf(stderr, "sim load failed rc=%d %s\n", rc, sim->err);
         tr_tick_checkpoint_release(&ck);

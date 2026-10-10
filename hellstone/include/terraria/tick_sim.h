@@ -318,6 +318,9 @@ typedef struct tr_tick_sim {
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);
 
+/* LuminiteTickStep.RepairOneProjectileDamageType: the tape harness calls it
+ * after tr_tick_sim_load, before tick 1. */
+void tr_tick_sim_repair_projectile_damage_types(tr_tick_sim_t *sim);
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 /* Debug: overwrite every typed-backed checkpoint value of the world and the
