@@ -3432,8 +3432,9 @@ static int slope_or_pound(tr_tick_sim_t *sim, int32_t i, int32_t j, int pound,
     int32_t rx;
     int32_t ry;
 
-    /* WorldGen.SlopeTile WorldGen.cs 59808-59833 (slope) and WorldGen.PoundTile
-     * (pound: toggle halfBrick). SoundEngine is presentation. */
+    /* WorldGen.SlopeTile WorldGen.cs 59808-59833 (slope).
+     * WorldGen.PoundTile WorldGen.cs 59835-59861 (pound: toggle halfBrick).
+     * SoundEngine is presentation. */
     if (!sim)
         return TR_TICK_ERR_ARG;
     if (!s_attached) {
@@ -3528,6 +3529,7 @@ int tr_tick_slope_tile_to(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t slop
     return slope_or_pound(sim, i, j, 0, slope);
 }
 
+/* WorldGen.PoundTile WorldGen.cs 59835-59861 */
 int tr_tick_pound_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     return slope_or_pound(sim, i, j, 1, 0);
@@ -3824,6 +3826,7 @@ static void write_oasis_cell(tr_world_t *w, int32_t x, int32_t y, uint16_t type,
     w->tile_type[id] = type;
 }
 
+/* WorldGen.PlaceOasisPlant WorldGen.cs 32883-32937 */
 int tr_tick_place_oasis_plant(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int rc;
