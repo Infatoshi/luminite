@@ -159,6 +159,7 @@ size_t tr_tick_entity_index(int32_t slot, int32_t count)
     return (size_t)slot * (size_t)TR_TICK_ENV_CAPACITY;
 }
 
+/* Process-wide by design: a monotonic epoch, unique per load. */
 static uint64_t s_chunk_gen_epoch;
 
 void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y)
@@ -278,6 +279,80 @@ static char *arena_str(ck_ctx *ctx, const uint8_t *p, int32_t n)
     if (n > 0) memcpy(s, p, (size_t)n);
     s[n] = 0;
     return s;
+}
+
+/* TICK_VERIFY_CACHE=DIR (sweeps set it): a section file whose SHA-256
+ * matched its manifest digest leaves a stamp DIR/<hash of path> holding
+ * "size mtime_ns ino digest path"; a later load whose file stat matches the
+ * stamp and whose manifest names the same digest skips re-hashing (the
+ * 264 MB collections section of every input, once per run). Any change to
+ * the file's size, mtime or inode, or a different manifest digest, hashes
+ * again. */
+static int verify_stamp_path(const char *path, char *out, size_t cap)
+{
+    const char *dir = getenv("TICK_VERIFY_CACHE");
+    uint64_t h = 1469598103934665603ull;
+    const char *p;
+    if (!dir || !dir[0])
+        return -1;
+    for (p = path; *p; p++) {
+        h ^= (uint8_t)*p;
+        h *= 1099511628211ull;
+    }
+    return snprintf(out, cap, "%s/%016llx", dir, (unsigned long long)h) < (int)cap ? 0 : -1;
+}
+
+static void verify_stamp_line(const char *path, const struct stat *st, const uint8_t *digest,
+                              char *line, size_t cap)
+{
+    char hex[2 * TR_CK_DIGEST_LEN + 1];
+    int i;
+    for (i = 0; i < TR_CK_DIGEST_LEN; i++)
+        snprintf(hex + 2 * i, 3, "%02x", digest[i]);
+    snprintf(line, cap, "%lld %lld.%09ld %llu %s %s\n", (long long)st->st_size,
+             (long long)st->st_mtim.tv_sec, (long)st->st_mtim.tv_nsec,
+             (unsigned long long)st->st_ino, hex, path);
+}
+
+/* 1 when PATH carries a stamp for DIGEST at its current stat. */
+static int verify_stamp_ok(const char *path, const uint8_t *digest)
+{
+    char sp[4096];
+    char want[4600];
+    char have[4600];
+    struct stat st;
+    FILE *f;
+    size_t n;
+    if (verify_stamp_path(path, sp, sizeof(sp)) != 0 || stat(path, &st) != 0)
+        return 0;
+    verify_stamp_line(path, &st, digest, want, sizeof(want));
+    f = fopen(sp, "rb");
+    if (!f)
+        return 0;
+    n = fread(have, 1, sizeof(have) - 1, f);
+    fclose(f);
+    have[n] = 0;
+    return strcmp(have, want) == 0;
+}
+
+static void verify_stamp_write(const char *path, const uint8_t *digest)
+{
+    char sp[4096];
+    char tmp[4200];
+    char line[4600];
+    struct stat st;
+    FILE *f;
+    if (verify_stamp_path(path, sp, sizeof(sp)) != 0 || stat(path, &st) != 0)
+        return;
+    verify_stamp_line(path, &st, digest, line, sizeof(line));
+    snprintf(tmp, sizeof(tmp), "%s.%ld", sp, (long)getpid());
+    f = fopen(tmp, "wb");
+    if (!f)
+        return;
+    fputs(line, f);
+    fclose(f);
+    if (rename(tmp, sp) != 0)
+        remove(tmp);
 }
 
 static int read_file(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len)
@@ -2356,6 +2431,81 @@ static void tile_cache_copy(tr_world_t *dst, const tr_world_t *src)
 
 static int load_tiles_tail(ck_ctx *ctx, tr_tick_checkpoint_t *ck, uint8_t *cat);
 
+typedef struct {
+    uint8_t digest[TR_CK_DIGEST_LEN];
+    uint8_t *data;
+    size_t len;
+} chunk_cache_ent;
+
+static struct {
+    int use;
+    int recording;
+    size_t cap;
+    size_t n;
+    chunk_cache_ent *ents;
+} s_chunk_cache;
+
+void tr_tick_checkpoint_chunk_cache(int use, int recording)
+{
+    s_chunk_cache.use = use ? 1 : 0;
+    s_chunk_cache.recording = recording ? 1 : 0;
+}
+
+static size_t cc_slot(const uint8_t *d, size_t cap)
+{
+    uint64_t h;
+    memcpy(&h, d, sizeof(h));
+    return (size_t)h & (cap - 1);
+}
+
+static chunk_cache_ent *cc_find(const uint8_t *d)
+{
+    size_t i;
+    if (!s_chunk_cache.ents)
+        return NULL;
+    for (i = cc_slot(d, s_chunk_cache.cap);; i = (i + 1) & (s_chunk_cache.cap - 1)) {
+        chunk_cache_ent *e = &s_chunk_cache.ents[i];
+        if (!e->data)
+            return NULL;
+        if (memcmp(e->digest, d, TR_CK_DIGEST_LEN) == 0)
+            return e;
+    }
+}
+
+static void cc_put(const uint8_t *d, const uint8_t *data, size_t len)
+{
+    size_t i;
+    if (cc_find(d))
+        return;
+    if ((s_chunk_cache.n + 1) * 2 > s_chunk_cache.cap) {
+        size_t ncap = s_chunk_cache.cap ? s_chunk_cache.cap * 2 : 4096;
+        chunk_cache_ent *ne = (chunk_cache_ent *)calloc(ncap, sizeof(*ne));
+        size_t k;
+        if (!ne)
+            return;
+        for (k = 0; k < s_chunk_cache.cap; k++) {
+            chunk_cache_ent *e = &s_chunk_cache.ents[k];
+            if (!e->data)
+                continue;
+            for (i = cc_slot(e->digest, ncap); ne[i].data; i = (i + 1) & (ncap - 1))
+                ;
+            ne[i] = *e;
+        }
+        free(s_chunk_cache.ents);
+        s_chunk_cache.ents = ne;
+        s_chunk_cache.cap = ncap;
+    }
+    for (i = cc_slot(d, s_chunk_cache.cap); s_chunk_cache.ents[i].data; i = (i + 1) & (s_chunk_cache.cap - 1))
+        ;
+    s_chunk_cache.ents[i].data = (uint8_t *)malloc(len);
+    if (!s_chunk_cache.ents[i].data)
+        return;
+    memcpy(s_chunk_cache.ents[i].data, data, len);
+    memcpy(s_chunk_cache.ents[i].digest, d, TR_CK_DIGEST_LEN);
+    s_chunk_cache.ents[i].len = len;
+    s_chunk_cache.n++;
+}
+
 static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
 {
     int32_t i;
@@ -2384,10 +2534,24 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         size_t want;
         int32_t x, y;
         size_t o = 0;
+        want = (size_t)ch->width * (size_t)ch->height * (size_t)TR_CK_TILE_BYTES;
+        if (s_chunk_cache.use) {
+            chunk_cache_ent *e = cc_find(ch->digest);
+            if (e && e->len == want) {
+                /* Verified when cached: decode only. */
+                memcpy(cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN, ch->digest, TR_CK_DIGEST_LEN);
+                for (x = 0; x < ch->width; x++) {
+                    for (y = 0; y < ch->height; y++) {
+                        tr_tile_decode(&ck->world, tr_tile_id(&ck->world, ch->x + x, ch->y + y), e->data + o);
+                        o += (size_t)TR_TILE_RECORD_BYTES;
+                    }
+                }
+                continue;
+            }
+        }
         if (join_path(path, sizeof(path), ck->chunk_store, ch->digest_hex) != 0)
             return fail(ctx, TR_CK_ERR_IO, "chunk path too long");
         if (read_file(ctx, path, &data, &n) != TR_CK_OK) return ctx->err_code;
-        want = (size_t)ch->width * (size_t)ch->height * (size_t)TR_CK_TILE_BYTES;
         if (n != want)
             return fail(ctx, TR_CK_ERR_CHUNK, "chunk %s size %zu want %zu", ch->digest_hex, n, want);
         tr_ck_sha256(data, n, dh);
@@ -2406,6 +2570,8 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
                 o += (size_t)TR_TILE_RECORD_BYTES;
             }
         }
+        if (s_chunk_cache.recording)
+            cc_put(dh, data, n);
     }
     tr_ck_sha256(cat, (size_t)ck->chunk_count * (size_t)TR_CK_DIGEST_LEN, got);
     if (!digest_eq(got, ck->section_digest[1]))
@@ -2659,9 +2825,14 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
         if (read_file(&ctx, secpath, &bytes, &n) != TR_CK_OK) return ctx.err_code;
         {
             uint8_t got[TR_CK_DIGEST_LEN];
-            tr_ck_sha256(bytes, n, got);
-            if (!digest_eq(got, out->section_digest[sec_id]))
-                return fail(&ctx, TR_CK_ERR_HASH, "%s digest mismatch", k_bin_names[i]);
+            if (verify_stamp_ok(secpath, out->section_digest[sec_id])) {
+                memcpy(got, out->section_digest[sec_id], TR_CK_DIGEST_LEN);
+            } else {
+                tr_ck_sha256(bytes, n, got);
+                if (!digest_eq(got, out->section_digest[sec_id]))
+                    return fail(&ctx, TR_CK_ERR_HASH, "%s digest mismatch", k_bin_names[i]);
+                verify_stamp_write(secpath, got);
+            }
             if (unpack_section(&ctx, bytes, n, sec, i, got) != TR_CK_OK) return ctx.err_code;
         }
         sec->name = k_bin_names[i];

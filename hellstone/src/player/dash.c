@@ -373,6 +373,11 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     def = def_base + def_flat;
     if (def < 0.0f)
         def = 0.0f;
+    /* GetTotalArmorPenetration(DamageClass.Melee) Player.cs:17300 (the
+     * dash rams pass Melee, Player.cs 17825 / 17884). */
+    def = def - tr_player_total_armor_pen(sim, p, 2);
+    if (def < 0.0f)
+        def = 0.0f;
     dmg = dmg - def * 0.5f;
     if (dmg < 1.0f)
         dmg = 1.0f;

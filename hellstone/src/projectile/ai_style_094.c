@@ -5,6 +5,7 @@
  * build the dust offset still run, and the culled dummy slot takes the
  * position and velocity writes. Lighting is presentation. */
 
+#include "terraria/rotate.h"
 #include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -25,13 +26,11 @@ int tr_projectile_style94_supported_type(int32_t type)
 static void unit_y_rotated_by_random(tr_tick_sim_t *sim, uint32_t site,
                                      float *x, float *y)
 {
-    double a = tr_rng_next_double(&sim->main_rand, site);
-    double b = tr_rng_next_double(&sim->main_rand, site);
-    double r = a * 6.2831854820251465 - b * 6.2831854820251465;
-    float c = (float)cos(r);
-    float s = (float)sin(r);
-    *x = 0.0f * c - 1.0f * s;
-    *y = 0.0f * s + 1.0f * c;
+    /* Vector2.UnitY.RotatedByRandom(2pi). Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, site);
+
+    *x = r.x;
+    *y = r.y;
 }
 
 int tr_projectile_ai_style_094(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

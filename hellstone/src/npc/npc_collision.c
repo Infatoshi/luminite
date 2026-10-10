@@ -1013,7 +1013,7 @@ static void store_collision_up_down(tr_tick_sim_t *sim, const tr_collision_ctx_t
 
 enum { TR_NPC_EDGE_CAP = 64 };
 
-static tr_ck_value_t g_npc_edge_pts[TR_NPC_EDGE_CAP];
+/* Per-sim pool 25 (tr_tick_sim_pool; npc-combat id table in npc_shell.c). */
 
 static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
 {
@@ -1040,6 +1040,7 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t acc2;
     int flag;
     tr_ck_value_t *list;
+    tr_ck_value_t *g_npc_edge_pts;
     tr_world_t *w;
     tr_collision_ctx_t ctx;
     tr_vec2_t line_start;
@@ -1070,6 +1071,9 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num /= 16;
     num2 /= 16;
     n = 0;
+    g_npc_edge_pts = tr_tick_sim_pool(sim, 25, sizeof(tr_ck_value_t) * TR_NPC_EDGE_CAP);
+    if (!g_npc_edge_pts)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "edge tiles pool");
     for (i = num; i <= num + num5; i++) {
         if (n + 2 > TR_NPC_EDGE_CAP) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

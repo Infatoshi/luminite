@@ -5334,3 +5334,66 @@ steps/s, no errors). gpu_parity screen: 256 envs x 1,000 ticks. Sweep
 c23 (30 configs x 128 with --jobs 8): 30 of 30 clean; gpu_parity screen
 256 of 256, full 2,048 of 2,048 on all four blobs.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: world items from the coverage and gate lists
+
+Each passes with a short fixture unless noted:
+- Truffle move-in (`wl-truffle`, 15000 ticks): the CheckSpecialTownNPCSpawningConditions
+  mushroom count, FindAHomelessNPC's check, QuickFindHome from
+  UpdateTime_SpawnTownNPCs, Truffle names and the Truffle CastLights draw.
+- Town pets (`wl-townslime`, 1300 ticks): the SpawnTownNPC pet room test,
+  and CanNPCsLiveWithEachOther by housing category in the three room
+  occupancy checks. `wl-townslime-15000` stops at tick 1381 on the NPC
+  lane's town-slime FindFrame (NPC.cs 52192).
+- Wired statues: blocked spawns puff smoke and statue 9 gives 540 during a
+  party (`wl-statue-poof`). The logic gate re-fire puff has no fixture.
+- Sign and dresser hover (`wl-sign-dresser`; the player lane's
+  implementation is the one kept).
+- Breaking a logic sensor (`wl-sensor-kill`), a hive (`wl-hive`; the bee
+  branch is not reached) and weighted pressure plates (`wl-wplate`).
+- OpenDoor cuts plants in the swing (`wl-door-plant`) and a Temple Key
+  unlocks Lihzahrd doors (`wl-door-locked`). A door with no block above it
+  breaks when a neighbour reframes, and tML then writes type 65535 and the
+  oracle throws. Fixtures need a ceiling (harness2's diagnosis).
+- Mutable statics: tr_world_reset_process_state runs on sim load, and the
+  checkpoint-backed arrays use tr_tick_sim_pool ids 8-12 (table in
+  world_update_priv.h).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Arena step 2, night surface (demon eyes, zombies, natural spawns)
+
+Slim: SpawnNPC's night surface table (npc_spawn_tables.c), AI_002, AI_003,
+FindFrame 2 and 3 and Collision_DecideFallThroughPlatforms are lifted;
+Main.player[255] rides in blob v3 (player_ext, tg_player_ref) because
+AI_003 reads it. Combat, loot and banners for demon eyes (2, 190-194) and
+zombies (3, 132, 186-189, 200, 590, The Groom 53, The Bride 536, Raincoat
+Zombie 223 with its net ids), torch dust 6, trails modes 0-3. Doors and
+tall gates fail closed (990240/990241): parity --verbose counts no door
+above rockLayer within 250 tiles of spawn. A missing NPC def now fails at
+site 2649xxxx with xxxx = id + 1000.
+
+Finding: with the Eye of Cthulhu alive natural spawns almost never happen
+(its 5 npcSlots fill maxSpawns 5 near the player): eoc_v1 on arena-eoc with
+spawns on saw no night NPC in 64 episodes (85.9% wins). The step-2 arena is
+therefore scen/arena-night (base-v2 at night, time 0, Platinum Shortsword,
+400 life, no boss, 2,000 steps). Real tick there: random 5.75 kills per
+episode, all 32 die; eoc_v1 zero-shot 9.9 kills per episode, 0 deaths, 0
+errors; every night type appears.
+
+Gates: CPU parity 36 configs x 128 episodes (hunt/mix/random, the old
+configs plus EoC with spawns on and arena-night) 4,608/4,608 clean;
+gpu_parity screen 256x1000 and six 2048x4000 runs identical. Live client
+32/32 identical on arena-eoc with spawns on (29 wins, 1 death) and 32/32
+on arena-night (9.91 kills per episode, 0 deaths). Fixtures (live oracle),
+all PASS: arena-night-z-kill-50008 and arena-night-e-kill-50015 (random
+policy kills a 10-life zombie / 8-life demon eye, padded to 2,400),
+arena-eocn-win-50005 (eoc_v1, spawns on), arena-night-rand-50014 (random,
+10 kills, 6,997 ticks), arena-night-pol-50024 (eoc_v1, 14 kills, 8,000
+ticks).
+
+gen_device.py header_lift: the hellstone headers' static inline helpers
+the lifted text calls are included as-is unless the slim defines them
+(rotate.h after statelog a7258201).
+<!-- /ai -->

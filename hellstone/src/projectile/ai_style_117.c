@@ -7,6 +7,7 @@
  * Gore.NewGore runs at netMode 0.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -181,12 +182,8 @@ static tr_tick_vec2_t rotated_by(tr_tick_vec2_t v, double radians)
 static tr_tick_vec2_t rotated_by_random(tr_tick_sim_t *sim, tr_tick_vec2_t v,
                                        double max_radians, uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. Two NextDouble draws. */
-    double a;
-    double b;
-    a = tr_rng_next_double(&sim->main_rand, site);
-    b = tr_rng_next_double(&sim->main_rand, site);
-    return rotated_by(v, a * max_radians - b * max_radians);
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    return tr_rotated_by_random(sim, v.x, v.y, max_radians, site);
 }
 
 static tr_tick_vec2_t unit_y(void)

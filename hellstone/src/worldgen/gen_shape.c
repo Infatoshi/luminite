@@ -977,9 +977,13 @@ static int perform_root(tr_plot_ctx_t *ctx)
         num5 = lerp_d(s->start_size, s->end_size, num4);
         num += cos(angle);
         num2 += sin(angle);
-        angle += next_float_d(&ctx->sim->gen_rand, SITE_SHAPE_ROOT_A) - 0.5
-            + next_float_d(&ctx->sim->gen_rand, SITE_SHAPE_ROOT_B)
-                * (s->angle - 1.5707963705062866) * 0.1 * (1.0 - num4);
+        {
+            /* One draw per statement: C leaves operand order unspecified. */
+            double fa = next_float_d(&ctx->sim->gen_rand, SITE_SHAPE_ROOT_A);
+            double fb = next_float_d(&ctx->sim->gen_rand, SITE_SHAPE_ROOT_B);
+
+            angle += fa - 0.5 + fb * (s->angle - 1.5707963705062866) * 0.1 * (1.0 - num4);
+        }
         angle = angle * 0.4
             + 0.45
                 * clamp_d(angle, s->angle - 2.0 * (1.0 - 0.5 * num4),

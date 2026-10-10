@@ -50,8 +50,11 @@ from __future__ import annotations
 import argparse
 import bisect
 import collections
+import glob
+import json
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -359,7 +362,114 @@ def citing_function(funcs, line):
     return funcs[-1][2]
 
 
-def scan_port(hs, idx, cfuncs, ex, slack):
+# --- Citation drift -----------------------------------------------------------
+# Port citations are line numbers in the live oracle tree (tModLoader plus
+# the cs/strip patches). A strip that inserts lines into a game file shifts
+# every later line, so a citation written before that strip points too
+# early. Each citation is dated by the commit that last touched its line
+# (git blame of the canonical repo's statelog, matched by line text), and
+# mapped through the hunks of every strip installed after that date
+# (patch file mtime = install time, as run-sweep.sh reads it).
+
+HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def load_strips(strip_dir):
+    """[(mtime, {basename: [(old_start, old_len, {old_line: new_line}, new_end_shift)]})]"""
+    out = []
+    for p in sorted(glob.glob(os.path.join(strip_dir, "[0-9][0-9][0-9][0-9]-*.patch"))):
+        files = {}
+        cur = None
+        hunk = None
+        o = n = 0
+        for line in open(p, errors="replace"):
+            if line.startswith("+++ "):
+                cur = os.path.basename(line[4:].split()[0])
+                files.setdefault(cur, [])
+                hunk = None
+                continue
+            m = HUNK.match(line)
+            if m and cur:
+                os_, ol, ns, nl = int(m.group(1)), int(m.group(2) or 1), int(m.group(3)), int(m.group(4) or 1)
+                hunk = [os_, ol, {}, (ns + nl) - (os_ + ol)]
+                files[cur].append(hunk)
+                o, n = (os_ if ol else os_ + 1), (ns if nl else ns + 1)
+                continue
+            if hunk is None or not line or line[0] not in " +-":
+                continue
+            if line[0] == " ":
+                hunk[2][o] = n
+                o += 1
+                n += 1
+            elif line[0] == "-":
+                hunk[2][o] = n  # a removed line maps to where the next line now is
+                o += 1
+            else:
+                n += 1
+        out.append((os.stat(p).st_mtime, files))
+    return out
+
+
+def remap_line(strips, first, fname, line):
+    """LINE in FNAME as of strip index FIRST (strips[:first] applied) -> now."""
+    for _, files in strips[first:]:
+        hs = files.get(fname)
+        if not hs:
+            continue
+        shift = 0
+        for os_, ol, inside, end_shift in hs:
+            if line < os_ or (ol == 0 and line <= os_):
+                break
+            if line in inside:
+                line = inside[line]
+                shift = None
+                break
+            shift = end_shift
+        if shift:
+            line += shift
+    return line
+
+
+def blame_times(lum, files, cache_path):
+    """{repo-relative path: {line text: newest commit time}} from git blame
+    of LUM's statelog, cached per statelog commit."""
+    try:
+        head = subprocess.run(["git", "-C", lum, "rev-parse", "statelog"], capture_output=True,
+                              text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+    try:
+        with open(cache_path) as f:
+            c = json.load(f)
+        if c.get("head") == head:
+            return c["files"]
+    except (OSError, ValueError):
+        pass
+    out = {}
+    for rel in files:
+        try:
+            txt = subprocess.run(["git", "-C", lum, "blame", "--line-porcelain", "statelog", "--", rel],
+                                 capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        times = {}
+        t = 0
+        for ln in txt.split("\n"):
+            if ln.startswith("committer-time "):
+                t = int(ln.split()[1])
+            elif ln.startswith("\t"):
+                k = ln[1:]
+                if ".cs" in k and times.get(k, 0) < t:
+                    times[k] = t
+        out[rel] = times
+    os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+    with open(cache_path + ".tmp", "w") as f:
+        json.dump({"head": head, "files": out}, f)
+    os.replace(cache_path + ".tmp", cache_path)
+    return out
+
+
+def scan_port(hs, idx, cfuncs, ex, slack, strips=None, blames=None):
     stats = collections.Counter()
     for top in ("src", "include"):
         for dp, _, fs in os.walk(os.path.join(hs, top)):
@@ -372,12 +482,18 @@ def scan_port(hs, idx, cfuncs, ex, slack):
                 with open(path, errors="replace") as f:
                     lines = f.read().split("\n")
                 last_unimp = -10
+                btimes = (blames or {}).get("hellstone/" + rel, {})
                 for ln, text in enumerate(lines, 1):
                     if "UNIMPLEMENTED" in text or "UNIMP(" in text:
                         last_unimp = ln
                     if ".cs" not in text:
                         continue
                     strs = " ".join(STRING.findall(text))
+                    # Strip level the citation was written at (see remap_line).
+                    first = len(strips or [])
+                    if strips and text in btimes:
+                        t = btimes[text]
+                        first = sum(1 for mt, _ in strips if mt <= t)
                     cf = citing_function(funcs, ln)
                     if cf is None and rel.endswith(".h"):
                         continue  # a declaration's comment; the .c carries the port
@@ -403,10 +519,20 @@ def scan_port(hs, idx, cfuncs, ex, slack):
                                     hits += [i for i in idx.by_file[fl] if idx.us[i]["name"] == mo.group(2)
                                              and "@" not in idx.us[i]["label"]]
                                 for a_, b_ in spans:
-                                    if b_ and int(b_) > int(a_):
-                                        hits += idx.overlap(fl, int(a_), int(b_))
+                                    a2 = int(a_)
+                                    b2 = int(b_) if b_ else None
+                                    if strips and first < len(strips):
+                                        bn = os.path.basename(fl)
+                                        a3 = remap_line(strips, first, bn, a2)
+                                        if a3 != a2:
+                                            stats["remapped"] += 1
+                                        a2 = a3
+                                        if b2:
+                                            b2 = remap_line(strips, first, bn, b2)
+                                    if b2 and b2 > a2:
+                                        hits += idx.overlap(fl, a2, b2)
                                     else:
-                                        hits += idx.at(fl, int(a_), slack)
+                                        hits += idx.at(fl, a2, slack)
                             if not hits:
                                 if not named:
                                     stats["unresolved"] += 1
@@ -540,10 +666,21 @@ def main():
     ap.add_argument("--all", action="store_true", help="every subsystem, not only the 40 with most left")
     ap.add_argument("--tsv", help="write the per-unit table here")
     ap.add_argument("--why", help="print the call path from Main.Update to Type.Method")
+    ap.add_argument("--no-remap", action="store_true",
+                    help="take citation line numbers as they are (no strip-drift remapping)")
+    ap.add_argument("--strips", default=LUM + "/cs/strip", help="installed strip patches (for remapping)")
     ap.add_argument("--unexercised", type=int, metavar="N",
                     help="list the N C functions citing the most unexercised tick-scope lines")
     a = ap.parse_args()
 
+    # The method index must describe the live tree: rebuild it when a strip
+    # is newer than it.
+    newest = max((os.stat(p).st_mtime for p in glob.glob(os.path.join(a.strips, "[0-9][0-9][0-9][0-9]-*.patch"))),
+                 default=0)
+    if not os.path.exists(a.methods) or os.stat(a.methods).st_mtime < newest:
+        os.makedirs(os.path.dirname(a.methods), exist_ok=True)
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "csharp_index.py"),
+                        "--root", a.root, "--out", a.methods], check=True, stdout=subprocess.DEVNULL)
     ms = load_methods(a.methods)
     roots = [i for i, m in enumerate(ms) if m["type"] == "Main" and m["file"] == "Main.cs"
              and m["name"] in ("Update", "DoUpdate")]
@@ -563,7 +700,16 @@ def main():
     idx = Index(us)
     cfuncs = c_functions(a.objdir)
     ex, nruns = executed(a.cache, a.tapes_only)
-    st = scan_port(a.hellstone, idx, cfuncs, ex, a.slack)
+    strips = blames = None
+    if not a.no_remap:
+        strips = load_strips(a.strips)
+        files = []
+        for top in ("src", "include"):
+            for dp, _, fs in os.walk(os.path.join(a.hellstone, top)):
+                files += [os.path.join("hellstone", os.path.relpath(os.path.join(dp, f), a.hellstone))
+                          for f in fs if f.endswith((".c", ".h", ".inc"))]
+        blames = blame_times(LUM, sorted(files), os.path.join(os.path.dirname(a.methods), "cite-blame.json"))
+    st = scan_port(a.hellstone, idx, cfuncs, ex, a.slack, strips, blames)
     subs = load_subsystems(a.subsystems, idx)
     classes = ("table", "exercised", "unexercised", "fail-closed", "not-ported", "deferred", "presentation",
                "unreachable")
@@ -593,8 +739,9 @@ def main():
 
     work = [u for u in us if u["reached"] and u["sim"]]
     print("coverage-map: %d C# methods in %d units (%d lines), %d port citations (%d unresolved,"
-          " %d at UNREACHABLE sites)," % (len(ms), len(us), sum(u["lines"] for u in us), st["citations"],
-                                          st["unresolved"], st["unreachable"]))
+          " %d at UNREACHABLE sites, %d line numbers remapped for strip drift)," % (
+              len(ms), len(us), sum(u["lines"] for u in us), st["citations"],
+              st["unresolved"], st["unreachable"], st["remapped"]))
     print("  %d C functions executed by %d cached runs; tick scope = sim code on the name-based"
           " call graph from Main.Update/DoUpdate\n" % (len(ex), nruns))
     print("columns: share of lines; done = table + exercised + unexercised; defer = out of scope;"

@@ -34,10 +34,6 @@ _Static_assert(TR_WG15_CS_EXCEPTION == TR_WG_CS_EXCEPTION,
 
 int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
-/* CheckTileBreakability2_ShouldTileSurvive chest/dresser arms (WorldGen.cs
- * 45297-45325): 1 when a chest holding items keeps the tile, else 0 after
- * Chest.DestroyChest. */
-int tr_worldgen_chest_tile_survives(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 /* Chest.CanDestroyChest (1 or 0) and GetChestItemDrop outside worldgen. */
 int tr_worldgen_chest_can_destroy(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_chest_item_drop(tr_worldgen_sim_t *sim, int32_t type, int32_t frame_x,
@@ -49,6 +45,9 @@ int tr_worldgen_attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i, int
 /* WorldGen.fossilBreak: set while the tick's KillTile has already run the
  * shattering, so kill_tile_basic does not run it again. */
 void tr_worldgen_set_fossil_break(int on);
+/* Clears this file's per-call process statics (called on sim load). */
+void tr_worldgen_pass_015_reset_process_state(void);
+void tr_worldgen_tile_core_reset_process_state(void);
 /* The next kill_tile_basic skips its dust loop (the caller ran it). */
 void tr_worldgen_kill_dust_done(void);
 /* KillTile dust loop: KillTile_GetTileDustAmount calls of

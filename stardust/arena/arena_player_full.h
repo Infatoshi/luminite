@@ -881,6 +881,40 @@ TG_HD static TG_FN int tr_player_bed_mouse_over(tg_sim_t *sim, tg_player_t *p, i
     (void)p;
     return tg_cursor_tile_is(sim, x, y, 79, 79, 79) ? TG_UNPORTED(sim, 27480) : TG_OK;
 }
+/* chest.c tr_player_dresser_mouse_over (Player.cs:27493-27521): no
+ * dresser in the arena. */
+TG_HD static TG_FN int tr_player_dresser_mouse_over(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y,
+                                                    int long_distance)
+{
+    (void)p; (void)x; (void)y; (void)long_distance;
+    return TG_UNPORTED(sim, 27493);
+}
+TG_HD static TG_FN int read_sign_no_create(tg_sim_t *sim, int32_t x, int32_t y, int32_t *out);
+/* chest.c tr_player_sign_mouse_over (TileInteractionsMouseOver sign arm,
+ * Player.cs:28396-28414): the long-distance hover without the tileTarget
+ * test, on the env's sign table. */
+TG_HD static TG_FN int tr_player_sign_mouse_over(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->tiles.world;
+    tr_tile_state_t st = tg_rd_state(w, tr_tile_id(w, x, y));
+    int32_t num24 = x - ((int32_t)st.frame_x / 18) % 2;
+    int32_t num25 = y - (int32_t)st.frame_y / 18;
+    int32_t num26 = -1;
+    int rc;
+    p->no_throw = 2;
+    sim->world.sign_bubble = 1;
+    sim->world.sign_x = num24 * 16 + 16;
+    sim->world.sign_y = num25 * 16;
+    rc = read_sign_no_create(sim, num24, num25, &num26);
+    if (rc != TG_OK)
+        return rc;
+    if (num26 != -1) {
+        sim->world.sign_hover = num26;
+        p->cursor_item_icon_enabled = 0;
+        p->cursor_item_icon_id = -1;
+    }
+    return TG_OK;
+}
 TG_HD static TG_FN int tr_player_altar_mouse_over(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
 {
     (void)p;
@@ -1358,6 +1392,11 @@ using tgl_light::tr_light_add_torch;
 using tgl_light::tr_light_torch_color;
 #endif
 
+TG_HD static TG_FN int tg_dust_light(tg_sim_t *sim, float px, float py, float r, float g, float b)
+{
+    return tr_light_add(sim, (int32_t)(px / 16.0f), (int32_t)(py / 16.0f), r, g, b);
+}
+
 /* hurt.c tr_player_dust_new on the slim pool. */
 TG_HD static TG_FN int tr_player_dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int32_t height,
                                     int32_t type, float speed_x, float speed_y, int32_t alpha,
@@ -1708,6 +1747,85 @@ TG_HD static TG_FN void relight_torches(tg_sim_t *sim, tg_player_t *p)
     if (p->number_of_torch_attacks_made > 0)
         (void)TG_UNPORTED(sim, 15201);
     p->torch_god_cooldown = 3600;
+}
+
+/* dust_update.c tr_world_dust_custom_set_player (Dust.customData = a
+ * player): reached only after NewDust of types the slim pool does not
+ * port (Nebula Arcanum 242, wing dusts), which fail closed first. */
+TG_HD static inline void tr_world_dust_custom_set_player(tg_sim_t *sim, int32_t slot, int32_t who)
+{
+    (void)sim;
+    (void)slot;
+    (void)who;
+}
+
+/* dust_update.c tr_world_dust_custom_set_npc (Dust.customData = an NPC):
+ * after NewDust of types the slim pool does not port (229), which fail
+ * closed first. */
+TG_HD static inline void tr_world_dust_custom_set_npc(tg_sim_t *sim, int32_t slot, int32_t who)
+{
+    (void)sim;
+    (void)slot;
+    (void)who;
+}
+
+/* ai_style_003.c vx_chase (Utils.GetChaseResults for the Vortex fighters):
+ * not a covered type; no interception. */
+TG_HD static inline int vx_chase(float cx, float cy, float speed, float rx, float ry, float rvx, float rvy,
+                                 float *ovx, float *ovy, float *otime)
+{
+    (void)cx; (void)cy; (void)speed; (void)rx; (void)ry; (void)rvx; (void)rvy;
+    *ovx = 0.0f;
+    *ovy = 0.0f;
+    *otime = 0.0f;
+    return 0;
+}
+
+/* npc_new.c tr_npc_expert_mode (Main.expertMode, Main.cs 2661-2673): the
+ * override, getGoodWorld, then the imported game mode (expert 1, master 2). */
+TG_HD static inline int tr_npc_expert_mode(const tg_sim_t *sim)
+{
+    return sim->world.override_for_expert_mode || sim->world.get_good_world
+        || sim->tgs_game_mode == 1 || sim->tgs_game_mode == 2;
+}
+
+/* tick_sim.c tr_tick_sim_pool: per-sim scratch blocks. The slim's one user,
+ * player_update_full.c puf_vals (the _projectilesToInteractWith items),
+ * writes checkpoint-tree values the slim never reads back (there is no
+ * tree), so one shared scratch block stands in, as the function static did
+ * before the port moved it into the pool. A larger request fails closed
+ * (NULL). */
+TG_HD static inline void *tr_tick_sim_pool(tg_sim_t *sim, int id, size_t size)
+{
+    static double scratch[8192];
+    (void)sim;
+    (void)id;
+    return size <= sizeof(scratch) ? (void *)scratch : (void *)0;
+}
+
+/* dash.c tr_player_double_tap (strip 0119 FilmDoubleTap): only for a tape
+ * that sets film_double_tap; the arena never does. */
+TG_HD static inline int tr_player_double_tap(tg_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return TG_UNPORTED(sim, 20733);
+}
+
+/* lava_honey.c tr_player_shimmer_collision (Player.ShimmerCollision
+ * Player.cs:19526): no shimmer in the arena. */
+TG_HD static inline int tr_player_shimmer_collision(tg_sim_t *sim, int32_t slot, int fall_through,
+                                                    int ignore_plats, int no_collision)
+{
+    (void)slot; (void)fall_through; (void)ignore_plats; (void)no_collision;
+    return TG_UNPORTED(sim, 19526);
+}
+
+/* find_frame_styles.c tr_npc_find_frame_is_town_like_type: no covered
+ * fighter (zombies) is town-like. */
+TG_HD static inline int tr_npc_find_frame_is_town_like_type(int32_t type)
+{
+    (void)type;
+    return 0;
 }
 
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs

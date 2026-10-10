@@ -444,6 +444,18 @@ static int find_homeless(const tr_tick_sim_t *sim)
     return -1;
 }
 
+/* TownRoomManager.CanNPCsLiveWithEachOther (TownRoomManager.cs 140-148):
+ * housingCategory differs. Town pets (NPCID.Sets.IsTownPet: 637, 638, 656,
+ * 670, 678-684) set housingCategory 1 (NPC.cs 10928-11284), every other NPC
+ * 0, so the test is "exactly one is a pet". A type with no ContentSamples
+ * entry counts as category 0 here (no vanilla pet is negative). */
+static int can_npcs_live_together(int32_t type1, int32_t type2)
+{
+    int a = type1 > 0 && tr_npc_sets_is_town_pet(type1);
+    int b = type2 > 0 && tr_npc_sets_is_town_pet(type2);
+    return a != b;
+}
+
 static int room_occupied_by_someone(tr_tick_sim_t *sim, int32_t ignore_npc,
                                     int32_t npc_type_asking)
 {
@@ -461,19 +473,21 @@ static int room_occupied_by_someone(tr_tick_sim_t *sim, int32_t ignore_npc,
             if (npc->home_tile_x != sim->world.world_gen_room_x[j]
                 || npc->home_tile_y != sim->world.world_gen_room_y[j])
                 continue;
-            for (k = 0; k < nrt; k++) {
-                if (npc->home_tile_x == sim->world.world_gen_room_x[k]
-                    && npc->home_tile_y - 1 == sim->world.world_gen_room_y[k]) {
-                    /* TownManager.CanNPCsLiveWithEachOther: two non-pets
-                     * cannot share. Pets-only sharing is fail-closed. */
-                    if (tr_npc_sets_is_town_pet(npc_type_asking)
-                        || tr_npc_sets_is_town_pet(npc->type)) {
-                        return WU_UNIMP(sim, 1895,
-                                        "CanNPCsLiveWithEachOther pet type %d vs %d",
-                                        npc_type_asking, npc->type);
+            {
+                /* WorldGen.cs 1891-1903. */
+                int flag = 0;
+                for (k = 0; k < nrt; k++) {
+                    if (npc->home_tile_x == sim->world.world_gen_room_x[k]
+                        && npc->home_tile_y - 1 == sim->world.world_gen_room_y[k]) {
+                        if (!can_npcs_live_together(npc_type_asking, npc->type)) {
+                            flag = 1;
+                            break;
+                        }
+                        sim->world.world_gen_shared_room_x = npc->home_tile_x;
                     }
-                    return 1;
                 }
+                if (flag)
+                    return 1;
             }
         }
     }
@@ -713,12 +727,9 @@ static int already_occupied(tr_tick_sim_t *sim, int32_t spawn_x, int32_t spawn_y
         const tr_tick_npc_t *npc = &sim->npcs[i];
         if (npc->active && npc->town_npc && !npc->homeless
             && npc->home_tile_x == spawn_x && npc->home_tile_y == spawn_y) {
-            if (tr_npc_sets_is_town_pet(npc_type)
-                || tr_npc_sets_is_town_pet(npc->type))
-                return WU_UNIMP(sim, 1750,
-                                "IsRoomConsideredAlreadyOccupied pet %d vs %d",
-                                npc_type, npc->type);
-            return 1;
+            /* WorldGen.cs 1750. */
+            if (!can_npcs_live_together(npc_type, npc->type))
+                return 1;
         }
     }
     return 0;
@@ -777,9 +788,11 @@ static int spawn_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
     num = find_homeless(sim);
     type = sim->world.world_gen_prioritized_town_npc_type;
     if (num != -1) type = sim->npcs[num].type;
-    flag = tr_npc_sets_is_town_pet(type);
-    if (flag)
-        return WU_UNIMP(sim, 1578, "SpawnTownNPC town pet type %d", type);
+    /* WorldGen.cs 1578: a town pet ignores stinkbugs when it has a room. */
+    {
+        int32_t prx, pry;
+        flag = tr_npc_sets_is_town_pet(type) && has_room(sim, type, &prx, &pry);
+    }
     if ((sim->world.world_gen_room_has_stinkbug
          || sim->world.world_gen_room_has_echo_stinkbug) && !flag)
         return TR_TICK_OK;

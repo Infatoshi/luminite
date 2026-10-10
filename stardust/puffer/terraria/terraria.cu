@@ -433,6 +433,12 @@ static size_t tg_blob_item_section(int32_t version, const unsigned char* host, u
     off += (size_t)TG_ITEM_TYPES * sizeof(int16_t);
     ck->item_defs = (const tg_item_def_t*)(base + off);
     off += (size_t)cnt * sizeof(tg_item_def_t);
+    if (version >= 3) {
+        /* Main.player[255] (parity.c player_ext), 16-aligned. */
+        off = (off + 15) & ~(size_t)15;
+        ck->player_ext = (const tg_player_t*)(base + off);
+        off += sizeof(tg_player_t);
+    }
     return off;
 }
 

@@ -381,7 +381,6 @@ static int counts_as_melee_or_whip(const tr_tick_item_t *it)
     return (dc == 2 || dc == 3 || dc == 7) ? 1 : 0;
 }
 
-
 static int can_auto_reuse(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                           const tr_tick_item_t *it, int *out)
 {
@@ -751,7 +750,7 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 TR_TRY(tr_npc_dust_scale_plus(sim, ds,
                                              (float)tr_rng_next_double(&sim->main_rand, 41424u)));
                 if (tr_rng_next_max(&sim->main_rand, 2, 41425u) == 0)
-                    tr_world_dust_custom_set_player(ds, p->who_am_i); /* customData = this */
+                    tr_world_dust_custom_set_player(sim, ds, p->who_am_i); /* customData = this */
             }
         }
     }
@@ -793,7 +792,7 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
             TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f));
             TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
-            tr_world_dust_custom_set_player(ds, p->who_am_i); /* customData = this */
+            tr_world_dust_custom_set_player(sim, ds, p->who_am_i); /* customData = this */
         }
     }
     return TR_TICK_OK;
@@ -1115,7 +1114,6 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t banner;
     float source;
     int32_t varied;
-    int32_t defense;
     float damage;
     float scaling_bonus;
     tr_npc_hit_info_t hit;
@@ -1206,22 +1204,42 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * applied before DamageVar. Player.cs 36904 / Hit.cs 214. */
     if (source < 1.0f)
         source = 1.0f;
-    damage = source;
-    damage = damage + scaling_bonus * damage;
-    /* ApplyBannerOffenseBuff Player.cs:36901 -> TargetDamageMultiplier
-     * (NPC.TML.Hit.cs:215). */
-    damage *= tr_player_banner_offense_mul(sim, n);
-    /* Main.DamageVar(damage, 15, luck): ToHitInfo passes Player.luck
-     * (Player.cs 36981, NPC.TML.Hit.cs 219). */
-    varied = tr_main_damage_var(sim, damage, p->luck, 57327u);
-    damage = (float)varied;
-    defense = n->defense;
-    if (defense < 0)
-        defense = 0;
-    if (it->type == 5129
-        && (n->town_npc || tr_npc_sets_acts_like_town_npc(n->type)))
-        defense = 0;
-    damage = damage - (float)defense * 0.5f;
+    {
+        /* GetIncomingStrikeModifiers NPC.cs:65620-65631: Defense.Base,
+         * FlatBonusDamage for negative defense, ichor / Betsy's Curse
+         * Defense.Flat. GetDamage NPC.TML.Hit.cs:213-226. */
+        float flat_bonus = n->defense < 0 ? (float)(-n->defense) : 0.0f;
+        float def = n->defense >= 0 ? (float)n->defense : 0.0f;
+        float def_flat = 0.0f;
+        float pen;
+
+        if (n->ichor)
+            def_flat -= 15.0f;
+        if (n->betsys_curse)
+            def_flat -= 40.0f;
+        damage = source;
+        damage += flat_bonus + scaling_bonus * damage;
+        /* ApplyBannerOffenseBuff Player.cs:36901 -> TargetDamageMultiplier
+         * (NPC.TML.Hit.cs:215). */
+        damage *= tr_player_banner_offense_mul(sim, n);
+        /* Main.DamageVar(damage, 15, luck): ToHitInfo passes Player.luck
+         * (Player.cs 36981, NPC.TML.Hit.cs 219). */
+        varied = tr_main_damage_var(sim, damage, p->luck, 57327u);
+        damage = (float)varied;
+        def += def_flat;
+        if (def < 0.0f)
+            def = 0.0f;
+        /* ArmorPenetration += GetWeaponArmorPenetration(sItem); 5129 on a
+         * town NPC adds ScalingArmorPenetration 1 (Player.cs 36943-36979). */
+        pen = (float)tr_player_weapon_armor_pen(sim, p, it);
+        if (it->type == 5129
+            && (n->town_npc || tr_npc_sets_acts_like_town_npc(n->type)))
+            pen += def;
+        def -= pen;
+        if (def < 0.0f)
+            def = 0.0f;
+        damage = damage - def * 0.5f;
+    }
     if (damage < 1.0f)
         damage = 1.0f;
     if (flag3)

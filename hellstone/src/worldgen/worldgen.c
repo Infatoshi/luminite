@@ -211,7 +211,9 @@ static void reset_rng_prelude(tr_unified_random_t *rng, terrain_state_t *s) {
     (void)tr_urand_next_range(rng, 10, 200);
     double wind = 0.0;
     while (wind == 0.0) {
-        wind = (float)tr_urand_next_double(rng) * 0.35f * (float)(tr_urand_next_max(rng, 2) * 2 - 1);
+        /* One draw per statement: C leaves operand order unspecified. */
+        float wf = (float)tr_urand_next_double(rng) * 0.35f;
+        wind = wf * (float)(tr_urand_next_max(rng, 2) * 2 - 1);
     }
     int32_t list_count = 5;
     while (list_count > 0) {

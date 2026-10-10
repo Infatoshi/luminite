@@ -147,7 +147,8 @@ TG_HD static TG_FN int tg_apply_set_defaults(tg_sim_t *sim, tg_npc_t *npc, int32
     memset(npc, 0, sizeof(*npc));
     *flags = 0;
     if (!tg_npcdef_apply(npc, type, flags))
-        return TG_UNPORTED(sim, 2649); /* SetDefaults net id without a row */
+        /* SetDefaults net id without a row: site 2649xxxx, xxxx = id + 1000. */
+        return TG_UNPORTED(sim, 26490000u + (uint32_t)(type + 1000));
     /* SetDefaults frame NPC.cs 11395-11401 (npc_new.c): default under
      * dedServ, else the first texture frame of the base type (the row's
      * type column for a net id). */
@@ -866,6 +867,12 @@ TG_HD static TG_FN int tg_water_chain(tg_sim_t *sim, tg_player_t *p, int32_t num
 
 /* spawn_npc.c select_and_spawn: ChooseSpawn and the table order of NPC.cs
  * 62194-64333 up to the day-surface table; other tables fail closed. */
+namespace tgl_spawn_night {
+TG_HD TG_LIFT_PUB int tr_npc_spawn_night_surface(tg_sim_t *sim, tg_player_t *p, int32_t k, int32_t num,
+                                            int32_t num2, int32_t num3, int32_t num49, int too_windy,
+                                            int32_t *new_npc);
+}
+
 TG_HD static TG_FN int tg_select_and_spawn(tg_sim_t *sim, tg_player_t *p, int32_t num, int32_t num2,
                                      int32_t num3, int32_t num49, int32_t num50, int32_t num8,
                                      int32_t num9, int flag3, int flag6, int flag7, int flag11,
@@ -1019,7 +1026,13 @@ TG_HD static TG_FN int tg_select_and_spawn(tg_sim_t *sim, tg_player_t *p, int32_
                 return rc;
             goto done;
         }
-        return TG_UNPORTED(sim, 64080); /* night surface table */
+        /* NPC.cs:64080 night surface table, lifted (npc_spawn_tables.c);
+         * the arena's one player is slot 0. */
+        rc = tgl_spawn_night::tr_npc_spawn_night_surface(sim, p, 0, num, num2, num3, num49, too_windy,
+                                                         &new_npc);
+        if (rc)
+            return rc;
+        goto done;
     }
     if (flag17)
         return TG_UNPORTED(sim, 64200); /* underground table */

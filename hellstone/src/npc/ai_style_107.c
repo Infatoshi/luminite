@@ -2,6 +2,7 @@
  * 552/553/554. Other census style-107 types are registered and fail-closed
  * on unreached branches. Oracle: NPC.cs 31989-31990 / 47347-48585. */
 
+#include "terraria/rotate.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -1130,12 +1131,11 @@ static float nd(tr_tick_sim_t *sim, uint32_t site)
 static void rot_random(tr_tick_sim_t *sim, float x, float y, float *ox, float *oy,
                        uint32_t site)
 {
-    double a = tr_rng_next_double(&sim->main_rand, site) * 3.1415927410125732;
-    double b = tr_rng_next_double(&sim->main_rand, site) * 3.1415927410125732;
-    float c = (float)cos(a - b), sn = (float)sin(a - b);
+    /* spinningpoint.RotatedByRandom(pi). Utils.cs 988 (include/terraria/rotate.h). */
+    tr_tick_vec2_t r = tr_rotated_by_random(sim, x, y, 3.1415927410125732, site);
 
-    *ox = 0.0f + (x * c - y * sn);
-    *oy = 0.0f + (x * sn + y * c);
+    *ox = r.x;
+    *oy = r.y;
 }
 
 /* Kobold / Kobold Glider blast visuals (NPC.cs 47586-47624 and

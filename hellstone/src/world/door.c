@@ -9,6 +9,7 @@
 #include "terraria/world/door.h"
 #include "terraria/item/item.h"
 #include "terraria/world/wiring.h"
+#include "terraria/npc/combat.h"
 #include "world_update_priv.h"
 
 #include "terraria/player/player.h"
@@ -111,6 +112,35 @@ static void set_active(tr_world_t *w, int32_t x, int32_t y, int on)
 }
 
 /* TileLoader.IsLockedDoor. WorldGen.cs:51106. */
+/* WorldGen.UnlockDoor WorldGen.cs 27181-27205: walk up to the frameY 594
+ * top, shift the three tiles to the unlocked frames, 4 dust 11 each. */
+static int unlock_door(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = &sim->ck->world;
+    int32_t num = j, k, l;
+    if (!tile_in(w, i, num))
+        return TR_TICK_OK;
+    while (tile_frame_y(w, i, num) != 594) {
+        num--;
+        if (!tile_in(w, i, num) || tile_frame_y(w, i, num) < 594 || num <= 0)
+            return TR_TICK_OK;
+    }
+    for (k = num; k <= num + 2; k++) {
+        if (!tile_in(w, i, k))
+            continue;
+        w->state[tr_tile_id(w, i, k)].frame_y = (int16_t)(tile_frame_y(w, i, k) + 54);
+        tr_tick_mark_tile_dirty(sim->ck, i, k);
+        for (l = 0; l < 4; l++) {
+            int32_t slot = -1;
+            int rc = tr_npc_dust_new(sim, (float)(i * 16), (float)(k * 16), 16, 16, 11, 0.0f,
+                                     0.0f, 0, 0, 0, 0, 0, 1.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int is_locked_door(const tr_world_t *w, int32_t x, int32_t y)
 {
     int32_t fy;
@@ -292,17 +322,27 @@ int tr_world_open_door(tr_tick_sim_t *sim, int32_t i, int32_t j,
             continue;
         if (tile_active(w, num7, k)) {
             uint16_t t = tile_type_at(w, num7, k);
+            int krc;
             if (!door_open_cuttable(sim, t))
                 return TR_TICK_OK;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED OpenDoor KillTile WorldGen.cs:27274 type=%d",
-                                    (int)t);
+            /* WorldGen.cs 27274: grass, vines and the like in the swing
+             * are killed. */
+            krc = tr_tick_kill_tile(sim, num7, k);
+            if (krc != TR_TICK_OK)
+                return krc;
         }
     }
 
-    if (sim->world.net_mode != 1 && sim->world.wiring_running)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED OpenDoor Wiring.SkipWire WorldGen.cs:27278");
+    if (sim->world.net_mode != 1 && sim->world.wiring_running) {
+        /* WorldGen.cs 27277-27284. */
+        int32_t sx, sy;
+        for (sx = num6; sx <= num6 + 1; sx++)
+            for (sy = num; sy < num + 3; sy++) {
+                int src = tr_wiring_skip_wire(sim, sx, sy);
+                if (src != TR_TICK_OK)
+                    return src;
+            }
+    }
 
     num8 = num4 % 36 * 54;
     /* SoundEngine.PlaySound(8) WorldGen.cs:27288. dedServ no-op. */
@@ -452,8 +492,10 @@ int tr_world_close_door(tr_tick_sim_t *sim, int32_t i, int32_t j, int forced,
         num = -1;
         break;
     default:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CloseDoor frameX%%72 WorldGen.cs:19851");
+        /* WorldGen.cs 19825-19826 initial values stand (num 0, num2 i). */
+        num2 = i;
+        num = 0;
+        break;
     }
     num7 = num2;
     if (num == -1)
@@ -1133,9 +1175,30 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     if (is_closed_door(type)) {
         flag2 = 1;
-        if (is_locked_door(w, my_x, my_y))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED locked door key Player.cs:26524");
+        if (is_locked_door(w, my_x, my_y)) {
+            /* Player.cs 26524-26557: a Temple Key (1141) unlocks the door. */
+            int32_t k;
+            for (k = 0; k < 58; k++) {
+                if (p->inventory[k].type == 1141 && p->inventory[k].stack > 0) {
+                    p->inventory[k].stack--;
+                    if (p->inventory[k].stack <= 0)
+                        tr_item_construct_new(&p->inventory[k]); /* new Item() */
+                    rc = unlock_door(sim, my_x, my_y);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    break;
+                }
+            }
+            if (k == 58) {
+                int32_t v;
+                for (v = 0; v < 58; v++)
+                    if (p->inventory[v].stack > 0 && p->inventory[v].type == 4131)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                "UNIMPLEMENTED locked door key from Void Bag Player.cs:26545");
+            }
+            p->tile_interaction_happened = 1;
+            return TR_TICK_OK;
+        }
         if (type != TR_DOOR_CLOSED)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED mod closed door type=%d Player.cs:26522",

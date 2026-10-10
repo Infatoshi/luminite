@@ -245,6 +245,15 @@ void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck);
  * --batch: most confs share one tiles digest). Off by default. */
 void tr_tick_checkpoint_set_tile_cache(int on);
 
+/* A process-wide cache of verified tile chunks by content digest. With
+ * recording on, every chunk a load reads and verifies (size, SHA-256, decode
+ * then encode round trip) is kept; with use on, a load takes a cached
+ * chunk's bytes instead of reading, hashing and re-verifying the file.
+ * tick_tape --batch warms it in the fork-server parent from the first run's
+ * input, so each child inherits it (most inputs share 99.8% of their
+ * chunks). Off by default. */
+void tr_tick_checkpoint_chunk_cache(int use, int recording);
+
 int tr_tick_checkpoint_load(const char *path,
                             tr_ck_arena_t *arena,
                             tr_tick_checkpoint_t *out,

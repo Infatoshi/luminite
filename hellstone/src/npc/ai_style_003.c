@@ -2,6 +2,7 @@
  * walk/jump path other census style-3 types share. Unreached type-specific
  * branches stay fail-closed. Oracle: NPC.cs 42405-45796. */
 
+#include "terraria/rotate.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -365,13 +366,10 @@ static int medusa_dust(tr_tick_sim_t *sim, float ox, float oy, float radius,
     /* One gaze dust. NPC.cs 42883-42889 / 42917-42923: RotatedByRandom (two
      * NextDouble), length NextFloat, culled NewDust(228), then the dummy
      * slot takes position, noGravity, velocity and scale (one NextFloat). */
-    double rad = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465
-        - tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
-    float c = (float)cos(rad);
-    float sn = (float)sin(rad);
+    tr_tick_vec2_t u = tr_rotated_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, site);
     float len = (float)tr_rng_next_double(&sim->main_rand, site) * 0.5f + 0.5f;
-    float vx = (0.0f * c - 1.0f * sn) * len;
-    float vy = (0.0f * sn + 1.0f * c) * len;
+    float vx = u.x * len;
+    float vy = u.y * len;
     int32_t ds = 6000;
     int rc;
 
@@ -2599,7 +2597,7 @@ static int vx_storm_diver(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
                 rc = tr_npc_dust_set_vec2(sim, ds, "velocity", v26x, v26y);
             if (rc != TR_TICK_OK)
                 return rc;
-            tr_world_dust_custom_set_npc(ds, npc->who_am_i);
+            tr_world_dust_custom_set_npc(sim, ds, npc->who_am_i);
         }
         vx_separate(sim, npc, 0.15f);
     } else {

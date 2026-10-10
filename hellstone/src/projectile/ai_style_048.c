@@ -34,15 +34,16 @@ int tr_projectile_style48_supported_type(int32_t type)
 }
 
 static int style48_one_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                            tr_tick_vec2_t pos, int add_center, int tint,
-                            uint32_t site)
+                            tr_tick_vec2_t pos, int dust_type, int add_center,
+                            int tint, uint32_t site)
 {
-    /* Dust.NewDust(vector, 1, 1, 160); position = vector [+ (width / 2,
+    /* Dust.NewDust(vector, 1, 1, dust_type) (160 for 255 and 433, 173 for
+     * 290 and 294, 162 for 260); position = vector [+ (width / 2,
      * height / 2)]; [Color.LimeGreen / CornflowerBlue]; scale =
      * Next(70, 110) * 0.013; velocity *= 0.2. Projectile.cs 21115-21146. */
     int32_t ds = 6000;
     float px = pos.x, py = pos.y;
-    int rc = tr_npc_dust_new(sim, pos.x, pos.y, 1, 1, 160, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+    int rc = tr_npc_dust_new(sim, pos.x, pos.y, 1, 1, dust_type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
 
     if (add_center) {
         px += (float)(proj->width / 2);
@@ -65,8 +66,8 @@ static int style48_one_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 }
 
 static int style48_dust_trail(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                              int times, float step, int add_center, int tint,
-                              uint32_t site)
+                              int times, float step, int dust_type, int add_center,
+                              int tint, uint32_t site)
 {
     int i;
     int rc;
@@ -76,7 +77,7 @@ static int style48_dust_trail(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         pos.x = proj->position.x - proj->velocity.x * ((float)i * step);
         pos.y = proj->position.y - proj->velocity.y * ((float)i * step);
         proj->alpha = 255;
-        rc = style48_one_dust(sim, proj, pos, add_center, tint, site);
+        rc = style48_one_dust(sim, proj, pos, dust_type, add_center, tint, site);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -133,12 +134,12 @@ int tr_projectile_ai_style_048(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     if (proj->type == 255) {
         /* Projectile.cs 21112-21126. Early return from VanillaAI. */
-        return style48_dust_trail(sim, proj, 4, 0.25f, 1, 0, 21117u);
+        return style48_dust_trail(sim, proj, 4, 0.25f, 160, 1, 0, 21117u);
     }
 
     if (proj->type == 433) {
         /* Projectile.cs 21129-21148. Early return from VanillaAI. */
-        return style48_dust_trail(sim, proj, 2, 0.25f, 1, 1, 21134u);
+        return style48_dust_trail(sim, proj, 2, 0.25f, 160, 1, 1, 21134u);
     }
 
     if (proj->type == 290) {
@@ -148,7 +149,7 @@ int tr_projectile_ai_style_048(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         proj->local_ai[0] += 1.0f;
         if (proj->local_ai[0] > 3.0f) {
-            rc = style48_dust_trail(sim, proj, 3, 0.3334f, 0, 0, 21161u);
+            rc = style48_dust_trail(sim, proj, 3, 0.3334f, 173, 0, 0, 21161u);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -159,7 +160,7 @@ int tr_projectile_ai_style_048(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 21172-21187. Early return from VanillaAI. */
         proj->local_ai[0] += 1.0f;
         if (proj->local_ai[0] > 9.0f) {
-            rc = style48_dust_trail(sim, proj, 4, 0.25f, 0, 0, 21179u);
+            rc = style48_dust_trail(sim, proj, 4, 0.25f, 173, 0, 0, 21179u);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -169,7 +170,7 @@ int tr_projectile_ai_style_048(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Type 260 Heat Ray. Projectile.cs 21190-21204. No early return. */
     proj->local_ai[0] += 1.0f;
     if (proj->local_ai[0] > 3.0f) {
-        rc = style48_dust_trail(sim, proj, 4, 0.25f, 1, 0, 21196u);
+        rc = style48_dust_trail(sim, proj, 4, 0.25f, 162, 1, 0, 21196u);
         if (rc != TR_TICK_OK)
             return rc;
     }

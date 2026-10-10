@@ -165,6 +165,86 @@ static int chest_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
     return TR_TICK_OK;
 }
 
+/* Chest.CanDestroyChest Chest.cs 886-902 (world lane): false when the chest
+ * at (x, y) holds any item. */
+int tr_player_chest_can_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+{
+    int32_t num = -1, j;
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *obj, *items;
+    int rc;
+
+    *ok = 1;
+    rc = chest_find(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num < 0)
+        return rc;
+    f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    obj = unwrap_obj(&f->value.u.seq.items[num]);
+    items = obj ? obj_field(obj, "item") : NULL;
+    if (items && items->kind == TR_CK_KIND_NULLABLE)
+        items = items->u.inner;
+    if (!items || (items->kind != TR_CK_KIND_ARRAY && items->kind != TR_CK_KIND_LIST))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest[%d].item Chest.cs:893",
+                                (int)num);
+    for (j = 0; j < items->n && j < 40; j++) {
+        const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[j]);
+        const tr_ck_value_t *t, *st;
+        if (!it)
+            continue;
+        t = obj_field(it, "type");
+        st = obj_field(it, "stack");
+        if (t && st && t->kind == TR_CK_KIND_I32 && st->kind == TR_CK_KIND_I32
+            && t->u.i32 > 0 && st->u.i32 > 0) {
+            *ok = 0;
+            return TR_TICK_OK;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* Chest.DestroyChest Chest.cs 910-931 (world lane): *survive is 1 when the
+ * chest at (x, y) holds items. With no chest entry nothing changes; removing
+ * an empty entry clears Main.chest[i], player.chest, then FindRecipes. */
+int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *survive)
+{
+    int32_t num = -1;
+    int ok = 1;
+    int rc;
+
+    *survive = 0;
+    rc = chest_find(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num < 0)
+        return rc;
+    rc = tr_player_chest_can_destroy(sim, x, y, &ok);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!ok) {
+        *survive = 1;
+        return TR_TICK_OK;
+    }
+    {
+        /* Chest.cs 922-927: Main.chest[num] = null (a null slot's value,
+         * copied from another null slot), the player leaves it, and
+         * Recipe.FindRecipes runs (critters lane). */
+        tr_ck_field_t *fm = (tr_ck_field_t *)find_field(&sim->ck->bin_section[3], "Main.chest");
+        tr_ck_value_t *arr = &fm->value;
+        int32_t j;
+
+        for (j = 0; j < arr->n; j++) {
+            if (j != num && !unwrap_obj(&arr->u.seq.items[j]))
+                break;
+        }
+        if (j >= arr->n)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.chest has no null slot Chest.cs 922");
+        arr->u.seq.items[num] = arr->u.seq.items[j];
+        tr_tick_collections_touch(sim->ck, "Main.chest");
+        if (sim->players[sim->world.my_player].chest == num)
+            sim->players[sim->world.my_player].chest = -1;
+        return tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
+    }
+}
+
 /* Sign.ReadSign(i, j, CreateIfMissing: false). Sign.cs 27-60 (critters
  * lane). The KillSign arm (no sign tile at the origin) fails closed. */
 static int sign_read(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t *out)
@@ -540,9 +620,22 @@ int tr_player_dresser_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_
     if (rc != TR_TICK_OK)
         return rc;
     p->cursor_item_icon_id = -1;
-    if (num2 < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED dresser without chest Lang text Player.cs:25935");
+    if (num2 < 0) {
+        /* Player.cs 25935 / 27502 (world lane): no chest entry, the text is
+         * Lang.dresserType[0] ("Dresser", Legacy.json LegacyDresserType.0),
+         * so the icon stays -1 and the long-distance arm keeps it. */
+        if (tr_tick_sim_intern(sim, "Dresser", 7, &p->cursor_item_icon_text) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dresser cursor text intern");
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (!long_distance && fy > 0) {
+            p->cursor_item_icon_id = 269;
+            rc = intern_ok(sim, &p->cursor_item_icon_text);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     rc = chest_name_empty(sim, num2, &empty);
     if (rc != TR_TICK_OK)
         return rc;
@@ -819,78 +912,6 @@ int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *sum
     return TR_TICK_OK;
 }
 
-int tr_player_chest_can_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
-{
-    /* Chest.CanDestroyChest Chest.cs 886-902: the first chest at (x, y). */
-    const tr_ck_field_t *f;
-    const tr_ck_value_t *obj;
-    const tr_ck_value_t *items;
-    int32_t num;
-    int32_t i;
-    int rc;
-
-    *ok = 1;
-    rc = chest_find(sim, x, y, &num);
-    if (rc != TR_TICK_OK || num < 0)
-        return rc;
-    f = find_field(&sim->ck->bin_section[3], "Main.chest");
-    obj = unwrap_obj(&f->value.u.seq.items[num]);
-    if (!obj)
-        return TR_TICK_OK;
-    items = obj_field(obj, "item");
-    if (!items || items->kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest item array Chest.cs 893");
-    for (i = 0; i < 40 && i < items->n; i++) {
-        const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[i]);
-        const tr_ck_value_t *tv;
-        const tr_ck_value_t *sv;
-
-        if (!it)
-            continue;
-        tv = obj_field(it, "type");
-        sv = obj_field(it, "stack");
-        if (tv && tv->kind == TR_CK_KIND_I32 && tv->u.i32 > 0 && sv
-            && sv->kind == TR_CK_KIND_I32 && sv->u.i32 > 0) {
-            *ok = 0;
-            return TR_TICK_OK;
-        }
-    }
-    return TR_TICK_OK;
-}
-
-int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
-{
-    /* Chest.DestroyChest Chest.cs 910-931: a chest holding an item stays
-     * (*ok = 0); an empty one becomes null, the player leaves it, and
-     * Recipe.FindRecipes runs. */
-    tr_ck_field_t *f;
-    tr_ck_value_t *arr;
-    int32_t num;
-    int32_t j;
-    int rc;
-
-    rc = tr_player_chest_can_destroy(sim, x, y, ok);
-    if (rc != TR_TICK_OK || !*ok)
-        return rc;
-    rc = chest_find(sim, x, y, &num);
-    if (rc != TR_TICK_OK || num < 0)
-        return rc;
-    f = (tr_ck_field_t *)find_field(&sim->ck->bin_section[3], "Main.chest");
-    arr = &f->value;
-    /* A null slot's value, copied from another null slot of the array. */
-    for (j = 0; j < arr->n; j++) {
-        if (j != num && !unwrap_obj(&arr->u.seq.items[j]))
-            break;
-    }
-    if (j >= arr->n)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest has no null slot Chest.cs 922");
-    arr->u.seq.items[num] = arr->u.seq.items[j];
-    tr_tick_collections_touch(sim->ck, "Main.chest");
-    if (sim->players[sim->world.my_player].chest == num)
-        sim->players[sim->world.my_player].chest = -1;
-    return tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
-}
-
 /* Main.chest[index] != null; *x, *y get its position. */
 int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y)
 {
@@ -920,13 +941,17 @@ int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y
  * layout of an existing chest and its items cloned from an existing empty
  * (new Item()) item. */
 enum { NEW_CHEST_CAP = 8, CHEST_ITEMS = 40, CHEST_FIELDS_CAP = 16, ITEM_FIELDS_CAP = 320 };
-static tr_ck_value_t s_chest_obj[NEW_CHEST_CAP];
-static tr_ck_value_t s_chest_fields[NEW_CHEST_CAP][CHEST_FIELDS_CAP];
-static tr_ck_value_t s_chest_items[NEW_CHEST_CAP][CHEST_ITEMS];
-static tr_ck_value_t s_chest_item_obj[NEW_CHEST_CAP][CHEST_ITEMS];
-static tr_ck_value_t s_chest_item_fields[NEW_CHEST_CAP][CHEST_ITEMS][ITEM_FIELDS_CAP];
-static int32_t s_chest_used;
-static const tr_tick_sim_t *s_chest_owner;
+/* Per-sim pool (tr_tick_sim_pool id 40): the tree points into it. */
+enum { TR_PF_POOL_NEW_CHEST = 40, TR_PF_POOL_TE_ITEMS = 41 };
+typedef struct {
+    tr_ck_value_t obj[NEW_CHEST_CAP];
+    tr_ck_value_t fields[NEW_CHEST_CAP][CHEST_FIELDS_CAP];
+    tr_ck_value_t items[NEW_CHEST_CAP][CHEST_ITEMS];
+    tr_ck_value_t item_obj[NEW_CHEST_CAP][CHEST_ITEMS];
+    tr_ck_value_t item_fields[NEW_CHEST_CAP][CHEST_ITEMS][ITEM_FIELDS_CAP];
+    tr_ck_value_t wrap[NEW_CHEST_CAP];
+    int32_t used;
+} new_chest_pool_t;
 
 int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
 {
@@ -1010,10 +1035,10 @@ int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num)
     int32_t c;
     int rc;
 
-    if (s_chest_owner != sim) {
-        s_chest_owner = sim;
-        s_chest_used = 0;
-    }
+    new_chest_pool_t *cp = (new_chest_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_NEW_CHEST,
+                                                                 sizeof(new_chest_pool_t));
+    if (!cp)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "new chest pool");
     f = (tr_ck_field_t *)find_field(&sim->ck->bin_section[3], "Main.chest");
     if (!f || f->value.kind != TR_CK_KIND_ARRAY || num < 0 || num >= f->value.n)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest slot %d", (int)num);
@@ -1045,12 +1070,12 @@ int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num)
     if (!tmpl || !tmpl_item)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED new chest: no template chest / empty item");
-    if (s_chest_used >= NEW_CHEST_CAP || tmpl->n > CHEST_FIELDS_CAP)
+    if (cp->used >= NEW_CHEST_CAP || tmpl->n > CHEST_FIELDS_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED more than %d placed chests", NEW_CHEST_CAP);
-    c = s_chest_used++;
-    obj = &s_chest_obj[c];
-    fields = s_chest_fields[c];
+    c = cp->used++;
+    obj = &cp->obj[c];
+    fields = cp->fields[c];
     memcpy(fields, tmpl->u.object.fields, (size_t)tmpl->n * sizeof(*fields));
     *obj = *tmpl;
     obj->u.object.fields = fields;
@@ -1073,10 +1098,10 @@ int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num)
             v->u.str.len = 0;
         } else if (strcmp(nm, "item") == 0 && v->kind == TR_CK_KIND_ARRAY
                    && v->n == CHEST_ITEMS) {
-            v->u.seq.items = s_chest_items[c];
+            v->u.seq.items = cp->items[c];
             for (k = 0; k < CHEST_ITEMS; k++) {
-                rc = clone_empty_item(sim, tmpl_item_elem, tmpl_item, &s_chest_items[c][k],
-                                      &s_chest_item_obj[c][k], s_chest_item_fields[c][k]);
+                rc = clone_empty_item(sim, tmpl_item_elem, tmpl_item, &cp->items[c][k],
+                                      &cp->item_obj[c][k], cp->item_fields[c][k]);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -1086,10 +1111,9 @@ int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num)
         }
     }
     if (tmpl_elem->kind == TR_CK_KIND_NULLABLE) {
-        static tr_ck_value_t s_wrap[NEW_CHEST_CAP];
-        s_wrap[c] = *obj;
+        cp->wrap[c] = *obj;
         arr->u.seq.items[num] = *tmpl_elem;
-        arr->u.seq.items[num].u.inner = &s_wrap[c];
+        arr->u.seq.items[num].u.inner = &cp->wrap[c];
     } else {
         arr->u.seq.items[num] = *obj;
     }
@@ -1102,13 +1126,19 @@ int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num)
  * _dyes). The value shape is copied from an empty chest item and from a
  * chest's Item[] array in the checkpoint. */
 enum { TE_ITEM_CAP = 128, TE_ARR_CAP = 32 };
-static tr_ck_value_t s_te_item_obj[TE_ITEM_CAP];
-static tr_ck_value_t s_te_item_fields[TE_ITEM_CAP][ITEM_FIELDS_CAP];
-static tr_ck_value_t s_te_arr_items[TE_ARR_CAP][8];
-static int32_t s_te_arr_len[TE_ARR_CAP];
-static int32_t s_te_item_used;
-static int32_t s_te_arr_used;
-static const tr_tick_sim_t *s_te_owner;
+typedef struct {
+    tr_ck_value_t item_obj[TE_ITEM_CAP];
+    tr_ck_value_t item_fields[TE_ITEM_CAP][ITEM_FIELDS_CAP];
+    tr_ck_value_t arr_items[TE_ARR_CAP][8];
+    int32_t arr_len[TE_ARR_CAP];
+    int32_t item_used;
+    int32_t arr_used;
+} te_item_pool_t;
+
+static te_item_pool_t *te_pool(tr_tick_sim_t *sim)
+{
+    return (te_item_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_TE_ITEMS, sizeof(te_item_pool_t));
+}
 
 static int empty_item_template(tr_tick_sim_t *sim, const tr_ck_value_t **elem,
                                const tr_ck_value_t **obj, const tr_ck_value_t **arr_out)
@@ -1148,17 +1178,15 @@ int tr_world_new_item_value(tr_tick_sim_t *sim, tr_ck_value_t *dst)
     const tr_ck_value_t *obj;
     int32_t c;
 
-    if (s_te_owner != sim) {
-        s_te_owner = sim;
-        s_te_item_used = 0;
-        s_te_arr_used = 0;
-    }
+    te_item_pool_t *tp = te_pool(sim);
+    if (!tp)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "tile entity item pool");
     TR_TRY(empty_item_template(sim, &elem, &obj, NULL));
-    if (s_te_item_used >= TE_ITEM_CAP)
+    if (tp->item_used >= TE_ITEM_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED more than %d tile entity items", TE_ITEM_CAP);
-    c = s_te_item_used++;
-    return clone_empty_item(sim, elem, obj, dst, &s_te_item_obj[c], s_te_item_fields[c]);
+    c = tp->item_used++;
+    return clone_empty_item(sim, elem, obj, dst, &tp->item_obj[c], tp->item_fields[c]);
 }
 
 int tr_world_new_item_array(tr_tick_sim_t *sim, int32_t n, tr_ck_value_t *dst)
@@ -1169,34 +1197,33 @@ int tr_world_new_item_array(tr_tick_sim_t *sim, int32_t n, tr_ck_value_t *dst)
     int32_t c;
     int32_t k;
 
-    if (s_te_owner != sim) {
-        s_te_owner = sim;
-        s_te_item_used = 0;
-        s_te_arr_used = 0;
-    }
+    te_item_pool_t *tp = te_pool(sim);
+    if (!tp)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "tile entity item pool");
     TR_TRY(empty_item_template(sim, &elem, &obj, &arr));
-    if (n > 8 || s_te_arr_used >= TE_ARR_CAP)
+    if (n > 8 || tp->arr_used >= TE_ARR_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED tile entity Item[%d]", (int)n);
-    c = s_te_arr_used++;
+    c = tp->arr_used++;
     *dst = *arr;
     dst->n = n;
-    s_te_arr_len[c] = n;
+    tp->arr_len[c] = n;
     dst->u.seq.rank = 1;
-    dst->u.seq.lengths = &s_te_arr_len[c];
-    dst->u.seq.items = s_te_arr_items[c];
+    dst->u.seq.lengths = &tp->arr_len[c];
+    dst->u.seq.items = tp->arr_items[c];
     for (k = 0; k < n; k++)
-        TR_TRY(tr_world_new_item_value(sim, &s_te_arr_items[c][k]));
+        TR_TRY(tr_world_new_item_value(sim, &tp->arr_items[c][k]));
     return TR_TICK_OK;
 }
 
-void tr_player_chest_sim_reset(void)
+void tr_player_chest_sim_reset(tr_tick_sim_t *sim)
 {
-    /* Per-load state (tr_player_sim_reset): the new-chest and tile-entity
-     * item pools back values of the previous load's checkpoint tree. */
-    s_chest_used = 0;
-    s_chest_owner = NULL;
-    s_te_item_used = 0;
-    s_te_arr_used = 0;
-    s_te_owner = NULL;
+    /* Per-load state (tr_player_sim_reset): the pools back values of the
+     * previous load's checkpoint tree; the blocks stay with the sim. */
+    if (sim && sim->pool_ptr[TR_PF_POOL_NEW_CHEST])
+        ((new_chest_pool_t *)sim->pool_ptr[TR_PF_POOL_NEW_CHEST])->used = 0;
+    if (sim && sim->pool_ptr[TR_PF_POOL_TE_ITEMS]) {
+        ((te_item_pool_t *)sim->pool_ptr[TR_PF_POOL_TE_ITEMS])->item_used = 0;
+        ((te_item_pool_t *)sim->pool_ptr[TR_PF_POOL_TE_ITEMS])->arr_used = 0;
+    }
 }

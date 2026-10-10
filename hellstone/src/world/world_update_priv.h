@@ -43,6 +43,16 @@ enum {
     TR_WU_BUF_Y = 1
 };
 
+/* tr_tick_sim_pool ids for the world lane (8-23, tick_sim.h): blocks that
+ * checkpoint values point into after a call returns. */
+enum {
+    TR_WPOOL_CELEBRATING = 8, /* time_events.c BirthdayParty.CelebratingNPCs */
+    TR_WPOOL_STUMPS = 9,      /* time_events.c mysticLogsEvent._stumpCoords */
+    TR_WPOOL_PYLONS = 10,     /* pylon_system.c TeleportPylonsSystem._pylons */
+    TR_WPOOL_LOGIC_PB = 11,   /* update_world.c TELogicSensor.playerBox */
+    TR_WPOOL_TD_PB = 12       /* update_world.c TETrainingDummy.playerBox */
+};
+
 #define TR_STATE_COLOR_SHIFT 3
 #define TR_STATE_COLOR_MASK UINT32_C(0x000000f8)
 #define TR_STATE_HALF_BLOCK UINT32_C(0x01000000)

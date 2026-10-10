@@ -2549,6 +2549,22 @@ void tr_worldgen_set_fossil_break(int on)
     g_fossil_break = on ? 1 : 0;
 }
 
+/* Process statics that mirror per-call C# statics (WorldGen.mergeUp/...,
+ * tileReframeCount, noLiquidCheck, fossilBreak) or one-shot flags. A sim
+ * load clears them so an error return in one run cannot leak into the next
+ * run in the same process. */
+void tr_worldgen_pass_015_reset_process_state(void)
+{
+    g_merge_up = false;
+    g_merge_down = false;
+    g_merge_left = false;
+    g_merge_right = false;
+    g_tile_reframe_count = 0;
+    g_no_liquid_check = false;
+    g_kill_dust_done = 0;
+    g_fossil_break = 0;
+}
+
 /* CheckSign break side effects outside worldgen (Sign.KillSign, the item,
  * the tombstone Ghost roll). The tick supplies the strong body. */
 __attribute__((weak)) int tr_worldgen_sign_broken(tr_worldgen_sim_t *sim, int32_t x,
@@ -2744,17 +2760,6 @@ int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
     return check_breakability(sim, x, y, out);
 }
 
-/* CheckTileBreakability2_ShouldTileSurvive chest and dresser arms: 1 when
- * the chest keeps the tile. Strong definition in src/tick/tick_worldgen.c. */
-__attribute__((weak)) int tr_worldgen_chest_tile_survives(tr_worldgen_sim_t *sim, int32_t x,
-                                                          int32_t y)
-{
-    (void)sim;
-    (void)x;
-    (void)y;
-    return TR_WG_ERR_UNIMPLEMENTED;
-}
-
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;
@@ -2830,16 +2835,11 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     /* WorldGen.cs 34005-34022 boulder projectiles are skipped when gen.
      * Check2x2 destroy therefore uses the common clear path. Pass 60
      * furniture Check* also kill while destroyObject is set. */
-    if (!fail && !sim->gen && is_basic_chest_or_dresser(type)) {
-        /* KillTile 46516: CheckTileBreakability2_ShouldTileSurvive's
-         * DestroyChest (WorldGen.cs 45297-45325); a chest holding items
-         * survives. */
-        int sv = tr_worldgen_chest_tile_survives(sim, x, y);
-        if (sv < 0)
-            return sv;
-        if (sv > 0)
-            return TR_WG15_OK;
-    } else if (is_kill_special_unimp(type) && !fail
+    /* Outside worldgen the tick's KillTile ran TELogicSensor.Kill in
+     * KillTile_GetItemDrops (tile_drops.c, WorldGen.cs 47821); 423 then
+     * clears like any tile. */
+    if (is_kill_special_unimp(type) && !fail
+        && !(!sim->gen && (type == 423 || is_basic_chest_or_dresser(type)))
         && !(sim->gen && is_boulder(type))
         && !sim->destroy_object) {
         fprintf(stderr, "UNIMP KillTile type=%d x=%d y=%d\n", (int)type, (int)x,

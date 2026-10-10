@@ -696,7 +696,7 @@ static int wing_frame_30(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
             inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
             TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", dx * inv * 2.0f, dy * inv * 2.0f));
             if (tr_rng_next_max(&sim->main_rand, 10, 24337u) != 0)
-                tr_world_dust_custom_set_player(ds, p->who_am_i);
+                tr_world_dust_custom_set_player(sim, ds, p->who_am_i);
             else
                 TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f));
         }
@@ -729,7 +729,7 @@ static int wing_frame_30(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
             TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", nvx, nvy));
             TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", px + nvx * 5.0f, py + nvy * 5.0f));
             if (tr_rng_next_max(&sim->main_rand, 10, 24354u) != 0)
-                tr_world_dust_custom_set_player(ds, p->who_am_i);
+                tr_world_dust_custom_set_player(sim, ds, p->who_am_i);
             else
                 TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f));
         }

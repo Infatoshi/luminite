@@ -19,9 +19,21 @@ set -u
 # script waits, so the trap fires at once.
 sweep_killtree() { local c; for c in $(pgrep -P "$1"); do sweep_killtree "$c"; done; kill -TERM "$1" 2>/dev/null; }
 trap 'trap - TERM INT; for c in $(pgrep -P $$); do sweep_killtree "$c"; done; exit 143' TERM INT
-W=${1:?usage: accept-sweep.sh WORKTREE OUT}
-OUT=${2:?usage: accept-sweep.sh WORKTREE OUT}
+CHANGED=0
+args=()
+for a in "$@"; do
+	case "$a" in
+	--changed) CHANGED=1 ;;
+	*) args+=("$a") ;;
+	esac
+done
+set -- "${args[@]}"
+W=${1:?usage: accept-sweep.sh WORKTREE OUT [--changed]}
+OUT=${2:?usage: accept-sweep.sh WORKTREE OUT [--changed]}
 SLOT=${SLOT:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/slot.sh}
+# Verified-section stamps (tick_checkpoint.c): fixtures hashed once, not per conf.
+export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/verify-cache}
+mkdir -p "$TICK_VERIFY_CACHE"
 JOBS=${JOBS:-6}
 LOGS=$OUT.logs
 rm -rf "$LOGS"
@@ -36,19 +48,93 @@ if [ -z "${NO_BUILD:-}" ]; then
 fi
 for t in tick_accept tick_tape; do
 	[ -x "$W/out/hellstone/$t" ] || { echo "missing $W/out/hellstone/$t (make -C $W/hellstone ../out/hellstone/$t)" >&2; exit 2; }
-	# Sources the tool is built from: src, include and its own tests/<tool>.c
-	# (another tool's main does not make it stale).
-	newer=$(find "$W/hellstone/src" "$W/hellstone/include" "$W/hellstone/tests/$t.c" -newer "$W/out/hellstone/$t" -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' \) -print -quit)
-	[ -z "$newer" ] || { echo "stale $W/out/hellstone/$t: $newer is newer (drop NO_BUILD)" >&2; exit 2; }
+	# With NO_BUILD, a binary is stale when a file its tick objects were
+	# compiled from (their .d files) or its own tests/<tool>.c is newer: a
+	# changed file it does not link (a libhellstone-only stub) does not
+	# count. After a real build, make already decided.
+	if [ -n "${NO_BUILD:-}" ]; then
+		newer=$(python3 - "$W" "$t" <<'PY'
+import glob, os, sys
+w, t = sys.argv[1], sys.argv[2]
+hs = os.path.join(w, "hellstone")
+binary = os.path.join(w, "out/hellstone", t)
+bt = os.stat(binary).st_mtime
+deps = {os.path.join(hs, "tests", t + ".c")}
+for d in glob.glob(os.path.join(w, "out/hellstone/obj-tick/**/*.d"), recursive=True):
+    text = open(d).read().replace("\\\n", " ")
+    for line in text.split("\n"):
+        if ":" in line:
+            for f in line.split(":", 1)[1].split():
+                if f.endswith((".c", ".h", ".inc")):
+                    deps.add(os.path.normpath(os.path.join(hs, f)))
+for f in sorted(deps):
+    try:
+        if os.stat(f).st_mtime > bt:
+            print(f)
+            break
+    except OSError:
+        pass
+PY
+)
+		[ -z "$newer" ] || { echo "stale $W/out/hellstone/$t: $newer is newer (drop NO_BUILD)" >&2; exit 2; }
+	fi
 done
+# --changed: replay only the confs whose cached file closure changed (the
+# run-sweep cache, scripts/run_sweep_cache.py, keyed per conf): a --coverage
+# build records which objects each conf executed; a conf is reused when no
+# file in that closure, no global file (Makefile, tick.mk, tests/tick_accept.c,
+# tests/tick_tape.c and their headers) and nothing it reads from its fixture
+# changed. Cache: runsweep-cache/<tree>/accept/.
+BINDIR=$W/out/hellstone
+if [ "$CHANGED" = 1 ]; then
+	COVFLAGS="-std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror --coverage"
+	make -C "$W/hellstone" -j"${BUILD_JOBS:-32}" UV_PYTHON=true OUT=../out/hellstone-cov CFLAGS="$COVFLAGS" \
+		../out/hellstone-cov/tick_accept ../out/hellstone-cov/tick_tape >> "$LOGS/build.log" 2>&1 \
+		|| { echo "coverage build failed (log $LOGS/build.log)" >&2; exit 2; }
+	BINDIR=$W/out/hellstone-cov
+	ACACHE=${ACACHE:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/runsweep-cache/$(basename "$W")/accept}
+	mkdir -p "$ACACHE" "$LOGS/cov"
+	python3 "$W/scripts/run_sweep_cache.py" hashes "$W/hellstone" "$BINDIR/obj-tick" "$LOGS/hashes.txt" tick_accept,tick_tape \
+		|| { echo "source hashing failed" >&2; exit 3; }
+fi
 cd "$W/hellstone/tick/confs" || exit 2
-export W SLOT LOGS
+export W SLOT LOGS BINDIR CHANGED
+ls */*.conf > "$LOGS/all.txt"
+if [ "$CHANGED" = 1 ]; then
+	# A conf's stamp: its own bytes and the fixture files it reads.
+	python3 - "$LOGS/all.txt" > "$LOGS/stamps.txt" <<'PY'
+import hashlib, os, re, sys
+for c in open(sys.argv[1]).read().split():
+    h = hashlib.sha256(open(c, "rb").read())
+    for line in open(c):
+        m = re.match(r"\s*(fixture|tape)\s*=\s*(\S+)", line)
+        if not m:
+            continue
+        d = m.group(2)
+        cands = [os.path.join(d, x) for x in ("before/manifest.json", "after/manifest.json", "sidecar.json", "tape.json")]
+        if os.path.isfile(d):
+            cands.append(d)
+        for f in cands:
+            if os.path.isfile(f):
+                h.update(f.encode() + b"\0" + open(f, "rb").read())
+    print("%s %s 0" % (c.replace("/", "__"), h.hexdigest()[:32]))
+PY
+	python3 "$W/scripts/run_sweep_cache.py" select "$LOGS/hashes.txt" "$ACACHE" "$LOGS/stamps.txt" > "$LOGS/select.txt"
+	sed -n 's/^reuse [^\t]*\t//p' "$LOGS/select.txt" > "$LOGS/reused.txt"
+	sed -n 's/^replay \([^ ]*\) .*/\1/p' "$LOGS/select.txt" | sed 's/__/\//' > "$LOGS/todo.txt"
+else
+	cp "$LOGS/all.txt" "$LOGS/todo.txt"
+fi
 
 run_one() {
 	local c=$1 n tool rc first r
 	n=$(printf '%s' "$c" | tr / _)
 	if grep -Eq '^[[:space:]]*tape[[:space:]]*=' "$c"; then tool=tick_tape; else tool=tick_accept; fi
-	"$SLOT" "$W/out/hellstone/$tool" --conf "$PWD/$c" > "$LOGS/$n.log" 2>&1
+	if [ "$CHANGED" = 1 ]; then
+		GCOV_PREFIX="$LOGS/cov/$(printf '%s' "$c" | sed 's#/#__#')" "$SLOT" "$BINDIR/$tool" --conf "$PWD/$c" > "$LOGS/$n.log" 2>&1
+	else
+		"$SLOT" "$BINDIR/$tool" --conf "$PWD/$c" > "$LOGS/$n.log" 2>&1
+	fi
 	rc=$?
 	first=$(grep -m1 -E '^(PASS|FAIL)|"mismatch"|error' "$LOGS/$n.log" | cut -c1-240)
 	if [ "$rc" -eq 0 ] && grep -q '^PASS' "$LOGS/$n.log"; then
@@ -62,7 +148,7 @@ run_one() {
 export -f run_one
 
 if [ "${BATCH:-1}" = 0 ]; then
-	ls */*.conf | xargs -P "$JOBS" -I{} bash -c 'run_one "$1"' _ {} | sort -k3,3 > "$OUT" &
+	xargs -P "$JOBS" -I{} bash -c 'run_one "$1"' _ {} < "$LOGS/todo.txt" | sort -k3,3 > "$OUT" &
 	wait $!
 else
 	# Batch mode (default): tick_accept --batch runs a chunk of confs in one
@@ -76,16 +162,21 @@ else
 	# then runs them in an order no other sweep used: a check that no state
 	# leaks between confs in one process).
 	if [ -n "${SHUFFLE:-}" ]; then
-		ls */*.conf | shuf --random-source=<(yes "$SHUFFLE")
+		shuf --random-source=<(yes "$SHUFFLE") < "$LOGS/todo.txt"
 	else
-		ls */*.conf
+		cat "$LOGS/todo.txt"
 	fi > "$LOGS/order.txt"
 	while read -r c; do
 		if grep -Eq '^[[:space:]]*tape[[:space:]]*=' "$c"; then echo "$c" >> "$LOGS/tape.list"; continue; fi
-		echo "$PWD/$c" >> "$LOGS/chunk$((i % CH)).list"; i=$((i + 1))
+		if [ "$CHANGED" = 1 ]; then
+			printf '%s\t%s\n' "$LOGS/cov/$(printf '%s' "$c" | sed 's#/#__#')" "$PWD/$c" >> "$LOGS/chunk$((i % CH)).list"
+		else
+			echo "$PWD/$c" >> "$LOGS/chunk$((i % CH)).list"
+		fi
+		i=$((i + 1))
 	done < "$LOGS/order.txt"
 	run_chunk() {
-		"$SLOT" "$W/out/hellstone/tick_accept" --batch "$LOGS/$1.list" > "$LOGS/$1.out" 2>&1
+		"$SLOT" "$BINDIR/tick_accept" --batch "$LOGS/$1.list" > "$LOGS/$1.out" 2>&1
 		awk -v base="$PWD/" '
 			/^BATCH-BEGIN / { conf = substr($0, 13); if (index(conf, base) == 1) conf = substr(conf, length(base) + 1); first = ""; pass = 0; next }
 			/^BATCH-END / { rc = $2; r = (rc == 0 && pass) ? "PASS" : "FAIL"; print r " tick_accept " conf " rc=" rc " " first; next }
@@ -98,8 +189,24 @@ else
 		xargs -P "$JOBS" -I{} bash -c 'run_one "$1"' _ {} < "$LOGS/tape.list"
 	} | sort -k3,3 > "$OUT" &
 	wait $!
-	n=$(wc -l < "$OUT"); want=$(ls */*.conf | wc -l)
+	n=$(wc -l < "$OUT"); want=$(wc -l < "$LOGS/todo.txt")
 	[ "$n" -eq "$want" ] || echo "accept: batch produced $n result lines for $want confs (a chunk process died; see $LOGS/chunk*.out)" >&2
+fi
+if [ "$CHANGED" = 1 ]; then
+	# Cache the replayed confs (row = their OUT line, closure from their
+	# gcda files), then add the reused rows.
+	REPLAYED=$(wc -l < "$OUT")
+	while IFS= read -r row; do
+		c=$(printf '%s' "$row" | cut -d' ' -f3)
+		k=$(printf '%s' "$c" | sed 's#/#__#')
+		st=$(awk -v k="$k" '$1 == k { print $2 }' "$LOGS/stamps.txt")
+		python3 "$W/scripts/run_sweep_cache.py" record "$k" "$LOGS/cov/$k" "$BINDIR/obj-tick" "$LOGS/hashes.txt" \
+			"$ACACHE" "$st" "$row" 2>> "$LOGS/cache.log"
+	done < "$OUT"
+	rm -rf "$LOGS/cov"
+	cat "$LOGS/reused.txt" >> "$OUT"
+	sort -k3,3 -o "$OUT" "$OUT"
+	echo "accept --changed: $REPLAYED replayed, $(wc -l < "$LOGS/reused.txt") reused from $ACACHE"
 fi
 {
 	echo "accept: $(grep -c '^PASS' "$OUT") pass, $(grep -vc '^PASS' "$OUT") fail of $(wc -l < "$OUT")"

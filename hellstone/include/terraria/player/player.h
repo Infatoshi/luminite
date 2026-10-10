@@ -79,10 +79,6 @@ void tr_player_hurt_set_pvp(int pvp);
 void tr_player_hurt_set_death_player(int32_t player_index);
 int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y);
 int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *summon);
-/* Chest.CanDestroyChest Chest.cs 886: *ok = 0 when the chest at (x, y) holds an item. */
-int tr_player_chest_can_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok);
-/* Chest.DestroyChest Chest.cs 910: *ok = 0 when the chest holds an item (it stays). */
-int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok);
 int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    const tr_tick_projectile_t *proj, int32_t damage,
                                    int32_t hit_direction, int32_t cooldown_counter,
@@ -93,6 +89,9 @@ int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t s
 /* Player.ApplyDamageToNPC (with crit). hurt.c. */
 int tr_player_apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,
                                   int32_t damage, float knockback, int32_t direction, int crit);
+int tr_player_apply_damage_to_npc_dc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,
+                                     int32_t damage, float knockback, int32_t direction, int crit,
+                                     int32_t damage_class);
 int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Skipped SceneMetrics environment properties (SceneMetrics.cs:60-70). */
@@ -200,6 +199,13 @@ float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_playe
                                    int32_t dc, float value);
 float tr_player_total_crit_chance(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                   int32_t dc);
+/* Armor penetration per DamageClass (attack_speed.c): GetArmorPenetration
+ * writes, GetTotalArmorPenetration Player.TML.cs 350, GetWeaponArmorPenetration 380. */
+void tr_player_armor_pen_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc,
+                             float add);
+float tr_player_total_armor_pen(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc);
+int32_t tr_player_weapon_armor_pen(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                   const tr_tick_item_t *it);
 /* Player.BiomeCampfirePlaceStyle Player.cs 33282. */
 int tr_player_biome_campfire_place_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                          int32_t *type, int32_t *style);
@@ -407,13 +413,13 @@ int tr_player_sign_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t m
 /* Per-load reset of player-lane state outside the checkpoint, called by
  * tr_tick_sim_load (src/player/reset_effects.c), and its per-file parts. */
 void tr_player_sim_reset(tr_tick_sim_t *sim);
-void tr_player_biomes_sim_reset(void);
-void tr_player_chest_sim_reset(void);
+void tr_player_biomes_sim_reset(tr_tick_sim_t *sim);
+void tr_player_chest_sim_reset(tr_tick_sim_t *sim);
 void tr_player_hurt_sim_reset(void);
 void tr_player_item_check_sim_reset(void);
-void tr_player_item_tools_sim_reset(void);
+void tr_player_item_tools_sim_reset(tr_tick_sim_t *sim);
 void tr_player_melee_hit_sim_reset(void);
-void tr_player_tile_object_sim_reset(void);
+void tr_player_tile_object_sim_reset(tr_tick_sim_t *sim);
 /* Player.MowGrassTile Player.cs:17185 (src/player/item_check.c). */
 int tr_player_mow_grass_tile(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* Mount.UseDrill (Mount.cs 2348). */
@@ -434,6 +440,10 @@ int tr_player_item_check_recall(tr_tick_sim_t *sim, tr_tick_player_t *p,
 int tr_player_item_check_use_life_mana_crystals(tr_tick_sim_t *sim,
                                                 tr_tick_player_t *p,
                                                 tr_tick_item_t *it);
+/* Chest.CanDestroyChest (Chest.cs 886-902). */
+int tr_player_chest_can_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok);
+/* Chest.DestroyChest (Chest.cs 910-931). */
+int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *survive);
 int tr_player_chest_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t my_x, int32_t my_y);
 int tr_player_chest_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -478,7 +488,7 @@ void tr_player_apply_dash_item(tr_tick_player_t *p, int32_t item_type);
  * compares its hash): "b=<bufferLocation>;o=<order,...>;d=<X,Y,type,
  * damage,timeToLive;...>". A HitTile not yet used is the constructor's.
  * Returns the length written (0 when cap is too small). */
-size_t tr_player_hit_tile_aux_text(char *out, size_t cap);
+size_t tr_player_hit_tile_aux_text(const tr_tick_sim_t *sim, char *out, size_t cap);
 int tr_player_item_check_catch_critters(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         tr_tick_item_t *item,
                                         int32_t rx, int32_t ry, int32_t rw,

@@ -7,7 +7,7 @@
  * and is written back on the checkpoint tree. Player.damageData is
  * skipped as tmodloader_hook: GetAttackSpeed lives in
  * sim->player_attack_speed / player_crit_bonus (attack_speed.c); GetDamage /
- * GetKnockback / GetArmorPenetration writes are not stored. Item
+ * GetKnockback / GetArmorPenetration writes go to attack_speed.c. Item
  * references (starCloakItem, equippedWings)
  * stay unbound entity references.
  */
@@ -869,7 +869,7 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->max_minions++;
     }
     if (type == 3212)
-        { /* skipped armorPenetration += 5 */ }
+        tr_player_armor_pen_add(sim, p, 1, 5.0f); /* armorPenetration += 5 Player.cs:10831 */
     if (type == 2277) {
         { tr_player_damage_add(sim, p, 1, 0.05f); /* allDamage += 0.05f */ }
         tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
@@ -1757,7 +1757,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         case 4007:
             sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
             tr_player_set_item_ref(sim, p, "honeyCombItem", item);
-            { /* skipped armorPenetration += 5 */ }
+            tr_player_armor_pen_add(sim, p, 1, 5.0f); /* armorPenetration += 5 Player.cs:11988 */
             break;
         case 4341:
         case 5126:

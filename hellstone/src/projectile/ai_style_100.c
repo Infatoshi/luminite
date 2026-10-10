@@ -182,8 +182,11 @@ static int spawn_ray(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float x, fl
 /* Projectile._medusaHeadTargetList lives in the checkpoint tree (world
  * globals); its elements are written here from static storage, as
  * pylon_system.c does for TeleportPylonsSystem._pylons. */
-static tr_ck_value_t s_med_items[200];
-static tr_ck_value_t s_med_tup[200][2];
+/* Per-sim pool 26 (tr_tick_sim_pool; npc-combat id table in npc_shell.c). */
+typedef struct {
+    tr_ck_value_t items[200];
+    tr_ck_value_t tup[200][2];
+} medusa_pool_t;
 
 static tr_ck_value_t *medusa_list_field(tr_tick_sim_t *sim)
 {
@@ -233,12 +236,17 @@ static int medusa_list_store(tr_tick_sim_t *sim, const int32_t *idx, const float
 {
     /* _medusaHeadTargetList.Clear() then Add(Tuple.Create(j, num4)) and Sort. */
     tr_ck_value_t *v = medusa_list_field(sim);
+    medusa_pool_t *mp = tr_tick_sim_pool(sim, 26, sizeof(medusa_pool_t));
+    tr_ck_value_t *s_med_items = mp ? mp->items : NULL;
+    tr_ck_value_t (*s_med_tup)[2] = mp ? mp->tup : NULL;
     const char *tname = NULL;
     int32_t tlen = 0, i;
 
     if (!v || v->kind != TR_CK_KIND_LIST)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Projectile._medusaHeadTargetList missing Projectile.cs 31656");
+    if (!mp)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "medusa list pool");
     if (cnt > 0 && tuple_type_from_list(v, &tname, &tlen) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "medusa list element type Projectile.cs 31661");

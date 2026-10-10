@@ -29,37 +29,50 @@ enum {
     TR_HIT_TILE_SLOTS = 501
 };
 
-static struct {
-    int32_t x;
-    int32_t y;
-    int32_t damage;
-    int32_t type;
-    int32_t ttl;
-} s_ht_data[TR_HIT_TILE_SLOTS];
+/* Player.hitTile (HitTile), per sim (tr_tick_sim_pool id 44). */
+enum { TR_PF_POOL_HIT_TILE = 44 };
+typedef struct {
+    struct {
+        int32_t x;
+        int32_t y;
+        int32_t damage;
+        int32_t type;
+        int32_t ttl;
+    } data[TR_HIT_TILE_SLOTS];
+    int32_t order[TR_HIT_TILE_SLOTS];
+    int32_t buf;
+    int ready;
+} ht_state_t;
 
-static int32_t s_ht_order[TR_HIT_TILE_SLOTS];
-static int32_t s_ht_buf;
-static int s_ht_ready;
-
-static void ht_reset(void)
+static ht_state_t *ht_get(const tr_tick_sim_t *sim)
 {
-    int32_t i;
-
-    s_ht_ready = 1;
-    memset(s_ht_data, 0, sizeof(s_ht_data));
-    for (i = 0; i <= TR_HIT_TILE_CAP; i++)
-        s_ht_order[i] = i;
-    s_ht_buf = 0;
+    return (ht_state_t *)sim->pool_ptr[TR_PF_POOL_HIT_TILE];
 }
 
-size_t tr_player_hit_tile_aux_text(char *out, size_t cap)
+static void ht_reset(tr_tick_sim_t *sim)
 {
+    /* new HitTile: order[i] = i, bufferLocation 0 (HitTile.cs 77-87). */
+    ht_state_t *h = (ht_state_t *)tr_tick_sim_pool(sim, TR_PF_POOL_HIT_TILE, sizeof(ht_state_t));
+    int32_t i;
+
+    if (!h)
+        return;
+    h->ready = 1;
+    memset(h->data, 0, sizeof(h->data));
+    for (i = 0; i <= TR_HIT_TILE_CAP; i++)
+        h->order[i] = i;
+    h->buf = 0;
+}
+
+size_t tr_player_hit_tile_aux_text(const tr_tick_sim_t *sim, char *out, size_t cap)
+{
+    /* No HitTile yet on this sim prints a new HitTile. */
+    const ht_state_t *h = sim ? ht_get(sim) : NULL;
+    int fresh = !h || !h->ready;
     size_t o = 0;
     int32_t i;
     int n;
 
-    if (!s_ht_ready)
-        ht_reset();
 #define HT_PUT(...)                                                   \
     do {                                                              \
         n = snprintf(out + o, cap - o, __VA_ARGS__);                  \
@@ -67,13 +80,17 @@ size_t tr_player_hit_tile_aux_text(char *out, size_t cap)
             return 0;                                                 \
         o += (size_t)n;                                               \
     } while (0)
-    HT_PUT("b=%d;o=", (int)s_ht_buf);
+    HT_PUT("b=%d;o=", fresh ? 0 : (int)h->buf);
     for (i = 0; i <= TR_HIT_TILE_CAP; i++)
-        HT_PUT("%d,", (int)s_ht_order[i]);
+        HT_PUT("%d,", fresh ? (int)i : (int)h->order[i]);
     HT_PUT(";d=");
-    for (i = 0; i <= TR_HIT_TILE_CAP; i++)
-        HT_PUT("%d,%d,%d,%d,%d;", (int)s_ht_data[i].x, (int)s_ht_data[i].y, (int)s_ht_data[i].type,
-               (int)s_ht_data[i].damage, (int)s_ht_data[i].ttl);
+    for (i = 0; i <= TR_HIT_TILE_CAP; i++) {
+        if (fresh)
+            HT_PUT("0,0,0,0,0;");
+        else
+            HT_PUT("%d,%d,%d,%d,%d;", (int)h->data[i].x, (int)h->data[i].y, (int)h->data[i].type,
+                   (int)h->data[i].damage, (int)h->data[i].ttl);
+    }
 #undef HT_PUT
     return o;
 }
@@ -155,119 +172,132 @@ static int32_t tile_frame_y(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return sim->ck->world.state[tile_id(sim, x, y)].frame_y;
 }
 
-static int32_t ht_hit_object(int32_t x, int32_t y, int32_t hit_type)
+static int32_t ht_hit_object(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t hit_type)
 {
+    ht_state_t *h = ht_get(sim);
     int32_t i;
-
-    if (!s_ht_ready)
-        ht_reset();
     int32_t num;
 
+    if (!h || !h->ready) {
+        ht_reset(sim);
+        h = ht_get(sim);
+        if (!h)
+            return 0;
+    }
+
     for (i = 0; i <= TR_HIT_TILE_CAP; i++) {
-        num = s_ht_order[i];
-        if (s_ht_data[num].type == hit_type) {
-            if (s_ht_data[num].x == x && s_ht_data[num].y == y)
+        num = h->order[i];
+        if (h->data[num].type == hit_type) {
+            if (h->data[num].x == x && h->data[num].y == y)
                 return num;
-        } else if (i != 0 && s_ht_data[num].type == 0) {
+        } else if (i != 0 && h->data[num].type == 0) {
             break;
         }
     }
-    s_ht_data[s_ht_buf].x = x;
-    s_ht_data[s_ht_buf].y = y;
-    s_ht_data[s_ht_buf].type = hit_type;
-    return s_ht_buf;
+    h->data[h->buf].x = x;
+    h->data[h->buf].y = y;
+    h->data[h->buf].type = hit_type;
+    return h->buf;
 }
 
-static void ht_sort_slots(int32_t tile_id)
+static void ht_sort_slots(ht_state_t *h, int32_t tile_id)
 {
     int32_t num;
     int32_t tmp;
 
-    if (tile_id == s_ht_buf) {
-        s_ht_buf = s_ht_order[TR_HIT_TILE_CAP];
-        if (tile_id != s_ht_buf)
-            memset(&s_ht_data[s_ht_buf], 0, sizeof(s_ht_data[s_ht_buf]));
+    if (tile_id == h->buf) {
+        h->buf = h->order[TR_HIT_TILE_CAP];
+        if (tile_id != h->buf)
+            memset(&h->data[h->buf], 0, sizeof(h->data[h->buf]));
         for (num = TR_HIT_TILE_CAP; num > 0; num--)
-            s_ht_order[num] = s_ht_order[num - 1];
-        s_ht_order[0] = s_ht_buf;
+            h->order[num] = h->order[num - 1];
+        h->order[0] = h->buf;
         return;
     }
-    for (num = 0; num <= TR_HIT_TILE_CAP && s_ht_order[num] != tile_id; num++)
+    for (num = 0; num <= TR_HIT_TILE_CAP && h->order[num] != tile_id; num++)
         ;
     while (num > 1) {
-        tmp = s_ht_order[num - 1];
-        s_ht_order[num - 1] = s_ht_order[num];
-        s_ht_order[num] = tmp;
+        tmp = h->order[num - 1];
+        h->order[num - 1] = h->order[num];
+        h->order[num] = tmp;
         num--;
     }
-    s_ht_order[1] = tile_id;
+    h->order[1] = tile_id;
 }
 
 static int32_t ht_add_damage(tr_tick_sim_t *sim, int32_t tile_id,
                              int32_t damage_amount, int update_amount)
 {
     /* HitTile.AddDamage HitTile.cs 146. animationDirection is presentation. */
+    ht_state_t *h = ht_get(sim);
+    if (!h)
+        return 0;
     if (tile_id < 0 || tile_id > TR_HIT_TILE_CAP)
         return 0;
-    if (tile_id == s_ht_buf && damage_amount == 0)
+    if (tile_id == h->buf && damage_amount == 0)
         return 0;
     if (!update_amount)
-        return s_ht_data[tile_id].damage + damage_amount;
-    s_ht_data[tile_id].damage += damage_amount;
-    s_ht_data[tile_id].ttl = 60;
+        return h->data[tile_id].damage + damage_amount;
+    h->data[tile_id].damage += damage_amount;
+    h->data[tile_id].ttl = 60;
     (void)rng_next_float(sim, 161u);
-    ht_sort_slots(tile_id);
-    return s_ht_data[tile_id].damage;
+    ht_sort_slots(h, tile_id);
+    return h->data[tile_id].damage;
 }
 
-static void ht_clear(int32_t tile_id)
+static void ht_clear(const tr_tick_sim_t *sim, int32_t tile_id)
 {
+    ht_state_t *h = ht_get(sim);
     int32_t i;
 
-    if (tile_id < 0 || tile_id > TR_HIT_TILE_CAP)
+    if (!h || tile_id < 0 || tile_id > TR_HIT_TILE_CAP)
         return;
-    memset(&s_ht_data[tile_id], 0, sizeof(s_ht_data[tile_id]));
-    for (i = 0; i < TR_HIT_TILE_CAP && s_ht_order[i] != tile_id; i++)
+    memset(&h->data[tile_id], 0, sizeof(h->data[tile_id]));
+    for (i = 0; i < TR_HIT_TILE_CAP && h->order[i] != tile_id; i++)
         ;
     for (; i < TR_HIT_TILE_CAP; i++)
-        s_ht_order[i] = s_ht_order[i + 1];
-    s_ht_order[TR_HIT_TILE_CAP] = tile_id;
+        h->order[i] = h->order[i + 1];
+    h->order[TR_HIT_TILE_CAP] = tile_id;
 }
 
 static void ht_prune(const tr_tick_sim_t *sim)
 {
     /* HitTile.Prune HitTile.cs 211-266. */
+    ht_state_t *h = ht_get(sim);
     int flag = 0;
     int32_t i;
     int32_t num;
 
+    if (!h)
+        return;
+
     for (i = 0; i <= TR_HIT_TILE_CAP; i++) {
-        if (s_ht_data[i].type == 0)
+        if (h->data[i].type == 0)
             continue;
-        if (s_ht_data[i].ttl <= 1) {
-            memset(&s_ht_data[i], 0, sizeof(s_ht_data[i]));
+        if (h->data[i].ttl <= 1) {
+            memset(&h->data[i], 0, sizeof(h->data[i]));
             flag = 1;
             continue;
         }
-        s_ht_data[i].ttl--;
-        if ((double)s_ht_data[i].ttl < 12.0)
-            s_ht_data[i].damage -= 10;
-        else if ((double)s_ht_data[i].ttl < 24.0)
-            s_ht_data[i].damage -= 7;
-        else if ((double)s_ht_data[i].ttl < 36.0)
-            s_ht_data[i].damage -= 5;
-        else if ((double)s_ht_data[i].ttl < 48.0)
-            s_ht_data[i].damage -= 2;
-        if (s_ht_data[i].damage < 0) {
-            memset(&s_ht_data[i], 0, sizeof(s_ht_data[i]));
+        h->data[i].ttl--;
+        if ((double)h->data[i].ttl < 12.0)
+            h->data[i].damage -= 10;
+        else if ((double)h->data[i].ttl < 24.0)
+            h->data[i].damage -= 7;
+        else if ((double)h->data[i].ttl < 36.0)
+            h->data[i].damage -= 5;
+        else if ((double)h->data[i].ttl < 48.0)
+            h->data[i].damage -= 2;
+        if (h->data[i].damage < 0) {
+            memset(&h->data[i], 0, sizeof(h->data[i]));
             flag = 1;
-        } else if (s_ht_data[i].type == 1) {
-            if (!tile_active(sim, s_ht_data[i].x, s_ht_data[i].y)) {
-                memset(&s_ht_data[i], 0, sizeof(s_ht_data[i]));
+        } else if (h->data[i].type == 1) {
+            if (!tile_active(sim, h->data[i].x, h->data[i].y)) {
+                memset(&h->data[i], 0, sizeof(h->data[i]));
                 flag = 1;
             }
-        } else if (tile_wall(sim, s_ht_data[i].x, s_ht_data[i].y) == 0) {
-            memset(&s_ht_data[i], 0, sizeof(s_ht_data[i]));
+        } else if (tile_wall(sim, h->data[i].x, h->data[i].y) == 0) {
+            memset(&h->data[i], 0, sizeof(h->data[i]));
             flag = 1;
         }
     }
@@ -277,10 +307,10 @@ static void ht_prune(const tr_tick_sim_t *sim)
     while (flag) {
         flag = 0;
         for (i = num; i < TR_HIT_TILE_CAP; i++) {
-            if (s_ht_data[s_ht_order[i]].type == 0 && s_ht_data[s_ht_order[i + 1]].type != 0) {
-                int32_t t = s_ht_order[i];
-                s_ht_order[i] = s_ht_order[i + 1];
-                s_ht_order[i + 1] = t;
+            if (h->data[h->order[i]].type == 0 && h->data[h->order[i + 1]].type != 0) {
+                int32_t t = h->order[i];
+                h->order[i] = h->order[i + 1];
+                h->order[i + 1] = t;
                 flag = 1;
             }
         }
@@ -292,17 +322,21 @@ static void ht_clear_mining_cache_at(const tr_tick_sim_t *sim, int32_t x, int32_
     /* Player.ClearMiningCacheAt Player.cs 44263-44267: hitReplace is never
      * filled here (TryReplacingTiles fails closed); hitTile.TryClearingAndPruning
      * (x, y, 1) whatever the cache type asked for (HitTile.cs 87-113). */
+    ht_state_t *h = ht_get(sim);
     int32_t i;
 
+    if (!h)
+        return;
+
     for (i = 0; i <= TR_HIT_TILE_CAP; i++) {
-        int32_t num = s_ht_order[i];
-        if (s_ht_data[num].type == 1) {
-            if (s_ht_data[num].x == x && s_ht_data[num].y == y) {
-                ht_clear(num);
+        int32_t num = h->order[i];
+        if (h->data[num].type == 1) {
+            if (h->data[num].x == x && h->data[num].y == y) {
+                ht_clear(sim, num);
                 ht_prune(sim);
                 return;
             }
-        } else if (i != 0 && s_ht_data[num].type == 0) {
+        } else if (i != 0 && h->data[num].type == 0) {
             break;
         }
     }
@@ -436,7 +470,8 @@ int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
     }
     switch (type) {
     case 10:
-        /* IsLockedDoor WorldGen.cs 51106-51110; blockDamaged has no reader. */
+        /* WorldGen.cs 45150-45155: a locked door (IsLockedDoor, frameY
+         * 594-646 and frameX < 54) cannot be mined (world lane). */
         if (tile_frame_y(sim, x, y) >= 594 && tile_frame_y(sim, x, y) <= 646
             && tile_frame_x(sim, x, y) < 54)
             return TR_TICK_OK;
@@ -460,17 +495,18 @@ int tr_player_can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
         break;
     }
     default:
-        /* Chest.CanDestroyChest at the chest or dresser origin.
-         * WorldGen.cs 45170-45181, Chest.cs 886-902. */
         if (tr_tile_sets_basic_chest((int32_t)type)
             || tr_tile_sets_basic_dresser((int32_t)type)) {
-            int32_t w = tr_tile_sets_basic_chest((int32_t)type) ? 2 : 3;
-            int can = 0;
-            int rc = tr_player_chest_can_destroy(sim, x - tile_frame_x(sim, x, y) / 18 % w,
-                                                 y - tile_frame_y(sim, x, y) / 18, &can);
-            if (rc != TR_TICK_OK)
-                return rc;
-            if (!can)
+            /* WorldGen.cs 45171-45179: a chest or dresser with items stays
+             * (world lane). */
+            int cok = 1, crc;
+            int32_t cx = tr_tile_sets_basic_chest((int32_t)type)
+                ? x - tile_frame_x(sim, x, y) / 18 % 2
+                : x - tile_frame_x(sim, x, y) / 18 % 3;
+            crc = tr_player_chest_can_destroy(sim, cx, y - tile_frame_y(sim, x, y) / 18, &cok);
+            if (crc != TR_TICK_OK)
+                return crc;
+            if (!cok)
                 return TR_TICK_OK;
         }
         break;
@@ -570,9 +606,10 @@ static int get_pickaxe_damage(tr_tick_sim_t *sim, int32_t x, int32_t y,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                         "GetPickaxeDamage mannequin x-1 Player.cs:44390");
             fx = tile_frame_x(sim, x, y);
-            if (hit_id >= 0 && hit_id <= TR_HIT_TILE_CAP) {
-                s_ht_data[hit_id].x = x;
-                s_ht_data[hit_id].y = y;
+            ht_state_t *h = ht_get(sim);
+            if (h && hit_id >= 0 && hit_id <= TR_HIT_TILE_CAP) {
+                h->data[hit_id].x = x;
+                h->data[hit_id].y = y;
             }
         }
         if (fx >= 100) {
@@ -617,7 +654,7 @@ int tr_player_pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
 
     /* Player.PickTile Player.cs 44189. netMode 0. */
     (void)p;
-    hit_id = ht_hit_object(x, y, 1);
+    hit_id = ht_hit_object(sim, x, y, 1);
     type = tile_type(sim, x, y);
     if (type == 504)
         return TR_TICK_OK;
@@ -661,9 +698,9 @@ int tr_player_pick_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t damage
     int rc;
 
     /* Player.PickWall Player.cs 38397. */
-    hit_id = ht_hit_object(x, y, 2);
+    hit_id = ht_hit_object(sim, x, y, 2);
     if (ht_add_damage(sim, hit_id, damage, 1) >= 100) {
-        ht_clear(hit_id);
+        ht_clear(sim, hit_id);
         ht_clear_mining_cache_at(sim, x, y);
         rc = tr_tick_kill_wall(sim, x, y, 0);
         if (rc != TR_TICK_OK)
@@ -1117,7 +1154,7 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
         || (it->axe > 0 && sim->world.tile_axe[type])
         || (it->hammer > 0 && sim->world.tile_hammer[type]))
         *can_hit_walls = 0;
-    hit_id = ht_hit_object(x, y, 1);
+    hit_id = ht_hit_object(sim, x, y, 1);
     if (sim->world.tile_no_fail[type])
         dmg = 100;
     if (sim->world.tile_hammer[type]) {
@@ -1226,8 +1263,8 @@ int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
      * start with an empty HitTile (schema-skipped). In-world tape keeps
      * the accumulator across ticks (tape-e3 tick 291) and starts from a
      * new HitTile: order[i] = i, bufferLocation 0 (HitTile.cs 77-87). */
-    if (!sim->in_world_tick || !s_ht_ready)
-        ht_reset();
+    if (!sim->in_world_tick || !ht_get(sim) || !ht_get(sim)->ready)
+        ht_reset(sim);
     if (sitem->type == 4711)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED shovel 4711 Player.cs:38095");
@@ -1269,8 +1306,9 @@ int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
     return TR_TICK_OK;
 }
 
-void tr_player_item_tools_sim_reset(void)
+void tr_player_item_tools_sim_reset(tr_tick_sim_t *sim)
 {
     /* Per-load state (tr_player_sim_reset): HitTile starts empty. */
-    s_ht_ready = 0;
+    if (sim && ht_get(sim))
+        ht_get(sim)->ready = 0;
 }

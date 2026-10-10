@@ -112,7 +112,26 @@ static tr_ck_value_t *ck_player(tr_tick_sim_t *sim, int32_t slot)
  * order). Only myPlayer grapples here; the items live in the checkpoint
  * player object. */
 enum { BL_CAP = 90 };
-static tr_ck_value_t s_bl_items[BL_CAP];
+enum { TR_PUF_DOOR_CAP = 16 };
+
+/* Backing storage of checkpoint-tree values this file grows (grapple
+ * blacklist, canJumpAgain, conveyor edge tiles, doorHelper list,
+ * _projectilesToInteractWith): per sim, tr_tick_sim_pool id 45. */
+enum { TR_PF_POOL_PUF_VALUES = 45 };
+typedef struct {
+    tr_ck_value_t bl_items[BL_CAP];
+    int32_t cja_len[1];
+    tr_ck_value_t cja_items[10];
+    tr_ck_value_t conveyor_pts[TR_PUF_EDGE_CAP];
+    tr_ck_value_t door_items[TR_PUF_DOOR_CAP];
+    tr_ck_value_t door_fields[TR_PUF_DOOR_CAP];
+    tr_ck_value_t interact_items[TR_TICK_SIM_PROJECTILE_CAP];
+} puf_vals_t;
+
+static puf_vals_t *puf_vals(tr_tick_sim_t *sim)
+{
+    return (puf_vals_t *)tr_tick_sim_pool(sim, TR_PF_POOL_PUF_VALUES, sizeof(puf_vals_t));
+}
 
 static tr_ck_value_t *grapple_blacklist(tr_tick_sim_t *sim, int32_t who)
 {
@@ -167,10 +186,13 @@ static int solid_tile_ij(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 
 static int update_blacklist_for_grappling(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
+    puf_vals_t *vpool = puf_vals(sim);
     /* Player.UpdateBlacklistedTilesForGrappling Player.cs:4349. */
     tr_ck_value_t *h = grapple_blacklist(sim, p->who_am_i);
     int32_t i;
     int32_t n = 0;
+    if (!vpool)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "player value pool");
     if (!h)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "_blackListedTileCoordsForGrappling missing");
     for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
@@ -191,22 +213,22 @@ static int update_blacklist_for_grappling(tr_tick_sim_t *sim, tr_tick_player_t *
                 if (solid_tile_ij(sim, px + j, py + k))
                     continue;
                 for (e = 0; e < n; e++)
-                    if (s_bl_items[e].u.point.x == px + j && s_bl_items[e].u.point.y == py + k)
+                    if (vpool->bl_items[e].u.point.x == px + j && vpool->bl_items[e].u.point.y == py + k)
                         dup = 1;
                 if (dup)
                     continue;
                 if (n >= BL_CAP)
                     return fail_line(sim, "grappling blacklist overflow");
-                memset(&s_bl_items[n], 0, sizeof(s_bl_items[n]));
-                s_bl_items[n].kind = TR_CK_KIND_POINT;
-                s_bl_items[n].u.point.x = px + j;
-                s_bl_items[n].u.point.y = py + k;
+                memset(&vpool->bl_items[n], 0, sizeof(vpool->bl_items[n]));
+                vpool->bl_items[n].kind = TR_CK_KIND_POINT;
+                vpool->bl_items[n].u.point.x = px + j;
+                vpool->bl_items[n].u.point.y = py + k;
                 n++;
             }
         }
     }
     h->n = n;
-    h->u.seq.items = n ? s_bl_items : NULL;
+    h->u.seq.items = n ? vpool->bl_items : NULL;
     if (h->u.seq.lengths)
         h->u.seq.lengths[0] = n;
     p->black_listed_tile_coords_for_grappling = n;
@@ -237,20 +259,43 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return TR_TICK_OK;
     if (p->no_items)
         return TR_TICK_OK;
-    if (p->mount.active)
-        return fail_line(sim, "QuickGrapple mount.Dismount Player.cs:4398");
-    /* miscEquips[4] first. */
+    if (p->mount.active) {
+        /* Player.cs:4387-4388. */
+        rc = tr_mount_dismount(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* QuickGrapple_GetItemToUse Player.cs:4602: miscEquips[4] first. It lives
+     * in the checkpoint's item array; SetDefaults of its type gives the hook
+     * stats (a prefixed hook fails closed). Scratch rebuilt on each use. */
     pl = ck_player(sim, p->who_am_i);
     {
+        static tr_tick_item_t s_misc_hook;
         tr_ck_value_t *me = pl ? ck_field(pl, "miscEquips") : NULL;
         if (me && me->kind == TR_CK_KIND_ARRAY && me->n > 4) {
-            tr_ck_value_t *h = ck_field(&me->u.seq.items[4], "shoot");
+            tr_ck_value_t *it = &me->u.seq.items[4];
+            tr_ck_value_t *h;
+            if (it->kind == TR_CK_KIND_NULLABLE)
+                it = it->u.inner;
+            h = it ? ck_field(it, "shoot") : NULL;
             if (h && h->kind == TR_CK_KIND_I32 && h->u.i32 > 0 && h->u.i32 < 1022
-                && sim->world.proj_hook[h->u.i32])
-                return fail_line(sim, "QuickGrapple miscEquips[4] hook Player.cs:4605");
+                && sim->world.proj_hook[h->u.i32]) {
+                tr_ck_value_t *tf = ck_field(it, "type");
+                tr_ck_value_t *pf = ck_field(it, "prefix");
+                if (!tf || tf->kind != TR_CK_KIND_I32 || tf->u.i32 <= 0)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] type Player.cs:4605");
+                if (pf && pf->kind == TR_CK_KIND_I32 && pf->u.i32 != 0)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] prefixed hook Player.cs:4605");
+                rc = tr_item_set_defaults_in_place(&s_misc_hook, (uint32_t)tf->u.i32);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (s_misc_hook.shoot != h->u.i32)
+                    return fail_line(sim, "QuickGrapple miscEquips[4] shoot vs defaults Player.cs:4605");
+                item = &s_misc_hook;
+            }
         }
     }
-    for (i = 0; i < 58 && i < (int32_t)(sizeof(p->inventory) / sizeof(p->inventory[0])); i++) {
+    for (i = 0; !item && i < 58 && i < (int32_t)(sizeof(p->inventory) / sizeof(p->inventory[0])); i++) {
         int32_t sh = p->inventory[i].shoot;
         if (sh >= 0 && sh < 1022 && sim->world.proj_hook[sh]) {
             item = &p->inventory[i];
@@ -265,9 +310,22 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (!can_use)
         return TR_TICK_OK;
     shoot = item->shoot;
-    if (item->type == 3572)
-        return fail_line(sim, "QuickGrapple Lunar Hook Player.cs:4448");
-    {
+    if (shoot != 73 && shoot != 165 && shoot != 372 && shoot != 652 && item->type == 3572) {
+        /* Player.cs:4438-4450: at most 4 lunar hooks (3 unless one is
+         * latched). */
+        int32_t num6 = 0;
+        int flag2 = 0;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == sim->world.my_player && q->type >= 646 && q->type <= 649) {
+                num6++;
+                if (q->ai[0] == 2.0f)
+                    flag2 = 1;
+            }
+        }
+        if (num6 > 4 || (!flag2 && num6 > 3))
+            return TR_TICK_OK;
+    } else {
         /* Player.cs 4401-4458: per-hook projectile limits. */
         int32_t lim = -1;
         int32_t cnt = 0;
@@ -331,6 +389,27 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    }
+    if (item->type == 3572) {
+        /* Player.cs:4550-4575: the next lunar hook after the newest one. */
+        int32_t num18 = -1;
+        int32_t num19 = -1;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == p->who_am_i && q->type >= 646 && q->type <= 649
+                && (num19 == -1 || num19 < q->time_left)) {
+                num18 = q->type;
+                num19 = q->time_left;
+            }
+        }
+        if (num18 == 646)
+            shoot = 647;
+        else if (num18 == 647)
+            shoot = 648;
+        else if (num18 == 648)
+            shoot = 649;
+        else if (num18 == -1 || num18 == 649)
+            shoot = 646;
     }
     if (shoot == 73) {
         /* Player.cs 4542-4546: the second Dual Hook shot is 74. */
@@ -909,11 +988,10 @@ static int slime_mount(const tr_tick_player_t *p)
     return p->mount.active && (p->mount.type == 3 || p->mount.type == 50);
 }
 
-static int32_t g_cja_len[1] = { 10 };
-static tr_ck_value_t g_cja_items[10];
 
 static int movement_cache_copy_from(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
+    puf_vals_t *vpool = puf_vals(sim);
     /* PlayerMovementAccsCache.CopyFrom PlayerMovementAccsCache.cs:24. */
     tr_tick_player_movement_accs_cache_t *c = &p->movement_abilities_cache;
     tr_ck_value_t *cache;
@@ -939,17 +1017,20 @@ static int movement_cache_copy_from(tr_tick_sim_t *sim, tr_tick_player_t *p)
         tr_ck_value_t *tmpl = ck_field(ck_player(sim, p->who_am_i), "hideVisibleAccessory");
         if (!tmpl || tmpl->kind != TR_CK_KIND_ARRAY)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "bool[] template missing");
-        memset(g_cja_items, 0, sizeof(g_cja_items));
+        if (!vpool)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "player value pool");
+        memset(vpool->cja_items, 0, sizeof(vpool->cja_items));
+        vpool->cja_len[0] = 10;
         for (k = 0; k < 10; k++)
-            g_cja_items[k].kind = TR_CK_KIND_BOOL;
+            vpool->cja_items[k].kind = TR_CK_KIND_BOOL;
         memset(arr, 0, sizeof(*arr));
         arr->kind = TR_CK_KIND_ARRAY;
         arr->n = 10;
         arr->u.seq.type_name = tmpl->u.seq.type_name;
         arr->u.seq.type_len = tmpl->u.seq.type_len;
         arr->u.seq.rank = 1;
-        arr->u.seq.lengths = g_cja_len;
-        arr->u.seq.items = g_cja_items;
+        arr->u.seq.lengths = vpool->cja_len;
+        arr->u.seq.items = vpool->cja_items;
     }
     if (arr->kind != TR_CK_KIND_ARRAY || arr->n != 10)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "canJumpAgain shape");
@@ -2134,7 +2215,6 @@ static int aabb_line2(float px, float py, float w, float h, tr_vec2_t a, tr_vec2
     return 1;
 }
 
-static tr_ck_value_t g_conveyor_pts[TR_PUF_EDGE_CAP];
 
 static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
 {
@@ -2153,6 +2233,7 @@ static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
 
 static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
+    puf_vals_t *vpool = puf_vals(sim);
     /* Collision.StepConveyorBelt Collision.cs:2823 for a Player. The
      * Hitbox.Inflate result is discarded. GetEntityEdgeTiles left=false,
      * right=false fills the cache (Collision.cs:2782). */
@@ -2171,6 +2252,8 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_player_t *p)
     tr_ck_value_t *list;
     float gd = p->grav_dir;
 
+    if (!vpool)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "player value pool");
     if (fabsf(p->gfx_off_y) > 2.0f || p->grap_count > 0 || p->pulley)
         return TR_TICK_OK;
     p->height -= 5;
@@ -2196,15 +2279,15 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_player_t *p)
     for (i = num; i <= num + num5; i++) {
         if (n + 2 > TR_PUF_EDGE_CAP)
             return fail_line(sim, "GetEntityEdgeTiles overflow Collision.cs:2782");
-        memset(&g_conveyor_pts[n], 0, sizeof(g_conveyor_pts[n]));
-        g_conveyor_pts[n].kind = TR_CK_KIND_POINT;
-        g_conveyor_pts[n].u.point.x = i;
-        g_conveyor_pts[n].u.point.y = num2;
+        memset(&vpool->conveyor_pts[n], 0, sizeof(vpool->conveyor_pts[n]));
+        vpool->conveyor_pts[n].kind = TR_CK_KIND_POINT;
+        vpool->conveyor_pts[n].u.point.x = i;
+        vpool->conveyor_pts[n].u.point.y = num2;
         n++;
-        memset(&g_conveyor_pts[n], 0, sizeof(g_conveyor_pts[n]));
-        g_conveyor_pts[n].kind = TR_CK_KIND_POINT;
-        g_conveyor_pts[n].u.point.x = i;
-        g_conveyor_pts[n].u.point.y = num2 + num6;
+        memset(&vpool->conveyor_pts[n], 0, sizeof(vpool->conveyor_pts[n]));
+        vpool->conveyor_pts[n].kind = TR_CK_KIND_POINT;
+        vpool->conveyor_pts[n].u.point.x = i;
+        vpool->conveyor_pts[n].u.point.y = num2 + num6;
         n++;
     }
     list = conveyor_list(sim);
@@ -2212,12 +2295,12 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "missing Collision._cacheForConveyorBelts");
     list->n = n;
-    list->u.seq.items = g_conveyor_pts;
+    list->u.seq.items = vpool->conveyor_pts;
     sim->world.collision_cache_for_conveyor_belts = n;
 
     for (i = 0; i < n; i++) {
-        int32_t tx = g_conveyor_pts[i].u.point.x;
-        int32_t ty = g_conveyor_pts[i].u.point.y;
+        int32_t tx = vpool->conveyor_pts[i].u.point.x;
+        int32_t ty = vpool->conveyor_pts[i].u.point.y;
         int32_t type;
         int32_t dir;
         int32_t num5d;
@@ -2746,8 +2829,26 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
         num3 = -1;
     if (!p->wet && !(p->mount.active && tr_mount_is_cart(p->mount.type))) {
         /* MakeFloorDust Player.cs:19823-19824, 19864. */
-        if (num3 == 659 || num3 == 667)
-            return fail_line(sim, "MakeFloorDust shimmer block Player.cs:19866");
+        if (num3 == 659 || num3 == 667) {
+            /* Player.cs:19866-19884 and ParticleOrchestrator
+             * Spawn_ShimmerBlock (ParticleOrchestrator.cs:295): the particle
+             * draws hue, rotation and scale; only the RNG is state. */
+            int flag = 1;
+            if (!falling) {
+                float n = fabsf(p->velocity.x) / 3.0f;
+                if ((float)tr_rng_next_max(&sim->main_rand, 100, 19870u) > n * 50.0f)
+                    flag = 0;
+            }
+            if (flag) {
+                (void)tr_rng_next_double(&sim->main_rand, 19876u); /* width * NextFloat */
+                (void)tr_rng_next_double(&sim->main_rand, 19876u); /* 6 * NextFloat */
+                (void)tr_rng_next_double(&sim->main_rand, 19877u); /* NextVector2Circular */
+                (void)tr_rng_next_double(&sim->main_rand, 19877u);
+                (void)tr_rng_next_double(&sim->main_rand, 302u);   /* hue */
+                (void)tr_rng_next_double(&sim->main_rand, 306u);   /* rotation */
+                (void)tr_rng_next_double(&sim->main_rand, 307u);   /* scale */
+            }
+        }
         if (num3 != 147 && num3 != 25 && num3 != 53 && num3 != 189 && num3 != 0
             && num3 != 123 && num3 != 57 && num3 != 112 && num3 != 116 && num3 != 196
             && num3 != 193 && num3 != 195 && num3 != 197 && num3 != 199 && num3 != 229
@@ -3943,11 +4044,8 @@ static void update_advanced_shadows(tr_tick_sim_t *sim, tr_tick_player_t *p)
 
 /* ---- DoorOpeningHelper (Player.cs:20494) -------------------------------- */
 
-enum { TR_PUF_DOOR_CAP = 16 };
 
 static const char *g_door_names[1] = { "tileCoordsForToggling" };
-static tr_ck_value_t g_door_items[TR_PUF_DOOR_CAP];
-static tr_ck_value_t g_door_fields[TR_PUF_DOOR_CAP];
 static const char k_door_type[] =
     "Terraria.GameContent.DoorOpeningHelper+DoorOpenCloseTogglingInfo";
 
@@ -3973,14 +4071,17 @@ static puf_rect_t player_hitbox(const tr_tick_player_t *p)
 static int door_list(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_ck_value_t **list,
                      tr_ck_value_t **time)
 {
+    puf_vals_t *vpool = puf_vals(sim);
     tr_ck_value_t *helper = ck_field(ck_player(sim, p->who_am_i), "doorHelper");
     *list = ck_field(helper, "_ongoingOpenDoors");
     *time = ck_field(helper, "_timeWeCanOpenDoorsUsingVelocityAlone");
     if (!*list || (*list)->kind != TR_CK_KIND_LIST || !*time || (*time)->kind != TR_CK_KIND_I32)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "player.doorHelper missing DoorOpeningHelper.cs:186");
+    if (!vpool)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "player value pool");
     /* Own the item storage so entries can be appended. */
-    if ((*list)->n > 0 && (*list)->u.seq.items != g_door_items) {
+    if ((*list)->n > 0 && (*list)->u.seq.items != vpool->door_items) {
         int32_t k;
         if ((*list)->n > TR_PUF_DOOR_CAP)
             return fail_line(sim, "doorHelper list overflow DoorOpeningHelper.cs:186");
@@ -3988,20 +4089,20 @@ static int door_list(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_ck_value_t **li
             tr_ck_value_t *src = ck_field(&(*list)->u.seq.items[k], "tileCoordsForToggling");
             if (!src || src->kind != TR_CK_KIND_POINT)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "doorHelper entry");
-            g_door_fields[k] = *src;
+            vpool->door_fields[k] = *src;
         }
     }
-    if ((*list)->n == 0 || (*list)->u.seq.items != g_door_items) {
+    if ((*list)->n == 0 || (*list)->u.seq.items != vpool->door_items) {
         int32_t k;
         for (k = 0; k < TR_PUF_DOOR_CAP; k++) {
-            g_door_items[k].kind = TR_CK_KIND_OBJECT;
-            g_door_items[k].n = 1;
-            g_door_items[k].u.object.type_name = k_door_type;
-            g_door_items[k].u.object.type_len = (int32_t)(sizeof(k_door_type) - 1);
-            g_door_items[k].u.object.names = g_door_names;
-            g_door_items[k].u.object.fields = &g_door_fields[k];
+            vpool->door_items[k].kind = TR_CK_KIND_OBJECT;
+            vpool->door_items[k].n = 1;
+            vpool->door_items[k].u.object.type_name = k_door_type;
+            vpool->door_items[k].u.object.type_len = (int32_t)(sizeof(k_door_type) - 1);
+            vpool->door_items[k].u.object.names = g_door_names;
+            vpool->door_items[k].u.object.fields = &vpool->door_fields[k];
         }
-        (*list)->u.seq.items = g_door_items;
+        (*list)->u.seq.items = vpool->door_items;
     }
     return TR_TICK_OK;
 }
@@ -4045,6 +4146,7 @@ static int door_try_open(tr_tick_sim_t *sim, int32_t tx, int32_t ty, int32_t dir
 
 int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
+    puf_vals_t *vpool = puf_vals(sim);
     /* DoorOpeningHelper.Update DoorOpeningHelper.cs:205. PreferenceSettings
      * is EnabledForEverything. */
     tr_ck_value_t *list;
@@ -4053,6 +4155,8 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int32_t k;
     int rc;
 
+    if (!vpool)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "player value pool");
     if (!sim->ck || !sim->ck->world_owned)
         return TR_TICK_OK;
     rc = door_list(sim, p, &list, &timev);
@@ -4061,8 +4165,8 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
     hb = player_hitbox(p);
     /* LookForDoorsToClose DoorOpeningHelper.cs:239. */
     for (k = list->n - 1; k >= 0; k--) {
-        int32_t tx = g_door_fields[k].u.point.x;
-        int32_t ty = g_door_fields[k].u.point.y;
+        int32_t tx = vpool->door_fields[k].u.point.x;
+        int32_t ty = vpool->door_fields[k].u.point.y;
         int remove = 0;
         if (!t_active(sim, tx, ty) || t_type(sim, tx, ty) == 10) {
             remove = 1;
@@ -4101,7 +4205,7 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (remove) {
             int32_t m;
             for (m = k; m + 1 < list->n; m++)
-                g_door_fields[m] = g_door_fields[m + 1];
+                vpool->door_fields[m] = vpool->door_fields[m + 1];
             list->n--;
         }
     }
@@ -4166,10 +4270,10 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     if (opened) {
                         if (list->n >= TR_PUF_DOOR_CAP)
                             return fail_line(sim, "doorHelper list overflow DoorOpeningHelper.cs:327");
-                        memset(&g_door_fields[list->n], 0, sizeof(g_door_fields[0]));
-                        g_door_fields[list->n].kind = TR_CK_KIND_POINT;
-                        g_door_fields[list->n].u.point.x = i;
-                        g_door_fields[list->n].u.point.y = ty;
+                        memset(&vpool->door_fields[list->n], 0, sizeof(vpool->door_fields[0]));
+                        vpool->door_fields[list->n].kind = TR_CK_KIND_POINT;
+                        vpool->door_fields[list->n].u.point.x = i;
+                        vpool->door_fields[list->n].u.point.y = ty;
                         list->n++;
                     }
                 }
@@ -4275,6 +4379,12 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
         /* Player.cs:21071. */
         p->release_throw = p->control_throw ? 0 : 1;
     }
+    /* Strip 0119: LuminiteTickHarness.ApplyFilmDoubleTap (Player.cs:20543). */
+    if (i == sim->world.my_player && p->is_controlled_by_film && sim->film_double_tap) {
+        rc = tr_player_double_tap(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* Player.cs:20539. isControlledByFilm skips the local input block. */
     if (i == sim->world.my_player && !p->is_controlled_by_film)
         return fail_line(sim, "Player.Update local input block Player.cs:20539");
@@ -4344,9 +4454,11 @@ static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     sim->world.player_tile_target_y = ty;
     /* UpdateNearbyInteractibleProjectilesList Player.cs:19209-19237. */
     if (i == sim->world.my_player) {
-        static tr_ck_value_t s_interact_items[TR_TICK_SIM_PROJECTILE_CAP];
+        puf_vals_t *vpool = puf_vals(sim);
         tr_ck_value_t *lst = ck_field(ck_player(sim, i), "_projectilesToInteractWith");
         int32_t n = 0;
+        if (!vpool)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "player value pool");
         if (sim->had_active_interactible_projectile) {
             float csx = p->position.x + (float)(p->width / 2);
             float csy = p->position.y + (float)(p->height / 2);
@@ -4371,15 +4483,15 @@ static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                 if (!tr_player_in_tile_interaction_range(sim, p, (int32_t)(qx / 16.0f),
                                                          (int32_t)(qy / 16.0f)))
                     continue;
-                memset(&s_interact_items[n], 0, sizeof(s_interact_items[n]));
-                s_interact_items[n].kind = TR_CK_KIND_I32;
-                s_interact_items[n].u.i32 = k;
+                memset(&vpool->interact_items[n], 0, sizeof(vpool->interact_items[n]));
+                vpool->interact_items[n].kind = TR_CK_KIND_I32;
+                vpool->interact_items[n].u.i32 = k;
                 n++;
             }
         }
         if (lst && (lst->kind == TR_CK_KIND_LIST || lst->kind == TR_CK_KIND_ARRAY)) {
             lst->n = n;
-            lst->u.seq.items = n ? s_interact_items : NULL;
+            lst->u.seq.items = n ? vpool->interact_items : NULL;
             if (lst->u.seq.lengths)
                 lst->u.seq.lengths[0] = n;
         }
@@ -4711,7 +4823,7 @@ static int yoraiz0r_eye(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                     v7y + (v6y - v7y) * t));
         TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
         TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
-        tr_world_dust_custom_set_player(ds, p->who_am_i);
+        tr_world_dust_custom_set_player(sim, ds, p->who_am_i);
         TR_TRY(tr_npc_dust_set_f32(sim, ds, "scale", num4));
     }
     return TR_TICK_OK;
@@ -4988,8 +5100,6 @@ static int stealth_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->stealth_timer--;
     } else if (p->set_vortex) {
         int flag14 = 0;
-        if (p->vortex_stealth_active)
-            return fail_line(sim, "vortex stealth active (no fixture) Player.cs:21548");
         if (p->vortex_stealth_active) {
             p->stealth -= 0.04f;
             if (p->stealth < 0.0f)
@@ -5018,9 +5128,10 @@ static int stealth_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
             float cy = p->position.y + (float)(p->height / 2);
             for (pass = 0; pass < 2; pass++) {
                 if (tr_rng_next_max(&sim->main_rand, 2, 21590u) == 0) {
-                    /* Vector2.UnitY.RotatedByRandom(2 pi). */
-                    double a = tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465
-                        - 6.2831854820251465 / 2.0;
+                    /* Vector2.UnitY.RotatedByRandom(2 pi) Utils.cs:988:
+                     * NextDouble * max - NextDouble * max. */
+                    double a0 = tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465;
+                    double a = a0 - tr_rng_next_double(&sim->main_rand, 21591u) * 6.2831854820251465;
                     float c = (float)cos(a);
                     float sn = (float)sin(a);
                     float vx = 0.0f * c - 1.0f * sn;
@@ -6112,8 +6223,13 @@ shimmer_skip_steps:
     }
     flag30 = p->who_am_i == sim->world.my_player && !p->mount.active;
     (void)flag30;
-    if (p->vortex_debuff)
-        return fail_line(sim, "vortexDebuff velocity Player.cs:23383");
+    if (p->vortex_debuff) {
+        /* Player.cs:23387-23388: Center.X % 120 / 120 * 2pi. */
+        float cxv = p->position.x + (float)(p->width / 2);
+        p->velocity.y = p->velocity.y * 0.8f
+            + (float)cos((double)(fmodf(cxv, 120.0f) / 120.0f * (3.14159274f * 2.0f))) * 5.0f
+                * 0.2f;
+    }
     if (p->tongued) {
         /* Player.cs 23389-23392 (critters lane): no collision while pulled. */
         p->position.x += p->velocity.x;

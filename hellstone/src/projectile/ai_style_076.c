@@ -10,6 +10,7 @@
  * spawned from UseAbility when the owner stops channeling.
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/projectile/projectile.h"
@@ -290,13 +291,9 @@ static int use_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         if (sim->world.my_player != who)
             return TR_TICK_OK;
         if (pl->mount.ability_cooldown <= 10) {
-            float rx, ry;
-            double a = tr_rng_next_double(&sim->main_rand, 2552u) * (double)0.1f;
-            double b = tr_rng_next_double(&sim->main_rand, 2552u) * (double)0.1f;
-            float c = (float)cos(a - b), sn = (float)sin(a - b);
             /* new Vector2(0, -4).RotatedByRandom(0.1f) Utils.cs 966, 988. */
-            rx = 0.0f * c - -4.0f * sn;
-            ry = 0.0f * sn + -4.0f * c;
+            tr_tick_vec2_t rr = tr_rotated_by_random(sim, 0.0f, -4.0f, (double)0.1f, 2552u);
+            float rx = rr.x, ry = rr.y;
             rc = tr_projectile_new(sim, cx + (float)(pl->width * -pl->direction), cy + 26.0f,
                                    rx, ry, 930, 120, 0.0f, sim->world.my_player,
                                    0.0f, 0.0f, 0.0f, &slot);

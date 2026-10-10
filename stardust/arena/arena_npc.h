@@ -635,6 +635,11 @@ TG_HD static TG_FN void tg_npc_move_slopes_and_stair(tg_npc_t *npc, tr_collision
     npc->position.y += vector.y;
 }
 
+/* npc_collision.c decide_fall_through, lifted (gen_device.py). */
+namespace tgl_npc_fall {
+TG_HD TG_LIFT_PUB int decide_fall_through(const tg_sim_t *sim, const tg_npc_t *npc);
+}
+
 /* tr_npc_update_collision. NPC.UpdateCollision. NPC.cs 75460-75612 for
  * type 1: Collision_MoveNormal, no fall-through, no type transforms. */
 TG_HD static TG_FN int tg_npc_update_collision(tg_sim_t *sim, tg_npc_t *npc, float gravity)
@@ -671,10 +676,7 @@ TG_HD static TG_FN int tg_npc_update_collision(tg_sim_t *sim, tg_npc_t *npc, flo
      * flying fish (aiStyle 44) falls through platforms, and King Slime
      * (50) while its target's top is below its bottom (fall_target: a
      * target past the arena's player reads player 0). */
-    fall = npc->ai_style == 44 ? 1 : 0;
-    if (npc->type == 50 && npc->target >= 0
-        && sim->players[0].position.y > npc->position.y + (float)npc->height)
-        fall = 1;
+    fall = tgl_npc_fall::decide_fall_through(sim, npc);
     npc->old_velocity = npc->velocity;
     npc->collide_x = 0;
     npc->collide_y = 0;
@@ -1146,6 +1148,11 @@ TG_HD static TG_FN int tg_npc_supported(int32_t type, int32_t ai_style)
         return 1;
     if (ai_style == 15 && type == 50)
         return 1; /* King Slime (arena-ks), AI lifted from ai_style_015.c */
+    if (ai_style == 2 && (type == 2 || (type >= 190 && type <= 194)))
+        return 1; /* demon eyes (night surface), ai_style_002.c lifted */
+    if (ai_style == 3 && (type == 3 || type == 132 || (type >= 186 && type <= 189) || type == 200
+                          || type == 590 || type == 53 || type == 536 || type == 223))
+        return 1; /* zombies (night surface), ai_style_003.c lifted */
     if (ai_style == 4 && type == 4)
         return 1; /* Eye of Cthulhu (arena-eoc), ai_style_004.c lifted */
     if (ai_style == 5 && type == 5)
@@ -2393,6 +2400,16 @@ namespace tgl_npc_ai015 {
 TG_HD TG_LIFT_PUB int tr_npc_ai_style_015(tg_sim_t *sim, tg_npc_t *npc);
 TG_HD TG_LIFT_PUB int tr_npc_find_frame_style15(tg_sim_t *sim, tg_npc_t *npc);
 }
+namespace tgl_npc_ai002 {
+TG_HD TG_LIFT_PUB int tr_npc_ai_style_002(tg_sim_t *sim, tg_npc_t *npc);
+}
+namespace tgl_npc_ai003 {
+TG_HD TG_LIFT_PUB int tr_npc_ai_style_003(tg_sim_t *sim, tg_npc_t *npc);
+}
+namespace tgl_npc_ff23 {
+TG_HD TG_LIFT_PUB int tr_npc_find_frame_style2(tg_sim_t *sim, tg_npc_t *npc);
+TG_HD TG_LIFT_PUB int tr_npc_find_frame_style3(tg_sim_t *sim, tg_npc_t *npc);
+}
 namespace tgl_npc_ai004 {
 TG_HD TG_LIFT_PUB int tr_npc_ai_style_004(tg_sim_t *sim, tg_npc_t *npc);
 TG_HD TG_LIFT_PUB int tr_npc_find_frame_style4(tg_sim_t *sim, tg_npc_t *npc);
@@ -2489,6 +2506,10 @@ TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t
         rc = tgl_npc_ai015::tr_npc_ai_style_015(sim, npc);
     else if (npc->ai_style == 4)
         rc = tgl_npc_ai004::tr_npc_ai_style_004(sim, npc);
+    else if (npc->ai_style == 2)
+        rc = tgl_npc_ai002::tr_npc_ai_style_002(sim, npc);
+    else if (npc->ai_style == 3)
+        rc = tgl_npc_ai003::tr_npc_ai_style_003(sim, npc);
     else if (npc->ai_style == 5)
         rc = tgl_npc_ai005::tr_npc_ai_style_005(sim, npc);
     else
@@ -2570,13 +2591,64 @@ TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t
         rc = tgl_npc_ai015::tr_npc_find_frame_style15(sim, npc);
     else if (npc->ai_style == 4)
         rc = tgl_npc_ai004::tr_npc_find_frame_style4(sim, npc);
+    else if (npc->ai_style == 2)
+        rc = tgl_npc_ff23::tr_npc_find_frame_style2(sim, npc);
+    else if (npc->ai_style == 3)
+        rc = tgl_npc_ff23::tr_npc_find_frame_style3(sim, npc);
     else if (npc->ai_style == 5)
         rc = tgl_npc_ff5::tr_npc_find_frame_style5(sim, npc);
     else
         rc = tg_npc_find_frame_style115(sim, npc);
     if (rc) return rc;
-    /* UpdateNPC_UpdateTrails: TrailingMode is -1 for every covered type.
-     * NPC.cs 74022. */
+    /* UpdateNPC_UpdateTrails NPC.cs 74022-74071 (npc_update.c
+     * update_trails), modes 0-3; other modes fail closed. */
+    {
+        int32_t mode = tr_npc_sets_trailing_mode(npc->type);
+        float hx = npc->position.x + npc->net_offset.x;
+        float hy = npc->position.y + npc->net_offset.y;
+        int32_t q;
+        if (mode == 0) {
+            if (npc->local_ai[3] <= 0.0f) {
+                npc->local_ai[3] = 2.0f;
+                for (q = 9; q > 0; q--)
+                    npc->old_pos[q] = npc->old_pos[q - 1];
+                npc->old_pos[0].x = hx;
+                npc->old_pos[0].y = hy;
+            }
+            npc->local_ai[3] -= 1.0f;
+        } else if (mode == 1) {
+            for (q = 9; q > 0; q--)
+                npc->old_pos[q] = npc->old_pos[q - 1];
+            npc->old_pos[0].x = hx;
+            npc->old_pos[0].y = hy;
+        } else if (mode == 2) {
+            if (tr_f32_to_i32(npc->ai[0]) == 4 || npc->ai[0] == 5.0f || npc->ai[0] == 6.0f) {
+                for (q = 9; q > 0; q--) {
+                    npc->old_pos[q] = npc->old_pos[q - 1];
+                    npc->old_rot[q] = npc->old_rot[q - 1];
+                }
+                npc->old_pos[0].x = hx;
+                npc->old_pos[0].y = hy;
+                npc->old_rot[0] = npc->rotation;
+            } else {
+                for (q = 9; q >= 0; q--) {
+                    npc->old_pos[q].x = hx;
+                    npc->old_pos[q].y = hy;
+                    npc->old_rot[q] = npc->rotation;
+                }
+            }
+        } else if (mode == 3) {
+            for (q = 9; q > 0; q--) {
+                npc->old_pos[q] = npc->old_pos[q - 1];
+                npc->old_rot[q] = npc->old_rot[q - 1];
+            }
+            npc->old_pos[0].x = hx;
+            npc->old_pos[0].y = hy;
+            npc->old_rot[0] = npc->rotation;
+        } else if (mode >= 4) {
+            return TG_UNPORTED(sim, 74075);
+        }
+    }
     /* UpdateNetworkCode. NPC.cs 73912. */
     if (!npc->active)
         npc->net_update = 1;

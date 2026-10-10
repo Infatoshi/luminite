@@ -40,6 +40,9 @@
 #include <string.h>
 
 static tr_worldgen_sim_t s_wg;
+/* Process-wide by design: the worldgen view of one sim, rebuilt by every
+ * tr_tick_wg_attach and dropped by tr_tick_wg_detach around each call, so
+ * nothing carries from one sim or call to the next. */
 static tr_worldgen_liquid_t s_liquids[TR_WG_LIQUID_CAP];
 static tr_worldgen_liquid_buffer_t s_lbuf[TR_WG_LIQUID_BUFFER_CAP];
 static tr_tick_sim_t *s_tick;
@@ -53,6 +56,7 @@ static tr_tick_checkpoint_t *s_dirty_ck;
  * outside those updaters (wiring from a player's lever, for one), so the
  * cached chunk digests and the state log went stale. */
 enum { TR_DIRTY_STACK = 16 };
+/* Process-wide by design: part of the tr_tick_wg_attach bracket above. */
 static tr_tick_checkpoint_t *s_dirty_stack[TR_DIRTY_STACK];
 static int s_dirty_depth;
 
@@ -903,6 +907,23 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
             return map_rc(sim, frc, 46386, "AttemptFossilShattering", x, y);
         }
         fossil_done = 1;
+    }
+    /* WorldGen.cs 46516-46517 CheckTileBreakability2_ShouldTileSurvive
+     * (45296-45333): a chest or dresser that still holds items stays. */
+    if (wu_in_array(w, x, y) && wu_active(w, x, y)
+        && (tr_tile_sets_basic_chest((int32_t)wu_type(w, x, y))
+            || tr_tile_sets_basic_dresser((int32_t)wu_type(w, x, y)))
+        && sim->world.net_mode != 1) {
+        int32_t fx = wu_frame_x(w, x, y), fy = wu_frame_y(w, x, y);
+        int32_t ox = tr_tile_sets_basic_chest((int32_t)wu_type(w, x, y))
+            ? x - (fx / 18) % 2 : x - (fx / 18) % 3;
+        int survive = 0;
+        rc = tr_player_chest_destroy(sim, ox, y - fy / 18, &survive);
+        if (rc != TR_TICK_OK || survive) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
     }
     /* WorldGen.cs 46519-46520: a cobweb on a spider wall drops nothing
      * three times in four. kill_tile_basic below draws that genRand.Next(4)
@@ -2722,41 +2743,6 @@ int tr_worldgen_new_item_stack(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int
     if (rc == TR_TICK_OK)
         return TR_WG_OK;
     return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
-}
-
-int tr_worldgen_chest_tile_survives(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
-{
-    /* WorldGen.cs 45305-45322: Chest.DestroyChest at the chest (2 wide) or
-     * dresser (3 wide) origin; false keeps the tile. */
-    tr_world_t *w = sim->world;
-    size_t id;
-    int32_t t, fx, fy, ox;
-    int ok = 1;
-    int rc;
-
-    if (!s_tick)
-        return TR_WG_ERR_UNIMPLEMENTED;
-    id = tr_tile_id(w, x, y);
-    t = (int32_t)w->tile_type[id];
-    fx = (int32_t)w->state[id].frame_x / 18;
-    fy = (int32_t)w->state[id].frame_y / 18;
-    if (tr_tile_sets_basic_chest(t)) {
-        while (fx > 1)
-            fx -= 2;
-        ox = x - fx;
-    } else if (tr_tile_sets_basic_dresser(t)) {
-        ox = x - fx % 3;
-    } else {
-        return 0;
-    }
-    s_tick->gen_rand = s_wg.gen_rand;
-    s_tick->main_rand = s_wg.main_rand;
-    rc = tr_player_chest_destroy(s_tick, ox, y - fy, &ok);
-    s_wg.gen_rand = s_tick->gen_rand;
-    s_wg.main_rand = s_tick->main_rand;
-    if (rc != TR_TICK_OK)
-        return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
-    return ok ? 0 : 1;
 }
 
 int tr_worldgen_chest_can_destroy(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
