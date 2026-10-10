@@ -600,6 +600,8 @@ static int combat_supported_proj(int32_t type)
         || type == 255
         /* Medusa ray 536 (its head 535 never deals damage, Projectile.cs 10188). */
         || type == 536
+        /* Vampire Frog 758: no Damage or StatusNPC arm. */
+        || type == 758
         /* Bubble 410, Toxic Bubble 523, Vortex Beater rocket 616: no Damage arm. */
         || type == 410 || type == 523 || type == 616
         /* Phantom Phoenix 706: 0.95 per hit (11570), StatusNPC 9540. */
@@ -7561,7 +7563,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 606 || proj->type == 930 || proj->type == 591
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
-        || proj->type == 48 || proj->type == 255 || proj->type == 536
+        || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
