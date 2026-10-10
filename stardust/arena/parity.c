@@ -579,6 +579,10 @@ static int tg_import_all(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, in
 {
     if (tg_check_solid_tables(sim, msg, len))
         return 1;
+    if (sim->waterfall_lights) {
+        snprintf(msg, len, "waterfall lights on (the slim has no waterfall walk)");
+        return 1;
+    }
     if (tg_import(slim, sim, msg, len) || tg_import_signs(slim, sim, msg, len))
         return 1;
     return tg_import_dust(slim, sim, msg, len);

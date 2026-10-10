@@ -1,3 +1,4 @@
+#include "terraria/world/game_mode.h"
 #include "terraria/tables/projectile_defaults.h"
 #include "terraria/collision_tile.h"
 #include "terraria/tick_sim.h"
@@ -1335,6 +1336,9 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     pack_fp_fill(sim);
     /* Collision.cs reads the live Main.tileSolid / tileSolidTop. */
     tr_collision_set_live_tables(sim->world.tile_solid, sim->world.tile_solid_top);
+    /* Main.expertMode / masterMode from the identity's game mode when the
+     * overrides are null (world/game_mode.c). */
+    tr_main_bind_game_mode(sim);
     return TR_TICK_OK;
 }
 

@@ -5,6 +5,7 @@
 
 #include "terraria/tick_worldgen.h"
 #include "terraria/world/wiring.h"
+#include "terraria/world/game_mode.h"
 #include "terraria/world/invasion_start.h"
 #include "terraria/npc/moon_lord_countdown.h"
 #include "terraria/projectile/projectile.h"
@@ -164,6 +165,11 @@ static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char
 }
 
 static int32_t s_logic_trip_n;
+/* TELogicSensor.tripPoints (Point16, PlayerAbove) in Update order. */
+enum { TR_LOGIC_TRIP_CAP = 4096 };
+static int16_t s_logic_trip_x[TR_LOGIC_TRIP_CAP];
+static int16_t s_logic_trip_y[TR_LOGIC_TRIP_CAP];
+static uint8_t s_logic_trip_pa[TR_LOGIC_TRIP_CAP];
 /* tick_checkpoint.c supplies the strong body; world-only test links get
  * this no-op. */
 __attribute__((weak)) void tr_tick_collections_touch(tr_tick_checkpoint_t *ck, const char *name)
@@ -220,6 +226,28 @@ static int rect_hit(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
 {
     /* Rectangle.Intersects. */
     return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
+}
+
+int tr_world_logic_sensor_player_above(tr_tick_sim_t *sim, int32_t x, int32_t y, int *on)
+{
+    static int32_t hint = -1;
+    tr_ck_value_t *pb = wu_section_field(
+        sim, 0, "Terraria.GameContent.Tile_Entities.TELogicSensor.playerBox", &hint);
+    int32_t i;
+    if (!pb || pb->kind != TR_CK_KIND_DICT)
+        return WU_UNIMP(sim, 193, "TELogicSensor.playerBox missing (TELogicSensor.cs:193)");
+    for (i = 0; i < pb->n; i++) {
+        const tr_ck_value_t *r = &pb->u.dict.vals[i];
+        if (r->kind != TR_CK_KIND_RECT)
+            return WU_UNIMP(sim, 197, "TELogicSensor.playerBox value kind");
+        if (rect_hit(r->u.rect.x, r->u.rect.y, r->u.rect.w, r->u.rect.h,
+                     x * 16 - 32 - 1, y * 16 - 160 - 1, 82, 162)) {
+            *on = 1;
+            return TR_TICK_OK;
+        }
+    }
+    *on = 0;
+    return TR_TICK_OK;
 }
 
 /* ByID and ByPosition hold separate copies of each entity in the
@@ -403,8 +431,17 @@ static int logic_sensor_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t px
             tr_tick_dirty_xy(px, py);
             onv->b = (uint8_t)(state ? 1 : 0);
             te_sync_field(sim, te, "On");
-            if (trip && sim->world.net_mode != 1)
+            if (trip && sim->world.net_mode != 1) {
+                /* TELogicSensor.cs 132-133: tripPoints.Add(Position,
+                 * logicCheck == PlayerAbove). */
+                if (s_logic_trip_n >= TR_LOGIC_TRIP_CAP)
+                    return WU_UNIMP(sim, 133, "TELogicSensor.tripPoints over %d",
+                                    (int)TR_LOGIC_TRIP_CAP);
+                s_logic_trip_x[s_logic_trip_n] = px;
+                s_logic_trip_y[s_logic_trip_n] = py;
+                s_logic_trip_pa[s_logic_trip_n] = (uint8_t)(lc == 3);
                 s_logic_trip_n++;
+            }
         }
     }
     return TR_TICK_OK;
@@ -499,8 +536,17 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
     }
     /* TELogicSensor.UpdateEndInternal (TELogicSensor.cs 78-100). */
     sim->world.tile_entities_te_logic_sensor_in_update_loop = 0;
-    if (s_logic_trip_n > 0)
-        return WU_UNIMP(sim, 83, "TELogicSensor trip Wiring.HitSwitch (TELogicSensor.cs:83)");
+    /* TELogicSensor.cs 81-89: HitSwitch each trip point with
+     * blockPlayerTeleportationForOneIteration set for PlayerAbove ones. */
+    for (i = 0; i < s_logic_trip_n; i++) {
+        int rc;
+        sim->world.wiring_block_player_teleportation_for_one_iteration = s_logic_trip_pa[i];
+        rc = tr_wiring_hit_switch(sim, s_logic_trip_x[i], s_logic_trip_y[i]);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    sim->world.wiring_block_player_teleportation_for_one_iteration = 0;
+    s_logic_trip_n = 0;
     return TR_TICK_OK;
 }
 
@@ -668,6 +714,36 @@ static int plant_alch(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+/* Player.FindClosest(Position, Width, Height) Player.cs 3342-3363. */
+static int32_t find_closest_player(const tr_tick_sim_t *sim, tr_vec2_t pos,
+                                   int32_t width, int32_t height)
+{
+    int32_t result = 0;
+    int32_t k;
+    float best = -1.0f;
+    float cx = pos.x + (float)(width / 2);
+    float cy = pos.y + (float)(height / 2);
+    for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+        if (sim->players[k].active) {
+            result = k;
+            break;
+        }
+    }
+    for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+        const tr_tick_player_t *q = &sim->players[k];
+        float d;
+        if (!q->active || q->dead)
+            continue;
+        d = fabsf(q->position.x + (float)(q->width / 2) - cx)
+            + fabsf(q->position.y + (float)(q->height / 2) - cy);
+        if (best == -1.0f || d < best) {
+            best = d;
+            result = k;
+        }
+    }
+    return result;
+}
+
 static int update_world_inner(tr_tick_sim_t *sim)
 {
     int wall_dist = 3;
@@ -815,7 +891,7 @@ static int update_world_inner(tr_tick_sim_t *sim)
         int32_t m;
         for (m = 0; m < sim->world.world_event_updates; m++) {
             double n7 = (double)sim->world.max_tiles_x / 4200.0;
-            int32_t num9, num10, slot;
+            int32_t num9, num10, num11, slot;
             float num14, num15, num16;
             tr_collision_ctx_t ctx;
             tr_vec2_t pos;
@@ -826,10 +902,22 @@ static int update_world_inner(tr_tick_sim_t *sim)
             /* WorldGen.cs 53093-53122: falling star spawner projectile 720. */
             num9 = (wu_main(sim, sim->world.max_tiles_x - 50, 53094u) + 100) * 16;
             num10 = wu_main(sim, (int32_t)((double)sim->world.max_tiles_y * 0.05), 53096u) * 16;
-            if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-                return WU_UNIMP(sim, 53100, "falling star expertMode aim");
             pos.x = (float)num9;
             pos.y = (float)num10;
+            num11 = -1;
+            /* WorldGen.cs 53099-53107: in expert mode one star in 15 aims
+             * at the closest surface player that is not AFK. */
+            if (tr_main_expert_mode(sim) && wu_main(sim, 15, 53100u) == 0) {
+                int32_t num12 = find_closest_player(sim, pos, 1, 1);
+                const tr_tick_player_t *pl = &sim->players[num12];
+                if ((double)pl->position.y < sim->world.world_surface * 16.0
+                    && pl->afk_counter < 3600) {
+                    int32_t num13 = wu_main_range(sim, 1, 640, 53103u);
+                    pos.x = pl->position.x
+                        + (float)wu_main_range(sim, -num13, num13 + 1, 53103u);
+                    num11 = num12;
+                }
+            }
             memset(&ctx, 0, sizeof(ctx));
             ctx.world = &sim->ck->world;
             ctx.max_tiles_x = sim->world.max_tiles_x;
@@ -846,7 +934,7 @@ static int update_world_inner(tr_tick_sim_t *sim)
             num14 *= num16;
             num15 *= num16;
             rc = tr_projectile_new(sim, pos.x, pos.y, num14, num15, 720, 0, 0.0f,
-                                   sim->world.my_player, 0.0f, -1.0f, 0.0f, &slot);
+                                   sim->world.my_player, 0.0f, (float)num11, 0.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
         }

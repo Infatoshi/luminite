@@ -121,6 +121,20 @@ UNREACHABLE = {
     ("Projectile", "AI_015_Flails_Old"): "no caller: only its definition at Projectile.cs 31350",
 }
 
+# Fail-closed sites no tape can reach (C# file, cited line): reason with the
+# evidence. A fail-closed citation of that line counts as neither a port
+# nor an UNIMPLEMENTED site. Coordinator, 2026-10-09.
+UNREACHABLE = {
+    # DashMovement's StopVanityActions (Player.cs 17905) only runs with
+    # dashDelay < 0, a dash started by a double-tap of left or right (tape
+    # controls have no dash key). Those controls first stand the player up:
+    # UpdateSitting (PlayerSittingHelper.cs 45-68) and sleeping.UpdateState
+    # (PlayerSleepingHelper.cs 66-110) run from Player.Update 21792-21795,
+    # before DashMovement, and SitUp/StopSleeping on controlLeft or
+    # controlRight. hellstone/src/player/dash.c keeps the arm fail-closed.
+    ("Player.cs", 17905): "dash while seated or asleep: the dash's left/right stands the player up first",
+}
+
 # Client presentation (type, method): reason. In the call graph from
 # DoUpdate, but no simulated state depends on them; they count as
 # "presentation", not "not-ported", and leave the work list.
@@ -399,6 +413,11 @@ def scan_port(hs, idx, cfuncs, ex, slack):
                                 continue
                             stats["citations"] += 1
                             unimp = mo.group(0) in strs and (UNIMP.search(strs) or ln - last_unimp <= 3)
+                            if unimp and not named and any(
+                                    (os.path.basename(fl), int(a_)) in UNREACHABLE
+                                    for fl in idx.resolve_file(mo.group(1)) for a_, _ in spans):
+                                stats["unreachable"] += 1
+                                continue
                             for i in set(hits):
                                 u = idx.us[i]
                                 u["cites"] += 1
@@ -573,8 +592,9 @@ def main():
         print()
 
     work = [u for u in us if u["reached"] and u["sim"]]
-    print("coverage-map: %d C# methods in %d units (%d lines), %d port citations (%d unresolved),"
-          % (len(ms), len(us), sum(u["lines"] for u in us), st["citations"], st["unresolved"]))
+    print("coverage-map: %d C# methods in %d units (%d lines), %d port citations (%d unresolved,"
+          " %d at UNREACHABLE sites)," % (len(ms), len(us), sum(u["lines"] for u in us), st["citations"],
+                                          st["unresolved"], st["unreachable"]))
     print("  %d C functions executed by %d cached runs; tick scope = sim code on the name-based"
           " call graph from Main.Update/DoUpdate\n" % (len(ex), nruns))
     print("columns: share of lines; done = table + exercised + unexercised; defer = out of scope;"

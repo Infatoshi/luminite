@@ -26,6 +26,7 @@
 #include "terraria/worldgen_grow_tree.h"
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/worldgen_minecart.h"
+#include "terraria/world/game_mode.h"
 #include "terraria/worldgen_convert.h"
 #include "terraria/wall_frame.h"
 #include "terraria/worldgen_place_wall.h"
@@ -392,6 +393,29 @@ int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i, int32_t j,
     return map_rc(sim, rc, 60252, "TileFrame", i, j);
 }
 
+int tr_tick_smooth_slope(tr_tick_sim_t *sim, int32_t i, int32_t j, int apply_to_neighbors)
+{
+    /* Tile.SmoothSlope Tile.cs 669-736 (sync is a netMode 0 no-op). */
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, i, j, 2);
+    rc = tr_worldgen_smooth_slope(&s_wg, i, j, apply_to_neighbors);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return map_rc(sim, rc, 669, "Tile.SmoothSlope", i, j);
+}
+
 int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     return tr_tick_tile_frame_ex(sim, i, j, 1);
@@ -607,11 +631,14 @@ static int drop_bait_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t typ
     return TR_TICK_OK;
 }
 
+static int32_t shake_closest_roll_luck(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                       int32_t range, uint32_t site);
+
 static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
                               int32_t type)
 {
     /* KillTile_DropBait WorldGen.cs 48789-48920. TileLoader.DropCritterChance
-     * is a no-op without mods. GetClosestRollLuck stays closed for luck != 0. */
+     * is a no-op without mods. Gold critters use Player.GetClosestRollLuck. */
     int32_t num = -1;
     int32_t num2 = -1;
     int32_t num3 = -1;
@@ -688,13 +715,10 @@ static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (num > 0 && count_npc_type(sim, num6) < 5
         && wu_gen(sim, num, 48866u) == 0) {
         int32_t spawn = num6;
-        if (num6 == 357) {
-            if (pl->luck != 0.0f)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED KillTile_DropBait RollLuck WorldGen.cs:48868");
-            if (wu_main(sim, sim->world.npc_gold_critter_chance, 48868u) == 0)
-                spawn = 448;
-        }
+        if (num6 == 357
+            && shake_closest_roll_luck(sim, x, y, sim->world.npc_gold_critter_chance,
+                                       48868u) == 0)
+            spawn = 448;
         rc = drop_bait_spawn(sim, x, y, spawn);
         if (rc != TR_TICK_OK)
             return rc;
@@ -702,10 +726,8 @@ static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (num2 > 0 && count_npc_type(sim, 377) < 5
         && wu_gen(sim, num2, 48879u) == 0) {
         int32_t spawn = 377;
-        if (pl->luck != 0.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED KillTile_DropBait RollLuck WorldGen.cs:48881");
-        if (wu_main(sim, sim->world.npc_gold_critter_chance, 48881u) == 0)
+        if (shake_closest_roll_luck(sim, x, y, sim->world.npc_gold_critter_chance,
+                                    48881u) == 0)
             spawn = 446;
         rc = drop_bait_spawn(sim, x, y, spawn);
         if (rc != TR_TICK_OK)
@@ -772,6 +794,7 @@ static int kill_tile_mannequin(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
 int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
+    int no_item;
     int rc;
     int attached_here = 0;
     const tr_world_t *w;
@@ -844,17 +867,21 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
         }
         tr_worldgen_kill_dust_done();
     }
-    if (wu_in_array(w, x, y) && wu_active(w, x, y)
+    /* WorldGen.cs 46519-46520: a cobweb on a spider wall drops nothing
+     * three times in four. kill_tile_basic below draws that genRand.Next(4)
+     * (pass_015_support.c); a cobweb's drops draw no genRand, so peeking a
+     * copy of the stream here gives the same value in the same order. */
+    no_item = 0;
+    if (wu_in_array(w, x, y) && wu_active(w, x, y) && wu_type(w, x, y) == 51
+        && wu_wall(w, x, y) == 62) {
+        tr_unified_random_t peek = sim->gen_rand.u;
+        if (tr_urand_next_max(&peek, 4) != 0)
+            no_item = 1;
+    }
+    if (!no_item && wu_in_array(w, x, y) && wu_active(w, x, y)
         && !sim->world.world_gen_gen && !sim->world.world_gen_stop_drops
         && sim->world.net_mode != 1) {
         type = (int32_t)wu_type(w, x, y);
-        if (type == 51 && wu_wall(w, x, y) == 62) {
-            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                  "UNIMPLEMENTED KillTile cobweb spider wall WorldGen.cs:46519");
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
-        }
         rc = drop_bait_or_unimp(sim, x, y, type);
         if (rc != TR_TICK_OK) {
             if (attached_here)
@@ -1600,31 +1627,10 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
     return map_rc(sim, rc, 46406, "KillTile fail SquareTileFrame", x, y);
 }
 
-static int pot_identity_game_mode(const tr_tick_sim_t *sim)
-{
-    const tr_ck_json_t *id;
-    int32_t i;
-    if (!sim || !sim->ck || !sim->ck->identity.json)
-        return 0;
-    id = sim->ck->identity.json;
-    if (id->kind != TR_CK_JSON_OBJECT)
-        return 0;
-    for (i = 0; i < id->count; i++) {
-        if (!id->keys[i] || strcmp(id->keys[i], "game_mode") != 0)
-            continue;
-        return id->items[i].kind == TR_CK_JSON_I64 ? (int)id->items[i].i64 : 0;
-    }
-    return 0;
-}
-
-/* Main.expertMode. Main.cs 2661-2673. */
+/* Main.expertMode. Main.cs 2661-2673 (world/game_mode.c). */
 static int pot_expert(const tr_tick_sim_t *sim)
 {
-    int mode;
-    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-        return 1;
-    mode = pot_identity_game_mode(sim);
-    return mode == 1 || mode == 2;
+    return tr_main_expert_mode(sim);
 }
 
 static int pot_fail(tr_tick_sim_t *sim, const char *what, int32_t line)
@@ -3379,6 +3385,61 @@ int tr_tick_minecart_pound_track(tr_tick_sim_t *sim, int32_t i, int32_t j)
         if (rc == 1)
             return tr_tick_kill_tile_fail(sim, i, j);
     }
+    return TR_TICK_OK;
+}
+
+/* Minecart.FlipSwitchTrack Minecart.cs 1136-1156: FrontTrack is frameX and
+ * BackTrack frameY (Tile.cs). Type 0 swaps them when BackTrack is set; type
+ * 2 runs FrameTrack(pound: true, mute: true), which never KillTiles.
+ * SendTileSquare is a netMode 0 no-op. */
+int tr_tick_minecart_flip_switch_track(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w;
+    size_t id;
+    int16_t front, back;
+    int tt, rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    w = wu_w(sim);
+    if (!wu_in_array(w, i, j))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "FlipSwitchTrack out of world Minecart.cs:1138");
+    id = wu_id(w, i, j);
+    front = w->state[id].frame_x;
+    if (front == -1)
+        return TR_TICK_OK;
+    tt = tr_worldgen_minecart_track_type(front);
+    if (tt < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "FlipSwitchTrack frame %d Minecart.cs:1143", (int)front);
+    if (tt == 0) {
+        back = w->state[id].frame_y;
+        if (back != -1) {
+            w->state[id].frame_x = back;
+            w->state[id].frame_y = front;
+            tr_tick_dirty_xy(i, j);
+        }
+        return TR_TICK_OK;
+    }
+    if (tt != 2)
+        return TR_TICK_OK;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    rc = tr_worldgen_minecart_frame_track(&s_wg, i, j, 1, 1);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    if (rc < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Minecart.cs:1151 FrameTrack rc=%d at %d,%d", rc, i, j);
+    tr_tick_dirty_xy(i, j);
     return TR_TICK_OK;
 }
 

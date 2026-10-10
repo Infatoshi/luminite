@@ -2,8 +2,10 @@
  * Census: out/cs/tick/census-v1/phases.json name=time, Main.cs 15448,
  * body Main.UpdateTime at Main.cs 56272-56512. */
 
+#include "terraria/world/game_mode.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/npc.h"
 #include "terraria/tick_sim.h"
 #include "terraria/player/defense.h"
 #include "terraria/tick_weather.h"
@@ -136,6 +138,10 @@ static int update_time_rate(tr_tick_sim_t *sim)
             sim->world.desired_world_tiles_update_rate = 0.0;
         return TR_TICK_OK;
     }
+    /* Main.cs 5671-5674: everyone fully asleep speeds time up 5x. */
+    if (!sim->world.game_menu && sim->frame_sleeping_players == sim->frame_active_players
+        && sim->frame_sleeping_players > 0)
+        num *= 5;
     if (sim->world.game_menu) num = 1;
     sim->world.day_rate = (double)num;
     sim->world.desired_world_tiles_update_rate = (double)num;
@@ -145,6 +151,41 @@ static int update_time_rate(tr_tick_sim_t *sim)
     if (sim->world.game_menu)
         sim->world.world_event_updates = 1;
     return TR_TICK_OK;
+}
+
+static int cultist_check_ritual(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+{
+    /* CultistRitual.CheckRitual. CultistRitual.cs 55-72 (critters lane). */
+    *ok = 0;
+    if (sim->world.cultist_ritual_delay != 0 || !sim->world.hard_mode
+        || !sim->world.npc_downed_golem_boss || !sim->world.npc_downed_boss3)
+        return TR_TICK_OK;
+    if (y < 7 || wu_solid_tile(sim, x, y - 7))
+        return TR_TICK_OK;
+    if (any_npcs_type(sim, 437))
+        return TR_TICK_OK;
+    return tr_npc_cultist_check_floor_at(sim, (float)(x * 16 + 8),
+                                         (float)(y * 16 - 64 - 8 - 27), ok);
+}
+
+static int cultist_try_spawning(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* CultistRitual.TrySpawning. CultistRitual.cs 47-51 (critters lane). */
+    int ok = 0, rc;
+    int32_t slot = -1;
+    /* PlayerLOS and CheckRitual are side-effect free, so CheckRitual's flag
+     * and existing-cultist early-outs (CultistRitual.cs 57-64) can run first. */
+    if (sim->world.cultist_ritual_delay != 0 || !sim->world.hard_mode
+        || !sim->world.npc_downed_golem_boss || !sim->world.npc_downed_boss3
+        || any_npcs_type(sim, 437))
+        return TR_TICK_OK;
+    if (tr_world_player_los(sim, x - 6, y) || tr_world_player_los(sim, x + 6, y))
+        return TR_TICK_OK;
+    rc = cultist_check_ritual(sim, x, y, &ok);
+    if (rc != TR_TICK_OK || !ok)
+        return rc;
+    return tr_npc_new(sim, x * 16 + 8, (y - 4) * 16 - 8, 437, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255,
+                      &slot);
 }
 
 /* CultistRitual.UpdateTime. CultistRitual.cs 17-36. */
@@ -165,17 +206,13 @@ static int cultist_update_time(tr_tick_sim_t *sim)
     sim->world.cultist_ritual_recheck = recheck;
     if (delay != 0 || recheck != 0) return TR_TICK_OK;
     recheck = 600;
-    if (any_danger(sim)) recheck *= 6;
-    sim->world.cultist_ritual_recheck = recheck;
-    /* CheckRitual returns false unless hardMode && downedGolem && downedBoss3.
-     * PlayerLOS is a query. Skip spawn. */
-    if (sim->world.hard_mode) {
-        if (sim->world.npc_downed_golem_boss && sim->world.npc_downed_boss3) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented CultistRitual.TrySpawning");
-        }
+    if (any_danger(sim)) {
+        recheck *= 6;
+        sim->world.cultist_ritual_recheck = recheck;
+        return TR_TICK_OK;
     }
-    return TR_TICK_OK;
+    sim->world.cultist_ritual_recheck = recheck;
+    return cultist_try_spawning(sim, sim->world.dungeon_x, sim->world.dungeon_y);
 }
 
 /* BirthdayParty.UpdateTime. BirthdayParty.cs 151-178. Presentation sky
@@ -464,7 +501,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
                     && sim->world.time < 27000.0 && rate > 0) {
                     double num3 = 450000.00000000006 / rate;
                     int ready;
-                    int expert = 0;
+                    int expert = tr_main_expert_mode(sim); /* Main.cs 56349 */
                     if (!sim->world.npc_downed_slime_king) num3 /= 2.0;
                     if (sim->world.hard_mode) num3 *= 1.5;
                     ready = player_ready_king_slime(sim);

@@ -26,8 +26,18 @@ JOBS=${JOBS:-6}
 LOGS=$OUT.logs
 rm -rf "$LOGS"
 mkdir -p "$LOGS"
+# Build both tools from WORKTREE first: a stale binary tests old code (the
+# gate's tick_accept once dated from a day before the tree it passed).
+# NO_BUILD=1 skips the build but then refuses a binary older than any
+# hellstone source.
+if [ -z "${NO_BUILD:-}" ]; then
+	make -C "$W/hellstone" -j"${BUILD_JOBS:-32}" UV_PYTHON=true ../out/hellstone/tick_accept ../out/hellstone/tick_tape \
+		> "$LOGS/build.log" 2>&1 || { echo "build failed (log $LOGS/build.log)" >&2; tail -5 "$LOGS/build.log" >&2; exit 2; }
+fi
 for t in tick_accept tick_tape; do
 	[ -x "$W/out/hellstone/$t" ] || { echo "missing $W/out/hellstone/$t (make -C $W/hellstone ../out/hellstone/$t)" >&2; exit 2; }
+	newer=$(find "$W/hellstone/src" "$W/hellstone/include" "$W/hellstone/tests" -newer "$W/out/hellstone/$t" -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' \) -print -quit)
+	[ -z "$newer" ] || { echo "stale $W/out/hellstone/$t: $newer is newer (drop NO_BUILD)" >&2; exit 2; }
 done
 cd "$W/hellstone/tick/confs" || exit 2
 export W SLOT LOGS

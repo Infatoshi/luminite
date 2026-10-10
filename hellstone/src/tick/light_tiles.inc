@@ -434,7 +434,17 @@ static void apply_tile_light(lt_scan_t *s, size_t id, int32_t x, int32_t y,
                     break;
                 case 659:;
                 case 667: {
-                    LT_UNIMP("shimmer block light TileLightScanner.cs:570");
+                    /* LiquidRenderer.GetShimmerBaseColor(x, y) (LiquidRenderer.cs
+                     * 752 GetShimmerWave): Lerp((0.647, 0.510, 0.933, 1),
+                     * (0.804, 0.804, 1, 1), 0.1 + wave * 0.4). */
+                    float wx = (float)x, wy = (float)y;
+                    float wave = (float)sin(((double)((wx + wy / 6.0f) / 10.0f)
+                                             - s->sim->world.time_for_visual_effects / 360.0)
+                                            * 6.2831854820251465);
+                    float t = 0.1f + wave * 0.4f;
+                    R = 0.64705884f + (41.0f / 51.0f - 0.64705884f) * t;
+                    G = 26.0f / 51.0f + (41.0f / 51.0f - 26.0f / 51.0f) * t;
+                    B = 14.0f / 15.0f + (1.0f - 14.0f / 15.0f) * t;
                     break;
                 }
                 case 27:;

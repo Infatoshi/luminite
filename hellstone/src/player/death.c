@@ -800,12 +800,8 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
     /* Player.KillMe Player.cs:32033. */
     if (p->creative_god_mode || p->dead)
         return TR_TICK_OK;
-    if (p->sitting.is_sitting || p->sleeping.is_sleeping) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StopVanityActions Player.cs:32038");
-    }
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
+    /* StopVanityActions Player.cs:32038. */
+    tr_player_stop_vanity_actions(p);
     if (p->pvp_death)
         p->number_of_deaths_pvp++;
     else

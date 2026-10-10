@@ -14,6 +14,10 @@
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/world.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/tables/item_sets.h"
+#include "terraria/tables/tile_sets.h"
+#include "terraria/tables/npc_sets.h"
 
 #include <math.h>
 #include <string.h>
@@ -24,11 +28,14 @@ static struct {
     int32_t n;
     int32_t x[SIT_ANCHOR_CAP];
     int32_t y[SIT_ANCHOR_CAP];
-} s_players, s_npcs;
+} s_players, s_npcs, s_sleepers;
 
 void tr_sitting_clear_player_anchors(void)
 {
+    /* Main.cs 15234-15236: sleepingManager and sittingManager player
+     * anchors (no NPC sleeps). */
     s_players.n = 0;
+    s_sleepers.n = 0;
 }
 
 void tr_sitting_clear_npc_anchors(void)
@@ -377,13 +384,7 @@ int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32
         tr_player_sit_up(p);
         return TR_TICK_OK;
     }
-    /* StopVanityActions (petting, SitUp, StopSleeping). */
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
-    tr_player_sit_up(p);
-    if (p->sleeping.is_sleeping)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SitDown StopSleeping Player.cs:27072");
+    tr_player_stop_vanity_actions(p);
     rc = tr_player_remove_all_grappling_hooks(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
@@ -448,6 +449,258 @@ int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot)
         p->sitting.offset_for_seat.y = oy;
         p->sitting.details.is_a_toilet = (uint8_t)toilet;
         return add_player(sim, cx, cy, &p->sitting.sitting_index);
+    }
+    return TR_TICK_OK;
+}
+
+/* ---- PlayerSleepingHelper (GameContent/PlayerSleepingHelper.cs) -------- */
+
+static int32_t sleepers_in_coords(int32_t x, int32_t y)
+{
+    /* sleepingManager.GetNextPlayerStackIndexInCoords: players only. */
+    int32_t num = 0;
+    int32_t i;
+
+    for (i = 0; i < s_sleepers.n; i++)
+        if (s_sleepers.x[i] == x && s_sleepers.y[i] == y)
+            num++;
+    return num;
+}
+
+static int add_sleeper(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *index)
+{
+    *index = sleepers_in_coords(x, y);
+    if (s_sleepers.n >= SIT_ANCHOR_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "sleepingManager anchor cap");
+    s_sleepers.x[s_sleepers.n] = x;
+    s_sleepers.y[s_sleepers.n] = y;
+    s_sleepers.n++;
+    return TR_TICK_OK;
+}
+
+static void bed_offset(int32_t style, float *vx, float *vy)
+{
+    /* SetOffsetbyBed PlayerSleepingHelper.cs 207-254. */
+    float x = -9.0f, y = 1.0f;
+    switch (style) {
+    case 8: case 11: x = -11.0f; y = 1.0f; break;
+    case 10: x = -9.0f; y = -1.0f; break;
+    case 13: case 38: x = -11.0f; y = -3.0f; break;
+    case 15: case 16: case 17: x = -7.0f; y = -3.0f; break;
+    case 18: x = -9.0f; y = -3.0f; break;
+    case 19: x = -3.0f; y = -1.0f; break;
+    case 20: x = -9.0f; y = -5.0f; break;
+    case 21: case 28: x = -9.0f; y = 5.0f; break;
+    case 22: case 24: case 25: x = -7.0f; y = 1.0f; break;
+    case 23: x = -5.0f; y = -1.0f; break;
+    case 27: case 30: x = -9.0f; y = 3.0f; break;
+    case 29: x = -11.0f; y = -1.0f; break;
+    case 31: x = -7.0f; y = 5.0f; break;
+    case 32: x = -7.0f; y = -1.0f; break;
+    case 34: case 35: case 36: case 37: x = -13.0f; y = 1.0f; break;
+    default: break;
+    }
+    *vx = x;
+    *vy = y;
+}
+
+/* GetSleepingTargetInfo PlayerSleepingHelper.cs 160-205; vanilla
+ * TileLoader.ModifySleepingTargetInfo is a no-op. */
+static int sleeping_target_info(const tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                int32_t *target_dir, float *ax, float *ay, float *vx,
+                                float *vy)
+{
+    uint16_t type;
+    int active;
+    int16_t fx, fy;
+    int32_t num, num2, num3, num4;
+
+    tile_get(sim, x, y, &type, &active, &fx, &fy);
+    *target_dir = 1;
+    *ax = 0.0f;
+    *ay = 0.0f;
+    *vx = 0.0f;
+    *vy = 0.0f;
+    if (!(type < TR_TILE_SETS_COUNT && tr_tile_sets_can_be_slept_in((int32_t)type)) || !active)
+        return 0;
+    num = y;
+    num2 = x - fx % 72 / 18;
+    if (fy % 36 != 0)
+        num--;
+    num3 = fx / 72;
+    num4 = num2;
+    if (num3 == 0) {
+        *target_dir = -1;
+        num4++;
+    } else if (num3 == 1) {
+        num4 += 2;
+    }
+    bed_offset(fy / 36, vx, vy);
+    /* new Point(num4, num + 1).ToWorldCoordinates(8, 16). */
+    *ax = (float)(num4 * 16) + 8.0f;
+    *ay = (float)((num + 1) * 16) + 16.0f;
+    return 1;
+}
+
+void tr_player_stop_sleeping(tr_tick_player_t *p)
+{
+    /* StopSleeping PlayerSleepingHelper.cs 112-123 with
+     * SetIsSleepingAndAdjustPlayerRotation(false) 45-56; NetMessage 13 is
+     * a netMode 0 no-op. */
+    if (!p->sleeping.is_sleeping)
+        return;
+    p->sleeping.is_sleeping = 0;
+    p->full_rotation = 0.0f;
+    p->sleeping.visual_offset_of_bed_base.x = 0.0f;
+    p->sleeping.visual_offset_of_bed_base.y = 0.0f;
+    p->sleeping.time_sleeping = 0;
+    p->sleeping.sleeping_index = -1;
+}
+
+void tr_player_stop_vanity_actions(tr_tick_player_t *p)
+{
+    /* Player.StopVanityActions Player.cs 27064-27069. */
+    p->is_petting_animal = 0;
+    p->is_the_animal_being_pet_small = 0;
+    tr_player_sit_up(p);
+    tr_player_stop_sleeping(p);
+}
+
+int tr_player_start_sleeping(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y)
+{
+    /* StartSleeping PlayerSleepingHelper.cs 125-158. */
+    int32_t dir;
+    float ax, ay, vx, vy, bx, by;
+    int ok;
+    int32_t i;
+    int rc;
+
+    (void)sleeping_target_info(sim, x, y, &dir, &ax, &ay, &vx, &vy);
+    bx = p->position.x + (float)(p->width / 2);
+    by = p->position.y + (float)p->height;
+    ok = can_snap_to_position(sim, p, ax - bx, ay - by);
+    if (ok)
+        ok = sleepers_in_coords(to_tile(ax), to_tile(ay - 2.0f)) < 2;
+    if (!ok)
+        return TR_TICK_OK;
+    if (p->sleeping.is_sleeping && bx == ax && by == ay) {
+        tr_player_stop_sleeping(p);
+        return TR_TICK_OK;
+    }
+    tr_player_stop_vanity_actions(p);
+    rc = tr_player_remove_all_grappling_hooks(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* RemoveAllFishingBobbers Player.cs 27159-27165. */
+    for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        tr_tick_projectile_t *pr = &sim->projectiles[i];
+        if (pr->active && pr->owner == p->who_am_i && pr->bobber) {
+            rc = tr_projectile_kill(sim, pr);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (p->mount.active) {
+        rc = tr_mount_dismount(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    p->position.x = ax - (float)(p->width / 2);
+    p->position.y = ay - (float)p->height;
+    rc = tr_player_change_dir(sim, p, dir);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = add_sleeper(sim, x, y, &p->sleeping.sleeping_index);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->velocity.x = 0.0f;
+    p->velocity.y = 0.0f;
+    p->grav_dir = 1.0f;
+    if (!p->sleeping.is_sleeping) {
+        p->sleeping.is_sleeping = 1;
+        p->full_rotation = 1.5707964f * (float)(-p->direction);
+    }
+    p->sleeping.visual_offset_of_bed_base.x = vx;
+    p->sleeping.visual_offset_of_bed_base.y = vy;
+    return TR_TICK_OK;
+}
+
+int tr_tick_any_active_boss_npc(tr_tick_sim_t *sim)
+{
+    /* CurrentFrameFlags.AnyActiveBossNPC: npc.active && (boss ||
+     * NPCID.Sets.DangerThatPreventsOtherDangers). */
+    if (!sim->frame_any_active_boss_ready) {
+        int32_t i;
+        int any = 0;
+        for (i = 0; i < 200 && i < TR_TICK_SIM_NPC_CAP; i++) {
+            const tr_tick_npc_t *n = &sim->npcs[i];
+            if (n->active && (n->boss || (n->type >= 0
+                                          && tr_npc_sets_danger_that_prevents_other_dangers(n->type))))
+                any = 1;
+        }
+        sim->frame_any_active_boss_npc = any;
+        sim->frame_any_active_boss_ready = 1;
+    }
+    return sim->frame_any_active_boss_npc;
+}
+
+static int danger_quick(const tr_tick_sim_t *sim)
+{
+    /* NPC.AnyDanger(quickBossNPCCheck: true) NPC.cs 64704-64740. */
+    if (sim->world.npc_moon_lord_countdown > 0)
+        return 1;
+    if (sim->world.invasion_type > 0)
+        return 1;
+    if (sim->world.snow_moon || sim->world.pumpkin_moon || sim->world.dd2_event_ongoing)
+        return 1;
+    return tr_tick_any_active_boss_npc((tr_tick_sim_t *)sim);
+}
+
+int tr_player_update_sleeping_state(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* UpdateState PlayerSleepingHelper.cs 58-110 (Player.cs 21792). */
+    int32_t cx, cy, dir;
+    float ax, ay, vx, vy;
+    int flag = 0;
+
+    if (!p->sleeping.is_sleeping) {
+        p->sleeping.time_sleeping = 0;
+        return TR_TICK_OK;
+    }
+    p->sleeping.time_sleeping++;
+    if (danger_quick(sim) || (sim->world.blood_moon && !sim->world.day_time)
+        || (sim->world.eclipse && sim->world.day_time) || p->item_animation > 0)
+        p->sleeping.time_sleeping = 0;
+    cx = to_tile(p->position.x + (float)(p->width / 2));
+    cy = to_tile(p->position.y + (float)p->height + -2.0f);
+    if (!sleeping_target_info(sim, cx, cy, &dir, &ax, &ay, &vx, &vy)) {
+        tr_player_stop_sleeping(p);
+        return TR_TICK_OK;
+    }
+    if (p->control_left || p->control_right || p->control_up || p->control_down
+        || p->control_jump || p->pulley || p->mount.active || dir != p->direction)
+        tr_player_stop_sleeping(p);
+    if (p->item_animation > 0) {
+        const tr_tick_item_t *held;
+        if (p->selected_item < 0 || p->selected_item > 58)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "HeldItem slot %d",
+                                    (int)p->selected_item);
+        held = &p->inventory[p->selected_item];
+        if (held->damage > 0 && !held->no_melee)
+            flag = 1;
+        if (held->fishing_pole > 0)
+            flag = 1;
+        if (!tr_item_sets_forces_breaks_sleeping_is_null(held->type))
+            flag = tr_item_sets_forces_breaks_sleeping(held->type);
+    }
+    if (flag)
+        tr_player_stop_sleeping(p);
+    if (sleepers_in_coords(cx, cy) >= 2)
+        tr_player_stop_sleeping(p);
+    if (p->sleeping.is_sleeping) {
+        p->sleeping.visual_offset_of_bed_base.x = vx;
+        p->sleeping.visual_offset_of_bed_base.y = vy;
+        return add_sleeper(sim, cx, cy, &p->sleeping.sleeping_index);
     }
     return TR_TICK_OK;
 }

@@ -314,6 +314,14 @@ static int nearby_lookup(const tr_world_t *w, int32_t i, int32_t j)
     return num;
 }
 
+int tr_worldgen_minecart_track_type(int32_t frame)
+{
+    tr_worldgen_minecart_init();
+    if (frame < 0 || frame >= TR_MINECART_FRAMES)
+        return -1;
+    return g_track_type[frame];
+}
+
 int tr_worldgen_minecart_frame_track(tr_worldgen_sim_t *sim, int32_t i,
                                      int32_t j, int pound, int mute)
 {

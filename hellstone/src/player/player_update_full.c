@@ -844,8 +844,11 @@ static int refresh_or_consume_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
         tr_tick_extra_jump_state_t *st = &p->extra_jumps[k];
         if (st->enabled && !st->disabled)
             continue;
+        /* CommitEnabledState (ExtraJumpState.cs 81-90); a jump that was
+         * active ends: StopJump (ExtraJumpLoader.cs 226-231, no vanilla
+         * OnEnded) and player.jump = 0 (ExtraJumpLoader.cs 196-197). */
         if (st->active)
-            return fail_line(sim, "ExtraJumpLoader.StopJump ExtraJumpLoader.cs:196");
+            p->jump = 0;
         st->active = 0;
         st->available = 0;
     }
@@ -2997,6 +3000,7 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int rc;
     int flag3;
     int flag4;
+    int form_flag = 0;
     int32_t lh = p->leg_frame.h;
     int32_t bh = p->body_frame.h;
 
@@ -3023,8 +3027,25 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
     rc = player_frame_armor(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
-    if (p->were_wolf || p->force_werewolf || p->merman || p->force_merman)
-        return fail_line(sim, "PlayerFrame werewolf/merman Player.cs:29634");
+    /* Player.cs 29646-29665: werewolf / merman forms. */
+    if ((p->were_wolf || p->force_werewolf) && !p->hide_wolf) {
+        p->legs = 20;
+        p->body = 21;
+        p->head = 38;
+        form_flag = 1;
+    }
+    if (p->merman || p->force_merman) {
+        int flag2 = p->wet && !p->lava_wet
+            && (!p->mount.active || !(p->mount.type == 3 || p->mount.type == 50));
+        if (!p->hide_merman) {
+            p->head = 39;
+            p->legs = 21;
+            p->body = 22;
+            form_flag = 1;
+        }
+        if (flag2)
+            p->wings = 0;
+    }
     p->social_shadow_rocket_boots = 0;
     p->social_ignore_light = 0;
     p->social_ghost = 0;
@@ -3097,6 +3118,12 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         apply_armor_sound_and_dust_changes(p);
         if (p->legs == 140 && ic && ic->kind == TR_CK_KIND_I32)
             ic->u.i32 = 6;
+    }
+    /* Player.cs 29712-29716. */
+    if (form_flag) {
+        p->face = -1;
+        p->face_flower = -1;
+        p->face_head = -1;
     }
     /* Player.cs 29722-29734: face equips over a helmet (ArmorIDs.cs 42,
      * 1251, 1257, 1277). */
@@ -3966,12 +3993,13 @@ static int minecart_hit_npcs(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         crit = (float)tr_rng_next_range(&sim->main_rand, 1, 101, 22937u) <= crit_chance;
         speed = len / p->max_run_speed;
         /* GetMinecartDamage Player.cs 23828-23874. */
-        if (p->mount.should_super_cart)
-            return fail_line(sim, "GetMinecartDamage UsingSuperCart Player.cs:23866");
         if (p->mount.type == 13)
             damage = tr_main_damage_var(sim, 15.0f + 30.0f * speed, p->luck, 23862u);
         else
             damage = tr_main_damage_var(sim, 25.0f + 55.0f * speed, p->luck, 23832u);
+        /* Player.cs 23865-23866: UsingSuperCart rolls DamageVar again. */
+        if (p->mount.should_super_cart)
+            damage = tr_main_damage_var(sim, 50.0f + 100.0f * speed, p->luck, 23866u);
         knockback = 10.0f + 40.0f * speed;
         if (sim->world.hard_mode)
             damage = (int32_t)((double)damage * 1.5);
@@ -4188,9 +4216,20 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     int flag13;
 
     flag13 = p->wet && !p->lava_wet && !slime_mount(p);
-    if (p->acc_merman && flag13)
-        return fail_line(sim, "accMerman merman Player.cs:21358");
-    p->merman = 0;
+    if (p->acc_merman && flag13) {
+        /* Player.cs 21360-21366. accFlipper's setter enables and refreshes
+         * the flipper jump (Player.cs 1852-1864). */
+        p->release_jump = 1;
+        p->wings = 0;
+        p->merman = 1;
+        p->extra_jumps[0].enabled = 1;
+        p->extra_jumps[0].available = 1;
+        rc = tr_player_add_buff(sim, p, 34, 2, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else {
+        p->merman = 0;
+    }
     if (!flag13 && p->force_werewolf)
         p->force_merman = 0;
     if (p->force_merman && flag13)
@@ -5252,6 +5291,12 @@ static int section_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     rc = player_frame(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
+    /* Player.cs 23472-23473. */
+    if (p->mount.type == 8) {
+        rc = tr_mount_use_drill(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (p->stat_life > p->stat_life_max2)
         p->stat_life = p->stat_life_max2;
     if (p->stat_mana > p->stat_mana_max2)

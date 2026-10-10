@@ -9,6 +9,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/player/player.h"
+#include "terraria/tables/npc_sets.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/world/update_world.h"
 #include "terraria/world/dust_update.h"
@@ -142,6 +143,37 @@ static int run_slots(tr_tick_sim_t *sim, const char *phase, int32_t limit)
         if (rc != TR_TICK_OK)
             return rc;
     }
+    return TR_TICK_OK;
+}
+
+/* The NPC loop of Main.DoUpdate (Main.cs 15333-15348): after each
+ * UpdateNPC, an active boss or DangerThatPreventsOtherDangers NPC sets
+ * CurrentFrameFlags.AnyActiveBossNPC for the next frame's players. */
+static int run_npc_slots(tr_tick_sim_t *sim)
+{
+    const tr_tick_phase_info_t *info = NULL;
+    int32_t resolved = TR_TICK_SLOT_NONE;
+    int32_t i;
+    int any = 0;
+    int direct;
+    int rc;
+
+    direct = tr_tick_phase_resolve("npc", 0, &info, &resolved) == TR_TICK_OK
+        && info->slot_mode == TR_TICK_SLOT_REQUIRED
+        && info->impl != TR_TICK_PHASE_STUB && info->fn != NULL
+        && 200 <= info->slot_limit;
+    for (i = 0; i < 200; i++) {
+        rc = direct ? info->fn(sim, i) : tr_tick_phase_run(sim, "npc", i);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (i < TR_TICK_SIM_NPC_CAP && sim->npcs[i].active
+            && (sim->npcs[i].boss
+                || (sim->npcs[i].type >= 0
+                    && tr_npc_sets_danger_that_prevents_other_dangers(sim->npcs[i].type))))
+            any = 1;
+    }
+    sim->frame_any_active_boss_npc = any;
+    sim->frame_any_active_boss_ready = 1;
     return TR_TICK_OK;
 }
 
@@ -384,6 +416,25 @@ static int run_in_world(tr_tick_sim_t *sim)
         }
     }
 
+    /* Main.cs 15238-15254: CurrentFrameFlags.ActivePlayersCount and
+     * SleepingPlayersCount (sleeping.FullyFallenAsleep: timeSleeping >= 120)
+     * after each Player.Update; Main.UpdateTimeRate reads them. */
+    {
+        int32_t na = 0, ns = 0;
+        for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+            if (!sim->players[i].active)
+                continue;
+            na++;
+            /* Abort-mode Updates throw before UpdateState (Player.cs 21792)
+             * and are not counted at all; none of them can be asleep. */
+            if (sim->player_update_full && sim->players[i].sleeping.is_sleeping
+                && sim->players[i].sleeping.time_sleeping >= 120)
+                ns++;
+        }
+        sim->frame_active_players = na;
+        sim->frame_sleeping_players = ns;
+    }
+
     /* CurrentFrameFlags is unbound. creativeGodMode refill is netMode != 2
      * and only writes life/mana/breath when the flag is set. */
 
@@ -476,7 +527,7 @@ static int run_in_world(tr_tick_sim_t *sim)
     /* Main.cs 15299: sittingManager.ClearNPCAnchors. */
     tr_sitting_clear_npc_anchors();
     tprof_begin(TPROF_NPC);
-    rc = run_slots(sim, "npc", 200);
+    rc = run_npc_slots(sim);
     tprof_end(TPROF_NPC);
     if (rc != TR_TICK_OK)
         return rc;

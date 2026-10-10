@@ -4767,9 +4767,9 @@ it records through the candidate's ORACLE_BIN.
 Ported in `hellstone/src/world/liquid.c` (commit 1f2cc67d): StartPanic
 (Liquid.cs 749-761, including GenVars.waterLine), the UpdateLiquid panic
 branch (793-818, five QuickWater rows a tick, then WorldGen.WaterCheck at
-WorldGen.cs 58546), QuickWater and SettleWaterAt (79-224) with
+WorldGen.cs 59563), QuickWater and SettleWaterAt (79-224) with
 AttemptToMoveLava/Honey/Shimmer, and the stuck-liquid wipe (884-891).
-UpdateWorld lily pad 518 KillTile (WorldGen.cs 52272) also landed, since
+UpdateWorld lily pad 518 KillTile (WorldGen.cs 53228) also landed, since
 the fixtures reach it.
 
 Fixtures:
@@ -4955,4 +4955,113 @@ at 693). A scenario restored while an NPC is seated therefore starts with
 an empty anchor list. The player's own sitting state is in the checkpoint.
 Closing the gap means a schema strip of its own: capture `_anchoredNPCs`,
 add a port reader, and regenerate the tick schema.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: world coverage batch (coverage-map work list)
+
+From `scripts/coverage-map.py` on lane/world (statelog e6b68da8). Citations
+must use line numbers from cs/tModLoader/src/tModLoader/Terraria, not the
+decompiled copy; WorldGen.cs differs by about 1000 lines between the two.
+Fixed: WaterCheck 59563, lily KillTile 53228, the TileFrame generic table
+(63949-64272), and the SwitchMB/Monolith/Fountain and announcement box
+citations.
+
+Ported, each with a short fixture that passes:
+- Plantera's thorns (655) die by KillTile once no NPC 262 is alive, on the
+  overground and underground tile updates (WorldGen.cs 53163, 54092).
+  Fixture: `wl-thorns-kill` (300 ticks).
+- Minecart.FlipSwitchTrack on a wired 314 (Wiring.cs 1483, Minecart.cs
+  1136): track type 0 swaps FrontTrack and BackTrack; type 2 runs
+  FrameTrack(pound, mute). Fixture: `wl-wire-track` (lever, 200 ticks
+  full).
+- Expert-mode falling stars aim at the closest surface player (WorldGen.cs
+  53099-53107). Fixture: `wl-star-expert` (main.override_expert=1,
+  world_event_updates=300, 45 ticks; aims at ticks 9 and 40). At tick 46 an
+  NPC spawn reaches the NPC lane's expert ScaleStats, which fails closed.
+  Main.expertMode here counts only _overrideForExpertMode and getGoodWorld
+  (as regen.c does): _currentGameModeInfo is not bound, and the identity's
+  game_mode (ActiveWorldFileData.GameMode, which world.game_mode=1 sets) is
+  not what the oracle reads.
+- Detonator 411 (HitSwitch, the UpdateMech pop-up at Wiring.cs 173-191,
+  player use and mouse-over), trapped chests 441/468/467 (HitSwitch
+  TripWire 2x2, player use and mouse-over), and HitSwitch on a geyser.
+  Fixtures: `wl-wire-detonator`, `wl-wire-trapchest`.
+- The KillTile cobweb-on-spider-wall noItem roll (WorldGen.cs 46519).
+  Fixture: `wl-cobweb` (70 ticks). `wl-cobweb-2web` (300 ticks, four
+  webs) stays failing on purpose: at tick 76 the port kills the second
+  cobweb, which the oracle's pickaxe hit leaves standing (player hit
+  damage; handed to the player-full lane).
+- KillTile_DropBait gold critters now use GetClosestRollLuck for any luck.
+  No fixture reaches a nonzero-luck bait roll yet.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 night: King Slime beaten; ks_v2 is the policy of record
+
+ks_v2 (16,384 agents, lr 0.005, r_win 20, r_taken 0.05, r_kill 0.3, full
+life, 4B steps, GPU 3) training curve (trainer episodes):
+
+| steps | win | King Slime life left | episode steps |
+|---|---|---|---|
+| 0.50B | 0.000 | 0.545 | 891 |
+| 1.50B | 0.102 | 0.223 | 1,496 |
+| 2.50B | 0.433 | 0.100 | 1,629 |
+| 3.50B | 0.659 | 0.058 | 1,621 |
+| 4.00B | 0.567 | 0.076 | 1,528 |
+
+Real tick, last nine checkpoints (real_eval, 256 episodes, seeds
+50000-50255, arena-ks, 2,000 steps, fence 150, --king 1, sampled): win
+rate 0.648-0.715, flat within noise from 3.25B on; the final checkpoint
+68.4% sampled, 61.7% greedy. Policy of record: ks_v2 0000003250585600
+(3.25B): 71.5% wins (183 of 256), 27% deaths, 0 errors, 21.4 kills / 1000
+steps, King Slime at 5.0% on average. It still takes about 9.7 contact
+hits per episode (about 39 each) but now deals 2,766 damage per episode.
+
+Live client: this policy in the real tModLoader client (`arena_king=1`,
+seeds 50000-50031) is 32 of 32 identical to real_eval: King Slime killed
+in 27 of 32, 4 deaths, 21.68 kills / 1000 steps.
+
+Gate fixture arena-ks-win-50000: this policy on scen/arena-ks-o, seed
+50000, kills King Slime at tick 6,881; padded with idle ticks to 7,200
+(loot, potions, hearts, death slimes, pickups), recorded on the 0105
+candidate; tape-replay PASS on the merged port (statelog 3d950a0e).
+
+Curriculum ks_c1 (16k agents, the ks_v2 rewards, starting life uniform in
+40-2,000, 3B steps, GPU 1, the rdc trainer): the trainer's mixed-life win
+rate reached 0.918, but at full life on the real tick it wins 44.1%
+sampled and 51.2% greedy, below ks_v2. The mix spends most episodes on
+easier bosses.
+
+ks_v1 against ks_v2 at equal steps (trainer win rate): ks_v1 (2,048
+agents, lr 0.015) 0.115 at 1.0B and 0.443 at 1.4B; ks_v2 0.102 at 1.5B.
+Per step ks_v1 learns faster, per hour ks_v2 (about 490K steps/s against
+84K). ks_v1 keeps running to 2B as the control.
+
+Merge statelog 3d950a0e (fast-forward of this lane plus 82 statelog
+commits): slim shims for the sitting helper, minecart NPC damage,
+waterfall walk (off; the import requires waterfall_lights 0) and the chair
+hover. Sweep c20: 21 of 21 configs 128 of 128 clean; gpu_parity 2,048 of
+2,048 identical on all three blobs.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: logic sensor trips; game mode bound from the identity
+
+- TELogicSensor trip points now HitSwitch at UpdateEnd, with
+  blockPlayerTeleportationForOneIteration set for PlayerAbove sensors
+  (TELogicSensor.cs 78-89, 132-133). Placing a PlayerAbove sensor reads the
+  static playerBox (TELogicSensor.cs 193-205); the liquid sensors have no
+  instance at placement, so they read false. Fixture: `wl-logic-sensor`
+  (220 ticks full): a moon sensor placed by day trips a music box at dusk.
+- Main.expertMode / masterMode (Main.cs 2645-2673): `src/world/game_mode.c`
+  reads Main.GameMode from the checkpoint identity's game_mode, which the
+  oracle restores from since strip 0111. After tr_tick_sim_load,
+  tr_main_bind_game_mode sets the bound _overrideForExpertMode /
+  _overrideForMasterMode bools to the world's mode where the checkpoint
+  holds null. The many port checks that read those fields then see expert
+  and master worlds. A null field is never written back (tick_sim.c
+  scalar_out_real), so the state log keeps the null. Fixture:
+  `wl-star-gamemode` (world.game_mode=1, 45 ticks, 0111 candidate).
+  Expert NPC ScaleStats (NPC.cs 11706) still fails closed in the NPC lane.
 <!-- /ai -->

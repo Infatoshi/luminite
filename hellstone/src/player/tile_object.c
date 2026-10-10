@@ -23,6 +23,7 @@
 #include "terraria/tick_worldgen.h"
 #include "terraria/tile_query.h"
 #include "terraria/world/pylon_system.h"
+#include "terraria/world/update_world.h"
 #include "terraria/world.h"
 
 #include <string.h>
@@ -1185,10 +1186,13 @@ static int logic_figure_check_type(tr_tick_sim_t *sim, int32_t x, int32_t y, int
         *on = sim->world.day_time ? 1 : 0;
     else if (*check == 2)
         *on = sim->world.day_time ? 0 : 1;
-    else if (*check != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TELogicSensor.GetState check %d TELogicSensor.cs:187",
-                                (int)*check);
+    else if (*check == 3) {
+        /* PlayerAbove reads the static playerBox (TELogicSensor.cs 193-205). */
+        int rc = tr_world_logic_sensor_player_above(sim, x, y, on);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* Water/Lava/Honey/Liquid with no instance: false (TELogicSensor.cs 210). */
     return TR_TICK_OK;
 }
 
