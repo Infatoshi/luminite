@@ -454,6 +454,31 @@ static int flails_type247_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     return TR_TICK_OK;
 }
 
+/* NewProjectile(GetProjectileSource_FromThis(), Center, velocity, 928, damage,
+ * knockBack, Main.myPlayer) for 757. Projectile.cs 31138 and 31148; the
+ * source stacks crit and armor penetration (Projectile.TML.cs 143-159). */
+static int spawn_757_child(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int32_t pk = (int32_t)(proj - sim->projectiles);
+    int32_t ps = -1;
+    int rc;
+
+    if (proj->owner != sim->world.my_player || proj->type != 757)
+        return TR_TICK_OK;
+    rc = tr_projectile_new(sim, proj_center_x(proj), proj_center_y(proj),
+                           proj->velocity.x, proj->velocity.y, 928, proj->damage,
+                           proj->knock_back, sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+        sim->projectiles[ps].crit += proj->crit;
+        sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+        sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+        sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+    }
+    return TR_TICK_OK;
+}
+
 int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_tick_player_t *pl;
@@ -674,19 +699,26 @@ int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             || (vec2_dist(proj_center_x(proj), proj_center_y(proj), mcx, mcy)
                 >= num3);
         if (pl->control_use_item) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_015 case 1 controlUseItem Projectile.cs 31132");
+            /* Projectile.cs 31132-31141. */
+            proj->ai[0] = 6.0f;
+            proj->ai[1] = 0.0f;
+            proj->net_update = 1;
+            proj->velocity.x *= 0.2f;
+            proj->velocity.y *= 0.2f;
+            rc = spawn_757_child(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            break;
         }
         if (flag3) {
-            if (proj->owner == sim->world.my_player && proj->type == 757) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_015 type=757 NewProjectile Projectile.cs 31148");
-            }
             proj->ai[0] = 2.0f;
             proj->ai[1] = 0.0f;
             proj->net_update = 1;
             proj->velocity.x *= 0.3f;
             proj->velocity.y *= 0.3f;
+            rc = spawn_757_child(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         change_dir(pl, (pcx < proj_center_x(proj)) ? 1 : -1);
         proj->local_npc_hit_cooldown = num13;
@@ -712,8 +744,13 @@ int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return TR_TICK_OK;
         }
         if (pl->control_use_item) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_015 case 2 controlUseItem Projectile.cs 31163");
+            /* Projectile.cs 31163-31168: no ChangeDir on this arm. */
+            proj->ai[0] = 6.0f;
+            proj->ai[1] = 0.0f;
+            proj->net_update = 1;
+            proj->velocity.x *= 0.2f;
+            proj->velocity.y *= 0.2f;
+            break;
         }
         proj->velocity.x *= 0.98f;
         proj->velocity.y *= 0.98f;

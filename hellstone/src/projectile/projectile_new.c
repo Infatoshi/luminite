@@ -187,6 +187,10 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* Chlorophyte Orb 228 (AI_044) from Chlorophyte Partisan 222 and North
+     * Pole snowflake 343 (AI_057) from spear 342. Projectile.cs 32899 / 32905. */
+    if (type == 228 || type == 343)
+        return 1;
     /* Gap probe 9159 (npc-combat lane): held drills / chainsaws / jackhammers
      * (AI_020, every type in ai_style_020.c), yoyos (AI_099) and boomerangs
      * (AI_003) whose AI is already ported. */

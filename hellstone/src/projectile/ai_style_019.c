@@ -11,6 +11,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/player/player.h"
@@ -218,17 +219,49 @@ static int style19_type_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented aiStyle 19 type=730 NewProjectile Projectile.cs 32890");
     case 342:
-        if (flag && proj->local_ai[0] == 0.0f
-            && sim->world.my_player == proj->owner) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 19 type=342 NewProjectile Projectile.cs 32897");
-        }
-        return TR_TICK_OK;
     case 222:
         if (flag && proj->local_ai[0] == 0.0f
             && sim->world.my_player == proj->owner) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 19 type=222 NewProjectile Projectile.cs 32904");
+            /* Projectile.cs 32895-32907. North Pole 342 fires 343 when the
+             * owner can see the spear; Chlorophyte Partisan 222 fires 228. */
+            int32_t pk = (int32_t)(proj - sim->projectiles);
+            int32_t ps = -1;
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+
+            proj->local_ai[0] = 1.0f;
+            if (proj->type == 342) {
+                tr_collision_query_t cq;
+
+                tr_collision_query_init(&cq, &sim->ck->world);
+                cq.max_tiles_x = sim->world.max_tiles_x;
+                cq.max_tiles_y = sim->world.max_tiles_y;
+                cq.tile_solid = sim->world.tile_solid;
+                cq.tile_solid_len = 699;
+                cq.tile_solid_top = sim->world.tile_solid_top;
+                cq.tile_solid_top_len = 699;
+                if (!tr_collision_can_hit(&cq, pl->position.x, pl->position.y, pl->width,
+                                          pl->height, proj->position.x, proj->position.y,
+                                          proj->width, proj->height))
+                    return TR_TICK_OK;
+                rc = tr_projectile_new(sim, cx, cy, proj->velocity.x * 2.4f,
+                                       proj->velocity.y * 2.4f, 343, proj->damage,
+                                       proj->knock_back * 0.85f, proj->owner, 0.0f, 0.0f,
+                                       0.0f, &ps);
+            } else {
+                rc = tr_projectile_new(sim, cx, cy, proj->velocity.x, proj->velocity.y, 228,
+                                       proj->damage, proj->knock_back, proj->owner, 0.0f,
+                                       0.0f, 0.0f, &ps);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* GetProjectileSource_FromThis (Projectile.TML.cs 143-159). */
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+            }
         }
         return TR_TICK_OK;
     default:
