@@ -618,6 +618,8 @@ static int combat_supported_proj(int32_t type)
         /* Merchant Bone Arrow 474 and Javelin 507: no arms. Silver Bullet
          * 981: num19 x3 on the Werewolf 104 (11016). */
         || type == 474 || type == 507 || type == 981
+        /* Bee Arrow 469: no arms. */
+        || type == 469
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */

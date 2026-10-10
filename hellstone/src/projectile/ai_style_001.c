@@ -30,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469 };
 
 static int32_t p587_round_even(double x)
 {
@@ -672,6 +672,15 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_001 type=%d Projectile.cs 38211",
                                 (int)proj->type);
+    }
+
+    if (proj->type == 469 && proj->wet && !proj->honey_wet && !proj->shimmer_wet) {
+        /* Bee Arrow. Projectile.cs 38213-38214. Kill() does not return; the
+         * rest of AI_001 still runs. */
+        int rck = tr_projectile_kill(sim, proj);
+
+        if (rck != TR_TICK_OK)
+            return rck;
     }
 
     if (proj->type == 601) {
@@ -1405,6 +1414,15 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->alpha -= (int32_t)(uint8_t)(int32_t)((double)num110 * 0.9);
         if (proj->alpha < 0)
             proj->alpha = 0;
+    }
+    if (proj->type == 469) {
+        /* Bee Arrow. Projectile.cs 39208-39214. */
+        proj->local_ai[1] += 1.0f;
+        if (proj->local_ai[1] > 2.0f) {
+            proj->alpha -= 50;
+            if (proj->alpha < 0)
+                proj->alpha = 0;
+        }
     }
     if (proj->type == 576 || proj->type == 577) {
         /* Projectile.cs 39543-39552 (critters lane). */
@@ -2921,6 +2939,10 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->rotation += 3.14159265358979323846f;
         if (proj->direction == -1)
             proj->rotation += 3.14159265358979323846f;
+    } else if (proj->type == 469) {
+        /* Bee Arrow. Projectile.cs 41165-41174. */
+        proj->sprite_direction = proj->velocity.x > 0.0f ? -1 : 1;
+        proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x) + 1.57f;
     } else if (proj->type == 675)
         proj->rotation += proj->velocity.x * 0.03f; /* Projectile.cs 41135. */
     else if (proj->type == 676) {
