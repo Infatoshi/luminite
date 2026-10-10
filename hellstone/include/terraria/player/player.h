@@ -432,6 +432,8 @@ int tr_player_item_check_use_life_mana_crystals(tr_tick_sim_t *sim,
                                                 tr_tick_item_t *it);
 /* Chest.CanDestroyChest (Chest.cs 886-902). */
 int tr_player_chest_can_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok);
+/* Chest.DestroyChest (Chest.cs 910-931). */
+int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *survive);
 int tr_player_chest_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t my_x, int32_t my_y);
 int tr_player_chest_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,

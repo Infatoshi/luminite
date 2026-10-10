@@ -1671,10 +1671,6 @@ static int wr_misc(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
     }
 }
 
-/* WorldGen.SwitchMB (WorldGen.cs 36042-36078), WorldGen.SwitchMonolith
- * (WorldGen.cs 36080-36148) and WorldGen.SwitchFountain (WorldGen.cs
- * 36150-36190): frame toggles over the block, then SkipWire while
- * Wiring.running (SendTileSquare is netMode 0 no-op). */
 static int wr_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type);
 
 int tr_world_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
@@ -1682,6 +1678,10 @@ int tr_world_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t typ
     return wr_switch_block(sim, i, j, type);
 }
 
+/* WorldGen.SwitchMB (WorldGen.cs 36042-36078), WorldGen.SwitchMonolith
+ * (WorldGen.cs 36080-36148) and WorldGen.SwitchFountain
+ * (WorldGen.cs 36150-36190): frame toggles over the block, then SkipWire
+ * while Wiring.running (SendTileSquare is a netMode 0 no-op). */
 static int wr_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
 {
     tr_world_t *w = wu_w(sim);
