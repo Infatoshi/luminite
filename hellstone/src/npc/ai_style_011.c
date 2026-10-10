@@ -412,9 +412,23 @@ int tr_npc_ai_style_011(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
         npc->damage = n;
-        if (expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_011 expert spin NPC.cs 14669");
+        if (expert_mode(sim)) {
+            /* NPC.cs 14669-14708: faster spin, ramping with distance and
+             * with fewer hands left. */
+            static const float k_steps[10] = { 150.0f, 200.0f, 250.0f, 300.0f, 350.0f,
+                                               400.0f, 450.0f, 500.0f, 550.0f, 600.0f };
+            int32_t k;
+
+            num175 = 3.5f;
+            for (k = 0; k < 10; k++) {
+                if (num174 > k_steps[k])
+                    num175 *= k == 0 ? 1.05f : 1.1f;
+            }
+            if (num149 == 0)
+                num175 *= 1.1f;
+            else if (num149 == 1)
+                num175 *= 1.05f;
+        }
         if (sim->world.get_good_world)
             num175 *= 1.3f;
 
