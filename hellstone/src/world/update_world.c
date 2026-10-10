@@ -278,6 +278,67 @@ static void te_sync_field(tr_tick_sim_t *sim, tr_ck_value_t *te, const char *nam
     tr_tick_collections_touch(sim->ck, "TileEntity.ByPosition");
 }
 
+static void te_dict_remove(tr_ck_value_t *d, int32_t k)
+{
+    int32_t m;
+    for (m = k; m + 1 < d->n; m++) {
+        d->u.dict.keys[m] = d->u.dict.keys[m + 1];
+        d->u.dict.vals[m] = d->u.dict.vals[m + 1];
+    }
+    d->n--;
+}
+
+/* TELogicSensor.Kill (TELogicSensor.cs 323-358): an On PlayerAbove or
+ * liquid sensor hits its switch, then the entity leaves ByPosition and
+ * ByID. */
+int tr_world_logic_sensor_kill(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    static int32_t pos_hint = -1, id_hint = -1;
+    tr_ck_value_t *bypos = wu_section_field(sim, 3, "TileEntity.ByPosition", &pos_hint);
+    tr_ck_value_t *byid = wu_section_field(sim, 3, "TileEntity.ByID", &id_hint);
+    int32_t k, q, t, lc, on, id;
+    tr_ck_value_t *te = NULL;
+    int rc;
+
+    if (!bypos || bypos->kind != TR_CK_KIND_DICT)
+        return TR_TICK_OK;
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        if (key->kind == TR_CK_KIND_POINT16 && key->u.point16.x == x && key->u.point16.y == y) {
+            te = &bypos->u.dict.vals[k];
+            break;
+        }
+    }
+    if (!te || !te_int(te_field(te, "type"), &t)
+        || t != sim->world.tile_entities_te_logic_sensor_my_entity_id)
+        return TR_TICK_OK;
+    if (!te_int(te_field(te, "logicCheck"), &lc) || !te_int(te_field(te, "On"), &on)
+        || !te_int(te_field(te, "ID"), &id))
+        return WU_UNIMP(sim, 326, "TELogicSensor.Kill fields (TELogicSensor.cs:326)");
+    sim->world.wiring_block_player_teleportation_for_one_iteration = (uint8_t)(lc == 3);
+    if (on && lc >= 3 && lc <= 7) {
+        rc = tr_wiring_hit_switch(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    sim->world.wiring_block_player_teleportation_for_one_iteration = 0;
+    if (sim->world.tile_entities_te_logic_sensor_in_update_loop)
+        return WU_UNIMP(sim, 348, "TELogicSensor.Kill in the update loop (markedIDsForRemoval)");
+    tr_tick_collections_touch(sim->ck, "TileEntity.ByID");
+    tr_tick_collections_touch(sim->ck, "TileEntity.ByPosition");
+    te_dict_remove(bypos, k);
+    if (byid && byid->kind == TR_CK_KIND_DICT) {
+        for (q = 0; q < byid->n; q++) {
+            tr_ck_value_t *key = &byid->u.dict.keys[q];
+            if (key->kind == TR_CK_KIND_I32 && key->u.i32 == id) {
+                te_dict_remove(byid, q);
+                break;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
 /* TETrainingDummy.Update (TETrainingDummy.cs 40-66), Activate/Deactivate
  * (147-166). The training-dummy player boxes take active players only. */
 static int training_dummy_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t px, int16_t py)

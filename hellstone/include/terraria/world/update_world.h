@@ -37,6 +37,8 @@ int tr_world_quick_find_home(tr_tick_sim_t *sim, int32_t npc);
 /* TELogicSensor.GetState PlayerAbove (TELogicSensor.cs 193-205): *on is 1
  * when any TELogicSensor.playerBox rectangle intersects the box above
  * (x, y). Returns TR_TICK_OK or a tick error. */
+/* TELogicSensor.Kill (TELogicSensor.cs 323-358). */
+int tr_world_logic_sensor_kill(tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_world_logic_sensor_player_above(tr_tick_sim_t *sim, int32_t x, int32_t y, int *on);
 
 #endif

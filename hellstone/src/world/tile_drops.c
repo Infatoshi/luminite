@@ -1463,9 +1463,17 @@ int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
         else if (num < 77)
             *drop_item = 169;
         return TR_TICK_OK;
-    case 423:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops TELogicSensor.Kill WorldGen.cs:47821");
+    case 423: {
+        /* WorldGen.cs 47821-47845: TELogicSensor.Kill, then the item by
+         * sensor kind. */
+        static const int32_t k_sensor[7] = { 3613, 3614, 3615, 3726, 3727, 3728, 3729 };
+        int rc = tr_world_logic_sensor_kill(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (frame_y / 18 >= 0 && frame_y / 18 < 7)
+            *drop_item = k_sensor[frame_y / 18];
+        return TR_TICK_OK;
+    }
     case 225:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED KillTile_GetItemDrops hive honey/NPC WorldGen.cs:47850");

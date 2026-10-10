@@ -2819,7 +2819,11 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     /* WorldGen.cs 34005-34022 boulder projectiles are skipped when gen.
      * Check2x2 destroy therefore uses the common clear path. Pass 60
      * furniture Check* also kill while destroyObject is set. */
+    /* Outside worldgen the tick's KillTile ran TELogicSensor.Kill in
+     * KillTile_GetItemDrops (tile_drops.c, WorldGen.cs 47821); 423 then
+     * clears like any tile. */
     if (is_kill_special_unimp(type) && !fail
+        && !(!sim->gen && type == 423)
         && !(sim->gen && is_boulder(type))
         && !sim->destroy_object) {
         fprintf(stderr, "UNIMP KillTile type=%d x=%d y=%d\n", (int)type, (int)x,
