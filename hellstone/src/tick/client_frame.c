@@ -7,8 +7,10 @@
 #include "terraria/fast_random.h"
 #include "terraria/numeric.h"
 #include "terraria/player/player.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/tick_driver.h"
 #include "terraria/tick_sim.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/world.h"
 
 #include <math.h>
@@ -1766,6 +1768,11 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     rc = tr_waterfall_draw(sim);
     if (rc != TR_TICK_OK)
         return rc;
+    /* Strip 0125: DoDraw's draw-time state writes, Main.cs:53871-53895
+     * (off unless sim->draw_writes_0125). */
+    rc = tr_tick_draw_writes(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
     /* Strip 0091: Main.cs:53886. */
     g->has_interactible_object_that_is_not_a_tile = 0;
     /* Strip 0090: the soul/heart glow pulse, Main.cs:53903-53914. */
@@ -1780,6 +1787,11 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
             g->ess_scale = 0.7f;
         }
     }
+    /* DrawItems, DrawRain, DrawGore, then DrawDust, Main.cs:53916-53932:
+     * the dust deactivations (strip 0125, off until it is live). */
+    rc = tr_world_draw_dust_kill(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
     /* DrawInterface_41_InterfaceLogic4 Main.cs:38450-38457. */
     g->npc_chat_release = g->mouse_right ? 0 : 1;
     g->cursor_override = -1;

@@ -363,6 +363,47 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         p->archery = 1;
         tr_player_ammo_damage_mul(sim, p, 0, 1.1f);
         return TR_TICK_OK;
+    case 95: case 96: case 97:     /* Beetle Endurance Player.cs:8450-8476 */
+    case 98: case 99: case 100:    /* Beetle Might Player.cs:8502-8531 */
+    case 170: case 171: case 172: { /* Solar Shield Player.cs:8478-8500 */
+        int32_t base = type <= 97 ? 95 : type <= 100 ? 98 : 170;
+        int32_t lv = 1 + type - base;
+        int32_t *cur = base == 170 ? &p->solar_shields : &p->beetle_orbs;
+        int on = base == 95 ? p->beetle_defense : base == 98 ? p->beetle_offense : p->set_solar;
+        int32_t m;
+
+        if (base != 98)
+            p->buff_time[idx] = 5;
+        if (*cur > 0 && *cur != lv) {
+            if (*cur > lv) {
+                tr_player_del_buff(p, idx);
+                (*j)--;
+            } else {
+                for (m = 0; m < TR_PLAYER_MAX_BUFFS; m++) {
+                    if (p->buff_type[m] >= base && p->buff_type[m] <= base + lv - 1) {
+                        tr_player_del_buff(p, m);
+                        m--;
+                    }
+                }
+            }
+        }
+        *cur = lv;
+        if (base == 98) {
+            tr_player_damage_add(sim, p, 2, 0.1f * (float)p->beetle_orbs);
+            tr_player_attack_speed_add(sim, p, 2, 0.1f * (float)p->beetle_orbs);
+        }
+        if (!on) {
+            *cur = 0;
+            if (*j < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED orb buff DelBuff(-1) Player.cs:8470");
+            tr_player_del_buff(p, *j);
+            (*j)--;
+        } else if (base != 170) {
+            p->beetle_buff = 1;
+        }
+        return TR_TICK_OK;
+    }
     case 117:
         /* Wrath Player.cs:8407. */
         tr_player_damage_add(sim, p, 1, 0.1f);

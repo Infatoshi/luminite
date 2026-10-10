@@ -13,6 +13,7 @@
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
+#include "terraria/light.h"
 
 #include <math.h>
 
@@ -1175,5 +1176,257 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
     }
     /* num is never counted, so dCount ends at 0. Dust.cs 2002-2014. */
     sim->world.dust_d_count = 0.0f;
+    return TR_TICK_OK;
+}
+
+/* --- Main.DrawDust's writes (strip 0125, behind sim->draw_dust_kill) ------ */
+
+typedef struct {
+    int32_t r, g, b, a;
+} dd_color_t;
+
+static uint8_t dd_clamp(int32_t v)
+{
+    return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+}
+
+static dd_color_t dd_rgba(int32_t r, int32_t g, int32_t b, int32_t a)
+{
+    /* FNA Color(int, int, int, int) clamps each channel. */
+    dd_color_t c;
+    c.r = dd_clamp(r);
+    c.g = dd_clamp(g);
+    c.b = dd_clamp(b);
+    c.a = dd_clamp(a);
+    return c;
+}
+
+static int32_t dd_trunc(float v)
+{
+    return (int32_t)v;
+}
+
+static dd_color_t dd_mul(dd_color_t c, float s)
+{
+    /* FNA Color.Multiply: (int)(channel * scale), clamped. */
+    return dd_rgba(dd_trunc((float)c.r * s), dd_trunc((float)c.g * s), dd_trunc((float)c.b * s),
+                   dd_trunc((float)c.a * s));
+}
+
+static dd_color_t dd_lerp(dd_color_t a, dd_color_t b, float t)
+{
+    /* FNA Color.Lerp: (int)MathHelper.Lerp per channel. */
+    return dd_rgba(dd_trunc((float)a.r + ((float)b.r - (float)a.r) * t),
+                   dd_trunc((float)a.g + ((float)b.g - (float)a.g) * t),
+                   dd_trunc((float)a.b + ((float)b.b - (float)a.b) * t),
+                   dd_trunc((float)a.a + ((float)b.a - (float)a.a) * t));
+}
+
+static uint8_t dd_vec_byte(float v)
+{
+    /* FNA Color(Vector3/4): (byte)Clamp(v * 255, 0, 255). */
+    float x = v * 255.0f;
+    if (x < 0.0f)
+        x = 0.0f;
+    if (x > 255.0f)
+        x = 255.0f;
+    return (uint8_t)x;
+}
+
+/* Dust.GetAlpha (Dust.cs 2018-2263); ModDust is null. */
+static dd_color_t dd_get_alpha(const tr_tick_sim_t *sim, int32_t type, int32_t alpha, int no_light,
+                               int no_gravity, float scale, dd_color_t col, dd_color_t nc)
+{
+    static const dd_color_t white = { 255, 255, 255, 255 };
+    float num = (float)(255 - alpha) / 255.0f;
+    int32_t n6, n5, n4, n8;
+
+    switch (type) {
+    case 323: return white;
+    case 308: case 309: return dd_rgba(225, 200, 250, 190);
+    case 299: return dd_rgba(50, 255, 50, 200);
+    case 300: return dd_rgba(50, 200, 255, 255);
+    case 301: return dd_rgba(255, 50, 125, 200);
+    case 305: return dd_rgba(200, 50, 200, 200);
+    default: break;
+    }
+    if (type == 304) return dd_mul(white, num);
+    if (type == 306) return dd_mul(col, num);
+    if (type == 292) return white;
+    if (type == 259) return dd_rgba(230, 230, 230, 230);
+    if (type == 261) return dd_rgba(230, 230, 230, 115);
+    if (type == 254 || type == 255) return dd_rgba(255, 255, 255, 0);
+    if (type == 258) return dd_rgba(150, 50, 50, 0);
+    if (type == 263 || type == 264)
+        return dd_mul(dd_rgba(col.r / 2 + 127, col.g + 127, col.b + 127, col.a / 8), 0.5f);
+    if (type == 235) return dd_rgba(255, 255, 255, 0);
+    if (((type >= 86 && type <= 91) || type == 262 || type == 286) && !no_light)
+        return dd_rgba(255, 255, 255, 0);
+    if (type == 213 || type == 260) {
+        int32_t n2 = dd_trunc(scale / 2.5f * 255.0f);
+        return dd_rgba(n2, n2, n2, n2);
+    }
+    if (type == 64 && alpha == 255 && no_light) return dd_rgba(255, 255, 255, 0);
+    if (type == 197) return dd_rgba(250, 250, 250, 150);
+    if ((type >= 110 && type <= 114) || type == 311 || type == 312 || type == 313)
+        return dd_rgba(200, 200, 200, 0);
+    if (type == 204) return dd_rgba(255, 255, 255, 0);
+    if (type == 181) return dd_rgba(200, 200, 200, 0);
+    if (type == 182 || type == 206) return dd_rgba(255, 255, 255, 0);
+    if (type == 159) return dd_rgba(250, 250, 250, 50);
+    if (type == 163 || type == 205) return dd_rgba(250, 250, 250, 0);
+    if (type == 170) return dd_rgba(200, 200, 200, 100);
+    if (type == 180) return dd_rgba(200, 200, 200, 0);
+    if (type == 175) return dd_rgba(200, 200, 200, 0);
+    if (type == 183) return dd_rgba(50, 0, 0, 0);
+    if (type == 172) return dd_rgba(250, 250, 250, 150);
+    if (type == 160 || type == 162 || type == 164 || type == 173) {
+        int32_t n3 = dd_trunc(250.0f * scale);
+        return dd_rgba(n3, n3, n3, 0);
+    }
+    if (type == 92 || type == 106 || type == 107) return dd_rgba(255, 255, 255, 0);
+    if (type == 185) return dd_rgba(200, 200, 255, 125);
+    if (type == 127 || type == 187) return dd_rgba(nc.r, nc.g, nc.b, 25);
+    if (type == 156 || type == 230 || type == 234) return dd_rgba(255, 255, 255, 0);
+    if (type == 270) return dd_rgba(nc.r / 2 + 127, nc.g / 2 + 127, nc.b / 2 + 127, 25);
+    if (type == 271) return dd_rgba(nc.r / 2 + 127, nc.g / 2 + 127, nc.b / 2 + 127, 127);
+    if (type == 6 || type == 242 || type == 174 || type == 135 || type == 75 || type == 20
+        || type == 21 || type == 231 || type == 169 || (type >= 130 && type <= 134)
+        || type == 158 || (type >= 293 && type <= 298) || type == 307 || type == 310)
+        return dd_rgba(nc.r, nc.g, nc.b, 25);
+    if (type == 278) {
+        dd_color_t r;
+        r.r = dd_vec_byte(((float)nc.r / 255.0f) * ((float)col.r / 255.0f));
+        r.g = dd_vec_byte(((float)nc.g / 255.0f) * ((float)col.g / 255.0f));
+        r.b = dd_vec_byte(((float)nc.b / 255.0f) * ((float)col.b / 255.0f));
+        r.a = 25;
+        return r;
+    }
+    if (type >= 219 && type <= 223) {
+        nc = dd_lerp(nc, white, 0.5f);
+        return dd_rgba(nc.r, nc.g, nc.b, 25);
+    }
+    if (type == 226 || type == 272 || type == 228) {
+        nc = dd_lerp(nc, white, 0.8f);
+        return dd_rgba(nc.r, nc.g, nc.b, 25);
+    }
+    if (type == 279) {
+        int32_t a = nc.a;
+        nc = dd_lerp(nc, white, 0.8f);
+        return dd_mul(dd_rgba(nc.r, nc.g, nc.b, a), scale < 1.0f ? scale : 1.0f);
+    }
+    if (type == 229 || type == 269) {
+        nc = dd_lerp(nc, white, 0.6f);
+        return dd_rgba(nc.r, nc.g, nc.b, 25);
+    }
+    if ((type == 68 || type == 70) && no_gravity) return dd_rgba(255, 255, 255, 0);
+    if (type == 157) {
+        float n7 = (float)(int32_t)sim->world.mouse_text_color / 100.0f - 1.6f;
+        int32_t a2 = dd_trunc(100.0f * n7);
+        n6 = dd_trunc(255.0f * n7) + 50;
+        n5 = dd_trunc(255.0f * n7) + 50;
+        n4 = dd_trunc(255.0f * n7) + 50;
+        if (n6 > 255) n6 = 255;
+        if (n5 > 255) n5 = 255;
+        if (n4 > 255) n4 = 255;
+        return dd_rgba(n6, n5, n4, a2);
+    }
+    if (type == 284) {
+        dd_color_t r;
+        r.r = dd_vec_byte(((float)nc.r / 255.0f) * ((float)col.r / 255.0f));
+        r.g = dd_vec_byte(((float)nc.g / 255.0f) * ((float)col.g / 255.0f));
+        r.b = dd_vec_byte(((float)nc.b / 255.0f) * ((float)col.b / 255.0f));
+        r.a = col.a;
+        return r;
+    }
+    if (type == 15 || type == 274 || type == 20 || type == 21 || type == 29 || type == 35
+        || type == 41 || type == 44 || type == 27 || type == 45 || (type >= 55 && type <= 58)
+        || type == 73 || type == 74) {
+        num = (num + 3.0f) / 4.0f;
+    } else if (type == 43) {
+        num = (num + 9.0f) / 10.0f;
+    } else {
+        if (type >= 244 && type <= 247) return dd_rgba(255, 255, 255, 0);
+        if (type == 66) return dd_rgba(nc.r, nc.g, nc.b, 0);
+        if (type == 267) return dd_rgba(col.r, col.g, col.b, 0);
+        if (type == 71) return dd_rgba(200, 200, 200, 0);
+        if (type == 72) return dd_rgba(200, 200, 200, 200);
+    }
+    n6 = dd_trunc((float)nc.r * num);
+    n5 = dd_trunc((float)nc.g * num);
+    n4 = dd_trunc((float)nc.b * num);
+    n8 = nc.a - alpha;
+    if (n8 < 0) n8 = 0;
+    if (n8 > 255) n8 = 255;
+    return dd_rgba(n6, n5, n4, n8);
+}
+
+int tr_world_draw_dust_kill(tr_tick_sim_t *sim)
+{
+    /* Main.DrawDust (Main.cs 32484-32632): the second Rectangle assignment
+     * wins, so every dust is culled against (screen - 1000, screen - 1050,
+     * w + 2000, h + 2100); a dust outside it, or whose lit GetAlpha colour
+     * is Color.Black, becomes inactive. The draws themselves are
+     * presentation. */
+    tr_ck_value_t *pool = dust_pool(sim);
+    obj_hint_t hint[10] = { { 0, NULL } };
+    int32_t i, n, rx, ry, rw, rh;
+
+    if (!sim->draw_dust_kill || !pool || pool->kind != TR_CK_KIND_ARRAY)
+        return TR_TICK_OK;
+    rx = (int32_t)sim->world.screen_position.x - 1000;
+    ry = (int32_t)sim->world.screen_position.y - 1050;
+    rw = sim->world.screen_width + 2000;
+    rh = sim->world.screen_height + 2100;
+    n = pool->n < sim->world.max_dust_to_draw ? pool->n : sim->world.max_dust_to_draw;
+    for (i = 0; i < n; i++) {
+        tr_ck_value_t *d = &pool->u.seq.items[i];
+        tr_ck_value_t *act = obj_get_hint(d, "active", &hint[0]);
+        tr_ck_value_t *tv, *pv, *sv, *ng, *nl, *av, *cv;
+        int32_t type, px, py;
+        dd_color_t nc, col, res;
+
+        if (!act || act->kind != TR_CK_KIND_BOOL || !act->b)
+            continue;
+        tv = obj_get_hint(d, "type", &hint[1]);
+        pv = obj_get_hint(d, "position", &hint[2]);
+        sv = obj_get_hint(d, "scale", &hint[3]);
+        ng = obj_get_hint(d, "noGravity", &hint[4]);
+        nl = obj_get_hint(d, "noLight", &hint[5]);
+        av = obj_get_hint(d, "alpha", &hint[6]);
+        cv = obj_get_hint(d, "color", &hint[7]);
+        if (!tv || !pv || !sv || !ng || !nl || !av || !cv || tv->kind != TR_CK_KIND_I32
+            || pv->kind != TR_CK_KIND_VEC2 || sv->kind != TR_CK_KIND_F32
+            || ng->kind != TR_CK_KIND_BOOL || nl->kind != TR_CK_KIND_BOOL
+            || av->kind != TR_CK_KIND_I32 || cv->kind != TR_CK_KIND_COLOR)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] fields Main.cs 32490",
+                                    (int)i);
+        type = tv->u.i32;
+        px = (int32_t)pv->u.vec2.x;
+        py = (int32_t)pv->u.vec2.y;
+        if (!(px < rx + rw && rx < px + 4 && py < ry + rh && ry < py + 4)) {
+            act->b = 0; /* Main.cs 32627-32629. */
+            continue;
+        }
+        if (type == 6 || type == 15 || (type >= 59 && type <= 64)) {
+            nc.r = nc.g = nc.b = nc.a = 255; /* Main.cs 32597-32598. */
+        } else {
+            uint8_t r, g, b;
+            /* Lighting.GetColor((int)((double)X + 4.0) / 16, ...), Main.cs 32596. */
+            tr_light_get_color_rgb(sim, (int32_t)((double)pv->u.vec2.x + 4.0) / 16,
+                                   (int32_t)((double)pv->u.vec2.y + 4.0) / 16, &r, &g, &b);
+            nc.r = r;
+            nc.g = g;
+            nc.b = b;
+            nc.a = 255;
+        }
+        col.r = cv->u.color.r;
+        col.g = cv->u.color.g;
+        col.b = cv->u.color.b;
+        col.a = cv->u.color.a;
+        res = dd_get_alpha(sim, type, av->u.i32, nl->b != 0, ng->b != 0, sv->u.f32, col, nc);
+        if (res.r == 0 && res.g == 0 && res.b == 0 && res.a == 255)
+            act->b = 0; /* Main.cs 32620-32621. */
+    }
     return TR_TICK_OK;
 }

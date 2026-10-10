@@ -328,12 +328,3 @@ int tr_item_check_lava_death(tr_tick_sim_t *sim, int32_t i)
     }
     return TR_TICK_OK;
 }
-
-int tr_item_shimmering(tr_tick_sim_t *sim, int32_t i)
-{
-    (void)i;
-    /* Item.cs 48972-48998 and GetShimmered 49017. No fixture reaches this
-     * arm; keep fail-closed rather than a silent no-op. */
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Item.Shimmering Item.cs:49419");
-}

@@ -7,6 +7,9 @@
 #include "terraria/tick_checkpoint.h"
 
 int tr_world_update_dust(tr_tick_sim_t *sim);
+/* Main.DrawDust's deactivations (Main.cs 32484-32632, strip 0125), behind
+ * sim->draw_dust_kill. */
+int tr_world_draw_dust_kill(tr_tick_sim_t *sim);
 /* Main.dust[slot].customData kind, which the state schema skips. Int 0/1
  * drive Dust.cs 544-560; OTHER makes the arms that read it fail closed. */
 enum {

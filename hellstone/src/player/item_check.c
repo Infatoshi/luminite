@@ -1979,14 +1979,49 @@ static int use_teleport_rod(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     pos.x = point.x;
     pos.y = point.y;
+    {
+        /* Lihzahrd wall before Plantera Player.cs:38028. */
+        int32_t num = (int32_t)(point.x / 16.0f);
+        int32_t num2 = (int32_t)(point.y / 16.0f);
+        const tr_world_t *w = wu_w(sim);
+        if (wu_in_array(w, num, num2) && wu_wall(w, num, num2) == 87
+            && !sim->world.npc_downed_plant_boss
+            && (sim->world.remix_world || (double)num2 > sim->world.world_surface))
+            return TR_TICK_OK;
+    }
     fill_collision_ctx(sim, &ctx);
     if (tr_collision_solid_collision(&ctx, pos, p->width, p->height)) {
         store_collision_ctx(sim, &ctx);
         return TR_TICK_OK;
     }
     store_collision_ctx(sim, &ctx);
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED UseTeleportRod Teleport Player.cs:38037");
+    /* CombinedHooks.CanBeTeleportedTo: no mods. Teleport(point, 1)
+     * Player.cs:38034; SendData is a no-op at netMode 0. */
+    rc = tr_player_teleport(sim, p, point.x, point.y, 1);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (it->type != 1326)
+        return TR_TICK_OK;
+    if (p->chaos_state) {
+        /* Rod of Discord with Chaos State Player.cs:38040-38051. */
+        int32_t reason = 13;
+        p->stat_life -= p->stat_life_max2 / 7;
+        if (tr_rng_next_max(&sim->main_rand, 2, 38043u) == 0) {
+            int32_t sv = p->skin_variant;
+            int male = sv == 0 || sv == 1 || sv == 2 || sv == 3 || sv == 8 || sv == 10;
+            reason = male ? 14 : 15;
+        }
+        if (p->stat_life <= 0) {
+            sim->death_other_reason_plus1 = reason + 1;
+            rc = tr_player_kill_me(sim, p->who_am_i, 0);
+            sim->death_other_reason_plus1 = 0;
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        p->life_regen_count = 0;
+        p->life_regen_time = 0.0f;
+    }
+    return tr_player_add_buff(sim, p, 88, 360, 1);
 }
 
 static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -1997,7 +2032,11 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
     /* ItemCheck_UseEventItems Player.cs 36540. Sound/NewText presentation. */
     if (p->item_time != 0 || p->item_animation <= 0)
         return TR_TICK_OK;
-    if (it->type == 361) {
+    if (it->type == 361 || it->type == 602 || it->type == 1315) {
+        /* Goblin Battle Standard, Snow Globe, Pirate Map: CanStartInvasion
+         * (1/2/3, ignoreDelay) Main.cs:55942, StartInvasion Player.cs
+         * 36542-36581. */
+        int32_t inv_type = it->type == 361 ? 1 : it->type == 602 ? 2 : 3;
         int32_t n = 0;
         int32_t i;
         int32_t cap;
@@ -2019,8 +2058,30 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
         if (sim->world.invasion_type == 0) {
             sim->world.invasion_delay = 0;
-            return tr_tick_start_invasion(sim, 1);
+            return tr_tick_start_invasion(sim, inv_type);
         }
+        return TR_TICK_OK;
+    }
+    if (it->type == 1844 || it->type == 1958) {
+        /* Pumpkin Moon Medallion / Naughty Present Player.cs 36584-36595,
+         * 36636-36647: Main.startPumpkinMoon / startSnowMoon Main.cs
+         * 10026-10066 (the wave text is chat only). */
+        if (sim->world.day_time || sim->world.pumpkin_moon || sim->world.snow_moon
+            || sim->world.dd2_event_ongoing)
+            return TR_TICK_OK;
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->world.pumpkin_moon = it->type == 1844 ? 1 : 0;
+        sim->world.snow_moon = it->type == 1958 ? 1 : 0;
+        sim->world.blood_moon = 0;
+        sim->world.invasion_progress = -1;
+        sim->world.invasion_progress_display_left = 0;
+        sim->world.invasion_progress_alpha = 0.0f;
+        sim->world.invasion_progress_icon = 0;
+        sim->world.npc_total_invasion_points = 0.0f;
+        sim->world.npc_wave_kills = 0.0f;
+        sim->world.npc_wave_number = 1;
         return TR_TICK_OK;
     }
     if (it->type == 2767) {
@@ -2043,8 +2104,7 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
             sim->world.moon_phase = 5;
         return TR_TICK_OK;
     }
-    if (it->type == 602 || it->type == 1315 || it->type == 1844
-        || it->type == 1958 || it->type == 3601)
+    if (it->type == 3601)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UseEventItems type %d Player.cs:36540",
                                 (int)it->type);

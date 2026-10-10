@@ -13,6 +13,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/npc/combat.h"
 #include "terraria/tables/tile_sets.h"
 
 #include "terraria/numeric.h"
@@ -2801,29 +2802,6 @@ static int find_buff_index(const tr_tick_player_t *p, int32_t type)
     return -1;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs:161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    return rect_intersects(tr_f32_to_i32(x), tr_f32_to_i32(y), 10, 10,
-                           rx, ry, rw, rh);
-}
 
 static int eyebrella_rain(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
@@ -3171,7 +3149,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "10% increased damage");
         if (rc != TR_TICK_OK)
             return rc;
-        /* allDamage unbound. */
+        tr_player_damage_add(sim, p, 1, 0.1f); /* allDamage += 0.1f Player.cs:13299 */
     }
     if (p->head == 180 && p->body == 182 && p->legs == 122) {
         rc = intern_set_bonus(sim, p, "Grants immunity to knockback");
@@ -3356,7 +3334,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         if (rc != TR_TICK_OK)
             return rc;
         p->ghost_heal = 1;
-        /* magicDamage unbound. */
+        tr_player_damage_add(sim, p, 5, -0.4f); /* magicDamage -= 0.4f Player.cs:13467 */
     }
     if (p->head == 156 && p->body == 66 && p->legs == 55) {
         rc = intern_set_bonus(sim, p, "Magic damage done will hurt extra nearby enemies");
@@ -3375,7 +3353,8 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         if (rc != TR_TICK_OK)
             return rc;
         p->frost_burn = 1;
-        /* meleeDamage / rangedDamage unbound. */
+        tr_player_damage_add(sim, p, 2, 0.1f); /* meleeDamage += 0.1f Player.cs:13479 */
+        tr_player_damage_add(sim, p, 4, 0.1f); /* rangedDamage += 0.1f Player.cs:13480 */
     }
     if ((p->head == 76 || p->head == 8) && (p->body == 49 || p->body == 8)
         && (p->legs == 45 || p->legs == 8)) {
@@ -3388,7 +3367,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "10% extra melee damage,\nCannot be set on fire");
         if (rc != TR_TICK_OK)
             return rc;
-        /* meleeDamage unbound. */
+        tr_player_damage_add(sim, p, 2, 0.1f); /* meleeDamage += 0.1f Player.cs:13493 */
         if (24 < (int)(sizeof(p->buff_immune) / sizeof(p->buff_immune[0])))
             p->buff_immune[24] = 1;
     }
@@ -3552,8 +3531,8 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "Allows the ability to dash\n10% increased damage and critical strike chance");
         if (rc != TR_TICK_OK)
             return rc;
+        tr_player_damage_add(sim, p, 1, 0.1f); /* allDamage += 0.1f Player.cs:13635 */
         tr_player_crit_add(sim, p, 1, 10.0f); /* allCrit Player.cs:13636 */
-        /* allDamage unbound. */
         p->dash_type = 5;
     }
     if (p->head == 82 && p->body == 53 && p->legs == 48) {
@@ -3567,19 +3546,19 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "Increases summon damage by 25%");
         if (rc != TR_TICK_OK)
             return rc;
-        /* minionDamage unbound. */
+        tr_player_damage_add(sim, p, 6, 0.25f); /* minionDamage += 0.25f Player.cs:13657 */
     }
     if (p->head == 160 && p->body == 168 && p->legs == 103) {
         rc = intern_set_bonus(sim, p, "Increases summon damage by 10%");
         if (rc != TR_TICK_OK)
             return rc;
-        /* minionDamage unbound. AchievementsHelper skipped. */
+        tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f Player.cs:13662; AchievementsHelper is presentation */
     }
     if (p->head == 162 && p->body == 170 && p->legs == 105) {
         rc = intern_set_bonus(sim, p, "Increases summon damage by 12%");
         if (rc != TR_TICK_OK)
             return rc;
-        /* minionDamage unbound. */
+        tr_player_damage_add(sim, p, 6, 0.12f); /* minionDamage += 0.12f Player.cs:13669 */
     }
 
     if (p->head == 171 && p->body == 177 && p->legs == 112) {
@@ -3605,9 +3584,24 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
                 rc = tr_player_add_buff(sim, p, 170 + p->solar_shields, 5, 0);
                 if (rc != TR_TICK_OK)
                     return rc;
-                if (dust_on_screen(sim, p->position.x, p->position.y))
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED Solar Dust.NewDust Player.cs:13689");
+                for (i = 0; i < 16; i++) {
+                    /* Player.cs:13688-13695; shader = ArmorSetDye() draws
+                     * Next(3) even for the Main.dust[6000] dummy. */
+                    int32_t ds = 6000;
+                    rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width,
+                                         p->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.7f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    (void)tr_rng_next_max(&sim->main_rand, 3, 8056u);
+                }
                 p->solar_counter = 0;
             } else {
                 p->solar_counter = num9;
@@ -3773,7 +3767,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "Increases whip range by 30% and speed by 15%,\nIncreases summon damage by 15%");
         if (rc != TR_TICK_OK)
             return rc;
-        /* minionDamage unbound. */
+        tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f Player.cs:13827 */
         p->whip_range_multiplier += 0.3f;
         tr_player_attack_speed_add(sim, p, 7, 1.15f - 1.0f); /* summonerWeaponSpeedBonus += num17 - 1 Player.cs:13834 */
     }

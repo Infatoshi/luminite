@@ -356,3 +356,16 @@ NPC += ["old_pos"]
 WORLD += ["npc_fire_fly_chance"]
 NPC += ["old_rot"]
 NPC += ["home_tile_y"]
+
+# Main.UpdateTime_StartDay (arena step 3, dawn): angler quest swap, party
+# cooldown, moon-event and invasion state it reads and writes.
+WORLD += ["angler_quest", "angler_quest_finished", "angler_who_finished_today",
+          "birthday_party_party_days_on_cooldown", "check_for_spawns",
+          "force_halloween_for_today", "force_x_mas_for_today", "npc_downed_mech_boss_any",
+          "npc_downed_pirates", "npc_downed_queen_bee", "npc_total_invasion_points",
+          "npc_wave_kills", "npc_wave_number", "world_gen_altar_count",
+          "world_gen_num_tree_shakes", "world_gen_prioritized_town_npc_type"]
+WORLD_SHARED += ["angler_quest_item_net_ids"]
+
+# statelog 9112e416 (player lane): Player.armor types.
+PLAYER += ["armor_type"]

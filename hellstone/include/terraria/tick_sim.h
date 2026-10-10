@@ -317,6 +317,16 @@ typedef struct tr_tick_sim {
      * SkyManager.Update, ProcessTileColor into Main.tileColor, and the
      * CreditsRollSky length. On since 0107 is live; tick_tape client_skies. */
     int client_skies;
+    /* 1 replays DoDraw's draw-time state writes (oracle strip 0125,
+     * src/projectile/draw_writes.c, called from the client frame): aiStyle 20
+     * spike-ball rotation, baby bird and Stardust Dragon draw-cache writes,
+     * DrawProj itemRotation. Default 0; tick_tape sets it for 0125 tapes. */
+    int draw_writes_0125;
+    /* 1 runs Main.DrawDust's deactivations in the client frame's draw: a
+     * dust outside the cull rectangle or lit Color.Black goes inactive
+     * (strip 0125, src/tick/dust_update.c). Off until 0125 is live;
+     * tick_tape draw_dust_kill. */
+    int draw_dust_kill;
     struct {
         uint8_t active[10];     /* CustomSky._isActive */
         float fade[10];         /* _fadeOpacity */

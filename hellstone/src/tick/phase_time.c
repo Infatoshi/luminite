@@ -82,6 +82,7 @@ static int busy_invasion(const tr_tick_sim_t *sim)
     return 1;
 }
 
+/* Main.AnyPlayerReadyToFightKingSlime Main.cs 56514-56525 */
 static int player_ready_king_slime(const tr_tick_sim_t *sim)
 {
     int32_t i;

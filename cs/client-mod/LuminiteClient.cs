@@ -291,6 +291,23 @@ internal static class LuminiteClient
 			.GetSetMethod(nonPublic: true).Invoke(null, new object[] { schema.Sha256 });
 		if (_pinClock)
 			LuminiteTickClock.Pin(_config.CalendarDate);
+		/* 0085 (LuminiteTickHarness.BeginTape): StartHardmode's smCallBack on
+		 * the game thread at the trigger, the oracle's schedule. Queued on the
+		 * thread pool it draws genRand while the game thread ticks (the
+		 * recording would depend on thread timing) and writes the genRand
+		 * trace from two threads (fk-wof-musket aborted in StreamWriter). */
+		LuminiteTickHarness.SyncHardmode = true;
+		/* 0119: film_double_tap = 1 runs the cardinal double-tap and hold-down
+		 * step for the film-controlled player (Player.cs 20542). */
+		LuminiteTickHarness.FilmDoubleTap = LuminiteTickTape.OptionalInt(_extra, "film_double_tap", 0) != 0;
+		/* 0099 arena tapes edit the world at the start and every tick
+		 * (LuminiteTickTape.ArenaStart, fence, despawn): not run here. */
+		foreach (string k in new[] { "arena", "arena.fence", "arena.battle" })
+			if (LuminiteTickTape.OptionalInt(_extra, k, 0) != 0)
+				Fail("arena tapes (" + k + ") are not supported by the client mod");
+		foreach (string k in new[] { "arena.tile_updates", "arena.spawns" })
+			if (LuminiteTickTape.OptionalInt(_extra, k, 1) == 0)
+				Fail("arena tapes (" + k + " = 0) are not supported by the client mod");
 
 		var repairs = new List<string>();
 		Vector2 screenBefore = Main.screenPosition;
@@ -306,6 +323,11 @@ internal static class LuminiteClient
 		LuminiteTickTape.RestoreCheckpoint(_config.InputPath);
 		KeepClientStatics(saved, repairs);
 		PinClientIdentity(repairs);
+		/* 0103: main.rand_seed reseeds Main.rand after the restore. */
+		if (_config.MainRandSeed.HasValue) {
+			Main.rand = new UnifiedRandom(_config.MainRandSeed.Value);
+			repairs.Add("0103 main.rand_seed " + _config.MainRandSeed.Value.ToString(CultureInfo.InvariantCulture) + ": Main.rand reseeded after the restore");
+		}
 		/* 0083 client frame, the same state LuminiteClientFrame.Start gives the
 		 * oracle: settings, camera (DoDraw_UpdateCameraPosition's formula), all
 		 * sections framed, the lighting engine at ExportMetrics so the scene
@@ -320,6 +342,15 @@ internal static class LuminiteClient
 			Player lp = Main.player[Main.myPlayer];
 			Main.screenPosition = new Vector2((int)(lp.position.X + lp.width * 0.5f - Main.screenWidth / 2), (int)(lp.position.Y + lp.height - 21 - Main.screenHeight / 2 + lp.gfxOffY));
 			Main.screenLastPosition = Main.screenPosition;
+			/* The render targets' scene positions as a running client keeps them
+			 * (the renderCount 3/2/0/1 branches refresh them every 4 frames,
+			 * Main.cs 53494-53520): at the camera. Left at the bootstrap world's
+			 * camera, the first draw's catch-up (Main.cs 53537-53566) re-renders
+			 * water and steps Main.liquidAlpha once more than the oracle. */
+			Vector2 scene = Main.screenPosition - new Vector2(Main.offScreenRange, Main.offScreenRange);
+			Main.sceneTilePos = Main.sceneTile2Pos = Main.sceneBackgroundPos = Main.sceneWallPos = Main.sceneWaterPos = scene;
+			repairs.Add("scene positions (sceneTilePos, sceneTile2Pos, sceneBackgroundPos, sceneWallPos, sceneWaterPos) at the restored camera: "
+				+ scene.X.ToString(CultureInfo.InvariantCulture) + "," + scene.Y.ToString(CultureInfo.InvariantCulture));
 		}
 		Main.sectionManager = LuminiteClientFrame.FramedSections();
 		/* Strip 0088: the tape generators' fixed seeds (ambient wind, light scanner,
@@ -379,6 +410,50 @@ internal static class LuminiteClient
 			MonoModHooks.Add(m, (Action<Action<Player>, Player>)((orig, self) => {
 				_log?.Event("stack", "LockGamepadTileInteractions <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
 				orig(self);
+			}));
+		}
+		/* debug = water: the first draws of the tape (ticks 0-3): Main.DoDraw's
+		 * renderNow, renderCount and drawToScreen on entry, and each
+		 * DrawWaters call with its stack (event "water"). */
+		if (_extraDebug.Contains("water")) {
+			const BindingFlags IN = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+			MethodInfo doDraw = typeof(Main).GetMethod("DoDraw", IN);
+			MethodInfo drawWaters = typeof(Main).GetMethod("DrawWaters", IN);
+			if (doDraw == null || drawWaters == null)
+				Fail("debug water: Main.DoDraw or Main.DrawWaters is missing");
+			MonoModHooks.Add(doDraw, (Action<Action<Main, GameTime>, Main, GameTime>)((orig, self, gt) => {
+				if (_phase == Phase.Running && _done <= 3)
+					_log?.Event("water", "DoDraw enter after tick " + _done + " renderNow " + Main.renderNow + " renderCount " + Main.renderCount + " drawToScreen " + Main.drawToScreen
+						+ " liquidAlpha[0] " + Main.liquidAlpha[0].ToString("R", CultureInfo.InvariantCulture) + " waterStyle " + Main.waterStyle);
+				orig(self, gt);
+			}));
+			MonoModHooks.Add(drawWaters, (Action<Action<Main, bool>, Main, bool>)((orig, self, bg) => {
+				float before = Main.liquidAlpha[0];
+				orig(self, bg);
+				if (_phase == Phase.Running && _done <= 3)
+					_log?.Event("water", "DrawWaters(isBackground " + bg + ") after tick " + _done + " renderNow " + Main.renderNow + " renderCount " + Main.renderCount
+						+ " liquidAlpha[0] " + before.ToString("R", CultureInfo.InvariantCulture) + " -> " + Main.liquidAlpha[0].ToString("R", CultureInfo.InvariantCulture)
+						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
+			}));
+		}
+		/* debug = dragon: Projectile.AI_121_StardustDragon's inputs and result
+		 * for the body segments in ticks 1-8 (event "dragon"). */
+		if (_extraDebug.Contains("dragon")) {
+			MethodInfo ai = typeof(Projectile).GetMethod("AI_121_StardustDragon", BindingFlags.Instance | BindingFlags.NonPublic);
+			if (ai == null)
+				Fail("debug dragon: Projectile.AI_121_StardustDragon is missing");
+			MonoModHooks.Add(ai, (Action<Action<Projectile>, Projectile>)((orig, self) => {
+				bool on = _phase == Phase.Running && _done < 8 && self.type != 625;
+				string pre = "";
+				if (on) {
+					int h = Projectile.GetByUUID(self.owner, (int)self.ai[0]);
+					Projectile hp = h >= 0 && h < Main.maxProjectiles ? Main.projectile[h] : null;
+					pre = "tick " + (_done + 1) + " proj " + self.whoAmI + " type " + self.type + " ai0 " + R(self.ai[0]) + " rot " + R(self.rotation) + " center " + R(self.Center.X) + "," + R(self.Center.Y)
+						+ " head " + h + (hp == null ? "" : " headRot " + R(hp.rotation) + " headCenter " + R(hp.Center.X) + "," + R(hp.Center.Y) + " headScale " + R(hp.scale));
+				}
+				orig(self);
+				if (on)
+					_log?.Event("dragon", pre + " -> rot " + R(self.rotation) + " center " + R(self.Center.X) + "," + R(self.Center.Y));
 			}));
 		}
 		_sw = Stopwatch.StartNew();
@@ -468,7 +543,14 @@ internal static class LuminiteClient
 	 * UpdateWeather); tile, wall and item icon animation run on _anim (seeded
 	 * like the oracle's LuminiteClientFrame.Anim); everything else (music,
 	 * clouds, rain, ambience, UI, draw) runs on _cos. Main.cs call sites:
-	 * apply_client.py. No-ops until the tape runs. */
+	 * apply_client.py. No-ops until the tape runs.
+	 * Draw-born state follows the same rule: dust born on _cos updates on _cos
+	 * (MarkDust, DustSlot), draw-born gore takes the high slots (GoreSlot), and
+	 * the particle systems (draw-time spawns such as TileDrawing's poo flies)
+	 * update on _cos inside DoUpdateInWorld. Their numbers ride on the frame
+	 * count, so on the world stream they are not reproducible run to run
+	 * (pf-poo's first world-RNG difference moved t31, t33, t37, t49 across four
+	 * client runs); the oracle (dedServ) has none of them. */
 	static ClientRand _cos, _anim;
 	static TimeSpan _clockOrigin = TimeSpan.Zero;
 	static bool _clockArm;
@@ -593,9 +675,10 @@ internal static class LuminiteClient
 	 * drew before the restore (the bootstrap world's warmup, or in a warm
 	 * client the previous tape), set to a fresh client's: the oracle's 0109
 	 * client frame starts from a new WaterfallManager (LuminiteClientFrame),
-	 * and the tile-placement preview and its caches keep the size of the
+	 * the tile-placement preview and its caches keep the size of the
 	 * largest object they have shown (TileObjectPreviewData.AllocateData,
-	 * CopyFrom). */
+	 * CopyFrom), and a sky the previous tape activated (Moon Lord, pillars)
+	 * would still tint Main.tileColor (SkyManager.ProcessTileColor). */
 	static readonly string[] WaterfallCounters = { "currentMax", "findWaterfallCount", "wFallFrCounter", "regularFrame", "wFallFrCounter2", "slowFrame",
 		"rainFrameCounter", "rainFrameForeground", "rainFrameBackground", "snowFrameCounter", "snowFrameForeground" };
 	static string FreshClientState()
@@ -610,8 +693,11 @@ internal static class LuminiteClient
 		TileObject.objectPreview = new TileObjectPreviewData();
 		TileObjectPreviewData.placementCache = null;
 		TileObjectPreviewData.randomCache = null;
-		return "fresh client state before the restore: WaterfallManager " + string.Join(", ", WaterfallCounters) + " = 0 (no waterfalls found yet); TileObject.objectPreview new, TileObjectPreviewData placementCache and randomCache null";
+		Terraria.Graphics.Effects.SkyManager.Instance.Reset();
+		return "fresh client state before the restore: WaterfallManager " + string.Join(", ", WaterfallCounters) + " = 0 (no waterfalls found yet); TileObject.objectPreview new, TileObjectPreviewData placementCache and randomCache null; SkyManager.Reset (every sky reset, none active)";
 	}
+
+	static string R(float v) => v.ToString("R", CultureInfo.InvariantCulture);
 
 	static string Describe(Vector2 screenBefore)
 	{
@@ -735,6 +821,7 @@ internal static class LuminiteClient
 		_tag = "upd";
 		if (_phase != Phase.Running)
 			return;
+		ProjPos("players");
 		if (_inTick) {
 			_log.Event("exception", "tick " + (_done + 1) + " did not reach PostUpdateEverything (exception swallowed by Main.Update)");
 			Finish("tick " + (_done + 1) + " did not finish");
@@ -795,8 +882,48 @@ internal static class LuminiteClient
 		_tag = "draw";
 	}
 
+	/* debug = projpos: projectile positions as captured, checked again after
+	 * each draw and at the next tick's player update (event "projpos"). */
+	static Vector2[] _projPos;
+	static void ProjPos(string when)
+	{
+		if (!_extraDebug.Contains("projpos") || _done > 12)
+			return;
+		_projPos ??= new Vector2[Main.maxProjectiles];
+		if (when == "capture") {
+			for (int i = 0; i < Main.maxProjectiles; i++)
+				_projPos[i] = Main.projectile[i].position;
+			return;
+		}
+		for (int i = 0; i < Main.maxProjectiles; i++)
+			if (Main.projectile[i].active && Main.projectile[i].position != _projPos[i]) {
+				_log?.Event("projpos", when + " after tick " + _done + " proj " + i + " type " + Main.projectile[i].type + " position " + R(_projPos[i].X) + "," + R(_projPos[i].Y)
+					+ " -> " + R(Main.projectile[i].position.X) + "," + R(Main.projectile[i].position.Y) + " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
+				_projPos[i] = Main.projectile[i].position;
+			}
+	}
+
+	/* debug = dustkill: dust active at the capture and inactive after the
+	 * draw that follows (event "dustkill", with the dust's tile light). */
+	static bool[] _dustActive;
+	static void DustKill(string when)
+	{
+		if (!_extraDebug.Contains("dustkill"))
+			return;
+		_dustActive ??= new bool[6000];
+		for (int i = 0; i < 6000; i++) {
+			Dust d = Main.dust[i];
+			if (when == "draw" && _dustActive[i] && !d.active)
+				_log?.Event("dustkill", "draw after tick " + _done + " dust " + i + " type " + d.type + " position " + R(d.position.X) + "," + R(d.position.Y)
+					+ " light " + Lighting.GetColor((int)((d.position.X + 4f) / 16f), (int)((d.position.Y + 4f) / 16f)).ToString());
+			_dustActive[i] = d.active;
+		}
+	}
+
 	static void Capture()
 	{
+		ProjPos("capture");
+		DustKill("capture");
 		UnifiedRandom held = Main.rand;
 		var plain = new UnifiedRandom(0);
 		CopyRand(_rand, plain);
@@ -811,6 +938,10 @@ internal static class LuminiteClient
 	static void OnPostDraw(GameTime gt)
 	{
 		_draws++;
+		if (_phase == Phase.Running) {
+			ProjPos("draw");
+			DustKill("draw");
+		}
 		if (_phase == Phase.Running)
 			_tag = "draw";
 		if (!_shotPending)

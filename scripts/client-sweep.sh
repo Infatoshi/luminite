@@ -15,13 +15,14 @@
 #
 # Env: FIXTURES (space list, default below), JOBS concurrent clients
 # (default 4), MIN_FREE_GB for slot.sh (default 24: a client takes 3-5 GB),
-# FORCE=1 ignores the cache.
+# FORCE=1 ignores the cache. ANALYZE_ONLY=1 (with FORCE=1) analyses a kept
+# client run (runs/cs-FIXTURE, kept for every DIFF) again instead of launching.
 #
 # WARM=1: warm client. The fixtures to run go through run.sh --batch, BATCH
 # (default 8) per client launch, instead of one launch each; analysis and
 # rows are unchanged. Warm mode first passes a self-test, or the sweep runs
 # cold: WARM_A (default v3-walk-256, has light maps) cold, then WARM_A,
-# WARM_B (default hv-pet-5098), WARM_A in one warm launch; both warm runs of
+# WARM_B (default fk-moonlord: skies, a boss, many projectiles), WARM_A in one warm launch; both warm runs of
 # WARM_A must be the same run as the cold one (cs/client-mod/warmcmp.py:
 # in-update RNG draws identical, no state group beyond wall-clock noise,
 # light maps identical at S, P and B). The verdict is cached per client and
@@ -60,6 +61,8 @@ run_one() {
 	local how=""
 	if [ -f "$OUT/warm/$r.secs" ] && [ "$(ticks_of "$CM/runs/$n")" = "$nt" ]; then
 		t0=$(( SECONDS - $(cat "$OUT/warm/$r.secs") )); how=" (warm)"
+	elif [ "${ANALYZE_ONLY:-0}" = 1 ] && [ "$(ticks_of "$CM/runs/$n")" = "$nt" ]; then
+		how=" (re-analysed)"  # the kept client run (a DIFF), analysed again with the current tools
 	else
 		( cd $CM && TIMEOUT=$(( nt / 6 + 900 )) $L/out/cs/statelog-dev/slot.sh $CMS/run.sh $n $R > logs/$n.out 2>&1 )
 	fi
@@ -80,9 +83,11 @@ run_one() {
 		lines=$(cd $CM && IGNORE=$IGNORE CMS=$CMS python3 - $n <<'PY'
 import os, re, sys
 pat = re.compile("|".join(l.strip() for l in open(os.environ["CMS"] + "/" + os.environ["IGNORE"]) if l.strip() and not l.lstrip().startswith("#")))
+# "  tN  ticks=K  fields=F  KEY  e.g. ...": KEY may contain spaces (point16(x, y)).
+row = re.compile(r"^\s*t\d+\s+ticks=\d+\s+fields=\d+\s+(.*?)\s+e\.g\. ")
 for line in open(f"logs/an-{sys.argv[1]}-fd.txt"):
-    f = line.split()
-    if len(f) >= 4 and f[0].startswith("t") and f[0][1:].isdigit() and not pat.search(f[3].replace("[*]", "[0]")):
+    m = row.match(line)
+    if m and not pat.search(m.group(1).replace("[*]", "[0]")):
         print(" ".join(line.split())[:160])
 PY
 )
@@ -110,13 +115,28 @@ PY
 	[ "$res" = clean ] && rm -rf "$CM/runs/$n"
 }
 
+# Header: the oracle binary and patch level the sweep starts on, and the
+# recording level of the fixtures (newest sim patch installed before each
+# recording, as run-sweep.sh dates them). The footer re-hashes the oracle.
+NEUTRAL=$(grep -Eo '^[0-9]{4}' "$(dirname "$0")/sim-neutral-patches.txt" 2>/dev/null | tr '\n' ' ')
+for p in $L/cs/strip/[0-9][0-9][0-9][0-9]-*.patch; do
+	n=$(basename "$p"); n=${n%%-*}
+	case " $NEUTRAL " in *" $n "*) continue;; esac
+	echo "$(stat -c %Y "$p") $n"
+done | sort -n > "$OUT/patches.txt"
+LEVELS=$(for r in $FIXTURES; do
+	f=$D/runs/$r/statelog/statelog.json; [ -f "$f" ] || { echo none; continue; }
+	awk -v t="$(stat -c %Y "$f")" '$1 <= t { n = $2 } END { print n ? n : "?" }' "$OUT/patches.txt"
+done | sort | uniq -c | awk '{printf "%s%s x%s", (NR > 1 ? ", " : ""), $2, $1}')
+echo "client-sweep start $(date '+%F %T %Z'): oracle dll $ORACLE_H, patch level $(tail -1 "$OUT/patches.txt" | cut -d' ' -f2), client $CLIENT_H, tools $TOOLS_H"
+echo "recording levels: $LEVELS"
 T0=$SECONDS
 rm -f "$OUT"/rows/*
 rm -rf "$OUT/warm"
 
 # Warm self-test (see the header); prints the reason and returns 1 on failure.
 warm_selftest() {
-	local A=${WARM_A:-v3-walk-256} B=${WARM_B:-hv-pet-5098} key v
+	local A=${WARM_A:-v3-walk-256} B=${WARM_B:-fk-moonlord} key v
 	[ -f "$D/runs/$A/run.conf" ] && [ -f "$D/runs/$B/run.conf" ] || { echo "warm self-test: $A or $B has no recording in $D"; return 1; }
 	key=$OUT/cache/warm-selftest.$CLIENT_H-$TOOLS_H-$(h "$D/runs/$A/run.conf" "$D/runs/$B/run.conf" "$D/runs/$A/statelog/statelog.json")
 	if [ -f "$key" ]; then v=$(cat "$key"); echo "warm self-test (cached): $v"; [ "${v%%:*}" = pass ]; return; fi
@@ -190,6 +210,8 @@ for r in $FIXTURES; do
 done
 wait
 echo "client-sweep oracle $ORACLE_H client $CLIENT_H tools $TOOLS_H: $(echo $FIXTURES | wc -w) fixtures in $(( SECONDS - T0 ))s, JOBS=$JOBS"
+ORACLE_END=$(h $L/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0/tModLoader.dll)
+[ "$ORACLE_END" = "$ORACLE_H" ] || echo "WARNING: the oracle dll changed during the sweep: $ORACLE_H -> $ORACLE_END (recordings made after the change may not match rows judged before it)"
 for k in clean DIFF incomplete; do printf '  %-10s %d\n' $k "$(cat "$OUT"/rows/* | grep -c "^$k ")"; done
 echo
 printf '%-12s %-26s %8s %6s  %s\n' result fixture ticks secs detail

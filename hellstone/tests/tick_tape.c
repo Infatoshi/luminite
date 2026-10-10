@@ -52,6 +52,7 @@ typedef struct {
     int scene_cache_off;
     int waterfall_lights;
     int client_skies;
+    int draw_dust_kill;
     double budget_s;
     /* snapshot_dir = <abs dir>, snapshot_every = K: at every K-th tick the
      * port's full state goes to <dir>/tick-N (checkpoint + sim.bin +
@@ -516,6 +517,14 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "client_skies must be 0 or 1", value);
         c->client_skies = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "draw_dust_kill") == 0) {
+        /* draw_dust_kill = 1: Main.DrawDust's deactivations in the client
+         * frame (strip 0125). Default 0 until 0125 is live. */
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "draw_dust_kill must be 0 or 1", value);
+        c->draw_dust_kill = value[0] == '1';
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "waterfall_lights") == 0) {
@@ -2738,6 +2747,7 @@ static int tape_main(int argc, char **argv)
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
     sim->waterfall_lights = cfg.waterfall_lights;
     sim->client_skies = cfg.client_skies;
+    sim->draw_dust_kill = cfg.draw_dust_kill;
     /* Tape runs many ticks; skip per-draw transcripts. draw_count still
      * advances. */
     sim->main_rand.verify = 0;
