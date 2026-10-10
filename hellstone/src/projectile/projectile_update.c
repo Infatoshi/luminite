@@ -4454,8 +4454,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type == 491 || proj->type == 254) {
         /* Flying Knife and Magnet Sphere: no Kill arm (Projectile.cs 50708-57060). */
-    } else if (tr_projectile_style101_supported_type(proj->type)) {
-        /* MinecartMechLaser 591: no Kill arm. */
+    } else if (tr_projectile_style101_supported_type(proj->type)
+               || tr_projectile_style100_supported_type(proj->type)) {
+        /* MinecartMechLaser 591, Medusa ray 536 and head 535: no Kill arm. */
     } else if (tr_projectile_style150_supported_type(proj->type)) {
         /* Golf club helper 722: no Kill arm (Projectile.cs 50708-55500 has no
          * type 722 case). */
@@ -5802,7 +5803,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Flying Knife 491: no owner-block arm. */
                    && proj->type != 491
                    /* Magnet Sphere 254: no owner-block arm. */
-                   && proj->type != 254) {
+                   && proj->type != 254
+                   /* Medusa head 535 and ray 536: no owner-block arm. */
+                   && proj->type != 535 && proj->type != 536) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
