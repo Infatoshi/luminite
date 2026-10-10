@@ -143,14 +143,19 @@ one() {
 		# Replayed already by a batch process (BATCH=1); the light gate
 		# (tape-replay.sh runs it itself on the other path).
 		rc=$(cat "$O/runs/$r.rc")
-		if [ -d "$O/light/$r" ]; then
-			[ "$rc" -eq 0 ] && { "$W/scripts/light-check.sh" "$R/statelog" "$O/light/$r" >> "$O/runs/$r.log" 2>&1 || rc=1; }
-			rm -rf "$O/light/$r"
+		# Light recordings: after a passing coverage replay, the light gate
+		# replays on the plain build (tape-replay.sh logs light at the
+		# oracle's level and runs scripts/light-check.sh).
+		if [ -f "$R/statelog/light.zst" ] && [ "$rc" -eq 0 ]; then
+			TICK_TAPE="$W/out/hellstone/tick_tape" "$W/scripts/tape-replay.sh" "$W" "$r" >> "$O/runs/$r.log" 2>&1 || rc=1
 		fi
 	else
-		TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
+		LIGHT_CHECK=0 TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
 			--set digest_check="${DIGEST_CHECK:-1}" > "$O/runs/$r.log" 2>&1
 		rc=$?
+		if [ -f "$R/statelog/light.zst" ] && [ "$rc" -eq 0 ]; then
+			TICK_TAPE="$W/out/hellstone/tick_tape" "$W/scripts/tape-replay.sh" "$W" "$r" >> "$O/runs/$r.log" 2>&1 || rc=1
+		fi
 	fi
 	# The light-map check (tape-replay.sh) reports after tick_tape's PASS.
 	line=$(grep -m1 -E '^FAIL tick=[0-9]+ light ' "$O/runs/$r.log" || grep -m1 -E '^(PASS|FAIL|UNIMPLEMENTED)' "$O/runs/$r.log")
@@ -256,12 +261,6 @@ if [ "${BATCH:-1}" != 0 ]; then
 		k=$((i % CH)); i=$((i + 1))
 		line="$O/cov/$r	--conf	$R/c.conf	--set	player_update=$mode"
 		[ "$mode" = abort ] && [ $pins = 1 ] && line="$line	--set	abort_pins=all"
-		# Light recordings: the replay writes its light log for the light gate in one().
-		if [ -f "$R/statelog/light.zst" ]; then
-			rm -rf "$O/light/$r"; mkdir -p "$O/light/$r"
-			lvl=$(sed -n 's/^light_log = //p' "$R/run.conf" 2>/dev/null)
-			line="$line	--set	statelog=$O/light/$r	--set	light_log=${lvl:-2}"
-		fi
 		printf '%s\t--set\tdigest_check=%s\n' "$line" "${DIGEST_CHECK:-1}" >> "$O/batch/$k.list"
 		echo "$r" >> "$O/batch/$k.runs"
 	done < "$O/replay-order.txt"
