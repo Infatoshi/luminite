@@ -825,9 +825,8 @@ static int shoot_default_type(int32_t t)
     /* Geode 4400: no item arm in ItemCheck_Shoot; verified by am-772
      * (npc-combat lane). */
     case 4400:
-    /* Demon Scythe 272 and Ice Rod 496: no item arm in ItemCheck_Shoot;
-     * verified by am-45 and am-80 (npc-combat lane). */
-    case 272:
+    /* Ice Rod 496: no item arm in ItemCheck_Shoot; verified by am-80
+     * (npc-combat lane). Demon Scythe 272 is in the player-full batch above. */
     case 496:
     /* Chum Bucket 4608: no item arm in ItemCheck_Shoot (Player.cs 39548);
      * verified by ux-chum (critters lane). */
