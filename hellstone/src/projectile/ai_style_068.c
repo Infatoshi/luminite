@@ -192,12 +192,18 @@ static int spawn_molotov_fires(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return TR_TICK_OK;
     fire_dmg = tr_f64_to_i32((double)proj->damage * 0.5);
     for (n = 0; n < 6; n++) {
-        num439 = (0.0f - proj->velocity.x)
-            * (float)tr_rng_next_range(&sim->main_rand, 20, 50, 53591u) * 0.01f
-            + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 53591u) * 0.4f;
-        num440 = tr_zero_minus_abs_f(proj->velocity.y)
-            * (float)tr_rng_next_range(&sim->main_rand, 30, 50, 53592u) * 0.01f
-            + (float)tr_rng_next_range(&sim->main_rand, -20, 5, 53592u) * 0.4f;
+        {
+            /* One draw per statement: C leaves operand order unspecified. */
+            int32_t r1 = tr_rng_next_range(&sim->main_rand, 20, 50, 53591u);
+            int32_t r2 = tr_rng_next_range(&sim->main_rand, -20, 21, 53591u);
+            int32_t r3, r4;
+
+            num439 = (0.0f - proj->velocity.x) * (float)r1 * 0.01f + (float)r2 * 0.4f;
+            r3 = tr_rng_next_range(&sim->main_rand, 30, 50, 53592u);
+            r4 = tr_rng_next_range(&sim->main_rand, -20, 5, 53592u);
+            num440 = tr_zero_minus_abs_f(proj->velocity.y) * (float)r3 * 0.01f
+                + (float)r4 * 0.4f;
+        }
         fire_type = 400 + tr_rng_next_max(&sim->main_rand, 3, 53593u);
         rc = tr_projectile_new(sim, center_x(proj) + num439,
                                center_y(proj) + num440, num439, num440,
