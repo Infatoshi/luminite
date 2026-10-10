@@ -1001,6 +1001,7 @@ int tr_client_frame_start(tr_tick_sim_t *sim)
     tr_rng_stream_seed(&sim->client.cosmetic, TR_CLIENT_COSMETIC_SEED);
     tr_rng_stream_seed(&sim->client.anim, TR_CLIENT_ANIM_SEED);
     tr_rng_stream_seed(&sim->client.wind, TR_CLIENT_WIND_SEED);
+    tr_waterfall_reset(sim);
     /* PinTickIdentity full mode under 0083 and LuminiteClientFrame.Start. */
     g->ded_serv = 0;
     g->screen_width = TR_CLIENT_SCREEN_WIDTH;
@@ -1692,6 +1693,10 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     rc = update_camera(sim);
     if (rc != TR_TICK_OK)
         return rc;
+    /* WaterfallManager.FindWaterfalls, Main.cs:53462 (off until strip 0108). */
+    rc = tr_waterfall_find(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (g->render_now) {
         /* Main.cs:53459-53465: the lights twice over the last area. */
         g->screen_last_position = g->screen_position;
@@ -1742,6 +1747,10 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     /* DoLightTiles Main.cs:55527-55532. */
     area_to_light(sim);
     rc = tr_client_light_tiles(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* DoDraw_Waterfalls, Main.cs:54961 (off until strip 0108). */
+    rc = tr_waterfall_draw(sim);
     if (rc != TR_TICK_OK)
         return rc;
     /* Strip 0091: Main.cs:53886. */
