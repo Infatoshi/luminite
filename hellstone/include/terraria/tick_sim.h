@@ -348,6 +348,9 @@ typedef struct tr_tick_sim {
     int32_t ambient_wind_spot[64][2];
     /* The 0083 client frame's light map (src/tick/light.c). */
     tr_light_t light;
+    /* Whether the last GrowTree / GrowPalmTree / TryGrowingTreeByType grew a
+     * tree (AttemptToGrowTreeFromSapling's flag; WorldGen.cs 53801). */
+    int32_t tree_grown;
     /* Per-sim buffers (tr_tick_sim_pool). */
     void *pool_ptr[64];
     size_t pool_size[64];

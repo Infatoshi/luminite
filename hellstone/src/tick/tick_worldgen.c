@@ -1124,8 +1124,6 @@ static int tree_leaf_style(tr_tick_sim_t *sim, int32_t top_type, int32_t ground_
     return TR_TICK_OK;
 }
 
-int tr_tick_last_tree_grown;
-
 static int leaf_checked(uint16_t t)
 {
     /* TileID.Sets.GetsCheckedForLeaves. TileID.cs 159. */
@@ -4065,7 +4063,7 @@ int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x, int32_t y)
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
-    tr_tick_last_tree_grown = grown;
+    sim->tree_grown = grown;
     return map_rc(sim, rc, 18059, "GrowTree", x, y);
 }
 
@@ -4089,7 +4087,7 @@ int tr_tick_grow_palm_tree(tr_tick_sim_t *sim, int32_t x, int32_t y)
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
-    tr_tick_last_tree_grown = grown;
+    sim->tree_grown = grown;
     return map_rc(sim, rc, 15639, "GrowPalmTree", x, y);
 }
 
@@ -4115,7 +4113,7 @@ int tr_tick_try_growing_tree_by_type(tr_tick_sim_t *sim, int32_t tree_tile_type,
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
-    tr_tick_last_tree_grown = grown;
+    sim->tree_grown = grown;
     return map_rc(sim, rc, 18547, "TryGrowingTreeByType", x, y);
 }
 

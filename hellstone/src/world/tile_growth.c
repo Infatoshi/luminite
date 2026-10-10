@@ -1038,11 +1038,11 @@ static int attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x, int32_t
                                           int underground)
 {
     int rc;
-    tr_tick_last_tree_grown = 0;
+    sim->tree_grown = 0;
     rc = attempt_grow_tree_from_sapling_inner(sim, x, y, underground);
     if (rc != TR_TICK_OK)
         return rc;
-    if (tr_tick_last_tree_grown && tr_world_player_los(sim, x, y))
+    if (sim->tree_grown && tr_world_player_los(sim, x, y))
         return tr_tick_tree_grow_fx_check(sim, x, y);
     return TR_TICK_OK;
 }
