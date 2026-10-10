@@ -4,11 +4,11 @@
  * GameContent/VoidLensHelper.cs 32-69. Census ai_styles.json projectile
  * style=154 type 734. Unknown types fail closed.
  *
- * Lighting.AddLight is presentation with no RNG. Dust.NewDust screen-culls
- * before its own RNG (Dust.cs 161-165); later writes still land on
- * Main.dust[6000]. Sound is absent. Kill has no type-734 visual arm.
+ * Lighting.AddLight is presentation with no RNG. Dust.NewDust is real.
+ * Sound is absent. Kill has no type-734 visual arm.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -23,33 +23,6 @@
 int tr_projectile_style154_supported_type(int32_t type)
 {
     return type == 734;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
 static float math_helper_clamp(float v, float lo, float hi)
@@ -127,35 +100,6 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return tr_ck_obj_field_fast(obj, name);
 }
 
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
 static int dust_zero_vel_if_nan(tr_ck_value_t *slot)
 {
     /* Dust.NewDustDirect Dust.cs 125-126. */
@@ -198,6 +142,7 @@ static int dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y
 }
 
 static int write_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position,
+                                tr_tick_vec2_t dust_pos, int32_t dust_type,
                                 tr_tick_vec2_t vector, int32_t dist_lo,
                                 int32_t dist_hi, double rot, float vel_mul,
                                 uint32_t dist_site, uint32_t scale_site)
@@ -210,10 +155,16 @@ static int write_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position,
     float scale;
     int rc;
 
-    /* SelectRandom already drawn by the caller. Culled NewDust returns 6000. */
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
+    /* SelectRandom already drawn by the caller. */
+    {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, dust_pos.x, dust_pos.y, 0, 0, dust_type, 0.0f, 0.0f, 0, 0, 0,
+                             0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        slot = tr_npc_dust_obj(sim, ds);
+    }
     if (!slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] missing VoidLensHelper.cs 44");
@@ -252,6 +203,7 @@ static int spawn_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position)
     tr_tick_vec2_t dust_pos;
     double two_pi;
     double half_pi;
+    int32_t dtype;
 
     /* VoidLensHelper.SpawnVoidLensDust. VoidLensHelper.cs 38-69.
      * Lighting.AddLight at Update 34 is presentation with no RNG. */
@@ -270,24 +222,16 @@ static int spawn_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position)
         dust_pos.x = position.x - vector.x * 30.0f;
         dust_pos.y = position.y - vector.y * 30.0f;
         /* SelectRandom<int>(Main.rand, 86, 88). Utils.cs 1441. */
-        (void)tr_rng_next_max(&sim->main_rand, 2, 44u);
-        if (dust_on_screen(sim, dust_pos)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented VoidLens Dust.NewDust on-screen VoidLensHelper.cs 44");
-        }
-        return write_void_lens_dust(sim, position, vector, 10, 21, half_pi,
+        dtype = tr_rng_next_max(&sim->main_rand, 2, 44u) == 0 ? 86 : 88;
+        return write_void_lens_dust(sim, position, dust_pos, dtype, vector, 10, 21, half_pi,
                                     2.0f, 47u, 49u);
     }
     vector = rotated_by_random(sim, unit_y, two_pi, 56u);
     vector.x *= 0.5f;
     dust_pos.x = position.x - vector.x * 30.0f;
     dust_pos.y = position.y - vector.y * 30.0f;
-    (void)tr_rng_next_max(&sim->main_rand, 2, 58u);
-    if (dust_on_screen(sim, dust_pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented VoidLens Dust.NewDust on-screen VoidLensHelper.cs 58");
-    }
-    return write_void_lens_dust(sim, position, vector, 5, 10, -half_pi,
+    dtype = tr_rng_next_max(&sim->main_rand, 2, 58u) == 0 ? 86 : 88;
+    return write_void_lens_dust(sim, position, dust_pos, dtype, vector, 5, 10, -half_pi,
                                 3.0f, 61u, 63u);
 }
 
