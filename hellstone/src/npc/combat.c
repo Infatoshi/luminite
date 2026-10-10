@@ -4295,9 +4295,87 @@ static int hit_effect_dutchman(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int party_hat_gore(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* VanillaHitEffect NPC.cs 66069-66140: a town NPC dying in its party
+     * hat drops its head gore and the hat gore. UsesPartyHat 50480-50501,
+     * GetPartyHatColor 50504-50522, GetPartyHatGore NPC.TML.cs 178-199. */
+    static const struct { int16_t type, gore, shimmer; } k_hat[] = {
+        { 38, 927, 1298 }, { 207, 928, 1305 }, { 17, 929, 1321 }, { 18, 930, 1325 },
+        { 227, 931, 1331 }, { 229, 932, -1 }, { 142, 933, 1339 }, { 453, 934, 1343 },
+        { 178, 935, 1348 }, { 353, 936, 1351 }, { 368, 937, 1363 }, { 108, 938, 1373 },
+        { 588, 1112, 1311 }
+    };
+    int uses, shimmer, k, rc;
+    int32_t g, num, num2, len, first;
+
+    if (!npc->town_npc || npc->life > 0)
+        return TR_TICK_OK;
+    if (npc->type == 441 || npc->type == 37 || npc->type == 633)
+        return TR_TICK_OK;
+    if (npc->type == 20 && npc->town_npc_variation_index == 1)
+        return TR_TICK_OK;
+    if (npc->force_party_hat_on)
+        uses = 1;
+    else if (npc->is_a_bestiary_icon_dummy)
+        uses = 0;
+    else
+        uses = npc->frame.h > 0 && npc->town_npc
+            && (sim->world.birthday_party_genuine_party
+                || sim->world.birthday_party_manual_party);
+    if (!uses)
+        return TR_TICK_OK;
+    for (k = 0; k < (int)(sizeof(k_hat) / sizeof(k_hat[0])); k++)
+        if (k_hat[k].type == npc->type)
+            break;
+    if (k == (int)(sizeof(k_hat) / sizeof(k_hat[0])))
+        return TR_TICK_OK;
+    shimmer = npc->town_npc_variation_index == 1 && npc->type >= 0
+        && tr_npc_sets_shimmer_town_transform(npc->type);
+    if (shimmer && k_hat[k].shimmer < 0) {
+        /* Case 229 without its gore still sets flag. */
+    } else {
+        rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                      shimmer ? k_hat[k].shimmer : k_hat[k].gore, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    g = npc->given_name;
+    if (g < 0 || g >= sim->str_n || sim->str_len[g] == 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented party hat colour from TypeName NPC.cs 50506");
+    len = sim->str_len[g];
+    first = (int32_t)(unsigned char)sim->str_buf[sim->str_off[g]];
+    num = len + first;
+    num2 = sim->world.moon_phase;
+    if (sim->world.day_time)
+        num2--;
+    num += npc->who_am_i;
+    num += num2 * (npc->who_am_i % 2 == 0 ? 1 : -1);
+    if (num < 0)
+        num += 5;
+    num %= 5;
+    if (num == 0)
+        num++;
+    /* PartyHatColor (PartyHatColor.cs): 1 Blue -> 926, 2 Pink 939, 3 Cyan
+     * 940, 4 Purple 941; White (5) is unreachable after % 5. */
+    {
+        static const int32_t k_hat_gore[5] = { 926, 926, 939, 940, 941 };
+
+        return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                        npc->velocity.y, k_hat_gore[num], 1.0f);
+    }
+}
+
 static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       int32_t hit_direction, double dmg)
 {
+    {
+        int prc = party_hat_gore(sim, npc);
+
+        if (prc != TR_TICK_OK)
+            return prc;
+    }
     /* VanillaHitEffect. NPC.cs 66064. Dust.NewDust screen-culls before RNG
      * (Dust.cs 161-165). Boss death gore comes from npc-death-events. */
     if (!npc->active)
