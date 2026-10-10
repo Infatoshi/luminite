@@ -1401,7 +1401,8 @@ namespace tgl_player_update_full {
 TG_HD static TG_FN int update_touching_and_bounce(tg_sim_t *sim, tg_player_t *p, int32_t i,
                                             int falling);
 TG_HD static TG_FN int step_conveyor_belt(tg_sim_t *sim, tg_player_t *p);
-TG_HD static TG_FN int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type);
+TG_HD static TG_FN int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type,
+                                 int32_t paint_color);
 TG_HD static TG_FN int movement_cache_copy_from(tg_sim_t *sim, tg_player_t *p);
 TG_HD static TG_FN int movement_cache_paste_into(tg_sim_t *sim, tg_player_t *p);
 /* Player.QuickGrapple Player.cs:4398 (player_update_full.c quick_grapple):
@@ -1668,6 +1669,45 @@ TG_HD static TG_FN int tr_npc_projectile_from_npc(tg_sim_t *sim, const tg_npc_t 
 {
     (void)npc; (void)slot;
     return TG_UNPORTED(sim, 9174);
+}
+
+/* npc_new.c tr_npc_enemy_damage_multiplier: GameModeData
+ * EnemyDamageMultiplier (normal 1, expert 2, master 3, journey 1) from the
+ * imported game mode. */
+TG_HD static inline float tr_npc_enemy_damage_multiplier(const tg_sim_t *sim)
+{
+    int32_t mode = sim->tgs_game_mode;
+    return mode == 1 ? 2.0f : (mode == 2 ? 3.0f : 1.0f);
+}
+
+/* biomes.c tr_tick_ocean_depths: arena_world_player.h tg_ocean_depths. */
+TG_HD static inline int tr_tick_ocean_depths(const tg_sim_t *sim, int32_t x, int32_t y)
+{
+    return tg_ocean_depths(sim, x, y);
+}
+
+/* item_new.c tr_item_set_defaults_in_place on an inventory item (the
+ * Shellphone mode switch in player_update_full.c): not an arena item. */
+TG_HD static inline int tr_item_set_defaults_in_place(tg_item_t *it, uint32_t type)
+{
+    (void)it;
+    (void)type;
+    return TG_ERR_UNPORTED;
+}
+
+/* player_update_full.c torch_attack / relight_torches: the Torch God event
+ * (happyFunTorchTime, 100+ torches near the player underground) never
+ * starts in the arena; both fail closed. */
+TG_HD static TG_FN int torch_attack(tg_sim_t *sim, tg_player_t *p)
+{
+    (void)p;
+    return TG_UNPORTED(sim, 15429);
+}
+TG_HD static TG_FN void relight_torches(tg_sim_t *sim, tg_player_t *p)
+{
+    if (p->number_of_torch_attacks_made > 0)
+        (void)TG_UNPORTED(sim, 15201);
+    p->torch_god_cooldown = 3600;
 }
 
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs

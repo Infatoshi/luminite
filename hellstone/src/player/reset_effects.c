@@ -5,6 +5,7 @@
  */
 
 #include "terraria/player/player.h"
+#include <string.h>
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
 {
@@ -536,4 +537,26 @@ int tr_tick_player_reset_effects(tr_tick_sim_t *sim, int32_t slot)
     if (rc != TR_TICK_OK)
         return rc;
     return reset_effects(sim, p);
+}
+
+void tr_player_sim_reset(tr_tick_sim_t *sim)
+{
+    /* Player-lane state outside the checkpoint, cleared by tr_tick_sim_load
+     * so a reused sim or a second sim in the same process starts like a
+     * fresh one (docs/mutable-statics.tsv). Two live sims in one process
+     * still share the file-scope pools; callers load one at a time. */
+    tr_player_biomes_sim_reset();
+    tr_player_chest_sim_reset();
+    tr_player_hurt_sim_reset();
+    tr_player_item_check_sim_reset();
+    tr_player_item_tools_sim_reset();
+    tr_player_melee_hit_sim_reset();
+    tr_player_tile_object_sim_reset();
+    if (!sim)
+        return;
+    memset(sim->potion_delay_mult, 0, sizeof(sim->potion_delay_mult));
+    memset(sim->potion_delay_old_mult, 0, sizeof(sim->potion_delay_old_mult));
+    memset(sim->player_knockback, 0, sizeof(sim->player_knockback));
+    memset(sim->mount_drill, 0, sizeof(sim->mount_drill));
+    memset(sim->mount_specific_flag, 0, sizeof(sim->mount_specific_flag));
 }

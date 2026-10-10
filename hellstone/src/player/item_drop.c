@@ -251,7 +251,10 @@ int tr_tick_player_drop_item_check(tr_tick_sim_t *sim, int32_t slot)
         return TR_TICK_OK;
     if (p->dead)
         return TR_TICK_OK;
-    if (p->frozen || p->webbed || p->stoned)
+    /* The control clearing of Player.cs:21054-21064 sits in the local input
+     * block a film-controlled player skips (LuminiteTickHarness
+     * ApplyFilmQuickKeys runs only the quick keys and dropItemCheck). */
+    if ((p->frozen || p->webbed || p->stoned) && !p->is_controlled_by_film)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED frozen/webbed/stoned throw Player.cs:21055");
 

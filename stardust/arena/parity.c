@@ -5,6 +5,7 @@
  *   parity [--episodes N] [--steps S] [--seed0 K] [--policy random|hunt|mix]
  *          [--input CHECKPOINT] [--verbose 1] [--fence N] [--battle 0|1]
  *          [--player-full 0|1] [--client 0|1] [--phases 1] [--slim 0] [--weights CKPT]
+ *          [--jobs J]
  *   parity --export PATH     write the arena init blob for the GPU env
  *
  * Each episode forks from the loaded state, seeds main_rand like tick_env
@@ -13,7 +14,8 @@
  * and is reported with its tick; a slim unported site ends it too, and so
  * does the player's death (a clean episode, counted as died).
  * Output ends with one summary line: clean episodes, ticks compared,
- * divergences by field, unported sites.
+ * divergences by field, unported sites. --jobs J runs J episodes at once
+ * (default 1); the report is sorted by episode, so it does not depend on J.
  */
 #define main te_main
 #include "../../hellstone/tests/tick_env.c"
@@ -935,6 +937,31 @@ static int export_blob(const char *path, tr_tick_sim_t *sim, tr_tick_checkpoint_
     return 0;
 }
 
+/* One episode record from a child (see the summary below). */
+typedef struct {
+    char text[800];
+    int ep;
+    size_t idx;
+} pa_line;
+
+static int pa_line_episode(const char *buf)
+{
+    int ep = -1;
+    if (buf[0] == 'P')
+        sscanf(buf, "P %d", &ep);
+    else
+        sscanf(buf, "%*ld %*lf %*lf %*c %d", &ep);
+    return ep;
+}
+
+static int pa_line_cmp(const void *a, const void *b)
+{
+    const pa_line *x = a, *y = b;
+    if (x->ep != y->ep)
+        return x->ep < y->ep ? -1 : 1;
+    return x->idx < y->idx ? -1 : x->idx > y->idx;
+}
+
 int main(int argc, char **argv)
 {
     const char *input = TE_DEFAULT_SCENARIO;
@@ -949,6 +976,8 @@ int main(int argc, char **argv)
     int hidden = 0;
     int layers = 0;
     int mismatch_kinds = 0;
+    int jobs = 1;
+    int running = 0;
     void *mem;
     tr_tick_sim_t *sim;
     tr_ck_arena_t arena;
@@ -986,6 +1015,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--weights")) weights = argv[i + 1];
         else if (!strcmp(argv[i], "--hidden")) hidden = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--layers")) layers = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--jobs")) jobs = atoi(argv[i + 1]) < 1 ? 1 : atoi(argv[i + 1]);
         else { fprintf(stderr, "unknown %s\n", argv[i]); return 2; }
     }
     if (weights) {
@@ -1121,8 +1151,13 @@ int main(int argc, char **argv)
         fds[0] = dup(fileno(tf));
         fds[1] = fileno(tf);
     }
+    fflush(stdout);
+    fflush(stderr);
     for (i = 0; i < episodes; i++) {
-        pid_t c = fork();
+        pid_t c;
+        if (running >= jobs && waitpid(-1, NULL, 0) > 0)
+            running--;
+        c = fork();
         if (c == 0) {
             tg_sim_t *slim = calloc(1, sizeof(*slim));
             char msg[256];
@@ -1420,18 +1455,39 @@ int main(int argc, char **argv)
             }
             _exit(0);
         }
-        waitpid(c, NULL, 0);
+        if (c > 0)
+            running++;
     }
+    while (running > 0 && waitpid(-1, NULL, 0) > 0)
+        running--;
     {
         FILE *f;
         lseek(fds[0], 0, SEEK_SET);
         f = fdopen(fds[0], "r");
         char buf[800];
+        pa_line *lines = NULL;
+        size_t nl = 0, cap = 0, li;
         char fields[64][128];
         int counts[64];
         int nf = 0;
         memset(counts, 0, sizeof(counts));
+        /* Children finish out of order with --jobs > 1: sort the records by
+         * episode (stable), as one job writes them. */
         while (f && fgets(buf, sizeof(buf), f)) {
+            if (nl == cap) {
+                cap = cap ? 2 * cap : 256;
+                lines = realloc(lines, cap * sizeof(*lines));
+                if (!lines)
+                    return 1;
+            }
+            snprintf(lines[nl].text, sizeof(lines[nl].text), "%s", buf);
+            lines[nl].ep = pa_line_episode(buf);
+            lines[nl].idx = nl;
+            nl++;
+        }
+        if (nl)
+            qsort(lines, nl, sizeof(*lines), pa_line_cmp);
+        for (li = 0; li < nl; li++) {
             long t;
             double rs;
             double ss;
@@ -1440,6 +1496,7 @@ int main(int argc, char **argv)
             long at;
             char rest[600];
             rest[0] = 0;
+            snprintf(buf, sizeof(buf), "%s", lines[li].text);
             if (buf[0] == 'P') {
                 char ph[64];
                 int sl;
@@ -1493,6 +1550,7 @@ int main(int argc, char **argv)
             printf(" | %s x%d", fields[i], counts[i]);
         printf("\n");
         mismatch_kinds = nf;
+        free(lines);
     }
     return clean == episodes && mismatch_kinds == 0 ? 0 : 1;
 }

@@ -22,6 +22,15 @@ echo "rng_trace_gen = 1" >> "$RUN/tape.conf"
 W=1152 H=864
 export TERRARL_AUTOPLAY=1 TERRARL_SIM_EXTRA_STEPS=0 TERRARL_EXIT_ON_ESC=0
 export TERRARL_WORLD_NAME=lc TERRARL_WORLD_SIZE=1 TERRARL_WORLD_DIFFICULTY=0 TERRARL_WORLD_EVIL=0 TERRARL_WORLD_SEED=12345
+# Generated bootstrap world, reused across launches (the tape restores its own
+# checkpoint over it). Keyed on the world env and the client dll; WORLD_CACHE=0 regenerates.
+if [[ ${WORLD_CACHE:-1} != 0 ]]; then
+  mkdir -p "$HERE/cache"
+  dll=$(sha256sum "$BIN/tModLoader.dll" | cut -c1-16)
+  export TERRARL_WORLD_CACHE=$HERE/cache/lc-s$TERRARL_WORLD_SIZE-d$TERRARL_WORLD_DIFFICULTY-e$TERRARL_WORLD_EVIL-$TERRARL_WORLD_SEED-$dll.wld
+else
+  unset TERRARL_WORLD_CACHE
+fi
 export TERRARL_PLAYER_NAME=terra TERRARL_PLAYER_DIFFICULTY=0 TERRARL_RUN_DIR="$RUN"
 export TERRARL_WIN_WIDTH=$W TERRARL_WIN_HEIGHT=$H RENDERBENCH_OUT="$RUN"
 export FNA3D_FORCE_DRIVER=OpenGL SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-disk} SDL_DISKAUDIOFILE=$RUN/tmp/audio.fifo SDL_DISKAUDIODELAY=0
@@ -41,6 +50,11 @@ case "${BACKEND:-llvmpipe}" in
     timeout ${TIMEOUT:-1800} "${ARGS[@]}" > "$RUN/stdout.log" 2>&1 & ;;
   llvmpipe)  # Xvfb + Mesa llvmpipe, CPU only
     export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe __GLX_VENDOR_LIBRARY_NAME=mesa LP_NUM_THREADS=${LP_NUM_THREADS:-4}
+    # GL draws as no-ops (Mesa GALLIUM_NOOP): the C# draw code still runs, only
+    # rasterisation is skipped (256 ticks 10.7 s -> 4.4 s, same verdicts). A run
+    # that takes screenshots (shots=...) draws for real; GALLIUM_NOOP=0 forces it.
+    noop=1; for kv in "$@"; do case $kv in shots=*) noop=0 ;; esac; done
+    export GALLIUM_NOOP=${GALLIUM_NOOP:-$noop}
     timeout ${TIMEOUT:-1800} xvfb-run -a -s "-screen 0 ${W}x${H}x24 +extension GLX" "${ARGS[@]}" > "$RUN/stdout.log" 2>&1 & ;;
 esac
 PID=$!

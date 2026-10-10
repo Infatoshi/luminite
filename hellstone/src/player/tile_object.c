@@ -1826,3 +1826,17 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
     TR_TRY(tr_tick_range_frame(sim, x, y, x + (rack ? 3 : 2), y + (rack ? 3 : 2)));
     return tr_recipe_find_recipes(sim, p);
 }
+
+void tr_player_tile_object_sim_reset(void)
+{
+    /* Per-load state (tr_player_sim_reset): the preview, placement and
+     * random caches and the doll pool belong to the previous load. The
+     * tile-entity dictionaries and s_pv_items are rewritten before use. */
+    s_preview_loaded = 0;
+    s_preview_owner = NULL;
+    memset(&s_preview, 0, sizeof(s_preview));
+    memset(&s_placement_cache, 0, sizeof(s_placement_cache));
+    memset(&s_random_cache, 0, sizeof(s_random_cache));
+    s_doll_used = 0;
+    s_doll_owner = NULL;
+}

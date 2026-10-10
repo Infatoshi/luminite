@@ -774,7 +774,7 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED chest switch TileInteractionsMouseOver Player.cs:27461");
     if (type == 88)
-        return tr_player_dresser_mouse_over(sim, p, my_x, my_y);
+        return tr_player_dresser_mouse_over(sim, p, my_x, my_y, 0);
     if (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))
         return tr_player_sign_mouse_over(sim, p, my_x, my_y);
     if (type == 216) {
@@ -1410,7 +1410,7 @@ static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (type < 693 && tr_tile_sets_basic_chest((int32_t)type))
         return tr_player_chest_check_long(sim, p, my_x, my_y);
     if (type == 88)
-        return tr_player_chest_check_long(sim, p, my_x, my_y); /* dresser, chest.c */
+        return tr_player_chest_check_long(sim, p, my_x, my_y); /* dresser hover */
     if (type < 693 && tr_tile_sets_main_tile_sign((int32_t)type))
         return tr_player_chest_check_long(sim, p, my_x, my_y); /* sign hover (critters lane) */
     return TR_TICK_OK;

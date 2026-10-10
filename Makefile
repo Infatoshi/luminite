@@ -1,7 +1,7 @@
 # Root command surface. Forwards to owners. See SPEC.md.
 # Do not invent oracle/train here until those binaries exist.
 
-.PHONY: all test assets clean
+.PHONY: arena-host all test assets clean
 
 all:
 	$(MAKE) -C hellstone
@@ -16,3 +16,8 @@ assets:
 
 clean:
 	$(MAKE) -C hellstone clean
+
+# The arena's CPU-only build (slim headers, parity, parity_ks) against this
+# tree's hellstone; no CUDA. stardust/arena/build_host.sh.
+arena-host:
+	bash stardust/arena/build_host.sh
