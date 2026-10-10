@@ -9,7 +9,9 @@
 #   scripts/lane.sh check NAME RUN [MAXTICKS]
 #                                     sync, build tick_tape on Tetra, replay the
 #                                     cached oracle run RUN, print the first
-#                                     divergence (state fields and RNG calls)
+#                                     divergence (state fields and RNG calls);
+#                                     a run that replays clean stops there
+#                                     (FULL=1 logs and diffs it anyway)
 #   scripts/lane.sh runs              list cached oracle runs
 #   scripts/lane.sh test NAME         sync, then make test on Tetra (about 30 s)
 #
@@ -23,32 +25,48 @@ DEV="$REPO_TETRA/out/cs/statelog-dev"
 cmd=${1:?usage: lane.sh new|sync|check|runs|test}
 shift
 
+# ssh and rsync to Tetra exit 255 when the shared connection is saturated
+# (more than MaxSessions lanes on the mux, then sshd's per-source penalty
+# refuses a fresh connection). Retry those; any other status is the
+# command's own.
+retry() {
+	local i rc
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		"$@" && rc=0 || rc=$?
+		[ $rc -ne 255 ] && return $rc
+		sleep 1
+	done
+	return $rc
+}
+
 sync_lane() {
 	local name=$1
 	local src="$LANES_MAC/$name"
 	[ -d "$src" ] || { echo "no lane $src" >&2; exit 2; }
-	# One rsync, one ssh connection. Each extra connection costs a session on
-	# the shared ControlMaster (MaxSessions 10); past that ssh opens a fresh
-	# connection, which Tetra's sshd PerSourcePenalties can refuse for up to
-	# 600 s. -R keeps the paths after each /./ (it creates docs/ and cs/).
-	# --delete keeps Tetra in step when a tracked file is removed (a stale
-	# source would still be compiled). Tetra's build output lives in out/;
-	# __pycache__ and verify/parity/.venv are made on Tetra and stay there.
-	local meta srcs
-	meta=$(mktemp -d)
-	# What was synced, for run-sweep.sh's header (the Tetra twin's git HEAD
-	# does not move with rsync).
+	# One rsync (one round trip, about 0.5 s; six took about 2 s): the
+	# tracked sources, docs/subsystems.tsv (coverage-map.py's subsystem
+	# anchors), the real-client harness (scripts/client-sweep.sh runs it) and
+	# .synced-commit, what was synced, for run-sweep.sh's header (the Tetra
+	# twin's git HEAD does not move with rsync). --delete keeps Tetra in step
+	# when a tracked file is removed (a stale source would still be
+	# compiled); Tetra's build output lives in out/. "/./" starts each
+	# source's path on Tetra (rsync -R).
+	local tmp rc srcs=("$src/./hellstone" "$src/./scripts" "$src/./verify")
+	[ -f "$src/docs/subsystems.tsv" ] && srcs+=("$src/./docs/subsystems.tsv")
+	[ -d "$src/cs/client-mod" ] && srcs+=("$src/./cs/client-mod")
+	tmp=$(mktemp -d)
 	{ git -C "$src" rev-parse --short HEAD
 	  git -C "$src" status --porcelain --untracked-files=no -- hellstone scripts verify | grep -q . && echo " +uncommitted" || true
-	} | tr -d '\n' > "$meta/.synced-commit"
-	srcs=("$src/./hellstone" "$src/./scripts" "$src/./verify" "$meta/./.synced-commit")
-	# coverage-map.py reads docs/subsystems.tsv (subsystem anchors).
-	[ -f "$src/docs/subsystems.tsv" ] && srcs+=("$src/./docs/subsystems.tsv")
-	# The real-client harness sources (scripts/client-sweep.sh runs them).
-	[ -d "$src/cs/client-mod" ] && srcs+=("$src/./cs/client-mod")
-	rsync -aR --delete --exclude out --exclude .git --exclude '*.o' --exclude __pycache__ --exclude .venv \
-		"${srcs[@]}" "tetra:$LANES_TETRA/$name/" || { rm -rf "$meta"; return 1; }
-	rm -rf "$meta"
+	} | tr -d '\n' > "$tmp/.synced-commit"
+	srcs+=("$tmp/./.synced-commit")
+	# --no-times --checksum: a changed file lands with Tetra's current mtime, so
+	# make rebuilds it even when a Tetra build ran after the Mac edit (with
+	# -a's preserved Mac mtime the source looked older than its object and
+	# make kept the stale binary). Unchanged files are skipped by checksum.
+	retry rsync -aR --no-times --checksum --delete --exclude out --exclude .git --exclude '*.o' --exclude __pycache__ --exclude .venv \
+		"${srcs[@]}" "tetra:$LANES_TETRA/$name/" && rc=0 || rc=$?
+	rm -rf "$tmp"
+	return $rc
 }
 
 case "$cmd" in
@@ -67,7 +85,9 @@ check)
 	name=${1:?name}
 	run=${2:?run}
 	sync_lane "$name"
-	ssh tetra "KEYS=${KEYS:-25} LIMIT=${LIMIT:-60} LINES_MAX=${LINES_MAX:-80} $DEV/check.sh $LANES_TETRA/$name $run ${3:-}"
+	# The worktree's scripts/lane-check.sh (two passes: the replay without
+	# the state log first, which ends the check on PASS) when it has one.
+	retry ssh tetra "c=$LANES_TETRA/$name/scripts/lane-check.sh; [ -x \$c ] || c=$DEV/check.sh; FULL=${FULL:-} XSET=${XSET:-} KEYS=${KEYS:-25} LIMIT=${LIMIT:-60} LINES_MAX=${LINES_MAX:-80} \$c $LANES_TETRA/$name $run ${3:-}"
 	;;
 runs)
 	ssh tetra "cd $DEV/runs && for r in */; do r=\${r%/}; t=\$(grep -o '\"ticks_run\": [0-9]*' \$r/statelog/statelog.json 2>/dev/null | grep -o '[0-9]*'); m=\$(sed -n 's/^player_update = //p' \$r/run.conf); [ -f \$r/c.conf ] && echo \"\$r mode=\${m:-abort} ticks=\${t:-running}\"; done"

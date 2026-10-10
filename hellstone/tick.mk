@@ -843,11 +843,18 @@ $(TICK_ACCEPT_ASAN): tests/tick_accept.c $(TICK_DRIVER_SAN_STAMP) \
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_accept.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
-$(TICK_TAPE): tests/tick_tape.c $(TICK_DRIVER_STAMP) \
-		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
-		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+# tick_tape.c compiles to its own object (ccache, -MMD), so an edit to one
+# port source relinks tick_tape without recompiling this 3,400-line file
+# (about 1 s of every lane.sh check rebuild).
+TICK_TAPE_OBJ := $(TICK_DRIVER_OBJ_DIR)/tests/tick_tape.o
+$(TICK_TAPE_OBJ): tests/tick_tape.c $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(CFLAGS) $(TICK_INC) -MMD -MP -c $< -o $@
+-include $(TICK_TAPE_OBJ:.o=.d)
+
+$(TICK_TAPE): $(TICK_TAPE_OBJ) $(TICK_DRIVER_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_tape.c $(TICK_DRIVER_OBJS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ $(TICK_TAPE_OBJ) $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 # Batched RL environment over the tick (stardust/train drives it).
 TICK_ENV := $(OUT)/tick_env

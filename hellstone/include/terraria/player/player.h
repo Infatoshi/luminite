@@ -388,6 +388,9 @@ int tr_player_item_cut_tiles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                              int32_t rw, int32_t rh);
 /* Player.EndOngoingTorchGodEvent Player.cs:15124 (player_update_full.c). */
 int tr_player_end_torch_god_event(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Player.BiomeTorchHoldStyle Player.cs:33238 (src/player/item_check.c). */
+int32_t tr_player_biome_torch_hold_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                         int32_t style);
 /* Player.MowGrassTile Player.cs:17185 (src/player/item_check.c). */
 int tr_player_mow_grass_tile(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* Mount.UseDrill (Mount.cs 2348). */
@@ -448,6 +451,11 @@ int tr_tick_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_double_tap(tr_tick_sim_t *sim, int32_t slot);
 void tr_player_apply_dash_item(tr_tick_player_t *p, int32_t item_type);
+/* The local player's HitTile as oracle strip 0117's aux text (tick_tape
+ * compares its hash): "b=<bufferLocation>;o=<order,...>;d=<X,Y,type,
+ * damage,timeToLive;...>". A HitTile not yet used is the constructor's.
+ * Returns the length written (0 when cap is too small). */
+size_t tr_player_hit_tile_aux_text(char *out, size_t cap);
 int tr_player_item_check_catch_critters(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         tr_tick_item_t *item,
                                         int32_t rx, int32_t ry, int32_t rw,
