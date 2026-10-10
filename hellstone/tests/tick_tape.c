@@ -1279,8 +1279,8 @@ static int g_aux_travel_compared;
 /* Oracle strip 0117 aux fields: built here as the same text and hashed the
  * same way (SHA-256, first 8 bytes hex). Each is compared at digest ticks
  * when the oracle's tick-0 hash equals the port's start. */
-enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_N = 3 };
-static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData" };
+enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_PORTAL_CD = 3, AUX_X_N = 4 };
+static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData", "portalCooldown" };
 static char g_aux_x[AUX_X_N][AUX_CAP][17];
 static int g_aux_x_on[AUX_X_N];
 
@@ -1297,6 +1297,27 @@ static size_t aux_x_text(const tr_tick_sim_t *sim, int k, char *out, size_t cap)
     size_t o = 0;
     if (k == AUX_X_HIT_TILE)
         return tr_player_hit_tile_aux_text(sim, out, cap);
+    if (k == AUX_X_PORTAL_CD) {
+        /* Oracle 0120: PortalHelper.PortalCooldownForPlayers. The port
+         * decrements lazily against Main._gameUpdateCount
+         * (portal.c portal_sync_cooldowns); the oracle's value is the
+         * synced one. */
+        uint32_t el = sim->world.game_update_count - sim->portal_cd_stamp;
+        int i;
+        for (i = 0; i < 256; i++) {
+            int64_t v = sim->portal_cooldown_players[i];
+            if (v > 0) {
+                v -= (int64_t)el;
+                if (v < 0)
+                    v = 0;
+            }
+            n = snprintf(out + o, cap - o, "%d,", (int)v);
+            if (n < 0 || (size_t)n >= cap - o)
+                return 0;
+            o += (size_t)n;
+        }
+        return o;
+    }
     if (k == AUX_X_CLOUD_BG) {
         n = snprintf(out, cap, "a=%d;al=%d", (int)f32_bits(sim->client.cloud_bg_active),
                      (int)f32_bits(sim->client.cloud_bg_alpha));
@@ -1553,7 +1574,8 @@ static int aux_report(const char *tape_dir)
                        && !((g_aux_travel_on || g_aux_travel_compared) && strcmp(key, "travelShop") == 0)
                        && !(g_aux_x_on[AUX_X_HIT_TILE] && strcmp(key, "hitTile") == 0)
                        && !(g_aux_x_on[AUX_X_CLOUD_BG] && strcmp(key, "cloudBG") == 0)
-                       && !(g_aux_x_on[AUX_X_MOUNT_DATA] && strcmp(key, "mountData") == 0)) {
+                       && !(g_aux_x_on[AUX_X_MOUNT_DATA] && strcmp(key, "mountData") == 0)
+                       && !(g_aux_x_on[AUX_X_PORTAL_CD] && strcmp(key, "portalCooldown") == 0)) {
                 changed[k] = 1;
                 nchanged++;
                 printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",
@@ -3684,6 +3706,67 @@ fail:
     return TR_TICK_TAPE_FAIL;
 }
 
+/* Fork server: verify the first run's input tile chunks once in the
+ * parent; every child inherits the verified bytes (tick_checkpoint.c chunk
+ * cache) instead of reading and hashing each chunk again. */
+static void batch_warm_chunks(const char *first_line)
+{
+    char buf[16384];
+    char conf[TR_TICK_TAPE_PATH];
+    char json_path[TR_TICK_TAPE_PATH];
+    char *p;
+    char *text = NULL;
+    size_t tn = 0;
+    tape_meta meta;
+    void *mem;
+    tr_ck_arena_t arena;
+    tr_tick_checkpoint_t ck;
+    char err[512];
+    char *t;
+    conf[0] = 0;
+    snprintf(buf, sizeof(buf), "%s", first_line);
+    for (p = strtok(buf, "\t\r\n"); p; p = strtok(NULL, "\t\r\n")) {
+        if (strcmp(p, "--conf") == 0) {
+            p = strtok(NULL, "\t\r\n");
+            if (p)
+                snprintf(conf, sizeof(conf), "%s", p);
+            break;
+        }
+    }
+    if (!conf[0] || read_all(conf, &text, &tn) != 0)
+        return;
+    t = strstr(text, "tape");
+    if (!t || !(t = strchr(t, '='))) {
+        free(text);
+        return;
+    }
+    for (t++; *t == ' '; t++)
+        ;
+    t[strcspn(t, "\r\n")] = 0;
+    if (join2(json_path, sizeof(json_path), t, "tape.json") != 0) {
+        free(text);
+        return;
+    }
+    free(text);
+    memset(&meta, 0, sizeof(meta));
+    if (parse_tape_json(json_path, &meta, stderr) != 0)
+        return;
+    free(meta.recs);
+    mem = malloc((size_t)1 << 30);
+    if (!mem)
+        return;
+    tr_ck_arena_init(&arena, mem, (size_t)1 << 30);
+    tr_tick_checkpoint_init(&ck);
+    tr_tick_checkpoint_chunk_cache(0, 1);
+    if (tr_tick_checkpoint_load_sections(meta.input, &arena, &ck, TR_TICK_MASK_BIT(TR_TICK_SEC_TILES),
+                                         NULL, err, sizeof(err)) == TR_CK_OK)
+        tr_tick_checkpoint_release(&ck);
+    else
+        fprintf(stderr, "batch: chunk warm-up skipped: %s\n", err);
+    tr_tick_checkpoint_chunk_cache(1, 0);
+    free(mem);
+}
+
 int main(int argc, char **argv)
 {
     FILE *list;
@@ -3723,6 +3806,8 @@ int main(int argc, char **argv)
             lines[nl++] = strdup(line);
         fclose(list);
         list = NULL;
+        if (nl > 0 && !getenv("TICK_CHUNK_CACHE_OFF"))
+            batch_warm_chunks(lines[0]);
         for (li = 0; li < nl; li++) {
     {
         char *a[64];

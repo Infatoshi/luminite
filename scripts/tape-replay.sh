@@ -18,6 +18,9 @@ RUN=${2:?usage: tape-replay.sh WORKTREE RUN [args...]}
 shift 2
 D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
 SLOT=${SLOT:-$D/slot.sh}
+# Verified-section stamps (tick_checkpoint.c): inputs hashed once, not per replay.
+export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-$D/verify-cache}
+mkdir -p "$TICK_VERIFY_CACHE"
 R=$D/runs/$RUN
 TT=${TICK_TAPE:-$W/out/hellstone/tick_tape}
 [ -f "$R/c.conf" ] || { echo "no oracle run $R (c.conf)" >&2; exit 2; }
