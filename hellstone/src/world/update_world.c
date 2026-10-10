@@ -181,6 +181,7 @@ static int32_t s_logic_trip_n;
  * the count is zeroed at UpdateStart and on sim load, and the list is
  * consumed at UpdateEnd within the same phase. */
 enum { TR_LOGIC_TRIP_CAP = 4096 };
+/* scratch: rewritten each tick before read (count reset at UpdateStart). */
 static int16_t s_logic_trip_x[TR_LOGIC_TRIP_CAP];
 static int16_t s_logic_trip_y[TR_LOGIC_TRIP_CAP];
 static uint8_t s_logic_trip_pa[TR_LOGIC_TRIP_CAP];
