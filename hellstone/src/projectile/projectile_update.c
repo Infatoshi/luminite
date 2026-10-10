@@ -5500,7 +5500,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
         (void)rng_next_float(sim, 55127u);
-        for (i = 0; i < 2; i++) {
+        /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+        for (i = 0; i < 2 && !tr_tick_particle_server(sim); i++) {
             float nfd = (float)tr_rng_next_double(&sim->main_rand, 394u) * 2.0f - 1.0f;
             float num2 = 6.28318548f * nfd * 0.05f;
             uint8_t cr, cg, cb;

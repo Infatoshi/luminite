@@ -254,6 +254,9 @@ static int particle_dust_pair(tr_tick_sim_t *sim, float px, float py, int32_t dt
 static int swing_particles(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, float px,
                            float py)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     /* Projectile.cs 10773-10790 -> ParticleOrchestrator spawners. NightsEdge
      * (972) has no RNG or dust. GameContent/Drawing/ParticleOrchestrator.cs. */
     float hp = (float)3.14159265358979323846 / 2.0f;

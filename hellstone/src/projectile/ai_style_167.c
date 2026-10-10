@@ -149,6 +149,9 @@ static int new_dust_perfect_stellar(tr_tick_sim_t *sim, tr_tick_vec2_t center,
 
 static void spawn_stellar_tune_rng(tr_tick_sim_t *sim)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return;
     /* ParticleOrchestrator.Spawn_StellarTune. ParticleOrchestrator.cs 1339-1364.
      * netMode is 0 so SpawnParticlesDirect runs. ParticleSystem is
      * presentation and skipped in the tick schema; Main.rand still draws. */

@@ -818,6 +818,9 @@ static int clone_half(tr_tick_sim_t *sim, int32_t src, float fade_mul);
 
 int tr_projectile_rainbow_rod_hit(tr_tick_sim_t *sim, float px, float py, float mx, float my)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     /* ParticleOrchestrator.Spawn_RainbowRodHit (ParticleOrchestrator.cs
      * 1214-1258) at netMode 0. The PrettySparkle particles are presentation,
      * their Main.rand draws are not (2, then 7 per spoke); the 12 dust 267
