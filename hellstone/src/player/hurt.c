@@ -192,8 +192,10 @@ static int combat_text_rand(tr_tick_sim_t *sim, int32_t width, int32_t height)
     xmax = tr_f64_to_i32((double)width * 0.5) + 1;
     ymin = -tr_f64_to_i32((double)height * 0.5);
     ymax = tr_f64_to_i32((double)height * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, TR_PLAYER_HURT_COMBAT_X_SITE);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, TR_PLAYER_HURT_COMBAT_Y_SITE);
+    if (!tr_tick_cosmetic_server(sim)) { /* CombatText.cs 44; oracle 0123 */
+        (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, TR_PLAYER_HURT_COMBAT_X_SITE);
+        (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, TR_PLAYER_HURT_COMBAT_Y_SITE);
+    }
     return TR_TICK_OK;
 }
 
@@ -567,7 +569,7 @@ static int ninja_new_gore(tr_tick_sim_t *sim, float x, float y, int32_t type,
 
     if (out_slot)
         *out_slot = 600;
-    if (sim->world.net_mode == 2 || sim->world.game_paused
+    if (tr_tick_cosmetic_server(sim) || sim->world.game_paused
         || sim->world.world_gen_gen || type <= 0)
         return TR_TICK_OK;
     f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");

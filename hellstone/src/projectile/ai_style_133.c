@@ -40,7 +40,7 @@ static void heal_text(tr_tick_sim_t *sim, const tr_tick_npc_t *n)
     /* NPC.HealEffect NPC.cs 58731-58746 -> CombatText.NewText. */
     int32_t xmin, xmax, ymin, ymax;
 
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return;
     xmin = -tr_f64_to_i32((double)n->width * 0.5);
     xmax = tr_f64_to_i32((double)n->width * 0.5) + 1;

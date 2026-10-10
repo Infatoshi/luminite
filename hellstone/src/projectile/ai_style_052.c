@@ -122,8 +122,10 @@ static int style52_heal_effect(tr_tick_sim_t *sim, const tr_tick_player_t *pl)
     xmax = tr_f64_to_i32((double)pl->width * 0.5) + 1;
     ymin = -tr_f64_to_i32((double)pl->height * 0.5);
     ymax = tr_f64_to_i32((double)pl->height * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+    if (!tr_tick_cosmetic_server(sim)) { /* CombatText.cs 44; oracle 0123 */
+        (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
+        (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+    }
     return TR_TICK_OK;
 }
 

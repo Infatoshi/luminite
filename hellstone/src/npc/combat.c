@@ -985,7 +985,7 @@ static int combat_text_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int cri
     int32_t xspan;
     int32_t yspan;
 
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     w = npc->width;
     h = npc->height;
@@ -1359,7 +1359,7 @@ static int gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx,
     int rc = gore_new_slot(sim, x, y, vx, vy, type, scale, &slot);
     if (rc != TR_TICK_OK)
         return rc;
-    if (sim->world.net_mode == 2 || sim->world.game_paused || sim->world.world_gen_gen || type <= 0)
+    if (tr_tick_cosmetic_server(sim) || sim->world.game_paused || sim->world.world_gen_gen || type <= 0)
         slot = 600;
     f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
     if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n) {
@@ -1531,7 +1531,7 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
 
     /* Gore.NewGore Gore.cs 1092-1260. From npc-death-events HitEffect.
      * netMode 2 returns 600 before RNG; identity netMode is 0. */
-    if (sim->world.net_mode == 2 || sim->world.game_paused
+    if (tr_tick_cosmetic_server(sim) || sim->world.game_paused
         || sim->world.world_gen_gen)
         return TR_TICK_OK;
     if (type <= 0)

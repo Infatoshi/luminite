@@ -67,7 +67,7 @@ static int combat_text_life_regen(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     /* CombatText.NewText CombatText.cs:42. netMode 2 returns before RNG.
      * Main.combatText is schema-skipped (presentation). Dummy fonts make
      * MeasureString return zero; only the two Next draws are live. */
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     w = p->width;
     h = p->height;

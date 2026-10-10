@@ -183,7 +183,7 @@ static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
     tr_ck_value_t *frame;
     int32_t i;
 
-    if (sim->world.net_mode == 2 || sim->world.game_paused || sim->world.world_gen_gen)
+    if (tr_tick_cosmetic_server(sim) || sim->world.game_paused || sim->world.world_gen_gen)
         return TR_TICK_OK;
 
     dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
