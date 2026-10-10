@@ -1053,9 +1053,13 @@ int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot)
     }
 
     if (p->dash_delay < 0) {
+        /* UNREACHABLE from tape controls (scripts/coverage-map.py): the
+         * dash's left/right input stands a seated or sleeping player up in
+         * UpdateSitting / sleeping.UpdateState (Player.cs 21792-21795) before
+         * DashMovement. */
         if (p->sleeping.is_sleeping)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED dash StopSleeping Player.cs:27068");
+                                    "UNIMPLEMENTED dash StopSleeping Player.cs:17905");
         stop_vanity(p);
         num8 = 12.0f;
         num9 = 0.992f;

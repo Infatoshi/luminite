@@ -3966,12 +3966,13 @@ static int minecart_hit_npcs(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         crit = (float)tr_rng_next_range(&sim->main_rand, 1, 101, 22937u) <= crit_chance;
         speed = len / p->max_run_speed;
         /* GetMinecartDamage Player.cs 23828-23874. */
-        if (p->mount.should_super_cart)
-            return fail_line(sim, "GetMinecartDamage UsingSuperCart Player.cs:23866");
         if (p->mount.type == 13)
             damage = tr_main_damage_var(sim, 15.0f + 30.0f * speed, p->luck, 23862u);
         else
             damage = tr_main_damage_var(sim, 25.0f + 55.0f * speed, p->luck, 23832u);
+        /* Player.cs 23865-23866: UsingSuperCart rolls DamageVar again. */
+        if (p->mount.should_super_cart)
+            damage = tr_main_damage_var(sim, 50.0f + 100.0f * speed, p->luck, 23866u);
         knockback = 10.0f + 40.0f * speed;
         if (sim->world.hard_mode)
             damage = (int32_t)((double)damage * 1.5);

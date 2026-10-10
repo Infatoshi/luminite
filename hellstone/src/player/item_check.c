@@ -2317,6 +2317,26 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
+    if (p->item_animation > 0
+        && (it->type == 3335 || it->type == 5043 || it->type == 5326))
+        /* ItemCheck_UseDemonHeart 37727, UseTorchGodsFavor 37758,
+         * UseArtisanLoaf 37749: not ported. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED ItemCheck item %d Player.cs:36318",
+                                (int)it->type);
+    if (it->type == 5289 && p->item_animation > 0 && p->item_time == 0) {
+        /* ItemCheck_UseMinecartPowerUp Player.cs 37736-37747: unlock the
+         * super cart, then QuickSpawnItem(3353) (Player.cs 5273-5281). */
+        int32_t islot;
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->unlocked_super_cart = 1;
+        rc = tr_item_new_item(sim, tr_f32_to_i32(p->position.x), tr_f32_to_i32(p->position.y),
+                              p->width, p->height, 3353, 1, -1, &islot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     rc = use_event_items(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
@@ -2326,6 +2346,17 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = use_combat_book(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
+    if (p->item_animation > 0
+        && (it->type == 5343 || it->type == 4829 || it->type == 4830 || it->type == 4910
+            || (it->type >= 5337 && it->type <= 5342)))
+        /* ItemCheck_UsePeddlersSatchel 37923, UsePetLicenses 37911,
+         * UseShimmerPermanentItems 37937: not ported. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED ItemCheck item %d Player.cs:36325",
+                                (int)it->type);
+    if (it->type == 4095 && p->item_animation == 2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED LocalGolfState.ResetGolfBall Player.cs:36328");
     /* PlaceThing Player.cs 32716. Dirt/torch/wall live in item_place.c. */
     rc = tr_player_place_thing(sim, p);
     if (rc != TR_TICK_OK)
@@ -3091,6 +3122,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                            num2 - p->position.y, 0.0f, &pslot);
                     if (rc != TR_TICK_OK)
                         return rc;
+                    tr_projectile_apply_player_source_stats(sim, pslot, p);
                     p->mount.ability_active = 1;
                 }
                 p->release_use_item = 0;
