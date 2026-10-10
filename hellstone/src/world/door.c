@@ -1017,14 +1017,16 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     }
     if (type == 520) {
-        /* Food platter. Player.cs 28520-28528. */
-        int f = tr_worldgen_food_platter_te(NULL, my_x, my_y, 2);
-        if (f < 0)
-            return TR_TICK_ERR_STATE;
+        /* Food platter. Player.cs 28527-28535. */
+        int found = 0;
+        int32_t it_type = 0;
+        int frc = tr_tick_te_food_platter_item(sim, my_x, my_y, &found, &it_type);
+        if (frc != TR_TICK_OK)
+            return frc;
         p->no_throw = 2;
-        if (f > 0) {
+        if (found) {
             p->cursor_item_icon_enabled = 1;
-            p->cursor_item_icon_id = f - 1;
+            p->cursor_item_icon_id = it_type;
         }
         return TR_TICK_OK;
     }

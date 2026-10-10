@@ -1909,7 +1909,16 @@ int tr_player_te_food_platter_interaction(tr_tick_sim_t *sim, tr_tick_player_t *
             TR_TRY(te_drop_item(sim, x, y, slots, 16));
         dest = *it;
         if (it->stack <= 1) {
-            tr_item_construct_new(it);
+            /* ItemLoader.TransferWithLimit ModLoader/ItemLoader.cs 1630-1640:
+             * source.TurnToAir() (Item.cs 50735-50753, fullReset false). */
+            it->type = 0;
+            it->stack = 0;
+            it->prefix = 0;
+            it->net_id = 0;
+            it->dye = 0;
+            it->shoot = 0;
+            it->mount_type = -1;
+            it->active = 0;
         } else {
             it->stack -= 1;
             dest.stack = 1;

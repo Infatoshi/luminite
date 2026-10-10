@@ -214,3 +214,13 @@ __attribute__((weak)) int tr_tick_sim_intern(tr_tick_sim_t *sim, const char *ptr
     *out = -1;
     return 1;
 }
+
+__attribute__((weak)) int tr_tick_te_food_platter_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                                       int *found, int32_t *item_type)
+{
+    (void)x; (void)y;
+    *found = 0;
+    *item_type = 0;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented TileEntity lookup without tick_worldgen.c");
+}

@@ -2632,6 +2632,34 @@ int tr_tick_te_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t te_type, i
     return TR_TICK_OK;
 }
 
+/* TEFoodPlatter.Find(x, y) and its item.type: *found 0 when absent. */
+int tr_tick_te_food_platter_item(tr_tick_sim_t *sim, int32_t x, int32_t y, int *found,
+                                 int32_t *item_type)
+{
+    tr_ck_value_t *bypos;
+    int32_t k, t;
+
+    *found = 0;
+    *item_type = 0;
+    bypos = ck_section3_of(sim, "TileEntity.ByPosition", "Terraria.DataStructures.TileEntity.ByPosition");
+    if (!bypos || bypos->kind != TR_CK_KIND_DICT)
+        return TR_TICK_OK;
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        tr_ck_value_t *te = &bypos->u.dict.vals[k];
+        if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != x || key->u.point16.y != y)
+            continue;
+        if (!ck_te_int(ck_obj_get(te, "type"), &t)
+            || t != (int32_t)sim->world.tile_entities_te_food_platter_my_entity_id)
+            return TR_TICK_OK;
+        if (!ck_te_int(ck_obj_get(ck_obj_get(te, "item"), "type"), item_type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TEFoodPlatter.item.type missing");
+        *found = 1;
+        return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
 /* TileEntity.ByID[id].type, or -1 when ByID has no such key
  * (PlayerInteractionAnchor.IsInValidUseTileEntity / GetTileEntity,
  * DataStructures/PlayerInteractionAnchor.cs 32-46). */

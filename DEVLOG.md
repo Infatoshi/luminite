@@ -5628,5 +5628,16 @@ remixWorld bounds of MysticLogFairiesEvent.ScanWholeOverworldForLogs.
 - Food platter (tile 520): TEFoodPlatter.OnPlayerInteraction,
   FitsFoodPlatter, PlaceItemInFrame, TryPlacing and DropItem, and the KillTile
   and CheckFoodPlatter drop of a held food item (WorldGen.cs 46371-46379,
-  60242-60247). Was fail-closed.
+  60242-60247). Was fail-closed. A placed item leaves the hand slot through
+  ItemLoader.TransferWithLimit, i.e. Item.TurnToAir (holdStyle kept), not
+  new Item(). The platter mouse-over now reads the TE through the sim (it
+  read nothing outside a worldgen attach).
+- wl-food-platter: platter placed at tick 3 (ByID{0} type 6); Cooked Fish
+  placed at tick 21 (item.type 2425); Apple Pie at tick 55 drops the fish
+  (Main.item[0] 2425) and takes its place (4011); empty-handed click at tick
+  85 drops the pie (Main.item[0] 4011, platter item.stack 0).
+
+Merged statelog ca282f02: player-full had ported Chest.Unlock and the
+container arms in chest.c as well; their copy is kept and mine dropped, with
+the world CloseSign kept.
 <!-- /ai -->
