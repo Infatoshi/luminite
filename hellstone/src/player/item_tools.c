@@ -38,11 +38,13 @@ static struct {
 
 static int32_t s_ht_order[TR_HIT_TILE_SLOTS];
 static int32_t s_ht_buf;
+static int s_ht_ready;
 
 static void ht_reset(void)
 {
     int32_t i;
 
+    s_ht_ready = 1;
     memset(s_ht_data, 0, sizeof(s_ht_data));
     for (i = 0; i <= TR_HIT_TILE_CAP; i++)
         s_ht_order[i] = i;
@@ -1180,8 +1182,9 @@ int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
 
     /* Player.ItemCheck_UseMiningTools Player.cs 38092. Isolated steps
      * start with an empty HitTile (schema-skipped). In-world tape keeps
-     * the accumulator across ticks. tape-e3 tick 291. */
-    if (!sim->in_world_tick)
+     * the accumulator across ticks (tape-e3 tick 291) and starts from a
+     * new HitTile: order[i] = i, bufferLocation 0 (HitTile.cs 77-87). */
+    if (!sim->in_world_tick || !s_ht_ready)
         ht_reset();
     if (sitem->type == 4711)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

@@ -276,7 +276,18 @@ static int run_in_world(tr_tick_sim_t *sim)
         int blood_visuals = slot >= 0 && slot < sim->player_count
             && slot < TR_TICK_SIM_PLAYER_CAP
             && (sim->world.blood_moon || sim->players[slot].blood_moon_monolith_shader);
+        int dead_done = 0;
         if (!blood_visuals && slot >= 0 && slot < sim->player_count
+            && slot < TR_TICK_SIM_PLAYER_CAP && sim->players[slot].active
+            && (sim->players[slot].dead || sim->players[slot].ghost)) {
+            /* UpdateBiomes' tail (Player.cs 14245, 14345-14379) precedes
+             * the dead return at 20524. */
+            tr_player_update_biomes_tail(&sim->players[slot]);
+            rc = tr_player_update_abort_dead(sim, slot, &dead_done);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (!blood_visuals && !dead_done && slot >= 0 && slot < sim->player_count
             && slot < TR_TICK_SIM_PLAYER_CAP) {
             tr_tick_player_t *p = &sim->players[slot];
             int32_t tx;

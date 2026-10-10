@@ -555,6 +555,23 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (p->thorns < 1.0f)
             p->thorns = 1.0f;
         return TR_TICK_OK;
+    case 93:
+        /* Ammo Box Player.cs 8276-8278. */
+        p->ammo_box = 1;
+        return TR_TICK_OK;
+    case 150:
+        /* Bewitched Player.cs 8339-8341. */
+        p->max_minions++;
+        return TR_TICK_OK;
+    case 348:
+        /* Strategist Player.cs 8342-8344. */
+        p->max_turrets++;
+        return TR_TICK_OK;
+    case 192:
+        /* Sugar Rush Player.cs 8167-8170. */
+        p->pick_speed -= 0.2f;
+        p->move_speed += 0.2f;
+        return TR_TICK_OK;
     case 324:
         /* Frostbite Player.cs:9610. */
         p->on_frost_burn2 = 1;
