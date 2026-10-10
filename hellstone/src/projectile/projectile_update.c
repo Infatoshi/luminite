@@ -4880,6 +4880,63 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
         for (k = 0; k < 5; k++)
             (void)rng_next_float(sim, 1038u);
+    } else if (proj->type == 286) {
+        /* Exploding Bullet. Projectile.cs 55079-55110. Sound skipped. */
+        int32_t k, gs = 600;
+        float gvx = 0.0f, gvy = 0.0f;
+
+        for (k = 0; k < 7; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 3; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        {
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 55091u);
+
+            rc = tr_npc_gore_new_slot(sim, proj->position.x - 10.0f, proj->position.y - 10.0f,
+                                      0.0f, 0.0f, gt, 1.0f, &gs);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gvx, &gvy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            gvx *= 0.3f;
+            gvy *= 0.3f;
+            gvx += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 55094u) * 0.05f;
+            gvy += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 55095u) * 0.05f;
+            rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gvx, gvy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->owner == sim->world.my_player) {
+            proj->local_ai[1] = -1.0f;
+            proj->max_penetrate = 0;
+            tr_projectile_resize(proj, 80, 80);
+            rc = projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 225) {
         /* Chlorophyte Arrow. Projectile.cs 54054-54059. Sound skipped. */
         int32_t k;
@@ -6378,7 +6435,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 283 && proj->type != 284 && proj->type != 287
                    && proj->type != 495 && proj->type != 91 && proj->type != 92
                    && proj->type != 89 && proj->type != 207 && proj->type != 225
-                   && proj->type != 285
+                   && proj->type != 285 && proj->type != 286
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
