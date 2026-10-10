@@ -4829,6 +4829,51 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
         for (k = 0; k < 5; k++)
             (void)rng_next_float(sim, 1038u);
+    } else if (proj->type == 89) {
+        /* Crystal Bullet. Projectile.cs 54551-54569. Sound skipped. The two
+         * draws of each shard offset are sequenced left to right. */
+        int32_t k;
+
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 68, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_mul(sim, ds, 0.9f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->owner == sim->world.my_player) {
+            for (k = 0; k < 2; k++) {
+                int32_t r1 = tr_rng_next_range(&sim->main_rand, 40, 70, 54564u);
+                int32_t r2 = tr_rng_next_range(&sim->main_rand, -20, 21, 54564u);
+                float num599 = (0.0f - proj->velocity.x) * (float)r1 * 0.01f + (float)r2 * 0.4f;
+                int32_t r3 = tr_rng_next_range(&sim->main_rand, 40, 70, 54565u);
+                int32_t r4 = tr_rng_next_range(&sim->main_rand, -20, 21, 54565u);
+                float num600 = (0.0f - proj->velocity.y) * (float)r3 * 0.01f + (float)r4 * 0.4f;
+                int32_t ps = 1000;
+                size_t pk = (size_t)(proj - sim->projectiles);
+
+                rc = tr_projectile_new(sim, proj->position.x + num599, proj->position.y + num600,
+                                       num599, num600, 90,
+                                       (int32_t)((double)proj->damage * 0.5), 0.0f, proj->owner,
+                                       0.0f, 0.0f, 0.0f, &ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                    /* GetProjectileSource_FromThis (Projectile.TML.cs 143-159). */
+                    sim->projectiles[ps].crit += proj->crit;
+                    sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                    sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                    sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                }
+            }
+        }
     } else if (proj->type == 91 || proj->type == 92) {
         /* Holy Arrow and its star. Projectile.cs 54516-54549. Sound skipped. */
         int32_t k;
@@ -6269,6 +6314,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 278 && proj->type != 279 && proj->type != 282
                    && proj->type != 283 && proj->type != 284 && proj->type != 287
                    && proj->type != 495 && proj->type != 91 && proj->type != 92
+                   && proj->type != 89
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
