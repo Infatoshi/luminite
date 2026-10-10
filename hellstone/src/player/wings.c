@@ -13,6 +13,7 @@
 
 #include "terraria/player/player.h"
 #include "terraria/npc/combat.h"
+#include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 
 #include <string.h>
@@ -516,12 +517,15 @@ static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
     int num7;
 
     /* Player.WingFrame Player.cs:24019. isCustomWings is false without mods. */
-    if (p->wings == 4 || p->wings == 28 || p->wings == 12 || p->wings == 24
-        || p->wings == 30 || p->wings == 45 || p->wings == 44 || p->wings == 39
+    if (p->wings == 4 || p->wings == 12 || p->wings == 24
+        || p->wings == 30 || p->wings == 44 || p->wings == 39
         || p->wings == 33 || p->wings == 38)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED WingFrame wings=%d Player.cs:24022",
                                 (int)p->wings);
+    /* Player.cs:24085-24090: wings 28 always animated only lights. */
+    if (p->wings == 28 && wings_always_animated(p))
+        return TR_TICK_OK;
 
     if (p->wings == 34 && wings_always_animated(p)) {
         /* Player.cs WingFrame wings 34. */
@@ -623,6 +627,44 @@ static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
             }
             p->wing_frame = 4;
             p->wing_frame_counter = 0;
+        }
+        return TR_TICK_OK;
+    }
+
+    if (p->wings == 45 && wings_always_animated(p)) {
+        /* Player.cs:24407-24443. PlaySound is presentation. */
+        if (p->wing_time > 0.0f) {
+            p->rocket_delay2--;
+            if (p->rocket_delay2 <= 0)
+                p->rocket_delay2 = 30;
+        }
+        if (p->velocity.y == 0.0f) {
+            p->wing_frame_counter = 0;
+            p->wing_frame = 0;
+        } else {
+            int32_t num17 = p->wing_time == 0.0f ? 5 : 3;
+            p->wing_frame_counter++;
+            if (p->wing_frame_counter >= num17 * 6)
+                p->wing_frame_counter = 0;
+            p->wing_frame = p->wing_frame_counter / num17;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 8, 24432u) == 0) {
+            /* Utils.CenteredRectangle(Main.ReverseGravitySupport(Bottom -
+             * screenPosition) + screenPosition, (40, 24)); Color.White * 0.5. */
+            int32_t ds = 6000;
+            float sx = sim->world.screen_position.x;
+            float sy = sim->world.screen_position.y;
+            float bx = (p->position.x + (float)(p->width / 2) - sx) + sx;
+            float by = (p->position.y + (float)p->height - sy) + sy;
+            if (p->grav_dir != 1.0f)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED WingFrame wings=45 ReverseGravitySupport Player.cs:24433");
+            TR_TRY(tr_npc_dust_new(sim, (float)tr_f32_to_i32(bx - 20.0f),
+                                   (float)tr_f32_to_i32(by - 12.0f), 40, 24, 43, 0.0f, 0.0f, 0,
+                                   127, 127, 127, 127, 0.2f, &ds));
+            TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.4f));
+            TR_TRY(tr_npc_dust_add_velocity(sim, ds, p->velocity.x, p->velocity.y));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.35f, 0.35f));
         }
         return TR_TICK_OK;
     }
