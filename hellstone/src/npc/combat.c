@@ -5872,6 +5872,59 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return tr_npc_poof_of_smoke(sim, npc->position.x + (float)(npc->width / 2) - 20.0f,
                                     npc->position.y + (float)(npc->height / 2) - 20.0f);
     }
+    if (npc->type >= 392 && npc->type <= 395) {
+        /* Martian Saucer parts. NPC.cs 68608-68638. */
+        static const struct { float dx, dy; int32_t g; } k395[6] = {
+            { -20.0f, -10.0f, 610 }, { 20.0f, -10.0f, 611 }, { -50.0f, 0.0f, 612 },
+            { 50.0f, 0.0f, 613 },    { -60.0f, 10.0f, 614 }, { 0.0f, 30.0f, 615 }
+        };
+        float ccx = npc->position.x + (float)(npc->width / 2);
+        float ccy = npc->position.y + (float)(npc->height / 2);
+        int32_t i;
+        int rc;
+
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 20.0; i++) {
+                int32_t ds = TR_DUST_DUMMY;
+                float px = 0.0f, py = 0.0f;
+
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 228,
+                              (float)(-1 * hit_direction), -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", px + (ccx - px) * 0.25f,
+                                              py + (ccy - py) * 0.25f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (i = 0; i < 30; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 228,
+                          -1.5f * (float)hit_direction, -1.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->type == 395) {
+            for (i = 0; i < 6; i++) {
+                rc = gore_new(sim, ccx + k395[i].dx, ccy + k395[i].dy, npc->velocity.x,
+                              npc->velocity.y, k395[i].g, npc->scale);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (npc->type == 393 || npc->type == 394)
+            return gore_new(sim, ccx, ccy, npc->velocity.x, npc->velocity.y,
+                            npc->type == 393 ? 616 : 617, npc->scale);
+        return TR_TICK_OK;
+    }
     if (npc->type == 655) {
         /* Magma Snail. NPC.cs 69199-69213: the gore runs on every hit. */
         int32_t i;
