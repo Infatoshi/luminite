@@ -6456,7 +6456,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style100_supported_type(proj->type)
                    && !tr_projectile_style61_supported_type(proj->type)
                    /* 755 / 946: no Kill visual (Projectile.cs 50708-57404). */
-                   && !tr_projectile_style156_supported_type(proj->type)) {
+                   && !tr_projectile_style156_supported_type(proj->type)
+                   /* Molotov fire 400-402: no Kill visual either. */
+                   && !(proj->type >= 400 && proj->type <= 402)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
