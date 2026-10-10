@@ -864,9 +864,8 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
             && sim->players[owner].set_squire_t2)
             proj->penetrate = 7;
     }
-    if (type == 249)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NewProjectile type 249 frame Projectile.cs 9367");
+    if (type == 249) /* Projectile.cs 9366-9367. */
+        proj->frame = tr_rng_next_max(&sim->main_rand, 5, 9367u);
     if (owner == sim->world.my_player) {
         /* Player.TryUpdateChannel. Player.cs 43335-43337. */
         if (owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP) {
