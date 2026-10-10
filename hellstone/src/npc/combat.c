@@ -904,6 +904,8 @@ static int combat_listed_npc(int32_t type)
         || (type >= 420 && type <= 429)
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
+        /* Werewolf 104 (am-981w, Silver Bullet x3 at Projectile.cs 11016). */
+        || type == 104
         || combat_lane_verified_npc(type)
         /* Town critters (critters lane). */
         || (type >= 0 && tr_npc_sets_town_critter(type));
@@ -7593,7 +7595,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     }
     if (proj->type == 4 || proj->type == 5 || proj->type == 20 || proj->type == 36
-        || proj->type == 51 || proj->type == 117 || proj->type == 41)
+        || proj->type == 51 || proj->type == 117 || proj->type == 41
+        || proj->type == 469 || proj->type == 474 || proj->type == 507 || proj->type == 981)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 253) /* Flower of Frost. Projectile.cs 9675-9676. */
         return npc_add_buff(sim, npc, 324, 480);
