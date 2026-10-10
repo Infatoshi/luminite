@@ -6144,6 +6144,38 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 408) {
+        /* Mini Sharkron. Projectile.cs 53446-53464. */
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        static const float k_mul[3] = { 0.8f, 0.9f, 1.0f };
+        int32_t k;
+
+        for (k = 0; k < 15; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, cx - 10.0f, cy - 10.0f, 50, 50, 5, 0.0f, -2.0f, 0, 0, 0, 0,
+                                 0, 1.0f, &ds);
+            /* velocity /= 2f multiplies by 0.5. */
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 3; k++) {
+            int32_t gs = 600;
+            tr_ck_value_t *g;
+            tr_ck_value_t *tl;
+
+            rc = gore_new(sim, cx, cy, proj->velocity.x * k_mul[k], proj->velocity.y * k_mul[k],
+                          584 + k, 1.0f, &gs);
+            if (rc != TR_TICK_OK)
+                return rc;
+            g = gore_slot_obj(sim, gs);
+            tl = g ? tr_ck_obj_field_fast(g, "timeLeft") : NULL;
+            if (tl && tl->kind == TR_CK_KIND_I32)
+                tl->u.i32 /= 10;
+        }
     } else if (proj->type == 435 || proj->type == 436) {
         /* Martian bolts. Projectile.cs 53175-53185 (226) and 53211-53221 (220). */
         int32_t n = tr_rng_next_range(&sim->main_rand, 5, 10, proj->type == 435 ? 53176u : 53212u);
@@ -6709,6 +6741,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 195
                    /* Scutlix laser 606: no owner-block arm either. */
                    && proj->type != 606
+                   /* Mini Sharkron 408: no owner-block arm either. */
+                   && proj->type != 408
                    /* Santank rocket 930: not in the ExplodeTiles list (57089). */
                    && proj->type != 930
                    /* MinecartMechLaser 591: no owner-block arm. */

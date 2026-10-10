@@ -558,6 +558,9 @@ static int combat_supported_proj(int32_t type)
     /* Player.DashMovement solar explosion. Player.cs 17886 / type 608. */
     if (type == 608)
         return 1;
+    /* Mini Sharkron 408: no StatusNPC / damage arm of its own. */
+    if (type == 408)
+        return 1;
     /* hv-shoot: high velocity bullet 242 (only the 0.85 multihit cut at
      * Projectile.cs 11073), venom / poison darts 265 / 355 (StatusNPC 9752,
      * 0.75 cut 11025). */
