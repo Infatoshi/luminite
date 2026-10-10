@@ -748,16 +748,37 @@ static void update_graveyard(tr_tick_sim_t *sim, tr_tick_player_t *p,
 }
 
 /* SceneMetrics counts left by the last ForceUpdateBiomes on the tape. */
-static tr_biome_scene_t g_tape_sc;
-static const tr_tick_sim_t *g_tape_sc_owner;
+/* Per-sim (tr_tick_sim_pool id 42); set is cleared on load. */
+enum { TR_PF_POOL_TAPE_SCENE = 42 };
+typedef struct {
+    tr_biome_scene_t sc;
+    int32_t set;
+} tape_scene_pool_t;
+
+static const tr_biome_scene_t *tape_sc_get(const tr_tick_sim_t *sim)
+{
+    const tape_scene_pool_t *tp = (const tape_scene_pool_t *)sim->pool_ptr[TR_PF_POOL_TAPE_SCENE];
+    return tp && tp->set ? &tp->sc : NULL;
+}
+
+static int tape_sc_put(tr_tick_sim_t *sim, const tr_biome_scene_t *sc)
+{
+    tape_scene_pool_t *tp = (tape_scene_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_TAPE_SCENE,
+                                                                  sizeof(tape_scene_pool_t));
+    if (!tp)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "tape scene pool");
+    tp->sc = *sc;
+    tp->set = 1;
+    return TR_TICK_OK;
+}
 
 static int can_see_shimmer_effects(const tr_tick_sim_t *sim,
                                    const tr_tick_player_t *p, int zone_shimmer)
 {
     /* Player.CanSeeShimmerEffects Player.cs:13956, with the last
      * VisualScanArea ShimmerMonolithState. */
-    int32_t sms = g_tape_sc_owner == sim && g_tape_sc.visual_scanned
-        ? g_tape_sc.shimmer_monolith_state : 0;
+    const tr_biome_scene_t *tsc = tape_sc_get(sim);
+    int32_t sms = tsc && tsc->visual_scanned ? tsc->shimmer_monolith_state : 0;
     if (sms == 2)
         return 0;
     if (zone_shimmer)
@@ -783,7 +804,8 @@ static int can_see_shimmer_effects(const tr_tick_sim_t *sim,
  * last exported scan; 0 when no scan has run on this sim). */
 void tr_player_update_graveyard_now(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    int32_t tiles = g_tape_sc_owner == sim ? g_tape_sc.graveyard_tiles : 0;
+    const tr_biome_scene_t *tsc = tape_sc_get(sim);
+    int32_t tiles = tsc ? tsc->graveyard_tiles : 0;
     p->grave_immediate_time = 30;
     update_graveyard(sim, p, tiles);
 }
@@ -796,27 +818,28 @@ int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out)
     /* SceneMetrics() calls Reset (SceneMetrics.cs 127-130, 413): no monolith
      * before the first scan. */
     out->active_monolith_type = -1;
-    if (g_tape_sc_owner != sim)
+    const tr_biome_scene_t *tsc = tape_sc_get(sim);
+    if (!tsc)
         return 0;
-    out->water_candle = g_tape_sc.water_candle;
-    out->evil_tiles = g_tape_sc.evil_tiles;
-    out->blood_tiles = g_tape_sc.blood_tiles;
-    out->jungle_tiles = g_tape_sc.jungle_tiles;
-    out->mushroom_tiles = g_tape_sc.mushroom_tiles;
-    out->holy_tiles = g_tape_sc.holy_tiles;
-    out->peace_candle = g_tape_sc.peace_candle;
-    out->shadow_candle = g_tape_sc.shadow_candle;
-    out->has_campfire = g_tape_sc.has_campfire;
-    out->has_cat_bast = g_tape_sc.has_cat_bast;
-    out->has_heart_lantern = g_tape_sc.has_heart_lantern;
-    out->has_star_in_bottle = g_tape_sc.has_star_in_bottle;
-    out->has_clock = g_tape_sc.has_clock;
+    out->water_candle = tsc->water_candle;
+    out->evil_tiles = tsc->evil_tiles;
+    out->blood_tiles = tsc->blood_tiles;
+    out->jungle_tiles = tsc->jungle_tiles;
+    out->mushroom_tiles = tsc->mushroom_tiles;
+    out->holy_tiles = tsc->holy_tiles;
+    out->peace_candle = tsc->peace_candle;
+    out->shadow_candle = tsc->shadow_candle;
+    out->has_campfire = tsc->has_campfire;
+    out->has_cat_bast = tsc->has_cat_bast;
+    out->has_heart_lantern = tsc->has_heart_lantern;
+    out->has_star_in_bottle = tsc->has_star_in_bottle;
+    out->has_clock = tsc->has_clock;
     /* Reset() defaults when no visual scan has run (SceneMetrics.cs 410-419). */
-    out->active_fountain_color = g_tape_sc.visual_scanned ? g_tape_sc.active_fountain_color : -1;
-    out->active_monolith_type = g_tape_sc.visual_scanned ? g_tape_sc.active_monolith_type : -1;
-    out->blood_moon_monolith = g_tape_sc.blood_moon_monolith;
-    out->echo_monolith = g_tape_sc.echo_monolith;
-    out->shimmer_monolith_state = g_tape_sc.shimmer_monolith_state;
+    out->active_fountain_color = tsc->visual_scanned ? tsc->active_fountain_color : -1;
+    out->active_monolith_type = tsc->visual_scanned ? tsc->active_monolith_type : -1;
+    out->blood_moon_monolith = tsc->blood_moon_monolith;
+    out->echo_monolith = tsc->echo_monolith;
+    out->shimmer_monolith_state = tsc->shimmer_monolith_state;
     return 1;
 }
 
@@ -900,7 +923,11 @@ static int visual_scan(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t x1,
  * checkpoint tree (Main.SceneMetrics._oreFinderTileLocations); its points
  * are kept here. ClosestOrePosition is a skipped auto-property. */
 enum { ORE_LIST_CAP = 1 << 16 };
-static tr_ck_value_t s_ore_points[ORE_LIST_CAP];
+/* _oreFinderTileLocations backing storage, per sim (tr_tick_sim_pool id 48). */
+enum { TR_PF_POOL_ORE_POINTS = 48 };
+typedef struct {
+    tr_ck_value_t points[ORE_LIST_CAP];
+} ore_pool_t;
 
 static int ore_valid(const tr_tick_sim_t *sim, uint16_t type, int16_t frame_x)
 {
@@ -918,12 +945,16 @@ static int ore_finder_scan(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     tr_tick_scene_metrics_t *sm = &sim->world.scene_metrics;
     tr_ck_field_t *f;
     tr_ck_value_t *lst;
+    ore_pool_t *op;
     int32_t px, py, left, top, right, bottom, i, j, n = 0, best = -1;
     const int32_t prio_cap = (int32_t)(sizeof(sim->world.tile_ore_finder_priority)
                                        / sizeof(sim->world.tile_ore_finder_priority[0]));
 
     if (!sim->ck || !sim->ck->world_owned)
         return TR_TICK_OK;
+    op = (ore_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_ORE_POINTS, sizeof(ore_pool_t));
+    if (!op)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ore finder pool");
     w = &sim->ck->world;
     px = tr_f32_to_i32((p->position.x + (float)(p->width / 2)) / 16.0f);
     py = tr_f32_to_i32((p->position.y + (float)(p->height / 2)) / 16.0f);
@@ -949,10 +980,10 @@ static int ore_finder_scan(tr_tick_sim_t *sim, const tr_tick_player_t *p)
             if (n >= ORE_LIST_CAP)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "UNIMPLEMENTED more than %d ore finder tiles", ORE_LIST_CAP);
-            memset(&s_ore_points[n], 0, sizeof(s_ore_points[n]));
-            s_ore_points[n].kind = TR_CK_KIND_POINT;
-            s_ore_points[n].u.point.x = i;
-            s_ore_points[n].u.point.y = j;
+            memset(&op->points[n], 0, sizeof(op->points[n]));
+            op->points[n].kind = TR_CK_KIND_POINT;
+            op->points[n].u.point.x = i;
+            op->points[n].u.point.y = j;
             n++;
             if (ore_valid(sim, type, w->state[id].frame_x)
                 && (best < 0 || sim->world.tile_ore_finder_priority[type]
@@ -968,7 +999,7 @@ static int ore_finder_scan(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.SceneMetrics._oreFinderTileLocations missing");
     lst->n = n;
-    lst->u.seq.items = n ? s_ore_points : NULL;
+    lst->u.seq.items = n ? op->points : NULL;
     if (lst->u.seq.lengths)
         lst->u.seq.lengths[0] = n;
     return TR_TICK_OK;
@@ -1016,9 +1047,7 @@ int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim)
     if (rc != TR_TICK_OK)
         return rc;
     /* The counts persist for UpdateBiomes until the next export. */
-    g_tape_sc = sc;
-    g_tape_sc_owner = sim;
-    return TR_TICK_OK;
+    return tape_sc_put(sim, &sc);
 }
 
 int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -1069,16 +1098,17 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        g_tape_sc = sc;
-        g_tape_sc_owner = sim;
+        rc = tape_sc_put(sim, &sc);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (sim->in_world_tick) {
         /* The tape oracle only calls SceneMetrics.ScanAndExportToMain from
          * ForceUpdateBiomes (respawn): dedicated lighting does not run and
          * LuminiteTickTape has no scan (only the type-B step harness does,
          * LuminiteTickPhases.cs:509). Until then the schema-skipped counts
          * keep their zero defaults and every EnoughTilesFor* flag is false. */
-        if (g_tape_sc_owner == sim)
-            sc = g_tape_sc;
+        if (tape_sc_get(sim))
+            sc = *tape_sc_get(sim);
         else
             memset(&sc, 0, sizeof(sc));
     } else {
@@ -1315,10 +1345,10 @@ int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot)
     return tr_player_update_biomes_ex(sim, &sim->players[slot], 1);
 }
 
-void tr_player_biomes_sim_reset(void)
+void tr_player_biomes_sim_reset(tr_tick_sim_t *sim)
 {
     /* Per-load state (tr_player_sim_reset): the tape scene counts belong to
-     * the previous load; s_ore_points is scratch rewritten before each read. */
-    memset(&g_tape_sc, 0, sizeof(g_tape_sc));
-    g_tape_sc_owner = NULL;
+     * the previous load; the ore points are rewritten before each read. */
+    if (sim && sim->pool_ptr[TR_PF_POOL_TAPE_SCENE])
+        ((tape_scene_pool_t *)sim->pool_ptr[TR_PF_POOL_TAPE_SCENE])->set = 0;
 }
