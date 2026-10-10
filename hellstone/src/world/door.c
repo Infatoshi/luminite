@@ -1049,6 +1049,14 @@ __attribute__((weak)) int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_
                             "UNIMPLEMENTED SitDown outside the tick build");
 }
 
+__attribute__((weak)) int tr_player_add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                             int32_t type, int32_t time_to_add, int quiet)
+{
+    (void)p; (void)type; (void)time_to_add; (void)quiet;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED AddBuff outside the tick build");
+}
+
 __attribute__((weak)) int tr_player_within_snapping_range(const tr_tick_player_t *p, int32_t x,
                                                           int32_t y, int32_t dist)
 {
