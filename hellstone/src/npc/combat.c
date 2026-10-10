@@ -596,6 +596,8 @@ static int combat_supported_proj(int32_t type)
         /* Throwing Knife 48 (Merchant's town attack): no Damage or StatusNPC
          * arm (Projectile.cs 9427-11900). */
         || type == 48
+        /* Magnet Sphere beam 255: no Damage or StatusNPC arm. */
+        || type == 255
         /* Bubble 410, Toxic Bubble 523, Vortex Beater rocket 616: no Damage arm. */
         || type == 410 || type == 523 || type == 616
         /* Phantom Phoenix 706: 0.95 per hit (11570), StatusNPC 9540. */
@@ -7557,7 +7559,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 606 || proj->type == 930 || proj->type == 591
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
-        || proj->type == 48
+        || proj->type == 48 || proj->type == 255
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
