@@ -1521,9 +1521,9 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         return TR_TICK_OK;
     if (out_slot)
         *out_slot = 600;
-    /* Falling leaves (SpecialAI 3) are ported for full mode, where the
-     * gore textures are loaded (oracle strip 0080). */
-    if (gore_special_ai(type) == 3 && !sim->world.ignore_errors) {
+    /* Falling leaves (SpecialAI 3): NewGore reads no texture, so abort mode
+     * spawns them as full mode does (critters lane, ux-vanity-trees-abort). */
+    if (gore_special_ai(type) == 3) {
         /* handled below */
     } else if (type == 825
         || type == 826 || type == 827 || type == 1014 || type == 1015
@@ -10587,6 +10587,23 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
                 }
                 goto reset_gore;
             }
+        }
+        if (gore_special_ai(type) == 3) {
+            /* Falling leaf without textures: the sticky out-of-world check
+             * (Gore.cs 270-272), then the first Width read throws and the
+             * slot becomes new Gore() with no draws (ux-vanity-trees-abort,
+             * critters lane). */
+            v = ck_obj_field(obj, "position");
+            px = (v && v->kind == TR_CK_KIND_VEC2) ? v->u.vec2.x : 0.0f;
+            py = (v && v->kind == TR_CK_KIND_VEC2) ? v->u.vec2.y : 0.0f;
+            tx = tr_f32_to_i32(px) >> 4;
+            ty = tr_f32_to_i32(py) >> 4;
+            if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
+                || ty >= sim->world.max_tiles_y) {
+                ck_set_bool(obj, "active", 0);
+                continue;
+            }
+            goto reset_gore;
         }
         if (!gore_update_plain(type))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
