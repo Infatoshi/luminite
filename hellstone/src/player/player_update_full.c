@@ -5272,6 +5272,18 @@ static int section_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     return TR_TICK_OK;
 }
 
+/* Abort-mode Player.Update for a dead (or ghost) player: the oracle's
+ * abort points (Player.cs:21230) lie past the dead return at 20524, so a
+ * dead player runs UpdateMinionTarget and the dead branch, then returns. */
+int tr_player_update_abort_dead(tr_tick_sim_t *sim, int32_t i, int *done)
+{
+    tr_tick_player_t *p = &sim->players[i];
+    *done = 0;
+    if (!p->dead && !p->ghost)
+        return TR_TICK_OK;
+    return section_pre_input(sim, p, i, done);
+}
+
 int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t i)
 {
     tr_tick_player_t *p;
