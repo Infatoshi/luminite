@@ -119,7 +119,7 @@ warm_selftest() {
 	local A=${WARM_A:-v3-walk-256} B=${WARM_B:-hv-pet-5098} key v
 	[ -f "$D/runs/$A/run.conf" ] && [ -f "$D/runs/$B/run.conf" ] || { echo "warm self-test: $A or $B has no recording in $D"; return 1; }
 	key=$OUT/cache/warm-selftest.$CLIENT_H-$TOOLS_H-$(h "$D/runs/$A/run.conf" "$D/runs/$B/run.conf" "$D/runs/$A/statelog/statelog.json")
-	if [ -f "$key" ]; then v=$(cat "$key"); echo "warm self-test (cached): $v"; [ "${v%% *}" = pass ]; return; fi
+	if [ -f "$key" ]; then v=$(cat "$key"); echo "warm self-test (cached): $v"; [ "${v%%:*}" = pass ]; return; fi
 	printf 'cs-wst-a1 %s\ncs-wst-b %s\ncs-wst-a2 %s\n' "$D/runs/$A" "$D/runs/$B" "$D/runs/$A" > "$OUT/warm/selftest.list"
 	( cd $CM && $L/out/cs/statelog-dev/slot.sh $CMS/run.sh cs-wst-cold "$D/runs/$A" > logs/cs-wst-cold.out 2>&1 )
 	( cd $CM && TIMEOUT=1800 $L/out/cs/statelog-dev/slot.sh $CMS/run.sh --batch cs-wst-batch "$OUT/warm/selftest.list" > logs/cs-wst-batch.out 2>&1 )
@@ -133,37 +133,50 @@ warm_selftest() {
 		v="FAIL: $A cold vs warm first $A: $(echo "$out1" | grep -v '^same' | paste -sd';'); vs warm second $A (after $B): $(echo "$out2" | paste -sd';') (runs kept: $CM/runs/cs-wst-*)"
 	fi
 	echo "$v" > "$key"; echo "warm self-test: $v"
-	[ "${v%% *}" = pass ]
+	[ "${v%%:*}" = pass ]
 }
 
-# Run the uncached fixtures in warm batches; run_one then only analyses them.
+# Run the uncached fixtures in warm batches: at most BATCH per launch, at
+# least JOBS launches when there are that many fixtures, filled longest first
+# onto the batch with the least work (ticks / 6 s + 15 s each). Each batch
+# analyses its own fixtures (run_one) as soon as its launch ends.
 warm_batches() {
-	local r R pending="" k=0 i list n nt sum t
+	local r R pending="" nb k list t n
 	for r in $FIXTURES; do
 		R=$D/runs/$r
 		[ -f "$R/run.conf" ] && [ -f "$R/statelog/statelog.json" ] || continue
 		[ -z "${FORCE:-}" ] && [ -f "$OUT/cache/$r.$ORACLE_H-$CLIENT_H-$TOOLS_H-$(h "$R/statelog/statelog.json" "$R/run.conf")" ] && continue
-		pending="$pending $r"
-	done
-	set -- $pending
-	while [ $# -gt 0 ]; do
-		k=$((k + 1)); list=$OUT/warm/batch-$k.list; : > "$list"; sum=0; n=0
-		for i in $(seq 1 ${BATCH:-8}); do
-			[ $# -gt 0 ] || break
-			nt=$(ticks_of "$D/runs/$1"); sum=$(( sum + nt / 6 + 120 )); n=$((n + 1))
-			echo "cs-$1 $D/runs/$1" >> "$list"; shift
-		done
+		echo "$(( $(ticks_of "$R") / 6 + 15 )) $r"
+	done | sort -rn > "$OUT/warm/pending"
+	n=$(wc -l < "$OUT/warm/pending"); [ "$n" -gt 0 ] || return 0
+	nb=$(( (n + ${BATCH:-8} - 1) / ${BATCH:-8} )); [ $nb -lt $JOBS ] && nb=$(( n < JOBS ? n : JOBS ))
+	python3 - "$OUT/warm" $nb ${BATCH:-8} "$D/runs" <<'PY'
+import sys
+out, nb, cap, runs = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+bins = [[0, []] for _ in range(nb)]
+for line in open(f"{out}/pending"):
+    cost, r = line.split()
+    b = min((x for x in bins if len(x[1]) < cap), key=lambda x: x[0])
+    b[0] += int(cost); b[1].append(r)
+for k, (_, rs) in enumerate(bins, 1):
+    with open(f"{out}/batch-{k}.list", "w") as f:
+        f.writelines(f"cs-{r} {runs}/{r}\n" for r in rs)
+PY
+	for k in $(seq 1 $nb); do
+		list=$OUT/warm/batch-$k.list
 		while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
 		(
-			t=$SECONDS
-			cd $CM && TIMEOUT=$(( sum + 900 )) $L/out/cs/statelog-dev/slot.sh $CMS/run.sh --batch cs-batch-$k "$list" > logs/cs-batch-$k.out 2>&1
-			t=$(( (SECONDS - t) / n ))
-			while read -r bn _; do echo $t > "$OUT/warm/${bn#cs-}.secs"; done < "$list"
-			echo "warm batch $k: $n fixtures, $(( t * n ))s"
+			local sum=0 m bn; m=$(wc -l < "$list"); t=$SECONDS
+			while read -r bn _; do sum=$(( sum + $(ticks_of "$D/runs/${bn#cs-}") / 6 + 120 )); done < "$list"
+			( cd $CM && TIMEOUT=$(( sum + 900 )) $L/out/cs/statelog-dev/slot.sh $CMS/run.sh --batch cs-batch-$k "$list" > logs/cs-batch-$k.out 2>&1 )
+			t=$(( SECONDS - t ))
+			echo "warm batch $k: $m fixtures, ${t}s"
+			while read -r bn _; do echo $(( t / m )) > "$OUT/warm/${bn#cs-}.secs"; done < "$list"
+			rm -rf $CM/runs/cs-batch-$k
+			while read -r bn _; do run_one "${bn#cs-}"; done < "$list"
 		) &
 	done
 	wait
-	rm -rf $CM/runs/cs-batch-*
 }
 
 if [ "${WARM:-0}" = 1 ]; then
@@ -171,6 +184,7 @@ if [ "${WARM:-0}" = 1 ]; then
 	if warm_selftest; then warm_batches; else echo "warm mode refused: running cold"; fi
 fi
 for r in $FIXTURES; do
+	[ -f "$OUT/rows/$r" ] && continue  # done by a warm batch
 	while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
 	run_one "$r" &
 done
