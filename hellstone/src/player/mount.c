@@ -1823,7 +1823,7 @@ static int mech_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, const t
                                         v8.y + (v7.y - v8.y) * t));
             TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
             TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
-            tr_world_dust_custom_set_player(ds, p->who_am_i);
+            tr_world_dust_custom_set_player(sim, ds, p->who_am_i);
         }
     } else {
         int32_t ds;
@@ -1833,7 +1833,7 @@ static int mech_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, const t
         TR_TRY(tr_npc_dust_set_vec2(sim, ds, "position", v7.x, v7.y));
         TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
         TR_TRY(tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f));
-        tr_world_dust_custom_set_player(ds, p->who_am_i);
+        tr_world_dust_custom_set_player(sim, ds, p->who_am_i);
     }
     return TR_TICK_OK;
 }
@@ -1908,7 +1908,7 @@ static int witch_broom_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
         TR_TRY(tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f));
         TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1));
         if (ds != 6000)
-            tr_world_dust_custom_set_player(ds, p->who_am_i);
+            tr_world_dust_custom_set_player(sim, ds, p->who_am_i);
     }
     num13 = 0.1f;
     num13 += (float)sqrt((double)(p->velocity.x * p->velocity.x + p->velocity.y * p->velocity.y))
@@ -3996,7 +3996,7 @@ int tr_mount_use_drill(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     if (rc != TR_TICK_OK)
                         return rc;
                     TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
-                    tr_world_dust_custom_set_player(ds, p->who_am_i);
+                    tr_world_dust_custom_set_player(sim, ds, p->who_am_i);
                 }
                 if (purpose == 0 && flag) {
                     rc = tr_tick_smooth_slope(sim, tx, ty, 1);

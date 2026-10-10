@@ -1296,6 +1296,8 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     sim->npc_count = checkpoint->npcs.count;
     sim->projectile_count = checkpoint->projectiles.count;
     sim->item_count = checkpoint->items.count;
+    /* Dust customData is not in the checkpoint: every slot starts null. */
+    memset(&sim->dust_custom, 0, sizeof(sim->dust_custom));
 
     tr_rng_seq_reset();
     tr_rng_stream_init(&sim->main_rand, TR_RNG_STREAM_MAIN);

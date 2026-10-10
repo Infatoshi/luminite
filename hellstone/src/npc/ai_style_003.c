@@ -2603,7 +2603,7 @@ static int vx_storm_diver(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
                 rc = tr_npc_dust_set_vec2(sim, ds, "velocity", v26x, v26y);
             if (rc != TR_TICK_OK)
                 return rc;
-            tr_world_dust_custom_set_npc(ds, npc->who_am_i);
+            tr_world_dust_custom_set_npc(sim, ds, npc->who_am_i);
         }
         vx_separate(sim, npc, 0.15f);
     } else {

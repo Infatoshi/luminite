@@ -712,7 +712,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (ds >= 0 && ds < 6000)
-                    tr_world_dust_custom_set_player(ds, proj->owner);
+                    tr_world_dust_custom_set_player(sim, ds, proj->owner);
             }
         }
         proj->alpha -= 15;
