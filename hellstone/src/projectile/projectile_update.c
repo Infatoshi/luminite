@@ -2194,6 +2194,190 @@ static int kill_fluid_spread(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, flo
     return TR_TICK_OK;
 }
 
+static void v2_normalize(float *x, float *y)
+{
+    /* FNA Vector2.Normalize: multiply by 1 / length (NaN for zero). */
+    float inv = 1.0f / (float)sqrt((double)(*x * *x + *y * *y));
+
+    *x *= inv;
+    *y *= inv;
+}
+
+static int kill_483(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Seedler Nut. Projectile.cs 52866-52964. Sound skipped. */
+    int32_t k;
+    int rc;
+    int32_t ds;
+    int32_t gs = 600;
+    int32_t gt;
+    float gx, gy;
+
+    if (proj->owner == sim->world.my_player) {
+        int32_t num307 = tr_rng_next_range(&sim->main_rand, 4, 8, 52869u);
+        int32_t arr[8];
+        int32_t num308 = 0;
+        int32_t n = sim->npc_count < 200 ? sim->npc_count : 200;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        float v37x = -1.0f, v37y = -1.0f;
+        size_t pk = (size_t)(proj - sim->projectiles);
+        tr_collision_query_t cq;
+
+        tr_collision_query_init(&cq, &sim->ck->world);
+        cq.max_tiles_x = sim->world.max_tiles_x;
+        cq.max_tiles_y = sim->world.max_tiles_y;
+        cq.tile_solid = sim->world.tile_solid;
+        cq.tile_solid_len = 699;
+        cq.tile_solid_top = sim->world.tile_solid_top;
+        cq.tile_solid_top_len = 699;
+        for (k = 0; k < n; k++) {
+            const tr_tick_npc_t *o = &sim->npcs[k];
+            float ox, oy, d;
+
+            /* CanBeChasedBy(this, ignoreDontTakeDamage: true). NPC.cs 73489. */
+            if (!(o->active && o->chaseable && o->life_max > 5 && !o->friendly && !o->immortal))
+                continue;
+            ox = o->position.x + (float)(o->width / 2);
+            oy = o->position.y + (float)(o->height / 2);
+            d = (float)sqrt((double)((cx - ox) * (cx - ox) + (cy - oy) * (cy - oy)));
+            if (!(d > 2000.0f)
+                && tr_collision_can_hit_line(&cq, proj->position.x, proj->position.y,
+                                             proj->width, proj->height, o->position.x,
+                                             o->position.y, o->width, o->height)) {
+                arr[num308++] = k;
+                if (num308 == num307)
+                    break;
+            }
+        }
+        if (num308 > 1) {
+            for (k = 0; k < 100; k++) {
+                int32_t a = tr_rng_next_max(&sim->main_rand, num308, 52887u);
+                int32_t b = a;
+                int32_t t;
+
+                do
+                    b = tr_rng_next_max(&sim->main_rand, num308, 52889u);
+                while (b == a);
+                t = arr[a];
+                arr[a] = arr[b];
+                arr[b] = t;
+            }
+        }
+        for (k = 0; k < num308; k++) {
+            const tr_tick_npc_t *o = &sim->npcs[arr[k]];
+            float vx = o->position.x + (float)(o->width / 2) - cx;
+            float vy = o->position.y + (float)(o->height / 2) - cy;
+
+            v2_normalize(&vx, &vy);
+            v37x += vx;
+            v37y += vy;
+        }
+        v2_normalize(&v37x, &v37y);
+        for (k = 0; k < num307; k++) {
+            float num317 = (float)tr_rng_next_range(&sim->main_rand, 8, 15, 52907u);
+            float vx = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 52908u);
+            float vy = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 52908u);
+            int32_t ps = -1;
+
+            v2_normalize(&vx, &vy);
+            if (num308 > 0) {
+                vx += v37x;
+                vy += v37y;
+                v2_normalize(&vx, &vy);
+            }
+            vx *= num317;
+            vy *= num317;
+            if (num308 > 0) {
+                const tr_tick_npc_t *o;
+
+                num308--;
+                o = &sim->npcs[arr[num308]];
+                vx = o->position.x + (float)(o->width / 2) - cx;
+                vy = o->position.y + (float)(o->height / 2) - cy;
+                v2_normalize(&vx, &vy);
+                vx *= num317;
+                vy *= num317;
+            }
+            rc = tr_projectile_new(sim, cx, cy, vx, vy, 484, (int32_t)((double)proj->damage * 0.7),
+                                   proj->knock_back * 0.7f, proj->owner, 0.0f, 0.0f, 0.0f, &ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+            }
+        }
+    }
+    for (k = 0; k < 20; k++) {
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             78, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 4.0f, 4.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (k = 0; k < 7; k++) {
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.9f, 0.9f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.9f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (k = 0; k < 3; k++) {
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    gt = tr_rng_next_range(&sim->main_rand, 61, 64, 52951u);
+    rc = tr_npc_gore_new_slot(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gx, &gy);
+    if (rc != TR_TICK_OK)
+        return rc;
+    gx *= 0.3f;
+    gy *= 0.3f;
+    gx += (float)tr_rng_next_range(&sim->main_rand, -1, 2, 52954u);
+    gy += (float)tr_rng_next_range(&sim->main_rand, -1, 2, 52955u);
+    rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gx, gy);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (proj->owner == sim->world.my_player) {
+        /* Projectile.cs 52956-52963: width += 100 but height++ only. */
+        proj->position.x -= 50.0f;
+        proj->position.y -= 50.0f;
+        proj->width += 100;
+        proj->height++;
+        proj->penetrate = -1;
+        rc = tr_projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int kill_fluid_rocket(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int kind)
 {
     /* Liquid / dry rockets and bombs. Projectile.cs 56004-56169. Sound
@@ -5427,6 +5611,80 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 }
             }
         }
+    } else if (proj->type == 183) {
+        /* Beenade. Projectile.cs 55485-55520. Sound skipped. */
+        static const float gd[4][2] = { { 1.0f, 1.0f }, { -1.0f, 1.0f }, { 1.0f, -1.0f },
+                                        { -1.0f, -1.0f } };
+        int32_t k;
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 4; k++) {
+            int32_t gs = 600;
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 55493u);
+            float gx, gy;
+
+            rc = tr_npc_gore_new_slot(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt,
+                                      1.0f, &gs);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gx, &gy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_set_vec2(sim, gs, "velocity", (gx + gd[k][0]) * 0.3f,
+                                          (gy + gd[k][1]) * 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->owner == sim->world.my_player && proj->owner >= 0
+            && proj->owner < TR_TICK_SIM_PLAYER_CAP) {
+            tr_tick_player_t *bp = &sim->players[proj->owner];
+            size_t pk = (size_t)(proj - sim->projectiles);
+            int32_t n = tr_rng_next_range(&sim->main_rand, 15, 25, 55514u);
+
+            for (k = 0; k < n; k++) {
+                float bvx = (float)tr_rng_next_range(&sim->main_rand, -35, 36, 55516u) * 0.02f;
+                float bvy = (float)tr_rng_next_range(&sim->main_rand, -35, 36, 55517u) * 0.02f;
+                int32_t btype, bdmg, ps = -1;
+                float bkb;
+
+                /* beeType / beeDamage / beeKB in argument order. Player.cs
+                 * 10131-10155. */
+                if (bp->strong_bees && tr_rng_next_max(&sim->main_rand, 2, 10133u) == 0) {
+                    bp->make_strong_bee = 1;
+                    btype = 566;
+                } else {
+                    bp->make_strong_bee = 0;
+                    btype = 181;
+                }
+                if (bp->make_strong_bee)
+                    bdmg = proj->damage + tr_rng_next_range(&sim->main_rand, 1, 4, 10145u);
+                else
+                    bdmg = proj->damage + tr_rng_next_max(&sim->main_rand, 2, 10147u);
+                bkb = bp->make_strong_bee ? 0.5f + 0.0f * 1.1f : 0.0f;
+                rc = tr_projectile_new(sim, proj->position.x, proj->position.y, bvx, bvy, btype,
+                                       bdmg, bkb, sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                    sim->projectiles[ps].crit += proj->crit;
+                    sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                    sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                    sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                }
+            }
+        }
+    } else if (proj->type == 483) {
+        /* Seedler Nut. Projectile.cs 52866-52964. */
+        rc = kill_483(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 474) {
         /* Merchant Bone Arrow. Projectile.cs 54751-54756. Sound skipped. */
         int32_t k;
@@ -7748,6 +8006,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 53 && proj->type != 185 && proj->type != 196
                    && proj->type != 450 && proj->type != 480 && proj->type != 515
                    && proj->type != 928
+                   /* Beenade 183 and Seedler Nut 483 (57066-57600 has no arm). */
+                   && proj->type != 183 && proj->type != 483
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
                    /* Santank rocket 930: not in the ExplodeTiles list (57089). */
