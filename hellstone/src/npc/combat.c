@@ -558,6 +558,15 @@ static int combat_supported_proj(int32_t type)
     /* Player.DashMovement solar explosion. Player.cs 17886 / type 608. */
     if (type == 608)
         return 1;
+    /* AI_016 explosives: the contact arm is the shared aiStyle 16 one
+     * (Projectile.cs 10852-10859); no explosive type has a StatusNPC or
+     * Damage arm of its own (9427-12400). */
+    if (tr_projectile_style16_supported_type(type))
+        return 1;
+    /* AI_002 thrown family: StatusNPC arms 54, 497, 504, 583, 954, 979 are
+     * ported; 318 hits town NPCs (Projectile.cs 10343). */
+    if (tr_projectile_style2_supported_type(type))
+        return 1;
     /* Mini Sharkron 408, thrown Bone 21, Magic Dagger 93, Truffle spore 590:
      * no StatusNPC / Damage / on-hit arm of their own (Projectile.cs
      * 9427-12400; aiStyle 2 and 112 have none either). */
@@ -8238,6 +8247,23 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (proj->type == 954)
         return TR_TICK_OK;
+    if (proj->type == 504 || proj->type == 979) {
+        /* Projectile.cs 9566-9582. */
+        int32_t bt = proj->type == 504 ? 323 : sim->world.remix_world ? 324 : 44;
+
+        if (tr_rng_next_max(&sim->main_rand, 2, 9566u) != 0)
+            return TR_TICK_OK;
+        if (tr_rng_next_max(&sim->main_rand, 3, 9567u) == 0)
+            return npc_add_buff(sim, npc, bt, tr_rng_next_range(&sim->main_rand, 60, 240, 9568u));
+        return npc_add_buff(sim, npc, bt, tr_rng_next_range(&sim->main_rand, 60, 120, 9570u));
+    }
+    if (proj->type == 497) /* Projectile.cs 9599-9600. */
+        return npc_add_buff(sim, npc, 153, tr_rng_next_range(&sim->main_rand, 60, 180, 9600u));
+    if (proj->type == 54) { /* Projectile.cs 9706-9708. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 9707u) == 0)
+            return npc_add_buff(sim, npc, 20, 600);
+        return TR_TICK_OK;
+    }
     if (proj->type == 15) {
         /* Ball of Fire. Projectile.cs 9667-9673. */
         int32_t bt = sim->world.remix_world ? 323 : 24;
@@ -8313,7 +8339,10 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
         || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 710 || proj->type == 631
         || (proj->type >= 715 && proj->type <= 718) || proj->type == 707
-        || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79)
+        || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79
+        /* Explosives (AI_016) and the AI_002 thrown family: no arm. */
+        || tr_projectile_style16_supported_type(proj->type)
+        || tr_projectile_style2_supported_type(proj->type))
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
