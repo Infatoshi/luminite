@@ -1710,6 +1710,15 @@ TG_HD static TG_FN void relight_torches(tg_sim_t *sim, tg_player_t *p)
     p->torch_god_cooldown = 3600;
 }
 
+/* dust_update.c tr_world_dust_custom_set_player (Dust.customData = a
+ * player): reached only after NewDust of types the slim pool does not
+ * port (Nebula Arcanum 242, wing dusts), which fail closed first. */
+TG_HD static inline void tr_world_dust_custom_set_player(int32_t slot, int32_t who)
+{
+    (void)slot;
+    (void)who;
+}
+
 /* AI_015's per-tick slime dust (ai_style_015.c style15_slime_dust, NPC.cs
  * 15932-15935): NewDust 4, then noGravity and velocity * 0.5. */
 TG_HD static TG_FN int style15_slime_dust(tg_sim_t *sim, tg_npc_t *npc)
