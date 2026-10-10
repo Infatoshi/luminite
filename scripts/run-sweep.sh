@@ -92,17 +92,29 @@ SECONDS=0
 	|| { echo "tick_tape build failed: $O/build.log" >&2; exit 3; }
 # The --coverage build replays every run (about 12% slower) and records
 # which port objects it executed, for --changed.
-COVFLAGS="-std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror --coverage"
-(cd "$W/hellstone" && make -j16 UV_PYTHON=true OUT=../out/hellstone-cov CFLAGS="$COVFLAGS" \
-	../out/hellstone-cov/tick_tape >> "$O/build.log" 2>&1) \
+# -ffunction-sections -fdata-sections put every function and variable in
+# its own ELF section, so scripts/fn_closure.py can hash each executed
+# function's compiled code and the data it reaches: --changed then replays a
+# run only when that changed, not when any header its objects include did.
+# Its own OUT (hellstone-covfs): make does not rebuild on a CFLAGS change,
+# and accept-coverage.sh builds hellstone-cov without these flags.
+COVFLAGS="-std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror --coverage -ffunction-sections -fdata-sections"
+(cd "$W/hellstone" && make -j16 UV_PYTHON=true OUT=../out/hellstone-covfs CFLAGS="$COVFLAGS" \
+	../out/hellstone-covfs/tick_tape >> "$O/build.log" 2>&1) \
 	|| { echo "coverage tick_tape build failed: $O/build.log" >&2; exit 3; }
-COVTT=$W/out/hellstone-cov/tick_tape
-COVOBJ=$W/out/hellstone-cov/obj-tick
+COVTT=$W/out/hellstone-covfs/tick_tape
+COVOBJ=$W/out/hellstone-covfs/obj-tick
+# The harness (tests/tick_tape.c, linked straight from source) as an object,
+# for the cache's global key only.
+HARNESS_OBJ=$W/out/hellstone-covfs/harness/tick_tape.o
+mkdir -p "$(dirname "$HARNESS_OBJ")"
+(cd "$W/hellstone" && cc $COVFLAGS -Isrc/tick -Isrc/collision -Isrc/world -c tests/tick_tape.c -o "$HARNESS_OBJ" >> "$O/build.log" 2>&1) \
+	|| { echo "harness object build failed: $O/build.log" >&2; exit 3; }
 # Per tree: a row and its executed-function list describe one tree's code,
 # and trees at different commits would otherwise overwrite each other.
 CACHE=${CACHE:-$D/runsweep-cache/$(basename "$W")}
 mkdir -p "$CACHE"
-python3 "$W/scripts/run_sweep_cache.py" hashes "$W/hellstone" "$COVOBJ" "$O/hashes.txt" \
+python3 "$W/scripts/run_sweep_cache.py" hashes "$W/hellstone" "$COVOBJ" "$O/hashes.txt" "$HARNESS_OBJ" \
 	|| { echo "source hashing failed" >&2; exit 3; }
 
 # The tree's commit: a lane synced from the Mac carries .synced-commit
