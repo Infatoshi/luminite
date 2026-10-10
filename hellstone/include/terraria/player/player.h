@@ -400,6 +400,16 @@ int tr_player_dresser_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_
                                  int32_t my_y, int long_distance);
 int tr_player_sign_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
                               int32_t my_y);
+/* Per-load reset of player-lane state outside the checkpoint, called by
+ * tr_tick_sim_load (src/player/reset_effects.c), and its per-file parts. */
+void tr_player_sim_reset(tr_tick_sim_t *sim);
+void tr_player_biomes_sim_reset(void);
+void tr_player_chest_sim_reset(void);
+void tr_player_hurt_sim_reset(void);
+void tr_player_item_check_sim_reset(void);
+void tr_player_item_tools_sim_reset(void);
+void tr_player_melee_hit_sim_reset(void);
+void tr_player_tile_object_sim_reset(void);
 /* Player.MowGrassTile Player.cs:17185 (src/player/item_check.c). */
 int tr_player_mow_grass_tile(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* Mount.UseDrill (Mount.cs 2348). */

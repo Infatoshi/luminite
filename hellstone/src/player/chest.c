@@ -1117,3 +1117,14 @@ int tr_world_new_item_array(tr_tick_sim_t *sim, int32_t n, tr_ck_value_t *dst)
         TR_TRY(tr_world_new_item_value(sim, &s_te_arr_items[c][k]));
     return TR_TICK_OK;
 }
+
+void tr_player_chest_sim_reset(void)
+{
+    /* Per-load state (tr_player_sim_reset): the new-chest and tile-entity
+     * item pools back values of the previous load's checkpoint tree. */
+    s_chest_used = 0;
+    s_chest_owner = NULL;
+    s_te_item_used = 0;
+    s_te_arr_used = 0;
+    s_te_owner = NULL;
+}
