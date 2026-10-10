@@ -189,3 +189,38 @@ __attribute__((weak)) void tr_item_construct_new(tr_tick_item_t *it)
 {
     memset(it, 0, sizeof(*it));
 }
+
+/* The doll / hat rack interaction (door.c) in world-only links. */
+__attribute__((weak)) int tr_tick_te_find(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                          int32_t te_type, int32_t *id)
+{
+    (void)x; (void)y; (void)te_type;
+    *id = -1;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented TileEntity lookup without tick_worldgen.c");
+}
+
+__attribute__((weak)) int tr_recipe_find_recipes(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    (void)p;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented Recipe.FindRecipes without find_recipes.c");
+}
+
+__attribute__((weak)) int tr_tick_sim_intern(tr_tick_sim_t *sim, const char *ptr, int32_t len,
+                                             int32_t *out)
+{
+    (void)sim; (void)ptr; (void)len;
+    *out = -1;
+    return 1;
+}
+
+__attribute__((weak)) int tr_tick_te_food_platter_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                                       int *found, int32_t *item_type)
+{
+    (void)x; (void)y;
+    *found = 0;
+    *item_type = 0;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented TileEntity lookup without tick_worldgen.c");
+}

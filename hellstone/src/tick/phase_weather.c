@@ -409,7 +409,7 @@ static void shop_adjust_rarity(int32_t attempts, int32_t *rarity)
 static void shop_get_item(tr_tick_sim_t *sim, const tr_tick_player_t *player,
                           const int32_t *rarity, int32_t *it, int32_t min_rarity)
 {
-    /* Chest.SetupTravelShop_GetItem Chest.cs:1204. */
+    /* Chest.SetupTravelShop_GetItem Chest.cs 1204-1418 */
     if (min_rarity <= 4 && roll_luck(sim, player, rarity[4], 1206u) == 0)
         *it = 3309;
     if (min_rarity <= 3 && roll_luck(sim, player, rarity[3], 1209u) == 0)

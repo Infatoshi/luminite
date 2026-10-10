@@ -371,23 +371,24 @@ static int mystic_start_night(tr_tick_sim_t *sim)
     int32_t x;
     int32_t y;
     int32_t n = 0;
-    /* MysticLogFairiesEvent.StartNight MysticLogFairiesEvent.cs:29. */
+    /* MysticLogFairiesEvent.StartNight GameContent/Events/MysticLogFairiesEvent.cs 29-36 */
     if (sim->world.net_mode == 1) return TR_TICK_OK;
     sim->world.world_gen_mystic_logs_event.can_spawn_fairies = 1;
     sim->world.world_gen_mystic_logs_event.delay_until_next_attempt = 0.0;
-    if (sim->world.remix_world) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented MysticLogFairiesEvent.StartNight remixWorld MysticLogFairiesEvent.cs:131");
-    }
     /* _stumpCoords points into this per-sim block after the call. */
     s_stump_pts = (tr_ck_value_t *)tr_tick_sim_pool(sim, TR_WPOOL_STUMPS,
                                                      TR_STUMP_CAP * sizeof(tr_ck_value_t));
     if (!s_stump_pts)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "mysticLogsEvent stump pool");
     w = wu_wc(sim);
+    /* MysticLogFairiesEvent.ScanWholeOverworldForLogs GameContent/Events/MysticLogFairiesEvent.cs 124-152 */
     num = (int32_t)sim->world.world_surface - 10;
     num2 = 100;
     num3 = sim->world.max_tiles_x - 100;
+    if (sim->world.remix_world) {
+        num = sim->world.max_tiles_y - 350;
+        num2 = (int32_t)sim->world.rock_layer;
+    }
     sim->world.npc_fairy_log = 0;
     for (x = 100; x < num3; x += 3) {
         for (y = num; y >= num2; y -= 2) {

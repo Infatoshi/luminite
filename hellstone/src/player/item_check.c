@@ -1695,6 +1695,18 @@ static int can_do_wire_here(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 1;
 }
 
+/* Item.SetDefaults() (type 0): SetDefaults, then Item.cs 48331-48334 sets
+ * playerIndexTheItemIsReservedFor to myPlayer outside multiplayer. */
+static int item_set_defaults_air(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    int rc = tr_item_set_defaults_in_place(it, 0);
+    if (rc != TR_TICK_OK)
+        return rc;
+    it->player_index_the_item_is_reserved_for =
+        (sim->world.net_mode == 1 || sim->world.net_mode == 2) ? 255 : sim->world.my_player;
+    return TR_TICK_OK;
+}
+
 static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
                             tr_tick_item_t *it)
 {
@@ -1732,13 +1744,111 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (wire_slot >= 0 && !wu_wire_red(w, tx, ty)) {
             wu_set_wire_red(w, tx, ty, 1);
             p->inventory[wire_slot].stack--;
-            if (p->inventory[wire_slot].stack <= 0)
-                tr_item_construct_new(&p->inventory[wire_slot]);
+            if (p->inventory[wire_slot].stack <= 0) {
+                /* inventory[num3].SetDefaults() Player.cs 39081. */
+                rc = item_set_defaults_air(sim, &p->inventory[wire_slot]);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             rc = apply_item_time(sim, p, it);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         return TR_TICK_OK;
+    }
+    if (it->type == 850 || it->type == 851 || it->type == 3612) {
+        /* Blue, green and yellow wrench Player.cs 39088-39148, one Wire (530) consumed.
+         * WorldGen.PlaceWire2 WorldGen.cs 41866-41875
+         * WorldGen.PlaceWire3 WorldGen.cs 41895-41904
+         * WorldGen.PlaceWire4 WorldGen.cs 41924-41933 */
+        uint32_t mask = it->type == 850 ? TR_STATE_WIRE_BLUE
+                        : it->type == 851 ? TR_STATE_WIRE_GREEN : TR_STATE_WIRE_YELLOW;
+        size_t id;
+        wire_slot = -1;
+        for (i = 0; i < 58; i++) {
+            if (p->inventory[i].stack > 0 && p->inventory[i].type == 530) {
+                wire_slot = i;
+                break;
+            }
+        }
+        if (wire_slot < 0 || !wu_in_array(w, tx, ty))
+            return TR_TICK_OK;
+        id = wu_id(w, tx, ty);
+        if ((w->state[id].bits & mask) != 0)
+            return TR_TICK_OK;
+        w->state[id].bits |= mask;
+        tr_tick_dirty_xy(tx, ty);
+        p->inventory[wire_slot].stack--;
+        if (p->inventory[wire_slot].stack <= 0) {
+            rc = item_set_defaults_air(sim, &p->inventory[wire_slot]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return apply_item_time(sim, p, it);
+    }
+    if (it->type == 510) {
+        /* Wire Cutter Player.cs 39150-39171: the first of KillActuator,
+         * KillWire4, KillWire3, KillWire2, KillWire that removes something
+         * drops its item (849 or 530) and makes 5 dust 50.
+         * WorldGen.KillActuator WorldGen.cs 41819-41835
+         * WorldGen.KillWire WorldGen.cs 41848-41864
+         * WorldGen.KillWire2 WorldGen.cs 41877-41893
+         * WorldGen.KillWire3 WorldGen.cs 41906-41922
+         * WorldGen.KillWire4 WorldGen.cs 41935-41951 */
+        static const uint32_t order[5] = { TR_STATE_ACTUATOR, TR_STATE_WIRE_YELLOW,
+                                           TR_STATE_WIRE_GREEN, TR_STATE_WIRE_BLUE,
+                                           TR_STATE_WIRE_RED };
+        size_t id;
+        int32_t n;
+        if (!wu_in_array(w, tx, ty))
+            return TR_TICK_OK;
+        id = wu_id(w, tx, ty);
+        for (n = 0; n < 5; n++) {
+            int32_t slot = 0;
+            int32_t k;
+            if ((w->state[id].bits & order[n]) == 0)
+                continue;
+            w->state[id].bits &= ~order[n];
+            tr_tick_dirty_xy(tx, ty);
+            if (sim->world.net_mode != 1) {
+                rc = tr_item_new_item(sim, tx * 16, ty * 16, 16, 16, n == 0 ? 849 : 530,
+                                      1, 0, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (k = 0; k < 5; k++) {
+                int32_t dslot = -1;
+                rc = tr_npc_dust_new(sim, (float)(tx * 16), (float)(ty * 16), 16, 16, 50,
+                                     0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &dslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return apply_item_time(sim, p, it);
+        }
+        return TR_TICK_OK;
+    }
+    if (it->type == 3620) {
+        /* Actuation Rod Player.cs 39182-39192: Wiring.Actuate when the
+         * rod lock allows it; a toggle locks the rod to the new setting. */
+        size_t id;
+        int flag;
+        int ok = 0;
+        if (!wu_in_array(w, tx, ty))
+            return TR_TICK_OK;
+        id = wu_id(w, tx, ty);
+        if ((w->state[id].bits & TR_STATE_ACTUATOR) == 0)
+            return TR_TICK_OK;
+        flag = (w->state[id].bits & TR_STATE_ACTUATED) != 0;
+        if (p->actuation_rod_lock && (int)p->actuation_rod_lock_setting != flag)
+            return TR_TICK_OK;
+        rc = tr_wiring_actuate(sim, tx, ty, &ok);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!ok || flag == ((w->state[id].bits & TR_STATE_ACTUATED) != 0))
+            return TR_TICK_OK;
+        p->actuation_rod_lock = 1;
+        p->actuation_rod_lock_setting = (w->state[id].bits & TR_STATE_ACTUATED) == 0;
+        return apply_item_time(sim, p, it);
     }
     if (it->type == 849) {
         /* Actuator. Player.cs 39169-39177, WorldGen.PlaceActuator. */
@@ -1754,8 +1864,12 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
         it->stack--;
-        if (it->stack <= 0)
-            tr_item_construct_new(it);
+        if (it->stack <= 0) {
+            /* sItem.SetDefaults() Player.cs 39179. */
+            rc = item_set_defaults_air(sim, it);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         return TR_TICK_OK;
     }
     if (it->type == 3625) {

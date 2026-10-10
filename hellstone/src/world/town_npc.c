@@ -1063,6 +1063,7 @@ int tr_world_update_time_spawn_town_npcs(tr_tick_sim_t *sim)
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     if (n > 200) n = 200;
+    /* Main.UpdateTime_SpawnTownNPCs town NPC count loop Main.cs 56928-57051 */
     for (k = 0; k < n; k++) {
         const tr_tick_npc_t *npc = &sim->npcs[k];
         if (!npc->active || !npc->town_npc) continue;

@@ -5539,6 +5539,107 @@ client (seeds 50000-50031): 32 of 32 identical, 13.75 kills per episode,
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-10: world classic coverage batch 2 (chest keys, wire tools, wiring toggles)
+
+Citations now use the Tetra oracle tree (strip 0126). The Mac copy of
+cs/tModLoader is at strip 0105 and runs 5 to 8 lines behind in WorldGen.cs
+and Main.cs, so today's earlier citations were shifted to the Tetra numbers.
+Small static helpers that the -O2 coverage build inlines never show up in the
+executed-function list, so their citation also sits at the call site in the
+executed caller (UpdateSlimeRainWarning, GetWorldUpdateRate,
+ShouldNormalEventsBeAbleToStart).
+
+Ported:
+- Chest.Unlock and the key loop in TileInteractionsUse (Player.cs
+  26830-26893, Chest.cs 501-596): key type per chest style, every inventory
+  slot holding it tries Unlock, keys other than the Shadow Key are consumed
+  (new Item()), then the Void Bag. Hovering a chest with no Chest entry shows
+  "Chest" (Lang.chestType[0]) with no icon.
+- Wire tools (Player.cs 39088-39171): blue, green and yellow wrenches
+  (PlaceWire2/3/4) and the Wire Cutter (KillActuator, KillWire4..KillWire,
+  item drop 849/530 and 5 dust 50). An emptied stack takes Item.SetDefaults(),
+  which leaves playerIndexTheItemIsReservedFor at myPlayer; the red-wire and
+  actuator branches now do the same (they used new Item()).
+
+Fixtures (full mode), oracle evidence:
+- wl-chest-unlock: gold chest frameX 72 -> 36 at tick 3 and the Golden Key
+  slot becomes new Item(); shadow chest 144 -> 108 at tick 41, Shadow Key kept.
+- wl-wire-cut: cell 2044,340 state bits 0x10000000 -> actuator 0x...04 (t3),
+  blue (t41), green (t81), yellow (t121); the cutter then clears actuator,
+  yellow, green, blue, red at ticks 161/166/171/176/181 with items 849 and 530
+  dropped.
+- wl-wire-toggle: one lever flip; Chimney 406 frameY +54, Silly Balloon
+  Machine 452 frameX +54, Sundial sets fastForwardTimeToDawn and
+  sundialCooldown 8, all at tick 3.
+
+Left on the world-scope list: the PlaceTile multi-tile arms and PlaceObject
+(no tick caller passes those types), Player.UpdateBiomes blizzard graphics and
+sound, Item.FindOwner (UpdateServer only), the DoUpdate outer-loop chunks,
+PullItem_Pickup and LockGamepadTileInteractions (player lane).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: world coverage batch 3 (actuation rod, doll UI, ash shake, hallowed leaves)
+
+Ported:
+- Actuation Rod (Player.cs 39182-39192) with Wiring.Actuate (Wiring.cs
+  325-337) exported as tr_wiring_actuate; the 3620 branch was wrongly a no-op.
+- Display doll and hat rack right-click: TEDisplayDoll / TEHatRack
+  OnPlayerInteraction, TileEntity.BasicOpenCloseInteraction, IsOccupied and
+  SetInteractionAnchor (inventory opens, stackSplit 600, anchor set; a second
+  click by the same player clears it and runs FindRecipes), and their
+  OnPlayerUpdate after HandleBeingInChestRange (Player.cs 21108) with
+  InInteractionRange under TileReachCheckSettings.Simple. Was fail-closed.
+- WorldGen.TreeGrowFX_AshShake (WorldGen.cs 17999-18027) for ash trees (was
+  fail-closed), and the hallowed arm of GetTreeLeaf with
+  GetHollowTreeFoliageStyle, which also adds 5 to treeHeight.
+- TileEntity lookups tr_tick_te_find / tr_tick_te_type_by_id.
+- Tetra-tree citations: TE Kill / Find / ContainsItems, TETrainingDummy
+  Activate/Deactivate, TileEntity.UpdateStart/UpdateEnd, Wiring
+  DeActive/ReActive, PlaceWall, TopEdgeCanBeAttachedTo, Minecart.PlaceTrack and
+  GetNearbyTilesSetLookupIndex, Liquid.tilesIgnoreWater, TEDisplayDoll /
+  TEHatRack IsBreakable.
+
+Fixtures (full mode), oracle evidence:
+- wl-actuation-rod: actuator placed on stone 2045,340 (state 0x1 -> 0x5 at
+  tick 3); the rod deactivates it at tick 41 (0x7) and reactivates it at
+  tick 81 (0x5).
+- wl-doll-ui: a Mannequin placed at tick 3 (TileEntity.ByID{0} type 3);
+  right-click at tick 41 sets tileEntityAnchor to (id 0, 2044, 340),
+  Main.playerInventory and stackSplit 600; the right-click at tick 131 is the
+  same player again, so the anchor goes back to (-1, -1, -1). The Hat Rack placement at tick 21 did not take in the oracle, so
+  the rack clicks are no-ops in both.
+- wl-ash-shake: copper axe on a hand-built ash tree; tick 3 numTreeShakes
+  0 -> 1, an Ash Wood fruit item 5277, and 16 dust type 6 (9 noGravity) from
+  the AshShake ember loop.
+- wl-hallow-shake: the same on a hallowed tree (5 on 109); tick 3 eight leaf
+  gores of type 1121 (917 + 196 + 8: hallowBG 2/3, x % 6 == 5).
+
+Also: Player.CloseSign in TileInteractionsUse (was fail-closed) and the
+remixWorld bounds of MysticLogFairiesEvent.ScanWholeOverworldForLogs.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Check3x3 floor types, food platter
+
+- TileFrame now sends 406, 412, 452, 491 and 499 to Check3x3's floor arm
+  (WorldGen.cs 38144, 60829). Player-full's pending pf-voidvault-open places
+  its Void Vault with this and stops at its own use arm (Player.cs 26748).
+- Food platter (tile 520): TEFoodPlatter.OnPlayerInteraction,
+  FitsFoodPlatter, PlaceItemInFrame, TryPlacing and DropItem, and the KillTile
+  and CheckFoodPlatter drop of a held food item (WorldGen.cs 46371-46379,
+  60242-60247). Was fail-closed. A placed item leaves the hand slot through
+  ItemLoader.TransferWithLimit, i.e. Item.TurnToAir (holdStyle kept), not
+  new Item(). The platter mouse-over now reads the TE through the sim (it
+  read nothing outside a worldgen attach).
+- wl-food-platter: platter placed at tick 3 (ByID{0} type 6); Cooked Fish
+  placed at tick 21 (item.type 2425); Apple Pie at tick 55 drops the fish
+  (Main.item[0] 2425) and takes its place (4011); empty-handed click at tick
+  85 drops the pie (Main.item[0] 4011, platter item.stack 0).
+
+Merged statelog ca282f02: player-full had ported Chest.Unlock and the
+container arms in chest.c as well; their copy is kept and mine dropped, with
+the world CloseSign kept.
 ## 2026-10-10: kill counter fix and re-evaluation
 
 The arena kill counters (tick_env track_step, arena_core.h tg_track_step,
