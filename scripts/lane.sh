@@ -17,7 +17,10 @@
 #
 # Oracle runs live in Tetra out/cs/statelog-dev/runs (make one with oracle.sh
 # there). See AGENTS.md "State log" and "Divergence lanes".
+# LANE_HOST=anvil runs sync, check and test on Anvil instead (same paths;
+# Anvil holds a 1-in-8 sample of the runs, so a run outside it is missing).
 set -euo pipefail
+H=${LANE_HOST:-tetra}
 LANES_MAC="$HOME/dev/luminite-lanes"
 LANES_TETRA="/home/infatoshi/dev/luminite-lanes"
 REPO_TETRA="/home/infatoshi/dev/luminite"
@@ -68,7 +71,7 @@ sync_lane() {
 	# -a's preserved Mac mtime the source looked older than its object and
 	# make kept the stale binary). Unchanged files are skipped by checksum.
 	retry rsync -aR --no-times --checksum --delete --exclude out --exclude .git --exclude '*.o' --exclude __pycache__ --exclude .venv \
-		"${srcs[@]}" "tetra:$LANES_TETRA/$name/" && rc=0 || rc=$?
+		"${srcs[@]}" "$H:$LANES_TETRA/$name/" && rc=0 || rc=$?
 	rm -rf "$tmp"
 	return $rc
 }
@@ -79,7 +82,7 @@ new)
 	base=${2:-statelog}
 	mkdir -p "$LANES_MAC"
 	git -C "$(dirname "$0")/.." worktree add -q "$LANES_MAC/$name" -b "lane/$name" "$base"
-	ssh tetra "mkdir -p $LANES_TETRA && git -C $REPO_TETRA worktree add -q $LANES_TETRA/$name -b lane/$name $base"
+	ssh $H "mkdir -p $LANES_TETRA && git -C $REPO_TETRA worktree add -q $LANES_TETRA/$name -b lane/$name $base"
 	echo "lane $name: mac $LANES_MAC/$name, tetra $LANES_TETRA/$name"
 	;;
 sync)
@@ -91,10 +94,10 @@ check)
 	sync_lane "$name"
 	# The worktree's scripts/lane-check.sh (two passes: the replay without
 	# the state log first, which ends the check on PASS) when it has one.
-	retry ssh tetra "c=$LANES_TETRA/$name/scripts/lane-check.sh; [ -x \$c ] || c=$DEV/check.sh; FULL=${FULL:-} XSET=${XSET:-} KEYS=${KEYS:-25} LIMIT=${LIMIT:-60} LINES_MAX=${LINES_MAX:-80} \$c $LANES_TETRA/$name $run ${3:-}"
+	retry ssh $H "c=$LANES_TETRA/$name/scripts/lane-check.sh; [ -x \$c ] || c=$DEV/check.sh; FULL=${FULL:-} XSET=${XSET:-} KEYS=${KEYS:-25} LIMIT=${LIMIT:-60} LINES_MAX=${LINES_MAX:-80} \$c $LANES_TETRA/$name $run ${3:-}"
 	;;
 runs)
-	ssh tetra "cd $DEV/runs && for r in */; do r=\${r%/}; t=\$(grep -o '\"ticks_run\": [0-9]*' \$r/statelog/statelog.json 2>/dev/null | grep -o '[0-9]*'); m=\$(sed -n 's/^player_update = //p' \$r/run.conf); [ -f \$r/c.conf ] && echo \"\$r mode=\${m:-abort} ticks=\${t:-running}\"; done"
+	ssh $H "cd $DEV/runs && for r in */; do r=\${r%/}; t=\$(grep -o '\"ticks_run\": [0-9]*' \$r/statelog/statelog.json 2>/dev/null | grep -o '[0-9]*'); m=\$(sed -n 's/^player_update = //p' \$r/run.conf); [ -f \$r/c.conf ] && echo \"\$r mode=\${m:-abort} ticks=\${t:-running}\"; done"
 	;;
 test)
 	name=${1:?name}
@@ -104,7 +107,7 @@ test)
 	# runs make test without it. A recorded case runs under strace (about 6x
 	# a short tick test), so the ~300 tick cases an edit invalidates get 16
 	# jobs instead of the default 6.
-	ssh tetra "cd $LANES_TETRA/$name && TEST_CACHE=$LANES_TETRA/$name/out/hellstone/test-cache TEST_JOBS=16 make -j32 test > ../out-test-$name.log 2>&1; rc=\$?; grep -E '^FAIL|FAIL ' ../out-test-$name.log | head; tail -1 ../out-test-$name.log; echo make-test rc=\$rc"
+	ssh $H "cd $LANES_TETRA/$name && TEST_CACHE=$LANES_TETRA/$name/out/hellstone/test-cache TEST_JOBS=16 make -j32 test > ../out-test-$name.log 2>&1; rc=\$?; grep -E '^FAIL|FAIL ' ../out-test-$name.log | head; tail -1 ../out-test-$name.log; echo make-test rc=\$rc"
 	;;
 *)
 	echo "unknown command $cmd" >&2
