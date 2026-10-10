@@ -948,9 +948,7 @@ static int post_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p,
     proj = &sim->projectiles[slot];
     /* .magic / .melee write DamageType, which is schema-skipped. Player.cs 40876. */
     (void)sitem;
-    if (sitem->type == 760)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED post-spawn type 760 Player.cs:40888");
+    /* Item 760 mines cap ran in the default arm (Player.cs 40887-40888). */
     if (proj_to_shoot == 80) {
         proj->ai[0] = (float)sim->world.player_tile_target_x;
         proj->ai[1] = (float)sim->world.player_tile_target_y;
