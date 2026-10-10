@@ -17,6 +17,7 @@
 
 #include "terraria/checkpoint.h"
 #include "terraria/player/player.h"
+#include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
@@ -496,6 +497,10 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+        /* TryPortalJumping Player.cs:20492 (npc-combat lane, portal.c). */
+        rc = tr_projectile_portal_try_player(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
         /* doorHelper.Update Player.cs:20494, in-world ticks only (the
          * isolated step fixtures carry no door state). */
         if (sim->in_world_tick) {
