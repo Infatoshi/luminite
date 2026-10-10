@@ -9415,9 +9415,7 @@ static int update_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t sl
             int32_t owner;
             /* Projectile.cs 13016-13026. DamageType is a TML class and is
              * null after GetUninitializedObject restore; the step harness
-             * assigns DamageClass.Default (sim->proj_damage_class 0).
-             * GetTotalArmorPenetration is taken as 0 (no armor-penetration
-             * bonus is ported yet). */
+             * assigns DamageClass.Default (sim->proj_damage_class 0). */
             size_t k = (size_t)(proj - sim->projectiles);
             owner = proj->owner;
             if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
@@ -9432,6 +9430,8 @@ static int update_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t sl
                                            sim, owner_pl, sim->proj_damage_class[k])
                                        + 5.0e-6f);
             proj->armor_penetration = tr_f32_to_i32((float)sim->proj_original_armor_pen[k]
+                                                    + tr_player_total_armor_pen(
+                                                        sim, owner_pl, sim->proj_damage_class[k])
                                                     + 5.0e-6f);
         }
 

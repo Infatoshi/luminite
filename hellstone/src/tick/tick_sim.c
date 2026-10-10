@@ -804,6 +804,8 @@ static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t 
     return scalar_in(dst, v, row->kind, sim);
 }
 
+/* Process-wide by design: the debug poison mode (TICK_POISON) and its
+ * cursor, set per load from the environment (docs/mutable-statics.tsv). */
 static int s_poison;
 static int s_poison_skip_items;
 
@@ -847,6 +849,7 @@ static void poison_value(tr_ck_value_t *v)
 
 static int scalar_out_real(tr_ck_value_t *v, const void *src, uint8_t kind, const tr_tick_sim_t *sim);
 
+/* Process-wide by design: debug poison cursor (see s_poison). */
 static int s_poison_check;
 static const char *s_cur_row;
 static int32_t s_cur_slot;

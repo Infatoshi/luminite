@@ -5360,3 +5360,40 @@ Each passes with a short fixture unless noted:
   checkpoint-backed arrays use tr_tick_sim_pool ids 8-12 (table in
   world_update_priv.h).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Arena step 2, night surface (demon eyes, zombies, natural spawns)
+
+Slim: SpawnNPC's night surface table (npc_spawn_tables.c), AI_002, AI_003,
+FindFrame 2 and 3 and Collision_DecideFallThroughPlatforms are lifted;
+Main.player[255] rides in blob v3 (player_ext, tg_player_ref) because
+AI_003 reads it. Combat, loot and banners for demon eyes (2, 190-194) and
+zombies (3, 132, 186-189, 200, 590, The Groom 53, The Bride 536, Raincoat
+Zombie 223 with its net ids), torch dust 6, trails modes 0-3. Doors and
+tall gates fail closed (990240/990241): parity --verbose counts no door
+above rockLayer within 250 tiles of spawn. A missing NPC def now fails at
+site 2649xxxx with xxxx = id + 1000.
+
+Finding: with the Eye of Cthulhu alive natural spawns almost never happen
+(its 5 npcSlots fill maxSpawns 5 near the player): eoc_v1 on arena-eoc with
+spawns on saw no night NPC in 64 episodes (85.9% wins). The step-2 arena is
+therefore scen/arena-night (base-v2 at night, time 0, Platinum Shortsword,
+400 life, no boss, 2,000 steps). Real tick there: random 5.75 kills per
+episode, all 32 die; eoc_v1 zero-shot 9.9 kills per episode, 0 deaths, 0
+errors; every night type appears.
+
+Gates: CPU parity 36 configs x 128 episodes (hunt/mix/random, the old
+configs plus EoC with spawns on and arena-night) 4,608/4,608 clean;
+gpu_parity screen 256x1000 and six 2048x4000 runs identical. Live client
+32/32 identical on arena-eoc with spawns on (29 wins, 1 death) and 32/32
+on arena-night (9.91 kills per episode, 0 deaths). Fixtures (live oracle),
+all PASS: arena-night-z-kill-50008 and arena-night-e-kill-50015 (random
+policy kills a 10-life zombie / 8-life demon eye, padded to 2,400),
+arena-eocn-win-50005 (eoc_v1, spawns on), arena-night-rand-50014 (random,
+10 kills, 6,997 ticks), arena-night-pol-50024 (eoc_v1, 14 kills, 8,000
+ticks).
+
+gen_device.py header_lift: the hellstone headers' static inline helpers
+the lifted text calls are included as-is unless the slim defines them
+(rotate.h after statelog a7258201).
+<!-- /ai -->

@@ -200,6 +200,9 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
     case 320: p->dripping_sparkle_slime = 1; return TR_TICK_OK;   /* 9592 */
     case 336: p->hearty_meal = 1; return TR_TICK_OK;              /* 9831 */
     case 343: p->biome_sight = 1; return TR_TICK_OK;              /* 8205 */
+    case 159:                                                     /* 8161-8166 Sharpened */
+        tr_player_armor_pen_add(sim, p, 2, 12.0f);
+        return TR_TICK_OK;
     /* Weapon imbues: meleeEnchant 1-8, Player.cs 9834-9856. */
     case 71: p->melee_enchant = 1; return TR_TICK_OK;
     case 73: p->melee_enchant = 2; return TR_TICK_OK;

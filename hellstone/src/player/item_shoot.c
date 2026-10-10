@@ -674,7 +674,7 @@ static int apply_stats_from_item(tr_tick_sim_t *sim, const tr_tick_player_t *p, 
      * EntitySource_ItemUse_WithAmmo. originalDamage is then overwritten
      * to item.damage. */
     proj->crit += tr_player_weapon_crit(sim, p, sitem);
-    proj->armor_penetration += sitem->armor_penetration;
+    proj->armor_penetration += tr_player_weapon_armor_pen(sim, p, sitem);
     if (sitem->damage >= 0)
         proj->original_damage = sitem->damage;
     if (proj >= sim->projectiles && proj < sim->projectiles + TR_TICK_SIM_PROJECTILE_CAP) {

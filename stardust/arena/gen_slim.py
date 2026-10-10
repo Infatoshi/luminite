@@ -659,6 +659,7 @@ typedef struct tg_sim_s {
      * attack speed and DefenseStat, schema-skipped player state. */
     float player_attack_speed[1][10];
     float player_crit_bonus[1][10];
+    float player_armor_pen[1][10]; /* sim->player_armor_pen (statelog 7b49eac3) */
     struct {
         int32_t positive;
         int32_t negative;
@@ -856,6 +857,7 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->gore_count = 0; /* parity.c tg_import_dust counts Main.gore */
     memcpy(d->player_attack_speed, s->player_attack_speed, sizeof(d->player_attack_speed));
     memcpy(d->player_crit_bonus, s->player_crit_bonus, sizeof(d->player_crit_bonus));
+    memcpy(d->player_armor_pen, s->player_armor_pen, sizeof(d->player_armor_pen));
     memcpy(d->player_defense, s->player_defense, sizeof(d->player_defense));
     d->client.on = s->client.on;
     memcpy(&d->client.wind.r, &s->client.wind.u.r, sizeof(d->client.wind.r));
@@ -974,6 +976,10 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
     }
     if (memcmp(a->player_attack_speed, s->player_attack_speed, sizeof(a->player_attack_speed))) {
         snprintf(msg, len, "player_attack_speed");
+        return 1;
+    }
+    if (memcmp(a->player_armor_pen, s->player_armor_pen, sizeof(a->player_armor_pen))) {
+        snprintf(msg, len, "player_armor_pen");
         return 1;
     }
     if (memcmp(a->player_crit_bonus, s->player_crit_bonus, sizeof(a->player_crit_bonus))) {

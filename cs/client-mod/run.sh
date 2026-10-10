@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # client-mod launcher. Usage:
 #   run.sh NAME ORACLE_RUN [client_key=value ...]
+#   run.sh --batch NAME LIST [client_key=value ...]   (warm client)
+# --batch: LIST has one "FIXTURE_NAME ORACLE_RUN" per line; one client launch
+# runs them in order (-luminitebatch), each into its own runs/FIXTURE_NAME
+# exactly as a cold run would; runs/NAME holds the launch's stdout.log.
 # ORACLE_RUN: a run dir under out/cs/statelog-dev/runs (its run.conf is the tape conf;
 # the client writes its own statelog). Writes runs/NAME/{client.conf,tape.conf,statelog,stdout.log}.
 # Launcher env: BACKEND=llvmpipe (default, CPU) | nvegl (EGL_DEVICE, default 3; hold a GPU lease), TIMEOUT s.
@@ -8,17 +12,33 @@ S=$(cd "$(dirname "$0")" && pwd)  # sources: cs/client-mod in the repo
 export S
 set -euo pipefail
 HERE=${CLIENT_MOD_WORK:-/home/infatoshi/dev/luminite/out/client-mod}  # work dir: tml copy, runs, logs
-NAME=$1; ORUN=$2; shift 2
-[[ "$ORUN" = /* ]] || ORUN=/home/infatoshi/dev/luminite/out/cs/statelog-dev/runs/$ORUN
+BATCH=""; [ "$1" = --batch ] && { BATCH=$3; NAME=$2; shift 3; } || { NAME=$1; ORUN=$2; shift 2; }
 BIN=$HERE/tml/src/tModLoader/Terraria/bin/Release/net8.0
 export PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
+# prep FIXTURE_NAME ORACLE_RUN [k=v ...]: a fresh runs/FIXTURE_NAME with tape.conf and client.conf.
+prep() {
+  local r=$HERE/runs/$1 o=$2; shift 2
+  [[ "$o" = /* ]] || o=/home/infatoshi/dev/luminite/out/cs/statelog-dev/runs/$o
+  rm -rf "$r"; mkdir -p "$r/Players" "$r/Worlds" "$r/tmp"
+  grep -v -E "^(statelog|save_directory|rng_trace_gen) *=" "$o/run.conf" > "$r/tape.conf"
+  echo "statelog = $r/statelog" >> "$r/tape.conf"
+  echo "save_directory = $r/save" >> "$r/tape.conf"
+  echo "rng_trace_gen = 1" >> "$r/tape.conf"
+  { echo "tape_conf = $r/tape.conf"; for kv in "$@"; do echo "${kv/=/ = }"; done; } > "$r/client.conf"
+}
 RUN=$HERE/runs/$NAME
-rm -rf "$RUN"; mkdir -p "$RUN/Players" "$RUN/Worlds" "$RUN/tmp"
-grep -v -E "^(statelog|save_directory|rng_trace_gen) *=" "$ORUN/run.conf" > "$RUN/tape.conf"
-echo "statelog = $RUN/statelog" >> "$RUN/tape.conf"
-echo "save_directory = $RUN/save" >> "$RUN/tape.conf"
-echo "rng_trace_gen = 1" >> "$RUN/tape.conf"
-{ echo "tape_conf = $RUN/tape.conf"; for kv in "$@"; do echo "${kv/=/ = }"; done; } > "$RUN/client.conf"
+if [ -n "$BATCH" ]; then
+  rm -rf "$RUN"; mkdir -p "$RUN/Players" "$RUN/Worlds" "$RUN/tmp"
+  : > "$RUN/batch.list"
+  while read -r fn fo; do
+    [ -n "$fn" ] || continue
+    prep "$fn" "$fo" "$@"; echo "$HERE/runs/$fn/client.conf" >> "$RUN/batch.list"
+  done < "$BATCH"
+  LAUNCH=(-luminitebatch "$RUN/batch.list")
+else
+  prep "$NAME" "$ORUN" "$@"
+  LAUNCH=(-luminiteclient "$RUN/client.conf")
+fi
 W=1152 H=864
 export TERRARL_AUTOPLAY=1 TERRARL_SIM_EXTRA_STEPS=0 TERRARL_EXIT_ON_ESC=0
 export TERRARL_WORLD_NAME=lc TERRARL_WORLD_SIZE=1 TERRARL_WORLD_DIFFICULTY=0 TERRARL_WORLD_EVIL=0 TERRARL_WORLD_SEED=12345
@@ -42,7 +62,7 @@ SECONDS=0
 mkfifo "$RUN/tmp/audio.fifo"; (while cat "$RUN/tmp/audio.fifo" > /dev/null; do :; done) & DRAIN=$!
 cd "$BIN"
 set +e
-ARGS=(dotnet tModLoader.dll -tmlsavedirectory "$RUN" -luminiteclient "$RUN/client.conf" ${LAUNCH_EXTRA:-})
+ARGS=(dotnet tModLoader.dll -tmlsavedirectory "$RUN" "${LAUNCH[@]}" ${LAUNCH_EXTRA:-})
 case "${BACKEND:-llvmpipe}" in
   nvegl)  # SDL offscreen + NVIDIA EGL; hold an overnight-compute GPU lease
     export SDL_VIDEODRIVER=offscreen SDL_HINT_EGL_DEVICE=${EGL_DEVICE:-3}
@@ -61,7 +81,7 @@ PID=$!
 # A fatal engine error opens a message box and hangs; kill the run then.
 while kill -0 $PID 2>/dev/null; do
   if grep -q "Main engine crash" "$RUN/stdout.log" 2>/dev/null; then
-    echo "FATAL engine crash" >> "$RUN/DONE"; pkill -9 -f "[l]uminiteclient $RUN/" ; break
+    echo "FATAL engine crash" >> "$RUN/DONE"; pkill -9 -f "[l]uminite(client|batch) $RUN/" ; break
   fi
   sleep 2
 done

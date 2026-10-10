@@ -809,13 +809,13 @@ float tr_player_banner_offense_mul(const tr_tick_sim_t *sim, const tr_tick_npc_t
 
 static int apply_damage_to_npc_crit(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                     tr_tick_npc_t *npc, int32_t npc_slot, int32_t damage,
-                                    float knockback, int32_t direction, int crit);
+                                    float knockback, int32_t direction, int crit, int32_t dc);
 
 static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                tr_tick_npc_t *npc, int32_t npc_slot,
                                int32_t damage, float knockback, int32_t direction)
 {
-    return apply_damage_to_npc_crit(sim, p, npc, npc_slot, damage, knockback, direction, 0);
+    return apply_damage_to_npc_crit(sim, p, npc, npc_slot, damage, knockback, direction, 0, 1);
 }
 
 int tr_player_apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,
@@ -824,12 +824,23 @@ int tr_player_apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32
     if (npc_slot < 0 || npc_slot >= sim->npc_count || npc_slot >= TR_TICK_SIM_NPC_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ApplyDamageToNPC slot %d", (int)npc_slot);
     return apply_damage_to_npc_crit(sim, p, &sim->npcs[npc_slot], npc_slot, damage, knockback,
-                                    direction, crit);
+                                    direction, crit, 1);
+}
+
+int tr_player_apply_damage_to_npc_dc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,
+                                     int32_t damage, float knockback, int32_t direction, int crit,
+                                     int32_t damage_class)
+{
+    /* ApplyDamageToNPC with damageType: GetTotalArmorPenetration(damageType). */
+    if (npc_slot < 0 || npc_slot >= sim->npc_count || npc_slot >= TR_TICK_SIM_NPC_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ApplyDamageToNPC slot %d", (int)npc_slot);
+    return apply_damage_to_npc_crit(sim, p, &sim->npcs[npc_slot], npc_slot, damage, knockback,
+                                    direction, crit, damage_class);
 }
 
 static int apply_damage_to_npc_crit(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                     tr_tick_npc_t *npc, int32_t npc_slot, int32_t damage,
-                                    float knockback, int32_t direction, int crit)
+                                    float knockback, int32_t direction, int crit, int32_t dc)
 {
     /* Player.ApplyDamageToNPC Player.cs:17284 then StrikeNPCDirect 17311.
      * GetIncomingStrikeModifiers NPC.cs:65610. damageVariation is false. */
@@ -867,6 +878,11 @@ static int apply_damage_to_npc_crit(tr_tick_sim_t *sim, tr_tick_player_t *p,
     /* ApplyBannerOffenseBuff Player.cs:17297; GetDamage NPC.TML.Hit.cs:215. */
     dmg *= tr_player_banner_offense_mul(sim, npc);
     def = def_base + def_flat;
+    if (def < 0.0f)
+        def = 0.0f;
+    /* modifiers.ArmorPenetration += GetTotalArmorPenetration(damageType ??
+     * Generic) Player.cs:17300; GetDamage NPC.TML.Hit.cs:222. */
+    def = def - tr_player_total_armor_pen(sim, p, dc);
     if (def < 0.0f)
         def = 0.0f;
     dmg = dmg - def * 0.5f;
@@ -1364,10 +1380,13 @@ static void apply_item_source_stats(tr_tick_sim_t *sim, const tr_tick_player_t *
     it.type = item_type;
     it.crit = tr_item_defaults_crit((uint32_t)item_type);
     sim->projectiles[slot].crit += tr_player_weapon_crit(sim, p, &it);
-    sim->projectiles[slot].armor_penetration
-        += tr_item_defaults_armor_penetration((uint32_t)item_type);
+    it.armor_penetration = tr_item_defaults_armor_penetration((uint32_t)item_type);
+    sim->projectiles[slot].armor_penetration += tr_player_weapon_armor_pen(sim, p, &it);
     if (tr_item_defaults_damage((uint32_t)item_type) >= 0)
         sim->projectiles[slot].original_damage = tr_item_defaults_damage((uint32_t)item_type);
+    /* Projectile.TML.cs 136-137. */
+    sim->proj_original_crit[slot] += it.crit;
+    sim->proj_original_armor_pen[slot] += it.armor_penetration;
 }
 
 static int star_cloak_stars(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t w)

@@ -26,6 +26,7 @@
 #include "terraria/player/player.h"
 #include "terraria/tick_profile.h"
 #include "terraria/world/ambient_wind.h"
+#include "terraria/world/time_events.h"
 
 enum {
     TR_TICK_TAPE_OK = 0,
@@ -1047,7 +1048,8 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
  * "@T player.teleport = X,Y,STYLE,EXTRA" (NPC.Teleport / the local
  * player's Player.Teleport to world (X, Y)). LuminiteTickTape.ParseDirective. */
 enum { TAPE_DIRECTIVE_CAP = 256 };
-enum { DIR_LIFE = 0, DIR_NPC_TELEPORT = 1, DIR_PLAYER_TELEPORT = 2, DIR_SPAWN_TRAVEL_NPC = 3 };
+enum { DIR_LIFE = 0, DIR_NPC_TELEPORT = 1, DIR_PLAYER_TELEPORT = 2, DIR_SPAWN_TRAVEL_NPC = 3,
+       DIR_START_SLIME_RAIN = 4, DIR_STOP_SLIME_RAIN = 5 };
 static int32_t g_dir_tick[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_kind[TAPE_DIRECTIVE_CAP];
 static int32_t g_dir_slot[TAPE_DIRECTIVE_CAP];
@@ -1111,6 +1113,14 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
          * dayRate / 108000 roll of Main.UpdateTime (Main.cs 56420). */
         g_dir_kind[g_dir_n] = DIR_SPAWN_TRAVEL_NPC;
         slot = 0;
+    } else if (strcmp(buf, "callMain.StartSlimeRain") == 0) {
+        /* Oracle 0121: Main.StartSlimeRain (announce true) on that tick. */
+        g_dir_kind[g_dir_n] = DIR_START_SLIME_RAIN;
+        slot = 0;
+    } else if (strcmp(buf, "callMain.StopSlimeRain") == 0) {
+        /* Oracle 0121: Main.StopSlimeRain (announce true) on that tick. */
+        g_dir_kind[g_dir_n] = DIR_STOP_SLIME_RAIN;
+        slot = 0;
     } else if (strncmp(buf, "player.teleport=", 16) == 0) {
         if (parse_teleport_args(buf + 16, g_dir_tp[g_dir_n]) != 0)
             goto bad;
@@ -1147,7 +1157,7 @@ static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_
     g_dir_n++;
     return 0;
 bad:
-    fprintf(err, "tape line %d: directives are \"@T npc[N].life = V\", \"@T npc[N].teleport = X,Y,STYLE[,EXTRA]\", \"@T player.teleport = X,Y,STYLE[,EXTRA]\" and \"@T call WorldGen.SpawnTravelNPC\" (N 0..199, V >= 0)\n",
+    fprintf(err, "tape line %d: directives are \"@T npc[N].life = V\", \"@T npc[N].teleport = X,Y,STYLE[,EXTRA]\", \"@T player.teleport = X,Y,STYLE[,EXTRA]\", \"@T call WorldGen.SpawnTravelNPC\", \"@T call Main.StartSlimeRain\" and \"@T call Main.StopSlimeRain\" (N 0..199, V >= 0)\n",
             line_no);
     return -1;
 }
@@ -1279,8 +1289,8 @@ static int g_aux_travel_compared;
 /* Oracle strip 0117 aux fields: built here as the same text and hashed the
  * same way (SHA-256, first 8 bytes hex). Each is compared at digest ticks
  * when the oracle's tick-0 hash equals the port's start. */
-enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_N = 3 };
-static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData" };
+enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_PORTAL_CD = 3, AUX_X_N = 4 };
+static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData", "portalCooldown" };
 static char g_aux_x[AUX_X_N][AUX_CAP][17];
 static int g_aux_x_on[AUX_X_N];
 
@@ -1297,6 +1307,27 @@ static size_t aux_x_text(const tr_tick_sim_t *sim, int k, char *out, size_t cap)
     size_t o = 0;
     if (k == AUX_X_HIT_TILE)
         return tr_player_hit_tile_aux_text(sim, out, cap);
+    if (k == AUX_X_PORTAL_CD) {
+        /* Oracle 0120: PortalHelper.PortalCooldownForPlayers. The port
+         * decrements lazily against Main._gameUpdateCount
+         * (portal.c portal_sync_cooldowns); the oracle's value is the
+         * synced one. */
+        uint32_t el = sim->world.game_update_count - sim->portal_cd_stamp;
+        int i;
+        for (i = 0; i < 256; i++) {
+            int64_t v = sim->portal_cooldown_players[i];
+            if (v > 0) {
+                v -= (int64_t)el;
+                if (v < 0)
+                    v = 0;
+            }
+            n = snprintf(out + o, cap - o, "%d,", (int)v);
+            if (n < 0 || (size_t)n >= cap - o)
+                return 0;
+            o += (size_t)n;
+        }
+        return o;
+    }
     if (k == AUX_X_CLOUD_BG) {
         n = snprintf(out, cap, "a=%d;al=%d", (int)f32_bits(sim->client.cloud_bg_active),
                      (int)f32_bits(sim->client.cloud_bg_alpha));
@@ -1553,7 +1584,8 @@ static int aux_report(const char *tape_dir)
                        && !((g_aux_travel_on || g_aux_travel_compared) && strcmp(key, "travelShop") == 0)
                        && !(g_aux_x_on[AUX_X_HIT_TILE] && strcmp(key, "hitTile") == 0)
                        && !(g_aux_x_on[AUX_X_CLOUD_BG] && strcmp(key, "cloudBG") == 0)
-                       && !(g_aux_x_on[AUX_X_MOUNT_DATA] && strcmp(key, "mountData") == 0)) {
+                       && !(g_aux_x_on[AUX_X_MOUNT_DATA] && strcmp(key, "mountData") == 0)
+                       && !(g_aux_x_on[AUX_X_PORTAL_CD] && strcmp(key, "portalCooldown") == 0)) {
                 changed[k] = 1;
                 nchanged++;
                 printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",
@@ -3091,6 +3123,20 @@ worker:
                                               "call WorldGen.SpawnTravelNPC");
                     continue;
                 }
+                if (g_dir_kind[di] == DIR_START_SLIME_RAIN || g_dir_kind[di] == DIR_STOP_SLIME_RAIN) {
+                    int start = g_dir_kind[di] == DIR_START_SLIME_RAIN;
+                    const char *what = start ? "call Main.StartSlimeRain" : "call Main.StopSlimeRain";
+                    int trc = start ? tr_tick_time_start_slime_rain(sim) : tr_tick_time_stop_slime_rain(sim);
+                    if (trc != TR_TICK_OK) {
+                        fprintf(stderr, "%s tick=%d @%d %s: %s\n",
+                                trc == TR_TICK_ERR_UNIMPLEMENTED ? "UNIMPLEMENTED" : "FAIL",
+                                (int)tick_number, (int)t, what, sim->err);
+                        goto fail;
+                    }
+                    if (slog)
+                        tr_tick_statelog_text(slog, tick_number, "harness", what);
+                    continue;
+                }
                 if (g_dir_kind[di] == DIR_PLAYER_TELEPORT) {
                     const int32_t *a = g_dir_tp[di];
                     int trc = tr_player_teleport_ex(sim, &sim->players[sim->world.my_player],
@@ -3684,6 +3730,67 @@ fail:
     return TR_TICK_TAPE_FAIL;
 }
 
+/* Fork server: verify the first run's input tile chunks once in the
+ * parent; every child inherits the verified bytes (tick_checkpoint.c chunk
+ * cache) instead of reading and hashing each chunk again. */
+static void batch_warm_chunks(const char *first_line)
+{
+    char buf[16384];
+    char conf[TR_TICK_TAPE_PATH];
+    char json_path[TR_TICK_TAPE_PATH];
+    char *p;
+    char *text = NULL;
+    size_t tn = 0;
+    tape_meta meta;
+    void *mem;
+    tr_ck_arena_t arena;
+    tr_tick_checkpoint_t ck;
+    char err[512];
+    char *t;
+    conf[0] = 0;
+    snprintf(buf, sizeof(buf), "%s", first_line);
+    for (p = strtok(buf, "\t\r\n"); p; p = strtok(NULL, "\t\r\n")) {
+        if (strcmp(p, "--conf") == 0) {
+            p = strtok(NULL, "\t\r\n");
+            if (p)
+                snprintf(conf, sizeof(conf), "%s", p);
+            break;
+        }
+    }
+    if (!conf[0] || read_all(conf, &text, &tn) != 0)
+        return;
+    t = strstr(text, "tape");
+    if (!t || !(t = strchr(t, '='))) {
+        free(text);
+        return;
+    }
+    for (t++; *t == ' '; t++)
+        ;
+    t[strcspn(t, "\r\n")] = 0;
+    if (join2(json_path, sizeof(json_path), t, "tape.json") != 0) {
+        free(text);
+        return;
+    }
+    free(text);
+    memset(&meta, 0, sizeof(meta));
+    if (parse_tape_json(json_path, &meta, stderr) != 0)
+        return;
+    free(meta.recs);
+    mem = malloc((size_t)1 << 30);
+    if (!mem)
+        return;
+    tr_ck_arena_init(&arena, mem, (size_t)1 << 30);
+    tr_tick_checkpoint_init(&ck);
+    tr_tick_checkpoint_chunk_cache(0, 1);
+    if (tr_tick_checkpoint_load_sections(meta.input, &arena, &ck, TR_TICK_MASK_BIT(TR_TICK_SEC_TILES),
+                                         NULL, err, sizeof(err)) == TR_CK_OK)
+        tr_tick_checkpoint_release(&ck);
+    else
+        fprintf(stderr, "batch: chunk warm-up skipped: %s\n", err);
+    tr_tick_checkpoint_chunk_cache(1, 0);
+    free(mem);
+}
+
 int main(int argc, char **argv)
 {
     FILE *list;
@@ -3723,6 +3830,8 @@ int main(int argc, char **argv)
             lines[nl++] = strdup(line);
         fclose(list);
         list = NULL;
+        if (nl > 0 && !getenv("TICK_CHUNK_CACHE_OFF"))
+            batch_warm_chunks(lines[0]);
         for (li = 0; li < nl; li++) {
     {
         char *a[64];

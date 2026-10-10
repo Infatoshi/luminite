@@ -40,6 +40,9 @@
 #include <string.h>
 
 static tr_worldgen_sim_t s_wg;
+/* Process-wide by design: the worldgen view of one sim, rebuilt by every
+ * tr_tick_wg_attach and dropped by tr_tick_wg_detach around each call, so
+ * nothing carries from one sim or call to the next. */
 static tr_worldgen_liquid_t s_liquids[TR_WG_LIQUID_CAP];
 static tr_worldgen_liquid_buffer_t s_lbuf[TR_WG_LIQUID_BUFFER_CAP];
 static tr_tick_sim_t *s_tick;
@@ -53,6 +56,7 @@ static tr_tick_checkpoint_t *s_dirty_ck;
  * outside those updaters (wiring from a player's lever, for one), so the
  * cached chunk digests and the state log went stale. */
 enum { TR_DIRTY_STACK = 16 };
+/* Process-wide by design: part of the tr_tick_wg_attach bracket above. */
 static tr_tick_checkpoint_t *s_dirty_stack[TR_DIRTY_STACK];
 static int s_dirty_depth;
 
@@ -903,6 +907,23 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
             return map_rc(sim, frc, 46386, "AttemptFossilShattering", x, y);
         }
         fossil_done = 1;
+    }
+    /* WorldGen.cs 46516-46517 CheckTileBreakability2_ShouldTileSurvive
+     * (45296-45333): a chest or dresser that still holds items stays. */
+    if (wu_in_array(w, x, y) && wu_active(w, x, y)
+        && (tr_tile_sets_basic_chest((int32_t)wu_type(w, x, y))
+            || tr_tile_sets_basic_dresser((int32_t)wu_type(w, x, y)))
+        && sim->world.net_mode != 1) {
+        int32_t fx = wu_frame_x(w, x, y), fy = wu_frame_y(w, x, y);
+        int32_t ox = tr_tile_sets_basic_chest((int32_t)wu_type(w, x, y))
+            ? x - (fx / 18) % 2 : x - (fx / 18) % 3;
+        int survive = 0;
+        rc = tr_player_chest_destroy(sim, ox, y - fy / 18, &survive);
+        if (rc != TR_TICK_OK || survive) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
     }
     /* WorldGen.cs 46519-46520: a cobweb on a spider wall drops nothing
      * three times in four. kill_tile_basic below draws that genRand.Next(4)
@@ -2722,6 +2743,50 @@ int tr_worldgen_new_item_stack(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int
     if (rc == TR_TICK_OK)
         return TR_WG_OK;
     return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+}
+
+int tr_worldgen_chest_can_destroy(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int ok = 1;
+    int rc;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    rc = tr_player_chest_can_destroy(s_tick, x, y, &ok);
+    if (rc != TR_TICK_OK)
+        return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+    return ok ? 1 : 0;
+}
+
+int tr_worldgen_chest_item_drop(tr_worldgen_sim_t *sim, int32_t type, int32_t frame_x,
+                                int32_t *out)
+{
+    /* WorldGen.GetChestItemDrop WorldGen.cs 41790-41797: Chest.chestItemSpawn
+     * (chestItemSpawn2 for 467) at frameX / 36, read from the checkpoint. */
+    const char *name = type == 467 ? "Terraria.Chest.chestItemSpawn2"
+                                   : "Terraria.Chest.chestItemSpawn";
+    tr_ck_section_t *sec;
+    int32_t f;
+    int32_t idx = frame_x / 36;
+
+    (void)sim;
+    *out = 0;
+    if (!s_tick || !s_tick->ck)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    sec = &s_tick->ck->bin_section[0];
+    for (f = 0; f < sec->field_count; f++) {
+        const tr_ck_value_t *v = &sec->fields[f].value;
+
+        if (!sec->fields[f].name || strcmp(sec->fields[f].name, name) != 0)
+            continue;
+        if (v->kind != TR_CK_KIND_ARRAY || idx < 0 || idx >= v->n
+            || v->u.seq.items[idx].kind != TR_CK_KIND_I32)
+            return TR_WG_ERR_INVAL;
+        *out = v->u.seq.items[idx].u.i32;
+        return TR_WG_OK;
+    }
+    return TR_WG_ERR_UNIMPLEMENTED;
 }
 
 int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
