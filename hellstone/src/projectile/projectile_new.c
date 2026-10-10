@@ -232,7 +232,9 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Holy Arrow 91 and its star 92 (AI_005). */
         || type == 91 || type == 92
         /* Crystal Bullet 89 (its shards 90 are AI_024). */
-        || type == 89)
+        || type == 89
+        /* Chlorophyte Bullet 207, Chlorophyte Arrow 225, Nano Bullet 285. */
+        || type == 207 || type == 225 || type == 285)
         return 1;
     /* Smolstar 864 (AI_169) from Blade Staff 4758; fixture ux-bladestaff. */
     if (type == 864)

@@ -3228,6 +3228,57 @@ static int k661_push(tr_tick_sim_t *sim, tr_tick_vec2_t c, int32_t ds, float m)
     return tr_npc_dust_add_velocity(sim, ds, dx * inv * m, dy * inv * m);
 }
 
+static int ricochet_retarget(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int lift)
+{
+    /* FindTargetWithLineOfSight, then velocity = DirectionTo(target)
+     * .SafeNormalize(-UnitY) * velocity.Length(). With lift (Chlorophyte
+     * Arrow) the target is nPC.Center - UnitY * Lerp(h * 0.1, h * 0.5,
+     * GetLerpValue(0, 300, Distance(nPC.Center))). Projectile.cs 14529-14560. */
+    int32_t t = -1;
+    int rc = tr_projectile_find_target_los(sim, proj, &t);
+    const tr_tick_npc_t *n;
+    float ncx, ncy, pcx, pcy, vx, vy, inv, len;
+
+    if (rc != TR_TICK_OK || t < 0)
+        return rc;
+    n = &sim->npcs[t];
+    ncx = n->position.x + (float)(n->width / 2);
+    ncy = n->position.y + (float)(n->height / 2);
+    pcx = proj->position.x + (float)(proj->width / 2);
+    pcy = proj->position.y + (float)(proj->height / 2);
+    if (lift) {
+        float d1 = pcx - ncx, d2 = pcy - ncy;
+        float dist = (float)sqrt((double)(d1 * d1 + d2 * d2));
+        float lv = (dist - 0.0f) / (300.0f - 0.0f);
+        float h1 = (float)n->height * 0.1f, h2 = (float)n->height * 0.5f;
+        float l = h1 + (h2 - h1) * lv;
+
+        ncx += -0.0f * l;
+        ncy += -1.0f * l;
+    }
+    /* DirectionTo: Vector2.Normalize(dest - Center). */
+    vx = ncx - pcx;
+    vy = ncy - pcy;
+    inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+    vx *= inv;
+    vy *= inv;
+    /* SafeNormalize(-Vector2.UnitY): zero or NaN gives (-0, -1). */
+    if ((vx == 0.0f && vy == 0.0f) || isnan(vx) || isnan(vy)) {
+        vx = -0.0f;
+        vy = -1.0f;
+    } else {
+        inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+        vx *= inv;
+        vy *= inv;
+    }
+    len = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                               + proj->velocity.y * proj->velocity.y));
+    proj->velocity.x = vx * len;
+    proj->velocity.y = vy * len;
+    proj->net_update = 1;
+    return TR_TICK_OK;
+}
+
 static int confetti_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t ndust,
                          float dvx, float dvy, int32_t ngore, float gvx, float gvy)
 {
@@ -4829,6 +4880,18 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
         for (k = 0; k < 5; k++)
             (void)rng_next_float(sim, 1038u);
+    } else if (proj->type == 225) {
+        /* Chlorophyte Arrow. Projectile.cs 54054-54059. Sound skipped. */
+        int32_t k;
+
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 40, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 89) {
         /* Crystal Bullet. Projectile.cs 54551-54569. Sound skipped. The two
          * draws of each shard offset are sequenced left to right. */
@@ -5939,7 +6002,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                || proj->type == 576 || proj->type == 577 || proj->type == 242
                || proj->type == 968 || proj->type == 285 || proj->type == 20
                || proj->type == 36 || proj->type == 104 || proj->type == 279
-               || proj->type == 287) {
+               || proj->type == 287 || proj->type == 207) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
@@ -6314,7 +6377,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 278 && proj->type != 279 && proj->type != 282
                    && proj->type != 283 && proj->type != 284 && proj->type != 287
                    && proj->type != 495 && proj->type != 91 && proj->type != 92
-                   && proj->type != 89
+                   && proj->type != 89 && proj->type != 207 && proj->type != 225
+                   && proj->type != 285
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
@@ -8138,6 +8202,28 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             } else if (proj->type == 681) {
                 /* Projectile.cs 14500-14502. */
                 proj->time_left = 4;
+            } else if (proj->type == 225 || proj->type == 285) {
+                /* Chlorophyte Arrow 225 (Projectile.cs 14517-14537) and Nano
+                 * Bullet 285 (14538-14562) ricochets. */
+                int c225 = proj->type == 225;
+
+                proj->ai[1] += 1.0f;
+                if (proj->ai[1] == 1.0f)
+                    proj->damage = (int32_t)((float)proj->damage * 0.66f);
+                if (proj->ai[1] >= (c225 ? 4.0f : 2.0f))
+                    return tr_projectile_kill(sim, proj);
+                if (c225) {
+                    proj->velocity.x = 0.0f - last_velocity.x;
+                    proj->velocity.y = 0.0f - last_velocity.y;
+                } else {
+                    if (proj->velocity.x != last_velocity.x)
+                        proj->velocity.x = last_velocity.x * -1.0f;
+                    if (proj->velocity.y != last_velocity.y)
+                        proj->velocity.y = last_velocity.y * -1.0f;
+                }
+                rc = ricochet_retarget(sim, proj, c225);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if (proj->ai_style == 16
                        || (proj_type_ok(proj->type)
                            && tr_proj_sets_explosive(proj->type))) {

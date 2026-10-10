@@ -629,6 +629,8 @@ static int combat_supported_proj(int32_t type)
         || type == 91 || type == 92
         /* Crystal Bullet 89: no arms. */
         || type == 89
+        /* Chlorophyte 207/225 (no arms), Nano Bullet 285 (StatusNPC 9653). */
+        || type == 207 || type == 225 || type == 285
         /* Smolstar 864: armor penetration 25 comes from SetDefaults (TML
          * replaced the 10502 arm), SummonTagDamageMultiplier from the sets
          * table, immunity arm 11436; no StatusNPC arm. Fixture ux-bladestaff. */
@@ -7607,10 +7609,16 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 51 || proj->type == 117 || proj->type == 41
         || proj->type == 469 || proj->type == 474 || proj->type == 485 || proj->type == 507
         || proj->type == 981 || proj->type == 1006 || proj->type == 120 || proj->type == 284
-        || proj->type == 91 || proj->type == 92 || proj->type == 89)
+        || proj->type == 91 || proj->type == 92 || proj->type == 89 || proj->type == 207
+        || proj->type == 225)
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 287) /* Golden Bullet. Projectile.cs 9650-9651. */
         return npc_add_buff(sim, npc, 72, 120);
+    if (proj->type == 285) { /* Nano Bullet. Projectile.cs 9653-9658. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9654u) == 0)
+            return npc_add_buff(sim, npc, 31, 180);
+        return npc_add_buff(sim, npc, 31, 60);
+    }
     if (proj->type == 495) /* Shadowflame Arrow. Projectile.cs 9596-9597. */
         return npc_add_buff(sim, npc, 153,
                             tr_rng_next_range(&sim->main_rand, 120, 300, 9597u));

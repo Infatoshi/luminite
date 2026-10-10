@@ -30,7 +30,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285 };
 
 static int32_t p587_round_even(double x)
 {
@@ -2157,6 +2157,21 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
     }
+    if (proj->type == 225 && tr_rng_next_max(&sim->main_rand, 2, 39054u) == 0) {
+        /* Chlorophyte Arrow. Projectile.cs 39054-39059. */
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 40, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 981 && tr_rng_next_max(&sim->main_rand, 6, 40460u) == 0) {
         /* Silver Bullet. Projectile.cs 40460-40465. */
         int32_t ds = 6000;
@@ -2555,6 +2570,123 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->tile_collide = 1;
         } else {
             proj->tile_collide = proj->velocity.y > 0.0f;
+        }
+    } else if (proj->type == 207) {
+        /* Chlorophyte Bullet (837 shares the arm, not admitted). Projectile.cs
+         * 40487-40574. */
+        float num184, num185, num186, num187, num188 = 300.0f;
+        float pcx = proj->position.x + (float)(proj->width / 2);
+        float pcy = proj->position.y + (float)(proj->height / 2);
+        int flag5 = 0;
+        int32_t num189 = 0;
+
+        if (proj->alpha < 170) {
+            int32_t k;
+
+            for (k = 0; k < 10; k++) {
+                float x2 = proj->position.x - proj->velocity.x / 10.0f * (float)k;
+                float y2 = proj->position.y - proj->velocity.y / 10.0f * (float)k;
+                int32_t ds = 6000;
+                int rc = tr_npc_dust_new(sim, x2, y2, 1, 1, 75, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                                         &ds);
+
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_i32(sim, ds, "alpha", proj->alpha);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", x2, y2);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        num184 = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                      + proj->velocity.y * proj->velocity.y));
+        num185 = proj->local_ai[0];
+        if (num185 == 0.0f) {
+            proj->local_ai[0] = num184;
+            num185 = num184;
+        }
+        if (proj->alpha > 0)
+            proj->alpha -= 25;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        num186 = proj->position.x;
+        num187 = proj->position.y;
+        {
+            tr_collision_query_t cq;
+            int32_t k, n = sim->npc_count < 200 ? sim->npc_count : 200;
+
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            cq.tile_solid = sim->world.tile_solid;
+            cq.tile_solid_len = 699;
+            cq.tile_solid_top = sim->world.tile_solid_top;
+            cq.tile_solid_top_len = 699;
+            if (proj->ai[1] == 0.0f) {
+                for (k = 0; k < n; k++) {
+                    const tr_tick_npc_t *o = &sim->npcs[k];
+                    float ox, oy, d;
+
+                    /* NPC.CanBeChasedBy. NPC.cs 73489-73494. */
+                    if (!(o->active && o->chaseable && o->life_max > 5 && !o->dont_take_damage
+                          && !o->friendly && !o->immortal))
+                        continue;
+                    if (!(proj->ai[1] == 0.0f || proj->ai[1] == (float)(k + 1)))
+                        continue;
+                    ox = o->position.x + (float)(o->width / 2);
+                    oy = o->position.y + (float)(o->height / 2);
+                    d = fabsf(pcx - ox) + fabsf(pcy - oy);
+                    if (d < num188
+                        && tr_collision_can_hit(&cq, pcx, pcy, 1, 1, o->position.x,
+                                                o->position.y, o->width, o->height)) {
+                        num188 = d;
+                        num186 = ox;
+                        num187 = oy;
+                        flag5 = 1;
+                        num189 = k;
+                    }
+                }
+                if (flag5)
+                    proj->ai[1] = (float)(num189 + 1);
+                flag5 = 0;
+            }
+        }
+        if (proj->ai[1] > 0.0f) {
+            int32_t num194 = tr_f32_to_i32(proj->ai[1] - 1.0f);
+            const tr_tick_npc_t *o = &sim->npcs[num194];
+
+            /* CanBeChasedBy(this, ignoreDontTakeDamage: true) && !dontTakeDamage. */
+            if (o->active && o->chaseable && o->life_max > 5 && !o->friendly && !o->immortal
+                && !o->dont_take_damage) {
+                float ox = o->position.x + (float)(o->width / 2);
+                float oy = o->position.y + (float)(o->height / 2);
+
+                if (fabsf(pcx - ox) + fabsf(pcy - oy) < 1000.0f) {
+                    flag5 = 1;
+                    num186 = ox;
+                    num187 = oy;
+                }
+            } else {
+                proj->ai[1] = 0.0f;
+            }
+        }
+        if (!proj->friendly)
+            flag5 = 0;
+        if (flag5) {
+            float vcx = proj->position.x + (float)proj->width * 0.5f;
+            float vcy = proj->position.y + (float)proj->height * 0.5f;
+            float num198 = num186 - vcx, num199 = num187 - vcy;
+            float num200 = (float)sqrt((double)(num198 * num198 + num199 * num199));
+
+            num200 = num185 / num200;
+            num198 *= num200;
+            num199 *= num200;
+            proj->velocity.x = (proj->velocity.x * 7.0f + num198) / 8.0f;
+            proj->velocity.y = (proj->velocity.y * 7.0f + num199) / 8.0f;
         }
     } else if (proj->type == 81 || proj->type == 91) {
         /* Projectile.cs 40576-40581. */
