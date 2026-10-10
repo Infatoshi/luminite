@@ -116,11 +116,16 @@ int tr_player_item_check_use_boss_spawners(tr_tick_sim_t *sim, tr_tick_player_t 
                      : it->type == 4988 ? 657 : 668;
         if (!ok)
             return TR_TICK_OK;
-        /* The biome zones come only from a scene scan, which the tape
-         * oracle runs on respawn; no fixture reaches the spawn yet. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseBossSpawners type %d SpawnOnPlayer %d Player.cs:36502",
-                                (int)it->type, (int)boss);
+        rc = tr_player_item_apply_item_time(it, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* SoundEngine.PlaySound culled on dedServ. */
+        if (sim->world.net_mode != 1) {
+            rc = tr_npc_spawn_on_player(sim, p->who_am_i, boss);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
     }
     if (it->type == 5334) {
         /* NPC.SpawnMechQueen NPC.cs 12922: false (no item time) while a

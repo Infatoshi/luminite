@@ -1102,11 +1102,12 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     } else if (sim->in_world_tick) {
-        /* The tape oracle only calls SceneMetrics.ScanAndExportToMain from
-         * ForceUpdateBiomes (respawn): dedicated lighting does not run and
-         * LuminiteTickTape has no scan (only the type-B step harness does,
-         * LuminiteTickPhases.cs:509). Until then the schema-skipped counts
-         * keep their zero defaults and every EnoughTilesFor* flag is false. */
+        /* In-world ticks read the counts of the last SceneMetrics export:
+         * full-mode tapes run the client's LightingEngine ExportMetrics scan
+         * every 4 ticks (strip 0083, tr_scene_metrics_lighting_step) and
+         * ForceUpdateBiomes scans on respawn. Abort-mode tapes skip the
+         * periodic scan by design, so there the counts stay zero (every
+         * EnoughTilesFor* false) until a respawn. */
         if (tape_sc_get(sim))
             sc = *tape_sc_get(sim);
         else
