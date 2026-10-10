@@ -5,9 +5,8 @@
  * on the cosmetic stream with its dust 43, and Main.ambientWaterfall and
  * ambientLavafall fields.
  *
- * Off (sim->waterfall_lights == 0) until oracle strip 0108 adds the same
- * walk to the oracle's client frame; with it off nothing here runs and no
- * result changes against current recordings. The rain and snow falls (types
+ * Behind sim->waterfall_lights (tick_tape default 1): oracle strip 0109 adds
+ * the same walk to the oracle's client frame; with it off nothing here runs. The rain and snow falls (types
  * 11 and 22) only draw sprites and are skipped. Modded waterfall styles
  * (type >= 26) do not occur in vanilla worlds. */
 
