@@ -2851,6 +2851,38 @@ static const hfx_t k_hfx[] = {
     { 39, 72591, 26, 50, 20, HFX_DEAD_25, 0, 1, { HU(67, 0, 0) } },
     { 40, 72591, 26, 50, 20, HFX_DEAD_25, 0, 1, { HU(68, 0, 0) } },
     { 41, 72591, 26, 50, 20, HFX_DEAD_25, 0, 1, { HU(69, 0, 0) } },
+    /* Critters NPC.cs 69879-70012: frog 361, birds 362-365, 602/603, 608/609. */
+    { 361, 69879, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(551, 0, 0), HU(552, 0, 0) } },
+    { 362, 69970, 5, 20, 10, HFX_DEAD_2, 0, 3, { HU(555, 0, 0), HU(556, 0, 0), HU(557, 0, 0) } },
+    { 363, 69970, 5, 20, 10, HFX_DEAD_2, 0, 3, { HU(555, 0, 0), HU(556, 0, 0), HU(557, 0, 0) } },
+    { 364, 69970, 5, 20, 10, HFX_DEAD_2, 0, 3, { HU(558, 0, 0), HU(559, 0, 0), HU(560, 0, 0) } },
+    { 365, 69970, 5, 20, 10, HFX_DEAD_2, 0, 3, { HU(558, 0, 0), HU(559, 0, 0), HU(560, 0, 0) } },
+    { 602, 69981, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(1150, 0, 0), HU(1151, 0, 0) } },
+    { 603, 69981, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(1150, 0, 0), HU(1151, 0, 0) } },
+    { 608, 69999, 5, 20, 10, HFX_DEAD_2, 0, 3, { HU(1154, 0, 0), HU(1155, 0, 0), HU(1156, 0, 0) } },
+    { 609, 69999, 5, 20, 10, HFX_DEAD_2, 0, 3, { HU(1154, 0, 0), HU(1155, 0, 0), HU(1156, 0, 0) } },
+    /* Seagull 607 NPC.cs 69917-69931: living dust 45 (hit_effect_table), dead dust 5. */
+    { 607, 69917, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(1152, 0, 0), HU(1153, 0, 0) } },
+    /* 611 NPC.cs 69632-69647. */
+    { 611, 69632, 5, 30, 15, HFX_DEAD_2, 0, 3, { HU(1164, 0, 0), HU(1164, 0, 0), HU(1165, 0, 0) } },
+    /* Gem critters 639-652 NPC.cs 69685-69722. */
+    { 639, 69706, 86, 20, 10, HFX_DEAD_2, 0, 1, { HU(1227, 0, 0) } },
+    { 640, 69706, 87, 20, 10, HFX_DEAD_2, 0, 1, { HU(1228, 0, 0) } },
+    { 641, 69706, 88, 20, 10, HFX_DEAD_2, 0, 1, { HU(1229, 0, 0) } },
+    { 642, 69706, 89, 20, 10, HFX_DEAD_2, 0, 1, { HU(1230, 0, 0) } },
+    { 643, 69706, 90, 20, 10, HFX_DEAD_2, 0, 1, { HU(1231, 0, 0) } },
+    { 644, 69706, 91, 20, 10, HFX_DEAD_2, 0, 1, { HU(1232, 0, 0) } },
+    { 645, 69706, 138, 20, 10, HFX_DEAD_2, 0, 1, { HU(1233, 0, 0) } },
+    { 646, 69685, 86, 20, 10, HFX_DEAD_2, 0, 2, { HU(1234, 0, 0), HU(1235, 0, 0) } },
+    { 647, 69685, 87, 20, 10, HFX_DEAD_2, 0, 2, { HU(1236, 0, 0), HU(1237, 0, 0) } },
+    { 648, 69685, 88, 20, 10, HFX_DEAD_2, 0, 2, { HU(1238, 0, 0), HU(1239, 0, 0) } },
+    { 649, 69685, 89, 20, 10, HFX_DEAD_2, 0, 2, { HU(1240, 0, 0), HU(1241, 0, 0) } },
+    { 650, 69685, 90, 20, 10, HFX_DEAD_2, 0, 2, { HU(1242, 0, 0), HU(1243, 0, 0) } },
+    { 651, 69685, 91, 20, 10, HFX_DEAD_2, 0, 2, { HU(1244, 0, 0), HU(1245, 0, 0) } },
+    { 652, 69685, 138, 20, 10, HFX_DEAD_2, 0, 2, { HU(1246, 0, 0), HU(1247, 0, 0) } },
+    /* Bound Goblin 105 and Bound Mechanic 123 NPC.cs 71425-71473 (no shimmer variant). */
+    { 105, 71425, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(124, 0, 0), HU(125, 0, 20), HU(125, 0, 20), HU(126, 0, 34), HU(126, 0, 34) } },
+    { 123, 71455, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(151, 0, 0), HU(152, 0, 20), HU(152, 0, 20), HU(153, 0, 34), HU(153, 0, 34) } },
     /* Giant Worm NPC.cs 71163-71176: gore type - 7 + 18. */
     { 10, 71163, 5, 50, 10, HFX_DEAD_25, 0, 1, { HU(21, 0, 0) } },
     { 11, 71163, 5, 50, 10, HFX_DEAD_25, 0, 1, { HU(22, 0, 0) } },
@@ -3264,6 +3296,14 @@ static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return TR_TICK_OK;
     *handled = 1;
     if (npc->life > 0) {
+        hfx_t e607;
+
+        if (npc->type == 607) {
+            /* Seagull living dust is 45. NPC.cs 69919-69921. */
+            e607 = *e;
+            e607.dust = 45;
+            e = &e607;
+        }
         for (i = 0; (double)i < dmg / (double)npc->life_max * (double)e->live_mul;
              i++) {
             rc = hfx_dust(sim, npc, e, (float)hit_direction, -1.0f);
@@ -5768,6 +5808,143 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return hit_effect_creeper(sim, npc, hit_direction, dmg);
     if (npc->type >= 117 && npc->type <= 119)
         return hit_effect_leech(sim, npc, hit_direction);
+    if (npc->type == 579 || npc->type == 612 || npc->type == 613)
+        /* Bartender (unconscious) 579 and water striders 612/613 have no
+         * VanillaHitEffect arm (NPC.cs 66064-73500). */
+        return TR_TICK_OK;
+    if (npc->type == 685 || npc->type == 687) {
+        /* Bound town slimes. NPC.cs 69895-69916: living dust 16 (687) or 0
+         * (685); death Utils.PoofOfSmoke(Center - (20, 20)). */
+        int32_t i;
+        int rc;
+
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 20.0; i++) {
+                int32_t ds = TR_DUST_DUMMY;
+
+                rc = dust_new(sim, npc->position, npc->width, npc->height,
+                              npc->type == 687 ? 16 : 0, (float)hit_direction, -1.0f, 0, 0, 0,
+                              0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        return tr_npc_poof_of_smoke(sim, npc->position.x + (float)(npc->width / 2) - 20.0f,
+                                    npc->position.y + (float)(npc->height / 2) - 20.0f);
+    }
+    if (npc->type == 655) {
+        /* Magma Snail. NPC.cs 69199-69213: the gore runs on every hit. */
+        int32_t i;
+        int rc;
+
+        if (npc->life <= 0) {
+            for (i = 0; i < 6; i++) {
+                int32_t ds = TR_DUST_DUMMY;
+
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 174,
+                              (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (tr_rng_next_max(&sim->main_rand, 2, 69203u) == 0) {
+                    rc = dust_set_no_gravity(sim, ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f * npc->scale);
+                } else {
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.7f * npc->scale);
+                }
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                        1256, npc->scale);
+    }
+    if (npc->type == 369 || npc->type == 376 || npc->type == 663
+        || tr_npc_sets_is_town_pet(npc->type)) {
+        /* NPC.cs 71590-71622: 25 smoke dusts and four smoke gores on death. */
+        static const float k_gv[4][2] = { { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+        int32_t i;
+        int rc;
+
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        for (i = 0; i < 25; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 31, 0.0f, 0.0f, 100, 0, 0,
+                          0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 1.4f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < 4; i++) {
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 71600u);
+            int32_t gs = 600;
+            float gvx = 0.0f, gvy = 0.0f;
+            tr_ck_value_t *go;
+            tr_ck_value_t *sc;
+
+            rc = gore_new_slot(sim, npc->position.x + (float)(npc->width / 2) - 24.0f,
+                               npc->position.y + (float)(npc->height / 2) - 24.0f, 0.0f, 0.0f,
+                               gt, 1.0f, &gs);
+            if (rc != TR_TICK_OK)
+                return rc;
+            go = tr_npc_gore_obj(sim, gs);
+            sc = go ? ck_obj_field(go, "scale") : NULL;
+            if (sc && sc->kind == TR_CK_KIND_F32)
+                sc->u.f32 = 1.0f;
+            rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gvx, &gvy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gvx + k_gv[i][0],
+                                          gvy + k_gv[i][1]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 160) {
+        /* Truffle. NPC.cs 71795-71813. */
+        int shimmer = npc->town_npc_variation_index == 1
+            && tr_npc_sets_shimmer_town_transform(npc->type);
+        static const int8_t k_dy[5] = { 0, 20, 20, 34, 34 };
+        int32_t g0[5] = { 188, 189, 189, 190, 190 };
+        int32_t g1[5] = { 1366, 1367, 1367, 1368, 1368 };
+        int32_t i;
+        int rc;
+
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+                int32_t ds = TR_DUST_DUMMY;
+
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 26,
+                              (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (i = 0; i < 50; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 26,
+                          2.5f * (float)hit_direction, -2.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < 5; i++) {
+            rc = gore_new(sim, npc->position.x, npc->position.y + (float)k_dy[i],
+                          npc->velocity.x, npc->velocity.y, shimmer ? g1[i] : g0[i], 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type >= 87 && npc->type <= 92) {
         /* Wyvern. NPC.cs 72390-72414. */
         int32_t i;
