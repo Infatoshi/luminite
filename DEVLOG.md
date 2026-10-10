@@ -4689,3 +4689,35 @@ npc.unlocked_slime_blue_spawn. It passed its gate 5 of 5 SAME. Its
 install waits on the oracle lock behind the 30-day re-record. Until then
 it records through the candidate's ORACLE_BIN.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09 evening: strips 0106-0109, teleports, mass wiring
+
+Strips waiting on the oracle lock behind the long 0104 re-records:
+- **0106** (sim-neutral): tape directives `@T npc[N].teleport = X,Y,STYLE[,EXTRA]`
+  and `@T player.teleport = ...`.
+- **0107** (sim-changing):
+  - the real Moon Lord, pillar and credits-roll skies;
+  - SkyManager.Update and CheckMonoliths in the client frame;
+  - PortalHelper.UpdatePortalPoints before DoUpdateInWorld in both modes.
+- **0108** (sim-neutral): no player save in a tick oracle run. The save
+  crashed abort runs where the player died (exit 134). Also the scenario
+  key `player.misc_equips`.
+- **0109** (sim-changing): waterfall lights. FindWaterfalls and a
+  light-only WaterfallManager.Draw run in the full-mode frame. The sparkle
+  dust 43 is drawn from the cosmetic stream.
+
+`h2-0107/pipeline.sh` installs 0105 to 0107 unattended, then re-records the
+13 sky and portal runs. `h2-0108d/after.sh` then installs 0108. 0109 has
+to re-record every full-mode run: the base world's water fall at
+(2087, 313) is in range of nearly every fixture.
+
+Port changes:
+- Main.TeleportEffect covers every style. NPC.Teleport is ported, and
+  teleporters now move NPCs.
+- Abort mode runs the fall block.
+- Wiring.MassWireOperation is ported for the Multicolor Wrench and the
+  Grand Design's wire kite (aiStyle 125).
+- Fixtures: tele-npc, tele-styles, wire-wrench, wire-kite, wire-kite-short,
+  die-respawn and die-eol.
+<!-- /ai -->
