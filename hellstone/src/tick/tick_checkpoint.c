@@ -2268,10 +2268,29 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
     if (extract_entity_array(ctx, &ck->bin_section[3], "Main.player", &p->objects, &p->count) != TR_CK_OK)
         return ctx->err_code;
     if (p->count <= 0) return TR_CK_OK;
+    {
+        size_t n = (size_t)p->count;
+        p->active = (uint8_t *)zalloc(ctx, n, 1);
+        p->type = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
+        p->who_am_i = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
+        p->width = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
+        p->height = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
+        p->direction = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
+        p->stat_life = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
+        p->stat_life_max = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
+        p->stat_mana = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
+        p->selected_item = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
+        p->position_x = (float *)zalloc(ctx, n * sizeof(float), 4);
+        p->position_y = (float *)zalloc(ctx, n * sizeof(float), 4);
+        p->velocity_x = (float *)zalloc(ctx, n * sizeof(float), 4);
+        p->velocity_y = (float *)zalloc(ctx, n * sizeof(float), 4);
+        if (ctx->err_code != TR_CK_OK) return ctx->err_code;
+    }
     if (g_player_lazy.valid && g_player_lazy.nslots == p->count) {
         /* Slots stay raw: read the load scalars from the bytes and decode
          * each slot's tree on first bind or splice. */
         p->lazy_pending = zalloc(ctx, (size_t)p->count, 1);
+        memset(p->lazy_pending, 1, (size_t)p->count);
         p->lazy_end = g_player_lazy.end;
         p->lazy_p = g_player_lazy.payload;
         p->lazy_n = g_player_lazy.payload_n;
@@ -2292,24 +2311,6 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         return TR_CK_OK;
     }
     g_player_lazy.valid = 0;
-    {
-        size_t n = (size_t)p->count;
-        p->active = (uint8_t *)zalloc(ctx, n, 1);
-        p->type = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
-        p->who_am_i = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
-        p->width = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
-        p->height = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
-        p->direction = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
-        p->stat_life = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
-        p->stat_life_max = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
-        p->stat_mana = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
-        p->selected_item = (int32_t *)zalloc(ctx, n * sizeof(int32_t), 4);
-        p->position_x = (float *)zalloc(ctx, n * sizeof(float), 4);
-        p->position_y = (float *)zalloc(ctx, n * sizeof(float), 4);
-        p->velocity_x = (float *)zalloc(ctx, n * sizeof(float), 4);
-        p->velocity_y = (float *)zalloc(ctx, n * sizeof(float), 4);
-        if (ctx->err_code != TR_CK_OK) return ctx->err_code;
-    }
     for (i = 0; i < p->count; i++) {
         const tr_ck_value_t *obj = &p->objects[i];
         size_t idx = tr_tick_entity_index(i, p->count);
