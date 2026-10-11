@@ -8878,7 +8878,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Magnet Sphere 254: no owner-block arm. */
                    && proj->type != 254
                    /* Medusa head 535 and ray 536: no owner-block arm. */
-                   && proj->type != 535 && proj->type != 536) {
+                   && proj->type != 535 && proj->type != 536
+                   /* Sharknado / Cthulhunado 384 / 386: no owner-block arm. */
+                   && proj->type != 384 && proj->type != 386) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
