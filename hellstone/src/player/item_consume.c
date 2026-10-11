@@ -13,6 +13,7 @@
 #include "terraria/tables/buff.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/npc_sets.h"
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/world.h"
@@ -796,6 +797,64 @@ static int mouth_position(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+int tr_npc_any_danger(const tr_tick_sim_t *sim, int ignore_pillars)
+{
+    /* NPC.AnyDanger(quickBossNPCCheck: false) NPC.cs. */
+    int32_t i;
+
+    if (!ignore_pillars && sim->world.npc_moon_lord_countdown > 0)
+        return 1;
+    if (sim->world.invasion_type > 0)
+        return 1;
+    if (sim->world.snow_moon || sim->world.pumpkin_moon || sim->world.dd2_event_ongoing)
+        return 1;
+    for (i = 0; i < 200 && i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+
+        if (!n->active || (!n->boss && !tr_npc_sets_danger_that_prevents_other_dangers(n->type)))
+            continue;
+        if (ignore_pillars
+            && (n->type == 422 || n->type == 493 || n->type == 507 || n->type == 517))
+            continue;
+        return 1;
+    }
+    return 0;
+}
+
+int tr_npc_anyone_near_cultists(const tr_tick_sim_t *sim)
+{
+    /* NPC.AnyoneNearCultists NPC.cs: Utils.CenteredRectangle(cultist
+     * Center, 2500x1500) against a 2500x1500 box on each active player. */
+    int32_t i;
+    int32_t num = -1;
+    int32_t rx, ry;
+    const tr_tick_npc_t *c;
+
+    for (i = 0; i < 200 && i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == 437) {
+            num = i;
+            break;
+        }
+    }
+    if (num < 0)
+        return 0;
+    c = &sim->npcs[num];
+    rx = (int32_t)(c->position.x + (float)(c->width / 2) - 1250.0f);
+    ry = (int32_t)(c->position.y + (float)(c->height / 2) - 750.0f);
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        const tr_tick_player_t *pl = &sim->players[i];
+        int32_t px, py;
+
+        if (!pl->active)
+            continue;
+        px = (int32_t)(pl->position.x + (float)(pl->width / 2)) - 1250;
+        py = (int32_t)(pl->position.y + (float)(pl->height / 2)) - 750;
+        if (rx < px + 2500 && px < rx + 2500 && ry < py + 1500 && py < ry + 1500)
+            return 1;
+    }
+    return 0;
+}
+
 int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  const tr_tick_item_t *it, int *out)
 {
@@ -1000,13 +1059,11 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         flag = 0;
     if (it->type == 4271 && (sim->world.day_time || sim->world.blood_moon))
         flag = 0;
-    if (it->type == 3601) {
-        if (!sim->world.npc_downed_golem_boss || !sim->world.hard_mode)
-            flag = 0;
-        else
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CheckCanUse Celestial Sigil AnyDanger Player.cs:42849");
-    }
+    /* Player.cs 42849. */
+    if (it->type == 3601
+        && (!sim->world.npc_downed_golem_boss || !sim->world.hard_mode
+            || tr_npc_any_danger(sim, 0) || tr_npc_anyone_near_cultists(sim)))
+        flag = 0;
     if (!tr_npc_summon_item_check(sim, it->type))
         flag = 0;
     if (shoot == 17 && flag && p->who_am_i == sim->world.my_player
