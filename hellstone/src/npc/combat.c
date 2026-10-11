@@ -638,6 +638,9 @@ static int combat_supported_proj(int32_t type)
         || type == 972 || (type >= 982 && type <= 984) || type == 997
         /* Sentry shots: 309 (StatusNPC 9460, penalty 11084), 379 (9620). */
         || type == 309 || type == 379 || type == 967
+        /* DD2 Flame Burst Tower shots 664/666/668 (on-hit buffs 9501-9508)
+         * and Spore Trap 567/568 (9510): their only Damage arms. */
+        || type == 664 || type == 666 || type == 668 || type == 567 || type == 568
         /* Starfury 9: no Damage arm. Flamethrower 85: 9720, 11036. */
         || type == 9 || type == 85
         /* 476: StatusNPC 9608, facing 10895. */
@@ -8847,6 +8850,36 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return rc;
     if (proj->type == 359) { /* Projectile.cs 9463-9464. */
         rc = npc_add_buff(sim, npc, 324, 420);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (proj->type == 664) { /* Projectile.cs 9501-9502. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9501u) == 0) {
+            roll = tr_rng_next_range(&sim->main_rand, 3, 6, 9502u);
+            rc = npc_add_buff(sim, npc, 24, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (proj->type == 666) { /* Projectile.cs 9504-9505. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 9504u) == 0) {
+            roll = tr_rng_next_range(&sim->main_rand, 3, 9, 9505u);
+            rc = npc_add_buff(sim, npc, 323, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (proj->type == 668) { /* Projectile.cs 9507-9508. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9507u) != 0) {
+            roll = tr_rng_next_range(&sim->main_rand, 6, 9, 9508u);
+            rc = npc_add_buff(sim, npc, 323, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (proj->type == 567 || proj->type == 568) { /* Projectile.cs 9510-9511. */
+        roll = tr_rng_next_range(&sim->main_rand, 5, 11, 9511u);
+        rc = npc_add_buff(sim, npc, 20, 60 * roll);
         if (rc != TR_TICK_OK)
             return rc;
     }

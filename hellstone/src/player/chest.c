@@ -1049,7 +1049,7 @@ static int in_multi_tile_range(const tr_tick_sim_t *sim, const tr_tick_player_t 
 /* Player.InInteractionRange Player.cs 25858-25897 with
  * TileReachCheckSettings.Simple (multiplier 1, reach limit 20;
  * TileReachCheckSettings.GetRanges DataStructures/TileReachCheckSettings.cs 37-56).
- * Tile 597 (pylon-sized) fails closed. */
+ * Tile 597 is the pylon: its own range window. Player.cs 25864-25875. */
 static int in_interaction_range_simple(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                        int32_t ix, int32_t iy, int *in)
 {
@@ -1067,9 +1067,24 @@ static int in_interaction_range_simple(tr_tick_sim_t *sim, const tr_tick_player_
     if (!tile_in(w, ix, iy))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "InInteractionRange %d,%d", (int)ix, (int)iy);
     t = tile_type_at(w, ix, iy);
-    if (t == 597)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED InInteractionRange 597 Player.cs:25864");
+    if (t == 597) {
+        /* Player.cs 25864-25875. point = position.ToTileCoordinates,
+         * point2 = BottomRight.ToTileCoordinates (Entity.cs 147-151). */
+        int32_t px = tr_f32_to_i32(p->position.x) >> 4;
+        int32_t py = tr_f32_to_i32(p->position.y) >> 4;
+        int32_t p2x = tr_f32_to_i32(p->position.x + (float)p->width) >> 4;
+        int32_t p2y = tr_f32_to_i32(p->position.y + (float)p->height) >> 4;
+
+        if (ix < num)
+            ix += 2;
+        if (iy < num2)
+            iy += 3;
+        if (p2x >= ix - x + 1 && px <= ix + x - 1 && p2y >= iy - y + 2)
+            *in = py <= iy + y - 1;
+        else
+            *in = 0;
+        return TR_TICK_OK;
+    }
     if (t == 475)
         *in = num >= ix - x - 1 && num <= ix + x + 2 && num2 >= iy - y - 1 && num2 <= iy + y + 2;
     else if (t == 470)

@@ -1519,14 +1519,33 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     } else if (type == 104) {
         /* Grandfather clock. Player.cs 26466-26495: Main.NewText only. */
         flag2 = 1;
-    } else if (type == 597 || type == 441 || type == 468 || type == 216 || type == 335
+    } else if (type == 597) {
+        /* Pylon. Player.cs 26048-26051: flag2 = true then
+         * TryOpeningFullscreenMap (Player.cs 23747-23762). The sound is
+         * presentation. */
+        flag2 = 1;
+        if (sim->world.map_enabled) {
+            sim->world.player_inventory = 0;
+            p->sign = -1;
+            sim->world.edit_sign = 0;
+            /* SetTalkNPC(-1): talkNPC is schema-skipped. */
+            sim->world.npc_chat_corner_item = 0;
+            sim->world.map_fullscreen_scale = 2.5f;
+            sim->world.map_fullscreen = 1;
+            sim->world.reset_map_full = 1;
+            rc = tr_tick_sim_intern_empty(sim, &sim->world.buff_string);
+            if (rc != TR_TICK_OK)
+                return rc;
+            p->release_inventory = 0; /* Player.releaseInventory. */
+        }
+    } else if (type == 441 || type == 468 || type == 216 || type == 335
                || type == 494 || type == 338 || type == 209
                || type == 510 || type == 511
                || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED TileInteractionsUse type=%d Player.cs:%d",
                                 (int)type,
-                                type == 597 ? 26038 : (type == 441 || type == 468) ? 26042
+                                (type == 441 || type == 468) ? 26042
                                 : type == 216 ? 26096 : type == 335 ? 26130
                                 : type == 494 ? 26139 : type == 338 ? 26149
                                 : type == 209 ? 26649 : (type == 510 || type == 511) ? 26709
