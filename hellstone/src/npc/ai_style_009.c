@@ -196,11 +196,10 @@ static int style9_type112_ai(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int rc;
 
     /* NPC.cs 14252-14272. */
-    if (npc->type == 666) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented type 666 ScaledByStrength NPC.cs 14254");
-    }
     npc->damage = npc->def_damage;
+    if (npc->type == 666) /* GetAttackDamage_ScaledByStrength(32). NPC.cs 14254, 1168. */
+        npc->damage = tr_f32_to_i32(32.0f * tr_npc_enemy_damage_multiplier(sim)
+                                    * npc->strength_multiplier);
     npc->ai[0] += 1.0f;
     if (npc->ai[0] > 3.0f)
         npc->ai[0] = 3.0f;

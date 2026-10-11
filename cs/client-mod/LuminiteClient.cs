@@ -406,6 +406,27 @@ internal static class LuminiteClient
 		CopyRand(new UnifiedRandom(LuminiteClientFrame.AnimSeed), _anim);
 		_cage = new ClientRand("cage");
 		CopyRand(new UnifiedRandom(CageSeed), _cage);
+		_aud = new ClientRand("aud");
+		CopyRand(new UnifiedRandom(AudSeed), _aud);
+		/* Cloud.rand (Cloud.cs 24) is a static new UnifiedRandom(), seeded from
+		 * the clock: cloud sizes, places and kills, and so how many
+		 * Cloud.addCloud calls roll CloudLoader.ChooseCloud on Main.rand (the
+		 * cosmetic stream; 200-212 calls in tick 1 across runs), varied run to
+		 * run. Seeded here like the other client streams. */
+		FieldInfo cloudRand = typeof(Cloud).GetField("rand", BindingFlags.Static | BindingFlags.NonPublic);
+		if (cloudRand == null)
+			Fail("Cloud.rand is missing");
+		cloudRand.SetValue(null, new UnifiedRandom(CloudSeed));
+		/* Two more clock-seeded draw randoms: TileDrawing._rand (TileDrawing.cs
+		 * 151; liquid drips, torch and campfire emitters, so the draw-born gore
+		 * and dust came and went run to run) and HitTile.rand (HitTile.cs 78;
+		 * crack styles). */
+		FieldInfo tileRand = typeof(Terraria.GameContent.Drawing.TileDrawing).GetField("_rand", BindingFlags.Instance | BindingFlags.NonPublic);
+		FieldInfo hitRand = typeof(HitTile).GetField("rand", BindingFlags.Static | BindingFlags.NonPublic);
+		if (tileRand == null || hitRand == null)
+			Fail("TileDrawing._rand or HitTile.rand is missing");
+		tileRand.SetValue(Main.instance.TilesRenderer, new UnifiedRandom(TileDrawSeed));
+		hitRand.SetValue(null, new UnifiedRandom(HitTileSeed));
 		Main.rand = _rand;
 		Capture();
 		/* The oracle's tick is its client frame's DoUpdate part
@@ -681,6 +702,17 @@ internal static class LuminiteClient
 	internal static void RandWorld() { if (_phase == Phase.Running) Main.rand = _rand; }
 	internal static void RandCosmetic() { if (_phase == Phase.Running) Main.rand = _cos; }
 	internal static void RandAnim() { if (_phase == Phase.Running) Main.rand = _anim; }
+	/* Main.UpdateAudio runs on its own stream (_aud): its rolls depend on the
+	 * audio device (UpdateAudio_DecideOnNewMusic, Main.cs 11532, rolls only
+	 * when audioSystem.IsTrackPlaying says no track plays), so on _cos they
+	 * moved every later cosmetic draw (waterfall sparkles, draw-born dust)
+	 * from run to run. The oracle has no audio. */
+	static ClientRand _aud;
+	const int AudSeed = 0x4155440;
+	const int CloudSeed = 0x434C4F;
+	const int TileDrawSeed = 0x544452;
+	const int HitTileSeed = 0x485454;
+	internal static void RandAudio() { if (_phase == Phase.Running) Main.rand = _aud; }
 
 	/* Gores born on the cosmetic stream (the draw: liquid drips, tree
 	 * leaves, TileDrawing emitters) live on it: their Gore.Update draws

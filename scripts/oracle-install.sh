@@ -118,7 +118,12 @@ install)
 		busy=0
 		for d in /proc/[0-9]*; do
 			c=$(readlink "$d/cwd" 2>/dev/null || true)
-			case "$c" in "$B/net8.0"|"$B/net8.0/"*) busy=1; break;; esac
+			case "$c" in "$B/net8.0"|"$B/net8.0/"*) ;; *) continue;; esac
+			# Only a running dotnet counts: a recording still waiting in
+			# oracle-lock.sh for the pending flag (its shell, slot.sh,
+			# time) has its cwd here too but runs nothing from net8.0 yet.
+			[ "$(cat "$d/comm" 2>/dev/null)" = dotnet ] || continue
+			busy=1; break
 		done
 		[ "$busy" = 0 ] && break
 		echo "a process still runs in $B/net8.0; waiting"; sleep 10

@@ -362,6 +362,10 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
 /* Chest.FindEmptyChest / AfterPlacement_Hook (src/player/chest.c). */
 int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out);
 int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num);
+int tr_world_chest_create_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *index);
+int tr_tile_object_place_world(tr_tick_sim_t *sim, int chest, int32_t x, int32_t y,
+                               int32_t type, int32_t style, int32_t dir, int32_t random,
+                               int32_t *result);
 /* new Item() / new Item[n] (filled with new Item()) checkpoint values for
  * tile entities. chest.c. */
 int tr_world_new_item_value(tr_tick_sim_t *sim, tr_ck_value_t *dst);

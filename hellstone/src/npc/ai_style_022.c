@@ -348,8 +348,71 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
     } else if (type == 169) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_022 type 169 NPC.cs 16958");
+        /* Ice Elemental. NPC.cs 16958-17015. */
+        float vx, vy, n314, n315, n316;
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        rc = tr_light_add(sim, (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                          (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
+                          0.0f, 0.6f, 0.75f);
+        npc->alpha = 30;
+        if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 3, 16962u) == 0) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 92, 0.0f, 0.0f, 200, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (npc->just_hit) {
+            npc->ai[3] = 0.0f;
+            npc->local_ai[1] = 0.0f;
+        }
+        ti = npc->target;
+        pl = player_at(sim, ti);
+        vx = npc->position.x + (float)npc->width * 0.5f;
+        vy = npc->position.y + (float)npc->height * 0.5f;
+        n314 = pl->position.x + (float)(pl->width / 2) - vx;
+        n315 = pl->position.y + (float)(pl->height / 2) - vy;
+        n316 = (float)sqrt((double)(n314 * n314 + n315 * n315));
+        n316 = 5.0f / n316;
+        n314 *= n316;
+        n315 *= n316;
+        npc->direction = n314 > 0.0f ? 1 : -1;
+        npc->sprite_direction = npc->direction;
+        if (npc->direction < 0)
+            npc->rotation = (float)atan2((double)(0.0f - n315), (double)(0.0f - n314));
+        else
+            npc->rotation = (float)atan2((double)n315, (double)n314);
+        if (sim->world.net_mode != 1 && npc->ai[3] == 16.0f) {
+            int32_t slot = -1;
+            rc = tr_projectile_new(sim, vx, vy, n314, n315, 128, 45, 0.0f,
+                                   sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        num301 = 10;
+        if (npc->ai[3] > 0.0f) {
+            npc->ai[3] += 1.0f;
+            if (npc->ai[3] >= 64.0f)
+                npc->ai[3] = 0.0f;
+        }
+        if (sim->world.net_mode != 1 && npc->ai[3] == 0.0f) {
+            npc->local_ai[1] += 1.0f;
+            if (npc->local_ai[1] > 120.0f && style22_can_hit_player(sim, npc)) {
+                npc->local_ai[1] = 0.0f;
+                npc->ai[3] = 1.0f;
+                npc->net_update = 1;
+            }
+        }
     } else if (type == 268) {
         /* Ichor Sticker. NPC.cs 17017-17046 (critters lane). */
         ti = npc->target;
@@ -713,6 +776,19 @@ int tr_npc_find_frame_style22(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (npc->velocity.x < 0.0f)
             npc->sprite_direction = -1;
         npc->rotation = npc->velocity.x * 0.15f;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 8.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        count = sim->world.npc_frame_count[type];
+        if (npc->frame.y >= num * count)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    case 169:
+        /* Ice Elemental: the 2/23/121 group, no rotation arm. NPC.cs 56211-56264. */
         npc->frame_counter += 1.0;
         if (npc->frame_counter >= 8.0) {
             npc->frame.y += num;

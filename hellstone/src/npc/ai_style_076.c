@@ -1,9 +1,9 @@
 /* Exact port of the inline aiStyle 76 body (Martian Saucer).
  * Oracle: NPC.cs 26299-26674. Census type 395.
- * Fixtures cover first-tick turret/core NewNPC, hover, opposite-side
- * Sign, and the num1158 0->1 attack entry. Enrage, despawn, ai[0] 1/2/3,
- * and hover phases 2-5 stay fail-closed. SoundEngine.PlaySound is
- * presentation under dedServ with no RNG. */
+ * Ported: part spawn, hover phases 0-5 and despawn (critters lane). The
+ * parts-dead states ai[0] 1/2/3 stay fail-closed until a fixture kills
+ * the saucer's parts.
+ * SoundEngine.PlaySound is presentation under dedServ with no RNG. */
 
 #include "terraria/npc/npc_ai.h"
 
@@ -322,18 +322,63 @@ static int hover_ai0(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return TR_TICK_OK;
     }
 
-    if (num1158 == 2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_076 hover phase 2 NPC.cs 26467");
-    if (num1158 == 3)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_076 hover phase 3 NPC.cs 26503");
-    if (num1158 == 4)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_076 hover phase 4 NPC.cs 26539");
-    if (num1158 == 5)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_076 hover phase 5 NPC.cs 26550");
+    if (num1158 == 2) {
+        /* NPC.cs 26467-26500. */
+        int32_t num1177 = 0;
+        float dx, dy, len, num1179;
+        if (npc->ai[2] == 0.0f)
+            npc->ai[2] = (float)(300 * math_sign_f32(center_x - player_center_x(player8)));
+        dx = (player_center_x(player8) + npc->ai[2]) - center_x;
+        dy = (player_center_y(player8) + (-170.0f)) - center_y;
+        rc = ground_scan(sim, npc, &num1177);
+        if (rc != TR_TICK_OK)
+            return rc;
+        num1179 = (float)(num1177 * 16);
+        if (num1179 < 170.0f)
+            dy -= 170.0f - num1179;
+        len = vec2_length(dx, dy);
+        if (len < 70.0f) {
+            npc->ai[3] = 279.0f;
+        } else {
+            float inv = 1.0f / len;
+            npc->velocity.x = math_helper_lerp(npc->velocity.x, dx * inv * 20.0f, 0.1f);
+            npc->velocity.y = math_helper_lerp(npc->velocity.y, dy * inv * 20.0f, 0.1f);
+        }
+    } else if (num1158 == 3) {
+        /* NPC.cs 26501-26532. */
+        const float num1167 = 0.85f;
+        int32_t num1170 = 0;
+        float num1172;
+        rc = ground_scan(sim, npc, &num1170);
+        if (rc != TR_TICK_OK)
+            return rc;
+        num1172 = (float)(num1170 * 16);
+        if (num1172 < 170.0f) {
+            float num1174 = -4.0f;
+            if ((0.0f - num1174) > num1172)
+                num1174 = 0.0f - num1172;
+            npc->velocity.y = math_helper_lerp(npc->velocity.y, num1174, 0.05f);
+        } else {
+            npc->velocity.y *= num1167;
+        }
+        npc->velocity.x *= num1167;
+    }
+    if (num1158 == 4) {
+        /* NPC.cs 26537-26546. */
+        float dx = (player_center_x(player8) + 0.0f) - center_x;
+        float dy = (player_center_y(player8) + (-250.0f)) - center_y;
+        float len = vec2_length(dx, dy);
+        if (len < 50.0f) {
+            npc->ai[3] = 439.0f;
+        } else {
+            float inv = 1.0f / len;
+            npc->velocity.x = math_helper_lerp(npc->velocity.x, dx * inv * 16.0f, 0.1f);
+            npc->velocity.y = math_helper_lerp(npc->velocity.y, dy * inv * 16.0f, 0.1f);
+        }
+    } else if (num1158 == 5) {
+        npc->velocity.x *= 0.85f; /* NPC.cs 26547-26549 */
+        npc->velocity.y *= 0.85f;
+    }
     return TR_TICK_OK;
 }
 
@@ -424,14 +469,25 @@ int tr_npc_ai_style_076(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->net_update = 1;
     }
 
-    if (npc->ai[0] == -1.0f || npc->ai[0] == -2.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_076 despawn NPC.cs 26355");
-    if (npc->ai[0] == 0.0f) {
+    if (npc->ai[0] == -1.0f || npc->ai[0] == -2.0f) {
+        /* NPC.cs 26355-26370. */
+        npc->velocity.y -= 0.4f;
+        tr_npc_encourage_despawn(npc, 10);
+        if (!player8->dead) {
+            npc->time_left = 300;
+            if (npc->ai[0] == -2.0f)
+                npc->ai[0] = 2.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[2] = 0.0f;
+            npc->ai[3] = 0.0f;
+            npc->net_update = 1;
+        }
+    } else if (npc->ai[0] == 0.0f) {
         rc = hover_ai0(sim, npc, player8, center_x, center_y);
         if (rc != TR_TICK_OK)
             return rc;
     } else if (npc->ai[0] == 1.0f) {
+        /* No fixture reaches the parts-dead wind-up yet. */
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_076 ai[0]==1 NPC.cs 26555");
     } else if (npc->ai[0] == 2.0f) {

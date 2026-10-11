@@ -258,6 +258,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 868 || type == 869 || type == 909 || type == 936 || type == 954
         || type == 979 || type == 996 || type == 1012 || type == 861)
         return 1;
+    /* Gigazapper zap 437 (AI_001). NPC.cs 44847. */
+    if (type == 437)
+        return 1;
     /* Scutlix laser 606 (AI_001) from Mount.UseAbility. Mount.cs 2539. */
     if (type == 606)
         return 1;
@@ -534,7 +537,13 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965 || type == 962 || type == 84
         || type == 288
         /* Spazmatism Eye Fire 101 (AI_023). NPC.cs 19143 (critters lane). */
-        || type == 101)
+        || type == 101
+        /* Ice Elemental Frost Blast 128 (AI_028). NPC.cs 16997 (critters lane). */
+        || type == 128
+        /* Red Devil Unholy Trident 115 (AI_027). NPC.cs 15663 (critters lane). */
+        || type == 115
+        /* Desert Spirit curse orb 596 (AI_107). NPC.cs 14023 (critters lane). */
+        || type == 596)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)

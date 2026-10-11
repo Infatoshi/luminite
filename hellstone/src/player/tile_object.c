@@ -1418,6 +1418,67 @@ int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return post_place_hook(sim, &o, tx, ty, tile_to_create, it->place_style);
 }
 
+/* Chest.CreateChest Chest.cs 858-877 with id -1: FindEmptyChest, then a
+ * new Chest of 40 new Item(). *index is -1 when no slot is free. */
+int tr_world_chest_create_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *index)
+{
+    int32_t num;
+    int rc;
+
+    *index = -1;
+    rc = tr_world_find_empty_chest(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num == -1)
+        return rc;
+    rc = tr_world_chest_create(sim, x, y, num);
+    if (rc != TR_TICK_OK)
+        return rc;
+    *index = num;
+    return TR_TICK_OK;
+}
+
+/* WorldGen.PlaceObject WorldGen.cs 36504-36521 (TileObject.CanPlace,
+ * objectData.random = random, TileObject.Place, SquareTileFrame; the
+ * sound is client only) and WorldGen.PlaceChest WorldGen.cs 41638-41651
+ * (Boulders guard, CanPlace with direction 1, Place, Chest.CreateChest on
+ * the object's top-left; notNearOtherChests is false from PlaceTile).
+ * chest selects the PlaceChest form; *result is the PlaceObject bool or
+ * the chest index. */
+int tr_tile_object_place_world(tr_tick_sim_t *sim, int chest, int32_t x, int32_t y,
+                               int32_t type, int32_t style, int32_t dir, int32_t random,
+                               int32_t *result)
+{
+    tile_object_t o;
+    int ok = 0;
+    int placed = 0;
+    int rc;
+
+    *result = chest ? -1 : 0;
+    if (chest) {
+        int32_t t0 = t_in(sim, x, y + 1) ? (int32_t)sim->ck->world.tile_type[t_id(sim, x, y + 1)] : 0;
+        int32_t t1 = t_in(sim, x + 1, y + 1)
+            ? (int32_t)sim->ck->world.tile_type[t_id(sim, x + 1, y + 1)] : 0;
+        if (tr_tile_sets_boulders(t0) || tr_tile_sets_boulders(t1))
+            return TR_TICK_OK;
+    }
+    rc = can_place(sim, x, y, type, style, dir, 0, &o, &ok);
+    if (rc != TR_TICK_OK || !ok)
+        return rc;
+    if (!chest)
+        o.random = random;
+    rc = place_object(sim, &o, &placed);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (chest)
+        return tr_world_chest_create_find(sim, o.x, o.y, result);
+    if (placed) {
+        rc = tr_tick_square_tile_frame(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    *result = 1;
+    return TR_TICK_OK;
+}
+
 /* objectPreview state sync ----------------------------------------------- */
 
 static const char k_int2d[] =

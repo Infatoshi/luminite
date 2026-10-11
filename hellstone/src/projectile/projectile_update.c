@@ -6360,6 +6360,72 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
             }
         }
+    } else if (proj->type == 596) {
+        /* Desert Spirit curse orb. Projectile.cs 52187-52218. Sound skipped. */
+        int32_t k;
+        float cx, cy, half;
+
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 60;
+        proj->height = 60;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        proj->damage = tr_npc_expert_mode(sim) ? 22 : 30;
+        rc = tr_projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        half = 1.0f / 2.0f;
+        for (k = 0; k < 24; k++) { /* 4 smoke (31), then 20 fire (27) */
+            int32_t ds = 6000;
+            int first = k < 4;
+            tr_tick_vec2_t r;
+            float nd;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, first ? 31 : 27, 0.0f, 0.0f, first ? 100 : 0,
+                                 0, 0, 0, 0, first ? 1.5f : 2.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            r = tr_rotated_by_random(sim, 0.0f, 1.0f, 3.1415927410125732,
+                                     first ? 52200u : 52205u);
+            nd = (float)tr_rng_next_double(&sim->main_rand, first ? 52200u : 52205u);
+            rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                      cx + r.x * nd * (float)proj->width * half,
+                                      cy + r.y * nd * (float)proj->width * half);
+            if (!first) {
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+            tr_tick_vec2_t r;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            r = tr_rotated_by_random(sim, 1.0f, 0.0f, 3.1415927410125732, 52213u);
+            r = tr_rotated_by(r.x, r.y,
+                              (double)(float)atan2((double)proj->velocity.y,
+                                                   (double)proj->velocity.x));
+            rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                      cx + r.x * (float)proj->width * half,
+                                      cy + r.y * (float)proj->width * half);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 474) {
         /* Merchant Bone Arrow. Projectile.cs 54751-54756. Sound skipped. */
         int32_t k;
@@ -6881,6 +6947,24 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                  0, 0, 182, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.6f, &ds);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 449) {
+        /* Saucer turret laser. Projectile.cs 53281-53289. */
+        int32_t num384 = tr_rng_next_range(&sim->main_rand, 3, 7, 53282u), k;
+
+        for (k = 0; k < num384; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim,
+                                 proj->position.x + (float)(proj->width / 2) - proj->velocity.x * 0.5f,
+                                 proj->position.y + (float)(proj->height / 2) - proj->velocity.y * 0.5f,
+                                 0, 0, 228, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.1f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc != TR_TICK_OK)
@@ -9053,7 +9137,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Water / Slime Gun 358 / 406: no owner-block arm. */
                    && proj->type != 358 && proj->type != 406
                    /* 712: no owner-block arm. */
-                   && proj->type != 712 && proj->type != 1012 && proj->type != 510) {
+                   && proj->type != 712 && proj->type != 1012 && proj->type != 510
+                   /* Saucer turret laser 449: no owner-block arm (critters lane). */
+                   && proj->type != 449) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -10768,8 +10854,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->velocity.x = last_velocity.x * -1.0f;
                 if (proj->velocity.y != last_velocity.y)
                     proj->velocity.y = last_velocity.y * -1.0f;
-            } else if (proj->type == 606) {
-                /* Scutlix laser. Projectile.cs 14366-14372: stop on the wall. */
+            } else if (proj->type == 606 || proj->type == 449) {
+                /* Scutlix and saucer lasers. Projectile.cs 14366-14372: stop on the wall. */
                 if (proj->ai[1] != 1.0f) {
                     proj->ai[1] = 1.0f;
                     proj->position.x += proj->velocity.x;
@@ -10780,7 +10866,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                        || proj->type == 584 || proj->type == 532
                        || proj->type == 533
                        || proj->type == 502 || proj->type == 617
-                       || proj->type == 440 || proj->type == 449
+                       || proj->type == 440
                        || proj->type == 640 || proj->type == 851) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide type=%d Projectile.cs 14189",
