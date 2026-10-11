@@ -1125,7 +1125,7 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     }
     if (type == 334) {
-        /* Weapon rack (legacy). Player.cs 28586-28588. */
+        /* Weapon rack (legacy). Player.cs 28590-28592. */
         p->no_throw = 2;
         return TR_TICK_OK;
     }
@@ -1218,6 +1218,14 @@ __attribute__((weak)) int tr_player_te_holder_interaction(tr_tick_sim_t *sim,
     (void)p; (void)type; (void)click_x; (void)click_y;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED TE holder interaction outside the tick build");
+}
+
+__attribute__((weak)) int tr_player_weapon_rack_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                                    int32_t my_x, int32_t my_y)
+{
+    (void)p; (void)my_x; (void)my_y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED weapon rack outside the tick build");
 }
 
 __attribute__((weak)) int tr_player_te_food_platter_interaction(tr_tick_sim_t *sim,
@@ -1512,7 +1520,7 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Grandfather clock. Player.cs 26466-26495: Main.NewText only. */
         flag2 = 1;
     } else if (type == 597 || type == 441 || type == 468 || type == 216 || type == 335
-               || type == 494 || type == 338 || type == 334 || type == 209
+               || type == 494 || type == 338 || type == 209
                || type == 510 || type == 511
                || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1521,9 +1529,14 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 type == 597 ? 26038 : (type == 441 || type == 468) ? 26042
                                 : type == 216 ? 26096 : type == 335 ? 26130
                                 : type == 494 ? 26139 : type == 338 ? 26149
-                                : type == 334 ? 26225
                                 : type == 209 ? 26649 : (type == 510 || type == 511) ? 26709
                                 : 26427);
+    } else if (type == 334) {
+        /* Player.cs 26232-26275: weapon rack (legacy tile 334). */
+        flag2 = 1;
+        rc = tr_player_weapon_rack_use(sim, p, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (type == 466) {
         rc = tr_player_dd2_stand_tile_use(sim, p, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)

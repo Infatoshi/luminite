@@ -2809,6 +2809,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
         }
         break;
     case 46:
+        /* Mount.cs 2840-2872. */
         if (state != 0)
             state = 1;
         if (!p->mount.aiming) {
@@ -3208,6 +3209,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
 
     switch (state) {
     case 0:
+        /* Mount.UpdateFrame state 0: Mount.cs 3180-3247. */
         if (d->idle_frame_count != 0) {
             if (p->mount.type == 5) {
                 if (p->mount.fatigue != 0.0f) {
@@ -3273,6 +3275,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
         }
         return TR_TICK_OK;
     case 1:
+        /* Mount.UpdateFrame state 1: Mount.cs 3248-3296. */
         switch (p->mount.type) {
         case 9:
         case 46:
@@ -3319,6 +3322,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
         }
         return TR_TICK_OK;
     case 3:
+        /* Mount.UpdateFrame state 3: Mount.cs 3297-3305. */
         p->mount.frame_counter += 1.0f;
         if (p->mount.frame_counter > (float)d->flying_frame_delay) {
             p->mount.frame_counter -= (float)d->flying_frame_delay;
@@ -3329,6 +3333,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             p->mount.frame = d->flying_frame_start;
         return TR_TICK_OK;
     case 2:
+        /* Mount.UpdateFrame state 2: Mount.cs 3306-3348. */
         p->mount.frame_counter += 1.0f;
         if (p->mount.frame_counter > (float)d->in_air_frame_delay) {
             p->mount.frame_counter -= (float)d->in_air_frame_delay;
@@ -3374,6 +3379,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
         }
         return TR_TICK_OK;
     case 4: {
+        /* Mount.UpdateFrame state 4: Mount.cs 3349-3364. */
         int32_t num31;
 
         num31 = (int32_t)((fabsf(p->velocity.x) + fabsf(p->velocity.y)) / 2.0f);

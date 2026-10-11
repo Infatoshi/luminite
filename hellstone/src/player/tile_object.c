@@ -1868,7 +1868,8 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
      * TEItemFrame.TryPlacing TEItemFrame.cs 116-145,
      * TEWeaponsRack.PlaceItemInFrame TEWeaponsRack.cs 227-266 and
      * TEWeaponsRack.TryPlacing TEWeaponsRack.cs 163-192.
-     * GamepadEnableGrappleCooldown is gamepad only; NetMessage is netMode 1. */
+     * GamepadEnableGrappleCooldown (Player.cs 20130-20133) sets
+     * _quickGrappleCooldown on every path; NetMessage is netMode 1. */
     int rack = type == 471;
     int32_t sel = p->selected_item;
     tr_tick_item_t *it;
@@ -1890,6 +1891,7 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         if (te_item_slots(sim, x, y, rack, slots)) {
             TR_TRY(te_load_item(sim, slots, &held));
             if (held.stack > 0) {
+                p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown */
                 /* WorldGen.KillTile(num, num2, fail: true): the drop branch. */
                 TR_TRY(tr_player_te_kill_tile_drop(sim, x, y, &handled));
                 if (!handled)
@@ -1899,6 +1901,7 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         }
         return TR_TICK_OK;
     }
+    p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown */
     /* PlaceItemInFrame. */
     if (p->item_time != 0)
         return TR_TICK_OK;
@@ -1949,6 +1952,152 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
     TR_TRY(tr_player_drop_interrupt_animations(sim, p));
     TR_TRY(tr_tick_range_frame(sim, x, y, x + (rack ? 3 : 2), y + (rack ? 3 : 2)));
     return tr_recipe_find_recipes(sim, p);
+}
+
+static int16_t t_frame_x(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return sim->ck->world.state[t_id(sim, x, y)].frame_x;
+}
+
+static int16_t t_frame_y(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return sim->ck->world.state[t_id(sim, x, y)].frame_y;
+}
+
+static int item_air(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    /* Item.SetDefaults() Item.cs 48322-48334. */
+    TR_TRY(tr_item_set_defaults_in_place(it, 0));
+    it->player_index_the_item_is_reserved_for =
+        (sim->world.net_mode == 1 || sim->world.net_mode == 2) ? 255 : sim->world.my_player;
+    return TR_TICK_OK;
+}
+
+static int item_fits_weapon_rack(const tr_tick_item_t *it)
+{
+    /* Player.ItemFitsWeaponRack Player.cs 44462-44476. */
+    int flag = it->fishing_pole > 0;
+    if (it->net_id == 905 || it->net_id == 1326 || it->net_id == 5335)
+        flag = 1;
+    if ((it->damage > 0 || flag) && it->use_style != 0)
+        return it->stack > 0;
+    return 0;
+}
+
+static int place_weapon(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32_t y)
+{
+    /* Player.PlaceWeapon Player.cs 44478-44553. NetMessage is netMode 1. */
+    int32_t frame_y;
+    int32_t num2;
+    int32_t num3 = 0;
+    int flag = 0;
+    int32_t num5 = 5000;
+    int32_t num6 = 10000;
+    int32_t sel = p->selected_item;
+    tr_tick_item_t *it;
+    size_t id;
+
+    if (!t_active(sim, x, y) || t_type(sim, x, y) != 334)
+        return TR_TICK_OK;
+    frame_y = t_frame_y(sim, x, y) / 18;
+    while (1 > frame_y) {
+        y++;
+        if (!t_in(sim, x, y))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED PlaceWeapon row off the map Player.cs:44485");
+        frame_y = t_frame_y(sim, x, y) / 18;
+    }
+    while (1 < frame_y) {
+        y--;
+        if (!t_in(sim, x, y))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED PlaceWeapon row off the map Player.cs:44491");
+        frame_y = t_frame_y(sim, x, y) / 18;
+    }
+    num2 = t_frame_x(sim, x, y);
+    while (num2 >= 5000) {
+        num2 -= 5000;
+        num3++;
+    }
+    if (num3 != 0)
+        num2 = (num3 - 1) * 18;
+    if (num2 >= 54) {
+        num2 -= 54;
+        flag = 1;
+    }
+    x -= num2 / 18;
+    if (!t_in(sim, x, y) || !t_in(sim, x + 1, y))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED PlaceWeapon column off the map Player.cs:44513");
+    TR_TRY(tr_tick_kill_tile_fail(sim, x, y));
+    sim->world.block_mouse = 1;
+    if (flag) {
+        num5 = 20000;
+        num6 = 25000;
+    }
+    if (sel < 0 || sel >= 59)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "selectedItem %d", (int)sel);
+    it = &p->inventory[sel];
+    id = t_id(sim, x, y);
+    sim->ck->world.state[id].frame_x = (int16_t)(it->net_id + num5 + 100);
+    tr_tick_mark_tile_dirty(sim->ck, x, y);
+    id = t_id(sim, x + 1, y);
+    sim->ck->world.state[id].frame_x = (int16_t)(it->prefix + num6);
+    tr_tick_mark_tile_dirty(sim->ck, x + 1, y);
+    it->stack--;
+    if (it->stack <= 0) {
+        TR_TRY(item_air(sim, it));
+        TR_TRY(item_air(sim, &sim->world.mouse_item));
+    }
+    if (sel == 58)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED PlaceWeapon mouseItem clone Player.cs:44546");
+    p->release_use_item = 0;
+    p->mouse_interface = 1;
+    return TR_TICK_OK;
+}
+
+int tr_player_weapon_rack_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                              int32_t my_y)
+{
+    /* Player.TileInteractionsUse tile 334 Player.cs 26232-26275. */
+    int32_t sel = p->selected_item;
+    int32_t num24 = my_y;
+    int32_t frame_x;
+    int32_t num25;
+    int32_t num26 = 0;
+
+    if (sel < 0 || sel >= 59)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "selectedItem %d", (int)sel);
+    if (item_fits_weapon_rack(&p->inventory[sel])) {
+        p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown */
+        return place_weapon(sim, p, my_x, my_y);
+    }
+    if (t_frame_y(sim, my_x, my_y) == 0)
+        num24++;
+    if (t_frame_y(sim, my_x, my_y) == 36)
+        num24--;
+    if (!t_in(sim, my_x, num24) || !t_in(sim, my_x - 2, num24))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED weapon rack take off the map Player.cs:26247");
+    frame_x = t_frame_x(sim, my_x, num24);
+    num25 = frame_x;
+    while (num25 >= 5000) {
+        num25 -= 5000;
+        num26++;
+    }
+    if (num26 != 0)
+        num25 = (num26 - 1) * 18;
+    num25 %= 54;
+    if (num25 == 18)
+        frame_x = t_frame_x(sim, my_x - 1, num24);
+    if (num25 == 36)
+        frame_x = t_frame_x(sim, my_x - 2, num24);
+    if (frame_x >= 5000) {
+        p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown */
+        TR_TRY(tr_tick_kill_tile_fail(sim, my_x, num24));
+    }
+    return TR_TICK_OK;
 }
 
 /* TEFoodPlatter.OnPlayerInteraction GameContent/Tile_Entities/TEFoodPlatter.cs 148-164

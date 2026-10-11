@@ -703,6 +703,8 @@ static int try_painting(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
     }
     if (paint->paint == 0)
         return TR_TICK_OK;
+    /* Player.ApplyPaint Player.cs 34588-34613. ItemLoader.ConsumeItem is
+     * true without mods. */
     if (painting_a_wall) {
         if (wall_color(sim, x, y) == paint->paint)
             return TR_TICK_OK;

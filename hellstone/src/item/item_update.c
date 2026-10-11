@@ -481,6 +481,8 @@ static int monsters_money(tr_tick_sim_t *sim, int32_t i)
     int32_t n;
     int32_t ix, iy, iw, ih;
 
+    /* Item.GetPickedUpByMonsters_Money Item.cs 49902-49971. NetMessage
+     * 92 and 21 are netMode 1 and 2 only. */
     ix = tr_f32_to_i32(it->position.x);
     iy = tr_f32_to_i32(it->position.y);
     iw = it->width;
