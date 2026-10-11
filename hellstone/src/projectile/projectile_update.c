@@ -10424,6 +10424,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13815-13818. Beams use a 4x4 (16-12) collide box. */
             override_width = proj->width - 12;
             override_height = proj->height - 12;
+        } else if (proj->type == 533 && proj->ai[0] >= 6.0f) {
+            /* Projectile.cs 13819-13822. Deadly Sphere dashes collide 6 wider. */
+            override_width = proj->width + 6;
+            override_height = proj->height + 6;
         } else if (proj->type == 3 || proj->type == 250 || proj->type == 267 || proj->type == 297
                    || proj->type == 323 || proj->type == 711) {
             /* Projectile.cs 13770-13773. Shuriken, type 250 Rainbow Front,
