@@ -117,7 +117,7 @@ DEFERRED = {
 
 # Methods nothing in 1.4.4.9 calls (type, method): evidence. They count as
 # "unreachable", not "not-ported", and leave the work list.
-UNREACHABLE = {
+UNREACHABLE_METHODS = {
     # Projectile.cs 31350 is the only occurrence of AI_015_Flails_Old; the
     # aiStyle 15 dispatch (Projectile.cs 18855) calls AI_015_Flails.
     # npc-combat lane, coordinator 2026-10-09.
@@ -296,7 +296,7 @@ def make_units(root, ms, big):
                 "cites": 0, "exec": 0, "unimp": 0, "sub": None, "table": is_table(m),
                 "deferred": DEFERRED.get((m["type"], m["name"])),
                 "presentation": PRESENTATION.get((m["type"], m["name"])),
-                "unreachable": UNREACHABLE.get((m["type"], m["name"]))}
+                "unreachable": UNREACHABLE_METHODS.get((m["type"], m["name"]))}
         pieces = [(m["start"], m["end"])]
         if m["lines"] > big and not base["table"]:
             pieces = split_method(read_code(root, m["file"]), m["start"], m["end"], big)
