@@ -1188,7 +1188,22 @@ static int combat_supported_proj(int32_t type)
         /* Laser Machinegun laser 440: no Damage or StatusNPC arm. */
         || type == 440
         /* Super cart laser 591 (AI_101): no Damage arm. */
-        || type == 591;
+        || type == 591
+        /* Static residue re-check, session 11: the 31 / 414 / 482 inline
+         * arms are ported below (11287, 11314, 10230); 537 / 919 / 923 /
+         * 281 exist only as vanilla_cannot_damage clauses (10310-10385)
+         * or in the unported hostile-player section (11778-11786), which
+         * fails closed on its own. 978 shares the ported 612 / 953 arms
+         * (10837-10839, 9531-9532, 9997). 313 / 315 / 319 are buff-type
+         * case labels in the shared debuff loop (10676-10688), not
+         * projectile arms. 977's num4 += 5 (10561) only feeds the
+         * commented-out checkArmorPenetration call (11200), i.e. dead in
+         * tML. 524's ai[0] += 50 (10918-10922) is ported in apply_hit.
+         * 10 / 11 / 463 stay out: their post-loop NPC-transform arms
+         * (11727-11766) need AttemptToConvertNPCToEvil, not ported. */
+        || type == 31 || type == 313 || type == 315 || type == 319 || type == 414
+        || type == 482 || type == 524 || type == 537 || type == 281
+        || type == 919 || type == 923 || type == 977 || type == 978;
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -10083,6 +10098,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 10910-10913. */
             proj->ai[1] += 1.0f;
             proj->net_update = 1;
+        }
+        if (proj->type == 524) {
+            /* Projectile.cs 10918-10922. */
+            proj->net_update = 1;
+            proj->ai[0] += 50.0f;
         }
         if (proj->type == 598 || proj->type == 636 || proj->type == 614 || proj->type == 971
             || proj->type == 975) {
