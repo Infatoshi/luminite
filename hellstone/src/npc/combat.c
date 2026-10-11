@@ -7982,6 +7982,17 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 488) {
+        /* Target dummy NPC.cs 66997-67006: localAI[0] = (int)dmg clamped
+         * to 20..120, localAI[1] = hitDirection (world lane, dummy break). */
+        npc->local_ai[0] = (float)(int32_t)dmg;
+        if (npc->local_ai[0] < 20.0f)
+            npc->local_ai[0] = 20.0f;
+        if (npc->local_ai[0] > 120.0f)
+            npc->local_ai[0] = 120.0f;
+        npc->local_ai[1] = (float)hit_direction;
+        return TR_TICK_OK;
+    }
     {
         /* Probe-3 fight types (src/npc/hit_effect_more.c). */
         int more = 0;

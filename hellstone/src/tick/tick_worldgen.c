@@ -4691,7 +4691,7 @@ int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
      * ByPosition[(x, y)] of this TE type leaves ByID and ByPosition; a pylon
      * then runs PylonSystem.RequestImmediateUpdate (TETeleportationPylon.cs 61-71).
      * kind: 0 doll, 1 hat rack, 2 weapons rack, 3 item frame,
-     * 4 pylon. The Find (ByPosition lookup, type check) is inline.
+     * 4 pylon, 5 training dummy (TETrainingDummy.Kill TETrainingDummy.cs 119-127). The Find (ByPosition lookup, type check) is inline.
      * TEDisplayDoll.Kill GameContent/Tile_Entities/TEDisplayDoll.cs 80-88
      * TEDisplayDoll.Find GameContent/Tile_Entities/TEDisplayDoll.cs 90-96
      * TEHatRack.Kill GameContent/Tile_Entities/TEHatRack.cs 79-87
@@ -4715,6 +4715,7 @@ int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
     case 1: want = s_tick->world.tile_entities_te_hat_rack_my_entity_id; break;
     case 2: want = s_tick->world.tile_entities_te_weapons_rack_my_entity_id; break;
     case 3: want = s_tick->world.tile_entities_te_item_frame_my_entity_id; break;
+    case 5: want = s_tick->world.tile_entities_te_training_dummy_my_entity_id; break;
     default: want = s_tick->world.tile_entities_te_teleportation_pylon_my_entity_id; break;
     }
     bypos = ck_section3("TileEntity.ByPosition", "Terraria.DataStructures.TileEntity.ByPosition");

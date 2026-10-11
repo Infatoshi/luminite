@@ -6021,3 +6021,16 @@ Fixtures, with the oracle log:
   tick 42 when the player steps on, and at tick 53 when the player steps off.
 Both pass in full mode; wl-wplate still passes.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Target Dummy break
+
+Check2xX's type-378 drop failed closed. It now drops 3202 in a 32x48 box and
+runs TETrainingDummy.Kill (WorldGen.cs 27918-27921, TETrainingDummy.cs
+119-127; tr_worldgen_te_kill kind 5). The pickaxe swing also hits the dummy
+NPC 488, so its VanillaHitEffect arm (NPC.cs 66997-67006: localAI[0] =
+damage clamped to 20..120, localAI[1] = hit direction) is in combat.c.
+Fixture wl-dummy-break: the dummy is placed at tick 5 (TileEntity.ByID.count
+0 to 1). At tick 65 it breaks: Main.item[0] becomes 3202 and ByID.count
+goes 1 to 0. It passes in full mode.
+<!-- /ai -->

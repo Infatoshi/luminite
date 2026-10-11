@@ -6775,8 +6775,8 @@ int32_t tr_clock_item(int32_t num7)
 }
 
 /* Check2xX drops. WorldGen.cs 27519-27929. 378 (training dummy) also
- * kills its tile entity and stays fail-closed. */
-static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j,
+ * kills its tile entity. */
+static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j, int32_t num6,
                           int32_t type, int32_t frame_x, int32_t frame_y)
 {
     static const int16_t k_statue[][2] = {
@@ -6792,8 +6792,14 @@ static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j,
     int32_t item = 0;
     size_t n;
 
-    if (type == 378)
-        return TR_WG_ERR_UNIMPLEMENTED; /* TETrainingDummy.Kill 27744 */
+    if (type == 378) {
+        /* WorldGen.cs 27918-27921: the dummy item in a 32x48 box, then
+         * TETrainingDummy.Kill(num, num6) (TETrainingDummy.cs 119-127). */
+        int rc = tr_worldgen_tile_break_item(sim, num * 16, j * 16, 32, 48, 3202);
+        if (rc < 0)
+            return rc;
+        return tr_worldgen_te_kill(sim, num, num6, 5);
+    }
     if (type == 104) {
         item = tr_clock_item(frame_x / 36);
     } else if (type == 105) {
@@ -6925,7 +6931,7 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
         }
     }
     if (!sim->gen) {
-        rc = check_2xX_drop(sim, num, j, type, frame_x, frame_y0);
+        rc = check_2xX_drop(sim, num, j, num6, type, frame_x, frame_y0);
         if (rc < 0)
             return restore_destroy_object(sim, rc);
     }
