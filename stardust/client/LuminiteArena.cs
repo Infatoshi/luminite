@@ -199,11 +199,11 @@ internal static class LuminiteArena
 			/* tick_env te_king_gone; a win when one died rather than despawned. */
 			kingGone = true;
 			for (int q = 0; q < 200; q++)
-				if (Main.npc[q].active && Main.npc[q].type == _boss)
+				if (Main.npc[q].active && BossPart(Main.npc[q].type))
 					kingGone = false;
 			if (kingGone)
 				for (int q = 0; q < 200; q++)
-					if (Main.npc[q].type == _boss && Main.npc[q].life <= 0)
+					if (BossPart(Main.npc[q].type) && Main.npc[q].life <= 0)
 						_won = true;
 		}
 		bool end = _dead || kingGone || done >= _steps * 4;
@@ -230,10 +230,13 @@ internal static class LuminiteArena
 	static float KingLeft()
 	{
 		for (int q = 0; q < 200; q++)
-			if (Main.npc[q].active && Main.npc[q].type == _boss && Main.npc[q].lifeMax > 0)
+			if (Main.npc[q].active && BossPart(Main.npc[q].type) && Main.npc[q].lifeMax > 0)
 				return (float)Main.npc[q].life / Main.npc[q].lifeMax;
 		return 0f;
 	}
+
+	/* tick_env te_boss_part: the boss type, or any Eater of Worlds segment. */
+	static bool BossPart(int type) => type == _boss || (_boss == 13 && type >= 13 && type <= 15);
 
 	static bool IsMonster(NPC n) => n.active && !n.townNPC && !n.friendly && n.catchItem == 0 && n.lifeMax > 1;
 

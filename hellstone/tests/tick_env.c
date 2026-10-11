@@ -709,13 +709,21 @@ static int te_dead(const tr_tick_sim_t *sim)
 
 /* --king 1: no King Slime (type 50) is active, killed or despawned; the
  * episode ends (tick_env, parity, real_eval). */
+/* A part of the --boss: the type itself, or for the Eater of Worlds (13)
+ * any head, body or tail segment (a split's body becomes a head a tick
+ * after the head dies). */
+static int te_boss_part(int32_t type)
+{
+    return type == g_boss || (g_boss == 13 && type >= 13 && type <= 15);
+}
+
 static int te_king_gone(const tr_tick_sim_t *sim)
 {
     int32_t i;
     if (!g_king)
         return 0;
     for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++)
-        if (sim->npcs[i].active && sim->npcs[i].type == g_boss)
+        if (sim->npcs[i].active && te_boss_part(sim->npcs[i].type))
             return 0;
     return 1;
 }
