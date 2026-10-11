@@ -805,22 +805,6 @@ static int check_liquid_placement(const tr_tick_sim_t *sim, int32_t type,
     return 1;
 }
 
-static void reset_object_preview(tr_tick_sim_t *sim)
-{
-    /* TileObject.objectPreview.Reset TileObjectPreviewData.cs 138. */
-    sim->world.tile_object_object_preview.active = 0;
-    sim->world.tile_object_object_preview.coordinates.x = 0;
-    sim->world.tile_object_object_preview.coordinates.y = 0;
-    sim->world.tile_object_object_preview.object_start.x = 0;
-    sim->world.tile_object_object_preview.object_start.y = 0;
-    sim->world.tile_object_object_preview.percent_valid = 0.0f;
-    sim->world.tile_object_object_preview.type = 0;
-    sim->world.tile_object_object_preview.style = 0;
-    sim->world.tile_object_object_preview.alternate = -1;
-    sim->world.tile_object_object_preview.random = -1;
-    sim->world.tile_object_object_preview.size.x = 0;
-    sim->world.tile_object_object_preview.size.y = 0;
-}
 
 static int check_specific_block_swap(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                      int32_t placing, int32_t occ)
@@ -992,7 +976,14 @@ static int try_replacing_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (rc != TR_TICK_OK)
         return rc;
     if (valid)
-        reset_object_preview(sim);
+    {
+        /* TileObject.objectPreview.Reset clears _data too
+         * (TileObjectPreviewData.cs 138-150); go through the tile_object.c
+         * preview so its cached copy stays in step. */
+        int prc = tr_player_object_preview_reset(sim);
+        if (prc != TR_TICK_OK)
+            return prc;
+    }
     tx = sim->world.player_tile_target_x;
     ty = sim->world.player_tile_target_y;
     if (p->control_use_item && can_use && tile_active(sim, tx, ty)

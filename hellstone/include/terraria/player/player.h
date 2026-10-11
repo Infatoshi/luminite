@@ -268,6 +268,8 @@ void tr_player_grapple_blacklist_clear(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_remove_all_grappling_hooks(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_grapple_blacklisted(tr_tick_sim_t *sim, int32_t who, int32_t x, int32_t y);
 int tr_player_object_preview_reset(tr_tick_sim_t *sim);
+/* Oracle 0134 aux "objectPreview" text (tick_tape AUX_X_PREVIEW). */
+size_t tr_player_object_preview_aux_text(tr_tick_sim_t *sim, char *out, size_t cap);
 int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                        const tr_tick_item_t *it);
 int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
