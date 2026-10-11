@@ -7831,3 +7831,31 @@ liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample
 sweep (foreground, JOBS=4): exit 0, 0 FAIL, 0 unimpl. Rule 11 checked
 (git log -S RollLuck: loot.c only; condition classes: loot.c only).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 9)
+
+Batch 9, committed 0ec6ac41: combat.c StatusNPC residual audit. Extracted
+every type arm of the C# StatusNPC if-chain (Projectile.cs 9427-9757, 91
+arm types) and diffed against status_npc's ported arms + both exclusion
+chains: 14 arm types fell through to the fail-closed catch-all (98, 163,
+184, 310, 482, 524, 694-696, 980, 1008, 1009, 1010, 1011) and one type was
+a wrong no-op (611, excluded while C# 9525-9526 gives buff 189/300).
+Ported all 15 with per-branch citations; 694-696 are gated on
+player.setHuntressT2 (pl->set_huntress_t2, already on the tick player)
+and no-op without it. Audit script:
+~/luminite-anvil/scratch/npc/statusnpc_audit.py.
+
+Reach: only 524 is probe-reachable - pre-port binary (throwaway worktree
+at 6dc36023) fails at exactly "unimplemented StatusNPC type=524", post-port
+probe PASS twice deterministic (state 1172d3d9...). 184/980 probes blocked
+upstream ("unimplemented NewProjectile type=184/980 Projectile.cs 9159");
+98, 163, 310, 482, 611, 694-696, 1008-1011 probes run clean pre-port (the
+projectile never reaches StatusNPC). No oracle evidence for the batch.
+make test PASS (462 PASS, exit 0); tape-replay hv-shoot-674, fk-eow,
+fk-wof-kill, fk-ml-kill, liq-gap-800 PASS; rule-10 sample sweep
+(foreground, JOBS=4): 71 runs, 0 FAIL, 0 unimpl. loot.c stop cluster
+re-read: all 27 remaining stops are table-bound guards (den<=0, row/bounds
+checks, banner_id >= 688 kill-count bound, waveNumber 21-entry range,
+unknown-class strings proven unreachable by the round-3 drops-dump diff) -
+documented here, no code change.
+<!-- /ai -->
