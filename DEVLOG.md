@@ -6646,3 +6646,18 @@ type arm for either. No oracle evidence: no recording equips Spore Sac
 over the hv-shoot-674 base scenario: 600 ticks PASS with 3 deterministic
 spawns (SporeSac 1/225-per-tick gates).
 <!-- /ai -->
+
+## 2026-10-11: cover lane round 5 (AnchorValid in full, citation drifts)
+
+WorldGen.AnchorValid (WorldGen.cs 36849-36886) was ported for the SolidTile
+arm only (anchor_valid_solid); now ported in full at worldgen_tile_core.c
+anchor_valid: SolidBottom, SolidWithTop/Table with the platform frameX
+ranges (PlatformFrameWidth 18, TileObjectData.cs 4964), SolidSide, and the
+EmptyTile arm. Existing call sites (CheckTallGate, CheckTileAnchors via
+trapdoor_anchors_ok) pass AnchorType.SolidTile, unchanged behavior. Citation
+drifts fixed: GetCampfireItemDrop 35137 -> 35145-35180, ChangeSpawn
+45044 -> 45051-45085, GetTileData cites named ObjectData.cs or line 4971 ->
+TileObjectData.cs 5005-5060. Map: tick done 95.8% -> 95.9%, not-ported
+2.9% -> 2.8%; AnchorValid reads exercised, ChangeSpawn and
+GetCampfireItemDrop unexercised, both GetTileData units exercised.
+<!-- /ai -->
