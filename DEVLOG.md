@@ -7089,3 +7089,39 @@ Next step: remaining lane stops are the 868/869 Kill world-state arms
 (needs checkpoint schema extension - flag to coordinator). Then
 run-sweep --changed under the sweep lock when load < 40.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 08:05 (round 2, session 13)
+
+Cleared every remaining projectile row in worklist.tsv for this lane and
+closed the Damage-hit gate to parity with NewProjectile (3 commits: the
+10/11/463 transform arms, the glm-base merge, the 089 reconciliation):
+
+- Stale worklist rows confirmed by probe and by grep: FillWhipControlPoints
+  34373 is already ported in ai_style_165.c (whips 841/847/848/849/912/913
+  probe clean), Kill 50708 type=400 row is covered (Molotov 400-402 have
+  no Kill arm; projectile_new.c:510 admits them), and the AI_001 38211 /
+  aiStyle 79 16716 / AI_002 16721 / aiStyle 14 277 / Flail 31278+31532 /
+  Spear 32885+32890 / AI_075 47515 example types (267 344 357 407 408 447
+  582 584 21 93 520 583 589 277 247 757 130 730 439) all probe clean.
+- Ported the last fail-closed Damage-hit arms: type 10 post-loop NPC
+  scan (534 -> Transform(441); 687 -> Transform(683) +
+  PoofOfSmoke(Center - (20,20)) + the unlockedSlimeYellowSpawn latch,
+  Projectile.cs 11727-11747) and 11/463 AttemptToConvertNPCToEvil
+  (11749-11766; NPC.cs 75004-75026). Admitted into
+  combat_supported_proj; the Damage-hit gate (10385) now matches the
+  NewProjectile gate on every type. Port-only, no oracle evidence: no
+  recording reaches the 534/687/evil-conversion arms.
+- glm-base merge: both lanes had ported aiStyle 89; adopted the
+  coordinator's fa2e8f8c ai_style_089.c and unified the symbol to
+  tr_projectile_style089_supported_type.
+
+Evidence: probe=1 probe.projectile=TYPE on hv-shoot-674, 300 ticks: 10,
+11, 463, 490 (re-probed after the merge) and all worklist types above
+PASS. make -j16 test PASS (462 tests, 0 FAIL) before and after the
+merge. tape-replay hv-shoot-674 (400 ticks) and dd2-t2 (1200 ticks)
+PASS. Load 86-95 all session, so no run-sweep was started.
+
+Next step: the only remaining lane stops are 868/869 Kill world-state
+arms (checkpoint schema extension; already flagged). run-sweep --changed
+under the sweep lock when load < 40.
+<!-- /ai -->
