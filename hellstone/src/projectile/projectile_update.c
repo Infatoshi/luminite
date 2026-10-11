@@ -471,6 +471,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_058(sim, proj);
     if (proj->ai_style == 59)
         return tr_projectile_ai_style_059(sim, proj);
+    if (proj->ai_style == 60)
+        return tr_projectile_ai_style_060(sim, proj);
     if (proj->ai_style == 61)
         return tr_projectile_ai_style_061(sim, proj);
     if (proj->ai_style == 62)
@@ -7154,6 +7156,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style58_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 351 Present has no Kill visual
          * arm. SoundEngine is skipped under Main.dedServ. */
+    } else if (tr_projectile_style60_supported_type(proj->type)) {
+        rc = tr_projectile_style60_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 384 || proj->type == 386) {
         /* Sharknado / Cthulhunado. Projectile.cs 53598-53606: Color.Lerp(
          * CornflowerBlue, White, 0.3f) = (146, 180, 242, 255). */
@@ -8880,7 +8886,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Medusa head 535 and ray 536: no owner-block arm. */
                    && proj->type != 535 && proj->type != 536
                    /* Sharknado / Cthulhunado 384 / 386: no owner-block arm. */
-                   && proj->type != 384 && proj->type != 386) {
+                   && proj->type != 384 && proj->type != 386
+                   /* Water / Slime Gun 358 / 406: no owner-block arm. */
+                   && proj->type != 358 && proj->type != 406) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
