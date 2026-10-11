@@ -909,6 +909,9 @@ int tr_projectile_ai_style_111(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 109: Mechanic wrench 582 (critters lane). */
 int tr_projectile_style109_supported_type(int32_t type);
 int tr_projectile_ai_style_109(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 110: Nurse heal bolt 584 (critters lane). */
+int tr_projectile_style110_supported_type(int32_t type);
+int tr_projectile_ai_style_110(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 127 sandnado 657 and 128 Sand Elemental marker 658 (critters lane). */
 int tr_projectile_style127_supported_type(int32_t type);
 int tr_projectile_style128_supported_type(int32_t type);

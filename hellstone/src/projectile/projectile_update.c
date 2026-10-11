@@ -549,6 +549,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_111(sim, proj);
     if (proj->ai_style == 109)
         return tr_projectile_ai_style_109(sim, proj);
+    if (proj->ai_style == 110)
+        return tr_projectile_ai_style_110(sim, proj);
     if (proj->ai_style == 127)
         return tr_projectile_ai_style_127(sim, proj);
     if (proj->ai_style == 128)
@@ -8245,9 +8247,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 21 || proj->type == 583) {
-        /* Bone 21 (Projectile.cs 55315-55320) and 583 (55321-55326). Sound
-         * is presentation. */
+    } else if (proj->type == 21 || proj->type == 583 || proj->type == 584) {
+        /* Bone 21 (Projectile.cs 55315-55320), 583 (55321-55326) and the
+         * Nurse's 584 (55327-55332, critters lane). Sound is presentation. */
         int32_t k;
 
         for (k = 0; k < 10; k++) {
@@ -8256,9 +8258,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (proj->type == 21)
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 26, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0.8f, &ds);
-            else
+            else if (proj->type == 583)
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 4, 0.0f, 0.0f, 100, 20, 250, 20, 240, 0.8f,
+                                     &ds);
+            else
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 4, 0.0f, 0.0f, 100, 250, 20, 120, 240, 0.8f,
                                      &ds);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -9236,7 +9242,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* 582 wrench, 721 golf ball, 657/658 sandnado: no owner-block
                     * arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
-                   && proj->type != 657 && proj->type != 658 && proj->type != 277) {
+                   && proj->type != 657 && proj->type != 658 && proj->type != 277
+                   && proj->type != 584) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);

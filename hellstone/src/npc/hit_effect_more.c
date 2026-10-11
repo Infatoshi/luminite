@@ -591,9 +591,10 @@ int tr_npc_hit_effect_more(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, d
             gv(h, 0, 20, 609, s);
         }
         return h->rc;
-    case 387: case 388: case 520: {
+    case 387: case 388: case 399: case 520: {
         /* Tesla Turret 387 (68480-68497), Martian drone 388 (68537-68562),
-         * Martian Walker 520 (68500-68519). */
+         * Martian Probe 399 (68564-68588, critters lane: 388's arm with
+         * gores 898/899), Martian Walker 520 (68500-68519). */
         float cx = npc->position.x + (float)(npc->width / 2);
         float cy = npc->position.y + (float)(npc->height / 2);
 
@@ -613,8 +614,8 @@ int tr_npc_hit_effect_more(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, d
             }
             return h->rc;
         }
-        for (i = 0; i < (t == 388 ? 10 : 30); i++) {
-            ds = t == 388 ? d0(h, 226, -2.5f * (float)hd, -2.5f)
+        for (i = 0; i < (t == 388 || t == 399 ? 10 : 30); i++) {
+            ds = t == 388 || t == 399 ? d0(h, 226, -2.5f * (float)hd, -2.5f)
                           : d0(h, 226, -1.5f * (float)hd, -1.5f);
             df32(h, ds, "scale", 0.5f);
         }
@@ -639,8 +640,8 @@ int tr_npc_hit_effect_more(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, d
                 vx *= 5.0f;
                 vy *= 5.0f;
             }
-            gn(h, cx - 10.0f, cy - 10.0f, vx, vy, 605, s);
-            gn(h, cx - 10.0f, cy - 10.0f, vx, vy, 606, s);
+            gn(h, cx - 10.0f, cy - 10.0f, vx, vy, t == 399 ? 898 : 605, s);
+            gn(h, cx - 10.0f, cy - 10.0f, vx, vy, t == 399 ? 899 : 606, s);
         }
         return h->rc;
     }
