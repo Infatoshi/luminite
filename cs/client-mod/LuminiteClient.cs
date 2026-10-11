@@ -406,6 +406,27 @@ internal static class LuminiteClient
 		CopyRand(new UnifiedRandom(LuminiteClientFrame.AnimSeed), _anim);
 		_cage = new ClientRand("cage");
 		CopyRand(new UnifiedRandom(CageSeed), _cage);
+		_aud = new ClientRand("aud");
+		CopyRand(new UnifiedRandom(AudSeed), _aud);
+		/* Cloud.rand (Cloud.cs 24) is a static new UnifiedRandom(), seeded from
+		 * the clock: cloud sizes, places and kills, and so how many
+		 * Cloud.addCloud calls roll CloudLoader.ChooseCloud on Main.rand (the
+		 * cosmetic stream; 200-212 calls in tick 1 across runs), varied run to
+		 * run. Seeded here like the other client streams. */
+		FieldInfo cloudRand = typeof(Cloud).GetField("rand", BindingFlags.Static | BindingFlags.NonPublic);
+		if (cloudRand == null)
+			Fail("Cloud.rand is missing");
+		cloudRand.SetValue(null, new UnifiedRandom(CloudSeed));
+		/* Two more clock-seeded draw randoms: TileDrawing._rand (TileDrawing.cs
+		 * 151; liquid drips, torch and campfire emitters, so the draw-born gore
+		 * and dust came and went run to run) and HitTile.rand (HitTile.cs 78;
+		 * crack styles). */
+		FieldInfo tileRand = typeof(Terraria.GameContent.Drawing.TileDrawing).GetField("_rand", BindingFlags.Instance | BindingFlags.NonPublic);
+		FieldInfo hitRand = typeof(HitTile).GetField("rand", BindingFlags.Static | BindingFlags.NonPublic);
+		if (tileRand == null || hitRand == null)
+			Fail("TileDrawing._rand or HitTile.rand is missing");
+		tileRand.SetValue(Main.instance.TilesRenderer, new UnifiedRandom(TileDrawSeed));
+		hitRand.SetValue(null, new UnifiedRandom(HitTileSeed));
 		Main.rand = _rand;
 		Capture();
 		/* The oracle's tick is its client frame's DoUpdate part
@@ -516,6 +537,70 @@ internal static class LuminiteClient
 						+ " itemRotation " + R(before) + " -> " + R(Main.player[proj.owner].itemRotation) + " heldProj " + Main.player[proj.owner].heldProj
 						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
 			}));
+		}
+		/* debug = dustwatch: dust slot dustwatch (client.conf) in the draws after
+		 * ticks dustwatch_from..dustwatch_to: DrawDust's inputs for its kill
+		 * decision (screen-rect test, Lighting.GetColor at the dust's tile,
+		 * GetAlpha) before Main.DrawDust, and its active flag after (event
+		 * "dustwatch"). */
+		if (_extraDebug.Contains("dustwatch")) {
+			int slot = GetInt(_kvRaw, "dustwatch", -1);
+			int from = GetInt(_kvRaw, "dustwatch_from", 154), to = GetInt(_kvRaw, "dustwatch_to", 159);
+			/* dustwatch_type = T: every active dust of type T instead of one slot. */
+			int wtype = GetInt(_kvRaw, "dustwatch_type", -1);
+			MethodInfo dd = typeof(Main).GetMethod("DrawDust", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+			if (dd == null)
+				Fail("debug dustwatch: Main.DrawDust is missing");
+			MonoModHooks.Add(dd, (Action<Action<Main>, Main>)((orig, self) => {
+				bool on = _phase == Phase.Running && ((slot >= 0 && slot < Main.maxDust) || wtype >= 0) && _done >= from && _done <= to;
+				for (int k = 0; on && k < Main.maxDust; k++) {
+					if (wtype >= 0 ? !(Main.dust[k].active && Main.dust[k].type == wtype) : k != slot)
+						continue;
+					Dust d = Main.dust[k];
+					var rect = new Rectangle((int)Main.screenPosition.X - 1000, (int)Main.screenPosition.Y - 1050, Main.screenWidth + 2000, Main.screenHeight + 2100);
+					bool inRect = new Rectangle((int)d.position.X, (int)d.position.Y, 4, 4).Intersects(rect);
+					int tx = (int)((double)d.position.X + 4.0) / 16, ty = (int)((double)d.position.Y + 4.0) / 16;
+					Color c = Lighting.GetColor(tx, ty);
+					Color a = d.active ? d.GetAlpha(c) : c;
+					_log?.Event("dustwatch", "draw after tick " + _done + " dust " + k + " active " + d.active + " type " + d.type
+						+ " position " + R(d.position.X) + "," + R(d.position.Y) + " scale " + R(d.scale) + " alpha " + d.alpha
+						+ " fadeIn " + R(d.fadeIn) + " noLight " + d.noLight + " screen " + R(Main.screenPosition.X) + "," + R(Main.screenPosition.Y)
+						+ " " + Main.screenWidth + "x" + Main.screenHeight + " inRect " + inRect + " tile " + tx + "," + ty
+						+ " GetColor " + c.R + "," + c.G + "," + c.B + " GetAlpha " + a.R + "," + a.G + "," + a.B + "," + a.A + " black " + (a == Color.Black));
+				}
+				orig(self);
+				if (on && wtype < 0)
+					_log?.Event("dustwatch", "after DrawDust after tick " + _done + " dust " + slot + " active " + Main.dust[slot].active);
+			}));
+		}
+		/* debug = dustspawn: Dust.NewDust calls that return slot dustspawn_slot
+		 * in tick dustspawn_tick (client.conf), with their arguments and the
+		 * caller stack (event "dustspawn"). */
+		if (_extraDebug.Contains("dustspawn")) {
+			int dsSlot = GetInt(_kvRaw, "dustspawn_slot", -1), dsTick = GetInt(_kvRaw, "dustspawn_tick", -1);
+			MethodInfo nd = typeof(Dust).GetMethod("NewDust", BindingFlags.Static | BindingFlags.Public);
+			if (nd == null)
+				Fail("debug dustspawn: Dust.NewDust is missing");
+			MonoModHooks.Add(nd, (Func<Func<Vector2, int, int, int, float, float, int, Color, float, int>, Vector2, int, int, int, float, float, int, Color, float, int>)
+				((orig, pos, w, h, type, sx, sy, alpha, col, scale) => {
+					int r = orig(pos, w, h, type, sx, sy, alpha, col, scale);
+					if (_phase == Phase.Running && dsSlot < 0 && _done + 1 == dsTick) {
+						/* dustspawn_slot unset: every NewDust in the tick, with its three
+						 * nearest callers. */
+						var st = new StackTrace(1, false);
+						var sb = new StringBuilder();
+						for (int k = 0; k < st.FrameCount && k < 3; k++) {
+							MethodBase m = st.GetFrame(k)?.GetMethod();
+							sb.Append(m?.DeclaringType?.Name + "." + m?.Name + " ");
+						}
+						_log?.Event("dustspawn", "[" + Tag + "] dust " + r + " type " + type + " Position " + R(pos.X) + "," + R(pos.Y) + " size " + w + "x" + h + " <- " + sb);
+					}
+					if (_phase == Phase.Running && r == dsSlot && (_done + 1 == dsTick || _done == dsTick))
+						_log?.Event("dustspawn", "done " + _done + " [" + Tag + "] dust " + r + " type " + type + " Position " + R(pos.X) + "," + R(pos.Y) + " size " + w + "x" + h
+							+ " speed " + R(sx) + "," + R(sy) + " alpha " + alpha + " scale " + R(scale) + " -> position " + R(Main.dust[r].position.X) + "," + R(Main.dust[r].position.Y)
+							+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
+					return r;
+				}));
 		}
 		/* debug = dragon: Projectile.AI_121_StardustDragon's inputs and result
 		 * for the body segments in ticks 1-8 (event "dragon"). */
@@ -646,6 +731,17 @@ internal static class LuminiteClient
 	internal static void RandWorld() { if (_phase == Phase.Running) Main.rand = _rand; }
 	internal static void RandCosmetic() { if (_phase == Phase.Running) Main.rand = _cos; }
 	internal static void RandAnim() { if (_phase == Phase.Running) Main.rand = _anim; }
+	/* Main.UpdateAudio runs on its own stream (_aud): its rolls depend on the
+	 * audio device (UpdateAudio_DecideOnNewMusic, Main.cs 11532, rolls only
+	 * when audioSystem.IsTrackPlaying says no track plays), so on _cos they
+	 * moved every later cosmetic draw (waterfall sparkles, draw-born dust)
+	 * from run to run. The oracle has no audio. */
+	static ClientRand _aud;
+	const int AudSeed = 0x4155440;
+	const int CloudSeed = 0x434C4F;
+	const int TileDrawSeed = 0x544452;
+	const int HitTileSeed = 0x485454;
+	internal static void RandAudio() { if (_phase == Phase.Running) Main.rand = _aud; }
 
 	/* Gores born on the cosmetic stream (the draw: liquid drips, tree
 	 * leaves, TileDrawing emitters) live on it: their Gore.Update draws
@@ -702,6 +798,18 @@ internal static class LuminiteClient
 	 * SuppressLight). */
 	internal static bool InWaterfallSparkle;
 	internal static void MarkDust(int i) { if (i >= 0 && i < 6000) _drawDust[i] = _phase == Phase.Running && Main.rand == _cos && !InWaterfallSparkle; }
+	/* Dust.NewDust's slot for a draw-born dust (cosmetic stream, not a
+	 * waterfall sparkle): the highest free slot (6000 when none is free); -1
+	 * for any other dust, which keeps vanilla's lowest-free search. */
+	internal static int DrawDustSlot()
+	{
+		if (_phase != Phase.Running || !ReferenceEquals(Main.rand, _cos) || InWaterfallSparkle)
+			return -1;
+		for (int i = 5999; i >= 0; i--)
+			if (!Main.dust[i].active)
+				return i;
+		return 6000;
+	}
 	internal static void DustLoopEnter() { _dustWorld = Main.rand; }
 	internal static void DustSlot(int i)
 	{

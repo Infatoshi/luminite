@@ -2291,7 +2291,7 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
         } else if (!flag22) {
             if (flag23)
-                return fail_line(sim, 48263);
+                tr_npc_encourage_despawn(npc, 10); /* NPC.cs 48263 */
             if (npc->velocity.x == 0.0f) {
                 if (npc->velocity.y == 0.0f) {
                     npc->ai[2] += 1.0f;

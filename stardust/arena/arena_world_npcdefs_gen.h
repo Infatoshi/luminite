@@ -32,6 +32,7 @@ static const int32_t k_ids[] = {
     3, 132, 186, 187, 188, 189, 200, 590, 591, /* zombies */
     53, 536,                           /* The Groom, The Bride (night rare) */
     223, -54, -55,                     /* Raincoat Zombie (night rain) and its net ids */
+    13, 14, 15, 112,                   /* Eater of Worlds head / body / tail, Vile Spit */
     -26, -27, -28, -29, -30, -31, -32, -33, -34, -35, -36, -37, -44, -45,
     46, 74, 297, 298, 299, 538, 442,   /* day surface critters */
     443, 539, 356, 444, 669, 604, 605,

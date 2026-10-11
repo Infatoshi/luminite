@@ -166,4 +166,14 @@ int tr_tick_worldgen_convert_parts(tr_tick_sim_t *sim, int32_t i, int32_t j,
                                    int32_t conversion_type, int32_t size,
                                    int tiles, int walls);
 
+/* WorldGen.ReplaceTile (block swap) WorldGen.cs 45369-45389; *ok is the
+ * bool. WouldTileReplacementWork 45502 and IsTileReplacable 45197. */
+int tr_tick_replace_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, uint16_t target,
+                         int32_t style, int *ok);
+int tr_tick_would_tile_replacement_work(const tr_tick_sim_t *sim, int32_t with, int32_t x,
+                                        int32_t y);
+int tr_tick_is_tile_replacable(const tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+int tr_tick_tile_dust_rolls(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail);
+
 #endif

@@ -326,6 +326,25 @@ static int drop_item_box(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             sim->items[slot].color = npc->color;
         }
     }
+    if (slot >= 0 && slot < TR_TICK_SIM_ITEM_CAP) {
+        tr_tick_item_t *it = &sim->items[slot];
+
+        if (type == 23 && sim->world.remix_world && npc->type == 59) {
+            it->color.r = 255; it->color.g = 127; it->color.b = 0; it->color.a = 255;
+        }
+        if (type == 319) {
+            /* Sand Shark fins. CommonCode.cs 126-143. */
+            static const uint8_t k_fin[4][3] = {
+                { 189, 148, 96 }, { 112, 85, 89 }, { 145, 27, 40 }, { 158, 113, 164 }
+            };
+            int32_t f = npc->net_id - 542;
+
+            if (f >= 0 && f < 4) {
+                it->color.r = k_fin[f][0]; it->color.g = k_fin[f][1];
+                it->color.b = k_fin[f][2]; it->color.a = 255;
+            }
+        }
+    }
     if (out_slot)
         *out_slot = slot;
     return TR_TICK_OK;

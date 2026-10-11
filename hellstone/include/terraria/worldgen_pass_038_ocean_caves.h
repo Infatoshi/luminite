@@ -1,5 +1,5 @@
-/* Registered pass 38: WorldGen "Create Ocean Caves" lambda, WorldGen.cs
- * 9054-9073, plus oceanCave / badOceanCaveTiles. Remix, drunk, and other
+/* Registered pass 38: WorldGen "Create Ocean Caves" lambda, WorldGen.cs 9054-9073,
+ * plus oceanCave / badOceanCaveTiles. Remix, drunk, and other
  * secret seeds are unsupported. Not wired into the pass table here; the
  * integrator registers it. */
 

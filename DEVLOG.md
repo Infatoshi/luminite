@@ -5894,6 +5894,92 @@ Martian Madness table (NPC.cs 62340-62386) is ported. Probe npc-399 runs all
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-10: WorldGen.PlaceTile arm families (tile probes, WorldGen.cs:42916)
+
+The client lane's tile probe (bulk/probe-tile-w1) stopped 586 of 693 tile
+types at the PlaceTile fail-closed line. The generic default arm (WorldGen.cs
+43613-43618) plus plain-block TileFrame centers brought it to 508 (head
+4ea56189). The rest were ported by arm family, largest first: Place2x2,
+Place3x2 (with the BasicDresser Chest.CreateChest), Place3x3, Place2xX,
+Place1x1, Place6x3, PlaceOnTable1x1, Place1x2, Place2x1, Place3x4,
+Place3x3Wall, sapling 20, PlaceLogicTiles, PlaceSign, Place1x2Top,
+Place2x2Horizontal, Place1xX, PlaceMB, Place4x2 (player direction),
+Place2x2Style, Place5x4, Place3x1, Place4x3Wall, man/woman 128/269,
+PlaceCannon, PlaceXmasTree, jungle plants 236/238, PlacePot 28, 136/442
+attach, 149, 380, PlaceChest 21/467 and PlaceGnome 567 (both through the
+tick TileObject.CanPlace/Place), PlantSeaOat 529. TileFrame side: CheckOrb
+drops for 12/639, SelfFrame8Way for 385/446-448, desert fossil 407 merge,
+Check2x2Style for BasicChestFake 441/468 and 457 with their drop tables, and
+more Check2x2/Check3x2 types.
+
+Re-running all 693 probe rows on the scratch build: 692 PASS, placement and
+the mining half both. The one left, tile-665, stops at NewProjectile 1014
+(Projectile.cs 9159, projectile lane). No new mining stops came out.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: probe-3 world rows and the Tavernkeep spawn (NPC.cs:62430)
+
+SpawnNPC now spawns the unconscious Tavernkeep 579 on its 1-in-80 roll
+(NPC.cs 62429-62431; DD2Event.ReadyToFindBartender is downedBoss2). I re-ran
+the 55 probe-3 rows the coordinator routed here on lane/world after merging
+statelog. 49 pass outright, fight-14 (the bartender) included, as do all 20
+UseWiringTools rows, fight-145 (PlaceTile) and fight-368 (gem bunny). The 32
+GiveTownUniqueData rows all get past that site. Five of them stop later in
+other lanes' code: fight-124 at projectile aiStyle 109 (Projectile.cs 16716),
+fight-588 at Kill 721 (Projectile.cs 50708), and the town pets 637/638/656 at
+NPC.cs 13050, which critters ported on its unmerged 780de54d.
+Step 4 brief, amended (2026-10-10, after the first CPU work): the normal-mode
+Eater of Worlds never spits; Vile Spit (112) comes from Corruptors and
+VileSpitEaterOfWorlds (666) from Eaters of Souls in getGoodWorld (NPC.cs
+38196, 38218), so the Weak fixture is dropped (AI_009 and Weak stay ported,
+unreachable). The arena runs with the new oracle option arena.liquid = 0
+(strip 0127): the corruption tiles' digging dust picks its type with
+WorldGen.genRand, which the real tick's Liquid.UpdateLiquid also draws and
+the read-only GPU world cannot follow. Earlier arenas ran with liquids on in
+the real tick and the oracle (the slim never read the genRand stream). That
+makes the EoW game differ from the stock world, so the success bar adds a
+real-tick eval with liquids on (real_eval --liquid 1, 256 episodes) next to
+the liquid-off one, and reports the gap; the live-client identity check
+under liquid-off proves parity, not transfer.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: coverage-map units, batch 1 (block swap, moon events, TE frames, citations)
+
+Worked from `coverage-map.py --all`: the not-ported and fail-closed tick-scope
+units in WorldGen.cs, GameContent and Main.cs, ranked by lines.
+
+- Block swap. Player.PlaceThing_TryReplacingTiles (Player.cs 32938-33002)
+  failed closed. It now runs the hitReplace HitTile (a second HitTile pool),
+  GetBestPickaxe, GetPickaxeDamage, the fail dust, the stack refund and the
+  pickaxe's item time. Then WorldGen.ReplaceTile with WouldTileReplacementWork
+  (rope and locked-chest arms included), IsTileReplacable,
+  MoveReplaceTileAnchor, the dust, KillTile_DropItems with the large-object
+  drops, AttemptFossilShattering, and DoActualReplacement (Single with
+  EliminateNaturalExtras, Area for chests, dressers and campfires). A rigged
+  chest swap (Wiring.HitSwitch) fails closed. ClearMiningCacheAt clears
+  hitReplace too. PlaceThing_CheckSpecificValidtyCaseForBlockSwap reads the
+  real best pickaxe instead of assuming copper.
+- Moon and invasion items: Main.startPumpkinMoon, startSnowMoon and
+  CanStartInvasion were ported under old-strip line numbers; the citations now
+  match the Tetra tree.
+- TEItemFrame / TEWeaponsRack PlaceItemInFrame and TryPlacing were ported
+  inside the holder interaction without method citations; they now have them.
+  TryPlacing's Find == -1 arm fails closed (TEItemFrame.cs:128).
+- 27 citations in world, worldgen and tick files were split across a comment
+  line break ("File.cs" then the line numbers on the next line), which
+  coverage-map cannot read; they are now on one line.
+
+Fixtures, each with the oracle log showing the change:
+- wl-block-swap: dirt at (2044,341) becomes wood 30 by tick 20 and dirt at
+  (2045,341) becomes gray brick 38 by tick 104.
+- wl-swap-furniture: a campfire's frameX goes 18 to 72 (cursed campfire, the
+  Area arm) at tick 65; a torch's frameY goes 0 to 22 (blue torch) at tick 155.
+- wl-pumpkin-moon, wl-snow-moon: Main.pumpkinMoon / snowMoon False to True and
+  NPC.waveNumber 0 to 1.
+- wl-goblin-army: Main.invasionType 0 to 1, invasionSize 120.
+All five pass in full mode.
 ## 2026-10-10: long recordings run from a bin snapshot, no shared lock
 
 statelog-dev/rerecord.sh: a run over LONG_TICKS ticks (default 100000) with

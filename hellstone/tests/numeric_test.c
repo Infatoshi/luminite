@@ -204,8 +204,29 @@ static void test_i16_narrow_after_i32(void)
     }
 }
 
+static void test_zero_minus_abs(void)
+{
+    /* C# `0f - Math.Abs(x)` keeps +0 for x = +-0; GCC folds the C form
+     * `0.0f - fabsf(x)` to a sign-bit OR (-0). volatile defeats folding. */
+    volatile float pz = 0.0f, nz = -0.0f, v = -2.5f, w = 2.5f;
+    float r;
+    uint32_t bits;
+
+    r = tr_zero_minus_abs_f(pz);
+    memcpy(&bits, &r, sizeof bits);
+    if (bits != 0u)
+        fprintf(stderr, "FAIL zero_minus_abs(+0) bits=0x%08x\n", (unsigned)bits), g_fails++;
+    r = tr_zero_minus_abs_f(nz);
+    memcpy(&bits, &r, sizeof bits);
+    if (bits != 0u)
+        fprintf(stderr, "FAIL zero_minus_abs(-0) bits=0x%08x\n", (unsigned)bits), g_fails++;
+    if (tr_zero_minus_abs_f(v) != -2.5f || tr_zero_minus_abs_f(w) != -2.5f)
+        fprintf(stderr, "FAIL zero_minus_abs(+-2.5)\n"), g_fails++;
+}
+
 int main(void)
 {
+    test_zero_minus_abs();
     test_zeros();
     test_fractions_and_truncation();
     test_int32_bounds();

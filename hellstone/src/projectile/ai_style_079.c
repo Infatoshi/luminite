@@ -174,7 +174,7 @@ int tr_projectile_ai_style_079(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             vx *= 0.5f;
             vy *= 0.5f;
             vx -= n8->velocity.x / 2.0f;
-            vy = 0.0f - fabsf(vy);
+            vy = tr_zero_minus_abs_f(vy); /* 0f - Math.Abs */
             rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
         }
         if (rc != TR_TICK_OK)

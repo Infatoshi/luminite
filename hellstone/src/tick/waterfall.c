@@ -200,8 +200,8 @@ typedef struct {
     int32_t num4, num5, num9, num10;
 } wf_ambient_t;
 
-/* The screen-distance bookkeeping of DrawWaterfall (WaterfallManager.cs
- * 478-516), including its num3 = num39 / num8 = num35 slips. */
+/* The screen-distance bookkeeping of DrawWaterfall (WaterfallManager.cs 478-516),
+ * including its num3 = num39 / num8 = num35 slips. */
 static void ambient_step(const tr_tick_sim_t *sim, wf_ambient_t *a, int32_t type, int32_t x, int32_t y)
 {
     const tr_tick_world_t *g = &sim->world;

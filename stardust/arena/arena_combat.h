@@ -398,7 +398,8 @@ TG_HD static inline int tg_c_combat_npc(int32_t type)
         || type == 2 || (type >= 190 && type <= 194) /* demon eyes (night spawns) */
         || type == 3 || type == 132 || (type >= 186 && type <= 189) || type == 200
         || type == 590 || type == 53 || type == 536 /* zombies, Groom, Bride (night spawns) */
-        || type == 223; /* Raincoat Zombie (night rain) */
+        || type == 223 /* Raincoat Zombie (night rain) */
+        || (type >= 13 && type <= 15); /* Eater of Worlds head / body / tail (step 4) */
 }
 
 /* Gore.NewGore Gore.cs 1092-1260 (combat.c gore_new_slot) for the arena's
@@ -421,6 +422,7 @@ TG_HD static TG_FN int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type
         && !(type >= 1 && type <= 10) /* Eye of Cthulhu, Servant, demon eye, zombie gores */
         && type != 154 && !(type >= 241 && type <= 253) && !(type >= 262 && type <= 264)
         && !(type >= 309 && type <= 311) /* Raincoat Zombie */
+        && !(type >= 24 && type <= 29) /* Eater of Worlds segments */
         /* demon eye and zombie variants (combat.c k_hfx 190-194, 132, 186-189, 200) */)
         return TG_UNPORTED(sim, 1153);
     if (sim->gore_count >= 600)
@@ -523,6 +525,33 @@ TG_HD static TG_FN int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit
         if (rc == TG_OK)
             rc = tg_gore_new(sim, npc->position.x, npc->position.y, 7);
         return rc;
+    }
+    if (npc->type >= 13 && npc->type <= 15) {
+        /* VanillaHitEffect type 13/14/15 (combat.c / NPC.cs 71193-71217):
+         * dust 18 (100 per lifeMax alive, 50 on death at (hd, -2)), then the
+         * segment's two gores (24/25, 26/27, 28/29). */
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+                rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 18,
+                                 (float)hit_direction, -1.0f, npc->alpha, npc->scale, NULL);
+                if (rc != TG_OK)
+                    return rc;
+            }
+            return TG_OK;
+        }
+        for (i = 0; i < 50; i++) {
+            rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 18,
+                             (float)hit_direction, -2.0f, npc->alpha, npc->scale, NULL);
+            if (rc != TG_OK)
+                return rc;
+        }
+        {
+            int32_t g0 = npc->type == 13 ? 24 : (npc->type == 14 ? 26 : 28);
+            rc = tg_gore_new(sim, npc->position.x, npc->position.y, g0);
+            if (rc == TG_OK)
+                rc = tg_gore_new(sim, npc->position.x, npc->position.y, g0 + 1);
+            return rc;
+        }
     }
     if (npc->type == 50) {
         /* VanillaHitEffect type 50, combat.c hit_effect_king_slime / NPC.cs
@@ -1131,6 +1160,52 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
         }
     } else if (npc->type == 5) {
         /* Servant of Cthulhu: the global rules only. */
+    } else if (npc->type >= 13 && npc->type <= 15) {
+        /* Eater of Worlds segments, rows 13-15 after the globals, normal
+         * mode: trophy 1361 1/10 if boss (LegacyHack_IsABoss); Shadow Scale
+         * 86 1-2 1/2 and Demonite Ore 56 2-5 1/2 (DropBasedOnMasterAndExpert
+         * Mode, default rules); the expert bag and master rules draw
+         * nothing; then, boss only (LegacyHack_IsBossAndNotExpert), Demonite
+         * Ore 56 20-60, Eater's Bone 994 1/20, Eater of Worlds Mask 2111 1/7.
+         * DropEoWLoot (tg_c_check_dead) sets boss on the last segment. */
+        if (tg_c_expert_mode(sim) || sim->world.override_for_master_mode)
+            return TG_UNPORTED(sim, 59748);
+        if (npc->boss) {
+            roll = tg_c_roll_luck(sim, pl, 10, 35u);
+            if (roll < 1) {
+                rc = tg_c_drop_item_from_npc(sim, npc, 1361, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
+        roll = tg_c_roll_luck(sim, pl, 2, 35u);
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 86, tr_rng_next_range(&sim->main_rand, 1, 3, 36u));
+            if (rc != TG_OK)
+                return rc;
+        }
+        roll = tg_c_roll_luck(sim, pl, 2, 35u);
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 56, tr_rng_next_range(&sim->main_rand, 2, 6, 36u));
+            if (rc != TG_OK)
+                return rc;
+        }
+        if (npc->boss) {
+            static const int32_t k_item[3] = {56, 994, 2111};
+            static const int32_t k_den[3] = {1, 20, 7};
+            static const int32_t k_lo[3] = {20, 1, 1};
+            static const int32_t k_hi[3] = {60, 1, 1};
+            int32_t q;
+            for (q = 0; q < 3; q++) {
+                roll = tg_c_roll_luck(sim, pl, k_den[q], 35u);
+                if (roll < 1) {
+                    rc = tg_c_drop_item_from_npc(sim, npc, k_item[q],
+                                                 tr_rng_next_range(&sim->main_rand, k_lo[q], k_hi[q] + 1, 36u));
+                    if (rc != TG_OK)
+                        return rc;
+                }
+            }
+        }
     } else if (npc->type == 2 || (npc->type >= 190 && npc->type <= 194)) {
         /* Demon eyes, rule 21 of rows 2 and 190-194: CommonDrop Black Lens
          * 236 1/100, chained TryIfFailedRandomRoll to CommonDrop Lens 38 1/3. */
@@ -1326,6 +1401,16 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
             sim->world.lantern_night_next_night_is_lantern_night = 1;
         }
     }
+    if (npc->type >= 13 && npc->type <= 15 && npc->boss) {
+        /* NPC.cs 60619-60628 (death_events.c case 13-15): the meteor flag,
+         * then SetEventFlagCleared(downedBoss2, 14). */
+        if (!sim->world.npc_downed_boss2 || tr_rng_next_max(&sim->main_rand, 2, 60624u) == 0)
+            sim->world.world_gen_spawn_meteor = 1;
+        if (!sim->world.npc_downed_boss2) {
+            sim->world.npc_downed_boss2 = 1;
+            sim->world.lantern_night_next_night_is_lantern_night = 1;
+        }
+    }
     if (npc->type == 4) {
         /* NPC.cs 60616-60618: SetEventFlagCleared(downedBoss1, 13). */
         if (!sim->world.npc_downed_boss1) {
@@ -1340,7 +1425,7 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
         int32_t stack;
         int32_t n;
         int32_t k;
-        if (npc->type != 50 && npc->type != 4)
+        if (npc->type != 50 && npc->type != 4 && !(npc->type >= 13 && npc->type <= 15))
             return TG_UNPORTED(sim, 60197);
         stack = tr_rng_next_range(&sim->main_rand, 5, 16, 60199u);
         rc = tg_c_drop_item_npc_rect(sim, npc, 28, stack);
@@ -1376,8 +1461,16 @@ TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
         }
     }
     roll = tg_c_roll_luck(sim, pl, 2, 60708u);
-    if (roll == 0 && npc->life_max > 1 && npc->damage > 0 && pl->stat_mana < pl->stat_mana_max2)
-        return tg_c_drop_item_npc_rect(sim, npc, 184, 1);
+    if (roll == 0 && npc->life_max > 1 && npc->damage > 0 && pl->stat_mana < pl->stat_mana_max2) {
+        rc = tg_c_drop_item_npc_rect(sim, npc, 184, 1);
+        if (rc != TG_OK)
+            return rc;
+    }
+    /* NPCLoot_DropHeals type arms (loot.c drop_heals): the Eater of
+     * Worlds' segments, NPC.cs 60397. */
+    if (npc->type >= 13 && npc->type <= 15
+        && tr_rng_next_max(&sim->main_rand, 4, 60397u) == 0 && pl->stat_life < pl->stat_life_max2)
+        return tg_c_drop_item_npc_rect(sim, npc, 58, 1);
     return TG_OK;
 }
 
@@ -1397,6 +1490,22 @@ TG_HD static TG_FN int tg_c_check_dead(tg_sim_t *sim, tg_npc_t *npc)
     if (npc->town_npc)
         return TG_UNPORTED(sim, 59449);
     sim->world.npc_no_spawn_cycle = 1;
+    if (npc->type >= 13 && npc->type <= 15) {
+        /* NPC.DropEoWLoot NPC.cs 59748-59764 (loot.c drop_eow_loot): the last
+         * segment standing is the boss. */
+        int32_t i;
+        int last = 1;
+        for (i = 0; i < sim->npc_count; i++) {
+            if (i == npc->who_am_i)
+                continue;
+            if (sim->npcs[i].active && sim->npcs[i].type >= 13 && sim->npcs[i].type <= 15) {
+                last = 0;
+                break;
+            }
+        }
+        if (last)
+            npc->boss = 1;
+    }
     rc = tg_c_npc_loot(sim, npc);
     if (rc != TG_OK)
         return rc;
@@ -1419,6 +1528,23 @@ TG_HD static TG_FN int tg_c_player_interaction(tg_sim_t *sim, tg_npc_t *npc, int
         return TG_OK;
     if (!tg_c_combat_npc(npc->type))
         return TG_UNPORTED(sim, 61029);
+    if (npc->type >= 13 && npc->type <= 15) {
+        /* NPC.cs 61033-61039 (combat.c player_interaction): ApplyInteraction
+         * on every other Eater of Worlds segment, in slot order. */
+        int32_t i;
+        for (i = 0; i < 200 && i < sim->npc_count; i++) {
+            tg_npc_t *other = &sim->npcs[i];
+            if (i == npc->who_am_i || !other->active)
+                continue;
+            if (other->type >= 13 && other->type <= 15) {
+                if (other->real_life >= 0)
+                    return TG_UNPORTED(sim, 61097);
+                other->player_interaction[player] = 1u;
+                if (player < 255)
+                    other->last_interaction = player;
+            }
+        }
+    }
     npc->player_interaction[player] = 1u;
     if (player < 255)
         npc->last_interaction = player;

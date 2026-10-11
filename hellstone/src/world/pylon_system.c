@@ -4,8 +4,8 @@
  * RequestImmediateUpdate (cs 43-48) is the same rebuild with cooldown
  * forced to int.MaxValue; place/kill call it from TETeleportationPylon.
  * BroadcastOrLoopback on netMode 0 SendToSelf, and PylonWasAdded/Removed
- * Deserialize returns false under Main.dedServ (NetTeleportPylonModule.cs
- * 40-57), so add/remove loopback does not mutate the lists. No Main.rand. */
+ * Deserialize returns false under Main.dedServ (NetTeleportPylonModule.cs 40-57),
+ * so add/remove loopback does not mutate the lists. No Main.rand. */
 
 #include "terraria/world/pylon_system.h"
 
@@ -354,8 +354,7 @@ int tr_pylon_system_update(tr_tick_sim_t *sim)
 
 int tr_pylon_system_request_immediate_update(tr_tick_sim_t *sim)
 {
-    /* TeleportPylonsSystem.RequestImmediateUpdate TeleportPylonsSystem.cs
-     * 43-49. */
+    /* TeleportPylonsSystem.RequestImmediateUpdate TeleportPylonsSystem.cs 43-49. */
     if (!sim)
         return TR_TICK_ERR_ARG;
     if (sim->world.net_mode == 1)

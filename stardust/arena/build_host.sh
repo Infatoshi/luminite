@@ -17,14 +17,23 @@ python3 gen_device.py ../../hellstone > /dev/null || exit 1
 cmd="$(cd "$repo/hellstone" && make -s -B -n tick-env 2>/dev/null | grep -- '-o ../out/hellstone/tick_env' | head -1)"
 objs="$(echo "$cmd" | tr ' ' '\n' | grep '\.o$' | sed "s#^\.\./#$repo/#" | tr '\n' ' ')"
 inc="-I../../hellstone/include -I../../hellstone/src/tick -I../../hellstone/src/collision -I../../hellstone/src/world"
-for v in "" "_ks"; do
-    def=""
-    [ -n "$v" ] && def="-DTG_CAPS_KS"
+# The three caps variants build in parallel: base, _ks (-DTG_CAPS_KS) and
+# _eow (-DTG_CAPS_EOW, the Eater of Worlds arena).
+one() {
+    local v=$1 def=""
+    [ "$v" = "_ks" ] && def="-DTG_CAPS_KS"
+    [ "$v" = "_eow" ] && def="-DTG_CAPS_EOW"
     g++ -std=c++17 -O2 -ffp-contract=off -fno-strict-aliasing -Wall -Wno-unused-function $def \
-        -c arena_host.cpp -o "$out/arena_host$v.o" 2> "$out/host$v.log" \
-        || { grep -E "error:" "$out/host$v.log" | head -20; exit 1; }
+        -c arena_host.cpp -o "$out/arena_host$v.o" 2> "$out/host$v.log" || return 1
     cc -std=c11 -O2 -ffp-contract=off -w $def $inc -o "$out/parity$v" parity.c "$out/arena_host$v.o" \
-        $objs -lm -lcrypto -lzstd -lstdc++ -lpthread 2> "$out/parity$v.log" \
-        || { grep -E "error:" "$out/parity$v.log" | head -20; exit 1; }
-done
-echo "built $out/parity $out/parity_ks"
+        $objs -lm -lcrypto -lzstd -lstdc++ -lpthread 2> "$out/parity$v.log" || return 1
+}
+pids=()
+for v in "" "_ks" "_eow"; do one "$v" & pids+=($!); done
+fail=0
+for p in "${pids[@]}"; do wait "$p" || fail=1; done
+if [ $fail = 1 ]; then
+    grep -hE "error:" "$out"/host*.log "$out"/parity.log "$out"/parity_ks.log "$out"/parity_eow.log 2>/dev/null | head -20
+    exit 1
+fi
+echo "built $out/parity $out/parity_ks $out/parity_eow"

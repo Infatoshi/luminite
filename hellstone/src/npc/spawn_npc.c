@@ -2295,8 +2295,14 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     }
     if (!sim->world.npc_saved_bartender && sim->world.npc_downed_boss2
         && !any_npcs(sim, 579) && !flag7) {
-        if (tr_rng_next_max(&sim->main_rand, 80, 62430u) == 0)
-            return UNIMP(sim, 62430, "bartender spawn");
+        /* NPC.cs 62429-62431: DD2Event.ReadyToFindBartender is downedBoss2;
+         * the unconscious Tavernkeep 579. newNPC is not assigned. */
+        if (tr_rng_next_max(&sim->main_rand, 80, 62430u) == 0) {
+            rc = spawn_new(sim, num, num2, 579, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            goto done;
+        }
     }
     if ((w && tile_wall_at(w, num, num2) == 62) || flag11) {
         /* Spider cave. NPC.cs 62433-62444. */
@@ -2803,8 +2809,14 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         if (rl == 0)
             return UNIMP(sim, 63467, "doctor Bones");
         if ((double)num2 > sim->world.world_surface
-            && tr_rng_next_max(&sim->main_rand, 60, 63470u) == 0)
-            return UNIMP(sim, 63470, "jungle bat");
+            && tr_rng_next_max(&sim->main_rand, 60, 63470u) == 0) {
+            /* Lac Beetle. NPC.cs 63470-63471 (critters lane). */
+            rc = spawn_new(sim, num, num2, 219, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            goto done;
+        }
     }
     if ((double)num2 > sim->world.world_surface && num2 < sim->world.max_tiles_y - 210
         && !zone_bit(p->zone1, 5) && !zone_bit(p->zone1, 6) && !zone_bit(p->zone1, 1)

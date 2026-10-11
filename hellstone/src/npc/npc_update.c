@@ -1584,6 +1584,168 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 631: {
+        /* Bone thrower. NPC.cs 57056-57097. */
+        const int32_t num51 = 100, num52 = 32, num53 = 8;
+        if (npc->velocity.y == 0.0f) {
+            npc->sprite_direction = npc->direction;
+            if (npc->ai[2] != 0.0f && npc->ai[2] < (float)num51) {
+                float amount = (npc->ai[2] - (float)(num51 - num52)) / (float)num52;
+                int32_t ti = npc->target;
+                const tr_tick_player_t *pl = (ti >= 0 && ti < TR_TICK_SIM_PLAYER_CAP)
+                    ? &sim->players[ti] : NULL;
+                float ncx = npc->position.x + (float)(npc->width / 2);
+                int flag3 = pl && ((pl->position.x + (float)(pl->width / 2) < ncx)
+                                   ? (npc->direction == -1) : (npc->direction == 1));
+                int flag4 = pl && tr_f32_to_i32(pl->position.x) < tr_f32_to_i32(npc->position.x) + npc->width
+                    && tr_f32_to_i32(npc->position.x) < tr_f32_to_i32(pl->position.x) + pl->width
+                    && tr_f32_to_i32(pl->position.y) < tr_f32_to_i32(npc->position.y) + npc->height
+                    && tr_f32_to_i32(npc->position.y) < tr_f32_to_i32(pl->position.y) + pl->height;
+                int canhit = 0;
+                if (pl && flag3 && !flag4) {
+                    tr_collision_query_t cq;
+                    tr_collision_query_init(&cq, &sim->ck->world);
+                    cq.max_tiles_x = sim->world.max_tiles_x;
+                    cq.max_tiles_y = sim->world.max_tiles_y;
+                    cq.tile_solid = sim->world.tile_solid;
+                    cq.tile_solid_len = 699;
+                    cq.tile_solid_top = sim->world.tile_solid_top;
+                    cq.tile_solid_top_len = 699;
+                    canhit = tr_collision_can_hit(&cq, pl->position.x, pl->position.y, pl->width,
+                                                  pl->height, npc->position.x, npc->position.y,
+                                                  npc->width, npc->height);
+                }
+                if (pl && flag3 && !flag4 && canhit)
+                    npc->frame.y = (int32_t)(15.0f + ((float)sim->world.npc_frame_count[type] - 15.0f)
+                                                         * amount) * num;
+                else if (flag3 && flag4)
+                    npc->frame.y = (int32_t)(10.0f + (15.0f - 10.0f) * amount) * num;
+                else
+                    npc->frame.y = 0;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame_counter = 0.0;
+                npc->frame.y = 0;
+            } else {
+                npc->frame_counter += (double)(0.2f + fabsf(npc->velocity.x));
+                if (npc->frame_counter > 8.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y >= num53 * num)
+                    npc->frame.y = num;
+                else if (npc->frame.y / num < 1)
+                    npc->frame.y = num;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    }
+    case 586:
+        /* NPC.cs 57172-57217. */
+        if (npc->wet) {
+            if (npc->velocity.x < 0.0f)
+                npc->direction = -1;
+            if (npc->velocity.x > 0.0f)
+                npc->direction = 1;
+            npc->sprite_direction = npc->direction;
+            npc->frame_counter += (double)fabsf((float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                                                     + npc->velocity.y * npc->velocity.y)));
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 60.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 1)
+                npc->frame.y = 0;
+            else if (npc->frame.y / num < 0)
+                npc->frame.y = 0;
+            rc = TR_TICK_OK;
+            break;
+        }
+        if (npc->velocity.y == 0.0f)
+            npc->sprite_direction = npc->direction;
+        if (npc->velocity.x == 0.0f) {
+            npc->frame.y = num;
+            npc->frame_counter = 0.0;
+            rc = TR_TICK_OK;
+            break;
+        }
+        npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+        npc->frame_counter += 0.5;
+        if (npc->frame_counter > 8.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+            npc->frame.y = 0;
+        rc = TR_TICK_OK;
+        break;
+    case 386:
+        /* Martian Engineer. NPC.cs 54489-54510. */
+        if (npc->ai[2] > 0.0f) {
+            int32_t num71 = (int32_t)npc->ai[2] / 12;
+            npc->frame.y = num * (9 + num71 % 2);
+        } else if (npc->velocity.y == 0.0f) {
+            npc->sprite_direction = npc->direction;
+            if (npc->frame.y < num * 2)
+                npc->frame.y = num * 2;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+            if (npc->frame_counter > 6.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num >= 9)
+                npc->frame.y = num * 2;
+            if (npc->velocity.x == 0.0f)
+                npc->frame.y = 0;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 109:
+        /* Clown. NPC.cs 56624-56633. */
+        if (npc->velocity.y == 0.0f && ((npc->velocity.x <= 0.0f && npc->direction < 0)
+                                        || (npc->velocity.x >= 0.0f && npc->direction > 0)))
+            npc->sprite_direction = npc->direction;
+        npc->frame_counter += (double)fabsf(npc->velocity.x);
+        if (npc->frame_counter >= 7.0) {
+            npc->frame_counter -= 7.0;
+            npc->frame.y += num;
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 199:
+        /* Lihzahrd (wall-crawling form's ground twin). NPC.cs 56882-56907. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+        }
+        if (npc->frame.y < num * 3) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 6.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+            }
+        } else if (npc->velocity.y == 0.0f) {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter > 12.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y > num * 7)
+                    npc->frame.y = num * 3;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
     case 269: case 270: case 271: case 272: case 273: case 274:
     case 275: case 276: case 277: case 278: case 279: case 280:
         /* Dungeon armored skeletons. NPC.cs 57509-57557. */
@@ -2274,6 +2436,38 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
+    } else if (type == 205) {
+        /* Moth. NPC.cs 56823-56834. */
+        npc->frame_counter += 0.5;
+        if (npc->frame_counter < 2.0)
+            npc->frame.y = 0;
+        else if (npc->frame_counter < 4.0)
+            npc->frame.y = num;
+        else if (npc->frame_counter < 6.0)
+            npc->frame.y = num * 2;
+        else if (npc->frame_counter < 8.0)
+            npc->frame.y = num;
+        else
+            npc->frame_counter = 0.0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    } else if (type == 619) {
+        /* Blood Squid. NPC.cs 50787-50793. */
+        if ((npc->frame_counter += 1.0) >= 6.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                npc->frame.y = 0;
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    } else if (type == 139) {
+        /* Probe: VanillaFindFrame has no case 139 (NPC.cs 50549). */
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     } else if (type != 6 && type != 173 && type != 5) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
@@ -2931,8 +3125,18 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
     }
     if (num == 4) {
-        /* UpdateNPC_UpdateTrails trailing mode 4. NPC.cs 74075-74082.
-         * Lighting.AddLight is presentation (TerraRL_Headless). */
+        /* UpdateNPC_UpdateTrails trailing mode 4. NPC.cs 74075-74082: one
+         * Lighting.AddLight at the NPC's position tile per shifted oldPos
+         * entry (oldPos.Length - 1 calls). */
+        {
+            int32_t n = (old_pos && old_pos->n > 0) ? old_pos->n : 10;
+            int32_t lx = (int32_t)npc->position.x / 16, ly = (int32_t)npc->position.y / 16;
+            for (i = n - 1; i > 0; i--) {
+                int lrc = tr_light_add(sim, lx, ly, 0.3f, 0.0f, 0.2f);
+                if (lrc != TR_TICK_OK)
+                    return lrc;
+            }
+        }
         if (old_pos && old_pos->n > 0) {
             trail_shift_long(npc, old_pos, NULL, 0, hx, hy);
             return TR_TICK_OK;

@@ -10,6 +10,7 @@
 
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 
@@ -612,8 +613,21 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 244) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented rainbow slime AI_001 NPC.cs 45872");
+        /* Rainbow Slime light and colour. NPC.cs 45872-45881, 46426-46433. */
+        float r3 = (float)sim->world.disco_r / 255.0f;
+        float g3 = (float)sim->world.disco_g / 255.0f;
+        float b3 = (float)sim->world.disco_b / 255.0f;
+        int lrc = tr_light_add(sim,
+                               (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                               (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
+                               r3, g3, b3);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+        npc->color.r = (uint8_t)sim->world.disco_r;
+        npc->color.g = (uint8_t)sim->world.disco_g;
+        npc->color.b = (uint8_t)sim->world.disco_b;
+        npc->color.a = 100;
+        npc->alpha = 175;
     }
 
     flag = 0;
@@ -664,6 +678,10 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     if (type == 183 || type == 304 || type == 667)
         flag = 1;
+    if (type == 244) { /* NPC.cs 45912-45915 */
+        flag = 1;
+        npc->ai[0] += 2.0f;
+    }
 
     if (type == 147 && tr_rng_next_max(&sim->main_rand, 10, 45917u) == 0) {
         /* NPC.cs 45917-45923. Culled dust; the dummy slot takes noGravity

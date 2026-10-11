@@ -1601,8 +1601,8 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
  * its left frameX and prefix + 10000 (+ 25000) in its middle one; the kill
  * drops a new Item() with netDefaults and Prefix in place of the NewItem
  * entity and clears the encoding. */
-/* Item.headType / bodyType / legType (Main.Initialize_Items, Main.cs
- * 6071-6083): the last item id whose slot matches. */
+/* Item.headType / bodyType / legType (Main.Initialize_Items, Main.cs 6071-6083):
+ * the last item id whose slot matches. */
 static int32_t armor_type_for_slot(int which, int32_t slot)
 {
     int32_t id;
@@ -1748,8 +1748,8 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
 }
 
 /* WorldGen.KillTile(fail: true, effectOnly: true): CheckTileBreakability,
- * the 470/475 survive test, the dust loop, then return (WorldGen.cs
- * 46207-46385). Collision.HitTiles (Collision.cs 2100-2136). */
+ * the 470/475 survive test, the dust loop, then return (WorldGen.cs 46207-46385).
+ * Collision.HitTiles (Collision.cs 2100-2136). */
 int tr_tick_kill_tile_effect_only(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     return kill_tile_fail_ex(sim, x, y, 1);
@@ -1861,8 +1861,8 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
             return rc;
         }
     } else {
-        /* KillTile_MakeTileDust x GetTileDustAmount(fail). WorldGen.cs
-         * 46377-46380; NewDust culls off screen inside. */
+        /* KillTile_MakeTileDust x GetTileDustAmount(fail). WorldGen.cs 46377-46380;
+         * NewDust culls off screen inside. */
         int drc;
         (void)on_screen;
         s_wg.gen_rand = sim->gen_rand;
@@ -2384,6 +2384,56 @@ int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_ERR_INVAL;
 }
 
+/* WorldGen.PlaceObject / PlaceChest / Chest.CreateChest reached from
+ * WorldGen.PlaceTile on the worldgen view. op 0 PlaceObject, 1 PlaceChest,
+ * 2 CreateChest(x, y). Streams cross like tr_worldgen_tile_break_item. */
+int tr_worldgen_tile_object_hook(tr_worldgen_sim_t *sim, int op, int32_t x, int32_t y,
+                                 int32_t type, int32_t style, int32_t dir,
+                                 int32_t random, int32_t *result)
+{
+    int rc;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    if (op == 2)
+        rc = tr_world_chest_create_find(s_tick, x, y, result);
+    else
+        rc = tr_tile_object_place_world(s_tick, op == 1, x, y, type, style, dir, random,
+                                        result);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
+}
+
+/* WorldGen.PlaceTile 529 (WorldGen.cs 43121-43122) on the worldgen view. */
+int tr_worldgen_place_tile_sea_oat(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                   int *planted)
+{
+    int rc;
+
+    (void)sim;
+    *planted = 0;
+    if (!s_tick)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_tick_plant_sea_oat(s_tick, x, y, planted);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
+}
+
 static int wg_new_item_32(int32_t x, int32_t y, int32_t item)
 {
     int32_t slot;
@@ -2578,8 +2628,7 @@ int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_ERR_INVAL;
 }
 
-/* Sign.KillSign (Sign.cs 15-21) and the CheckSign drop (WorldGen.cs
- * 29476-29512). */
+/* Sign.KillSign (Sign.cs 15-21) and the CheckSign drop (WorldGen.cs 29476-29512). */
 /* Remove entry k from a checkpoint dictionary (keys/vals shift down). */
 static void ck_dict_remove(tr_ck_value_t *d, int32_t k)
 {
@@ -3969,8 +4018,11 @@ int tr_tick_place_tile_result(tr_tick_sim_t *sim, int32_t i, int32_t j,
     }
     sync_rng_in(sim);
     mark_radius(sim, i, j, 4);
+    s_wg.place_player_direction = (plr >= 0 && plr < sim->player_count && plr < TR_TICK_SIM_PLAYER_CAP)
+                                      ? sim->players[plr].direction : 0;
     rc = tr_worldgen_place_tile(&s_wg, i, j, type, mute ? true : false,
                                 forced ? true : false, plr, style);
+    s_wg.place_player_direction = 0;
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
@@ -4637,8 +4689,8 @@ int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
     /* TEDisplayDoll / TEHatRack / TEWeaponsRack / TEItemFrame /
      * TETeleportationPylon .Kill (e.g. TEDisplayDoll.cs 80-88): the TE at
      * ByPosition[(x, y)] of this TE type leaves ByID and ByPosition; a pylon
-     * then runs PylonSystem.RequestImmediateUpdate (TETeleportationPylon.cs
-     * 61-71). kind: 0 doll, 1 hat rack, 2 weapons rack, 3 item frame,
+     * then runs PylonSystem.RequestImmediateUpdate (TETeleportationPylon.cs 61-71).
+     * kind: 0 doll, 1 hat rack, 2 weapons rack, 3 item frame,
      * 4 pylon. The Find (ByPosition lookup, type check) is inline.
      * TEDisplayDoll.Kill GameContent/Tile_Entities/TEDisplayDoll.cs 80-88
      * TEDisplayDoll.Find GameContent/Tile_Entities/TEDisplayDoll.cs 90-96
@@ -4752,4 +4804,339 @@ int tr_worldgen_te_held_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     if (rc != TR_TICK_OK)
         return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
     return handled;
+}
+
+/* WorldGen.ReplaceTile and its helpers (block swap), WorldGen.cs 45197-45233
+ * and 45369-45545. */
+
+static int rt_flag(const uint8_t *tab, int32_t t)
+{
+    return t >= 0 && t < 693 && tab[t] != 0;
+}
+
+/* ReplaceTile_IsValidSolid WorldGen.cs 45531-45540. */
+static int rt_valid_solid(const tr_tick_sim_t *sim, int32_t t)
+{
+    if (rt_flag(sim->world.tile_solid, t) && !rt_flag(sim->world.tile_solid_top, t)) {
+        if (!rt_flag(sim->world.tile_rope, t))
+            return !rt_flag(sim->world.tile_frame_important, t);
+        return 1;
+    }
+    return 0;
+}
+
+/* Chest.IsLocked(x, y, t) Chest.cs 324-338. */
+static int rt_chest_locked(const tr_world_t *w, int32_t x, int32_t y)
+{
+    int32_t t = (int32_t)wu_type(w, x, y);
+    int32_t fx = wu_in_array(w, x, y) ? w->state[wu_id(w, x, y)].frame_x : 0;
+
+    if (t == 21 && ((fx >= 72 && fx <= 106) || (fx >= 144 && fx <= 178)
+                    || (fx >= 828 && fx <= 1006) || (fx >= 1296 && fx <= 1330)
+                    || (fx >= 1368 && fx <= 1402) || (fx >= 1440 && fx <= 1474)))
+        return 1;
+    if (t == 467)
+        return fx / 36 == 13;
+    return 0;
+}
+
+/* WorldGen.WouldTileReplacementWork WorldGen.cs 45502-45529. */
+int tr_tick_would_tile_replacement_work(const tr_tick_sim_t *sim, int32_t with, int32_t x,
+                                        int32_t y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t t = (int32_t)wu_type(w, x, y);
+    int a, b, c, d, e, f, g;
+
+    if (with < 0 || with >= 693)
+        return 0;
+    if (tr_tile_sets_conversion_grass(with) || with == 633)
+        return 0;
+    if (rt_flag(sim->world.tile_rope, t) && wu_in_world(w, x, y, 2)) {
+        int la = wu_active(w, x - 1, y), ra = wu_active(w, x + 1, y);
+        int32_t lt = (int32_t)wu_type(w, x - 1, y), rtp = (int32_t)wu_type(w, x + 1, y);
+        if (with == 314 && ((la && lt == 314) || (ra && rtp == 314)))
+            return 1;
+        if (tr_tile_sets_platforms(with)
+            && ((la && tr_tile_sets_platforms(lt)) || (ra && tr_tile_sets_platforms(rtp))))
+            return 1;
+    }
+    a = !rt_valid_solid(sim, with) || !rt_valid_solid(sim, t);
+    b = !tr_tile_sets_torch(with) || !tr_tile_sets_torch(t);
+    c = !tr_tile_sets_campfire(with) || !tr_tile_sets_campfire(t);
+    d = !tr_tile_sets_platforms(with) || !tr_tile_sets_platforms(t);
+    e = (!rt_valid_solid(sim, with) && !tr_tile_sets_platforms(with))
+        || (!rt_valid_solid(sim, t) && !tr_tile_sets_platforms(t));
+    f = !tr_tile_sets_basic_chest(with) || !tr_tile_sets_basic_chest(t)
+        || rt_chest_locked(w, x, y);
+    g = !tr_tile_sets_basic_dresser(with) || !tr_tile_sets_basic_dresser(t);
+    return !(d && b && c && a && e && f && g);
+}
+
+/* WorldGen.IsTileReplacable WorldGen.cs 45197-45233. */
+int tr_tick_is_tile_replacable(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t t2;
+    int32_t fx, fy;
+
+    if (y < 1 || !wu_active(w, x, y - 1))
+        return 1;
+    t2 = (int32_t)wu_type(w, x, y - 1);
+    if (t2 == 80 || t2 == 488)
+        return 0;
+    if (tr_tile_sets_prevents_tile_replace_if_on_top_of_it(t2)
+        && (int32_t)wu_type(w, x, y) != t2) {
+        fx = w->state[wu_id(w, x, y - 1)].frame_x;
+        fy = w->state[wu_id(w, x, y - 1)].frame_y;
+        if (tr_tile_sets_is_atree_trunk(t2))
+            return (fx == 66 && fy >= 0 && fy <= 44) || (fx == 88 && fy >= 66 && fy <= 110)
+                || fy >= 198;
+        if (t2 == 323)
+            return !(fx == 66 || fx == 220);
+        return 0;
+    }
+    return 1;
+}
+
+/* ClearBlockPaintAndCoating Tile.cs 793-798. */
+static void rt_clear_paint(tr_world_t *w, size_t id)
+{
+    w->state[id].bits &= ~TR_STATE_COLOR_MASK;
+    w->visibility[id] &= (uint8_t)~(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT);
+}
+
+static int rt_square(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int rc;
+
+    sync_rng_in(sim);
+    mark_radius(sim, x, y, 2);
+    rc = tr_worldgen_square_tile_frame(&s_wg, x, y, 1);
+    sync_rng_out(sim);
+    return map_rc(sim, rc, 45467, "ReplaceTile SquareTileFrame", x, y);
+}
+
+/* ReplaceTile_DoActualReplacement_Area WorldGen.cs 45453-45470. */
+static int rt_area(tr_tick_sim_t *sim, uint16_t target, int32_t style, int32_t x, int32_t y,
+                   int32_t sx, int32_t sy)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t i, j;
+    int rc;
+
+    for (i = 0; i < sx; i++) {
+        for (j = 0; j < sy; j++) {
+            size_t id;
+            if (!wu_in_array(w, x + i, y + j))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "ReplaceTile area outside the world WorldGen.cs:45457");
+            id = wu_id(w, x + i, y + j);
+            w->tile_type[id] = target;
+            w->state[id].frame_x = (int16_t)(style * (sx * 18) + i * 18);
+            w->state[id].frame_y = (int16_t)(j * 18);
+            rt_clear_paint(w, id);
+        }
+    }
+    for (i = 0; i < sx; i++) {
+        for (j = 0; j < sy; j++) {
+            rc = rt_square(sim, x + i, y + j);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* ReplaceTile_DoActualReplacement_Single WorldGen.cs 45414-45440 with
+ * ReplaceTile_EliminateNaturalExtras 45442-45451. */
+static int rt_single(tr_tick_sim_t *sim, uint16_t target, int32_t style, int32_t x, int32_t y)
+{
+    tr_world_t *w = wu_w(sim);
+    size_t id;
+    int32_t old;
+    int flag;
+    int rc;
+
+    if (wu_in_world(w, x, y, 2)) {
+        if (wu_active(w, x, y - 1)) {
+            int32_t ut = (int32_t)wu_type(w, x, y - 1);
+            int32_t ufy = w->state[wu_id(w, x, y - 1)].frame_y;
+            if (tr_tile_sets_replace_tile_break_up(ut)
+                || (ut == 165 && (ufy == 36 || ufy == 54 || ufy == 90))) {
+                rc = tr_tick_kill_tile(sim, x, y - 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (wu_active(w, x, y + 1)) {
+            int32_t dt = (int32_t)wu_type(w, x, y + 1);
+            int32_t dfy = w->state[wu_id(w, x, y + 1)].frame_y;
+            if (tr_tile_sets_replace_tile_break_down(dt)
+                || (dt == 165 && (dfy == 0 || dfy == 18 || dfy == 72))) {
+                rc = tr_tick_kill_tile(sim, x, y + 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    id = wu_id(w, x, y);
+    old = (int32_t)w->tile_type[id];
+    w->tile_type[id] = target;
+    if (tr_tile_sets_platforms((int32_t)target))
+        w->state[id].frame_y = (int16_t)(style * 18);
+    if (tr_tile_sets_torch((int32_t)target))
+        w->state[id].frame_y = (int16_t)(style * 22);
+    rt_clear_paint(w, id);
+    sync_rng_in(sim);
+    flag = !tr_worldgen_can_pound_tile(&s_wg, x, y);
+    if (tr_tile_sets_platforms(old) && tr_tile_sets_platforms((int32_t)target))
+        flag = 0;
+    if (flag) {
+        w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
+        w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+    }
+    if (sim->world.tenth_anniversary_world && !sim->world.remix_world
+        && (target == 53 || target == 396 || target == 397)) {
+        w->state[id].bits &= ~TR_STATE_COLOR_MASK;
+        w->state[id].bits |= (uint32_t)7 << 3;
+    }
+    /* WorldGen.cs 45438-45439: TileFrame, then SquareTileFrame. */
+    mark_radius(sim, x, y, 2);
+    rc = tr_worldgen_tile_frame(&s_wg, x, y, 0);
+    if (rc >= 0)
+        rc = tr_worldgen_square_tile_frame(&s_wg, x, y, 1);
+    sync_rng_out(sim);
+    return map_rc(sim, rc, 45438, "ReplaceTile TileFrame", x, y);
+}
+
+/* WorldGen.ReplaceTile WorldGen.cs 45369-45389. *ok is the bool. */
+int tr_tick_replace_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, uint16_t target,
+                         int32_t style, int *ok)
+{
+    tr_world_t *w;
+    int32_t ox = x, oy = y;
+    int32_t t, fx, fy;
+    int32_t drop = 0, drop_stack = 1, sec = 0, sec_stack = 1;
+    int attached_here = 0;
+    int rc;
+
+    *ok = 0;
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    w = wu_w(sim);
+    if (!wu_in_array(w, x, y))
+        return TR_TICK_OK;
+    if (!tr_tick_would_tile_replacement_work(sim, (int32_t)target, x, y))
+        return TR_TICK_OK;
+    if (!tr_tick_is_tile_replacable(sim, x, y))
+        return TR_TICK_OK;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    t = (int32_t)wu_type(w, ox, oy);
+    fx = w->state[wu_id(w, ox, oy)].frame_x;
+    fy = w->state[wu_id(w, ox, oy)].frame_y;
+    /* MoveReplaceTileAnchor WorldGen.cs 45472-45490. */
+    if (tr_tile_sets_basic_chest(t)) {
+        x -= fx % 36 / 18;
+        y -= fy % 36 / 18;
+    }
+    if (tr_tile_sets_basic_dresser(t) || tr_tile_sets_campfire(t)) {
+        x -= fx % 54 / 18;
+        y -= fy % 36 / 18;
+    }
+    /* KillTile_MakeTileDust x KillTile_GetTileDustAmount(fail: false)
+     * WorldGen.cs 45379-45382; sounds are client only. */
+    sync_rng_in(sim);
+    rc = tr_worldgen_kill_tile_dust_rolls(&s_wg, x, y, 0);
+    sync_rng_out(sim);
+    if (rc < 0) {
+        rc = map_rc(sim, rc, 45380, "KillTile_MakeTileDust", x, y);
+        goto out;
+    }
+    /* KillTile_DropItems(includeLargeObjectDrops: true) WorldGen.cs 45385,
+     * 46589-46610. */
+    if (t == 21 || t == 467) {
+        int32_t it = 0;
+        sync_rng_in(sim);
+        rc = tr_worldgen_chest_item_drop(&s_wg, t, wu_in_array(w, x, y)
+                                         ? w->state[wu_id(w, x, y)].frame_x : 0, &it);
+        sync_rng_out(sim);
+        if (rc < 0) {
+            rc = map_rc(sim, rc, 46622, "GetChestItemDrop", x, y);
+            goto out;
+        }
+        drop = it;
+    } else if (t == 88 || t == 215) {
+        drop = tr_worldgen_large_object_item(t, fx);
+    } else {
+        rc = get_item_drops(sim, x, y, t, fx, fy, &drop, &drop_stack, &sec, &sec_stack);
+        if (rc != TR_TICK_OK)
+            goto out;
+    }
+    rc = drop_kill_item(sim, x, y, drop, drop_stack);
+    if (rc == TR_TICK_OK)
+        rc = drop_kill_item(sim, x, y, sec, sec_stack);
+    if (rc != TR_TICK_OK)
+        goto out;
+    /* AttemptFossilShattering WorldGen.cs 45386 (type 404 only). */
+    if (t == 404) {
+        int frc;
+        sync_rng_in(sim);
+        mark_radius(sim, x, y, 9);
+        frc = tr_worldgen_attempt_fossil_shattering(&s_wg, x, y, 0);
+        sync_rng_out(sim);
+        if (frc < 0) {
+            rc = map_rc(sim, frc, 45386, "AttemptFossilShattering", x, y);
+            goto out;
+        }
+    }
+    /* ReplaceTIle_DoActualReplacement WorldGen.cs 45391-45412. */
+    if (tr_tile_sets_basic_chest((int32_t)target)) {
+        if ((int32_t)wu_type(w, x, y) == 467 && w->state[wu_id(w, x, y)].frame_x / 36 == 4
+            && sim->world.net_mode != 1) {
+            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                  "UNIMPLEMENTED ReplaceTile rigged chest Wiring.HitSwitch WorldGen.cs:45396");
+            goto out;
+        }
+        rc = rt_area(sim, target, style, x, y, 2, 2);
+    } else if (tr_tile_sets_basic_dresser((int32_t)target)
+               || tr_tile_sets_campfire((int32_t)target)) {
+        rc = rt_area(sim, target, style, x, y, 3, 2);
+    } else {
+        rc = rt_single(sim, target, style, x, y);
+    }
+    if (rc == TR_TICK_OK)
+        *ok = 1;
+out:
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return rc;
+}
+
+/* KillTile_GetTileDustAmount + KillTile_MakeTileDust alone (Player.cs 32967-32970,
+ * the unfinished block swap). */
+int tr_tick_tile_dust_rolls(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
+{
+    int attached_here = 0;
+    int rc;
+
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    rc = tr_worldgen_kill_tile_dust_rolls(&s_wg, x, y, fail);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    if (rc >= 0)
+        return TR_TICK_OK;
+    return map_rc(sim, rc, 32969, "KillTile_MakeTileDust", x, y);
 }

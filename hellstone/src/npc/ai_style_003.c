@@ -8,6 +8,7 @@
 #include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/world.h"
 #include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -388,6 +389,269 @@ static int medusa_dust(tr_tick_sim_t *sim, float ox, float oy, float radius,
                                  0.5f + (float)tr_rng_next_double(&sim->main_rand, site)
                                  * scale_rand);
     return rc;
+}
+
+/* Bone thrower 631. NPC.cs 42786-42841. */
+static int skeleton_archer_631(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
+{
+    const tr_tick_player_t *pl;
+    tr_collision_query_t cq;
+    float cx, cy, pcx, pcy, dx, dy;
+    int flag2, rc;
+    const int32_t num17 = 100, num18 = 32;
+
+    pl = player_at(sim, npc->target);
+    if (npc->target < 0 || npc->target == 255 || !pl || pl->dead || !pl->active) {
+        rc = tr_npc_target_closest(sim, npc, npc->ai[2] > 0.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        pl = player_at(sim, npc->target);
+    }
+    if (!pl)
+        return fail_line(sim, 42790);
+    cx = npc->position.x + (float)(npc->width / 2);
+    cy = npc->position.y + (float)(npc->height / 2);
+    pcx = pl->position.x + (float)(pl->width / 2);
+    pcy = pl->position.y + (float)(pl->height / 2);
+    dx = cx - pcx;
+    dy = cy - pcy;
+    flag2 = !pl->dead && pl->active && (float)sqrt((double)(dx * dx + dy * dy)) < 320.0f;
+    medusa_cq(sim, &cq);
+#define CANHIT_PL_NPC tr_collision_can_hit(&cq, pl->position.x, pl->position.y, pl->width, \
+                                            pl->height, npc->position.x, npc->position.y, \
+                                            npc->width, npc->height)
+#define HITBOX_HIT (tr_f32_to_i32(pl->position.x) < tr_f32_to_i32(npc->position.x) + npc->width \
+                    && tr_f32_to_i32(npc->position.x) < tr_f32_to_i32(pl->position.x) + pl->width \
+                    && tr_f32_to_i32(pl->position.y) < tr_f32_to_i32(npc->position.y) + npc->height \
+                    && tr_f32_to_i32(npc->position.y) < tr_f32_to_i32(pl->position.y) + pl->height)
+    if (npc->ai[2] == 0.0f) {
+        npc->ai[3] = 65.0f;
+        if (flag2 && CANHIT_PL_NPC) {
+            npc->ai[2] = (float)num17;
+            npc->ai[3] = 0.0f;
+            npc->velocity.x = (float)npc->direction * 0.01f;
+            npc->net_update = 1;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->ai[2] < (float)num17) {
+        npc->ai[2] += 1.0f;
+        npc->velocity.x *= 0.9f;
+        if ((double)fabsf(npc->velocity.x) < 0.001)
+            npc->velocity.x = 0.0f;
+        if (fabsf(npc->velocity.y) > 1.0f)
+            npc->ai[2] = 0.0f;
+        if (npc->ai[2] == (float)(num17 - num18 / 2) && sim->world.net_mode != 1 && !HITBOX_HIT
+            && CANHIT_PL_NPC) {
+            /* DirectionTo(target) * 8 plus RandomVector2(-0.8, 0.8),
+             * SafeNormalize * 8, Projectile 909. NPC.cs 42812-42822. */
+            float num19 = 8.0f, vx = pcx - cx, vy = pcy - cy, rx, ry, len;
+            int32_t slot = -1;
+            v2_normalize(&vx, &vy);
+            vx *= num19;
+            vy *= num19;
+            if (vx != vx || vy != vy) {
+                vx = (float)npc->direction * num19;
+                vy = 0.0f;
+            }
+            rx = 1.6f * (float)tr_rng_next_double(&sim->main_rand, 42818u) + -0.8f;
+            ry = 1.6f * (float)tr_rng_next_double(&sim->main_rand, 42818u) + -0.8f;
+            vx += rx;
+            vy += ry;
+            len = (float)sqrt((double)(vx * vx + vy * vy));
+            if (len == 0.0f || len != len) {
+                vx = 0.0f;
+                vy = 0.0f;
+            } else {
+                vx *= 1.0f / len;
+                vy *= 1.0f / len;
+            }
+            vx *= num19;
+            vy *= num19;
+            rc = tr_projectile_new(sim, cx, cy, vx, vy, 909, 20, 1.0f, sim->world.my_player, 0.0f,
+                                   0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                sim->projectiles[slot].original_damage = sim->projectiles[slot].damage;
+                sim->projectiles[slot].banner_id_to_respond_to =
+                    tr_item_npc_to_banner(npc->net_id >= -10 ? npc->net_id : npc->type);
+            }
+        }
+        if (npc->ai[2] >= (float)num17) {
+            npc->ai[2] = (float)num17;
+            npc->ai[3] = 0.0f;
+            npc->velocity.x = (float)npc->direction * 0.01f;
+            npc->net_update = 1;
+        }
+        *ai_done = 1;
+        return TR_TICK_OK;
+    }
+    if (npc->velocity.y == 0.0f && flag2 && (HITBOX_HIT || CANHIT_PL_NPC)) {
+        npc->ai[2] = (float)(num17 - num18);
+        npc->net_update = 1;
+    }
+#undef CANHIT_PL_NPC
+#undef HITBOX_HIT
+    return TR_TICK_OK;
+}
+
+static int blood_dust(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, float py,
+                      float vmul, int third)
+{
+    /* Dust.NewDustDirect(position, w, h, 5) with the 586 tweaks. NPC.cs
+     * 42584-42613. */
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 5, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                             1.0f, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (third) {
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_i32(sim, ds, "alpha", 120);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                     0.7f + (float)tr_rng_next_double(&sim->main_rand, 42611u) * 0.5f);
+    } else {
+        rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                     1.0f + (float)tr_rng_next_double(&sim->main_rand, 42587u) * 0.5f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                     1.5f + (float)tr_rng_next_double(&sim->main_rand, 42588u) * 0.5f);
+    }
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * vmul, npc->velocity.y * vmul);
+    return rc;
+}
+
+/* Blood Eel spawn 586 (Blood Moon fishing fiend). NPC.cs 42578-42687. */
+static int blood_fish(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
+{
+    int rc;
+    int32_t j;
+    float cx, cy;
+
+    if (npc->alpha == 255) {
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->sprite_direction = npc->direction;
+        npc->velocity.y = -6.0f;
+        npc->net_update = 1;
+        for (j = 0; j < 35; j++) {
+            rc = blood_dust(sim, npc, npc->position.x, npc->position.y, 0.5f, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    npc->alpha -= 15;
+    if (npc->alpha < 0)
+        npc->alpha = 0;
+    {
+        float px = npc->position.x + npc->net_offset.x, py = npc->position.y + npc->net_offset.y;
+        if (npc->alpha != 0) {
+            for (j = 0; j < 2; j++) {
+                rc = blood_dust(sim, npc, px, py, 0.3f, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (tr_rng_next_max(&sim->main_rand, 3, 42608u) == 0) {
+            rc = blood_dust(sim, npc, px, py, 0.3f, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (npc->wet) {
+        const tr_tick_player_t *pl;
+        tr_collision_query_t cq;
+        float pcx, pcy;
+
+        npc->knock_back_resist = 0.0f;
+        npc->ai[3] = -0.10101f;
+        npc->no_gravity = 1;
+        cx = npc->position.x + (float)(npc->width / 2);
+        cy = npc->position.y + (float)(npc->height / 2);
+        npc->position.x = cx - (float)(npc->width / 2);
+        npc->position.y = cy - (float)(npc->height / 2);
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (npc->collide_x)
+            npc->velocity.x = 0.0f - npc->old_velocity.x;
+        if (npc->velocity.x < 0.0f)
+            npc->direction = -1;
+        if (npc->velocity.x > 0.0f)
+            npc->direction = 1;
+        pl = player_at(sim, npc->target);
+        if (!pl)
+            return fail_line(sim, 42632);
+        pcx = pl->position.x + (float)(pl->width / 2);
+        pcy = pl->position.y + (float)(pl->height / 2);
+        medusa_cq(sim, &cq);
+        *ai_done = 1;
+        if (tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 pcx, pcy, 1, 1)) {
+            float vx = pcx - (npc->position.x + (float)(npc->width / 2));
+            float vy = pcy - (npc->position.y + (float)(npc->height / 2));
+            float num8;
+            v2_normalize(&vx, &vy);
+            num8 = 1.0f + fabsf(npc->position.y + (float)(npc->height / 2) - pcy) / 40.0f;
+            num8 = num8 < 5.0f ? 5.0f : num8 > 20.0f ? 20.0f : num8;
+            vx *= num8;
+            vy *= num8;
+            if (npc->velocity.y > 0.0f) {
+                npc->velocity.x = (npc->velocity.x * 29.0f + vx) / 30.0f;
+                npc->velocity.y = (npc->velocity.y * 29.0f + vy) / 30.0f;
+            } else {
+                npc->velocity.x = (npc->velocity.x * 4.0f + vx) / 5.0f;
+                npc->velocity.y = (npc->velocity.y * 4.0f + vy) / 5.0f;
+            }
+            return TR_TICK_OK;
+        }
+        {
+            float num9 = 5.0f, vx = (float)npc->direction, vy = -1.0f;
+            if (npc->velocity.y > 0.0f)
+                num9 = 3.0f;
+            if (npc->velocity.y < 0.0f)
+                num9 = 8.0f;
+            v2_normalize(&vx, &vy);
+            vx *= num9;
+            vy *= num9;
+            if (num9 < 5.0f) {
+                npc->velocity.x = (npc->velocity.x * 24.0f + vx) / 25.0f;
+                npc->velocity.y = (npc->velocity.y * 24.0f + vy) / 25.0f;
+            } else {
+                npc->velocity.x = (npc->velocity.x * 9.0f + vx) / 10.0f;
+                npc->velocity.y = (npc->velocity.y * 9.0f + vy) / 10.0f;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    npc->no_gravity = 0;
+    cx = npc->position.x + (float)(npc->width / 2);
+    cy = npc->position.y + (float)(npc->height / 2);
+    npc->position.x = cx - (float)(npc->width / 2);
+    npc->position.y = cy - (float)(npc->height / 2);
+    if (npc->ai[3] == -0.10101f) {
+        float num10, vx = npc->velocity.x, vy = npc->velocity.y;
+        npc->ai[3] = 0.0f;
+        num10 = (float)sqrt((double)(vx * vx + vy * vy)) * 2.0f;
+        if (num10 > 15.0f)
+            num10 = 15.0f;
+        v2_normalize(&vx, &vy);
+        npc->velocity.x = vx * num10;
+        npc->velocity.y = vy * num10;
+        if (npc->velocity.x < 0.0f)
+            npc->direction = -1;
+        if (npc->velocity.x > 0.0f)
+            npc->direction = 1;
+        npc->sprite_direction = npc->direction;
+    }
+    return TR_TICK_OK;
 }
 
 static int cultist_archer(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
@@ -1470,21 +1734,60 @@ static int prefix_special(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
         if (grc != TR_TICK_OK || *ai_done)
             return grc;
     }
-    if (t == 586) return fail_line(sim, 42578);
+    if (t == 586) {
+        int grc = blood_fish(sim, npc, ai_done);
+        if (grc != TR_TICK_OK || *ai_done)
+            return grc;
+    }
     if (t == 379 || t == 380) {
         int grc = cultist_archer(sim, npc, ai_done);
 
         if (grc != TR_TICK_OK || *ai_done)
             return grc;
     }
-    if (t == 383) return fail_line(sim, 42727);
+    if (t == 383) {
+        /* Martian Officer and its shield 384. NPC.cs 42727-42749. */
+        if (npc->ai[2] == 0.0f && npc->local_ai[0] == 0.0f && sim->world.net_mode != 1) {
+            int32_t slot = -1;
+            int rc2 = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                 tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)), 384,
+                                 npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+            if (rc2 != TR_TICK_OK)
+                return rc2;
+            npc->ai[2] = (float)(slot + 1);
+            npc->local_ai[0] = -1.0f;
+            npc->net_update = 1;
+            if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                sim->npcs[slot].ai[0] = (float)npc->who_am_i;
+                sim->npcs[slot].net_update = 1;
+            }
+        }
+        {
+            int32_t num14 = (int32_t)npc->ai[2] - 1;
+            if (num14 >= 0 && num14 < TR_TICK_SIM_NPC_CAP && sim->npcs[num14].active
+                && sim->npcs[num14].type == 384) {
+                npc->dont_take_damage = 1;
+            } else {
+                npc->dont_take_damage = 0;
+                npc->ai[2] = 0.0f;
+                if (npc->local_ai[0] == -1.0f)
+                    npc->local_ai[0] = 180.0f;
+                if (npc->local_ai[0] > 0.0f)
+                    npc->local_ai[0] -= 1.0f;
+            }
+        }
+    }
     if (t == 482) {
         int grc = granite_golem(sim, npc, ai_done);
 
         if (grc != TR_TICK_OK || *ai_done)
             return grc;
     }
-    if (t == 631) return fail_line(sim, 42786);
+    if (t == 631) {
+        int grc = skeleton_archer_631(sim, npc, ai_done);
+        if (grc != TR_TICK_OK || *ai_done)
+            return grc;
+    }
     if (t == 480) return medusa(sim, npc, ai_done);
     if (t == 471) return goblin_summoner(sim, npc, ai_done);
     if (t == 419) {
@@ -1506,7 +1809,26 @@ static int prefix_special(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
             return grc;
     }
     if (t == 590) return torch_zombie(sim, npc);
-    if (t == 591) return fail_line(sim, 43349);
+    if (t == 591) {
+        /* Maggot Zombie lamp. NPC.cs 43349-43365 (light and dust on the
+         * netOffset position, dry only). */
+        if (!npc->wet) {
+            float px = npc->position.x + npc->net_offset.x;
+            float py = npc->position.y + npc->net_offset.y;
+            float cx = px + (float)(npc->width / 2);
+            float lx = npc->sprite_direction < 0 ? cx - 36.0f : cx + 28.0f;
+            int32_t ds = 6000;
+            int lrc = tr_light_add_pos(sim, lx, py + 24.0f, 1.0f, 0.95f, 0.8f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+            if (npc->ai[2] == 0.0f
+                && tr_rng_next_max(&sim->main_rand, 30, npc->sprite_direction < 0 ? 43355u
+                                                                                  : 43360u) == 0)
+                return tr_npc_dust_new(sim, lx, py + 24.0f, 1, 1, 6, 0.0f, 0.0f, 0, 0, 0, 0,
+                                       0, 1.0f, &ds);
+        }
+        return TR_TICK_OK;
+    }
     return TR_TICK_OK;
 }
 
@@ -1540,8 +1862,28 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         }
         return TR_TICK_OK;
     }
-    if (type == 199)
-        return fail_line(sim, 43710);
+    if (type == 199) {
+        /* NPC.cs 43710-43730. */
+        if (npc->velocity.x < -4.0f || npc->velocity.x > 4.0f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.8f;
+                npc->velocity.y *= 0.8f;
+            }
+        } else if (npc->velocity.x < 4.0f && npc->direction == 1) {
+            if (npc->velocity.y == 0.0f && npc->velocity.x < 0.0f)
+                npc->velocity.x *= 0.8f;
+            npc->velocity.x += 0.1f;
+            if (npc->velocity.x > 4.0f)
+                npc->velocity.x = 4.0f;
+        } else if (npc->velocity.x > -4.0f && npc->direction == -1) {
+            if (npc->velocity.y == 0.0f && npc->velocity.x > 0.0f)
+                npc->velocity.x *= 0.8f;
+            npc->velocity.x -= 0.1f;
+            if (npc->velocity.x < -4.0f)
+                npc->velocity.x = -4.0f;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 120 || type == 166 || type == 213 || type == 258
         || type == 528 || type == 529) {
         /* NPC.cs 43732-43752. */
@@ -1784,8 +2126,24 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         }
         return TR_TICK_OK;
     }
-    if (type == 287)
-        return fail_line(sim, 44005);
+    if (type == 287) {
+        /* NPC.cs 44005-44021. */
+        if (npc->velocity.x < 0.0f - 5.0f || npc->velocity.x > 5.0f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.7f;
+                npc->velocity.y *= 0.7f;
+            }
+        } else if (npc->velocity.x < 5.0f && npc->direction == 1) {
+            npc->velocity.x += 0.2f;
+            if (npc->velocity.x > 5.0f)
+                npc->velocity.x = 5.0f;
+        } else if (npc->velocity.x > 0.0f - 5.0f && npc->direction == -1) {
+            npc->velocity.x -= 0.2f;
+            if (npc->velocity.x < 0.0f - 5.0f)
+                npc->velocity.x = 0.0f - 5.0f;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 243) {
         /* NPC.cs 44023-44042. Speeds up as life drops. */
         float num87 = 1.0f;
@@ -1832,8 +2190,29 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         }
         return TR_TICK_OK;
     }
-    if (type == 386)
-        return fail_line(sim, 44063);
+    if (type == 386) {
+        /* NPC.cs 44063-44085. */
+        if (npc->ai[2] > 0.0f) {
+            if (npc->velocity.y == 0.0f)
+                npc->velocity.x *= 0.8f;
+        } else {
+            if (npc->velocity.x < 0.0f - 1.5f || npc->velocity.x > 1.5f) {
+                if (npc->velocity.y == 0.0f) {
+                    npc->velocity.x *= 0.7f;
+                    npc->velocity.y *= 0.7f;
+                }
+            } else if (npc->velocity.x < 1.5f && npc->direction == 1) {
+                npc->velocity.x += 0.15f;
+                if (npc->velocity.x > 1.5f)
+                    npc->velocity.x = 1.5f;
+            } else if (npc->velocity.x > 0.0f - 1.5f && npc->direction == -1) {
+                npc->velocity.x -= 0.15f;
+                if (npc->velocity.x < 0.0f - 1.5f)
+                    npc->velocity.x = 0.0f - 1.5f;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (type == 460) {
         /* Butcher walk, faster when hurt. NPC.cs 44087-44134. */
         float num93 = 3.0f;
@@ -3333,10 +3712,113 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         if (src != TR_TICK_OK)
             return src;
     }
-    if (t == 386)
-        return fail_line(sim, 44784);
-    if (t == 389)
-        return fail_line(sim, 44834);
+    if (t == 386) {
+        /* Martian Engineer builds Tesla Turrets (387). NPC.cs 44784-44831. */
+        if (npc->confused) {
+            npc->ai[2] = -60.0f;
+        } else {
+            int32_t c386 = 0, c387 = 0, k;
+            if (npc->ai[2] < 60.0f)
+                npc->ai[2] += 1.0f;
+            for (k = 0; k < sim->npc_count && k < 200; k++) {
+                if (!sim->npcs[k].active)
+                    continue;
+                if (sim->npcs[k].type == 386) c386++;
+                if (sim->npcs[k].type == 387) c387++;
+            }
+            if (npc->ai[2] > 0.0f && c387 >= 4 * c386)
+                npc->ai[2] = 0.0f;
+            if (npc->just_hit)
+                npc->ai[2] = -30.0f;
+            if (npc->ai[2] == 30.0f) {
+                const tr_world_t *w = &sim->ck->world;
+                int32_t n144 = (int32_t)npc->position.x / 16, n145 = (int32_t)npc->position.y / 16;
+                int32_t n146 = n144, n147 = n145, n148 = 5, n149 = 0, n150 = 2, n151 = 0;
+                int flag14 = 0;
+                tr_collision_query_t cq;
+
+                medusa_cq(sim, &cq);
+                while (!flag14 && n149 < 100) {
+                    int32_t n152, n153;
+                    n149++;
+                    n152 = tr_rng_next_range(&sim->main_rand, n144 - n148, n144 + n148, 44810u);
+                    for (n153 = tr_rng_next_range(&sim->main_rand, n145 - n148, n145 + n148, 44811u);
+                         n153 < n145 + n148; n153++) {
+                        size_t id;
+                        int solid = 0;
+                        if (!((n153 < n145 - n150 || n153 > n145 + n150 || n152 < n144 - n150
+                               || n152 > n144 + n150)
+                              && (n153 < n147 - n151 || n153 > n147 + n151 || n152 < n146 - n151
+                                  || n152 > n146 + n151)))
+                            continue;
+                        if (!tr_worldgen_in_world(n152, n153 - 1, 0, sim->world.max_tiles_x,
+                                                  sim->world.max_tiles_y))
+                            return fail_line(sim, 44812);
+                        id = tr_tile_id(w, n152, n153);
+                        if (!((w->state[id].bits & TR_STATE_ACTIVE)
+                              && !(w->state[id].bits & TR_STATE_ACTUATED)))
+                            continue;
+                        {
+                            size_t up = tr_tile_id(w, n152, n153 - 1);
+                            /* Tile.lava() is the liquid type bits only. Tile.cs 400. */
+                            int flag15 = !(w->liquid
+                                           && (w->liquid[up].flags & 3u) == (uint8_t)TR_LIQUID_LAVA);
+                            uint16_t tt = w->tile_type[id];
+                            if (!flag15 || tt >= 699 || !sim->world.tile_solid[tt])
+                                continue;
+                            if (tr_collision_solid_tiles(&cq, n152 - 1, n152 + 1, n153 - 4, n153 - 1,
+                                                         &solid) != TR_CQ_OK)
+                                return fail_line(sim, 44817);
+                            if (solid)
+                                continue;
+                        }
+                        {
+                            int32_t slot = -1;
+                            int rc2 = tr_npc_new(sim, n152 * 16 - npc->width / 2, n153 * 16, 387, 0,
+                                                 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                            if (rc2 != TR_TICK_OK)
+                                return rc2;
+                            if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP)
+                                sim->npcs[slot].position.y =
+                                    (float)(n153 * 16 - sim->npcs[slot].height);
+                        }
+                        flag14 = 1;
+                        npc->net_update = 1;
+                        break;
+                    }
+                }
+            }
+            if (npc->ai[2] == 60.0f)
+                npc->ai[2] = -120.0f;
+        }
+    }
+    if (t == 389) {
+        /* Gigazapper. NPC.cs 44834-44850. */
+        if (npc->confused) {
+            npc->ai[2] = -60.0f;
+        } else {
+            if (npc->ai[2] < 20.0f)
+                npc->ai[2] += 1.0f;
+            if (npc->just_hit)
+                npc->ai[2] = -30.0f;
+            if (npc->ai[2] == 20.0f && sim->world.net_mode != 1) {
+                int32_t slot = -1;
+                int rc2;
+                npc->ai[2] = (float)(-10 + tr_rng_next_max(&sim->main_rand, 3, 44846u) * -10);
+                rc2 = tr_projectile_new(sim, npc->position.x + (float)(npc->width / 2),
+                                        npc->position.y + (float)(npc->height / 2) + 8.0f,
+                                        (float)(npc->direction * 6), 0.0f, 437, 25, 1.0f,
+                                        sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+                if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                    sim->projectiles[slot].original_damage = sim->projectiles[slot].damage;
+                    sim->projectiles[slot].banner_id_to_respond_to =
+                        tr_item_npc_to_banner(npc->net_id >= -10 ? npc->net_id : npc->type);
+                }
+            }
+        }
+    }
     if (t == 110 || t == 111 || t == 206 || (t >= 214 && t <= 216) || t == 468
         || t == 481 || (t >= 498 && t <= 506) || t == 411 || t == 379 || t == 380
         || t == 424 || t == 426 || t == 409
@@ -3353,8 +3835,51 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         || t == 409 || (t >= 498 && t <= 506) || t == 424 || t == 426
         || t == 520)
         return fail_line(sim, 44852);
-    if (t == 109)
-        return fail_line(sim, 45418);
+    if (t == 109) {
+        /* Clown bombs. NPC.cs 45418-45438. */
+        const tr_tick_player_t *tp = player_at(sim, npc->target);
+        if (!tp)
+            return fail_line(sim, 45418);
+        if (sim->world.net_mode != 1 && !tp->dead) {
+            if (npc->just_hit)
+                npc->ai[2] = 0.0f;
+            npc->ai[2] += 1.0f;
+            if (npc->ai[2] > 60.0f) {
+                float vx = npc->position.x + (float)npc->width * 0.5f
+                    - (float)(npc->direction * 24);
+                float vy = npc->position.y + 4.0f;
+                int any378 = 0;
+                int32_t k, slot = -1;
+                int rc2;
+
+                for (k = 0; k < sim->npc_count && k < TR_TICK_SIM_NPC_CAP; k++)
+                    if (sim->npcs[k].active && sim->npcs[k].type == 378)
+                        any378 = 1;
+                if (tr_rng_next_max(&sim->main_rand, 5, 45425u) != 0 || any378) {
+                    int32_t n178 = tr_rng_next_range(&sim->main_rand, 3, 8, 45426u) * npc->direction;
+                    int32_t n179 = tr_rng_next_range(&sim->main_rand, -8, -5, 45427u);
+                    rc2 = tr_projectile_new(sim, vx, vy, (float)n178, (float)n179, 75, 80, 0.0f,
+                                            sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                    if (rc2 != TR_TICK_OK)
+                        return rc2;
+                    if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                        sim->projectiles[slot].original_damage = sim->projectiles[slot].damage;
+                        sim->projectiles[slot].banner_id_to_respond_to =
+                            tr_item_npc_to_banner(npc->net_id >= -10 ? npc->net_id : npc->type);
+                        sim->projectiles[slot].time_left = 300;
+                    }
+                    npc->ai[2] = 0.0f;
+                } else {
+                    npc->ai[2] = -120.0f;
+                    rc2 = tr_npc_new(sim, tr_f32_to_i32(vx), tr_f32_to_i32(vy), 378, 0, 0.0f, 0.0f,
+                                     0.0f, 0.0f, 255, &slot);
+                    if (rc2 != TR_TICK_OK)
+                        return rc2;
+                }
+            }
+        }
+        return TR_TICK_OK;
+    }
     return TR_TICK_OK;
 }
 
@@ -3649,8 +4174,26 @@ static int jump_and_step(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
                 npc->net_update = 1;
             }
         } else if (s_m1) {
-            if (type == 624)
-                return fail_line(sim, 45647);
+            if (type == 624) {
+                /* NPC.cs 45647-45655. */
+                int32_t num198 = (int32_t)(npc->position.y + (float)npc->height) / 16;
+                int32_t sx = (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16;
+                int32_t sy = num198 - 8;
+                npc->velocity.y = -8.0f;
+                if (tr_worldgen_in_world(sx, sy, 0, sim->world.max_tiles_x, sim->world.max_tiles_y)) {
+                    size_t id = tr_tile_id(w, sx, sy);
+                    uint32_t bits = w->state[id].bits;
+                    uint16_t tt = w->tile_type[id];
+                    if ((bits & TR_STATE_ACTIVE) && tt < 699 && sim->world.tile_solid[tt]
+                        && !sim->world.tile_solid_top[tt] && !(bits & TR_STATE_HALF_BLOCK)
+                        && !(bits & TR_STATE_SLOPE_MASK) && !(bits & TR_STATE_ACTUATED)) {
+                        npc->direction *= -1;
+                        npc->sprite_direction = npc->direction;
+                        npc->velocity.x = (float)(3 * npc->direction);
+                    }
+                }
+                npc->net_update = 1;
+            } else
             npc->velocity.y = -6.0f;
             npc->net_update = 1;
         } else if (npc->position.y + (float)npc->height - (float)(num195 * 16) > 20.0f
@@ -3746,11 +4289,32 @@ door_done:
         }
     }
     if (type == 120 && npc->velocity.y < 0.0f)
-        return fail_line(sim, 45760);
-    if (type == 287)
-        return fail_line(sim, 45763);
-    if (type == 460 && npc->velocity.y < 0.0f)
-        return fail_line(sim, 45774);
+        npc->velocity.y *= 1.1f; /* NPC.cs 45760-45761 */
+    if (type == 287) {
+        /* NPC.cs 45763-45772. */
+        const tr_tick_player_t *tp = player_at(sim, npc->target);
+        if (!tp)
+            return fail_line(sim, 45763);
+        if (npc->velocity.y == 0.0f
+            && fabsf(npc->position.x + (float)(npc->width / 2)
+                     - (tp->position.x + (float)(tp->width / 2))) < 150.0f
+            && fabsf(npc->position.y + (float)(npc->height / 2)
+                     - (tp->position.y + (float)(tp->height / 2))) < 50.0f
+            && ((npc->direction > 0 && npc->velocity.x >= 1.0f)
+                || (npc->direction < 0 && npc->velocity.x <= -1.0f))) {
+            npc->velocity.x = (float)(8 * npc->direction);
+            npc->velocity.y = -4.0f;
+            npc->net_update = 1;
+        }
+        if (npc->velocity.y < 0.0f) {
+            npc->velocity.x *= 1.2f;
+            npc->velocity.y *= 1.1f;
+        }
+    }
+    if (type == 460 && npc->velocity.y < 0.0f) {
+        npc->velocity.x *= 1.3f; /* NPC.cs 45774-45777 */
+        npc->velocity.y *= 1.1f;
+    }
     return TR_TICK_OK;
 
 not_ground:
@@ -3802,12 +4366,22 @@ int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (npc->just_hit)
         flag6 = 0;
 
+    /* Lihzahrd 198 -> 199, Nutcracker 348 -> 349 at 55% life. NPC.cs 43375-43379.
+     * Transform changes this.type; the rest of the AI reads the new type. */
     if (sim->world.net_mode != 1 && type == 198
-        && (double)npc->life <= (double)npc->life_max * 0.55)
-        return fail_line(sim, 43375);
+        && (double)npc->life <= (double)npc->life_max * 0.55) {
+        rc = tr_npc_transform(sim, npc, 199);
+        if (rc != TR_TICK_OK)
+            return rc;
+        type = npc->type;
+    }
     if (sim->world.net_mode != 1 && type == 348
-        && (double)npc->life <= (double)npc->life_max * 0.55)
-        return fail_line(sim, 43378);
+        && (double)npc->life <= (double)npc->life_max * 0.55) {
+        rc = tr_npc_transform(sim, npc, 349);
+        if (rc != TR_TICK_OK)
+            return rc;
+        type = npc->type;
+    }
     if (type == 120) {
         /* Chaos Elemental arrival. NPC.cs 43382-43410 (critters lane). */
         num56 = 180;
