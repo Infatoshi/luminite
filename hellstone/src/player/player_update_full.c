@@ -1522,6 +1522,7 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     } else if (p->control_left && p->velocity.x > 0.0f - p->acc_run_speed
                && p->dash_delay >= 0) {
+        /* Player.HorizontalMovement Player.cs 16839-16866 (controlLeft arm). */
         if (cart) {
             if (p->velocity.x < 0.0f)
                 p->direction = -1;
