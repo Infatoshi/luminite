@@ -6522,3 +6522,14 @@ build: 2,833/3,000 clean, 54 stopped, all at projectile/NPC/item sites except
 Player.cs 31088 (Spawn OnRespawn). make test passes; run-sweep --changed gate
 still running at wind-down.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 4 (port-only, no oracle evidence)
+
+Item.PickAnItemSlotToSpawnItemOn overflow (Item.cs 50595-50613) ported: when
+all 400 slots are active or reuse-blocked, evict the stalest non-instanced
+item by timeSinceItemSpawned, else the stalest by
+timeSinceItemSpawned - timeItemSlotCannotBeReusedFor (Item.cs 50597-50611);
+found by pf-fuzz session pf-sc-1996, which re-runs PASS 3000/3000. Reached
+only by probe sessions (no recording hits the overflow). reverseLookup
+(Item.cs 50580) stays fail-closed.
+<!-- /ai -->

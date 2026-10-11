@@ -294,11 +294,14 @@ int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id)
     return TR_TICK_OK;
 }
 
-/* Item.PickAnItemSlotToSpawnItemOn Item.cs 50575. reverseLookup and the
- * two overflow-eviction loops stay fail-closed until a fixture reaches them. */
+/* Item.PickAnItemSlotToSpawnItemOn Item.cs 50575. reverseLookup stays
+ * fail-closed until a fixture reaches it. */
 static int pick_item_slot(tr_tick_sim_t *sim, int reverse_lookup, int32_t *out_slot)
 {
     int32_t i;
+    /* Item.cs 50526: num = 400, the scratch slot NewItem_Inner filled. */
+    int32_t next_item = TR_ITEM_WORLD_MAX;
+    int found = 0;
 
     if (reverse_lookup) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -307,12 +310,37 @@ static int pick_item_slot(tr_tick_sim_t *sim, int reverse_lookup, int32_t *out_s
     for (i = 0; i < TR_ITEM_WORLD_MAX; i++) {
         if (!sim->items[i].active
             && sim->world.time_item_slot_cannot_be_reused_for[i] == 0) {
-            *out_slot = i;
-            return TR_TICK_OK;
+            next_item = i;
+            found = 1;
+            break;
         }
     }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Item.PickAnItemSlotToSpawnItemOn overflow Item.cs 50595");
+    /* Item.cs 50595-50613: every slot active or reuse-blocked; evict the
+     * stalest non-instanced item, else the stalest by spawn-minus-reuse. */
+    if (!found) {
+        int32_t best = 0;
+        for (i = 0; i < TR_ITEM_WORLD_MAX; i++) {
+            if (sim->world.time_item_slot_cannot_be_reused_for[i] == 0
+                && !sim->items[i].instanced
+                && sim->items[i].time_since_item_spawned > best) {
+                best = sim->items[i].time_since_item_spawned;
+                next_item = i;
+                found = 1;
+            }
+        }
+        if (!found) {
+            for (i = 0; i < TR_ITEM_WORLD_MAX; i++) {
+                if (sim->items[i].time_since_item_spawned
+                    - sim->world.time_item_slot_cannot_be_reused_for[i] > best) {
+                    best = sim->items[i].time_since_item_spawned
+                        - sim->world.time_item_slot_cannot_be_reused_for[i];
+                    next_item = i;
+                }
+            }
+        }
+    }
+    *out_slot = next_item;
+    return TR_TICK_OK;
 }
 
 int tr_item_set_defaults(tr_tick_item_t *it, int32_t type)
