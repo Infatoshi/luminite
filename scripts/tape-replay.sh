@@ -13,6 +13,9 @@
 # XSET) go last. The caller builds tick_tape first. A run with light.zst
 # also checks the light map (below); LIGHT_CHECK=0 skips that. TICK_TAPE=<path> runs
 # another build of it (run-sweep's --coverage one).
+# TICK_TAPE_SERVER=1 (lane-check.sh, check.sh) replays through tick_tape's
+# fork server (--client): the run's input is loaded once per binary and run,
+# and every later replay forks from it (about 1.4 s less per replay).
 # PENDING=1 replays pending/RUN instead of runs/RUN; RUN may also be a run
 # directory path. Pending runs keep the c.conf written for runs/RUN, so its
 # tape path is pointed at the run directory (conf copy in tmp/run-conf).
@@ -41,6 +44,7 @@ if [ "$R" != "$D/runs/$RUN" ]; then
 	trap 'rm -f "$conf"' EXIT
 fi
 args=(--conf "$conf" --set player_update="$mode")
+[ "${TICK_TAPE_SERVER:-0}" = 1 ] && grep -q -- "--client" "$TT" && args=(--client "${args[@]}")
 [ "$mode" = abort ] && grep -q abort_pins "$TT" && args+=(--set abort_pins=all)
 if [ -n "${STATELOG:-}" ]; then
 	args+=(--set statelog="$STATELOG" --set keep_going=1 --set rng_trace=1)
@@ -61,6 +65,8 @@ if [ -f "$R/statelog/light.zst" ] && [ "${LIGHT_CHECK:-1}" = 1 ] && [ -z "${STAT
 	# The oracle's level: 1 logs B only, 2 adds S and P.
 	lvl=$(sed -n 's/^light_log = //p' "$R/run.conf" 2>/dev/null); lvl=${lvl:-2}
 	args+=(--set statelog="$LIGHT" --set light_log="$lvl")
+	# Only the light log: no state capture.
+	grep -q statelog_state "$TT" && args+=(--set statelog_state=0)
 fi
 if [ "$conf" = "$R/c.conf" ] && [ -z "$LIGHT" ]; then
 	exec "$SLOT" "$TT" "${args[@]}" "$@"
