@@ -160,6 +160,8 @@ int tr_projectile_ai_style_009_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 /* ParticleOrchestrator.Spawn_RainbowRodHit RNG plus its 12 dust 267. */
 int tr_projectile_rainbow_rod_hit(tr_tick_sim_t *sim, float px, float py, float mx, float my);
+/* ParticleOrchestrator.Spawn_StardustPunch (623 hit, Projectile.cs 11604-11609). */
+int tr_projectile_stardust_punch(tr_tick_sim_t *sim, float px, float py, float mx, float my);
 int tr_projectile_ai_style_009_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 

@@ -591,7 +591,7 @@ static int combat_supported_proj(int32_t type)
      * Meowmere cat 502, Charged Blaster orb 459, Ornament Star 907 and its
      * ornaments 335: no StatusNPC or other Damage arm. */
     if (type == 261 || type == 502 || type == 459 || type == 907 || type == 335 || type == 451
-        || type == 617 || type == 618
+        || type == 617 || type == 618 || type == 623
         /* Laser Drill 445 (AI_075 holdout, ownerHitCheck): no type arm. */
         || type == 445)
         return 1;
@@ -9022,6 +9022,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
         || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502 || proj->type == 459 || proj->type == 907
         || proj->type == 335 || proj->type == 451 || proj->type == 617 || proj->type == 618
+        || proj->type == 623
         || proj->type == 445
         || proj->type == 459
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
@@ -10537,6 +10538,34 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         proj->damage = (int32_t)((float)proj->damage * 0.95f);
     if (proj->ai_style == 165 && npc->active)
         pl->minion_attack_target_npc = i; /* Projectile.cs 11600-11603. */
+    else if (proj->type == 623) {
+        /* Stardust Guardian punch. Projectile.cs 11604-11609: PositionInWorld
+         * = Lerp(Center, npc.Hitbox.ClosestPointInRect(Center), 0.5) + (0,
+         * NextFloatDirection * 10), then MovementVector = (direction,
+         * NextFloatDirection * 0.5) * (3 + 3 * NextFloat). */
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t rl = (int32_t)npc->position.x, rt = (int32_t)npc->position.y;
+        float qx = cx, qy = cy, px, py, mx, my, k;
+
+        if (qx < (float)rl)
+            qx = (float)rl;
+        if (qx > (float)(rl + npc->width))
+            qx = (float)(rl + npc->width);
+        if (qy < (float)rt)
+            qy = (float)rt;
+        if (qy > (float)(rt + npc->height))
+            qy = (float)(rt + npc->height);
+        px = cx + (qx - cx) * 0.5f;
+        py = cy + (qy - cy) * 0.5f;
+        py += ((float)tr_rng_next_double(&sim->main_rand, 11606u) * 2.0f - 1.0f) * 10.0f;
+        mx = (float)proj->direction;
+        my = ((float)tr_rng_next_double(&sim->main_rand, 11607u) * 2.0f - 1.0f) * 0.5f;
+        k = 3.0f + 3.0f * (float)tr_rng_next_double(&sim->main_rand, 11607u);
+        rc = tr_projectile_stardust_punch(sim, px, py + 0.0f, mx * k, my * k);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     proj->num_hits++;
     if (proj->uses_owner_melee_hit_cd && flag && owner < 255 && i >= 0
         && i < 200)
@@ -10941,6 +10970,28 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                                         (float)npc->height, pcx, pcy, pcx + vx + ux * 48.0f,
                                         pcy + vy + uy * 48.0f, 16.0f * proj->scale);
             }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 623) {
+            /* Projectile.Colliding 623: during the punch (ai[0] == 2) the
+             * CenteredRectangle(Center + (direction * 40, 0), (80, 40)); then
+             * myRect.Intersects. Projectile.cs 12206-12211, 12415. */
+            int hit = 0;
+
+            if (proj->ai[0] == 2.0f) {
+                float pcx = proj->position.x + (float)(proj->width / 2)
+                    + (float)(proj->direction * 40);
+                float pcy = proj->position.y + (float)(proj->height / 2) + 0.0f;
+
+                hit = rect_intersects(nx, ny, npc->width, npc->height,
+                                      (int32_t)(pcx - 80.0f / 2.0f), (int32_t)(pcy - 40.0f / 2.0f),
+                                      80, 40);
+            }
+            if (!hit)
+                hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;

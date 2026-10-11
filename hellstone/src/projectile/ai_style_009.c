@@ -866,6 +866,54 @@ int tr_projectile_rainbow_rod_hit(tr_tick_sim_t *sim, float px, float py, float 
     return TR_TICK_OK;
 }
 
+int tr_projectile_stardust_punch(tr_tick_sim_t *sim, float px, float py, float mx, float my)
+{
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
+    /* ParticleOrchestrator.Spawn_StardustPunch at netMode 0. The two
+     * PrettySparkle particles are presentation; their Main.rand draws are
+     * not (1, then 7 for the single spoke); the 2 dust 267 and their clones
+     * are real. */
+    int32_t q;
+
+    (void)rng_next_float(sim, 1263u);
+    for (q = 0; q < 7; q++)
+        (void)tr_rng_next_double(&sim->main_rand, 1266u);
+    for (q = 0; q < 2; q++) {
+        float hue = fmodf(0.59f + rng_next_float(sim, 1292u) * 0.05f, 1.0f);
+        float lum = 0.4f + rng_next_float(sim, 1292u) * 0.25f;
+        uint8_t r, g, b;
+        int32_t ds = 6000;
+        tr_tick_vec2_t c;
+        float k;
+        int rc;
+
+        tr_projectile_hsl_to_rgb(hue, 1.0f, lum, &r, &g, &b);
+        rc = tr_npc_dust_new(sim, px, py, 0, 0, 267, 0.0f, 0.0f, 0, r, g, b, 255, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        c = next_vector2_circular(sim, 2.0f, 2.0f, 1294u);
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", c.x, c.y);
+        k = 0.5f + 0.5f * rng_next_float(sim, 1295u);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, mx * k * 1.4f, my * k * 1.4f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.6f + rng_next_float(sim, 1297u) * 2.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        c = next_vector2_circular(sim, 16.0f, 16.0f, 1298u);
+        rc = tr_npc_dust_add_position(sim, ds, c.x, c.y);
+        if (rc == TR_TICK_OK)
+            rc = clone_half(sim, ds, 0.75f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static tr_tick_vec2_t dir_to_safe(tr_tick_vec2_t from, tr_tick_vec2_t to)
 {
     /* from.DirectionTo(to).SafeNormalize(Vector2.Zero): Normalize multiplies
