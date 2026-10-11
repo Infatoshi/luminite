@@ -5100,6 +5100,8 @@ static int yoraiz0r_eye(tr_tick_sim_t *sim, tr_tick_player_t *p)
     float v3y;
     float v4x;
     float v4y;
+    float v5x = 0.0f;
+    float v5y = 0.0f;
     float v6x;
     float v6y;
     float v7x;
@@ -5112,29 +5114,78 @@ static int yoraiz0r_eye(tr_tick_sim_t *sim, tr_tick_player_t *p)
     float num6;
     float cx;
     float cy;
-    if (p->mount.active || p->portable_stool_info.is_in_use || p->sitting.is_sitting
-        || p->full_rotation != 0.0f)
-        return fail_line(sim, "Yoraiz0rEye mount/stool/sitting/fullRotation Player.cs:10167");
+    float mcx;
+    float mcy;
     if (num >= 20)
         num = 0;
     hg = sim->world.offsets_player_headgear[num];
     /* vector *= Directions; vector2 = (width / 2, height / 2) + vector
-     * (MountedCenter - Center is 0 here). */
-    v2x = (float)(p->width / 2) + hg.x * (float)p->direction + 0.0f;
-    v2y = (float)(p->height / 2) + hg.y * p->grav_dir + 0.0f;
+     * + (MountedCenter - Center) (Player.cs 10166). */
+    v2x = (float)(p->width / 2) + hg.x * (float)p->direction;
+    v2y = (float)(p->height / 2) + hg.y * p->grav_dir;
+    TR_TRY(tr_player_mounted_center(sim, p, &mcx, &mcy));
+    v2x += mcx - (p->position.x + (float)(p->width / 2));
+    v2y += mcy - (p->position.y + (float)(p->height / 2));
+    if (p->sitting.is_sitting) {
+        /* GetSittingOffsetInfo PlayerSittingHelper.cs 16-28. */
+        float seat = -4.0f + (float)(int32_t)p->sitting.offset_for_seat.y;
+        v2x += (float)(p->sitting.sitting_index * p->direction * 8)
+            + p->sitting.offset_for_seat.x * (float)p->direction;
+        v2y += (float)p->sitting.sitting_index * p->grav_dir * -4.0f
+            + p->sitting.offset_for_seat.y * p->grav_dir + seat;
+    }
     if (p->face == 19)
         v2y -= 5.0f * p->grav_dir;
     if (p->head == 276)
         v2x += 2.5f * (float)p->direction;
+    if (p->mount.active && p->mount.type == 52) {
+        v2x += 14.0f * (float)p->direction;
+        v2y -= 2.0f * p->grav_dir;
+    }
     y = -11.5f * p->grav_dir;
     v3x = (float)(3 * p->direction - (p->direction == 1 ? 1 : 0)) + 0.0f * p->gfx_off_y + v2x;
     v3y = y + 1.0f * p->gfx_off_y + v2y;
     v4x = (float)(3 * p->shadow_direction[1] - (p->direction == 1 ? 1 : 0)) + v2x;
     v4y = y + v2y;
-    v6x = p->position.x + v3x + 0.0f;
-    v6y = p->position.y + v3y + 0.0f;
-    v7x = p->old_position.x + v4x + 0.0f;
-    v7y = p->old_position.y + v4y + 0.0f;
+    if (p->mount.active && tr_mount_is_cart(p->mount.type)) {
+        /* Cart lean Player.cs 10183-10191. */
+        int32_t sd = p->velocity.x > 0.0f ? 1 : (p->velocity.x < 0.0f ? -1 : 0);
+        float k = p->full_rotation / (3.14159274f / 4.0f);
+        float ak = fabsf(k);
+        if (sd == 0)
+            sd = p->direction;
+        v5x = -8.0f * k;  /* MathHelper.Lerp(0, -8, k) */
+        v5y = 2.0f * ak;  /* MathHelper.Lerp(0, 2, |k|) */
+        dx = v5x;
+        dy = v5y;
+        v5x = dx * (float)cos((double)p->full_rotation)
+              - dy * (float)sin((double)p->full_rotation);
+        v5y = dx * (float)sin((double)p->full_rotation)
+              + dy * (float)cos((double)p->full_rotation);
+        if ((float)sd == (p->full_rotation > 0.0f ? 1.0f
+                              : (p->full_rotation < 0.0f ? -1.0f : 0.0f))) {
+            float m = 1.0f - 0.4f * ak; /* MathHelper.Lerp(1, 0.6, |k|) */
+            v5x *= m;
+            v5y *= m;
+        }
+    }
+    if (p->full_rotation != 0.0f) {
+        /* RotatedBy(fullRotation, fullRotationOrigin) Player.cs 10193-10196. */
+        float c = (float)cos((double)p->full_rotation);
+        float s = (float)sin((double)p->full_rotation);
+        dx = v3x - p->full_rotation_origin.x;
+        dy = v3y - p->full_rotation_origin.y;
+        v3x = p->full_rotation_origin.x + dx * c - dy * s;
+        v3y = p->full_rotation_origin.y + dx * s + dy * c;
+        dx = v4x - p->full_rotation_origin.x;
+        dy = v4y - p->full_rotation_origin.y;
+        v4x = p->full_rotation_origin.x + dx * c - dy * s;
+        v4y = p->full_rotation_origin.y + dx * s + dy * c;
+    }
+    v6x = p->position.x + v3x + v5x;
+    v6y = p->position.y + v3y + v5y;
+    v7x = p->old_position.x + v4x + v5x;
+    v7y = p->old_position.y + v4y + v5y;
     v7y -= 0.0f / 2.0f;
     v6y -= 0.0f / 2.0f;
     switch (p->yoraiz0r_eye % 10) {
