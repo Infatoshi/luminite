@@ -130,8 +130,11 @@ typedef struct {
      * the state log, so a rand_draws failure lists the failing tick's calls
      * (main_draw, gen_draw lines) with their sites. */
     int draw_trace;
-    /* statelog_threads = N (default 16): state log encoder threads; the
-     * log is the same for any N. */
+    /* statelog_threads = N: state log encoder threads; the log is the same
+     * for any N. Default (0, auto): 2 under slot.sh (LUMINITE_SLOT set: a
+     * sweep or batch replay, many at once), else min(16, free cores =
+     * online CPUs minus the 1-minute load average), at least 1. A fixed 16
+     * per replay put Tetra at load 143 with 37 replays. */
     int statelog_threads;
     /* client_ded_world = 1 (debug, 0083 runs only): run the client frame as
      * a client but the world update with Main.dedServ true, so the frame can
@@ -182,7 +185,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = -1;
     c->probe_aim = 0;
-    c->statelog_threads = 16;
+    c->statelog_threads = 0;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
     c->client_skies = 1;
     /* Strip 0109 is live and every full-mode run re-recorded on it
@@ -2669,6 +2672,29 @@ static int statelog_tick(tr_tick_statelog_t *log, tr_tick_sim_t *sim, tr_tick_ch
     return 0;
 }
 
+/* statelog_threads = 0: see the config field. */
+static int statelog_threads_auto(int set)
+{
+    long cpus;
+    double load[1] = { 0.0 };
+    int n;
+    if (set > 0)
+        return set;
+    if (getenv("LUMINITE_SLOT"))
+        return 2;
+    cpus = sysconf(_SC_NPROCESSORS_ONLN);
+    if (cpus < 1)
+        cpus = 1;
+    if (getloadavg(load, 1) != 1)
+        load[0] = 0.0;
+    n = (int)((double)cpus - load[0]);
+    if (n > 16)
+        n = 16;
+    if (n < 1)
+        n = 1;
+    return n;
+}
+
 /* --batch LIST: a fork server. The parent creates one shared memory file
  * the size of the load arena; each line forks a child that maps it
  * (MAP_POPULATE: the pages, once faulted by an earlier child, map in one
@@ -3047,7 +3073,7 @@ static int tape_main(int argc, char **argv)
             fprintf(stderr, "FAIL statelog open %s\n", err);
             goto fail;
         }
-        tr_tick_statelog_set_threads(slog, cfg.statelog_threads);
+        tr_tick_statelog_set_threads(slog, statelog_threads_auto(cfg.statelog_threads));
         sim->par_for = tr_tick_statelog_par_for;
         sim->par_ud = slog;
         snprintf(note, sizeof(note), "input=%s tape=%s ticks=%d player_update=%s",
