@@ -1,0 +1,116 @@
+# PROGRESS — lane speed (branch glm/speed)
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 1)
+
+Baseline sweep of the pre-change tree (commit be111597, temp worktree
+/tmp/glm-speed-base) started detached at 03:40 MDT:
+`JOBS=16 scripts/run-sweep.sh /tmp/glm-speed-base > /tmp/glm-speed-base-sweep.log 2>&1 &`
+Log at /tmp/glm-speed-base-sweep.log, done-marker /tmp/glm-speed-base-sweep.done.
+Caveat recorded up front: the fuzz lane's sweep (JOBS=28) was running
+concurrently and Anvil's 1-minute load average hit 189, so the wall-time
+numbers from both sweeps are contended; verdicts are what get compared.
+
+Changes made (both keep bytes identical by design):
+
+1. Thread caps (commit 5ef06077). tick_tape spawned up to 16 threads for the
+   final digest splice (tick_checkpoint.c, `npt = nd/8 < 16 ? ... : 16`) and
+   up to 16 statelog encoder threads; under a sweep that oversubscribes the
+   32 cores. Now:
+   - tape-replay.sh exports LUMINITE_SLOT=1 (slot.sh itself is shared with
+     other lanes, so it is left untouched; the env var was already read by
+     statelog_threads_auto but nothing ever set it).
+   - tick_tape --batch and --serve set LUMINITE_BATCH in the parent before
+     forking; children inherit it.
+   - statelog_threads_auto returns 2 when LUMINITE_SLOT or LUMINITE_BATCH
+     is set.
+   - tick_checkpoint.c caps the splice pool at npt=2 under either variable.
+   The spliced bytes and the state log are identical for any thread count
+   (TICK_SPLICE_SERIAL already forced a fully serial path as an escape
+   hatch, which proves the splice output is thread-count independent).
+   Sanity: `make -j16 test` passes; single replay of run am-103 PASS
+   (exit 0).
+
+2. Serve-loop poll (commit on top). tick_tape --serve stepped the request
+   loop with `poll(..., 200)`, so an exiting request child's exit code
+   reached the waiting --client up to 200 ms late, per replay. The loop now
+   polls the listening socket beside a SIGCHLD wake pipe (one byte per
+   exit, drained then reaped) and blocks; idle exit still uses
+   SERVE_IDLE_S; fallback to the 200 ms sweep when pipe(2) fails. Sanity:
+   `make -j16 test` passes; `TICK_TAPE_SERVER=1 scripts/tape-replay.sh
+   $PWD am-103` PASS (exit 0, wall_s=0.8767).
+
+Next step: when the baseline sweep finishes, run the full sweep on this
+tree (`JOBS=16 scripts/run-sweep.sh $PWD`), compare result rows against the
+baseline (must be identical verdicts), record total wall time and the 20
+slowest runs from both. Then item 3a/3b: checkpoint load decode (~0.7 s)
+and incremental collection hashing in the final digest (~0.4-0.5 s).
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 2)
+
+Profiled the per-check costs (am-103, TICK_TAPE_TIMING=1, plus the built-in
+tprof counters via `make -C hellstone tick-tape-profile`, replayed through
+TICK_TAPE=...). Machine heavily contended all session (load 110-190: the
+fuzz lane's 16 --batch jobs plus the cover lane's sweep), so absolute seconds
+are ~2-7x the uncontended figures; proportions are what matter:
+
+- checkpoint_load 2.6 s of a 5.4 s replay. Breakdown (new TIMING ckpt line,
+  commit 65e97f1b): manifest 0.003, unpack 1.4-2.3 (88-90%), extract 0.010,
+  tiles 0.19-0.25, root 0.000. So the ~0.7 s decode cost is
+  unpack_section/decode_value building the value tree over
+  sections/collections.bin (25 MB: Main.player/npc/projectile/item pools) —
+  not the 6 zstd popens, not hashing (verify stamps already cache the
+  section SHA-256s).
+- final digest 1.67 s: digest_pack (collections_retain_init +
+  collections_splice_dirty) 1.35, i.e. the 25 MB retain copy plus the
+  skip_value scan that builds col_slot_off/col_slot_len; digest_tiles 0.07.
+- worldgen checkpoint b107 (shared, plain files) is 31 MB; scenario
+  checkpoints are per-run .zst (am-103: 492 KB), decompressed through 6
+  popen("zstd -dcq") calls per replay.
+
+Committed 65e97f1b: per-stage load timing under TICK_TAPE_TIMING
+(diagnostic only; `make -j16 test` passes, am-103 replay PASS).
+
+Next step: (a) persist the collections slot index (col_slot_off/len) in
+TICK_VERIFY_CACHE keyed by the section digest, so prepare_digest's
+collections_retain_init skips the 25 MB skip_value scan on every replay of
+the same checkpoint; (b) same-cache idea or a decode fast path for
+unpack_section, which is the single biggest remaining cost. Baseline sweep
+(temp worktree, commit be111597) still running at 04:33 (started 03:40,
+contended); its wall-time numbers will stay contended — verdict rows are
+what get compared. Next sweep on this tree must go through
+`flock /tmp/glm-sweep.lock` with JOBS=8 once the load average is under 40.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 3)
+
+Item 3a landed: commit acb79329 persists the collections slot index
+(col_slot_off/col_slot_len built by collections_index's per-slot skip_value
+scan over the 25 MB payload) under TICK_VERIFY_CACHE as
+DIR/colidx-<section digest hex>. Key is the section digest the loader already
+verified against the manifest at load (unpack_section), so the index pins the
+exact bytes; file body is magic + version + digest + retain length + field
+count + FNV-1a checksum, and every cached offset is range-checked against the
+field payload on load. Any mismatch falls back to the in-memory scan and
+rewrites the file (atomic tmp+rename; safe for the 16-job sweeps). Output
+unchanged by construction: the cached index describes the same bytes the scan
+would. No cache when the digest is zero or TICK_VERIFY_CACHE is unset.
+Evidence (am-103, TICK_PROFILE build, load avg 160): digest_pack 592/595 ms
+cold vs 402/478 ms warm; uncontended the scan was the 1.35 s digest_pack
+bulk from session 2, so expect the larger saving there. `make -j16 test`
+passes; am-103 and am-1006 replay PASS cold and warm (abort-2day-172800
+cannot load: missing scen/base-v2/store/76e7... file, pre-existing).
+
+Sweeps: baseline sweep (/tmp/glm-speed-base, commit be111597) still running
+at 04:45 MDT (started 03:40), contended against the fuzz and npc lanes'
+sweeps (load peaked ~190). Lock /tmp/glm-sweep.lock held by another lane, so
+no post-change sweep started this session.
+Next step: when the baseline sweep finishes, start this tree's sweep through
+`flock /tmp/glm-sweep.lock` with JOBS=8 once load < 40, compare result rows
+against the baseline, and record both wall times and the 20 slowest runs.
+Then item 3b: unpack_section decode (88% of checkpoint_load, 1.44 s of 1.64
+on the contended am-103 timing line).
+<!-- /ai -->

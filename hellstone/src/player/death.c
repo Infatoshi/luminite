@@ -1686,7 +1686,10 @@ int tr_player_ghost(tr_tick_sim_t *sim, tr_tick_player_t *p)
     /* Player.Ghost Player.cs:4764 (hardcore ghost). */
     const float num = 7.0f;
     const float num2 = 0.2f;
-    const float off = 45.0f * 16.0f; /* Lighting.OffScreenTiles (Lighting.cs:19) */
+    const float off = 35.0f * 16.0f; /* Lighting.OffScreenTiles (Lighting.cs:37
+                                      * in the Color branch of the Mode setter,
+                                      * which client startup runs: Lighting.cs
+                                      * 84, Main.cs 3936). */
 
     p->immune = 0;
     p->immune_alpha = 0;
@@ -1757,14 +1760,26 @@ int tr_player_ghost(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (p->ghost_frame >= 4)
             p->ghost_frame = 0;
     }
-    /* World-edge clamps Player.cs:4845-4864: Lighting.OffScreenTiles is
-     * 35 in Color lighting mode; fail closed near an edge. */
-    if (p->position.x < sim->world.left_world + off + 16.0f + 160.0f
-        || p->position.x + (float)p->width > sim->world.right_world - off - 32.0f - 160.0f
-        || p->position.y < sim->world.top_world + off + 16.0f + 160.0f
-        || p->position.y > sim->world.bottom_world - off - 32.0f - (float)p->height - 160.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Ghost world-edge clamp Player.cs:4845");
+    /* World-edge clamps Player.cs:4845-4864. */
+    if (p->position.x < sim->world.left_world + off + 16.0f) {
+        p->position.x = sim->world.left_world + off + 16.0f;
+        p->velocity.x = 0.0f;
+    }
+    if (p->position.x + (float)p->width
+        > sim->world.right_world - off - 32.0f) {
+        p->position.x = sim->world.right_world - off - 32.0f - (float)p->width;
+        p->velocity.x = 0.0f;
+    }
+    if (p->position.y < sim->world.top_world + off + 16.0f) {
+        p->position.y = sim->world.top_world + off + 16.0f;
+        if ((double)p->velocity.y < -0.1)
+            p->velocity.y = -0.1f;
+    }
+    if (p->position.y
+        > sim->world.bottom_world - off - 32.0f - (float)p->height) {
+        p->position.y = sim->world.bottom_world - off - 32.0f - (float)p->height;
+        p->velocity.y = 0.0f;
+    }
     return TR_TICK_OK;
 }
 
