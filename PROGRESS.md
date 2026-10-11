@@ -1,0 +1,48 @@
+# PROGRESS — lane speed (branch glm/speed)
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 1)
+
+Baseline sweep of the pre-change tree (commit be111597, temp worktree
+/tmp/glm-speed-base) started detached at 03:40 MDT:
+`JOBS=16 scripts/run-sweep.sh /tmp/glm-speed-base > /tmp/glm-speed-base-sweep.log 2>&1 &`
+Log at /tmp/glm-speed-base-sweep.log, done-marker /tmp/glm-speed-base-sweep.done.
+Caveat recorded up front: the fuzz lane's sweep (JOBS=28) was running
+concurrently and Anvil's 1-minute load average hit 189, so the wall-time
+numbers from both sweeps are contended; verdicts are what get compared.
+
+Changes made (both keep bytes identical by design):
+
+1. Thread caps (commit 5ef06077). tick_tape spawned up to 16 threads for the
+   final digest splice (tick_checkpoint.c, `npt = nd/8 < 16 ? ... : 16`) and
+   up to 16 statelog encoder threads; under a sweep that oversubscribes the
+   32 cores. Now:
+   - tape-replay.sh exports LUMINITE_SLOT=1 (slot.sh itself is shared with
+     other lanes, so it is left untouched; the env var was already read by
+     statelog_threads_auto but nothing ever set it).
+   - tick_tape --batch and --serve set LUMINITE_BATCH in the parent before
+     forking; children inherit it.
+   - statelog_threads_auto returns 2 when LUMINITE_SLOT or LUMINITE_BATCH
+     is set.
+   - tick_checkpoint.c caps the splice pool at npt=2 under either variable.
+   The spliced bytes and the state log are identical for any thread count
+   (TICK_SPLICE_SERIAL already forced a fully serial path as an escape
+   hatch, which proves the splice output is thread-count independent).
+   Sanity: `make -j16 test` passes; single replay of run am-103 PASS
+   (exit 0).
+
+2. Serve-loop poll (commit on top). tick_tape --serve stepped the request
+   loop with `poll(..., 200)`, so an exiting request child's exit code
+   reached the waiting --client up to 200 ms late, per replay. The loop now
+   polls the listening socket beside a SIGCHLD wake pipe (one byte per
+   exit, drained then reaped) and blocks; idle exit still uses
+   SERVE_IDLE_S; fallback to the 200 ms sweep when pipe(2) fails. Sanity:
+   `make -j16 test` passes; `TICK_TAPE_SERVER=1 scripts/tape-replay.sh
+   $PWD am-103` PASS (exit 0, wall_s=0.8767).
+
+Next step: when the baseline sweep finishes, run the full sweep on this
+tree (`JOBS=16 scripts/run-sweep.sh $PWD`), compare result rows against the
+baseline (must be identical verdicts), record total wall time and the 20
+slowest runs from both. Then item 3a/3b: checkpoint load decode (~0.7 s)
+and incremental collection hashing in the final digest (~0.4-0.5 s).
+<!-- /ai -->
