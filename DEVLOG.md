@@ -7755,3 +7755,24 @@ fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (72 runs, JOBS=4,
 foreground): 0 FAIL, 0 unimpl. Rule 11 checked (no prior SpawnWebs
 port; 101d32f4 only names it in a comment).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 (round 4, npc lane): StatusNPC exemption for sand ball 32
+(AI_010 falling block) in hellstone/src/npc/combat.c — type 32 has no
+StatusNPC case in Projectile.cs 9427-12400 (only 33/34 do), so it joins
+the no-arm list. No oracle evidence: no recording hits an NPC with a
+sand ball. Evidence: port-only probe (probe=1 probe.seed=1
+probe.projectile=32, hv-shoot-674 base, 600 ticks) failed pre-port at
+exactly "unimplemented StatusNPC type=32 Projectile.cs 9427" tick 126
+(twice, deterministic), PASS twice post-port with identical state.zst
+241ec631... and events.zst c8ac8352...; make test PASS (462 PASS);
+tape-replay hv-shoot-674, fk-eow, fk-wof-kill, fk-ml-kill, liq-gap-800
+PASS; rule-10 sample sweep foreground. Reach mapping from the same
+probe chain: OnTileCollide arms 601/584/851 (Projectile.cs 14237-14410)
+and aiStyle 109 (14959-14990, type 582) are not reachable by idle
+probes (584/582/851 are homing AI 110/109/166, 601 needs
+PortalHelper); the aiStyle 10 tenth-anniversary sand color(7)
+(Projectile.cs 43607 / worldgen_tile_core.c case 53) is not reached
+either — the ball kills with its center inside an active tile and
+drops item 169 instead of placing. Those stay fail-closed. Rule 11
+checked.
+<!-- /ai -->
