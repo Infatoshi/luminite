@@ -1850,6 +1850,16 @@ TG_HD static inline int tr_world_draw_dust_kill(tg_sim_t *sim)
     return TG_OK;
 }
 
+/* tick_sim.h tr_tick_particle_server (ParticleOrchestrator's netMode != 2
+ * gate): server_particles is an abort-tape mode; parity.c refuses it. */
+TG_HD static inline int tr_tick_particle_server(const tg_sim_t *sim)
+{
+    return sim->world.net_mode == 2;
+}
+
+/* projectile_ai.h tr_tile_plot_fn (Utils.PlotTileLine callbacks). */
+typedef int (*tr_tile_plot_fn)(tg_sim_t *sim, void *ctx, int32_t x, int32_t y);
+
 /* npc_new.c tr_npc_expert_mode (Main.expertMode, Main.cs 2661-2673): the
  * override, getGoodWorld, then the imported game mode (expert 1, master 2). */
 TG_HD static inline int tr_npc_expert_mode(const tg_sim_t *sim)

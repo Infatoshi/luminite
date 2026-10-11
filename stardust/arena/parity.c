@@ -1244,6 +1244,10 @@ int main(int argc, char **argv)
             fprintf(stderr, "draw_writes_0125 / draw_dust_kill are not arena modes\n");
             return 1;
         }
+        if (sim->server_particles) {
+            fprintf(stderr, "server_particles (abort tapes) is not an arena mode\n");
+            return 1;
+        }
         if (sim->server_cosmetics) {
             /* arena_player_full.h tr_tick_cosmetic_server reads netMode only. */
             fprintf(stderr, "server_cosmetics (abort tapes) is not an arena mode\n");

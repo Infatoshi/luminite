@@ -97,6 +97,7 @@ DEVICE_ROOTS = [
         "tr_npc_sets_belongs_to_invasion_pirate", "tr_npc_sets_belongs_to_invasion_martian_madness",
         "tr_npc_sets_belongs_to_invasion_goblin_army", "tr_npc_sets_belongs_to_invasion_frost_legion",
         "tr_npc_sets_trailing_mode", "tr_npc_sets_is_town_pet", "tr_npc_sets_doesnt_despawn_to_inactivity_and_counts_npcslots",
+        "tr_npc_sets_uses_new_targetting",
     ], "nsets_"),
     ("src/tables/item_sets.c", [
         "tr_item_sets_items_that_allow_repeated_right_click",
@@ -511,7 +512,7 @@ SIM_LIFT = [
     # checkpoint tree are slim replacements (arena_proj.h).
     ("src/projectile/projectile_update.c",
      ["tr_tick_phase_projectile", "tr_projectile_kill", "tr_projectile_damage", "proj_spread_light"],
-     ["vanilla_ai", "ck_obj_field", "ck_find_field", "shift_extra_trail", "shift_ck_array_tail",
+     ["vanilla_ai", "ck_obj_field", "ck_find_field", "ck_set_bool", "shift_extra_trail", "shift_ck_array_tail",
       "shift_extra_proj_trail", "link_extra_proj_trail_from_sim", "add_extra_proj_trail_pos",
       "ck_set_bool", "ck_set_i32", "ck_set_u8", "ck_set_f32", "ck_set_vec2",
       "dust_sentinel_mul_scale", "dust_sentinel_mul_vel", "dust_sentinel_set_vel",
@@ -840,6 +841,15 @@ STUB_RULES = [
     # AI_006 / AI_009 arms outside the Eater of Worlds and Vile Spit: the
     # Stardust worm mark, the instant-kill strike of other style-9 types.
     (r"tr_npc_stardust_mark", "FAIL:990244"),
+    # statelog 7a41d3b2 (projectile, player, worldgen lanes): liquid-placing
+    # and tile-converting projectiles, food platters, crystal darts, NPC buffs
+    # from projectiles, the football's hurt drop; none on the arena loadout.
+    (r"tr_world_square_tile_frame|tr_tick_square_tile_frame_reset|tr_liquid_add_water", "FAIL:990246"),
+    (r"tr_tick_worldgen_convert", "FAIL:990247"),
+    (r"tr_tick_te_food_platter_item", "FAIL:990248"),
+    (r"tr_projectile_crystal_dart_retarget", "FAIL:990249"),
+    (r"tr_npc_add_buff", "FAIL:990250"),
+    (r"tr_item_set_defaults", "FAIL:990251"),
     (r"add_into_players_town_npc_slots", "FAIL:59234"),
     (r"lady_bug_luck", "FAIL:59263"),
     (r"tr_npc_strike_npc_hit", "FAIL:990245"),
@@ -858,7 +868,7 @@ STUB_RULES = [
     (r"tr_worldgen_(kill_tile|check_3x2|check_bamboo|check_cat_tail|check_lily_pad|check_palm_tree"
      r"|check_tree_with_settings|check_underwater_plant|drop_door_item|minecart_frame_track"
      r"|minecart_place_track|new_item_stack|orb_smash_drops|place_bamboo|place_cat_tail"
-     r"|place_lily_pad|place_underwater_plant|plantera_bulb_spawn|pot_break|sign_broken"
+     r"|place_lily_pad|place_underwater_plant|place_jungle_plant|plantera_bulb_spawn|pot_break|sign_broken"
      r"|tile_break_item|wall_multitile_drop|add_water|weapons_rack_te|tile_break_projectile"
      r"|smash_altar|food_platter_te|te_kill)", "WG_FAIL"),
     (r"tr_projectile_style(\d+)_\w+", "FAIL"),
