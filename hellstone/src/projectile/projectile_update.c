@@ -10958,9 +10958,14 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->position.y += proj->velocity.y;
                     proj->velocity = last_velocity;
                 }
+            } else if (proj->type == 502) {
+                /* Meowmere cat. Projectile.cs 14307-14348. */
+                rc = tr_projectile_ai_style_008_on_tile_collide_502(sim, proj, last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if (proj->type == 601
                        || proj->type == 584 || proj->type == 532
-                       || proj->type == 502 || proj->type == 617
+                       || proj->type == 617
                        || proj->type == 440
                        || proj->type == 640 || proj->type == 851) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

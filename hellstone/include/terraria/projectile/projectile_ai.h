@@ -133,6 +133,9 @@ int tr_projectile_ai_style_008(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_008_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
+int tr_projectile_ai_style_008_on_tile_collide_502(tr_tick_sim_t *sim,
+                                                   tr_tick_projectile_t *proj,
+                                                   tr_tick_vec2_t last);
 int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
