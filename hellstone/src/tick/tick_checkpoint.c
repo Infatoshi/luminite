@@ -2853,6 +2853,11 @@ static size_t player_whoami_off(const tr_tick_player_pool_t *p, int32_t slot)
     return (size_t)-1;
 }
 
+/* Arena span of the prototype's decoded tree [lo, hi), offsets into
+ * lazy_arena (defined with player_clone_fast). */
+static size_t s_proto_lo, s_proto_hi;
+static int s_proto_ok;
+
 static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
 {
     tr_tick_player_pool_t *p = &ck->players;
@@ -2895,6 +2900,7 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         if (!p->lazy_pending) return ctx->err_code;
         g_pslot_memo.payload = NULL; /* the record is per load */
         p->lazy_proto = -1;
+        s_proto_ok = 0;
         p->lazy_who_off = zalloc(ctx, (size_t)p->count * sizeof(int32_t), 4);
         if (!p->lazy_who_off) return ctx->err_code;
         for (i = 0; i < p->count; i++) {
@@ -3008,6 +3014,89 @@ static int clone_value(ck_ctx *ctx, tr_ck_value_t *dst, const tr_ck_value_t *src
     default:
         return TR_CK_OK;
     }
+}
+
+/* Fast clone of the prototype's tree: the decode allocated every node of
+ * that tree into one contiguous arena span, so a clone is a memcpy of the
+ * span plus a walk that rebases the container pointers into the copy,
+ * instead of an arena_alloc per node. Same sharing semantics as
+ * clone_value: str/type_name point outside the span (interned, immutable)
+ * or into the span itself (also immutable), so neither is rebased. */
+static void player_rebase_value(tr_ck_value_t *v, ptrdiff_t delta)
+{
+    int32_t i;
+    switch (v->kind) {
+    case TR_CK_KIND_ARRAY:
+    case TR_CK_KIND_LIST:
+    case TR_CK_KIND_QUEUE:
+    case TR_CK_KIND_HASHSET:
+        if (v->u.seq.lengths) v->u.seq.lengths = (int32_t *)((uint8_t *)v->u.seq.lengths + delta);
+        if (v->u.seq.items) {
+            v->u.seq.items = (tr_ck_value_t *)((uint8_t *)v->u.seq.items + delta);
+            for (i = 0; i < v->n; i++)
+                player_rebase_value(&v->u.seq.items[i], delta);
+        }
+        break;
+    case TR_CK_KIND_DICT:
+        if (v->n <= 0 || !v->u.dict.vals) break;
+        v->u.dict.keys = (tr_ck_value_t *)((uint8_t *)v->u.dict.keys + delta);
+        v->u.dict.vals = (tr_ck_value_t *)((uint8_t *)v->u.dict.vals + delta);
+        for (i = 0; i < v->n; i++) {
+            player_rebase_value(&v->u.dict.keys[i], delta);
+            player_rebase_value(&v->u.dict.vals[i], delta);
+        }
+        break;
+    case TR_CK_KIND_OBJECT:
+        if (v->n <= 0 || !v->u.object.fields) break;
+        v->u.object.names = (const char **)((uint8_t *)v->u.object.names + delta);
+        v->u.object.fields = (tr_ck_value_t *)((uint8_t *)v->u.object.fields + delta);
+        for (i = 0; i < v->n; i++)
+            player_rebase_value(&v->u.object.fields[i], delta);
+        break;
+    case TR_CK_KIND_NULLABLE:
+        if (v->u.inner) {
+            v->u.inner = (tr_ck_value_t *)((uint8_t *)v->u.inner + delta);
+            player_rebase_value(v->u.inner, delta);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+/* Arena span of the prototype's decoded tree [lo, hi), offsets into
+ * lazy_arena; valid only while no other allocation interleaved. */
+static size_t s_proto_lo, s_proto_hi;
+static int s_proto_ok;
+
+/* Clone the prototype's tree by memcpy + rebase (see player_rebase_value).
+ * Returns 1 on success, 0 when the span is not usable and the caller must
+ * fall back to clone_value. */
+static int player_clone_fast(tr_tick_player_pool_t *p, int32_t proto, int32_t slot)
+{
+    size_t len = s_proto_hi - s_proto_lo;
+    uint8_t *raw;
+    uint8_t *dst;
+    uintptr_t oreg_a, a;
+    ptrdiff_t delta;
+    ck_ctx c;
+    if (!s_proto_ok || s_proto_hi <= s_proto_lo || s_proto_hi > p->lazy_arena->used)
+        return 0;
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    raw = (uint8_t *)arena_alloc(&c, len + 8u, 1);
+    if (!raw) return 0;
+    oreg_a = (uintptr_t)p->lazy_arena->base + s_proto_lo;
+    /* Match the source span's alignment mod 8 so every 8-aligned pointer
+     * inside the tree stays 8-aligned after the rebase. */
+    a = (uintptr_t)raw + ((oreg_a - (uintptr_t)raw) & 7u);
+    if (a + len > (uintptr_t)raw + len + 8u) return 0;
+    memcpy((void *)a, (const void *)oreg_a, len);
+    dst = (uint8_t *)a;
+    delta = dst - (uint8_t *)oreg_a;
+    p->objects[slot] = p->objects[proto];
+    player_rebase_value(&p->objects[slot], delta);
+    return 1;
 }
 
 /* Width in raw bytes of a fixed-width scalar kind's payload, 0 for the
@@ -3199,7 +3288,8 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
             if (spans_ok) {
                 memset(&c, 0, sizeof(c));
                 c.arena = p->lazy_arena;
-                if (clone_value(&c, &p->objects[slot], &p->objects[j]) != TR_CK_OK)
+                if (!player_clone_fast(p, j, slot)
+                    && clone_value(&c, &p->objects[slot], &p->objects[j]) != TR_CK_OK)
                     return c.err_code ? c.err_code : TR_CK_ERR_ARENA;
                 {
                     tr_ck_value_t *obj = &p->objects[slot];
@@ -3243,13 +3333,21 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
     sb.n = p->lazy_n;
     sb.o = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
     sb.ctx = &c;
-    if (decode_value(&sb, &p->objects[slot], p->lazy_depth, p->lazy_elem_kind,
-                     p->lazy_elem) != TR_CK_OK)
-        return c.err_code ? c.err_code : TR_CK_ERR_SCHEMA;
-    if (sb.o != p->lazy_end[slot]) return TR_CK_ERR_SCHEMA;
-    p->lazy_pending[slot] = 0;
-    p->lazy_proto = slot;
-    return TR_CK_OK;
+    {
+        size_t lo = p->lazy_arena->used;
+        if (decode_value(&sb, &p->objects[slot], p->lazy_depth, p->lazy_elem_kind,
+                         p->lazy_elem) != TR_CK_OK)
+            return c.err_code ? c.err_code : TR_CK_ERR_SCHEMA;
+        if (sb.o != p->lazy_end[slot]) return TR_CK_ERR_SCHEMA;
+        p->lazy_pending[slot] = 0;
+        p->lazy_proto = slot;
+        /* The tree just decoded occupies one contiguous arena span; the
+         * fast clone memcpy's it (player_clone_fast). */
+        s_proto_lo = lo;
+        s_proto_hi = p->lazy_arena->used;
+        s_proto_ok = 1;
+        return TR_CK_OK;
+    }
 }
 
 /* Patch a top-level BOOL field of a still-pending slot in place: the kind
