@@ -880,12 +880,19 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     }
     if (owner == sim->world.my_player) {
         switch (type) {
-        case 206:
-        case 335:
-        case 358:
-        case 406:
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NewProjectile ai roll Projectile.cs 9206");
+        case 206: /* Projectile.cs 9206-9208. */
+            proj->ai[0] = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 9206u) * 0.0005f;
+            proj->ai[1] = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 9207u) * 0.0005f;
+            break;
+        case 335: /* Projectile.cs 9209-9211. */
+            proj->ai[1] = (float)tr_rng_next_max(&sim->main_rand, 4, 9210u);
+            break;
+        case 358: /* Projectile.cs 9212-9214. */
+            proj->ai[1] = (float)tr_rng_next_range(&sim->main_rand, 10, 31, 9213u) * 0.1f;
+            break;
+        case 406: /* Projectile.cs 9215-9217. */
+            proj->ai[1] = (float)tr_rng_next_range(&sim->main_rand, 10, 21, 9216u) * 0.1f;
+            break;
         default:
             proj->ai[0] = ai0;
             proj->ai[1] = ai1;
