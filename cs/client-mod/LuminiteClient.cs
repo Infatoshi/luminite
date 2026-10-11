@@ -517,6 +517,41 @@ internal static class LuminiteClient
 						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
 			}));
 		}
+		/* debug = dustwatch: dust slot dustwatch (client.conf) in the draws after
+		 * ticks dustwatch_from..dustwatch_to: DrawDust's inputs for its kill
+		 * decision (screen-rect test, Lighting.GetColor at the dust's tile,
+		 * GetAlpha) before Main.DrawDust, and its active flag after (event
+		 * "dustwatch"). */
+		if (_extraDebug.Contains("dustwatch")) {
+			int slot = GetInt(_kvRaw, "dustwatch", -1);
+			int from = GetInt(_kvRaw, "dustwatch_from", 154), to = GetInt(_kvRaw, "dustwatch_to", 159);
+			/* dustwatch_type = T: every active dust of type T instead of one slot. */
+			int wtype = GetInt(_kvRaw, "dustwatch_type", -1);
+			MethodInfo dd = typeof(Main).GetMethod("DrawDust", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+			if (dd == null)
+				Fail("debug dustwatch: Main.DrawDust is missing");
+			MonoModHooks.Add(dd, (Action<Action<Main>, Main>)((orig, self) => {
+				bool on = _phase == Phase.Running && ((slot >= 0 && slot < Main.maxDust) || wtype >= 0) && _done >= from && _done <= to;
+				for (int k = 0; on && k < Main.maxDust; k++) {
+					if (wtype >= 0 ? !(Main.dust[k].active && Main.dust[k].type == wtype) : k != slot)
+						continue;
+					Dust d = Main.dust[k];
+					var rect = new Rectangle((int)Main.screenPosition.X - 1000, (int)Main.screenPosition.Y - 1050, Main.screenWidth + 2000, Main.screenHeight + 2100);
+					bool inRect = new Rectangle((int)d.position.X, (int)d.position.Y, 4, 4).Intersects(rect);
+					int tx = (int)((double)d.position.X + 4.0) / 16, ty = (int)((double)d.position.Y + 4.0) / 16;
+					Color c = Lighting.GetColor(tx, ty);
+					Color a = d.active ? d.GetAlpha(c) : c;
+					_log?.Event("dustwatch", "draw after tick " + _done + " dust " + k + " active " + d.active + " type " + d.type
+						+ " position " + R(d.position.X) + "," + R(d.position.Y) + " scale " + R(d.scale) + " alpha " + d.alpha
+						+ " fadeIn " + R(d.fadeIn) + " noLight " + d.noLight + " screen " + R(Main.screenPosition.X) + "," + R(Main.screenPosition.Y)
+						+ " " + Main.screenWidth + "x" + Main.screenHeight + " inRect " + inRect + " tile " + tx + "," + ty
+						+ " GetColor " + c.R + "," + c.G + "," + c.B + " GetAlpha " + a.R + "," + a.G + "," + a.B + "," + a.A + " black " + (a == Color.Black));
+				}
+				orig(self);
+				if (on && wtype < 0)
+					_log?.Event("dustwatch", "after DrawDust after tick " + _done + " dust " + slot + " active " + Main.dust[slot].active);
+			}));
+		}
 		/* debug = dragon: Projectile.AI_121_StardustDragon's inputs and result
 		 * for the body segments in ticks 1-8 (event "dragon"). */
 		if (_extraDebug.Contains("dragon")) {
