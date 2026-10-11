@@ -3485,6 +3485,16 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->rotation = (float)atan2((double)proj->velocity.y,
                                           (double)proj->velocity.x) + 1.57f;
         }
+    } else if (proj->type == 437) {
+        /* Gigazapper zap fades and dies. Projectile.cs 41061-41067. */
+        if (proj->ai[0] >= 12.0f) {
+            if (proj->ai[0] >= 20.0f) {
+                int krc = tr_projectile_kill(sim, proj);
+                if (krc != TR_TICK_OK)
+                    return krc;
+            }
+            proj->alpha += 30;
+        }
     } else if (proj->type == 645) {
         /* Lunar Flare. Projectile.cs 40631-40693. */
         const tr_world_t *w = &sim->ck->world;

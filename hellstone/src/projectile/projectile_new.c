@@ -247,6 +247,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 868 || type == 869 || type == 909 || type == 936 || type == 954
         || type == 979 || type == 996 || type == 1012 || type == 861)
         return 1;
+    /* Gigazapper zap 437 (AI_001). NPC.cs 44847. */
+    if (type == 437)
+        return 1;
     /* Scutlix laser 606 (AI_001) from Mount.UseAbility. Mount.cs 2539. */
     if (type == 606)
         return 1;

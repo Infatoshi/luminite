@@ -558,11 +558,21 @@ int tr_npc_find_frame_style14(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 return frc;
             }
         }
-        if (type == 634) {
-            npc->position.x -= npc->net_offset.x;
-            npc->position.y -= npc->net_offset.y;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame type 634 RNG NPC.cs 56753");
+        if (type == 634 && tr_rng_next_max(&sim->main_rand, 10, 56753u) == 0) {
+            /* NPC.cs 56753-56758. */
+            int32_t ds = 6000;
+            int frc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                      npc->height, 165, npc->velocity.x, npc->velocity.y, 50,
+                                      0, 0, 0, 0, 1.0f, &ds);
+            if (frc == TR_TICK_OK)
+                frc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+            if (frc == TR_TICK_OK)
+                frc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (frc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return frc;
+            }
         }
         if (npc->velocity.x > 0.0f)
             npc->sprite_direction = 1;

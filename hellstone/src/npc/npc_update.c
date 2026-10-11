@@ -2436,6 +2436,38 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
+    } else if (type == 205) {
+        /* Moth. NPC.cs 56823-56834. */
+        npc->frame_counter += 0.5;
+        if (npc->frame_counter < 2.0)
+            npc->frame.y = 0;
+        else if (npc->frame_counter < 4.0)
+            npc->frame.y = num;
+        else if (npc->frame_counter < 6.0)
+            npc->frame.y = num * 2;
+        else if (npc->frame_counter < 8.0)
+            npc->frame.y = num;
+        else
+            npc->frame_counter = 0.0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    } else if (type == 619) {
+        /* Blood Squid. NPC.cs 50787-50793. */
+        if ((npc->frame_counter += 1.0) >= 6.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                npc->frame.y = 0;
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    } else if (type == 139) {
+        /* Probe: VanillaFindFrame has no case 139 (NPC.cs 50549). */
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     } else if (type != 6 && type != 173 && type != 5) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
