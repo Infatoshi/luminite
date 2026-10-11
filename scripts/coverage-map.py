@@ -218,6 +218,9 @@ PRESENTATION = {
     ("WorldGen", "UpdateMapTile"): "minimap refresh queue, off under dedServ",
     # NPC.GetColor (NPC.cs 76393-76434): every caller is a SpriteBatch.Draw.
     ("NPC", "GetColor"): "draw tint, read only by Draw calls",
+    # WorldGen.GetLiquidChangeType (WorldGen.cs 1141-1162): its result only
+    # feeds PlayLiquidChangeSound and the server's SendTileSquare.
+    ("WorldGen", "GetLiquidChangeType"): "liquid-merge sound and net message kind only",
 }
 
 
