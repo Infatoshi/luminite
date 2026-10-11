@@ -173,6 +173,10 @@ typedef struct {
      * not at the restore; ticks before T run without store, prepare or
      * capture. For a window before a known divergence. */
     int32_t statelog_from;
+    /* snap_every = K (in a --serve request child): fork a frozen COW child
+     * every K ticks; on a failure the replay hands the newest one to pass 2
+     * with tick_tape --resume, so the 0..F prefix is not simulated twice. */
+    int32_t snap_every;
     /* statelog_state = 0: the statelog directory gets only the rng and
      * light logs (no state capture, no store or prepare per tick). */
     int statelog_state;
@@ -584,6 +588,14 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (!end || *end != 0 || v < 0 || v > INT32_MAX)
             return fail_cfg(err, "statelog_from must be a tick >= 0", value);
         c->statelog_from = (int32_t)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "snap_every") == 0) {
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end != 0 || v < 0 || v > INT32_MAX)
+            return fail_cfg(err, "snap_every must be a tick count >= 0", value);
+        c->snap_every = (int32_t)v;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "statelog_threads") == 0) {
@@ -2946,7 +2958,7 @@ static int g_serve_log_fd = -1;
 static const char *const RUN_KEYS[] = { "statelog", "statelog_from", "statelog_state", "statelog_base",
                                         "statelog_threads", "ticks",
                                         "keep_going", "rng_trace", "rng_trace_gen", "light_log",
-                                        "draw_trace", NULL };
+                                        "draw_trace", "snap_every", NULL };
 
 static int is_run_key(const char *kv)
 {
@@ -3458,6 +3470,178 @@ static int base_capture(void)
     return 0;
 }
 
+/* ---- pass-1 COW snapshots (snap_every) ----------------------------------
+ * A check that fails at tick F replays the 0..F prefix again with the state
+ * log (pass 2). With snap_every = K, a replay inside the fork server forks
+ * a frozen COW child every K ticks: the child is the whole process state
+ * after that tick. On a failure the replay prints
+ *   AUX serve_snap tick=<T> pid=<P>
+ * for the newest child and exits; pass 2 connects with tick_tape --resume
+ * and the child continues the tape from tick T + 1 with the request's keys
+ * (the state log opens there, rebased), so the prefix is never simulated
+ * twice. A child waits SNAP_TIMEOUT_S, then dies. */
+#define SNAP_TIMEOUT_S 300
+
+/* The frozen state dies unlinked: the alarm (no resume came) and the
+ * parent's ring trim both remove the socket. */
+static char g_snap_path[128];
+
+static void snap_alarm(int sig)
+{
+    (void)sig;
+    unlink(g_snap_path);
+    _exit(0);
+}
+
+/* The parent's side: a killed child cannot unlink its own socket. */
+static void snap_unlink_sock(pid_t pid)
+{
+    char path[128];
+    snprintf(path, sizeof(path), "/tmp/tick-tape-snap-%u/%d.sock",
+             (unsigned)getuid(), (int)pid);
+    unlink(path);
+}
+
+/* Called in the child right after fork, at the top of tick loop iteration t
+ * (the state is the one after tick_number t). Blocks on the resume socket;
+ * only a resume returns, into the loop at tick t + 1. */
+static void snap_child_serve(int32_t t, tape_cfg *cfg, tr_tick_sim_t *sim,
+                             tr_tick_checkpoint_t *ck, tr_ck_arena_t *arena,
+                             const tape_meta *meta, int32_t *run_ticks,
+                             tr_tick_statelog_t **slog, uint64_t *origin)
+{
+    char dir[64], path[128], note[9216], buf[65536];
+    struct sockaddr_un sa;
+    int ls, conn, fds[2];
+    ssize_t n;
+    char *q;
+    snprintf(dir, sizeof(dir), "/tmp/tick-tape-snap-%u", (unsigned)getuid());
+    if (mkdir(dir, 0700) != 0 && errno != EEXIST)
+        _exit(TR_TICK_TAPE_FAIL);
+    snprintf(path, sizeof(path), "%s/%d.sock", dir, (int)getpid());
+    ls = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (ls < 0)
+        _exit(TR_TICK_TAPE_FAIL);
+    memset(&sa, 0, sizeof(sa));
+    sa.sun_family = AF_UNIX;
+    memcpy(sa.sun_path, path, strlen(path) + 1);
+    unlink(path);
+    if (bind(ls, (struct sockaddr *)&sa, sizeof(sa)) != 0 || listen(ls, 4) != 0)
+        _exit(TR_TICK_TAPE_FAIL);
+    memcpy(g_snap_path, path, strlen(path) + 1);
+    signal(SIGALRM, snap_alarm);
+    alarm(SNAP_TIMEOUT_S);
+    conn = accept(ls, NULL, NULL);
+    if (conn < 0)
+        _exit(TR_TICK_TAPE_OK);
+    alarm(0);
+    close(ls);
+    unlink(path);
+    n = recv_fds(conn, buf, sizeof(buf) - 1, fds);
+    close(conn);
+    if (n < 0 || fds[0] < 0)
+        _exit(TR_TICK_TAPE_FAIL);
+    buf[n] = 0;
+    dup2(fds[0], 1);
+    dup2(fds[1], 2);
+    close(fds[0]);
+    close(fds[1]);
+    for (q = buf; q < buf + n && *q; q += strlen(q) + 1) {
+        char *eq = strchr(q, '=');
+        size_t ln = strlen(q);
+        if (eq) {
+            *eq = 0;
+            /* ticks: the cut for the resumed run (the loop bound). */
+            if (strcmp(q, "ticks") == 0) {
+                long v = strtol(eq + 1, NULL, 10);
+                if (v > t && v < *run_ticks)
+                    *run_ticks = (int32_t)v;
+            } else if (set_key(cfg, q, eq + 1, stderr) != TR_TICK_TAPE_OK) {
+                _exit(TR_TICK_TAPE_CONFIG);
+            }
+        }
+        q += ln; /* the for's + 1 crosses the NUL */
+    }
+    cfg->snap_every = 0; /* the resumed run does not re-snapshot */
+    if (cfg->statelog_dir[0] && !*slog) {
+        /* Lazy state-log open at the resume tick: a full capture of the
+         * frozen state, draws rebased, then the per-tick gate from t + 1. */
+        char err[512];
+        err[0] = 0;
+        if (mkdir(cfg->statelog_dir, 0755) != 0 && errno != EEXIST) {
+            fprintf(stderr, "FAIL statelog dir %s\n", cfg->statelog_dir);
+            _exit(TR_TICK_TAPE_FAIL);
+        }
+        *slog = tr_tick_statelog_open(cfg->statelog_dir, ck, err, sizeof(err));
+        if (!*slog) {
+            fprintf(stderr, "FAIL statelog open %s\n", err);
+            _exit(TR_TICK_TAPE_FAIL);
+        }
+        tr_tick_statelog_set_threads(*slog, statelog_threads_auto(cfg->statelog_threads));
+        sim->par_for = tr_tick_statelog_par_for;
+        sim->par_ud = *slog;
+        snprintf(note, sizeof(note), "input=%s tape=%s ticks=%d player_update=%s",
+                 meta->input, meta->action_tape, (int)*run_ticks,
+                 cfg->full_update ? "full" : "abort");
+        tr_tick_statelog_text(*slog, t, "tape", note);
+        *origin = sim->main_rand.draw_count;
+        cfg->statelog_from = t + 1;
+        if (statelog_tick(*slog, sim, ck, arena, t, 0) != 0)
+            _exit(TR_TICK_TAPE_FAIL);
+    }
+}
+
+/* tick_tape --resume SOCK --set k=v ...: hand the frozen state its pass-2
+ * keys and wait for its exit code. Exit 4 when the snapshot is gone. */
+static int resume_main(const char *path, int argc, char **argv)
+{
+    char req[65536];
+    size_t rn = 0;
+    struct sockaddr_un sa;
+    int sock, i, tries;
+    int32_t code = TR_TICK_TAPE_FAIL;
+    ssize_t got;
+    for (i = 0; i < argc; i++) {
+        if (strcmp(argv[i], "--set") == 0 && i + 1 < argc && is_run_key(argv[i + 1])) {
+            size_t ln = strlen(argv[i + 1]) + 1;
+            if (rn + ln >= sizeof(req))
+                break;
+            memcpy(req + rn, argv[i + 1], ln);
+            rn += ln;
+            i++;
+        }
+    }
+    if (rn == 0)
+        req[rn++] = 0;
+    memset(&sa, 0, sizeof(sa));
+    sa.sun_family = AF_UNIX;
+    if (strlen(path) >= sizeof(sa.sun_path))
+        return 4;
+    memcpy(sa.sun_path, path, strlen(path) + 1);
+    /* The child binds within microseconds of its fork, but a fail at the
+     * snapshot's own tick can race the AUX line: retry briefly. */
+    for (tries = 0; tries < 500; tries++) {
+        sock = socket(AF_UNIX, SOCK_STREAM, 0);
+        if (sock >= 0 && connect(sock, (struct sockaddr *)&sa, sizeof(sa)) == 0)
+            break;
+        if (sock >= 0)
+            close(sock);
+        sock = -1;
+        usleep(10000);
+    }
+    if (sock < 0) {
+        fprintf(stderr, "resume: no snapshot at %s\n", path);
+        return 4;
+    }
+    if (send_fds(sock, req, rn, 1, 2) != 0) {
+        close(sock);
+        return TR_TICK_TAPE_FAIL;
+    }
+    got = read(sock, &code, sizeof(code));
+    close(sock);
+    return got == (ssize_t)sizeof(code) ? code : TR_TICK_TAPE_FAIL;
+}
+
 static int tape_main(int argc, char **argv)
 {
     tape_cfg cfg;
@@ -3485,6 +3669,11 @@ static int tape_main(int argc, char **argv)
     FILE *rng_out = NULL;
     FILE *rng_gen_out = NULL;
     int mismatches = 0;
+    /* The frozen COW states (snap_every), newest last: handed to pass 2 on
+     * a failure, killed when the run passes. */
+    pid_t snap_pids[3];
+    int32_t snap_ticks[3];
+    int snap_n = 0;
     char note[9216];
     int32_t slot;
     double sim_s = 0.0;
@@ -4321,6 +4510,32 @@ worker:
                 goto fail;
             }
         }
+        /* In-memory COW snapshot for pass 2: the child freezes here (it is
+         * the whole process state after tick t) and waits on its resume
+         * socket; the ring keeps the newest three. */
+        if (cfg.snap_every > 0 && t > resume_tick && t % cfg.snap_every == 0) {
+            pid_t snap_pid;
+            fflush(stdout);
+            fflush(stderr);
+            snap_pid = fork();
+            if (snap_pid == 0) {
+                snap_child_serve(t, &cfg, sim, &ck, &arena, &meta, &run_ticks,
+                                 &slog, &draws_origin);
+                snap_n = 0; /* resumed: this copy continues the tape */
+            } else if (snap_pid > 0) {
+                if (snap_n == 3) {
+                    kill(snap_pids[0], SIGKILL);
+                    waitpid(snap_pids[0], NULL, 0);
+                    snap_unlink_sock(snap_pids[0]);
+                    memmove(snap_pids, snap_pids + 1, 2 * sizeof(*snap_pids));
+                    memmove(snap_ticks, snap_ticks + 1, 2 * sizeof(*snap_ticks));
+                    snap_n--;
+                }
+                snap_pids[snap_n] = snap_pid;
+                snap_ticks[snap_n] = t;
+                snap_n++;
+            }
+        }
         if (cfg.ck_poison && t > 0) {
             rc = tr_tick_sim_poison(sim, &ck, cfg.ck_poison);
             if (rc != TR_TICK_OK) {
@@ -4833,6 +5048,13 @@ worker:
             }
         }
     }
+    /* The run finished: no pass 2 is coming for a prefix. */
+    while (snap_n > 0) {
+        snap_n--;
+        kill(snap_pids[snap_n], SIGKILL);
+        waitpid(snap_pids[snap_n], NULL, 0);
+        snap_unlink_sock(snap_pids[snap_n]);
+    }
     if (col_hash_drain_cmp(stderr) != 0)
         goto fail;
     if (rng_out && pclose(rng_out) != 0) {
@@ -4981,6 +5203,14 @@ worker:
     return TR_TICK_TAPE_OK;
 
 fail:
+    if (snap_n > 0) {
+        /* Hand pass 2 the newest frozen state (after tick snap_ticks[...]);
+         * it resumes with tick_tape --resume. The children outlive this
+         * process; an unresumed one dies at SNAP_TIMEOUT_S. */
+        printf("AUX serve_snap tick=%d pid=%d\n",
+               (int)snap_ticks[snap_n - 1], (int)snap_pids[snap_n - 1]);
+        fflush(stdout);
+    }
     if (rng_out)
         (void)pclose(rng_out);
     if (rng_gen_out)
@@ -5093,6 +5323,12 @@ int main(int argc, char **argv)
     if (argc >= 2 && strcmp(argv[1], "--client") == 0) {
         argv[1] = argv[0];
         return client_main(argc - 1, argv + 1);
+    }
+    if (argc >= 3 && strcmp(argv[1], "--resume") == 0)
+        return resume_main(argv[2], argc - 3, argv + 3);
+    if (argc >= 2 && strcmp(argv[1], "--resume") == 0) {
+        fprintf(stderr, "resume: needs SOCK\n");
+        return 4;
     }
     if (argc >= 3 && strcmp(argv[1], "--serve") == 0) {
         g_serve_path = argv[2];
