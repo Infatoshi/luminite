@@ -546,7 +546,9 @@ static int section_wanted(uint32_t mask, const uint8_t *skip, int sec,
 
 static int need(bin_t *b, size_t n)
 {
-    if (b->ctx->err_code != TR_CK_OK) return b->ctx->err_code;
+    /* No sticky err_code check here: fail() keeps the first error, and no
+     * read advances o past n, so the recorded error is identical without
+     * the per-read ctx chase; post-error decode output is discarded. */
     if (n > b->n - b->o)
         return fail(b->ctx, TR_CK_ERR_TRUNCATED, "checkpoint truncated at offset %zu", b->o);
     return TR_CK_OK;
@@ -620,8 +622,18 @@ static int rd_str_intern(bin_t *b, const char *intern, const char **out, int32_t
     p = rd_raw(b, (size_t)n);
     if (!p && n > 0) return b->ctx->err_code;
     if (intern) {
-        in = strlen(intern);
-        if (in == (size_t)n && memcmp(p, intern, in) == 0) {
+        /* First-byte reject: the expected name is a literal and most decoded
+         * strings are not it, so skip the strlen before the full compare.
+         * Match still returns the intern pointer itself (callers compare
+         * type-name pointers for identity). */
+        if (n > 0 && intern[0] == p[0]) {
+            in = strlen(intern);
+            if (in == (size_t)n && memcmp(p, intern, in) == 0) {
+                *out = intern;
+                *out_len = n;
+                return TR_CK_OK;
+            }
+        } else if (n == 0 && strlen(intern) == 0) {
             *out = intern;
             *out_len = n;
             return TR_CK_OK;
