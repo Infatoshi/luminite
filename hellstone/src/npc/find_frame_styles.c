@@ -1219,9 +1219,21 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
                                     "unimplemented FindFrame town ai[0]=16 NPC.cs 52644");
         if (npc->velocity.x == 0.0f) {
             /* Idle. NPC.cs 52794-52817. */
-            if (type == 638)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented FindFrame type 638 idle NPC.cs 52795");
+            if (type == 638) {
+                /* Town dog idle loop. NPC.cs 52795-52807. */
+                int32_t n286 = npc->frame.y / num;
+                if (n286 > 7)
+                    n286 = 0;
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 4.0) {
+                    npc->frame_counter = 0.0;
+                    n286++;
+                    if (n286 > 7)
+                        n286 = 0;
+                }
+                npc->frame.y = n286 * num;
+                return TR_TICK_OK;
+            }
             if (type == 140 || type == 489) {
                 npc->frame.y = num;
                 npc->frame_counter = 0.0;
