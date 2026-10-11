@@ -6933,3 +6933,33 @@ invasion at tick 262 (invasionType 4, invasionSize 200) and kills land
 Stormbow (3029) + Holy Arrows (516) rerun is in flight. Probe logs and
 statelogs under /tmp/glm-cover-ev/*. make -j16 test PASS (462, 0 FAIL).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3 continuation - moon already on in gpe-* scenarios, kill-driven wave recipe
+
+Corrects the in-flight note above: the gpe-mourning scenario already has
+pumpkin_moon = 1 at tick 0. Evidence: a 600-tick no-weapon probe spawns the
+pumpkin-moon table at tick 1-2 (Mourning Wood 325 in
+npcsFoundForCheckActive; Headless Horseman 306, Splinterling 311, 312, 313,
+314 spawn through the moon_spawn_table gate at spawn_npc.c 2598, which
+requires snow_moon || pumpkin_moon at night). So the medallion route was a
+dead end twice over: item_check.c 2318-2320 no-ops the 1844 use when
+pumpkin_moon is already 1, and waves do not need a summon anyway - they
+advance purely on kills (loot.c 1934-1948, waveKills points vs
+k_moon_event_points[wave], including 0 -> 1). Recipe: probe.aim=2 +
+probe.weaken=1 + a held-use weapon; no medallion. Sanity probe pt2
+(gpe-mourning, Space Gun 519@0, 600 ticks) confirms the full chain: probe.inv
+SetDefaults applies (inventory[0].type 426 -> 519), the player fires
+(itemAnimation cycles, projectile[0] spawns), no stop sites.
+
+Four 40-minute detached probes launched (tick_tape --conf, probe=1,
+player_update=full, keep alive across the session): pmoon (gpe-mourning),
+fmoon (gpe-everscream), mars (gp-martian-1800, weaken_from=400 so the
+Martian Probe escapes first), each 40000 ticks with Space Gun 519@0 (mars:
+Daedalus Stormbow 3029@0 + Holy Arrows 516@51), and dd2 (dd2-start, 20000
+ticks, Solar Eruption 3473@0) - all with probe.aim=2 probe.weaken=1
+weaken_from=0. Logs and statelogs under /tmp/glm-cover-ev/<name>/.
+Expected reads: moon waveNumber to 15 and the dawn stop
+(time_events.c 126-138 stop_moon_event, 605-607 wave>=15 flag handoff),
+invasionSize to 0 + downedMartians, DD2 WonThisRun vs the dd2v3
+LostThisRun-at-4121 baseline.
+<!-- /ai -->
