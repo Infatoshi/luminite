@@ -249,3 +249,40 @@ load stayed 80-150 all session, guard releases under 40. It will cover both
 the session-5 zstd change and this one; compare verdict rows against the
 baseline table when it lands.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 8)
+
+Confirmed already landed (no work needed): task item 2 (thread counts under
+LUMINITE_SLOT/LUMINITE_BATCH: statelog statelog_threads_auto, digest-splice
+encoder capped at 2, checkpoint decode 2, commits 5ef06077 + the c74552b7
+policy) and task item 3d (the --serve loop waits on the socket, commit
+4c1157e5). Item 3c's "failing check replays twice" is the sweep's diagnostic
+enrichment (statelog-key rerun and digest_check=1 rerun in run-sweep.sh one()),
+not a double replay in tick_tape.
+
+Change: commit 1ca845d9 fixes a verify-stamp miss that re-hashed the 264 MB
+collections section on every replay. The loader stamped sections keyed by the
+plain path (sections/collections.bin), but recordings pack them as .bin.zst,
+so verify_stamp_ok's stat always failed and the sha256 ran each time
+(0.113-0.127 s uncontended-ish, load ~90). The stamp is now keyed on the .zst
+file read_file_zst actually opens. Also added per-section load timing under
+TICK_TAPE_TIMING ("TIMING ckpt sec: NAME read/hash/unpack").
+
+Evidence (am-103, TICK_TAPE_TIMING): collections read 0.27-0.40, hash 0.113
+before -> 0.000 on the second replay after the fix, unpack 0.45-0.64 (load
+90-100 throughout, so seconds are contended). am-103, am-1006, xs-wb1 replay
+PASS; abort-2day-172800 still fails on the pre-existing missing store file.
+`make test` passes: 462 PASS, 0 FAIL. Decode thread scaling (TICK_CK_THREADS,
+contended): 1 thread 0.83-0.85, 4 threads 0.48-0.53, 8 threads 0.45-0.49,
+16 threads 0.45 — saturates at 4-8, so 2 under sweeps stays right.
+
+Queued post-change full sweep (driver PID 895046) still gated at load < 40
+(load 68-100 all session); it will now cover the session-5 zstd change, the
+session-7 parallel decode, and this stamp fix. Next step: when it lands,
+compare verdict rows against the baseline table and record wall times and the
+20 slowest. Then the structural route for the collections tree (0.45 s decode
++ 0.3 s zstd per replay is the remaining per-check load cost) or a
+fork-server-based sweep so the tree is built once per scenario, not once per
+replay.
+<!-- /ai -->

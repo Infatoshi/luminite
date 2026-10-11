@@ -6633,3 +6633,10 @@ found by pf-fuzz session pf-sc-1996, which re-runs PASS 3000/3000. Reached
 only by probe sessions (no recording hits the overflow). reverseLookup
 (Item.cs 50580) stays fail-closed.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+tick_checkpoint load: the per-section digest verify stamp is keyed on the
+file that really exists (.bin.zst), so the 264 MB collections section is no
+longer re-hashed on every replay (0.11-0.13 s each). New TICK_TAPE_TIMING
+line "TIMING ckpt sec" prints per-section read/hash/unpack seconds
+(diagnostic only).
+<!-- /ai -->
