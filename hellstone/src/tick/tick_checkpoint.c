@@ -5888,7 +5888,7 @@ static int prepare_digest(tr_tick_checkpoint_t *ck, tr_ck_arena_t *arena,
              * reports why the splice failed. */
             ck->pack_retain_ready = 0;
             ck->col_idx_ready = 0;
-            snprintf(ck->col_fallback_err, sizeof(ck->col_fallback_err), "%s",
+            snprintf(ck->col_fallback_err, sizeof(ck->col_fallback_err), "%.159s",
                      (err && err_cap && err[0]) ? err : "collections splice failed");
             if (err && err_cap)
                 err[0] = 0;

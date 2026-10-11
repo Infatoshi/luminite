@@ -442,9 +442,10 @@ wait $!
 # A segmented run's row: its first failing segment's log first (one() reads
 # the first PASS/FAIL line), then the others.
 while read -r r; do
-	# Snapshots from a binary with another tr_tick_sim_t layout are refused
-	# (tick_tape resume): replay the run whole now and refresh them.
-	if grep -qsE '^resume: (snapshot layout|no .*pools.bin)' "$O"/seg/"$r".*.log; then
+	# Snapshots from another binary (different tr_tick_sim_t layout or
+	# tick_tape build) are refused (tick_tape resume): replay the run
+	# whole now and refresh them.
+	if grep -qsE '^resume: (snapshot layout|no .*pools.bin|snapshot by tick_tape)' "$O"/seg/"$r".*.log; then
 		rm -f "$O"/seg/"$r".*.log "$O"/seg/"$r".*.rc
 		snapjob "$r"
 	fi
