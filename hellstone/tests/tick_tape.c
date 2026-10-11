@@ -21,6 +21,7 @@
 #include <openssl/sha.h>
 
 #include "terraria/tick_driver.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tick_weather.h"
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
@@ -98,6 +99,7 @@ typedef struct {
     int32_t probe_tile_clear;
     int32_t probe_gas_trap;
     int32_t probe_pets_bought;
+    int32_t probe_big_mimic;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -199,6 +201,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_tile_clear = 0;
     c->probe_gas_trap = 0;
     c->probe_pets_bought = 0;
+    c->probe_big_mimic = 0;
     c->probe_aim = 0;
     c->statelog_threads = 0;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
@@ -447,6 +450,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.gas_trap") == 0) c->probe_gas_trap = (int32_t)v;
         /* probe.pets_bought=1: NPC.boughtCat/Dog/Bunny set before the probe. */
         else if (strcmp(key, "probe.pets_bought") == 0) c->probe_pets_bought = (int32_t)v;
+        /* probe.big_mimic=KEY: hardmode on, the first chest emptied but for
+         * one KEY (3091 Night, 3092 Light), then NPC.BigMimicSummonCheck. */
+        else if (strcmp(key, "probe.big_mimic") == 0) c->probe_big_mimic = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3282,6 +3288,31 @@ worker:
                 prc = tr_player_gas_trap_check(sim, gx, gy);
             }
         }
+        if (prc == TR_TICK_OK && cfg.probe_big_mimic > 0) {
+            int32_t gx = 0, gy = 0, gc = 0, gs, summon = 0;
+            const tr_world_t *gw = &sim->ck->world;
+            /* The first chest on a BasicChest tile other than the locked
+             * gold / shadow chest styles 5-6 the check skips. */
+            for (; gc < 8000; gc++) {
+                int32_t tt, st;
+                if (!tr_player_chest_xy(sim, gc, &gx, &gy) || gx < 0 || gy < 0
+                    || gx >= gw->width || gy >= gw->height)
+                    continue;
+                tt = (int32_t)gw->tile_type[tr_tile_id(gw, gx, gy)];
+                st = (int32_t)gw->state[tr_tile_id(gw, gx, gy)].frame_x / 36;
+                if (tr_tile_sets_basic_chest(tt) && (tt != 21 || st < 5 || st > 6))
+                    break;
+            }
+            sim->world.hard_mode = 1;
+            for (gs = 0; prc == TR_TICK_OK && gs < 40; gs++)
+                prc = tr_player_chest_set_item(sim, gc, gs, gs == 0 ? cfg.probe_big_mimic : 0,
+                                               gs == 0 ? 1 : 0);
+            if (prc == TR_TICK_OK) {
+                prc = tr_player_big_mimic_check(sim, gx, gy, &summon);
+                fprintf(stderr, "probe big_mimic chest %d at %d,%d summon %d\n", (int)gc, (int)gx,
+                        (int)gy, summon);
+            }
+        }
         if (prc == TR_TICK_OK && cfg.probe_item >= 0) {
             prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);
             pp->selected_item = 0;
@@ -3374,7 +3405,7 @@ worker:
                         if (qx < 0 || qy < 0 || qx >= cw->width || qy >= cw->height)
                             continue;
                         cw->state[tr_tile_id(cw, qx, qy)].bits &= ~TR_STATE_ACTIVE;
-                        tr_tick_dirty_xy(qx, qy);
+                        tr_tick_mark_tile_dirty(sim->ck, qx, qy);
                     }
             }
             if (cfg.probe_tile >= 0) {

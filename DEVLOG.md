@@ -6374,3 +6374,22 @@ The 500-seed run (seeds 1001-1500) was stopped under the no-recording decision b
   not-ported); renamed UNREACHABLE_METHODS. WorldGen.UpdateMapTile (off
   under dedServ) and NPC.GetColor (Draw only) marked presentation.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: Big Mimic summon
+
+- NPC.BigMimicSummonCheck summon (NPC.cs 58833-58876) and
+  BigMimicSpawnSmoke (58787-58806): closing a hardmode chest that holds
+  only one Key of Night 3091 or Key of Light 3092 empties it (new Item() in
+  every slot), destroys it, clears its 2x2 tiles and spawns a Big Mimic:
+  473 (Corrupt), 474 (Crimson) or 475 (Hallowed). Then 20 dust 54 and
+  6 gore 99, and the chest tiles go inactive. The caller in Player.Update stopped here before ("summon
+  NPC.cs:58833"). No oracle evidence: no recording is in hardmode with a
+  key in a chest. Port-only probe: tick_tape gains probe.big_mimic=KEY
+  (hardmode on, the first basic chest emptied but for one KEY, then the
+  check), run on bulk/probe/probes/npc-10/c.conf. Chest 9 at (3174,528)
+  becomes null, NPC 1 is netID 473 for 3091 (this world is corrupt) and 475
+  for 3092, lifeMax 3500, and Main.gore[0..5] are type 99.
+- coverage-map: WorldGen.GetLiquidChangeType marked presentation (it only
+  feeds the merge sound and SendTileSquare).
+<!-- /ai -->

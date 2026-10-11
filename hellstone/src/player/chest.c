@@ -18,6 +18,7 @@
 
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/tables/tile_object_data.h"
@@ -1157,9 +1158,102 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
     return te_anchor_on_player_update(sim, p, slot);
 }
 
+/* NPC.BigMimicSummonCheck NPC.cs 58833-58876, the summon: the chest is
+ * emptied (new Item() in every slot) and destroyed, its 2x2 tiles cleared,
+ * then a Big Mimic spawns (Key of Night 3091: 473 or 474 on a crimson
+ * world, else 475) and BigMimicSpawnSmoke (58787-58806) runs: 20 dust 54
+ * (velocity * 2, noGravity) and 6 gore 99 (scale 1.1, velocity * 0.3).
+ * SendData calls are single-player no-ops. */
+static int big_mimic_summon(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num, int32_t num3)
+{
+    tr_world_t *w = &sim->ck->world;
+    int32_t num7, num8 = -1, k, l;
+    int rc;
+
+    if (x >= 0 && y >= 0 && x < w->width && y < w->height
+        && tr_tile_sets_basic_chest((int32_t)tile_type_at(w, x, y))) {
+        const tr_ck_field_t *f = find_field(&sim->ck->bin_section[3], "Main.chest");
+        const tr_ck_value_t *obj = unwrap_obj(&f->value.u.seq.items[num]);
+        const tr_ck_value_t *items = obj ? obj_field(obj, "item") : NULL;
+        int survive = 0;
+
+        if (tile_frame_x(w, x, y) % 36 != 0)
+            x--;
+        if ((int16_t)w->state[tr_tile_id(w, x, y)].frame_y % 36 != 0)
+            y--;
+        if (items && items->kind == TR_CK_KIND_NULLABLE)
+            items = items->u.inner;
+        if (!items || items->kind != TR_CK_KIND_ARRAY)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest item array NPC.cs 58845");
+        for (k = 0; k < 40 && k < items->n; k++) {
+            /* Main.chest[num].item[j] = new Item() (NPC.cs 58845-58847). */
+            tr_ck_value_t *io = (tr_ck_value_t *)unwrap_obj(&items->u.seq.items[k]);
+            if (!io)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented BigMimicSummonCheck null chest item NPC.cs 58846");
+            rc = tr_world_new_item_value(sim, io);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        tr_tick_collections_touch(sim->ck, "Main.chest");
+        rc = tr_player_chest_destroy(sim, x, y, &survive);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (k = x; k <= x + 1; k++)
+            for (l = y; l <= y + 1; l++) {
+                size_t id;
+                if (k < 0 || l < 0 || k >= w->width || l >= w->height)
+                    continue;
+                id = tr_tile_id(w, k, l);
+                if (!tr_tile_sets_basic_chest((int32_t)w->tile_type[id]))
+                    continue;
+                /* Tile.ClearTile Tile.cs 141-147. */
+                w->state[id].bits &= ~(TR_STATE_SLOPE_MASK | TR_STATE_HALF_BLOCK | TR_STATE_ACTIVE
+                                       | TR_STATE_ACTUATED);
+                tr_tick_mark_tile_dirty(sim->ck, k, l);
+            }
+    }
+    num7 = 475;
+    if (num3 == 1)
+        num7 = sim->world.world_gen_crimson ? 474 : 473;
+    rc = tr_npc_new(sim, x * 16 + 16, y * 16 + 32, num7, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &num8);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (num8 < 0 || num8 >= TR_TICK_SIM_NPC_CAP || num8 >= 200)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented BigMimicSpawnSmoke on Main.npc[200] NPC.cs 58874");
+    sim->npcs[num8].who_am_i = num8;
+    {
+        const tr_tick_npc_t *n = &sim->npcs[num8];
+        int32_t d, j;
+
+        for (d = 0; d < 20; d++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, n->position.x, n->position.y, n->width, n->height, 54, 0.0f,
+                                 0.0f, 50, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (j = 0; j < 3; j++)
+            for (k = 0; k < 2; k++) {
+                rc = tr_npc_gore_new_scaled_vel(sim,
+                                                n->position.x + (float)(n->width * j) * 0.45f - 20.0f,
+                                                n->position.y + (float)(n->height * k) * 0.5f + 10.0f,
+                                                0.0f, 0.0f, 99, 1.1f, 0.3f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+    }
+    return TR_TICK_OK;
+}
+
 /* NPC.BigMimicSummonCheck NPC.cs 58808-58880 up to the summon (critters
  * lane): *summon = 1 when the chest holds exactly one Key of Light/Night and
- * nothing else; the summon itself stays with the caller (fail-closed). */
+ * nothing else, and the summon runs (big_mimic_summon, world lane). */
 int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *summon)
 {
     const tr_ck_field_t *f;
@@ -1209,8 +1303,10 @@ int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *sum
         else
             num4++;
     }
-    if (num4 == 0 && num2 + num3 == 1)
+    if (num4 == 0 && num2 + num3 == 1) {
         *summon = 1;
+        return big_mimic_summon(sim, x, y, num, num3);
+    }
     return TR_TICK_OK;
 }
 
