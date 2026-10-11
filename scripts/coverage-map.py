@@ -213,6 +213,11 @@ PRESENTATION = {
     # only by their own Draw methods (Moon Lord / WoF screen dimming).
     ("ScreenDarkness", "Update"): "screen dimming: screenObstruction read only by its Draw",
     ("ScreenObstruction", "Update"): "screen dimming: screenObstruction read only by its Draw",
+    # WorldGen.UpdateMapTile (WorldGen.cs 59961-59977) returns false at once
+    # under Main.dedServ; it only queues map refreshes.
+    ("WorldGen", "UpdateMapTile"): "minimap refresh queue, off under dedServ",
+    # NPC.GetColor (NPC.cs 76393-76434): every caller is a SpriteBatch.Draw.
+    ("NPC", "GetColor"): "draw tint, read only by Draw calls",
 }
 
 
