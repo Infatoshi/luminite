@@ -927,6 +927,43 @@ it lands, compare verdicts against /tmp/glm-speed-prev-sweep-table.tsv
 load-rc, wl-hm-30day-ck detail), then delete /tmp/glm-speed-sweep2.sh and
 the PID file.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 3)
+
+<!-- ai: GLM-5.3 -->
+Chest.c burn-down continued, commits 7dbf3c3c + DEVLOG commit on glm/fuzz,
+`make -j8 test` 462 PASS / 0 fail:
+1. Named chest cursor text ported (Player.cs:28631-28638): a chest whose
+   Main.chest[n].name is non-empty gets cursorItemIconText = name and the
+   icon stays -1; was fail-closed.
+2. Named dresser cursor text ported (Player.cs:25939-25945): same rule; the
+   near arm's frameY > 0 override (icon 269, empty text,
+   Player.cs:27524-27528) is inside the named branch too; was fail-closed.
+   Both share an extended chest_name_empty helper that interns the ck
+   string in place.
+3. Void-bag key consume loop ported (Player.cs:26855-26874): Chest.Unlock
+   gates each bank4 slot, non-shadow-key stacks decrement (new Item() at
+   0), bank4 item stored back to the checkpoint, SendData(52) netMode-0
+   no-op; only the stack>0 detection existed before.
+4. chest.c:831 minecart stop marked dead code: door.c's
+   TileInteractionsUse dispatch handles type 314 first (door.c,
+   Player.cs:26927-26938); the chest.c fail-closed can never fire.
+Evidence: tape-replay PASS on all 8 chest recordings (pf-chest-key,
+pf-chest-open, pf-chest2-open, pf-dresser-open, pf-fall-shadow,
+pf-fall-shadow2, pf-lock-shadow, ux-chest-mine-empty); rule-10 sample
+sweep foreground 71 clean / FAIL 0 / no new UNIMPLEMENTED.
+Probe: new tick_tape key probe.chest_name=1 (commit 7dbf3c3c) names every
+Main.chest entry "Probe"; sessions run twice with identical digests
+(deterministic). Reach gap: on pf-chest-open the probe=1+name digest
+equals the pre-port binary's digest, so the hover's named branch is NOT
+executed by the existing tapes (the name enters the digest only through
+the checkpoint hash); verified "Probe" in the statelog is all
+Main.chest[n].name, no cursor text. Next step: build a probe session
+whose cursor rests on a chest tile with a found Main.chest entry
+(probe.aim/movement onto the chest, then hover) to prove the named arms,
+and a bank4-key probe for the void-bag arm (probe.inv covers slots 0-57
+only; bank4 needs a new key). Then continue: touch.c (42), mount.c (60),
+tile_object.c (34).
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 31)
 
@@ -1542,4 +1579,26 @@ Next step: combat.c 8462/9521, death_events.c 284 RollLuck luck arm,
 then the loot.c documentation batch (unknown-class stops unreachable
 from table data, den<=0 guards, moon waveNumber range checks) and
 PROGRESS.md notes for the mapped-unreachable projectile_update.c stops.
+
+## 2026-10-11 (round 4, session 5)
+
+<!-- ai: GLM-5.3 -->
+Merged glm-base (commit c40146d9, conflicts kept both sides). Ported the
+touch.c StickyMovement gravDir == -1 arm (faba7f3b, Player.cs:19094-19100);
+touch.c 42 -> 41 stops, player/ total 622 -> 621. Probe: --scens Gravitation
+sessions (buff 18 + up pulses + cobweb canopy) reach the arm - pre-port
+binary stops tick 3 with the UNIMPLEMENTED, ported binary passes 3000 ticks
+x8 sessions, stdout-identical A/B. make test PASS; 8 replays PASS; rule-10
+sample sweep 71 clean / FAIL 0 / no new UNIMPLEMENTED.
+
+Stop classifications for touch.c (37 of 41 remaining, evidence-backed):
+- ~36 FindCollisionTile/TouchedTiles overflow guards: unreachable by game
+  geometry (max 4-8 points per FindCollisionTile call, <= 16 merged, cap
+  64).
+- 2 dust arms (StickyTiles cobweb Collision.cs:2428, honey dust
+  Player.cs:19119): blocked on a Dust.NewDust pool port (Dust.cs dCount /
+  maxDustToDraw rejection draws); fail-closed kept.
+
+Next step: tile_object.c (34) and item_drop.c (34) clusters, then mount.c
+(60, mostly per-mount-type data guards).
 <!-- /ai -->

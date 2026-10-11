@@ -7448,6 +7448,89 @@ liq-gap-800, fk-wof-kill, fk-ml-kill all PASS. Rule-10 sample sweep
 getGoodWorld death of these types.
 
 <!-- /ai -->
+## 2026-10-11 (round 4, session 2)
+
+<!-- ai: GLM-5.3 -->
+Round-4 burn-down continued (652 stops in hellstone/src/player/ at round
+start; death.c 41 -> 33 after 51df8996):
+1. Death-batch evidence (commit 51df8996): the previous session's probe
+   batch had a runner bug (tick_tape got the whole batch.list line as one
+   quoted arg; "unknown argument: --conf"). Fixed (unquoted $1, same
+   convention as /tmp/glm-fuzz-batch3c.sh) and re-run: 9 kill/pf-death scen
+   sessions x 3000 ticks x 2 runs. 12/18 PASS; tape.json md5 identical
+   across A/B per session and full stdout diff shows only timing. The 6
+   rc=1 hits all cite NPC.cs (AI_004 retransform 13712, Fire Imp spawn
+   17568, AI_015 enrage 15682 - npc lane's files), none cite death.c. No
+   oracle evidence (probe=1 sessions only).
+2. chest.c port, commit 0493bfd8: rigged-chest arm. WorldGen.IsChestRigged
+   (WorldGen.cs:25914, tile 467 + frameX/36 == 4) was already computed as
+   num78 but failed closed; now runs Wiring.HitSwitch + the deadmans-chest
+   achievement frame write (Player.cs:26914-26918), SendData(59) is a
+   netMode-0 no-op. Open/close branches reordered to C# order. Sample
+   sweep 71 clean / 0 FAIL / no new UNIMPLEMENTED.
+Not ported this session: MouseOver_Containers Lang.chestType2 strings
+(Player.cs:28627) - the LegacyChestType2 localization content is not in
+the C# tree (only Town.json), so the exact strings cannot be cited; left
+fail-closed rather than guess.
+Next: chest.c remaining ~57 stops (dresser clothes window, named-chest
+cursor text, void-bag key, minecart TileInteractionsUse), then touch.c.
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 3)
+
+<!-- ai: GLM-5.3 -->
+chest.c port, commit 7dbf3c3c, three arms, each cited:
+1. Named chest cursor text: cursorItemIconText =
+   Main.chest[num3].name with the icon left at -1
+   (Player.cs:28631-28638); was fail-closed.
+2. Named dresser cursor text: same name rule (Player.cs:25939-25945);
+   the near arm overrides frameY > 0 with icon 269 and empty text
+   (Player.cs:27524-27528); was fail-closed.
+3. Void-bag key consume loop: Chest.Unlock gates each bank4 slot,
+   non-shadow-key stacks decrement with new Item() at 0, SendData(52)
+   netMode-0 no-op (Player.cs:26855-26874); the stack>0 guard was
+   ported, the consume arm was fail-closed.
+chest.c:831 minecart stop is dead code: door.c's dispatch handles
+type 314 first (door.c, Player.cs:26927-26938), so it can never fire.
+Evidence: make -j8 test 462 PASS / 0 fail; tape-replay PASS on all 8
+chest-touching recordings; rule-10 sample sweep 71 clean / FAIL 0 /
+no new UNIMPLEMENTED. New tick_tape key probe.chest_name=1 names every
+Main.chest entry "Probe" (port-only). Sessions deterministic (A/B
+digests identical) but the named cursor arms are NOT reached by the
+existing chest tapes: probe=1+name digests match the pre-port binary's,
+i.e. the hover's named branch never executes there. Reach work
+(aim/walk the cursor onto a chest tile with a found Main.chest entry)
+is the next step; void-bag arm likewise has no reaching probe yet.
+No oracle evidence (probe sessions only).
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 4)
+
+<!-- ai: GLM-5.3 -->
+Dresser/chest name-edit cluster, commit d9219681 on glm/fuzz, `make -j8
+test` 462 PASS / 0 fail. Ported: dresser lower-row clothes window
+(Player.cs:26645-26656 + OpenClothesWindow Main.cs:37775-37822, incl.
+oldClothesColor/Style save and the already-open CancelClothesWindow
+restore), dresser top-row CancelClothesWindow(quiet:true) + editChest +
+editedChestName clears (Player.cs:26590-26599), and the same
+CloseSign/editChest/editedChestName clears in chest TileInteractionsUse
+(Player.cs:26777-26788, SendData(33) netMode-0 no-op). netMode==1 client
+branches stay fail-closed. chest.c stops 51 -> 37; player/ total 652 -> 622.
+Evidence: new tick_tape probe.dresser=T lays a dresser (tile 88) one tick
+before T and pulses right-clicks on its bottom row (clothes window
+open/cancel cycles) and top row (quiet-cancel branch); pf-fuzz.py --scens
+and derived --probe variants draw it (~25% of sessions). Reach proven on the
+pre-port binary: "UNIMPLEMENTED dresser OpenClothesWindow Player.cs:26638"
+at tick 121; ported binary: 6/6 scen sessions PASS 3000 ticks, tape.json
+md5 identical across A/B. No oracle evidence (probe sessions only).
+Replays PASS on all 8 chest-touching recordings + am-1006 + xs-gm2;
+rule-10 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(/tmp/glm-fuzz-r4-sweep2.log). Debugging notes: the tape mouse is
+screen-relative (tileTarget = (mouse + screenPosition)/16, screenPosition is
+0 in this boot), TileInteractionsUse only fires while releaseUseTile (press
+must follow a release tick), and probe.tiles' base tile is the player
+center x - all three are now encoded in the probe.
+<!-- /ai -->
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 33, speed lane)
 
@@ -7829,4 +7912,43 @@ both). make test PASS (462 PASS, exit 0); tape-replay hv-shoot-674,
 liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample
 sweep (foreground, JOBS=4): exit 0, 0 FAIL, 0 unimpl. Rule 11 checked
 (git log -S RollLuck: loot.c only; condition classes: loot.c only).
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 5)
+
+<!-- ai: GLM-5.3 -->
+Round-4 burn-down continued. Merged glm-base (c40146d9; both DEVLOG/PROGRESS
+conflicts kept both sides), `make -j8 test` PASS on the merge.
+
+touch.c port, commit faba7f3b: StickyMovement gravDir == -1 arm
+(Player.cs:19094-19100, mirrored clamp -1..5 and damp x0.96/x0.3) was
+fail-closed; now the gravDir == 1 branch is the else arm
+(Player.cs:19101-19108). touch.c stops 42 -> 41.
+
+Probe reach (no oracle evidence): pf-fuzz.py --scens now draws Gravitation
+(buff 18 sets gravControl, Player.cs:8236-8238) with up-press pulses
+(Player.cs:22258-22266) under a probe.tiles cobweb canopy (tile 51,
+feet-relative dy -3..-8, dx -5..5, within the 1024-byte key buffer). On the
+pre-port binary 2/8 grav sessions stop at tick 3 with "UNIMPLEMENTED
+StickyMovement gravDir -1 Player.cs:19094"; on the ported binary all 8 run
+3000 ticks rc=0, single-session stdout byte-identical across two runs
+(digest_every=0, so determinism is judged on full stdout minus timing
+lines). Gotcha found while wiring: make (without test) does not rebuild
+out/hellstone/tick_tape - use make -C hellstone ../out/hellstone/tick_tape;
+the first reach check ran against a stale binary and showed no reach.
+
+Checks: make -j8 test PASS; tape-replay PASS am-1006, xs-gm2,
+pf-expert-hurt, fk-town-expert, pf-fall-shadow(2), liq-honey-600,
+pf2-honey-192, pf3-acc-honeyballoon-320; rule-10 sample sweep foreground 71
+clean / FAIL 0 / no new UNIMPLEMENTED (/tmp/glm-fuzz-r4s5-sweep.log).
+
+Noted, not ported: mount.c "InAPlaceWithWind off the map" x4 is fail-closed
+by design - Tilemap's indexer throws IndexOutOfRangeException out of bounds
+(Tilemap.cs:14), so no oracle recording can reach it. touch.c
+FindCollisionTile/TouchedTiles overflow guards (~36 stops) are geometry-
+unreachable: one FindCollisionTile call yields at most ceil(width/16)+1
+points (width 42 -> 4, height 114 -> 8), merged <= 16 < TR_PLAYER_TOUCHED_CAP
+64. Remaining touch.c stops: the two StickyTiles/honey dust arms, blocked on
+a Dust.NewDust pool port (Dust.cs dCount/maxDustToDraw rejection logic).
+Next: tile_object.c (34), item_drop.c (34), mount.c data-table guards.
 <!-- /ai -->

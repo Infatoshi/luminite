@@ -135,6 +135,15 @@ typedef struct {
     /* probe.moon: port-only world time draw; 1 = blood moon night
      * (Main.bloodMoon, Main.cs 922), 2 = plain night. */
     int32_t probe_moon;
+    /* probe.chest_name: port-only named chest entries — every Main.chest[n]
+     * gets name "Probe" (no recording reaches the named cursor-text arms,
+     * Player.cs:28631 / 25939). */
+    int32_t probe_chest_name;
+    /* probe.dresser = T: port-only dresser interaction — from tick T through
+     * T+6 the input is forced to a right-click on the bottom row of the
+     * dresser probe.tiles places at feet +(3..5, -2..-1) (no recording
+     * reaches the clothes-window arm, Player.cs:26645 / Main.cs:37775). */
+    int32_t probe_dresser;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -274,6 +283,8 @@ static void cfg_init(tape_cfg *c)
     c->probe_shake_ground = 2;
     c->probe_night = 0;
     c->probe_moon = 0;
+    c->probe_chest_name = 0;
+    c->probe_dresser = 0;
     c->probe_aim = 0;
     c->probe_screen = 0;
     c->statelog_state = 1;
@@ -556,6 +567,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.shake_ground") == 0) c->probe_shake_ground = (int32_t)v;
         else if (strcmp(key, "probe.night") == 0) c->probe_night = (int32_t)v;
         else if (strcmp(key, "probe.moon") == 0) c->probe_moon = (int32_t)v;
+        else if (strcmp(key, "probe.chest_name") == 0) c->probe_chest_name = (int32_t)v;
+        else if (strcmp(key, "probe.dresser") == 0) c->probe_dresser = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3766,6 +3779,10 @@ static int tape_main(int argc, char **argv)
     int32_t resume_tick = 0;
     int32_t resume_aim_x = INT32_MIN;
     int32_t probe_npc_slot = -1;
+    /* probe.dresser: the dresser's aim tile, captured from the feet tile at
+     * tick 0 (the player may move before the interaction window). */
+    int32_t probe_dresser_x = 0;
+    int32_t probe_dresser_y = 0;
     int32_t resume_aim_y = 0;
     tr_tick_statelog_t *slog = NULL;
     FILE *rng_out = NULL;
@@ -4397,6 +4414,45 @@ worker:
             if (cfg.probe_moon == 1)
                 sim->world.blood_moon = 1;
         }
+        if (prc == TR_TICK_OK && cfg.probe_chest_name) {
+            /* Port-only named chest entries: every Main.chest[n].name =
+             * "Probe" so the tick reaches the named cursor-text arms
+             * (Player.cs:28631 chest / 25939 dresser). */
+            tr_ck_section_t *sec = &sim->ck->bin_section[3];
+            int32_t fi;
+            for (fi = 0; fi < sec->field_count; fi++) {
+                if (sec->fields[fi].name
+                    && strcmp(sec->fields[fi].name, "Main.chest") == 0)
+                    break;
+            }
+            if (fi < sec->field_count
+                && sec->fields[fi].value.kind == TR_CK_KIND_ARRAY) {
+                tr_ck_value_t *arr = &sec->fields[fi].value;
+                int32_t ci;
+                for (ci = 0; ci < arr->n; ci++) {
+                    tr_ck_value_t *obj = &arr->u.seq.items[ci];
+                    tr_ck_value_t *name;
+                    while (obj && obj->kind == TR_CK_KIND_NULLABLE)
+                        obj = obj->u.inner;
+                    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+                        continue;
+                    name = NULL;
+                    for (int32_t fj = 0; fj < obj->n; fj++) {
+                        if (obj->u.object.names[fj]
+                            && strcmp(obj->u.object.names[fj], "name") == 0) {
+                            name = &obj->u.object.fields[fj];
+                            break;
+                        }
+                    }
+                    if (!name)
+                        continue;
+                    name->kind = TR_CK_KIND_STRING;
+                    name->u.str.ptr = "Probe";
+                    name->u.str.len = 5;
+                }
+                tr_tick_collections_touch(sim->ck, "Main.chest");
+            }
+        }
         if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
             probe_npc_slot = pslot;
@@ -4831,6 +4887,58 @@ worker:
                 - (float)sim->world.screen_width / 2.0f;
             sim->world.screen_position.y = mp->position.y + (float)(mp->height / 2)
                 - (float)sim->world.screen_height / 2.0f;
+        }
+        if (cfg.probe && cfg.probe_dresser > 0 && t == cfg.probe_dresser - 1) {
+            /* Lay the dresser tiles the tick before the clicks: an earlier
+             * placement gets mined by the tape's own tool swings. The aim
+             * pixel is the middle bottom tile, from the same base the
+             * placement uses (player center x, feet-bottom y). */
+            tr_world_t *tw = &sim->ck->world;
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            int k;
+            for (k = 0; k < 6; k++) {
+                int32_t ax = fx0 + 3 + k % 3;
+                int32_t ay = fy0 - 2 + k / 3;
+                size_t tid = tr_tile_id(tw, ax, ay);
+                tw->tile_type[tid] = 88;
+                tw->state[tid].bits |= 1;
+                tw->state[tid].frame_x = (int16_t)(k % 3 * 18);
+                tw->state[tid].frame_y = (int16_t)(k / 3 * 18);
+                tr_tick_dirty_xy(ax, ay);
+            }
+            probe_dresser_x = (fx0 + 4) * 16 + 8;
+            probe_dresser_y = (fy0 - 1) * 16 + 8;
+        }
+        if (cfg.probe && cfg.probe_dresser > 0 && t >= cfg.probe_dresser
+            && t <= cfg.probe_dresser + 11) {
+            /* Port-only: right-click the bottom row of the dresser
+             * probe.tiles lays at feet +(3..5, -2..-1) (the middle bottom
+             * tile, frameX 18 / frameY 18), aimed from tick 0. The tape
+             * mouse is screen-relative (Main.tileTargetX =
+             * (mouseX + screenPosition.X) / 16, Player.cs 14227), so
+             * subtract the screen position at the click. The press pulses
+             * every other tick: TileInteractionsUse only fires while
+             * releaseUseTile (Player.cs 25992), i.e. on the first press
+             * tick after a release. */
+            memset(&cur_action, 0, sizeof(cur_action));
+            cur_action.mouse_x = (int32_t)((float)probe_dresser_x
+                                           - sim->world.screen_position.x);
+            cur_action.mouse_y = (int32_t)((float)probe_dresser_y
+                                           - sim->world.screen_position.y);
+            cur_action.interact = (uint8_t)(((t - cfg.probe_dresser) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_dresser > 0 && t >= cfg.probe_dresser + 20
+            && t <= cfg.probe_dresser + 31) {
+            /* Top row clicks: the chest-like branch, whose head runs
+             * Main.CancelClothesWindow(quiet: true) (Player.cs:26590). */
+            memset(&cur_action, 0, sizeof(cur_action));
+            cur_action.mouse_x = (int32_t)((float)probe_dresser_x
+                                           - sim->world.screen_position.x);
+            cur_action.mouse_y = (int32_t)((float)probe_dresser_y
+                                           - 16.0f - sim->world.screen_position.y);
+            cur_action.interact = (uint8_t)(((t - cfg.probe_dresser) % 2) == 0);
         }
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &cur_action);
