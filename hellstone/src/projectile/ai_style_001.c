@@ -3912,7 +3912,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->velocity.x *= 0.98f;
             proj->velocity.y += 0.3f;
         }
-    } else if (proj->type == 634 || proj->type == 635) {
+    } else if (proj->type == 634 || proj->type == 635 || proj->type == 442) {
         /* Projectile.cs 41069: no gravity arm. */
     } else if (proj->ai[0] >= 15.0f) {
         proj->ai[0] = 15.0f;
