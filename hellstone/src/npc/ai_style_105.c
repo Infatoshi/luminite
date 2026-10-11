@@ -364,7 +364,7 @@ static int dd2_wipe_entities(tr_tick_sim_t *sim)
                 return krc;
         }
     }
-    /* ClearAllDD2HostilesInGame 515-524. */
+    /* DD2Event.ClearAllDD2HostilesInGame DD2Event.cs 515-524. */
     n = sim->npc_count;
     if (n > 200)
         n = 200;
