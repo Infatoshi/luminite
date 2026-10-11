@@ -1191,6 +1191,16 @@ int tr_projectile_ai_style_189(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_194(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 151 (ProjAIStyleID.SuperStar).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=151
+ * method=AI_151_SuperStar. Projectile.cs 28687-28689 and body 16433-16466.
+ * Kill 54442-54462. This lane names Empress star (728). Only 728.
+ */
+int tr_projectile_ai_style_151(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_151_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 152 (ProjAIStyleID.SuperStarBeam).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=152
  * method=AI_152_SuperStarSlash. Projectile.cs 28690-28691 and body

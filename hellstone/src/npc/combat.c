@@ -594,7 +594,9 @@ static int combat_supported_proj(int32_t type)
     /* Empress star 728: the per-hit SummonSuperStarSlash arm (11573-11574)
      * is ported in apply_hit; Super Star Cannon beam 729: no Damage arm
      * (Projectile.cs 9427-12400). */
-    if (type == 728 || type == 729)
+    if (type == 728 || type == 729
+        /* Lantern 918 (AI_178) and Flame sac 995 (AI_192): no Damage arm. */
+        || type == 918 || type == 995)
         return 1;
     /* Boomerangs: the aiStyle 3 turn-back (10813-10824) and the 19 / 33 /
      * 113 StatusNPC arms are ported. */
@@ -9224,8 +9226,10 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 532 || proj->type == 638 || proj->type == 639
         || proj->type == 640 || proj->type == 709 || proj->type == 937
         /* Empress star 728 / Super Star Cannon beam 729: no StatusNPC arm
-         * (Projectile.cs 9427-10200). */
+         * (Projectile.cs 9427-10200). Lantern 918 / Flame sac 995: none
+         * either. */
         || proj->type == 728 || proj->type == 729
+        || proj->type == 918 || proj->type == 995
         || tr_projectile_style29_supported_type(proj->type)
         /* Boomerangs other than 19 / 33 / 113 (arms above). */
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19

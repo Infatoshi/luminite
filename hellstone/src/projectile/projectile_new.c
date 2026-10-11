@@ -259,7 +259,11 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style106_supported_type(type)
         /* Empress star 728 (AI_151) and Super Star Cannon beam 729 (AI_152). */
         || tr_projectile_style151_supported_type(type)
-        || tr_projectile_style152_supported_type(type))
+        || tr_projectile_style152_supported_type(type)
+        /* Lantern 918 (AI_178) and Flame sac 995 (AI_192): no Damage,
+         * StatusNPC, or Kill arm (Projectile.cs 9427-12400, 50708-57404). */
+        || tr_projectile_style178_supported_type(type)
+        || tr_projectile_style192_supported_type(type))
         return 1;
     /* AI_001 batch (npc-combat lane, gap probe 9159). */
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
