@@ -6852,4 +6852,9 @@ had just not been re-recorded since the round-9 merge. All three replayed
 PASS on the current coverage build and are re-recorded into the sweep cache;
 map: AnchorValid exercised again, tick done 96.1%, exercised 68.9%,
 not-ported 2.5% hold. Full fresh-cache sweep still load-gated.
+tick_checkpoint load: the per-section digest verify stamp is keyed on the
+file that really exists (.bin.zst), so the 264 MB collections section is no
+longer re-hashed on every replay (0.11-0.13 s each). New TICK_TAPE_TIMING
+line "TIMING ckpt sec" prints per-section read/hash/unpack seconds
+(diagnostic only).
 <!-- /ai -->

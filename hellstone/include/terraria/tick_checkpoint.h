@@ -96,6 +96,19 @@ typedef struct {
     float *position_y;
     float *velocity_x;
     float *velocity_y;
+    /* Lazy slot decode: slots kept as raw byte ranges at load and decoded
+     * into objects[] on first bind/splice (tr_tick_player_pool_decode).
+     * Main.player is most of the collections payload and only active slots
+     * are ever bound or spliced. All arena-owned; zeroed when not lazy. */
+    uint8_t *lazy_pending;      /* per slot: 1 = still raw */
+    size_t *lazy_end;           /* slot end offsets into the payload */
+    const uint8_t *lazy_p;      /* payload start */
+    size_t lazy_n;              /* payload size */
+    size_t lazy_start0;         /* first slot starts after the array header */
+    int lazy_depth;
+    int lazy_elem_kind;
+    char *lazy_elem;            /* element CLR for decode_value */
+    tr_ck_arena_t *lazy_arena;
 } tr_tick_player_pool_t;
 
 typedef struct {
@@ -238,6 +251,11 @@ const char *tr_tick_layout_field_clr(int idx, int32_t field);
 
 void tr_tick_checkpoint_init(tr_tick_checkpoint_t *ck);
 void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck);
+
+/* Decode one lazily-kept Main.player slot (see tr_tick_player_pool_t) into
+ * objects[slot] on first use. No-op when the pool was not loaded lazily or
+ * the slot is already decoded. Returns TR_CK_OK or the error code. */
+int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot);
 
 /* A process-wide cache of the last decoded tile section: with it on, a load
  * whose tiles section digest equals the cached one copies the decoded

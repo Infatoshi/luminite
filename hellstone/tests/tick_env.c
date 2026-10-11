@@ -240,7 +240,12 @@ static void pin_identity(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
     for (pi = 0; pi < sim->player_count && pi < TR_TICK_SIM_PLAYER_CAP; pi++)
         sim->players[pi].release_use_item = 1;
     for (pi = 0; pi < ck->players.count; pi++) {
-        tr_ck_value_t *obj = &ck->players.objects[pi];
+        tr_ck_value_t *obj;
+        if (tr_tick_player_pool_decode(ck, pi) != TR_CK_OK) {
+            fprintf(stderr, "pin_identity: lazy player slot %d decode failed\n", (int)pi);
+            exit(1);
+        }
+        obj = &ck->players.objects[pi];
         if (obj->kind != TR_CK_KIND_OBJECT)
             continue;
         for (fi = 0; fi < obj->n; fi++) {
