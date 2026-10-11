@@ -84,7 +84,8 @@ static int npc_active_type(const tr_tick_sim_t *sim, int32_t index, int32_t type
 
 static void check_boss_indexes(tr_tick_sim_t *sim)
 {
-    /* Main.CheckBossIndexes Main.cs:15530. */
+    /* Main.CheckBossIndexes Main.cs 15535-15551 with
+     * Main.IsNPCActiveAndOneOfTypes Main.cs 15553-15567. */
     if (!npc_active_type(sim, sim->world.wof_npc_index, 113))
         sim->world.wof_npc_index = -1;
     if (!npc_active_type(sim, sim->world.npc_golem_boss, 245))

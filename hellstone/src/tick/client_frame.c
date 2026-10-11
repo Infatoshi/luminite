@@ -63,6 +63,7 @@ static int32_t floor_div16(float v)
  * animation stream (LuminiteClientFrame.Anim). DoUpdate_AnimateItemIcons
  * only advances DrawAnimation objects, which are outside the schema. */
 
+/* Main.AnimateTiles_WeatherVane Main.cs 16434-16453. */
 static void animate_weather_vane(tr_tick_world_t *w, tr_rng_stream_t *anim)
 {
     int32_t num = sign_f32(w->wind_speed_current);

@@ -170,6 +170,17 @@ PRESENTATION = {
     # cs/client-mod/LuminiteClient.cs 707-733). Coordinator, 2026-10-11.
     ("AmbienceServer", "Update"): "sky ambience: Cosmetic stream under the 0083 split (LuminiteClientFrame.cs 40-58)",
     ("AmbienceServer", "SpawnForcedEntities"): "sky ambience: Cosmetic stream under the 0083 split (LuminiteClientFrame.cs 40-58)",
+    # Main.DoUpdate_AnimateWaterfalls (Main.cs 16621-16641): wFrame/wFrCounter
+    # are read by nothing else (only Main.cs 16621-16641 touch them) and
+    # WaterfallManager.UpdateFrame advances its own draw counters; the oracle's
+    # client frame replays only DoUpdate_AnimateWalls / AnimateTiles /
+    # AnimateItemIcons (LuminiteClientFrame.cs 119-120, 1214).
+    ("Main", "DoUpdate_AnimateWaterfalls"): "waterfall draw frames: wFrame read by nothing in the sim",
+    # Critter-cage animation helpers under AnimateTiles_CritterCages, which
+    # returns while Main.critterCage is false (only TileDrawing sets it).
+    ("Main", "UpdateDragonflyJarFrames"): "critter-cage frame animation",
+    ("Main", "UpdateDragonflyJarFrame"): "critter-cage frame animation",
+    ("Main", "UpdateOwlCageFrame"): "critter-cage frame animation",
 }
 
 

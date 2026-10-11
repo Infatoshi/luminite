@@ -2372,11 +2372,23 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented getGoodWorld checkDead NPC.cs 59412");
     if (npc->town_npc && npc->type != 37 && npc->type != 453) {
-        /* NPC.cs 59449. Death text is presentation. Tombstone only if every
-         * player is hardcore (difficulty 2); copper loadout is 0. */
+        /* NPC.cs 59449-59482. Death text is presentation. The tombstone
+         * (DropTombstoneTownNPC NPC.cs 59591-59615) drops only when every
+         * active player is hardcore (difficulty 2) and the NPC is not a town
+         * child or pet; its miscText is the localized death line, so that
+         * arm fails closed. */
+        int all_hardcore = !tr_npc_sets_is_town_child(npc->type)
+            && !tr_npc_sets_is_town_pet(npc->type);
+        int32_t q;
         rc = town_npc_luck(sim, npc);
         if (rc != TR_TICK_OK)
             return rc;
+        for (q = 0; all_hardcore && q < sim->player_count && q < TR_TICK_SIM_PLAYER_CAP; q++)
+            if (sim->players[q].active && sim->players[q].difficulty != 2)
+                all_hardcore = 0;
+        if (all_hardcore)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED DropTombstoneTownNPC hardcore NPC.cs:59482");
     }
     if (sim->world.net_mode != 1 && !sim->world.day_time && npc->type == 54
         && !any_npcs_type(sim, 35)) {
