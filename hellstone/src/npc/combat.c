@@ -4653,6 +4653,73 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (drc != TR_TICK_OK)
             return drc;
     }
+    if (npc->type == 383 || npc->type == 389) {
+        /* Martian Officer / Gigazapper. NPC.cs 68416-68431, 68521-68536
+         * (critters lane). dmg / (lifeMax * 50) is an int product. */
+        static const int32_t g383[3] = { 594, 595, 596 }, g389[3] = { 904, 905, 906 };
+        const int32_t *g = npc->type == 383 ? g383 : g389;
+        int32_t k;
+        int drc;
+        if (npc->life > 0) {
+            for (k = 0; (double)k < dmg / (double)(npc->life_max * 50); k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                drc = dust_new(sim, npc->position, npc->width, npc->height, 227,
+                               (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (drc != TR_TICK_OK)
+                    return drc;
+            }
+            return TR_TICK_OK;
+        }
+        for (k = 0; k < 30; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            drc = dust_new(sim, npc->position, npc->width, npc->height, 227,
+                           2.5f * (float)hit_direction, -2.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+        for (k = 0; k < 3; k++) {
+            drc = gore_new(sim, npc->position.x, npc->position.y + (k == 0 ? 0.0f : k == 1 ? 20.0f : 34.0f),
+                           npc->velocity.x, npc->velocity.y, g[k], npc->scale);
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 384) {
+        /* Martian Officer bubble shield. NPC.cs 68432-68446 (critters lane). */
+        float ccx = npc->position.x + (float)(npc->width / 2);
+        float ccy = npc->position.y + (float)(npc->height / 2);
+        int32_t k;
+        int drc;
+        if (npc->life > 0) {
+            for (k = 0; (double)k < dmg / (double)npc->life_max * 50.0; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                float px = 0.0f, py = 0.0f;
+                drc = dust_new(sim, npc->position, npc->width, npc->height, 226,
+                               (float)(-1 * hit_direction), -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (drc == TR_TICK_OK)
+                    drc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+                if (drc == TR_TICK_OK)
+                    drc = tr_npc_dust_set_vec2(sim, ds, "position", px + (ccx - px) * 0.25f,
+                                               py + (ccy - py) * 0.25f);
+                if (drc == TR_TICK_OK)
+                    drc = tr_npc_dust_set_f32(sim, ds, "scale", 0.5f);
+                if (drc != TR_TICK_OK)
+                    return drc;
+            }
+            return TR_TICK_OK;
+        }
+        for (k = 0; k < 70; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            drc = dust_new(sim, npc->position, npc->width, npc->height, 226,
+                           -2.5f * (float)hit_direction, -2.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_set_f32(sim, ds, "scale", 0.5f);
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 378) {
         /* Chattering Teeth Bomb. NPC.cs 66962-66972 (critters lane). */
         int32_t k;
