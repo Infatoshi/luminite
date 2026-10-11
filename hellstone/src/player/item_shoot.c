@@ -965,6 +965,9 @@ static int shoot_default_type(int32_t t)
     case 3378:
     case 3543:
     case 3827:
+    /* Flamethrower 506 (shoot 85): only the ported projToShoot 85 point
+     * arm (Player.cs 39472-39476); pf-ammo-434-506. */
+    case 506:
         return 1;
     default:
         return 0;
