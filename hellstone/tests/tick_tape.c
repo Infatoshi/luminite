@@ -112,6 +112,9 @@ typedef struct {
     /* probe.weaken_town = 1: let probe.weaken also clamp friendly (town)
      * NPCs, so town-death arms get a kill (port-only). */
     int32_t probe_weaken_town;
+    /* probe.npc2 = ID: a second probe NPC spawned 160 px left of the player
+     * (port-only; AnyNPCs(type) arms need a companion NPC alive). */
+    int32_t probe_npc2;
     /* probe.difficulty = F: the DifficultySliderPower slider value (0..1);
      * probe.difficulty_unlocked = 0 turns GetIsUnlocked off (default on). */
     float probe_difficulty;
@@ -249,6 +252,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_seed = 0;
     c->probe_hardcore = 0;
     c->probe_weaken_town = 0;
+    c->probe_npc2 = -1;
     c->probe_game_mode = -1;
     c->probe_difficulty = -1.0f;
     c->probe_difficulty_unlocked = 1;
@@ -513,6 +517,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.seed") == 0) c->probe_seed = (int32_t)v;
         else if (strcmp(key, "probe.hardcore") == 0) c->probe_hardcore = (int32_t)v;
         else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
+        else if (strcmp(key, "probe.npc2") == 0) c->probe_npc2 = (int32_t)v;
         /* probe.gamemode: Main.GameMode override (0-3, 3 = journey). */
         else if (strcmp(key, "probe.gamemode") == 0) c->probe_game_mode = (int32_t)v;
         /* probe.difficulty_unlocked: DifficultySliderPower.GetIsUnlocked. */
@@ -4378,6 +4383,11 @@ worker:
         if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
             probe_npc_slot = pslot;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_npc2 >= 0) {
+            int32_t pslot2 = -1;
+            prc = tr_npc_new(sim, (int32_t)cx - 160, (int32_t)cy, cfg.probe_npc2, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot2);
+            (void)pslot2;
         }
         if (prc == TR_TICK_OK && cfg.probe_drop_item > 0) {
             float dx = cx, dy = cy;

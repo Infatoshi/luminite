@@ -50,6 +50,21 @@ static int is_it_day(const tr_tick_sim_t *sim)
     return sim->world.day_time ? 1 : 0;
 }
 
+static int any_npcs(const tr_tick_sim_t *sim, int32_t type)
+{
+    /* NPC.AnyNPCs NPC.cs 73327. */
+    int32_t i;
+    int32_t n = sim->npc_count;
+
+    if (n > TR_TICK_SIM_NPC_CAP)
+        n = TR_TICK_SIM_NPC_CAP;
+    for (i = 0; i < n; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            return 1;
+    }
+    return 0;
+}
+
 static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
 {
     /* NPC.EncourageDespawn. NPC.cs 1439-1445. */
@@ -805,9 +820,46 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "unimplemented AI_005 type 139 mech queen leash NPC.cs 38189");
 
     if (sim->world.net_mode != 1) {
-        if (sim->world.get_good_world && type == 6) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_005 getGoodWorld type 6 NPC.cs 38198");
+        if (sim->world.get_good_world && type == 6 && any_npcs(sim, 13)) {
+            /* FTW: an Eater of Worlds in flight spawns Servants of the
+             * Tail from its eaters. NPC.cs 38198-38209. */
+            if (npc->just_hit)
+                npc->local_ai[0] = 0.0f;
+            npc->local_ai[0] += 1.0f;
+            if (npc->local_ai[0] == 60.0f) {
+                int32_t vt = npc->target;
+                if (vt >= 0 && vt < 255 && vt < TR_TICK_SIM_PLAYER_CAP
+                    && sim->players[vt].active && !sim->players[vt].dead) {
+                    tr_collision_query_t cq;
+                    const tr_tick_player_t *tp = &sim->players[vt];
+                    tr_collision_query_init(&cq, &sim->ck->world);
+                    cq.max_tiles_x = sim->world.max_tiles_x;
+                    cq.max_tiles_y = sim->world.max_tiles_y;
+                    cq.tile_solid = sim->world.tile_solid;
+                    cq.tile_solid_len = 699;
+                    cq.tile_solid_top = sim->world.tile_solid_top;
+                    cq.tile_solid_top_len = 699;
+                    if (tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                             npc->height, tp->position.x, tp->position.y,
+                                             tp->width, tp->height)) {
+                        int32_t sl = -1;
+                        int rc5 = tr_npc_new(sim,
+                                             tr_f32_to_i32(npc->position.x
+                                                           + (float)(npc->width / 2)
+                                                           + npc->velocity.x),
+                                             tr_f32_to_i32(npc->position.y
+                                                           + (float)(npc->height / 2)
+                                                           + npc->velocity.y),
+                                             666, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &sl);
+                        if (rc5 != TR_TICK_OK)
+                            return rc5;
+                    }
+                } else if (vt >= 300) {
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented AI_005 type 6 NPC target NPC.cs 38204");
+                }
+                npc->local_ai[0] = 0.0f;
+            }
         }
         if (type == 94 && !flag) {
             /* Vile Spit. NPC.cs 38211-38221 (critters lane). */

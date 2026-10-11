@@ -7706,3 +7706,26 @@ the sky; Martian Probe (383) is skipped by the weaken loop because it is
 dont_take_damage while scanning (tick_tape.c 4373 skip, NPC.cs scan AI).
 mars13 (weaken_from=300, armor kept, 80000 ticks) queued behind load.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 4)
+
+AI_005 getGoodWorld type 6 arm ported in hellstone/src/npc/ai_style_005.c:
+with Main.getGoodWorld and an Eater of Worlds alive, a type 6 (Eater of
+Souls) counts localAI[0] to exactly 60 and spawns NPC 666
+(VileSpitEaterOfWorlds) at (int)(pos + width/2 + vel) via NewNPC when
+targetData.Type != 0 and Collision.CanHit (NPC.cs 38198-38209). Local
+any_npcs helper mirrors NPC.AnyNPCs (NPC.cs 73327, same shape as
+spawn_npc.c). New tick_tape probe key probe.npc2 (second NPC 160 px left
+of the player; AnyNPCs arms need a companion). No oracle evidence: no
+recording runs a getGoodWorld type 6 with an EoW in flight. Evidence:
+port-only probe /tmp/glm-npc-ftw6 (probe=1, probe.seed=2, probe.npc=6,
+probe.npc2=13, hv-shoot-674 base, 300 ticks) PASS twice with identical
+statelog sha256s (state bb17b0c0..., events 3d8765ba...); reach proven
+by the pre-port binary failing at exactly "unimplemented AI_005
+getGoodWorld type 6 NPC.cs 38198" on tick 1, and a throwaway fprintf
+build printing the spawn branch ("spawning Vile Spit"). make test PASS
+(462, 0 FAIL). tape-replay fk-eow, hv-shoot-674, liq-gap-800,
+fk-wof-kill, fk-ml-kill all PASS. Rule-10 sample sweep (72 runs, JOBS=4,
+foreground): 0 FAIL, 0 unimpl. Also merged glm-base (DEVLOG conflict,
+kept both sides).
+<!-- /ai -->
