@@ -761,6 +761,8 @@ static int combat_supported_proj(int32_t type)
         || type == 856
         /* Bouncing Shield 866: damage x0.8 (11040), immunity arm (11449). */
         || type == 866
+        /* 969 (AI_177): idStatic immunity; num4 is unused in tML (10540). */
+        || type == 969
         /* Wiring traps: geyser 654, mine 164, explosives 108: no Damage arm. */
         || type == 654 || type == 164 || type == 108)
         return 1;
@@ -8499,7 +8501,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
-        || proj->type == 864 || proj->type == 866
+        || proj->type == 864 || proj->type == 866 || proj->type == 969
         || proj->type == 28 || proj->type == 29 || proj->type == 37 || proj->type == 397
         || proj->type == 470 || proj->type == 516 || proj->type == 517 || proj->type == 519
         || proj->type == 588 || proj->type == 637 || proj->type == 773

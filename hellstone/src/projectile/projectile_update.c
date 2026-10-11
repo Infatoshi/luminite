@@ -10023,6 +10023,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             hitbox_frac_x = 0.75f;
             hitbox_frac_y = 0.75f;
         }
+        if (proj->type == 969) {
+            /* Projectile.cs 13743-13746. */
+            override_width = 18;
+            override_height = 32;
+        }
         if (proj->type == 824 || proj->type == 839 || proj->type == 840
             || proj->type == 850 || proj->type == 853) {
             override_width = proj->width;
@@ -10876,6 +10881,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (proj->velocity.y != last_velocity.y && fabsf(last_velocity.y) > 1.0f)
                     proj->velocity.y = last_velocity.y * -0.95f;
                 proj->penetrate--;
+            } else if (proj->type == 969) {
+                /* Projectile.cs 14493-14499. */
+                if (proj->velocity.x != last_velocity.x && fabsf(last_velocity.x) > 1.0f)
+                    proj->velocity.x = last_velocity.x * -0.75f;
+                if (proj->velocity.y != last_velocity.y && fabsf(last_velocity.y) > 1.0f)
+                    proj->velocity.y = last_velocity.y * -0.75f;
             } else if (proj->type == 931) {
                 /* Projectile.cs 14562-14567. */
                 if (proj->velocity.x != last_velocity.x)
