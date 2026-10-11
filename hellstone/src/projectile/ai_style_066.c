@@ -257,7 +257,7 @@ static int swirl_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t k,
         rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
     if (rc == TR_TICK_OK && custom) {
         if (ds >= 0 && ds < 6000)
-            tr_world_dust_custom_set(sim, ds, TR_DUST_CUSTOM_PROJ);
+            tr_world_dust_custom_set_proj(sim, ds, (int32_t)(proj - sim->projectiles));
         rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
     }
     return rc;

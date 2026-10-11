@@ -84,6 +84,14 @@ void tr_world_dust_custom_set_npc(tr_tick_sim_t *sim, int32_t slot, int32_t npc_
     }
 }
 
+void tr_world_dust_custom_set_proj(tr_tick_sim_t *sim, int32_t slot, int32_t proj_index)
+{
+    if (slot >= 0 && slot <= TR_DUST_POOL) {
+        sim->dust_custom.kind[slot] = TR_DUST_CUSTOM_PROJ;
+        sim->dust_custom.npc[slot] = (int16_t)proj_index;
+    }
+}
+
 void tr_world_dust_custom_set_float(tr_tick_sim_t *sim, int32_t slot, float value)
 {
     if (slot >= 0 && slot <= TR_DUST_POOL) {
@@ -103,8 +111,11 @@ void tr_world_dust_custom_set_vec2(tr_tick_sim_t *sim, int32_t slot, float x, fl
 
 void tr_world_dust_custom_set(tr_tick_sim_t *sim, int32_t slot, int kind)
 {
-    if (slot >= 0 && slot <= TR_DUST_POOL)
+    if (slot >= 0 && slot <= TR_DUST_POOL) {
         sim->dust_custom.kind[slot] = (uint8_t)kind;
+        if (kind == TR_DUST_CUSTOM_PROJ)
+            sim->dust_custom.npc[slot] = -1; /* projectile not named */
+    }
 }
 
 void tr_world_dust_custom_set_player(tr_tick_sim_t *sim, int32_t slot, int32_t who)
@@ -183,6 +194,21 @@ static int sandstorm_dust_persist(const tr_tick_sim_t *sim)
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,                      \
                             "unimplemented Dust.UpdateDust type=%d %s Dust.cs %d", \
                             (int)type, what, (int)(line))
+/* customData is a named Projectile: position += projectile.position -
+ * projectile.oldPosition (only while active when ACT). An unnamed one
+ * (index -1) fails closed. */
+#define CUSTOM_PROJ_MOVE(line, act)                                              \
+    do {                                                                         \
+        int32_t pi_ = sim->dust_custom.npc[i];                                   \
+        const tr_tick_projectile_t *pp_;                                         \
+        if (pi_ < 0 || pi_ >= TR_TICK_SIM_PROJECTILE_CAP)                        \
+            DFAIL(line, "customData projectile");                                \
+        pp_ = &sim->projectiles[pi_];                                            \
+        if (!(act) || pp_->active) {                                             \
+            *PX += pp_->position.x - pp_->old_position.x;                        \
+            *PY += pp_->position.y - pp_->old_position.y;                        \
+        }                                                                        \
+    } while (0)
 #define CUSTOM(line)                                                             \
     do {                                                                         \
         if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_OTHER                             \
@@ -469,11 +495,16 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             DLIGHT(num4 * n6, num4 * n7, num4 * n8);
         }
         if (((type >= 86 && type <= 92) || type == 286)
+            && sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PROJ)
+            CUSTOM_PROJ_MOVE(528, 1); /* Dust.cs 528-532 */
+        else if (((type >= 86 && type <= 92) || type == 286)
             && sim->dust_custom.kind[i] != TR_DUST_CUSTOM_LENS)
             CUSTOM(524);
         if (type == 262 && !NL)
             DLIGHT(0.9f * *SC * 0.6f, 0.6f * *SC * 0.6f, 0.0f * *SC * 0.6f); /* Dust.cs 535-538 */
-        if (type == 240)
+        if (type == 240 && sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PROJ)
+            CUSTOM_PROJ_MOVE(540, 1); /* Dust.cs 540-544 */
+        else if (type == 240)
             CUSTOM(540);
         if (type == 259 || type == 6 || type == 158 || type == 135) {
             CUSTOM(546);
@@ -496,6 +527,8 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 *PX += cp->position.x - cp->old_position.x;
                 *PY += cp->position.y - cp->old_position.y;
                 sim->dust_custom.kind[i] = TR_DUST_CUSTOM_NULL;
+            } else if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PROJ) {
+                CUSTOM_PROJ_MOVE(574, 0); /* Dust.cs 574-577: no active test */
             } else
                 CUSTOM(569);
         }
