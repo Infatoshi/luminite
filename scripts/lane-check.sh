@@ -6,15 +6,22 @@
 #           every tick, the recorded digests at their ticks; stops at the
 #           first mismatch). PASS is the gate's "clean" and ends the check:
 #           the state log, its diff and the RNG trace are skipped.
-#   pass 2  (pass 1 failed) the replay with the state log, cut at the
-#           failing tick, while statelog.py diff --follow reads it; then the
-#           RNG trace comparison. Same output as out/cs/statelog-dev/check.sh.
+#   pass 2  (pass 1 failed at tick F) the replay with the state log for
+#           the window F-WINDOW..F only (statelog_from; WINDOW default 64),
+#           cut at F, while statelog.py diff --follow reads it; then the RNG
+#           trace comparison. When the state already differs at the
+#           window's first tick, the window was too late: the replay runs
+#           again with the log from tick 0. Same output as check.sh.
 # FULL=1 skips pass 1 and logs the whole run (check.sh's behaviour). KEYS,
 # LIMIT, LINES_MAX and XSET as check.sh. Output: WORKTREE/../out-check/NAME/RUN.
 set -uo pipefail
 D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
 WT=$1 RUN=$2 MAX=${3:-}
-R=$D/runs/$RUN
+# PENDING=1 checks pending/RUN; RUN may also be a run directory path.
+case $RUN in
+  */*) R=${RUN%/}; RUN=$(basename $R); RARG=$R ;;
+  *) if [ "${PENDING:-0}" = 1 ]; then R=$D/pending/$RUN; RARG=$R; else R=$D/runs/$RUN; RARG=$RUN; fi ;;
+esac
 [ -d $R/tape ] || { echo "no oracle run $R"; exit 2; }
 mode=$(sed -n "s/^player_update = //p" $R/run.conf); mode=${mode:-abort}
 mkdir -p $WT/out; cd $WT/hellstone
@@ -27,10 +34,12 @@ uextra=(); [ -n "$MAX" ] && uextra=(--set ticks=$MAX); [ -n "${XSET:-}" ] && uex
 # check no longer queues behind a 20-job sweep (waits of a minute and more
 # in slot.sh's 5 s poll).
 export SLOTS=${CHECK_SLOTS:-24}
+# Replays fork from a loaded copy of the run (tick_tape --client).
+export TICK_TAPE_SERVER=${TICK_TAPE_SERVER:-1}
 SECONDS=0
 cut=()
 if [ -z "${FULL:-}" ]; then
-  $WT/scripts/tape-replay.sh $WT $RUN "${uextra[@]}" > $O/pass1.log 2>&1
+  $WT/scripts/tape-replay.sh $WT $RARG "${uextra[@]}" > $O/pass1.log 2>&1
   rc=$?
   line=$(grep -m1 -E '^(PASS|FAIL|UNIMPLEMENTED)' $O/pass1.log)
   if [ $rc -eq 0 ] && [ "${line%% *}" = PASS ]; then
@@ -45,23 +54,34 @@ if [ -z "${FULL:-}" ]; then
   [ -n "$tick" ] && [ "$tick" -gt 0 ] && { [ -z "$MAX" ] || [ "$tick" -lt "$MAX" ]; } && cut=(--set ticks=$tick)
   SECONDS=0
 fi
-replay=(env STATELOG=$O/statelog $WT/scripts/tape-replay.sh $WT $RUN "${uextra[@]}" "${cut[@]}")
-( "${replay[@]}" > $O/c.log 2>&1
-  echo $? > $O/tick_tape.rc; touch $O/tick_tape.done ) &
-tt_pid=$!
-cd $D
-uv run -q --no-project --with zstandard python statelog.py diff $R/statelog $O/statelog --follow $O/tick_tape.done --max 1 --keys ${KEYS:-25} --limit ${LIMIT:-60} > $O/diff.txt 2>&1 &
-diff_pid=$!
-wait $tt_pid
+SL="uv run -q --offline --no-project --with zstandard python $WT/scripts/statelog.py"
+from=0
+[ -n "${cut[*]:-}" ] && [ -z "${FULL:-}" ] && grep -q statelog_from $WT/out/hellstone/tick_tape && from=$(( ${cut[1]#ticks=} - ${WINDOW:-64} )) && [ $from -lt 0 ] && from=0
+pass2() {
+  rm -rf $O/statelog $O/tick_tape.done
+  local win=(); [ $from -gt 0 ] && win=(--set statelog_from=$from)
+  replay=(env STATELOG=$O/statelog $WT/scripts/tape-replay.sh $WT $RARG "${uextra[@]}" "${cut[@]}" "${win[@]}")
+  ( "${replay[@]}" > $O/c.log 2>&1
+    echo $? > $O/tick_tape.rc; touch $O/tick_tape.done ) &
+  tt_pid=$!
+  $SL diff $R/statelog $O/statelog --follow $O/tick_tape.done --max 1 --keys ${KEYS:-25} --limit ${LIMIT:-60} > $O/diff.txt 2>&1 &
+  diff_pid=$!
+  wait $tt_pid
+  wait $diff_pid
+}
+pass2
+if [ $from -gt 0 ] && grep -q "^tick $from:" $O/diff.txt; then
+  echo "state already differs at the window's first tick $from: logging from tick 0"
+  from=0; pass2
+fi
 rc=$(cat $O/tick_tape.rc)
 echo "tick_tape rc=$rc ${SECONDS}s mode=$mode${cut:+ (logged to tick ${cut[1]#ticks=})}; $(grep -c MISMATCH $O/c.log) mismatch lines; $(grep -m1 -E "UNIMPLEMENTED|^FAIL" $O/c.log)"
-uv run -q --no-project --with zstandard python statelog.py rng $R/statelog $O/statelog --context 6 > $O/rng.txt 2>&1 &
+$SL rng $R/statelog $O/statelog --context 6 > $O/rng.txt 2>&1 &
 rng_pid=$!
-wait $diff_pid
 grep -v "_advancedShadows\[\|SeedArray\[" $O/diff.txt | head -${LINES_MAX:-80}
 wait $rng_pid
 head -20 $O/rng.txt
 if [ -f $R/statelog/rng-gen.zst ] && grep -q rng_trace_gen $WT/out/hellstone/tick_tape; then
   echo "genRand:"
-  uv run -q --no-project --with zstandard python statelog.py rng --gen $R/statelog $O/statelog --context 6 2>&1 | head -12
+  $SL rng --gen $R/statelog $O/statelog --context 6 2>&1 | head -12
 fi

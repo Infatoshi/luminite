@@ -74,7 +74,7 @@ run_one() {
 		haslight=""; [ -f "$R/statelog/light.zst" ] && [ -f "$CM/runs/$n/statelog/light.zst" ] && haslight=1
 		if [ -n "$haslight" ]; then
 			for s in S P B; do
-				( cd $CM && uv run -q --no-project --with zstandard --with numpy python $CMS/lightlog.py diff $R/statelog runs/$n/statelog --stage $s --show 1 > logs/an-$n-light$s.txt 2> logs/an-$n-light$s.err ) &
+				( cd $CM && uv run -q --offline --no-project --with zstandard --with numpy python $CMS/lightlog.py diff $R/statelog runs/$n/statelog --stage $s --show 1 > logs/an-$n-light$s.txt 2> logs/an-$n-light$s.err ) &
 			done
 		fi
 		( cd $CM && $CMS/analyze.sh $n $R/statelog > /dev/null )
@@ -147,8 +147,8 @@ warm_selftest() {
 	( cd $CM && $L/out/cs/statelog-dev/slot.sh $CMS/run.sh cs-wst-cold "$D/runs/$A" > logs/cs-wst-cold.out 2>&1 )
 	( cd $CM && TIMEOUT=1800 $L/out/cs/statelog-dev/slot.sh $CMS/run.sh --batch cs-wst-batch "$OUT/warm/selftest.list" > logs/cs-wst-batch.out 2>&1 )
 	local out1 out2 rc1 rc2
-	out1=$(cd $CM && uv run -q --no-project --with zstandard python $CMS/warmcmp.py runs/cs-wst-cold/statelog runs/cs-wst-a1/statelog 2>&1); rc1=$?
-	out2=$(cd $CM && uv run -q --no-project --with zstandard python $CMS/warmcmp.py runs/cs-wst-cold/statelog runs/cs-wst-a2/statelog 2>&1); rc2=$?
+	out1=$(cd $CM && uv run -q --offline --no-project --with zstandard python $CMS/warmcmp.py runs/cs-wst-cold/statelog runs/cs-wst-a1/statelog 2>&1); rc1=$?
+	out2=$(cd $CM && uv run -q --offline --no-project --with zstandard python $CMS/warmcmp.py runs/cs-wst-cold/statelog runs/cs-wst-a2/statelog 2>&1); rc2=$?
 	if [ $rc1 = 0 ] && [ $rc2 = 0 ]; then
 		v="pass: $A cold vs warm $A,$B,$A: $(echo "$out2" | head -3 | paste -sd';')"
 		rm -rf $CM/runs/cs-wst-*

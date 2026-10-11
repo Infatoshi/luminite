@@ -173,7 +173,7 @@ one() {
 	if [ -n "$tick" ] && [ -f "$R/statelog/state.zst" ] && [ "$tick" -le "$KEY_MAX_TICKS" ]; then
 		rm -rf "$O/runs/$r.sl"
 		STATELOG="$O/runs/$r.sl" "$W/scripts/tape-replay.sh" "$W" "$r" --set ticks="$tick" > "$O/runs/$r.sl.log" 2>&1
-		key=$(cd "$W" && uv run -q --no-project --with zstandard python scripts/statelog.py diff \
+		key=$(cd "$W" && uv run -q --offline --no-project --with zstandard python scripts/statelog.py diff \
 			"$R/statelog" "$O/runs/$r.sl" --max 1 --keys 1 --limit 1 2>&1 \
 			| grep -v '_advancedShadows\[\|SeedArray\[' | awk '/^tick [0-9]+:/ { t = $2; sub(/:$/, "", t) } /^  [^ ]/ && t { sub(/^  /, ""); print "state " t " " $0; exit } /no (observed )?divergence/ { print "state: no divergence before the failing tick"; exit }')
 		rm -rf "$O/runs/$r.sl"

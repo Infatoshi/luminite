@@ -20,4 +20,4 @@ grep -vE "^(statelog|output_overwrite|light_log) *=" "$R/run.conf" > "$O/or/run.
 	"$D/slot.sh" dotnet tModLoader.dll --luminite-tick tape --conf "$O/or/run.conf" --output "$O/or/tape") > "$O/or.log" 2>&1
 "$D/slot.sh" "$W/out/hellstone/tick_tape" --conf "$R/c.conf" --set player_update=full \
 	--set statelog="$O/port" --set light_log=2 --set keep_going=1 > "$O/port.log" 2>&1
-echo "$r: $(uv run -q --no-project --with zstandard --with numpy python "$W/scripts/light-sources.py" "$O/or/statelog" "$O/port" 2>&1 | tail -1)"
+echo "$r: $(uv run -q --offline --no-project --with zstandard --with numpy python "$W/scripts/light-sources.py" "$O/or/statelog" "$O/port" 2>&1 | tail -1)"
