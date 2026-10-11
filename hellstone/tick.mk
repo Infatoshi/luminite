@@ -36,7 +36,8 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/door.c \
 	src/world/housing.c \
 	src/world/tile_drops.c \
-	src/world/pylon_system.c
+	src/world/pylon_system.c \
+	src/world/coin_revenge.c
 TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/pass_015_support.c src/worldgen/pass_085_dye_plants.c \
 	src/worldgen/pass_089_jungle_plants.c \

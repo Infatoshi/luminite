@@ -5968,3 +5968,30 @@ Fixtures, each with the oracle log showing the change:
 - wl-goblin-army: Main.invasionType 0 to 1, invasionSize 120.
 All five pass in full mode.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: coin-loss revenge markers (CoinLossRevengeSystem.cs)
+
+NPC.CheckActive failed closed when an enemy holding picked-up coins
+(extraValue > 0) despawned (NPC.cs 59323), which a player who dies near
+enemies reaches. Ported NPC.RevengeManager:
+- CacheEnemy, with the RevengeMarker constructor and its expiration time.
+- CheckRespawns from SpawnNPC.
+- RemoveExpiredOrInvalidMarkers, IsInvalid, IsExpired.
+- WouldNPCBeDiscouraged, with the floating-eye and fighter despawn rules
+  for a null NPC instance. Type 631 fails closed, since the C# dereferences
+  null there.
+- SpawnEnemy, including moneyPing.
+The markers are edited in place in the checkpoint's
+NPC.RevengeManager._markers list, so the state log compares them. The
+RevengeMarker._uniqueIDCounter static restarts at 0 per load, as in a fresh
+oracle process.
+
+Fixture wl-revenge (900 ticks, night). npc[0] is a zombie with extraValue
+5000 and timeLeft 1, placed 4400 px from the player. The oracle log shows:
+- tick 1: the marker is cached (_markers.count 0 to 1, _coinsValue 5000,
+  _expirationTime 89637, hitbox 2160x1440 around the zombie);
+- tick 755: the player has run right into range, and the marker respawns the
+  zombie as npc[2] with extraValue 5000 (_markers.count 1 to 0).
+The fixture passes in full mode, and the state log matches with FULL=1.
+<!-- /ai -->
