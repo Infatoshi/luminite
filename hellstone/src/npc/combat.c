@@ -566,6 +566,10 @@ static int combat_supported_proj(int32_t type)
      * no Damage arm (critters lane). */
     if (type == 582 || type == 721)
         return 1;
+    /* Tavernkeep ale 669, Zoologist 880: no Damage arm (Projectile.cs
+     * 9427-12400; critters lane). */
+    if (type == 669 || type == 880)
+        return 1;
     /* AI_016 explosives: the contact arm is the shared aiStyle 16 one
      * (Projectile.cs 10852-10859); no explosive type has a StatusNPC or
      * Damage arm of its own (9427-12400). */
@@ -4762,6 +4766,57 @@ static int hit_effect_dust_n(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int32
                     0, 0, 0, 0, scale, ds);
 }
 
+static int hit_effect_town_basic(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, double dmg)
+{
+    /* Town NPC blood-and-gore arms: 105-108 (NPC.cs 71425-71453), 123/124
+     * (71455-71471), 227 (71619-71638), 228 (71640-71658) (critters lane).
+     * head: 0 none, 1 always, 2 only when altTexture == 0 (106 always). */
+    static const struct { int16_t t, head; int16_t g[5], sg[5]; } k[] = {
+        { 105, 1, { 124, 125, 125, 126, 126 }, { 1308, 1309, 1309, 1310, 1310 } },
+        { 107, 1, { 124, 125, 125, 126, 126 }, { 1308, 1309, 1309, 1310, 1310 } },
+        { 106, 1, { 127, 128, 128, 129, 129 }, { 1373, 1374, 1375, 1376, 1376 } },
+        { 108, 2, { 127, 128, 128, 129, 129 }, { 1373, 1374, 1375, 1376, 1376 } },
+        { 123, 1, { 151, 152, 152, 153, 153 }, { 1317, 1318, 1318, 1319, 1319 } },
+        { 124, 1, { 151, 152, 152, 153, 153 }, { 1317, 1318, 1318, 1319, 1319 } },
+        { 227, 2, { 320, 321, 322, 323, 323 }, { 1331, 1334, 1333, 1332, 1332 } },
+        { 228, 1, { 324, 325, 326, 327, 327 }, { 1369, 1370, 1372, 1371, 1371 } },
+    };
+    static const float gy[5] = { 0.0f, 20.0f, 20.0f, 34.0f, 34.0f };
+    int shimmer = npc->town_npc_variation_index == 1
+        && tr_npc_sets_shimmer_town_transform(npc->type);
+    size_t e;
+    int32_t i;
+    int rc;
+
+    for (e = 0; e < sizeof k / sizeof k[0]; e++)
+        if (k[e].t == npc->type)
+            break;
+    if (e == sizeof k / sizeof k[0])
+        return TR_TICK_OK;
+    if (npc->life > 0) {
+        for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+            rc = dust_new_npc(sim, npc, 5, (float)hd, -1.0f, 0, 0, 0, 0, 0, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    for (i = 0; i < 50; i++) {
+        rc = dust_new_npc(sim, npc, 5, 2.5f * (float)hd, -2.5f, 0, 0, 0, 0, 0, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (i = 0; i < 5; i++) {
+        if (i == 0 && k[e].head == 2 && npc->alt_texture != 0)
+            continue;
+        rc = gore_new(sim, npc->position.x, npc->position.y + gy[i], npc->velocity.x,
+                      npc->velocity.y, shimmer ? k[e].sg[i] : k[e].g[i], 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int hit_effect_critters(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, double dmg)
 {
     /* VanillaHitEffect arms for types whose AI the critters lane ported. */
@@ -4980,6 +5035,9 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (drc != TR_TICK_OK)
             return drc;
     }
+    if ((npc->type >= 105 && npc->type <= 108) || npc->type == 123 || npc->type == 124
+        || npc->type == 227 || npc->type == 228)
+        return hit_effect_town_basic(sim, npc, hit_direction, dmg);
     if (npc->type == 139 || npc->type == 156 || npc->type == 169 || npc->type == 226
         || npc->type == 533 || npc->type == 586 || npc->type == 619 || npc->type == 620
         || npc->type == 112 || npc->type == 666)
@@ -9012,7 +9070,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
         || proj->type == 515 || proj->type == 928
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
-        || proj->type == 582 || proj->type == 721
+        || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
         || proj->type == 389 || proj->type == 484 || proj->type == 592
         || tr_projectile_style29_supported_type(proj->type)
