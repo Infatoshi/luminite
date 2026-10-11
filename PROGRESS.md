@@ -214,3 +214,38 @@ Post-change full sweep (for the session-5 zstd change) still queued:
 driver PID 895046 alive, load 112-151 all session so its load-guard has not
 released it; exit code lands in /tmp/glm-speed-sweep2.done.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 7)
+
+Base first: the branch had not merged statelog and the local statelog ref had
+fallen behind origin (recordings re-packed, checkpoint format v3, shared chunk
+store). Everything failed with "load input failed rc=9 wrong value kind 14
+expected 19" until `git fetch origin statelog:statelog` + merge; HEAD after
+merge replays clean. Future rounds: fetch before merging.
+
+Change: parallel decode of the collections entity arrays (commit c74552b7).
+A skip_value pass marks each slot's byte range (same walk collections_index
+does over the retain pack), then 2-8 threads decode disjoint slots into the
+shared items array; the load arena bump became an atomic reserve so threads
+share one arena; any unrecognized shape (or TICK_CK_THREADS=0) falls back to
+the plain serial decode_value, so the serial checks still fire. Thread count
+follows the statelog_threads policy: 2 under LUMINITE_SLOT/LUMINITE_BATCH,
+else 8. First cut had slot 0 starting at payload offset 0 instead of after
+the array header (a4055c2d..c74552b7 debugged via the slot-fail print).
+
+Evidence: `make -j16 test` passes; am-103, am-1006, xs-wb1 replay PASS
+(am-103 wall 1.91 s vs 2.23 s on merged HEAD, same session, load 80-150).
+Timing (TICK_TAPE_TIMING, am-103, contended): HEAD unpack 1.09-1.20 s;
+parallel decode 1.29/1.17/1.11 s at 1/2/8 threads. Main.player boundary
+scan 0.14 s, zstd about 0.14 s. So the win is inside noise under this load
+and the session-6 "95% of unpack is the collections tree build" conclusion
+does NOT hold on the v3 recordings: 8x threads on the slot decode only buys
+about 0.1-0.17 s. Re-profile unpack on the new format before starting the
+structural route (live-state slot encoders).
+
+Queued post-change full sweep (driver PID 895046) still has not started:
+load stayed 80-150 all session, guard releases under 40. It will cover both
+the session-5 zstd change and this one; compare verdict rows against the
+baseline table when it lands.
+<!-- /ai -->
