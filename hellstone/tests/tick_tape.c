@@ -88,6 +88,11 @@ typedef struct {
     /* probe.liquid: 0 water, 1 lava, 2 honey poured around the player;
      * probe.mount: SetMount type; probe.aim: aim every tick at the probe NPC. */
     int32_t probe_liquid, probe_mount, probe_aim;
+    /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
+     * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
+     * "type,time;..." (AddBuff): port-only loadout changes on an existing
+     * scenario checkpoint (scripts/pf-fuzz.py --probe). */
+    char probe_inv[1024], probe_armor[256], probe_buffs[256];
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -383,6 +388,17 @@ static int fail_cfg(FILE *err, const char *msg, const char *detail)
 
 static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
 {
+    if (strcmp(key, "probe.inv") == 0 || strcmp(key, "probe.armor") == 0
+        || strcmp(key, "probe.buffs") == 0) {
+        char *dst = strcmp(key, "probe.inv") == 0 ? c->probe_inv
+            : strcmp(key, "probe.armor") == 0 ? c->probe_armor : c->probe_buffs;
+        size_t cap = strcmp(key, "probe.inv") == 0 ? sizeof(c->probe_inv)
+            : strcmp(key, "probe.armor") == 0 ? sizeof(c->probe_armor) : sizeof(c->probe_buffs);
+        if (strlen(value) >= cap)
+            return fail_cfg(err, "probe list too long", key);
+        memcpy(dst, value, strlen(value) + 1);
+        return TR_TICK_TAPE_OK;
+    }
     if (strcmp(key, "probe") == 0 || strncmp(key, "probe.", 6) == 0) {
         char *end = NULL;
         long v = strtol(value, &end, 10);
@@ -3169,6 +3185,56 @@ worker:
             prc = tr_projectile_new(sim, cx, cy, 1.f, 0.f, cfg.probe_proj, 10, 1.f, sim->world.my_player, 0.f, 0.f, 0.f, &pslot);
         if (prc == TR_TICK_OK && cfg.probe_buff >= 0)
             prc = tr_player_add_buff(sim, pp, cfg.probe_buff, 300, 1);
+        if (prc == TR_TICK_OK && cfg.probe_inv[0]) {
+            const char *q = cfg.probe_inv;
+            while (prc == TR_TICK_OK && *q) {
+                int pt = 0, st = 0, sl = 0, used = 0;
+                if (sscanf(q, "%d:%d@%d%n", &pt, &st, &sl, &used) != 3 || sl < 0 || sl >= 58) {
+                    fprintf(stderr, "FAIL tick=0 probe.inv entry %s\n", q);
+                    goto fail;
+                }
+                prc = tr_item_set_defaults(&pp->inventory[sl], pt);
+                if (prc == TR_TICK_OK && pt > 0)
+                    pp->inventory[sl].stack = st;
+                q += used;
+                if (*q == ';')
+                    q++;
+            }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_armor[0]) {
+            const char *q = cfg.probe_armor;
+            while (prc == TR_TICK_OK && *q) {
+                int sl = 0, pt = 0, used = 0;
+                tr_tick_item_t ai;
+                if (sscanf(q, "%d,%d%n", &sl, &pt, &used) != 2 || sl < 0 || sl >= 20) {
+                    fprintf(stderr, "FAIL tick=0 probe.armor entry %s\n", q);
+                    goto fail;
+                }
+                memset(&ai, 0, sizeof(ai));
+                prc = tr_player_armor_load(sim, pp, sl, &ai);
+                if (prc == TR_TICK_OK)
+                    prc = tr_item_set_defaults(&ai, pt);
+                if (prc == TR_TICK_OK)
+                    prc = tr_player_armor_store(sim, pp, sl, &ai);
+                q += used;
+                if (*q == ';')
+                    q++;
+            }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_buffs[0]) {
+            const char *q = cfg.probe_buffs;
+            while (prc == TR_TICK_OK && *q) {
+                int pt = 0, tm = 0, used = 0;
+                if (sscanf(q, "%d,%d%n", &pt, &tm, &used) != 2) {
+                    fprintf(stderr, "FAIL tick=0 probe.buffs entry %s\n", q);
+                    goto fail;
+                }
+                prc = tr_player_add_buff(sim, pp, pt, tm, 1);
+                q += used;
+                if (*q == ';')
+                    q++;
+            }
+        }
         if (prc == TR_TICK_OK && cfg.probe_mount >= 0)
             prc = tr_mount_set(sim, pp, cfg.probe_mount, 0);
         if (prc == TR_TICK_OK && cfg.probe_liquid >= 0 && sim->ck) {
