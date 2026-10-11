@@ -562,6 +562,10 @@ static int combat_supported_proj(int32_t type)
     /* Player.DashMovement solar explosion. Player.cs 17886 / type 608. */
     if (type == 608)
         return 1;
+    /* Mechanic wrench 582: Damage arms 10833, 11416. Golfer's ball 721:
+     * no Damage arm (critters lane). */
+    if (type == 582 || type == 721)
+        return 1;
     /* AI_016 explosives: the contact arm is the shared aiStyle 16 one
      * (Projectile.cs 10852-10859); no explosive type has a StatusNPC or
      * Damage arm of its own (9427-12400). */
@@ -8996,6 +9000,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
         || proj->type == 515 || proj->type == 928
+        /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
+        || proj->type == 582 || proj->type == 721
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
         || proj->type == 389 || proj->type == 484 || proj->type == 592
         || tr_projectile_style29_supported_type(proj->type)
@@ -9697,6 +9703,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->net_update = 1;
                 }
                 proj->ai[0] = 1.0f;
+            } else if (proj->type == 582 || proj->type == 902) {
+                /* Projectile.cs 10833-10836 (critters lane). */
+                if (proj->ai[0] != 0.0f)
+                    proj->direction *= -1;
             }
             if (yoyo_cut)
                 num19 = (float)(int32_t)((double)num19 * 0.75); /* 10958 */

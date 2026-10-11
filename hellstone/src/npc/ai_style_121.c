@@ -450,11 +450,31 @@ int tr_npc_ai_style_121(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 }
             }
             if (num8 >= 100) {
-                /* Player.FindClosest(position, width, height): one player. */
+                /* Player.FindClosest(position, width, height). Player.cs 3342-3363. */
                 const tr_tick_player_t *fp;
-                if (sim->player_count > 1)
-                    return fail_line(sim, 33462);
-                fp = &sim->players[0];
+                int32_t k, best_i = 0;
+                float best = -1.0f;
+                float cx = npc->position.x + (float)(npc->width / 2);
+                float cy = npc->position.y + (float)(npc->height / 2);
+                for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP && k < 255; k++) {
+                    if (sim->players[k].active) {
+                        best_i = k;
+                        break;
+                    }
+                }
+                for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP && k < 255; k++) {
+                    const tr_tick_player_t *q = &sim->players[k];
+                    float d;
+                    if (!q->active || q->dead)
+                        continue;
+                    d = fabsf(q->position.x + (float)(q->width / 2) - cx)
+                        + fabsf(q->position.y + (float)(q->height / 2) - cy);
+                    if (best == -1.0f || d < best) {
+                        best = d;
+                        best_i = k;
+                    }
+                }
+                fp = &sim->players[best_i];
                 npc->local_ai[1] = fp->position.x + (float)(fp->width / 2);
                 npc->local_ai[2] = fp->position.y + (float)fp->height;
                 npc->ai[3] = 0.0f;
