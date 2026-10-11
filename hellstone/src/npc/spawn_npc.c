@@ -382,7 +382,7 @@ static int sandstone_check(tr_tick_sim_t *sim, const tr_world_t *w,
     int32_t i;
     int32_t j;
 
-    /* NPC.Spawning_SandstoneCheck NPC.cs:61257. */
+    /* NPC.Spawning_SandstoneCheck NPC.cs 61262-61295. */
     if (!tr_worldgen_in_world(x, y, 10, sim->world.max_tiles_x,
                               sim->world.max_tiles_y))
         return 0;

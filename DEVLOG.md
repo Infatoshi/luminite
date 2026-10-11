@@ -6768,4 +6768,88 @@ SelectRandom(16, 17, 17), starCloakCooldown = 60 plus the 4143 drop).
 no Damage, StatusNPC, or owner-block arm. proj_style5_test: 955 open.
 Port-only: no oracle evidence; probes pass. No existing recording
 spawns either type.
+
+## 2026-10-11: cover lane round 7 (ProcessMood verdict, 6 more drifted cites, done 96.0%)
+
+<!-- ai: GLM-5.3 -->
+Load gate blocked the cache rebuild again (68-144 > 40). Verdict on the last
+sizeable reached sim gap: ShopHelper.ProcessMood + its helper chain is
+shop-UI scope, skipped. Its only products are HappinessReport and
+PriceAdjustment, consumed by the chat bubble (Main.cs 34068), shop pricing
+and tax (Main.cs 33558, Player.cs 29134), achievements
+(HandleSpecialEvent 20, Condition.HappyEnough), and the angler reward chain
+itself not-ported; currentShoppingSettings is schema-skipped and both
+SetTalkNPC sites already document the skip (player_update_full.c:6406,
+ai_style_000.c transform_bound).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Six drifted cites fixed, comments only: ai_style_062.c was missing inline
+cites for the ported 407/613/423 target search (Projectile.cs 46779-46813)
+and wind-up counter (46894-46913); tr_player_get_item_grab_range had no cite
+for Player.GetItemGrabRange 28910-28945; the inlined CalculateCoinLuck
+(Player.cs 15455-15487) had no cite; and both CreateImpactExplosion2 cites
+split the file name from the range across comment lines, which the
+line-scanned parser never matches - joined (commits 157fcad4, 4b038490).
+Map: tick done 95.9% -> 96.0%, exercised 68.8%, not-ported 2.7%. Flips to
+exercised: AI_062@46779-46813, AI_062@46894-46913, GetItemGrabRange,
+CalculateCoinLuck, CreateImpactExplosion2_FlailTileCollision;
+SleepyOctopod reads unexercised (cite matches, no cached run execs it).
+Also triaged: SpawnWebs is getGoodWorld-gated; Spawning_SandstoneCheck is a
+real gap unreached by fixtures (needs a sandstorm+sand probe); the
+UpdateArmorSets@13328-13368 beetle chunk is a real gap needing an
+armor-3335-class probe. make -j16 test passes both runs (463, 462 PASS).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 8: the round-7 "real gap" verdicts on Spawning_SandstoneCheck and the
+beetle UpdateArmorSets chunk were wrong - both are already ported
+(spawn_npc.c sandstone_check, equips.c beetle offense/defense); their cites
+pointed at signature lines or were missing, so the map read them
+not-ported. Fixed cites: SandstoneCheck -> NPC.cs 61262-61295,
+UpdateArmorSets chunks -> Player.cs 13328-13368 / 13369-13394, and
+VanillaWhipSettings (Projectile.cs 34430-34467) cited at the generated
+defaults-table consumer in projectile_new.c (commit 9b96ee58). Map:
+tick done 96.0% -> 96.1%, exercised 68.8% -> 68.9%, not-ported 2.7% ->
+2.6%; all three units read exercised (SandstoneCheck is reached by 1 cached
+run). Minecart.TryFittingTileOrientation triaged skip: only caller is
+MinecartDiggerHelper (smart-cursor UI scope). Remaining reached not-ported
+band is presentation, UI, bestiary/achievements, mod-loader tables, and the
+LuminiteTick recording harness. make -j16 test passes (462 PASS).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 9: merged glm-base (clean, 17 files) and re-audited the reached sim
+not-ported band before the fresh cache rebuild. Found one more drifted cite:
+NPC.AI_120_HallowBoss@34799-34840 (Queen Slime attack case 12, projectile
+873 ring) is ported in ai_style_120.c but its cite comment put "(case 2)"
+between the comma and the second range, so the parser's continuation regex
+never matched NPC.cs 34800-34837. Joined the ranges (commit c912a0e7);
+reconfirmed every other reached sim unit is triaged (the 30821-31038
+VanillaAI_Inner chunks are all inside aiStyle 98 unused). Map with the
+existing exec cache (/tmp/glm-cover10.tsv): AI_120@34799-34840 flips
+not-ported -> exercised, tick exercised 68.8% -> 68.9%, done holds 96.1%,
+not-ported holds 2.6%. make -j16 test passes (462 PASS). Fresh-cache
+sweep still load-gated (98 > 40).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 10: load still above 40 (99), so audited citations against the
+coverage parser's actual regexes instead of sweeping. Extended the item
+table's cite to the full Item.SetDefaults body (Item.cs 50475-50572,
+48324-48561 in one MORE-matchable list, commit b191af40): the oracle dump
+bakes in the whole body, and the tail split unit @48488-48561 (74 lines)
+flips not-ported -> exercised; tick not-ported 2.6% -> 2.5%, done holds
+96.1% (/tmp/glm-cover11.tsv). New verdicts: Collision.SolidTiles
+allowTopSurfaces overloads (Collision.cs 2499/2501-2534) have no vanilla
+caller (every call site passes 4 args) - skip, name shared with live
+overloads so no UNREACHABLE_METHODS entry; Player.UpdateBiomes@14288-14344
+is dead on tape (oracle aborts at Player.cs 14188, biomes.c header
+documents it). make -j16 test passes (462 PASS). Fresh-cache sweep still
+load-gated.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+cover round 12: resolved the round-11 AnchorValid discrepancy - no constprop
+clone exists (gcno names anchor_valid plainly at worldgen_tile_core.c
+4478-4531); its three reaching runs (wl-trapdoor, wire-mech-c, pf-use-gate)
+had just not been re-recorded since the round-9 merge. All three replayed
+PASS on the current coverage build and are re-recorded into the sweep cache;
+map: AnchorValid exercised again, tick done 96.1%, exercised 68.9%,
+not-ported 2.5% hold. Full fresh-cache sweep still load-gated.
 <!-- /ai -->

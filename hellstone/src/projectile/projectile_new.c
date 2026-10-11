@@ -677,6 +677,9 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     proj->width = i32_sat(tr_projectile_defaults_width(type));
     proj->whip_points_for_collision =
         i32_sat(tr_projectile_defaults_WhipPointsForCollision_count(type));
+    /* WhipSettings comes from the generated per-type defaults table, which
+     * bakes in VanillaWhipSettings Projectile.cs 34430-34467 (via
+     * DefaultToWhip, 9089-9105). */
     proj->whip_settings.range_multiplier =
         tr_projectile_defaults_WhipSettings_RangeMultiplier(type);
     proj->whip_settings.segments =

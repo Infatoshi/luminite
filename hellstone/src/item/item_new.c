@@ -1,5 +1,7 @@
 /* Item.NewItem_Inner and SetDefaults from the generated table.
- * Oracle: Item.cs 50475-50572, SetDefaults 48324. */
+ * Oracle: Item.cs 50475-50572, 48324-48561 (SetDefaults: the dump bakes in
+ * the whole body, sellPrice tail, hook/drill timing, netID, deprecated
+ * TurnToAir). */
 
 #include "terraria/item/item.h"
 

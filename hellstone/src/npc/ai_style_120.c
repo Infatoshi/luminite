@@ -880,7 +880,7 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     case 2:
     case 12: {
-        /* Prismatic bolts. NPC.cs 34330-34371 (case 2), 34800-34837 (12). */
+        /* Prismatic bolts. NPC.cs 34330-34371, 34800-34837 (cases 2 and 12). */
         int is12 = ai0 == 12;
         float num90 = 90.0f - (float)num17;
         float ox = -55.0f, oy = -30.0f;
