@@ -8080,4 +8080,40 @@ Reachable npc_update.c ports found for next session: the style-5 default
 style-24 default (NPC.cs 55908) is hit by type 611 (C# 55957, frame
 state machine with Main.rand). No prior lane ported these (rule 11
 checked). No oracle evidence (port-only probes only).
+## 2026-10-11 - cover round 3, session 14 (firefly port committed; Mars stack analysis; mars14 queued)
+
+- Pre-commit sample sweep landed: 213 runs, 0 FAIL, 0 new UNIMPLEMENTED
+  (/tmp/glm-cover-presweep.log). Firefly night-surface natural spawn port
+  COMMITTED as 377f778a (npc_spawn_tables.c, NPC.cs 64091-64108; verified
+  before committing).
+- Mars root cause from mars12 statelog snapshots (mars-snap.py, no oracle
+  evidence): invasion NPCs spawn around Main.invasionX = world spawn tile - 1
+  (C# Main.cs 56000, x=31966 in gp-martian-1800) while the player sits 424 px
+  away, so the stack pinning is faithful. Six scanning Probes (383) sit in the
+  stack with dontTakeDamage=True (NPC.cs scan AI), so both the probe.weaken
+  loop and probe.aim=2 skip them (tick_tape.c 4373) and their hitboxes absorb
+  the lasers aimed at the stack - 2 kills in 34000 ticks.
+- mars14 prepared: walk player LEFT ticks 2-110 (~370 px, stops ~60 px from
+  the stack), then held Space Gun fire from tick 300 with weaken=1 from 300 +
+  aim=2, 80000 ticks. Point-blank nearest-hostile aim should pick a weakenable
+  NPC with no Probe shielding in between.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 15 (mars14 traced: walk helps little, player dies at 1618; mars15 teleport run in flight)
+
+- mars14 PASSed 80000 ticks (41 t/s, statelog indexed). Evidence (no oracle
+  evidence): invasion armed 0->200 at 262 as before; kills at ticks 443, 528,
+  568, 3763 only - invasionSize 200 -> 196 by tick 3763, then flat for 76k
+  ticks. Player took Martian contact damage from tick 1155 (statLife
+  200->160->90), bled to 0 and died at 1618, respawned 2218 (600 ticks out).
+  Walking to ~60 px of the stack is not enough: weakened walkers park
+  x 32777-33438 at ground y~3294 while the player stops at x~32115, and
+  lasers at 10 px/tick still rarely connect; dtd Probes at x=31966 no longer
+  shield at this range but the gap does.
+- mars15 launched (same recipe + "@300 player.teleport = 32700,3252,0,0" -
+  77 px left of the nearest parked walker, feet at ground line): point-blank
+  aim=2 with no Probe in between. 80000 ticks, ETA ~32 min.
+- Fallback if mars15 stalls: fixed mouse aim instead of probe.aim (tape cols
+  3/4 are world coords, tick_tape.c 1205-1230; aim=2 sets Main.mouseX/Y to
+  the target, confirmed mars14 tick 340: mouseX 32790 vs npc[0] x 32777).
 <!-- /ai -->
