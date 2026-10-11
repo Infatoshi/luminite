@@ -825,6 +825,8 @@ static int combat_supported_proj(int32_t type)
         || type == 684
         /* Electrosphere missile 442: Kill on the first hit (10567). */
         || type == 442
+        /* Flairon 404: ai[0] = 1 on hit (11513); its bubbles 405; no StatusNPC arm. */
+        || type == 404 || type == 405
         /* Spear children: Mushroom spore 131, Chlorophyte Orb 228, North Pole
          * snowflake 343, Ghastly Glaive shot 732: no Damage or StatusNPC arm
          * (Projectile.cs 9427-11400). */
@@ -8480,7 +8482,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
-        || proj->type == 181 || proj->type == 566 || proj->type == 307 || proj->type == 25 || proj->type == 26 || proj->type == 154 || proj->type == 247 || proj->type == 757 || proj->type == 947 || proj->type == 659 || proj->type == 357 || proj->type == 344 || proj->type == 246 || proj->type == 311 || proj->type == 312 || tr_projectile_style4_supported_type(proj->type) || proj->type == 684 || proj->type == 131 || proj->type == 228 || proj->type == 343 || proj->type == 732 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
+        || proj->type == 181 || proj->type == 566 || proj->type == 307 || proj->type == 25 || proj->type == 26 || proj->type == 154 || proj->type == 247 || proj->type == 757 || proj->type == 947 || proj->type == 659 || proj->type == 357 || proj->type == 344 || proj->type == 246 || proj->type == 311 || proj->type == 312 || tr_projectile_style4_supported_type(proj->type) || proj->type == 684 || proj->type == 404 || proj->type == 405 || proj->type == 131 || proj->type == 228 || proj->type == 343 || proj->type == 732 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
         || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 710 || proj->type == 631
         || (proj->type >= 715 && proj->type <= 718) || proj->type == 707
         || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79
@@ -9523,6 +9525,16 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             }
             *flag4 = 0;
         }
+    }
+    if (proj->ai_style == 7) {
+        /* Hooks. Projectile.cs 11503-11507. */
+        proj->ai[0] = 1.0f;
+        proj->damage = 0;
+        proj->net_update = 1;
+    } else if (proj->ai_style == 13 || proj->ai_style == 69) {
+        /* Harpoon-style chains and Flairon return. Projectile.cs 11508-11516. */
+        proj->ai[0] = 1.0f;
+        proj->net_update = 1;
     }
     if (proj->type == 642) {
         /* Projectile.cs 11540-11543. */

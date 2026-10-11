@@ -201,7 +201,7 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     /* Bone Javelin 598 and Daybreak 636 (AI_113), Flying Dragon boom 684 and
      * Electrosphere missile 442 (AI_001) from ItemCheck_Shoot. */
-    if (type == 598 || type == 636 || type == 684 || type == 442)
+    if (type == 598 || type == 636 || type == 684 || type == 442 || type == 404 || type == 405)
         return 1;
     /* Electrosphere 443 (AI_077) from the 442 Kill (Projectile.cs 53256); Life
      * Crystal Boulder 1014 (AI_025) from a tile 665 placement (9159); Daybreak

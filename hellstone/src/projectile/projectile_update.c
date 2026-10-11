@@ -489,6 +489,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_071(sim, proj);
     if (proj->ai_style == 72)
         return tr_projectile_ai_style_072(sim, proj);
+    if (proj->ai_style == 69)
+        return tr_projectile_ai_style_069(sim, proj);
     if (proj->ai_style == 73)
         return tr_projectile_ai_style_073(sim, proj);
     if (proj->ai_style == 75)
@@ -8461,7 +8463,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Football 861: only the owner-block item drop (57365). */
                    && proj->type != 861
                    /* Saucer deathray 447 and Ray Gunner laser 438: no Kill arm. */
-                   && proj->type != 447 && proj->type != 438) {
+                   && proj->type != 447 && proj->type != 438
+                   /* Flairon 404: no Kill arm. */
+                   && proj->type != 404) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -8776,7 +8780,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 267 && proj->type != 357 && proj->type != 344 && proj->type != 246
                    && proj->type != 311 && proj->type != 312
                    && proj->type != 477 && proj->type != 478 && proj->type != 479
-                   && proj->type != 447 && proj->type != 659 && proj->type != 438 && proj->type != 684 && proj->type != 442
+                   && proj->type != 447 && proj->type != 659 && proj->type != 438 && proj->type != 684 && proj->type != 442 && proj->type != 404
                    && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
@@ -10571,9 +10575,9 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     }
                 }
                 proj->net_update = 1;
-            } else if (proj->ai_style == 13) {
+            } else if (proj->ai_style == 13 || proj->ai_style == 69) {
                 /* Projectile.cs 14959-14983. Sound skipped under dedServ.
-                 * Style 13 does not reverse velocity. */
+                 * Styles 13 and 69 do not reverse velocity. */
                 rc = tr_projectile_hit_tiles(sim, proj);
                 if (rc != TR_TICK_OK)
                     return rc;
@@ -10860,7 +10864,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
-            } else if (proj->ai_style == 69 || proj->ai_style == 109) {
+            } else if (proj->ai_style == 109) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",
                                         (int)proj->ai_style);
