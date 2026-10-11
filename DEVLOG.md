@@ -6202,4 +6202,8 @@ has a port-only probe that runs through it.
 - 4c455237: Blood Moon / graveyard 53 and 536 spawns no longer set newNPC
   (NPC.cs 64153-64157). Read from the source; no probe reaches a graveyard spawn.
 - Zoologist projectile 880 admitted to Damage (no type arm); probe npc-633 only.
+- b074ceb2: Fungi Bulb 260 spore spawn (NPC.cs 15173-15200) and the Doctor Bones
+  night spawn (63467-63468). Probes: player-full's pfz pf-fz-1098-v4, pf-fz-1267-v2.
+- 216458bf: tick_tape probe runs may go past the tape end; 30000-tick port-only
+  event probes from gpe-*, gp-martian-1800 and pf-hm-yoyo run clean.
 <!-- /ai -->
