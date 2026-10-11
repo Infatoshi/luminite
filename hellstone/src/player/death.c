@@ -625,11 +625,18 @@ static int32_t get_respawn_time(tr_tick_sim_t *sim, const tr_tick_player_t *p, i
     if (expert_mode(sim))
         num = (int32_t)((double)num * 1.5);
     if (flag && sim->world.get_good_world && sim->world.net_mode != 0) {
-        (void)tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                               "UNIMPLEMENTED GetRespawnTime getGoodWorld Player.cs:32238");
-        return -1;
+        /* For each other active player Player.cs:32240-32246. */
+        int flag2 = 0;
+        int32_t j;
+        for (j = 0; j < 255; j++) {
+            if (j != p->who_am_i && sim->players[j].active) {
+                flag2 = 1;
+                break;
+            }
+        }
+        if (flag2)
+            num *= 2;
     }
-    (void)p;
     return num;
 }
 
@@ -772,18 +779,29 @@ static int drop_tombstone(tr_tick_sim_t *sim, tr_tick_player_t *p,
         num2 = tr_rng_next_max(&sim->main_rand, 5, 32266u);
         num2 += 527;
     }
-    if (sim->world.get_good_world) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DropTombstone getGoodWorld Player.cs:32273");
+    {
+        /* Main.getGoodWorld damage and knockback Player.cs:32273-32276. */
+        int32_t damage = 0;
+        float knock = 0.0f;
+        if (sim->world.get_good_world) {
+            damage = 70;
+            knock = 10.0f;
+        }
+        /* The getGoodWorld branch scales both velocities by 1.5
+         * Player.cs:32279-32281; the RNG draws are unchanged. */
+        vx = (float)tr_rng_next_range(&sim->main_rand, 10, 30, 32279u) * 0.1f
+            * (float)hit_direction + num;
+        vy = (float)tr_rng_next_range(&sim->main_rand, -40, -20, 32279u) * 0.1f;
+        if (sim->world.get_good_world) {
+            vx *= 1.5f;
+            vy *= 1.5f;
+        }
+        rc = tr_projectile_new(sim,
+                               p->position.x + (float)(p->width / 2),
+                               p->position.y + (float)(p->height / 2),
+                               vx, vy, num2, damage, knock, sim->world.my_player,
+                               (float)p->who_am_i, 0.0f, 0.0f, &proj_slot);
     }
-    vx = (float)tr_rng_next_range(&sim->main_rand, 10, 30, 32279u) * 0.1f
-        * (float)hit_direction + num;
-    vy = (float)tr_rng_next_range(&sim->main_rand, -40, -20, 32279u) * 0.1f;
-    rc = tr_projectile_new(sim,
-                           p->position.x + (float)(p->width / 2),
-                           p->position.y + (float)(p->height / 2),
-                           vx, vy, num2, 0, 0.0f, sim->world.my_player,
-                           (float)p->who_am_i, 0.0f, 0.0f, &proj_slot);
     if (rc != TR_TICK_OK)
         return rc;
     n = snprintf(buf, sizeof(buf), "%.*s\nAugust 26, 2026", death_len, death_line);
@@ -1087,34 +1105,35 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (p->who_am_i == sim->world.my_player && (p->difficulty == 1 || p->difficulty == 2)) {
-        /* Mediumcore and hardcore Player.cs:32097-32103. */
-        rc = drop_items(sim, p, slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (p->difficulty == 2) {
-            /* KillMeForGood Player.cs:32010: the player files are deleted
-             * (IO) and Main.ActivePlayerFileData = new PlayerFileData(),
-             * whose Name and _player are null. */
-            tr_ck_field_t *f = NULL;
-            tr_ck_value_t *v;
-            int32_t k;
-            for (k = 0; k < TR_TICK_BIN_SECTION_COUNT && !f; k++)
-                f = tr_ck_section_field_fast(&sim->ck->bin_section[k], "Main.ActivePlayerFileData");
-            if (!f || f->value.kind != TR_CK_KIND_OBJECT)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.ActivePlayerFileData missing Player.cs:32029");
-            v = obj_field(&f->value, "Name");
-            if (v)
-                memset(v, 0, sizeof(*v));
-            v = obj_field(&f->value, "_player");
-            if (v)
-                memset(v, 0, sizeof(*v));
+    if (p->who_am_i == sim->world.my_player) {
+        if (p->difficulty == 1 || p->difficulty == 2) {
+            /* Mediumcore and hardcore Player.cs:32097-32103. */
+            rc = drop_items(sim, p, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (p->difficulty == 2) {
+                /* KillMeForGood Player.cs:32010: the player files are deleted
+                 * (IO) and Main.ActivePlayerFileData = new PlayerFileData(),
+                 * whose Name and _player are null. */
+                tr_ck_field_t *f = NULL;
+                tr_ck_value_t *v;
+                int32_t k;
+                for (k = 0; k < TR_TICK_BIN_SECTION_COUNT && !f; k++)
+                    f = tr_ck_section_field_fast(&sim->ck->bin_section[k], "Main.ActivePlayerFileData");
+                if (!f || f->value.kind != TR_CK_KIND_OBJECT)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "Main.ActivePlayerFileData missing Player.cs:32029");
+                v = obj_field(&f->value, "Name");
+                if (v)
+                    memset(v, 0, sizeof(*v));
+                v = obj_field(&f->value, "_player");
+                if (v)
+                    memset(v, 0, sizeof(*v));
+            }
         }
-    } else if (p->difficulty != 0 && p->difficulty != 3) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillMe difficulty %d Player.cs:32080",
-                                (int)p->difficulty);
+        /* The difficulty branches in C# sit inside the
+         * Main.myPlayer == whoAmI block (Player.cs:32079), so other
+         * players drop nothing regardless of difficulty. */
     }
     if (p->who_am_i == sim->world.my_player) {
         /* Softcore drops the large gems and Large Amber Player.cs:32081-32096. */
@@ -1657,8 +1676,7 @@ static int update_dead(tr_tick_sim_t *sim, int32_t slot)
     if (p->difficulty != 2 && p->respawn_timer <= 0 && sim->world.my_player == p->who_am_i) {
         /* Player.cs:14670: a held mouse item opens the inventory. */
         if (sim->world.mouse_item.type > 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateDead mouseItem playerInventory Player.cs:14670");
+            sim->world.player_inventory = 1;
         rc = spawn_revive(sim, slot);
         if (rc != TR_TICK_OK)
             return rc;

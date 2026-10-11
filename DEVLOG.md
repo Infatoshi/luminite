@@ -7325,6 +7325,17 @@ state/events/rng) got a stray write(fd, "c", 1) on every child exit - one
 which statelog.py read as "truncated state log". Fixed in c59e6972: clear
 both variables and reset SIGCHLD to SIG_DFL in the request child.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+Round 3 (glm/fuzz, 565eb545): new tick_tape probe key probe.moon (1 = blood
+moon night, 2 = plain night; sets world.day_time=0 / world.blood_moon=1,
+Main.bloodMoon Main.cs 922) and pf-fuzz.py widening: --scens draws from all
+2042 statelog-scen checkpoints, gen() adds rope-climb (ItemID.Rope 965) and
+hotbar-sweep actions, probe_main only forces probe.gamemode when the
+manifest identity.game_mode differs, labeled mode_override. No oracle
+evidence: these paths run in probe sessions only (probe=1, tick_tape.c "no
+oracle records" skips rand_draws).
+<!-- /ai -->
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11: cover round 3, session 5 - tape-wiring root cause corrects session 4
 
