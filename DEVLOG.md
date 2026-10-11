@@ -5993,3 +5993,69 @@ run's oracle.log for provenance. Checked on full-idle-64: same RNG on all 64
 records, final sections equal apart from identity. wl-hm-30day-ck
 (2,592,000 ticks, checkpoints every 100,000) was restarted this way at 8:25 pm.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: coin-loss revenge markers (CoinLossRevengeSystem.cs)
+
+NPC.CheckActive failed closed when an enemy holding picked-up coins
+(extraValue > 0) despawned (NPC.cs 59323), which a player who dies near
+enemies reaches. Ported NPC.RevengeManager:
+- CacheEnemy, with the RevengeMarker constructor and its expiration time.
+- CheckRespawns from SpawnNPC.
+- RemoveExpiredOrInvalidMarkers, IsInvalid, IsExpired.
+- WouldNPCBeDiscouraged, with the floating-eye and fighter despawn rules
+  for a null NPC instance. Type 631 fails closed, since the C# dereferences
+  null there.
+- SpawnEnemy, including moneyPing.
+The markers are edited in place in the checkpoint's
+NPC.RevengeManager._markers list, so the state log compares them. The
+RevengeMarker._uniqueIDCounter static restarts at 0 per load, as in a fresh
+oracle process.
+
+Fixture wl-revenge (900 ticks, night). npc[0] is a zombie with extraValue
+5000 and timeLeft 1, placed 4400 px from the player. The oracle log shows:
+- tick 1: the marker is cached (_markers.count 0 to 1, _coinsValue 5000,
+  _expirationTime 89637, hitbox 2160x1440 around the zombie);
+- tick 755: the player has run right into range, and the marker respawns the
+  zombie as npc[2] with extraValue 5000 (_markers.count 1 to 0).
+The fixture passes in full mode, and the state log matches with FULL=1.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: tall gate auto-open, weighted pressure plates
+
+- DoorOpeningHelper.TallGateOpeningInfoProvider (DoorOpeningHelper.cs
+  143-208) failed closed on both open and close. Walking into a Tall Gate 388
+  now opens it with WorldGen.ShiftTallGate, using the 16x80 box and the
+  gravity-adjusted bounds. Leaving the gate's area closes it again. The
+  checkpoint stores only tileCoordsForToggling per open door, so an entry on
+  388/389 takes the tall-gate handler. The CommonDoor citations moved to the
+  current line ranges.
+- PressurePlateHelper (PressurePlateHelper.cs 45-154). MoveInto and
+  MoveAwayFrom failed closed. They now keep PressurePlatesPressed with .NET
+  Dictionary slot order and PokeLocation through Wiring.HitSwitch.
+  DestroyPlate from KillTile_GetItemDrops (WorldGen.cs 47769) is ported too.
+  The tick schema does not carry the dictionary or PlayerLastPosition, so
+  both start empty or Zero at a tape's start, as in a fresh oracle process,
+  and persist across in-world ticks.
+
+Fixtures, with the oracle log:
+- wl-tallgate: the gate is placed at tick 5, opens at tick 67
+  (_ongoingOpenDoors gains point(2046,337)) and closes at tick 80.
+- wl-wplate-walk: a weighted plate wired to a torch. The torch toggles at
+  tick 42 when the player steps on, and at tick 53 when the player steps off.
+Both pass in full mode; wl-wplate still passes.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Target Dummy break
+
+Check2xX's type-378 drop failed closed. It now drops 3202 in a 32x48 box and
+runs TETrainingDummy.Kill (WorldGen.cs 27918-27921, TETrainingDummy.cs
+119-127; tr_worldgen_te_kill kind 5). The pickaxe swing also hits the dummy
+NPC 488, so its VanillaHitEffect arm (NPC.cs 66997-67006: localAI[0] =
+damage clamped to 20..120, localAI[1] = hit direction) is in combat.c.
+Fixture wl-dummy-break: the dummy is placed at tick 5 (TileEntity.ByID.count
+0 to 1). At tick 65 it breaks: Main.item[0] becomes 3202 and ByID.count
+goes 1 to 0. It passes in full mode.
+<!-- /ai -->

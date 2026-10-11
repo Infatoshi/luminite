@@ -8,6 +8,7 @@
  * midpoint. Unreached biomes stay fail-closed. Night / underground /
  * cavern type tables live in npc_spawn_tables.c. */
 
+#include "terraria/world/coin_revenge.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/npc_spawn.h"
 
@@ -3788,8 +3789,10 @@ int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot)
     /* TooWindyForButterflies NPC.cs:972. Assigned and unused on this prefix. */
     (void)sim->world.wind_speed_target;
 
-    /* RevengeManager.CheckRespawns CoinLossRevengeSystem.cs:328. Markers are
-     * unbound; empty is a no-op. */
+    /* RevengeManager.CheckRespawns NPC.cs 61376 (TerraRL_Headless is off). */
+    rc = tr_world_revenge_check_respawns(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
 
     n = sim->player_count;
     if (n > TR_TICK_SIM_PLAYER_CAP)
