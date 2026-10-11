@@ -3778,10 +3778,72 @@ typedef const uint8_t *(*col_pre_fn)(void *ud, int32_t f, int32_t slot, size_t *
  * changes, the bytes from the first dirty slot on are rebuilt in one pass
  * (one copy of the tail instead of one memmove of it per slot: the first
  * store after load can resize all 256 player slots of a 260 MB buffer). */
+/* Parallel slot encoding for collections_splice_pool: each thread encodes
+ * its share of the dirty slots into its own buffer (encode_value reads the
+ * tree only). A final digest after a run re-encodes every player slot (all
+ * 256 change: releaseUseItem), about 240 MB. */
+typedef struct {
+    const tr_ck_value_t *objs;
+    const int32_t *slots;
+    int32_t a, b;
+    uint8_t *buf;
+    size_t cap, n;
+    size_t *off, *len;
+    int rc;
+} par_enc_t;
+
+static void *par_enc_thread(void *vp)
+{
+    par_enc_t *t = (par_enc_t *)vp;
+    char err[256];
+    ck_ctx c;
+    int32_t i;
+    memset(&c, 0, sizeof(c));
+    c.err = err;
+    c.err_cap = sizeof(err);
+    t->rc = TR_CK_OK;
+    for (i = t->a; i < t->b; i++) {
+        for (;;) {
+            bout_t enc;
+            memset(&enc, 0, sizeof(enc));
+            enc.p = t->buf ? t->buf + t->n : NULL;
+            enc.n = t->buf ? t->cap - t->n : 0;
+            enc.ctx = &c;
+            c.err_code = TR_CK_OK;
+            if (encode_value(&enc, &t->objs[t->slots[i]]) == TR_CK_OK) {
+                t->off[i] = t->n;
+                t->len[i] = enc.o;
+                t->n += enc.o;
+                break;
+            }
+            if (c.err_code != TR_CK_ERR_ARENA) {
+                t->rc = c.err_code ? c.err_code : TR_CK_ERR_SCHEMA;
+                return NULL;
+            }
+            {
+                size_t cap = t->cap ? t->cap * 2 : (size_t)8 << 20;
+                uint8_t *q = (uint8_t *)realloc(t->buf, cap);
+                if (!q) {
+                    t->rc = TR_CK_ERR_ARENA;
+                    return NULL;
+                }
+                t->buf = q;
+                t->cap = cap;
+            }
+        }
+    }
+    return NULL;
+}
+
 static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_t f,
                                    const uint8_t *dirty, int32_t n, const tr_ck_value_t *objs,
                                    col_pre_fn pre, void *ud)
 {
+    par_enc_t pt[16];
+    int32_t npt = 0;
+    int32_t *pslot = NULL;
+    size_t *poff = NULL, *plen = NULL;
+    int32_t *powner = NULL;
     int32_t *slots = NULL;
     const uint8_t **ptr = NULL;
     size_t *off = NULL;
@@ -3800,6 +3862,7 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
         nd += dirty[s] ? 1 : 0;
     if (nd == 0)
         return TR_CK_OK;
+    memset(pt, 0, sizeof(pt));
     slots = (int32_t *)malloc((size_t)nd * sizeof(*slots));
     ptr = (const uint8_t **)malloc((size_t)nd * sizeof(*ptr));
     off = (size_t *)malloc((size_t)nd * sizeof(*off));
@@ -3807,6 +3870,48 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     if (!slots || !ptr || !off || !len) {
         rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice list alloc");
         goto done;
+    }
+    if (!pre && nd >= 16 && !getenv("TICK_SPLICE_SERIAL")) {
+        /* Encode the dirty slots on threads first; the loop below takes
+         * them as precomputed bytes. */
+        int32_t k = 0, t;
+        pslot = (int32_t *)malloc((size_t)nd * sizeof(*pslot));
+        poff = (size_t *)malloc((size_t)nd * sizeof(*poff));
+        plen = (size_t *)malloc((size_t)nd * sizeof(*plen));
+        powner = (int32_t *)malloc((size_t)nd * sizeof(*powner));
+        if (pslot && poff && plen && powner) {
+            pthread_t th[16];
+            for (s = 0; s < n; s++)
+                if (dirty[s])
+                    pslot[k++] = s;
+            npt = nd / 8 < 16 ? nd / 8 : 16;
+            if (npt < 2)
+                npt = 2;
+            for (t = 0; t < npt; t++) {
+                memset(&pt[t], 0, sizeof(pt[t]));
+                pt[t].objs = objs;
+                pt[t].slots = pslot;
+                pt[t].a = (int32_t)((int64_t)nd * t / npt);
+                pt[t].b = (int32_t)((int64_t)nd * (t + 1) / npt);
+                pt[t].off = poff;
+                pt[t].len = plen;
+                for (k = pt[t].a; k < pt[t].b; k++)
+                    powner[k] = t;
+            }
+            for (t = 1; t < npt; t++)
+                if (pthread_create(&th[t], NULL, par_enc_thread, &pt[t]) != 0)
+                    par_enc_thread(&pt[t]), th[t] = 0;
+            par_enc_thread(&pt[0]);
+            for (t = 1; t < npt; t++)
+                if (th[t])
+                    pthread_join(th[t], NULL);
+            for (t = 0; t < npt; t++)
+                if (pt[t].rc != TR_CK_OK) {
+                    npt = -1; /* fall back to the serial encode */
+                    break;
+                }
+        } else
+            npt = 0;
     }
     nd = 0;
     for (s = 0; s < n; s++) {
@@ -3816,6 +3921,10 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
             continue;
         slots[nd] = s;
         pb = pre ? pre(ud, f, s, &pn) : NULL;
+        if (npt > 0) {
+            pb = pt[powner[nd]].buf + poff[nd];
+            pn = plen[nd];
+        }
         if (pb) {
             ptr[nd] = pb;
             len[nd] = pn;
@@ -3937,6 +4046,15 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
         }
     }
 done:
+    {
+        int32_t t;
+        for (t = 0; t < 16; t++)
+            free(pt[t].buf);
+    }
+    free(pslot);
+    free(poff);
+    free(plen);
+    free(powner);
     free(tmp);
     free(stage);
     free(slots);
