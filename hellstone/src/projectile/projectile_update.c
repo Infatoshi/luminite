@@ -10869,7 +10869,6 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 }
             } else if (proj->type == 601
                        || proj->type == 584 || proj->type == 532
-                       || proj->type == 533
                        || proj->type == 502 || proj->type == 617
                        || proj->type == 440
                        || proj->type == 640 || proj->type == 851) {
@@ -10882,6 +10881,43 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->type == 533) {
+                /* Deadly Sphere. Projectile.cs 14279-14304. */
+                int flag9 = 0;
+
+                if (proj->velocity.x != last_velocity.x) {
+                    proj->velocity.x = last_velocity.x * (0.0f - 1.0f);
+                    flag9 = 1;
+                }
+                if (proj->velocity.y != last_velocity.y || proj->velocity.y == 0.0f) {
+                    proj->velocity.y = last_velocity.y * (0.0f - 1.0f) * 0.5f;
+                    flag9 = 1;
+                }
+                if (flag9) {
+                    float lv = (float)sqrt((double)(last_velocity.x * last_velocity.x
+                                                    + last_velocity.y * last_velocity.y));
+                    float cv = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                                    + proj->velocity.y * proj->velocity.y));
+                    float num20 = lv / cv, inv;
+
+                    if (num20 == 0.0f)
+                        num20 = 1.0f;
+                    inv = 1.0f / num20;
+                    proj->velocity.x *= inv;
+                    proj->velocity.y *= inv;
+                    if (proj->ai[0] == 7.0f && (double)proj->velocity.y < -0.1)
+                        proj->velocity.y += 0.1f;
+                    if (proj->ai[0] >= 6.0f && proj->ai[0] < 9.0f) {
+                        tr_tick_vec2_t keep = proj->velocity;
+
+                        proj->velocity = last_velocity; /* HitTiles(position, lastVelocity) */
+                        rc = tr_projectile_hit_tiles(sim, proj);
+                        proj->velocity = keep;
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                    proj->local_ai[2] += 30.0f;
+                }
             } else if ((proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type))
                        || proj->type == 500 || proj->type == 820 || proj->ai_style == 160
                        || proj->type == 650 || proj->type == 882 || proj->type == 888
