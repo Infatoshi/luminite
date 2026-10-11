@@ -9407,7 +9407,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             return rc;
         hit_dir = dir_at_modifiers;
         if (proj->type == 707 || proj->type == 699 || proj->type == 697 || proj->type == 708
-            || proj->type == 759 || proj->ai_style == 15) {
+            || proj->type == 759 || proj->ai_style == 15
+            || (proj->ai_style >= 188 && proj->ai_style <= 191)) {
             /* HitDirectionOverride. Projectile.cs 11162-11169, 11176-11177, 11187. */
             float ocx = pl->position.x + (float)(pl->width / 2);
 
