@@ -6522,3 +6522,29 @@ action tape must contain the attacks. Empty action tape = idle player = no
 kills, so event-completion probes need a scenario whose tape swings (or a
 tape= override with "use" lines plus a weapon that reaches).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: projectile spawn re-probe (npc lane, round 2, port-only, no oracle evidence)
+
+Re-probed all 391 types in ~/luminite-anvil/glm/npc/newproj.tsv with port-only
+probes (probe=1 probe.projectile=TYPE on the hv-shoot-674 base, 300 ticks):
+314 now run clean; 77 still stop. Sites: 59 at NewProjectile admission
+(Projectile.cs 9159), 15 at the Damage-hit gate (combat.c:9395 /
+Projectile.cs 10385), and one each at StatusNPC 9427 (dart 477),
+TreeTops 53423 (868) and RandomizeBackground 53426 (869).
+
+Fixed first family: DD2 golf balls 739-752 (IsAGolfBall, aiStyle 149) and
+Nebula Blaze 635 stop only at the Damage/StatusNPC allowlists. C# check: no
+per-type Damage or StatusNPC arm for 739-752 (Projectile.cs 9427-12400);
+635's only arm is the 634/635 immune[owner]=5 at 11395-11397, already ported
+(combat.c StatusNPC). Added them to combat_supported_proj and the StatusNPC
+gate. All 15 probes now clean. make test PASS; replays hv-shoot-674 and
+dd2-t2 PASS. No existing recording uses these types (grep over runs).
+
+Next families by size, all needing real AI work (NewProjectile admission +
+AI arm): aiStyle 31 (7 types: 146-149, 1015-1017), 33 (6: 163, 310, 1008-1011),
+1 (8: 477, 532, 638-640, 709, 937; 477 next stop is its retarget arm at
+11100, already ported at combat.c tr_projectile_crystal_dart_retarget - the
+StatusNPC gate just needs the entry), 27 (3), 25 (3), 2 (868/869 next stop is
+background randomize, likely probe-incidental).
+<!-- /ai -->
