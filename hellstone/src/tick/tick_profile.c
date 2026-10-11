@@ -45,7 +45,8 @@ static const char *const g_names[TPROF_N] = {
     "infection_wall",
     "grass_growth",
     "dirty_chunks",
-    "slots_spliced"
+    "slots_spliced",
+    "retain_init"
 };
 
 static uint64_t ns_now(void)

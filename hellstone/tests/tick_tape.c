@@ -3636,7 +3636,12 @@ static int tape_main(int argc, char **argv)
             sim->world.ignore_errors = 0;
             sim->world.show_item_text = 0;
             for (pi = 0; pi < ck.players.count; pi++) {
-                tr_ck_value_t *obj = &ck.players.objects[pi];
+                tr_ck_value_t *obj;
+                if (tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
+                    fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
+                    exit(1);
+                }
+                obj = &ck.players.objects[pi];
                 if (!obj || obj->kind != TR_CK_KIND_OBJECT)
                     continue;
                 for (fi = 0; fi < obj->n; fi++) {
@@ -3660,7 +3665,12 @@ static int tape_main(int argc, char **argv)
              * 21230. Idle e0 gold keeps the restored List. Also set
              * releaseUseItem on every serialized slot. */
             for (pi = 0; pi < ck.players.count; pi++) {
-                tr_ck_value_t *obj = &ck.players.objects[pi];
+                tr_ck_value_t *obj;
+                if (tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
+                    fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
+                    exit(1);
+                }
+                obj = &ck.players.objects[pi];
                 if (!obj || obj->kind != TR_CK_KIND_OBJECT)
                     continue;
                 for (fi = 0; fi < obj->n; fi++) {

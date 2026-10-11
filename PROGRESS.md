@@ -214,3 +214,119 @@ Post-change full sweep (for the session-5 zstd change) still queued:
 driver PID 895046 alive, load 112-151 all session so its load-guard has not
 released it; exit code lands in /tmp/glm-speed-sweep2.done.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 7)
+
+Base first: the branch had not merged statelog and the local statelog ref had
+fallen behind origin (recordings re-packed, checkpoint format v3, shared chunk
+store). Everything failed with "load input failed rc=9 wrong value kind 14
+expected 19" until `git fetch origin statelog:statelog` + merge; HEAD after
+merge replays clean. Future rounds: fetch before merging.
+
+Change: parallel decode of the collections entity arrays (commit c74552b7).
+A skip_value pass marks each slot's byte range (same walk collections_index
+does over the retain pack), then 2-8 threads decode disjoint slots into the
+shared items array; the load arena bump became an atomic reserve so threads
+share one arena; any unrecognized shape (or TICK_CK_THREADS=0) falls back to
+the plain serial decode_value, so the serial checks still fire. Thread count
+follows the statelog_threads policy: 2 under LUMINITE_SLOT/LUMINITE_BATCH,
+else 8. First cut had slot 0 starting at payload offset 0 instead of after
+the array header (a4055c2d..c74552b7 debugged via the slot-fail print).
+
+Evidence: `make -j16 test` passes; am-103, am-1006, xs-wb1 replay PASS
+(am-103 wall 1.91 s vs 2.23 s on merged HEAD, same session, load 80-150).
+Timing (TICK_TAPE_TIMING, am-103, contended): HEAD unpack 1.09-1.20 s;
+parallel decode 1.29/1.17/1.11 s at 1/2/8 threads. Main.player boundary
+scan 0.14 s, zstd about 0.14 s. So the win is inside noise under this load
+and the session-6 "95% of unpack is the collections tree build" conclusion
+does NOT hold on the v3 recordings: 8x threads on the slot decode only buys
+about 0.1-0.17 s. Re-profile unpack on the new format before starting the
+structural route (live-state slot encoders).
+
+Queued post-change full sweep (driver PID 895046) still has not started:
+load stayed 80-150 all session, guard releases under 40. It will cover both
+the session-5 zstd change and this one; compare verdict rows against the
+baseline table when it lands.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 8)
+
+Confirmed already landed (no work needed): task item 2 (thread counts under
+LUMINITE_SLOT/LUMINITE_BATCH: statelog statelog_threads_auto, digest-splice
+encoder capped at 2, checkpoint decode 2, commits 5ef06077 + the c74552b7
+policy) and task item 3d (the --serve loop waits on the socket, commit
+4c1157e5). Item 3c's "failing check replays twice" is the sweep's diagnostic
+enrichment (statelog-key rerun and digest_check=1 rerun in run-sweep.sh one()),
+not a double replay in tick_tape.
+
+Change: commit 1ca845d9 fixes a verify-stamp miss that re-hashed the 264 MB
+collections section on every replay. The loader stamped sections keyed by the
+plain path (sections/collections.bin), but recordings pack them as .bin.zst,
+so verify_stamp_ok's stat always failed and the sha256 ran each time
+(0.113-0.127 s uncontended-ish, load ~90). The stamp is now keyed on the .zst
+file read_file_zst actually opens. Also added per-section load timing under
+TICK_TAPE_TIMING ("TIMING ckpt sec: NAME read/hash/unpack").
+
+Evidence (am-103, TICK_TAPE_TIMING): collections read 0.27-0.40, hash 0.113
+before -> 0.000 on the second replay after the fix, unpack 0.45-0.64 (load
+90-100 throughout, so seconds are contended). am-103, am-1006, xs-wb1 replay
+PASS; abort-2day-172800 still fails on the pre-existing missing store file.
+`make test` passes: 462 PASS, 0 FAIL. Decode thread scaling (TICK_CK_THREADS,
+contended): 1 thread 0.83-0.85, 4 threads 0.48-0.53, 8 threads 0.45-0.49,
+16 threads 0.45 — saturates at 4-8, so 2 under sweeps stays right.
+
+Queued post-change full sweep (driver PID 895046) still gated at load < 40
+(load 68-100 all session); it will now cover the session-5 zstd change, the
+session-7 parallel decode, and this stamp fix. Next step: when it lands,
+compare verdict rows against the baseline table and record wall times and the
+20 slowest. Then the structural route for the collections tree (0.45 s decode
++ 0.3 s zstd per replay is the remaining per-check load cost) or a
+fork-server-based sweep so the tree is built once per scenario, not once per
+replay.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 9)
+
+Sweep driver replaced. The session-4 driver (PID 895046) had spent all its
+6-hour budget polling for load < 40 and would have exited without ever
+running the sweep; load has stayed 60-190 all week (other lanes). New driver
+/tmp/glm-speed-queue-sweep2.sh (PID 2295876): waits up to 4 h for load < 40,
+then runs the full sweep at JOBS=8 through flock /tmp/glm-sweep.lock anyway
+(added load is half the baseline's JOBS=16; verdict rows are what get
+compared), gate recorded in /tmp/glm-speed-sweep2.gate, exit code in
+/tmp/glm-speed-sweep2.done. Baseline is
+/tmp/out-runsweep/glm-speed-base/table.txt (2102 runs, 4167 s at JOBS=16).
+
+Current per-replay profile on this tree (am-103, TICK_TAPE_TIMING,
+load ~80): wall 1.74 s, checkpoint_load 0.835 of it — collections read
+(zstd) 0.223 + unpack 0.444 + tiles 0.122, everything else 0.07. Confirmed
+the structural route target: extract_players reads only 12 scalars per slot,
+tr_tick_sim_store binds only ACTIVE sim slots into the trees
+(tick_sim.c:1525+), and the digest_check crosscheck is the only other
+consumer of undecoded slots. So Main.player's 84 slot trees (236 MB payload)
+are decoded at load but only the active slots are ever bound or spliced;
+lazy slot decode (raw byte range kept, decode on first bind/crosscheck)
+would cut most of the 0.444 unpack. The zstd 0.223 stays: the retain pack
+needs every loaded byte. Complication for the next session: extract_npcs/
+projectiles/items read their scalar columns from ALL slots at load, so lazy
+decode needs byte-level scalar readers for those ~12 fields per pool (npc
+1.7 MB, proj 5.4 MB, item 1.0 MB payloads could also stay serial-decoded
+cheaply; laziness is only worth it for Main.player).
+
+No code change this session. Next step: implement lazy pool-slot decode for
+Main.player (decode on first bind in store_layout or on crosscheck), replay
+am-103/am-1006/xs-wb1 + `make -j16 test`, then the sweep comparison when the
+driver fires.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 11)
+
+See the shared glm/speed PROGRESS entry for session 11 (final-digest split
+measured: retain_init 0.12 s + splice_dirty 0.30 s of digest_pack 0.42 s on
+am-103; tprof counter for retain_init added, commit 7e093cbe; pre-lazy sweep
+still running at JOBS=8, PID 1680294).
+<!-- /ai -->

@@ -249,26 +249,31 @@ static int fail(ck_ctx *ctx, int code, const char *fmt, ...)
     return code;
 }
 
+/* Bump allocation with an atomic reserve so decode threads can share one
+ * arena (parallel entity-array decode); the serial path pays one atomic
+ * add per allocation. The reserved range is aligned inside the block, so
+ * any align works. On exhaustion the whole load aborts, so no rollback. */
 static void *arena_alloc(ck_ctx *ctx, size_t n, size_t align)
 {
-    size_t used;
     size_t mask;
+    size_t want;
+    size_t old;
     if (ctx->err_code != TR_CK_OK) return NULL;
     if (n == 0) return ctx->arena->base;
     if (align < 1) align = 1;
     mask = align - 1;
-    if (ctx->arena->used > SIZE_MAX - mask) {
+    if (n > SIZE_MAX - mask) {
         fail(ctx, TR_CK_ERR_ARENA, "load arena alignment overflow");
         return NULL;
     }
-    used = (ctx->arena->used + mask) & ~mask;
-    if (used > ctx->arena->cap || n > ctx->arena->cap - used) {
+    want = n + mask;
+    old = __atomic_fetch_add(&ctx->arena->used, want, __ATOMIC_RELAXED);
+    if (old > ctx->arena->cap || want > ctx->arena->cap - old) {
         fail(ctx, TR_CK_ERR_ARENA, "load arena exhausted (used %zu need %zu cap %zu)",
-             ctx->arena->used, n, ctx->arena->cap);
+             old, want, ctx->arena->cap);
         return NULL;
     }
-    ctx->arena->used = used + n;
-    return ctx->arena->base + used;
+    return ctx->arena->base + ((old + mask) & ~mask);
 }
 
 static char *arena_str(ck_ctx *ctx, const uint8_t *p, int32_t n)
@@ -1538,6 +1543,268 @@ static int encode_value(bout_t *b, const tr_ck_value_t *v)
     }
 }
 
+/* Parallel decode of the collections entity arrays (Main.player is 236 of
+ * the 264 MB payload, 84 independent slots). A skip_value pass marks each
+ * slot's byte range (the same walk collections_index does over the retain
+ * pack), then threads decode disjoint slots into the shared items array;
+ * the arena bump is atomic, everything else the threads touch is theirs.
+ * Falls back to plain decode_value on any shape it does not recognize, so
+ * the serial checks stay the ones that fire. */
+static int skip_value(bin_t *b, int depth);
+/* Same names collections_pool_for_name maps to a pool. */
+static int collections_pool_name(const char *name, int32_t nlen)
+{
+    if (nlen == 11 && memcmp(name, "Main.player", 11) == 0) return 1;
+    if (nlen == 8 && memcmp(name, "Main.npc", 8) == 0) return 1;
+    if (nlen == 15 && memcmp(name, "Main.projectile", 15) == 0) return 1;
+    if (nlen == 9 && memcmp(name, "Main.item", 9) == 0) return 1;
+    return 0;
+}
+
+
+
+/* Like statelog_threads: 2 under slot.sh or a --batch/--serve child (a
+ * sweep runs many replays at once), else 8. TICK_CK_THREADS overrides. */
+static int decode_thread_count(void)
+{
+    const char *e = getenv("TICK_CK_THREADS");
+    if (e && e[0]) {
+        int v = atoi(e);
+        if (v >= 0 && v <= 64) return v; /* 0: keep the serial decode */
+    }
+    if (getenv("LUMINITE_SLOT") || getenv("LUMINITE_BATCH"))
+        return 2;
+    return 8;
+}
+
+typedef struct {
+    tr_ck_arena_t *arena;
+    const uint8_t *p;
+    size_t n;
+    tr_ck_value_t *items;
+    const size_t *end;      /* slot end offsets, relative to p */
+    size_t start0;          /* first slot: right after the array header */
+    int32_t a, b;
+    int depth;
+    int elem_kind;
+    const char *elem;
+    size_t values;
+    int rc;
+    char err[256];
+} par_dec_t;
+
+/* Main.player slots are kept raw at load (they are most of the collections
+ * payload and only some slots are ever bound or spliced); decode into the
+ * tree on first use via tr_tick_player_pool_decode. TICK_CK_LAZY=0 keeps
+ * the eager parallel decode. */
+static int player_lazy_enabled(void)
+{
+    const char *e = getenv("TICK_CK_LAZY");
+    return !(e && e[0] == '0' && e[1] == 0);
+}
+
+/* Set by decode_entity_array_parallel when the Main.player slots were kept
+ * raw; handed to extract_players in the same load, which moves the arena
+ * allocations into the pool. Cleared at the start of every load. */
+static struct {
+    int valid;
+    int32_t nslots;
+    size_t *end;            /* arena-owned slot end offsets */
+    size_t start0;
+    int depth;
+    int elem_kind;
+    char *elem;             /* arena-owned element CLR */
+    tr_ck_arena_t *arena;
+    const uint8_t *payload; /* arena-adjacent: the Main.player field bytes */
+    size_t payload_n;
+} g_player_lazy;
+
+static void *par_dec_thread(void *vp)
+{
+    par_dec_t *t = (par_dec_t *)vp;
+    ck_ctx c;
+    int32_t s;
+    memset(&c, 0, sizeof(c));
+    c.arena = t->arena;
+    c.err = t->err;
+    c.err_cap = sizeof(t->err);
+    c.value_count = &t->values;
+    t->rc = TR_CK_OK;
+    for (s = t->a; s < t->b; s++) {
+        bin_t sb;
+        memset(&sb, 0, sizeof(sb));
+        sb.p = t->p;
+        sb.n = t->n;
+        sb.o = s > 0 ? t->end[s - 1] : t->start0;
+        sb.ctx = &c;
+        c.err_code = TR_CK_OK;
+        if (decode_value(&sb, &t->items[s], t->depth, t->elem_kind, t->elem) != TR_CK_OK) {
+            t->rc = c.err_code ? c.err_code : TR_CK_ERR_SCHEMA;
+            break;
+        }
+        if (sb.o != t->end[s]) {
+            fail(&c, TR_CK_ERR_SCHEMA, "slot trailing bytes");
+            t->rc = c.err_code;
+            break;
+        }
+    }
+    return NULL;
+}
+
+/* Decode the entity array payload PB into V on threads; 0 when the serial
+ * path must run (unexpected shape), 1 when V is filled (or errored). */
+static int decode_entity_array_parallel(ck_ctx *ctx, bin_t *pb, tr_ck_value_t *v,
+                                        int expected_kind, const char *expected_clr,
+                                        int depth)
+{
+    par_dec_t pt[16];
+    pthread_t th[16];
+    int npt;
+    int32_t nslots;
+    uint8_t kind;
+    char elem_clr[512];
+    const char *elem = NULL;
+    int elem_kind = -1;
+    size_t *end = NULL;
+    size_t hdr_end = 0;
+    bin_t b = *pb;
+    int32_t s;
+    int i;
+    int rc = 0;
+    memset(v, 0, sizeof(*v));
+    kind = rd_u8(&b);
+    if (ctx->err_code != TR_CK_OK) return 0;
+    if (kind != TR_CK_KIND_ARRAY)
+        return 0;
+    if (expected_kind >= 0 && !kind_ok(kind, expected_kind, expected_clr))
+        return 0;
+    v->kind = (uint8_t)kind;
+    count_value(ctx);
+    if (rd_str_intern(&b, expected_clr, &v->u.seq.type_name, &v->u.seq.type_len) != TR_CK_OK)
+        return 0;
+    if (!v->u.seq.type_name)
+        return 0;
+    if (expected_clr && expected_clr[0]) {
+        if (v->u.seq.type_name != expected_clr && !type_eq(v->u.seq.type_name, expected_clr))
+            return 0;
+        if (strip_array_clr(expected_clr, elem_clr, sizeof(elem_clr)) != 0)
+            return 0;
+        elem = elem_clr;
+        elem_kind = kind_from_clr(elem);
+        if (elem_kind == 255)
+            return 0;
+    }
+    {
+        int32_t r = rd_i32(&b);
+        int32_t k;
+        int32_t *lens;
+        size_t total = 1;
+        if (ctx->err_code != TR_CK_OK) return 0;
+        if (r < 1 || r > 8) return 0;
+        lens = (int32_t *)arena_alloc(ctx, (size_t)r * sizeof(int32_t), 4);
+        if (!lens) return 1;
+        for (k = 0; k < r; k++) {
+            int32_t L = rd_i32(&b);
+            if (ctx->err_code != TR_CK_OK) return 0;
+            if (L < 0) return 0;
+            lens[k] = L;
+            if (L != 0 && total > (size_t)TR_TICK_MAX_ARRAY / (size_t)L) return 0;
+            total *= (size_t)L;
+        }
+        if (total > (size_t)TR_TICK_MAX_ARRAY) return 0;
+        v->u.seq.rank = r;
+        v->u.seq.lengths = lens;
+        nslots = (int32_t)total;
+        v->n = nslots;
+    }
+    if (nslots <= 0) return 0; /* serial path handles empty arrays */
+    hdr_end = b.o;
+    v->u.seq.items = (tr_ck_value_t *)arena_alloc(ctx, (size_t)nslots * sizeof(tr_ck_value_t), 8);
+    if (!v->u.seq.items) return 1;
+    memset(v->u.seq.items, 0, (size_t)nslots * sizeof(tr_ck_value_t));
+    /* Pass 1: slot boundaries (no allocation, no tree). */
+    end = (size_t *)malloc((size_t)nslots * sizeof(*end));
+    if (!end) return 0;
+    for (s = 0; s < nslots; s++) {
+        if (skip_value(&b, depth + 1) != TR_CK_OK) goto fallback;
+        end[s] = b.o;
+    }
+    if (b.o != pb->n) goto fallback;
+    /* Lazy: keep the slots as raw byte ranges; the pool decodes them on
+     * first bind or splice. The arena holds everything, so the handoff is
+     * just the pointers. */
+    if (player_lazy_enabled() && decode_thread_count() != 0 && elem
+        && strcmp(elem, "Terraria.Player") == 0) {
+        char *ecopy = (char *)arena_alloc(ctx, strlen(elem) + 1, 8);
+        size_t *endcopy;
+        if (!ecopy) return 1;
+        memcpy(ecopy, elem, strlen(elem) + 1);
+        endcopy = (size_t *)arena_alloc(ctx, (size_t)nslots * sizeof(*endcopy), 8);
+        if (!endcopy) return 1;
+        memcpy(endcopy, end, (size_t)nslots * sizeof(*endcopy));
+        g_player_lazy.valid = 1;
+        g_player_lazy.nslots = nslots;
+        g_player_lazy.end = endcopy;
+        g_player_lazy.start0 = hdr_end;
+        g_player_lazy.depth = depth;
+        g_player_lazy.elem_kind = elem_kind;
+        g_player_lazy.elem = ecopy;
+        g_player_lazy.arena = ctx->arena;
+        g_player_lazy.payload = pb->p;
+        g_player_lazy.payload_n = pb->n;
+        rc = 1;
+        goto done;
+    }
+    /* Pass 2: decode the slots on threads. */
+    memset(pt, 0, sizeof(pt));
+    npt = decode_thread_count();
+    if (npt == 0) goto fallback;
+    if (npt > nslots) npt = nslots;
+    if (npt > 16) npt = 16;
+    for (i = 0; i < npt; i++) {
+        memset(&pt[i], 0, sizeof(pt[i]));
+        pt[i].arena = ctx->arena;
+        pt[i].p = pb->p;
+        pt[i].n = pb->n;
+        pt[i].items = v->u.seq.items;
+        pt[i].end = end;
+        pt[i].start0 = hdr_end;
+        pt[i].a = (int32_t)((int64_t)nslots * i / npt);
+        pt[i].b = (int32_t)((int64_t)nslots * (i + 1) / npt);
+        pt[i].depth = depth + 1;
+        pt[i].elem_kind = elem_kind;
+        pt[i].elem = elem;
+        pt[i].rc = TR_CK_OK;
+    }
+    for (i = 1; i < npt; i++)
+        if (pthread_create(&th[i], NULL, par_dec_thread, &pt[i]) != 0)
+            par_dec_thread(&pt[i]), th[i] = 0;
+    par_dec_thread(&pt[0]);
+    for (i = 1; i < npt; i++)
+        if (th[i]) pthread_join(th[i], NULL);
+    for (i = 0; i < npt; i++) {
+        if (pt[i].rc != TR_CK_OK) {
+            fail(ctx, pt[i].rc, "%s", pt[i].err[0] ? pt[i].err : "slot decode failed");
+            goto done;
+        }
+        if (ctx->value_count) *ctx->value_count += pt[i].values;
+    }
+    rc = 1;
+    goto done;
+fallback:
+    /* Re-run the serial decode from the payload start; V is overwritten. */
+    memset(v, 0, sizeof(*v));
+    {
+        bin_t sb = *pb;
+        sb.o = 0;
+        if (decode_value(&sb, v, depth, expected_kind, expected_clr) != TR_CK_OK)
+            rc = 1;
+    }
+done:
+    free(end);
+    return rc;
+}
+
 static int unpack_section(ck_ctx *ctx, const uint8_t *data, size_t n, tr_ck_section_t *sec,
                           int sec_index, const uint8_t digest[TR_CK_DIGEST_LEN])
 {
@@ -1601,7 +1868,15 @@ static int unpack_section(ck_ctx *ctx, const uint8_t *data, size_t n, tr_ck_sect
         pb.n = f->size;
         pb.o = 0;
         pb.ctx = ctx;
-        if (decode_value(&pb, &f->value, 0, (int)ek, clr) != TR_CK_OK) return ctx->err_code;
+        if (sec_index == 3
+            && collections_pool_name(f->name, f->name_len)
+            && decode_entity_array_parallel(ctx, &pb, &f->value, (int)ek, clr, 0)) {
+            /* The parallel path consumed the payload (or errored). */
+            if (ctx->err_code != TR_CK_OK) return ctx->err_code;
+            pb.o = pb.n;
+        } else if (decode_value(&pb, &f->value, 0, (int)ek, clr) != TR_CK_OK) {
+            return ctx->err_code;
+        }
         if (pb.o != pb.n)
             return fail(ctx, TR_CK_ERR_SCHEMA, "trailing bytes in field %s", f->name);
     }
@@ -1895,6 +2170,97 @@ static int extract_npcs(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
     return TR_CK_OK;
 }
 
+/* Read the 12 load scalars of one player slot straight from the raw object
+ * bytes (lazy pools keep no tree). The walk mirrors the OBJECT case of
+ * decode_value -- same intern path for the names -- and decodes only the
+ * matched fields; everything else is skipped. Returns the stream offset for
+ * the caller's trailing check. */
+static size_t players_slot_scalars_raw(ck_ctx *ctx, const uint8_t *p, size_t n, size_t o,
+                                       tr_tick_player_pool_t *pl, size_t idx, int depth,
+                                       size_t end_off)
+{
+    bin_t sb;
+    ck_ctx c;
+    uint8_t kind;
+    int32_t nfields, i;
+    memset(&c, 0, sizeof(c));
+    c.arena = ctx->arena;
+    c.err = ctx->err;
+    c.err_cap = ctx->err_cap;
+    memset(&sb, 0, sizeof(sb));
+    sb.p = p;
+    sb.n = n;
+    sb.o = o;
+    sb.ctx = &c;
+    kind = rd_u8(&sb);
+    if (c.err_code) return 0;
+    if (kind != TR_CK_KIND_OBJECT) {
+        fail(&c, TR_CK_ERR_SCHEMA, "lazy player slot is kind %u", (unsigned)kind);
+        return 0;
+    }
+    {
+        const char *cls;
+        int32_t clen;
+        if (rd_str_intern(&sb, NULL, &cls, &clen) != TR_CK_OK) return 0;
+    }
+    nfields = rd_i32(&sb);
+    if (c.err_code) return 0;
+    for (i = 0; i < nfields; i++) {
+        const char *name;
+        int32_t nlen;
+        tr_ck_value_t v;
+        if (rd_str_intern(&sb, NULL, &name, &nlen) != TR_CK_OK) return 0;
+        if (!name) {
+            fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
+            return 0;
+        }
+        if (strcmp(name, "position") == 0 || strcmp(name, "velocity") == 0) {
+            float *x = name[0] == 'p' ? &pl->position_x[idx] : &pl->velocity_x[idx];
+            float *y = name[0] == 'p' ? &pl->position_y[idx] : &pl->velocity_y[idx];
+            if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
+            if (v.kind == TR_CK_KIND_VEC2) {
+                *x = v.u.vec2.x;
+                *y = v.u.vec2.y;
+            }
+        } else if (strcmp(name, "active") == 0) {
+            if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
+            if (v.kind == TR_CK_KIND_BOOL) pl->active[idx] = v.b;
+        } else if (strcmp(name, "whoAmI") == 0) {
+            if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
+            if (v.kind == TR_CK_KIND_I32) pl->who_am_i[idx] = v.u.i32;
+        } else if (strcmp(name, "width") == 0) {
+            if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
+            if (v.kind == TR_CK_KIND_I32) pl->width[idx] = v.u.i32;
+        } else if (strcmp(name, "height") == 0) {
+            if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
+            if (v.kind == TR_CK_KIND_I32) pl->height[idx] = v.u.i32;
+        } else if (strcmp(name, "direction") == 0) {
+            if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
+            if (v.kind == TR_CK_KIND_I32) pl->direction[idx] = v.u.i32;
+        } else if (strcmp(name, "statLife") == 0) {
+            if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
+            if (v.kind == TR_CK_KIND_I32) pl->stat_life[idx] = v.u.i32;
+        } else if (strcmp(name, "statLifeMax") == 0) {
+            if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
+            if (v.kind == TR_CK_KIND_I32) pl->stat_life_max[idx] = v.u.i32;
+        } else if (strcmp(name, "statMana") == 0) {
+            if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
+            if (v.kind == TR_CK_KIND_I32) pl->stat_mana[idx] = v.u.i32;
+        } else if (strcmp(name, "selectedItem") == 0) {
+            if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
+            if (v.kind == TR_CK_KIND_I32) pl->selected_item[idx] = v.u.i32;
+        } else {
+            if (skip_value(&sb, depth + 1) != TR_CK_OK) return 0;
+        }
+        if (c.err_code) return 0;
+    }
+    if (sb.o != end_off) {
+        fail(&c, TR_CK_ERR_SCHEMA, "lazy player slot trailing bytes");
+        return 0;
+    }
+    return sb.o;
+}
+
 static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
 {
     tr_tick_player_pool_t *p = &ck->players;
@@ -1920,6 +2286,31 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         p->velocity_y = (float *)zalloc(ctx, n * sizeof(float), 4);
         if (ctx->err_code != TR_CK_OK) return ctx->err_code;
     }
+    if (g_player_lazy.valid && g_player_lazy.nslots == p->count) {
+        /* Slots stay raw: read the load scalars from the bytes and decode
+         * each slot's tree on first bind or splice. */
+        p->lazy_pending = zalloc(ctx, (size_t)p->count, 1);
+        memset(p->lazy_pending, 1, (size_t)p->count);
+        p->lazy_end = g_player_lazy.end;
+        p->lazy_p = g_player_lazy.payload;
+        p->lazy_n = g_player_lazy.payload_n;
+        p->lazy_start0 = g_player_lazy.start0;
+        p->lazy_depth = g_player_lazy.depth;
+        p->lazy_elem_kind = g_player_lazy.elem_kind;
+        p->lazy_elem = g_player_lazy.elem;
+        p->lazy_arena = g_player_lazy.arena;
+        g_player_lazy.valid = 0;
+        if (!p->lazy_pending) return ctx->err_code;
+        for (i = 0; i < p->count; i++) {
+            size_t idx = tr_tick_entity_index(i, p->count);
+            size_t o = i > 0 ? p->lazy_end[i - 1] : p->lazy_start0;
+            if (!players_slot_scalars_raw(ctx, p->lazy_p, p->lazy_n, o, p, idx,
+                                          p->lazy_depth, p->lazy_end[i]))
+                return ctx->err_code ? ctx->err_code : TR_CK_ERR_SCHEMA;
+        }
+        return TR_CK_OK;
+    }
+    g_player_lazy.valid = 0;
     for (i = 0; i < p->count; i++) {
         const tr_ck_value_t *obj = &p->objects[i];
         size_t idx = tr_tick_entity_index(i, p->count);
@@ -1937,6 +2328,29 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         obj_vec2(obj, "position", &p->position_x[idx], &p->position_y[idx]);
         obj_vec2(obj, "velocity", &p->velocity_x[idx], &p->velocity_y[idx]);
     }
+    return TR_CK_OK;
+}
+
+int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
+{
+    tr_tick_player_pool_t *p = &ck->players;
+    ck_ctx c;
+    bin_t sb;
+    if (!p->lazy_pending) return TR_CK_OK;
+    if (slot < 0 || slot >= p->count) return TR_CK_ERR_SCHEMA;
+    if (!p->lazy_pending[slot]) return TR_CK_OK;
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    memset(&sb, 0, sizeof(sb));
+    sb.p = p->lazy_p;
+    sb.n = p->lazy_n;
+    sb.o = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
+    sb.ctx = &c;
+    if (decode_value(&sb, &p->objects[slot], p->lazy_depth, p->lazy_elem_kind,
+                     p->lazy_elem) != TR_CK_OK)
+        return c.err_code ? c.err_code : TR_CK_ERR_SCHEMA;
+    if (sb.o != p->lazy_end[slot]) return TR_CK_ERR_SCHEMA;
+    p->lazy_pending[slot] = 0;
     return TR_CK_OK;
 }
 
@@ -2710,6 +3124,7 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
                                      char *err, size_t err_cap)
 {
     ck_ctx ctx;
+    g_player_lazy.valid = 0;
     char manifest_path[4096];
     char dir[4096];
     char secpath[4096];
@@ -2914,18 +3329,36 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
             if (pn < 0 || (size_t)pn >= sizeof(secpath))
                 return fail(&ctx, TR_CK_ERR_IO, "section path too long");
         }
-        if (read_file(&ctx, secpath, &bytes, &n) != TR_CK_OK) return ctx.err_code;
         {
+            double s0 = tpon ? ck_wall_now() : 0.0;
+            double s1, s2;
             uint8_t got[TR_CK_DIGEST_LEN];
-            if (verify_stamp_ok(secpath, out->section_digest[sec_id])) {
+            struct stat pst, zst;
+            char zbuf[sizeof(secpath) + 4];
+            const char *src = secpath;
+            /* Recordings pack the sections as <name>.bin.zst and read_file
+             * falls back to the .zst form. Stamp the file that really
+             * exists: a stamp keyed by the plain path never hits (its stat
+             * fails) and the digest is recomputed on every replay. */
+            if (stat(secpath, &pst) != 0
+                && snprintf(zbuf, sizeof(zbuf), "%s.zst", secpath) >= 0
+                && stat(zbuf, &zst) == 0)
+                src = zbuf;
+            if (read_file(&ctx, secpath, &bytes, &n) != TR_CK_OK) return ctx.err_code;
+            s1 = tpon ? ck_wall_now() : 0.0;
+            if (verify_stamp_ok(src, out->section_digest[sec_id])) {
                 memcpy(got, out->section_digest[sec_id], TR_CK_DIGEST_LEN);
             } else {
                 tr_ck_sha256(bytes, n, got);
                 if (!digest_eq(got, out->section_digest[sec_id]))
                     return fail(&ctx, TR_CK_ERR_HASH, "%s digest mismatch", k_bin_names[i]);
-                verify_stamp_write(secpath, got);
+                verify_stamp_write(src, got);
             }
+            s2 = tpon ? ck_wall_now() : 0.0;
             if (unpack_section(&ctx, bytes, n, sec, i, got) != TR_CK_OK) return ctx.err_code;
+            if (tpon)
+                fprintf(stderr, "TIMING ckpt sec: %s read %.3f hash %.3f unpack %.3f (%zu bytes)\n",
+                        k_bin_names[i], s1 - s0, s2 - s1, ck_wall_now() - s2, n);
         }
         sec->name = k_bin_names[i];
         out->field_count += sec->field_count;
@@ -4209,6 +4642,13 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
         nd += dirty[s] ? 1 : 0;
     if (nd == 0)
         return TR_CK_OK;
+    /* Lazy player slots: decode before the (possibly parallel) encode so
+     * the threads only ever read finished trees. */
+    if (objs == ck->players.objects && ck->players.lazy_pending) {
+        for (s = 0; s < n; s++)
+            if (dirty[s] && tr_tick_player_pool_decode(ck, s) != TR_CK_OK)
+                return fail(ctx, TR_CK_ERR_SCHEMA, "lazy player slot %d decode", (int)s);
+    }
     memset(pt, 0, sizeof(pt));
     slots = (int32_t *)malloc((size_t)nd * sizeof(*slots));
     ptr = (const uint8_t **)malloc((size_t)nd * sizeof(*ptr));
@@ -4631,8 +5071,11 @@ static int prepare_digest(tr_tick_checkpoint_t *ck, tr_ck_arena_t *arena,
             pctx.err_cap = err_cap;
             tprof_begin(TPROF_DIGEST_PACK);
             rc_pack = TR_CK_OK;
-            if (!ck->pack_retain_ready)
+            if (!ck->pack_retain_ready) {
+                tprof_begin(TPROF_RETAIN_INIT);
                 rc_pack = collections_retain_init(&pctx, ck, sec);
+                tprof_end(TPROF_RETAIN_INIT);
+            }
             if (rc_pack == TR_CK_OK)
                 rc_pack = collections_splice_dirty(&pctx, ck, pre, pre_ud);
             tprof_end(TPROF_DIGEST_PACK);
