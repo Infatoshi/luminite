@@ -5995,3 +5995,29 @@ Fixture wl-revenge (900 ticks, night). npc[0] is a zombie with extraValue
   zombie as npc[2] with extraValue 5000 (_markers.count 1 to 0).
 The fixture passes in full mode, and the state log matches with FULL=1.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: tall gate auto-open, weighted pressure plates
+
+- DoorOpeningHelper.TallGateOpeningInfoProvider (DoorOpeningHelper.cs
+  143-208) failed closed on both open and close. Walking into a Tall Gate 388
+  now opens it with WorldGen.ShiftTallGate, using the 16x80 box and the
+  gravity-adjusted bounds. Leaving the gate's area closes it again. The
+  checkpoint stores only tileCoordsForToggling per open door, so an entry on
+  388/389 takes the tall-gate handler. The CommonDoor citations moved to the
+  current line ranges.
+- PressurePlateHelper (PressurePlateHelper.cs 45-154). MoveInto and
+  MoveAwayFrom failed closed. They now keep PressurePlatesPressed with .NET
+  Dictionary slot order and PokeLocation through Wiring.HitSwitch.
+  DestroyPlate from KillTile_GetItemDrops (WorldGen.cs 47769) is ported too.
+  The tick schema does not carry the dictionary or PlayerLastPosition, so
+  both start empty or Zero at a tape's start, as in a fresh oracle process,
+  and persist across in-world ticks.
+
+Fixtures, with the oracle log:
+- wl-tallgate: the gate is placed at tick 5, opens at tick 67
+  (_ongoingOpenDoors gains point(2046,337)) and closes at tick 80.
+- wl-wplate-walk: a weighted plate wired to a torch. The torch toggles at
+  tick 42 when the player steps on, and at tick 53 when the player steps off.
+Both pass in full mode; wl-wplate still passes.
+<!-- /ai -->
