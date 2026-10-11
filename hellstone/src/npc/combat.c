@@ -2785,6 +2785,15 @@ static const hfx_t k_hfx[] = {
     { 223, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(309, 0, 0), BONES(310, 311) } },
     { 632, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(1214, 0, 0), BONES(1215, 1216) } },
     { 104, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(117, 0, 0), BONES(118, 119) } },
+    /* The 430-436 zombie variants share the arm (70562-70745). */
+    { 430, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(3, 0, 0), ZOMBIE_BODY } },
+    { 431, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(191, 0, 0), BONES(192, 193) } },
+    { 432, 70562, 5, 100, 50, HFX_DEAD_25, 0, 6,
+      { HU(241, 0, 0), ZOMBIE_BODY, HU(242, 0, 0) } },
+    { 433, 70562, 5, 100, 50, HFX_DEAD_25, 0, 4, { ZOMBIE_BODY } },
+    { 434, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(243, 0, 0), BONES(244, 245) } },
+    { 435, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(246, 0, 0), ZOMBIE_BODY } },
+    { 436, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(262, 0, 0), BONES(263, 264) } },
     /* Blood Zombie / Drippler NPC.cs 70326-70391. 490's two random gores
      * are in hit_effect_table. */
     { 489, 70326, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(722, 0, 0), BONES(723, 724) } },
@@ -3424,7 +3433,7 @@ static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (npc->type == 187) {
+    if (npc->type == 187 || npc->type == 433) {
         for (i = 0; i < 25; i++) {
             rc = hfx_zombie_blue_dust(sim, npc, 4, (float)hit_direction, -1.0f);
             if (rc != TR_TICK_OK)
@@ -3486,7 +3495,7 @@ static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
     }
-    if (npc->type == 186 && tr_rng_next_max(&sim->main_rand, 2, 70744u) == 0)
+    if ((npc->type == 186 || npc->type == 432) && tr_rng_next_max(&sim->main_rand, 2, 70744u) == 0)
         return gore_new(sim, npc->position.x, npc->position.y,
                         npc->velocity.x, npc->velocity.y, 242, 1.0f);
     return TR_TICK_OK;
@@ -7785,6 +7794,14 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
         }
         return TR_TICK_OK;
+    }
+    {
+        /* Probe-3 fight types (src/npc/hit_effect_more.c). */
+        int more = 0;
+        int mrc = tr_npc_hit_effect_more(sim, npc, hit_direction, dmg, &more);
+
+        if (mrc != TR_TICK_OK || more)
+            return mrc;
     }
     if (combat_hfx_live_dust_npc(npc->type) && npc->life > 0) {
         /* Living VanillaHitEffect for residue types is Dust.NewDust. Types

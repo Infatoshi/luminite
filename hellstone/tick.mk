@@ -117,7 +117,7 @@ src/npc/ai_style_067.c src/npc/ai_style_068.c src/npc/ai_style_069.c src/npc/ai_
 src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_style_125.c \
 	src/npc/npc_collision.c src/npc/npc_new.c src/npc/npc_slots.c src/npc/spawn_npc.c \
 	src/npc/npc_spawn_tables.c \
-	src/npc/combat.c src/npc/loot.c \
+	src/npc/combat.c src/npc/hit_effect_more.c src/npc/loot.c \
 	src/npc/spawn_boss.c \
 	src/npc/moon_lord_countdown.c \
 	src/npc/death_events.c \
