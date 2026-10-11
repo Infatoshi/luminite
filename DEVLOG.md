@@ -5859,3 +5859,27 @@ Martian Madness table (NPC.cs 62340-62386) is ported. Probe npc-399 runs all
   spawns at tick 249 and stops in AI_003_Fighters NPC.cs 44852 (npc lane,
   gap-probe site NPC.cs:44852).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: WorldGen.PlaceTile arm families (tile probes, WorldGen.cs:42916)
+
+The client lane's tile probe (bulk/probe-tile-w1) stopped 586 of 693 tile
+types at the PlaceTile fail-closed line. The generic default arm (WorldGen.cs
+43613-43618) plus plain-block TileFrame centers brought it to 508 (head
+4ea56189). The rest were ported by arm family, largest first: Place2x2,
+Place3x2 (with the BasicDresser Chest.CreateChest), Place3x3, Place2xX,
+Place1x1, Place6x3, PlaceOnTable1x1, Place1x2, Place2x1, Place3x4,
+Place3x3Wall, sapling 20, PlaceLogicTiles, PlaceSign, Place1x2Top,
+Place2x2Horizontal, Place1xX, PlaceMB, Place4x2 (player direction),
+Place2x2Style, Place5x4, Place3x1, Place4x3Wall, man/woman 128/269,
+PlaceCannon, PlaceXmasTree, jungle plants 236/238, PlacePot 28, 136/442
+attach, 149, 380, PlaceChest 21/467 and PlaceGnome 567 (both through the
+tick TileObject.CanPlace/Place), PlantSeaOat 529. TileFrame side: CheckOrb
+drops for 12/639, SelfFrame8Way for 385/446-448, desert fossil 407 merge,
+Check2x2Style for BasicChestFake 441/468 and 457 with their drop tables, and
+more Check2x2/Check3x2 types.
+
+Re-running all 693 probe rows on the scratch build: 692 PASS, placement and
+the mining half both. The one left, tile-665, stops at NewProjectile 1014
+(Projectile.cs 9159, projectile lane). No new mining stops came out.
+<!-- /ai -->
