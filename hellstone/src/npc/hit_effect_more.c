@@ -8,6 +8,7 @@
  */
 
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -149,9 +150,88 @@ int tr_npc_hit_effect_more(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, d
     *handled = 1;
     switch (t) {
     case 68: case 172: case 380: case 595: case 596: case 597: case 598: case 599:
-    case 600: case 664:
+    case 600: case 664: case 287:
         /* No VanillaHitEffect arm (NPC.cs 66064-73293). */
         return TR_TICK_OK;
+    case 81: case 121: {
+        /* Corrupt Slime / Slimer. NPC.cs 69314-69353. */
+        if (alive) {
+            for (i = 0; live(h, i, dmg, 100.0); i++)
+                dp(h, 14, 0.0f, 0.0f, npc->alpha, npc->color.r, npc->color.g, npc->color.b,
+                   npc->color.a, 1.0f);
+            return h->rc;
+        }
+        for (i = 0; i < 50; i++) {
+            ds = dp(h, 14, (float)hd, 0.0f, npc->alpha, npc->color.r, npc->color.g,
+                    npc->color.b, npc->color.a, 1.0f);
+            dmul(h, ds, 2.0f);
+        }
+        if (h->rc != TR_TICK_OK || sim->world.net_mode == 1)
+            return h->rc;
+        if (t == 121) {
+            int32_t slot = -1;
+
+            h->rc = tr_npc_new(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)),
+                               (int32_t)(npc->position.y + (float)npc->height), 81, 0, 0.0f,
+                               0.0f, 0.0f, 0.0f, 255, &slot);
+            if (h->rc == TR_TICK_OK && slot >= 0 && slot < 200 && slot < TR_TICK_SIM_NPC_CAP) {
+                h->rc = tr_npc_set_defaults_keep_place(sim, &sim->npcs[slot], -2);
+                if (h->rc == TR_TICK_OK) {
+                    sim->npcs[slot].velocity.x = npc->velocity.x;
+                    sim->npcs[slot].velocity.y = npc->velocity.y;
+                }
+            }
+            /* Main.npc[200] when NewNPC finds no slot: SetDefaults on the
+             * dummy is unbound here. */
+            if (h->rc == TR_TICK_OK && !(slot >= 0 && slot < 200))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented HitEffect 121 full npc array NPC.cs 69328");
+            gv(h, 0.0f, 0.0f, 94, s);
+            return h->rc;
+        }
+        if (s >= 1.0f) {
+            int32_t num410 = tr_rng_next_max(&sim->main_rand, 2, 69337u) + 2, k;
+
+            for (k = 0; k < num410 && h->rc == TR_TICK_OK; k++) {
+                int32_t slot = -1;
+                tr_tick_npc_t *c;
+
+                h->rc = tr_npc_new(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)),
+                                   (int32_t)(npc->position.y + (float)npc->height), 1, 0, 0.0f,
+                                   0.0f, 0.0f, 0.0f, 255, &slot);
+                if (h->rc != TR_TICK_OK)
+                    break;
+                if (!(slot >= 0 && slot < 200 && slot < TR_TICK_SIM_NPC_CAP))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented HitEffect 81 full npc array NPC.cs 69340");
+                h->rc = tr_npc_set_defaults_keep_place(sim, &sim->npcs[slot], -1);
+                if (h->rc != TR_TICK_OK)
+                    break;
+                c = &sim->npcs[slot];
+                c->velocity.x = npc->velocity.x * 3.0f;
+                c->velocity.y = npc->velocity.y;
+                c->velocity.x += (float)tr_rng_next_range(&sim->main_rand, -10, 10, 69344u) * 0.1f
+                    + (float)(k * npc->direction) * 0.3f;
+                c->velocity.y -= (float)tr_rng_next_range(&sim->main_rand, 0, 10, 69345u) * 0.1f
+                    + (float)k;
+                c->ai[1] = (float)k;
+            }
+        }
+        return h->rc;
+    }
+    case 386:
+        /* NPC.cs 68463-68477. The living loop divides by (lifeMax * 50). */
+        if (alive) {
+            for (i = 0; (double)i < dmg / (double)(npc->life_max * 50); i++)
+                d0(h, 227, (float)hd, -1.0f);
+            return h->rc;
+        }
+        for (i = 0; i < 30; i++)
+            d0(h, 227, 2.5f * (float)hd, -2.5f);
+        gv(h, 0.0f, 0.0f, 600, s);
+        gv(h, 0.0f, 20.0f, 601, s);
+        gv(h, 0.0f, 34.0f, 602, s);
+        return h->rc;
     case 63: {
         /* NPC.cs 69404-69421 (63 / 64 / 103 jellyfish colours). */
         uint8_t r = 50, g = 120, b = 255;

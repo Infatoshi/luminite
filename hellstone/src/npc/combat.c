@@ -2808,6 +2808,16 @@ static const hfx_t k_hfx[] = {
     { 53, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(3, 0, 0), ZOMBIE_BODY } },
     { 536, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(3, 0, 0), ZOMBIE_BODY } },
     { 590, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(3, 0, 0), ZOMBIE_BODY } },
+    { 591, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(3, 0, 0), ZOMBIE_BODY } },
+    { 109, 70562, 5, 100, 50, HFX_DEAD_25, 0, 6,
+      { HG(121, 0, 0), BONES(122, 123), HG(120, 0, 46) } },
+    /* Lihzahrds NPC.cs 70460-70478. */
+    { 198, 70460, 5, 150, 75, HFX_DEAD_2, 0, 6,
+      { HG(258, 0, 0), HG(259, 0, 20), HG(259, 0, 20), HG(260, 0, 20), HG(260, 0, 20),
+        HG(261, 0, 20) } },
+    { 199, 70460, 5, 150, 75, HFX_DEAD_2, 0, 6,
+      { HG(258, 0, 0), HG(259, 0, 20), HG(259, 0, 20), HG(260, 0, 20), HG(260, 0, 20),
+        HG(261, 0, 20) } },
     { 132, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(154, 0, 0), ZOMBIE_BODY } },
     { 186, 70562, 5, 100, 50, HFX_DEAD_25, 0, 6,
       { HU(241, 0, 0), ZOMBIE_BODY, HU(242, 0, 0) } },
@@ -3444,7 +3454,7 @@ static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                     return rc;
             }
         }
-        if (npc->type == 590 && !npc->wet) {
+        if ((npc->type == 590 || npc->type == 591) && !npc->wet) {
             for (i = 0; i < 3; i++) {
                 rc = hfx_zombie_blue_dust(sim, npc, 6, (float)hit_direction, -1.0f);
                 if (rc != TR_TICK_OK)
@@ -3729,6 +3739,48 @@ static int windy_balloon_death(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             slave->position.y -= 10.0f;
             slave->net_update = 1;
         }
+    }
+    return TR_TICK_OK;
+}
+
+static int slime_balloon_death(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* VanillaHitEffect type 686, life <= 0. NPC.cs 66163-66195. */
+    float c = (float)cos((double)npc->rotation);
+    float sn = (float)sin((double)npc->rotation);
+    float rx = -0.0f * 50.0f;
+    float ry = -1.0f * 50.0f;
+    float bx = npc->position.x + (float)(npc->width / 2);
+    float by = npc->position.y + (float)npc->height;
+    float vx = bx + (rx * c - ry * sn);
+    float vy = by + (rx * sn + ry * c);
+    float ox, oy;
+    int32_t k;
+    int rc;
+
+    for (k = 0; k < 3; k++) {
+        hfx_circular(sim, 15.0f, 15.0f, 66167u, &ox, &oy);
+        rc = balloon_gore(sim, vx + ox, vy + oy, 1143, 3, 66168u);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    hfx_circular(sim, 5.0f, 5.0f, 66175u, &ox, &oy);
+    rc = balloon_gore(sim, vx + ox, vy + oy, 1146, 0, 66176u);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->world.net_mode != 1) {
+        float px = bx + 0.0f, py = by + 48.0f;
+        float pvx = npc->velocity.x, pvy = npc->velocity.y;
+
+        rc = tr_npc_transform(sim, npc, 680);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->position.x = px;
+        npc->position.y = py;
+        npc->velocity.x = pvx;
+        npc->velocity.y = pvy;
+        npc->net_update = 1;
+        sim->world.npc_unlocked_slime_purple_spawn = 1;
     }
     return TR_TICK_OK;
 }
@@ -4769,6 +4821,19 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
         return TR_TICK_OK;
+    }
+    if (npc->type == 686) {
+        /* Balloon slime. NPC.cs 66163-66195; no other branch matches 686
+         * (daybreak 66142 runs first). */
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        if (npc->daybreak) {
+            int drc = daybreak_death(sim, npc);
+
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+        return slime_balloon_death(sim, npc);
     }
     if (npc->type == 594) {
         /* Windy Balloon. NPC.cs 66197-66222; no other branch matches 594
@@ -5882,8 +5947,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 x = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2));
                 y = tr_f32_to_i32(npc->position.y + (float)npc->height);
                 slot = -1;
-                rc = tr_npc_new(sim, x, y, 1, npc->who_am_i + 1,
-                                0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                /* NewNPC(source, x, y, 1): Start defaults to 0 (NPC.cs 68755). */
+                rc = tr_npc_new(sim, x, y, 1, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP || slot >= 200)
