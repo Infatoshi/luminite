@@ -340,7 +340,10 @@ static int real_phase(tr_tick_sim_t *sim, int phase, int32_t slot, const int32_t
     return TR_TICK_ERR_ARG;
 }
 
-enum { PB_MAGIC = 0x41524e41 /* ARNA */, PB_VERSION = 3 };
+/* hdr[5] = PB_OPTS: the slim's fence_tiles, fence_x and god were set from
+ * this export's options (terraria.cu and gpu_parity refuse a blob without
+ * it, so an old blob cannot run unfenced by default). */
+enum { PB_MAGIC = 0x41524e41 /* ARNA */, PB_VERSION = 3, PB_OPTS = 0x5354504f /* OPTS */ };
 /* Main.player[255] as a slim record (tg_ck_t player_ext, blob v3). */
 static tg_player_t g_player_ext;
 
@@ -971,6 +974,11 @@ static int export_blob(const char *path, tr_tick_sim_t *sim, tr_tick_checkpoint_
         fprintf(stderr, "import failed: %s\n", slim ? msg : "oom");
         return 1;
     }
+    /* The arena options travel in the blob (gpu_parity runs them as given;
+     * the trainer's fence / fence_x keys override the fence). */
+    slim->fence_tiles = g_fence;
+    slim->fence_x = g_fence_x;
+    slim->god = g_god;
     f = fopen(path, "wb");
     if (!f)
         return 1;
@@ -980,6 +988,7 @@ static int export_blob(const char *path, tr_tick_sim_t *sim, tr_tick_checkpoint_
     hdr[2] = (int32_t)sizeof(tg_sim_t);
     hdr[3] = w->width;
     hdr[4] = w->height;
+    hdr[5] = PB_OPTS;
     fwrite(hdr, sizeof(hdr), 1, f);
     /* Pointers in the slim sim are rebound by the loader. */
     slim->ck = NULL;

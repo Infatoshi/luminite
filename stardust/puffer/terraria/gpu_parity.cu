@@ -82,6 +82,11 @@ int main(int argc, char** argv)
         fprintf(stderr, "blob sim size %d != %zu\n", hdr[2], sizeof(tg_sim_t));
         return 1;
     }
+    if (hdr[5] != 0x5354504f) {
+        fprintf(stderr, "blob %s has no arena options (fence, fence_x, god); re-export it with parity --export\n",
+                blob);
+        return 1;
+    }
     /* Host copy of the init state bound to host tables. */
     memcpy(&init_host, buf.data() + sizeof(hdr), sizeof(tg_sim_t));
     {
@@ -117,7 +122,34 @@ int main(int argc, char** argv)
         init_host.ck = &ck_host;
         tg_bind_tiles(&init_host, &ck_host);
     }
-    /* Device init from the env loader. */
+    if (getenv("GP_HOST_ONLY")) {
+        /* The host half alone (no device memory): where the scripted
+         * policy stops, for a GPU another process has filled. */
+        int stopped = 0;
+        for (int i = 0; i < n; i++) {
+            int32_t a[6];
+            tg_sim_t* s = (tg_sim_t*)malloc(sizeof(tg_sim_t));
+            *s = init_host;
+            tr_rng_stream_seed(&s->main_rand, 1000 + i);
+            for (int t = 0; t < ticks; t++) {
+                gp_action(s, (uint32_t)i, (uint32_t)(t / 4), a);
+                if (tg_tick(s, a)) {
+                    printf("env %d stopped at tick %d: err %d site %d (player tile %d,%d)\n", i, t,
+                           (int)s->err, (int)s->err_site, (int)(s->players[0].position.x / 16.0f),
+                           (int)(s->players[0].position.y / 16.0f));
+                    stopped++;
+                    break;
+                }
+            }
+            free(s);
+        }
+        printf("GP_HOST envs %d ticks %d stopped %d\n", n, ticks, stopped);
+        return 0;
+    }
+    /* Device init from the env loader, with the blob's own fence (the
+     * trainer takes its fence from the env keys instead). */
+    g_tg_fence = init_host.fence_tiles;
+    g_tg_fence_x = init_host.fence_x;
     tg_load_blob(blob);
     tg_sim_t init_dev;
     TG_CU(cudaMemcpy(&init_dev, g_tg.init, sizeof(tg_sim_t), cudaMemcpyDeviceToHost));
@@ -153,8 +185,14 @@ int main(int argc, char** argv)
                 break;
             }
         }
-        if (host_stop[i] < ticks)
+        if (host_stop[i] < ticks) {
+            /* Name the site: a stop is an error, never an episode end. */
+            if (stopped < 16)
+                printf("env %d stopped at tick %d: err %d site %d (player tile %d,%d)\n", i, host_stop[i],
+                       (int)s->err, (int)s->err_site, (int)(s->players[0].position.x / 16.0f),
+                       (int)(s->players[0].position.y / 16.0f));
             stopped++;
+        }
         /* Pointers differ (device vs host tables); compare everything else. */
         {
             /* Clear every shared pointer the same way on both sides. */

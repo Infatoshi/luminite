@@ -508,6 +508,11 @@ static void tg_load_blob(const char* path)
                 hdr[2], sizeof(tg_sim_t));
         exit(1);
     }
+    if (hdr[5] != 0x5354504f) {
+        fprintf(stderr, "terraria: blob %s has no arena options (fence, fence_x, god); "
+                        "re-export it with parity --export\n", path);
+        exit(1);
+    }
     memcpy(&host_init, buf + sizeof(hdr), sizeof(tg_sim_t));
     TG_CU(cudaMalloc(&g_tg.dev_blob, (size_t)size));
     TG_CU(cudaMemcpy(g_tg.dev_blob, buf, (size_t)size, cudaMemcpyHostToDevice));
