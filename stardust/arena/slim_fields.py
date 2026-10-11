@@ -372,3 +372,6 @@ WORLD_SHARED += ["angler_quest_item_net_ids"]
 
 # statelog 9112e416 (player lane): Player.armor types.
 PLAYER += ["armor_type"]
+
+# The rain Deerclops gate in UpdateTime (boss_night_spawn.c).
+WORLD += ["npc_downed_deerclops"]
