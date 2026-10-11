@@ -7267,3 +7267,22 @@ mars13 (weaken_from=300, armor kept, 80000 ticks) queued behind load.
   aim=2, 80000 ticks. Point-blank nearest-hostile aim should pick a weakenable
   NPC with no Probe shielding in between.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 15 (mars14 traced: walk helps little, player dies at 1618; mars15 teleport run in flight)
+
+- mars14 PASSed 80000 ticks (41 t/s, statelog indexed). Evidence (no oracle
+  evidence): invasion armed 0->200 at 262 as before; kills at ticks 443, 528,
+  568, 3763 only - invasionSize 200 -> 196 by tick 3763, then flat for 76k
+  ticks. Player took Martian contact damage from tick 1155 (statLife
+  200->160->90), bled to 0 and died at 1618, respawned 2218 (600 ticks out).
+  Walking to ~60 px of the stack is not enough: weakened walkers park
+  x 32777-33438 at ground y~3294 while the player stops at x~32115, and
+  lasers at 10 px/tick still rarely connect; dtd Probes at x=31966 no longer
+  shield at this range but the gap does.
+- mars15 launched (same recipe + "@300 player.teleport = 32700,3252,0,0" -
+  77 px left of the nearest parked walker, feet at ground line): point-blank
+  aim=2 with no Probe in between. 80000 ticks, ETA ~32 min.
+- Fallback if mars15 stalls: fixed mouse aim instead of probe.aim (tape cols
+  3/4 are world coords, tick_tape.c 1205-1230; aim=2 sets Main.mouseX/Y to
+  the target, confirmed mars14 tick 340: mouseX 32790 vs npc[0] x 32777).
+<!-- /ai -->
