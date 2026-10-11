@@ -728,6 +728,9 @@ int tr_projectile_ai_style_077(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_078(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 69 Flairon 404. Projectile.cs 23005-23056. */
 int tr_projectile_style69_supported_type(int32_t type);
+/* aiStyle 115 Terrarian beam 604. Projectile.cs 26724-26741. */
+int tr_projectile_style115_supported_type(int32_t type);
+int tr_projectile_ai_style_115(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 60 Water Gun 358 / Slime Gun 406. Projectile.cs 22093-22227. */
 int tr_projectile_style60_supported_type(int32_t type);
 int tr_projectile_ai_style_060(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);

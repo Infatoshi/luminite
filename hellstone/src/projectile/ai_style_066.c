@@ -11,6 +11,9 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/collision_tile.h"
+#include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -18,6 +21,7 @@
 #include "terraria/world.h"
 
 #include <math.h>
+#include <string.h>
 
 static const int32_t k_style66_types[] = { 387, 388, 533 };
 
@@ -140,6 +144,125 @@ static int can_hit_line(tr_tick_sim_t *sim, tr_tick_vec2_t a, int32_t aw, int32_
     return tr_collision_can_hit_line(&cq, a.x, a.y, aw, ah, b.x, b.y, bw, bh);
 }
 
+static int solve_quadratic(float a, float b, float c, float *r1, float *r2)
+{
+    /* Utils.SolveQuadratic. Utils.cs 287-303. */
+    float num = b * b - 4.0f * a * c;
+
+    *r1 = 0.0f;
+    *r2 = 0.0f;
+    if (num > 0.0f) {
+        *r1 = (0.0f - b + (float)sqrt((double)num)) / (2.0f * a);
+        *r2 = (0.0f - b - (float)sqrt((double)num)) / (2.0f * a);
+        return 1;
+    }
+    if (num < 0.0f)
+        return 0;
+    *r1 = *r2 = (0.0f - b + (float)sqrt((double)num)) / (2.0f * a);
+    return 1;
+}
+
+static void get_chase_results(tr_tick_vec2_t cp, float speed, tr_tick_vec2_t rp, tr_tick_vec2_t rv,
+                              int *happens, float *time, tr_tick_vec2_t *cv)
+{
+    /* Utils.GetChaseResults. Utils.cs 235-277. */
+    float vx, vy, num, num2, r3, r4;
+    tr_tick_vec2_t ip;
+
+    *happens = 0;
+    *time = 0.0f;
+    cv->x = 0.0f;
+    cv->y = 0.0f;
+    if (cp.x == rp.x && cp.y == rp.y) {
+        *happens = 1;
+        return;
+    }
+    if (speed <= 0.0f)
+        return;
+    vx = cp.x - rp.x;
+    vy = cp.y - rp.y;
+    num = (float)sqrt((double)(vx * vx + vy * vy));
+    num2 = (float)sqrt((double)(rv.x * rv.x + rv.y * rv.y));
+    if (num2 == 0.0f) {
+        *time = num / speed;
+        ip = rp;
+    } else {
+        float a = speed * speed - num2 * num2;
+        float b = 2.0f * (vx * rv.x + vy * rv.y);
+        float c = (0.0f - num) * num;
+
+        if (!solve_quadratic(a, b, c, &r3, &r4))
+            return;
+        if (r3 < 0.0f && r4 < 0.0f)
+            return;
+        if (r3 > 0.0f && r4 > 0.0f)
+            *time = r3 < r4 ? r3 : r4;
+        else
+            *time = r3 > r4 ? r3 : r4;
+        ip.x = rp.x + rv.x * *time;
+        ip.y = rp.y + rv.y * *time;
+    }
+    {
+        float f = 1.0f / *time;
+
+        cv->x = (ip.x - cp.x) * f;
+        cv->y = (ip.y - cp.y) * f;
+    }
+    *happens = 1;
+}
+
+static void try_intercept(tr_tick_projectile_t *proj, tr_tick_vec2_t target, tr_tick_vec2_t tvel,
+                          float speed)
+{
+    /* AI_066_TryInterceptingTarget. Projectile.cs 29823-29854; flag is
+     * false, so every pass of the 1..1.5 loop computes the same chase. */
+    float num3 = 30.0f + 5.0f, inv, t;
+    int32_t num4 = (proj->type == 533 || proj->type == 388) ? 2 : 1;
+    int happens;
+    tr_tick_vec2_t cv;
+
+    /* num3 = num2 + num is set before 388 raises num2 to 40, so it stays 35. */
+    inv = 1.0f / (float)num4;
+    tvel.x *= inv;
+    tvel.y *= inv;
+    get_chase_results(entity_center(proj->position, proj->width, proj->height), speed, target,
+                      tvel, &happens, &t, &cv);
+    if (happens && t <= num3)
+        proj->velocity = cv;
+}
+
+static int swirl_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t k, float base_scale,
+                      int custom, uint32_t site)
+{
+    /* Projectile.cs 22625-22634 / 22837-22849: SelectRandom(226, 228, 75),
+     * One.RotatedBy(k * pi / 2).RotatedBy(rotation). */
+    static const int32_t k_types[3] = { 226, 228, 75 };
+    tr_tick_vec2_t c = entity_center(proj->position, proj->width, proj->height);
+    int32_t dt = k_types[tr_rng_next_max(&sim->main_rand, 3, site)], ds = 6000;
+    double a1 = (double)((float)k * ((float)k_pi() / 2.0f));
+    float c1 = (float)cos(a1), s1 = (float)sin(a1);
+    float x1 = 0.0f + (1.0f * c1 - 1.0f * s1), y1 = 0.0f + (1.0f * s1 + 1.0f * c1);
+    float c2 = (float)cos((double)proj->rotation), s2 = (float)sin((double)proj->rotation);
+    float x2 = 0.0f + (x1 * c2 - y1 * s2), y2 = 0.0f + (x1 * s2 + y1 * c2);
+    int rc = tr_npc_dust_new(sim, c.x, c.y, 0, 0, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", c.x + x2 * 10.0f, c.y + y2 * 10.0f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", x2 * 1.0f, y2 * 1.0f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                 base_scale + (float)tr_rng_next_double(&sim->main_rand, site) * 0.5f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK && custom) {
+        if (ds >= 0 && ds < 6000)
+            tr_world_dust_custom_set(sim, ds, TR_DUST_CUSTOM_PROJ);
+        rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+    }
+    return rc;
+}
+
 int tr_projectile_ai_style_066(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     float num555;
@@ -252,20 +375,94 @@ int tr_projectile_ai_style_066(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 22531-22554. */
     flag28 = 0;
     if (proj->ai[0] == 2.0f && proj->type == 388) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 66 type 388 charge Projectile.cs 22532");
+        proj->ai[1] += 1.0f;
+        proj->extra_updates = 1;
+        proj->rotation = to_rotation(proj->velocity) + (float)k_pi();
+        proj->frame_counter++;
+        if (proj->frame_counter > 1) {
+            proj->frame++;
+            proj->frame_counter = 0;
+        }
+        if (proj->frame > 2)
+            proj->frame = 0;
+        if (proj->ai[1] > 40.0f) {
+            proj->ai[1] = 1.0f;
+            proj->ai[0] = 0.0f;
+            proj->extra_updates = 0;
+            proj->num_updates = 0;
+            proj->net_update = 1;
+        } else {
+            flag28 = 1;
+        }
     }
 
     /* Projectile.cs 22557-22586. */
     if (proj->type == 533 && proj->ai[0] >= 3.0f && proj->ai[0] <= 5.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 66 type 533 spin Projectile.cs 22557");
+        int32_t num561 = 2, n;
+
+        flag28 = 1;
+        proj->velocity.x *= 0.9f;
+        proj->velocity.y *= 0.9f;
+        proj->ai[1] += 1.0f;
+        n = (int32_t)proj->ai[1] / num561 + (int32_t)(proj->ai[0] - 3.0f) * 8;
+        if (n < 4)
+            proj->frame = 17 + n;
+        else if (n < 5)
+            proj->frame = 0;
+        else if (n < 8)
+            proj->frame = 1 + n - 5;
+        else if (n < 11)
+            proj->frame = 11 - n;
+        else if (n < 12)
+            proj->frame = 0;
+        else if (n < 16)
+            proj->frame = n - 2;
+        else if (n < 20)
+            proj->frame = 29 - n;
+        else if (n < 21)
+            proj->frame = 0;
+        else
+            proj->frame = n - 4;
+        if (proj->ai[1] > (float)(num561 * 8)) {
+            proj->ai[0] -= 3.0f;
+            proj->ai[1] = 0.0f;
+        }
     }
 
     /* Projectile.cs 22588-22636. */
     if (proj->type == 533 && proj->ai[0] >= 6.0f && proj->ai[0] <= 8.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 66 type 533 dash Projectile.cs 22588");
+        int32_t num563 = 0, k;
+        int rc0;
+
+        proj->ai[1] += 1.0f;
+        proj->extra_updates = 1; /* MaxUpdates = 2 */
+        if (proj->ai[0] == 7.0f)
+            proj->rotation = to_rotation(proj->velocity) + (float)k_pi();
+        else
+            proj->rotation += (float)k_pi() / 6.0f;
+        switch ((int32_t)proj->ai[0]) {
+        case 6: proj->frame = 5; num563 = 40; break;
+        case 7: proj->frame = 13; num563 = 30; break;
+        case 8: proj->frame = 17; num563 = 30; break;
+        default: break;
+        }
+        if (proj->ai[1] > (float)num563) {
+            proj->ai[1] = 1.0f;
+            proj->ai[0] -= 6.0f;
+            proj->local_ai[0] += 1.0f;
+            proj->extra_updates = 0;
+            proj->num_updates = 0;
+            proj->net_update = 1;
+        } else {
+            flag28 = 1;
+        }
+        if (proj->ai[0] == 8.0f) {
+            for (k = 0; k < 4; k++) {
+                rc0 = swirl_dust(sim, proj, k, 0.6f, 0, 22626u);
+                if (rc0 != TR_TICK_OK)
+                    return rc0;
+            }
+        }
     }
 
     if (flag28)
@@ -418,8 +615,23 @@ int tr_projectile_ai_style_066(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num576 -= 10.0f;
         }
         if (num577 < num558 && flag30) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Collision.SolidCollision Projectile.cs 22753");
+            tr_collision_ctx_t ctx;
+            tr_vec2_t pos;
+
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.world = &sim->ck->world;
+            ctx.max_tiles_x = sim->world.max_tiles_x;
+            ctx.max_tiles_y = sim->world.max_tiles_y;
+            pos.x = proj->position.x;
+            pos.y = proj->position.y;
+            if (!tr_collision_solid_collision(&ctx, pos, proj->width, proj->height)) {
+                /* Projectile.cs 22753-22760. */
+                if (proj->type == 387 || proj->type == 388)
+                    proj->ai[0] = 0.0f;
+                if (proj->type == 533)
+                    proj->ai[0] -= 9.0f;
+                proj->net_update = 1;
+            }
         }
         if (num577 > 2000.0f) {
             proj->position.x = entity_center(pl->position, pl->width, pl->height).x
@@ -502,9 +714,19 @@ int tr_projectile_ai_style_066(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 break;
             }
         }
-        if (proj->ai[0] == 2.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 66 type 533 ai[0]==2 dust Projectile.cs 22835");
+        if (proj->ai[0] == 2.0f && tr_rng_next_max(&sim->main_rand, 2, 22835u) == 0) {
+            int32_t k;
+
+            for (k = 0; k < 4; k++) {
+                if (tr_rng_next_max(&sim->main_rand, 2, 22837u) == 0)
+                    continue;
+                {
+                    int rc0 = swirl_dust(sim, proj, k, 0.3f, 1, 22838u);
+
+                    if (rc0 != TR_TICK_OK)
+                        return rc0;
+                }
+            }
         }
     }
 
@@ -530,17 +752,84 @@ int tr_projectile_ai_style_066(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 22875-22934. */
     if (proj->ai[0] == 0.0f && flag26) {
         if (proj->type == 387 && flag29 && proj->ai[1] == 0.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NewProjectile type 389 Projectile.cs 22886");
+            /* Projectile.cs 22878-22890. */
+            proj->ai[1] += 1.0f;
+            if (sim->world.my_player == owner
+                && can_hit_line(sim, proj->position, proj->width, proj->height, center5, 0, 0)) {
+                float dx = center5.x - center.x, dy = center5.y - center.y;
+                float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+                int32_t ps = -1, pk = (int32_t)(proj - sim->projectiles);
+                int rc0;
+
+                dx = dx * inv * 8.0f;
+                dy = dy * inv * 8.0f;
+                rc0 = tr_projectile_new(sim, center.x, center.y, dx, dy, 389,
+                                        (int32_t)((float)proj->damage * 1.15f), 0.0f,
+                                        sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+                if (rc0 != TR_TICK_OK)
+                    return rc0;
+                if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                    sim->projectiles[ps].crit += proj->crit;
+                    sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                    sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                    sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                    sim->projectiles[ps].time_left = 300;
+                }
+                proj->net_update = 1;
+            }
         }
         if (proj->type == 388 && proj->ai[1] == 0.0f && flag29 && num555 < 500.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 66 type 388 intercept Projectile.cs 22892");
+            /* Projectile.cs 22892-22903. SafeNormalize(velocity). */
+            proj->ai[1] += 1.0f;
+            if (sim->world.my_player == owner) {
+                float dx = center5.x - center.x, dy = center5.y - center.y;
+
+                proj->ai[0] = 2.0f;
+                if ((dx == 0.0f && dy == 0.0f) || isnan(dx) || isnan(dy)) {
+                    dx = proj->velocity.x;
+                    dy = proj->velocity.y;
+                } else {
+                    float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+
+                    dx *= inv;
+                    dy *= inv;
+                }
+                proj->velocity.x = dx * 8.0f;
+                proj->velocity.y = dy * 8.0f;
+                try_intercept(proj, center5, zero, 8.0f);
+                proj->net_update = 1;
+            }
         }
     } else if (proj->type == 533 && proj->ai[0] < 9.0f) {
         if (proj->ai[1] == 0.0f && flag29 && num555 < 800.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 66 type 533 intercept Projectile.cs 22914");
+            /* Projectile.cs 22906-22933. */
+            proj->ai[1] += 1.0f;
+            if (sim->world.my_player == owner) {
+                if (proj->local_ai[0] >= 3.0f) {
+                    proj->ai[0] += 4.0f;
+                    if (proj->ai[0] == 6.0f)
+                        proj->ai[0] = 3.0f;
+                    proj->local_ai[0] = 0.0f;
+                } else {
+                    float dx = center5.x - center.x, dy = center5.y - center.y, sp;
+
+                    proj->ai[0] += 6.0f;
+                    if ((dx == 0.0f && dy == 0.0f) || isnan(dx) || isnan(dy)) {
+                        dx = 0.0f;
+                        dy = 0.0f;
+                    } else {
+                        float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+
+                        dx *= inv;
+                        dy *= inv;
+                    }
+                    sp = proj->ai[0] == 8.0f ? 12.0f : 10.0f;
+                    proj->velocity.x = dx * sp;
+                    proj->velocity.y = dy * sp;
+                    try_intercept(proj, center5, zero, sp);
+                    proj->net_update = 1;
+                }
+            }
         }
     }
     (void)zero;

@@ -764,6 +764,11 @@ static int combat_supported_proj(int32_t type)
         || type == 866
         /* Zapinator 876: the hit scramble (10395-10463). */
         || type == 876 || type == 712 || type == 632 || type == 510
+        /* Optic Staff twins 387 / 388 and Deadly Sphere 533 (AI_066): no
+         * Damage arm but 533's num (10307). */
+        || type == 387 || type == 388 || type == 533
+        /* Terrarian beam 604: Counterweight (10477), friendly off (10794). */
+        || type == 604
         || (type >= 511 && type <= 513)
         /* 969 (AI_177): idStatic immunity; num4 is unused in tML (10540). */
         || type == 969 || type == 917
@@ -8957,6 +8962,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
         || proj->type == 864 || proj->type == 866 || proj->type == 969 || proj->type == 917
         || proj->type == 876 || proj->type == 712 || proj->type == 632 || proj->type == 510
+        || proj->type == 387 || proj->type == 388 || proj->type == 533 || proj->type == 604
         || (proj->type >= 511 && proj->type <= 513)
         /* Probe-3 water hits: no StatusNPC arm, or the arm runs above
          * (359, 295/296, stuck javelins). */
@@ -9245,9 +9251,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     }
     if (proj->type == 604) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage type=%d Projectile.cs 10395",
-                                (int)proj->type);
+        /* Projectile.cs 10477-10478: Counterweight at the NPC centre. */
+        rc = combat_counterweight(sim, owner, npc->position.x + (float)(npc->width / 2),
+                                  npc->position.y + (float)(npc->height / 2), proj->damage,
+                                  proj->knock_back);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     crit = 0;
@@ -9356,6 +9365,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 num6 += 20;
                 if (tr_rng_next_max(&sim->main_rand, 10, 10733u) == 0)
                     crit = 1;
+                /* RequestParticleSpawn(RainbowRodHit, Center). Projectile.cs 10736. */
+                rc = tr_projectile_rainbow_rod_hit(sim, proj->position.x + (float)(proj->width / 2),
+                                                   proj->position.y + (float)(proj->height / 2),
+                                                   0.0f, 0.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
             num13 = 1.0f;
             if (proj_type_ok(proj->type))
@@ -9539,6 +9554,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             float ox = pl->position.x + (float)(pl->width / 2);
 
             proj->direction = npc->position.x + (float)(npc->width / 2) < ox ? -1 : 1;
+        }
+        if (proj->type == 604) {
+            /* Projectile.cs 10794-10797. */
+            proj->friendly = 0;
+            proj->ai[1] = 1000.0f;
         }
         if (proj->type >= 511 && proj->type <= 513) {
             /* Projectile.cs 10910-10913. */
@@ -10162,8 +10182,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     } else if (proj->type == 598 || proj->type == 636 || proj->type == 614) {
         /* KillOldestJavelin. Projectile.cs 11356-11365, 11948-11969: buffers
          * of 6 / 8 / 10 stuck javelins on this NPC; the soonest to expire dies. */
+        /* The static Point[] buffers keep stale entries between calls. */
         int32_t cap = proj->type == 636 ? 8 : proj->type == 614 ? 10 : 6;
-        int32_t idx[10], tl[10], num = 0, q, num2 = 0;
+        tr_tick_point_t *buf = proj->type == 636 ? sim->world.projectile_javelins_max8
+            : proj->type == 614 ? sim->world.projectile_javelins_max10
+                                : sim->world.projectile_javelins_max6;
+        int32_t num = 0, q, num2 = 0;
         int32_t pk = (int32_t)(proj - sim->projectiles);
 
         for (q = 0; q < 1000 && q < TR_TICK_SIM_PROJECTILE_CAP; q++) {
@@ -10171,8 +10195,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
             if (q != pk && o->active && o->owner == sim->world.my_player
                 && o->type == proj->type && o->ai[0] == 1.0f && o->ai[1] == (float)i) {
-                idx[num] = q;
-                tl[num] = o->time_left;
+                buf[num].x = q;
+                buf[num].y = o->time_left;
                 num++;
                 if (num >= cap)
                     break;
@@ -10180,9 +10204,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         if (num >= cap) {
             for (q = 1; q < cap; q++)
-                if (tl[q] < tl[num2])
+                if (buf[q].y < buf[num2].y)
                     num2 = q;
-            rc = tr_projectile_kill(sim, &sim->projectiles[idx[num2]]);
+            rc = tr_projectile_kill(sim, &sim->projectiles[buf[num2].x]);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -10661,6 +10685,18 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
             if (!rect_intersects(hx, hy, hw, hh, nx, ny,
                                  npc->width + num2 * 2,
                                  npc->height + num2 * 2)) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if ((proj->type == 598 || proj->type == 614 || proj->type == 636)
+                   && npc->width > 8 && npc->height > 8) {
+            /* Javelins shrink the target: targetRect.Inflate(-w / 8, -h / 8).
+             * Projectile.cs 12309-12310, 12355-12356, 12365-12366. */
+            int32_t dw = npc->width / 8, dh = npc->height / 8;
+
+            if (!rect_intersects(hx, hy, hw, hh, nx + dw, ny + dh, npc->width - dw * 2,
+                                 npc->height - dh * 2)) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
                 continue;
