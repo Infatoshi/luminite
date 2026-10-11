@@ -199,8 +199,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * Jack 'O Lantern 312, darts 477-479. Projectile.cs 40781-40934. */
     if (type == 246 || type == 311 || type == 312 || type == 477 || type == 478 || type == 479)
         return 1;
-    /* Bone Javelin 598 and Daybreak 636 (AI_113) from ItemCheck_Shoot. */
-    if (type == 598 || type == 636)
+    /* Bone Javelin 598 and Daybreak 636 (AI_113), Flying Dragon boom 684
+     * (AI_001) from ItemCheck_Shoot. */
+    if (type == 598 || type == 636 || type == 684)
         return 1;
     /* Tiny Eater 307 (AI_036) from the 306 Kill. Projectile.cs 55459. */
     if (type == 307)

@@ -8086,6 +8086,38 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (tl && tl->kind == TR_CK_KIND_I32)
                 tl->u.i32 /= 10;
         }
+    } else if (proj->type == 684) {
+        /* Flying Dragon sonic boom. Projectile.cs 53161-53173. */
+        int32_t k, n = tr_rng_next_range(&sim->main_rand, 15, 25, 53162u);
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        for (k = 0; k < n; k++) {
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f, px = 0.0f, py = 0.0f, m;
+
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 60, 0.0f, 0.0f, 100, 255, 255, 255, 0, 1.3f,
+                                 &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            m = 8.0f * (0.3f + 0.7f * rng_next_float(sim, 53166u));
+            rc = tr_npc_dust_scale_velocity(sim, ds, m, m);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                         1.3f + rng_next_float(sim, 53167u) * 0.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px + vx * 4.0f, py + vy * 4.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 435 || proj->type == 436) {
         /* Martian bolts. Projectile.cs 53175-53185 (226) and 53211-53221 (220). */
         int32_t n = tr_rng_next_range(&sim->main_rand, 5, 10, proj->type == 435 ? 53176u : 53212u);
@@ -8695,7 +8727,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 267 && proj->type != 357 && proj->type != 344 && proj->type != 246
                    && proj->type != 311 && proj->type != 312
                    && proj->type != 477 && proj->type != 478 && proj->type != 479
-                   && proj->type != 447 && proj->type != 659 && proj->type != 438
+                   && proj->type != 447 && proj->type != 659 && proj->type != 438 && proj->type != 684
                    && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
