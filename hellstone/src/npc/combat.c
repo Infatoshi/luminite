@@ -4745,6 +4745,195 @@ static int party_hat_gore(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 }
 
+static int hit_effect_dust_n(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int32_t type,
+                             float sx, float sy, int32_t alpha, float scale, int32_t *ds)
+{
+    *ds = TR_DUST_DUMMY;
+    return dust_new(sim, npc->position, npc->width, npc->height, type, sx, sy, alpha,
+                    0, 0, 0, 0, scale, ds);
+}
+
+static int hit_effect_critters(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, double dmg)
+{
+    /* VanillaHitEffect arms for types whose AI the critters lane ported. */
+    const int32_t t = npc->type;
+    const float px = npc->position.x, py = npc->position.y;
+    int32_t k, ds;
+    int rc = TR_TICK_OK;
+
+    if (t == 112 || t == 666) {
+        /* NPC.cs 69284-69297: every hit, alive or dead. */
+        for (k = 0; k < 20; k++) {
+            tr_tick_vec2_t pos = npc->position;
+            ds = TR_DUST_DUMMY;
+            pos.y += 2.0f;
+            rc = dust_new(sim, pos, npc->width, npc->height, 18, 0.0f, 0.0f, 100, 0, 0, 0, 0,
+                          2.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 69287u) == 0) {
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds) * 0.6f);
+            } else {
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_no_gravity(sim, ds);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (t == 139) {
+        /* Probe. NPC.cs 72678-72716: death only. */
+        static const float gv[4][2] = { { 1.0f, 1.0f }, { -1.0f, 1.0f }, { 1.0f, -1.0f }, { -1.0f, -1.0f } };
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        for (k = 0; k < 10; k++) {
+            rc = hit_effect_dust_n(sim, npc, 31, 0.0f, 0.0f, 100, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 5; k++) {
+            rc = hit_effect_dust_n(sim, npc, 6, 0.0f, 0.0f, 100, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
+            if (rc == TR_TICK_OK)
+                rc = hit_effect_dust_n(sim, npc, 6, 0.0f, 0.0f, 100, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 4; k++) {
+            int32_t gs = 600;
+            float vx = 0.0f, vy = 0.0f;
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 72696u);
+            rc = gore_new_slot(sim, px, py, 0.0f, 0.0f, gt, 1.0f, &gs);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_set_vec2(sim, gs, "velocity", vx * 0.4f + gv[k][0],
+                                          vy * 0.4f + gv[k][1]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (t == 169) {
+        /* Ice Elemental. NPC.cs 72296-72314. */
+        if (npc->life > 0) {
+            for (k = 0; (double)k < dmg / (double)npc->life_max * 50.0; k++) {
+                rc = hit_effect_dust_n(sim, npc, 92, 0.0f, 0.0f, 0, 1.5f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_no_gravity(sim, ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (k = 0; k < 100; k++) {
+            rc = hit_effect_dust_n(sim, npc, 92, 0.0f, 0.0f, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (t == 533) {
+        /* Desert Spirit. NPC.cs 68030-68047. */
+        int32_t n = npc->life > 0 ? -1 : 40;
+        for (k = 0; n < 0 ? (double)k < dmg / (double)npc->life_max * 50.0 : k < n; k++) {
+            rc = hit_effect_dust_n(sim, npc, 27, 0.0f, 0.0f, 50, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK && n > 0)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (t == 619 || t == 620) {
+        /* Blood Squid 619 / Hemogoblin Shark 620. NPC.cs 66787-66833. */
+        const char *field = t == 620 ? "scale" : "fadeIn";
+        int32_t g = t == 620 ? 1183 : 1179;
+        int alive = npc->life > 0;
+        for (k = 0; alive ? (double)k < dmg / (double)npc->life_max * 150.0 : (float)k < 150.0f;
+             k++) {
+            rc = hit_effect_dust_n(sim, npc, 5, (float)hd, -1.0f, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.5f, 2.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, field, 1.7f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (alive)
+            return TR_TICK_OK;
+        rc = gore_new(sim, px, py, npc->velocity.x, npc->velocity.y, g, npc->scale);
+        if (rc == TR_TICK_OK)
+            rc = gore_new(sim, px, py + 20.0f, npc->velocity.x, npc->velocity.y, g + 2, npc->scale);
+        if (rc == TR_TICK_OK)
+            rc = gore_new(sim, px, py + 20.0f, npc->velocity.x, npc->velocity.y, g + 3, npc->scale);
+        if (rc == TR_TICK_OK)
+            rc = gore_new(sim, px, py + 34.0f, npc->velocity.x, npc->velocity.y, g + 1, npc->scale);
+        return rc;
+    }
+    if (t == 156 || t == 226 || t == 586) {
+        /* Red Devil 156 (NPC.cs 73273-73291), Flying Snake 226 (69594-69627),
+         * 586 (70326-70354). */
+        double mul = t == 226 ? 30.0 : 100.0;
+        int32_t n = t == 226 ? 15 : 50;
+        float dsx = t == 586 ? 2.5f * (float)hd : (float)(2 * hd);
+        float dsy = t == 586 ? -2.5f : -2.0f;
+        if (npc->life > 0) {
+            for (k = 0; (double)k < dmg / (double)npc->life_max * mul; k++) {
+                rc = hit_effect_dust_n(sim, npc, 5, (float)hd, -1.0f, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (k = 0; k < n; k++) {
+            rc = hit_effect_dust_n(sim, npc, 5, dsx, dsy, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (t == 156) {
+            rc = gore_new(sim, px, py, npc->velocity.x, npc->velocity.y, 184, 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = gore_new(sim, px, py, npc->velocity.x, npc->velocity.y, 185, 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = gore_new(sim, px, py, npc->velocity.x, npc->velocity.y, 185, 1.0f);
+        } else if (t == 226) {
+            static const int32_t g226[4] = { 317, 318, 318, 319 };
+            for (k = 0; k < 4 && rc == TR_TICK_OK; k++)
+                rc = gore_new(sim, px, py, npc->velocity.x, npc->velocity.y, g226[k], 1.0f);
+        } else {
+            static const int32_t g586[5] = { 1106, 1107, 1107, 1108, 1108 };
+            static const float o586[5] = { 0.0f, 20.0f, 20.0f, 34.0f, 34.0f };
+            for (k = 0; k < 5 && rc == TR_TICK_OK; k++)
+                rc = gore_new(sim, px, py + o586[k], npc->velocity.x, npc->velocity.y, g586[k],
+                              npc->scale);
+        }
+        return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       int32_t hit_direction, double dmg)
 {
@@ -4782,6 +4971,10 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (drc != TR_TICK_OK)
             return drc;
     }
+    if (npc->type == 139 || npc->type == 156 || npc->type == 169 || npc->type == 226
+        || npc->type == 533 || npc->type == 586 || npc->type == 619 || npc->type == 620
+        || npc->type == 112 || npc->type == 666)
+        return hit_effect_critters(sim, npc, hit_direction, dmg);
     if (npc->type == 383 || npc->type == 389) {
         /* Martian Officer / Gigazapper. NPC.cs 68416-68431, 68521-68536
          * (critters lane). dmg / (lifeMax * 50) is an int product. */
