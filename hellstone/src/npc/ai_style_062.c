@@ -78,12 +78,12 @@ static int style62_can_hit_centers(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                 1, 1);
 }
 
-/* Item.NPCtoBanner. Item.cs 2206. Type 347 -> 110. */
+/* Item.NPCtoBanner. Item.cs 1897-2640. Full switch lives in loot.c
+ * (tr_item_npc_to_banner): named negative ids, table for vanilla ids,
+ * default 0. */
 static int32_t npc_to_banner(int32_t id)
 {
-    if (id == 347)
-        return 110;
-    return -1;
+    return tr_item_npc_to_banner(id);
 }
 
 static int32_t npc_banner_id(const tr_tick_npc_t *npc)

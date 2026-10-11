@@ -224,12 +224,12 @@ static int32_t npc_banner_id(const tr_tick_npc_t *npc)
     return npc->type;
 }
 
+/* Item.NPCtoBanner. Item.cs 1897-2640. Full switch lives in loot.c
+ * (tr_item_npc_to_banner): named negative ids, table for vanilla ids,
+ * default 0. */
 static int32_t npc_to_banner(int32_t id)
 {
-    /* Item.NPCtoBanner. Item.cs 1897. Type 578 -> 266. */
-    if (id == 578)
-        return 266;
-    return -1;
+    return tr_item_npc_to_banner(id);
 }
 
 static int fire_proj(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
