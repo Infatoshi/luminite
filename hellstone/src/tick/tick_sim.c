@@ -1176,6 +1176,27 @@ static int player_store_skip(const tr_tick_sim_t *sim, const tr_ck_value_t *obje
     return 0;
 }
 
+/* Shared-tree COW (decode memo): a slot still aliasing the prototype's tree
+ * must not be written - the store-back would corrupt the prototype. When
+ * the sim state still matches the prototype but for whoAmI (the same masked
+ * fingerprint, just marked, that the splice memo keys on), the store-back is
+ * skipped: the twin encode path builds this slot's bytes from the
+ * prototype's encoding. A slot whose fingerprint diverged materializes its
+ * own tree first and stores back normally. Returns 1 to skip the slot,
+ * 0 to store, negative on error. */
+static int player_shared_store(tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
+{
+    tr_tick_checkpoint_t *ck = sim->ck;
+    if (ck->players.objects != objects || !ck->players.shared || !ck->players.shared[i])
+        return 0;
+    if (ck->player_twin_fp_ready && ck->players.lazy_proto >= 0
+        && ck->player_twin_fp[i] == ck->player_twin_fp[ck->players.lazy_proto])
+        return 1;
+    if (tr_tick_player_pool_materialize(ck, i) != TR_TICK_OK)
+        return -1;
+    return 0;
+}
+
 static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count, int32_t cap,
                        void *base, size_t stride, const tr_tick_sim_bind_row_t *rows, int nrow)
 {
@@ -1291,6 +1312,13 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
         }
         if (player_store_skip(sim, objects, i))
             continue; /* never bound: the retained raw bytes are the live state */
+        {
+            int sk = player_shared_store(sim, objects, i);
+            if (sk < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot materialize player slot %d", (int)i);
+            if (sk)
+                continue; /* shared tree: the twin encode path covers this slot */
+        }
         if (player_lazy(sim, objects, i) != TR_TICK_OK)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);
         obj = &objects[i];
@@ -1429,6 +1457,18 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
                          sim->players, sizeof(sim->players[0]),
                          k_tick_sim_player_bind, k_tick_sim_player_bind_count);
         if (rc != TR_TICK_OK) return rc;
+        if (checkpoint->players.shared) {
+            /* Shared-tree slots bound the prototype's whoAmI; fix it from
+             * each slot's own raw bytes (the decode memo's clone path would
+             * have patched the same value into the tree). */
+            int32_t k;
+            for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+                if (checkpoint->players.shared[k]) {
+                    int32_t w = tr_tick_player_pool_who_raw(checkpoint, k);
+                    if (w >= 0) sim->players[k].who_am_i = w;
+                }
+            }
+        }
     }
     if (checkpoint->npcs.objects) {
         rc = load_layout(sim, checkpoint->npcs.objects, sim->npc_count, TR_TICK_SIM_NPC_CAP,

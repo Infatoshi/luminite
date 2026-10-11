@@ -2903,6 +2903,8 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         s_proto_ok = 0;
         p->lazy_who_off = zalloc(ctx, (size_t)p->count * sizeof(int32_t), 4);
         if (!p->lazy_who_off) return ctx->err_code;
+        p->shared = zalloc(ctx, (size_t)p->count, 1);
+        if (!p->shared) return ctx->err_code;
         for (i = 0; i < p->count; i++) {
             /* The memo keys on each slot's raw range minus its whoAmI
              * payload: whoAmI is the one field that always differs per
@@ -3280,6 +3282,21 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
                     }
                 }
             }
+            if (spans_ok && getenv("TICK_SHARED_TRACE"))
+                fprintf(stderr, "SHARED_TRACE slot=%d proto=%d nsp=%d\n", slot, j,
+                        nsp);
+            if (spans_ok && nsp == 0) {
+                /* Shared-tree decode: the raw diff is exactly the whoAmI
+                 * i32, so the prototype's tree IS this slot's tree but for
+                 * that one field, which the bind fixes up from the slot's
+                 * own raw bytes. No per-slot clone at all; the alias is
+                 * broken by tr_tick_player_pool_materialize on the first
+                 * write (store-back, tree edit, memo refusal). */
+                p->objects[slot] = p->objects[j];
+                p->shared[slot] = 1;
+                p->lazy_pending[slot] = 0;
+                return TR_CK_OK;
+            }
             if (spans_ok) {
                 memset(&c, 0, sizeof(c));
                 c.arena = p->lazy_arena;
@@ -3330,6 +3347,8 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
     sb.ctx = &c;
     {
         size_t lo = p->lazy_arena->used;
+        if (getenv("TICK_SHARED_TRACE"))
+            fprintf(stderr, "SHARED_TRACE slot=%d proto=%d nsp=-1\n", slot, -1);
         if (decode_value(&sb, &p->objects[slot], p->lazy_depth, p->lazy_elem_kind,
                          p->lazy_elem) != TR_CK_OK)
             return c.err_code ? c.err_code : TR_CK_ERR_SCHEMA;
@@ -3343,6 +3362,64 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
         s_proto_ok = 1;
         return TR_CK_OK;
     }
+}
+
+int32_t tr_tick_player_pool_who_raw(const tr_tick_checkpoint_t *ck, int32_t slot)
+{
+    const tr_tick_player_pool_t *p;
+    size_t st;
+    const uint8_t *q;
+    int32_t wo;
+    if (!ck || slot < 0 || slot >= ck->players.count || !ck->players.lazy_p)
+        return -1;
+    p = &ck->players;
+    wo = p->lazy_who_off ? p->lazy_who_off[slot] : -1;
+    if (wo < 0) return -1;
+    st = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
+    q = p->lazy_p + st + (size_t)wo;
+    return (int32_t)((uint32_t)q[0] | ((uint32_t)q[1] << 8)
+                     | ((uint32_t)q[2] << 16) | ((uint32_t)q[3] << 24));
+}
+
+int tr_tick_player_pool_materialize(tr_tick_checkpoint_t *ck, int32_t slot)
+{
+    tr_tick_player_pool_t *p;
+    ck_ctx c;
+    tr_ck_value_t own_tree;
+    tr_ck_value_t *tree;
+    int32_t wo, own, f;
+    if (!ck || slot < 0 || slot >= ck->players.count || !ck->players.shared)
+        return TR_CK_OK;
+    p = &ck->players;
+    if (!p->shared[slot]) return TR_CK_OK;
+    if (p->lazy_pending[slot] || p->lazy_proto < 0 || p->lazy_pending[p->lazy_proto])
+        return TR_CK_ERR_SCHEMA;
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    if (!player_clone_fast(p, p->lazy_proto, slot)) {
+        /* Rare path (unusable span): deep-copy the prototype's tree. */
+        memset(&own_tree, 0, sizeof(own_tree));
+        if (clone_value(&c, &own_tree, &p->objects[p->lazy_proto]) != TR_CK_OK)
+            return c.err_code ? c.err_code : TR_CK_ERR_ARENA;
+        p->objects[slot] = own_tree;
+    }
+    tree = &p->objects[slot];
+    wo = p->lazy_who_off ? p->lazy_who_off[slot] : -1;
+    own = -1;
+    if (wo >= 0) {
+        for (f = 0; f < tree->n; f++) {
+            if (tree->u.object.names[f]
+                && strcmp(tree->u.object.names[f], "whoAmI") == 0) {
+                own = f;
+                break;
+            }
+        }
+        if (own < 0 || tree->u.object.fields[own].kind != TR_CK_KIND_I32)
+            return TR_CK_ERR_SCHEMA;
+        tree->u.object.fields[own].u.i32 = tr_tick_player_pool_who_raw(ck, slot);
+    }
+    p->shared[slot] = 0;
+    return TR_CK_OK;
 }
 
 /* Patch a top-level BOOL field of a still-pending slot in place: the kind
@@ -4703,6 +4780,15 @@ int tr_tick_checkpoint_rewrite(const tr_tick_checkpoint_t *ck, const char *dest,
             if (tr_tick_player_pool_decode((tr_tick_checkpoint_t *)ck, s) != TR_CK_OK)
                 return TR_CK_ERR_SCHEMA;
     }
+    if (ck->players.shared) {
+        /* The pack below walks the value trees, so a slot still aliasing
+         * the prototype's tree (whoAmI is the prototype's) needs its own
+         * tree or its bytes carry the wrong index. */
+        int32_t s;
+        for (s = 0; s < ck->players.count; s++)
+            if (tr_tick_player_pool_materialize((tr_tick_checkpoint_t *)ck, s) != TR_CK_OK)
+                return TR_CK_ERR_SCHEMA;
+    }
     memset(&ctx, 0, sizeof(ctx));
     ctx.arena = arena;
     ctx.err = err;
@@ -6050,6 +6136,20 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
                     /* Refuse the memo for this splice: every remaining slot
                      * encodes for itself. The parallel encoder skipped the
                      * twin slots, so their thread bytes do not exist. */
+                    if (objs == ck->players.objects && ck->players.shared) {
+                        /* The serial re-encode below reads trees, so every
+                         * still-shared dirty slot needs its own tree first
+                         * (a shared tree's whoAmI is the prototype's). */
+                        int32_t s2;
+                        for (s2 = 0; s2 < n; s2++) {
+                            if (dirty[s2] && ck->players.shared[s2]
+                                && tr_tick_player_pool_materialize(ck, s2) != TR_CK_OK) {
+                                rc = fail(ctx, TR_CK_ERR_ARENA,
+                                          "shared player slot materialize");
+                                goto done;
+                            }
+                        }
+                    }
                     free(twin_of);
                     twin_of = NULL;
                     free(cal_buf);

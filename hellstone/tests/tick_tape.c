@@ -4003,6 +4003,10 @@ static int tape_main(int argc, char **argv)
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
                     exit(1);
                 }
+                if (tr_tick_player_pool_materialize(&ck, pi) != TR_CK_OK) {
+                    fprintf(stderr, "lazy player slot %d materialize failed\n", (int)pi);
+                    exit(1);
+                }
                 obj = &ck.players.objects[pi];
                 if (!obj || obj->kind != TR_CK_KIND_OBJECT)
                     continue;
@@ -4045,6 +4049,10 @@ static int tape_main(int argc, char **argv)
                     pr = 0; /* the list needs nulling: take the tree path */
                 if (pr == 0 && tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
+                    exit(1);
+                }
+                if (pr == 0 && tr_tick_player_pool_materialize(&ck, pi) != TR_CK_OK) {
+                    fprintf(stderr, "lazy player slot %d materialize failed\n", (int)pi);
                     exit(1);
                 }
                 obj = &ck.players.objects[pi];
