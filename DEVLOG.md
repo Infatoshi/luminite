@@ -6876,3 +6876,19 @@ mirrors ai_style_127). Port-only: no oracle evidence; probes
 probe=1 probe.projectile=TYPE on hv-shoot-674 all pass. No existing
 recording spawns any of these types.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 06:20: cleared the last NewProjectile stops (2 commits on
+glm/npc). 656: AI_127 arms (damage clamp 28220-28226, owner CanHitLine
+column scan 28243-28267) and the Damage apply_hit arm (11531-11535);
+708: AI_142 held branch with the 709 spawn at itemAnimation 2/6/10
+(50168-50240, the NextVector2Square draws happen before the switch
+overwrites vector7) and the dust 226 loop; localAI[0] decrement now
+699-only. New ai_style_037/038/074/104/116.c for 186/187/434/565/607
+(20468-20493, 20494-20505, 23357-23366, 25663-25694, 26742-26766);
+964's AI_187 was already in ai_style_187.c, admitted it. Damage arms:
+607 ai[0] = 1 / friendly = false (11517-11520), 434 numUpdates = 0
+(11353-11355), 607 Colliding velocity shift (12368-12371), 434 spawn
+ai seed (9225-9228, was fail-closed). Port-only: no oracle evidence;
+probes probe=1 probe.projectile=TYPE on hv-shoot-674 all pass. No
+existing recording spawns any of these types.
+<!-- /ai -->
