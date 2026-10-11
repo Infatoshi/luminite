@@ -7296,3 +7296,29 @@ state/events/rng) got a stray write(fd, "c", 1) on every child exit - one
 which statelog.py read as "truncated state log". Fixed in c59e6972: clear
 both variables and reset SIGCHLD to SIG_DFL in the request child.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3, session 5 - tape-wiring root cause corrects session 4
+
+Correction to session 4 point 2: setting tape.json "tape": "" does not enable
+the probe dir's actions.tape - it loads NO actions at all. Evidence: pmoon4's
+statelog tick 1 input line shows "[input]  mouse 0,0 item 0" (no hotbar1
+token, medallion never used, pumpkinMoon never set, 40k ticks PASS but
+actionless), while moonp (working) shows "[input] hotbar1 mouse 0,0 item 0"
+and its tape.json "tape" points at the dir's actions.tape explicitly. The
+c.conf "tape = <dir>" line selects the dir; tape.json's "tape" field must
+point at <dir>/actions.tape. So mars8's "Sniper ammo gate" conclusion is
+unsupported - mars8 simply never attacked (same for dd2v6).
+
+Relaunched with wiring fixed (all queued on flock /tmp/glm-sweep.lock):
+- pmoon5 = pmoon4 exactly (gpe-goblinsum, 1844@0 + Space Gun 127@1, Meteor
+  armor, hotbar1/use/hotbar2/use 7-field actions.tape), tape wired.
+- mars10 = gp-martian-1800, Space Gun 127@0, pt1 held-use actions, tape wired.
+- dd2v7 = dd2-start, original actions3.tape (interact placement + hotbar1/use
+  at 100/101) with one held-use row appended at tick 102, 3473@0 kept.
+Also traced from session 3's mars run (Stormbow, actions wired): the player
+fires (itemAnimation cycles, ticks 300-1000), dies ~tick 1500 and spends the
+rest of 40000 ticks in respawnTimer (41 deaths); 38 NPC active True->False
+transitions are all despawns, zero kills (no invasionProgress transitions,
+invasionSize flat 200), so the loot.c 2488-2498 invasion decrement never ran.
+Item 127 is Space Gun (ItemID.cs 1777) - held-fire magic, the intended killer.
+<!-- /ai -->
