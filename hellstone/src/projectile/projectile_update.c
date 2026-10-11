@@ -547,6 +547,10 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_111(sim, proj);
     if (proj->ai_style == 109)
         return tr_projectile_ai_style_109(sim, proj);
+    if (proj->ai_style == 127)
+        return tr_projectile_ai_style_127(sim, proj);
+    if (proj->ai_style == 128)
+        return tr_projectile_ai_style_128(sim, proj);
     if (proj->ai_style == 113)
         return tr_projectile_ai_style_113(sim, proj);
     if (proj->ai_style == 117)
@@ -6954,6 +6958,45 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 658) {
+        /* Sand Elemental sandnado marker. Projectile.cs 52089-52110 (critters lane). */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 269, proj->velocity.x * 0.1f,
+                                 proj->velocity.y * 0.1f, 0, 0, 0, 0, 0, 0.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 3, 52092u) == 0) {
+                float fi = 0.75f + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52093u) * 0.01f;
+                float sc = 0.25f + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52094u) * 0.005f;
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", fi);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", sc);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_i32(sim, ds, "type", tr_npc_dust_get_type(sim, ds) + 1);
+            } else {
+                float sc = 1.0f + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52100u) * 0.01f;
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", sc);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK) {
+                vx *= 1.25f;
+                vy *= 1.25f;
+                vx -= proj->old_velocity.x * (1.0f / 10.0f);
+                vy -= proj->old_velocity.y * (1.0f / 10.0f);
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 449) {
         /* Saucer turret laser. Projectile.cs 53281-53289. */
         int32_t num384 = tr_rng_next_range(&sim->main_rand, 3, 7, 53282u), k;
@@ -8691,7 +8734,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Flairon 404: no Kill arm. */
                    && proj->type != 404
                    /* Mechanic wrench 582, Golfer's ball 721: no Kill arm (critters lane). */
-                   && proj->type != 582 && proj->type != 721) {
+                   && proj->type != 582 && proj->type != 721
+                   /* Sandnado 657: no Kill arm (critters lane). */
+                   && proj->type != 657) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -9039,8 +9084,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 712
                    /* Saucer turret laser 449: no owner-block arm (critters lane). */
                    && proj->type != 449
-                   /* 582 wrench, 721 golf ball: no owner-block arm (critters lane). */
-                   && proj->type != 582 && proj->type != 721) {
+                   /* 582 wrench, 721 golf ball, 657/658 sandnado: no owner-block
+                    * arm (critters lane). */
+                   && proj->type != 582 && proj->type != 721
+                   && proj->type != 657 && proj->type != 658) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);

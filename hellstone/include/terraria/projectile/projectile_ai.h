@@ -896,6 +896,11 @@ int tr_projectile_ai_style_111(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 109: Mechanic wrench 582 (critters lane). */
 int tr_projectile_style109_supported_type(int32_t type);
 int tr_projectile_ai_style_109(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 127 sandnado 657 and 128 Sand Elemental marker 658 (critters lane). */
+int tr_projectile_style127_supported_type(int32_t type);
+int tr_projectile_style128_supported_type(int32_t type);
+int tr_projectile_ai_style_127(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_128(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 120 (ProjAIStyleID.StardustGuardian).

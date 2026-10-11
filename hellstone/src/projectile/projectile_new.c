@@ -543,7 +543,9 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Red Devil Unholy Trident 115 (AI_027). NPC.cs 15663 (critters lane). */
         || type == 115
         /* Desert Spirit curse orb 596 (AI_107). NPC.cs 14023 (critters lane). */
-        || type == 596)
+        || type == 596
+        /* Sandnado 657 from the Sand Elemental's 658 (AI_128). Projectile.cs 28370. */
+        || type == 657)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)
