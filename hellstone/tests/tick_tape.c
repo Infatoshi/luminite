@@ -118,6 +118,10 @@ typedef struct {
     /* probe.npc2 = ID: a second probe NPC spawned 160 px left of the player
      * (port-only; AnyNPCs(type) arms need a companion NPC alive). */
     int32_t probe_npc2;
+    /* probe.halloween / probe.xmas = 1: set Main.halloween / Main.xMas
+     * before the run (port-only; seasonal drop-condition arms). */
+    int32_t probe_halloween;
+    int32_t probe_xmas;
     /* probe.difficulty = F: the DifficultySliderPower slider value (0..1);
      * probe.difficulty_unlocked = 0 turns GetIsUnlocked off (default on). */
     float probe_difficulty;
@@ -256,6 +260,8 @@ static void cfg_init(tape_cfg *c)
     c->probe_hardcore = 0;
     c->probe_weaken_town = 0;
     c->probe_npc2 = -1;
+    c->probe_halloween = 0;
+    c->probe_xmas = 0;
     c->probe_game_mode = -1;
     c->probe_difficulty = -1.0f;
     c->probe_difficulty_unlocked = 1;
@@ -523,6 +529,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.hardcore") == 0) c->probe_hardcore = (int32_t)v;
         else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
         else if (strcmp(key, "probe.npc2") == 0) c->probe_npc2 = (int32_t)v;
+        else if (strcmp(key, "probe.halloween") == 0) c->probe_halloween = (int32_t)v;
+        else if (strcmp(key, "probe.xmas") == 0) c->probe_xmas = (int32_t)v;
         /* probe.gamemode: Main.GameMode override (0-3, 3 = journey). */
         else if (strcmp(key, "probe.gamemode") == 0) c->probe_game_mode = (int32_t)v;
         /* probe.difficulty_unlocked: DifficultySliderPower.GetIsUnlocked. */
@@ -4369,6 +4377,10 @@ worker:
             sim->world.zenith_world = 1;
         if (cfg.probe_hardcore)
             pp->difficulty = 2;
+        if (cfg.probe_halloween)
+            sim->world.halloween = 1;
+        if (cfg.probe_xmas)
+            sim->world.x_mas = 1;
         if (cfg.probe_difficulty >= 0.0f) {
             /* DifficultySliderPower slider (CreativePowers.cs 892-915). */
             sim->difficulty_slider.value = cfg.probe_difficulty;

@@ -240,6 +240,60 @@ static int master_mode(const tr_tick_sim_t *sim)
     return tr_npc_master_mode(sim);
 }
 
+static int zone_bit(const tr_tick_bits_byte_t *z, int bit)
+{
+    return (z->value & (uint8_t)(1u << bit)) ? 1 : 0;
+}
+
+static int has_player_target(const tr_tick_npc_t *npc)
+{
+    /* NPC.HasPlayerTarget NPC.cs 808-814. */
+    return npc->target >= 0 && npc->target < 255;
+}
+
+static float game_mode_money_mult(const tr_tick_sim_t *sim)
+{
+    /* GameModeData.EnemyMoneyDropMultiplier GameModeData.cs 14-37. */
+    if (master_mode(sim) || expert_mode(sim))
+        return 2.5f;
+    return 1.0f;
+}
+
+static float game_mode_damage_mult(const tr_tick_sim_t *sim)
+{
+    /* GameModeData.EnemyDamageMultiplier GameModeData.cs 9-32. */
+    if (master_mode(sim))
+        return 3.0f;
+    if (expert_mode(sim))
+        return 2.0f;
+    return 1.0f;
+}
+
+static int32_t underworld_layer(const tr_tick_sim_t *sim)
+{
+    /* Main.UnderworldLayer Main.cs 2751. */
+    return sim->world.max_tiles_y - 200;
+}
+
+static int soul_of_whatever_can_drop(const tr_tick_sim_t *sim,
+                                    const tr_tick_npc_t *npc)
+{
+    /* Conditions.SoulOfWhateverConditionCanDrop Conditions.cs 804-829. */
+    if (npc->boss || tr_npc_sets_cannot_drop_souls(npc->type))
+        return 0;
+    if (sim->world.remix_world) {
+        if (!sim->world.hard_mode || npc->life_max <= 1 || npc->friendly
+            || npc->value < 1.0f)
+            return 0;
+        return 1;
+    }
+    if (!sim->world.hard_mode || npc->life_max <= 1 || npc->friendly
+        || npc->value < 1.0f
+        || (double)npc->position.y <= sim->world.rock_layer * 16.0)
+        return 0;
+    return 1;
+}
+
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     return tr_ck_obj_field_fast(obj, name);
@@ -279,10 +333,22 @@ static void set_event_flag_cleared(tr_tick_sim_t *sim, uint8_t *flag,
 static int roll_luck(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
                      int32_t range, uint32_t site, int32_t *out)
 {
-    /* Player.RollLuck Player.cs 15501-15509. luck==0 is Next(range). */
-    if (pl->luck != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RollLuck luck Player.cs 15503");
+    /* Player.RollLuck Player.cs 15501-15509. NextFloat is (float)NextDouble
+     * Utils.cs 754. luck==0 is Next(range). */
+    int32_t inner;
+
+    if (pl->luck > 0.0f
+        && (float)tr_rng_next_double(&sim->main_rand, 15503u) < pl->luck) {
+        inner = tr_rng_next_range(&sim->main_rand, range / 2, range, 15504u);
+        *out = tr_rng_next_max(&sim->main_rand, inner, 15504u);
+        return TR_TICK_OK;
+    }
+    if (pl->luck < 0.0f
+        && (float)tr_rng_next_double(&sim->main_rand, 15506u) < -pl->luck) {
+        inner = tr_rng_next_range(&sim->main_rand, range, range * 2, 15507u);
+        *out = tr_rng_next_max(&sim->main_rand, inner, 15507u);
+        return TR_TICK_OK;
+    }
     *out = tr_rng_next_max(&sim->main_rand, range, site);
     return TR_TICK_OK;
 }
@@ -365,56 +431,162 @@ static int condition_can_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (!cls)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented drop condition class NPC.cs 60187");
-    /* Conditions.cs. Unreached true-arms stay fail-closed. */
-    if (strcmp(cls, "Conditions.HalloweenWeapons") == 0
-        || strcmp(cls, "Conditions.JungleKeyCondition") == 0
-        || strcmp(cls, "Conditions.CorruptKeyCondition") == 0
-        || strcmp(cls, "Conditions.CrimsonKeyCondition") == 0
-        || strcmp(cls, "Conditions.HallowKeyCondition") == 0
-        || strcmp(cls, "Conditions.FrozenKeyCondition") == 0
-        || strcmp(cls, "Conditions.DesertKeyCondition") == 0
-        || strcmp(cls, "Conditions.HalloweenGoodieBagDrop") == 0
-        || strcmp(cls, "Conditions.XmasPresentDrop") == 0
-        || strcmp(cls, "Conditions.LivingFlames") == 0
-        || strcmp(cls, "Conditions.PirateMap") == 0
-        || strcmp(cls, "Conditions.YoyoCascade") == 0
-        || strcmp(cls, "Conditions.YoyosAmarok") == 0
-        || strcmp(cls, "Conditions.YoyosYelets") == 0
-        || strcmp(cls, "Conditions.YoyosKraken") == 0
-        || strcmp(cls, "Conditions.YoyosHelFire") == 0) {
-        if (sim->world.halloween && strcmp(cls, "Conditions.HalloweenWeapons") == 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HalloweenWeapons CanDrop Conditions.cs 447");
-        if (sim->world.halloween && strcmp(cls, "Conditions.HalloweenGoodieBagDrop") == 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HalloweenGoodieBag CanDrop Conditions.cs 500");
-        if (sim->world.x_mas && strcmp(cls, "Conditions.XmasPresentDrop") == 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented XmasPresent CanDrop Conditions.cs 514");
-        if (sim->world.hard_mode)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented hardMode drop condition %s Conditions.cs",
-                                    cls);
+    /* Conditions.cs. Unknown classes stay fail-closed. */
+    if (strcmp(cls, "Conditions.HalloweenWeapons") == 0) {
+        /* Conditions.cs 442-450. */
+        {
+            float money = 500.0f * game_mode_money_mult(sim);
+            float dmg = 40.0f * game_mode_damage_mult(sim);
+            float def = 20.0f;
+
+            *can = 0;
+            if (sim->world.halloween && npc->value > 0.0f && npc->value < money
+                && (float)npc->damage < dmg && (float)npc->defense < def)
+                *can = 1;
+        }
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.HalloweenGoodieBagDrop") == 0) {
+        /* Conditions.cs 498-504. */
         *can = 0;
+        if (sim->world.halloween && npc->life_max > 1 && npc->damage > 0
+            && !npc->friendly && npc->type != 121 && npc->type != 23
+            && npc->value > 0.0f)
+            *can = 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.XmasPresentDrop") == 0) {
+        /* Conditions.cs 512-518. */
+        *can = 0;
+        if (sim->world.x_mas && npc->life_max > 1 && npc->damage > 0
+            && !npc->friendly && npc->type != 121 && npc->type != 23
+            && npc->value > 0.0f)
+            *can = 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.JungleKeyCondition") == 0) {
+        /* Conditions.cs 366-371: value > 0 && hardMode -> ZoneJungle. */
+        *can = (npc->value > 0.0f && sim->world.hard_mode
+                && zone_bit(&pl->zone1, 4)) ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.CorruptKeyCondition") == 0) {
+        /* ZoneCorrupt zone1[1]. Player.cs 2356-2358. */
+        *can = (npc->value > 0.0f && sim->world.hard_mode
+                && zone_bit(&pl->zone1, 1)) ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.CrimsonKeyCondition") == 0) {
+        /* ZoneCrimson zone1[6]. Player.cs 2401-2403. */
+        *can = (npc->value > 0.0f && sim->world.hard_mode
+                && zone_bit(&pl->zone1, 6)) ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.HallowKeyCondition") == 0) {
+        /* ZoneHallow zone1[2]. Player.cs 2365-2367. */
+        *can = (npc->value > 0.0f && sim->world.hard_mode
+                && zone_bit(&pl->zone1, 2)) ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.FrozenKeyCondition") == 0) {
+        /* ZoneSnow zone1[5]. Player.cs 2388-2390. */
+        *can = (npc->value > 0.0f && sim->world.hard_mode
+                && zone_bit(&pl->zone1, 5)) ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.DesertKeyCondition") == 0) {
+        /* ZoneDesert zone2[5], ZoneBeach zone3[5]. Player.cs 2464 / 2552. */
+        *can = (npc->value > 0.0f && sim->world.hard_mode
+                && zone_bit(&pl->zone2, 5) && !zone_bit(&pl->zone3, 5))
+            ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.LivingFlames") == 0) {
+        /* Conditions.cs 526-531. */
+        *can = 0;
+        if (npc->life_max > 5 && npc->value > 0.0f && !npc->friendly
+            && sim->world.hard_mode
+            && npc->position.y / 16.0f > (float)underworld_layer(sim))
+            *can = 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.PirateMap") == 0) {
+        /* Conditions.cs 233-236: position.Y/16 vs worldSurface, Center.X/16
+         * vs the 380-tile map edges. */
+        float cx = npc->position.x + (float)npc->width / 2.0f;
+
+        *can = 0;
+        if (npc->value > 0.0f && sim->world.hard_mode
+            && (double)(npc->position.y / 16.0f) < sim->world.world_surface + 10.0
+            && (cx / 16.0f < 380.0f
+                || cx / 16.0f > (float)(sim->world.max_tiles_x - 380)))
+            *can = 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.YoyoCascade") == 0) {
+        /* Conditions.cs 645-650. */
+        *can = 0;
+        if (!sim->world.hard_mode && has_player_target(npc)
+            && npc->life_max > 5 && !npc->friendly && npc->value > 0.0f
+            && npc->position.y / 16.0f
+                > (float)(sim->world.max_tiles_y - 350)
+            && sim->world.npc_downed_boss3)
+            *can = 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.YoyosAmarok") == 0) {
+        /* Conditions.cs 654-659. */
+        *can = 0;
+        if (sim->world.hard_mode && has_player_target(npc)
+            && zone_bit(&pl->zone1, 5) && npc->life_max > 5 && !npc->friendly
+            && npc->value > 0.0f)
+            *can = 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.YoyosYelets") == 0) {
+        /* Conditions.cs 663-668. */
+        *can = 0;
+        if (sim->world.hard_mode && zone_bit(&pl->zone1, 4)
+            && sim->world.npc_downed_mech_boss_any && npc->life_max > 5
+            && has_player_target(npc) && !npc->friendly && npc->value > 0.0f)
+            *can = 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.YoyosKraken") == 0) {
+        /* Conditions.cs 672-677: ZoneDungeon zone1[0]. */
+        *can = 0;
+        if (sim->world.hard_mode && zone_bit(&pl->zone1, 0)
+            && sim->world.npc_downed_plant_boss && npc->life_max > 5
+            && has_player_target(npc) && !npc->friendly && npc->value > 0.0f)
+            *can = 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.YoyosHelFire") == 0) {
+        /* Conditions.cs 681-687: !ZoneDungeon and the rock-layer depth. */
+        *can = 0;
+        if (sim->world.hard_mode && !zone_bit(&pl->zone1, 0)
+            && (double)(npc->position.y / 16.0f)
+                > (sim->world.rock_layer
+                   + (double)(sim->world.max_tiles_y * 2)) / 3.0
+            && npc->life_max > 5 && has_player_target(npc) && !npc->friendly
+            && npc->value > 0.0f)
+            *can = 1;
         return TR_TICK_OK;
     }
     if (strcmp(cls, "Conditions.SoulOfLight") == 0
         || strcmp(cls, "Conditions.SoulOfNight") == 0) {
-        /* SoulOfWhateverConditionCanDrop Conditions.cs 804-830. */
-        if (npc->boss || tr_npc_sets_cannot_drop_souls(npc->type)) {
+        /* SoulOfWhateverConditionCanDrop Conditions.cs 804-829, then the
+         * class's zone arm: Light -> ZoneHallow (479), Night ->
+         * !ZoneCorrupt ? ZoneCrimson : true (461-466). */
+        if (!soul_of_whatever_can_drop(sim, npc)) {
             *can = 0;
             return TR_TICK_OK;
         }
-        if (sim->world.remix_world)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented remix SoulOfWhatever Conditions.cs 822");
-        if (!sim->world.hard_mode || npc->life_max <= 1 || npc->friendly
-            || npc->value < 1.0f) {
-            *can = 0;
-            return TR_TICK_OK;
-        }
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented SoulOfWhatever CanDrop Conditions.cs 821");
+        if (strcmp(cls, "Conditions.SoulOfLight") == 0)
+            *can = zone_bit(&pl->zone1, 2);
+        else
+            *can = (zone_bit(&pl->zone1, 1) || zone_bit(&pl->zone1, 6)) ? 1 : 0;
+        return TR_TICK_OK;
     }
     if (strcmp(cls, "Conditions.LegacyHack_IsABoss") == 0) {
         /* Conditions.cs 356-358. */
