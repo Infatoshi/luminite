@@ -525,7 +525,9 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965 || type == 962 || type == 84
         || type == 288
         /* Spazmatism Eye Fire 101 (AI_023). NPC.cs 19143 (critters lane). */
-        || type == 101)
+        || type == 101
+        /* Ice Elemental Frost Blast 128 (AI_028). NPC.cs 16997 (critters lane). */
+        || type == 128)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)
