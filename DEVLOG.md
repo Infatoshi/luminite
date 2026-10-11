@@ -6877,3 +6877,11 @@ oracle evidence". Remaining from the round-1 routing: NPC.cs 11706
 strength, which the sim does not model yet) and NPC.cs 52644 (FindFrame
 ai[0]=16/17 talk frames). Session results: /tmp/glm-fuzz-r2-probe/results.log.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): find_frame_styles.c now ports the FindFrame
+ai[0]=16/17 pair-talk block (NPC.cs 52644-52792): frame ladder, and for
+ai[0]=16 the emote-pair pick (NPC.cs 52701-52788) incl. the Main.rand.Next(2)
+retry loop (site 52726) and Utils.SelectRandom 38/37/36 (site 52747,
+Utils.cs 1441); EmoteBubble.NewBubble is presentation, no RNG. Partner is
+Main.npc[ai[2]] with a bounds check. No oracle evidence (probe fuzz only).
+<!-- /ai -->
