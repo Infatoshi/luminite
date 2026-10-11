@@ -773,8 +773,8 @@ static int wr_shift_block(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t bw
 }
 
 /* The light and furniture toggles of HitWireSingle, with
- * forcedStateWhereTrueIsOn = null and doSkipWires = true (Wiring.cs
- * 2296-2552). Returns 1 when TYPE is not one of them. */
+ * forcedStateWhereTrueIsOn = null and doSkipWires = true (Wiring.cs 2296-2552).
+ * Returns 1 when TYPE is not one of them. */
 static int wr_toggle(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
 {
     tr_world_t *w = wu_w(sim);
@@ -2801,8 +2801,8 @@ int tr_wiring_mass_wire_operation(tr_tick_sim_t *sim, int32_t psx, int32_t psy, 
                                 "UNIMPLEMENTED MassWireOperation DropCache Item.cs:936");
     cache[530] = -1;
     cache[849] = -1;
-    /* Player.ConsumeItem(530 / 849) per wire and actuator used (Wiring.cs
-     * 370-376, Player.cs 7400-7421): the first stack each time. */
+    /* Player.ConsumeItem(530 / 849) per wire and actuator used (Wiring.cs 370-376,
+     * Player.cs 7400-7421): the first stack each time. */
     used_w -= wires;
     used_a -= actuators;
     for (i = 0; i < used_w + used_a; i++) {
@@ -2811,8 +2811,8 @@ int tr_wiring_mass_wire_operation(tr_tick_sim_t *sim, int32_t psx, int32_t psy, 
             if (master->inventory[s].stack > 0 && master->inventory[s].type == t) {
                 master->inventory[s].stack--;
                 if (master->inventory[s].stack <= 0) {
-                    /* Item.SetDefaults() (Player.cs 7417), then Item.cs
-                     * 48331-48334's reservation for the local player. */
+                    /* Item.SetDefaults() (Player.cs 7417), then Item.cs 48331-48334
+                     * 's reservation for the local player. */
                     TR_TRY(tr_item_set_defaults_in_place(&master->inventory[s], 0));
                     master->inventory[s].player_index_the_item_is_reserved_for =
                         (sim->world.net_mode == 1 || sim->world.net_mode == 2)

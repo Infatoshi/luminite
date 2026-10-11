@@ -5930,3 +5930,41 @@ other lanes' code: fight-124 at projectile aiStyle 109 (Projectile.cs 16716),
 fight-588 at Kill 721 (Projectile.cs 50708), and the town pets 637/638/656 at
 NPC.cs 13050, which critters ported on its unmerged 780de54d.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: coverage-map units, batch 1 (block swap, moon events, TE frames, citations)
+
+Worked from `coverage-map.py --all`: the not-ported and fail-closed tick-scope
+units in WorldGen.cs, GameContent and Main.cs, ranked by lines.
+
+- Block swap. Player.PlaceThing_TryReplacingTiles (Player.cs 32938-33002)
+  failed closed. It now runs the hitReplace HitTile (a second HitTile pool),
+  GetBestPickaxe, GetPickaxeDamage, the fail dust, the stack refund and the
+  pickaxe's item time. Then WorldGen.ReplaceTile with WouldTileReplacementWork
+  (rope and locked-chest arms included), IsTileReplacable,
+  MoveReplaceTileAnchor, the dust, KillTile_DropItems with the large-object
+  drops, AttemptFossilShattering, and DoActualReplacement (Single with
+  EliminateNaturalExtras, Area for chests, dressers and campfires). A rigged
+  chest swap (Wiring.HitSwitch) fails closed. ClearMiningCacheAt clears
+  hitReplace too. PlaceThing_CheckSpecificValidtyCaseForBlockSwap reads the
+  real best pickaxe instead of assuming copper.
+- Moon and invasion items: Main.startPumpkinMoon, startSnowMoon and
+  CanStartInvasion were ported under old-strip line numbers; the citations now
+  match the Tetra tree.
+- TEItemFrame / TEWeaponsRack PlaceItemInFrame and TryPlacing were ported
+  inside the holder interaction without method citations; they now have them.
+  TryPlacing's Find == -1 arm fails closed (TEItemFrame.cs:128).
+- 27 citations in world, worldgen and tick files were split across a comment
+  line break ("File.cs" then the line numbers on the next line), which
+  coverage-map cannot read; they are now on one line.
+
+Fixtures, each with the oracle log showing the change:
+- wl-block-swap: dirt at (2044,341) becomes wood 30 by tick 20 and dirt at
+  (2045,341) becomes gray brick 38 by tick 104.
+- wl-swap-furniture: a campfire's frameX goes 18 to 72 (cursed campfire, the
+  Area arm) at tick 65; a torch's frameY goes 0 to 22 (blue torch) at tick 155.
+- wl-pumpkin-moon, wl-snow-moon: Main.pumpkinMoon / snowMoon False to True and
+  NPC.waveNumber 0 to 1.
+- wl-goblin-army: Main.invasionType 0 to 1, invasionSize 120.
+All five pass in full mode.
+<!-- /ai -->

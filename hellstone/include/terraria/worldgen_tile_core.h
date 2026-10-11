@@ -23,8 +23,8 @@
  * with frameX/Y reset from -1 to 0 before SquareTileFrame. Pass 77 adds
  * PlaceTile 130/137/138, Place1x1 135, Check1x1 kill, Check2x2 destroy of
  * boulders, CheckPot destroy plus Gore type draws, and CheckSuper 443.
- * Pass 86 adds PlaceTile default-branch type 51 (cobweb, WorldGen.cs
- * 43604-43609) without resetting frames. Pass 85 adds PlaceTile/CheckDye
+ * Pass 86 adds PlaceTile default-branch type 51 (cobweb, WorldGen.cs 43604-43609)
+ * without resetting frames. Pass 85 adds PlaceTile/CheckDye
  * type 227, PlaceTile 656, CheckTree, PlantCheck, CheckAlch, and TileFrame
  * of hanging moss 184. Pass 87 adds PlaceTile plants 3/24/110/201/637
  * (WorldGen.cs 43014-43073) and TileFrame of corruption thorns 32 /
@@ -221,5 +221,8 @@ int32_t tr_clock_item(int32_t num7);
  * the tick build supplies it (src/world/tile_fall.c). */
 int tr_worldgen_cracked_brick_projectile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                          int32_t proj_type);
+
+/* Dresser 88 / campfire 215 large-object item drop, 0 for other types. */
+int32_t tr_worldgen_large_object_item(int32_t type, int32_t frame_x);
 
 #endif
