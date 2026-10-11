@@ -906,6 +906,8 @@ static int combat_supported_proj(int32_t type)
         /* Mount shots: Scutlix laser 606 and Santank rocket 930 have no
          * type arm in Damage (930 takes the aiStyle 16 fuse cut). */
         || type == 606 || type == 930
+        /* Laser Machinegun laser 440: no Damage or StatusNPC arm. */
+        || type == 440
         /* Super cart laser 591 (AI_101): no Damage arm. */
         || type == 591;
 }
@@ -8970,7 +8972,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* AI_026 minions: 266 has no StatusNPC arm; 390-392 above (9623). */
         || proj->type == 266 || (proj->type >= 390 && proj->type <= 392)
-        || proj->type == 606 || proj->type == 930 || proj->type == 591
+        || proj->type == 606 || proj->type == 930 || proj->type == 591 || proj->type == 440
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758

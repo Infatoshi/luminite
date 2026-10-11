@@ -7003,6 +7003,24 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 440) {
+        /* Laser Machinegun laser. Projectile.cs 53261-53269. */
+        int32_t num378 = tr_rng_next_range(&sim->main_rand, 3, 7, 53262u), k;
+
+        for (k = 0; k < num378; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim,
+                                 proj->position.x + (float)(proj->width / 2) - proj->velocity.x * 0.5f,
+                                 proj->position.y + (float)(proj->height / 2) - proj->velocity.y * 0.5f,
+                                 0, 0, 135, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.1f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 449) {
         /* Saucer turret laser. Projectile.cs 53281-53289. */
         int32_t num384 = tr_rng_next_range(&sim->main_rand, 3, 7, 53282u), k;
@@ -9291,7 +9309,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 868 && proj->type != 869 && proj->type != 996
                    && proj->type != 604
                    /* Saucer turret laser 449: no owner-block arm (critters lane). */
-                   && proj->type != 449
+                   && proj->type != 449 && proj->type != 440
                    /* 582 wrench, 721 golf ball, 657/658 sandnado: no owner-block
                     * arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
@@ -11019,8 +11037,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->velocity.x = last_velocity.x * -1.0f;
                 if (proj->velocity.y != last_velocity.y)
                     proj->velocity.y = last_velocity.y * -1.0f;
-            } else if (proj->type == 606 || proj->type == 449) {
-                /* Scutlix and saucer lasers. Projectile.cs 14366-14372: stop on the wall. */
+            } else if (proj->type == 606 || proj->type == 449 || proj->type == 440) {
+                /* Scutlix, saucer and Laser Machinegun lasers. Projectile.cs 14366-14372: stop on the wall. */
                 if (proj->ai[1] != 1.0f) {
                     proj->ai[1] = 1.0f;
                     proj->position.x += proj->velocity.x;
@@ -11035,7 +11053,6 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             } else if (proj->type == 601
                        || proj->type == 584 || proj->type == 532
                        || proj->type == 617
-                       || proj->type == 440
                        || proj->type == 640 || proj->type == 851) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide type=%d Projectile.cs 14189",

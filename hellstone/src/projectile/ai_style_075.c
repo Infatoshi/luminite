@@ -11,6 +11,7 @@
 
 #include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/rotate.h"
 #include "terraria/npc/combat.h"
 
 #include "terraria/collision_tile.h"
@@ -693,7 +694,6 @@ static int ai_075_type_439(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     const tr_tick_item_t *it = NULL;
 
     /* Projectile.cs 47441-47522. */
-    (void)vector;
     proj->ai[0] += 1.0f;
     num4 = 0;
     if (proj->ai[0] >= 40.0f)
@@ -763,8 +763,36 @@ static int ai_075_type_439(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
         if (pl->channel && ok && !pl->no_items && !player_cced(pl)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_075 type 439 NewProjectile 440 Projectile.cs 47515");
+            /* Projectile.cs 47498-47518: aim at the mouse, then two 440
+             * lasers from Center + (Next(-7, 8), Next(-7, 8)). */
+            int32_t j;
+
+            rc = apply_mouse_velocity(sim, pl, proj, vector, it->shoot_speed * proj->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            for (j = 0; j < 2; j++) {
+                float ox = (float)tr_rng_next_range(&sim->main_rand, -7, 8, 47511u);
+                float oy = (float)tr_rng_next_range(&sim->main_rand, -7, 8, 47511u);
+                float nx, ny;
+                tr_tick_vec2_t sp;
+                double ang;
+
+                vec2_normalize(proj->velocity.x, proj->velocity.y, &nx, &ny);
+                sp.x = nx * 14.0f;
+                sp.y = ny * 14.0f;
+                ang = tr_rng_next_double(&sim->main_rand, 47513u) * 0.19634954631328583
+                      - 0.09817477315664291;
+                sp = tr_rotated_by(sp.x, sp.y, ang);
+                if (vec2_has_nans(sp.x, sp.y)) {
+                    sp.x = 0.0f;
+                    sp.y = -1.0f;
+                }
+                rc = spawn_from_parent(sim, proj, center_x(proj) + ox, center_y(proj) + oy, sp.x,
+                                       sp.y, 440, proj->damage, 0.0f, 0.0f, NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
         }
         rc = tr_projectile_kill(sim, proj);
         if (rc != TR_TICK_OK)
