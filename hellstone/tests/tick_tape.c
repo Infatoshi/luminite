@@ -119,6 +119,10 @@ typedef struct {
     /* probe.moon: port-only world time draw; 1 = blood moon night
      * (Main.bloodMoon, Main.cs 922), 2 = plain night. */
     int32_t probe_moon;
+    /* probe.chest_name: port-only named chest entries — every Main.chest[n]
+     * gets name "Probe" (no recording reaches the named cursor-text arms,
+     * Player.cs:28631 / 25939). */
+    int32_t probe_chest_name;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -253,6 +257,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_shake_ground = 2;
     c->probe_night = 0;
     c->probe_moon = 0;
+    c->probe_chest_name = 0;
     c->probe_aim = 0;
     c->statelog_state = 1;
     c->statelog_threads = 0;
@@ -528,6 +533,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.shake_ground") == 0) c->probe_shake_ground = (int32_t)v;
         else if (strcmp(key, "probe.night") == 0) c->probe_night = (int32_t)v;
         else if (strcmp(key, "probe.moon") == 0) c->probe_moon = (int32_t)v;
+        else if (strcmp(key, "probe.chest_name") == 0) c->probe_chest_name = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -4353,6 +4359,45 @@ worker:
             sim->world.day_time = 0;
             if (cfg.probe_moon == 1)
                 sim->world.blood_moon = 1;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_chest_name) {
+            /* Port-only named chest entries: every Main.chest[n].name =
+             * "Probe" so the tick reaches the named cursor-text arms
+             * (Player.cs:28631 chest / 25939 dresser). */
+            tr_ck_section_t *sec = &sim->ck->bin_section[3];
+            int32_t fi;
+            for (fi = 0; fi < sec->field_count; fi++) {
+                if (sec->fields[fi].name
+                    && strcmp(sec->fields[fi].name, "Main.chest") == 0)
+                    break;
+            }
+            if (fi < sec->field_count
+                && sec->fields[fi].value.kind == TR_CK_KIND_ARRAY) {
+                tr_ck_value_t *arr = &sec->fields[fi].value;
+                int32_t ci;
+                for (ci = 0; ci < arr->n; ci++) {
+                    tr_ck_value_t *obj = &arr->u.seq.items[ci];
+                    tr_ck_value_t *name;
+                    while (obj && obj->kind == TR_CK_KIND_NULLABLE)
+                        obj = obj->u.inner;
+                    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+                        continue;
+                    name = NULL;
+                    for (int32_t fj = 0; fj < obj->n; fj++) {
+                        if (obj->u.object.names[fj]
+                            && strcmp(obj->u.object.names[fj], "name") == 0) {
+                            name = &obj->u.object.fields[fj];
+                            break;
+                        }
+                    }
+                    if (!name)
+                        continue;
+                    name->kind = TR_CK_KIND_STRING;
+                    name->u.str.ptr = "Probe";
+                    name->u.str.len = 5;
+                }
+                tr_tick_collections_touch(sim->ck, "Main.chest");
+            }
         }
         if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);

@@ -295,7 +295,8 @@ static int sign_read(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t *out)
     return TR_TICK_OK;
 }
 
-static int chest_name_empty(const tr_tick_sim_t *sim, int32_t index, int *empty)
+static int chest_name_empty(tr_tick_sim_t *sim, int32_t index, int *empty,
+                            int32_t *name_slot)
 {
     const tr_ck_field_t *f;
     const tr_ck_value_t *arr;
@@ -324,6 +325,14 @@ static int chest_name_empty(const tr_tick_sim_t *sim, int32_t index, int *empty)
     if (name->kind != TR_CK_KIND_STRING)
         return TR_TICK_OK;
     *empty = (name->u.str.len <= 0);
+    /* cursorItemIconText = Main.chest[num3].name Player.cs:28631 /
+     * Player.cs:25939 (dresser). */
+    if (!*empty && name_slot) {
+        if (tr_tick_sim_intern(sim, name->u.str.ptr, name->u.str.len,
+                               name_slot) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "string intern failed for chest UI text");
+    }
     return TR_TICK_OK;
 }
 
@@ -424,12 +433,17 @@ static int mouse_over_containers(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->cursor_item_icon_enabled = 1;
         return TR_TICK_OK;
     } else {
-        rc = chest_name_empty(sim, num3, &empty);
+        rc = chest_name_empty(sim, num3, &empty, &p->cursor_item_icon_text);
         if (rc != TR_TICK_OK)
             return rc;
-        if (!empty)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED named chest cursor text Player.cs:28631");
+        if (!empty) {
+            /* A named chest keeps cursorItemIconID -1: the text differs from
+             * Lang.chestType[style], so the icon swap below is skipped
+             * Player.cs:28631-28638. */
+            p->no_throw = 2;
+            p->cursor_item_icon_enabled = 1;
+            return TR_TICK_OK;
+        }
     }
     p->cursor_item_icon_id = type == TR_TILE_CHEST2 ? sim->world.chest_chest_type_to_icon2[style]
                                                     : sim->world.chest_chest_type_to_icon[style];
@@ -604,17 +618,40 @@ static int chest_use_key(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int
         }
     }
     if (!flag15) {
-        /* useVoidBag (Player.cs:19239): a key in the void bag. */
+        /* useVoidBag (Player.cs:19239): a key in the void bag. The consume
+         * loop mirrors the inventory loop: Chest.Unlock gates each slot, a
+         * non-shadow-key stack is decremented (new Item() at 0), and
+         * SendData(52) is a netMode-0 no-op (NetMessage.cs:88-90). */
         int void_bag = 0;
+        tr_ck_value_t *bank = sim->ck->players.objects
+            ? tr_ck_obj_field_fast(&sim->ck->players.objects[p->who_am_i], "bank4") : NULL;
+        tr_ck_value_t *bitems = bank ? tr_ck_obj_field_fast(bank, "item") : NULL;
+
         for (k = 0; k < 58; k++) {
             if (p->inventory[k].stack > 0 && p->inventory[k].type == 4131)
                 void_bag = 1;
         }
         if (void_bag) {
             for (k = 0; k < 40; k++) {
-                if (p->bank4_item[k].type == num72 && p->bank4_item[k].stack > 0)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED chest key from the void bag Player.cs:26862");
+                tr_tick_item_t *it = &p->bank4_item[k];
+                int ok = 0;
+                if (it->type != num72 || it->stack <= 0)
+                    continue;
+                rc = chest_unlock(sim, x, y, &ok);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (!ok)
+                    continue;
+                if (num72 != 329) {
+                    it->stack--;
+                    if (it->stack <= 0)
+                        tr_item_construct_new(it);
+                    if (bitems && bitems->kind == TR_CK_KIND_ARRAY && k < bitems->n) {
+                        rc = tr_tick_sim_store_item(sim, &bitems->u.seq.items[k], it);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
             }
         }
     }
@@ -872,12 +909,23 @@ int tr_player_dresser_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_
         }
         return TR_TICK_OK;
     }
-    rc = chest_name_empty(sim, num2, &empty);
+    rc = chest_name_empty(sim, num2, &empty, &p->cursor_item_icon_text);
     if (rc != TR_TICK_OK)
         return rc;
-    if (!empty)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED named dresser cursor text Player.cs:25939");
+    if (!empty) {
+        /* A named dresser keeps cursorItemIconID -1 (Player.cs:25939-25945).
+         * The near arm overrides frameY > 0 with icon 269 and an empty text
+         * Player.cs:27524-27528; the long-distance arm keeps the name. */
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (!long_distance && fy > 0) {
+            p->cursor_item_icon_id = 269;
+            rc = tr_tick_sim_intern_empty(sim, &p->cursor_item_icon_text);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (fx / 54 < 0 || fx / 54 >= 43)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED dresser style %d Player.cs:25944", (int)(fx / 54));
