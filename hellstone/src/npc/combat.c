@@ -773,6 +773,9 @@ static int combat_supported_proj(int32_t type)
         || type == 387 || type == 388 || type == 533
         /* Terrarian beam 604: Counterweight (10477), friendly off (10794). */
         || type == 604
+        /* Harpoon 23 (AI_013 hit ai[0] = 1, 11509), Beenade 183 (expert EoW
+         * /5, 10993), 263 (AI_018), Seedler nut 483 (AI_014): no other arm. */
+        || type == 23 || type == 183 || type == 263 || type == 483
         || (type >= 511 && type <= 513)
         /* 969 (AI_177): idStatic immunity; num4 is unused in tML (10540). */
         || type == 969 || type == 917
@@ -8967,6 +8970,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 864 || proj->type == 866 || proj->type == 969 || proj->type == 917
         || proj->type == 876 || proj->type == 712 || proj->type == 632 || proj->type == 510
         || proj->type == 387 || proj->type == 388 || proj->type == 533 || proj->type == 604
+        || proj->type == 23 || proj->type == 183 || proj->type == 263 || proj->type == 483
         || (proj->type >= 511 && proj->type <= 513)
         /* Probe-3 water hits: no StatusNPC arm, or the arm runs above
          * (359, 295/296, stuck javelins). */
