@@ -83,3 +83,34 @@ contended); its wall-time numbers will stay contended — verdict rows are
 what get compared. Next sweep on this tree must go through
 `flock /tmp/glm-sweep.lock` with JOBS=8 once the load average is under 40.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 3)
+
+Item 3a landed: commit acb79329 persists the collections slot index
+(col_slot_off/col_slot_len built by collections_index's per-slot skip_value
+scan over the 25 MB payload) under TICK_VERIFY_CACHE as
+DIR/colidx-<section digest hex>. Key is the section digest the loader already
+verified against the manifest at load (unpack_section), so the index pins the
+exact bytes; file body is magic + version + digest + retain length + field
+count + FNV-1a checksum, and every cached offset is range-checked against the
+field payload on load. Any mismatch falls back to the in-memory scan and
+rewrites the file (atomic tmp+rename; safe for the 16-job sweeps). Output
+unchanged by construction: the cached index describes the same bytes the scan
+would. No cache when the digest is zero or TICK_VERIFY_CACHE is unset.
+Evidence (am-103, TICK_PROFILE build, load avg 160): digest_pack 592/595 ms
+cold vs 402/478 ms warm; uncontended the scan was the 1.35 s digest_pack
+bulk from session 2, so expect the larger saving there. `make -j16 test`
+passes; am-103 and am-1006 replay PASS cold and warm (abort-2day-172800
+cannot load: missing scen/base-v2/store/76e7... file, pre-existing).
+
+Sweeps: baseline sweep (/tmp/glm-speed-base, commit be111597) still running
+at 04:45 MDT (started 03:40), contended against the fuzz and npc lanes'
+sweeps (load peaked ~190). Lock /tmp/glm-sweep.lock held by another lane, so
+no post-change sweep started this session.
+Next step: when the baseline sweep finishes, start this tree's sweep through
+`flock /tmp/glm-sweep.lock` with JOBS=8 once load < 40, compare result rows
+against the baseline, and record both wall times and the 20 slowest runs.
+Then item 3b: unpack_section decode (88% of checkpoint_load, 1.44 s of 1.64
+on the contended am-103 timing line).
+<!-- /ai -->
