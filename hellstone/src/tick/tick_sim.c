@@ -259,6 +259,7 @@ enum { PACK_FP_ALL = TR_TICK_SIM_PLAYER_CAP + TR_TICK_SIM_NPC_CAP
  * projectiles and items; task t covers [start[t], start[t + 1]). */
 typedef struct {
     const tr_tick_sim_t *sim;
+    const uint8_t *player_tree_edited;
     int32_t n[4];
     uint64_t *out;
     int32_t start[PACK_FP_ALL + 1];
@@ -269,6 +270,16 @@ static void pack_fp_slot(const pack_fp_job_t *job, int32_t i)
     const tr_tick_sim_t *sim = job->sim;
     int32_t k = i;
     if (k < job->n[0]) {
+        /* Inactive, never-edited slots skip the 70 KB hash: their dirty
+         * mark is gated on active || tree_edited (pack_fp_mark), so the
+         * delta can never mark them and the fp is pure bookkeeping.
+         * Keep the last hashed value so a slot that later turns active
+         * or edited resumes hashing against its true previous fp. */
+        if (!sim->players[k].active && job->player_tree_edited
+            && !job->player_tree_edited[k]) {
+            job->out[i] = sim->pack_fp_player[k];
+            return;
+        }
         job->out[i] = pack_fp64(&sim->players[k], sizeof(sim->players[k]));
         return;
     }
@@ -326,6 +337,7 @@ static void pack_fp_mark(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
     if (n > (int32_t)sizeof(ck->item_slot_dirty)) n = (int32_t)sizeof(ck->item_slot_dirty);
     job.n[3] = n < 0 ? 0 : n;
     job.sim = sim;
+    job.player_tree_edited = ck->player_tree_edited;
     job.out = fp;
     total = job.n[0] + job.n[1] + job.n[2] + job.n[3];
     /* One task per player (70 KB each), 32 slots per task otherwise. */
@@ -1130,6 +1142,28 @@ static int player_lazy(tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t
     return TR_TICK_OK;
 }
 
+/* Pending and inactive: the load never binds it and nothing may write it,
+ * so its raw bytes stay the live state end to end (no tree, no re-encode). */
+static int player_pending_inactive(const tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
+{
+    const tr_tick_player_pool_t *p = &sim->ck->players;
+    if (p->objects != objects || !p->lazy_pending || i >= p->count)
+        return 0;
+    return p->lazy_pending[i] && !p->active[i];
+}
+
+/* Never bound: the load skips pending+inactive slots, so the sim struct
+ * still holds reset values. Storing them back would clobber the slot's
+ * tree (or raw bytes) with defaults; every write the old flow made to
+ * such a slot was the bound value written back unchanged. */
+static int player_store_skip(const tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
+{
+    const tr_tick_player_pool_t *p = &sim->ck->players;
+    if (p->objects != objects || i >= p->count)
+        return 0;
+    return !p->active[i];
+}
+
 static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count, int32_t cap,
                        void *base, size_t stride, const tr_tick_sim_bind_row_t *rows, int nrow)
 {
@@ -1140,6 +1174,8 @@ static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count
     for (i = 0; i < count; i++) {
         tr_ck_value_t *obj = &objects[i];
         void *slot = (char *)base + (size_t)i * stride;
+        if (player_pending_inactive(sim, objects, i))
+            continue; /* raw bytes stay the live state; sim slot stays reset */
         if (player_lazy(sim, objects, i) != TR_TICK_OK)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);
         if (obj->kind == TR_CK_KIND_NULL) continue;
@@ -1241,6 +1277,8 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
             if (i >= only_dirty_n || !only_dirty[i])
                 continue;
         }
+        if (player_store_skip(sim, objects, i))
+            continue; /* never bound: the retained raw bytes are the live state */
         if (player_lazy(sim, objects, i) != TR_TICK_OK)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);
         obj = &objects[i];

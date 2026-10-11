@@ -29,6 +29,9 @@ if ! make -j16 UV_PYTHON=true ../out/hellstone/tick_tape > ../out/check-build.lo
   grep -E "error|warning" ../out/check-build.log | grep -v "^cc \|^/usr" | head -20; echo BUILD FAILED; exit 3; fi
 O=$WT/../out-check/$(basename $WT)/$RUN; rm -rf $O; mkdir -p $O
 uextra=(); [ -n "$MAX" ] && uextra=(--set ticks=$MAX); [ -n "${XSET:-}" ] && uextra+=(--set $XSET)
+# Pass 1 leaves a frozen COW state every SNAP_EVERY ticks (AUX serve_snap);
+# a failing pass 2 resumes from one instead of replaying the 0..F prefix.
+grep -q snap_every $WT/out/hellstone/tick_tape && uextra+=(--set snap_every=${SNAP_EVERY:-64})
 # Slots 21-24 (slot.sh, /tmp/luminite-slots) are the checks' own: batch
 # jobs (run-sweep, accept sweeps) use slot.sh's default SLOTS=20, so a lane
 # check no longer queues behind a 20-job sweep (waits of a minute and more
@@ -72,10 +75,40 @@ pass2() {
   wait $tt_pid
   wait $diff_pid
 }
-pass2
-if [ $from -gt 0 ] && grep -q "^tick $from:" $O/diff.txt; then
-  echo "state already differs at the window's first tick $from: logging from tick 0"
-  from=0; pass2
+# resume2 SOCK: pass 2 against a pass-1 frozen COW state (AUX serve_snap
+# tick=T pid=P). The child opens the state log itself, with a full capture
+# at its tick T and the gate from T + 1; only the ticks T..F are simulated.
+resume2() {
+  rm -rf $O/statelog $O/tick_tape.done
+  ( $WT/out/hellstone/tick_tape --resume $1 "${cut[@]}" --set statelog=$O/statelog > $O/c.log 2>&1
+    echo $? > $O/tick_tape.rc; touch $O/tick_tape.done ) &
+  tt_pid=$!
+  $SL diff $R/statelog $O/statelog --follow $O/tick_tape.done --max 1 --keys ${KEYS:-25} --limit ${LIMIT:-60} > $O/diff.txt 2>&1 &
+  diff_pid=$!
+  wait $tt_pid
+  wait $diff_pid
+}
+did=0
+sline=$(grep -m1 'AUX serve_snap tick=' $O/pass1.log 2>/dev/null)
+if [ -n "$sline" ]; then
+  stick=$(printf '%s' "$sline" | sed -n 's/.*tick=\([0-9]*\).*/\1/p')
+  spid=$(printf '%s' "$sline" | sed -n 's/.*pid=\([0-9]*\).*/\1/p')
+  echo "pass 1 left a frozen state at tick $stick: resuming (pid $spid)"
+  resume2 /tmp/tick-tape-snap-$(id -u)/$spid.sock
+  if [ "$(cat $O/tick_tape.rc)" = 4 ]; then
+    echo "frozen state gone; windowed replay instead"
+  elif grep -q "^state " $O/diff.txt; then
+    did=1
+  else
+    echo "resume diff names no state field; windowed replay instead"
+  fi
+fi
+if [ $did = 0 ]; then
+  pass2
+  if [ $from -gt 0 ] && grep -q "^tick $from:" $O/diff.txt; then
+    echo "state already differs at the window's first tick $from: logging from tick 0"
+    from=0; pass2
+  fi
 fi
 rc=$(cat $O/tick_tape.rc)
 echo "tick_tape rc=$rc ${SECONDS}s mode=$mode${cut:+ (logged to tick ${cut[1]#ticks=})}; $(grep -c MISMATCH $O/c.log) mismatch lines; $(grep -m1 -E "UNIMPLEMENTED|^FAIL" $O/c.log)"
