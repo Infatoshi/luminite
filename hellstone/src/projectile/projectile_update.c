@@ -7783,6 +7783,34 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 69 || proj->type == 70 || proj->type == 621) {
+        /* Holy / Unholy / Blood Water. Projectile.cs 56868-56908; the sound
+         * is presentation. */
+        int32_t k, dt = proj->type == 69 ? 33 : proj->type == 70 ? 52 : 266;
+
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 13, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 30; k++) {
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, -2.0f, 0, 0, 0, 0, 0, 1.1f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 1.5f * 3.0f, vy * 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 497) {
         /* Projectile.cs 53300-53310. */
         float cx = proj->position.x + (float)(proj->width / 2);
@@ -8521,6 +8549,15 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
                                tr_f32_to_i32(proj->position.y),
                                proj->width, proj->height, 4743, 1, 2);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (proj->type == 69 || proj->type == 70 || proj->type == 621) {
+            /* Projectile.cs 57372-57383: WorldGen.Convert(i, j, type, size 4). */
+            int32_t i2 = (int32_t)(proj->position.x + (float)(proj->width / 2)) / 16;
+            int32_t j2 = (int32_t)(proj->position.y + (float)(proj->height / 2)) / 16;
+
+            rc = tr_tick_worldgen_convert(sim, i2, j2,
+                                          proj->type == 69 ? 2 : proj->type == 70 ? 1 : 4, 4);
             if (rc != TR_TICK_OK)
                 return rc;
         } else if (proj->type == 155) {
