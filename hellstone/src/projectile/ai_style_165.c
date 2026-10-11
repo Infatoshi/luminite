@@ -14,6 +14,8 @@
 #include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/rotate.h"
+#include "terraria/tick_sim.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tick_checkpoint.h"
@@ -398,8 +400,17 @@ int tr_projectile_style165_fill_whip_control_points(tr_tick_sim_t *sim,
 /* Whip tip: WhipPointsForCollision refilled, the 30x30 box centred on the
  * last point (Utils.CenteredRectangle Utils.cs 559) and the last segment's
  * direction (Vector2.DirectionTo then SafeNormalize(Zero)). */
-static int whip_tip(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t *bx,
-                    int32_t *by, float *dx, float *dy)
+static void dust_zero_nan_velocity(tr_tick_sim_t *sim, int32_t ds)
+{
+    /* Dust.NewDustDirect: velocity HasNaNs -> Zero. Dust.cs 125-126. */
+    float vx = 0.0f, vy = 0.0f;
+
+    if (tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy) == TR_TICK_OK && (isnan(vx) || isnan(vy)))
+        (void)tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+}
+
+static int whip_tip_sized(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float size,
+                          int32_t *bx, int32_t *by, float *dx, float *dy)
 {
     tr_tick_vec2_t pts[k_whip_pts_cap];
     int32_t n = 0;
@@ -412,8 +423,8 @@ static int whip_tip(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t *bx,
     if (n < 2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "whip tip n=%d Projectile.cs 34226",
                                 (int)n);
-    *bx = tr_f32_to_i32(pts[n - 1].x - 30.0f / 2.0f);
-    *by = tr_f32_to_i32(pts[n - 1].y - 30.0f / 2.0f);
+    *bx = tr_f32_to_i32(pts[n - 1].x - size / 2.0f);
+    *by = tr_f32_to_i32(pts[n - 1].y - size / 2.0f);
     vx = pts[n - 1].x - pts[n - 2].x;
     vy = pts[n - 1].y - pts[n - 2].y;
     inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
@@ -433,13 +444,23 @@ static int whip_tip(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t *bx,
     return TR_TICK_OK;
 }
 
+static int whip_tip(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t *bx,
+                    int32_t *by, float *dx, float *dy)
+{
+    return whip_tip_sized(sim, proj, 30.0f, bx, by, dx, dy);
+}
+
+static float nf165(tr_tick_sim_t *sim, uint32_t site)
+{
+    return (float)tr_rng_next_double(&sim->main_rand, site);
+}
+
 static int style165_dust_switch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 const tr_tick_player_t *pl, float time_to_fly_out)
 {
     float t;
     float env;
 
-    (void)pl;
     /* timeToFlyOut 0: IEEE division as in C#. Projectile.cs 34181. */
     t = proj->ai[0] / time_to_fly_out;
 
@@ -447,18 +468,62 @@ static int style165_dust_switch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 848: {
         /* Projectile.cs 34182-34195. */
         env = get_lerp_value(0.1f, 0.7f, t) * get_lerp_value(0.9f, 0.7f, t);
-        if (env > 0.1f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_165 type=848 dust Projectile.cs 34185");
+        if (env > 0.1f && nf165(sim, 34185u) < env / 2.0f) {
+            int32_t bx, by, ds = 6000;
+            float dx, dy;
+            int rc = whip_tip(sim, proj, &bx, &by, &dx, &dy);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_new(sim, (float)bx, (float)by, 30, 30, 172, 0.0f, 0.0f, 100, 0,
+                                     0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         break;
     }
     case 847: {
         /* Projectile.cs 34197-34218. */
         env = get_lerp_value(0.1f, 0.7f, t) * get_lerp_value(0.9f, 0.7f, t);
-        if (env > 0.5f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_165 type=847 dust Projectile.cs 34199");
+        if (env > 0.5f && tr_rng_next_max(&sim->main_rand, 3, 34199u) != 0) {
+            tr_tick_vec2_t pts[k_whip_pts_cap], sp;
+            int32_t n = 0, num2, num3 = 57, ds = 6000, bx, by;
+            int rc = tr_projectile_style165_fill_whip_control_points(sim, proj, pts,
+                                                                      k_whip_pts_cap, &n);
+
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (n < 11)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "whip points n=%d Projectile.cs 34202", (int)n);
+            num2 = tr_rng_next_range(&sim->main_rand, n - 10, n, 34202u);
+            bx = tr_f32_to_i32(pts[num2].x - 30.0f / 2.0f);
+            by = tr_f32_to_i32(pts[num2].y - 30.0f / 2.0f);
+            if (tr_rng_next_max(&sim->main_rand, 3, 34205u) == 0)
+                num3 = 43;
+            rc = tr_npc_dust_new(sim, (float)bx, (float)by, 30, 30, num3, 0.0f, 0.0f, 100, 255,
+                                 255, 255, 255, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dust_zero_nan_velocity(sim, ds);
+            sp = tr_rotated_by(pts[num2].x - pts[num2 - 1].x, pts[num2].y - pts[num2 - 1].y,
+                               (double)((float)pl->direction * (3.14159274f / 2.0f)));
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", pts[num2].x, pts[num2].y);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, sp.x, sp.y);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         break;
     }
@@ -466,9 +531,26 @@ static int style165_dust_switch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Projectile.cs 34220-34242. GetLerpValue results are unused. */
         (void)get_lerp_value(0.1f, 0.7f, t);
         (void)get_lerp_value(0.9f, 0.7f, t);
-        if (t > 0.4f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_165 type=849 dust Projectile.cs 34224");
+        if (t > 0.4f && tr_rng_next_max(&sim->main_rand, 9, 34224u) != 0) {
+            int32_t bx, by, ds = 6000;
+            float dx, dy;
+            int rc = whip_tip(sim, proj, &bx, &by, &dx, &dy);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_new(sim, (float)bx, (float)by, 30, 30, 191, 0.0f, 0.0f, 0, 0, 0,
+                                     0, 0, 1.3f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dust_zero_nan_velocity(sim, ds);
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, dx * 2.0f, dy * 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* BlackLightningSmall (clientOnly). Projectile.cs 34232-34237. */
+            if (tr_rng_next_max(&sim->main_rand, 2, 34232u) == 0 && !tr_tick_particle_server(sim))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented Spawn_BlackLightningSmall Projectile.cs 34233");
         }
         break;
     }
@@ -476,8 +558,49 @@ static int style165_dust_switch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Projectile.cs 34244-34265. */
         env = get_lerp_value(0.1f, 0.7f, t) * get_lerp_value(0.9f, 0.7f, t);
         if (env > 0.1f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_165 type=915 dust Projectile.cs 34246");
+            int32_t bx, by, ds = 6000, d2 = 6000;
+            float dx, dy, fade = 0.0f, sc = 0.0f;
+            uint8_t cr, cg, cb;
+            int rc = whip_tip(sim, proj, &bx, &by, &dx, &dy);
+
+            if (rc != TR_TICK_OK)
+                return rc;
+            tr_projectile_hsl_to_rgb((float)pl->misc_counter / 300.0f * 9.0f
+                                         - floorf((float)pl->misc_counter / 300.0f * 9.0f),
+                                     1.0f, 0.5f, &cr, &cg, &cb);
+            rc = tr_npc_dust_new(sim, (float)bx, (float)by, 30, 30, 267, 0.0f, 0.0f, 0, cr, cg,
+                                 cb, 255, 1.3f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dust_zero_nan_velocity(sim, ds);
+            {
+                float m = nf165(sim, 34252u) * 0.8f;
+
+                rc = tr_npc_dust_scale_velocity(sim, ds, m, m);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            sc = 0.9f + nf165(sim, 34254u) * 0.9f;
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", sc);
+            fade = nf165(sim, 34255u) * 0.9f;
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", fade);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, dx * 2.0f, dy * 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ds != 6000) {
+                rc = tr_npc_dust_clone(sim, ds, &d2);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, d2, "scale", sc / 2.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, d2, "fadeIn", fade * 0.85f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_color(sim, d2, "color", 255, 255, 255, 255);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         break;
     }
@@ -532,18 +655,95 @@ static int style165_dust_switch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 912: {
         /* Projectile.cs 34300-34330. */
         env = get_lerp_value(0.1f, 0.7f, t) * get_lerp_value(0.9f, 0.7f, t);
-        if (env > 0.1f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_165 type=912 dust Projectile.cs 34303");
+        if (env > 0.1f && nf165(sim, 34303u) < env / 2.0f) {
+            int32_t bx, by, ds, j;
+            float dx, dy;
+            int rc = whip_tip(sim, proj, &bx, &by, &dx, &dy);
+
+            for (j = 0; j < 3 && rc == TR_TICK_OK; j++) {
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, (float)bx, (float)by, 30, 30, 16, 0.0f, 0.0f, 0, 0, 0,
+                                     0, 0, 1.2f, &ds);
+                if (rc == TR_TICK_OK) {
+                    dust_zero_nan_velocity(sim, ds);
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                }
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, dx * 2.0f, dy * 2.0f);
+            }
+            if (rc == TR_TICK_OK) {
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, (float)bx, (float)by, 30, 30, 13, 0.0f, 0.0f, 0, 0, 0,
+                                     0, 0, 0.8f, &ds);
+                if (rc == TR_TICK_OK) {
+                    dust_zero_nan_velocity(sim, ds);
+                    rc = tr_npc_dust_add_velocity(sim, ds, dx * 2.0f, dy * 2.0f);
+                }
+            }
+            for (j = 0; j < 3 && rc == TR_TICK_OK; j++) {
+                if (tr_rng_next_max(&sim->main_rand, 2, 34319u) == 0)
+                    continue;
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, (float)bx, (float)by, 30, 30, 261, 0.0f, 0.0f, 0, 0, 0,
+                                     0, 0, 0.8f, &ds);
+                if (rc == TR_TICK_OK) {
+                    dust_zero_nan_velocity(sim, ds);
+                    rc = tr_npc_dust_add_velocity(sim, ds, dx * 2.0f, dy * 2.0f);
+                }
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         break;
     }
     case 913: {
         /* Projectile.cs 34332-34365. */
         env = get_lerp_value(0.1f, 0.7f, t) * get_lerp_value(0.9f, 0.7f, t);
-        if (env > 0.1f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_165 type=913 dust Projectile.cs 34335");
+        if (env > 0.1f && nf165(sim, 34335u) < env) {
+            int32_t bx, by, ds, i;
+            float dx, dy;
+            int rc = whip_tip_sized(sim, proj, 20.0f, &bx, &by, &dx, &dy);
+
+            for (i = 0; i < 3 && rc == TR_TICK_OK; i++) {
+                if (tr_rng_next_max(&sim->main_rand, 3, 34343u) != 0)
+                    continue;
+                ds = 6000;
+                if (tr_rng_next_max(&sim->main_rand, 7, 34346u) == 0) {
+                    rc = tr_npc_dust_new(sim, (float)bx, (float)by, 20, 20, 31, 0.0f, 0.0f, 0, 0,
+                                         0, 0, 0, 1.0f, &ds);
+                    if (rc == TR_TICK_OK) {
+                        dust_zero_nan_velocity(sim, ds);
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+                    }
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_add_velocity(sim, ds, dx * 2.0f, dy * 2.0f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                                 1.0f + nf165(sim, 34351u) * 0.6f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    continue;
+                }
+                rc = tr_npc_dust_new(sim, (float)bx, (float)by, 20, 20, 6, 0.0f, 0.0f, 0, 0, 0, 0,
+                                     0, 1.2f, &ds);
+                if (rc == TR_TICK_OK) {
+                    dust_zero_nan_velocity(sim, ds);
+                    rc = tr_npc_dust_add_velocity(sim, ds, dx * 2.0f, dy * 2.0f);
+                }
+                if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 3, 34358u) != 0) {
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.7f + nf165(sim, 34359u) * 0.9f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.6f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                }
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         break;
     }
