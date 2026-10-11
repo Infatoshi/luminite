@@ -1140,6 +1140,24 @@ static int player_lazy(tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t
     return TR_TICK_OK;
 }
 
+/* Pending and inactive: the load never binds it and nothing may write it,
+ * so its raw bytes stay the live state end to end (no tree, no re-encode). */
+static int player_pending_inactive(const tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
+{
+    const tr_tick_player_pool_t *p = &sim->ck->players;
+    if (p->objects != objects || !p->lazy_pending || i >= p->count)
+        return 0;
+    return p->lazy_pending[i] && !p->active[i];
+}
+
+static int player_pending(const tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
+{
+    const tr_tick_player_pool_t *p = &sim->ck->players;
+    if (p->objects != objects || !p->lazy_pending || i >= p->count)
+        return 0;
+    return p->lazy_pending[i];
+}
+
 static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count, int32_t cap,
                        void *base, size_t stride, const tr_tick_sim_bind_row_t *rows, int nrow)
 {
@@ -1150,6 +1168,8 @@ static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count
     for (i = 0; i < count; i++) {
         tr_ck_value_t *obj = &objects[i];
         void *slot = (char *)base + (size_t)i * stride;
+        if (player_pending_inactive(sim, objects, i))
+            continue; /* raw bytes stay the live state; sim slot stays reset */
         if (player_lazy(sim, objects, i) != TR_TICK_OK)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);
         if (obj->kind == TR_CK_KIND_NULL) continue;
@@ -1251,6 +1271,8 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
             if (i >= only_dirty_n || !only_dirty[i])
                 continue;
         }
+        if (player_pending(sim, objects, i))
+            continue; /* never bound: the retained raw bytes are the live state */
         if (player_lazy(sim, objects, i) != TR_TICK_OK)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);
         obj = &objects[i];

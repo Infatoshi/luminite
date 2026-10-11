@@ -3637,6 +3637,14 @@ static int tape_main(int argc, char **argv)
             sim->world.show_item_text = 0;
             for (pi = 0; pi < ck.players.count; pi++) {
                 tr_ck_value_t *obj;
+                int pr = tr_tick_player_pool_patch_bool(&ck, pi, "releaseUseItem", 1,
+                                                        NULL, NULL);
+                if (pr < 0) {
+                    fprintf(stderr, "lazy player slot %d patch failed\n", (int)pi);
+                    exit(1);
+                }
+                if (pr > 0)
+                    continue; /* raw bytes patched; the tree never existed */
                 if (tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
                     exit(1);
@@ -3669,7 +3677,19 @@ static int tape_main(int argc, char **argv)
              * releaseUseItem on every serialized slot. */
             for (pi = 0; pi < ck.players.count; pi++) {
                 tr_ck_value_t *obj;
-                if (tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
+                int probe_null = 0;
+                int pr = tr_tick_player_pool_patch_bool(&ck, pi, "releaseUseItem", 1,
+                                                        "_projectilesToInteractWith",
+                                                        &probe_null);
+                if (pr < 0) {
+                    fprintf(stderr, "lazy player slot %d patch failed\n", (int)pi);
+                    exit(1);
+                }
+                if (pr > 0 && probe_null)
+                    continue; /* raw patch is the whole edit for this slot */
+                if (pr > 0)
+                    pr = 0; /* the list needs nulling: take the tree path */
+                if (pr == 0 && tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
                     exit(1);
                 }
