@@ -7150,7 +7150,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* MinecartMechLaser 591, Medusa ray 536 and head 535: no Kill arm. */
     } else if (tr_projectile_style90_supported_type(proj->type)) {
         /* Magic Lantern 492: no Kill arm (Projectile.cs 50708-57060). */
-    } else if (tr_projectile_style89_supported_type(proj->type)) {
+    } else if (tr_projectile_style089_supported_type(proj->type)) {
         /* Portal 490: shared switch alpha drain (Projectile.cs 39522-39528).
          * The second switch clears flag3 (39828-39831), so no ai[0]
          * increment; no type-490 dust or gore arm. */
