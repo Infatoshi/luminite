@@ -6747,3 +6747,25 @@ gates. Port-only: no oracle evidence; probes probe=1
 probe.projectile=918/995 on hv-shoot-674 (300 ticks) pass. No existing
 recording spawns either type.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Projectile spawn coverage round 2, batch 6: Nail 514 (AI_093), First
+Fractal 857 (AI_168), HallowBossSplitShotCore 871 (AI_172) and Reaping
+scythe 916 (AI_176) admitted. 514's Damage immune arm (11369-11371) and
+Kill dust (55396) were already ported. 857's Damage post-hit arm
+(11544-11546) ported into apply_hit. 871's AI_172 bullet-storm Colliding
+arm (12329-12341, storms from AI_172_GetPelletStormInfo 32551-32562)
+ported into colliding(); the bullets are deterministic off localAI[0].
+916's only arm, EmitBlackLightningParticles (11341), is a netMode-2 no-op
+(NetManager.cs 93-102, ParticleOrchestrator.cs 59). Port-only: no oracle
+evidence; probes pass. No existing recording spawns these types.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+aiStyle 5 batch: Mana Cloak 723 and falling star 955. 723: tileCollide
+and alpha arms, the 17826-17845 visual arm (screen-gated gore 17, 3x
+NewDustPerfect 267 pairs) and the Kill arm (54472-54492: dust 88, gores
+SelectRandom(16, 17, 17), starCloakCooldown = 60 plus the 4143 drop).
+955: shares the type-12 arms (17798-17810 visuals, 54828-54852 Kill);
+no Damage, StatusNPC, or owner-block arm. proj_style5_test: 955 open.
+Port-only: no oracle evidence; probes pass. No existing recording
+spawns either type.
+<!-- /ai -->
