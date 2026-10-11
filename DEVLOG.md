@@ -6739,3 +6739,11 @@ owner-drop fail-closed list. Port-only: no oracle evidence; probes
 probe=1 probe.projectile=728/729 on hv-shoot-674 (300 ticks) pass. No
 existing recording spawns either type.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Lantern 918 (AI_178) and Flame sac 995 (AI_192) admitted: neither has a
+Damage, StatusNPC, or Kill arm in Projectile.cs (SetDefaults only, 8121 /
+8839); wired into the NewProjectile, Damage-hit, and StatusNPC no-arm
+gates. Port-only: no oracle evidence; probes probe=1
+probe.projectile=918/995 on hv-shoot-674 (300 ticks) pass. No existing
+recording spawns either type.
+<!-- /ai -->
