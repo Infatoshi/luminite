@@ -7361,3 +7361,31 @@ fail-closed rather than guess.
 Next: chest.c remaining ~57 stops (dresser clothes window, named-chest
 cursor text, void-bag key, minecart TileInteractionsUse), then touch.c.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 3)
+
+<!-- ai: GLM-5.3 -->
+chest.c port, commit 7dbf3c3c, three arms, each cited:
+1. Named chest cursor text: cursorItemIconText =
+   Main.chest[num3].name with the icon left at -1
+   (Player.cs:28631-28638); was fail-closed.
+2. Named dresser cursor text: same name rule (Player.cs:25939-25945);
+   the near arm overrides frameY > 0 with icon 269 and empty text
+   (Player.cs:27524-27528); was fail-closed.
+3. Void-bag key consume loop: Chest.Unlock gates each bank4 slot,
+   non-shadow-key stacks decrement with new Item() at 0, SendData(52)
+   netMode-0 no-op (Player.cs:26855-26874); the stack>0 guard was
+   ported, the consume arm was fail-closed.
+chest.c:831 minecart stop is dead code: door.c's dispatch handles
+type 314 first (door.c, Player.cs:26927-26938), so it can never fire.
+Evidence: make -j8 test 462 PASS / 0 fail; tape-replay PASS on all 8
+chest-touching recordings; rule-10 sample sweep 71 clean / FAIL 0 /
+no new UNIMPLEMENTED. New tick_tape key probe.chest_name=1 names every
+Main.chest entry "Probe" (port-only). Sessions deterministic (A/B
+digests identical) but the named cursor arms are NOT reached by the
+existing chest tapes: probe=1+name digests match the pre-port binary's,
+i.e. the hover's named branch never executes there. Reach work
+(aim/walk the cursor onto a chest tile with a found Main.chest entry)
+is the next step; void-bag arm likewise has no reaching probe yet.
+No oracle evidence (probe sessions only).
+<!-- /ai -->
