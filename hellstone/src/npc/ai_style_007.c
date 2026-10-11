@@ -1754,6 +1754,9 @@ int tr_npc_style7_supported_type(int32_t type)
     /* Town slimes (King Slime first kill spawns 670). Critters lane. */
     if (type >= 0 && tr_npc_sets_is_town_slime(type))
         return 1;
+    /* Town pets: cat, dog, bunny (NPCID.Sets.IsTownPet). */
+    if (type == 637 || type == 638 || type == 656)
+        return 1;
     return type >= 0 && tr_npc_sets_town_critter(type);
 }
 
@@ -1780,7 +1783,8 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     type = npc->type;
     if (type != 37 && type != 22 && !tr_npc_town_attack_supported_type(type)
         && !(type >= 0 && tr_npc_sets_town_critter(type))
-        && !(type >= 0 && tr_npc_sets_is_town_slime(type)))
+        && !(type >= 0 && tr_npc_sets_is_town_slime(type))
+        && type != 637 && type != 638 && type != 656)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 type=%d NPC.cs 39955", (int)type);
     if (type == 638 || type == 656 || tr_npc_sets_is_town_slime(type))

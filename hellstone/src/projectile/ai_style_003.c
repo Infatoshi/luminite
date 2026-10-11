@@ -3,8 +3,8 @@
  *
  * Supported types share the outgoing ai[1] timer, return-to-owner steer, and
  * spin; Light Disc 106, Possessed Hatchet 182, Paladin's Hammer 301, Bloody
- * Machete 320 and Anchor 383 add their arms. Flying Dragon 866
- * (FindTargetWithLineOfSight) fails closed. Dust.NewDust is real.
+ * Machete 320, Anchor 383 and Bouncing Shield 866 (FindTargetWithLineOfSight)
+ * add their arms. Dust.NewDust is real.
  * SoundEngine is skipped under Main.dedServ.
  */
 
@@ -19,7 +19,7 @@
 #include <math.h>
 
 static const int32_t k_style3_types[] = {
-    6, 19, 33, 52, 113, 272, 333, 867, 902, 1000, 106, 182, 301, 320, 383
+    6, 19, 33, 52, 113, 272, 333, 867, 902, 1000, 106, 182, 301, 320, 383, 866
 };
 
 int tr_projectile_style3_supported_type(int32_t type)
@@ -185,6 +185,68 @@ static void steer(tr_tick_projectile_t *proj, float tx, float ty, float accel, f
     }
 }
 
+static int shield_home(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Bouncing Shield. Projectile.cs 17364-17409. */
+    float tx, ty;
+    int32_t num55;
+    int chase = 0;
+
+    if (proj->owner == sim->world.my_player && proj->damage > 0) {
+        float num53 = proj->ai[1];
+
+        if (proj->local_ai[0] >= 10.0f && proj->local_ai[0] <= 360.0f) {
+            int32_t num54 = -1;
+            int rc = tr_projectile_find_target_los(sim, proj, &num54);
+
+            if (rc != TR_TICK_OK)
+                return rc;
+            proj->ai[1] = (float)num54;
+        } else {
+            proj->ai[1] = -1.0f;
+        }
+        if (proj->ai[1] != num53)
+            proj->net_update = 1;
+    }
+    proj->local_ai[0] += 1.0f;
+    num55 = (int32_t)proj->ai[1];
+    /* Main.npc.IndexInRange (201 slots; slot 200 is never active). */
+    if (num55 >= 0 && num55 < 200 && num55 < sim->npc_count) {
+        const tr_tick_npc_t *n = &sim->npcs[num55];
+
+        /* NPC.CanBeChasedBy. NPC.cs 73489-73495. */
+        chase = n->active && n->chaseable && n->life_max > 5 && !n->dont_take_damage
+            && !n->friendly && !n->immortal;
+    }
+    if (chase) {
+        const tr_tick_npc_t *n = &sim->npcs[num55];
+
+        tx = n->position.x + (float)(n->width / 2);
+        ty = n->position.y + (float)(n->height / 2);
+    } else {
+        int32_t num56 = proj->owner != sim->world.my_player ? 60 : 30;
+
+        tx = proj->position.x + (float)(proj->width / 2) + proj->velocity.x * 100.0f;
+        ty = proj->position.y + (float)(proj->height / 2) + proj->velocity.y * 100.0f;
+        if (proj->local_ai[0] >= (float)num56) {
+            proj->ai[0] = 1.0f;
+            proj->ai[1] = 0.0f;
+            proj->net_update = 1;
+        }
+    }
+    {
+        float num59 = tx - (proj->position.x + (float)proj->width * 0.5f);
+        float num60 = ty - (proj->position.y + (float)proj->height * 0.5f);
+        float num61 = (float)sqrt((double)(num59 * num59 + num60 * num60));
+
+        num61 = 12.0f / num61;
+        num59 *= num61;
+        num60 *= num61;
+        steer(proj, num59, num60, 0.25f, 2.0f);
+    }
+    return TR_TICK_OK;
+}
+
 static int hatchet_home(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     /* Possessed Hatchet. Projectile.cs 17289-17362. */
@@ -277,9 +339,6 @@ int tr_projectile_ai_style_003(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 3 has no sim");
-    if (proj->type == 866)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 3 type=866 Projectile.cs 17364");
     if (!tr_projectile_style3_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented aiStyle 3 type=%d Projectile.cs 17155",
@@ -301,8 +360,9 @@ int tr_projectile_ai_style_003(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return rc;
 
     if (proj->ai[0] == 0.0f) {
-        /* Projectile.cs 17259-17442. */
-        proj->ai[1] += 1.0f;
+        /* Projectile.cs 17259-17442. 866 does not advance ai[1] (17261). */
+        if (proj->type != 866)
+            proj->ai[1] += 1.0f;
         if (proj->type == 106 && proj->ai[1] >= 45.0f) {
             proj->ai[0] = 1.0f;
             proj->ai[1] = 0.0f;
@@ -332,6 +392,10 @@ int tr_projectile_ai_style_003(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             rc = hatchet_home(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
+        } else if (proj->type == 866) {
+            rc = shield_home(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         } else if (proj->type == 301) {
             if (proj->ai[1] >= 20.0f) {
                 proj->ai[0] = 1.0f;
@@ -359,6 +423,9 @@ int tr_projectile_ai_style_003(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num63 = 18.0f;
             num64 = 1.2f;
         } else if (proj->type == 182) {
+            num63 = 16.0f;
+            num64 = 1.2f;
+        } else if (proj->type == 866) {
             num63 = 16.0f;
             num64 = 1.2f;
         } else if (proj->type == 106) {
@@ -427,6 +494,20 @@ int tr_projectile_ai_style_003(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 17542-17593. */
     if (proj->type == 106) {
         proj->rotation += 0.3f * (float)proj->direction;
+    } else if (proj->type == 866) {
+        /* Projectile.cs 17545-17553. */
+        proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+        if (tr_rng_next_max(&sim->main_rand, 2, 17547u) == 0) {
+            int32_t ds;
+
+            rc = nd3(sim, proj, 212, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 383) {
         float vx, vy, len;
 

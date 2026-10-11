@@ -555,11 +555,8 @@ int tr_player_water_collision(tr_tick_sim_t *sim, int32_t slot)
         vector2.y = p->velocity.y;
     p->position.x += vector2.x;
     p->position.y += vector2.y;
-    if (p->can_float_in_water && !p->control_down) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TryFloatingInFluid Player.cs:19579");
-    }
-    return TR_TICK_OK;
+    /* TryFloatingInFluid Player.cs:19574 (lava_honey.c). */
+    return tr_player_try_floating_in_fluid(sim, p);
 }
 
 int tr_tick_player_check_drowning(tr_tick_sim_t *sim, int32_t slot)

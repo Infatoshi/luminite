@@ -216,11 +216,13 @@ int tr_npc_ai_style_061(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
 
-    /* NPC.cs 24277-24323. Day despawn is not in this lane's fixtures. */
-    if (sim->world.day_time)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_061 day despawn NPC.cs 24277");
-    if (npc->ai[0] == 0.0f) {
+    /* NPC.cs 24277-24323. */
+    if (sim->world.day_time) {
+        tr_npc_encourage_despawn(npc, 10);
+        num966 = 8.0f;
+        if (npc->velocity.x == 0.0f)
+            npc->velocity.x = 0.1f;
+    } else if (npc->ai[0] == 0.0f) {
         npc->ai[1] += 1.0f;
         if (npc->ai[1] >= 300.0f && sim->world.net_mode != 1) {
             rc = tr_npc_target_closest(sim, npc, 1);

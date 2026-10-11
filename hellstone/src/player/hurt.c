@@ -861,9 +861,6 @@ static int apply_damage_to_npc_crit(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     if (npc->dont_take_damage)
         return TR_TICK_OK;
-    if (p->acc_dream_catcher)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyDamageToNPC accDreamCatcher DateTime.Now Player.cs:44598");
 
     dmg = (float)damage;
     flat_bonus = 0.0f;
@@ -922,6 +919,12 @@ static int apply_damage_to_npc_crit(tr_tick_sim_t *sim, tr_tick_player_t *p,
         TR_TRY(tr_player_melee_on_hit(sim, p, npc->position.x + (float)(npc->width / 2),
                                       npc->position.y + (float)(npc->height / 2), npc));
     rc = tr_npc_strike_npc_hit(sim, npc_slot, &hit, 0, 0, &dealt);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Player.cs 17321-17322: accDreamCatcher && !HideStrikeDamage ->
+     * addDPS(dmg); the oracle's clock is pinned to calendar_date (strip
+     * 0080 LuminiteTickClock). */
+    rc = tr_player_melee_add_dps(sim, p, npc, (int32_t)dealt);
     if (rc != TR_TICK_OK)
         return rc;
 

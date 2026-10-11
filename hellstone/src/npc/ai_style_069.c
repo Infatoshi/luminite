@@ -736,8 +736,10 @@ int tr_npc_ai_style_069(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             ang_s = (float)sin((double)npc->rotation);
             /* rotation.ToRotationVector2() * (UnitX * direction) * (width+20)/2 + center.
              * NPC.cs 36903. */
+            /* Vector2 * Vector2 is component-wise: UnitX * direction is
+             * (direction, 0), so the Y term is sin * 0. */
             vx = ang_c * (float)npc->direction;
-            vy = ang_s * (float)npc->direction;
+            vy = ang_s * 0.0f;
             sx = vx * (float)(npc->width + 20) / 2.0f + center_x;
             sy = vy * (float)(npc->width + 20) / 2.0f + center_y;
             rc = spawn_sharknado_pair(sim, sx, sy, npc->direction);

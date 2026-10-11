@@ -419,28 +419,65 @@ static void held_rotate(float *x, float *y, float radians)
     *y = ny;
 }
 
-static int held_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p,
-                                       float *px, float *py)
+int tr_player_mounted_center(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *x, float *y)
 {
-    /* Player.RotatedRelativePoint(pos) Player.cs:2941-2965 (addGfxOffY). */
+    /* Player.MountedCenter Player.cs 2304-2306 with HeightOffsetHitboxCenter
+     * 2239-2248. */
+    float h = 0.0f;
+
+    if (p->mount.active) {
+        if (!tr_mount_supported(p->mount.type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED MountedCenter mount type %d Player.cs:2241",
+                                    (int)p->mount.type);
+        h = (float)tr_mount_player_offset_hitbox(p);
+    } else if (p->portable_stool_info.is_in_use) {
+        h = (float)(p->portable_stool_info.height_boost - p->portable_stool_info.visual_y_offset);
+    }
+    *x = p->position.x + (float)(p->width / 2);
+    *y = p->position.y + 21.0f + h;
+    return TR_TICK_OK;
+}
+
+int tr_player_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *px,
+                                     float *py, int add_gfx_off_y)
+{
+    /* Player.RotatedRelativePoint(pos, reverseRotation: false, addGfxOffY)
+     * Player.cs:2941-2965. Sleeping and sitting offsets fail closed. */
     float num = p->full_rotation;
     float vx = p->position.x + (float)(p->width / 2);
     float vy = p->position.y + (float)p->height + p->gfx_off_y;
-    int32_t num2 = tr_mount_player_offset(p) / 2 + 4;
-    float v2x = 0.0f, v2y = (float)(-num2), rx = 0.0f, ry = (float)num2, dx, dy;
+    int32_t num2;
+    float v2x = 0.0f, v2y, rx = 0.0f, ry, dx, dy;
+
     if (p->sleeping.is_sleeping || p->sitting.is_sitting)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED RotatedRelativePoint sleeping/sitting offset Player.cs:2954");
+    if (p->mount.active && !tr_mount_supported(p->mount.type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED RotatedRelativePoint mount type %d Player.cs:2948",
+                                (int)p->mount.type);
+    num2 = tr_mount_player_offset(p) / 2 + 4;
+    v2y = (float)(-num2);
+    ry = (float)num2;
     held_rotate(&rx, &ry, num);
     v2x += rx;
     v2y += ry;
-    *py += p->gfx_off_y;
+    if (add_gfx_off_y)
+        *py += p->gfx_off_y;
     dx = *px - vx;
     dy = *py - vy;
     held_rotate(&dx, &dy, num);
     *px = vx + dx + v2x;
     *py = vy + dy + v2y;
     return TR_TICK_OK;
+}
+
+static int held_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                       float *px, float *py)
+{
+    /* Player.RotatedRelativePoint(pos) Player.cs:2941-2965 (addGfxOffY). */
+    return tr_player_rotated_relative_point(sim, p, px, py, 1);
 }
 
 int32_t tr_player_biome_torch_hold_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
@@ -655,14 +692,18 @@ static int held_simple_light(tr_tick_sim_t *sim, tr_tick_player_t *p, float r, f
                       p->item_location.y - 14.0f, r, g, b);
 }
 
-static int hand_position(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *hx, float *hy)
+static int hand_position(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *hx, float *hy,
+                         int *has)
 {
-    /* Player.HandPosition Player.cs:2897-2915. */
+    /* Player.HandPosition Player.cs:2897-2915. The only mount hand
+     * delegate is mount 52's NoHandPosition (Mount.cs 1977,
+     * DelegateMethods.cs 117): no value. Others use MountedCenter. */
     int32_t idx = p->body_frame.y / 56;
     float vx, vy;
-    if (p->mount.active)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED HandPosition mount delegate Player.cs:2899");
+    *has = 0;
+    if (p->mount.active && p->mount.type == 52)
+        return TR_TICK_OK;
+    *has = 1;
     if (idx < 0 || idx >= 20)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED HandPosition OffsetsPlayerOnhand[%d] Player.cs:2905",
@@ -677,8 +718,15 @@ static int hand_position(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *h
     vy -= (float)(p->body_frame.h - 42) / 2.0f;
     vx += -20.0f / 2.0f;
     vy += -42.0f / 2.0f;
-    *hx = p->position.x + (float)(p->width / 2) + vx;
-    *hy = p->position.y + 21.0f + vy;
+    {
+        float mx, my;
+        int rc = tr_player_mounted_center(sim, p, &mx, &my);
+
+        if (rc != TR_TICK_OK)
+            return rc;
+        *hx = mx + vx;
+        *hy = my + vy;
+    }
     return held_rotated_relative_point(sim, p, hx, hy);
 }
 
@@ -736,9 +784,12 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Nebula Arcanum Player.cs:41412-41428. */
         float hx, hy, vx, vy;
         int32_t k;
-        rc = hand_position(sim, p, &hx, &hy);
+        int has = 0;
+        rc = hand_position(sim, p, &hx, &hy, &has);
         if (rc != TR_TICK_OK)
             return rc;
+        if (!has)
+            goto no_hand_3542;
         vx = hx - p->velocity.x;
         vy = hy - p->velocity.y;
         for (k = 0; k < 4; k++) {
@@ -764,6 +815,7 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         }
     }
+no_hand_3542:
     if (t != 4952 || p->pulley || p->is_petting_animal)
         return TR_TICK_OK;
     {

@@ -25,7 +25,11 @@ enum {
     TR_DUST_CUSTOM_VEC2 = 7, /* customData = a Vector2; value via _set_vec2 */
     /* customData = a Projectile. Only arms that test `is Player` accept it
      * (Dust.cs 1918); every CUSTOM() site still fails closed. */
-    TR_DUST_CUSTOM_PROJ = 8
+    TR_DUST_CUSTOM_PROJ = 8,
+    /* customData = a VoidLensHelper (Projectile.cs AI_154): neither Player,
+     * Projectile nor NPC, so the `is Player / is Projectile` arms of
+     * Dust.cs 524-533 skip it. Other CUSTOM() sites fail closed. */
+    TR_DUST_CUSTOM_LENS = 9
 };
 void tr_world_dust_custom_set(tr_tick_sim_t *sim, int32_t slot, int kind);
 void tr_world_dust_custom_set_npc(tr_tick_sim_t *sim, int32_t slot, int32_t npc_index);

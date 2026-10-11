@@ -386,6 +386,14 @@ int tr_projectile_kill_601(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_portal_try_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 /* Player.TryPortalJumping. Player.cs 47255-47259. */
 int tr_projectile_portal_try_player(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Projectile.CreateImpactExplosion (Projectile.cs 49994-50031) over the
+ * tile rectangle [sx..ex] x [sy..ey]; ai_style_015.c. */
+int tr_projectile_impact_explosion(tr_tick_sim_t *sim, int32_t mult, float ox, float oy,
+                                   int32_t sx, int32_t sy, int32_t ex, int32_t ey, int32_t range,
+                                   int *caused);
+/* AI_141 Sleepy Octopod ground explosion 698. Projectile.cs 49977-49991. */
+int tr_projectile_style141_supported_type(int32_t type);
+int tr_projectile_ai_style_141(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* AI_142 (699) and AI_143 (700); SummonMonkGhast from the 699 hit. */
 int tr_projectile_ai_style_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_summon_monk_ghast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
@@ -720,6 +728,10 @@ int tr_projectile_ai_style_077(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_078(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 69 Flairon 404. Projectile.cs 23005-23056. */
 int tr_projectile_style69_supported_type(int32_t type);
+/* aiStyle 60 Water Gun 358 / Slime Gun 406. Projectile.cs 22093-22227. */
+int tr_projectile_style60_supported_type(int32_t type);
+int tr_projectile_ai_style_060(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style60_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_069(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 129 Spirit Flame 659. Projectile.cs 28381-28467. */
 int tr_projectile_style129_supported_type(int32_t type);

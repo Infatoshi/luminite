@@ -329,6 +329,15 @@ int tr_player_try_to_reset_hunger(tr_tick_sim_t *sim, tr_tick_player_t *p);
  * Main.cs 14872 cooldown decrement before DoUpdateInWorld. */
 void tr_player_lucy_sim_reset(tr_tick_sim_t *sim);
 int tr_player_lucy_update_cooldowns(tr_tick_sim_t *sim);
+/* Player.MountedCenter (Player.cs 2304) and RotatedRelativePoint (2941)
+ * for projectile AI that reads them (item_check.c). */
+int tr_player_mounted_center(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *x, float *y);
+int tr_player_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *px,
+                                     float *py, int add_gfx_off_y);
+/* Player.TryFloatingInFluid Player.cs:19577 (lava_honey.c). */
+int tr_player_try_floating_in_fluid(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Oracle 0133 aux "lucyAxe" text (tick_tape AUX_X_LUCY). */
+size_t tr_player_lucy_aux_text(const tr_tick_sim_t *sim, char *out, size_t cap);
 /* Red Potion 678 Player.cs 35811-35894 (recall.c). */
 int tr_player_item_red_potion(tr_tick_sim_t *sim, tr_tick_player_t *p,
                               tr_tick_item_t *item);

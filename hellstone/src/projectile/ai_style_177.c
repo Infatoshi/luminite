@@ -5,15 +5,17 @@
  *
  * Type 917 is the fixture path: nearest-NPC homing, ai[0] target slot,
  * velocity lerp in the oracle float order, rotation, Main.rand.Next(3)
- * dust, timeLeft, and Kill. Type 969 sound, lifetime, frames, and dust
- * stay fail-closed. Dust.NewDust is real.
+ * dust, timeLeft, and Kill. Type 969 adds the lifetime cap, the CanHitLine
+ * target search, the no-target lerp, frames and dust. Dust.NewDust is real.
  * SoundEngine is skipped under Main.dedServ.
  */
 
 #include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/numeric.h"
+#include "terraria/tables/proj_sets.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -159,11 +161,16 @@ static int find_target_within_range(tr_tick_sim_t *sim, tr_tick_projectile_t *pr
     int32_t i;
 
     /* Projectile.FindTargetWithinRange. Projectile.cs 32104-32120. */
+    tr_collision_query_t cq;
+
     *out_who = -1;
-    if (check_can_hit) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindTargetWithinRange checkCanHit Projectile.cs 32110");
-    }
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
     num = max_range;
     pcx = center_x(proj->position.x, proj->width);
     pcy = center_y(proj->position.y, proj->height);
@@ -180,12 +187,125 @@ static int find_target_within_range(tr_tick_sim_t *sim, tr_tick_projectile_t *pr
             continue;
         if (proj->local_npc_immunity[i] != 0)
             continue;
+        if (check_can_hit
+            && !tr_collision_can_hit_line(&cq, proj->position.x, proj->position.y, proj->width,
+                                          proj->height, npc->position.x, npc->position.y,
+                                          npc->width, npc->height))
+            continue;
         ncx = center_x(npc->position.x, npc->width);
         ncy = center_y(npc->position.y, npc->height);
         num2 = vec_distance(pcx, pcy, ncx, ncy);
         if (!(num <= num2)) {
             num = num2;
             *out_who = i;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static float slot_id_invalid_float(void)
+{
+    union {
+        uint32_t u;
+        float f;
+    } conv;
+    /* SlotId.Invalid = new SlotId(65535u). SlotId.cs 5, 60. */
+    conv.u = 65535u;
+    return conv.f;
+}
+
+static int style177_type969_head(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 32134-32163. PlayTrackedSound returns SlotId.Invalid
+     * under Main.dedServ and GetActiveSound(Invalid) is null, so localAI[1]
+     * is SlotId.Invalid.ToFloat() on both paths. Kill() does not return. */
+    int32_t self = (int32_t)(proj - sim->projectiles);
+    int32_t i;
+    float num = 555.0f;
+
+    if (proj->sound_delay == 0) {
+        proj->sound_delay = -1;
+        proj->local_ai[1] = slot_id_invalid_float();
+    }
+    proj->local_ai[1] = slot_id_invalid_float();
+    proj->ai[1] += 1.0f;
+    if (proj->ai[1] > 560.0f)
+        proj->alpha = (int32_t)(0.0f + (250.0f - 0.0f) * ((proj->ai[1] - 560.0f) / 10.0f));
+    if (proj->ai[1] >= 570.0f) {
+        int rc = tr_projectile_kill(sim, proj);
+
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (i = 0; i < 1000 && i < sim->projectile_count; i++) {
+        tr_tick_projectile_t *o = &sim->projectiles[i];
+
+        if (i != self && o->active && o->owner == proj->owner && o->type == proj->type
+            && proj->time_left > o->time_left && o->ai[1] < num) {
+            o->ai[1] = num;
+            o->net_update = 1;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int style177_type969_tail(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 32213-32233. */
+    int32_t j;
+    int rc;
+
+    proj->rotation = proj->velocity.x * 0.0125f;
+    if (++proj->frame_counter > 4) {
+        proj->frame_counter = 0;
+        proj->frame++;
+        if (proj->frame >= tr_proj_sets_main_proj_frames(proj->type))
+            proj->frame = 0;
+    }
+    if (proj->time_left % 3 == 0) {
+        int32_t ds = 6000;
+        tr_tick_vec2_t c;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, 16, proj->velocity.x, proj->velocity.y, 120, 0, 0, 0,
+                             0, 0.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.9f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        c = next_vector2_circular(sim, 2.0f, 2.0f, 32228u);
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", c.x + 0.0f + proj->velocity.x * 0.75f,
+                                  c.y + -2.0f + proj->velocity.y * 0.75f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (j = 0; j < 2; j++) {
+            float px, py;
+
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 16, proj->velocity.x, proj->velocity.y, 60, 0, 0,
+                                 0, 0, 0.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dust_zero_vel_if_nan(tr_npc_dust_obj(sim, ds));
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.7f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            c = next_vector2_circular(sim, 2.0f, 2.0f, 32231u);
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                      c.x * 0.2f + 0.0f + proj->velocity.x * 1.5f,
+                                      c.y * 0.2f + -0.4f + proj->velocity.y * 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px - proj->velocity.x * 3.0f,
+                                          py - proj->velocity.y * 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;
@@ -259,8 +379,9 @@ int tr_projectile_ai_style_177(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->time_left = 2;
 
     if (proj->type == 969) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 177 type 969 Projectile.cs 32134");
+        rc = style177_type969_head(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* Projectile.cs 32165-32168. */
@@ -285,7 +406,7 @@ int tr_projectile_ai_style_177(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         int32_t found;
 
         found = -1;
-        rc = find_target_within_range(sim, proj, 400.0f, 0, &found);
+        rc = find_target_within_range(sim, proj, 400.0f, proj->type == 969, &found);
         if (rc != TR_TICK_OK)
             return rc;
         if (found != -1) {
@@ -295,11 +416,15 @@ int tr_projectile_ai_style_177(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
-    /* Projectile.cs 32184-32191. Type 969 overrides stay behind the
-     * type-969 fail-closed return. */
+    /* Projectile.cs 32184-32191. */
     num3 = 18.0f;
     amount = 0.1f;
     num4 = 0.0f;
+    if (proj->type == 969) {
+        num3 = 8.0f;
+        amount = 0.075f;
+        num4 = 25.0f;
+    }
 
     if (num2 != -1) {
         const tr_tick_npc_t *npc2;
@@ -339,15 +464,29 @@ int tr_projectile_ai_style_177(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             want.y = ny * num3;
             proj->velocity = vec_lerp(proj->velocity, want, amount);
         }
+    } else if (proj->type == 969) {
+        /* Projectile.cs 32203-32206: DirectionTo(Center + velocity). */
+        float pcx = center_x(proj->position.x, proj->width);
+        float pcy = center_y(proj->position.y, proj->height);
+        float nx, ny;
+
+        vec_normalize((pcx + proj->velocity.x) - pcx, (pcy + proj->velocity.y) - pcy, &nx, &ny);
+        if (!vec_has_nans(nx, ny)) {
+            tr_tick_vec2_t want;
+
+            want.x = nx * num3;
+            want.y = ny * num3;
+            proj->velocity = vec_lerp(proj->velocity, want, amount);
+        }
     } else {
-        /* Projectile.cs 32208-32209. Type 969 no-target lerp is behind
-         * the type-969 fail-closed return. */
+        /* Projectile.cs 32208-32209. */
         proj->velocity.x *= 0.92f;
         proj->velocity.y *= 0.92f;
     }
 
-    /* Projectile.cs 32235-32242. Type 969 rotation/frames/dust is behind
-     * the type-969 fail-closed return. */
+    if (proj->type == 969)
+        return style177_type969_tail(sim, proj);
+    /* Projectile.cs 32235-32242. */
     proj->rotation += 0.020943953f + math_abs_f(proj->velocity.x) * 0.2f;
     return style177_type917_dust(sim, proj);
 }

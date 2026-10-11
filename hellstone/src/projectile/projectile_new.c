@@ -208,6 +208,17 @@ int tr_projectile_new_supported_type(int32_t type)
      * explosion 953 (AI_117) from the 636 Kill (51851). */
     if (type == 443 || type == 953 || type == 1014)
         return 1;
+    /* Dungeon caster shots from NPC AI_008: Ragged / Necromancer shadow beam
+     * 290 (AI_048), Diabolist lost soul 293 (AI_051), Rune Wizard rune 129
+     * and Ice Elemental-family spit 177 (AI_028). */
+    if (type == 290 || type == 293 || type == 129 || type == 177)
+        return 1;
+    /* Void Lens 734 (AI_154) from its item (ItemCheck_Shoot). */
+    if (tr_projectile_style154_supported_type(type))
+        return 1;
+    /* Last Prism beam 632 (AI_084) from the 633 holdout (Projectile.cs 47852). */
+    if (type == 632)
+        return 1;
     /* Tiny Eater 307 (AI_036) from the 306 Kill. Projectile.cs 55459. */
     if (type == 307)
         return 1;
@@ -246,6 +257,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 589 || type == 599 || type == 621 || type == 69 || type == 70
         || type == 868 || type == 869 || type == 909 || type == 936 || type == 954
         || type == 979 || type == 996 || type == 1012 || type == 861)
+        return 1;
+    /* Gigazapper zap 437 (AI_001). NPC.cs 44847. */
+    if (type == 437)
         return 1;
     /* Scutlix laser 606 (AI_001) from Mount.UseAbility. Mount.cs 2539. */
     if (type == 606)
@@ -363,7 +377,7 @@ int tr_projectile_new_supported_type(int32_t type)
          * (AI_095), Kraken 534 (AI_099). */
         || type == 410 || type == 523 || type == 534
         /* Vortex Beater rocket 616 (AI_001). */
-        || type == 616 || type == 706 || type == 661 || type == 634 || type == 710
+        || type == 616 || type == 706 || type == 661 || type == 634 || type == 635 || type == 710
         || type == 711
         /* Celebration Mk2 rockets 715-718 (AI_147). */
         || (type >= 715 && type <= 718)
@@ -371,8 +385,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 631
         /* Portal gun bolt 601 (AI_001). */
         || type == 601 || type == 602
-        /* Sky Dragon's Fury 707 (AI_140). */
-        || type == 707
+        /* Sky Dragon's Fury 707 and Sleepy Octopod 697 (AI_140), its ground
+         * explosion 698 (AI_141). */
+        || type == 707 || type == 697 || type == 698
         /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). */
         || type == 699 || type == 700
         /* Dreadnautilus blood shot 814 (AI_001). */
@@ -522,7 +537,13 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965 || type == 962 || type == 84
         || type == 288
         /* Spazmatism Eye Fire 101 (AI_023). NPC.cs 19143 (critters lane). */
-        || type == 101)
+        || type == 101
+        /* Ice Elemental Frost Blast 128 (AI_028). NPC.cs 16997 (critters lane). */
+        || type == 128
+        /* Red Devil Unholy Trident 115 (AI_027). NPC.cs 15663 (critters lane). */
+        || type == 115
+        /* Desert Spirit curse orb 596 (AI_107). NPC.cs 14023 (critters lane). */
+        || type == 596)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)
@@ -534,6 +555,23 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 586 || type == 587 || type == 588 || type == 589
         || type == 590 || type == 669 || type == 721 || type == 880
         || type == 929 || type == 950)
+        return 1;
+    /* Probe-3 water shots (npc-combat lane): each type is listed in the
+     * supported-type table of its ported AI style. Kill, tile-collide and
+     * damage arms that are not ported stay fail-closed downstream. */
+    if (type == 712 || type == 358 || type == 406 || type == 10 || type == 463 || type == 473 || type == 876 || type == 178 || type == 11 || type == 23 || type == 114 || type == 116
+        || type == 118 || type == 119
+        || type == 155 || type == 173 || type == 183 || type == 206 || type == 229
+        || type == 250 || type == 253 || type == 260 || type == 262 || type == 263
+        || type == 271 || type == 280 || type == 294 || type == 297 || type == 317
+        || type == 387 || type == 399 || type == 409 || type == 481 || type == 483
+        || type == 533 || type == 759 || type == 761 || type == 762 || type == 855
+        || type == 882 || type == 883 || type == 887 || type == 888 || type == 893
+        || type == 895 || type == 896 || type == 898 || type == 957 || type == 969
+        /* Cool Whip snowflake 917 (AI_177) from the 912 hit (Projectile.cs 11314). */
+        || type == 917
+        /* Fairy Glowstick 870 (AI_014 then AI_170, ai_style_170.c). */
+        || type == 870)
         return 1;
     return tr_projectile_style4_supported_type(type);
 }
@@ -869,12 +907,19 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     }
     if (owner == sim->world.my_player) {
         switch (type) {
-        case 206:
-        case 335:
-        case 358:
-        case 406:
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NewProjectile ai roll Projectile.cs 9206");
+        case 206: /* Projectile.cs 9206-9208. */
+            proj->ai[0] = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 9206u) * 0.0005f;
+            proj->ai[1] = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 9207u) * 0.0005f;
+            break;
+        case 335: /* Projectile.cs 9209-9211. */
+            proj->ai[1] = (float)tr_rng_next_max(&sim->main_rand, 4, 9210u);
+            break;
+        case 358: /* Projectile.cs 9212-9214. */
+            proj->ai[1] = (float)tr_rng_next_range(&sim->main_rand, 10, 31, 9213u) * 0.1f;
+            break;
+        case 406: /* Projectile.cs 9215-9217. */
+            proj->ai[1] = (float)tr_rng_next_range(&sim->main_rand, 10, 21, 9216u) * 0.1f;
+            break;
         default:
             proj->ai[0] = ai0;
             proj->ai[1] = ai1;
