@@ -485,8 +485,16 @@ TG_HD static TG_FN int tg_phase_time(tg_sim_t *sim)
                 return rc;
         }
         /* Main.HandleMeteorFall (meteor.c): only with WorldGen.spawnMeteor. */
-        if (sim->world.world_gen_spawn_meteor)
-            return TG_UNPORTED(sim, 56790);
+        /* Main.HandleMeteorFall Main.cs 56790-56811 (meteor.c): the sky
+         * meteor flag; WorldGen.dropMeteor after time 16200 is not ported. */
+        if (sim->world.net_mode != 1 && sim->world.world_gen_spawn_meteor) {
+            if (sim->world.time < 15000.0)
+                sim->world.can_show_meteor_fall = 1;
+            else
+                sim->world.can_show_meteor_fall = 0;
+        }
+        if (sim->world.time > 16200.0 && sim->world.world_gen_spawn_meteor)
+            return TG_UNPORTED(sim, 56790); /* WorldGen.dropMeteor */
         return TG_OK;
     }
     sim->world.world_gen_spawn_hard_boss = 0;

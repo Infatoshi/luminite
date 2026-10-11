@@ -24,6 +24,25 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Every CUDA call is checked, release builds included (assert() would drop
+ * the call itself under NDEBUG). An allocation failure exits 2 naming the
+ * free and total device memory, so a GPU another process has filled reads
+ * as "out of GPU memory", never as a parity or training failure. */
+static void tg_cuda_fail(cudaError_t e, const char* what, const char* file, int line)
+{
+    size_t fr = 0, tot = 0;
+    cudaGetLastError();
+    if (e == cudaErrorMemoryAllocation || e == cudaErrorLaunchOutOfResources) {
+        cudaMemGetInfo(&fr, &tot);
+        fprintf(stderr, "terraria: out of GPU memory: %s failed (%s) at %s:%d; device has %zu MB free of %zu MB\n",
+                what, cudaGetErrorString(e), file, line, fr >> 20, tot >> 20);
+        exit(2);
+    }
+    fprintf(stderr, "terraria: CUDA error: %s failed (%s) at %s:%d\n", what, cudaGetErrorString(e), file, line);
+    exit(3);
+}
+#define TG_CU(call) do { cudaError_t tg_e_ = (call); if (tg_e_ != cudaSuccess) tg_cuda_fail(tg_e_, #call, __FILE__, __LINE__); } while (0)
+
 #if defined(from_float) && !defined(PRECISION_FLOAT)
 typedef precision_t obs_t;
 #else
@@ -461,7 +480,7 @@ enum { TG_STACK_BYTES = 16384 };
 
 static void tg_load_blob(const char* path)
 {
-    assert(cudaDeviceSetLimit(cudaLimitStackSize, TG_STACK_BYTES) == cudaSuccess);
+    TG_CU(cudaDeviceSetLimit(cudaLimitStackSize, TG_STACK_BYTES));
     FILE* f = fopen(path, "rb");
     int32_t hdr[8];
     long size;
@@ -489,9 +508,14 @@ static void tg_load_blob(const char* path)
                 hdr[2], sizeof(tg_sim_t));
         exit(1);
     }
+    if (hdr[5] != 0x5354504f) {
+        fprintf(stderr, "terraria: blob %s has no arena options (fence, fence_x, god); "
+                        "re-export it with parity --export\n", path);
+        exit(1);
+    }
     memcpy(&host_init, buf + sizeof(hdr), sizeof(tg_sim_t));
-    assert(cudaMalloc(&g_tg.dev_blob, (size_t)size) == cudaSuccess);
-    assert(cudaMemcpy(g_tg.dev_blob, buf, (size_t)size, cudaMemcpyHostToDevice) == cudaSuccess);
+    TG_CU(cudaMalloc(&g_tg.dev_blob, (size_t)size));
+    TG_CU(cudaMemcpy(g_tg.dev_blob, buf, (size_t)size, cudaMemcpyHostToDevice));
     {
         unsigned char* dev = (unsigned char*)g_tg.dev_blob;
         size_t off = sizeof(hdr) + sizeof(tg_sim_t);
@@ -513,8 +537,8 @@ static void tg_load_blob(const char* path)
         /* Visibility (invisible / fullbright paint): all zero in an
          * exported world (parity.c export_blob checks); the light map
          * reads it. */
-        assert(cudaMalloc(&g_tg.dev_vis, n) == cudaSuccess);
-        assert(cudaMemset(g_tg.dev_vis, 0, n) == cudaSuccess);
+        TG_CU(cudaMalloc(&g_tg.dev_vis, n));
+        TG_CU(cudaMemset(g_tg.dev_vis, 0, n));
         host_ck.world.visibility = (uint8_t*)g_tg.dev_vis;
         off = tg_blob_item_section(hdr[1], buf, dev, off, &host_ck);
         if (off != (size_t)size) {
@@ -548,9 +572,8 @@ static void tg_load_blob(const char* path)
         sat_n = tg_scene_sat_plane(&hck.world) * TG_SC_N;
         sat = (int32_t*)malloc(sat_n * sizeof(int32_t));
         tg_scene_sat_build(&hsim, sat);
-        assert(cudaMalloc(&g_tg.dev_sat, sat_n * sizeof(int32_t)) == cudaSuccess);
-        assert(cudaMemcpy(g_tg.dev_sat, sat, sat_n * sizeof(int32_t), cudaMemcpyHostToDevice)
-               == cudaSuccess);
+        TG_CU(cudaMalloc(&g_tg.dev_sat, sat_n * sizeof(int32_t)));
+        TG_CU(cudaMemcpy(g_tg.dev_sat, sat, sat_n * sizeof(int32_t), cudaMemcpyHostToDevice));
         free(sat);
         host_ck.scene_sat = (const int32_t*)g_tg.dev_sat;
         /* Waterfall sources for the slim's FindWaterfalls guard. */
@@ -559,9 +582,8 @@ static void tg_load_blob(const char* path)
             int32_t* wf = (int32_t*)malloc((size_t)(wn > 0 ? wn : 1) * sizeof(int32_t));
             void* dwf;
             tg_wf_src_build(&hck.world, wf);
-            assert(cudaMalloc(&dwf, (size_t)(wn > 0 ? wn : 1) * sizeof(int32_t)) == cudaSuccess);
-            assert(cudaMemcpy(dwf, wf, (size_t)(wn > 0 ? wn : 1) * sizeof(int32_t), cudaMemcpyHostToDevice)
-                   == cudaSuccess);
+            TG_CU(cudaMalloc(&dwf, (size_t)(wn > 0 ? wn : 1) * sizeof(int32_t)));
+            TG_CU(cudaMemcpy(dwf, wf, (size_t)(wn > 0 ? wn : 1) * sizeof(int32_t), cudaMemcpyHostToDevice));
             free(wf);
             host_ck.wf_src = (const int32_t*)dwf;
             host_ck.wf_src_n = wn;
@@ -571,24 +593,23 @@ static void tg_load_blob(const char* path)
             uint32_t* pack = (uint32_t*)malloc(cells * sizeof(uint32_t));
             for (size_t id = 0; id < cells; id++)
                 pack[id] = tg_tile_pack_one(&hck.world, id);
-            assert(cudaMalloc(&g_tg.dev_pack, cells * sizeof(uint32_t)) == cudaSuccess);
-            assert(cudaMemcpy(g_tg.dev_pack, pack, cells * sizeof(uint32_t), cudaMemcpyHostToDevice)
-                   == cudaSuccess);
+            TG_CU(cudaMalloc(&g_tg.dev_pack, cells * sizeof(uint32_t)));
+            TG_CU(cudaMemcpy(g_tg.dev_pack, pack, cells * sizeof(uint32_t), cudaMemcpyHostToDevice));
             free(pack);
             host_ck.tile_pack = g_tg_no_pack ? NULL : (const uint32_t*)g_tg.dev_pack;
         }
         fprintf(stderr, "terraria: scene tables %.0f MB\n", sat_n * 4.0 / 1e6);
     }
-    assert(cudaMalloc(&g_tg.dev_ck, sizeof(tg_ck_t)) == cudaSuccess);
-    assert(cudaMemcpy(g_tg.dev_ck, &host_ck, sizeof(tg_ck_t), cudaMemcpyHostToDevice) == cudaSuccess);
+    TG_CU(cudaMalloc(&g_tg.dev_ck, sizeof(tg_ck_t)));
+    TG_CU(cudaMemcpy(g_tg.dev_ck, &host_ck, sizeof(tg_ck_t), cudaMemcpyHostToDevice));
     host_init.ck = g_tg.dev_ck;
     tg_bind_tiles(&host_init, &host_ck); /* device tile pointers, empty overlay */
-    assert(cudaMemcpyToSymbol(g_tg_world_c, &host_ck.world, sizeof(tr_world_t)) == cudaSuccess);
-    assert(cudaMemcpyToSymbol(g_tg_pack_c, &host_ck.tile_pack, sizeof(host_ck.tile_pack)) == cudaSuccess);
+    TG_CU(cudaMemcpyToSymbol(g_tg_world_c, &host_ck.world, sizeof(tr_world_t)));
+    TG_CU(cudaMemcpyToSymbol(g_tg_pack_c, &host_ck.tile_pack, sizeof(host_ck.tile_pack)));
     host_init.fence_tiles = g_tg_fence;
     host_init.fence_x = g_tg_fence_x;
-    assert(cudaMalloc(&g_tg.init, sizeof(tg_sim_t)) == cudaSuccess);
-    assert(cudaMemcpy(g_tg.init, &host_init, sizeof(tg_sim_t), cudaMemcpyHostToDevice) == cudaSuccess);
+    TG_CU(cudaMalloc(&g_tg.init, sizeof(tg_sim_t)));
+    TG_CU(cudaMemcpy(g_tg.init, &host_init, sizeof(tg_sim_t), cudaMemcpyHostToDevice));
     fprintf(stderr, "terraria: blob %s (%.1f MB), sim %zu B/env, Env %zu B/env, world %dx%d\n", path,
             size / 1e6, sizeof(tg_sim_t), sizeof(Env), hdr[3], hdr[4]);
     free(buf);
@@ -618,7 +639,7 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     g_tg.cfg.king_life_lo = (int32_t)tg_kw(env_kwargs, "king_life_lo", 0);
     g_tg.cfg.king_life_hi = (int32_t)tg_kw(env_kwargs, "king_life_hi", 0);
     g_tg_l2_mb = tg_kw(env_kwargs, "l2_persist_mb", 0.0f);
-    assert(cudaMalloc(&g_tg.envs, (size_t)n * sizeof(Env)) == cudaSuccess);
+    TG_CU(cudaMalloc(&g_tg.envs, (size_t)n * sizeof(Env)));
     g_tg.n = n;
     g_tg.observations = observations;
     g_tg.actions = actions;
@@ -627,9 +648,8 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     g_tg.stream = 0;
 #ifdef TG_PX_OBS
     g_tg.px_blocks = n < 2048 ? n : 2048;
-    assert(cudaMalloc(&g_tg.px_colors, (size_t)g_tg.px_blocks * TR_LIGHT_CAP_CELLS * sizeof(tr_light_vec3_t))
-           == cudaSuccess);
-    assert(cudaMalloc(&g_tg.px_mask, (size_t)g_tg.px_blocks * TR_LIGHT_CAP_CELLS) == cudaSuccess);
+    TG_CU(cudaMalloc(&g_tg.px_colors, (size_t)g_tg.px_blocks * TR_LIGHT_CAP_CELLS * sizeof(tr_light_vec3_t)));
+    TG_CU(cudaMalloc(&g_tg.px_mask, (size_t)g_tg.px_blocks * TR_LIGHT_CAP_CELLS));
 #endif
     fprintf(stderr, "terraria: %d envs, %.2f GB env state\n", n, (double)n * sizeof(Env) / 1e9);
     return g_tg.envs;
@@ -690,10 +710,8 @@ static void tg_launch_observe(void)
 static void tg_check(const char* where)
 {
     cudaError_t e = cudaGetLastError();
-    if (e != cudaSuccess) {
-        fprintf(stderr, "terraria: CUDA error after %s: %s\n", where, cudaGetErrorString(e));
-        abort();
-    }
+    if (e != cudaSuccess)
+        tg_cuda_fail(e, where, __FILE__, __LINE__);
 }
 
 void puf_reset(Env*)
@@ -702,7 +720,7 @@ void puf_reset(Env*)
     tg_k_reset<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK, 0, g_tg.stream>>>(
         g_tg.envs, n, g_tg.init, g_tg.cfg, g_tg.rewards, g_tg.terminals, g_tg.observations);
     tg_launch_observe();
-    assert(cudaGetLastError() == cudaSuccess);
+    tg_check("reset kernels");
 }
 
 void puf_step(Env*)
@@ -712,15 +730,15 @@ void puf_step(Env*)
         g_tg.envs, n, g_tg.init, g_tg.cfg, g_tg.actions, g_tg.rewards, g_tg.terminals,
         g_tg.observations);
     tg_launch_observe();
-    tg_check("step");
+    tg_check("step kernels");
 }
 
 void puf_close(Env*)
 {
     static int hist[TG_ERR_HIST], site[TG_ERR_HIST];
     int i;
-    cudaMemcpyFromSymbol(hist, g_tg_err_hist, sizeof(hist));
-    cudaMemcpyFromSymbol(site, g_tg_err_site, sizeof(site));
+    TG_CU(cudaMemcpyFromSymbol(hist, g_tg_err_hist, sizeof(hist)));
+    TG_CU(cudaMemcpyFromSymbol(site, g_tg_err_site, sizeof(site)));
     for (i = 0; i < TG_ERR_HIST; i++)
         if (hist[i])
             fprintf(stderr, "terraria: unported site %d x%d\n", site[i], hist[i]);

@@ -223,7 +223,8 @@ TG_HD static inline int tg_buff_arena(int32_t t)
 {
     return t == 13 || t == 86 || t == 87 || t == 89 || t == 146 || t == 157 || t == 158
         || t == 215 || t == 350
-        || t == 33; /* Weak, from Vile Spit (step 4); LongerExpertDebuff, normal mode only */
+        || t == 33  /* Weak, from Vile Spit (step 4); LongerExpertDebuff, normal mode only */
+        || t == 194; /* Wind Pushed: ZoneSandstorm outside a back wall (Player.cs:21332) */
 }
 
 /* Main.debuff for an empty slot (type 0) or an arena buff. */
@@ -367,6 +368,9 @@ TG_HD static TG_FN int tr_tick_player_update_buffs(tg_sim_t *sim, int32_t slot)
             tgl_defense::tr_player_defense_add(sim, p, -4);
             tgl_attack_speed::tr_player_attack_speed_add(sim, p, 2, -0.051f);
             p->move_speed -= 0.1f;
+            break;
+        case 194: /* Wind Pushed Player.cs:9655 (debuffs.c case 194) */
+            p->wind_pushed = 1;
             break;
         default: /* 86 87 89 157 350: no UpdateBuffs arm */
             break;
@@ -1415,6 +1419,12 @@ TG_HD static inline void tr_light_torch_color(const tg_sim_t *sim, int32_t id, f
     (void)sim; (void)id;
     *r = *g = *b = 0.0f;
 }
+TG_HD static inline int tr_light_add_center(tg_sim_t *sim, float px, float py, int32_t w, int32_t h,
+                                            float r, float g, float b)
+{
+    (void)sim; (void)px; (void)py; (void)w; (void)h; (void)r; (void)g; (void)b;
+    return TG_OK;
+}
 #else
 namespace tgl_light {
 TG_HD TG_LIFT_PUB int tr_light_add(tg_sim_t *sim, int32_t i, int32_t j, float r, float g, float b);
@@ -1428,7 +1438,46 @@ using tgl_light::tr_light_add;
 using tgl_light::tr_light_add_pos;
 using tgl_light::tr_light_add_torch;
 using tgl_light::tr_light_torch_color;
+TG_HD static inline int tr_light_add_center(tg_sim_t *sim, float px, float py, int32_t w, int32_t h,
+                                            float r, float g, float b)
+{
+    /* light.c tr_light_add_center (statelog 491b4943). */
+    return tr_light_add_pos(sim, px + (float)(w / 2), py + (float)(h / 2), r, g, b);
+}
 #endif
+
+/* PressurePlateHelper.PlayerLastPosition (pressure_plate.c, statelog
+ * 491b4943) for the one arena player; Zero until the first in-world tick.
+ * Stepping onto or off a weighted pressure plate (MoveInto / MoveAwayFrom,
+ * a wiring HitSwitch) fails closed: the arena has no plates. */
+TG_HD static inline int tr_world_pplate_last_position(tg_sim_t *sim, int32_t who, float *x, float *y)
+{
+    *x = 0.0f;
+    *y = 0.0f;
+    if (who != 0)
+        return TG_OK;
+    *x = sim->pplate_last_x;
+    *y = sim->pplate_last_y;
+    return TG_OK;
+}
+TG_HD static inline int tr_world_pplate_set_last_position(tg_sim_t *sim, int32_t who, float x, float y)
+{
+    if (who != 0)
+        return TG_OK;
+    sim->pplate_last_x = x;
+    sim->pplate_last_y = y;
+    return TG_OK;
+}
+TG_HD static inline int tr_world_pplate_move_into(tg_sim_t *sim, int32_t x, int32_t y, int32_t player)
+{
+    (void)x; (void)y; (void)player;
+    return TG_UNPORTED(sim, 990254);
+}
+TG_HD static inline int tr_world_pplate_move_away_from(tg_sim_t *sim, int32_t x, int32_t y, int32_t player)
+{
+    (void)x; (void)y; (void)player;
+    return TG_UNPORTED(sim, 990254);
+}
 
 TG_HD static TG_FN int tg_dust_light(tg_sim_t *sim, float px, float py, float r, float g, float b)
 {
@@ -1482,6 +1531,14 @@ TG_HD static TG_FN int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int fallin
                                  int32_t paint_color);
 TG_HD static TG_FN int movement_cache_copy_from(tg_sim_t *sim, tg_player_t *p);
 TG_HD static TG_FN int movement_cache_paste_into(tg_sim_t *sim, tg_player_t *p);
+/* Player.Yoraiz0rEye (player_update_full.c yoraiz0r_eye, statelog 491b4943):
+ * the eye accessory's light line and dust trail; the arena loadout has no
+ * Yoraiz0r's Spell, so it fails closed. */
+TG_HD static inline int yoraiz0r_eye(tg_sim_t *sim, tg_player_t *p)
+{
+    (void)p;
+    return TG_UNPORTED(sim, 990252);
+}
 /* Player.QuickGrapple Player.cs:4398 (player_update_full.c quick_grapple):
  * the hook key, which the arena never presses. */
 TG_HD static TG_FN int quick_grapple(tg_sim_t *sim, tg_player_t *p)
@@ -1849,6 +1906,16 @@ TG_HD static inline int tr_world_draw_dust_kill(tg_sim_t *sim)
     (void)sim;
     return TG_OK;
 }
+
+/* tick_sim.h tr_tick_particle_server (ParticleOrchestrator's netMode != 2
+ * gate): server_particles is an abort-tape mode; parity.c refuses it. */
+TG_HD static inline int tr_tick_particle_server(const tg_sim_t *sim)
+{
+    return sim->world.net_mode == 2;
+}
+
+/* projectile_ai.h tr_tile_plot_fn (Utils.PlotTileLine callbacks). */
+typedef int (*tr_tile_plot_fn)(tg_sim_t *sim, void *ctx, int32_t x, int32_t y);
 
 /* npc_new.c tr_npc_expert_mode (Main.expertMode, Main.cs 2661-2673): the
  * override, getGoodWorld, then the imported game mode (expert 1, master 2). */

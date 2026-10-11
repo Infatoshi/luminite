@@ -73,26 +73,31 @@ int main(int argc, char** argv)
         float ms = 0.0f;
         Log total;
         std::vector<Env> host(1);
+        /* The sweep stops at the first env count that does not fit; any
+         * later allocation or kernel failure exits (TG_CU). */
         if (cudaMalloc(&envs, (size_t)n * sizeof(Env)) != cudaSuccess) {
-            printf("n=%d: out of memory\n", n);
+            size_t fr = 0, tot = 0;
+            cudaGetLastError();
+            cudaMemGetInfo(&fr, &tot);
+            printf("n=%d: out of GPU memory (%zu MB free of %zu MB); sweep stops\n", n, fr >> 20, tot >> 20);
             break;
         }
-        cudaMalloc(&obs, (size_t)n * TG_OBS * sizeof(float));
-        cudaMalloc(&info, (size_t)n * TG_INFO * sizeof(float));
-        cudaMalloc(&rew, (size_t)n * sizeof(float));
-        cudaMalloc(&term, (size_t)n * sizeof(float));
-        cudaMalloc(&act, (size_t)n * NUM_ATNS * sizeof(float));
+        TG_CU(cudaMalloc(&obs, (size_t)n * TG_OBS * sizeof(float)));
+        TG_CU(cudaMalloc(&info, (size_t)n * TG_INFO * sizeof(float)));
+        TG_CU(cudaMalloc(&rew, (size_t)n * sizeof(float)));
+        TG_CU(cudaMalloc(&term, (size_t)n * sizeof(float)));
+        TG_CU(cudaMalloc(&act, (size_t)n * NUM_ATNS * sizeof(float)));
 #ifdef TG_LIGHT_OBS
         float* px;
         tr_light_vec3_t* px_colors;
         uint8_t* px_mask;
         int px_blocks = n < 2048 ? n : 2048;
-        cudaMalloc(&px, (size_t)n * TG_PX_N * sizeof(float));
-        cudaMalloc(&px_colors, (size_t)px_blocks * TR_LIGHT_CAP_CELLS * sizeof(tr_light_vec3_t));
-        cudaMalloc(&px_mask, (size_t)px_blocks * TR_LIGHT_CAP_CELLS);
+        TG_CU(cudaMalloc(&px, (size_t)n * TG_PX_N * sizeof(float)));
+        TG_CU(cudaMalloc(&px_colors, (size_t)px_blocks * TR_LIGHT_CAP_CELLS * sizeof(tr_light_vec3_t)));
+        TG_CU(cudaMalloc(&px_mask, (size_t)px_blocks * TR_LIGHT_CAP_CELLS));
 #endif
-        cudaEventCreate(&e0);
-        cudaEventCreate(&e1);
+        TG_CU(cudaEventCreate(&e0));
+        TG_CU(cudaEventCreate(&e1));
         tg_k_reset<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK>>>(envs, n, g_tg.init, g_tg.cfg, rew, term, (obs_t*)obs);
         for (int s = 0; s < 10; s++) {
             tg_k_random_actions<<<(n + 255) / 256, 256>>>(act, n, (uint32_t)s);
@@ -105,8 +110,8 @@ int main(int argc, char** argv)
                 tg_k_obs_px<<<px_blocks, TG_PX_THREADS>>>(envs, n, px, px_colors, px_mask, TG_PX_N, 0, 0);
 #endif
         }
-        cudaDeviceSynchronize();
-        cudaEventRecord(e0);
+        TG_CU(cudaDeviceSynchronize());
+        TG_CU(cudaEventRecord(e0));
         for (int s = 0; s < steps; s++) {
             tg_k_random_actions<<<(n + 255) / 256, 256>>>(act, n, (uint32_t)(s + 10));
             tg_k_step<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK>>>(envs, n, g_tg.init, g_tg.cfg,
@@ -118,17 +123,14 @@ int main(int argc, char** argv)
                 tg_k_obs_px<<<px_blocks, TG_PX_THREADS>>>(envs, n, px, px_colors, px_mask, TG_PX_N, 0, 0);
 #endif
         }
-        cudaEventRecord(e1);
-        cudaEventSynchronize(e1);
-        cudaEventElapsedTime(&ms, e0, e1);
-        if (cudaGetLastError() != cudaSuccess) {
-            printf("n=%d: kernel error %s\n", n, cudaGetErrorString(cudaGetLastError()));
-            break;
-        }
+        TG_CU(cudaEventRecord(e1));
+        TG_CU(cudaEventSynchronize(e1));
+        TG_CU(cudaEventElapsedTime(&ms, e0, e1));
+        tg_check("bench kernels");
         memset(&total, 0, sizeof(total));
         {
             std::vector<Env> all(n);
-            cudaMemcpy(all.data(), envs, (size_t)n * sizeof(Env), cudaMemcpyDeviceToHost);
+            TG_CU(cudaMemcpy(all.data(), envs, (size_t)n * sizeof(Env), cudaMemcpyDeviceToHost));
             for (int i = 0; i < n; i++) {
                 const float* src = (const float*)&all[i].log;
                 float* dst = (float*)&total;
@@ -156,8 +158,8 @@ int main(int argc, char** argv)
     }
     {
         static int hist[TG_ERR_HIST], site[TG_ERR_HIST];
-        cudaMemcpyFromSymbol(hist, g_tg_err_hist, sizeof(hist));
-        cudaMemcpyFromSymbol(site, g_tg_err_site, sizeof(site));
+        TG_CU(cudaMemcpyFromSymbol(hist, g_tg_err_hist, sizeof(hist)));
+        TG_CU(cudaMemcpyFromSymbol(site, g_tg_err_site, sizeof(site)));
         for (int i = 0; i < TG_ERR_HIST; i++)
             if (hist[i])
                 printf("unported site %d x%d\n", site[i], hist[i]);

@@ -147,6 +147,8 @@ TG_HD static TG_FN int tr_tick_place_tile_result(tg_sim_t *sim, int32_t i, int32
     if (placed)
         *placed = 0;
     tg_wg_bind(sim, &wg);
+    /* tick_worldgen.c 4022-4024. */
+    wg.place_player_direction = (plr >= 0 && plr < 1) ? sim->players[plr].direction : 0;
     rc = tgl_wg::tr_worldgen_place_tile(&wg, i, j, type, mute ? true : false, forced ? true : false, plr,
                                         style);
     tg_wg_unbind(sim, &wg);
@@ -278,6 +280,14 @@ TG_HD static int tr_tick_slope_tile(tg_sim_t *sim, int32_t i, int32_t j)
 
 /* Projectile.Update / Kill: Main.dust[6000] and the checkpoint tree. */
 namespace tgl_projectile_update {
+/* The checkpoint gore object's sticky flag (a slim gore has none). */
+TG_HD static inline int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
+{
+    (void)obj;
+    (void)name;
+    (void)v;
+    return 0;
+}
 TG_HD static inline tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
 {
     (void)sec;

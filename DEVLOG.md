@@ -5945,6 +5945,23 @@ under liquid-off proves parity, not transfer.
 <!-- /ai -->
 
 <!-- ai: Claude -->
+Step 4, second amendment: the arena runs by day (time 0, day). In
+Main.DoUpdateInWorld, UpdateTime runs after the NPC and projectile phases
+of the same tick (Main.cs 15335/15344 npc.UpdateNPC, 15448/15455
+UpdateTime), so the last segment's death sets WorldGen.spawnMeteor
+(downedBoss2) and that tick's HandleMeteorFall reads it before any env can
+end the episode. The flag part is ported; WorldGen.dropMeteor, which runs
+on that tick when the night time is past 16200, is not, so a late night win
+would be an error. By day HandleMeteorFall never runs (day lasts 54,000
+ticks, the episode at most 32,000). Transfer caveats, next to liquid-off: in
+the real game the Eater of Worlds is fought at night as well, so the
+real-tick evals also run a night start, and the gap is reported. Other
+fail-closed sites ported on the way: the chest long-distance hover (site
+25920; every world chest must be unnamed in Main.chest, checked at import)
+and the rain Deerclops gate (no spawn outside snow).
+<!-- /ai -->
+
+<!-- ai: Claude -->
 ## 2026-10-10: coverage-map units, batch 1 (block swap, moon events, TE frames, citations)
 
 Worked from `coverage-map.py --all`: the not-ported and fail-closed tick-scope
@@ -6436,4 +6453,34 @@ The 500-seed run (seeds 1001-1500) was stopped under the no-recording decision b
 - TEItemFrame / TEWeaponsRack.OnPlayerInteraction now set _quickGrappleCooldown (GamepadEnableGrappleCooldown, Player.cs 20130-20133, which is not gamepad-gated).
 - Already ported inline, now cited: ApplyPaint, Item.GetPickedUpByMonsters_Money, SmartSelect_GetAvailableToolRanges, SmartSelectGamepadPointer.SmartSelectLookup_GetTargetTile, Mount.UpdateFrame states 0-4 and the type 46 arm. Item.GetPickedUpByMonsters_Money has 10 port-only probes in /tmp/pf-money (fk-town-expert, a thrown coin stack of each type taken by a slime); all run clean.
 - coverage-map.py: the method-level UNREACHABLE dict was shadowed by the site dict of the same name, so its entries never applied; the site dict is now UNREACHABLE_SITES. Added: no caller in the source for the mannequin wearables, StaffOfRegrowthCheck, Player.SmartSelectLookup_GetTargetTile, TryInterruptingItemUsage, Mount.EmitGolfCartSmoke, Mount.FindTileHeight and Item.GetPrefixCategory; no tick path for HandleHotbar and ScrollHotbar (local input block, skipped for the film-controlled player), TrySwitchingLoadout (input, UI and net only), the Unity Potion (multiplayer map UI), and Item.Refresh, RefreshItems and Recipe.UpdateItemVariants (world entry only). Mount.Draw is PRESENTATION.
+## 2026-10-11: correction, every gpu_parity result to date ran unfenced and non-god (arena lane)
+
+parity --export never wrote the arena options into the blob, and
+tg_load_blob set fence_tiles and fence_x from the trainer's env keys, which
+are 0 in gpu_parity. So every gpu_parity result in this DEVLOG (the screens
+and the 2048-env runs up to c28: base, ks, eoc, night and EoW) ran with
+no fence, and the "god" blobs were not in god mode. CPU vs GPU parity still
+held, since both sides ran the same blob, but it did not cover the fenced
+configs the trainer uses (the trainer always took the fence from its keys,
+so training ran fenced). Found through site 990230 (a waterfall the slim
+does not walk): 3 of 64 unfenced EoW envs walked out to x 3190 and fell
+into the chasm at y 275; with the fence (55 around 3120) the same policy
+stops 0 of 64 over 8000 ticks, pickaxe loadout kept. The fenced god run
+then reached a sandstorm (Wind Pushed, buff 194, tick 30413), now ported
+(62d87f2d). CPU parity of the slim against the port (c32, 5189c725):
+hunt-eowdaygod, 128 episodes of 32000 ticks, saw no natural sandstorm
+(Sandstorm.Happening and buff 194 in 0 episodes on either side); the new
+parity --sandstorm 1 config (hunt, god, 8000 steps) had both in 128 of 128
+episodes on both sides and was clean 128/128 over 3,008,475 ticks, so Wind
+Pushed is compared. c32 was cut short by a Tetra out-of-memory kill at
+about 3:06 am (mix-eowdaygod killed); configs finished before it, 17 hunt
+and 14 mix, are clean 128/128. The rest of c32 and its rerun
+(out/arena/c32_rerun.sh) were left running at the 2026-10-11 wind-down.
+
+Fix: export_blob writes fence_tiles, fence_x and god into the slim and sets
+hdr[5] = OPTS; terraria.cu and gpu_parity refuse a blob without it, and
+gpu_parity takes the fence from the blob. Every old blob must be
+re-exported. The fenced gpu_parity set re-runs when GPU memory frees (a
+vLLM server holds about 92 GB of each Tetra GPU since 2026-10-10 11:47 pm;
+TG_CU now exits 2 with "out of GPU memory" rather than a silent 0/256).
 <!-- /ai -->

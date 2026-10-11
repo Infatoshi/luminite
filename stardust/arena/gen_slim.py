@@ -664,6 +664,10 @@ typedef struct tg_sim_s {
     float player_attack_speed[1][10];
     float player_crit_bonus[1][10];
     float player_armor_pen[1][10]; /* sim->player_armor_pen (statelog 7b49eac3) */
+    /* PressurePlateHelper.PlayerLastPosition[0] (pressure_plate.c pool;
+     * Zero until the first in-world tick sets it). */
+    float pplate_last_x;
+    float pplate_last_y;
     struct {
         int32_t positive;
         int32_t negative;
@@ -864,6 +868,7 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     memcpy(d->player_attack_speed, s->player_attack_speed, sizeof(d->player_attack_speed));
     memcpy(d->player_crit_bonus, s->player_crit_bonus, sizeof(d->player_crit_bonus));
     memcpy(d->player_armor_pen, s->player_armor_pen, sizeof(d->player_armor_pen));
+    tr_world_pplate_last_position((tr_tick_sim_t *)s, 0, &d->pplate_last_x, &d->pplate_last_y);
     memcpy(d->player_defense, s->player_defense, sizeof(d->player_defense));
     d->client.on = s->client.on;
     memcpy(&d->client.wind.r, &s->client.wind.u.r, sizeof(d->client.wind.r));
@@ -987,6 +992,14 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
     if (memcmp(a->player_armor_pen, s->player_armor_pen, sizeof(a->player_armor_pen))) {
         snprintf(msg, len, "player_armor_pen");
         return 1;
+    }
+    {
+        float lx, ly;
+        tr_world_pplate_last_position((tr_tick_sim_t *)s, 0, &lx, &ly);
+        if (memcmp(&a->pplate_last_x, &lx, sizeof(lx)) || memcmp(&a->pplate_last_y, &ly, sizeof(ly))) {
+            snprintf(msg, len, "pressure plate last position");
+            return 1;
+        }
     }
     if (memcmp(a->player_crit_bonus, s->player_crit_bonus, sizeof(a->player_crit_bonus))) {
         snprintf(msg, len, "player_crit_bonus");

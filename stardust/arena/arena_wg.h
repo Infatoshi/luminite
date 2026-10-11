@@ -122,6 +122,9 @@ typedef struct {
     bool no_tile_actions;
     bool skip_framing_during_gen;
     bool destroy_object;
+    /* Main.player[plr].direction for PlaceTile's Place4x2 arm (0: none);
+     * tr_tick_place_tile_result sets it per call. */
+    int32_t place_player_direction;
     bool merge_up;
     bool merge_down;
     bool merge_left;
