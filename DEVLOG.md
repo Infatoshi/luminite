@@ -6548,3 +6548,12 @@ AI arm): aiStyle 31 (7 types: 146-149, 1015-1017), 33 (6: 163, 310, 1008-1011),
 StatusNPC gate just needs the entry), 27 (3), 25 (3), 2 (868/869 next stop is
 background randomize, likely probe-incidental).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+Follow-up: poison dart 477's StatusNPC stop was also a gate entry only - its
+retarget arm (Projectile.cs 11100) is already ported (combat.c
+tr_projectile_crystal_dart_retarget); added 477 to the StatusNPC no-arm gate.
+Probe clean; make test PASS; hv-shoot-674 replay PASS. 16 of the 77 stopping
+types now clear; 60 remain (59 NewProjectile admission + AI, plus the 868/869
+background-randomize sites).
+<!-- /ai -->

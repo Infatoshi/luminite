@@ -9174,6 +9174,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
         || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502 || proj->type == 459 || proj->type == 907
+        /* Poison dart 477: its only on-hit arm is the Damage-path retarget
+         * (Projectile.cs 11100, ported in tr_projectile_crystal_dart_retarget). */
+        || proj->type == 477
         || proj->type == 335 || proj->type == 451 || proj->type == 617 || proj->type == 618
         || proj->type == 623 || proj->type == 669 || proj->type == 82 || proj->type == 55
         || proj->type == 129 || proj->type == 288 || proj->type == 96
