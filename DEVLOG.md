@@ -6500,3 +6500,9 @@ Reference pack: scripts/ref-pack.sh exported every recording once from Tetra (2,
 
 Agents: Claude Code on Anvil, pointed at Tetra's vLLM (GLM-5.3-Flash-NVFP4, Anthropic-compatible /v1/messages on port 8000) through an isolated CLAUDE_CONFIG_DIR (~/luminite-anvil/glm-claude). Four lanes (npc, speed, fuzz, cover) run from ~/luminite-anvil/glm/driver.sh in tmux, each on branch glm/LANE in ~/dev/luminite-lanes/glm-LANE, with shared rules in ~/luminite-anvil/glm/RULES.md. No oracle runs anywhere.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: arena c32 final (supersedes the "still running" line in the 2512dece entry)
+
+CPU parity of the slim against the port at 5189c725: all 51 configs SUMMARY clean 128/128, including mix-eowdaygod rerun after the 3:06 am OOM (3,284,099 ticks). Fixture replays 25/25 PASS (21 runs/ plus the 4 day EoW fixtures). Forced-sandstorm configs (hunt, mix, random): sandstorm and Wind Pushed 128/128 on both sides, clean over 3.0 to 4.1 M ticks each. No natural sandstorm in any 32,000-tick eowdaygod episode. The fenced gpu_parity set still waits for GPU memory.
+<!-- /ai -->
