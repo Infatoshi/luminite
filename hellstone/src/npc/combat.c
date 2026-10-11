@@ -12,6 +12,7 @@
 #include "terraria/world/dust_update.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/npc_ai.h"
@@ -762,7 +763,7 @@ static int combat_supported_proj(int32_t type)
         /* Bouncing Shield 866: damage x0.8 (11040), immunity arm (11449). */
         || type == 866
         /* Zapinator 876: the hit scramble (10395-10463). */
-        || type == 876 || type == 712
+        || type == 876 || type == 712 || type == 632
         /* 969 (AI_177): idStatic immunity; num4 is unused in tML (10540). */
         || type == 969 || type == 917
         /* Probe-3 water hits (npc-combat lane). Drills / chainsaws (AI_020)
@@ -1703,10 +1704,9 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         || type == 826 || type == 827 || (type >= 910 && type <= 925)
         || (type >= 1113 && type <= 1121)
         || (type >= 1248 && type <= 1255) || type == 1257 || type == 1278
-        || type == 1007 || type == 1008
         || (type >= 1202 && type <= 1204)
         || (type >= 706 && type <= 717) || type == 943 || type == 1147
-        || (type >= 1160 && type <= 1162) || (type >= 411 && type <= 430)
+        || (type >= 1160 && type <= 1162)
         || (type >= 907 && type <= 909))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Gore.NewGore extra type=%d Gore.cs 1153",
@@ -1813,7 +1813,9 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         ck_set_vec2(obj, "velocity", nvx, nvy);
         row = (uint8_t)tr_rng_next_max(&sim->main_rand, 8, 1191u);
         if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-            ck_set_u8(frame, "ColumnCount", 32);
+            /* GoreID.Sets.PaintedFallingLeaf (GoreID.TML.cs 25): every
+             * SpecialAI 3 type but 1007 / 1008. */
+            ck_set_u8(frame, "ColumnCount", (type == 1007 || type == 1008) ? 1 : 32);
             ck_set_u8(frame, "RowCount", 8);
             ck_set_u8(frame, "_currentRow", row);
         }
@@ -1827,6 +1829,30 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
             * ((float)3.14159265358979323846 * 2.0f);
 
         ck_set_vec2(obj, "velocity", nvx, nvy);
+    }
+    if (type >= 411 && type <= 430) {
+        /* Gore.cs 1201-1212. TextureAssets.Gore[Type].IsLoaded under the
+         * oracle's textures; the size table stands in. */
+        int32_t gw = 0, gh = 0, gt = sim->world.gore_gore_time, tl;
+        float gvx = 0.0f, gvy = 0.0f;
+        int32_t ty2;
+
+        if (!tr_gore_texture_size(type, &gw, &gh))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Gore.NewGore %d without texture Gore.cs 1201",
+                                    (int)type);
+        ck_set_vec2(obj, "position", x - (float)(gw / 2) * scale, y - (float)gh * scale);
+        ck_get_vec2(obj, "velocity", &gvx, &gvy);
+        gvy *= (float)tr_rng_next_range(&sim->main_rand, 90, 150, 1204u) * 0.01f;
+        gvx *= (float)tr_rng_next_range(&sim->main_rand, 40, 90, 1205u) * 0.01f;
+        ck_set_vec2(obj, "velocity", gvx, gvy);
+        ty2 = type + tr_rng_next_max(&sim->main_rand, 4, 1206u) * 5;
+        ck_set_i32(obj, "type", ty2);
+        tl = tr_rng_next_range(&sim->main_rand, gt / 2, gt * 2, 1208u);
+        ck_set_i32(obj, "timeLeft", tl);
+        ck_set_bool(obj, "sticky", 1);
+        if (gt == 0)
+            ck_set_i32(obj, "timeLeft", tr_rng_next_range(&sim->main_rand, 150, 600, 1211u));
     }
     /* SpecialAI 4/5 ambient clouds (GoreID.Sets.SpecialAI), Gore.cs 1231-1239. */
     if (gore_special_ai(type) == 4) {
@@ -8274,6 +8300,25 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int32_t percent;
     int rc;
 
+    if (npc->defense >= 9999) {
+        /* NPC.SuperArmor (NPC.TML.cs 56): GetDamage returns 1, or the
+         * CritDamage 2x for crits, with no DamageVar draw (NPC.TML.Hit.cs
+         * 205-211). Knockback and direction as below. */
+        *out_damage = crit ? 2 : 1;
+        if (npc->knock_back_resist == 0.0f) {
+            *out_knockback = 0.0f;
+        } else {
+            float add = 1.0f + (npc->on_fire2 ? 0.1f : 0.0f);
+            float mul = npc->knock_back_resist * (base_knockback / proj->knock_back);
+            float kb = base_knockback * add * mul;
+
+            *out_knockback = kb != kb ? 0.0f : kb < 0.0f ? 0.0f : kb;
+        }
+        *out_dir = proj->direction;
+        (void)sim;
+        (void)luck;
+        return TR_TICK_OK;
+    }
     /* SourceDamage.ApplyTo: base * Multiplicative (Projectile.cs 10643's
      * num5 / 1000). NPC.TML.Hit.cs 213. */
     /* StatModifier.ApplyTo: (base + Base) * Multiplicative. */
@@ -8717,7 +8762,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
         || proj->type == 864 || proj->type == 866 || proj->type == 969 || proj->type == 917
-        || proj->type == 876 || proj->type == 712
+        || proj->type == 876 || proj->type == 712 || proj->type == 632
         /* Probe-3 water hits: no StatusNPC arm, or the arm runs above
          * (359, 295/296, stuck javelins). */
         || (proj->type >= 57 && proj->type <= 62) || proj->type == 107
@@ -10540,9 +10585,10 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
-        } else if (proj->type == 642) {
+        } else if (proj->type == 642 || proj->type == 632) {
             /* myRect.Intersects, then Center -> Center + velocity * localAI[1],
-             * width 30 * scale. Projectile.cs 12415, 12451-12456. */
+             * width 30 * scale (642) or 22 * scale (Last Prism 632).
+             * Projectile.cs 12415, 12451-12456, 12468-12473. */
             int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
 
             if (!hit) {
@@ -10553,7 +10599,7 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                                         (float)npc->height, pcx, pcy,
                                         pcx + proj->velocity.x * proj->local_ai[1],
                                         pcy + proj->velocity.y * proj->local_ai[1],
-                                        30.0f * proj->scale);
+                                        (proj->type == 632 ? 22.0f : 30.0f) * proj->scale);
             }
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
@@ -11528,8 +11574,30 @@ static int gore_update_leaf(tr_tick_sim_t *sim, tr_ck_value_t *obj, int32_t type
         flag = liq > 0
             && gore_rect_hit(ptx * 16, pty * 16 + liq / 16, 16, 16 - liq / 16,
                              tr_f32_to_i32(vecx), tr_f32_to_i32(vecy) + 6, num, num);
-        if (flag)
-            return gore_fail(sim, "leaf in liquid", type, 903);
+        if (flag) {
+            /* Gore.cs 905-920. */
+            uint8_t lt = (uint8_t)(w->liquid[tr_tile_id(w, ptx, pty)].flags & TR_LIQUID_TYPE_MASK);
+
+            if (lt == 2) {
+                v3x = 0.0f;
+            } else if (lt == 1) {
+                int32_t k;
+
+                *active = 0;
+                for (k = 0; k < 5; k++) {
+                    int32_t ds = 6000;
+                    int rc = tr_npc_dust_new(sim, *px, *py, num, num, 31, 0.0f, -0.2f, 0, 0, 0,
+                                             0, 0, 1.0f, &ds);
+
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            } else {
+                v3x = sim->world.wind_speed_current; /* Main.WindForVisuals */
+            }
+            if ((double)*py > sim->world.world_surface * 16.0)
+                v3x = 0.0f;
+        }
         if (!gore_solid_tile(sim, ptx, pty + 1) && !flag) {
             *vy = 0.1f;
             *time_left = 0;
@@ -11541,6 +11609,8 @@ static int gore_update_leaf(tr_tick_sim_t *sim, tr_ck_value_t *obj, int32_t type
         v.y = v3y;
         v = tr_tick_tile_collision(sim, p, v, num, num, 0, 0, 1);
         v3x = v.x;
+        if (flag) /* vector3.ToRotation() + pi / 2. Gore.cs 929. */
+            *rotation = (float)atan2((double)v.y, (double)v.x) + (float)3.14159265358979323846 / 2.0f;
         v3x *= 0.94f;
         if (!flag || ((double)v3x > -0.01 && (double)v3x < 0.01))
             v3x = 0.0f;
@@ -11990,7 +12060,78 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
         return gore_fail(sim, "SpecialAI 2 smoke", type, 638);
 
     if (type >= 411 && type <= 430) {
-        return gore_fail(sim, "411-430 balloon", type, 699);
+        /* Balloon gores. Gore.cs 699-746. */
+        int32_t gw = 0, gh = 0;
+
+        alpha = 50;
+        vx = (vx * 50.0f + sim->world.wind_speed_current * 2.0f
+              + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 701u) * 0.1f) / 51.0f;
+        vy = (vy * 50.0f + -0.25f
+              + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 702u) * 0.2f) / 51.0f;
+        rotation = vx * 0.3f;
+        if (!tr_gore_texture_size(type, &gw, &gh))
+            return gore_fail(sim, "411-430 balloon texture", type, 704);
+        {
+            int32_t rw = (int32_t)((float)gw * scale), rh = (int32_t)((float)gh * scale);
+            int32_t rx = (int32_t)px, ry = (int32_t)py, k;
+            tr_collision_ctx_t ctx;
+            tr_vec2_t pos;
+
+            for (k = 0; k < TR_TICK_SIM_PLAYER_CAP && k < 255; k++) {
+                const tr_tick_player_t *q = &sim->players[k];
+                int32_t qx, qy;
+
+                if (!q->active || q->dead)
+                    continue;
+                qx = (int32_t)q->position.x;
+                qy = (int32_t)q->position.y;
+                if (rx < qx + q->width && qx < rx + rw && ry < qy + q->height && qy < ry + rh)
+                    time_left = 0;
+            }
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.world = &sim->ck->world;
+            ctx.max_tiles_x = sim->world.max_tiles_x;
+            ctx.max_tiles_y = sim->world.max_tiles_y;
+            pos.x = px;
+            pos.y = py;
+            if (tr_collision_solid_collision(&ctx, pos, rw, rh))
+                time_left = 0;
+        }
+        if (time_left > 0) {
+            if (tr_rng_next_max(&sim->main_rand, 2, 716u) == 0)
+                time_left--;
+            if (tr_rng_next_max(&sim->main_rand, 50, 719u) == 0)
+                time_left -= 5;
+            if (tr_rng_next_max(&sim->main_rand, 100, 722u) == 0)
+                time_left -= 10;
+        } else {
+            /* Pop dust (TerraRL_Headless off in the oracle). Gore.cs 725-744. */
+            float num25 = (float)gw * scale * 0.8f, num26 = (float)gw * scale,
+                  num27 = (float)gh * scale;
+            int32_t num28 = 176, l;
+
+            alpha = 255;
+            if (type >= 416 && type <= 420)
+                num28 = 177;
+            if (type >= 421 && type <= 425)
+                num28 = 178;
+            if (type >= 426 && type <= 430)
+                num28 = 179;
+            for (l = 0; (float)l < num25; l++) {
+                int32_t ds = 6000;
+                int rc = tr_npc_dust_new(sim, px, py, (int32_t)num26, (int32_t)num27, num28, 0.0f,
+                                         0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", scale);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     } else if (sa != 3 && sa != 1) {
         if (sticky) {
             int32_t w = 0;

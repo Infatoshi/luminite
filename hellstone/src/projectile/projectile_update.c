@@ -8953,7 +8953,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 98
                    /* AI_001 rockets and bolts: no owner-only Kill arm (57066-57370). */
                    && proj->type != 616 && proj->type != 706 && proj->type != 661
-                   && proj->type != 634 && proj->type != 710 && proj->type != 711
+                   && proj->type != 634 && proj->type != 635 && proj->type != 710 && proj->type != 711
                    && proj->type != 814 && proj->type != 811
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
@@ -10742,8 +10742,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                        || proj->type == 533
                        || proj->type == 502 || proj->type == 617
                        || proj->type == 440 || proj->type == 449
-                       || proj->type == 640 || proj->type == 851
-                       || proj->type == 855) {
+                       || proj->type == 640 || proj->type == 851) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide type=%d Projectile.cs 14189",
                                         (int)proj->type);
@@ -11116,6 +11115,15 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (proj->velocity.y != last_velocity.y && fabsf(last_velocity.y) > 1.0f)
                     proj->velocity.y = last_velocity.y * -0.95f;
                 proj->penetrate--;
+            } else if (proj->type == 855) {
+                /* Projectile.cs 14316-14324. */
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = 0.0f - last_velocity.x;
+                if (proj->velocity.y != last_velocity.y) {
+                    proj->velocity.y = 0.0f - last_velocity.y;
+                    if (last_velocity.y < 0.0f)
+                        proj->velocity.y *= 0.25f;
+                }
             } else if (proj->type == 969) {
                 /* Projectile.cs 14493-14499. */
                 if (proj->velocity.x != last_velocity.x && fabsf(last_velocity.x) > 1.0f)
