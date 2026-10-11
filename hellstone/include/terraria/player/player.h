@@ -339,6 +339,12 @@ int tr_player_try_to_reset_hunger(tr_tick_sim_t *sim, tr_tick_player_t *p);
  * Main.cs 14872 cooldown decrement before DoUpdateInWorld. */
 void tr_player_lucy_sim_reset(tr_tick_sim_t *sim);
 int tr_player_lucy_update_cooldowns(tr_tick_sim_t *sim);
+/* LucyAxeMessage.Create and TryCreatingMessageWithCooldown
+ * (LucyAxeMessage.cs 119-139) for the PickedUp (Player.cs 32709),
+ * ThrownAway (3628) and tree-chop (38224) sites. */
+int tr_player_lucy_create(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_player_lucy_try_with_cooldown(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                     int32_t source);
 /* Player.MountedCenter (Player.cs 2304) and RotatedRelativePoint (2941)
  * for projectile AI that reads them (item_check.c). */
 int tr_player_mounted_center(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *x, float *y);

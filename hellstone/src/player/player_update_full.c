@@ -4489,30 +4489,16 @@ int tr_player_lucy_update_cooldowns(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
-static int lucy_try_playing_idle_message(tr_tick_sim_t *sim, tr_tick_player_t *p)
+static int lucy_spawn_emote_bubble(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* LucyAxeMessage.TryPlayingIdleMessage (LucyAxeMessage.cs 67-74) and
-     * Create (126-139), netMode 0. SpawnPopupText fills Main.popupText (not
-     * in the state, no RNG); PlaySound is culled. */
-    lucy_state_t *ls = lucy_state(sim);
+    /* SpawnEmoteBubble: EmoteBubble.MakeLocalPlayerEmote(149) then
+     * CheckForNPCsToReactToEmoteBubble (EmoteBubble.cs). The bubble itself
+     * is drawing state. */
     tr_collision_query_t cq;
     float pcx;
     float pcy;
     int32_t n;
 
-    if (!ls)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LucyAxeMessage pool");
-    if (ls->cooldown[0] > 0)
-        return TR_TICK_OK;
-    /* new Vector2(NextFloatDirection() * 7, -2 + NextFloat() * -2): both
-     * draws run as arguments. */
-    (void)tr_rng_next_double(&sim->main_rand, 72u);
-    (void)tr_rng_next_double(&sim->main_rand, 72u);
-    /* GiveIdleMessageCooldown LucyAxeMessage.cs 93-96. */
-    ls->cooldown[0] = tr_rng_next_range(&sim->main_rand, 7200, 14400, 95u);
-    /* SpawnEmoteBubble: EmoteBubble.MakeLocalPlayerEmote(149) then
-     * CheckForNPCsToReactToEmoteBubble (EmoteBubble.cs). The bubble itself
-     * is drawing state. */
     tr_collision_query_init(&cq, sim->ck ? &sim->ck->world : NULL);
     cq.max_tiles_x = sim->world.max_tiles_x;
     cq.max_tiles_y = sim->world.max_tiles_y;
@@ -4550,8 +4536,58 @@ static int lucy_try_playing_idle_message(tr_tick_sim_t *sim, tr_tick_player_t *p
         npc->direction = npc->position.x < p->position.x ? 1 : -1;
         npc->net_update = 1;
     }
+    return TR_TICK_OK;
+}
+
+int tr_player_lucy_create(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* LucyAxeMessage.Create (LucyAxeMessage.cs 126-139), netMode 0.
+     * SpawnPopupText fills Main.popupText (not in the state, no RNG);
+     * PlaySound is culled. */
+    lucy_state_t *ls = lucy_state(sim);
+    int rc;
+
+    if (!ls)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LucyAxeMessage pool");
+    /* GiveIdleMessageCooldown LucyAxeMessage.cs 93-96. */
+    ls->cooldown[0] = tr_rng_next_range(&sim->main_rand, 7200, 14400, 95u);
+    rc = lucy_spawn_emote_bubble(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
     ls->variation++;
     return TR_TICK_OK;
+}
+
+int tr_player_lucy_try_with_cooldown(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                     int32_t source)
+{
+    /* LucyAxeMessage.TryCreatingMessageWithCooldown (LucyAxeMessage.cs
+     * 119-124), netMode 0. PutMessageTypeOnCooldown LucyAxeMessage.cs 98. */
+    lucy_state_t *ls = lucy_state(sim);
+    int rc;
+
+    if (!ls)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LucyAxeMessage pool");
+    if (ls->cooldown[source] > 0)
+        return TR_TICK_OK;
+    ls->cooldown[source] = 420;
+    return tr_player_lucy_create(sim, p);
+}
+
+static int lucy_try_playing_idle_message(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* LucyAxeMessage.TryPlayingIdleMessage (LucyAxeMessage.cs 67-74). */
+    lucy_state_t *ls = lucy_state(sim);
+
+    if (!ls)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LucyAxeMessage pool");
+    if (ls->cooldown[0] > 0)
+        return TR_TICK_OK;
+    /* new Vector2(NextFloatDirection() * 7, -2 + NextFloat() * -2): both
+     * draws run as arguments. */
+    (void)tr_rng_next_double(&sim->main_rand, 72u);
+    (void)tr_rng_next_double(&sim->main_rand, 72u);
+    return tr_player_lucy_create(sim, p);
 }
 
 static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,

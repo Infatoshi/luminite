@@ -1236,9 +1236,22 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "UNIMPLEMENTED dontStarve cactus Player.cs:38220");
             if (ht_add_damage(sim, hit_id, dmg, 1) >= 100) {
-                if (p->who_am_i == sim->world.my_player && it->type == 5095)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED LucyAxeMessage Player.cs:38224");
+                /* Player.cs 38224-38239: Lucy the Axe talks when a tree,
+                 * gem tree or cactus breaks. The popup velocity is drawing
+                 * state only. */
+                if (p->who_am_i == sim->world.my_player && it->type == 5095
+                    && (tr_tile_sets_is_atree_trunk(type) || type == 323
+                        || type == 80)) {
+                    if (type == 80) {
+                        rc = tr_player_lucy_try_with_cooldown(sim, p, 6);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    } else {
+                        rc = tr_player_lucy_create(sim, p);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
                 ht_clear_mining_cache_at(sim, x, y);
                 rc = tr_tick_kill_tile(sim, x, y);
                 if (rc != TR_TICK_OK)

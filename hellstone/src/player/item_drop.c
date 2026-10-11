@@ -110,9 +110,13 @@ static int drop_selected_item_slot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (dropped.favorited)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED DropSelectedItem favorited GetItem Player.cs:3609");
-    if (p->who_am_i == sim->world.my_player && dropped.type == 5095)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LucyAxeMessage ThrownAway Player.cs:3628");
+    /* Player.cs 3628: LucyAxeMessage.Create(ThrownAway, Top,
+     * (direction * 7, -2)). The popup velocity is drawing state only. */
+    if (p->who_am_i == sim->world.my_player && dropped.type == 5095) {
+        rc = tr_player_lucy_create(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (dropped.type <= 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED DropSelectedItem type %d Player.cs:3632",
