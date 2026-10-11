@@ -545,6 +545,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_112(sim, proj);
     if (proj->ai_style == 111)
         return tr_projectile_ai_style_111(sim, proj);
+    if (proj->ai_style == 109)
+        return tr_projectile_ai_style_109(sim, proj);
     if (proj->ai_style == 113)
         return tr_projectile_ai_style_113(sim, proj);
     if (proj->ai_style == 117)
@@ -8687,7 +8689,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Saucer deathray 447 and Ray Gunner laser 438: no Kill arm. */
                    && proj->type != 447 && proj->type != 438
                    /* Flairon 404: no Kill arm. */
-                   && proj->type != 404) {
+                   && proj->type != 404
+                   /* Mechanic wrench 582, Golfer's ball 721: no Kill arm (critters lane). */
+                   && proj->type != 582 && proj->type != 721) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -9034,7 +9038,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* 712: no owner-block arm. */
                    && proj->type != 712
                    /* Saucer turret laser 449: no owner-block arm (critters lane). */
-                   && proj->type != 449) {
+                   && proj->type != 449
+                   /* 582 wrench, 721 golf ball: no owner-block arm (critters lane). */
+                   && proj->type != 582 && proj->type != 721) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -10359,7 +10365,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13811. Type 229/237/243 use width-20 collide box. */
             override_width = proj->width - 20;
             override_height = proj->height - 20;
-        } else if (proj->type == 902 || proj->type == 634 || proj->type == 635) {
+        } else if (proj->type == 902 || proj->type == 634 || proj->type == 635
+                   || proj->type == 582) { /* Projectile.cs 13834 (582 critters lane) */
             override_width = 8;
             override_height = 8;
         } else if (proj->type == 669 || proj->type == 706) {
