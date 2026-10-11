@@ -587,6 +587,10 @@ static int combat_supported_proj(int32_t type)
     if (type == 53 || type == 185 || type == 196 || type == 450 || type == 480 || type == 515
         || type == 928)
         return 1;
+    /* Boulder of Earth 261 (slow-hit halving, Projectile.cs 11130) and
+     * Meowmere cat 502: no StatusNPC or other Damage arm. */
+    if (type == 261 || type == 502)
+        return 1;
     /* AI_002 thrown family: StatusNPC arms 54, 497, 504, 583, 954, 979 are
      * ported; 318 hits town NPCs (Projectile.cs 10343). */
     if (tr_projectile_style2_supported_type(type))
