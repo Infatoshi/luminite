@@ -1,5 +1,5 @@
-/* Main.expertMode / Main.masterMode. Main.cs 2645-2673; GameModeData.cs
- * 6-48 (Expert and Master set IsExpertMode, Master sets IsMasterMode). */
+/* Main.expertMode / Main.masterMode. Main.cs 2645-2673; GameModeData.cs 6-48
+ * (Expert and Master set IsExpertMode, Master sets IsMasterMode). */
 
 #include "terraria/world/game_mode.h"
 

@@ -4484,8 +4484,8 @@ static int anchor_valid_solid(const tr_world_t *w, int32_t x, int32_t y)
  * open 2x1; drop Trap Door item 3239). */
 
 /* WorldGen.CheckTallGate WorldGen.cs 36690-36744 (tiles 388/389: 1x5,
- * CoordinateHeights {18,16,16,16,18}, padding 2, TileObjectData.cs
- * 2101-2140). CheckTileAnchors mode 2 SolidTile (WorldGen.cs 36803). */
+ * CoordinateHeights {18,16,16,16,18}, padding 2, TileObjectData.cs 2101-2140).
+ * CheckTileAnchors mode 2 SolidTile (WorldGen.cs 36803). */
 static int check_tall_gate(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
 {
     static const int32_t k_heights[5] = { 18, 16, 16, 16, 18 };
@@ -6134,6 +6134,17 @@ static int32_t campfire_item(int32_t style)
     if (style == 15)
         return 5357;
     return 966;
+}
+
+/* KillTile_GetItemDrops includeLargeObjectDrops arms for the dresser 88
+ * and campfire 215 (WorldGen.cs 46620-46629): style frameX / 54. */
+int32_t tr_worldgen_large_object_item(int32_t type, int32_t frame_x)
+{
+    if (type == 88)
+        return dresser_item(frame_x / 54);
+    if (type == 215)
+        return campfire_item(frame_x / 54);
+    return 0;
 }
 
 /* Check3x2 table (14) drop. WorldGen.cs 34527-34611. */
@@ -11119,8 +11130,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 186:
         case 187:
         case 488:
-        /* Rubblemaker fakes 647 / 648 / 651 share the 488 arm (WorldGen.cs
-         * 60853-60856 break to Check3x2). */
+        /* Rubblemaker fakes 647 / 648 / 651 share the 488 arm (WorldGen.cs 60853-60856
+         * break to Check3x2). */
         case 647:
         case 648:
         case 651:

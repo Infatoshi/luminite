@@ -773,8 +773,8 @@ static int wr_shift_block(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t bw
 }
 
 /* The light and furniture toggles of HitWireSingle, with
- * forcedStateWhereTrueIsOn = null and doSkipWires = true (Wiring.cs
- * 2296-2552). Returns 1 when TYPE is not one of them. */
+ * forcedStateWhereTrueIsOn = null and doSkipWires = true (Wiring.cs 2296-2552).
+ * Returns 1 when TYPE is not one of them. */
 static int wr_toggle(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
 {
     tr_world_t *w = wu_w(sim);
@@ -816,7 +816,7 @@ static int wr_toggle(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
         d = wu_frame_x(w, x0, y0) >= 54 ? -54 : 54;
         return wr_shift_block(sim, x0, y0, 3, 3, 0, d, 1);
     case 411:
-        /* Detonator 2x2, frameX +-36. Wiring.cs:965. */
+        /* Detonator 2x2, frameX +-36. Wiring.HitWireSingle type 411 Wiring.cs 965-985. */
         x0 = i - fx % 36 / 18;
         y0 = j - fy % 36 / 18;
         if (!wu_in_array(w, x0, y0))
@@ -1854,7 +1854,8 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
     if (type == 356 || type == 663) {
         /* Sundial / Moondial: SkipWire the 2x3, then Main.Sundialing /
          * Moondialing (Main.cs 5621-5633, 5635).
-         * Wiring.HitWireSingle type 356 Wiring.cs 986-1003 */
+         * Wiring.HitWireSingle type 356 Wiring.cs 986-1003,
+         * type 663 Wiring.cs 1004-1021. */
         int32_t sx0 = i - wu_frame_x(w, i, j) % 36 / 18;
         int32_t sy0 = j - wu_frame_y(w, i, j) % 54 / 18;
         rc = wr_shift_block(sim, sx0, sy0, 2, 3, 0, 0, 1);
@@ -2801,8 +2802,8 @@ int tr_wiring_mass_wire_operation(tr_tick_sim_t *sim, int32_t psx, int32_t psy, 
                                 "UNIMPLEMENTED MassWireOperation DropCache Item.cs:936");
     cache[530] = -1;
     cache[849] = -1;
-    /* Player.ConsumeItem(530 / 849) per wire and actuator used (Wiring.cs
-     * 370-376, Player.cs 7400-7421): the first stack each time. */
+    /* Player.ConsumeItem(530 / 849) per wire and actuator used (Wiring.cs 370-376,
+     * Player.cs 7400-7421): the first stack each time. */
     used_w -= wires;
     used_a -= actuators;
     for (i = 0; i < used_w + used_a; i++) {
@@ -2811,8 +2812,8 @@ int tr_wiring_mass_wire_operation(tr_tick_sim_t *sim, int32_t psx, int32_t psy, 
             if (master->inventory[s].stack > 0 && master->inventory[s].type == t) {
                 master->inventory[s].stack--;
                 if (master->inventory[s].stack <= 0) {
-                    /* Item.SetDefaults() (Player.cs 7417), then Item.cs
-                     * 48331-48334's reservation for the local player. */
+                    /* Item.SetDefaults() (Player.cs 7417), then Item.cs 48331-48334
+                     * 's reservation for the local player. */
                     TR_TRY(tr_item_set_defaults_in_place(&master->inventory[s], 0));
                     master->inventory[s].player_index_the_item_is_reserved_for =
                         (sim->world.net_mode == 1 || sim->world.net_mode == 2)
