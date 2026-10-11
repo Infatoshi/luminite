@@ -1,6 +1,7 @@
 /* Exact port of the inline aiStyle 16 swim body.
  * Oracle: NPC.cs 15981-16306. Census ai_styles.json style=16. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -315,7 +316,14 @@ int tr_npc_ai_style_016(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
         }
 
-        /* Lighting.AddLight type 102 is presentation. NPC.cs 16141-16142. */
+        if (npc->type == 102) {
+            /* NPC.cs 16142-16143. */
+            rc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)
+                                             + (float)(npc->direction * (npc->width + 8))) / 16,
+                              (int32_t)(npc->position.y + 2.0f) / 16, 0.07f, 0.04f, 0.025f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
 
         if (flag11) {
             rc = tr_npc_target_closest(sim, npc, 1);

@@ -1020,6 +1020,7 @@ static int fly_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->frame = 6;
         proj->rotation = to_rotation(proj->velocity.x, proj->velocity.y) + 1.58f;
         if (sim->client.on) {
+            /* Projectile.cs 43733. */
             rc = tr_light_add(sim, (int32_t)cx / 16, (int32_t)cy / 16, 0.9f, 0.6f, 0.2f);
             if (rc != TR_TICK_OK)
                 return rc;

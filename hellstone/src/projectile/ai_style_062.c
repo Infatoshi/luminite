@@ -8,6 +8,7 @@
  * skipped under Main.dedServ. NewProjectile uses src/projectile/projectile_new.c.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
@@ -374,7 +375,12 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         minion_keep_alive(pl, &pl->ufo_minion, &proj->time_left);
     if (proj->type == 613) {
         minion_keep_alive(pl, &pl->stardust_minion, &proj->time_left);
-        /* Lighting.AddLight. Projectile.cs 46601. Presentation. */
+        {
+            /* Projectile.cs 46601. */
+            int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.2f, 0.6f, 0.7f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         if (proj->local_ai[1] > 0.0f)
             proj->local_ai[1] -= 1.0f;
     }

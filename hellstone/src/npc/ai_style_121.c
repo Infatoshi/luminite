@@ -5,6 +5,7 @@
  * hop, and the landing tick. Teleport, phase-2 flight, stomp, crystal
  * volley, enrage, and minion spawns stay fail-closed. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -352,7 +353,10 @@ int tr_npc_ai_style_121(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->net_update = 1;
     }
 
-    /* Lighting.AddLight is presentation. NPC.cs 33389. */
+    /* NPC.cs 33389. */
+    rc = tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, 1.0f, 0.7f, 0.9f);
+    if (rc != TR_TICK_OK)
+        return rc;
     num4 = 500;
     if (player_dead_or_far(sim, npc, (float)num4)) {
         rc = tr_npc_target_closest(sim, npc, 1);

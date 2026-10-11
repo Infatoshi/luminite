@@ -8,6 +8,7 @@
  * tr_npc_dust_new; later writes land on the Main.dust[6000] dummy.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
@@ -721,12 +722,21 @@ int tr_projectile_ai_style_147(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
 
-    /* Projectile.cs 37245-37252. Lighting is presentation. */
+    /* Projectile.cs 37245-37252. */
     proj->local_ai[0] += 1.0f;
     proj->alpha = 0;
     proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
         + 1.57079637f;
     kind = (int32_t)proj->ai[0];
+    {
+        /* Lighting.AddLight(Center, GetCeleb2Color().ToVector3() * 0.5).
+         * Projectile.cs 37252. */
+        c147_t lc = celeb2_color(proj);
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, (float)lc.r / 255.0f * 0.5f, (float)lc.g / 255.0f * 0.5f,
+                                      (float)lc.b / 255.0f * 0.5f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
     t = proj->local_ai[0];
     switch (kind) {
     case 0:

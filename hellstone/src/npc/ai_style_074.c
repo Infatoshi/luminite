@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 25536-25803. Census ai_styles.json style=74.
  * Types: 388 Corite, 418 Vortexian. Unknown types fail closed. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -764,7 +765,12 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
          * NormalMode EnemyDamageMultiplier is 1 (oracle patch 0081). */
         npc->damage = tr_f32_to_i32(80.0f * tr_npc_enemy_damage_multiplier(sim) * npc->strength_multiplier);
         npc->alpha = 255;
-        /* Lighting.AddLight is presentation. NPC.cs 25763. */
+        {
+            /* NPC.cs 25763. */
+            int lrc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16, (int32_t)(npc->position.y + (float)(npc->height / 2) + 0.0f) / 16, 0.2f, 0.7f, 1.1f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         cx = entity_center_x(npc->position.x, npc->width);
         cy = entity_center_y(npc->position.y, npc->height);
         rc2 = dust_slot6000(sim, &dust);

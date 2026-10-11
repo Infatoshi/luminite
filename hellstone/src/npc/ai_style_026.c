@@ -2,6 +2,7 @@
  * Other census style-26 types are registered and fail-closed on unreached
  * branches. Oracle: NPC.cs 17554-17556 / 46910-47345. */
 
+#include "terraria/light.h"
 #include "terraria/rotate.h"
 #include "terraria/npc/npc_ai.h"
 
@@ -707,7 +708,7 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->velocity.y = 0.0f;
     }
     if (type == 315) {
-        /* Headless Horseman. NPC.cs 46943-46971. Lighting is presentation. */
+        /* Headless Horseman. NPC.cs 46943-46971. */
         float cl = npc->local_ai[0];
         int32_t num5, num6;
 
@@ -735,6 +736,10 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     return rc;
             }
         }
+        /* NPC.cs 46954. */
+        rc = tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, 0.4f, 0.36f, 0.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
         num5 = npc->frame.h;
         if (num5 < 1)
             num5 = 1;

@@ -8,6 +8,7 @@
  * sound are absent from this body. Kill has no type-166 visual arm.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/projectile/projectile.h"
@@ -82,7 +83,12 @@ int tr_projectile_ai_style_166(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->sprite_direction = 1;
 
     if (is_lavafly) {
-        /* Projectile.cs 34106-34108. Lighting.AddLight is presentation. */
+        /* Projectile.cs 34106-34108: Lighting.AddLight(Center,
+         * (1, 0.6, 0.1) * (1 - alpha / 255)). */
+        float num3 = 1.0f - (float)proj->alpha / 255.0f;
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 1.0f * num3, 0.6f * num3, 0.1f * num3);
+        if (lrc != TR_TICK_OK)
+            return lrc;
         proj->rotation = proj->velocity.x * 0.2f;
         if (proj->velocity.y < -1.0f) {
             proj->velocity.y *= 0.99f;

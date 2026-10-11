@@ -5,6 +5,7 @@
  * NewProjectile (NPC.cs 23751-23767) stay fail-closed until a fixture
  * reaches those slots. Day flee is ported; ai[1]==2 despawn is not. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -178,7 +179,12 @@ int tr_npc_ai_style_058(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->local_ai[1] = 0.0f;
     }
 
-    /* Lighting.AddLight is presentation. NPC.cs 23742-23743. */
+    if (npc->type == 327) {
+        /* NPC.cs 23742-23743. */
+        int lrc = tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, 0.4f, 0.4f, 0.2f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     if (sim->world.net_mode != 1) {
         /* NPC.cs 23745-23768. */

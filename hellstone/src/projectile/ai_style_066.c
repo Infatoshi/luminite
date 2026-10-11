@@ -7,6 +7,7 @@
  * stay fail-closed.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
@@ -239,7 +240,14 @@ int tr_projectile_ai_style_066(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
-    /* Projectile.cs 22524-22528. Lighting skipped under Main.dedServ. */
+    if (proj->type == 533) {
+        /* Projectile.cs 22524-22528. */
+        int lrc = ((int32_t)proj->ai[0] % 3 != 2)
+                      ? tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.8f, 0.3f, 0.1f)
+                      : tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.3f, 0.5f, 0.7f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     /* Projectile.cs 22531-22554. */
     flag28 = 0;

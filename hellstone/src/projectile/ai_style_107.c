@@ -3,6 +3,7 @@
  * sphere (critters lane). Type 596 fails closed. Lighting is presentation.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_tile.h"
@@ -46,6 +47,12 @@ int tr_projectile_ai_style_107(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->frame_counter = 0;
         if (++proj->frame >= 4)
             proj->frame = 0;
+    }
+    {
+        /* Projectile.cs 25854. */
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.5f, 0.1f, 0.3f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
     }
 
     /* Projectile.cs 25914-25931. */

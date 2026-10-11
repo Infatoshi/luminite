@@ -13,6 +13,8 @@
  * dedServ. Unported arms fail closed with the C# line.
  */
 
+#include "terraria/light.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
 #include "terraria/tick_worldgen.h"
 #include "terraria/tables/npc_sets.h"
@@ -3277,7 +3279,13 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
         TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 2.0f, 2.0f));
         armor_set_dye(sim);
     }
-    /* wings 27 Lighting.AddLight (29771) is the light map's. */
+    if (p->wings == 27 && p->wings_logic == p->wings) {
+        /* Player.cs 29774-29776. */
+        float num4 = 0.4f * p->stealth;
+        TR_TRY(tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16,
+                            (int32_t)(p->position.y + (float)(p->height / 2)) / 16, num4,
+                            num4 * 0.9f, num4 * 0.2f));
+    }
     if ((h == 5 && b == 5 && l == 5) || (h == 76 && b == 49 && l == 45)
         || (h == 74 && b == 48 && l == 44))
         p->social_shadow_rocket_boots = 1;
@@ -4964,10 +4972,33 @@ static int rocket_boot_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static float yz_rgb_hue(tr_tick_color_t c)
+{
+    /* Main.rgbToHsl(c).X Main.cs:41290 (as wings.c). */
+    float r = (float)(int)c.r / 255.0f;
+    float g = (float)(int)c.g / 255.0f;
+    float b = (float)(int)c.b / 255.0f;
+    float mx = r > g ? r : g;
+    float mn = r < g ? r : g;
+    float h = 0.0f;
+    float d;
+    mx = mx > b ? mx : b;
+    mn = mn < b ? mn : b;
+    if (mx == mn)
+        return 0.0f;
+    d = mx - mn;
+    if (mx == r)
+        h = (g - b) / d + (float)(g < b ? 6 : 0);
+    if (mx == g)
+        h = (b - r) / d + 2.0f;
+    if (mx == b)
+        h = (r - g) / d + 4.0f;
+    return h / 6.0f;
+}
+
 static int yoraiz0r_eye(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* Player.Yoraiz0rEye Player.cs:10158. The eye light (PlotTileLine
-     * CastLightOpen) is presentation. */
+    /* Player.Yoraiz0rEye Player.cs:10158. */
     int32_t num = p->body_frame.y / 56;
     tr_tick_vec2_t hg;
     float v2x;
@@ -5023,6 +5054,23 @@ static int yoraiz0r_eye(tr_tick_sim_t *sim, tr_tick_player_t *p)
     case 6: num4 = 1.0f; break;
     case 7: num4 = 1.1f; break;
     default: break;
+    }
+    if (p->yoraiz0r_eye < 7) {
+        /* v3_1 = hslToRgb(rgbToHsl(eyeColor).X, 1, 0.5).ToVector3() * 0.5 *
+         * num4; CastLightOpen along Center..Center + velocity * 2 (width 4),
+         * or Left..Right when still. Player.cs 10228-10234. */
+        tr_light_vec3_t c;
+        float lcx = p->position.x + (float)(p->width / 2), lcy = p->position.y + (float)(p->height / 2);
+        tr_light_hsl_to_rgb(yz_rgb_hue(p->eye_color), 1.0f, 0.5f, &c);
+        c.x = c.x * 0.5f * num4;
+        c.y = c.y * 0.5f * num4;
+        c.z = c.z * 0.5f * num4;
+        if (p->velocity.x != 0.0f || p->velocity.y != 0.0f)
+            TR_TRY(tr_cast_light_line(sim, lcx, lcy, lcx + p->velocity.x * 2.0f,
+                                      lcy + p->velocity.y * 2.0f, 4.0f, c.x, c.y, c.z, 1));
+        else
+            TR_TRY(tr_cast_light_line(sim, p->position.x, lcy, p->position.x + (float)p->width,
+                                      lcy, 4.0f, c.x, c.y, c.z, 1));
     }
     dx = v6x - v7x;
     dy = v6y - v7y;
@@ -5183,7 +5231,7 @@ static tr_tick_vec2_t armor_light_point(const tr_tick_player_t *p, float x, floa
 
 static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* Player.UpdateArmorLights Player.cs:25069-25226. */
+    /* Player.UpdateArmorLights Player.cs:25069-25228. */
     float num = 0.f, num2 = 0.f, num3 = 0.f;
     float num4 = 0.f, num5 = 0.f, num6 = 0.f;
     float num7 = 0.f, num8 = 0.f, num9 = 0.f;

@@ -1288,8 +1288,8 @@ static int ai_075_melee_hold(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
-    /* Lighting.AddLight(Center + velocity * 3, 0.8, 0.8, 0.8). Projectile.cs
-     * 47900-47901 / 47945-47946. */
+    /* Lighting.AddLight(Center + velocity * 3, 0.8, 0.8, 0.8).
+     * Projectile.cs 47900-47901, 47945-47946. */
     rc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2) + proj->velocity.x * 3.0f,
                           proj->position.y + (float)(proj->height / 2) + proj->velocity.y * 3.0f,
                           0.8f, 0.8f, 0.8f);

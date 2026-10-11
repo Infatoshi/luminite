@@ -11174,8 +11174,7 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
         return TR_TICK_OK;
     }
     if (sa == 7) {
-        /* Gore.UpdateLightningBunnySparks. Gore.cs 197-215. AddLight is
-         * presentation. */
+        /* Gore.UpdateLightningBunnySparks. Gore.cs 197-215. */
         if (ck_get_u8(obj, "frameCounter") == 0) {
             tr_ck_value_t *fr = ck_obj_field(obj, "Frame");
             int32_t row = tr_rng_next_max(&sim->main_rand, 3, 201u);
@@ -11192,6 +11191,30 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
         }
         alpha = (int32_t)(255.0f + (0.0f - 255.0f) * ((float)time_left / 15.0f));
         ck_set_i32(obj, "alpha", alpha);
+        {
+            /* num = (255 - alpha) / 255 * scale; Lighting.AddLight(position +
+             * (Width / 2, Height / 2), num * 0.4, num, num), Width/Height =
+             * scale * GetSourceRectangle (Frame 1 x 3). Gore.cs 211-213. */
+            tr_ck_value_t *fr = ck_obj_field(obj, "Frame");
+            int32_t gw = 0, gh = 0, cols = 1, rows = 1;
+            float num, wdt, hgt;
+            int lrc;
+            if (!tr_gore_texture_size(type, &gw, &gh))
+                return gore_fail(sim, "lightning spark texture missing", type, 213);
+            if (fr && fr->kind == TR_CK_KIND_OBJECT) {
+                cols = ck_get_u8(fr, "ColumnCount");
+                rows = ck_get_u8(fr, "RowCount");
+            }
+            if (cols == 0 || rows == 0)
+                return gore_fail(sim, "lightning spark frame", type, 213);
+            wdt = scale * (float)(gw / cols - (cols != 1 ? 2 : 0));
+            hgt = scale * (float)(gh / rows - (rows != 1 ? 2 : 0));
+            num = (255.0f - (float)alpha) / 255.0f;
+            num *= scale;
+            lrc = tr_light_add_pos(sim, px + wdt / 2.0f, py + hgt / 2.0f, num * 0.4f, num, num);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         ck_set_vec2(obj, "position", px + vx, py + vy);
         ck_set_vec2(obj, "velocity", vx, vy);
         return TR_TICK_OK;

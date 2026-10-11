@@ -4,6 +4,7 @@
  * Fixtures reach type 24 (Fire Imp) and type 32 (Dark Caster). Other
  * registered types fail closed at the first unreached branch. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -550,8 +551,11 @@ static int idle_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         return rc;
     }
-    if (npc->type == 533)
-        return fail_line(sim, 14177);
+    if (npc->type == 533) {
+        /* Lighting.AddLight(Top, 0.6, 0.6, 0.3). NPC.cs 14177-14178. */
+        return tr_light_add_pos(sim, npc->position.x + (float)(npc->width / 2), npc->position.y,
+                                0.6f, 0.6f, 0.3f);
+    }
     if (tr_rng_next_max(&sim->main_rand, 2, 14180u) == 0) {
         rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 6, svx, svy, 100,
                              0, 0, 0, 0, 2.0f, &ds);

@@ -11,6 +11,7 @@
  * timeLeft=180.
  */
 
+#include "terraria/light.h"
 #include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -277,7 +278,12 @@ int tr_projectile_ai_style_043(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->frame_counter++ >= 1)
         proj->frame_counter = 0;
 
-    /* Lighting.AddLight skipped under TerraRL_Headless. Projectile.cs 20846. */
+    {
+        /* Lighting.AddLight(Center, (0.05, 0.2, 0.1) * 1.5). Projectile.cs 20846. */
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.05f * 1.5f, 0.2f * 1.5f, 0.1f * 1.5f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     /* Projectile.cs 20847-20858. */
     if (tr_rng_next_max(&sim->main_rand, 5, 20847u) == 0) {

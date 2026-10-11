@@ -3,6 +3,7 @@
  * FindFrame: NPC.cs 54048-54076 (374) and 55296-55388 (357/448/484/606 and
  * 485/486/487). */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -225,11 +226,16 @@ int tr_npc_ai_style_066(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=66 NPC.cs 24742",
                                 (int)type);
 
-    /* NPC.cs 24743-24747. Lighting.AddLight is presentation. Next still runs. */
+    /* NPC.cs 24743-24747. */
     if (type == 484) {
         float num1033 = (float)tr_rng_next_range(&sim->main_rand, 90, 111, 24744u) * 0.01f;
+        int lrc;
         num1033 *= (sim->world.ess_scale + 0.5f) / 2.0f;
-        (void)num1033;
+        lrc = tr_light_add(sim, (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                           (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
+                           0.3f * num1033, 0.1f * num1033, 0.25f * num1033);
+        if (lrc != TR_TICK_OK)
+            return lrc;
     }
 
     if (npc->velocity.y == 0.0f) {

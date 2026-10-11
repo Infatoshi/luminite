@@ -12,6 +12,8 @@
  * stay unbound entity references.
  */
 
+#include "terraria/light.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
 #include "terraria/npc/combat.h"
 #include "terraria/tables/tile_sets.h"
@@ -1818,10 +1820,15 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             break;
         case 5107:
             p->has_magiluminescence = 1;
-            /* presentation / lighting Player.cs */
-            /* presentation / lighting Player.cs */
-            /* presentation / lighting Player.cs */
-            /* presentation / lighting Player.cs */
+            {
+                /* v3_1 = (0.9, 0.8, 0.5); CastLightOpen Center..Center +
+                 * velocity * 6 and Left..Right, width 20. Player.cs 12004-12008. */
+                int lrc = tr_cast_light_entity(sim, p->position.x, p->position.y, p->width,
+                                               p->height, p->velocity.x, p->velocity.y, 6.0f,
+                                               20.0f, 20.0f, 0.9f, 0.8f, 0.5f);
+                if (lrc != TR_TICK_OK)
+                    return lrc;
+            }
             break;
     }
     if (type == 3015) {
@@ -3741,7 +3748,11 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
                 n656++;
         }
         p->set_forbidden_cooldown_locked = n656 > 1 ? 1 : 0;
-        /* Lighting.AddLight is presentation. */
+        /* Player.cs 13770. */
+        rc = tr_light_add_center(sim, p->position.x, p->position.y, p->width, p->height, 0.8f,
+                                 0.7f, 0.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (p->head == 204 && p->body == 201 && p->legs == 145) {
         rc = intern_set_bonus(sim, p, "Increases your max number of sentries\nBallista pierces more targets and panics when you take damage");

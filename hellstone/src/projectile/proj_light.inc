@@ -406,7 +406,7 @@ static int proj_light(tr_tick_sim_t *sim, tr_tick_projectile_t *pr)
             PL_SPREAD(num, num2, num3); /* Projectile.cs:12972-12977 */
         }
         else {
-            PL_ADD(num, num2, num3);
+            PL_ADD(num, num2, num3); /* Projectile.cs:12980 */
         }
     return rc;
 }

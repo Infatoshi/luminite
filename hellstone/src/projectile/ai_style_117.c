@@ -7,6 +7,7 @@
  * Gore.NewGore runs at netMode 0.
  */
 
+#include "terraria/light.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
@@ -719,7 +720,12 @@ int tr_projectile_ai_style_117(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     flag55 = proj->type == 612 || proj->type == 953 || proj->type == 978;
     flag56 = proj->type == 624;
-    /* Lighting.AddLight skipped. Lighting.cs 178. */
+    if (flag55) {
+        /* Projectile.cs 26784. */
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.9f, 0.8f, 0.6f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     if (proj->ai[0] != 1.0f)
         return TR_TICK_OK;

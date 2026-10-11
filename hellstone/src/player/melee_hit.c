@@ -6,6 +6,7 @@
  * before RNG; Gore.NewGore runs; sound is culled under Main.dedServ.
  */
 
+#include "terraria/light.h"
 #include "terraria/player/melee_hit.h"
 
 #include "terraria/item/item.h"
@@ -1382,7 +1383,32 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return rc;
         }
     }
-    /* 4258/4259/198-203/3764-3769 Lighting.AddLight: presentation, no RNG. */
+    {
+        /* 4258/4259/198-203/3764-3769 Lighting.AddLight. Player.cs 37475-37516. */
+        int32_t t = it->type;
+        if (t == 4258 || t == 4259 || (t >= 198 && t <= 203) || (t >= 3764 && t <= 3769)) {
+            float n16 = 0.5f, n17 = 0.5f, n18 = 0.5f;
+            if (t == 198 || t == 3764) {
+                n16 *= 0.1f; n17 *= 0.5f; n18 *= 1.2f;
+            } else if (t == 199 || t == 3765) {
+                n16 *= 1.0f; n17 *= 0.2f; n18 *= 0.1f;
+            } else if (t == 200 || t == 3766) {
+                n16 *= 0.1f; n17 *= 1.0f; n18 *= 0.2f;
+            } else if (t == 201 || t == 3767) {
+                n16 *= 0.8f; n17 *= 0.1f; n18 *= 1.0f;
+            } else if (t == 202 || t == 3768) {
+                n16 *= 0.8f; n17 *= 0.9f; n18 *= 1.0f;
+            } else if (t == 203 || t == 3769) {
+                n16 *= 0.8f; n17 *= 0.8f; n18 *= 0.0f;
+            } else if (t == 4258 || t == 4259) {
+                n16 *= 0.9f; n17 *= 0.5f; n18 *= 0.0f;
+            }
+            rc = tr_light_add(sim, (int32_t)((p->item_location.x + 6.0f + p->velocity.x) / 16.0f),
+                              (int32_t)((p->item_location.y - 14.0f) / 16.0f), n16, n17, n18);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
 
     melee = tr_player_item_counts_as_melee(it);
     if (p->frost_burn && melee && !it->no_melee && !it->no_use_graphic) {

@@ -575,9 +575,13 @@ int tr_npc_ai_style_065(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (type == 653) {
         float px;
         float py;
-        /* Lighting.AddLight is presentation. NPC.cs 33294. */
+        int lrc;
         npc->position.x += npc->net_offset.x;
         npc->position.y += npc->net_offset.y;
+        /* NPC.cs 33294. */
+        lrc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16, (int32_t)(npc->position.y + (float)(npc->height / 2) + 0.0f) / 16, 0.6f, 0.3f, 0.1f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
         px = npc->position.x;
         py = npc->position.y;
         if (tr_rng_next_max(&sim->main_rand, 60, 33295u) == 0) {

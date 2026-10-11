@@ -245,7 +245,7 @@ static int type731(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
-    return tr_light_add_pos(sim, cx29(proj), cy29(proj), 0.2f, 0.5f, 0.7f);
+    return tr_light_add_pos(sim, cx29(proj), cy29(proj), 0.2f, 0.5f, 0.7f); /* Projectile.cs 19793 */
 }
 
 static int shard_burst(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t dtype, int big)

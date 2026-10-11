@@ -5,6 +5,7 @@
  * build the dust offset still run, and the culled dummy slot takes the
  * position and velocity writes. Lighting is presentation. */
 
+#include "terraria/light.h"
 #include "terraria/rotate.h"
 #include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
@@ -130,5 +131,9 @@ int tr_projectile_ai_style_094(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
     }
-    return TR_TICK_OK;
+    {
+        /* Projectile.cs 25220-25223. */
+        float num818 = 0.8f, num819 = 0.70980394f, num820 = 24.0f / 85.0f;
+        return tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, num818 * 0.3f, num819 * 0.3f, num820 * 0.3f);
+    }
 }

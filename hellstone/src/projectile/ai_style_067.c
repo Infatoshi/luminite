@@ -1143,7 +1143,7 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->time_left = 2;
         num = 800;
     } else if (tiger) {
-        /* Projectile.cs 35034-35081. Lighting is presentation. */
+        /* Projectile.cs 35034-35081. */
         if (pl->dead)
             pl->storm_tiger = 0;
         if (pl->storm_tiger)
@@ -1164,6 +1164,22 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.005f,
                                               proj->velocity.y * 0.005f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->ai[0] != 4.0f) {
+            /* Projectile.cs 35051-35058. 835: Color.Lerp(OurFavoriteColor
+             * (255, 231, 69), White, 0.8) = (255, 250, 217), each channel
+             * (int)MathHelper.Lerp. */
+            rc = TR_TICK_OK;
+            if (t == 833)
+                rc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.5f, 0.5f, 0.5f);
+            if (t == 834)
+                rc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.8f, 0.8f, 0.8f);
+            if (t == 835)
+                rc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, (float)(int32_t)(255.0f + (255.0f - 255.0f) * 0.8f) / 255.0f,
+                    (float)(int32_t)(231.0f + (255.0f - 231.0f) * 0.8f) / 255.0f,
+                    (float)(int32_t)(69.0f + (255.0f - 69.0f) * 0.8f) / 255.0f);
             if (rc != TR_TICK_OK)
                 return rc;
         }

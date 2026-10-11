@@ -390,7 +390,7 @@ static int style465(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
 
-    rc = tr_light_add_pos(sim, cx88(proj), cy88(proj), 0.4f, 0.85f, 0.9f);
+    rc = tr_light_add_pos(sim, cx88(proj), cy88(proj), 0.4f, 0.85f, 0.9f); /* Projectile.cs 24519 */
     if (rc != TR_TICK_OK)
         return rc;
     proj->frame_counter++;

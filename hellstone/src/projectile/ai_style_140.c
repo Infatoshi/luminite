@@ -3,6 +3,7 @@
  * Octopod) stays fail-closed. Lighting and sound are presentation.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -49,6 +50,10 @@ int tr_projectile_ai_style_140(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_kill(sim, proj);
 
     /* Projectile.cs 49879-49953. */
+    /* Lighting.AddLight(player.Center, 0.75, 0.9, 1.15). Projectile.cs 49888. */
+    rc = tr_light_add_center(sim, pl->position.x, pl->position.y, pl->width, pl->height, 0.75f, 0.9f, 1.15f);
+    if (rc != TR_TICK_OK)
+        return rc;
     num11 = proj->velocity.x > 0.0f ? 1 : proj->velocity.x < 0.0f ? -1 : 0;
     proj->velocity.x = (float)num11;
     proj->velocity.y = 0.0f;

@@ -1186,8 +1186,7 @@ static int creature_from_deep(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_do
 
 static int medusa(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
 {
-    /* Medusa gaze. NPC.cs 42844-42955. Lighting and sound are
-     * presentation. */
+    /* Medusa gaze. NPC.cs 42844-42955. Sound is presentation. */
     int32_t num21 = 180;
     int32_t num22 = 300;
     int32_t num23 = 180;
@@ -1262,10 +1261,20 @@ static int medusa(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
                     return rc;
             }
         }
-        return TR_TICK_OK;
+        /* NPC.cs 42897, at the netOffset position. */
+        return tr_light_add_center(sim, npc->position.x + npc->net_offset.x,
+                                   npc->position.y + npc->net_offset.y, npc->width, npc->height,
+                                   0.9f, 0.75f, 0.1f);
     }
     {
         float num29;
+
+        /* NPC.cs 42904, at the netOffset position. */
+        rc = tr_light_add_center(sim, npc->position.x + npc->net_offset.x,
+                                 npc->position.y + npc->net_offset.y, npc->width, npc->height,
+                                 0.9f, 0.75f, 0.1f);
+        if (rc != TR_TICK_OK)
+            return rc;
 
         npc->velocity.x *= 0.9f;
         if (npc->velocity.y < -2.0f || npc->velocity.y > 4.0f || npc->just_hit) {
