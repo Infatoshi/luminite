@@ -97,6 +97,7 @@ typedef struct {
     int32_t probe_tile_dy;
     int32_t probe_tile_clear;
     int32_t probe_gas_trap;
+    int32_t probe_pets_bought;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -197,6 +198,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_tile_dy = 0;
     c->probe_tile_clear = 0;
     c->probe_gas_trap = 0;
+    c->probe_pets_bought = 0;
     c->probe_aim = 0;
     c->statelog_threads = 0;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
@@ -443,6 +445,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         /* probe.gas_trap=N: Gas Traps (5346) x N in slot 0 of the first
          * chest, then Projectile.GasTrapCheck on that chest. */
         else if (strcmp(key, "probe.gas_trap") == 0) c->probe_gas_trap = (int32_t)v;
+        /* probe.pets_bought=1: NPC.boughtCat/Dog/Bunny set before the probe. */
+        else if (strcmp(key, "probe.pets_bought") == 0) c->probe_pets_bought = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3243,6 +3247,8 @@ worker:
         float cx = pp->position.x + (float)(pp->width / 2), cy = pp->position.y + (float)(pp->height / 2);
         int32_t pslot = -1;
         int prc = TR_TICK_OK;
+        if (cfg.probe_pets_bought)
+            sim->world.npc_bought_cat = sim->world.npc_bought_dog = sim->world.npc_bought_bunny = 1;
         if (cfg.probe_seed & 1)
             sim->world.tenth_anniversary_world = 1;
         if (cfg.probe_seed & 2)

@@ -114,6 +114,60 @@ static int town_profile_kind(int32_t type)
     }
 }
 
+/* NPC.RerollVariationForNPCType NPC.cs 65356-65365 and RerollVariation
+ * 65367-65393 for the license pets (637 cat, 638 dog, 656 bunny, the only
+ * callers: UnlockOrExchangePet). VariantNPCProfile.RollVariation is
+ * Main.rand.Next(6) up to 100 times until the variant changes, then
+ * GetNameForVariant draws the name on genRand (Profiles.cs 159-160). The
+ * PetExchange particles are skipped on the dedicated server
+ * (ParticleOrchestrator.cs 59). */
+int tr_npc_reroll_variation_for_type(tr_tick_sim_t *sim, int32_t type, int *changed)
+{
+    static const char *const k_cat[6] = { "Siamese", "Black", "OrangeTabby", "RussianBlue",
+                                          "Silver", "White" };
+    static const char *const k_dog[6] = { "Labrador", "PitBull", "Beagle", "Corgi",
+                                          "Dalmation", "Husky" };
+    static const char *const k_bunny[6] = { "White", "Angora", "Dutch", "Flemish", "Lop",
+                                            "Silver" };
+    tr_tick_npc_t *npc = NULL;
+    int32_t i, num, num2 = 0;
+    char cat[48];
+    const char *name;
+
+    *changed = 0;
+    for (i = 0; i < 200 && i < sim->npc_count; i++)
+        if (sim->npcs[i].active && sim->npcs[i].type == type) {
+            npc = &sim->npcs[i];
+            break;
+        }
+    if (!npc)
+        return TR_TICK_OK;
+    if (town_profile_kind(npc->type) != 2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented RerollVariation type=%d NPC.cs 65369",
+                                (int)npc->type);
+    num = npc->town_npc_variation_index;
+    while (num2++ < 100 && npc->town_npc_variation_index == num)
+        npc->town_npc_variation_index = tr_rng_next_max(&sim->main_rand, 6, 159u);
+    if (num == npc->town_npc_variation_index)
+        return TR_TICK_OK;
+    if (npc->town_npc_variation_index < 0 || npc->town_npc_variation_index >= 6)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "RerollVariation %d",
+                                (int)npc->town_npc_variation_index);
+    snprintf(cat, sizeof(cat), "%sNames_%s",
+             npc->type == 637 ? "Cat" : npc->type == 638 ? "Dog" : "Bunny",
+             (npc->type == 637 ? k_cat : npc->type == 638 ? k_dog
+                                                           : k_bunny)[npc->town_npc_variation_index]);
+    name = town_pick_name(sim, cat);
+    if (!name)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "RerollVariation name Profiles.cs 160");
+    if (tr_tick_sim_intern(sim, name, (int32_t)strlen(name), &npc->given_name) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "RerollVariation intern NPC.cs 65381");
+    npc->life = npc->life_max;
+    *changed = 1;
+    return TR_TICK_OK;
+}
+
 /* NPC.GiveTownUniqueDataToNPCsThatNeedIt NPC.cs 65318-65332 with
  * Profiles.VariantNPCProfile RollVariation / GetNameForVariant
  * (GameContent/Profiles.cs 126-160). */

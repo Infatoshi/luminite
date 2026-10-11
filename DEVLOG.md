@@ -6353,3 +6353,24 @@ The 500-seed run (seeds 1001-1500) was stopped under the no-recording decision b
 - 216458bf: tick_tape probe runs may go past the tape end; 30000-tick port-only
   event probes from gpe-*, gp-martian-1800 and pf-hm-yoyo run clean.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: pet license exchange
+
+- NPC.UnlockOrExchangePet (NPC.cs 65336-65354), RerollVariationForNPCType
+  (65356-65365) and RerollVariation (65367-65393): using a cat, dog or
+  bunny license (4829/4830/4910) when that pet is already bought rolls a new
+  variant (Main.rand.Next(6), up to 100 times until it changes), draws a
+  new name for it on genRand (Profiles.cs 159-160) and sets life to
+  lifeMax. The PetExchange particles are skipped on the dedicated server.
+  It failed closed at 65337 before. No oracle evidence. Port-only probe:
+  tick_tape gains probe.pets_bought=1, run on
+  bulk/probe/probes/item-10/c.conf (use.tape) with probe.npc=637/638/656,
+  probe.item=4829/4830/4910. At tick 3, the use tick, the pet's
+  townNpcVariationIndex goes 0 -> 4 and its GivenName changes. Without
+  probe.pets_bought only NPC.boughtCat is set.
+- coverage-map: the method-level UNREACHABLE dict was shadowed by the
+  site-level one of the same name (AI_015_Flails_Old counted as
+  not-ported); renamed UNREACHABLE_METHODS. WorldGen.UpdateMapTile (off
+  under dedServ) and NPC.GetColor (Draw only) marked presentation.
+<!-- /ai -->

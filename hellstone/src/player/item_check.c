@@ -2775,10 +2775,16 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
             rc = apply_item_time(sim, p, it);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (*bought)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED pet exchange RerollVariation NPC.cs:65337");
-            *bought = 1;
+            if (*bought) {
+                /* NPC.UnlockOrExchangePet NPC.cs 65336-65354: the chat text
+                 * is presentation. */
+                int changed = 0;
+                rc = tr_npc_reroll_variation_for_type(sim, pet, &changed);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else {
+                *bought = 1;
+            }
         }
     }
     if (it->type >= 5337 && it->type <= 5342 && p->item_animation > 0 && p->item_time == 0) {
