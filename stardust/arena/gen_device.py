@@ -649,7 +649,7 @@ SIM_LIFT = [
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
       "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
       "movement_cache_paste_into", "quick_grapple", "update_blacklist_for_grappling",
-      "s_bl_items", "grapple_blacklist", "torch_attack", "relight_torches"]),
+      "s_bl_items", "grapple_blacklist", "torch_attack", "relight_torches", "yoraiz0r_eye"]),
 ]
 
 
@@ -853,6 +853,9 @@ STUB_RULES = [
     (r"add_into_players_town_npc_slots", "FAIL:59234"),
     (r"lady_bug_luck", "FAIL:59263"),
     (r"tr_npc_strike_npc_hit", "FAIL:990245"),
+    # statelog 491b4943: Main.CoinRevenge's enemy cache when an NPC carrying
+    # picked-up coins despawns (coin_revenge.c); no arena NPC holds coins.
+    (r"tr_world_revenge_cache_enemy", "FAIL:990253"),
     (r"tr_player_gas_trap_check", "FAIL:990243"),
     (r"set_celebrating", "FAIL:283"),
     (r"tr_world_(open_door|shift_tall_gate)", "FAIL:990241"),
@@ -878,7 +881,7 @@ STUB_HEADERS = ["include/terraria/projectile/projectile.h",
                 "include/terraria/projectile/projectile_ai.h",
                 "include/terraria/projectile/explosion.h",
                 "include/terraria/player/fishing.h", "include/terraria/player/player.h",
-                "include/terraria/tick_worldgen.h"] + sorted(
+                "include/terraria/tick_worldgen.h", "include/terraria/world/coin_revenge.h"] + sorted(
     os.path.relpath(os.path.join(dp, f), HS) for dp, _, fs in os.walk(os.path.join(HS, "include/terraria"))
     for f in fs if f.startswith("worldgen") and f.endswith(".h"))
 

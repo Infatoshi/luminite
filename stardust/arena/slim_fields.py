@@ -381,3 +381,6 @@ WORLD += ["can_show_meteor_fall"]
 
 # statelog 7a41d3b2: NPC.mechQueen, read by a lifted player path.
 WORLD += ["npc_mech_queen"]
+
+# statelog 491b4943: Main.moonType, rerolled by a lifted projectile path.
+WORLD += ["moon_type"]

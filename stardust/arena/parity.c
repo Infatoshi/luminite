@@ -25,6 +25,7 @@
 
 #include "terraria/numeric.h"
 #include "terraria/player/player.h"
+#include "terraria/world/pressure_plate.h"
 
 #include "arena_state.h"
 #include "arena_import.inc"
