@@ -6138,3 +6138,36 @@ fk-eol-kill, fk-fish-kill2 and the other fk-*-kill runs with a downed flag.
   the same leak.
 - 0137: scenario keys for the remaining 14 NPC.downed* flags.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: correction, every gpu_parity result to date ran unfenced and non-god (arena lane)
+
+parity --export never wrote the arena options into the blob, and
+tg_load_blob set fence_tiles and fence_x from the trainer's env keys, which
+are 0 in gpu_parity. So every gpu_parity result in this DEVLOG (the screens
+and the 2048-env runs up to c28: base, ks, eoc, night and EoW) ran with
+no fence, and the "god" blobs were not in god mode. CPU vs GPU parity still
+held, since both sides ran the same blob, but it did not cover the fenced
+configs the trainer uses (the trainer always took the fence from its keys,
+so training ran fenced). Found through site 990230 (a waterfall the slim
+does not walk): 3 of 64 unfenced EoW envs walked out to x 3190 and fell
+into the chasm at y 275; with the fence (55 around 3120) the same policy
+stops 0 of 64 over 8000 ticks, pickaxe loadout kept. The fenced god run
+then reached a sandstorm (Wind Pushed, buff 194, tick 30413), now ported
+(62d87f2d). CPU parity of the slim against the port (c32, 5189c725):
+hunt-eowdaygod, 128 episodes of 32000 ticks, saw no natural sandstorm
+(Sandstorm.Happening and buff 194 in 0 episodes on either side); the new
+parity --sandstorm 1 config (hunt, god, 8000 steps) had both in 128 of 128
+episodes on both sides and was clean 128/128 over 3,008,475 ticks, so Wind
+Pushed is compared. c32 was cut short by a Tetra out-of-memory kill at
+about 3:06 am (mix-eowdaygod killed); configs finished before it, 17 hunt
+and 14 mix, are clean 128/128. The rest of c32 and its rerun
+(out/arena/c32_rerun.sh) were left running at the 2026-10-11 wind-down.
+
+Fix: export_blob writes fence_tiles, fence_x and god into the slim and sets
+hdr[5] = OPTS; terraria.cu and gpu_parity refuse a blob without it, and
+gpu_parity takes the fence from the blob. Every old blob must be
+re-exported. The fenced gpu_parity set re-runs when GPU memory frees (a
+vLLM server holds about 92 GB of each Tetra GPU since 2026-10-10 11:47 pm;
+TG_CU now exits 2 with "out of GPU memory" rather than a silent 0/256).
+<!-- /ai -->
