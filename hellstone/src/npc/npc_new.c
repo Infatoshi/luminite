@@ -986,7 +986,10 @@ static int scale_stats_fields(tr_tick_sim_t *sim, int mode, scale_fields_t *f)
     float strength = scale_strength(sim, mode);
     int difficulty, projectile_npc, expert, master, extra_gg;
     int rc;
-    difficulty = 1 + (mode == 1) + (mode == 2) + get_good;
+    /* GameModeData: expert (1) and master (2) both set IsExpertMode,
+     * master alone sets IsMasterMode, journey (3) sets neither
+     * (GameModeData.cs 6-48). */
+    difficulty = 1 + (mode == 1 || mode == 2) + (mode == 2) + get_good;
     projectile_npc = f->type >= 0 && tr_npc_sets_projectile_npc(f->type);
     expert = strength >= 2.0f || difficulty >= 2;
     master = strength >= 3.0f || difficulty >= 3;

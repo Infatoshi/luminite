@@ -7258,4 +7258,31 @@ Probe-only round, no port changes. Three tooling findings for the record:
    never starts the event because the crystal placement was part of the
    original dd2-start recording's actions - the DD2 probe needs those
    placement actions preserved before the held-use tail.
+Round 2 regression fix (coordinator 08:20 report). tr_tick_sim_init memsets
+the sim, so the round-2 probe field game_mode_override read as 0, which
+identity_game_mode takes as an active Main.GameMode override to 0: every
+session resolved ScaleStats as normal mode. 19 recorded expert fixtures
+stopped at "unimplemented ScaleStats mode=0 NPC.cs 11706" and fk-town-expert
+diverged at tick 207 (expert-spit RNG gated on the wrong mode). Fix: init
+game_mode_override to -1 (= no override, use the checkpoint identity), and
+admit projectile 472 (AI_001 web spit, fired by the AI_003 expert arm; its AI
+and kill visuals were already ported). While replaying, xs-gm2 (master,
+identity game_mode 2) exposed a second bug from 986263ad: the ladder
+1 + (mode == 1) + (mode == 2) gives 2 for master instead of
+NPCStrengthHelper's 3 (NPCStrengthHelper.cs 12-45, GameModeData.cs 20-31),
+so IsMasterMode was false and ScaleStats_ApplyMultiplayerStats ran with
+bossAdjustment 1.0 instead of 0.85 (Servant of Cthulhu lifeMax 18 vs 15,
+statelog diff at its tick-44 spawn). Fix: 1 + (mode == 1 || mode == 2) +
+(mode == 2) + getGood, journey still counts neither term. Oracle evidence:
+xs-gm2 statelog diff (first divergence tick 44, co:Main.npc[6].life 15 vs
+18, cleared after the fix); replays PASS for xs-* (13), rf-*x (5),
+fk-cultist-expert, fk-town-expert, pf-expert-hurt, am-1006, am-103,
+rf-slime1-day; make -j16 test 462 PASS. The 1003-session probe batch
+(/tmp/glm-fuzz-r2-batch) finished 1002 PASS / 1 fail: pf-fz-016-v2 forces
+probe.gamemode=1 (expert) on the normal-mode pf-fz-016 recording, so the
+per-tick rand_draws comparison against the mode-0 oracle diverges by
+construction; the session passes on the fixed build with the recording's own
+mode, and forced-expert (pf-fz-016-v2), forced-master (pf-fz-001-v2) and
+journey (pf-fz-016-v1) probe sessions all PASS 3000 ticks on the fixed
+build.
 <!-- /ai -->
