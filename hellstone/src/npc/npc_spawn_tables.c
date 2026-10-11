@@ -155,8 +155,14 @@ int tr_npc_spawn_night_surface(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
         goto done;
     }
     if (sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 50, 64150u) == 0
-        && sim->world.blood_moon && !any_npcs(sim, 109))
-        return UNIMP(sim, 64150, "clown");
+        && sim->world.blood_moon && !any_npcs(sim, 109)) {
+        /* Clown. NPC.cs 64150-64151: NewNPC's result is not kept in newNPC
+         * (critters lane). */
+        rc = spawn_new(sim, num, num2, 109, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        goto done;
+    }
     if (tr_rng_next_max(&sim->main_rand, 250, 64153u) == 0
         && (sim->world.blood_moon || zone_bit(p->zone4, 6))) {
         rc = spawn_new(sim, num, num2, 53, 0, &slot);
