@@ -60,6 +60,9 @@ from=0
 pass2() {
   rm -rf $O/statelog $O/tick_tape.done
   local win=(); [ $from -gt 0 ] && win=(--set statelog_from=$from)
+  # Through the fork server the log is a delta against the server's capture
+  # of the restored state (statelog_base: no full snapshot per window).
+  [ "${TICK_TAPE_SERVER:-0}" = 1 ] && grep -q statelog_base $WT/out/hellstone/tick_tape && win+=(--set statelog_base=1)
   replay=(env STATELOG=$O/statelog $WT/scripts/tape-replay.sh $WT $RARG "${uextra[@]}" "${cut[@]}" "${win[@]}")
   ( "${replay[@]}" > $O/c.log 2>&1
     echo $? > $O/tick_tape.rc; touch $O/tick_tape.done ) &

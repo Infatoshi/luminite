@@ -2781,7 +2781,8 @@ static void rm_rf(const char *path);
 /* The server's load-phase output (memfd), replayed to every request. */
 static int g_serve_pre_fd = -1;
 static int g_serve_log_fd = -1;
-static const char *const RUN_KEYS[] = { "statelog", "statelog_from", "statelog_state", "statelog_threads", "ticks",
+static const char *const RUN_KEYS[] = { "statelog", "statelog_from", "statelog_state", "statelog_base",
+                                        "statelog_threads", "ticks",
                                         "keep_going", "rng_trace", "rng_trace_gen", "light_log",
                                         "draw_trace", NULL };
 
@@ -2853,6 +2854,11 @@ static time_t self_mtime(void)
     struct stat st;
     return stat("/proc/self/exe", &st) == 0 ? st.st_mtime : 0;
 }
+
+/* statelog_base: the server's base capture, done once, lazily, before the
+ * first request that wants a state log with statelog_base=1. */
+static int (*g_base_capture)(void);
+static int g_base_done;
 
 /* The server loop. Returns only in a request's child, with the request's
  * run keys applied to cfg (0), or -1 on a setup error in the server. */
@@ -2945,6 +2951,21 @@ static int serve_loop(tape_cfg *cfg)
             }
             buf[n] = 0;
             (void)utimensat(AT_FDCWD, g_serve_path, NULL, 0); /* LRU stamp */
+            if (g_base_capture && !g_base_done) {
+                int want_base = 0, want_log = 0;
+                char *q2;
+                for (q2 = buf; q2 < buf + n && *q2; q2 += strlen(q2) + 1) {
+                    if (strcmp(q2, "statelog_base=1") == 0)
+                        want_base = 1;
+                    else if (strncmp(q2, "statelog=", 9) == 0)
+                        want_log = 1;
+                }
+                if (want_base && want_log) {
+                    g_base_done = 1;
+                    if (g_base_capture() != 0)
+                        fprintf(stderr, "serve: base capture failed; requests log in full\n");
+                }
+            }
             pid = fork();
             if (pid == 0) {
                 char *q = buf;
@@ -3192,6 +3213,38 @@ static int client_main(int argc, char **argv)
             return TR_TICK_TAPE_FAIL;
         return code;
     }
+}
+
+static tr_tick_sim_t *gb_sim;
+static tr_tick_checkpoint_t *gb_ck;
+static tr_ck_arena_t *gb_arena;
+static tr_tick_statelog_t **gb_slog;
+static int32_t gb_tick;
+static uint64_t *gb_draws_origin;
+static const char *gb_dir;
+
+static int base_capture(void)
+{
+    char err[512];
+    tr_tick_statelog_t *log;
+    err[0] = 0;
+    log = tr_tick_statelog_open(gb_dir, gb_ck, err, sizeof(err));
+    if (!log) {
+        fprintf(stderr, "statelog base open %s\n", err);
+        return -1;
+    }
+    tr_tick_statelog_set_threads(log, statelog_threads_auto(0));
+    gb_sim->par_for = tr_tick_statelog_par_for;
+    gb_sim->par_ud = log;
+    *gb_draws_origin = gb_sim->main_rand.draw_count;
+    if (statelog_tick(log, gb_sim, gb_ck, gb_arena, gb_tick, 0) != 0
+        || tr_tick_statelog_detach(log) != 0) {
+        gb_sim->par_for = NULL;
+        gb_sim->par_ud = NULL;
+        return -1;
+    }
+    *gb_slog = log;
+    return 0;
 }
 
 static int tape_main(int argc, char **argv)
@@ -3529,26 +3582,22 @@ static int tape_main(int argc, char **argv)
         /* Fork server: the parent never returns; a request's child goes on
          * with its run keys. Tick count and cut follow the request. */
         static char base_dir[TR_TICK_TAPE_PATH];
-        if (cfg.statelog_base) {
-            snprintf(base_dir, sizeof(base_dir), "%s.base", g_serve_path);
-            err[0] = 0;
-            slog = tr_tick_statelog_open(base_dir, &ck, err, sizeof(err));
-            if (!slog) {
-                fprintf(stderr, "FAIL statelog base open %s\n", err);
-                goto fail;
-            }
-            tr_tick_statelog_set_threads(slog, statelog_threads_auto(0));
-            sim->par_for = tr_tick_statelog_par_for;
-            sim->par_ud = slog;
-            draws_origin = sim->main_rand.draw_count;
-            if (statelog_tick(slog, sim, &ck, &arena, resume_tick, 0) != 0
-                || tr_tick_statelog_detach(slog) != 0) {
-                fprintf(stderr, "FAIL statelog base capture\n");
-                goto fail;
-            }
-        }
+        snprintf(base_dir, sizeof(base_dir), "%s.base", g_serve_path);
+        gb_sim = sim;
+        gb_ck = &ck;
+        gb_arena = &arena;
+        gb_slog = &slog;
+        gb_tick = resume_tick;
+        gb_draws_origin = &draws_origin;
+        gb_dir = base_dir;
+        g_base_capture = base_capture;
         if (serve_loop(&cfg) != 0)
             goto fail;
+        if (slog && !cfg.statelog_base) {
+            slog = NULL; /* a full log of its own (below) */
+            sim->par_for = NULL;
+            sim->par_ud = NULL;
+        }
         if (slog) {
             if (cfg.statelog_dir[0] && cfg.statelog_state) {
                 FILE *bf;
