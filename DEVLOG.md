@@ -6953,3 +6953,37 @@ into 81d2fc0a):
   runs/*/tape/tape.json, prior sessions). make test 462 PASS, 0 FAIL;
   hv-shoot-674 (400 ticks), dd2-t2 (1200 ticks) PASS.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 07:45 (round 2, session 12)
+
+Finished the 392-type dynamic re-probe and cleared both new dynamic stops
+(2 commits on glm/npc: the aiStyle 89 commit + the 977 commit):
+
+- 392-type re-probe (/tmp/glm-npc-reprobe.tsv) finished: 388 clean; stops
+  163/310 are the session-11 flare fix (stale sweep rows, verified clean),
+  868/869 stop at Kill tick 31 on TreeTops.RandomizeTreeStyleBasedOnWorld
+  Position (53423) / RandomizeBackgroundBasedOnPlayer (53426) - kept
+  fail-closed: TreeTops._variations and the setBG counters are world state
+  the checkpoint does not flatten, and the reroll loops read it, so they
+  need a checkpoint schema extension before they can be ported.
+- Worklist probe of the 32 projectile types in worklist.tsv not covered by
+  newproj.tsv (/tmp/glm-npc-worklist-probe.tsv): two stops, both fixed.
+  490 (aiStyle 89): new ai_style_089.c porting the boss-summon-portal AI
+  (Projectile.cs 24749-24857: alpha ramp, dust 228 ring/column, NPC.NewNPC
+  454/521 at ai[0] == 300, flag39 Kill) plus the Kill alpha drain
+  (39522-39528), flag3 = false (39828) and the no-owner-drop exclusion
+  (57066). 977 (AI_152): ported the SuperStarSlash 977 arms
+  (16509-16591: shared alpha clamp, ai[0] rotate, velocity *= 0.96, dust
+  172 + NextVector2Circular(1,1)); Kill visual is type-729 only (54463).
+- No existing recording spawns 490 or 977 (grep over runs/*/tape/
+  tape.json, prior sessions). Port-only, no oracle evidence.
+
+Evidence: probe=1 probe.projectile=TYPE on hv-shoot-674, 300 ticks: 490
+and 977 PASS. make -j16 test PASS (462 tests, 0 FAIL). tape-replay
+hv-shoot-674 (400 ticks) and dd2-t2 (1200 ticks) PASS. Load 61-92 all
+session, so no run-sweep was started.
+
+Next step: remaining lane stops are the 868/869 Kill world-state arms
+(needs checkpoint schema extension - flag to coordinator). Then
+run-sweep --changed under the sweep lock when load < 40.
+<!-- /ai -->
