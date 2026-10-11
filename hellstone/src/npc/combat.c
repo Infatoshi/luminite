@@ -764,6 +764,11 @@ static int combat_supported_proj(int32_t type)
         || type == 866
         /* Zapinator 876: the hit scramble (10395-10463). */
         || type == 876 || type == 712 || type == 632 || type == 510
+        /* Optic Staff twins 387 / 388 and Deadly Sphere 533 (AI_066): no
+         * Damage arm but 533's num (10307). */
+        || type == 387 || type == 388 || type == 533
+        /* Terrarian beam 604: Counterweight (10477), friendly off (10794). */
+        || type == 604
         || (type >= 511 && type <= 513)
         /* 969 (AI_177): idStatic immunity; num4 is unused in tML (10540). */
         || type == 969 || type == 917
@@ -8764,6 +8769,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
         || proj->type == 864 || proj->type == 866 || proj->type == 969 || proj->type == 917
         || proj->type == 876 || proj->type == 712 || proj->type == 632 || proj->type == 510
+        || proj->type == 387 || proj->type == 388 || proj->type == 533 || proj->type == 604
         || (proj->type >= 511 && proj->type <= 513)
         /* Probe-3 water hits: no StatusNPC arm, or the arm runs above
          * (359, 295/296, stuck javelins). */
@@ -9052,9 +9058,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     }
     if (proj->type == 604) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage type=%d Projectile.cs 10395",
-                                (int)proj->type);
+        /* Projectile.cs 10477-10478: Counterweight at the NPC centre. */
+        rc = combat_counterweight(sim, owner, npc->position.x + (float)(npc->width / 2),
+                                  npc->position.y + (float)(npc->height / 2), proj->damage,
+                                  proj->knock_back);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     crit = 0;
@@ -9346,6 +9355,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             float ox = pl->position.x + (float)(pl->width / 2);
 
             proj->direction = npc->position.x + (float)(npc->width / 2) < ox ? -1 : 1;
+        }
+        if (proj->type == 604) {
+            /* Projectile.cs 10794-10797. */
+            proj->friendly = 0;
+            proj->ai[1] = 1000.0f;
         }
         if (proj->type >= 511 && proj->type <= 513) {
             /* Projectile.cs 10910-10913. */

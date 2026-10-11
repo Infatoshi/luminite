@@ -175,6 +175,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_058.c \
 	src/projectile/ai_style_059.c \
 	src/projectile/ai_style_060.c \
+	src/projectile/ai_style_115.c \
 	src/projectile/ai_style_061.c \
 	src/projectile/ai_style_062.c \
 	src/projectile/ai_style_063.c \

@@ -471,6 +471,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_058(sim, proj);
     if (proj->ai_style == 59)
         return tr_projectile_ai_style_059(sim, proj);
+    if (proj->ai_style == 115)
+        return tr_projectile_ai_style_115(sim, proj);
     if (proj->ai_style == 60)
         return tr_projectile_ai_style_060(sim, proj);
     if (proj->ai_style == 61)
@@ -7403,6 +7405,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 604) {
+        /* Projectile.cs 50708-57404: no type-604 Kill visual arm. */
     } else if (tr_projectile_style60_supported_type(proj->type)) {
         rc = tr_projectile_style60_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -9138,6 +9142,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 358 && proj->type != 406
                    /* 712: no owner-block arm. */
                    && proj->type != 712 && proj->type != 1012 && proj->type != 510
+                   && proj->type != 604
                    /* Saucer turret laser 449: no owner-block arm (critters lane). */
                    && proj->type != 449) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -11240,6 +11245,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (proj->velocity.y != last_velocity.y && fabsf(last_velocity.y) > 1.0f)
                     proj->velocity.y = last_velocity.y * -0.95f;
                 proj->penetrate--;
+            } else if (proj->type == 604) {
+                /* Projectile.cs 14453-14458. */
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = 0.0f - last_velocity.x;
+                if (proj->velocity.y != last_velocity.y)
+                    proj->velocity.y = 0.0f - last_velocity.y;
             } else if (proj->type == 855) {
                 /* Projectile.cs 14316-14324. */
                 if (proj->velocity.x != last_velocity.x)
