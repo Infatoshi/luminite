@@ -6963,3 +6963,36 @@ Expected reads: moon waveNumber to 15 and the dawn stop
 invasionSize to 0 + downedMartians, DD2 WonThisRun vs the dd2v3
 LostThisRun-at-4121 baseline.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3 - four 40k-tick event probes traced (no oracle evidence)
+
+All four probes finished PASS (18.9-21.0 ticks/s) and were traced with
+statelog.py over Main.pumpkinMoon/snowMoon, NPC.waveNumber/waveKills,
+Main.invasionSize/invasionType, downed* flags and DD2Event.*.
+
+Moon dawn end: VERIFIED. Both moons end exactly at tick 32401
+(pumpkinMoon/snowMoon True -> False, waveKills -> 0) via tr_tick_time_start_day
+(time_events.c 573, Main.cs 56701) -> stop_moon_event (time_events.c 122,
+Main.cs 10003). The fail-closed day-tick site phase_time.c 318 was never hit.
+
+Moon waveNumber: NOT advanced. gpe-mourning / gpe-everscream presets leave
+waveNumber 0, and the advance branch requires need != 0
+(NPC.cs 59873-59877 / 60060-60064 vs MoonEventRequiredPointsPerWaveLookup[0] == 0,
+NPC.cs 733), so kills bank waveKills (pmoon to 158, fmoon to 95 with
+downedHalloweenTree / downedChristmasTree set at ticks 744 / 334) but the wave
+never leaves 0. Corrected probe pmoon2 launched: gpe-goblinsum + Pumpkin Moon
+Medallion 1844@slot0 + the pt1 use tape (select hotbar1 tick 0, use tick 2),
+40000 ticks. The summon is ported (item_check.c 2315-2338, Player.cs
+36584-36595 / Main.cs 10029-10048, sets npc_wave_number = 1) and the C# gate
+has no invasionType condition, so the goblin invasion does not block it.
+
+Martian: invasion arms (tick 262: invasionSize 0 -> 200, invasionType -> 4) but
+no invader dies in 40000 ticks (invasionSize flat, no downedMartians); the
+Stormbow+Holy Arrows loadout got no kills. Needs a different kill path or
+probe.item assistance before invasionSize can drain to 0.
+
+DD2: from dd2-start the port reaches wave 2 at tick 4424 and wave 3 at 10004,
+then LostThisRun True at 15525 (crystal killed) and the event ends at 16124.
+Even with probe.weaken=1 the crystal falls; tier-1 win needs the player parked
+near the crystal (no probe key exists for player positioning).
+<!-- /ai -->
