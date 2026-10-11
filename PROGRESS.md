@@ -321,3 +321,12 @@ Main.player (decode on first bind in store_layout or on crosscheck), replay
 am-103/am-1006/xs-wb1 + `make -j16 test`, then the sweep comparison when the
 driver fires.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 11)
+
+See the shared glm/speed PROGRESS entry for session 11 (final-digest split
+measured: retain_init 0.12 s + splice_dirty 0.30 s of digest_pack 0.42 s on
+am-103; tprof counter for retain_init added, commit 7e093cbe; pre-lazy sweep
+still running at JOBS=8, PID 1680294).
+<!-- /ai -->
