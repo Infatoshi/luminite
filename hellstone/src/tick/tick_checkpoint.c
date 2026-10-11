@@ -3941,6 +3941,12 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
             npt = nd / 8 < 16 ? nd / 8 : 16;
             if (npt < 2)
                 npt = 2;
+            /* Under slot.sh or the tick_tape batch fork server the machine
+             * is already full of replay jobs; the spliced bytes are the same
+             * for any thread count (TICK_SPLICE_SERIAL proves the serial
+             * path), so two threads each. */
+            if (npt > 2 && (getenv("LUMINITE_SLOT") || getenv("LUMINITE_BATCH")))
+                npt = 2;
             for (t = 0; t < npt; t++) {
                 memset(&pt[t], 0, sizeof(pt[t]));
                 pt[t].objs = objs;

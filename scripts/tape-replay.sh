@@ -20,6 +20,10 @@
 # directory path. Pending runs keep the c.conf written for runs/RUN, so its
 # tape path is pointed at the run directory (conf copy in tmp/run-conf).
 set -u
+# Mark slot.sh replays for tick_tape: the state-log and digest-splice
+# encoders default to 2 threads (the bytes are the same for any count) so
+# many concurrent replays do not oversubscribe the machine.
+export LUMINITE_SLOT=1
 W=${1:?usage: tape-replay.sh WORKTREE RUN [args...]}
 RUN=${2:?usage: tape-replay.sh WORKTREE RUN [args...]}
 shift 2

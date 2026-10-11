@@ -157,10 +157,11 @@ typedef struct {
      * (main_draw, gen_draw lines) with their sites. */
     int draw_trace;
     /* statelog_threads = N: state log encoder threads; the log is the same
-     * for any N. Default (0, auto): 2 under slot.sh (LUMINITE_SLOT set: a
-     * sweep or batch replay, many at once), else min(16, free cores =
-     * online CPUs minus the 1-minute load average), at least 1. A fixed 16
-     * per replay put Tetra at load 143 with 37 replays. */
+     * for any N. Default (0, auto): 2 under slot.sh (LUMINITE_SLOT set by
+     * tape-replay.sh) or in a --batch/--serve child (LUMINITE_BATCH set by
+     * main): a sweep or batch replay runs many at once. Else min(16, free
+     * cores = online CPUs minus the 1-minute load average), at least 1. A
+     * fixed 16 per replay put Tetra at load 143 with 37 replays. */
     int statelog_threads;
     /* statelog_from = T: the state log starts at tick T (a full snapshot),
      * not at the restore; ticks before T run without store, prepare or
@@ -2829,7 +2830,10 @@ static int statelog_threads_auto(int set)
     int n;
     if (set > 0)
         return set;
-    if (getenv("LUMINITE_SLOT"))
+    /* LUMINITE_SLOT: under slot.sh (tape-replay.sh sets it). LUMINITE_BATCH:
+     * a --batch or --serve child (main sets it before forking): the machine
+     * is already full of replay jobs. The log is the same for any N. */
+    if (getenv("LUMINITE_SLOT") || getenv("LUMINITE_BATCH"))
         return 2;
     cpus = sysconf(_SC_NPROCESSORS_ONLN);
     if (cpus < 1)
@@ -4950,6 +4954,9 @@ int main(int argc, char **argv)
     }
     if (argc >= 3 && strcmp(argv[1], "--serve") == 0) {
         g_serve_path = argv[2];
+        /* The request children inherit it: server mode runs many at once,
+         * so the state-log and splice encoders cap at 2 threads. */
+        setenv("LUMINITE_BATCH", "1", 0);
         g_serve_log_fd = dup(1);
         g_serve_pre_fd = memfd_create("tick_tape_pre", 0);
         if (g_serve_pre_fd >= 0) {
@@ -4971,6 +4978,10 @@ int main(int argc, char **argv)
     }
     if (argc != 3 || strcmp(argv[1], "--batch") != 0)
         return tape_main(argc, argv);
+    /* The children inherit it (set in the parent, before any fork): a batch
+     * runs many replays at once, so the state-log and splice encoders cap at
+     * 2 threads each. */
+    setenv("LUMINITE_BATCH", "1", 0);
     list = fopen(argv[2], "r");
     if (!list) {
         fprintf(stderr, "cannot open batch list %s\n", argv[2]);
