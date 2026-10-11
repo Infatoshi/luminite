@@ -123,10 +123,14 @@ UNREACHABLE = {
     # npc-combat lane, coordinator 2026-10-09.
     ("Projectile", "AI_015_Flails_Old"): "no caller: only its definition at Projectile.cs 31350",
     # player-full lane, 2026-10-11: rg over the whole tModLoader source finds
-    # only the definitions of these three.
+    # only the definitions of these.
     ("Player", "ItemCheck_TryPlacingWearablesOnMannequins"): "no caller: only its definition at Player.cs 43100",
     ("Player", "PlaceThing_Tiles_PlaceIt_StaffOfRegrowthCheck"): "no caller: only its definition at Player.cs 33756",
     ("Player", "SmartSelectLookup_GetTargetTile"): "no caller: SmartSelectLookup (Player.cs 14812) calls SmartSelectGamepadPointer's",
+    ("Player", "TryInterruptingItemUsage"): "no caller: only its definition at Player.cs 20135",
+    ("Mount", "EmitGolfCartSmoke"): "no caller: only its definition at Mount.cs 3484",
+    ("Mount", "FindTileHeight"): "no caller: only its definition at Mount.cs 4895",
+    ("Item", "GetPrefixCategory"): "no caller: only its definition at Item.cs 1537 and a comment in PrefixLoader.cs 141",
     # player-full lane, 2026-10-11: callers exist, but none on a tick path.
     # HandleHotbar is only called from the local input block (Player.cs
     # 20928), which Player.cs 20546 skips for the film-controlled tape player
