@@ -5558,7 +5558,6 @@ int main(int argc, char **argv)
     int worst = TR_TICK_TAPE_OK;
     long n = 0;
     int fd;
-    void *zero_view = NULL;
     size_t max_high = 0;
     size_t *shared_high;
 
@@ -5680,6 +5679,10 @@ int main(int argc, char **argv)
 #ifndef MADV_POPULATE_WRITE
 #define MADV_POPULATE_WRITE 23 /* Linux 5.14 */
 #endif
+#ifndef FALLOC_FL_PUNCH_HOLE
+#define FALLOC_FL_PUNCH_HOLE 0x02 /* glibc < 2.18 */
+#define FALLOC_FL_KEEP_SIZE 0x01
+#endif
 #ifdef MADV_POPULATE_WRITE
             /* Map in one pass the pages earlier children used (they stay in
              * the memory file); the rest fault on first touch. */
@@ -5688,6 +5691,11 @@ int main(int argc, char **argv)
 #endif
             g_prealloc_arena = arena;
             rc = tape_main(ac, a);
+            /* TICK_ARENA_TRACE=1: the run's arena high-water (the memfd
+             * pages a run leaves resident; measurement aid). */
+            if (getenv("TICK_ARENA_TRACE") && g_tape_arena_ref)
+                fprintf(stderr, "ARENA used=%.1f MiB\n",
+                        (double)g_tape_arena_ref->used / 1048576.0);
             fflush(stdout);
             fflush(stderr);
             memset(arena, 0, g_arena_high);
@@ -5705,13 +5713,16 @@ int main(int argc, char **argv)
             if (WIFEXITED(status)) {
                 rc = WEXITSTATUS(status);
             } else {
-                /* The child died before re-zeroing: zero the whole arena. */
+                /* The child died before re-zeroing: give the arena's pages
+                 * back instead of memsetting the whole 3 GiB file (a memset
+                 * faults every page resident and a crashed server then sits
+                 * on the full arena; enough servers OOM the box). Punched
+                 * holes read as zero, so the next child starts clean. */
                 rc = TR_TICK_TAPE_FAIL;
                 printf("child killed by signal %d\n", WIFSIGNALED(status) ? WTERMSIG(status) : -1);
-                if (!zero_view)
-                    zero_view = mmap(NULL, TR_TICK_TAPE_ARENA, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-                if (zero_view != MAP_FAILED && zero_view)
-                    memset(zero_view, 0, TR_TICK_TAPE_ARENA);
+                if (fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                              0, (off_t)TR_TICK_TAPE_ARENA) != 0)
+                    perror("arena punch");
             }
         }
         printf("BATCH-END %d %ld\n", rc, n);

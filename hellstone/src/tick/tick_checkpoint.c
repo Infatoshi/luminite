@@ -2854,7 +2854,7 @@ static size_t player_whoami_off(const tr_tick_player_pool_t *p, int32_t slot)
 }
 
 /* Arena span of the prototype's decoded tree [lo, hi), offsets into
- * lazy_arena (defined with player_clone_fast). */
+ * lazy_arena; valid only while no other allocation interleaved. */
 static size_t s_proto_lo, s_proto_hi;
 static int s_proto_ok;
 
@@ -3063,11 +3063,6 @@ static void player_rebase_value(tr_ck_value_t *v, ptrdiff_t delta)
         break;
     }
 }
-
-/* Arena span of the prototype's decoded tree [lo, hi), offsets into
- * lazy_arena; valid only while no other allocation interleaved. */
-static size_t s_proto_lo, s_proto_hi;
-static int s_proto_ok;
 
 /* Clone the prototype's tree by memcpy + rebase (see player_rebase_value).
  * Returns 1 on success, 0 when the span is not usable and the caller must
