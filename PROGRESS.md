@@ -543,3 +543,36 @@ the fp change above, skipping the bind for inactive slots no longer
 disturbs the fp bookkeeping, since skipped slots keep their last hashed
 fp either way.
 <!-- /ai -->
+## 2026-10-11 (session 20)
+
+Verified HEAD b15783a8 (the re-landed pending-slots-stay-raw design with the
+b15783a8 fixes) on the branch: `make -j16 test` 462 PASS; gate fixtures all
+replay PASS with the 07:55 binary (no source newer than it, so it matches
+HEAD; verified no source file is newer by find -newer): am-103 PASS, am-1006
+PASS (wall 2.08 s), xs-wb1 PASS (wall 2.88 s) under load 93-118. The
+session's earlier ambiguity is resolved: the binary was built at 07:55, and
+b15783a8 (08:03) committed the already-built working tree, so the gates do
+cover the final code.
+
+Sweep queue: killed the session-18 wrapper's load<40 gate (rule 10: the
+lock is the queue, not the load; machine sat at 74-118) and requeued the
+confirmation sweep as plain
+`flock /tmp/glm-sweep.lock /tmp/glm-speed-sweep2.sh` (PID 307839, log
+/tmp/glm-speed-sweep2.log). run-sweep.sh builds tick_tape from the tree
+(line 105), so it will confirm HEAD b15783a8, not the stale 07:06 binary.
+Ahead of it on the lock: glm-cover full sweep (running since 08:08) and
+glm-npc --changed.
+
+Prepared the verdict comparison so the next session is mechanical: baseline
+table copied to /tmp/glm-speed-prev-sweep-table.tsv (the 5044f66e sweep,
+2102 runs, 1723 clean / 350 FAIL / 29 stale - the FAIL tail is the port's
+known unimplemented runs; the gate is per-run verdict equality), and
+/tmp/glm-speed-cmp-verdicts.sh NEW_TABLE diffs per-run verdicts (tested
+identical against itself, 2103 rows). Next session: when
+/tmp/glm-speed-sweep2.log lands, record wall + 20 slowest, run
+`sh /tmp/glm-speed-cmp-verdicts.sh <out-runsweep/glm-speed/table.txt>`
+(expect identical; known flaky exceptions: arena-walk-a/b load-rc, wl-hm-
+30day-ck detail column), then delete /tmp/glm-speed-sweep2.sh and the PID
+file. Then the failing-check double replay (fork snapshots in pass 1) is
+the last unstarted item on the task list.
+<!-- /ai -->
