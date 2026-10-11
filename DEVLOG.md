@@ -6885,3 +6885,15 @@ retry loop (site 52726) and Utils.SelectRandom 38/37/36 (site 52747,
 Utils.cs 1441); EmoteBubble.NewBubble is presentation, no RNG. Partner is
 Main.npc[ai[2]] with a bounds check. No oracle evidence (probe fuzz only).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): npc_new.c ScaleStats now ports the getGoodWorld
+path for modes 0-2 (NPC.cs 11706): NPCStrengthHelper difficulty ladder
+1+expert+master+getGood (NPCStrengthHelper.cs 5-46) drives ApplyExpertTweaks
+incl. its getGood AnyNPCs arms (NPC.cs 11818-11827), ApplyGameMode's +1
+multipliers (11860-11861), the ExtraDamageForGetGoodWorld bump (11714-11715)
+and the 0.85 master bossAdjustment. Journey (mode 3) stays fail-closed: it
+needs the DifficultySliderPower strength (CreativePowers.cs 892-915), which
+the sim does not model (probe keys needed). No oracle evidence (probe fuzz
+only; probe.seed=2 sessions currently stop earlier at the getGoodWorld
+biome-light site, Player.cs 14128).
+<!-- /ai -->

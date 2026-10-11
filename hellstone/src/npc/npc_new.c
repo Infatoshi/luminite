@@ -676,12 +676,39 @@ typedef struct {
     int boss;
 } scale_fields_t;
 
+static int scale_any_npcs(const tr_tick_sim_t *sim, int32_t type)
+{
+    int32_t i;
+    int32_t n;
+
+    /* NPC.AnyNPCs. NPC.cs 73327-73334. */
+    n = sim->npc_count;
+    if (n > TR_TICK_SIM_NPC_CAP)
+        n = TR_TICK_SIM_NPC_CAP;
+    if (n > 200)
+        n = 200;
+    for (i = 0; i < n; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            return 1;
+    }
+    return 0;
+}
+
 static void expert_tweaks(const tr_tick_sim_t *sim, scale_fields_t *f)
 {
-    /* NPC.ScaleStats_ApplyExpertTweaks NPC.cs 11814-11854. getGoodWorld
-     * fails closed before this, so its AnyNPCs arms do not run. */
+    /* NPC.ScaleStats_ApplyExpertTweaks NPC.cs 11814-11854. */
     int flag = f->type >= 0 && tr_npc_sets_projectile_npc(f->type);
     int flag2 = !tr_npc_sets_dont_do_hardmode_scaling(f->type);
+
+    if (sim->world.get_good_world) {
+        /* NPC.cs 11818-11827. */
+        if ((f->type == 24 || f->type == 25) && scale_any_npcs(sim, 113))
+            flag2 = 0;
+        if ((f->type == 32 || f->type == 33) && scale_any_npcs(sim, 35))
+            flag2 = 0;
+        if (f->type == 6 && scale_any_npcs(sim, 13))
+            flag2 = 0;
+    }
 
     if (flag2 && sim->world.hard_mode && !f->boss && f->life_max < 1000) {
         int32_t num = f->damage + f->defense + f->life_max / 4;
@@ -900,27 +927,39 @@ static int scale_stats_fields(tr_tick_sim_t *sim, int mode, scale_fields_t *f)
 {
     /* NPC.ScaleStats NPC.cs 11690-11733 for normal (0), expert (1) and
      * master (2) with strength 1 and one active player (netMode 0). The
-     * caller handles the early return and the life/def* writes. */
+     * caller handles the early return and the life/def* writes. Journey
+     * needs the DifficultySliderPower strength and stays fail-closed in
+     * apply_live_scale. NPCStrengthHelper (NPCStrengthHelper.cs 5-46):
+     * difficulty = 1 + expert + master + getGoodWorld drives IsExpertMode
+     * (>= 2), IsMasterMode (>= 3) and ExtraDamageForGetGoodWorld (>= 4). */
     static const float life_m[3] = { 1.0f, 2.0f, 3.0f };
     static const float dmg_m[3] = { 1.0f, 2.0f, 3.0f };
     static const float money_m[3] = { 1.0f, 2.5f, 2.5f };
     static const float knock_m[3] = { 1.0f, 0.9f, 0.8f };
+    int get_good = sim->world.get_good_world ? 1 : 0;
+    int difficulty = 1 + (mode >= 1) + (mode >= 2) + get_good;
     int projectile_npc = f->type >= 0 && tr_npc_sets_projectile_npc(f->type);
-    int expert = mode >= 1;
+    int expert = difficulty >= 2;
     int rc;
 
     if (expert)
         expert_tweaks(sim, f);
-    /* ScaleStats_ApplyGameMode NPC.cs 11856-11870 (num2 = 0 without getGoodWorld). */
+    /* ScaleStats_ApplyGameMode NPC.cs 11856-11870: num2 = 1 with
+     * getGoodWorld outside journey (NPC.cs 11860-11861). */
     if (!projectile_npc) {
-        f->value = (float)(int32_t)(f->value * (money_m[mode] + 0.0f));
-        f->life_max = (int32_t)((float)f->life_max * (life_m[mode] + 0.0f));
+        f->value = (float)(int32_t)(f->value * (money_m[mode] + (float)get_good));
+        f->life_max = (int32_t)((float)f->life_max * (life_m[mode] + (float)get_good));
     }
-    f->damage = (int32_t)((float)f->damage * (dmg_m[mode] + 0.0f));
+    f->damage = (int32_t)((float)f->damage * (dmg_m[mode] + (float)get_good));
     f->kbr *= knock_m[mode];
+    if (get_good && difficulty >= 4) {
+        /* ExtraDamageForGetGoodWorld. NPC.cs 11714-11715. */
+        f->damage += f->damage / 3;
+    }
     if (expert) {
         /* GetStatScalingFactors(1): balance 1, boost 0.35 (NPC.cs 12131-12145). */
-        rc = multiplayer_stats(sim, f, 1, 1.0f, 0.35f, mode == 2 ? 0.85f : 1.0f);
+        rc = multiplayer_stats(sim, f, 1, 1.0f, 0.35f,
+                               difficulty >= 3 ? 0.85f : 1.0f);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -934,8 +973,9 @@ static int scale_stats_fields(tr_tick_sim_t *sim, int mode, scale_fields_t *f)
 static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* NPC.ScaleStats NPC.cs 11690-11733 with the world's GameModeData:
-     * normal, expert and master. The defaults table is the raw 1x
-     * SetDefaults. Journey and getGoodWorld fail closed. */
+     * normal, expert and master, with and without getGoodWorld. The
+     * defaults table is the raw 1x SetDefaults. Journey (needs the
+     * DifficultySliderPower strength) fails closed. */
     int mode = identity_game_mode(sim);
     scale_fields_t f;
     int rc;
@@ -944,10 +984,10 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         && (npc->life_max <= 5 || npc->damage == 0 || npc->friendly
             || npc->town_npc))
         return TR_TICK_OK;
-    if (mode < 0 || mode > 2 || sim->world.get_good_world
+    if (mode < 0 || mode > 2
         || (mode == 0 && sim->world.override_for_expert_mode))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented ScaleStats journey/getGoodWorld mode=%d NPC.cs 11706",
+                                "unimplemented ScaleStats journey mode=%d NPC.cs 11706",
                                 mode);
     if (npc->net_id >= -65 && npc->net_id <= -11
         && (mode >= 1 || (npc->net_id != -14 && npc->net_id != -15))
