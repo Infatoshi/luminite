@@ -8887,7 +8887,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 98
                    /* AI_001 rockets and bolts: no owner-only Kill arm (57066-57370). */
                    && proj->type != 616 && proj->type != 706 && proj->type != 661
-                   && proj->type != 634 && proj->type != 710 && proj->type != 711
+                   && proj->type != 634 && proj->type != 635 && proj->type != 710 && proj->type != 711
                    && proj->type != 814 && proj->type != 811
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
@@ -10676,8 +10676,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                        || proj->type == 533
                        || proj->type == 502 || proj->type == 617
                        || proj->type == 440 || proj->type == 449
-                       || proj->type == 640 || proj->type == 851
-                       || proj->type == 855) {
+                       || proj->type == 640 || proj->type == 851) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide type=%d Projectile.cs 14189",
                                         (int)proj->type);
