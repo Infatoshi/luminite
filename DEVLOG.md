@@ -5916,3 +5916,17 @@ Re-running all 693 probe rows on the scratch build: 692 PASS, placement and
 the mining half both. The one left, tile-665, stops at NewProjectile 1014
 (Projectile.cs 9159, projectile lane). No new mining stops came out.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: probe-3 world rows and the Tavernkeep spawn (NPC.cs:62430)
+
+SpawnNPC now spawns the unconscious Tavernkeep 579 on its 1-in-80 roll
+(NPC.cs 62429-62431; DD2Event.ReadyToFindBartender is downedBoss2). I re-ran
+the 55 probe-3 rows the coordinator routed here on lane/world after merging
+statelog. 49 pass outright, fight-14 (the bartender) included, as do all 20
+UseWiringTools rows, fight-145 (PlaceTile) and fight-368 (gem bunny). The 32
+GiveTownUniqueData rows all get past that site. Five of them stop later in
+other lanes' code: fight-124 at projectile aiStyle 109 (Projectile.cs 16716),
+fight-588 at Kill 721 (Projectile.cs 50708), and the town pets 637/638/656 at
+NPC.cs 13050, which critters ported on its unmerged 780de54d.
+<!-- /ai -->
