@@ -65,7 +65,7 @@ static int convert_kill_tile(tr_worldgen_sim_t *sim, int32_t k, int32_t l)
 static int try_killing_trees_above(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                    int32_t new_floor)
 {
-    /* WorldGen.cs 39834-39873. */
+    /* WorldGen.TryKillingTreesAboveIfTheyWouldBecomeInvalid WorldGen.cs 39842-39881. */
     tr_world_t *w = sim->world;
     size_t id;
     int32_t type;
@@ -99,6 +99,8 @@ static int try_killing_trees_above(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         break;
     }
     if (flag) {
+        /* GrowTreeSettings.Profiles.TryGetFromTreeId WorldGen.cs 664-701, then
+         * the profile's GroundTest. */
         switch (type) {
         case 583:
         case 584:
