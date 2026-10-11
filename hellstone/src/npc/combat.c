@@ -807,7 +807,7 @@ static int combat_supported_proj(int32_t type)
          * buff 323 9635), 297 (AI_051), 317 (ai[1] = -1, 11155), 407
          * (AI_062), 409 (immune 6, 11410). */
         || type == 206 || type == 251 || type == 260 || type == 433 || type == 294
-        || type == 262 || type == 271 || type == 481 || type == 280 || type == 296
+        || type == 262 || type == 271 || type == 481 || type == 280 || type == 296 || type == 295
         || type == 297 || type == 317 || type == 407 || type == 409
         /* 509: 504 splinters (10883). 595 / 735 (AI_075): immune 5 (11380).
          * 759: hit direction (11168). 877-879: num (10226) and knockback
