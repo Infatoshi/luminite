@@ -591,6 +591,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_081(sim, proj);
     if (proj->ai_style == 97)
         return tr_projectile_ai_style_097(sim, proj);
+    if (proj->ai_style == 118 || proj->ai_style == 119)
+        return tr_projectile_ai_style_118(sim, proj);
     if (proj->ai_style == 82)
         return tr_projectile_ai_style_082(sim, proj);
     if (proj->ai_style == 83)
@@ -7601,6 +7603,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             rc = projectile_damage(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style118_supported_type(proj->type)) {
+        /* Nebula Arcanum 617 / 618. Projectile.cs 51995-52086, 52110-52132. */
+        rc = tr_projectile_ai_style_118_kill(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style081_supported_type(proj->type)
                || tr_projectile_style097_supported_type(proj->type)) {
         /* Influx Waver 451, Money Trough 525: no Kill visual arm
@@ -9167,6 +9174,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style082_supported_type(proj->type)
                    && !tr_projectile_style081_supported_type(proj->type)
                    && !tr_projectile_style097_supported_type(proj->type)
+                   && !tr_projectile_style118_supported_type(proj->type)
                    && !tr_projectile_style083_supported_type(proj->type)
                    && !tr_projectile_style085_supported_type(proj->type)
                    && !tr_projectile_style136_supported_type(proj->type)
@@ -10629,6 +10637,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13778-13781. Explosive trap uses a 16-wide collide box. */
             override_width = 16;
             override_height = proj->height;
+        } else if (proj->type == 617) {
+            /* Projectile.cs 13838-13841. */
+            override_width = (int32_t)(20.0f * proj->scale);
+            override_height = (int32_t)(20.0f * proj->scale);
         } else if (proj->type == 261 || proj->type == 277) {
             /* Projectile.cs 13791-13794. Boulder of Earth / Bouncy Boulder. */
             override_width = 26;
@@ -11047,6 +11059,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->velocity.x = last_velocity.x * -1.0f;
                 if (proj->velocity.y != last_velocity.y)
                     proj->velocity.y = last_velocity.y * -1.0f;
+            } else if (proj->type == 617) {
+                /* Nebula Arcanum. Projectile.cs 14359-14365. */
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = (0.0f - last_velocity.x) * 0.35f;
+                if (proj->velocity.y != last_velocity.y)
+                    proj->velocity.y = (0.0f - last_velocity.y) * 0.35f;
             } else if (proj->type == 606 || proj->type == 449 || proj->type == 440) {
                 /* Scutlix, saucer and Laser Machinegun lasers. Projectile.cs 14366-14372: stop on the wall. */
                 if (proj->ai[1] != 1.0f) {
@@ -11062,7 +11080,6 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     return rc;
             } else if (proj->type == 601
                        || proj->type == 584 || proj->type == 532
-                       || proj->type == 617
                        || proj->type == 640 || proj->type == 851) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide type=%d Projectile.cs 14189",

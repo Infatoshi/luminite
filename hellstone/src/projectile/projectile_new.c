@@ -563,7 +563,7 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Probe-3 water shots (npc-combat lane): each type is listed in the
      * supported-type table of its ported AI style. Kill, tile-collide and
      * damage arms that are not ported stay fail-closed downstream. */
-    if (type == 604 || type == 603 || type == 388 || (type >= 511 && type <= 513) || type == 712 || type == 358 || type == 406 || type == 10 || type == 463 || type == 1019 || type == 502 || type == 261 || type == 907 || type == 335 || type == 440 || type == 451 || type == 525 || type == 473 || type == 876 || type == 178 || type == 11 || type == 23 || type == 114 || type == 116
+    if (type == 604 || type == 603 || type == 388 || (type >= 511 && type <= 513) || type == 712 || type == 358 || type == 406 || type == 10 || type == 463 || type == 1019 || type == 502 || type == 261 || type == 907 || type == 335 || type == 440 || type == 451 || type == 525 || type == 617 || type == 618 || type == 473 || type == 876 || type == 178 || type == 11 || type == 23 || type == 114 || type == 116
         || type == 118 || type == 119
         || type == 155 || type == 173 || type == 183 || type == 206 || type == 229
         || type == 250 || type == 253 || type == 260 || type == 262 || type == 263

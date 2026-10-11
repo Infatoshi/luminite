@@ -1000,6 +1000,14 @@ int tr_projectile_style098_supported_type(int32_t type);
 int tr_projectile_ai_style_098(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 82 Phantasmal Eye 452 (critters lane). */
 int tr_projectile_style082_supported_type(int32_t type);
+/* The 619/620 / 521/522 shard dust burst (Projectile.cs 52112-52153), shared
+ * by the 618 Kill (ai_style_029.c). */
+int tr_projectile_style29_shard_burst(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t dtype,
+                                      int big);
+/* aiStyle 118 / 119, Nebula Arcanum 617 and its bolt 618 (ai_style_118.c). */
+int tr_projectile_style118_supported_type(int32_t type);
+int tr_projectile_ai_style_118(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_118_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 97, Money Trough 525 (ai_style_097.c). */
 int tr_projectile_style097_supported_type(int32_t type);
 int tr_projectile_ai_style_097(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
