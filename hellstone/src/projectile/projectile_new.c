@@ -204,8 +204,9 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 598 || type == 636 || type == 684 || type == 442)
         return 1;
     /* Electrosphere 443 (AI_077) from the 442 Kill (Projectile.cs 53256); Life
-     * Crystal Boulder 1014 (AI_025) from a tile 665 placement (9159). */
-    if (type == 443 || type == 1014)
+     * Crystal Boulder 1014 (AI_025) from a tile 665 placement (9159); Daybreak
+     * explosion 953 (AI_117) from the 636 Kill (51851). */
+    if (type == 443 || type == 953 || type == 1014)
         return 1;
     /* Tiny Eater 307 (AI_036) from the 306 Kill. Projectile.cs 55459. */
     if (type == 307)

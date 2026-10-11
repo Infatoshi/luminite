@@ -400,8 +400,55 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
     center = entity_center(proj->position, proj->width, proj->height);
 
     if (proj->type == 636) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill type 636 NewProjectile 953 Projectile.cs 51834");
+        /* Daybreak. Projectile.cs 51834-51853. */
+        static const int32_t k_dt[3] = { 6, 259, 158 };
+        int32_t j, k, rc2;
+
+        for (j = 0; j < 6; j += 3) {
+            tr_tick_vec2_t op;
+            float hx, hy;
+
+            if (tr_projectile_old_pos_at(sim, proj, j, &op) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Kill 636 oldPos[%d] Projectile.cs 51837", (int)j);
+            hx = (float)tr_f32_to_i32(op.x);
+            hy = (float)tr_f32_to_i32(op.y);
+            for (k = 0; k < 5; k++) {
+                int32_t dt = k_dt[tr_rng_next_max(&sim->main_rand, 3, 51840u)];
+                int32_t ds = 6000;
+
+                rc2 = tr_npc_dust_new(sim, hx, hy, proj->width, proj->height, dt,
+                                      2.5f * (float)proj->direction, -2.5f, 0, 0, 0, 0, 0, 1.0f,
+                                      &ds);
+                if (rc2 == TR_TICK_OK)
+                    rc2 = tr_npc_dust_set_i32(sim, ds, "alpha", 200);
+                if (rc2 == TR_TICK_OK)
+                    rc2 = tr_npc_dust_scale_velocity(sim, ds, 2.4f, 2.4f);
+                if (rc2 == TR_TICK_OK)
+                    rc2 = tr_npc_dust_scale_plus(sim, ds,
+                                                 (float)tr_rng_next_double(&sim->main_rand, 51846u));
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+            }
+        }
+        if (sim->world.my_player == proj->owner) {
+            int32_t pk = (int32_t)(proj - sim->projectiles), ps = -1;
+            float a1 = 0.85f + (float)tr_rng_next_double(&sim->main_rand, 51851u) * 1.15f;
+
+            rc2 = tr_projectile_new(sim, proj->position.x + (float)(proj->width / 2),
+                                    proj->position.y + (float)(proj->height / 2), 0.0f, 0.0f, 953,
+                                    proj->damage, 10.0f, proj->owner, 0.0f, a1, 0.0f, &ps);
+            if (rc2 != TR_TICK_OK)
+                return rc2;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* GetProjectileSource_FromThis, then CritChance = 0 (Fix #4161). */
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                sim->projectiles[ps].crit = 0;
+            }
+        }
+        return TR_TICK_OK;
     }
 
     if (proj->type == 598) {
