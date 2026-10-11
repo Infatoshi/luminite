@@ -926,6 +926,7 @@ static int update_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
         p->luck += 0.2f;
     p->luck += p->equipment_based_luck_bonus;
     coin = 0.0f;
+    /* CalculateCoinLuck, inlined. Player.cs 15455-15487. */
     if (p->coin_luck != 0.0f) {
         if (p->coin_luck > 249000.0f)
             coin = 0.2f;

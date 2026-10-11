@@ -613,6 +613,7 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
+    /* Tempest/UFO/Stardust-Cell target search. Projectile.cs 46779-46813. */
     if (proj->type == 407 || proj->type == 613 || proj->type == 423) {
         tr_tick_vec2_t pcenter = entity_center(pl->position, pl->width, pl->height);
         tr_tick_vec2_t vector2;
@@ -756,6 +757,7 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->type == 423 || proj->type == 407)
         flag5 = 1;
 
+    /* Attack wind-up counter. Projectile.cs 46894-46913. */
     if (proj->ai[0] >= 2.0f) {
         proj->ai[0] += 1.0f;
         if (flag4)
