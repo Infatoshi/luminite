@@ -6773,3 +6773,18 @@ not-ported -> exercised, tick exercised 68.8% -> 68.9%, done holds 96.1%,
 not-ported holds 2.6%. make -j16 test passes (462 PASS). Fresh-cache
 sweep still load-gated (98 > 40).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 10: load still above 40 (99), so audited citations against the
+coverage parser's actual regexes instead of sweeping. Extended the item
+table's cite to the full Item.SetDefaults body (Item.cs 50475-50572,
+48324-48561 in one MORE-matchable list, commit b191af40): the oracle dump
+bakes in the whole body, and the tail split unit @48488-48561 (74 lines)
+flips not-ported -> exercised; tick not-ported 2.6% -> 2.5%, done holds
+96.1% (/tmp/glm-cover11.tsv). New verdicts: Collision.SolidTiles
+allowTopSurfaces overloads (Collision.cs 2499/2501-2534) have no vanilla
+caller (every call site passes 4 args) - skip, name shared with live
+overloads so no UNREACHABLE_METHODS entry; Player.UpdateBiomes@14288-14344
+is dead on tape (oracle aborts at Player.cs 14188, biomes.c header
+documents it). make -j16 test passes (462 PASS). Fresh-cache sweep still
+load-gated.
+<!-- /ai -->
