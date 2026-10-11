@@ -687,13 +687,15 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 int tr_npc_find_frame_style37(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    /* VanillaFindFrame has no type 134/135/136 case; dedServ keeps frame
-     * height 1. NPC.cs 50535-50547. */
+    /* FindFrame NPC.cs 50535-50547: num is 1 under dedServ, else the
+     * texture frame height. VanillaFindFrame has no 134/136 case; 135
+     * shows frame 1 once its probe launched (NPC.cs 55762-55767). */
+    int32_t num = 1;
+
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        int32_t fh_unused;
-        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
         if (frc != TR_TICK_OK) {
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
@@ -706,6 +708,8 @@ int tr_npc_find_frame_style37(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame destroyer type NPC.cs 50557");
     }
+    if (npc->type == 135)
+        npc->frame.y = (npc->ai[2] == 0.0f) ? 0 : num;
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
     return TR_TICK_OK;

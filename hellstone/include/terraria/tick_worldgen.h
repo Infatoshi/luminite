@@ -118,6 +118,9 @@ int tr_tick_place_bamboo(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* WorldGen.GrowTree. WorldGen.cs:18059. PlayerLOS / TreeGrowFXCheck are
  * presentation after a successful grow; netMode 0 FX is skipped. */
 int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x, int32_t y);
+/* WorldGen.AttemptToGrowTreeFromSapling WorldGen.cs:53770 (tile_growth.c). */
+int tr_tick_attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                           int underground);
 /* GrowTree / GrowPalmTree / TryGrowingTreeByType set sim->tree_grown. */
 /* WorldGen.TreeGrowFXCheck. WorldGen.cs 17734. */
 int tr_tick_tree_grow_fx_check(tr_tick_sim_t *sim, int32_t x, int32_t y);
