@@ -7125,3 +7125,22 @@ Next step: the only remaining lane stops are 868/869 Kill world-state
 arms (checkpoint schema extension; already flagged). run-sweep --changed
 under the sweep lock when load < 40.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 08:40 (round 3, session: gap probes item/water/lava/honey/mounted)
+
+Bulk gap probes regenerated for the five classes (27275 probes on
+hv-shoot-674). Load 98-124 and the sweep lock held all session, so a
+1-in-8 sample (3455 probes, 4 jobs) ran instead. Round-2 cluster
+examples all probe clean. One new cluster found and ported:
+IsAmmoFreeThisShot fail-closed for fresh items with the TML
+consumeAmmoOn*ShotOnly properties (Player.cs 44070). SetDefaults sets
+them only for types 506/1910 (first-shot) and 434/779/4953/5134
+(last-shot), so is_ammo_free models the 44070-44089 branches for those.
+ItemUsesThisAnimation moved to sim->player_item_uses_this_animation
+(no checkpoint field; ApplyItemTime ++, ApplyItemAnimation = 0; restores
+0). Note: tick_sim_layout.inc is generated from the oracle schema --
+new player fields go in side arrays in tick_sim.h, not the layout.
+Commit d088357e. Probes of the six types PASS, hv-shoot-674 replay
+PASS, make -j16 test PASS. Port-only, no oracle evidence: no recording
+reaches a fresh Eventide/CAR/... ammo-conservation shot.
+<!-- /ai -->
