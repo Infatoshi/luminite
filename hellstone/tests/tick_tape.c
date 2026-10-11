@@ -122,6 +122,9 @@ typedef struct {
     int32_t probe_pets_bought;
     int32_t probe_big_mimic;
     int32_t probe_shake, probe_shake_ground, probe_night;
+    /* probe.moon: port-only world time draw; 1 = blood moon night
+     * (Main.bloodMoon, Main.cs 922), 2 = plain night. */
+    int32_t probe_moon;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -257,6 +260,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_shake = 0;
     c->probe_shake_ground = 2;
     c->probe_night = 0;
+    c->probe_moon = 0;
     c->probe_aim = 0;
     c->statelog_state = 1;
     c->statelog_threads = 0;
@@ -533,6 +537,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.shake") == 0) c->probe_shake = (int32_t)v;
         else if (strcmp(key, "probe.shake_ground") == 0) c->probe_shake_ground = (int32_t)v;
         else if (strcmp(key, "probe.night") == 0) c->probe_night = (int32_t)v;
+        else if (strcmp(key, "probe.moon") == 0) c->probe_moon = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -2467,9 +2472,10 @@ static int col_hash_submit(tr_tick_checkpoint_t *ck, int32_t tick, const char *w
  *                                     checkpoint_every).
  * resume = D/tick-N loads the checkpoint, overlays sim.bin (pointers and
  * caches rebound from the fresh load) and replays ticks N+1 on with every
- * per-tick check. A layout signature mismatch refuses the snapshot; a
- * different tick_tape binary only warns: the prefix was replayed by other
- * code. The integrator gate still replays from tick 0. */
+ * per-tick check. A layout mismatch refuses the snapshot: another struct
+ * sizes or another tick_tape binary (a different build may write different
+ * sim.bin bytes and checkpoint sections from the same sizes). The
+ * integrator gate still replays from tick 0. */
 static void snap_layout(char *out, size_t cap)
 {
     snprintf(out, cap, "sim=%zu world=%zu player=%zu npc=%zu proj=%zu item=%zu",
@@ -2714,9 +2720,15 @@ static int snap_overlay(tr_tick_sim_t *sim, const char *dir, int32_t *tick, int3
         *aim_y = (int32_t)v;
     snap_exe_sha(exe);
     if (json_find_string_at(json, "tick_tape_sha256", their, sizeof(their)) == 0
-        && strcmp(their, exe) != 0)
-        fprintf(stderr, "WARNING resume: snapshot taken by tick_tape %.12s, this is %.12s; "
-                        "ticks 1-%d were not replayed with this code\n", their, exe, (int)*tick);
+        && strcmp(their, exe) != 0) {
+        /* Refuse, not warn: sim.bin's bytes are this snapshot's whole state
+         * outside the checkpoint, so a set written by another tick_tape is
+         * another code's replay even with equal struct sizes. run-sweep's
+         * refresh path (grep below) rebuilds the set with this binary. */
+        fprintf(stderr, "resume: snapshot by tick_tape %.12s, this is %.12s\n", their, exe);
+        free(json);
+        return -1;
+    }
     if (strstr(json, "\"oracle_checkpoint\":\"equal\"") == NULL)
         fprintf(stderr, "WARNING resume: snapshot tick %d was not checked against an oracle "
                         "checkpoint (record with checkpoint_every)\n", (int)*tick);
@@ -2767,6 +2779,8 @@ static int snap_overlay(tr_tick_sim_t *sim, const char *dir, int32_t *tick, int3
         fclose(f);
     }
     sim->ck = fresh->ck;
+    fprintf(stderr, "DBG snap_overlay fresh->ck=%p world_owned=%d\n", (void *)fresh->ck,
+            fresh->ck ? fresh->ck->world_owned : -1);
     memcpy(sim->world_bind_fp, fresh->world_bind_fp, sizeof(sim->world_bind_fp));
     sim->par_for = fresh->par_for;
     sim->par_ud = fresh->par_ud;
@@ -4353,6 +4367,14 @@ worker:
         }
         if (cfg.probe_game_mode >= 0)
             sim->game_mode_override = cfg.probe_game_mode;
+        if (cfg.probe_moon > 0) {
+            /* Port-only night (2) / blood moon night (1): world state no
+             * recording reaches from these checkpoints (Main.bloodMoon,
+             * Main.cs 922; rolled at night start, Main.cs 56677-56686). */
+            sim->world.day_time = 0;
+            if (cfg.probe_moon == 1)
+                sim->world.blood_moon = 1;
+        }
         if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
             probe_npc_slot = pslot;

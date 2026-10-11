@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE /* madvise, MADV_HUGEPAGE */
 
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tick_profile.h"
@@ -10,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -244,6 +246,18 @@ int tr_tick_checkpoint_refresh_dirty_tiles(tr_tick_checkpoint_t *ck)
     return TR_CK_OK;
 }
 
+/* MADV_HUGEPAGE on a freshly allocated region: THP sits in madvise mode on
+ * the build host, and the load's 264 MB section buffers otherwise fault in
+ * 4 kB pages (385k minor faults per replay). Page-aligned inside, best
+ * effort - a kernel without THP keeps small pages and the bytes are the
+ * same either way. */
+static void buf_huge(const void *p, size_t n)
+{
+    uintptr_t a = ((uintptr_t)p + 0x1fffff) & ~(uintptr_t)0x1fffff;
+    uintptr_t e = ((uintptr_t)p + n) & ~(uintptr_t)0x1fffff;
+    if (e > a) (void)madvise((void *)a, e - a, MADV_HUGEPAGE);
+}
+
 static int fail(ck_ctx *ctx, int code, const char *fmt, ...)
 {
     if (ctx->err_code != TR_CK_OK) return ctx->err_code;
@@ -328,16 +342,15 @@ static void verify_stamp_line(const char *path, const struct stat *st, const uin
              (unsigned long long)st->st_ino, hex, path);
 }
 
-/* 1 when PATH carries a stamp for DIGEST at its current stat. */
-static int verify_stamp_ok(const char *path, const uint8_t *digest)
+/* 1 when the stamp SP records PATH's current stat against DIGEST. */
+static int verify_stamp_ok_at(const char *sp, const char *path, const uint8_t *digest)
 {
-    char sp[4096];
     char want[4600];
     char have[4600];
     struct stat st;
     FILE *f;
     size_t n;
-    if (verify_stamp_path(path, sp, sizeof(sp)) != 0 || stat(path, &st) != 0)
+    if (stat(path, &st) != 0)
         return 0;
     verify_stamp_line(path, &st, digest, want, sizeof(want));
     f = fopen(sp, "rb");
@@ -349,14 +362,22 @@ static int verify_stamp_ok(const char *path, const uint8_t *digest)
     return strcmp(have, want) == 0;
 }
 
-static void verify_stamp_write(const char *path, const uint8_t *digest)
+/* 1 when PATH carries a stamp for DIGEST at its current stat. */
+static int verify_stamp_ok(const char *path, const uint8_t *digest)
 {
     char sp[4096];
+    if (verify_stamp_path(path, sp, sizeof(sp)) != 0)
+        return 0;
+    return verify_stamp_ok_at(sp, path, digest);
+}
+
+static void verify_stamp_write_at(const char *sp, const char *path, const uint8_t *digest)
+{
     char tmp[4200];
     char line[4600];
     struct stat st;
     FILE *f;
-    if (verify_stamp_path(path, sp, sizeof(sp)) != 0 || stat(path, &st) != 0)
+    if (stat(path, &st) != 0)
         return;
     verify_stamp_line(path, &st, digest, line, sizeof(line));
     snprintf(tmp, sizeof(tmp), "%s.%ld", sp, (long)getpid());
@@ -367,6 +388,53 @@ static void verify_stamp_write(const char *path, const uint8_t *digest)
     fclose(f);
     if (rename(tmp, sp) != 0)
         remove(tmp);
+}
+
+static void verify_stamp_write(const char *path, const uint8_t *digest)
+{
+    char sp[4096];
+    if (verify_stamp_path(path, sp, sizeof(sp)) != 0)
+        return;
+    verify_stamp_write_at(sp, path, digest);
+}
+
+/* The chunk store is content-addressed (store/<digest hex>) and immutable,
+ * so a stamp written by THIS binary proves the file hashed to its digest
+ * and its tiles round-tripped. The loader binary's stat rides in the stamp
+ * name: a rebuild misses, re-verifies and rewrites (other lanes' binaries
+ * get their own stamps instead of thrashing one file). */
+static int chunk_stamp_path(const char *path, char *out, size_t cap)
+{
+    struct stat est;
+    uint64_t h = 1469598103934665603ull;
+    const char *dir = getenv("TICK_VERIFY_CACHE");
+    const char *p;
+    if (!dir || !dir[0] || stat("/proc/self/exe", &est) != 0)
+        return -1;
+    for (p = path; *p; p++) {
+        h ^= (uint8_t)*p;
+        h *= 1099511628211ull;
+    }
+    return snprintf(out, cap, "%s/%016llx-%lld.%09ld-%llu", dir,
+                    (unsigned long long)h, (long long)est.st_mtim.tv_sec,
+                    (long)est.st_mtim.tv_nsec, (unsigned long long)est.st_size)
+           < (int)cap ? 0 : -1;
+}
+
+static int chunk_stamp_ok(const char *path, const uint8_t *digest)
+{
+    char sp[4200];
+    if (chunk_stamp_path(path, sp, sizeof(sp)) != 0)
+        return 0;
+    return verify_stamp_ok_at(sp, path, digest);
+}
+
+static void chunk_stamp_write(const char *path, const uint8_t *digest)
+{
+    char sp[4200];
+    if (chunk_stamp_path(path, sp, sizeof(sp)) != 0)
+        return;
+    verify_stamp_write_at(sp, path, digest);
 }
 
 /* A packed reference copy (scripts/ref-pack.sh) keeps each section as
@@ -401,12 +469,90 @@ static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, siz
         return fail(ctx, TR_CK_ERR_IO, "cannot run zstd for %s", zpath);
     }
     ZSTD_DCtx_setParameter(d, ZSTD_d_windowLogMax, 31);
+    /* The collections .zst is ~112 KB but decompresses to 264 MB: the
+     * streaming loop's doubling realloc recopies the payload ~2x on the
+     * way out. The frame header carries the exact size, so read the file
+     * whole and decompress one shot into a right-sized buffer instead;
+     * the streaming loop stays for frames without a content size. */
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long fsz = ftell(f);
+        size_t cn;
+        unsigned long long fs;
+        uint8_t *cbuf;
+        if (fsz < 0 || fseek(f, 0, SEEK_SET) != 0) {
+            ZSTD_freeDCtx(d);
+            fclose(f);
+            return fail(ctx, TR_CK_ERR_IO, "seek failed %s", zpath);
+        }
+        cn = (size_t)fsz;
+        cbuf = (uint8_t *)malloc(cn ? cn : 1);
+        if (!cbuf) {
+            ZSTD_freeDCtx(d);
+            fclose(f);
+            return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+        }
+        if (fread(cbuf, 1, cn, f) != cn) {
+            free(cbuf);
+            ZSTD_freeDCtx(d);
+            fclose(f);
+            return fail(ctx, TR_CK_ERR_IO, "short read on %s", zpath);
+        }
+        fclose(f);
+        fs = ZSTD_getFrameContentSize(cbuf, cn);
+        if (fs != ZSTD_CONTENTSIZE_ERROR && fs != ZSTD_CONTENTSIZE_UNKNOWN
+            && fs <= 0x7fffffffull) {
+            size_t want = (size_t)fs + 1u;
+            if (adopt) want += (size_t)32 * 1024u * 1024u;
+            tmp = (uint8_t *)malloc(want);
+            if (!tmp) {
+                free(cbuf);
+                ZSTD_freeDCtx(d);
+                return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+            }
+            buf_huge(tmp, want);
+            n = ZSTD_decompressDCtx(d, tmp, fs, cbuf, cn);
+            free(cbuf);
+            ZSTD_freeDCtx(d);
+            if (ZSTD_isError(n) || n != (size_t)fs) {
+                free(tmp);
+                return fail(ctx, TR_CK_ERR_IO, "zstd failed on %s", zpath);
+            }
+            if (adopt) {
+                /* Right-sized for collections_retain_init up front: it
+                 * grows by 32 MiB for splice headroom and keeps the
+                 * section bytes out of a second full copy. On failure
+                 * the plain copy below still runs and retain_init
+                 * memcpys as before. */
+                g_col_adopt = tmp;
+                g_col_adopt_n = n;
+                g_col_adopt_cap = want;
+            }
+            buf = (uint8_t *)arena_alloc(ctx, n + 1u, 1);
+            if (!buf) {
+                free(tmp);
+                return ctx->err_code;
+            }
+            buf_huge(buf, n + 1u);
+            memcpy(buf, tmp, n);
+            if (g_col_adopt != tmp)
+                free(tmp);
+            buf[n] = 0;
+            *out = buf;
+            *len = n;
+            return TR_CK_OK;
+        }
+        /* No usable content size: rewind and take the streaming path. */
+        f = fopen(zpath, "rb");
+        free(cbuf);
+        if (!f) return fail(ctx, TR_CK_ERR_IO, "cannot open %s", zpath);
+    }
     tmp = (uint8_t *)malloc(cap);
     if (!tmp) {
         ZSTD_freeDCtx(d);
         fclose(f);
         return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
     }
+    buf_huge(tmp, cap);
     while ((got = fread(inbuf, 1, sizeof(inbuf), f)) > 0) {
         ZSTD_inBuffer in = {inbuf, got, 0};
         while (in.pos < in.size) {
@@ -1703,6 +1849,58 @@ static struct {
     size_t payload_n;
 } g_player_lazy;
 
+/* The lazy scalar walk (players_slot_scalars_raw) runs once per Main.player
+ * slot: ~1000 fields x 255 slots per load, nearly all of them skipped. Every
+ * slot serializes the same CLR type, so the first slot walked records each
+ * ordinal's name bytes and which load scalar (if any) sits there; later
+ * slots match the raw name bytes against that record instead of copying
+ * every name into the arena and strcmp-ing the chain. A slot whose bytes
+ * disagree with the record falls back to the per-name path from that field
+ * on, so a schema oddity still reports the way the walk always did. */
+static struct {
+    const uint8_t *payload; /* the lazy payload the record was built from */
+    int32_t nfields;
+    const char **name; /* per ordinal: first slot's arena name copy */
+    int32_t *len;      /* per ordinal: name length */
+    int32_t *id;       /* per ordinal: load-scalar id, -1 = skipped */
+} g_pslot_memo;
+
+/* Load-scalar ids for g_pslot_memo.id and the switch in
+ * players_slot_scalars_raw; the order matches the pl-> writes there. */
+enum {
+    PSCAL_POSITION = 0,
+    PSCAL_VELOCITY,
+    PSCAL_ACTIVE,
+    PSCAL_WHOAMI,
+    PSCAL_WIDTH,
+    PSCAL_HEIGHT,
+    PSCAL_DIRECTION,
+    PSCAL_LIFE,
+    PSCAL_LIFEMAX,
+    PSCAL_MANA,
+    PSCAL_SELECTED,
+    PSCAL_N
+};
+
+/* Which load scalar a field name binds, -1 when the walk skips it. */
+static int pslot_scalar_id(const char *name)
+{
+    switch (name[0]) {
+    case 'p': return strcmp(name, "position") == 0 ? PSCAL_POSITION
+                  : strcmp(name, "velocity") == 0 ? PSCAL_VELOCITY : -1;
+    case 'a': return strcmp(name, "active") == 0 ? PSCAL_ACTIVE : -1;
+    case 'w': return strcmp(name, "whoAmI") == 0 ? PSCAL_WHOAMI
+                  : strcmp(name, "width") == 0 ? PSCAL_WIDTH : -1;
+    case 'h': return strcmp(name, "height") == 0 ? PSCAL_HEIGHT : -1;
+    case 'd': return strcmp(name, "direction") == 0 ? PSCAL_DIRECTION : -1;
+    case 's': return strcmp(name, "statLife") == 0 ? PSCAL_LIFE
+                  : strcmp(name, "statLifeMax") == 0 ? PSCAL_LIFEMAX
+                  : strcmp(name, "statMana") == 0 ? PSCAL_MANA
+                  : strcmp(name, "selectedItem") == 0 ? PSCAL_SELECTED : -1;
+    }
+    return -1;
+}
+
 /* TICK_SLOT_DIFF=1 probe: keep the original raw bytes of every decoded
  * player slot; at splice time the live (post-store) tree is diffed against a
  * fresh decode of those bytes to name the fields sim/store rewrote. Debug
@@ -2469,6 +2667,7 @@ static size_t players_slot_scalars_raw(ck_ctx *ctx, const uint8_t *p, size_t n, 
     ck_ctx c;
     uint8_t kind;
     int32_t nfields, i;
+    int building, use_memo;
     memset(&c, 0, sizeof(c));
     c.arena = ctx->arena;
     c.err = ctx->err;
@@ -2491,52 +2690,117 @@ static size_t players_slot_scalars_raw(ck_ctx *ctx, const uint8_t *p, size_t n, 
     }
     nfields = rd_i32(&sb);
     if (c.err_code) return 0;
+    building = g_pslot_memo.payload != p;
+    use_memo = !building;
+    if (building) {
+        /* First slot of this payload: record the ordinals as we walk. */
+        g_pslot_memo.payload = NULL; /* valid only once the slot completes */
+        g_pslot_memo.nfields = nfields;
+        g_pslot_memo.name = (const char **)arena_alloc(ctx, (size_t)nfields * sizeof(*g_pslot_memo.name), 8);
+        g_pslot_memo.len = arena_alloc(ctx, (size_t)nfields * sizeof(*g_pslot_memo.len), 8);
+        g_pslot_memo.id = arena_alloc(ctx, (size_t)nfields * sizeof(*g_pslot_memo.id), 8);
+        if (!g_pslot_memo.name || !g_pslot_memo.len || !g_pslot_memo.id) return 0;
+    } else if (g_pslot_memo.nfields != nfields) {
+        use_memo = 0;
+    }
     for (i = 0; i < nfields; i++) {
         const char *name;
         int32_t nlen;
         tr_ck_value_t v;
-        if (rd_str_intern(&sb, NULL, &name, &nlen) != TR_CK_OK) return 0;
-        if (!name) {
-            fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
-            return 0;
+        int id;
+        if (use_memo) {
+            int32_t n2 = rd_i32(&sb);
+            const uint8_t *raw;
+            if (c.err_code) return 0;
+            if (n2 < 0) {
+                /* rd_str_intern's reports, reached the record path's way */
+                if (n2 < -1)
+                    fail(&c, TR_CK_ERR_SCHEMA, "invalid string length %d", (int)n2);
+                else
+                    fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
+                return 0;
+            }
+            raw = rd_raw(&sb, (size_t)n2);
+            if (!raw && n2 > 0) return 0;
+            if (n2 == g_pslot_memo.len[i]
+                && (n2 == 0 || memcmp(raw, g_pslot_memo.name[i], (size_t)n2) == 0)) {
+                id = g_pslot_memo.id[i];
+                name = g_pslot_memo.name[i];
+            } else {
+                /* This slot's field order differs from the record: intern
+                 * and match by name from here on, like the first slot. */
+                name = arena_str(&c, raw, n2);
+                if (!name) {
+                    fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
+                    return 0;
+                }
+                use_memo = 0;
+                id = pslot_scalar_id(name);
+            }
+        } else {
+            if (rd_str_intern(&sb, NULL, &name, &nlen) != TR_CK_OK) return 0;
+            if (!name) {
+                fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
+                return 0;
+            }
+            id = pslot_scalar_id(name);
+            if (building) {
+                g_pslot_memo.name[i] = name;
+                g_pslot_memo.len[i] = nlen;
+                g_pslot_memo.id[i] = id;
+            }
         }
-        if (strcmp(name, "position") == 0 || strcmp(name, "velocity") == 0) {
-            float *x = name[0] == 'p' ? &pl->position_x[idx] : &pl->velocity_x[idx];
-            float *y = name[0] == 'p' ? &pl->position_y[idx] : &pl->velocity_y[idx];
+        switch (id) {
+        case PSCAL_POSITION:
+        case PSCAL_VELOCITY: {
+            float *x = id == PSCAL_POSITION ? &pl->position_x[idx] : &pl->velocity_x[idx];
+            float *y = id == PSCAL_POSITION ? &pl->position_y[idx] : &pl->velocity_y[idx];
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_VEC2) {
                 *x = v.u.vec2.x;
                 *y = v.u.vec2.y;
             }
-        } else if (strcmp(name, "active") == 0) {
+            break;
+        }
+        case PSCAL_ACTIVE:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_BOOL) pl->active[idx] = v.b;
-        } else if (strcmp(name, "whoAmI") == 0) {
+            break;
+        case PSCAL_WHOAMI:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->who_am_i[idx] = v.u.i32;
-        } else if (strcmp(name, "width") == 0) {
+            break;
+        case PSCAL_WIDTH:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->width[idx] = v.u.i32;
-        } else if (strcmp(name, "height") == 0) {
+            break;
+        case PSCAL_HEIGHT:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->height[idx] = v.u.i32;
-        } else if (strcmp(name, "direction") == 0) {
+            break;
+        case PSCAL_DIRECTION:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->direction[idx] = v.u.i32;
-        } else if (strcmp(name, "statLife") == 0) {
+            break;
+        case PSCAL_LIFE:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->stat_life[idx] = v.u.i32;
-        } else if (strcmp(name, "statLifeMax") == 0) {
+            break;
+        case PSCAL_LIFEMAX:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->stat_life_max[idx] = v.u.i32;
-        } else if (strcmp(name, "statMana") == 0) {
+            break;
+        case PSCAL_MANA:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->stat_mana[idx] = v.u.i32;
-        } else if (strcmp(name, "selectedItem") == 0) {
+            break;
+        case PSCAL_SELECTED:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->selected_item[idx] = v.u.i32;
-        } else {
+            break;
+        default:
             if (skip_value(&sb, depth + 1) != TR_CK_OK) return 0;
+            break;
         }
         if (c.err_code) return 0;
     }
@@ -2544,6 +2808,7 @@ static size_t players_slot_scalars_raw(ck_ctx *ctx, const uint8_t *p, size_t n, 
         fail(&c, TR_CK_ERR_SCHEMA, "lazy player slot trailing bytes");
         return 0;
     }
+    if (building) g_pslot_memo.payload = p;
     return sb.o;
 }
 
@@ -2587,6 +2852,7 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         p->lazy_arena = g_player_lazy.arena;
         g_player_lazy.valid = 0;
         if (!p->lazy_pending) return ctx->err_code;
+        g_pslot_memo.payload = NULL; /* the record is per load */
         for (i = 0; i < p->count; i++) {
             size_t idx = tr_tick_entity_index(i, p->count);
             size_t o = i > 0 ? p->lazy_end[i - 1] : p->lazy_start0;
@@ -3411,6 +3677,7 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         size_t n;
         uint8_t dh[32];
         size_t want;
+        int verified;
         int32_t x, y;
         size_t o = 0;
         want = (size_t)ch->width * (size_t)ch->height * (size_t)TR_CK_TILE_BYTES;
@@ -3433,19 +3700,30 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         if (read_file(ctx, path, &data, &n, 0) != TR_CK_OK) return ctx->err_code;
         if (n != want)
             return fail(ctx, TR_CK_ERR_CHUNK, "chunk %s size %zu want %zu", ch->digest_hex, n, want);
-        tr_ck_sha256(data, n, dh);
-        if (!digest_eq(dh, ch->digest))
-            return fail(ctx, TR_CK_ERR_HASH, "chunk content hash mismatch %s", ch->digest_hex);
+        /* A stamp from this binary (see chunk_stamp_ok) covers both the
+         * content hash and the per-tile encode round-trip below; a warm
+         * replay of an already-verified chunk only decodes. */
+        verified = chunk_stamp_ok(path, ch->digest);
+        if (verified) {
+            memcpy(dh, ch->digest, TR_CK_DIGEST_LEN);
+        } else {
+            tr_ck_sha256(data, n, dh);
+            if (!digest_eq(dh, ch->digest))
+                return fail(ctx, TR_CK_ERR_HASH, "chunk content hash mismatch %s", ch->digest_hex);
+            chunk_stamp_write(path, dh);
+        }
         memcpy(cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN, dh, TR_CK_DIGEST_LEN);
         for (x = 0; x < ch->width; x++) {
             for (y = 0; y < ch->height; y++) {
                 size_t id = tr_tile_id(&ck->world, ch->x + x, ch->y + y);
-                uint8_t rec[TR_TILE_RECORD_BYTES];
                 tr_tile_decode(&ck->world, id, data + o);
-                tr_tile_encode(&ck->world, id, rec);
-                if (memcmp(rec, data + o, (size_t)TR_TILE_RECORD_BYTES) != 0)
-                    return fail(ctx, TR_CK_ERR_CHUNK, "tile encode mismatch at %d,%d",
-                                (int)(ch->x + x), (int)(ch->y + y));
+                if (!verified) {
+                    uint8_t rec[TR_TILE_RECORD_BYTES];
+                    tr_tile_encode(&ck->world, id, rec);
+                    if (memcmp(rec, data + o, (size_t)TR_TILE_RECORD_BYTES) != 0)
+                        return fail(ctx, TR_CK_ERR_CHUNK, "tile encode mismatch at %d,%d",
+                                    (int)(ch->x + x), (int)(ch->y + y));
+                }
                 o += (size_t)TR_TILE_RECORD_BYTES;
             }
         }
@@ -4184,6 +4462,44 @@ static int skip_str_bytes(bin_t *b)
 
 static int skip_value(bin_t *b, int depth);
 
+/* Byte width of a fixed-size kind's payload (skip_value's advance for it),
+ * or -1 when the kind is variable-length and must skip per element. */
+static int skip_stride(uint8_t kind)
+{
+    switch (kind) {
+    case TR_CK_KIND_BOOL:
+    case TR_CK_KIND_I8:
+    case TR_CK_KIND_U8:
+        return 1;
+    case TR_CK_KIND_I16:
+    case TR_CK_KIND_U16:
+        return 2;
+    case TR_CK_KIND_I32:
+    case TR_CK_KIND_U32:
+    case TR_CK_KIND_F32:
+    case TR_CK_KIND_POINT16:
+    case TR_CK_KIND_COLOR:
+        return 4;
+    case TR_CK_KIND_I64:
+    case TR_CK_KIND_U64:
+    case TR_CK_KIND_F64:
+    case TR_CK_KIND_POINT:
+    case TR_CK_KIND_VEC2:
+        return 8;
+    case TR_CK_KIND_VEC2D:
+    case TR_CK_KIND_RECT:
+        return 16;
+    case TR_CK_KIND_DATETIME:
+        return 12;
+    case TR_CK_KIND_GUID:
+        return 16;
+    case TR_TICK_KIND_SLOT:
+        return 5;
+    default:
+        return -1;
+    }
+}
+
 static int skip_seq(bin_t *b, uint8_t kind, int depth)
 {
     int32_t i;
@@ -4216,6 +4532,29 @@ static int skip_seq(bin_t *b, uint8_t kind, int depth)
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "negative sequence count");
         if (n > TR_TICK_MAX_ARRAY)
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "sequence too large");
+    }
+    if (n > 0 && b->o < b->n) {
+        /* Fast path: a uniform fixed-size element kind (every element the
+         * same tag) is one bounds check and one advance, not a recursive
+         * skip_value call per scalar. Anything else - a variable-length
+         * first element, a differing tag, a short payload - falls through
+         * to the per-element walk, which reports the same first error the
+         * slow path always did. */
+        int st = skip_stride(b->p[b->o]);
+        if (st >= 0) {
+            size_t step = (size_t)1 + (size_t)st;
+            uint64_t need_n = (uint64_t)n * step;
+            int32_t e;
+            if (need_n <= (uint64_t)(b->n - b->o)) {
+                for (e = 1; e < n; e++)
+                    if (b->p[b->o + (size_t)e * step] != b->p[b->o])
+                        break;
+                if (e == n) {
+                    b->o += (size_t)need_n;
+                    return TR_CK_OK;
+                }
+            }
+        }
     }
     for (i = 0; i < n; i++) {
         if (skip_value(b, depth + 1) != TR_CK_OK)
@@ -4736,6 +5075,7 @@ static int collections_retain_init(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
         ck->pack_retain = (uint8_t *)malloc(cap);
         if (!ck->pack_retain)
             return fail(ctx, TR_CK_ERR_ARENA, "collections retain alloc");
+        buf_huge(ck->pack_retain, cap);
         memcpy(ck->pack_retain, sec->bytes, sec->size);
     }
     ck->pack_retain_n = sec->size;
@@ -5548,7 +5888,7 @@ static int prepare_digest(tr_tick_checkpoint_t *ck, tr_ck_arena_t *arena,
              * reports why the splice failed. */
             ck->pack_retain_ready = 0;
             ck->col_idx_ready = 0;
-            snprintf(ck->col_fallback_err, sizeof(ck->col_fallback_err), "%s",
+            snprintf(ck->col_fallback_err, sizeof(ck->col_fallback_err), "%.159s",
                      (err && err_cap && err[0]) ? err : "collections splice failed");
             if (err && err_cap)
                 err[0] = 0;

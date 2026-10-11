@@ -211,7 +211,14 @@ int main(void)
     check(sim->world.net_mode == 0 || sim->world.net_mode == 1 || sim->world.net_mode == 2,
           "net_mode range");
 
-    snprintf(dest, sizeof(dest), "/tmp/tick-sim-typed-rewrite-%d", (int)getpid());
+    {
+        /* TMPDIR override: /tmp runs under a user quota that a 264 MB
+         * collections.bin can exceed (EDQUOT); honor TMPDIR like the
+         * checkpoint rewrite's own temp output. */
+        const char *tmpdir = getenv("TMPDIR");
+        snprintf(dest, sizeof(dest), "%s/tick-sim-typed-rewrite-%d",
+                 tmpdir && tmpdir[0] ? tmpdir : "/tmp", (int)getpid());
+    }
     {
         char cmd[640];
         snprintf(cmd, sizeof(cmd), "rm -rf %s && mkdir -p %s", dest, dest);

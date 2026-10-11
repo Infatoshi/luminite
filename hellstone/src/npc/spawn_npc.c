@@ -2854,8 +2854,16 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         new_npc = slot;
         goto done;
     }
-    if (sim->world.halloween)
-        return UNIMP(sim, 63464, "halloween spawn table");
+    if (sim->world.hard_mode && sim->world.halloween
+        && (double)num2 <= sim->world.world_surface && !sim->world.day_time
+        && tr_rng_next_max(&sim->main_rand, 10, 63464u) == 0) {
+        /* Hoppin' Jack. NPC.cs 63464-63465. */
+        rc = spawn_new(sim, num, num2, 304, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        new_npc = slot;
+        goto done;
+    }
     if (num49 == 60) {
         rl = roll_luck(sim, p, 500, 63467u);
         if (rl < 0)
