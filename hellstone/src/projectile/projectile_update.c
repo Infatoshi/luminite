@@ -4046,18 +4046,15 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num1025 = 593;
         }
     }
-    if (!tile_in_world(w, num1022, num1023)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill aiStyle 10 OOB Projectile.cs 57276");
-    }
+    /* Projectile.cs 57273-57276: Main.tile[x, y] out of world yields a null
+     * tile, so nactive()/active() are false and the half-brick shift is
+     * skipped; WorldGen.PlaceTile then no-ops on the bounds check
+     * (WorldGen.cs 42879) and the num1025 drop still runs. The tile_*
+     * helpers return 0 out of world, matching the null-tile reads. */
     if (tile_nactive_at(w, num1022, num1023) && tile_half_at(w, num1022, num1023)
         && proj->velocity.y > 0.0f
         && fabsf(proj->velocity.y) > fabsf(proj->velocity.x))
         num1023--;
-    if (!tile_in_world(w, num1022, num1023)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill aiStyle 10 OOB Projectile.cs 57276");
-    }
     if (!tile_active_at(w, num1022, num1023) && num1024 >= 0) {
         flag5 = 0;
         flag6 = 0;
@@ -4070,11 +4067,8 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     flag6 = 1;
             }
         }
-        if (sim->world.tenth_anniversary_world && !sim->world.remix_world
-            && (num1024 == 53 || num1024 == 396 || num1024 == 397)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented PlaceTile sand color Projectile.cs 43607");
-        }
+        /* WorldGen.cs 43614-43616 tenthAnniversaryWorld color(7) for
+         * 53/396/397 is painted inside tr_worldgen_place_tile. */
         if (!flag6) {
             tr_tick_dirty_bind(sim);
             rc = tr_tick_place_tile_result(sim, num1022, num1023, num1024, 0, 1,
