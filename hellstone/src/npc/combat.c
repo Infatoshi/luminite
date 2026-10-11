@@ -4653,6 +4653,19 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (drc != TR_TICK_OK)
             return drc;
     }
+    if (npc->type == 378) {
+        /* Chattering Teeth Bomb. NPC.cs 66962-66972 (critters lane). */
+        int32_t k;
+        for (k = 0; npc->life > 0 ? ((double)k < dmg / (double)npc->life_max * 50.0) : k < 20;
+             k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            int drc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                      npc->height, 7, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 82 || npc->type == 158 || npc->type == 159
         || npc->type == 250 || npc->type == 253
         || (npc->type >= 254 && npc->type <= 261) || npc->type == 634
