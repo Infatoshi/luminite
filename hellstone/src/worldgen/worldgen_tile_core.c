@@ -6150,7 +6150,7 @@ static int32_t bench_item(int32_t style)
     return 335;
 }
 
-/* WorldGen.GetDresserItemDrop WorldGen.cs 35055. */
+/* WorldGen.GetDresserItemDrop WorldGen.cs 35063-35143. */
 static int32_t dresser_item(int32_t style)
 {
     static const int16_t k[] = {
