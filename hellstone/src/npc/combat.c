@@ -10774,6 +10774,28 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
+        } else if (proj->type >= 877 && proj->type <= 879) {
+            /* Jousting lances: the static 300x300 _lanceHitboxBounds centred on
+             * position, then a 95-long line. Projectile.cs 12250-12259. */
+            float f = proj->rotation - 3.14159274f / 4.0f - 3.14159274f / 2.0f
+                - (proj->sprite_direction == 1 ? 3.14159274f : 0.0f);
+            float pcx = proj->position.x + (float)(proj->width / 2);
+            float pcy = proj->position.y + (float)(proj->height / 2);
+            tr_tick_rect_t *lb = &sim->world.projectile_lance_hitbox_bounds;
+            int hit;
+
+            lb->x = (int32_t)proj->position.x - lb->w / 2;
+            lb->y = (int32_t)proj->position.y - lb->h / 2;
+            hit = rect_intersects(lb->x, lb->y, lb->w, lb->h, nx, ny, npc->width, npc->height)
+                && aabb_v_line_width((float)nx, (float)ny, (float)npc->width,
+                                     (float)npc->height, pcx, pcy,
+                                     pcx + (float)cos((double)f) * 95.0f,
+                                     pcy + (float)sin((double)f) * 95.0f, 23.0f * proj->scale);
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
         } else if (proj->ai_style == 19) {
             /* Spear extension box. Projectile.cs 12389-12407, then myRect
              * (12415). */
