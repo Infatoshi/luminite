@@ -8695,6 +8695,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 267 && proj->type != 357 && proj->type != 344 && proj->type != 246
                    && proj->type != 311 && proj->type != 312
                    && proj->type != 477 && proj->type != 478 && proj->type != 479
+                   && proj->type != 447 && proj->type != 659
                    && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
