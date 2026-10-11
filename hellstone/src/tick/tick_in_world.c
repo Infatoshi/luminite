@@ -11,6 +11,7 @@
 #include "terraria/player/player.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/world/update_world.h"
 #include "terraria/world/dust_update.h"
 
@@ -557,6 +558,9 @@ static int run_in_world(tr_tick_sim_t *sim)
 
     tprof_begin(TPROF_PROJ);
     sim->had_active_interactible_projectile = 0; /* Main.cs 15374 */
+    rc = tr_projectile_spelunker_helper_pre_update(sim); /* Main.cs 15380 */
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = run_slots(sim, "projectile", 1000);
     tprof_end(TPROF_PROJ);
     if (rc != TR_TICK_OK)

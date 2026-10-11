@@ -114,3 +114,103 @@ against the baseline, and record both wall times and the 20 slowest runs.
 Then item 3b: unpack_section decode (88% of checkpoint_load, 1.44 s of 1.64
 on the contended am-103 timing line).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 4)
+
+Profiled the decode path instead of changing it: perf record on one am-103
+replay (2501 cycle samples, load 62-108 so absolute seconds stay contended;
+data /tmp/glm-speed-perf.data, report /tmp/glm-speed-perf2.txt). Self-time
+spread over the whole replay: decode_value 5.4%, rd_str_intern 3.5%,
+strcmp 1.9% + strlen 0.9% + memcmp 0.9% (intern paths), rd_u32 1.4%,
+rd_u8 0.7%, rd_raw 0.6% — the checkpoint decode is ~15% of samples; the
+output side (encode_value 3.3%, wr_u32 2.3%, wr_raw 1.4%, wr_str 0.9%,
+wr_u8 0.9%) ~9%; the rest is sim/tiles (tr_tile_encode 1.4%, blur_line,
+tr_liquid_update, tr_light_scan) and bind (scalar_in/out, obj_field_mut).
+decode_value is already arena+bump and name-interned; the memset per value,
+the per-read err_code/bounds checks and the cross-TU layout accessor calls
+(tr_tick_layout_field_name/kind/clr, 2.4% + 1.7%) are each 1-3% level, so a
+2x decode win needs the structural route (decode straight into the
+extractors, skipping the tr_ck_value_t tree), not micro-opts — that is the
+next session's item if the sweep numbers say the load still dominates.
+
+Sweeps: baseline (/tmp/glm-speed-base, /tmp/glm-speed-base-sweep.log) still
+running at 04:50 MDT (elapsed 01:08, load 108, lock held by another lane).
+Queued a detached driver /tmp/glm-speed-queue-sweep.sh (PID 895046, log
+/tmp/glm-speed-queue.log): waits for the baseline to finish, waits for
+load < 40, then runs the full sweep on this tree as
+`JOBS=8 flock /tmp/glm-sweep.lock scripts/run-sweep.sh <tree>`, rows to
+../out-runsweep/glm-speed/table.txt, exit code to
+/tmp/glm-speed-sweep2.done, and self-deletes. Comparison when both land:
+result rows identical, wall times and 20 slowest from both tables.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 5)
+
+Baseline sweep landed (/tmp/out-runsweep/glm-speed-base/table.txt, committed
+be111597): 2102 runs replayed in 4167 s wall at JOBS=16 — 1725 clean, 349
+FAIL, 28 stale, 0 unimpl. Every FAIL row is a missing input (arena gate-tapes,
+gpb/gpe tapes, gp-*/v3-*/wl-gen store files), not a verdict mismatch; the 20
+slowest clean runs were v3-rain-4000 and v3-biome-jungle at 9 s each, then a
+long tail at 1 s (integer-second column; the sweep ran under load 100-190,
+so wall time is contended and only the verdict rows get compared).
+
+Item: checkpoint section .zst decode no longer forks the zstd CLI. Commit
+a7dfdb92 replaces read_file_zst's popen("zstd -dcq --long=31") with
+ZSTD_decompressStream (windowLogMax 31 to match the CLI's --long=31 packing;
+concatenated frames handled by the loop; truncated/corrupt frames error like
+the CLI did), and adds -lzstd to LDLIBS. Six forks per scenario-checkpoint
+load removed. Bytes identical by construction and pinned by the section
+digests the loader already verifies. A/B on am-103, same run, load 84:
+old 2.34/2.69/2.36 s wall_s, new 1.97/2.01/2.11 s (about 0.4 s per replay
+saved under contention; uncontended should keep a share of that). am-103,
+am-1006, xs-wb1 (abort + light path) replay PASS; `make -j16 test` passes.
+
+Post-change full sweep: still queued — detached driver
+/tmp/glm-speed-queue-sweep.sh (PID 895046) waits for load < 40, then runs
+`JOBS=8 flock /tmp/glm-sweep.lock scripts/run-sweep.sh` on this tree (now
+HEAD a7dfdb92) into ../out-runsweep/glm-speed/table.txt, exit code to
+/tmp/glm-speed-sweep2.done. Load has stayed 72-120 all session (other lanes
+sweeping), so it has not started. When it lands: compare result rows against
+the baseline table (must match modulo the 28 stale), record wall time and
+the 20 slowest.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 6)
+
+Measured where the remaining per-replay time is before touching anything:
+TICK_TAPE_TIMING on am-103 (three runs, load 112-151): ckpt unpack
+0.92/0.96/1.02 s of wall 2.01/2.2/2.3 s; extract 0.007, tiles 0.13-0.16,
+manifest and root+end 0.00. So the load decode is still the single biggest
+item. Decompression is not it: the CLI-free libzstd path decompresses all six
+sections in about 0.14 s (collections.bin.zst is 112 KB packed, 264,511,706
+bytes unpacked; work 4.3 MB; world_globals 5.0 MB; rest tiny). About 95% of
+the unpack cost is the tr_ck_value_t tree build over the collections section.
+
+Mapped the collections payload per top-level field (parser over
+/tmp/col.bin): Main.player 236.4 MB (84 slots, about 2.8 MB each), chest
+18.0, projectile 5.4, dust 1.7, npc 1.7, item 1.0, gore 0.2. Inside a player:
+Loadouts 57 MB, inventory 37 MB, bank/bank2/bank3/bank4 25.2 MB each, armor
+12.6, dye 6.3 - mostly empty Terraria.Item objects, each still serialized
+with its full field list. This kills the cheap idea of skipping unneeded
+subtrees: the splice machinery re-encodes a dirty slot's bytes from the tree
+(encode_value(&objs[s]) in collections_splice_pool, and crosscheck_encode for
+non-pool fields like Main.chest at tick_checkpoint.c:4487), so any pruned
+subtree would corrupt the retained pack at the first digest tick where that
+slot goes dirty. The tree must either stay complete or go away entirely.
+
+That makes the structural route concrete for the next session: supply
+live-state slot encoders through the prepare_digest pre callback (the
+statelog capture already encodes the same objects - chest, dust arrays, a
+player object - as parts) so the collections tree is never built at load.
+Expected: unpack 1.0 s -> about 0.2 s, per-replay wall to about 1.2 s.
+Second candidate if that stalls: per-thread decode of the 84 independent
+player slot payloads. Micro-opts (rd_str_intern strlen caching etc.) stay
+1-3% each - not worth it first.
+
+Post-change full sweep (for the session-5 zstd change) still queued:
+driver PID 895046 alive, load 112-151 all session so its load-guard has not
+released it; exit code lands in /tmp/glm-speed-sweep2.done.
+<!-- /ai -->

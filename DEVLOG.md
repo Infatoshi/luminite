@@ -6591,6 +6591,21 @@ Probe clean; make test PASS; hv-shoot-674 replay PASS. 16 of the 77 stopping
 types now clear; 60 remain (59 NewProjectile admission + AI, plus the 868/869
 background-randomize sites).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+aiStyle 31 (sprays) and 33 (flares) admitted at NewProjectile: the AI ports
+(ai_style_031.c / ai_style_033.c) existed but were not wired into
+tr_projectile_new_supported_type. Style 31 extended to Sand/Snow/Dirt Spray
+1015-1017 (conversion 5/6/7, dust 311/312/313; Projectile.cs 19910-19944).
+Style 33: ported type 1010's hslToRgb dummy dust color (Projectile.cs
+20142-20147) and type 1008's SpelunkerProjectileHelper
+(SpelunkerProjectileHelper.cs 3-56: 10-frame OnPreUpdateAllProjectiles hook
+before the projectile loop in tick_in_world.c, positionsChecked in
+sim->spelunker_helper, tilesChecked as pool 32 bitmap, RNG site 45).
+proj_style31_test contract updated (1015-1017 open, 1018 closed).
+NO ORACLE EVIDENCE: all of the above exercised only by probe=1
+probe.projectile=TYPE probes (13 types clean, 300 ticks, hv-shoot-674 base).
+make test PASS (462); hv-shoot-674 and dd2-t2 replays PASS.
+<!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11: fuzz lane round 1 (port-only, no oracle evidence)
@@ -6634,6 +6649,24 @@ only by probe sessions (no recording hits the overflow). reverseLookup
 (Item.cs 50580) stays fail-closed.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+aiStyle 0/1 gap types admitted (11 types). aiStyle 0 (457/458/832/924/925)
+has no AI body and no SetDefaults branch: admission only. aiStyle 1:
+ported the AI_001 arms (709 alpha/frame/ai[1] Kill-at-30, 38765-38798; 639
+start-point memory 39360-39377; 640 oldPos-Kill + dust 39378-39420; 638 speed
+fade + NPC-proximity burst 39753-39799; 532 ai[0] counter 39813; 937 Queen
+Slime dust in the shared 605/920/921/926/937 arm 39078-39126), the
+OnTileCollide bounces (532 at 14257-14278; 640 through the 466/580/640
+helper 14377-14387; 937 in the 921/926/937 arm 14484-14491), Kill visuals
+(532 in the 21/471/532 arm 55315; 709 in the 459/709 arm 53049-53105 with
+its Electrosphere 443 pull + spawn; 639/640 dust + 640 trail spawn
+53139-53162; 638 HitTiles dust 55195-55212; 937 dust 51297-51304) and the
+638-640 Damage post-hit arm 11522-11526. Gates (NewProjectile, Damage hit,
+StatusNPC, Kill visuals, Kill owner drop 57066) admit the types; Shimmer
+16618 (639) stays fail-closed.
+NO ORACLE EVIDENCE: all of the above exercised only by probe=1
+probe.projectile=TYPE probes (11 types clean, 300 ticks, hv-shoot-674 base).
+proj_style4_test contract: 709 open. make test PASS (462); hv-shoot-674 and
+dd2-t2 replays PASS. Load 74: no sweep.
 ## 2026-10-11: cover lane round 4 (port-only, no oracle evidence)
 
 Player.SporeSac (Player.cs 35392-35458) ported at the equips.c item-3336
@@ -6647,6 +6680,7 @@ over the hv-shoot-674 base scenario: 600 ticks PASS with 3 deterministic
 spawns (SporeSac 1/225-per-tick gates).
 <!-- /ai -->
 
+<!-- ai: GLM-5.3 -->
 ## 2026-10-11: cover lane round 5 (AnchorValid in full, citation drifts)
 
 WorldGen.AnchorValid (WorldGen.cs 36849-36886) was ported for the SolidTile
@@ -6662,6 +6696,7 @@ TileObjectData.cs 5005-5060. Map: tick done 95.8% -> 95.9%, not-ported
 GetCampfireItemDrop unexercised, both GetTileData units exercised.
 <!-- /ai -->
 
+<!-- ai: GLM-5.3 -->
 ## 2026-10-11: cover lane round 6 (drifted cites: ItemCheckWrapped, GetDresserItemDrop, AI_108)
 
 Load gate (152 > 40) blocked the cache rebuild, so the round went to triage

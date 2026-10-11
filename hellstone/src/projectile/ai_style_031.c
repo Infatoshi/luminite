@@ -2,8 +2,8 @@
  * Oracle: Projectile.cs 19907-19996 inline body. Census ai_styles.json
  * projectile style=31. Kill has no type-specific visuals for 145-149.
  *
- * Supported types: 145-149 (Pure, Hallow, Corrupt, Mushroom, Crimson Spray).
- * Types 1015-1017 (Sand/Snow/Dirt Spray) fail closed. Dust.NewDust
+ * Supported types: 145-149 (Pure, Hallow, Corrupt, Mushroom, Crimson Spray)
+ * and 1015-1017 (Sand, Snow, Dirt Spray). Dust.NewDust
  * is real (off-screen it returns the dummy slot 6000). WorldGen.Convert runs when owner == Main.myPlayer.
  */
 
@@ -17,7 +17,7 @@
 
 #include <string.h>
 
-static const int32_t k_style31_types[] = { 145, 146, 147, 148, 149 };
+static const int32_t k_style31_types[] = { 145, 146, 147, 148, 149, 1015, 1016, 1017 };
 
 int tr_projectile_style31_supported_type(int32_t type)
 {
@@ -47,6 +47,15 @@ static int conversion_type_for(int32_t type, int32_t *out)
         return 0;
     case 149:
         *out = 4;
+        return 0;
+    case 1015:
+        *out = 5;
+        return 0;
+    case 1016:
+        *out = 6;
+        return 0;
+    case 1017:
+        *out = 7;
         return 0;
     default:
         return -1;
@@ -124,7 +133,10 @@ int tr_projectile_ai_style_031(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* for (num277 = 0; num277 < 1; num277++). Projectile.cs 19980. */
         {
             int32_t num272 = proj->type == 147 ? 112 : proj->type == 146 ? 111
-                             : proj->type == 148 ? 113 : proj->type == 149 ? 114 : 110;
+                             : proj->type == 148 ? 113 : proj->type == 149 ? 114
+                             : proj->type == 1015 ? 311
+                             : proj->type == 1016 ? 312
+                             : proj->type == 1017 ? 313 : 110;
             int32_t ds;
 
             rc = tr_npc_dust_new(sim, proj->position.x - (float)num276,

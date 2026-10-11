@@ -246,11 +246,22 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style29_supported_type(type)
         /* Rope coils (AI_035) and held channel weapons (AI_075). */
         || tr_projectile_style35_supported_type(type)
-        || tr_projectile_style75_supported_type(type))
+        || tr_projectile_style75_supported_type(type)
+        /* Sprays (AI_031, 145 is admitted above) and flares (AI_033). */
+        || tr_projectile_style31_supported_type(type)
+        || tr_projectile_style33_supported_type(type))
         return 1;
     /* AI_001 batch (npc-combat lane, gap probe 9159). */
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
         || type == 592)
+        return 1;
+    /* aiStyle 0 (no AI body, no SetDefaults branch: Phasic Warp Ejector/Disc,
+     * Storm Tiger attack, Fairy Queen Hymn, Stardust Punch) and aiStyle 1
+     * (Bone Glove skull 532, Moon Lord bullet/arrows 638-640, Sky Dragon's
+     * Fury shot 709, Volatile Gelatin Ball 937) — npc lane gap probes. */
+    if (type == 457 || type == 458 || type == 832 || type == 924 || type == 925
+        || type == 532 || type == 638 || type == 639 || type == 640 || type == 709
+        || type == 937)
         return 1;
     /* AI_014 thrown family (npc-combat lane, gap probe 9159). */
     if (type == 53 || type == 185 || type == 196 || type == 450 || type == 480 || type == 515

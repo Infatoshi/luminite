@@ -348,6 +348,10 @@ int tr_projectile_ai_style_033(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_033_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
+/* Main.instance.SpelunkerProjectileHelper.OnPreUpdateAllProjectiles
+ * (SpelunkerProjectileHelper.cs 15-22), from Main.PreUpdateAllProjectiles
+ * (Main.cs 15068) before the projectile loop. */
+int tr_projectile_spelunker_helper_pre_update(tr_tick_sim_t *sim);
 
 /*
  * VanillaAI dispatch for aiStyle 34 (ProjAIStyleID.FireWork).
