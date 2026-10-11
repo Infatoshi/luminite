@@ -2040,9 +2040,28 @@ static int fluid_place_liquid(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t 
         return TR_TICK_OK;
     id = tr_tile_id(w, x, y);
     b = (uint8_t)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK);
-    if (w->liquid[id].amount != 0 && ltype != b)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented PlaceLiquid merge WorldGen.cs 1096");
+    if (w->liquid[id].amount != 0 && ltype != b) {
+        /* Merge arm, WorldGen.cs 1092-1107, with Liquid.GetLiquidMergeTypes
+         * (Liquid.cs 1091-1158); the merge tile is never 0. */
+        int32_t mt = 56;
+        int placed_tile = 0, rc;
+
+        if (ltype != 0 && b == 0)
+            mt = ltype == 1 ? 56 : ltype == 2 ? 229 : ltype == 3 ? 659 : mt;
+        if (ltype != 1 && b == 1)
+            mt = ltype == 0 ? 56 : ltype == 2 ? 230 : ltype == 3 ? 659 : mt;
+        if (ltype != 2 && b == 2)
+            mt = ltype == 0 ? 229 : ltype == 1 ? 230 : ltype == 3 ? 659 : mt;
+        if (ltype != 3 && b == 3)
+            mt = 659;
+        w->liquid[id].amount = 0;
+        w->liquid[id].flags = (uint8_t)(w->liquid[id].flags & (uint8_t)~TR_LIQUID_TYPE_MASK);
+        rc = tr_tick_place_tile_result(sim, x, y, mt, 1, 0, -1, 0, &placed_tile);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *placed = 1;
+        return tr_world_square_tile_frame(sim, x, y);
+    }
     w->liquid[id].flags = (uint8_t)((w->liquid[id].flags & (uint8_t)~TR_LIQUID_TYPE_MASK) | ltype);
     if ((int32_t)amount + (int32_t)w->liquid[id].amount > 255)
         amount = (uint8_t)(255 - w->liquid[id].amount);
