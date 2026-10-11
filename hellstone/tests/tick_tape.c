@@ -116,6 +116,9 @@ typedef struct {
     int32_t probe_pets_bought;
     int32_t probe_big_mimic;
     int32_t probe_shake, probe_shake_ground, probe_night;
+    /* probe.moon: port-only world time draw; 1 = blood moon night
+     * (Main.bloodMoon, Main.cs 922), 2 = plain night. */
+    int32_t probe_moon;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -241,6 +244,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_shake = 0;
     c->probe_shake_ground = 2;
     c->probe_night = 0;
+    c->probe_moon = 0;
     c->probe_aim = 0;
     c->statelog_state = 1;
     c->statelog_threads = 0;
@@ -515,6 +519,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.shake") == 0) c->probe_shake = (int32_t)v;
         else if (strcmp(key, "probe.shake_ground") == 0) c->probe_shake_ground = (int32_t)v;
         else if (strcmp(key, "probe.night") == 0) c->probe_night = (int32_t)v;
+        else if (strcmp(key, "probe.moon") == 0) c->probe_moon = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -4046,6 +4051,14 @@ worker:
         }
         if (cfg.probe_game_mode >= 0)
             sim->game_mode_override = cfg.probe_game_mode;
+        if (cfg.probe_moon > 0) {
+            /* Port-only night (2) / blood moon night (1): world state no
+             * recording reaches from these checkpoints (Main.bloodMoon,
+             * Main.cs 922; rolled at night start, Main.cs 56677-56686). */
+            sim->world.day_time = 0;
+            if (cfg.probe_moon == 1)
+                sim->world.blood_moon = 1;
+        }
         if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
             probe_npc_slot = pslot;
