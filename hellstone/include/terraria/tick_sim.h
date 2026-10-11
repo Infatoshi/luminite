@@ -326,6 +326,8 @@ typedef struct tr_tick_sim {
      * src/projectile/draw_writes.c, called from the client frame): aiStyle 20
      * spike-ball rotation, baby bird and Stardust Dragon draw-cache writes,
      * DrawProj itemRotation. Default 0; tick_tape sets it for 0125 tapes. */
+    /* 2 for tapes at oracle 0132 (tape.json "draw_writes": 2): also the
+     * player draw's held-projectile pass (PlayerDrawLayers.DrawHeldProj). */
     int draw_writes_0125;
     /* 1 runs Main.DrawDust's deactivations in the client frame's draw: a
      * dust outside the cull rectangle or lit Color.Black goes inactive
