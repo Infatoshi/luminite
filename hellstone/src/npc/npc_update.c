@@ -3125,8 +3125,18 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
     }
     if (num == 4) {
-        /* UpdateNPC_UpdateTrails trailing mode 4. NPC.cs 74075-74082.
-         * Lighting.AddLight is presentation (TerraRL_Headless). */
+        /* UpdateNPC_UpdateTrails trailing mode 4. NPC.cs 74075-74082: one
+         * Lighting.AddLight at the NPC's position tile per shifted oldPos
+         * entry (oldPos.Length - 1 calls). */
+        {
+            int32_t n = (old_pos && old_pos->n > 0) ? old_pos->n : 10;
+            int32_t lx = (int32_t)npc->position.x / 16, ly = (int32_t)npc->position.y / 16;
+            for (i = n - 1; i > 0; i--) {
+                int lrc = tr_light_add(sim, lx, ly, 0.3f, 0.0f, 0.2f);
+                if (lrc != TR_TICK_OK)
+                    return lrc;
+            }
+        }
         if (old_pos && old_pos->n > 0) {
             trail_shift_long(npc, old_pos, NULL, 0, hx, hy);
             return TR_TICK_OK;
