@@ -7890,3 +7890,38 @@ dispatch (catch-all, document), 9381/9778 Kill catch-alls, 3576/3938
 Kill visual type arms, then npc_update.c (18) and the ai_style_087/088
 clusters.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 11)
+
+Batch 11, committed f898920b: BombsHurtPlayers StatusPlayer stop removed.
+Projectile.StatusPlayer (Projectile.cs 9978-10144) was already fully
+ported in projectile_shell.c for the Damage hostile arm; exposed it as
+tr_projectile_status_player (header decl in projectile.h) and
+bombs_hurt_players (projectile_update.c, Projectile.cs 11929-11930) now
+calls it instead of fail-closing on the exclusion chain. Table diff
+proof: Explosive set (78 types) x StatusPlayer arm types (38) is EMPTY,
+so the call is a no-RNG fall-through for every type that can enter
+BombsHurtPlayers (aiStyle 16 or Explosive, not RocketsSkipDamageForPlayers).
+Also ported the trap arm (trapDebuffSource = 1, Projectile.cs 11931-11934);
+the dead-player HandleSpecialEvent sub-branch stays fail-closed, same as
+the hostile arm's own trap stop. Reach: probes cannot reach the hurt
+site at all - a throwaway fprintf build printed zero BHURT hits for
+explosive probes 75/102/164/303/338-341/681/862/863/903-906/910/911/
+930/1002/28 (probe.projectile spawns at player center, velocity (1,0),
+damage 10; the explosive moves off the player or the hurt is fully
+absorbed). No oracle evidence. make test PASS (462 PASS, exit 0);
+tape-replay hv-shoot-674, fk-eow, fk-wof-kill, fk-ml-kill, liq-gap-800
+PASS; rule-10 sample sweep (foreground, JOBS=4): 71 runs, 0 FAIL,
+0 unimpl. Rule 11 checked (no prior tr_projectile_status_player).
+Pre-port/post-port digests identical on all probed types (behavior
+preserved on reachable paths). Scratch cleaned, throwaway worktree
+removed; probe scripts at ~/luminite-anvil/scratch/npc/bhurt/.
+
+projectile_update.c now at 23 stops. Remaining mapped: 732 VanillaAI
+unsupported-aiStyle catch-all (dispatch, per-style ports), 9381/9778
+Kill catch-alls (per-type C# Kill arms), 765/945 enchantment visuals,
+1035 HitTiles KillTile, 3576/3938 Kill visuals, 7598/7595 TreeTops
+(blocked: checkpoint does not flatten), 10298/10327/10354 (dead-code
+plot cuts to document). Next: npc_update.c (18) and the ai_style_087/
+088 clusters, then combat.c's remaining sites.
+<!-- /ai -->
