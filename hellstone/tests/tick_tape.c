@@ -3367,6 +3367,7 @@ static int tape_main(int argc, char **argv)
             goto fail;
         g_serve_path = NULL;
         load_s = 0.0;
+        t0 = wall_seconds(); /* wall_s from the fork, not the server's load */
         if (cfg.have_ticks && cfg.ticks < run_ticks)
             run_ticks = cfg.ticks;
         g_tape_cut = run_ticks < meta.ticks;
