@@ -9,7 +9,9 @@ checkpoint scen/pf-fz-NNN already exists, it writes VARIANTS tapes (variant
 0 is the seed's own tape, variant v > 0 draws the tape from
 random.Random(seed * 1000 + v) over the same loadout) and tick_tape probe
 directories OUT_DIR/pf-fz-NNN-vV/{tape.json,c.conf}, plus OUT_DIR/batch.list
-for tick_tape --batch.
+for tick_tape --batch. Variants 5 and up also derive a new loadout (seed *
+1000 + v) in the checkpoint's own biome, applied with the probe.inv /
+probe.armor / probe.buffs / probe.liquid keys (tick_tape.c).
 
 Writes statelog-dev/tapes/pf-fz-NNN.tape for each seed and OUT_SH, a bash
 script that builds every scenario (scen/pf-fz-NNN, at most $PAR oracle
@@ -130,11 +132,13 @@ HOOKS = [84, 1236, 3572, 437]
 BLOCKS = [9, 3, 2, 94]
 
 
-def gen(seed, ticks, variant=0):
+def gen(seed, ticks, variant=0, force_biome=None, meta=None):
     r = random.Random(seed)
     hard = r.random() < 0.45
     tier = HM if hard else PRE
     biome = r.choice([b for b, v in BIOMES.items() if hard or not v[1]])
+    if force_biome:
+        biome = force_biome
     bargs, _, pos, liq_rect = BIOMES[biome]
     tod = r.choice(list(TIMES))
     night = tod in ("night", "midnight")
@@ -249,6 +253,8 @@ def gen(seed, ticks, variant=0):
            f"{t + 14}, , npc0, npc0, 0, 0, 9", f"{ticks - 1}, , npc0, npc0, 0, 0, 9"]
 
     r = lr
+    if meta is not None:
+        meta.update(biome=biome, hard=hard, inv=inv, armor=armor, feats=feats)
     args = list(bargs) + TIMES[tod]
     if pos:
         args += [f"player.x={pos[0]}", f"player.y={pos[1]}"]
@@ -281,9 +287,27 @@ def probe_main(argv):
         scen = f"{D}/scen/{base}/scenario"
         if not os.path.exists(f"{scen}/manifest.json"):
             continue
+        bmeta = {}
+        gen(seed, ticks, 0, meta=bmeta)
         for v in range(variants):
             name = f"{base}-v{v}"
-            tl, _ = gen(seed, ticks, v)
+            extra = ""
+            if v < 5:
+                tl, _ = gen(seed, ticks, v)
+            else:
+                # Derived loadout: a fresh session drawn from seed*1000+v in the
+                # checkpoint's own biome, applied on top of the checkpoint
+                # with tick_tape probe keys (port only).
+                dm = {}
+                tl, _ = gen(seed * 1000 + v, ticks, 0, force_biome=bmeta["biome"], meta=dm)
+                clear = ";".join(f"0:0@{k}" for k in list(range(0, 14)) + list(range(54, 58)))
+                extra = (f"\t--set\tprobe.inv={clear};{';'.join(dm['inv'])}"
+                         f"\t--set\tprobe.armor={';'.join(dm['armor'])}")
+                lr2 = random.Random(seed * 7919 + v)
+                if lr2.random() < 0.5:
+                    extra += f"\t--set\tprobe.buffs={lr2.choice([2, 3, 5, 6, 7, 9, 14, 26])},{lr2.randint(600, 6000)}"
+                if lr2.random() < 0.25:
+                    extra += f"\t--set\tprobe.liquid={lr2.choice([0, 0, 1, 2])}"
             pdir = f"{out}/{name}"
             os.makedirs(pdir, exist_ok=True)
             with open(f"{pdir}/action.tape", "w") as fh:
@@ -295,7 +319,7 @@ def probe_main(argv):
                 json.dump(meta, fh, separators=(",", ":"))
             with open(f"{pdir}/c.conf", "w") as fh:
                 fh.write(f"tape = {pdir}\n")
-            lst.append(f"\t--conf\t{pdir}/c.conf\t--set\tplayer_update=full\t--set\tprobe=1\t--set\tkeep_going=1")
+            lst.append(f"\t--conf\t{pdir}/c.conf\t--set\tplayer_update=full\t--set\tprobe=1\t--set\tkeep_going=1{extra}")
     with open(f"{out}/batch.list", "w") as fh:
         fh.write("\n".join(lst) + "\n")
     print(len(lst))
