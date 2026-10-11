@@ -226,14 +226,16 @@ static void rect_union(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
                        int32_t bx, int32_t by, int32_t bw, int32_t bh,
                        int32_t *ox, int32_t *oy, int32_t *ow, int32_t *oh)
 {
-    int32_t x1 = ax < bx ? ax : bx;
-    int32_t y1 = ay < by ? ay : by;
-    int32_t x2 = (ax + aw) > (bx + bw) ? (ax + aw) : (bx + bw);
-    int32_t y2 = (ay + ah) > (by + bh) ? (ay + ah) : (by + bh);
-    *ox = x1;
-    *oy = y1;
-    *ow = x2 - x1;
-    *oh = y2 - y1;
+    /* Rectangle.Union(ref value2, ref value, out value2) (NPC.cs 12382):
+     * FNA writes result.X / result.Y before reading value1.Right / Bottom
+     * (FNA Rectangle.cs 437-443), and result aliases value1, so the width
+     * and height use the already-moved X and Y. */
+    ax = ax < bx ? ax : bx;
+    ay = ay < by ? ay : by;
+    *ox = ax;
+    *oy = ay;
+    *ow = ((ax + aw) > (bx + bw) ? (ax + aw) : (bx + bw)) - ax;
+    *oh = ((ay + ah) > (by + bh) ? (ay + ah) : (by + bh)) - ay;
 }
 
 static int attempt_teleport_spot_ex(tr_tick_sim_t *sim, tr_tick_npc_t *npc,

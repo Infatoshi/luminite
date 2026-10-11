@@ -338,6 +338,12 @@ int tr_player_lucy_update_cooldowns(tr_tick_sim_t *sim);
 int tr_player_mounted_center(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *x, float *y);
 int tr_player_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *px,
                                      float *py, int add_gfx_off_y);
+/* NPC.AnyDanger (quick boss check off) and NPC.AnyoneNearCultists
+ * (item_consume.c). */
+int tr_npc_any_danger(const tr_tick_sim_t *sim, int ignore_pillars);
+int tr_npc_anyone_near_cultists(const tr_tick_sim_t *sim);
+/* WorldGen.StartImpendingDoom (src/npc/moon_lord_countdown.c). */
+int tr_world_start_impending_doom(tr_tick_sim_t *sim, int32_t countdown_time);
 /* Player.TryFloatingInFluid Player.cs:19577 (lava_honey.c). */
 int tr_player_try_floating_in_fluid(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Oracle 0133 aux "lucyAxe" text (tick_tape AUX_X_LUCY). */

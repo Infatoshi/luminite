@@ -105,6 +105,13 @@ int tr_projectile_ai_style_012(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names Spiky Ball (24) and Glowstick (50).
  */
 int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Boulder of Earth 261 Kill dust. Projectile.cs 53982-53999. */
+int tr_projectile_ai_style_014_kill_261(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Projectile.CreateGroundExplosion. Projectile.cs 37705-37759 (ai_style_147.c). */
+int tr_projectile_create_ground_explosion(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                          float max_spread, int32_t fluff, int32_t dist_fluff,
+                                          int32_t layer_start, int32_t layer_end,
+                                          int32_t layer_jump);
 int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
@@ -133,6 +140,9 @@ int tr_projectile_ai_style_008(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_008_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
+int tr_projectile_ai_style_008_on_tile_collide_502(tr_tick_sim_t *sim,
+                                                   tr_tick_projectile_t *proj,
+                                                   tr_tick_vec2_t last);
 int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 

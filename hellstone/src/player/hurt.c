@@ -1674,6 +1674,20 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
             }
         }
     }
+    /* Player.cs 31556-31561: a held Jousting Lance (4788-4790) drops
+     * every owned lance projectile 877-879 with active = false (no Kill). */
+    if (p->selected_item >= 0 && p->selected_item < TR_PLAYER_INVENTORY
+        && (p->inventory[p->selected_item].type == 4790
+            || p->inventory[p->selected_item].type == 4788
+            || p->inventory[p->selected_item].type == 4789)) {
+        for (i = 0; i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            tr_tick_projectile_t *lp = &sim->projectiles[i];
+
+            if (lp->active && lp->owner == p->who_am_i
+                && (lp->type == 879 || lp->type == 877 || lp->type == 878))
+                lp->active = 0;
+        }
+    }
     /* InterruptChannelOnHurt / StopAnimationOnHurt are tMod item flags
      * default false and are not bound. Vanilla items skip both bodies. */
     if (p->invis) {

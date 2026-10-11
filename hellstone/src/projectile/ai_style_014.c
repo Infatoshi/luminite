@@ -18,11 +18,13 @@
 #include "terraria/npc/combat.h"
 #include "terraria/rng_stream.h"
 #include "terraria/numeric.h"
+#include "terraria/npc/npc.h"
 
 #include <math.h>
 
 static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352, 378, 400, 401, 402, 538,
-                                           53, 183, 185, 196, 450, 480, 483, 515, 928, 473 };
+                                           53, 183, 185, 196, 450, 480, 483, 515, 928, 473,
+                                           261, 277 };
 
 int tr_projectile_style14_supported_type(int32_t type)
 {
@@ -32,6 +34,192 @@ int tr_projectile_style14_supported_type(int32_t type)
             return 1;
     }
     return 0;
+}
+
+static float s14_nf(tr_tick_sim_t *sim, uint32_t site)
+{
+    return (float)tr_rng_next_double(&sim->main_rand, site);
+}
+
+static void s14_circ(tr_tick_sim_t *sim, float hw, float hh, uint32_t site, float *x, float *y)
+{
+    /* Utils.NextVector2Circular: NextVector2Unit() * (hw, hh) * NextFloat(). */
+    float a = 6.28318548f * s14_nf(sim, site);
+    float m = s14_nf(sim, site);
+
+    *x = (float)cos((double)a) * hw * m;
+    *y = (float)sin((double)a) * hh * m;
+}
+
+static int s14_dust_perfect(tr_tick_sim_t *sim, float px, float py, int32_t type, int has_vel,
+                            float vx, float vy, int32_t *out)
+{
+    /* Dust.NewDustPerfect. Dust.cs 98-105. */
+    int rc;
+
+    *out = 6000;
+    rc = tr_npc_dust_new(sim, px, py, 0, 0, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, out);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, *out, "position", px, py);
+    if (rc == TR_TICK_OK && has_vel)
+        rc = tr_npc_dust_set_vec2(sim, *out, "velocity", vx, vy);
+    return rc;
+}
+
+static int ai_261(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Boulder of Earth. Projectile.cs 18552-18600. */
+    int rc;
+
+    if (proj->local_ai[1] == 0.0f) {
+        proj->local_ai[1] = 1.0f;
+        proj->local_ai[0] = 80.0f;
+    }
+    proj->rotation += proj->velocity.x * 0.05f;
+    if (proj->velocity.y != 0.0f)
+        proj->rotation += (float)proj->sprite_direction * 0.01f;
+    proj->ai[0] += 1.0f;
+    if (proj->ai[0] > 15.0f) {
+        if (proj->velocity.y == 0.0f && proj->velocity.x != 0.0f) {
+            proj->velocity.x *= 0.97f;
+            if (fabsf(proj->velocity.x) <= 0.01f) {
+                rc = tr_projectile_kill(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        proj->ai[0] = 15.0f;
+        proj->velocity.y += 0.2f;
+    }
+    if (proj->local_ai[0] > 0.0f) {
+        int32_t num163 = 5;
+        int32_t max_value = num163;
+        float cx, cy, ox, oy, vx, vy;
+        int32_t ds;
+
+        proj->local_ai[0] -= 1.0f;
+        if (proj->local_ai[0] < 20.0f)
+            max_value = num163 + num163;
+        if (proj->local_ai[0] < 10.0f)
+            max_value = num163 + num163 + num163;
+        if (tr_rng_next_max(&sim->main_rand, max_value, 18586u) == 0) {
+            cx = proj->position.x + (float)(proj->width / 2);
+            cy = proj->position.y + (float)(proj->height / 2);
+            s14_circ(sim, (float)(proj->width / 2), (float)(proj->height / 2), 18587u, &ox, &oy);
+            rc = s14_dust_perfect(sim, cx + ox, cy + oy, 31, 0, 0.0f, 0.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.33f, 0.33f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.7f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, max_value, 18593u) == 0) {
+            cx = proj->position.x + (float)(proj->width / 2);
+            cy = proj->position.y + (float)(proj->height / 2);
+            s14_circ(sim, (float)(proj->width / 2), (float)(proj->height / 2), 18594u, &ox, &oy);
+            s14_circ(sim, 3.0f, 3.0f, 18594u, &vx, &vy);
+            rc = s14_dust_perfect(sim, cx + ox, cy + oy, 228, 1, vx, vy, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.6f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.33f, 0.33f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (proj->velocity.y > 16.0f) /* Projectile.cs 18851-18852. */
+        proj->velocity.y = 16.0f;
+    return TR_TICK_OK;
+}
+
+static int boulder_of_earth_explosion(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.MakeBoulderOfEarthExplosion. Projectile.cs 15197-15233. */
+    float spread = 20.0f;
+    int32_t fluff = 10, dist_fluff = 50, layer_start = 1, num = 6, num2, i;
+    float len = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                     + proj->velocity.y * proj->velocity.y));
+    int rc;
+
+    proj->local_ai[0] = 40.0f;
+    if (len < 8.0f || fabsf(proj->velocity.y) < 4.0f) {
+        spread = 15.0f;
+        fluff = 7;
+        dist_fluff = 30;
+        num = 4;
+    }
+    if (len < 4.0f || fabsf(proj->velocity.y) < 2.0f) {
+        spread = 15.0f;
+        fluff = 7;
+        dist_fluff = 30;
+        num = 2;
+        layer_start = 0;
+    }
+    num2 = num - 2;
+    if (num2 < 1)
+        num2 = 1;
+    rc = tr_projectile_create_ground_explosion(sim, proj, spread, fluff, dist_fluff, layer_start,
+                                               num, num2);
+    if (rc != TR_TICK_OK)
+        return rc;
+    for (i = 0; i < 10; i++) {
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        float ox, oy, vx, vy;
+        int32_t ds;
+
+        s14_circ(sim, (float)(proj->width / 2), (float)(proj->height / 2), 15226u, &ox, &oy);
+        s14_circ(sim, 3.0f, 3.0f, 15226u, &vx, &vy);
+        rc = s14_dust_perfect(sim, cx + ox, cy + oy, 228, 1, vx, vy, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.6f);
+        if (rc == TR_TICK_OK && i < 5) {
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.8f);
+        }
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_projectile_ai_style_014_kill_261(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 53982-53999. Sound skipped (dedServ). */
+    int32_t i;
+    int rc;
+
+    for (i = 0; i < 15; i++) {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             148, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -0.4f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (i = 0; i < 3; i++) {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             228, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_mul(sim, ds, 0.8f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -0.3f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -193,8 +381,44 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
+    if (proj->type == 277) {
+        /* Plantera's thorn ball fades in. Projectile.cs 18530-18535; the
+         * expert homing at 18537 stays fail-closed (critters lane). */
+        if (proj->alpha > 0) {
+            proj->alpha -= 30;
+            if (proj->alpha < 0)
+                proj->alpha = 0;
+        }
+        if (tr_npc_expert_mode(sim))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented aiStyle 14 type 277 expert homing Projectile.cs 18537");
+    }
+
     /* Projectile.cs 18552-18686: type 261/277/378/483/538. Types 24 and 50
      * fall through to the default gravity/friction arm. */
+    if (proj->type == 261)
+        return ai_261(sim, proj);
+    if (proj->type == 277) {
+        /* Projectile.cs 18601-18614, then the 16 cap at 18851. */
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] > 15.0f) {
+            proj->ai[0] = 15.0f;
+            if (proj->velocity.y == 0.0f && proj->velocity.x != 0.0f) {
+                proj->velocity.x *= 0.97f;
+                if ((double)proj->velocity.x > -0.01 && (double)proj->velocity.x < 0.01) {
+                    int krc = tr_projectile_kill(sim, proj);
+
+                    if (krc != TR_TICK_OK)
+                        return krc;
+                }
+            }
+            proj->velocity.y += 0.2f;
+        }
+        proj->rotation += proj->velocity.x * 0.05f;
+        if (proj->velocity.y > 16.0f)
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
     if (proj->type == 483) {
         /* Projectile.cs 18647-18665. */
         proj->ai[0] += 1.0f;
@@ -509,6 +733,22 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
 
     /* Projectile.cs 15023-15055: type 928/261/326-328/400-402/870. Types 24
      * and 50 skip them. */
+    if (proj->type == 261
+        && ((proj->velocity.x != last.x && (last.x < -3.0f || last.x > 3.0f))
+            || (proj->velocity.y != last.y && (last.y < -3.0f || last.y > 3.0f)))) {
+        /* Projectile.cs 15034-15041. Sound skipped (dedServ). */
+        int32_t n;
+        int rc;
+
+        for (n = 0; n < 10; n++) {
+            rc = tr_projectile_hit_tiles(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = boulder_of_earth_explosion(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 928) {
         /* Projectile.cs 15023-15031: older same-owner copies past the second
          * fade out. The scan starts at index 1000 (out of range). */
@@ -550,6 +790,12 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
             proj->velocity.x = last.x * -0.9f;
         if (proj->velocity.y != last.y && last.y > 1.0f)
             proj->velocity.y = last.y * -0.9f;
+    } else if (proj->type == 277) {
+        /* Projectile.cs 15070-15076. */
+        if (proj->velocity.x != last.x)
+            proj->velocity.x = last.x * -0.9f;
+        if (proj->velocity.y != last.y && last.y > 3.0f)
+            proj->velocity.y = last.y * -0.9f;
     } else if (proj->type == 480) {
         /* Projectile.cs 15077: no bounce. */
     } else if (proj->type == 450) {
@@ -558,7 +804,7 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
     } else if (proj->type == 24 || proj->type == 352 || proj->type == 346
                || proj->type == 378 || proj->type == 538 || proj->type == 53
                || proj->type == 183 || proj->type == 196 || proj->type == 483
-               || proj->type == 928 || proj->type == 473) {
+               || proj->type == 928 || proj->type == 473 || proj->type == 261) {
         /* Default bounce at Projectile.cs 15082-15088 (not 50/185/277/480/450). */
         if (proj->velocity.x != last.x)
             proj->velocity.x = last.x * -0.5f;

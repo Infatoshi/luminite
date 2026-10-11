@@ -254,9 +254,10 @@ static int solid_full(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *type)
     return sim->world.tile_solid[t] && !sim->world.tile_solid_top[t];
 }
 
-static int ground_explosion(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
-                            float max_spread, int32_t fluff, int32_t dist_fluff,
-                            int32_t layer_start, int32_t layer_end, int32_t layer_jump)
+int tr_projectile_create_ground_explosion(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                          float max_spread, int32_t fluff, int32_t dist_fluff,
+                                          int32_t layer_start, int32_t layer_end,
+                                          int32_t layer_jump)
 {
     /* Projectile.CreateGroundExplosion. Projectile.cs 37705-37759. */
     const tr_world_t *w = &sim->ck->world;
@@ -543,7 +544,7 @@ int tr_projectile_ai_style_147_explosion(tr_tick_sim_t *sim, tr_tick_projectile_
         if (rc == TR_TICK_OK)
             rc = smoke_gore(sim, proj, 3);
         if (rc == TR_TICK_OK)
-            rc = ground_explosion(sim, proj, 40.0f, 20, 100, 2, 10, 2);
+            rc = tr_projectile_create_ground_explosion(sim, proj, 40.0f, 20, 100, 2, 10, 2);
         return rc;
     case 2:
         return explosion_star(sim, proj);

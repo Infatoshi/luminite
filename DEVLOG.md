@@ -6058,6 +6058,89 @@ damage clamped to 20..120, localAI[1] = hit direction) is in combat.c.
 Fixture wl-dummy-break: the dummy is placed at tick 5 (TileEntity.ByID.count
 0 to 1). At tick 65 it breaks: Main.item[0] becomes 3202 and ByID.count
 goes 1 to 0. It passes in full mode.
+## 2026-10-11: boss kill fixtures that never kill (critters lane)
+
+scripts/boss_trace.py RUN SLOT [FIELDS] prints, from the oracle statelog, a
+boss slot's phase fields, life, type and active changes, every NPC.downed* or
+Main.hardMode flip, and the item-spawn count. An audit of the 22 boss runs
+named *-kill found six with no downed flag (or hardMode flip) inside the
+recording: bs-king-kill and bs-eye-kill (the boss is never killed: King Slime
+is still alive at tick 1500), fk-eol-kill2, fk-fish-kill, fk-ml-kill,
+fk-wof-kill and fk-wof3-kill. The names stay; read them as fights, not kills.
+The death fixtures are gpb-ks, gpb-eoc, gpb-eow (critters lane), fk-boc-kill,
+fk-eol-kill, fk-fish-kill2 and the other fk-*-kill runs with a downed flag.
+## 2026-10-10: strips 0132-0134, warm minimap leak, 0130 stale tapes
+
+- 0132 (held-projectile draw pass, FORCE): warm sweep of 1,409 full runs
+  under 20,000 ticks. RNG equal on all. Final collections changed on 16
+  (cw-3309/3312, hv-yoyo-3262/3278, pf-shoot-3279..3292, pf-shootg-23).
+  18 more had tapes from before 0130 whose collections 0130 changed; the 0130
+  round missed them. All 34 re-recorded cold. 33 PASS with the 9aa89473
+  mirror. hv-p67-3062 needed the Crimson Heart light (client lane 359124ee).
+- Warm leak: Main.Map lights and MapHelper.numUpdateTile are not
+  checkpointed, and the oracle frame never draws the map, so the count only
+  grows. After 34 earlier tapes in a warm batch, rk-760-773 reached
+  maxUpdateTile and set Main.refreshMap (world_globals) at tick 74. Found by
+  bisecting and a statelog diff. 0133 clears both in FreshForWarm. A real
+  client resets the count in DrawToMap every frame, so a long lit cold tape
+  could still differ there from the client (none does today).
+- 0133 also adds aux "lucyAxe". 0134 adds aux "objectPreview"
+  (TileObjectPreviewData._data, which player-full saw diverge with the digest
+  passing). Aux keys need no re-record.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: Lucy cooldowns (0135), warm-recording audit, bestiary reset (0136), downed keys (0137)
+
+- 0135: the tape now runs LucyAxeMessage.UpdateMessageCooldowns after
+  PortalHelper.UpdatePortalPoints (Main.cs:14875). Before, the cooldowns never
+  counted down in a tape. pf-lucy-idle-aux was re-recorded (RNG moves at tick
+  14178) and passes on the port.
+- Audit of the rest of Main.DoUpdate before DoUpdateInWorld. Full mode
+  already runs the client part (BeforeTick). The tape skips these:
+  AmbienceServer.Update (Main.rand: Next(600, 7200) per attempt, sky
+  entities), BackgroundsCache.UpdateFlashValues, LocalGolfState.Update (aux
+  LocalGolfState, golf only), Rain.MakeRain, Main.Ambience (sounds),
+  snowing() and Sandstorm.EmitDust (dust in Main.dust), Star.UpdateStars,
+  Cloud.UpdateClouds and the shimmer star fall (Main.rand), EmoteBubble.UpdateAll
+  (bubble lifetimes only), CheckInvasionProgressDisplay, UpdateAudio and the
+  UI and notification updates. By the stream split (LuminiteClientFrame
+  point 3) the Main.rand users are presentation on the Cosmetic stream. The
+  ones that write compared state are snowing and Sandstorm.EmitDust (dust).
+  None of today's fixtures shows them. Abort tapes also skip
+  UpdateWindyDayState, updateCloudLayer, UpdateWeather and UnpausedUpdateSeed,
+  which a real dedicated server runs. That is the existing abort scope, and
+  changing it would re-record every abort run.
+- Warm audit: 49 runs in runs/ were recorded warm (batch_done in oracle.log).
+  All 49 replay PASS on statelog. Cold references (digest_every = ticks) had
+  the same RNG and the same final sections on all 49. Aux differed on 40, all
+  in BestiaryTracker at tick 0: the kills of earlier tapes in the batch. 0136
+  resets the tracker at restore. The 40 were re-recorded cold and all PASS
+  (tick-0 BestiaryTracker 391da718495393ce, as in cold runs). A cold reference
+  without digest_every runs MeasureCost first and then restores, so it showed
+  the same leak.
+- 0137: scenario keys for the remaining 14 NPC.downed* flags.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: snowing() and Sandstorm.EmitDust stay out of BeforeTick
+
+Both run in Main.DoUpdate (Main.cs 14839-14848) on a client and put dust in
+Main.dust. The oracle tape never calls them. Checked on the real client
+(client lane):
+- wl-biome-snow: snowing() fires (42,257 draws, Main.snowDust climbs).
+- h2-sandstorm-emit (new, 600 ticks, full mode: the wl-sandstorm scenario
+  with wind 0.6, since wind 0 made EmitDust return early): EmitDust fires
+  (about 59k draws).
+In both, every draw is on the Cosmetic stream (apply_client puts
+RandCosmetic at skipWeatherUpdates, Main.cs 14836). Their dust is draw-born
+in the client (highest free slot, cosmetic update, no light), and world-stream
+draws match the oracle. The only state they write is Main.snowDust,
+Dust.SandStormCount and Sandstorm._effectsUp, which are read only by these
+calls or by presentation and are on the client's ignore list (bbed463a). So
+under the 0083 stream split they are presentation, and the oracle needs no
+strip. In the unsplit game their dust would take low slots and draw on
+Main.rand. Matching that would mean leaving the 0083 split.
 <!-- /ai -->
 
 <!-- ai: Claude -->

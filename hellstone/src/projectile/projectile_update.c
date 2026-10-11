@@ -5919,6 +5919,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 }
             }
         }
+    } else if (proj->type == 261) {
+        rc = tr_projectile_ai_style_014_kill_261(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 483) {
         /* Seedler Nut. Projectile.cs 52866-52964. */
         rc = kill_483(sim, proj);
@@ -7287,6 +7291,38 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style58_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 351 Present has no Kill visual
          * arm. SoundEngine is skipped under Main.dedServ. */
+    } else if (proj->type == 868 || proj->type == 869 || proj->type == 996) {
+        /* Tree / background / moon globes. Projectile.cs 53415-53436. Sound skipped. */
+        int32_t k;
+
+        for (k = 0; k < 15; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 13, 0.0f, -2.0f, 0, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (sim->world.net_mode != 1) {
+            if (proj->type == 996) {
+                /* WorldGen.RandomizeMoonState(Main.rand, garenteeNewStyle: true).
+                 * WorldGen.cs 3690-3696. */
+                int32_t old = sim->world.moon_type;
+
+                do {
+                    sim->world.moon_type = tr_rng_next_max(&sim->main_rand, 9, 3693u);
+                } while (old == sim->world.moon_type);
+            } else if (proj->type == 868) {
+                /* WorldGen.TreeTops is a class the checkpoint does not flatten,
+                 * so its _variations (which RandomizeTreeStyle rerolls against)
+                 * are unknown. TreeTopsInfo.cs 69-100. */
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented TreeTops.RandomizeTreeStyleBasedOnWorldPosition Projectile.cs 53423");
+            } else {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented RandomizeBackgroundBasedOnPlayer Projectile.cs 53426");
+            }
+        }
     } else if (proj->type == 510) {
         /* Toxic Flask. Projectile.cs 53400-53413. Sound skipped. */
         float cx = proj->position.x + (float)(proj->width / 2);
@@ -8844,8 +8880,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 404
                    /* Mechanic wrench 582, Golfer's ball 721: no Kill arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
-                   /* Sandnado 657: no Kill arm (critters lane). */
-                   && proj->type != 657) {
+                   /* Sandnado 657, Plantera thorn ball 277: no Kill arm (critters lane). */
+                   && proj->type != 657 && proj->type != 277) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -8928,6 +8964,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 4 && proj->type != 5 && proj->type != 20
                    && proj->type != 36 && proj->type != 41 && proj->type != 51
                    && proj->type != 117 && proj->type != 172 && proj->type != 289 && proj->type != 178
+                   /* Boulder of Earth: no owner-block arm. */
+                   && proj->type != 261
                    && proj->type != 474 && proj->type != 507 && proj->type != 981
                    && proj->type != 469 && proj->type != 485 && proj->type != 1006
                    && proj->type != 103 && proj->type != 104 && proj->type != 120
@@ -9191,13 +9229,14 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 358 && proj->type != 406
                    /* 712: no owner-block arm. */
                    && proj->type != 712 && proj->type != 1012 && proj->type != 510
+                   && proj->type != 868 && proj->type != 869 && proj->type != 996
                    && proj->type != 604
                    /* Saucer turret laser 449: no owner-block arm (critters lane). */
                    && proj->type != 449
                    /* 582 wrench, 721 golf ball, 657/658 sandnado: no owner-block
                     * arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
-                   && proj->type != 657 && proj->type != 658) {
+                   && proj->type != 657 && proj->type != 658 && proj->type != 277) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -10503,6 +10542,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13778-13781. Explosive trap uses a 16-wide collide box. */
             override_width = 16;
             override_height = proj->height;
+        } else if (proj->type == 261 || proj->type == 277) {
+            /* Projectile.cs 13791-13794. Boulder of Earth / Bouncy Boulder. */
+            override_width = 26;
+            override_height = 26;
         } else if (proj->type == 6 || proj->type == 19 || proj->type == 52
             || proj->type == 106 || proj->type == 113 || proj->type == 262
             || proj->type == 271 || proj->type == 272 || proj->type == 273
@@ -10534,6 +10577,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13787-13789. Type 706 shares this 10x10 box. */
             override_width = 10;
             override_height = 10;
+        } else if (proj->type == 261 || proj->type == 277) {
+            /* Projectile.cs 13791-13794. 26x26 box (277 critters lane). */
+            override_width = 26;
+            override_height = 26;
         } else if (proj->type == 304) {
             /* Projectile.cs 13842-13845. Vampire Knives use a 4x4 box. */
             override_width = 4;
@@ -10925,9 +10972,14 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->position.y += proj->velocity.y;
                     proj->velocity = last_velocity;
                 }
+            } else if (proj->type == 502) {
+                /* Meowmere cat. Projectile.cs 14307-14348. */
+                rc = tr_projectile_ai_style_008_on_tile_collide_502(sim, proj, last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if (proj->type == 601
                        || proj->type == 584 || proj->type == 532
-                       || proj->type == 502 || proj->type == 617
+                       || proj->type == 617
                        || proj->type == 440
                        || proj->type == 640 || proj->type == 851) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

@@ -591,6 +591,10 @@ static int combat_supported_proj(int32_t type)
     if (type == 53 || type == 185 || type == 196 || type == 450 || type == 480 || type == 515
         || type == 928)
         return 1;
+    /* Boulder of Earth 261 (slow-hit halving, Projectile.cs 11130) and
+     * Meowmere cat 502: no StatusNPC or other Damage arm. */
+    if (type == 261 || type == 502)
+        return 1;
     /* AI_002 thrown family: StatusNPC arms 54, 497, 504, 583, 954, 979 are
      * ported; 318 hits town NPCs (Projectile.cs 10343). */
     if (tr_projectile_style2_supported_type(type))
@@ -777,6 +781,9 @@ static int combat_supported_proj(int32_t type)
         || type == 387 || type == 388 || type == 533
         /* Terrarian beam 604: Counterweight (10477), friendly off (10794). */
         || type == 604
+        /* Harpoon 23 (AI_013 hit ai[0] = 1, 11509), Beenade 183 (expert EoW
+         * /5, 10993), 263 (AI_018), Seedler nut 483 (AI_014): no other arm. */
+        || type == 23 || type == 183 || type == 263 || type == 483
         || (type >= 511 && type <= 513)
         /* 969 (AI_177): idStatic immunity; num4 is unused in tML (10540). */
         || type == 969 || type == 917
@@ -786,6 +793,8 @@ static int combat_supported_proj(int32_t type)
         || type == 216 || type == 217 || type == 219 || type == 220 || type == 223
         || type == 224 || type == 252 || type == 369 || type == 428 || type == 430
         || type == 432 || type == 609 || (type >= 562 && type <= 564)
+        /* Terrarian 603 (AI_099_2): no type arm in Damage or StatusNPC. */
+        || type == 603
         /* Harp notes 76-78: damage x0.95 (11034). */
         || (type >= 76 && type <= 78)
         /* AI_027/028 bolts: 114 x0.9 (11031), 116, 118, 173; 119 / 359
@@ -9036,6 +9045,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 864 || proj->type == 866 || proj->type == 969 || proj->type == 917
         || proj->type == 876 || proj->type == 712 || proj->type == 632 || proj->type == 510
         || proj->type == 387 || proj->type == 388 || proj->type == 533 || proj->type == 604
+        || proj->type == 23 || proj->type == 183 || proj->type == 263 || proj->type == 483
         || (proj->type >= 511 && proj->type <= 513)
         /* Probe-3 water hits: no StatusNPC arm, or the arm runs above
          * (359, 295/296, stuck javelins). */
@@ -9044,6 +9054,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 219 || proj->type == 220 || proj->type == 223 || proj->type == 224
         || proj->type == 252 || proj->type == 369 || proj->type == 428 || proj->type == 430
         || proj->type == 432 || proj->type == 609 || (proj->type >= 562 && proj->type <= 564)
+        || proj->type == 603
         || (proj->type >= 76 && proj->type <= 78) || proj->type == 114 || proj->type == 116
         || proj->type == 118 || proj->type == 173 || proj->type == 359 || proj->type == 206
         || proj->type == 251 || proj->type == 260 || proj->type == 433 || proj->type == 294
@@ -9068,7 +9079,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79
         /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
-        || proj->type == 515 || proj->type == 928
+        || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
         || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
@@ -9531,6 +9542,14 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                               + pl->velocity.y * pl->velocity.y));
 
             num3 *= plen / 7.0f;
+        }
+        if (proj->type == 261
+            && (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                    + proj->velocity.y * proj->velocity.y)) < 3.5f) {
+            /* Boulder of Earth. Projectile.cs 11130-11133: SourceDamage /= 2,
+             * knockback /= 2. */
+            source_mul *= 0.5f;
+            num3 /= 2.0f;
         }
         /* Projectile.cs 10769. NextVector2FromRectangle always runs for flag. */
         if (flag) {
@@ -10834,6 +10853,28 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                                           npc->width, npc->height);
                 }
             }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type >= 877 && proj->type <= 879) {
+            /* Jousting lances: the static 300x300 _lanceHitboxBounds centred on
+             * position, then a 95-long line. Projectile.cs 12250-12259. */
+            float f = proj->rotation - 3.14159274f / 4.0f - 3.14159274f / 2.0f
+                - (proj->sprite_direction == 1 ? 3.14159274f : 0.0f);
+            float pcx = proj->position.x + (float)(proj->width / 2);
+            float pcy = proj->position.y + (float)(proj->height / 2);
+            tr_tick_rect_t *lb = &sim->world.projectile_lance_hitbox_bounds;
+            int hit;
+
+            lb->x = (int32_t)proj->position.x - lb->w / 2;
+            lb->y = (int32_t)proj->position.y - lb->h / 2;
+            hit = rect_intersects(lb->x, lb->y, lb->w, lb->h, nx, ny, npc->width, npc->height)
+                && aabb_v_line_width((float)nx, (float)ny, (float)npc->width,
+                                     (float)npc->height, pcx, pcy,
+                                     pcx + (float)cos((double)f) * 95.0f,
+                                     pcy + (float)sin((double)f) * 95.0f, 23.0f * proj->scale);
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
