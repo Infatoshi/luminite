@@ -1483,6 +1483,10 @@ static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
         } else {
             sim->world.dust_d_count = 0.0f;
         }
+        /* dust.customData = null (Dust.cs 219): a slot freed outside
+         * UpdateDust (Main.DrawDust, a type arm's active = false) must not
+         * carry its old customData into the new dust. */
+        tr_world_dust_custom_set(sim, i, TR_DUST_CUSTOM_NULL);
         rc = dust_fill_slot(sim, dust, i, pos, width, height, type, speed_x,
                             speed_y, alpha, cr, cg, cb, ca, scale);
         if (rc != TR_TICK_OK)
