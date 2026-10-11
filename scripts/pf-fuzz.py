@@ -365,6 +365,15 @@ def probe_main(argv):
                     extra += f"\t--set\tprobe.buffs={lr2.choice([2, 3, 5, 6, 7, 9, 14, 26])},{lr2.randint(600, 6000)}"
                 if lr2.random() < 0.25:
                     extra += f"\t--set\tprobe.liquid={lr2.choice([0, 0, 1, 2])}"
+            # Game mode / difficulty slider draws (port-only overrides).
+            # v1 draws journey (3) with a slider value, v2 draws the
+            # non-journey modes so ScaleStats sees all of 0-3.
+            ds = random.Random(seed * 1000 + v)
+            if v == 1:
+                extra += (f"\t--set\tprobe.gamemode=3"
+                          f"\t--set\tprobe.difficulty={ds.uniform(0, 1):.3f}")
+            elif v == 2:
+                extra += f"\t--set\tprobe.gamemode={ds.randrange(3)}"
             pdir = f"{out}/{name}"
             os.makedirs(pdir, exist_ok=True)
             with open(f"{pdir}/action.tape", "w") as fh:
