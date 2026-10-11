@@ -7236,7 +7236,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (tr_projectile_style142_supported_type(proj->type)) {
-        /* Projectile.cs 50708-57404. No type-699 / 700 Kill arm. */
+        /* Projectile.cs 50708-57404. No type-699 / 700 / 708 Kill arm. */
     } else if (tr_projectile_style140_supported_type(proj->type)
                || tr_projectile_style141_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-697 / 698 / 707 Kill arm. */
@@ -9183,8 +9183,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 404
                    /* Mechanic wrench 582, Golfer's ball 721: no Kill arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
-                   /* Sandnado 657: no Kill arm (critters lane). */
-                   && proj->type != 657
+                   /* Sandnado 657: no Kill arm (critters lane). Power
+                    * sphere 656: none either (Projectile.cs 50708-57404). */
+                   && proj->type != 657 && proj->type != 656
                    /* Plantera thorn ball 277: no Kill arm (Projectile.cs 50708-57042). */
                    && proj->type != 277
                    /* AI_174 pets 881-893 etc.: Main.projPet, no Kill arm
@@ -9575,6 +9576,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     * arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
                    && proj->type != 657 && proj->type != 658 && proj->type != 277
+                   && proj->type != 656
                    && proj->type != 584
                    /* SporeTrap 567 / SporeTrap2 568: no owner-block arm
                     * (57066-57600). */

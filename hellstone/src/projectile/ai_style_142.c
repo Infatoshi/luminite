@@ -1,8 +1,8 @@
 /* Exact ports of Projectile.AI_142_MonkStaffT2And3 for Ghastly Glaive 699 and
- * AI_143_MonkStaffT2Ghast for its ghast 700.
+ * Sky Dragon's Fury 708, and AI_143_MonkStaffT2Ghast for its ghast 700.
  * Oracle: Projectile.cs 28660-28666 dispatch, AI_142 50108-50259, AI_143
- * 50261-50309, SummonMonkGhast 12018-12044. Type 708 (Sky Dragon's Fury
- * T3) stays fail-closed. Lighting and sound are presentation.
+ * 50261-50309, SummonMonkGhast 12018-12044. Lighting and sound are
+ * presentation.
  */
 
 #include "terraria/light.h"
@@ -19,7 +19,7 @@
 
 int tr_projectile_style142_supported_type(int32_t type)
 {
-    return type == 699 || type == 700;
+    return type == 699 || type == 700 || type == 708;
 }
 
 static float nf(tr_tick_sim_t *sim, uint32_t site)
@@ -130,7 +130,7 @@ static int ai_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->alpha -= 127;
         if (proj->alpha < 0)
             proj->alpha = 0;
-        if (proj->local_ai[0] > 0.0f)
+        if (proj->type == 699 && proj->local_ai[0] > 0.0f)
             proj->local_ai[0] -= 1.0f;
         num = (float)pl->item_animation / (float)pl->item_animation_max;
         num2 = 1.0f - num;
@@ -155,6 +155,107 @@ static int ai_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         safe_norm(proj->velocity.x, proj->velocity.y, 0.0f, 1.0f, &v4x, &v4y);
         cx = proj->position.x + (float)(proj->width / 2);
         cy = proj->position.y + (float)(proj->height / 2);
+        if (proj->type == 708) {
+            /* Projectile.cs 50168-50240. The discarded SafeNormalize calls
+             * at 50184-50186 have no side effects. */
+            int k;
+
+            if ((pl->item_animation == 2 || pl->item_animation == 6
+                 || pl->item_animation == 10)
+                && proj->owner == sim->world.my_player) {
+                /* Main.rand.NextVector2Square(-0.2, 0.2) at 50189 draws
+                 * twice even though the switch overwrites vector7. */
+                float sqx = 0.4f * nf(sim, 50189u) - 0.2f;
+                float sqy = 0.4f * nf(sim, 50189u) - 0.2f;
+                float v7x = v4x + sqx, v7y = v4y + sqy;
+                int32_t slot = 1000;
+
+                v7x *= 12.0f;
+                v7y *= 12.0f;
+                switch (pl->item_animation) {
+                case 2:
+                    rot(v4x, v4y, 0.3839724659919739, &v7x, &v7y);
+                    break;
+                case 6:
+                    rot(v4x, v4y, -0.3839724659919739, &v7x, &v7y);
+                    break;
+                default:
+                    v7x = v4x;
+                    v7y = v4y;
+                    break;
+                }
+                {
+                    float num10plus = 10.0f + (float)tr_rng_next_max(&sim->main_rand, 4, 50199u);
+
+                    v7x *= num10plus;
+                    v7y *= num10plus;
+                }
+                rc = tr_projectile_new(sim, cx, cy, v7x, v7y, 709, proj->damage, 0.0f,
+                                       proj->owner, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                    /* EntitySource_Parent(this): ApplyStatsFromSource
+                     * (Projectile.TML.cs 143-159). */
+                    tr_tick_projectile_t *c = &sim->projectiles[slot];
+                    size_t pk = (size_t)(proj - sim->projectiles);
+
+                    c->banner_id_to_respond_to = proj->banner_id_to_respond_to;
+                    c->original_damage = c->damage;
+                    c->crit += proj->crit;
+                    c->armor_penetration += proj->armor_penetration;
+                    sim->proj_original_crit[slot] += sim->proj_original_crit[pk];
+                    sim->proj_original_armor_pen[slot] += sim->proj_original_armor_pen[pk];
+                }
+            }
+            for (k = 0; k < 3; k += 2) {
+                float num12 = 1.0f, num13 = 1.0f, mult;
+                int32_t ds = 6000;
+
+                switch (k) {
+                case 1:
+                    num13 = -1.0f;
+                    break;
+                case 2:
+                    num13 = 1.25f;
+                    num12 = 0.5f;
+                    break;
+                default:
+                    break;
+                }
+                if (tr_rng_next_max(&sim->main_rand, 6, 50216u) == 0)
+                    continue;
+                num13 *= 1.2f;
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                     proj->width, proj->height, 226, 0.0f, 0.0f,
+                                     100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                mult = 4.0f + 4.0f * nf(sim, 50218u);
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                          v4x * mult * num13 * num12,
+                                          v4y * mult * num13 * num12);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.75f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.8f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (tr_rng_next_max(&sim->main_rand, 3, 50224u) == 0) {
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 0);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.0f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+            return TR_TICK_OK;
+        }
         rc = monk_dust_pair(sim, cx, cy, 1, vector.x, vector.y, v4x, v4y, num2, 10.0f);
         if (rc != TR_TICK_OK)
             return rc;
@@ -246,7 +347,7 @@ int tr_projectile_ai_style_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_142 has no sim");
-    if (proj->type == 699)
+    if (proj->type == 699 || proj->type == 708)
         return ai_142(sim, proj);
     if (proj->type == 700)
         return ai_143(sim, proj);

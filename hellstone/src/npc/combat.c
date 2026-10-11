@@ -605,7 +605,10 @@ static int combat_supported_proj(int32_t type)
          * EmitBlackLightningParticles (11341-11342), a netMode-2 no-op
          * (NetManager.cs 93-102 skips SendToServerAndSelf; SpawnParticlesDirect
          * skips at netMode 2). */
-        || type == 514 || type == 857 || type == 871 || type == 916)
+        || type == 514 || type == 857 || type == 871 || type == 916
+        /* Lihzahrd power sphere 656: the immunity/localAI[0] arm
+         * (11531-11535) is ported in apply_hit. */
+        || type == 656)
         return 1;
     /* Flames trap 188: only the hitbox Inflate(20) (11888, ported in
      * projectile_shell.c) and the StatusNPC buff 323 (9724). Scutlix
@@ -794,8 +797,10 @@ static int combat_supported_proj(int32_t type)
         || (type >= 715 && type <= 718)
         /* Sky Dragon's Fury 707: hit direction 11165, Colliding line 12425. */
         || type == 707
-        /* Ghastly Glaive 699 (Colliding line 12442, SummonMonkGhast 11567), ghast 700. */
-        || type == 699 || type == 700
+        /* Ghastly Glaive 699 (Colliding line 12442, SummonMonkGhast 11567),
+         * ghast 700 and Sky Dragon's Fury 708: no Damage or StatusNPC arm
+         * (Projectile.cs 9427-12400). */
+        || type == 699 || type == 700 || type == 708
         /* Magic missiles: 16 immune 8 (11407), 34 burn (9694), 79 particles (11582). */
         || type == 16 || type == 34 || type == 79
         /* Paintball 587: no Damage arm. */
@@ -9262,6 +9267,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
          * (Projectile.cs 9427-9756). */
         || proj->type == 514 || proj->type == 857 || proj->type == 871
         || proj->type == 916
+        /* Lihzahrd power sphere 656 (AI_127): no StatusNPC arm.
+         * Sky Dragon's Fury 708 (AI_142 held): none either. */
+        || proj->type == 656 || proj->type == 708
         || tr_projectile_style29_supported_type(proj->type)
         /* Boomerangs other than 19 / 33 / 113 (arms above). */
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
@@ -10741,6 +10749,14 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj_npc_immunity_array(sim, proj)[i] = 10;
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 0;
+    }
+    if (proj->type == 656) {
+        /* Lihzahrd power sphere. Projectile.cs 11531-11535. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = 8;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+        proj->local_ai[0] += 1.0f;
     }
     if (proj->type == 916) {
         /* EmitBlackLightningParticles(nPC). Projectile.cs 11341-11342,

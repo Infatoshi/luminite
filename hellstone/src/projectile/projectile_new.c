@@ -445,8 +445,10 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Sky Dragon's Fury 707 and Sleepy Octopod 697 (AI_140), its ground
          * explosion 698 (AI_141). */
         || type == 707 || type == 697 || type == 698
-        /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). */
-        || type == 699 || type == 700
+        /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). Sky
+         * Dragon's Fury T3 708 shares AI_142's held arm (Projectile.cs
+         * 50168-50240). */
+        || type == 699 || type == 700 || type == 708
         /* Dreadnautilus blood shot 814 (AI_001). */
         || type == 814 || type == 811
         /* Magic missiles 16, 34, 79 (AI_009). */
@@ -603,6 +605,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 596
         /* Sandnado 657 from the Sand Elemental's 658 (AI_128). Projectile.cs 28370. */
         || type == 657
+        /* Lihzahrd power sphere 656 (AI_127). Projectile.cs 28206. */
+        || type == 656
         /* Giant Cursed Skull bolt 299 (AI_001). NPC.cs 14465 (critters lane). */
         || type == 299)
         return 1;
