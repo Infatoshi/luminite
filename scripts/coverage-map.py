@@ -185,6 +185,34 @@ PRESENTATION = {
     # UpdateFoundActiveNPCs' highestTierBossOrEvent (NPC.cs 1413), which feeds
     # only the RGB peripheral conditions (see UpdateRGBPeriheralProbe).
     ("NPC", "IsDeerclopsHostile"): "RGB peripheral boss tier: read only by GameContent/RGB",
+    # ChromaHotkeyPainter / PaintKey (GameContent/ChromaHotkeyPainter.cs):
+    # RGB keyboard hotkey colours; only Main references the painter.
+    ("ChromaHotkeyPainter", "CollectBoundKeys"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "PressKey"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "SetGroupClear"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "SetGroupColorBase"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_ClearAll"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_Grapple"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_Jump"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_KeybindsMenu"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_Mount"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_Movement"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_QuickHeal"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_QuickMana"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_SmartKeys"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_Throw"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_UpdateReactiveKeys"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Update"): "RGB keyboard hotkey painter",
+    ("PaintKey", "Bind"): "RGB keyboard hotkey painter",
+    ("PaintKey", "PaintKey"): "RGB keyboard hotkey painter",
+    ("PaintKey", "SetAlert"): "RGB keyboard hotkey painter",
+    ("PaintKey", "SetClear"): "RGB keyboard hotkey painter",
+    ("PaintKey", "SetSolid"): "RGB keyboard hotkey painter",
+    ("PaintKey", "Unbind"): "RGB keyboard hotkey painter",
+    # ScreenDarkness / ScreenObstruction Update: screenObstruction is read
+    # only by their own Draw methods (Moon Lord / WoF screen dimming).
+    ("ScreenDarkness", "Update"): "screen dimming: screenObstruction read only by its Draw",
+    ("ScreenObstruction", "Update"): "screen dimming: screenObstruction read only by its Draw",
 }
 
 
