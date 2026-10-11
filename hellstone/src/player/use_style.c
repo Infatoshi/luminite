@@ -375,7 +375,11 @@ static int use_style_5065(tr_tick_sim_t *sim, tr_tick_player_t *p)
         circular(sim, 2.0f, 2.0f, &ox, &oy);
         mvx = rx * 5.0f * dir * 0.1f + ox + p->velocity.x;
         mvy = ry * 5.0f * dir * 0.1f + oy + p->velocity.y;
-        rc = tr_projectile_spawn_princess_weapon(sim, v4x, v4y, mvx, mvy);
+        /* The Spawn_ body is skipped on a dedicated server
+         * (ParticleOrchestrator.cs 59); the argument draws above stay. */
+        rc = tr_tick_particle_server(sim)
+            ? TR_TICK_OK
+            : tr_projectile_spawn_princess_weapon(sim, v4x, v4y, mvx, mvy);
         if (rc != TR_TICK_OK)
             return rc;
     }

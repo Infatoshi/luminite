@@ -14,6 +14,11 @@ Templates:
   item        probe.item = TYPE in slot 0, select and hold use at the zombie, 300 ticks
   projectile  probe.projectile = TYPE (player-owned, at the player), idle, 300 ticks
   buff        probe.buff = TYPE for 300 ticks, idle, 300 ticks
+  tile        probe.tile = TYPE placed (forced) beside the player, mined with a
+              Solar Flare Pickaxe (2786) held on it, 300 ticks
+  wall        probe.wall = TYPE placed beside the player, hammered with a Solar
+              Flare Hamaxe (3522), 300 ticks
+--class picks a subset (e.g. --class tile,wall), --out keeps sets apart.
 IDs that an existing scenario already sets (scen/*/scenario.conf inventory,
 loadout, spawn.npc, spawn.projectile, player.buff) are skipped unless --all.
 
@@ -36,9 +41,13 @@ D = "/home/infatoshi/dev/luminite/out/cs/statelog-dev"
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = D + "/scen/hv-shoot-674/scenario"
 TX, TY = 34400, 6980
-COUNTS = {"npc": 688, "item": 5456, "projectile": 1022, "buff": 355}
-TICKS = {"npc": 600, "item": 300, "projectile": 300, "buff": 300}
-KEY = {"npc": "probe.npc", "item": "probe.item", "projectile": "probe.projectile", "buff": "probe.buff"}
+COUNTS = {"npc": 688, "item": 5456, "projectile": 1022, "buff": 355, "tile": 693, "wall": 347}
+TICKS = {"npc": 600, "item": 300, "projectile": 300, "buff": 300, "tile": 300, "wall": 300}
+KEY = {"npc": "probe.npc", "item": "probe.item", "projectile": "probe.projectile", "buff": "probe.buff",
+       "tile": "probe.tile", "wall": "probe.wall"}
+# The probed tile sits at tile (2137, 437) and the wall at (2137, 435): 3 tiles
+# right of the base player's centre, on its feet row / 2 rows up.
+MINE = {"tile": (2137 * 16 + 8, 437 * 16 + 8), "wall": (2137 * 16 + 8, 435 * 16 + 8)}
 
 
 def covered():
@@ -81,18 +90,25 @@ def gen(a):
     use = out + "/tapes/use.tape"
     open(idle, "w").write(f"# gap-probe idle\n0, , {TX}, {TY}, 0, 0, 0\n")
     open(use, "w").write(f"# gap-probe item use (hv-batch)\n0, hotbar1, {TX}, {TY}, 0, 0, 0\n2, use, {TX}, {TY}, 0, 0, 0\n")
+    for cls, (mx, my) in MINE.items():
+        open(f"{out}/tapes/mine-{cls}.tape", "w").write(
+            f"# gap-probe mine {cls}\n0, hotbar1, {mx}, {my}, 0, 0, 0\n2, use, {mx}, {my}, 0, 0, 0\n")
     cov = covered() if not a.all else {k: set() for k in COUNTS}
+    cov.setdefault("tile", set()); cov.setdefault("wall", set())
+    classes = a.classes.split(",") if a.classes else list(COUNTS)
     lists = collections.defaultdict(list)
     n = 0
     for cls, cnt in COUNTS.items():
-        for i in range(1, cnt):
+        if cls not in classes:
+            continue
+        for i in range(0 if cls == "tile" else 1, cnt):
             if i in cov[cls]:
                 continue
             name = f"{cls}-{i}"
             td = f"{out}/probes/{name}"
             os.makedirs(td, exist_ok=True)
             t = TICKS[cls]
-            tape = use if cls == "item" else idle
+            tape = use if cls == "item" else f"{out}/tapes/mine-{cls}.tape" if cls in MINE else idle
             recs = ",".join(f'{{"tick":{k}}}' for k in range(1, t + 1))
             open(td + "/tape.json", "w").write(
                 f'{{"operation":"probe","ticks":{t},"digest_every":0,"checkpoint_every":0,'
@@ -106,7 +122,7 @@ def gen(a):
     for k, lines in lists.items():
         open(f"{out}/batch/{k}.list", "w").write("".join("\t".join(l.split("\t")[1:]).join(["\t", "\n"]) for l in lines))
         open(f"{out}/batch/{k}.names", "w").write("".join(l.split("\t")[0] + "\n" for l in lines))
-    skipped = {k: len(v & set(range(1, COUNTS[k]))) for k, v in cov.items()}
+    skipped = {k: len(v & set(range(1, COUNTS[k]))) for k, v in cov.items() if k in classes}
     print(f"{n} probes in {len(lists)} batches; skipped as covered: {skipped}")
 
 
@@ -206,7 +222,7 @@ def report(a):
 def main():
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest="cmd", required=True)
-    g = sp.add_parser("gen"); g.add_argument("out"); g.add_argument("--all", action="store_true"); g.add_argument("--chunk", type=int, default=150)
+    g = sp.add_parser("gen"); g.add_argument("out"); g.add_argument("--all", action="store_true"); g.add_argument("--chunk", type=int, default=150); g.add_argument("--class", dest="classes", default="")
     r = sp.add_parser("run"); r.add_argument("out"); r.add_argument("--jobs", type=int, default=12)
     p = sp.add_parser("report"); p.add_argument("out")
     a = ap.parse_args()

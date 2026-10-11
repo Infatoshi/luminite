@@ -1435,6 +1435,23 @@ static int lava_bait_critters(tr_tick_sim_t *sim, int32_t num, int32_t num2,
     return spawn_new(sim, num, num2, 655, 0, new_npc);
 }
 
+/* NPC.SpawnNPC_GetGemBunnyToSpawn NPC.cs 64523-64545 and
+ * NPC.SpawnNPC_GetGemSquirrelToSpawn NPC.cs 64547-64569: one Main.rand.Next(100). */
+static int32_t gem_critter(tr_tick_sim_t *sim, int squirrel, uint32_t site)
+{
+    static const int32_t k_bunny[7] = { 651, 652, 650, 649, 648, 647, 646 };
+    static const int32_t k_squirrel[7] = { 644, 645, 643, 642, 641, 640, 639 };
+    const int32_t *t = squirrel ? k_squirrel : k_bunny;
+    int32_t num = tr_rng_next_max(&sim->main_rand, 100, site);
+    if (num < 5) return t[0];
+    if (num < 13) return t[1];
+    if (num < 23) return t[2];
+    if (num < 35) return t[3];
+    if (num < 51) return t[4];
+    if (num < 72) return t[5];
+    return t[6];
+}
+
 static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
                               int32_t num2, int32_t num3, int32_t num49, int flag7,
                               int flag15, int flag20, int flag21, int flag, int *brk)
@@ -1560,9 +1577,9 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     flag33 = flag20;
     if (sim->world.raining && num2 <= underworld_layer(sim)) {
         if (flag21 && tr_rng_next_max(&sim->main_rand, 5, 62907u) == 0)
-            return UNIMP(sim, 62908, "SpawnNPC_GetGemSquirrelToSpawn");
+            return spawn_at(sim, num, num2, gem_critter(sim, 1, 64549u));
         if (flag21 && tr_rng_next_max(&sim->main_rand, 5, 62909u) == 0)
-            return UNIMP(sim, 62910, "SpawnNPC_GetGemBunnyToSpawn");
+            return spawn_at(sim, num, num2, gem_critter(sim, 0, 64525u));
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62911u);
         if (rl < 0) return UNIMP(sim, 62911, "RollLuck range<=0");
         if (rl == 0) return spawn_at(sim, num, num2, 448);
@@ -1694,7 +1711,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     if (tr_rng_next_max(&sim->main_rand, 3, 63047u) == 0) {
         if ((double)num2 >= sim->world.rock_layer && num2 <= underworld_layer(sim)) {
             if (tr_rng_next_max(&sim->main_rand, 5, 63063u) == 0)
-                return UNIMP(sim, 63064, "SpawnNPC_GetGemSquirrelToSpawn");
+                return spawn_at(sim, num, num2, gem_critter(sim, 1, 64549u));
             return TR_TICK_OK;
         }
         if (flag33)
@@ -1704,7 +1721,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     }
     if ((double)num2 >= sim->world.rock_layer && num2 <= underworld_layer(sim)) {
         if (tr_rng_next_max(&sim->main_rand, 5, 63086u) == 0)
-            return UNIMP(sim, 63087, "SpawnNPC_GetGemBunnyToSpawn");
+            return spawn_at(sim, num, num2, gem_critter(sim, 0, 64525u));
         return TR_TICK_OK;
     }
     return spawn_at(sim, num, num2, 46);

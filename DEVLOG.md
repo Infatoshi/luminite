@@ -5796,3 +5796,71 @@ the worm, a Vile Spit hit that applies Weak, the whole-worm despawn when the
 player leaves the corruption, and a policy win with the boss flag on the
 last segment and downedBoss2 set.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: GiveTownUniqueData for all town NPCs (bulk probe NPC.cs:65313)
+
+NPC.GiveTownUniqueDataToNPCsThatNeedIt now covers every type: the
+getNewNPCNameInner category (NPC.cs 1489-1574), a second getNewNPCName draw
+for legacy / stacked / transformable profiles (GameContent/TownNPCProfiles.cs
+45-86), and for the cat, dog and bunny pets RollVariation (Main.rand.Next(6))
+then a name from the variant's category (Profiles.cs 126-160). NewNPC,
+NPC.Transform (npc_shell.c) and the bound-NPC transform (ai_style_000.c) share
+tr_npc_give_town_unique_data.
+
+The name lists are not in git. tools/gen_town_npc_names.sh turns
+tModLoader's en-US Town.json (TOWN_NAMES_JSON, default the Tetra tML tree)
+into $(OUT)/gen/town_npc_names.inc at build time (tick.mk); the build fails
+closed when the file is missing. Order is the file order; a repeated key
+(Lloyd, Phi) keeps its first slot, as Newtonsoft's dictionary load does. The
+hand-written guide/merchant/... arrays that were in npc_new.c and
+ai_style_000.c are gone.
+
+Also SpawnNPC_GetGemBunnyToSpawn / GetGemSquirrelToSpawn (NPC.cs
+64523-64569), the next stop for 14 of the probes.
+
+Probes (bulk/probe, my tick_tape): all 26 GiveTownUniqueData IDs now pass that
+site. 12 run all 600 ticks (142, 178, 207, 209, 353, 663, 678, 679, 680, 682,
+683, 684); the rest stop later in npc-lane code (town NPC attack projectiles
+Projectile.cs 10385 / 38211 / 16716 / 16721, HitEffect 227, pet aiStyle 7 for
+637/638/656).
+
+Fixtures (full mode, guide pre-spawned, two scenario houses, 3000 ticks):
+wl-movein-178, wl-movein-682, wl-movein-20 PASS. At tick 1020 the oracle
+spawns npc[4] type 178 named 'Minerva', 682 'Smeagol', 20 'Elysia'.
+wl-movein-229 (Pirate 'Black Beard' at 1020, a dust/rand split at 2103) and
+wl-movein-142 (Santa at 740, then projectile 589 AI_002) are in pending/.
+## 2026-10-10: oracle 0127-0129, rerecord.sh keys, oracle lock writer preference
+
+0127 (installed, dll 782ffc836591): the arena lane's tape keys arena.fence_x
+(fence centre column, 0 = spawnTileX) and arena.liquid (0 skips
+Liquid.UpdateLiquid in WorldGen.UpdateWorld), one strip; 16-run sample
+unchanged.
+
+0128 (installed, dll 8731e2902279): checkpoint encode speed with
+byte-identical digests: cached UTF-8 type names, compiled struct access for
+tiles, chunks and large object arrays encoded in parallel
+(LUMINITE_ENCODE_THREADS, default 4), each chunk hashed once, ResolveType
+cache. 54 runs (abort, full, arena) identical in RNG and final sections.
+CaptureCurrent about 2.3 s -> 1.0-1.3 s; the rest is the 236 MB of empty
+player slots.
+
+0129 (warm batch): `--batch LIST` runs every conf<TAB>output line in one
+booted process (same boot settings and player_update mode, else it fails),
+with the client lane's fresh-state resets before each tape after the first
+(WaterfallManager counters, tile preview caches, SkyManager.Reset,
+Lighting.Clear, lighting engine back to ExportMetrics). Self-test 40/40
+identical to cold (state log, RNG values, records, final sections); 3.6-3.9x
+faster. statelog-dev/rerecord-warm.sh drives it for bulk re-records.
+
+rerecord.sh only carried rng_trace_gen and the statelog_* keys; 14
+re-records lost arena.*, main.rand_seed or light_log and were re-recorded
+from their saved confs. It now carries every run.conf key beyond base.conf.
+Replacing a shared script while an instance runs is unsafe (bash reads it as
+it goes); swap scripts with mv.
+
+oracle-install.sh now touches oracle-bin.lock.pending before its exclusive
+flock; recordings take the shared lock through statelog-dev/oracle-lock.sh,
+which waits while the flag exists, so an install waits only for recordings
+already running.
+<!-- /ai -->

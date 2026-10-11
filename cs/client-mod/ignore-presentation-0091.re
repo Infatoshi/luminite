@@ -50,3 +50,8 @@
 # (DrawInterface_14_EntityHealthBars, Main.cs 39349-39364).
 ^co:Main\.player\[\d+\]\.(shadowDodgeCount|flameRingRot|flameRingScale|bodyPosition|headPosition|legPosition)$
 ^wg:Main\.destroyerHB$
+# Inventory UI state: CreativeMenu._initialized (the Journey power menu, built
+# on first draw), Main.inventoryScale (DrawInventory, Main.cs 34614-35345) and
+# Main.stackCounter (DoDraw's right-click stack timer, Main.cs 53417-53439,
+# read only there and by the inventory slot UI).
+^wg:Main\.(CreativeMenu\._initialized|inventoryScale|stackCounter)$
