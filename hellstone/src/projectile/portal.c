@@ -843,7 +843,7 @@ int tr_projectile_portal_try_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 int tr_projectile_portal_try_player(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* Player.TryPortalJumping. Player.cs 47255-47259. */
+    /* Player.TryPortalJumping. Player.cs 47262-47266. */
     portal_ent_t e;
 
     if (p->mount.active || p->dead || p->sitting.is_sitting || p->sleeping.is_sleeping)

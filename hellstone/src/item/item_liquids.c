@@ -1,5 +1,5 @@
 /* Item.UpdateItem liquid arms. Item.cs MoveInWorld 49686-49861,
- * CheckLavaDeath 49552-49614, Shimmering 48972-48998.
+ * CheckLavaDeath 49552-49614, Shimmering Item.cs 48972-48998.
  * WetCollision sets Collision.honey / Collision.shimmer; there is no
  * separate HoneyCollision or ShimmerCollision call. 1.4.4.9 has no
  * ItemID.Sets.ItemsThatFloat; wet items share the sinking gravity /
