@@ -2,12 +2,12 @@
  * Oracle: Projectile.cs 26323-26541. Census: TruffleSpore 590,
  * RainbowCrystalExplosion 644, DandelionSeed 836.
  *
- * Lighting.AddLight and PlotTileLine CastLight are presentation.
- * Dust.NewDust screen-culls before its own RNG; culled writes land on
- * Main.dust[6000]. SoundEngine is skipped under Main.dedServ.
+ * Lighting.AddLight and the 644 CastLight line are ported.
+ * Dust.NewDust is real. SoundEngine is skipped under Main.dedServ.
  * Type 644 Kill / localAI[1]==30 Damage stay fail-closed.
  */
 
+#include "terraria/light.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
@@ -52,65 +52,9 @@ static float vec2_dist(tr_tick_vec2_t a, tr_tick_vec2_t b)
     return (float)sqrt((double)((dx * dx) + (dy * dy)));
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
 }
 
 static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, float radians)
@@ -125,34 +69,6 @@ static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, float radians)
     r.x = 0.0f + (p.x * c - p.y * s); /* center (0, 0) + ...: -0 becomes +0 */
     r.y = 0.0f + (p.x * s + p.y * c);
     return r;
-}
-
-static int dust_dummy_mul_vel_nogravity(tr_tick_sim_t *sim, float mul, uint32_t site)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int rc;
-
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity Projectile.cs %u",
-                                (unsigned)site);
-    v->u.vec2.x *= mul;
-    v->u.vec2.y *= mul;
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].noGravity Projectile.cs %u",
-                                (unsigned)site);
-    v->b = 1;
-    return TR_TICK_OK;
 }
 
 static int style836(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -173,11 +89,14 @@ static int style836(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->local_ai[0] == 0.0f) {
         proj->local_ai[0] = 1.0f;
         for (n = 0; n < 3; n++) {
-            if (dust_on_screen(sim, proj->position)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Dust.NewDust on-screen Projectile.cs 26328");
-            }
-            rc = dust_dummy_mul_vel_nogravity(sim, 0.3f, 26330u);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 50, 255, 255, 255, 255, 1.2f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -268,10 +187,24 @@ static int style590(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->alpha < 0)
         proj->alpha = 0;
 
-    /* Projectile.cs 26407-26418. Lighting skipped under dedServ. The
-     * Next(28, 42) draw still runs when alpha == 0. */
-    if (proj->alpha == 0)
-        (void)tr_rng_next_range(&sim->main_rand, 28, 42, 26408u);
+    /* Projectile.cs 26407-26418. */
+    if (proj->alpha == 0) {
+        float num888 = (float)tr_rng_next_range(&sim->main_rand, 28, 42, 26408u) * 0.005f;
+        float num889 = 0.1f, num890, num891, num892 = 0.35f;
+        int lrc;
+
+        num888 += (float)(270 - (int32_t)sim->world.mouse_text_color) / 500.0f;
+        num890 = 0.3f + num888 / 2.0f;
+        num891 = 0.6f + num888;
+        num889 *= num892;
+        num890 *= num892;
+        num891 *= num892;
+        lrc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2),
+                               proj->position.y + (float)(proj->height / 2), num889, num890,
+                               num891);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     /* Projectile.cs 26420-26424. (float)Math.Sin((float)Math.PI * 2f * ai0 / 180). */
     arg = (float)k_pi() * 2.0f * proj->ai[0] / 180.0f;
@@ -384,13 +317,28 @@ static int style644(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int n;
     int rc;
 
-    /* Projectile.cs 26429-26438. hslToRgb and PlotTileLine are lighting. */
+    /* Projectile.cs 26429-26438. */
     num893 = tr_f32_to_i32(proj->ai[1]);
     if (num893 < 0 || num893 >= 1000
         || num893 >= TR_TICK_SIM_PROJECTILE_CAP
         || (!sim->projectiles[num893].active
             && sim->projectiles[num893].type != 643)) {
         proj->ai[1] = -1.0f;
+    } else {
+        /* v3_1 = hslToRgb(ai[0], 1, 0.5).ToVector3() * 0.5, CastLight to the
+         * linked projectile's Center. */
+        const tr_tick_projectile_t *o = &sim->projectiles[num893];
+        uint8_t lr, lg, lb;
+
+        tr_projectile_hsl_full_sat_half_lum(proj->ai[0], &lr, &lg, &lb);
+        rc = tr_cast_light_line(sim, proj->position.x + (float)(proj->width / 2),
+                                proj->position.y + (float)(proj->height / 2),
+                                o->position.x + (float)(o->width / 2),
+                                o->position.y + (float)(o->height / 2), 8.0f,
+                                (float)lr / 255.0f * 0.5f, (float)lg / 255.0f * 0.5f,
+                                (float)lb / 255.0f * 0.5f, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* Projectile.cs 26439-26442. */
@@ -410,7 +358,19 @@ static int style644(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->alpha < 0)
         proj->alpha = 0;
 
-    /* Projectile.cs 26451-26452 lighting skipped. 26454-26513 dust. */
+    /* Projectile.cs 26451-26452. */
+    if (proj->alpha == 0) {
+        uint8_t lr, lg, lb;
+
+        tr_projectile_hsl_full_sat_half_lum(proj->ai[0], &lr, &lg, &lb);
+        rc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2),
+                              proj->position.y + (float)(proj->height / 2),
+                              (float)lr / 255.0f * 0.5f, (float)lg / 255.0f * 0.5f,
+                              (float)lb / 255.0f * 0.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* Projectile.cs 26454-26513 dust. */
     {
         float opacity = 1.0f - (float)proj->alpha / 255.0f;
         tr_tick_vec2_t pos = entity_center(proj->position, proj->width, proj->height);

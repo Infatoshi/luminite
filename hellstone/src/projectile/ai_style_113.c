@@ -5,8 +5,7 @@
  *
  * Supported types: 598 (Bone Javelin), 614 (Bone Thrower javelin),
  * 636 (Daybreak), 971, 975. Other types fail closed. Dust.NewDust
- * screen-culls before RNG; writes after a culled NewDust still land on
- * Main.dust[6000]. Lighting.AddLight and PlaySound are skipped under
+ * is real. Lighting.AddLight and PlaySound are skipped under
  * Main.dedServ. Type 636 TrailingMode 0 uses a 20-long oldPos; the typed
  * sim binds 10, so a full Update of 636 fail-closes in post-AI.
  */
@@ -94,61 +93,9 @@ static int npc_can_be_chased(const tr_tick_npc_t *npc)
     return 1;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for dummy write Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
 }
 
 static int dust_set_nogravity(tr_ck_value_t *slot)
@@ -178,6 +125,16 @@ static int dust_add_vel(tr_ck_value_t *slot, float ax, float ay)
     v->u.vec2.x += ax;
     v->u.vec2.y += ay;
     return 0;
+}
+
+static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
+                     float scale, tr_ck_value_t **out)
+{
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, x, y, w, h, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, scale, &ds);
+
+    *out = rc == TR_TICK_OK ? tr_npc_dust_obj(sim, ds) : NULL;
+    return rc;
 }
 
 static int dust_blend_pos_center(tr_ck_value_t *slot, tr_tick_vec2_t center)
@@ -247,15 +204,13 @@ static int style113_stuck_dust_975_spawn(tr_tick_sim_t *sim, tr_tick_vec2_t cent
     /* Projectile.cs 26669-26675. NextVector2CircularEdge before NewDustPerfect. */
     zero.x = 0.0f;
     zero.y = 0.0f;
-    if (dust_on_screen(sim, center)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDustPerfect on-screen Projectile.cs 26671");
-    }
     for (i = 0; i < 10; i++) {
         tr_tick_vec2_t vel = next_vec2_circular_edge(sim, 4.0f, 4.0f, 26670u);
-        rc = dust_dummy(sim, &slot);
+        rc = dust_real(sim, center.x, center.y, 0, 0, 5, 1.5f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
+        if (!slot)
+            continue;
         if (dust_set_pos_vel(slot, center, zero) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] pos/vel");
         if (dust_set_scale(slot, 1.5f) != 0)
@@ -445,24 +400,69 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
     center = entity_center(proj->position, proj->width, proj->height);
 
     if (proj->type == 636) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill type 636 NewProjectile 953 Projectile.cs 51834");
+        /* Daybreak. Projectile.cs 51834-51853. */
+        static const int32_t k_dt[3] = { 6, 259, 158 };
+        int32_t j, k, rc2;
+
+        for (j = 0; j < 6; j += 3) {
+            tr_tick_vec2_t op;
+            float hx, hy;
+
+            if (tr_projectile_old_pos_at(sim, proj, j, &op) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Kill 636 oldPos[%d] Projectile.cs 51837", (int)j);
+            hx = (float)tr_f32_to_i32(op.x);
+            hy = (float)tr_f32_to_i32(op.y);
+            for (k = 0; k < 5; k++) {
+                int32_t dt = k_dt[tr_rng_next_max(&sim->main_rand, 3, 51840u)];
+                int32_t ds = 6000;
+
+                rc2 = tr_npc_dust_new(sim, hx, hy, proj->width, proj->height, dt,
+                                      2.5f * (float)proj->direction, -2.5f, 0, 0, 0, 0, 0, 1.0f,
+                                      &ds);
+                if (rc2 == TR_TICK_OK)
+                    rc2 = tr_npc_dust_set_i32(sim, ds, "alpha", 200);
+                if (rc2 == TR_TICK_OK)
+                    rc2 = tr_npc_dust_scale_velocity(sim, ds, 2.4f, 2.4f);
+                if (rc2 == TR_TICK_OK)
+                    rc2 = tr_npc_dust_scale_plus(sim, ds,
+                                                 (float)tr_rng_next_double(&sim->main_rand, 51846u));
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+            }
+        }
+        if (sim->world.my_player == proj->owner) {
+            int32_t pk = (int32_t)(proj - sim->projectiles), ps = -1;
+            float a1 = 0.85f + (float)tr_rng_next_double(&sim->main_rand, 51851u) * 1.15f;
+
+            rc2 = tr_projectile_new(sim, proj->position.x + (float)(proj->width / 2),
+                                    proj->position.y + (float)(proj->height / 2), 0.0f, 0.0f, 953,
+                                    proj->damage, 10.0f, proj->owner, 0.0f, a1, 0.0f, &ps);
+            if (rc2 != TR_TICK_OK)
+                return rc2;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* GetProjectileSource_FromThis, then CritChance = 0 (Fix #4161). */
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                sim->projectiles[ps].crit = 0;
+            }
+        }
+        return TR_TICK_OK;
     }
 
     if (proj->type == 598) {
         /* Projectile.cs 53626-53641. PlaySound skipped under dedServ. */
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill Dust.NewDust on-screen Projectile.cs 53632");
-        }
         dir = rot_vec2(proj->rotation - pi_f() / 2.0f);
         pos = proj->position;
         pos.x += dir.x * 16.0f;
         pos.y += dir.y * 16.0f;
         for (i = 0; i < 20; i++) {
-            rc = dust_dummy(sim, &slot);
+            rc = dust_real(sim, pos.x, pos.y, proj->width, proj->height, 81, 1.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
+            if (!slot)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust missing");
             if (dust_blend_pos_center(slot, center) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
             if (dust_add_vel(slot, dir.x * 2.0f, dir.y * 2.0f) != 0
@@ -478,18 +478,16 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
 
     if (proj->type == 971) {
         /* Projectile.cs 53643-53658. */
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill Dust.NewDust on-screen Projectile.cs 53648");
-        }
         dir = rot_vec2(proj->rotation - pi_f() / 2.0f);
         pos = proj->position;
         pos.x += dir.x * 8.0f;
         pos.y += dir.y * 8.0f;
         for (i = 0; i < 6; i++) {
-            rc = dust_dummy(sim, &slot);
+            rc = dust_real(sim, pos.x, pos.y, proj->width, proj->height, 4, 1.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
+            if (!slot)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust missing");
             if (dust_set_color(slot, 10, 10, 10, 150) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].color");
             if (dust_blend_pos_center(slot, center) != 0)

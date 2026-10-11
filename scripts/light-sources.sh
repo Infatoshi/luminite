@@ -14,7 +14,7 @@ rm -rf "$O"; mkdir -p "$O/or"
 grep -vE "^(statelog|output_overwrite|light_log) *=" "$D/runs/$r/run.conf" > "$O/or/run.conf"
 { echo "statelog = $O/or/statelog"; echo "output_overwrite = true"; echo "light_log = 3"; } >> "$O/or/run.conf"
 (export DOTNET_TieredCompilation=0 PATH=$HOME/.dotnet8:$PATH DOTNET_ROOT=$HOME/.dotnet8
- cd "$BIN" && TMPDIR=$D/tmp MONOMOD_HelperDropPath=$D/tmp flock -s "$D/oracle-bin.lock" \
+ cd "$BIN" && TMPDIR=$D/tmp MONOMOD_HelperDropPath=$D/tmp "$D/oracle-lock.sh" \
 	"$D/slot.sh" dotnet tModLoader.dll --luminite-tick tape --conf "$O/or/run.conf" --output "$O/or/tape") > "$O/or.log" 2>&1
 "$D/slot.sh" "$W/out/hellstone/tick_tape" --conf "$D/runs/$r/c.conf" --set player_update=full \
 	--set statelog="$O/port" --set light_log=2 --set keep_going=1 > "$O/port.log" 2>&1

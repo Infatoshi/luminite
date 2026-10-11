@@ -9,6 +9,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -42,12 +43,8 @@ int tr_npc_style107_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int32_t attack_damage_for_projectiles(const tr_tick_sim_t *sim, float normal,
@@ -1499,11 +1496,21 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     case 566:
     case 567: {
-        /* Etherian skeleton rising. NPC.cs 47878-47942. The CastLightOpen
-         * line is lighting (as in AI_109). */
+        /* Etherian skeleton rising. NPC.cs 47878-47942; CastLightOpen 47880-47881. */
         float sz = vec_len((float)npc->width, (float)npc->height) / 2.0f / 20.0f;
         float num44;
         int32_t k;
+
+        {
+            /* DelegateMethods.v3_1 = (0.3, 0.05, 0.45) * 1.5;
+             * Utils.PlotTileLine(Top, Bottom, width, CastLightOpen). */
+            float tcx = npc->position.x + (float)(npc->width / 2);
+            int crc = tr_cast_light_line(sim, tcx, npc->position.y, tcx,
+                                         npc->position.y + (float)npc->height, (float)npc->width,
+                                         0.3f * 1.5f, 0.05f * 1.5f, 0.45f * 1.5f, 1);
+            if (crc != TR_TICK_OK)
+                return crc;
+        }
 
         flag21 = 1;
         if (!(npc->local_ai[3] >= 120.0f))
@@ -2284,7 +2291,7 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
         } else if (!flag22) {
             if (flag23)
-                return fail_line(sim, 48263);
+                tr_npc_encourage_despawn(npc, 10); /* NPC.cs 48263 */
             if (npc->velocity.x == 0.0f) {
                 if (npc->velocity.y == 0.0f) {
                     npc->ai[2] += 1.0f;

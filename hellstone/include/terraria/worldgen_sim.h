@@ -253,6 +253,9 @@ typedef struct tr_worldgen_sim {
     bool main_halloween; /* Main.halloween, copied in like main_hard_mode */
     bool skip_framing_during_gen;
     bool destroy_object;
+    /* Main.player[plr].direction for PlaceTile's Place4x2 arm; 0 when the
+     * caller did not supply one (the tick wrapper sets it per call). */
+    int32_t place_player_direction;
     bool merge_up;
     bool merge_down;
     bool merge_left;

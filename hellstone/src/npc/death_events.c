@@ -230,20 +230,14 @@ static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode Main.cs 2661-2672. Classic fixtures: false. */
-    if (sim->world.get_good_world)
-        return 1;
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int master_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.masterMode. Classic fixtures: false. */
-    if (sim->world.override_for_master_mode)
-        return 1;
-    return 0;
+    /* Main.masterMode. Main.cs 2644-2656. */
+    return tr_npc_master_mode(sim);
 }
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
@@ -1250,6 +1244,9 @@ static int dust_new_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type
 static int nerdy_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                               tr_tick_vec2_t movement)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     int i;
     int rc;
     float last_vx = 0.0f;

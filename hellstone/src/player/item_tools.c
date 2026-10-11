@@ -1253,11 +1253,47 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return try_pound(sim, p, it, hit_id, can_hit_walls, x, y);
 }
 
+static int use_shovel(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *sitem,
+                      int32_t sx, int32_t sy)
+{
+    int32_t i;
+    int32_t j;
+    int rc;
+
+    /* Player.UseShovel / DamageTileWithShovel Player.cs 38066-38090.
+     * Framing.GetTileSafely of an inactive tile reads type 0. */
+    for (i = sx - 1; i <= sx + 1; i++) {
+        for (j = sy - 1; j <= sy + 1; j++) {
+            int32_t type;
+
+            if (!tile_in(sim, i, j))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED shovel outside the world Player.cs:38082");
+            type = (int32_t)tile_type(sim, i, j);
+            if (!tr_tile_sets_can_be_dug_by_shovel(type))
+                continue;
+            if (tile_active(sim, i, j)
+                && (tr_tile_sets_conversion_grass(type)
+                    || tr_tile_sets_conversion_jungle_grass(type) || type == 70
+                    || type == 633)) {
+                rc = tr_player_pick_tile(sim, p, i, j, 100);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            rc = tr_player_pick_tile(sim, p, i, j, 30);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return apply_item_time(sim, p, sitem, p->pick_speed);
+}
+
 int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
                                                tr_tick_player_t *p,
                                                tr_tick_item_t *sitem)
 {
     int flag;
+    int shovel;
     int can_hit_walls = 0;
     int32_t tx;
     int32_t ty;
@@ -1271,10 +1307,10 @@ int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
      * new HitTile: order[i] = i, bufferLocation 0 (HitTile.cs 77-87). */
     if (!sim->in_world_tick || !ht_get(sim) || !ht_get(sim)->ready)
         ht_reset(sim);
-    if (sitem->type == 4711)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED shovel 4711 Player.cs:38095");
-    if (sitem->pick <= 0 && sitem->axe <= 0 && sitem->hammer <= 0)
+    /* Player.cs 38095-38100: 4711 (Shovel) is a special tool whose usage
+     * action is UseShovel and has no usage condition. */
+    shovel = sitem->type == 4711;
+    if (sitem->pick <= 0 && sitem->axe <= 0 && sitem->hammer <= 0 && !shovel)
         return TR_TICK_OK;
     flag = target_in_range(sim, p, sitem);
     if (p->no_building)
@@ -1295,6 +1331,8 @@ int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
     sim->world.item_icon_cache_screen_position.y = (float)sim->world.mouse_y;
     sim->world.item_icon_cache_selected_item_id = sitem->type;
     sim->world.item_icon_cache_time = 10;
+    if (p->tool_time == 0 && p->item_animation > 0 && p->control_use_item && shovel)
+        return use_shovel(sim, p, sitem, tx, ty);
     if (p->tool_time == 0 && p->item_animation > 0 && p->control_use_item) {
         rc = actually_use_tool(sim, p, sitem, &can_hit_walls, tx, ty);
         if (rc != TR_TICK_OK)

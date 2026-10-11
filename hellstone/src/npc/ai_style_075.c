@@ -33,12 +33,8 @@ int tr_npc_style75_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -976,8 +972,13 @@ int tr_npc_ai_style_075(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_npc_transform(sim, npc, 382);
     if (npc->type == 416)
         return tr_npc_transform(sim, npc, 518);
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_075 HitEffect death NPC.cs 26295");
+    /* NPC.cs 26294-26298: life = 0; HitEffect(); active = false. */
+    npc->life = 0;
+    rc = tr_npc_combat_hit_effect(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->active = 0;
+    return TR_TICK_OK;
 }
 
 int tr_npc_find_frame_style75(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

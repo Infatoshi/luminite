@@ -23,8 +23,8 @@ int main(void)
     check(tr_projectile_style3_supported_type(19), "enchanted boomerang");
     check(tr_projectile_style3_supported_type(52), "thorn chakram");
     check(tr_projectile_style3_supported_type(333), "fruitcake chakram");
-    check(!tr_projectile_style3_supported_type(106), "light disc closed");
-    check(!tr_projectile_style3_supported_type(182), "type 182 closed");
+    check(tr_projectile_style3_supported_type(106), "light disc ported");
+    check(tr_projectile_style3_supported_type(182), "type 182 ported");
     check(!tr_projectile_style3_supported_type(1), "arrow closed");
     check(!tr_projectile_style3_supported_type(0), "type 0 closed");
     check(!tr_projectile_style3_supported_type(-1), "type -1 closed");

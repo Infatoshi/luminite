@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 50539-58430. Unreached inner branches stay fail-closed. */
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -377,7 +378,7 @@ static void probe_bosses(tr_tick_sim_t *sim, emote_list_t *l)
         el_add(l, 53);
     }
 #undef BOSS_ROLL
-    if (w->npc_downed_pirates && w->override_for_expert_mode)
+    if (w->npc_downed_pirates && tr_npc_expert_mode(sim))
         el_add(l, 59);
     if (w->npc_downed_martians)
         el_add(l, 60);
@@ -927,14 +928,57 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
             return TR_TICK_OK;
         }
         if (npc->ai[0] == 11.0f) {
-            /* Pirate anim. NPC.cs 52369-52404. Dust/Gore/Emote are presentation. */
+            /* Pirate anim. NPC.cs 52369-52404. The emote bubble is
+             * presentation; the dust 216 and gore 580-582 are state.
+             * NPC.VanillaFindFrame ai[0] 11 dust arm NPC.cs 52370-52390 */
             int32_t fy = npc->frame.y / num;
             npc->frame_counter += 1.0;
             if (fy == num237 - 1 && npc->frame_counter >= 50.0) {
                 if (npc->frame_counter == 50.0) {
-                    (void)tr_rng_next_max(&sim->main_rand, 4, 52373u);
-                    if (tr_rng_next_max(&sim->main_rand, 30, 52381u) == 0)
-                        (void)tr_rng_next_range(&sim->main_rand, 580, 583, 52382u);
+                    /* Entity.Center: position + (width / 2, height / 2), int halves. */
+                    float cx = npc->position.x + (float)(npc->width / 2);
+                    float cy = npc->position.y + (float)(npc->height / 2);
+                    float dx = (float)(-npc->direction) * 8.0f;
+                    int32_t num242 = tr_rng_next_max(&sim->main_rand, 4, 52373u);
+                    int32_t m;
+                    int rc;
+                    for (m = 0; m < 3 + num242; m++) {
+                        int32_t ds = -1;
+                        float vx, vy;
+                        float px = cx + dx - 5.0f + 0.0f;
+                        float py = cy + 0.0f - 5.0f + 8.0f;
+                        rc = tr_npc_dust_new(sim, px, py, 3, 6, 216, (float)(-npc->direction), 1.0f,
+                                             0, 0, 0, 0, 0, 1.0f, &ds);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 0.5f, vy * 0.5f);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                    if (tr_rng_next_max(&sim->main_rand, 30, 52381u) == 0) {
+                        int32_t gs = 600;
+                        float gvx, gvy;
+                        int32_t gt = tr_rng_next_range(&sim->main_rand, 580, 583, 52382u);
+                        rc = tr_npc_gore_new_slot(sim, cx + dx, cy + 0.0f, 0.0f, 0.0f, gt, 1.0f, &gs);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gvx, &gvy);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        gvx *= 0.5f;
+                        gvy *= 0.5f;
+                        gvy = fabsf(gvy);
+                        gvx = -fabsf(gvx) * (float)npc->direction;
+                        rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gvx, gvy);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
                 }
                 if (npc->frame_counter >= 100.0
                     && tr_rng_next_max(&sim->main_rand, 20, 52390u) == 0) {
@@ -1168,9 +1212,11 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
             npc->frame.y = num * num261;
             return TR_TICK_OK;
         }
-        if (npc->ai[0] == 25.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=25 NPC.cs 52547");
+        if (npc->ai[0] == 25.0f) {
+            /* Shimmer state. NPC.cs 52547-52549. */
+            npc->frame.y = num;
+            return TR_TICK_OK;
+        }
         if (npc->ai[0] == 12.0f) {
             /* Shooting frames. NPC.cs 52550-52560. Town-attack Guide/Arms Dealer. */
             int32_t num262;
@@ -1217,9 +1263,21 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
                                     "unimplemented FindFrame town ai[0]=16 NPC.cs 52644");
         if (npc->velocity.x == 0.0f) {
             /* Idle. NPC.cs 52794-52817. */
-            if (type == 638)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented FindFrame type 638 idle NPC.cs 52795");
+            if (type == 638) {
+                /* Town dog idle loop. NPC.cs 52795-52807. */
+                int32_t n286 = npc->frame.y / num;
+                if (n286 > 7)
+                    n286 = 0;
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 4.0) {
+                    npc->frame_counter = 0.0;
+                    n286++;
+                    if (n286 > 7)
+                        n286 = 0;
+                }
+                npc->frame.y = n286 * num;
+                return TR_TICK_OK;
+            }
             if (type == 140 || type == 489) {
                 npc->frame.y = num;
                 npc->frame_counter = 0.0;
@@ -1652,6 +1710,52 @@ int tr_npc_find_frame_critter(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t nu
         } else {
             npc->frame.y = num * 8;
         }
+        return TR_TICK_OK;
+    case 230: case 593:
+        /* Goldfish walkers. NPC.cs 57559-57590. */
+        if (npc->velocity.y == 0.0f) {
+            npc->rotation = 0.0f;
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+                return TR_TICK_OK;
+            }
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 10.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                npc->frame.y = 0;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+            if (npc->velocity.y > 4.0f)
+                npc->rotation -= npc->velocity.y * 0.01f;
+        }
+        return TR_TICK_OK;
+    case 362: case 364: case 608: case 602:
+        /* Ducks, grebe and seagull on the ground. NPC.cs 56007-56025, 56065-56081. */
+        npc->sprite_direction = npc->direction;
+        if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+            return TR_TICK_OK;
+        }
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 4.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y >= num * 10)
+            npc->frame.y = num * 3;
+        if (npc->frame.y < num * 3)
+            npc->frame.y = num * 3;
         return TR_TICK_OK;
     case 616: case 617: {
         /* Turtles. NPC.cs 58196-58235. */

@@ -311,12 +311,8 @@ static int16_t tile_frame_x(const tr_world_t *w, int32_t x, int32_t y)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode is unbound GameModeData. Classic fixtures are mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int party_is_up(const tr_tick_sim_t *sim)
@@ -1439,6 +1435,23 @@ static int lava_bait_critters(tr_tick_sim_t *sim, int32_t num, int32_t num2,
     return spawn_new(sim, num, num2, 655, 0, new_npc);
 }
 
+/* NPC.SpawnNPC_GetGemBunnyToSpawn NPC.cs 64523-64545 and
+ * NPC.SpawnNPC_GetGemSquirrelToSpawn NPC.cs 64547-64569: one Main.rand.Next(100). */
+static int32_t gem_critter(tr_tick_sim_t *sim, int squirrel, uint32_t site)
+{
+    static const int32_t k_bunny[7] = { 651, 652, 650, 649, 648, 647, 646 };
+    static const int32_t k_squirrel[7] = { 644, 645, 643, 642, 641, 640, 639 };
+    const int32_t *t = squirrel ? k_squirrel : k_bunny;
+    int32_t num = tr_rng_next_max(&sim->main_rand, 100, site);
+    if (num < 5) return t[0];
+    if (num < 13) return t[1];
+    if (num < 23) return t[2];
+    if (num < 35) return t[3];
+    if (num < 51) return t[4];
+    if (num < 72) return t[5];
+    return t[6];
+}
+
 static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
                               int32_t num2, int32_t num3, int32_t num49, int flag7,
                               int flag15, int flag20, int flag21, int flag, int *brk)
@@ -1564,9 +1577,9 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     flag33 = flag20;
     if (sim->world.raining && num2 <= underworld_layer(sim)) {
         if (flag21 && tr_rng_next_max(&sim->main_rand, 5, 62907u) == 0)
-            return UNIMP(sim, 62908, "SpawnNPC_GetGemSquirrelToSpawn");
+            return spawn_at(sim, num, num2, gem_critter(sim, 1, 64549u));
         if (flag21 && tr_rng_next_max(&sim->main_rand, 5, 62909u) == 0)
-            return UNIMP(sim, 62910, "SpawnNPC_GetGemBunnyToSpawn");
+            return spawn_at(sim, num, num2, gem_critter(sim, 0, 64525u));
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62911u);
         if (rl < 0) return UNIMP(sim, 62911, "RollLuck range<=0");
         if (rl == 0) return spawn_at(sim, num, num2, 448);
@@ -1698,7 +1711,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     if (tr_rng_next_max(&sim->main_rand, 3, 63047u) == 0) {
         if ((double)num2 >= sim->world.rock_layer && num2 <= underworld_layer(sim)) {
             if (tr_rng_next_max(&sim->main_rand, 5, 63063u) == 0)
-                return UNIMP(sim, 63064, "SpawnNPC_GetGemSquirrelToSpawn");
+                return spawn_at(sim, num, num2, gem_critter(sim, 1, 64549u));
             return TR_TICK_OK;
         }
         if (flag33)
@@ -1708,7 +1721,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     }
     if ((double)num2 >= sim->world.rock_layer && num2 <= underworld_layer(sim)) {
         if (tr_rng_next_max(&sim->main_rand, 5, 63086u) == 0)
-            return UNIMP(sim, 63087, "SpawnNPC_GetGemBunnyToSpawn");
+            return spawn_at(sim, num, num2, gem_critter(sim, 0, 64525u));
         return TR_TICK_OK;
     }
     return spawn_at(sim, num, num2, 46);
@@ -2157,8 +2170,52 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             new_npc = slot;
             goto done;
         }
-        if (sim->world.invasion_type == 4)
-            return UNIMP(sim, 62330, "martian spawn table");
+        if (sim->world.invasion_type == 4) {
+            /* Martian Madness spawn table NPC.cs 62340-62386: the saucer 395
+             * once 30% is beaten, else walkers / drones by Main.rand.Next(7). */
+            int32_t num55 = 0;
+            int32_t num56 = tr_rng_next_max(&sim->main_rand, 7, 62342u);
+            int flag29 = (float)(sim->world.invasion_size_start - sim->world.invasion_size)
+                    / (float)sim->world.invasion_size_start >= 0.3f
+                && !any_npcs(sim, 395);
+            if (tr_rng_next_max(&sim->main_rand, 45, 62344u) == 0 && flag29) {
+                num55 = 395;
+            } else if (num56 >= 6) {
+                if (tr_rng_next_max(&sim->main_rand, 20, 62348u) == 0 && flag29) {
+                    num55 = 395;
+                } else {
+                    int32_t num57 = tr_rng_next_max(&sim->main_rand, 2, 62352u);
+                    if (num57 == 0)
+                        num55 = 390;
+                    if (num57 == 1)
+                        num55 = 386;
+                }
+            } else if (num56 >= 4) {
+                int32_t num58 = tr_rng_next_max(&sim->main_rand, 5, 62361u);
+                num55 = num58 < 2 ? 382 : (num58 >= 4 ? 388 : 381);
+            } else {
+                int32_t num59 = tr_rng_next_max(&sim->main_rand, 4, 62365u);
+                if (num59 == 3) {
+                    if (!any_npcs(sim, 520))
+                        num55 = 520;
+                    else
+                        num59 = tr_rng_next_max(&sim->main_rand, 3, 62370u);
+                }
+                if (num59 == 0)
+                    num55 = 385;
+                if (num59 == 1)
+                    num55 = 389;
+                if (num59 == 2)
+                    num55 = 383;
+            }
+            if (num55 != 0) {
+                rc = spawn_new(sim, num, num2, num55, 1, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                new_npc = slot;
+            }
+            goto done;
+        }
         goto done;
     }
     if (num50 == 244 && !sim->world.remix_world) {
@@ -2238,8 +2295,14 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     }
     if (!sim->world.npc_saved_bartender && sim->world.npc_downed_boss2
         && !any_npcs(sim, 579) && !flag7) {
-        if (tr_rng_next_max(&sim->main_rand, 80, 62430u) == 0)
-            return UNIMP(sim, 62430, "bartender spawn");
+        /* NPC.cs 62429-62431: DD2Event.ReadyToFindBartender is downedBoss2;
+         * the unconscious Tavernkeep 579. newNPC is not assigned. */
+        if (tr_rng_next_max(&sim->main_rand, 80, 62430u) == 0) {
+            rc = spawn_new(sim, num, num2, 579, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            goto done;
+        }
     }
     if ((w && tile_wall_at(w, num, num2) == 62) || flag11) {
         /* Spider cave. NPC.cs 62433-62444. */

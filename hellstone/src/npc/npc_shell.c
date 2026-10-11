@@ -466,12 +466,10 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     npc->position.y -= npc->net_offset.y;
 
     /* GiveTownUniqueDataToNPCsThatNeedIt. NPC.cs 65308-65323. */
-    if (npc->town_npc
-        || (npc->type >= 0 && tr_npc_sets_spawns_with_custom_name(npc->type))
-        || (npc->type >= 0 && tr_npc_sets_acts_like_town_npc(npc->type))) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GiveTownUniqueData type=%d NPC.cs 65313",
-                                (int)npc->type);
+    {
+        int grc = tr_npc_give_town_unique_data(sim, npc, npc->type);
+        if (grc != TR_TICK_OK)
+            return grc;
     }
     if (npc->town_npc)
         npc->homeless = 1;
@@ -544,17 +542,26 @@ static int get_melee_collision_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
     /* GetMeleeCollisionData. NPC.cs 77822-77945. Default keeps Hitbox. */
     t = other->type;
-    if (((t >= 430 && t <= 436) || t == 591) && other->ai[2] > 5.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GetMeleeCollisionData spear NPC.cs 77830");
-    if (t >= 494 && t <= 495 && other->ai[2] > 5.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GetMeleeCollisionData antlion NPC.cs 77842");
     *rx = tr_f32_to_i32(other->position.x);
     *ry = tr_f32_to_i32(other->position.y);
     *rw = other->width;
     *rh = other->height;
     *damage_mul = 1.0f;
+    if ((((t >= 430 && t <= 436) || t == 591) || (t >= 494 && t <= 495)) && other->ai[2] > 5.0f) {
+        /* Arm reach of the swinging zombies (34) and skeletons (18).
+         * NPC.cs 77830-77852. */
+        int32_t reach = (t >= 494 && t <= 495) ? 18 : 34;
+        if (other->sprite_direction < 0) {
+            *rx -= reach;
+            *rw += reach;
+        } else {
+            *rw += reach;
+        }
+        *damage_mul *= 1.25f;
+        (void)sim;
+        (void)npc;
+        return TR_TICK_OK;
+    }
     if (t == 576 || t == 577) {
         /* NPC.cs 77885-77933. The switch reads frame.Y itself (pixels), so
          * only frame.Y 15-18 picks a stomp box. */

@@ -419,28 +419,65 @@ static void held_rotate(float *x, float *y, float radians)
     *y = ny;
 }
 
-static int held_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p,
-                                       float *px, float *py)
+int tr_player_mounted_center(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *x, float *y)
 {
-    /* Player.RotatedRelativePoint(pos) Player.cs:2941-2965 (addGfxOffY). */
+    /* Player.MountedCenter Player.cs 2304-2306 with HeightOffsetHitboxCenter
+     * 2239-2248. */
+    float h = 0.0f;
+
+    if (p->mount.active) {
+        if (!tr_mount_supported(p->mount.type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED MountedCenter mount type %d Player.cs:2241",
+                                    (int)p->mount.type);
+        h = (float)tr_mount_player_offset_hitbox(p);
+    } else if (p->portable_stool_info.is_in_use) {
+        h = (float)(p->portable_stool_info.height_boost - p->portable_stool_info.visual_y_offset);
+    }
+    *x = p->position.x + (float)(p->width / 2);
+    *y = p->position.y + 21.0f + h;
+    return TR_TICK_OK;
+}
+
+int tr_player_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *px,
+                                     float *py, int add_gfx_off_y)
+{
+    /* Player.RotatedRelativePoint(pos, reverseRotation: false, addGfxOffY)
+     * Player.cs:2941-2965. Sleeping and sitting offsets fail closed. */
     float num = p->full_rotation;
     float vx = p->position.x + (float)(p->width / 2);
     float vy = p->position.y + (float)p->height + p->gfx_off_y;
-    int32_t num2 = tr_mount_player_offset(p) / 2 + 4;
-    float v2x = 0.0f, v2y = (float)(-num2), rx = 0.0f, ry = (float)num2, dx, dy;
+    int32_t num2;
+    float v2x = 0.0f, v2y, rx = 0.0f, ry, dx, dy;
+
     if (p->sleeping.is_sleeping || p->sitting.is_sitting)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED RotatedRelativePoint sleeping/sitting offset Player.cs:2954");
+    if (p->mount.active && !tr_mount_supported(p->mount.type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED RotatedRelativePoint mount type %d Player.cs:2948",
+                                (int)p->mount.type);
+    num2 = tr_mount_player_offset(p) / 2 + 4;
+    v2y = (float)(-num2);
+    ry = (float)num2;
     held_rotate(&rx, &ry, num);
     v2x += rx;
     v2y += ry;
-    *py += p->gfx_off_y;
+    if (add_gfx_off_y)
+        *py += p->gfx_off_y;
     dx = *px - vx;
     dy = *py - vy;
     held_rotate(&dx, &dy, num);
     *px = vx + dx + v2x;
     *py = vy + dy + v2y;
     return TR_TICK_OK;
+}
+
+static int held_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                       float *px, float *py)
+{
+    /* Player.RotatedRelativePoint(pos) Player.cs:2941-2965 (addGfxOffY). */
+    return tr_player_rotated_relative_point(sim, p, px, py, 1);
 }
 
 int32_t tr_player_biome_torch_hold_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
@@ -655,14 +692,18 @@ static int held_simple_light(tr_tick_sim_t *sim, tr_tick_player_t *p, float r, f
                       p->item_location.y - 14.0f, r, g, b);
 }
 
-static int hand_position(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *hx, float *hy)
+static int hand_position(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *hx, float *hy,
+                         int *has)
 {
-    /* Player.HandPosition Player.cs:2897-2915. */
+    /* Player.HandPosition Player.cs:2897-2915. The only mount hand
+     * delegate is mount 52's NoHandPosition (Mount.cs 1977,
+     * DelegateMethods.cs 117): no value. Others use MountedCenter. */
     int32_t idx = p->body_frame.y / 56;
     float vx, vy;
-    if (p->mount.active)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED HandPosition mount delegate Player.cs:2899");
+    *has = 0;
+    if (p->mount.active && p->mount.type == 52)
+        return TR_TICK_OK;
+    *has = 1;
     if (idx < 0 || idx >= 20)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED HandPosition OffsetsPlayerOnhand[%d] Player.cs:2905",
@@ -677,8 +718,15 @@ static int hand_position(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *h
     vy -= (float)(p->body_frame.h - 42) / 2.0f;
     vx += -20.0f / 2.0f;
     vy += -42.0f / 2.0f;
-    *hx = p->position.x + (float)(p->width / 2) + vx;
-    *hy = p->position.y + 21.0f + vy;
+    {
+        float mx, my;
+        int rc = tr_player_mounted_center(sim, p, &mx, &my);
+
+        if (rc != TR_TICK_OK)
+            return rc;
+        *hx = mx + vx;
+        *hy = my + vy;
+    }
     return held_rotated_relative_point(sim, p, hx, hy);
 }
 
@@ -717,18 +765,31 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
         rc = held_simple_light(sim, p, 0.7f, 0.8f, 1.0f);
     else if (t == 3112 && !p->pulley)
         rc = held_simple_light(sim, p, 1.0f, 0.6f, 0.85f);
-    else if (t == 4776 && !p->pulley)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED held 4776 PlotTileArea spread light Player.cs:41400");
+    else if (t == 4776 && !p->pulley && sim->client.on) {
+        /* Player.cs 41400-41411: spread light from the hand tile, then the
+         * hand light. Only the client frame keeps a light map. */
+        float lx = p->item_location.x + (p->direction == -1 ? -16.0f : 6.0f) + p->velocity.x;
+        float ly = p->item_location.y - 14.0f;
+
+        rc = held_rotated_relative_point(sim, p, &lx, &ly);
+        if (rc == TR_TICK_OK)
+            rc = tr_light_plot_spread_open(sim, (int32_t)lx >> 4, (int32_t)ly >> 4,
+                                           0.9f, 0.35f, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_light_add_pos(sim, lx, ly, 0.9f, 0.35f, 1.0f);
+    }
     if (rc != TR_TICK_OK)
         return rc;
     if (t == 3542) {
         /* Nebula Arcanum Player.cs:41412-41428. */
         float hx, hy, vx, vy;
         int32_t k;
-        rc = hand_position(sim, p, &hx, &hy);
+        int has = 0;
+        rc = hand_position(sim, p, &hx, &hy, &has);
         if (rc != TR_TICK_OK)
             return rc;
+        if (!has)
+            goto no_hand_3542;
         vx = hx - p->velocity.x;
         vy = hy - p->velocity.y;
         for (k = 0; k < 4; k++) {
@@ -754,6 +815,7 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         }
     }
+no_hand_3542:
     if (t != 4952 || p->pulley || p->is_petting_animal)
         return TR_TICK_OK;
     {
@@ -916,14 +978,78 @@ static int get_melee_hitbox(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (it->type == 1450)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetMeleeHitbox 1450 Player.cs:37687");
+    if (it->type == 1450 && tr_rng_next_max(&sim->main_rand, 3, 37687u) == 0) {
+        /* Bubble Wand bubbles, Player.cs 37687-37704. Each Gore.NewGore
+         * scale draw runs before the call; slot 600 is the shared dummy. */
+        int32_t num3 = -1;
+        int32_t gt = 0;
+        float gx = (float)(x + tr_rng_next_max(&sim->main_rand, w, 37689u));
+        float gy = (float)(y + tr_rng_next_max(&sim->main_rand, h, 37690u));
+
+        if (tr_rng_next_max(&sim->main_rand, 500, 37691u) == 0)
+            gt = 415;
+        else if (tr_rng_next_max(&sim->main_rand, 250, 37693u) == 0)
+            gt = 414;
+        else if (tr_rng_next_max(&sim->main_rand, 80, 37695u) == 0)
+            gt = 413;
+        else if (tr_rng_next_max(&sim->main_rand, 10, 37697u) == 0)
+            gt = 412;
+        else if (tr_rng_next_max(&sim->main_rand, 3, 37699u) == 0)
+            gt = 411;
+        if (gt != 0) {
+            float gs = (float)tr_rng_next_range(&sim->main_rand, 51, 101, 37692u) * 0.01f;
+
+            rc = tr_npc_gore_new(sim, gx, gy, 0.0f, 0.0f, gt, gs, &num3);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (num3 >= 0) {
+            float vx;
+            float vy;
+
+            rc = tr_npc_gore_get_vec2(sim, num3, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_set_vec2(sim, num3, "velocity",
+                                          vx + (float)(p->direction * 2), vy * 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (it->type == 3542)
         *dont_attack = 1;
-    if (it->type == 3779)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetMeleeHitbox 3779 Player.cs:37711");
+    if (it->type == 3779) {
+        /* Player.cs 37711-37723. */
+        float vx = p->item_location.x + (float)(p->direction * 30);
+        float vy = p->item_location.y + -8.0f;
+        float v2x = vx - p->position.x;
+        float v2y = vy - p->position.y;
+        float num4;
+
+        *dont_attack = 1;
+        for (num4 = 0.0f; num4 < 1.0f; num4 += 0.2f) {
+            float ax = p->old_position.x + v2x + 0.0f;
+            float ay = p->old_position.y + v2y + p->gfx_off_y;
+            float v3x = ax + (vx - ax) * num4;
+            float v3y = ay + (vy - ay) * num4;
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, vx - 8.0f, vy - 8.0f, 16, 16, 27, 0.0f, -2.0f, 0,
+                                 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", v3x, v3y);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f,
+                                          (0.0f - p->grav_dir) * 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_i32(sim, ds, "alpha", 200);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     *rx = x;
     *ry = y;
     *rw = w;
@@ -1695,6 +1821,18 @@ static int can_do_wire_here(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 1;
 }
 
+/* Item.SetDefaults() (type 0): SetDefaults, then Item.cs 48331-48334 sets
+ * playerIndexTheItemIsReservedFor to myPlayer outside multiplayer. */
+static int item_set_defaults_air(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    int rc = tr_item_set_defaults_in_place(it, 0);
+    if (rc != TR_TICK_OK)
+        return rc;
+    it->player_index_the_item_is_reserved_for =
+        (sim->world.net_mode == 1 || sim->world.net_mode == 2) ? 255 : sim->world.my_player;
+    return TR_TICK_OK;
+}
+
 static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
                             tr_tick_item_t *it)
 {
@@ -1732,13 +1870,111 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (wire_slot >= 0 && !wu_wire_red(w, tx, ty)) {
             wu_set_wire_red(w, tx, ty, 1);
             p->inventory[wire_slot].stack--;
-            if (p->inventory[wire_slot].stack <= 0)
-                tr_item_construct_new(&p->inventory[wire_slot]);
+            if (p->inventory[wire_slot].stack <= 0) {
+                /* inventory[num3].SetDefaults() Player.cs 39081. */
+                rc = item_set_defaults_air(sim, &p->inventory[wire_slot]);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             rc = apply_item_time(sim, p, it);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         return TR_TICK_OK;
+    }
+    if (it->type == 850 || it->type == 851 || it->type == 3612) {
+        /* Blue, green and yellow wrench Player.cs 39088-39148, one Wire (530) consumed.
+         * WorldGen.PlaceWire2 WorldGen.cs 41866-41875
+         * WorldGen.PlaceWire3 WorldGen.cs 41895-41904
+         * WorldGen.PlaceWire4 WorldGen.cs 41924-41933 */
+        uint32_t mask = it->type == 850 ? TR_STATE_WIRE_BLUE
+                        : it->type == 851 ? TR_STATE_WIRE_GREEN : TR_STATE_WIRE_YELLOW;
+        size_t id;
+        wire_slot = -1;
+        for (i = 0; i < 58; i++) {
+            if (p->inventory[i].stack > 0 && p->inventory[i].type == 530) {
+                wire_slot = i;
+                break;
+            }
+        }
+        if (wire_slot < 0 || !wu_in_array(w, tx, ty))
+            return TR_TICK_OK;
+        id = wu_id(w, tx, ty);
+        if ((w->state[id].bits & mask) != 0)
+            return TR_TICK_OK;
+        w->state[id].bits |= mask;
+        tr_tick_dirty_xy(tx, ty);
+        p->inventory[wire_slot].stack--;
+        if (p->inventory[wire_slot].stack <= 0) {
+            rc = item_set_defaults_air(sim, &p->inventory[wire_slot]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return apply_item_time(sim, p, it);
+    }
+    if (it->type == 510) {
+        /* Wire Cutter Player.cs 39150-39171: the first of KillActuator,
+         * KillWire4, KillWire3, KillWire2, KillWire that removes something
+         * drops its item (849 or 530) and makes 5 dust 50.
+         * WorldGen.KillActuator WorldGen.cs 41819-41835
+         * WorldGen.KillWire WorldGen.cs 41848-41864
+         * WorldGen.KillWire2 WorldGen.cs 41877-41893
+         * WorldGen.KillWire3 WorldGen.cs 41906-41922
+         * WorldGen.KillWire4 WorldGen.cs 41935-41951 */
+        static const uint32_t order[5] = { TR_STATE_ACTUATOR, TR_STATE_WIRE_YELLOW,
+                                           TR_STATE_WIRE_GREEN, TR_STATE_WIRE_BLUE,
+                                           TR_STATE_WIRE_RED };
+        size_t id;
+        int32_t n;
+        if (!wu_in_array(w, tx, ty))
+            return TR_TICK_OK;
+        id = wu_id(w, tx, ty);
+        for (n = 0; n < 5; n++) {
+            int32_t slot = 0;
+            int32_t k;
+            if ((w->state[id].bits & order[n]) == 0)
+                continue;
+            w->state[id].bits &= ~order[n];
+            tr_tick_dirty_xy(tx, ty);
+            if (sim->world.net_mode != 1) {
+                rc = tr_item_new_item(sim, tx * 16, ty * 16, 16, 16, n == 0 ? 849 : 530,
+                                      1, 0, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (k = 0; k < 5; k++) {
+                int32_t dslot = -1;
+                rc = tr_npc_dust_new(sim, (float)(tx * 16), (float)(ty * 16), 16, 16, 50,
+                                     0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &dslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return apply_item_time(sim, p, it);
+        }
+        return TR_TICK_OK;
+    }
+    if (it->type == 3620) {
+        /* Actuation Rod Player.cs 39182-39192: Wiring.Actuate when the
+         * rod lock allows it; a toggle locks the rod to the new setting. */
+        size_t id;
+        int flag;
+        int ok = 0;
+        if (!wu_in_array(w, tx, ty))
+            return TR_TICK_OK;
+        id = wu_id(w, tx, ty);
+        if ((w->state[id].bits & TR_STATE_ACTUATOR) == 0)
+            return TR_TICK_OK;
+        flag = (w->state[id].bits & TR_STATE_ACTUATED) != 0;
+        if (p->actuation_rod_lock && (int)p->actuation_rod_lock_setting != flag)
+            return TR_TICK_OK;
+        rc = tr_wiring_actuate(sim, tx, ty, &ok);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!ok || flag == ((w->state[id].bits & TR_STATE_ACTUATED) != 0))
+            return TR_TICK_OK;
+        p->actuation_rod_lock = 1;
+        p->actuation_rod_lock_setting = (w->state[id].bits & TR_STATE_ACTUATED) == 0;
+        return apply_item_time(sim, p, it);
     }
     if (it->type == 849) {
         /* Actuator. Player.cs 39169-39177, WorldGen.PlaceActuator. */
@@ -1754,8 +1990,12 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
         it->stack--;
-        if (it->stack <= 0)
-            tr_item_construct_new(it);
+        if (it->stack <= 0) {
+            /* sItem.SetDefaults() Player.cs 39179. */
+            rc = item_set_defaults_air(sim, it);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         return TR_TICK_OK;
     }
     if (it->type == 3625) {
@@ -2140,6 +2380,7 @@ static int emit_hammush(tr_tick_sim_t *sim, tr_tick_player_t *p,
 {
     int32_t num;
     int32_t slot;
+    int rc;
     float num2 = 0.0f;
     float num3 = 0.0f;
     float num4 = 0.0f;
@@ -2196,9 +2437,15 @@ static int emit_hammush(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!tr_projectile_new_supported_type(131))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED EmitHammush NewProjectile 131 Player.cs:37189");
-    return tr_projectile_new(sim, x, y, (float)p->direction * num3,
-                             num2 * p->grav_dir, 131, damage / 2, 0.0f,
-                             p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+    rc = tr_projectile_new(sim, x, y, (float)p->direction * num3, num2 * p->grav_dir, 131,
+                           damage / 2, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* GetProjectileSource_Item(sItem): ApplyStatsFromSource
+     * (Projectile.TML.cs 119) sets crit and originalDamage. */
+    if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+        return tr_player_apply_item_stats(sim, p, &sim->projectiles[slot], it);
+    return TR_TICK_OK;
 }
 
 static int minion_alt_feature_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -2534,9 +2781,12 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
             *used = 1;
         }
     }
-    if (it->type == 4095 && p->item_animation == 2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LocalGolfState.ResetGolfBall Player.cs:36328");
+    /* 4095 at itemAnimation 2: Main.LocalGolfState.ResetGolfBall
+     * (Player.cs 36327, GolfState.cs 142) acts only on GetLastHitBall, set
+     * by RecordSwing from GolfHelper.HitGolfBall (GolfHelper.cs 448, the
+     * only caller is AI_150 Projectile.cs 36837). That shot fails closed in
+     * ai_style_150.c and GolfState starts empty, so the last hit ball is
+     * always null here and the reset is a no-op. */
     /* PlaceThing Player.cs 32716. Dirt/torch/wall live in item_place.c. */
     rc = tr_player_place_thing(sim, p);
     if (rc != TR_TICK_OK)
@@ -3039,6 +3289,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int can_use;
     int rc;
     int auto_reuse;
+    int use_zero;
     float mount_offset;
 
     if (cced(p)) {
@@ -3450,19 +3701,23 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = owner_only_code(sim, p, item, weapon_damage, draw_w, draw_h);
         if (rc != TR_TICK_OK)
             return rc;
-        if (item->hair_dye >= 0 && p->item_time == 0 && p->item_animation > 0) {
+        /* Player.cs 35783: one ItemTimeIsZero && itemAnimation > 0 test
+         * guards the hairDye, heal, buff and 678 arms, so an earlier arm's
+         * ApplyItemTime does not skip a later one (Bottled Honey heals and
+         * adds Honey). */
+        use_zero = p->item_time == 0 && p->item_animation > 0;
+        if (item->hair_dye >= 0 && use_zero) {
             tr_player_item_apply_item_time(item, p);
             if (p->who_am_i == sim->world.my_player)
                 p->hair_dye = item->hair_dye;
         }
-        if ((item->heal_life > 0 || item->heal_mana > 0)
-            && p->item_time == 0 && p->item_animation > 0) {
+        if ((item->heal_life > 0 || item->heal_mana > 0) && use_zero) {
             rc = tr_player_item_apply_life_and_or_mana(sim, p, item);
             if (rc != TR_TICK_OK)
                 return rc;
             tr_player_item_apply_item_time(item, p);
         }
-        if (item->buff_type > 0 && p->item_time == 0 && p->item_animation > 0) {
+        if (item->buff_type > 0 && use_zero) {
             if (p->who_am_i == sim->world.my_player
                 && item->buff_type != 90 && item->buff_type != 27) {
                 rc = tr_player_item_add_buff(sim, p, item->buff_type,
@@ -3472,7 +3727,12 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             }
             tr_player_item_apply_item_time(item, p);
         }
-        if (item->type == 678 || item->type == 50 || item->type == 3124
+        if (item->type == 678 && use_zero) {
+            rc = tr_player_item_red_potion(sim, p, item);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (item->type == 50 || item->type == 3124
             || item->type == 3199 || item->type == 5358 || item->type == 4263
             || item->type == 5360 || item->type == 4819 || item->type == 5361
             || item->type == 5359 || item->type == 2350 || item->type == 4870

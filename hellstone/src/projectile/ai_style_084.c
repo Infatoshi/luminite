@@ -5,8 +5,8 @@
  * Parent anchors: 455 -> NPC 396/400, 537 -> NPC 411, 461 -> projectile 460,
  * 632 -> projectile 633, 642 -> projectile 641. Unknown types fail closed.
  * Dust.NewDust screen-culls before its own RNG (Dust.cs 161-165); callers
- * still write Main.dust[6000]. Sound and Lighting.AddLight are skipped
- * under Main.dedServ. Type 632's GetLastPrismHue / WaterShaderData tail
+ * still write Main.dust[6000]. Sound is skipped under Main.dedServ; the
+ * beam CastLight lines are ported. Type 632's GetLastPrismHue / WaterShaderData tail
  * (Projectile.cs 24268-24320) is fail-closed if scale and localAI[1] enter
  * it; fixtures keep parent 633 at ai[0]=0 so scale stays 0 and the tail
  * does not run.
@@ -105,6 +105,17 @@ static void set_opacity(tr_tick_projectile_t *proj, float value)
     float a = (1.0f - value) * 255.0f;
     a = math_helper_clamp(a, 0.0f, 255.0f);
     proj->alpha = tr_f32_to_i32(a);
+}
+
+static float ent_cx(const tr_tick_projectile_t *p)
+{
+    /* Entity.Center X: int half width. */
+    return p->position.x + (float)(p->width / 2);
+}
+
+static float ent_cy(const tr_tick_projectile_t *p)
+{
+    return p->position.y + (float)(p->height / 2);
 }
 
 static float center_x(const tr_tick_projectile_t *p)
@@ -660,11 +671,24 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = beam_dust(sim, proj, tip_x, tip_y, 2, 2.0f, 2.0f, 1.7f, 24176u);
         if (rc != TR_TICK_OK)
             return rc;
-        /* PlotTileLine CastLight is Lighting.AddLight. Presentation. */
+        /* v3_1 = (0.3, 0.65, 0.7), CastLight along the beam. Projectile.cs 24191-24192. */
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
+                                (float)proj->width * proj->scale, 0.3f, 0.65f, 0.7f, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 642) {
         tip_x = center_x(proj) + proj->velocity.x * (proj->local_ai[1] - 14.0f);
         tip_y = center_y(proj) + proj->velocity.y * (proj->local_ai[1] - 14.0f);
         rc = beam_dust(sim, proj, tip_x, tip_y, 2, 2.0f, 2.0f, 1.7f, 24197u);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* Projectile.cs 24213-24214. */
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
+                                (float)proj->width * proj->scale, 0.3f, 0.65f, 0.7f, 0);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -673,6 +697,13 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         tip_x = center_x(proj) + proj->velocity.x * (proj->local_ai[1] - 8.0f);
         tip_y = center_y(proj) + proj->velocity.y * (proj->local_ai[1] - 8.0f);
         rc = beam_dust(sim, proj, tip_x, tip_y, 2, 0.8f, 1.0f, 1.2f, 24220u);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* Projectile.cs 24236-24237. */
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
+                                (float)proj->width * proj->scale, 0.4f, 0.85f, 0.9f, 0);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -695,6 +726,13 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         max_value2 = 5 + tr_f32_to_i32((1.0f - num735) * 5.0f);
         rc = smoke_dust_maybe(sim, proj, tip_x, tip_y, max_value2, 24256u);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* Projectile.cs 24264-24265. */
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
+                                (float)proj->width * proj->scale, 0.4f, 0.85f, 0.9f, 0);
         if (rc != TR_TICK_OK)
             return rc;
     }

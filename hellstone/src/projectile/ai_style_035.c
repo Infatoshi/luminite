@@ -3,10 +3,11 @@
  * and owner drops 57315-57356.
  *
  * Supported types: 171 Rope Coil, 475 Web Rope Coil, 505 Silk Rope Coil,
- * 506 Vine Rope Coil. Other types fail closed. Dust.NewDust screen-culls
- * before RNG; SoundEngine and NetMessage are skipped under dedServ / netMode 0.
+ * 506 Vine Rope Coil. Other types fail closed. Dust.NewDust is real;
+ * SoundEngine and NetMessage are skipped under dedServ / netMode 0.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_tile.h"
@@ -30,33 +31,6 @@ int tr_projectile_style35_supported_type(int32_t type)
             return 1;
     }
     return 0;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
 static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y)
@@ -133,7 +107,7 @@ int tr_projectile_ai_style_035_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj)
 {
     /* Projectile.cs 54148-54248. SoundEngine skipped under Main.dedServ.
-     * Dust.NewDust screen-culls before RNG. Off-screen: no dummy writes. */
+     * Dust.NewDust is real. */
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 35 kill has no sim");
     if (!tr_projectile_style35_supported_type(proj->type)) {
@@ -143,10 +117,68 @@ int tr_projectile_ai_style_035_kill_visuals(tr_tick_sim_t *sim,
     }
     if (proj->ai[1] >= 10.0f)
         return TR_TICK_OK;
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill Dust.NewDust on-screen Projectile.cs 54186",
-                                (int)proj->type);
+    {
+        /* Projectile.cs 54152-54200 (475/505/506) and 54206-54248 (171). */
+        float vx = proj->position.x + (float)proj->width * 0.5f;
+        float vy = proj->position.y + (float)proj->height * 0.5f;
+        float n524 = 0.0f - proj->velocity.x;
+        float n525 = 0.0f - proj->velocity.y;
+        float n526 = 1.0f;
+        float n528 = 1.0f;
+        float n529;
+        float n530;
+        int32_t n527;
+        int32_t i;
+        int32_t dtype = 129;
+
+        if (proj->type == 475)
+            dtype = 3;
+        else if (proj->type == 506)
+            dtype = 30;
+        else if (proj->type == 505)
+            dtype = 239;
+        if (proj->ai[0] <= 17.0f)
+            n526 = proj->ai[0] / 17.0f;
+        n527 = tr_f32_to_i32(30.0f * n526);
+        if (proj->ai[0] <= 30.0f)
+            n528 = proj->ai[0] / 30.0f;
+        n529 = 0.4f * n528;
+        n530 = n529;
+        n525 += n530;
+        for (i = 0; i < n527; i++) {
+            float sq = n524 * n524 + n525 * n525;
+            float n532 = (float)sqrt((double)sq);
+            float n533 = 5.6f;
+            float ab = fabsf(n524) + fabsf(n525);
+
+            if (ab < 1.0f)
+                n533 *= fabsf(n524) + fabsf(n525) / 1.0f;
+            n532 = n533 / n532;
+            n524 *= n532;
+            n525 *= n532;
+            if ((float)i > proj->ai[1]) {
+                int32_t k;
+
+                for (k = 0; k < 4; k++) {
+                    int32_t ds;
+                    int rc = tr_npc_dust_new(sim, vx, vy, proj->width, proj->height, dtype, 0.0f,
+                                             0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+            vx += n524;
+            vy += n525;
+            n524 = 0.0f - proj->velocity.x;
+            n525 = 0.0f - proj->velocity.y;
+            n530 += n529;
+            n525 += n530;
+        }
     }
     return TR_TICK_OK;
 }

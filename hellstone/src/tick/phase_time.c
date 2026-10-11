@@ -82,7 +82,7 @@ static int busy_invasion(const tr_tick_sim_t *sim)
     return 1;
 }
 
-/* Main.AnyPlayerReadyToFightKingSlime Main.cs 56514-56525 */
+/* Main.AnyPlayerReadyToFightKingSlime Main.cs 56519-56530 */
 static int player_ready_king_slime(const tr_tick_sim_t *sim)
 {
     int32_t i;
@@ -559,6 +559,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
     }
 
     if (sim->world.net_mode != 1) {
+        /* Main.UpdateSlimeRainWarning Main.cs 56819-56840 (inlined body above). */
         rc = update_slime_rain_warning(sim);
         if (rc != TR_TICK_OK) return rc;
     }
@@ -582,6 +583,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
         sim->world.npc_travel_npc = 0;
     }
 
+    /* Main.ShouldNormalEventsBeAbleToStart Main.cs 56549-56555 (inlined above). */
     stop_events = should_stop_events(sim);
     if (!sim->world.day_time) {
         sim->world.eclipse = 0;

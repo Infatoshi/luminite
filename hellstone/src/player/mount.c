@@ -2484,6 +2484,11 @@ static float get_tile_rotation(const tr_tick_sim_t *sim, float px, float py)
 int tr_particle_flames(tr_tick_sim_t *sim, float px, float py, int32_t one_in)
 {
     int32_t i;
+
+    /* SpawnParticlesDirect is skipped on a dedicated server
+     * (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     for (i = -1; i <= 1; i++) {
         float vxp = px + (float)i * 5.3333335f;
         (void)tr_rng_next_max(&sim->main_rand, 3, 1476u);

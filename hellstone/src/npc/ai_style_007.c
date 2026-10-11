@@ -13,6 +13,11 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/world/door.h"
+#include "terraria/npc/combat.h"
+#include "terraria/tile_collision.h"
+#include "terraria/collision_tile.h"
+#include "terraria/light.h"
+#include "terraria/world/update_world.h"
 
 #include <math.h>
 #include <string.h>
@@ -278,20 +283,14 @@ static int player_can_talk(const tr_tick_player_t *pl)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int master_mode(const tr_tick_sim_t *sim)
 {
-    if (sim->world.override_for_master_mode)
-        return 1;
-    if (sim->world.get_good_world && expert_mode(sim))
-        return 1;
-    return 0;
+    /* Main.masterMode. Main.cs 2644-2656. */
+    return tr_npc_master_mode(sim);
 }
 
 static int32_t npc_limit(const tr_tick_sim_t *sim)
@@ -776,6 +775,332 @@ static void step_up(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int holds_matching)
     }
 }
 
+/* ParticleOrchestrator spawns the shimmer state reaches. They run in
+ * SpawnParticlesDirect (netMode != 2) and draw Main.rand; the particles are
+ * presentation (ParticleOrchestrator.cs 57-60). */
+static void shimmer_sparkles(tr_tick_sim_t *sim, uint32_t site)
+{
+    /* Spawn_ShimmerTownNPC / Spawn_ShimmerTownNPCSend loop: Next(20, 40),
+     * NextFloat (hue), NextVector2FromRectangle, Scale (2), the second
+     * sparkle's NextVector2FromRectangle. ParticleOrchestrator.cs 1269-1340. */
+    int32_t k;
+    for (k = 0; k < 20; k++) {
+        (void)tr_rng_next_range(&sim->main_rand, 20, 40, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+        (void)tr_rng_next_double(&sim->main_rand, site);
+    }
+}
+
+static int shimmer_town_npc_burst(tr_tick_sim_t *sim, float cx, float cy)
+{
+    /* Spawn_ShimmerTownNPC: the sparkles, then 20 dust 308 in
+     * CenteredRectangle(center, 30x60) with a Next(6) colour. */
+    static const uint8_t k_col[4][3] = {
+        { 255, 255, 210 }, { 190, 245, 255 }, { 255, 150, 255 }, { 190, 175, 255 }
+    };
+    float rx = (float)(int32_t)(cx - 15.0f), ry = (float)(int32_t)(cy - 30.0f);
+    int32_t k;
+    int rc;
+
+    if (sim->world.net_mode == 2 || tr_tick_particle_server(sim))
+        return TR_TICK_OK;
+    shimmer_sparkles(sim, 1301u);
+    for (k = 0; k < 20; k++) {
+        int32_t ds = 6000, c;
+        rc = tr_npc_dust_new(sim, rx, ry, 30, 60, 308, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -8.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        c = tr_rng_next_max(&sim->main_rand, 6, 1306u);
+        if (c > 3)
+            c = 3;
+        rc = tr_npc_dust_set_color(sim, ds, "color", k_col[c][0], k_col[c][1], k_col[c][2], 255);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+/* ShimmerHelper.IsSpotShimmerFree. ShimmerHelper.cs 57-69. */
+static int spot_shimmer_free(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float x, float y,
+                             int allow_top, int *out)
+{
+    tr_collision_ctx_t ctx;
+    tr_vec2_t p;
+
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.world = &sim->ck->world;
+    ctx.max_tiles_x = sim->world.max_tiles_x;
+    ctx.max_tiles_y = sim->world.max_tiles_y;
+    ctx.tile_solid = sim->world.tile_solid;
+    ctx.tile_solid_top = sim->world.tile_solid_top;
+    *out = 0;
+    p.x = x;
+    p.y = y;
+    if (tr_collision_solid_collision(&ctx, p, npc->width, npc->height))
+        return TR_TICK_OK;
+    p.y = y + (float)npc->height;
+    if (!tr_collision_solid_collision_top(&ctx, p, npc->width, 100, allow_top))
+        return TR_TICK_OK;
+    p.y = y;
+    if (tr_tick_wet_collision(sim, p, npc->width, npc->height + 100)
+        && sim->world.collision_shimmer)
+        return TR_TICK_OK;
+    *out = 1;
+    return TR_TICK_OK;
+}
+
+/* ShimmerHelper.FindSpotWithoutShimmer. ShimmerHelper.cs 9-55. */
+static int find_spot_without_shimmer(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                                     int32_t sx, int32_t sy, int32_t expand, int allow_top,
+                                     int *found, float *ox, float *oy)
+{
+    float dx = (float)(-(npc->width / 2));
+    float dy = (float)(-npc->height);
+    int32_t i, k;
+    int ok;
+    int rc;
+
+    *found = 0;
+    for (k = 0; k < 2; k++) {
+        for (i = 0; i < expand; i++) {
+            /* Pass 0: rows startY -/+ expand, columns startX -/+ i;
+             * pass 1: columns startX -/+ expand, rows startY -/+ i. */
+            int32_t cand[4][2];
+            int32_t c;
+            if (k == 0) {
+                cand[0][0] = sx - i; cand[0][1] = sy - expand;
+                cand[1][0] = sx + i; cand[1][1] = sy - expand;
+                cand[2][0] = sx - i; cand[2][1] = sy + expand;
+                cand[3][0] = sx + i; cand[3][1] = sy + expand;
+            } else {
+                cand[0][0] = sx - expand; cand[0][1] = sy - i;
+                cand[1][0] = sx + expand; cand[1][1] = sy - i;
+                cand[2][0] = sx - expand; cand[2][1] = sy + i;
+                cand[3][0] = sx + expand; cand[3][1] = sy + i;
+            }
+            for (c = 0; c < 4; c++) {
+                float px = (float)(cand[c][0] * 16) + dx;
+                float py = (float)(cand[c][1] * 16) + dy;
+                rc = spot_shimmer_free(sim, npc, px, py, allow_top, &ok);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (ok) {
+                    *found = 1;
+                    *ox = px;
+                    *oy = py;
+                    return TR_TICK_OK;
+                }
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* AI_007_TownEntities_Shimmer_TeleportToLandingSpot and
+ * ScanForBestSpotToLandOn. NPC.cs 42178-42241. */
+static int shimmer_teleport_to_landing_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t px = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)) / 16.0f);
+    int32_t py = tr_f32_to_i32(npc->position.y / 16.0f);
+    int flag = npc->homeless && (npc->home_tile_x == -1 || npc->home_tile_y == -1);
+    int has_home = npc->home_tile_x != -1 && npc->home_tile_y != -1;
+    int found = 0;
+    float rx = 0.0f, ry = 0.0f;
+    int32_t i;
+    int rc;
+
+    for (i = 1; i < 30 && !found; i += 2) {
+        rc = find_spot_without_shimmer(sim, npc, px, py, i, flag, &found, &rx, &ry);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    for (i = 1; i < 30 && !found && has_home; i += 2) {
+        rc = find_spot_without_shimmer(sim, npc, npc->home_tile_x, npc->home_tile_y, i, flag,
+                                       &found, &rx, &ry);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (!found) {
+        int32_t n2 = flag ? 30 : 0;
+        for (i = n2; i < 30 && !found; i += 2) {
+            rc = find_spot_without_shimmer(sim, npc, px, py, i, 1, &found, &rx, &ry);
+            if (rc != TR_TICK_OK) return rc;
+        }
+    }
+    for (i = 30; i < 60 && !found && has_home; i += 2) {
+        rc = find_spot_without_shimmer(sim, npc, npc->home_tile_x, npc->home_tile_y, i, 1,
+                                       &found, &rx, &ry);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (found) {
+        float mx = rx - npc->position.x;
+        float my = ry - npc->position.y;
+
+        npc->position.x = rx;
+        npc->position.y = ry;
+        if ((float)sqrt((double)(mx * mx + my * my)) >= 560.0f) {
+            /* BroadcastParticleSpawn(ShimmerTownNPCSend) loops back. */
+            npc->ai[2] = 30.0f;
+            if (sim->world.net_mode != 2 && !tr_tick_particle_server(sim))
+                shimmer_sparkles(sim, 1272u);
+        }
+        npc->net_update = 1;
+    }
+    return TR_TICK_OK;
+}
+
+static float lerp_value01(float from, float to, float v)
+{
+    /* Utils.GetLerpValue(clamped: true). */
+    if (from < to) {
+        if (v < from) return 0.0f;
+        if (v > to) return 1.0f;
+    } else {
+        if (v < to) return 1.0f;
+        if (v > from) return 0.0f;
+    }
+    return (v - from) / (to - from);
+}
+
+static float remap(float v, float f0, float f1, float t0, float t1)
+{
+    /* Utils.Remap: MathHelper.Lerp(toMin, toMax, GetLerpValue). */
+    return t0 + (t1 - t0) * lerp_value01(f0, f1, v);
+}
+
+/* The town NPC shimmer state, ai[0] == 25. NPC.cs 40122-40195. */
+static int shimmer_state(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    float num5;
+    int32_t hx, hy, hw, hh;
+    int rc;
+
+    npc->dont_take_damage = 1;
+    if (npc->ai[1] == 0.0f)
+        npc->velocity.x = 0.0f;
+    npc->shimmer_wet = 0;
+    npc->wet = 0;
+    npc->lava_wet = 0;
+    npc->honey_wet = 0;
+    if (npc->ai[1] == 0.0f && npc->ai[2] < 1.0f) {
+        rc = shimmer_teleport_to_landing_spot(sim, npc);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (npc->ai[2] > 0.0f) {
+        npc->ai[2] -= 1.0f;
+        if (npc->ai[2] <= 0.0f)
+            npc->ai[1] = 1.0f;
+        return TR_TICK_OK;
+    }
+    npc->ai[1] += 1.0f;
+    if (npc->ai[1] >= 30.0f) {
+        tr_vec2_t p;
+        p.x = npc->position.x;
+        p.y = npc->position.y;
+        if (!tr_tick_wet_collision(sim, p, npc->width, npc->height)) {
+            float t = npc->shimmer_transparency - 1.0f / 60.0f;
+            npc->shimmer_transparency = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+        } else {
+            npc->ai[1] = 30.0f;
+        }
+        npc->velocity.x = 0.0f;
+        npc->velocity.y = -4.0f * npc->shimmer_transparency;
+    }
+    hx = (int32_t)npc->position.x;
+    hy = (int32_t)npc->position.y + 20;
+    hw = npc->width;
+    hh = npc->height - 20;
+    num5 = (float)tr_rng_next_double(&sim->main_rand, 40144u) * 2.0f - 1.0f;
+    {
+        /* Lighting.AddLight(Center, hslToRgb(...) * Remap(ai[1], 30, 90, 0, 0.7)). */
+        tr_light_vec3_t c;
+        float m = remap(npc->ai[1], 30.0f, 90.0f, 0.0f, 0.7f);
+        tr_light_hsl_to_rgb(fmodf((float)sim->world.time_for_visual_effects / 360.0f, 1.0f),
+                            0.6f, 0.65f, &c);
+        rc = tr_light_add_pos(sim, npc->position.x + (float)(npc->width / 2),
+                              npc->position.y + (float)(npc->height / 2), c.x * m, c.y * m,
+                              c.z * m);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if ((float)tr_rng_next_double(&sim->main_rand, 40146u)
+        > remap(npc->ai[1], 30.0f, 60.0f, 1.0f, 0.5f)) {
+        /* Dust.NewDustPerfect(NextVector2FromRectangle(hitbox)
+         * + NextVector2Circular(8, 0) + (0, 4), 309, (0, -2).RotatedBy(num5 *
+         * 2pi * 0.11), 0, default, 1.7 - |num5| * 1.3). NPC.cs 40146-40147. */
+        float rx = (float)hx + (float)tr_rng_next_double(&sim->main_rand, 40147u) * (float)hw;
+        float ry = (float)hy + (float)tr_rng_next_double(&sim->main_rand, 40147u) * (float)hh;
+        float rot = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 40147u);
+        float ux = (float)cos((double)rot), uy = (float)sin((double)rot);
+        float f = (float)tr_rng_next_double(&sim->main_rand, 40147u);
+        float px = rx + ux * 8.0f * f + 0.0f;
+        float py = ry + uy * 0.0f * f + 4.0f;
+        double ang = (double)(num5 * 6.28318548f * 0.11f);
+        float cs = (float)cos(ang), sn = (float)sin(ang);
+        float vx = 0.0f + (0.0f * cs - -2.0f * sn);
+        float vy = 0.0f + (0.0f * sn + -2.0f * cs);
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, px, py, 0, 0, 309, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                             1.7f - fabsf(num5) * 1.3f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (npc->ai[1] > 60.0f && tr_rng_next_max(&sim->main_rand, 15, 40150u) == 0) {
+        /* RequestParticleSpawn(clientOnly) is presentation; its arguments
+         * draw NextVector2FromRectangle, Next(2) and NextFloat. 40151-40157. */
+        int32_t k;
+        for (k = 0; k < 3; k++) {
+            (void)tr_rng_next_double(&sim->main_rand, 40152u);
+            (void)tr_rng_next_double(&sim->main_rand, 40152u);
+            (void)tr_rng_next_max(&sim->main_rand, 2, 40155u);
+            (void)tr_rng_next_double(&sim->main_rand, 40155u);
+            if (sim->world.net_mode != 2 && !tr_tick_particle_server(sim)) {
+                /* Spawn_ShimmerBlock: hue, rotation, scale. 302-307. */
+                (void)tr_rng_next_double(&sim->main_rand, 302u);
+                (void)tr_rng_next_double(&sim->main_rand, 306u);
+                (void)tr_rng_next_double(&sim->main_rand, 307u);
+            }
+        }
+    }
+    rc = tr_npc_target_closest(sim, npc, 1);
+    if (rc != TR_TICK_OK) return rc;
+    if (npc->ai[1] >= 75.0f && npc->shimmer_transparency <= 0.0f && sim->world.net_mode != 1) {
+        npc->ai[0] = 0.0f;
+        npc->ai[1] = 0.0f;
+        npc->ai[2] = 0.0f;
+        npc->ai[3] = 0.0f;
+        npc->velocity.x = 0.0f;
+        npc->velocity.y = -4.0f;
+        npc->local_ai[0] = 0.0f;
+        npc->local_ai[1] = 0.0f;
+        npc->local_ai[2] = 0.0f;
+        npc->local_ai[3] = 0.0f;
+        npc->net_update = 1;
+        npc->town_npc_variation_index = npc->town_npc_variation_index != 1 ? 1 : 0;
+        rc = tr_npc_teleport(sim, npc, npc->position.x, npc->position.y, 12, 0);
+        if (rc != TR_TICK_OK) return rc;
+        /* BroadcastParticleSpawn(ShimmerTownNPC, Center) loops back. */
+        rc = shimmer_town_npc_burst(sim, npc->position.x + (float)(npc->width / 2),
+                                    npc->position.y + (float)(npc->height / 2));
+        if (rc != TR_TICK_OK) return rc;
+    }
+    return TR_TICK_OK;
+}
+
 /* AI_007_TownEntities_TeleportToHome. NPC.cs 42243-42277. */
 static int teleport_to_home(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                             int32_t hx, int32_t hy)
@@ -799,7 +1124,9 @@ static int teleport_to_home(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return TR_TICK_OK;
         }
     }
-    return fail_line(sim, "QuickFindHome", 42275);
+    /* NPC.cs 42273-42276: no free spot, so homeless and QuickFindHome. */
+    npc->homeless = 1;
+    return tr_world_quick_find_home(sim, npc->who_am_i);
 }
 
 typedef struct {
@@ -1015,7 +1342,15 @@ static int state_walk(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *c
                     || ty > (float)(npc->door_y + 4) || ty < (float)(npc->door_y - 4))
                     npc->close_door = 0;
             } else if (dt == 389) {
-                return fail_line(sim, "ShiftTallGate close", 40613);
+                /* Tall gate. NPC.cs 40613-40620. */
+                int sh = 0;
+                rc = tr_world_shift_tall_gate(sim, npc->door_x, npc->door_y, 1, 0, &sh);
+                if (rc != TR_TICK_OK) return rc;
+                if (sh)
+                    npc->close_door = 0;
+                if (tx > (float)(npc->door_x + 4) || tx < (float)(npc->door_x - 4)
+                    || ty > (float)(npc->door_y + 4) || ty < (float)(npc->door_y - 4))
+                    npc->close_door = 0;
             } else {
                 npc->close_door = 0;
             }
@@ -1187,12 +1522,24 @@ static int state_walk(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *c
                     npc->door_y = num21 - 2;
                     npc->net_update = 1;
                     npc->ai[1] += 80.0f;
-                } else if (t5 == 388) {
-                    return fail_line(sim, "ShiftTallGate open", 40797);
                 } else {
-                    /* ShiftTallGate is false for a closed door (type 10). */
-                    npc->direction *= -1;
-                    npc->net_update = 1;
+                    /* NPC.cs 40797-40808: ShiftTallGate(closing: false); it is
+                     * false for a closed door (type 10). */
+                    int sh = 0;
+                    if (t5 == 388) {
+                        rc = tr_world_shift_tall_gate(sim, num20, num21 - 2, 0, 0, &sh);
+                        if (rc != TR_TICK_OK) return rc;
+                    }
+                    if (sh) {
+                        npc->close_door = 1;
+                        npc->door_x = num20;
+                        npc->door_y = num21 - 2;
+                        npc->net_update = 1;
+                        npc->ai[1] += 80.0f;
+                    } else {
+                        npc->direction *= -1;
+                        npc->net_update = 1;
+                    }
                 }
             }
         } else {
@@ -1407,6 +1754,9 @@ int tr_npc_style7_supported_type(int32_t type)
     /* Town slimes (King Slime first kill spawns 670). Critters lane. */
     if (type >= 0 && tr_npc_sets_is_town_slime(type))
         return 1;
+    /* Town pets: cat, dog, bunny (NPCID.Sets.IsTownPet). */
+    if (type == 637 || type == 638 || type == 656)
+        return 1;
     return type >= 0 && tr_npc_sets_town_critter(type);
 }
 
@@ -1433,7 +1783,8 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     type = npc->type;
     if (type != 37 && type != 22 && !tr_npc_town_attack_supported_type(type)
         && !(type >= 0 && tr_npc_sets_town_critter(type))
-        && !(type >= 0 && tr_npc_sets_is_town_slime(type)))
+        && !(type >= 0 && tr_npc_sets_is_town_slime(type))
+        && type != 637 && type != 638 && type != 656)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 type=%d NPC.cs 39955", (int)type);
     if (type == 638 || type == 656 || tr_npc_sets_is_town_slime(type))
@@ -1518,7 +1869,7 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     npc->dont_take_damage = 0;
     if (npc->ai[0] == 25.0f)
-        return fail_line(sim, "shimmer state", 40122);
+        return shimmer_state(sim, npc);
 
     if (type >= 0 && tr_npc_sets_town_critter(type) && npc->target == 255) {
         /* NPC.cs 40198-40211. */
@@ -1580,13 +1931,25 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
 
-    if (npc->ai[3] == 1.0f)
-        return fail_line(sim, "despawn ai[3]", 40246);
+    if (npc->ai[3] == 1.0f) {
+        /* NPC.cs 40246-40255: life = -1, HitEffect(), gone. PlaySound is
+         * presentation. */
+        npc->life = -1;
+        rc = tr_npc_combat_hit_effect(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->active = 0;
+        npc->net_update = 1;
+        return TR_TICK_OK;
+    }
 
     if (type == 37 && sim->world.net_mode != 1) {
         update_home(npc, 0, sim->world.dungeon_x, sim->world.dungeon_y);
-        if (sim->world.npc_downed_boss3)
-            return fail_line(sim, "Old Man downedBoss3", 40259);
+        if (sim->world.npc_downed_boss3) {
+            /* NPC.cs 40259-40262: the Old Man leaves next tick. */
+            npc->ai[3] = 1.0f;
+            npc->net_update = 1;
+        }
     }
     if (type == 368) {
         /* NPC.cs 40265-40277. */

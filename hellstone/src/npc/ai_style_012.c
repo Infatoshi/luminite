@@ -28,12 +28,8 @@ int tr_npc_style12_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -139,19 +135,19 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* NPC.cs 14809-14817. Classic timer; expert +0.5 stays closed. */
         npc->ai[3] += 1.0f;
         if (expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 expert timer NPC.cs 14810");
+            npc->ai[3] += 0.5f; /* NPC.cs 14810-14811. */
         if (npc->ai[3] >= 300.0f) {
             npc->ai[2] += 1.0f;
             npc->ai[3] = 0.0f;
             npc->net_update = 1;
         }
 
-        if (expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 expert hover NPC.cs 14819");
+        /* NPC.cs 14819-14889. Hover 230 below the head, 200 * ai[0] aside;
+         * expert runs the same hover twice (14819-14853, then 14856-14889). */
+        {
+        int hpass;
 
-        /* NPC.cs 14856-14889. Hover 230 below the head, 200 * ai[0] aside. */
+        for (hpass = expert_mode(sim) ? 0 : 1; hpass < 2; hpass++) {
         if (npc->position.y > parent->position.y + 230.0f) {
             if (npc->velocity.y > 0.0f)
                 npc->velocity.y *= 0.96f;
@@ -182,6 +178,8 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (npc->velocity.x < -8.0f)
                 npc->velocity.x = -8.0f;
         }
+        }
+        }
 
         } /* NPC.cs 14890 end of the timer/hover else */
 
@@ -205,11 +203,14 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation = (float)atan2((double)num185, (double)num184) + 1.57f;
         npc->velocity.x *= 0.95f;
         npc->velocity.y -= 0.1f;
-        if (expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 expert windup NPC.cs 14906");
-        if (npc->velocity.y < -8.0f)
+        if (expert_mode(sim)) {
+            /* NPC.cs 14906-14910. */
+            npc->velocity.y -= 0.06f;
+            if (npc->velocity.y < -13.0f)
+                npc->velocity.y = -13.0f;
+        } else if (npc->velocity.y < -8.0f) {
             npc->velocity.y = -8.0f;
+        }
 
         if (npc->position.y < parent->position.y - 200.0f) {
             rc = tr_npc_target_closest(sim, npc, 1);
@@ -226,10 +227,7 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             num184 = pl->position.x + (float)(pl->width / 2) - vector_x;
             num185 = pl->position.y + (float)(pl->height / 2) - vector_y;
             num186 = (float)sqrt((double)(num184 * num184 + num185 * num185));
-            if (expert_mode(sim))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_012 expert slam NPC.cs 14922");
-            num186 = 18.0f / num186;
+            num186 = (!expert_mode(sim) ? 18.0f : 21.0f) / num186; /* NPC.cs 14922. */
             npc->velocity.x = num184 * num186;
             npc->velocity.y = num185 * num186;
             npc->net_update = 1;
@@ -254,13 +252,18 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation = (float)atan2((double)num185, (double)num184) + 1.57f;
         npc->velocity.y *= 0.95f;
         npc->velocity.x += 0.1f * (0.0f - npc->ai[0]);
-        if (expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 expert side-swipe NPC.cs 14941");
-        if (npc->velocity.x < -8.0f)
+        if (expert_mode(sim)) {
+            /* NPC.cs 14940-14946. */
+            npc->velocity.x += 0.07f * (0.0f - npc->ai[0]);
+            if (npc->velocity.x < -12.0f)
+                npc->velocity.x = -12.0f;
+            else if (npc->velocity.x > 12.0f)
+                npc->velocity.x = 12.0f;
+        } else if (npc->velocity.x < -8.0f) {
             npc->velocity.x = -8.0f;
-        else if (npc->velocity.x > 8.0f)
+        } else if (npc->velocity.x > 8.0f) {
             npc->velocity.x = 8.0f;
+        }
 
         hand_mid_x = npc->position.x + (float)(npc->width / 2);
         parent_mid_x = parent->position.x + (float)(parent->width / 2);
@@ -279,7 +282,7 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             num184 = pl->position.x + (float)(pl->width / 2) - vector_x;
             num185 = pl->position.y + (float)(pl->height / 2) - vector_y;
             num186 = (float)sqrt((double)(num184 * num184 + num185 * num185));
-            num186 = 17.0f / num186; /* NPC.cs 14961, classic */
+            num186 = (!expert_mode(sim) ? 17.0f : 22.0f) / num186; /* NPC.cs 14961. */
             npc->velocity.x = num184 * num186;
             npc->velocity.y = num185 * num186;
             npc->net_update = 1;

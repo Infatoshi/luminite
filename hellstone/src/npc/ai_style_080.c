@@ -10,6 +10,7 @@
 #include "terraria/numeric.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
+#include "terraria/world/invasion_start.h"
 
 #include <float.h>
 #include <math.h>
@@ -259,8 +260,13 @@ int tr_npc_ai_style_080(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->velocity.x = min_f(npc->velocity.x + npc->ai[3] * 0.05f, 4.0f);
         if ((npc->position.y < (float)(-npc->height) || npc->ai[1] >= 180.0f)
             && sim->world.net_mode != 1) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Main.StartInvasion(4) NPC.cs 27880");
+            /* Main.StartInvasion(4) (Main.cs 55962-56005), then the probe
+             * leaves. NPC.cs 27880-27882. */
+            int irc = tr_tick_start_invasion(sim, 4);
+            if (irc != TR_TICK_OK)
+                return irc;
+            npc->active = 0;
+            npc->net_update = 1;
         }
     }
 

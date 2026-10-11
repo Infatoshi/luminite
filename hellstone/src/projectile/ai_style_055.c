@@ -2,8 +2,8 @@
  * Oracle: Projectile.cs 21897-21961 inline body. Kill visuals share the
  * type 15 arm at Projectile.cs 55210-55220. Census type 321 Flaming Jack.
  *
- * Supported type: 321. Other types fail closed. Dust.NewDust screen-culls
- * before RNG (Dust.cs 161-165); dummy-slot writes still land. SoundEngine
+ * Supported type: 321. Other types fail closed. Dust.NewDust is real
+ * (off-screen it returns the dummy slot 6000). SoundEngine
  * is skipped under Main.dedServ. There is no owner/buff hover in this body.
  */
 
@@ -31,66 +31,9 @@ int tr_projectile_style55_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    /* Culled NewDust returns 6000; caller writes still land on the dummy. */
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
 }
 
 static int npc_can_be_chased(const tr_tick_npc_t *npc)
@@ -183,8 +126,6 @@ static int style55_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 int tr_projectile_ai_style_055_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
     int i;
     int rc;
 
@@ -196,44 +137,26 @@ int tr_projectile_ai_style_055_kill_visuals(tr_tick_sim_t *sim,
                                 (int)proj->type);
     }
 
-    /* Projectile.cs 55210-55220. SoundEngine skipped under Main.dedServ.
-     * 20 pairs of NewDust type 6; off-screen culls before RNG. Dummy
-     * writes: noGravity then velocity *= 2, then a second NewDust with
-     * velocity *= 2. */
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill Dust.NewDust on-screen Projectile.cs 55212");
-    }
+    /* Projectile.cs 55210-55220. SoundEngine skipped under Main.dedServ. */
     for (i = 0; i < 20; i++) {
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
+        int32_t ds;
+        float sx = (0.0f - proj->velocity.x) * 0.2f;
+        float sy = (0.0f - proj->velocity.y) * 0.2f;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, 6, sx, sy, 100, 0, 0, 0, 0, 2.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
         if (rc != TR_TICK_OK)
             return rc;
-        if (!slot)
-            continue;
-        v = ck_obj_field(slot, "noGravity");
-        if (!v || v->kind != TR_CK_KIND_BOOL)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].noGravity Projectile.cs 55214");
-        v->b = 1;
-        v = ck_obj_field(slot, "velocity");
-        if (!v || v->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity Projectile.cs 55216");
-        v->u.vec2.x *= 2.0f;
-        v->u.vec2.y *= 2.0f;
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, 6, sx, sy, 100, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
         if (rc != TR_TICK_OK)
             return rc;
-        if (!slot)
-            continue;
-        v = ck_obj_field(slot, "velocity");
-        if (!v || v->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity Projectile.cs 55219");
-        v->u.vec2.x *= 2.0f;
-        v->u.vec2.y *= 2.0f;
     }
     return TR_TICK_OK;
 }

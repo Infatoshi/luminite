@@ -160,6 +160,9 @@ typedef struct {
     /* Oracle strip 0125: tape.json "draw_writes": 1 (full tapes recorded
      * with the client frame's draw-time writes). */
     int draw_writes;
+    /* Oracle strip 0131: tape.json "server_particles": 1 (abort tapes whose
+     * SpawnParticlesDirect spawns nothing, as on a dedicated server). */
+    int server_particles;
     char input[TR_TICK_TAPE_PATH];
     char action_tape[TR_TICK_TAPE_PATH];
     int32_t n_rec;
@@ -570,11 +573,11 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
          * client frame: DrawNPCs spike-ball rotation, SortDrawCacheWorms,
          * DrawProj itemRotation (sim->draw_writes_0125) and the DrawDust
          * kill (draw_dust_kill). Default 0 until 0125 is live. */
-        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
-            return fail_cfg(err, "draw_writes must be 0 or 1", value);
-        c->draw_writes = value[0] == '1';
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0 && strcmp(value, "2") != 0)
+            return fail_cfg(err, "draw_writes must be 0, 1 or 2", value);
+        c->draw_writes = value[0] - '0';
         c->draw_writes_set = 1;
-        c->draw_dust_kill = c->draw_writes;
+        c->draw_dust_kill = c->draw_writes > 0;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "draw_dust_kill") == 0) {
@@ -841,7 +844,8 @@ static int parse_tape_json(const char *path, tape_meta *m, FILE *err)
         long av;
         m->arena = json_find_number_at(json, "arena", &av) == 0 ? (int32_t)av : 0;
         m->film_double_tap = json_find_number_at(json, "film_double_tap", &av) == 0 && av == 1;
-        m->draw_writes = json_find_number_at(json, "draw_writes", &av) == 0 && av == 1;
+        m->draw_writes = json_find_number_at(json, "draw_writes", &av) == 0 && av >= 1 && av <= 2 ? (int)av : 0;
+        m->server_particles = json_find_number_at(json, "server_particles", &av) == 0 && av == 1;
         m->arena_fence = json_find_number_at(json, "arena_fence", &av) == 0 ? (int32_t)av : 0;
         m->arena_battle = json_find_number_at(json, "arena_battle", &av) == 0 ? (int32_t)av : 0;
         m->arena_tile_updates_off = json_find_number_at(json, "arena_tile_updates", &av) == 0 && av == 0;
@@ -1369,8 +1373,8 @@ static int g_aux_travel_compared;
 /* Oracle strip 0117 aux fields: built here as the same text and hashed the
  * same way (SHA-256, first 8 bytes hex). Each is compared at digest ticks
  * when the oracle's tick-0 hash equals the port's start. */
-enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_PORTAL_CD = 3, AUX_X_N = 4 };
-static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData", "portalCooldown" };
+enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_PORTAL_CD = 3, AUX_X_LUCY = 4, AUX_X_N = 5 };
+static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData", "portalCooldown", "lucyAxe" };
 static char g_aux_x[AUX_X_N][AUX_CAP][17];
 static int g_aux_x_on[AUX_X_N];
 
@@ -1387,6 +1391,8 @@ static size_t aux_x_text(const tr_tick_sim_t *sim, int k, char *out, size_t cap)
     size_t o = 0;
     if (k == AUX_X_HIT_TILE)
         return tr_player_hit_tile_aux_text(sim, out, cap);
+    if (k == AUX_X_LUCY) /* oracle 0133: LucyAxeMessage statics */
+        return tr_player_lucy_aux_text(sim, out, cap);
     if (k == AUX_X_PORTAL_CD) {
         /* Oracle 0120: PortalHelper.PortalCooldownForPlayers. The port
          * decrements lazily against Main._gameUpdateCount
@@ -1665,7 +1671,8 @@ static int aux_report(const char *tape_dir)
                        && !(g_aux_x_on[AUX_X_HIT_TILE] && strcmp(key, "hitTile") == 0)
                        && !(g_aux_x_on[AUX_X_CLOUD_BG] && strcmp(key, "cloudBG") == 0)
                        && !(g_aux_x_on[AUX_X_MOUNT_DATA] && strcmp(key, "mountData") == 0)
-                       && !(g_aux_x_on[AUX_X_PORTAL_CD] && strcmp(key, "portalCooldown") == 0)) {
+                       && !(g_aux_x_on[AUX_X_PORTAL_CD] && strcmp(key, "portalCooldown") == 0)
+                       && !(g_aux_x_on[AUX_X_LUCY] && strcmp(key, "lucyAxe") == 0)) {
                 changed[k] = 1;
                 nchanged++;
                 printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",
@@ -2809,11 +2816,12 @@ static int tape_main(int argc, char **argv)
     sim->client_skies = cfg.client_skies;
     /* Oracle 0125 tapes say so in tape.json; the key overrides. */
     if (!cfg.draw_writes_set && meta.draw_writes) {
-        cfg.draw_writes = 1;
+        cfg.draw_writes = meta.draw_writes;
         cfg.draw_dust_kill = 1;
     }
     sim->draw_dust_kill = cfg.draw_dust_kill;
     sim->draw_writes_0125 = cfg.draw_writes;
+    sim->server_particles = meta.server_particles;
     /* Tape runs many ticks; skip per-draw transcripts. draw_count still
      * advances. */
     sim->main_rand.verify = 0;

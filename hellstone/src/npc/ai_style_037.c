@@ -247,7 +247,7 @@ static int body_laser(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     {
         /* NPC.cs 37414-37420 (critters lane). GetAttackDamage_ForProjectiles
          * (22, 18); classic amount 0. */
-        int32_t dmg = (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        int32_t dmg = tr_npc_expert_mode(sim)
             ? tr_f32_to_i32(22.0f + (18.0f - 22.0f) * 1.0f) : 22;
         float vx = npc->position.x + (float)npc->width * 0.5f + num8 * 5.0f;
         float vy = npc->position.y + (float)(npc->height / 2) + num9 * 5.0f;
@@ -470,8 +470,24 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     num18 = 16.0f;
-    if (is_it_day(sim) || pl->dead)
-        return fail_line(sim, 37489);
+    if (is_it_day(sim) || pl->dead) {
+        /* NPC.cs 37489-37502: fall away; below the rock layer every NPC of
+         * this aiStyle despawns (Main.npc[n].active = false). */
+        flag2 = 0;
+        npc->velocity.y += 1.0f;
+        if ((double)npc->position.y > sim->world.world_surface * 16.0) {
+            npc->velocity.y += 1.0f;
+            num18 = 32.0f;
+        }
+        if ((double)npc->position.y > sim->world.rock_layer * 16.0) {
+            int32_t n;
+
+            for (n = 0; n < 200 && n < sim->npc_count; n++) {
+                if (sim->npcs[n].ai_style == npc->ai_style)
+                    sim->npcs[n].active = 0;
+            }
+        }
+    }
 
     num19 = 0.1f;
     num20 = 0.15f;

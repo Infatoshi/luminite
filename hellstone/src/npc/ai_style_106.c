@@ -9,6 +9,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 
@@ -463,7 +464,13 @@ int tr_npc_ai_style_106(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=106 NPC.cs 31922",
                                 (int)npc->type);
 
-    /* Lighting.AddLight is presentation. NPC.cs 31924-31925. */
+    /* NPC.cs 31924-31925. */
+    if (npc->alpha == 0) {
+        int lrc = tr_light_add_pos(sim, npc->position.x + (float)(npc->width / 2),
+                                   npc->position.y + (float)(npc->height / 2), 0.5f, 0.1f, 0.3f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     if (npc->ai[1] == 0.0f) {
         if (npc->local_ai[0] == 0.0f) {

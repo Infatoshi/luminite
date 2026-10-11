@@ -10,129 +10,156 @@
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tick_checkpoint.h"
 
+#include <stdio.h>
 #include <string.h>
 
-static const char *const k_guide_names[] = {
-    "Joe", "Connor", "Tanner", "Wyatt", "Cody", "Levi", "Luke", "Jack",
-    "Scott", "Logan", "Cole", "Asher", "Bradley", "Jacob", "Garrett", "Dylan",
-    "Maxwell", "Steve", "Brett", "Andrew", "Harley", "Kyle", "Jake", "Ryan",
-    "Jeffrey", "Seth", "Marty", "Brandon", "Zach", "Jeff", "Daniel", "Trent",
-    "Kevin", "Brian", "Colin", "Jan"
-};
+#include "town_npc_names.inc"
 
-/* MerchantNames. Localization/Content/en-US/Town.json. Insertion order. */
-static const char *const k_merchant_names[] = {
-    "Alfred", "Barney", "Calvin", "Edmund", "Edwin", "Eugene", "Frank",
-    "Frederick", "Gilbert", "Gus", "Wilbur", "Seymour", "Louis", "Humphrey",
-    "Harold", "Milton", "Mortimer", "Howard", "Walter", "Isaac", "Joseph",
-    "Kristian", "Ralph"
-};
+/* NPC.getNewNPCNameInner NPC.cs 1489-1574: the name category per type; NULL
+ * is "" (an empty list, no genRand draw). */
+static const char *town_name_category(int32_t type)
+{
+    switch (type) {
+    case 17: return "MerchantNames";
+    case 18: return "NurseNames";
+    case 19: return "ArmsDealerNames";
+    case 20: return "DryadNames";
+    case 22: return "GuideNames";
+    case 38: return "DemolitionistNames";
+    case 54: return "ClothierNames";
+    case 107: return "GoblinTinkererNames";
+    case 108: return "WizardNames";
+    case 124: return "MechanicNames";
+    case 160: return "TruffleNames";
+    case 178: return "SteampunkerNames";
+    case 207: return "DyeTraderNames";
+    case 208: return "PartyGirlNames";
+    case 209: return "CyborgNames";
+    case 227: return "PainterNames";
+    case 228: return "WitchDoctorNames";
+    case 229: return "PirateNames";
+    case 353: return "StylistNames";
+    case 368: return "TravelingMerchantNames";
+    case 369: return "AnglerNames";
+    case 453: return "SkeletonMerchantNames";
+    case 441: return "TaxCollectorNames";
+    case 550: return "BartenderNames";
+    case 588: return "GolferNames";
+    case 633: return "BestiaryGirlNames";
+    case 663: return "PrincessNames";
+    case 637: return "CatNames_Siamese";
+    case 638: return "DogNames_Labrador";
+    case 656: return "BunnyNames_White";
+    case 670: return "SlimeNames_Blue";
+    case 678: return "SlimeNames_Green";
+    case 679: return "SlimeNames_Old";
+    case 680: return "SlimeNames_Purple";
+    case 681: return "SlimeNames_Rainbow";
+    case 682: return "SlimeNames_Red";
+    case 683: return "SlimeNames_Yellow";
+    case 684: return "SlimeNames_Copper";
+    default: return NULL;
+    }
+}
 
-/* SlimeNames_Blue. Localization/Content/en-US/Town.json. Insertion order. */
-static const char *const k_slime_names_blue[] = {
-    "Steve", "Seymour", "Simon", "Sheldon", "Sam", "Samson", "Sid", "Sigvard",
-    "Stein", "Sean", "Samwise", "Snoot", "Swotty", "Stuart", "Stratford",
-    "Saliva", "Sherman", "Stiltskin", "Shibboleet", "Sine", "Spock", "Smarty",
-    "Sonic", "Sputnik", "Smoof", "Spetch", "Stevenson"
-};
+static int town_name_list(const char *cat, const char *const **names, int32_t *n)
+{
+    size_t k;
+    *names = NULL;
+    *n = 0;
+    if (!cat)
+        return 0;
+    for (k = 0; k < sizeof(k_tn_cats) / sizeof(k_tn_cats[0]); k++)
+        if (strcmp(k_tn_cats[k].cat, cat) == 0) {
+            *names = k_tn_cats[k].names;
+            *n = k_tn_cats[k].n;
+            return 1;
+        }
+    return 0;
+}
 
-/* SkeletonMerchantNames. Localization/Content/en-US/Town.json. Insertion order. */
-static const char *const k_skeleton_merchant_names[] = {
-    "Skellington", "Bones McGee", "Gloomy Mays", "Jack Sellington", "Billy Marrows",
-    "Tom", "Rattles Magoo", "Mandible Calavera", "Mika", "No-Eyed Wiley", "Victor"
-};
-
-/* Language "SlimeNames_Rainbow", en-US Town.json order (critters lane). */
-static const char *const k_slime_names_rainbow[] = {
-    "Sylvia", "Skye", "Stephanie", "Sophia", "Shanna", "Serenity", "Shian", "Slimestar",
-    "Shimmer", "Surai", "Stella", "Sasha", "Sweety", "Sparkle", "Sapphire", "Seraph",
-    "Starry", "Sprinkes", "Sherbet", "Sugar", "Stardew", "Sheena", "Sveta", "Shampoo",
-    "Sproink", "Secreta", "Sponsa", "Skyler", "Sorai"
-};
-
-static const char *const k_travel_names[] = {
-    "Abraham", "Bohemas", "Eladon", "Aphraim", "Gallius", "Llewellyn",
-    "Riley", "Rawleigh", "Shipton", "Romeo", "Aedan", "Mercer", "Willy"
-};
-
-/* TruffleNames, Localization/Content/en-US/Town.json order (world lane;
- * Truffle move-in fixture wl-truffle). */
-static const char *const k_truffle_names[] = {
-    "Reishi", "Maitake", "Chanterelle", "Porcini", "Shimeji", "Amanita", "Muscaria",
-    "Agaric", "Cremini", "Morel", "Enoki", "Shiitake", "Leinspores"
-};
-
-static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type)
+/* NPC.getNewNPCName NPC.cs 1466-1480 (NPCLoader.ModifyNPCNameList is
+ * empty without mods): genRand.Next(count) from the category, "" when the
+ * list is empty. Also LanguageManager.RandomFromCategory with genRand
+ * (Localization/LanguageManager.cs 369-378) for a named category. */
+static const char *town_pick_name(tr_tick_sim_t *sim, const char *cat)
 {
     const char *const *names;
-    int32_t count;
+    int32_t n;
     int32_t idx;
+    if (!town_name_list(cat, &names, &n) || n <= 0)
+        return "";
+    idx = tr_rng_next_max(&sim->gen_rand, n, 1477u);
+    if (idx < 0 || idx >= n)
+        return NULL;
+    return names[idx];
+}
+
+/* TownNPCProfiles._townNPCProfiles GameContent/TownNPCProfiles.cs 45-86:
+ * 1 legacy / stacked / transformable (RollVariation 0, the name is
+ * getNewNPCName again), 2 variant pets, 0 no profile. */
+static int town_profile_kind(int32_t type)
+{
+    switch (type) {
+    case 22: case 20: case 19: case 107: case 160: case 208: case 228: case 550:
+    case 369: case 54: case 209: case 38: case 207: case 588: case 124: case 17:
+    case 18: case 227: case 229: case 142: case 178: case 353: case 441: case 108:
+    case 663: case 633: case 37: case 453: case 368:
+    case 670: case 678: case 679: case 680: case 681: case 682: case 683: case 684:
+        return 1;
+    case 637: case 638: case 656:
+        return 2;
+    default:
+        return 0;
+    }
+}
+
+/* NPC.GiveTownUniqueDataToNPCsThatNeedIt NPC.cs 65318-65332 with
+ * Profiles.VariantNPCProfile RollVariation / GetNameForVariant
+ * (GameContent/Profiles.cs 126-160). */
+int tr_npc_give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type)
+{
+    static const char *const k_cat[6] = { "Siamese", "Black", "OrangeTabby", "RussianBlue",
+                                          "Silver", "White" };
+    static const char *const k_dog[6] = { "Labrador", "PitBull", "Beagle", "Corgi",
+                                          "Dalmation", "Husky" };
+    static const char *const k_bunny[6] = { "White", "Angora", "Dutch", "Flemish", "Lop",
+                                            "Silver" };
     const char *name;
+    int kind;
     size_t nlen;
 
-    /* GiveTownUniqueDataToNPCsThatNeedIt. NPC.cs 65308-65323. */
     if (!(npc->town_npc || (type >= 0 && tr_npc_sets_spawns_with_custom_name(type))
           || (type >= 0 && tr_npc_sets_acts_like_town_npc(type))))
         return TR_TICK_OK;
-    if (type == 37) {
-        /* Old Man: getNewNPCNameInner default "" (NPC.cs 1572), an empty
-         * list draws nothing (NPC.cs 1474-1478); the OldMan profile's
-         * GetNameForVariant repeats it. RollVariation is 0. */
-        if (tr_tick_sim_intern(sim, "", 0, &npc->given_name) != 0)
+    name = town_pick_name(sim, town_name_category(type));
+    if (!name)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "GiveTownUniqueData name index NPC.cs 1477");
+    kind = town_profile_kind(type);
+    npc->town_npc_variation_index = 0;
+    if (kind == 1) {
+        name = town_pick_name(sim, town_name_category(type));
+        if (!name)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "GiveTownUniqueData intern NPC.cs 65313");
-        npc->town_npc_variation_index = 0;
-        if (sim->world.npc_shimmered_town_npcs[type])
-            npc->town_npc_variation_index = 1;
-        npc->needs_unique_info_update = 1;
-        return TR_TICK_OK;
+                                    "GiveTownUniqueData name index NPC.cs 1477");
+    } else if (kind == 2) {
+        char cat[48];
+        const char *base = type == 637 ? "Cat" : type == 638 ? "Dog" : "Bunny";
+        const char *const *vars = type == 637 ? k_cat : type == 638 ? k_dog : k_bunny;
+        int32_t v = tr_rng_next_max(&sim->main_rand, 6, 159u);
+        if (v < 0 || v >= 6)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "RollVariation %d", (int)v);
+        npc->town_npc_variation_index = v;
+        snprintf(cat, sizeof(cat), "%sNames_%s", base, vars[v]);
+        name = town_pick_name(sim, cat);
+        if (!name)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "GiveTownUniqueData name index Profiles.cs 160");
     }
-    if (type == 22) {
-        names = k_guide_names;
-        count = (int32_t)(sizeof(k_guide_names) / sizeof(k_guide_names[0]));
-    } else if (type == 17) {
-        /* Merchant (world lane; town NPC move-in fixture wl-movein). */
-        names = k_merchant_names;
-        count = (int32_t)(sizeof(k_merchant_names) / sizeof(k_merchant_names[0]));
-    } else if (type == 160) {
-        names = k_truffle_names;
-        count = (int32_t)(sizeof(k_truffle_names) / sizeof(k_truffle_names[0]));
-    } else if (type == 368) {
-        names = k_travel_names;
-        count = (int32_t)(sizeof(k_travel_names) / sizeof(k_travel_names[0]));
-    } else if (type == 453) {
-        /* Skeleton Merchant (hv-p156-4269). */
-        names = k_skeleton_merchant_names;
-        count = (int32_t)(sizeof(k_skeleton_merchant_names) / sizeof(k_skeleton_merchant_names[0]));
-    } else if (type == 670) {
-        names = k_slime_names_blue;
-        count = (int32_t)(sizeof(k_slime_names_blue) / sizeof(k_slime_names_blue[0]));
-    } else if (type == 681) {
-        names = k_slime_names_rainbow;
-        count = (int32_t)(sizeof(k_slime_names_rainbow) / sizeof(k_slime_names_rainbow[0]));
-    } else {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GiveTownUniqueData type=%d NPC.cs 65313",
-                                (int)type);
-    }
-    /* getNewNPCName. NPC.cs 1466-1478. Then GetNameForVariant calls it again
-     * (LegacyNPCProfile.cs 70). StackedNPCProfile.RollVariation is 0. */
-    idx = tr_rng_next_max(&sim->gen_rand, count, 1477u);
-    (void)idx;
-    idx = tr_rng_next_max(&sim->gen_rand, count, 1477u);
-    if (idx < 0 || idx >= count) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "GiveTownUniqueData name index NPC.cs 1477");
-    }
-    name = names[idx];
     nlen = strlen(name);
-    if (nlen > 2147483647u)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "GiveTownUniqueData name length NPC.cs 1477");
     if (tr_tick_sim_intern(sim, name, (int32_t)nlen, &npc->given_name) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "GiveTownUniqueData intern NPC.cs 65313");
-    npc->town_npc_variation_index = 0;
+                                "GiveTownUniqueData intern NPC.cs 65318");
     if (type >= 0 && type < 688 && sim->world.npc_shimmered_town_npcs[type])
         npc->town_npc_variation_index = 1;
     npc->needs_unique_info_update = 1;
@@ -879,6 +906,20 @@ int tr_npc_expert_mode(const tr_tick_sim_t *sim)
     return mode == 1 || mode == 2;
 }
 
+int tr_npc_master_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.masterMode. Main.cs 2644-2656: the override, getGoodWorld in an
+     * expert-mode world, then the game mode (master 2). */
+    int mode;
+
+    if (sim->world.override_for_master_mode)
+        return 1;
+    mode = identity_game_mode(sim);
+    if (sim->world.get_good_world && (mode == 1 || mode == 2))
+        return 1;
+    return mode == 2;
+}
+
 float tr_npc_town_damage_multiplier(const tr_tick_sim_t *sim)
 {
     /* Main.GameModeInfo.TownNPCDamageMultiplier (GameModeData.cs 12-46):
@@ -961,7 +1002,7 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
     if (rc != TR_TICK_OK)
         return rc;
     npc->who_am_i = slot;
-    rc = give_town_unique_data(sim, npc, type);
+    rc = tr_npc_give_town_unique_data(sim, npc, type);
     if (rc != TR_TICK_OK)
         return rc;
     npc->position.x = (float)x - (float)(npc->width / 2);

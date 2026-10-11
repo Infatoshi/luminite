@@ -31,12 +31,8 @@ int tr_npc_style27_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. GameModeData is unbound. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -323,9 +319,31 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->ai[2] = 1.0f;
     }
 
-    if (npc->ai[2] > 0.0f && npc->ai[1] > 60.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_027 leech spawn NPC.cs 17609");
+    if (npc->ai[2] > 0.0f && npc->ai[1] > 60.0f) {
+        /* Leech burst. NPC.cs 17608-17622: up to 3 (4 under 30% life)
+         * leeches while fewer than 10 are alive. */
+        int32_t num357 = 3, k, cnt = 0, slot = -1;
+
+        if ((double)npc->life < (double)npc->life_max * 0.3)
+            num357++;
+        npc->ai[2] += 1.0f;
+        npc->ai[1] = 0.0f;
+        if (npc->ai[2] > (float)num357)
+            npc->ai[2] = 0.0f;
+        for (k = 0; k < 200 && k < sim->npc_count; k++)
+            if (sim->npcs[k].active && sim->npcs[k].type == 117)
+                cnt++;
+        if (sim->world.net_mode != 1 && cnt < 10) {
+            int lrc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                 tr_f32_to_i32(npc->position.y + (float)(npc->height / 2) + 20.0f),
+                                 117, 1, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+
+            if (lrc != TR_TICK_OK)
+                return lrc;
+            if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP && slot < sim->npc_count)
+                sim->npcs[slot].velocity.x = (float)(npc->direction * 8);
+        }
+    }
 
     /* NPC.cs 17625-17629. Next(1000) is always drawn; PlaySound is presentation. */
     npc->local_ai[3] += 1.0f;
@@ -545,9 +563,58 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation = 0.0f;
     }
 
-    if (expert_mode(sim) && sim->world.net_mode != 1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_027 expert Hungry spawn NPC.cs 17842");
+    if (expert_mode(sim) && sim->world.net_mode != 1) {
+        /* Expert extra Hungry 115. NPC.cs 17842-17887. */
+        int32_t num378 = (int32_t)(1.0f + (float)npc->life / (float)npc->life_max * 10.0f);
+
+        num378 *= num378;
+        if (num378 < 400)
+            num378 = (num378 * 19 + 400) / 20;
+        if (num378 < 60)
+            num378 = (num378 * 3 + 60) / 4;
+        if (num378 < 20)
+            num378 = (num378 + 20) / 2;
+        num378 = (int32_t)((double)num378 * 0.7);
+        if (tr_rng_next_max(&sim->main_rand, num378, 17856u) == 0) {
+            float arr[10];
+            int32_t num379 = 0, k, max_value;
+
+            for (k = 0; k < 200 && k < sim->npc_count; k++) {
+                if (num379 < 10 && sim->npcs[k].active && sim->npcs[k].type == 115)
+                    arr[num379++] = sim->npcs[k].ai[0];
+            }
+            max_value = 1 + num379 * 2;
+            if (num379 < 10 && tr_rng_next_max(&sim->main_rand, max_value, 17866u) <= 1) {
+                int32_t num381 = -1, it;
+
+                for (it = 0; it < 1000; it++) {
+                    int32_t num383 = tr_rng_next_max(&sim->main_rand, 10, 17869u);
+                    float num384 = (float)num383 * 0.1f - 0.05f;
+                    int ok = 1, q;
+
+                    for (q = 0; q < num379; q++) {
+                        if (num384 == arr[q]) {
+                            ok = 0;
+                            break;
+                        }
+                    }
+                    if (ok) {
+                        num381 = num383;
+                        break;
+                    }
+                }
+                if (num381 >= 0) {
+                    int32_t hslot = -1;
+
+                    rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x), tr_f32_to_i32(num368),
+                                    115, npc->who_am_i, (float)num381 * 0.1f - 0.05f, 0.0f, 0.0f,
+                                    0.0f, 255, &hslot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+    }
 
     if (sim->world.net_mode != 1 && npc->local_ai[0] == 1.0f) {
         rc = spawn_first_tick(sim, npc, num368);

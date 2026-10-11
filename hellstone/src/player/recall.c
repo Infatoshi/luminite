@@ -24,6 +24,8 @@
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/world.h"
+#include "terraria/world/dust_update.h"
+#include "terraria/rotate.h"
 
 #include <math.h>
 #include <string.h>
@@ -686,14 +688,110 @@ static int conch_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item
 static int shellphone_spawn_arm(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 const tr_tick_item_t *item);
 
+static int gender_change_potion(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                const tr_tick_item_t *item)
+{
+    /* Gender Change Potion 2756, Player.cs 36076-36112. */
+    if (p->item_time == 0)
+        return apply_item_time(p, item);
+    if (p->item_time == 2) {
+        if (p->who_am_i == sim->world.my_player) {
+            /* Male = !Male: the setter always swaps through
+             * PlayerVariantID.Sets.AltGenderReference (PlayerVariantID.cs 20). */
+            static const int32_t k_alt[12] = { 4, 5, 6, 7, 0, 1, 2, 3, 9, 8, 11, 10 };
+
+            if (p->skin_variant < 0 || p->skin_variant >= 12)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "skinVariant %d Player.cs:36081", (int)p->skin_variant);
+            p->skin_variant = k_alt[p->skin_variant];
+        }
+        if (p->selected_item >= 0 && p->selected_item < TR_PLAYER_INVENTORY
+            && p->inventory[p->selected_item].stack > 0)
+            p->inventory[p->selected_item].stack--;
+        return TR_TICK_OK;
+    }
+    {
+        float num10 = (float)p->item_time_max;
+        float num11 = 44.0f;
+        float num12 = 3.14159274f * 3.0f;
+        tr_tick_vec2_t v3;
+        int32_t n;
+
+        num10 = (num10 - (float)p->item_time) / num10;
+        v3 = tr_rotated_by(15.0f, 0.0f, (double)(num12 * num10));
+        v3.x *= (float)p->direction;
+        for (n = 0; n < 2; n++) {
+            int32_t type3 = 221;
+            float x4;
+            float y4;
+            int32_t ds = 6000;
+            int rc;
+
+            if (n == 1) {
+                v3.x *= -1.0f;
+                type3 = 219;
+            }
+            x4 = v3.x;
+            y4 = num11 * (1.0f - num10) - num11 + (float)(p->height / 2);
+            x4 += p->position.x + (float)(p->width / 2);
+            y4 += p->position.y + (float)(p->height / 2);
+            rc = tr_npc_dust_new(sim, x4, y4, 0, 0, type3, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f,
+                                 &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", x4, y4);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ds >= 0 && ds < 6000)
+                tr_world_dust_custom_set_player(sim, ds, p->who_am_i);
+        }
+    }
+    return TR_TICK_OK;
+}
+
+int tr_player_item_red_potion(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                              tr_tick_item_t *item)
+{
+    /* Red Potion 678, Player.cs 35811-35894. The caller checked
+     * ItemTimeIsZero && itemAnimation > 0 (Player.cs 35783). */
+    static const int32_t k_ftw[18] = {
+        16, 111, 114, 8, 105, 17, 116, 5, 113, 7, 6, 104, 115, 2, 9, 3, 117, 1
+    };
+    static const int32_t k_plain[11] = { 20, 22, 23, 24, 30, 31, 32, 33, 35, 36, 68 };
+    int32_t k;
+    int rc;
+
+    tr_player_item_apply_item_time(item, p);
+    if (p->who_am_i != sim->world.my_player)
+        return TR_TICK_OK;
+    if (sim->world.get_good_world) {
+        for (k = 0; k < 3; k++) {
+            int32_t r = tr_rng_next_max(&sim->main_rand, 18, 35817u);
+
+            rc = tr_player_item_add_buff(sim, p, k_ftw[r], 108000);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    for (k = 0; k < 11; k++) {
+        rc = tr_player_item_add_buff(sim, p, k_plain[k], 216000);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_player_item_check_recall(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 int32_t slot, const tr_tick_item_t *item)
 {
     if (recall_item(item->type) && p->item_animation > 0)
         return recall_arm(sim, p, slot, item);
-    if (item->type == 678)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED type 678 Player.cs:35811");
     if (item->type == 2350 && p->item_animation > 0)
         return recall_potion(sim, p, slot, item);
     if (item->type == 4870 && p->item_animation > 0)
@@ -723,9 +821,8 @@ int tr_player_item_check_recall(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return conch_arm(sim, p, item, 1);
     if (item->type == 5359 && p->item_animation > 0)
         return shellphone_spawn_arm(sim, p, item);
-    if (item->type == 2756)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED potion 2756 Player.cs:36076");
+    if (item->type == 2756 && p->item_animation > 0)
+        return gender_change_potion(sim, p, item);
     return TR_TICK_OK;
 }
 

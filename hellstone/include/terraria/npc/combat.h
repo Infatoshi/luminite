@@ -16,6 +16,9 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
 int tr_npc_combat_player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                      int32_t player);
 int tr_npc_combat_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+/* Crystal Dart 477 retarget (Projectile.cs 11100-11124, 14610-14634). */
+int tr_projectile_crystal_dart_retarget(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                                        int32_t skip);
 /* NPC.HitEffect(hitDirection, dmg); dmg 9999 is the instant kill. */
 int tr_npc_combat_hit_effect_dmg(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit_direction,
                                  double dmg);
