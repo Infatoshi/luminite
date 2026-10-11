@@ -6492,3 +6492,33 @@ TG_CU now exits 2 with "out of GPU memory" rather than a silent 0/256).
 - Martian (gp-martian-1800): invasion starts at 262 but invasionSize never drops in 30000 ticks; not diagnosed.
 - Old One's Army: tiers 1 and 2 reach wave 3 then lose (LostThisRun, Ongoing off, waveNumber 0) after the player dies; tier 3 stops at AI_111 on-screen spawn dust (NPC.cs 50213), next to world's 402a341c.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: Martian invasionSize diagnosis (npc lane, port-only, no oracle evidence)
+
+Follow-up to the critters entry above ("invasionSize never drops in 30000
+ticks; not diagnosed"): the gp-martian-1800 probe never kills anything. With
+the exact probe invocation (probe=1 aim=2 weaken=1) there are zero StrikeNPC
+calls in the first 700 ticks — the scenario action tape is empty (idle
+player), and even with probe.item=122 (Enchanted Boomerang, selected_item 0)
+the 54 swings never connect because martians fly out of shortsword range. So
+checkDead never runs and Main.invasionSize stays 200; that is not a missing
+port. The checkDead invasion tail (NPC.cs 59551-59584, invasionSize -=
+NPCID.Sets.InvasionSlotCount, ReportInvasionProgress with
+invasionSizeStart - invasionSize) is ported in npc/loot.c, and the
+npc_sets.c col_invasion_slot_count table matches
+Factory.CreateIntSet(1, 216, 5, 395, 10, 491, 10, 471, 10, 472, 0, 387, 0)
+(default 1 for every NPC; type 387 has slot count 0).
+
+Verified with a temporary tick_tape hack (GLM_FORCE_KILL, reverted after):
+striking one hostile per 60 ticks gives 15 kills, 15 checkDead-tail hits
+(group 4 == invasionType 4), and the statelog shows Main.invasionSize
+200 -> 198 -> 196 -> 194 -> 192 -> 191 -> 186 (multiple kills in one tick
+batch). Probe PASSes; the clean probe (no hack) also PASSes with
+invasionSize flat at 200, as expected with zero kills.
+
+Note for future probe authors: probe.weaken only clamps life; the recorded
+action tape must contain the attacks. Empty action tape = idle player = no
+kills, so event-completion probes need a scenario whose tape swings (or a
+tape= override with "use" lines plus a weapon that reaches).
+<!-- /ai -->
