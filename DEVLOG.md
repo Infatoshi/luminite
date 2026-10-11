@@ -7229,3 +7229,22 @@ Evidence, all no oracle evidence:
   tier-1 recipe; launch when load < 40, trace for WonThisRun +
   DownedInvasionT2/T3.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 13 (DD2 tiers 2-3 wins)
+
+Probe runs, no oracle evidence: dd2t2 (scen/dd2-t2-w1) and dd2t3
+(scen/dd2-t3-w1) with the dd2t1 recipe (Space Gun 127@0 + Meteor armor
+123/124/125, probe.aim=2, probe.weaken=1 from 0, held fire) both reach the
+win: waves 1->8, DD2Event.WonThisRun (35800 / 31254), then waveNumber->0,
+DownedInvasionT2/T3 True and Ongoing->False (36398 / 31852). C# sites:
+DD2Event.WinInvasion (DownedInvasionT2/T3, Ongoing) and
+Main.DD2InvasionCurrentWave handling in NPC.cs wave logic. Together with
+dd2t1 (session 12) the Old One's Army tier 1-3 win task is complete.
+
+Mars diagnosis (mars12 statelog, no oracle evidence): zero npc life changes
+in sampled windows; hovering Martians stack exactly at the player's x and
+probe.aim=2's nearest-hostile lock targets the stack while beams pass into
+the sky; Martian Probe (383) is skipped by the weaken loop because it is
+dont_take_damage while scanning (tick_tape.c 4373 skip, NPC.cs scan AI).
+mars13 (weaken_from=300, armor kept, 80000 ticks) queued behind load.
+<!-- /ai -->
