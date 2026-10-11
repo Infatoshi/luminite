@@ -463,6 +463,24 @@ internal static class LuminiteClient
 						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
 			}));
 		}
+		/* debug = itemrot: every Main.DrawProjDirect that changes
+		 * Main.player[proj.owner].itemRotation in the draws after ticks 1-80,
+		 * with the value before and after and the caller stack (event
+		 * "itemrot"). */
+		if (_extraDebug.Contains("itemrot")) {
+			MethodInfo dpd = typeof(Main).GetMethod("DrawProjDirect", BindingFlags.Instance | BindingFlags.Public);
+			if (dpd == null)
+				Fail("debug itemrot: Main.DrawProjDirect is missing");
+			MonoModHooks.Add(dpd, (Action<Action<Main, Projectile>, Main, Projectile>)((orig, self, proj) => {
+				bool on = _phase == Phase.Running && _done <= 80 && proj.owner >= 0 && proj.owner < Main.maxPlayers;
+				float before = on ? Main.player[proj.owner].itemRotation : 0f;
+				orig(self, proj);
+				if (on && Main.player[proj.owner].itemRotation != before)
+					_log?.Event("itemrot", "after tick " + _done + " proj " + proj.whoAmI + " type " + proj.type + " aiStyle " + proj.aiStyle
+						+ " itemRotation " + R(before) + " -> " + R(Main.player[proj.owner].itemRotation) + " heldProj " + Main.player[proj.owner].heldProj
+						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
+			}));
+		}
 		/* debug = dragon: Projectile.AI_121_StardustDragon's inputs and result
 		 * for the body segments in ticks 1-8 (event "dragon"). */
 		if (_extraDebug.Contains("dragon")) {
