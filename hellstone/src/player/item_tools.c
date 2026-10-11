@@ -370,6 +370,7 @@ static int apply_item_time(tr_tick_sim_t *sim, tr_tick_player_t *p,
     frames = tr_player_total_use_time(sim, p, use, it);
     p->item_time = frames;
     p->item_time_max = frames;
+    sim->player_item_uses_this_animation[p->who_am_i]++; /* Player.cs 3088. */
     return TR_TICK_OK;
 }
 

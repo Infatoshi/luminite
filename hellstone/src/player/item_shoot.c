@@ -233,13 +233,31 @@ static int is_ammo_free(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * auto-properties (Item.TML.cs 112) the checkpoint schema skips, so an
      * item restored from a checkpoint has them false and the oracle
      * consumes ammo on every shot (hv-shoot-1910). Player.cs 44070-44083.
-     * An item of such a type SetDefaults'd during the run has them set and
-     * the port cannot tell it apart, so that case fails closed. */
-    if (tr_item_ammo_prop_fresh(t))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED IsAmmoFreeThisShot type %d created mid-run "
-                                "(consumeAmmoOn*ShotOnly) Player.cs:44070",
-                                (int)t);
+     * SetDefaults arms set them only for first-shot types 506 (Item.cs
+     * 9531) and 1910 (23654) and last-shot types 434 (8557), 779 (12963),
+     * 4953 (44040) and 5134 (45277); for an item SetDefaults'd during the
+     * run (s_ammo_prop_fresh) the port models those arms, a restored item
+     * keeps both false. */
+    if (tr_item_ammo_prop_fresh(t)
+        && tr_item_defaults_consume_ammo_on_first_shot_only((uint32_t)t)
+        && !item_animation_just_started(p)) {
+        /* Player.cs 44078-44080. */
+        *out = 1;
+        return TR_TICK_OK;
+    }
+    if (tr_item_ammo_prop_fresh(t)
+        && tr_item_defaults_consume_ammo_on_last_shot_only((uint32_t)t)) {
+        /* Player.cs 44081-44089. */
+        int32_t use_time = tr_player_total_use_time(sim, p, (float)sitem->use_time, sitem);
+        int is_last_shot = p->item_animation <= use_time
+            || (!tr_item_defaults_use_limit_per_animation_is_null((uint32_t)t)
+                && sim->player_item_uses_this_animation[p->who_am_i]
+                   == tr_item_defaults_use_limit_per_animation((uint32_t)t) - 1);
+        if (!is_last_shot) {
+            *out = 1;
+            return TR_TICK_OK;
+        }
+    }
     if (t == 3475 && tr_rng_next_max(&sim->main_rand, 3, 44087u) != 0)
         flag2 = 1;
     if (t == 3930 && tr_rng_next_max(&sim->main_rand, 2, 44090u) == 0)

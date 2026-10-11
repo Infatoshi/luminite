@@ -7023,3 +7023,124 @@ probe sessions pf-fz-028 v0/v1/v2 (journey slider 0.555, expert) all PASS
 3000 ticks, previously fail-closed at NPC.cs 11706/44671; replays am-1006,
 am-103 PASS. No oracle evidence for either port (probe fuzz only).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 07:20 (round 2, session 11)
+
+Closed the last two static-gate gaps and fixed the one dynamic re-probe
+stop so far (3 commits: 81d2fc0a, 06b655e5, plus the 524 commit folded
+into 81d2fc0a):
+
+- Damage-hit residue re-check: of the 16 types kept fail-closed, 12 are
+  now admitted (31 281 313 315 319 414 482 524 537 919 923 977 978 minus
+  10/11/463): 31/414/482 inline arms already ported (combat.c 11287,
+  11314, 10230), 537/919/923/281 only exist as vanilla_cannot_damage
+  clauses or in the unported hostile-player section (11778-11786, fails
+  closed on its own), 978 shares the ported 612/953 arms, 313/315/319
+  are buff-type case labels in the shared debuff loop (10676-10688), 977
+  num4 += 5 (10561) only feeds the commented-out checkArmorPenetration
+  (11200), dead in tML. 524's ai[0] += 50 arm (10918-10922) ported into
+  apply_hit. 10/11/463 stay fail-closed (AttemptToConvertNPCToEvil,
+  11727-11766, unported).
+- Re-probe stop type 163 (Flare, aiStyle 33): the alpha < 70 trail-dust
+  arm required a screen-culled call; on-screen probes stopped at tick 4.
+  Ported the real Dust.NewDust (Projectile.cs 20113-20148: per-type dust
+  127/187/169/75/66/310, position.Y - 2, 6x6, alpha 100, scale 1.6f,
+  noGravity + num282/num283 shifts; 1010 hslToRgb color, scale * 0.5,
+  velocity * 0.75). Culled calls still land on Main.dust[6000] with no
+  fill RNG (Dust.cs 146-165), so off-screen behavior is unchanged. All
+  six flare types 163/310/1008/1009/1010/1011 probe clean.
+- 392-type dynamic re-probe (/tmp/glm-npc-reprobe.tsv) at 233/392; only
+  stops are 163 and 310, both fixed above. Port-only, no oracle
+  evidence; no existing recording spawns the flare types (grep over
+  runs/*/tape/tape.json, prior sessions). make test 462 PASS, 0 FAIL;
+  hv-shoot-674 (400 ticks), dd2-t2 (1200 ticks) PASS.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 07:45 (round 2, session 12)
+
+Finished the 392-type dynamic re-probe and cleared both new dynamic stops
+(2 commits on glm/npc: the aiStyle 89 commit + the 977 commit):
+
+- 392-type re-probe (/tmp/glm-npc-reprobe.tsv) finished: 388 clean; stops
+  163/310 are the session-11 flare fix (stale sweep rows, verified clean),
+  868/869 stop at Kill tick 31 on TreeTops.RandomizeTreeStyleBasedOnWorld
+  Position (53423) / RandomizeBackgroundBasedOnPlayer (53426) - kept
+  fail-closed: TreeTops._variations and the setBG counters are world state
+  the checkpoint does not flatten, and the reroll loops read it, so they
+  need a checkpoint schema extension before they can be ported.
+- Worklist probe of the 32 projectile types in worklist.tsv not covered by
+  newproj.tsv (/tmp/glm-npc-worklist-probe.tsv): two stops, both fixed.
+  490 (aiStyle 89): new ai_style_089.c porting the boss-summon-portal AI
+  (Projectile.cs 24749-24857: alpha ramp, dust 228 ring/column, NPC.NewNPC
+  454/521 at ai[0] == 300, flag39 Kill) plus the Kill alpha drain
+  (39522-39528), flag3 = false (39828) and the no-owner-drop exclusion
+  (57066). 977 (AI_152): ported the SuperStarSlash 977 arms
+  (16509-16591: shared alpha clamp, ai[0] rotate, velocity *= 0.96, dust
+  172 + NextVector2Circular(1,1)); Kill visual is type-729 only (54463).
+- No existing recording spawns 490 or 977 (grep over runs/*/tape/
+  tape.json, prior sessions). Port-only, no oracle evidence.
+
+Evidence: probe=1 probe.projectile=TYPE on hv-shoot-674, 300 ticks: 490
+and 977 PASS. make -j16 test PASS (462 tests, 0 FAIL). tape-replay
+hv-shoot-674 (400 ticks) and dd2-t2 (1200 ticks) PASS. Load 61-92 all
+session, so no run-sweep was started.
+
+Next step: remaining lane stops are the 868/869 Kill world-state arms
+(needs checkpoint schema extension - flag to coordinator). Then
+run-sweep --changed under the sweep lock when load < 40.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 08:05 (round 2, session 13)
+
+Cleared every remaining projectile row in worklist.tsv for this lane and
+closed the Damage-hit gate to parity with NewProjectile (3 commits: the
+10/11/463 transform arms, the glm-base merge, the 089 reconciliation):
+
+- Stale worklist rows confirmed by probe and by grep: FillWhipControlPoints
+  34373 is already ported in ai_style_165.c (whips 841/847/848/849/912/913
+  probe clean), Kill 50708 type=400 row is covered (Molotov 400-402 have
+  no Kill arm; projectile_new.c:510 admits them), and the AI_001 38211 /
+  aiStyle 79 16716 / AI_002 16721 / aiStyle 14 277 / Flail 31278+31532 /
+  Spear 32885+32890 / AI_075 47515 example types (267 344 357 407 408 447
+  582 584 21 93 520 583 589 277 247 757 130 730 439) all probe clean.
+- Ported the last fail-closed Damage-hit arms: type 10 post-loop NPC
+  scan (534 -> Transform(441); 687 -> Transform(683) +
+  PoofOfSmoke(Center - (20,20)) + the unlockedSlimeYellowSpawn latch,
+  Projectile.cs 11727-11747) and 11/463 AttemptToConvertNPCToEvil
+  (11749-11766; NPC.cs 75004-75026). Admitted into
+  combat_supported_proj; the Damage-hit gate (10385) now matches the
+  NewProjectile gate on every type. Port-only, no oracle evidence: no
+  recording reaches the 534/687/evil-conversion arms.
+- glm-base merge: both lanes had ported aiStyle 89; adopted the
+  coordinator's fa2e8f8c ai_style_089.c and unified the symbol to
+  tr_projectile_style089_supported_type.
+
+Evidence: probe=1 probe.projectile=TYPE on hv-shoot-674, 300 ticks: 10,
+11, 463, 490 (re-probed after the merge) and all worklist types above
+PASS. make -j16 test PASS (462 tests, 0 FAIL) before and after the
+merge. tape-replay hv-shoot-674 (400 ticks) and dd2-t2 (1200 ticks)
+PASS. Load 86-95 all session, so no run-sweep was started.
+
+Next step: the only remaining lane stops are 868/869 Kill world-state
+arms (checkpoint schema extension; already flagged). run-sweep --changed
+under the sweep lock when load < 40.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 08:40 (round 3, session: gap probes item/water/lava/honey/mounted)
+
+Bulk gap probes regenerated for the five classes (27275 probes on
+hv-shoot-674). Load 98-124 and the sweep lock held all session, so a
+1-in-8 sample (3455 probes, 4 jobs) ran instead. Round-2 cluster
+examples all probe clean. One new cluster found and ported:
+IsAmmoFreeThisShot fail-closed for fresh items with the TML
+consumeAmmoOn*ShotOnly properties (Player.cs 44070). SetDefaults sets
+them only for types 506/1910 (first-shot) and 434/779/4953/5134
+(last-shot), so is_ammo_free models the 44070-44089 branches for those.
+ItemUsesThisAnimation moved to sim->player_item_uses_this_animation
+(no checkpoint field; ApplyItemTime ++, ApplyItemAnimation = 0; restores
+0). Note: tick_sim_layout.inc is generated from the oracle schema --
+new player fields go in side arrays in tick_sim.h, not the layout.
+Commit d088357e. Probes of the six types PASS, hv-shoot-674 replay
+PASS, make -j16 test PASS. Port-only, no oracle evidence: no recording
+reaches a fresh Eventide/CAR/... ammo-conservation shot.
+<!-- /ai -->

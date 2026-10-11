@@ -246,6 +246,10 @@ typedef struct tr_tick_sim {
      * (Player.cs 15614, 15914). */
     int32_t player_honey_comb_item[TR_TICK_SIM_PLAYER_CAP];
     int32_t player_star_cloak_item[TR_TICK_SIM_PLAYER_CAP];
+    /* Player.ItemUsesThisAnimation (TML Player.TML.cs 609): the TML
+     * auto-property backing field is not in the checkpoint schema, so the
+     * counter lives here and restores 0 (Player.cs 3088, 3147). */
+    int32_t player_item_uses_this_animation[TR_TICK_SIM_PLAYER_CAP];
     /* starCloakItem_{starVeil,beeCloak,manaCloak}OverrideItem types
      * (Player.cs 15915-15917). */
     int32_t player_star_cloak_override[TR_TICK_SIM_PLAYER_CAP][3];

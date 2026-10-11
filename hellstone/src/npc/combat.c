@@ -970,9 +970,10 @@ static int combat_supported_proj(int32_t type)
             type == 601 || type == 605 || type == 622 || type == 680 || type == 719 ||
             type == 811 || type == 814 || (type >= 920 && type <= 921) || type == 926 ||
             type == 962 ||
-        /* aiStyle 6: 1 types (10 / 11 / 463 stay out: their post-loop
-         * NPC-transform arms at Projectile.cs 11727-11766 are not ported). */
-        type == 1019 ||
+        /* aiStyle 6: 4 types (10 / 11 / 463: the post-loop NPC-transform
+         * arms at Projectile.cs 11727-11766 are ported in
+         * tr_npc_combat_projectile_damage_npcs). */
+        type == 1019 || type == 10 || type == 11 || type == 463 ||
         /* aiStyle 7: 31 types. */ type == 13 || type == 32 || (type >= 73 && type <= 74) ||
             type == 165 || (type >= 230 && type <= 235) || type == 256 || type == 322 ||
             (type >= 331 && type <= 332) || type == 372 || type == 396 || type == 403 ||
@@ -1199,8 +1200,9 @@ static int combat_supported_proj(int32_t type)
          * projectile arms. 977's num4 += 5 (10561) only feeds the
          * commented-out checkArmorPenetration call (11200), i.e. dead in
          * tML. 524's ai[0] += 50 (10918-10922) is ported in apply_hit.
-         * 10 / 11 / 463 stay out: their post-loop NPC-transform arms
-         * (11727-11766) need AttemptToConvertNPCToEvil, not ported. */
+         * 10 / 11 / 463: their post-loop NPC-transform arms
+         * (11727-11766, with AttemptToConvertNPCToEvil) are ported in
+         * tr_npc_combat_projectile_damage_npcs. */
         || type == 31 || type == 313 || type == 315 || type == 319 || type == 414
         || type == 482 || type == 524 || type == 537 || type == 281
         || type == 919 || type == 923 || type == 977 || type == 978;
@@ -11953,6 +11955,72 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                     continue;
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented Damage PvP other player Projectile.cs 11622");
+            }
+        }
+    }
+
+    /* Post-loop NPC-transform arms. Projectile.cs 11727-11766. */
+    if (proj->type == 10 && sim->world.net_mode != 1) {
+        /* Projectile.cs 11727-11747. */
+        int32_t n;
+        for (n = 0; n < 200 && n < sim->npc_count; n++) {
+            tr_tick_npc_t *n2 = &sim->npcs[n];
+            if (!n2->active)
+                continue;
+            if (n2->type == 534) {
+                if (rect_intersects(hx, hy, hw, hh, (int32_t)n2->position.x,
+                                    (int32_t)n2->position.y, n2->width, n2->height)) {
+                    rc = tr_npc_transform(sim, n2, 441);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            } else {
+                float cx, cy;
+                if (n2->type != 687
+                    || !rect_intersects(hx, hy, hw, hh, (int32_t)n2->position.x,
+                                        (int32_t)n2->position.y, n2->width, n2->height))
+                    continue;
+                rc = tr_npc_transform(sim, n2, 683);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                cx = n2->position.x + (float)(n2->width / 2) - 20.0f;
+                cy = n2->position.y + (float)(n2->height / 2) - 20.0f;
+                /* Utils.PoofOfSmoke(Center - (20, 20)); netMode 2 sends are
+                 * no-ops. Projectile.cs 11733-11737. */
+                rc = tr_npc_poof_of_smoke(sim, cx, cy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (!sim->world.npc_unlocked_slime_yellow_spawn)
+                    sim->world.npc_unlocked_slime_yellow_spawn = 1;
+            }
+        }
+    }
+
+    if ((proj->type == 11 || proj->type == 463) && sim->world.net_mode != 1) {
+        /* Projectile.cs 11749-11766 + NPC.AttemptToConvertNPCToEvil
+         * (NPC.cs 75004-75026). */
+        int crimson = proj->type == 463;
+        int32_t n;
+        for (n = 0; n < 200 && n < sim->npc_count; n++) {
+            tr_tick_npc_t *n2 = &sim->npcs[n];
+            int32_t to = 0;
+            if (!n2->active)
+                continue;
+            if (!rect_intersects(hx, hy, hw, hh, (int32_t)n2->position.x,
+                                 (int32_t)n2->position.y, n2->width, n2->height))
+                continue;
+            if (n2->type == 46 || n2->type == 303 || n2->type == 337
+                || n2->type == 443 || n2->type == 540)
+                to = crimson ? 464 : 47;
+            else if (n2->type == 55 || n2->type == 230 || n2->type == 592
+                     || n2->type == 593)
+                to = crimson ? 465 : 57;
+            else if (n2->type == 148 || n2->type == 149)
+                to = crimson ? 470 : 168;
+            if (to != 0) {
+                rc = tr_npc_transform(sim, n2, to);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
     }
