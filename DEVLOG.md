@@ -7859,3 +7859,34 @@ checks, banner_id >= 688 kill-count bound, waveNumber 21-entry range,
 unknown-class strings proven unreachable by the round-3 drops-dump diff) -
 documented here, no code change.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 10)
+
+Batch 10, committed 965a6d8c: tenthAnniversaryWorld sand paint
+(WorldGen.PlaceTile default arm WorldGen.cs 43614-43616, color 7 for
+tiles 53/396/397 under tenth_anniversary && !remix) ported into
+tr_worldgen_place_tile - both the case 53 arm and the generic default -
+and the fail-closed guard at the Projectile.Kill aiStyle 10 call site
+(projectile_update.c, "PlaceTile sand color Projectile.cs 43607")
+dropped. Also removed the two aiStyle 10 OOB fail-closed stops
+(Projectile.cs 57273-57276): C# Main.tile[x, y] OOB yields null, so
+nactive()/active() are false, the half-brick shift is skipped, PlaceTile
+no-ops on its bounds check (WorldGen.cs 42879) and the num1025 drop
+still runs; the port's tile_* helpers already return 0 out of world.
+
+Evidence: probe (probe=1 probe.seed=1 probe.tile=53, hv-shoot-674 base,
+300 ticks) PASS twice, identical state.zst 2df95d11558e1d29; pre-port
+binary at bea8fae8 on the same config gives 832d951c86e59ccc - the
+paint is the only behavioral delta, so the color-7 write is
+digest-visible. probe.seed=1 sets tenth_anniversary_world, probe.tile=53
+forces a PlaceTile 3 tiles right of the player. make test PASS (462
+PASS, exit 0); tape-replay hv-shoot-674, liq-gap-800, fk-eow,
+fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground, JOBS=4):
+71 runs, 0 FAIL, 0 unimpl. No oracle evidence (no recording runs a
+celebrationmk10 world). Throwaway pre-port worktree removed.
+
+projectile_update.c now at 25 stops (was 28). Next: 732 VanillaAI
+dispatch (catch-all, document), 9381/9778 Kill catch-alls, 3576/3938
+Kill visual type arms, then npc_update.c (18) and the ai_style_087/088
+clusters.
+<!-- /ai -->
