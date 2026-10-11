@@ -191,10 +191,22 @@ one() {
 	tick=$(printf '%s' "$line" | sed -n 's/^FAIL tick=\([0-9]*\).*/\1/p')
 	if [ -n "$tick" ] && [ -f "$R/statelog/state.zst" ] && [ "$tick" -le "$KEY_MAX_TICKS" ]; then
 		rm -rf "$O/runs/$r.sl"
-		STATELOG="$O/runs/$r.sl" "$W/scripts/tape-replay.sh" "$W" "$r" --set ticks="$tick" > "$O/runs/$r.sl.log" 2>&1
-		key=$(cd "$W" && uv run -q --offline --no-project --with zstandard python scripts/statelog.py diff \
-			"$R/statelog" "$O/runs/$r.sl" --max 1 --keys 1 --limit 1 2>&1 \
-			| grep -v '_advancedShadows\[\|SeedArray\[' | awk '/^tick [0-9]+:/ { t = $2; sub(/:$/, "", t) } /^  [^ ]/ && t { sub(/^  /, ""); print "state " t " " $0; exit } /no (observed )?divergence/ { print "state: no divergence before the failing tick"; exit }')
+		# The window (lane-check.sh's WINDOW) covers the common case: only
+		# KEY_WINDOW ticks log instead of the whole 0..tick prefix (the log
+		# is a full snapshot at statelog_from). If the window is too late
+		# (the per-tick state check is shallower than the capture), rerun
+		# from tick 0, the old whole-prefix replay.
+		keyrun() {
+			local from=$1 wextra=()
+			[ "$from" -gt 0 ] && wextra=(--set statelog_from="$from")
+			STATELOG="$O/runs/$r.sl" "$W/scripts/tape-replay.sh" "$W" "$r" --set ticks="$tick" "${wextra[@]}" > "$O/runs/$r.sl.log" 2>&1
+			key=$(cd "$W" && uv run -q --offline --no-project --with zstandard python scripts/statelog.py diff \
+				"$R/statelog" "$O/runs/$r.sl" --max 1 --keys 1 --limit 1 2>&1 \
+				| grep -v '_advancedShadows\[\|SeedArray\[' | awk '/^tick [0-9]+:/ { t = $2; sub(/:$/, "", t) } /^  [^ ]/ && t { sub(/^  /, ""); print "state " t " " $0; exit } /no (observed )?divergence/ { print "state: no divergence before the failing tick"; exit }')
+		}
+		keyrun $(( tick > ${KEY_WINDOW:-64} ? tick - ${KEY_WINDOW:-64} : 0 ))
+		case $key in "state "*) ;; *) keyrun 0 ;; esac
+		unset -f keyrun
 		rm -rf "$O/runs/$r.sl"
 	elif [ -n "$tick" ] && [ "$tick" -gt "$KEY_MAX_TICKS" ]; then
 		key="state key not computed (tick > KEY_MAX_TICKS=$KEY_MAX_TICKS)"
