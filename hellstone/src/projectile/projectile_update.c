@@ -7150,6 +7150,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* MinecartMechLaser 591, Medusa ray 536 and head 535: no Kill arm. */
     } else if (tr_projectile_style90_supported_type(proj->type)) {
         /* Magic Lantern 492: no Kill arm (Projectile.cs 50708-57060). */
+    } else if (tr_projectile_style089_supported_type(proj->type)) {
+        /* Portal 490: shared switch alpha drain (Projectile.cs 39522-39528).
+         * The second switch clears flag3 (39828-39831), so no ai[0]
+         * increment; no type-490 dust or gore arm. */
+        proj->alpha -= 15;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
     } else if (tr_projectile_style150_supported_type(proj->type)) {
         /* Golf club helper 722: no Kill arm (Projectile.cs 50708-55500 has no
          * type 722 case). */
@@ -7913,10 +7920,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_152_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (tr_projectile_style152_supported_type(proj->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill type=%d Projectile.cs 54463",
-                                (int)proj->type);
+    } else if (proj->type == 977) {
+        /* Projectile.cs 54463 arm is type-729 only; no 977 Kill visual. */
 
     } else if (tr_projectile_style154_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 734 has no Kill visual body. */
@@ -9606,6 +9611,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 567 && proj->type != 568
                    && proj->type != 186 && proj->type != 187
                    && proj->type != 434 && proj->type != 565 && proj->type != 607
+                   /* Portal 490: no owner-block arm (57066-57600). */
                    && proj->type != 490) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",

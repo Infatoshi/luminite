@@ -4,14 +4,14 @@
  *
  * Supported types: Flare 163, Blue Flare 310, Spelunker Flare 1008,
  * Cursed Flare 1009, Rainbow Flare 1010, Shimmer Flare 1011. Unknown
- * types fail closed. Dust.NewDust screen-culls before RNG; callers still
- * write Main.dust[6000]. Lighting.AddLight is skipped under TerraRL
- * headless / netMode 2. Type 1008's SpelunkerProjectileHelper.CheckSpot
- * draws Main.rand before NewDust and stays fail-closed. Type 1010's
- * hslToRgb writes the dummy dust color (Projectile.cs 20142-20147).
+ * types fail closed. The trail Dust.NewDust is ported for real; a
+ * screen-culled call still lands its field writes on Main.dust[6000].
+ * Lighting.AddLight is skipped under TerraRL headless / netMode 2. Type
+ * 1008's SpelunkerProjectileHelper.CheckSpot draws Main.rand before
+ * NewDust and stays fail-closed. Type 1010's hslToRgb writes the dust
+ * color (Projectile.cs 20142-20147).
  */
 
-#include "terraria/dust_cull.h"
 #include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -37,92 +37,79 @@ int tr_projectile_style33_supported_type(int32_t type)
     return 0;
 }
 
+static int flare_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                      float num282, float num283)
+{
+    /* Projectile.cs 20116-20134: num285 per flare type; only the six
+     * supported types reach here, default 127. */
+    int32_t num285 = 127;
+    int32_t ds = 6000;
+    float px, py, vx, vy;
+    int rc;
+
+    if (proj->type == 310)
+        num285 = 187;
+    else if (proj->type == 1008)
+        num285 = 169;
+    else if (proj->type == 1009)
+        num285 = 75;
+    else if (proj->type == 1010)
+        num285 = 66;
+    else if (proj->type == 1011)
+        num285 = 310;
+
+    /* Projectile.cs 20136. NewDust is screen-culled before any fill RNG
+     * (Dust.cs 146-165); culled calls return the 6000 dummy and the field
+     * writes still land on it. */
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y - 2.0f, 6, 6,
+                         num285, proj->velocity.x, proj->velocity.y, 100,
+                         0, 0, 0, 0, 1.6f, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+
+    /* Projectile.cs 20137-20141. */
+    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_dust_set_vec2(sim, ds, "position", px - num282 * 1.0f,
+                              py - num283 * 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx - num282, vy - num283);
+    if (rc != TR_TICK_OK)
+        return rc;
+
+    /* Projectile.cs 20142-20147. hslToRgb keeps alpha 255. */
+    if (proj->type == 1010) {
+        uint8_t r, g, b;
+
+        tr_projectile_hsl_full_sat_half_lum(
+            fmodf(sim->world.global_time_wrapped_hourly * 0.6f, 1.0f), &r, &g, &b);
+        rc = tr_npc_dust_set_color(sim, ds, "color", r, g, b, 255);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_scale_mul(sim, ds, 0.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.75f, 0.75f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static void fill_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
 {
     memset(ctx, 0, sizeof(*ctx));
     ctx->world = &sim->ck->world;
     ctx->max_tiles_x = sim->world.max_tiles_x;
     ctx->max_tiles_y = sim->world.max_tiles_y;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for dummy write Dust.cs 100");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int flare_dust_dummy(tr_tick_sim_t *sim, int32_t type, float num282, float num283)
-{
-    tr_ck_value_t *slot = NULL;
-    tr_ck_value_t *v;
-    int rc;
-
-    /* Projectile.cs 20136-20141. NewDust is screen-culled; dummy writes remain. */
-    rc = dust_dummy(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] missing");
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-    v->b = 1;
-    v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
-    v->u.vec2.x -= num282 * 1.0f;
-    v->u.vec2.y -= num283 * 1.0f;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    v->u.vec2.x -= num282;
-    v->u.vec2.y -= num283;
-    /* Projectile.cs 20142-20147. hslToRgb keeps alpha 255. */
-    if (type == 1010) {
-        uint8_t r, g, b;
-
-        tr_projectile_hsl_full_sat_half_lum(
-            fmodf(sim->world.global_time_wrapped_hourly * 0.6f, 1.0f), &r, &g, &b);
-        v = ck_obj_field(slot, "color");
-        if (!v || v->kind != TR_CK_KIND_COLOR)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].color");
-        v->u.color.r = r;
-        v->u.color.g = g;
-        v->u.color.b = b;
-        v->u.color.a = 255;
-        v = ck_obj_field(slot, "scale");
-        if (!v || v->kind != TR_CK_KIND_F32)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].scale");
-        v->u.f32 *= 0.5f;
-        v = ck_obj_field(slot, "velocity");
-        v->u.vec2.x *= 0.75f;
-        v->u.vec2.y *= 0.75f;
-    }
-    return TR_TICK_OK;
 }
 
 /* Main.instance.SpelunkerProjectileHelper (GameContent/SpelunkerProjectileHelper.cs
@@ -298,16 +285,10 @@ int tr_projectile_ai_style_033(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 20113-20148. Dust.NewDust screen-culls before RNG. */
     if (proj->alpha < 70) {
-        {
-            int rc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
-                                                 proj->width, proj->height, 128,
-                                                 "Projectile.cs 20136");
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = flare_dust_dummy(sim, proj->type, num282, num283);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
+        int rc = flare_dust(sim, proj, num282, num283);
+
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* Projectile.cs 20151-20173. */

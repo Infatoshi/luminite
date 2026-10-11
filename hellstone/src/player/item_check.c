@@ -905,6 +905,7 @@ static int start_actual_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     /* Player.cs 3146: reuseDelay / TotalUseSpeedMultiplier. */
     p->reuse_delay = tr_f32_to_i32((float)it->reuse_delay
                                    / tr_player_total_use_speed_multiplier(sim, p, it));
+    sim->player_item_uses_this_animation[p->who_am_i] = 0; /* Player.cs 3147. */
     /* UseSound PlaySound is culled under Main.dedServ SoundEngine.cs 87. */
     (void)tr_item_sets_skips_initial_use_sound;
     return TR_TICK_OK;
