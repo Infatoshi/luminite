@@ -6996,3 +6996,34 @@ then LostThisRun True at 15525 (crystal killed) and the event ends at 16124.
 Even with probe.weaken=1 the crystal falls; tier-1 win needs the player parked
 near the crystal (no probe key exists for player positioning).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3, session 4 - probe tooling bugs found, event kill paths diagnosed (no oracle evidence)
+
+Probe-only round, no port changes. Three tooling findings for the record:
+1. tick_tape's json_find_string_at (tick_tape.c 925) matches `"key":"`
+   without a following space; a tape.json synthesized with `"input": "path"`
+   fails with "tape.json missing input". pmoon2's first launch died on this.
+2. A probe dir's tape.json keeps the recording's "tape" path unless cleared;
+   with it set, the probe's actions.tape is ignored and only the recording's
+   1800-tick actions replay, so held-use probes never attack after that
+   (itemAnimation 0 in every late sample). Probes now set "tape": "" and
+   provide actions.tape (hotbar select, use held).
+3. gp-martian-1800 kill-path results (probe=1 aim=2 weaken=1 weaken_from=0,
+   40000 ticks each, all PASS): Cursed Flames 519 alone (mars5) and with
+   Beetle armor 2199/2201/2202 (mars6): invasionSize flat at 200, the player
+   dies ~41x/40k ticks; Sniper Rifle 1254 + Endless Musket Pouch 3104
+   (mars7/8) never fires (no bullet projectiles, no UNIMPLEMENTED stop - the
+   ammo gate in the item-use path silently blocks; next: read
+   player_update/item_check useAmmo handling). The Stormbow 3029 + Holy
+   Arrows 516@51 runs are the only loadouts that fire here. Moon probes:
+   pmoon2 (Medallion 1844@0 summon via item_check.c 2315-2338) sets
+   waveNumber 1 at tick 3 and the moon still ends at dawn 32401
+   (time_events.c 573 -> 122), but slot 0 must switch to a weapon after the
+   summon to kill (pmoon4 = 1844@0 + Space Gun 127@1 + Meteor armor
+   123/124/125, hotbar1->hotbar2 use tape). DD2: crystal is NPC 548, 1000
+   life, 46 px from the parked player; dd2v4 (519) and dd2v5 (Zenith 4956)
+   lose at 4121/4133 with zero waveKills; dd2v6 with a held-use-only tape
+   never starts the event because the crystal placement was part of the
+   original dd2-start recording's actions - the DD2 probe needs those
+   placement actions preserved before the held-use tail.
+<!-- /ai -->
