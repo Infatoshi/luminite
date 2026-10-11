@@ -6207,4 +6207,8 @@ has a port-only probe that runs through it.
 The first run used seeds 1-50, 3000 ticks each, recorded warm, with the earlier generator: loadout, biome box and time of day only, no mounts, hooks, liquids, blocks or chests. All 50 replayed with no divergence; 7 stopped at the hardmode piranha spawn (NPC.cs 62647), which critters later ported. Ten clean seeds are promoted to runs/: 1, 3, 5, 9, 11, 28, 32, 36, 38, 48. The seven piranha seeds are in pending/: 8, 13, 14, 16, 18, 44, 45. The other 33 clean seeds are deleted and can be regenerated from their seed: 2, 4, 6, 7, 10, 12, 15, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30, 31, 33, 34, 35, 37, 39, 40, 41, 42, 43, 46, 47, 49, 50. The current pf-fuzz.py draws a different, richer session from the same seed, so these 50 match the generator at commit 1b84bc36 only for the loadout, biome box and time draws.
 
 The 500-seed run (seeds 1001-1500) was stopped under the no-recording decision before any tape was recorded. 312 scenario checkpoints (scen/pf-fz-1001 onward) and all 500 tapes exist, and they now feed port-only fuzzing in bulk/pfz (tick_tape probe mode, no oracle).
+- b074ceb2: Fungi Bulb 260 spore spawn (NPC.cs 15173-15200) and the Doctor Bones
+  night spawn (63467-63468). Probes: player-full's pfz pf-fz-1098-v4, pf-fz-1267-v2.
+- 216458bf: tick_tape probe runs may go past the tape end; 30000-tick port-only
+  event probes from gpe-*, gp-martian-1800 and pf-hm-yoyo run clean.
 <!-- /ai -->
