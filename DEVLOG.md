@@ -6727,3 +6727,15 @@ probe=1 probe.projectile=TYPE on hv-shoot-674 (300 ticks) pass for 1005,
 1013, 1021, 727, 132, 156, 157, 567, 568, 569, 570, 571. No existing
 recording spawns any of these types (checked every runs/*/tape/tape.json).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+aiStyle 151/152 cleared (2 types). Empress star 728: new ai_style_151.c with
+AI_151_SuperStar (Projectile.cs 16433-16460: alpha, soundDelay RNG, rotation,
+screen-gated gore with SelectRandom, dust 228 loop) and the Kill dust/gore
+body (54442-54461), plus the Damage per-hit SummonSuperStarSlash arm
+(11573-11574, 12007-12015) that spawns 729. Super Star Cannon beam 729 had
+AI and Kill already ported (ai_style_152.c); both types admitted into the
+NewProjectile, Damage-hit, and StatusNPC no-arm gates and the Kill
+owner-drop fail-closed list. Port-only: no oracle evidence; probes
+probe=1 probe.projectile=728/729 on hv-shoot-674 (300 ticks) pass. No
+existing recording spawns either type.
+<!-- /ai -->
