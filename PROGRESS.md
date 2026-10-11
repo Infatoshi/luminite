@@ -114,3 +114,33 @@ against the baseline, and record both wall times and the 20 slowest runs.
 Then item 3b: unpack_section decode (88% of checkpoint_load, 1.44 s of 1.64
 on the contended am-103 timing line).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 4)
+
+Profiled the decode path instead of changing it: perf record on one am-103
+replay (2501 cycle samples, load 62-108 so absolute seconds stay contended;
+data /tmp/glm-speed-perf.data, report /tmp/glm-speed-perf2.txt). Self-time
+spread over the whole replay: decode_value 5.4%, rd_str_intern 3.5%,
+strcmp 1.9% + strlen 0.9% + memcmp 0.9% (intern paths), rd_u32 1.4%,
+rd_u8 0.7%, rd_raw 0.6% — the checkpoint decode is ~15% of samples; the
+output side (encode_value 3.3%, wr_u32 2.3%, wr_raw 1.4%, wr_str 0.9%,
+wr_u8 0.9%) ~9%; the rest is sim/tiles (tr_tile_encode 1.4%, blur_line,
+tr_liquid_update, tr_light_scan) and bind (scalar_in/out, obj_field_mut).
+decode_value is already arena+bump and name-interned; the memset per value,
+the per-read err_code/bounds checks and the cross-TU layout accessor calls
+(tr_tick_layout_field_name/kind/clr, 2.4% + 1.7%) are each 1-3% level, so a
+2x decode win needs the structural route (decode straight into the
+extractors, skipping the tr_ck_value_t tree), not micro-opts — that is the
+next session's item if the sweep numbers say the load still dominates.
+
+Sweeps: baseline (/tmp/glm-speed-base, /tmp/glm-speed-base-sweep.log) still
+running at 04:50 MDT (elapsed 01:08, load 108, lock held by another lane).
+Queued a detached driver /tmp/glm-speed-queue-sweep.sh (PID 895046, log
+/tmp/glm-speed-queue.log): waits for the baseline to finish, waits for
+load < 40, then runs the full sweep on this tree as
+`JOBS=8 flock /tmp/glm-sweep.lock scripts/run-sweep.sh <tree>`, rows to
+../out-runsweep/glm-speed/table.txt, exit code to
+/tmp/glm-speed-sweep2.done, and self-deletes. Comparison when both land:
+result rows identical, wall times and 20 slowest from both tables.
+<!-- /ai -->
