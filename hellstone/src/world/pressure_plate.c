@@ -385,7 +385,7 @@ static int32_t pp_find(const pp_pool_t *p, int32_t x, int32_t y)
     return -1;
 }
 
-/* PokeLocation PressurePlateHelper.cs 147-154. */
+/* PokeLocation PressurePlateHelper.cs 136-143. */
 static int pp_poke(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     if (sim->world.net_mode == 1)
@@ -394,7 +394,7 @@ static int pp_poke(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return tr_wiring_hit_switch(sim, x, y);
 }
 
-/* MoveInto PressurePlateHelper.cs 112-124. */
+/* MoveInto PressurePlateHelper.cs 98-111. */
 int tr_world_pplate_move_into(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t player)
 {
     tr_ck_value_t *d;
@@ -438,7 +438,7 @@ static void pp_remove(pp_pool_t *p, int32_t i)
     p->free_count++;
 }
 
-/* MoveAwayFrom PressurePlateHelper.cs 126-145. */
+/* MoveAwayFrom PressurePlateHelper.cs 113-134. */
 int tr_world_pplate_move_away_from(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t player)
 {
     tr_ck_value_t *d;

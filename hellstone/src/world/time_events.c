@@ -75,6 +75,7 @@ static int lanterns_can_start(const tr_tick_sim_t *sim)
         return 0;
     if (sim->world.invasion_type != 0 || sim->world.npc_moon_lord_countdown != 0)
         return 0;
+    /* LanternNight.BossIsActive LanternNight.cs 58-67. */
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     for (i = 0; i < n; i++) {
