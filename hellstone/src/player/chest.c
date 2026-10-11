@@ -19,6 +19,7 @@
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/numeric.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/tables/tile_object_data.h"
