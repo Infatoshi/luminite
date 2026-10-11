@@ -280,7 +280,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style76_supported_type(type)
         || tr_projectile_style84_supported_type(type)
         || tr_projectile_style117_supported_type(type)
-        || tr_projectile_style108_supported_type(type))
+        || tr_projectile_style108_supported_type(type)
+        /* Ogre stomp 670 (AI_126) joins the geyser trap 654. */
+        || tr_projectile_style126_supported_type(type))
         return 1;
     /* AI_001 batch (npc-combat lane, gap probe 9159). */
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
