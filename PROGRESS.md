@@ -144,3 +144,35 @@ load < 40, then runs the full sweep on this tree as
 /tmp/glm-speed-sweep2.done, and self-deletes. Comparison when both land:
 result rows identical, wall times and 20 slowest from both tables.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 5)
+
+Baseline sweep landed (/tmp/out-runsweep/glm-speed-base/table.txt, committed
+be111597): 2102 runs replayed in 4167 s wall at JOBS=16 — 1725 clean, 349
+FAIL, 28 stale, 0 unimpl. Every FAIL row is a missing input (arena gate-tapes,
+gpb/gpe tapes, gp-*/v3-*/wl-gen store files), not a verdict mismatch; the 20
+slowest clean runs were v3-rain-4000 and v3-biome-jungle at 9 s each, then a
+long tail at 1 s (integer-second column; the sweep ran under load 100-190,
+so wall time is contended and only the verdict rows get compared).
+
+Item: checkpoint section .zst decode no longer forks the zstd CLI. Commit
+a7dfdb92 replaces read_file_zst's popen("zstd -dcq --long=31") with
+ZSTD_decompressStream (windowLogMax 31 to match the CLI's --long=31 packing;
+concatenated frames handled by the loop; truncated/corrupt frames error like
+the CLI did), and adds -lzstd to LDLIBS. Six forks per scenario-checkpoint
+load removed. Bytes identical by construction and pinned by the section
+digests the loader already verifies. A/B on am-103, same run, load 84:
+old 2.34/2.69/2.36 s wall_s, new 1.97/2.01/2.11 s (about 0.4 s per replay
+saved under contention; uncontended should keep a share of that). am-103,
+am-1006, xs-wb1 (abort + light path) replay PASS; `make -j16 test` passes.
+
+Post-change full sweep: still queued — detached driver
+/tmp/glm-speed-queue-sweep.sh (PID 895046) waits for load < 40, then runs
+`JOBS=8 flock /tmp/glm-sweep.lock scripts/run-sweep.sh` on this tree (now
+HEAD a7dfdb92) into ../out-runsweep/glm-speed/table.txt, exit code to
+/tmp/glm-speed-sweep2.done. Load has stayed 72-120 all session (other lanes
+sweeping), so it has not started. When it lands: compare result rows against
+the baseline table (must match modulo the 28 stale), record wall time and
+the 20 slowest.
+<!-- /ai -->
