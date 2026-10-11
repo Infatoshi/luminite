@@ -6506,3 +6506,19 @@ fullRotation case of the AI 19/20/158 owner_center copies, now delegated to
 tr_player_rotated_relative_point (29d8721c). make test passes; the
 run-sweep --changed gate was still running at wind-down.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 2 (port-only, no oracle evidence)
+
+Full 3,000-session sweep finished (16 chunks, /tmp/glm-fuzz-run). Caution: the
+long-running chunk processes had loaded the pre-round-1 binary, so 15 residual
+player-side stops in the cluster table were stale; re-running the 68 failing
+sessions on the current build clears 14 (the last one progresses to the
+projectile-side 34151 stop). Ported three player stops, all reached only by
+probe sessions (0aacf379): GetPickaxeDamage weapon rack (Player.cs 44401),
+Ghost world-edge clamps (Player.cs 4845-4864, OffScreenTiles = 35 from the
+Color mode setter), and Yoraiz0rEye's general path (MountedCenter, sitting
+offset, mount 52, cart lean, fullRotation rotation). Fleet on the current
+build: 2,833/3,000 clean, 54 stopped, all at projectile/NPC/item sites except
+Player.cs 31088 (Spawn OnRespawn). make test passes; run-sweep --changed gate
+still running at wind-down.
+<!-- /ai -->
