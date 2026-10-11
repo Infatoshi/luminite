@@ -86,8 +86,13 @@ typedef struct {
      * for the tape to mine it. */
     int32_t probe_tile, probe_wall;
     /* probe.liquid: 0 water, 1 lava, 2 honey poured around the player;
-     * probe.mount: SetMount type; probe.aim: aim every tick at the probe NPC. */
-    int32_t probe_liquid, probe_mount, probe_aim;
+     * probe.mount: SetMount type; probe.aim: aim every tick at the probe NPC
+     * (1) or at the nearest hostile NPC (2); probe.weaken = N: before every
+     * tick each active hostile NPC (not friendly, lifeMax > 5, takes damage,
+     * not the Eternia Crystal 548) above N life is set to N, so event probes
+     * kill their spawns and the waves advance; probe.weaken_from = T starts
+     * that at tape tick T (a Martian Probe 399 must live to start its event). */
+    int32_t probe_liquid, probe_mount, probe_aim, probe_weaken, probe_weaken_from;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -416,7 +421,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.wall") == 0) c->probe_wall = (int32_t)v;
         else if (strcmp(key, "probe.liquid") == 0) c->probe_liquid = (int32_t)v;
         else if (strcmp(key, "probe.mount") == 0) c->probe_mount = (int32_t)v;
-        else if (strcmp(key, "probe.aim") == 0) c->probe_aim = v != 0;
+        else if (strcmp(key, "probe.aim") == 0) c->probe_aim = (int32_t)v;
+        else if (strcmp(key, "probe.weaken") == 0) c->probe_weaken = (int32_t)v;
+        else if (strcmp(key, "probe.weaken_from") == 0) c->probe_weaken_from = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3470,8 +3477,34 @@ worker:
         if (t == 0)
             aim_x = INT32_MIN;
         cur_action = actions[t];
-        if (cfg.probe && cfg.probe_aim && probe_npc_slot >= 0)
+        if (cfg.probe && cfg.probe_aim == 1 && probe_npc_slot >= 0)
             cur_action.aim_npc1 = probe_npc_slot + 1;
+        if (cfg.probe && (cfg.probe_aim == 2 || cfg.probe_weaken > 0)) {
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            float px = mp->position.x + (float)(mp->width / 2);
+            float py = mp->position.y + (float)(mp->height / 2);
+            float best = 0.0f;
+            int32_t bi = -1;
+            for (int32_t k = 0; k < sim->npc_count; k++) {
+                tr_tick_npc_t *wn = &sim->npcs[k];
+                float dx, dy, d2;
+                if (!wn->active || wn->friendly || wn->life_max <= 5 || wn->dont_take_damage
+                    || wn->type == 548)
+                    continue;
+                if (cfg.probe_weaken > 0 && t >= cfg.probe_weaken_from
+                    && wn->life > cfg.probe_weaken)
+                    wn->life = cfg.probe_weaken;
+                dx = wn->position.x + (float)(wn->width / 2) - px;
+                dy = wn->position.y + (float)(wn->height / 2) - py;
+                d2 = dx * dx + dy * dy;
+                if (bi < 0 || d2 < best) {
+                    best = d2;
+                    bi = k;
+                }
+            }
+            if (cfg.probe_aim == 2 && bi >= 0)
+                cur_action.aim_npc1 = bi + 1;
+        }
         if (cur_action.aim_npc1) {
             /* LuminiteTickTape.ApplyAction 0093: the NPC's Center as it stands
              * before this tick, (int) truncation; an inactive NPC keeps the
