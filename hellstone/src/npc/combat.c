@@ -585,6 +585,12 @@ static int combat_supported_proj(int32_t type)
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
         || type == 592)
         return 1;
+    /* aiStyle 1 gap probes: 532/709/937 have no behavioral Damage arm (the
+     * 532 case at 10534 only bumps the dead num4); 638-640's post-hit arm
+     * (11522-11526) is ported in apply_hit. */
+    if (type == 532 || type == 638 || type == 639 || type == 640 || type == 709
+        || type == 937)
+        return 1;
     /* Boomerangs: the aiStyle 3 turn-back (10813-10824) and the 19 / 33 /
      * 113 StatusNPC arms are ported. */
     if (tr_projectile_style3_supported_type(type))
@@ -9188,6 +9194,11 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880 || proj->type == 929
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
         || proj->type == 389 || proj->type == 484 || proj->type == 592
+        /* aiStyle 1 gap probes: Bone Glove skull 532, Moon Lord bullet/arrows
+         * 638-640, Sky Dragon's Fury shot 709, Volatile Gelatin Ball 937: no
+         * StatusNPC arm (Projectile.cs 9427-10200). */
+        || proj->type == 532 || proj->type == 638 || proj->type == 639
+        || proj->type == 640 || proj->type == 709 || proj->type == 937
         || tr_projectile_style29_supported_type(proj->type)
         /* Boomerangs other than 19 / 33 / 113 (arms above). */
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
@@ -10621,6 +10632,15 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Harpoon-style chains and Flairon return. Projectile.cs 11508-11516. */
         proj->ai[0] = 1.0f;
         proj->net_update = 1;
+    }
+    if (proj->type == 638 || proj->type == 639 || proj->type == 640) {
+        /* Moon Lord bullets/arrows: no immunity window, 4% damage decay per
+         * hit. Projectile.cs 11522-11526. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = -1;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+        proj->damage = (int32_t)((double)proj->damage * 0.96);
     }
     if (proj->type == 617 || proj->type == 618) {
         /* Nebula Arcanum orb and bolt. Projectile.cs 11527-11530, 11536-11539

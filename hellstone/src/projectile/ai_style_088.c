@@ -40,8 +40,8 @@ int tr_projectile_ai_style_088_on_tile_collide(tr_tick_sim_t *sim,
     (void)last;
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 88 collide has no sim");
-    /* Projectile.cs 14377-14382. */
-    if (proj->type != 466 && proj->type != 580)
+    /* Projectile.cs 14377-14387. */
+    if (proj->type != 466 && proj->type != 580 && proj->type != 640)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented OnTileCollide type=%d Projectile.cs 14377",
                                 (int)proj->type);
