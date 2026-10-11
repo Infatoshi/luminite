@@ -9,6 +9,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/player/player.h"
 
 #include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
@@ -74,16 +75,6 @@ static void set_center(tr_tick_projectile_t *p, float cx, float cy)
     p->position.y = cy - (float)(p->height / 2);
 }
 
-static tr_tick_vec2_t mounted_center(const tr_tick_player_t *pl)
-{
-    /* Player.MountedCenter. Player.cs 2304-2307. HeightOffsetHitboxCenter
-     * is 0 without a mount or stool. */
-    tr_tick_vec2_t c;
-    c.x = pl->position.x + (float)(pl->width / 2);
-    c.y = pl->position.y + 21.0f;
-    return c;
-}
-
 static tr_tick_vec2_t to_rot_vec2(float f)
 {
     /* Utils.ToRotationVector2. Utils.cs 964. */
@@ -125,25 +116,12 @@ static int rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl
                                   tr_tick_vec2_t pos, tr_tick_vec2_t *out)
 {
     /* Player.RotatedRelativePoint(pos, reverseRotation: false,
-     * addGfxOffY: true). Player.cs 2941-2964. fullRotation 0 makes
-     * RotatedBy a no-op and the mount offset pair cancel. */
-    if (pl->full_rotation != 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint fullRotation Projectile.cs 31428");
-    }
-    if (pl->sleeping.is_sleeping) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint sleeping Projectile.cs 31428");
-    }
-    if (pl->sitting.is_sitting) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint sitting Projectile.cs 31428");
-    }
-    if (pl->portable_stool_info.is_in_use) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint stool Projectile.cs 31428");
-    }
-    pos.y += pl->gfx_off_y;
+     * addGfxOffY: true). Player.cs 2941-2965 (player-full's helper:
+     * fullRotation and the mount offsets; sleeping / sitting fail closed). */
+    int rc = tr_player_rotated_relative_point(sim, pl, &pos.x, &pos.y, 1);
+
+    if (rc != TR_TICK_OK)
+        return rc;
     *out = pos;
     return TR_TICK_OK;
 }
@@ -158,10 +136,6 @@ static int get_player_arm_position(tr_tick_sim_t *sim, const tr_tick_player_t *p
     tr_tick_vec2_t pos;
     int rc;
 
-    if (pl->mount.active) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GetPlayerArmPosition mount Main.cs 31423");
-    }
     if (pl->body_frame.y < 0) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "GetPlayerArmPosition bodyFrame.Y Main.cs 31414");
@@ -181,9 +155,17 @@ static int get_player_arm_position(tr_tick_sim_t *sim, const tr_tick_player_t *p
         vector.y = (float)pl->body_frame.h - vector.y;
     vector.x -= (float)(pl->body_frame.w - pl->width) / 2.0f;
     vector.y -= (float)(pl->body_frame.h - 42) / 2.0f;
-    mounted = mounted_center(pl);
+    rc = tr_player_mounted_center(sim, pl, &mounted.x, &mounted.y);
+    if (rc != TR_TICK_OK)
+        return rc;
     pos.x = mounted.x - 20.0f / 2.0f + vector.x;
     pos.y = mounted.y - 42.0f / 2.0f + vector.y + pl->gfx_off_y;
+    if (pl->mount.active && pl->mount.type == 52) {
+        /* Main.cs 31420-31423. */
+        pos.y -= (float)tr_mount_player_offset_hitbox(pl);
+        pos.x += (float)(12 * pl->direction);
+        pos.y += -12.0f;
+    }
     rc = rotated_relative_point(sim, pl, pos, out);
     return rc;
 }
