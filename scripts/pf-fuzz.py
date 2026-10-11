@@ -219,7 +219,7 @@ def gen(seed, ticks, variant=0):
             by = pos[1] // 16 + r.randint(-3, 2)
             use_slot = r.choice([block_slot, tool_slot])
             tl += [f"{t}, use, {bx * 16 + 8}, {by * 16 + 8}, 0, 0, {use_slot}",
-                   f"{t + min(dur, 40)}, , {bx * 16 + 8}, {by * 16 + 8}, 0, 0, {use_slot}"]
+                   f"{t + min(dur, 40) - 5}, , {bx * 16 + 8}, {by * 16 + 8}, 0, 0, {use_slot}"]
         elif chest_slot is not None and act < 0.31:
             cx, cy = pos[0] // 16 + 3, pos[1] // 16 + 2
             m = f"{cx * 16 + 8}, {cy * 16 + 8}"
@@ -279,7 +279,7 @@ def probe_main(argv):
     for seed in range(first, first + count):
         base = f"pf-fz-{seed:03d}"
         scen = f"{D}/scen/{base}/scenario"
-        if not os.path.isdir(scen):
+        if not os.path.exists(f"{scen}/manifest.json"):
             continue
         for v in range(variants):
             name = f"{base}-v{v}"
