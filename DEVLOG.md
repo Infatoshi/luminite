@@ -7343,3 +7343,21 @@ sha 0.036 s + decode+round-trip 0.123 s vs warm decode-only 0.082 s; tiles
 stage 0.313 -> 0.191 s. Probe: TICK_VERIFY_CACHE on a scratch dir, two
 consecutive replays (cold writes, warm hits), both PASS.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 35)
+
+Two checkpoint-load levers, both in tick_checkpoint.c. (1) MADV_HUGEPAGE on
+the big load buffers (collections zstd frame, its arena copy, the retain
+pack): THP is in madvise mode on Anvil, so those buffers took 4 kB pages -
+226k of the 385k minor faults per am-103 replay; the hint drops faults to
+93k, bytes unchanged. (2) Ordinal memo for players_slot_scalars_raw: the
+first slot walked records each field ordinal's name bytes and load-scalar
+id, later slots memcmp the raw name bytes against the record instead of
+interning ~1000 names and strcmp-ing the chain; a mismatched slot falls
+back to the per-name path from that field on (first error unchanged).
+Evidence: am-103 A/B interleaved rounds, every new round beat every old
+round; gates am-103, am-1006, wl-hm-30day-ck (ticks=60000), pf-brk-doll,
+pf-te-doll, pf-te-hatrack PASS; xs-wb1 unchanged; make -j16 test 462
+PASS / 0 FAIL. The --changed sweep queued since 11:38 (flock PID 2195739)
+builds from the tree and covers both commits when it lands.
+<!-- /ai -->
