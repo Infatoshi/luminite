@@ -6121,3 +6121,24 @@ fk-eol-kill, fk-fish-kill2 and the other fk-*-kill runs with a downed flag.
   the same leak.
 - 0137: scenario keys for the remaining 14 NPC.downed* flags.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: snowing() and Sandstorm.EmitDust stay out of BeforeTick
+
+Both run in Main.DoUpdate (Main.cs 14839-14848) on a client and put dust in
+Main.dust. The oracle tape never calls them. Checked on the real client
+(client lane):
+- wl-biome-snow: snowing() fires (42,257 draws, Main.snowDust climbs).
+- h2-sandstorm-emit (new, 600 ticks, full mode: the wl-sandstorm scenario
+  with wind 0.6, since wind 0 made EmitDust return early): EmitDust fires
+  (about 59k draws).
+In both, every draw is on the Cosmetic stream (apply_client puts
+RandCosmetic at skipWeatherUpdates, Main.cs 14836). Their dust is draw-born
+in the client (highest free slot, cosmetic update, no light), and world-stream
+draws match the oracle. The only state they write is Main.snowDust,
+Dust.SandStormCount and Sandstorm._effectsUp, which are read only by these
+calls or by presentation and are on the client's ignore list (bbed463a). So
+under the 0083 stream split they are presentation, and the oracle needs no
+strip. In the unsplit game their dust would take low slots and draw on
+Main.rand. Matching that would mean leaving the 0083 split.
+<!-- /ai -->
