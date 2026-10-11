@@ -536,6 +536,9 @@ void tr_player_wing_hover_fall_p(tr_tick_player_t *p);
  * (player_update_full.c). */
 int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_abort_dead(tr_tick_sim_t *sim, int32_t slot, int *done);
+/* Abort-mode alive path: Player.cs 20518-21085 (minion target, faelings,
+ * Lucy, fatigue, quick keys, double tap). */
+int tr_player_update_abort_pre_input(tr_tick_sim_t *sim, int32_t slot);
 /* The end of Player.UpdateBiomes after ManageSpecialBiomeVisuals: shader
  * obstruction and the funkytown cooldown (Player.cs:14245-14379). */
 void tr_player_update_biomes_tail(tr_tick_player_t *p);

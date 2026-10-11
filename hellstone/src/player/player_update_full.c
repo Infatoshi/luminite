@@ -6903,6 +6903,16 @@ int tr_player_update_abort_dead(tr_tick_sim_t *sim, int32_t i, int *done)
     return section_pre_input(sim, p, i, done);
 }
 
+int tr_player_update_abort_pre_input(tr_tick_sim_t *sim, int32_t i)
+{
+    tr_tick_player_t *p = &sim->players[i];
+    int done = 0;
+    /* Alive path of the abort tail: Player.cs 20518-21085, between the
+     * dead return and the 21104 fall block. The dead/ghost returns were
+     * handled by tr_player_update_abort_dead, so done stays 0. */
+    return section_pre_input(sim, p, i, &done);
+}
+
 int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t i)
 {
     tr_tick_player_t *p;
