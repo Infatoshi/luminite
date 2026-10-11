@@ -649,6 +649,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style74_supported_type(type)
         || tr_projectile_style104_supported_type(type)
         || tr_projectile_style116_supported_type(type)
+        /* Boss summon portal 490 (AI_089). Projectile.cs 24749. */
+        || tr_projectile_style089_supported_type(type)
         || tr_projectile_style187_supported_type(type))
         return 1;
     return tr_projectile_style4_supported_type(type);
