@@ -1599,6 +1599,7 @@ static int drop_heals(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
     }
+    /* NPCLoot_DropHeals NPC.cs 60334-60412. */
     switch (npc->type) {
     case 305: case 306: case 307: case 308: case 309:
     case 310: case 311: case 312: case 313: case 314:

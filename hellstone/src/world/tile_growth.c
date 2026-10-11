@@ -426,6 +426,7 @@ static int grow_cactus(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return TR_TICK_OK;
 }
 
+/* WorldGen.GrowSpike WorldGen.cs 30897-30984 (30889 is the signature). */
 static int grow_spike(tr_tick_sim_t *sim, int32_t i, int32_t j,
                       uint16_t spike_type, uint16_t land_type)
 {

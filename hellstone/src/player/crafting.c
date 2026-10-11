@@ -191,7 +191,7 @@ static int adj_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int flag;
     int rc;
 
-    /* Player.AdjTiles Player.cs:29389 */
+    /* Player.AdjTiles Player.cs 29396-29491 (29389 is the signature). */
     if (p->ate_artisan_bread) {
         num += 4;
         num2 += 4;

@@ -1769,8 +1769,9 @@ int tr_player_melee_on_hit(tr_tick_sim_t *sim, tr_tick_player_t *p, float x,
     int32_t i;
     int32_t slot;
 
-    /* Player.OnHit Player.cs 4905 / OnHit_Inner 4914. Star Cloak lives in
-     * Hurt (Player.cs 31822), not OnHit; it is not reached here. */
+    /* Player.OnHit Player.cs 4905 / OnHit_Inner Player.cs 4914-5005. Star
+     * Cloak lives in Hurt (Player.cs 31822), not OnHit; it is not reached
+     * here. */
     if (sim->world.my_player != p->who_am_i)
         return TR_TICK_OK;
     flag = 0;
