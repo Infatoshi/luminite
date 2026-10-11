@@ -771,6 +771,7 @@ trim = ff94fe5f. Code target after the sweep: the in-memory COW fork
 snapshots for pass 1 (session 21's design, last task item, est. 150-250
 lines in tick_tape.c + ~20 in lane-check.sh).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 26)
 
 Landed the in-memory COW fork snapshots for pass 1 (commit 6b8de047, the
@@ -807,6 +808,84 @@ same way; the queued confirmation sweep (still third on
 /tmp/glm-sweep.lock at session end, log 0 bytes) will pick up 6b8de047
 since run-sweep.sh builds from the tree - default-off makes it
 verdict-neutral by construction.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 27)
+
+Validated and fixed the resume path (commit 0416ffdd). The queued
+confirmation sweep (/tmp/glm-speed-sweep2.log) is STILL queued on
+/tmp/glm-sweep.lock at session end, log 0 bytes. Injected a mid-run
+pass-1 FAIL with a new debug key dbg_fail_draw=T (one extra main_rand
+draw at tick T, default 0, no oracle evidence) on arena-night-ft-50000
+ticks=400: pass 1 FAILs rand_draws at tick 300 with the newest snapshot
+at 256, and lane-check.sh resumes instead of replaying the prefix.
+Three real bugs found and fixed:
+1. tick_tape resume returned immediately with rc=1 (EOF): the frozen
+   child closed the connection after recv_fds, so resume_main never saw
+   the child's exit code and lane-check raced the still-running child.
+   The child now holds the connection and writes its exit code on the
+   OK and fail paths (snap_resume_code).
+2. lane-check.sh's resume branch grepped "^state " in the diff - a
+   prefix only run-sweep.sh's own awk synthesizes, never emitted by
+   sldiff/statelog.py - so even a good resume diff fell back. Now
+   checks for an indented divergent key.
+3. resume2 keys: keep_going=1 (else the child aborts at the failing
+   tick and state.zst ends truncated), rng_trace=1 (+rng_trace_gen when
+   the oracle has it), and the resumed capture logs absolute draws (the
+   old rebase made the differ see 3251 vs 0 per tick).
+Evidence: make -j16 test 462 PASS / 0 FAIL; am-103 PASS (1.01 s),
+am-1006 PASS (1.04 s), xs-wb1 unchanged (documented npc-lane ScaleStats
+UNIMPLEMENTED). NOT yet done: the resumed child's state.zst still ends
+up "truncated" for sldiff - the stream holds 353,471,962 raw bytes
+while statelog.json's bytes_raw says 349,765,789 (+3.7 MB, last record
+cut mid-way) - so the resume diff errors and lane-check falls back to
+the windowed replay (correct verdicts, no speed win yet). Next session:
+find the unaccounted writer (suspect the serve prepack splice not
+counted in bytes_raw; the windowed log from the same run is fine), then
+time resume vs windowed on the injected FAIL and wire run-sweep.sh
+one()'s pass 2 the same way. The queued confirmation sweep still needs
+its verdict comparison (expect identical except xs-wb1 clean -> FAIL;
+known flaky: arena-walk-a/b load-rc, wl-hm-30day-ck detail) when it
+lands; then delete /tmp/glm-speed-sweep2.sh and the PID file.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 28)
+
+Root-caused the resumed run's "truncated state log" to ONE byte and
+characterized it fully (commit 847b06b8 keeps the evidence). The resumed
+child's 353,471,962-byte stream is byte-identical to the clean windowed
+replay's records for ticks 257..300 EXCEPT a single spurious 0x63 inserted
+at absolute offset 353,468,416 (a 4096-byte stream boundary) inside tick
+300's chunk (39,13) record, between cx's 3rd and 4th bytes; the stream
+still ends with a valid END record. statelog.py hits the shifted record
+and raises "truncated state log", so lane-check never sees the divergent
+keys (rn:Main._rand.SeedArray[32]/inext/inextp ARE in the child's c.log
+diff) and falls back. Proven by experiment, each reproducible: raw `cat`
+file instead of zstd is byte-identical to the zstd stream (writer-side,
+not compression); statelog_threads=1 gives the identical stream (not an
+encoder-thread race; encode_ms 775 vs 379 confirms the knob took effect);
+TICK_SERVE_NO_PREPACK=1 gives the identical stream (not the prepack).
+The byte is deterministic across runs. Next session: instrument the
+child's tiles-unit buffer (sl_tiles/sl_flush_unit in
+tick_checkpoint.c) around the record, or diff the child's per-unit
+fwrite() sequence against the windowed replay's, to find which write
+path emits the extra byte; then wire run-sweep.sh one()'s pass 2.
+
+Also landed: lane-check.sh now preserves the resumed run's own artifacts
+on fallback (statelog.resume/, diff-resume.txt) - they were being
+overwritten by the windowed pass 2, which is why this bug was opaque for
+three sessions. Evidence: make -j16 test 462 PASS / 0 FAIL; am-103 PASS
+(wall 0.96 s); resume test arena-night-ft-50000 ticks=400 with
+dbg_fail_draw=300: pass 1 FAILs at 300, resume from 256, child rc=1 with
+correct mismatches. The queued confirmation sweep (PID 1090143 on
+/tmp/glm-sweep.lock) is STILL queued at session end (fourth behind
+glm-npc gap-probe, glm-fuzz and glm-npc --changed sweeps), log 0 bytes;
+it builds from the tree so it will pick up 847b06b8 (scripts-only on top
+of 0416ffdd, verdict-neutral). Verdict comparison against
+/tmp/glm-speed-prev-sweep-table.tsv still pending when it lands
+(expect identical except xs-wb1 clean -> FAIL; known flaky:
+arena-walk-a/b load-rc, wl-hm-30day-ck detail), then delete
+/tmp/glm-speed-sweep2.sh and the PID file.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 29)
@@ -847,4 +926,42 @@ it lands, compare verdicts against /tmp/glm-speed-prev-sweep-table.tsv
 (expect identical except xs-wb1 clean -> FAIL; known flaky: arena-walk-a/b
 load-rc, wl-hm-30day-ck detail), then delete /tmp/glm-speed-sweep2.sh and
 the PID file.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 30)
+
+Wired run-sweep.sh one()'s pass 2 to the resume path (commit 90bf7bfa,
+scripts-only): key-qualifying runs (oracle statelog/state.zst exists and
+ticks <= KEY_MAX_TICKS=20000) now replay pass 1 through the fork server
+(TICK_TAPE_SERVER=1) with --set snap_every=64, and when pass 1 fails
+mid-run the state key comes from `tick_tape --resume` of the newest
+frozen COW state (lane-check.sh's resume2, factored the key awk into
+key_of()); the windowed replay stays for a gone snapshot (rc 4), a
+diff that names no key, or runs that miss the snap guard. Non-
+qualifying runs are byte-for-byte on the old path (TICK_TAPE_SERVER=0,
+no snap_every), so the change is verdict-neutral for them by
+construction; the queued confirmation sweep will judge the rest.
+
+Evidence (all commands replicate one()'s exact invocations on stp-435,
+SNAP_EVERY=8 for a 60-tick run, and am-103): injected
+dbg_fail_draw=50 makes pass 1 FAIL rand_draws at tick 50 with
+"AUX serve_snap tick=48"; the resume (rc=1, keep_going, wall 1.2 s)
+produces a statelog whose statelog.py diff names tick 50's divergence
+(rn:Main._rand.SeedArray[27], matching the windowed replay's key
+"state 50 ... 2 more" from key_of, windowed wall 1.8 s); clean runs
+still PASS through the new path (am-103 0.52 s wall, stp-435 0.40 s,
+snapshots killed on pass). `make -j16 test` 462 PASS / 0 FAIL. Also
+cleaned 59 stale sockets (dead/zombie pids) from
+/tmp/tick-tape-snap-<uid> and killed one orphaned >10 min snapshot
+child of this worktree. NOT done: task items 2 and 3 (thread counts
+default 1-2 under LUMINITE_SLOT/--batch; checkpoint-load decode,
+incremental digest hashing, the 0.2 s --client/--serve poll). The
+confirmation sweep (/tmp/glm-speed-sweep2.log, flock PID 1090143) is
+STILL queued behind glm-fuzz's --changed sweep (1 h 25 m on
+/tmp/glm-sweep.lock at 10:49 am); it builds from the tree, so it picks
+up 90bf7bfa - when it lands, record wall + 20 slowest and run
+`sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
+/tmp/glm-speed-prev-sweep-table.tsv (expect identical except xs-wb1
+clean -> FAIL; known flaky: arena-walk-a/b load-rc, wl-hm-30day-ck
+detail), then delete /tmp/glm-speed-sweep2.sh and the PID file.
 <!-- /ai -->
