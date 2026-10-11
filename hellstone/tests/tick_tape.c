@@ -3696,6 +3696,16 @@ static int tape_main(int argc, char **argv)
         gb_draws_origin = &draws_origin;
         gb_dir = base_dir;
         g_base_capture = base_capture;
+        if (!getenv("TICK_SERVE_NO_PREPACK")) {
+            /* Store the restored state and build the retained collections
+             * pack once here, so a request's digest ticks splice only the
+             * slots changed since the restore (the first digest's pack
+             * build is about 1 s of a short replay). */
+            err[0] = 0;
+            if (tr_tick_sim_store(sim, &ck) != TR_TICK_OK
+                || tr_tick_checkpoint_prepare_statelog(&ck, &arena, err, sizeof(err)) != TR_CK_OK)
+                fprintf(stderr, "serve: prepack skipped: %s\n", err);
+        }
         if (serve_loop(&cfg) != 0)
             goto fail;
         if (slog && !cfg.statelog_base) {
