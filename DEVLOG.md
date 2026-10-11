@@ -6492,3 +6492,17 @@ TG_CU now exits 2 with "out of GPU memory" rather than a silent 0/256).
 - Martian (gp-martian-1800): invasion starts at 262 but invasionSize never drops in 30000 ticks; not diagnosed.
 - Old One's Army: tiers 1 and 2 reach wave 3 then lose (LostThisRun, Ongoing off, waveNumber 0) after the player dies; tier 3 stops at AI_111 on-screen spawn dust (NPC.cs 50213), next to world's 402a341c.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 1 (port-only, no oracle evidence)
+
+pf-fuzz.py gains --scens: probe sessions from every scenario checkpoint under
+out/cs/tick/statelog-scen (all runs' starting states), 3000 ticks, fresh
+loadouts via probe.inv/armor/buffs/mount/liquid with probe.npc=1 +
+probe.aim=1. 3000 sessions in /tmp/glm-fuzz-probe run 16 chunks in
+/tmp/glm-fuzz-run (cluster.py clusters first stop sites). Fixed player-side
+stops (both re-run clean, and both fixes are code no recording reaches):
+LucyAxeMessage.Create for PickedUp/ThrownAway/tree-chop (2931f4be) and the
+fullRotation case of the AI 19/20/158 owner_center copies, now delegated to
+tr_player_rotated_relative_point (29d8721c). make test passes; the
+run-sweep --changed gate was still running at wind-down.
+<!-- /ai -->
