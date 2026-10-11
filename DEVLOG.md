@@ -7729,3 +7729,29 @@ fk-wof-kill, fk-ml-kill all PASS. Rule-10 sample sweep (72 runs, JOBS=4,
 foreground): 0 FAIL, 0 unimpl. Also merged glm-base (DEVLOG conflict,
 kept both sides).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 (round 4, npc lane): projectile_update.c getGoodWorld Kill
+arms. SpawnWebs: type 472 (WebSpit), netMode!=1 + getGoodWorld, cobweb
+tile 51 placed in a radius-6 box around Center/16 with the Next(5) draw
+running for every inactive tile (Projectile.cs 50676-50707; RNG seed
+50699). TryGettingHitByOtherPlayersExplosives for aiStyle 16 /
+Sets.Explosive: owner != myPlayer runs PrepareBombToBlow
+(Projectile.cs 33513-33571, full type ladder via tr_projectile_resize)
+then Damage (Projectile.cs 57440-57446); not probe-reachable (probe
+projectiles are always owned by my_player), no oracle evidence. Type
+1020 TO_INFINITY_AND_BEYOND condition (Projectile.cs 50740-50741)
+treated as presentation (achievement state, no sim effect), matching
+the shimmer precedent; the condition needs position.Y-height <=
+16*offScreenRange (3200 px), not reachable by probes at this scenario's
+spawn height. No oracle evidence for the whole batch: no recording
+kills 472/1020 under getGoodWorld. Evidence: port-only probes
+/tmp/glm-npc-webs/w472 (probe=1 probe.seed=2 probe.projectile=472,
+hv-shoot-674 base, 600 ticks) PASS twice with identical statelogs
+(rng bb7cc80d..., state 7d70074f..., events c8ac8352...); reach proven
+by the pre-port binary failing at exactly "unimplemented Kill
+getGoodWorld Projectile.cs 50732" on tick 60. make -j8 test PASS (462
+PASS, 0 FAIL); tape-replay hv-shoot-674, liq-gap-800, fk-eow,
+fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (72 runs, JOBS=4,
+foreground): 0 FAIL, 0 unimpl. Rule 11 checked (no prior SpawnWebs
+port; 101d32f4 only names it in a comment).
+<!-- /ai -->
