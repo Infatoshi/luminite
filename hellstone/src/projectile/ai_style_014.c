@@ -12,10 +12,12 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
 
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
 #include "terraria/numeric.h"
 
@@ -23,7 +25,7 @@
 
 static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352, 378, 400, 401, 402, 538,
                                            53, 183, 185, 196, 450, 480, 483, 515, 928, 473,
-                                           261 };
+                                           261, 277 };
 
 int tr_projectile_style14_supported_type(int32_t type)
 {
@@ -380,10 +382,70 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
+    if (proj->type == 277) {
+        /* Plantera thorn ball. Projectile.cs 18530-18550. */
+        if (proj->alpha > 0) {
+            proj->alpha -= 30;
+            if (proj->alpha < 0)
+                proj->alpha = 0;
+        }
+        if (tr_npc_expert_mode(sim)) {
+            tr_tick_vec2_t pc;
+            int32_t pi;
+            const tr_tick_player_t *tp;
+            float tx, ty, inv, l;
+
+            pc.x = proj->position.x + (float)(proj->width / 2);
+            pc.y = proj->position.y + (float)(proj->height / 2);
+            pi = tr_projectile_find_closest_player(sim, pc, 1, 1);
+            if (pi < 0 || pi >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "277 FindClosest Projectile.cs 18538");
+            tp = &sim->players[pi];
+            tx = tp->position.x + (float)(tp->width / 2) - pc.x;
+            ty = tp->position.y + (float)(tp->height / 2) - pc.y;
+            inv = 1.0f / (float)sqrt((double)(tx * tx + ty * ty));
+            tx *= inv;
+            ty *= inv;
+            tx *= 12.0f;
+            (void)ty;
+            proj->velocity.x = (proj->velocity.x * (float)(200 - 1) + tx) / 200.0f;
+            l = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                     + proj->velocity.y * proj->velocity.y));
+            if (l > 16.0f) {
+                inv = 1.0f / l;
+                proj->velocity.x *= inv;
+                proj->velocity.y *= inv;
+                proj->velocity.x *= 16.0f;
+                proj->velocity.y *= 16.0f;
+            }
+        }
+    }
+
     /* Projectile.cs 18552-18686: type 261/277/378/483/538. Types 24 and 50
      * fall through to the default gravity/friction arm. */
     if (proj->type == 261)
         return ai_261(sim, proj);
+    if (proj->type == 277) {
+        /* Projectile.cs 18601-18614. */
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] > 15.0f) {
+            proj->ai[0] = 15.0f;
+            if (proj->velocity.y == 0.0f && proj->velocity.x != 0.0f) {
+                proj->velocity.x *= 0.97f;
+                if ((double)proj->velocity.x > -0.01 && (double)proj->velocity.x < 0.01) {
+                    int krc = tr_projectile_kill(sim, proj);
+
+                    if (krc != TR_TICK_OK)
+                        return krc;
+                }
+            }
+            proj->velocity.y += 0.2f;
+        }
+        proj->rotation += proj->velocity.x * 0.05f;
+        if (proj->velocity.y > 16.0f) /* Projectile.cs 18851-18852. */
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
     if (proj->type == 483) {
         /* Projectile.cs 18647-18665. */
         proj->ai[0] += 1.0f;
@@ -754,6 +816,12 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
         if (proj->velocity.x != last.x)
             proj->velocity.x = last.x * -0.9f;
         if (proj->velocity.y != last.y && last.y > 1.0f)
+            proj->velocity.y = last.y * -0.9f;
+    } else if (proj->type == 277) {
+        /* Projectile.cs 15070-15076. */
+        if (proj->velocity.x != last.x)
+            proj->velocity.x = last.x * -0.9f;
+        if (proj->velocity.y != last.y && last.y > 3.0f)
             proj->velocity.y = last.y * -0.9f;
     } else if (proj->type == 480) {
         /* Projectile.cs 15077: no bounce. */

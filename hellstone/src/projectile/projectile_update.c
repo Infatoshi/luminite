@@ -9060,7 +9060,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 36 && proj->type != 41 && proj->type != 51
                    && proj->type != 117 && proj->type != 172 && proj->type != 289 && proj->type != 178
                    /* Boulder of Earth: no owner-block arm. */
-                   && proj->type != 261 && proj->type != 459
+                   && proj->type != 261 && proj->type != 459 && proj->type != 277
                    && proj->type != 474 && proj->type != 507 && proj->type != 981
                    && proj->type != 469 && proj->type != 485 && proj->type != 1006
                    && proj->type != 103 && proj->type != 104 && proj->type != 120
