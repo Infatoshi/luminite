@@ -401,6 +401,81 @@ static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, siz
         return fail(ctx, TR_CK_ERR_IO, "cannot run zstd for %s", zpath);
     }
     ZSTD_DCtx_setParameter(d, ZSTD_d_windowLogMax, 31);
+    /* The collections .zst is ~112 KB but decompresses to 264 MB: the
+     * streaming loop's doubling realloc recopies the payload ~2x on the
+     * way out. The frame header carries the exact size, so read the file
+     * whole and decompress one shot into a right-sized buffer instead;
+     * the streaming loop stays for frames without a content size. */
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long fsz = ftell(f);
+        size_t cn;
+        unsigned long long fs;
+        uint8_t *cbuf;
+        if (fsz < 0 || fseek(f, 0, SEEK_SET) != 0) {
+            ZSTD_freeDCtx(d);
+            fclose(f);
+            return fail(ctx, TR_CK_ERR_IO, "seek failed %s", zpath);
+        }
+        cn = (size_t)fsz;
+        cbuf = (uint8_t *)malloc(cn ? cn : 1);
+        if (!cbuf) {
+            ZSTD_freeDCtx(d);
+            fclose(f);
+            return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+        }
+        if (fread(cbuf, 1, cn, f) != cn) {
+            free(cbuf);
+            ZSTD_freeDCtx(d);
+            fclose(f);
+            return fail(ctx, TR_CK_ERR_IO, "short read on %s", zpath);
+        }
+        fclose(f);
+        fs = ZSTD_getFrameContentSize(cbuf, cn);
+        if (fs != ZSTD_CONTENTSIZE_ERROR && fs != ZSTD_CONTENTSIZE_UNKNOWN
+            && fs <= 0x7fffffffull) {
+            size_t want = (size_t)fs + 1u;
+            if (adopt) want += (size_t)32 * 1024u * 1024u;
+            tmp = (uint8_t *)malloc(want);
+            if (!tmp) {
+                free(cbuf);
+                ZSTD_freeDCtx(d);
+                return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+            }
+            n = ZSTD_decompressDCtx(d, tmp, fs, cbuf, cn);
+            free(cbuf);
+            ZSTD_freeDCtx(d);
+            if (ZSTD_isError(n) || n != (size_t)fs) {
+                free(tmp);
+                return fail(ctx, TR_CK_ERR_IO, "zstd failed on %s", zpath);
+            }
+            if (adopt) {
+                /* Right-sized for collections_retain_init up front: it
+                 * grows by 32 MiB for splice headroom and keeps the
+                 * section bytes out of a second full copy. On failure
+                 * the plain copy below still runs and retain_init
+                 * memcpys as before. */
+                g_col_adopt = tmp;
+                g_col_adopt_n = n;
+                g_col_adopt_cap = want;
+            }
+            buf = (uint8_t *)arena_alloc(ctx, n + 1u, 1);
+            if (!buf) {
+                free(tmp);
+                return ctx->err_code;
+            }
+            memcpy(buf, tmp, n);
+            if (g_col_adopt != tmp)
+                free(tmp);
+            buf[n] = 0;
+            *out = buf;
+            *len = n;
+            return TR_CK_OK;
+        }
+        /* No usable content size: rewind and take the streaming path. */
+        f = fopen(zpath, "rb");
+        free(cbuf);
+        if (!f) return fail(ctx, TR_CK_ERR_IO, "cannot open %s", zpath);
+    }
     tmp = (uint8_t *)malloc(cap);
     if (!tmp) {
         ZSTD_freeDCtx(d);
