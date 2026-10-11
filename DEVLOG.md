@@ -6177,3 +6177,23 @@ Main.rand. Matching that would mean leaving the 0083 split.
   TileMergeAttempt, ExplodeMine, PlaceWire, KillWall_DropItems,
   GetChestItemDrop, coatingColor(s), and ReplaceTile_EliminateNaturalExtras.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: critters ports with no oracle evidence (port-only probes)
+
+Under the no-new-recordings rule these were found by port-only probe sweeps
+(bulk/probe-3 fight-N with probe.liquid 0/1/2, out/scratch/npc-liquid-sweep.sh)
+and ported from the C# with citations. No existing recording reaches them; each
+has a port-only probe that runs through it.
+- 68f1c0f8: Derpling 174 wet hop (NPC.cs 21150-21172), FishTransformationDuringRain
+  230/55 and 593/592 (75747-75788), Hemogoblin Shark 620 swimming (48089-48121) and
+  leave-water hop (76004-76005). Probes fight-174/593/620, water.
+- 8eecb568: town HitEffect arms for 18, 38, 178, 207, 229, 353/354, 368, 441
+  (71240-71914); Martian Probe 399 HitEffect (68564-68588); Nurse heal bolt 584,
+  projectile aiStyle 110 and its Kill dust (Projectile.cs 26284-26317, 55327-55332).
+  Probes fight-N in lava (441 in honey).
+- AI_108 invalid target centre (0, 0) (NPC.cs 983-991). Probe fight-560, lava.
+- 4c455237: Blood Moon / graveyard 53 and 536 spawns no longer set newNPC
+  (NPC.cs 64153-64157). Read from the source; no probe reaches a graveyard spawn.
+- Zoologist projectile 880 admitted to Damage (no type arm); probe npc-633 only.
+<!-- /ai -->
