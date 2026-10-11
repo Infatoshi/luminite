@@ -1497,6 +1497,21 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (sim->world.pumpkin_moon)
             set_event_flag_cleared(sim, &sim->world.npc_downed_halloween_tree, 4);
         break;
+    case 327:
+        /* Pumpking. NPC.cs 60425-60427 (critters lane). */
+        if (sim->world.pumpkin_moon)
+            set_event_flag_cleared(sim, &sim->world.npc_downed_halloween_king, 5);
+        break;
+    case 344:
+        /* Everscream. NPC.cs 60433-60435 (critters lane). */
+        if (sim->world.snow_moon)
+            set_event_flag_cleared(sim, &sim->world.npc_downed_christmas_tree, 21);
+        break;
+    case 346:
+        /* Santa-NK1. NPC.cs 60441-60443 (critters lane). */
+        if (sim->world.snow_moon)
+            set_event_flag_cleared(sim, &sim->world.npc_downed_christmas_santank, 22);
+        break;
     case 345:
         /* NPC.cs 60437-60439. */
         if (sim->world.snow_moon)
@@ -1568,9 +1583,7 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     default:
         /* Unreached switch arms stay fail-closed. Types with no case
          * (Blue Slime 1) fall through. */
-        if (npc->type == 327
-            || npc->type == 344 || npc->type == 346
-            || npc->type == 661)
+        if (npc->type == 661)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented DoDeathEvents type=%d NPC.cs 60421",
                                     (int)npc->type);
