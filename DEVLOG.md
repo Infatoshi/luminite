@@ -7199,3 +7199,33 @@ Remaining: mars11 trace (invasionSize 200 -> 0 + downedMartians), DD2 tier-3
 win (needs a crystal-defense loadout that outlives wave 3; waves to 3 +
 LostThisRun handling already verified twice).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 12 (DD2 tier-1 win, Mars arms, firefly spawn ported)
+
+Evidence, all no oracle evidence:
+- dd2t1 (tier 1 from scen/dd2-start, PASS 40000 ticks): waveNumber 0->1 at 21,
+  waves 1->2->3->4->5->6, WonThisRun False->True at 24665, waveNumber ->0 +
+  DownedInvasionT1 False->True + Ongoing True->False at 25263. The session-2/10
+  crystal losses were the loadout: Space Gun 127@0 + Meteor armor 123/124/125
+  (zero-mana held fire, the pmoon5 recipe) defends the crystal; Solar Eruption
+  did not. StartVictoryScene port confirmed live (loot.c 2178, DD2Event.cs
+  370-387); DownedInvasionT1 set at NPC.cs SetEventFlagCleared site via
+  ai_style_105.c 392-396.
+- mars11 (PASS 40000 ticks): Martian Probe escaped and armed the invasion:
+  invasionSize 0->200 + invasionType 4 at tick 262 (ai_style_080.c 264-273,
+  NPC.cs 27880-27882). Player never died (no .dead transitions) but only 27
+  kills by 39129: mars11 has no Meteor armor, so the Space Gun is mana-gated.
+  mars12 (mars11 + probe.armor 0,123;1,124;2,125) running, trace next session.
+- dd2w (tier 3 from scen/dd2-t3-w1): crystal LostThisRun at 1942 with the old
+  Solar Eruption recipe; run stopped fail-closed at 37926 on the night-surface
+  firefly spawn. Ported the firefly block (npc_spawn_tables.c, NPC.cs
+  64091-64108): firefly 355 (jungle grass 358) plus up to four
+  fireFlyMultiple-neighbour spawns, RNG order preserved. make test passes;
+  pre-commit sample sweep queued on flock /tmp/glm-sweep.lock behind
+  glm-speed's gates (commit lands after 0 FAIL).
+- fmoon3 (fmoon2 rerun with the 21bda3dd loot port, PASS 40000 ticks): no
+  seasonal fail-closed stop; clean full-length run.
+- dd2t2 (scen/dd2-t2-w1) and dd2t3 (scen/dd2-t3-w1) prepared with the proven
+  tier-1 recipe; launch when load < 40, trace for WonThisRun +
+  DownedInvasionT2/T3.
+<!-- /ai -->
