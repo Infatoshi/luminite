@@ -6708,3 +6708,19 @@ real gap unreached by fixtures (needs a sandstorm+sand probe); the
 UpdateArmorSets@13328-13368 beetle chunk is a real gap needing an
 armor-3335-class probe. make -j16 test passes both runs (463, 462 PASS).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 8: the round-7 "real gap" verdicts on Spawning_SandstoneCheck and the
+beetle UpdateArmorSets chunk were wrong - both are already ported
+(spawn_npc.c sandstone_check, equips.c beetle offense/defense); their cites
+pointed at signature lines or were missing, so the map read them
+not-ported. Fixed cites: SandstoneCheck -> NPC.cs 61262-61295,
+UpdateArmorSets chunks -> Player.cs 13328-13368 / 13369-13394, and
+VanillaWhipSettings (Projectile.cs 34430-34467) cited at the generated
+defaults-table consumer in projectile_new.c (commit 9b96ee58). Map:
+tick done 96.0% -> 96.1%, exercised 68.8% -> 68.9%, not-ported 2.7% ->
+2.6%; all three units read exercised (SandstoneCheck is reached by 1 cached
+run). Minecart.TryFittingTileOrientation triaged skip: only caller is
+MinecartDiggerHelper (smart-cursor UI scope). Remaining reached not-ported
+band is presentation, UI, bestiary/achievements, mod-loader tables, and the
+LuminiteTick recording harness. make -j16 test passes (462 PASS).
+<!-- /ai -->
