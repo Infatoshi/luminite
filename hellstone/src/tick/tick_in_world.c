@@ -265,6 +265,14 @@ static int run_in_world(tr_tick_sim_t *sim)
      * sleepingManager feeds drawing only. */
     tr_sitting_clear_player_anchors();
 
+    /* Main.cs 14872: LucyAxeMessage.UpdateMessageCooldowns runs in
+     * Main.DoUpdate just before DoUpdateInWorld. */
+    if (sim->player_update_full) {
+        rc = tr_player_lucy_update_cooldowns(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+
     tprof_begin(TPROF_PLAYER);
     rc = tr_tick_phase_run(sim, "player", TR_TICK_SLOT_NONE);
     tprof_end(TPROF_PLAYER);
