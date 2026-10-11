@@ -7148,3 +7148,21 @@ Results (all no oracle evidence):
    tick 3 (fmoon2, Naughty Present 1958, ItemID.cs 3608, item_check.c
    2310-2321). Full 40000-tick traces land in trace3-pmoon5/fmoon2.txt.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 10 (selected_item root cause, moon reruns PASS, traces pending)
+
+Third wave of moon probes (selected_item fix: the 7th actions.tape column is
+the selected slot per row, tick_tape.c 1235-1246 - the old held-use rows
+re-selected slot 0/the Medallion, so the Space Gun at slot 1 never fired; run
+1 had zero projectileIdentity spawns, while mars10/dd2v7 with the weapon at
+slot 0 fire). Both reruns PASSed 40000 ticks at ~102 t/s. Their final traces
+were still being generated at session end (zstd finalizing ~700 MB statelogs
+under load 76 from other lanes' sweeps); runners 2058280/2058281 finish the
+trace3-pmoon5.txt / trace3-fmoon2.txt regeneration on their own.
+Run-2 traces (on disk now): summon+arm at tick 3, dawn end at exactly 32401
+on both moons, waveNumber stuck at 1 (no kills, pre-fix).
+Next session: read the run-3 traces; if waveNumber still stuck at 1, move the
+weapon to slot 0 and Medallion to slot 1 (hotbar2 summons, hotbar1+held-use
+fires - the slot-0 path mars10/dd2v7 prove works), then mars11 with
+weaken_from=300 and a DD2 crystal-defense loadout.
+<!-- /ai -->
