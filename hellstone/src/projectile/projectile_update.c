@@ -7287,6 +7287,38 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style58_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 351 Present has no Kill visual
          * arm. SoundEngine is skipped under Main.dedServ. */
+    } else if (proj->type == 868 || proj->type == 869 || proj->type == 996) {
+        /* Tree / background / moon globes. Projectile.cs 53415-53436. Sound skipped. */
+        int32_t k;
+
+        for (k = 0; k < 15; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 13, 0.0f, -2.0f, 0, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (sim->world.net_mode != 1) {
+            if (proj->type == 996) {
+                /* WorldGen.RandomizeMoonState(Main.rand, garenteeNewStyle: true).
+                 * WorldGen.cs 3690-3696. */
+                int32_t old = sim->world.moon_type;
+
+                do {
+                    sim->world.moon_type = tr_rng_next_max(&sim->main_rand, 9, 3693u);
+                } while (old == sim->world.moon_type);
+            } else if (proj->type == 868) {
+                /* WorldGen.TreeTops is a class the checkpoint does not flatten,
+                 * so its _variations (which RandomizeTreeStyle rerolls against)
+                 * are unknown. TreeTopsInfo.cs 69-100. */
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented TreeTops.RandomizeTreeStyleBasedOnWorldPosition Projectile.cs 53423");
+            } else {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented RandomizeBackgroundBasedOnPlayer Projectile.cs 53426");
+            }
+        }
     } else if (proj->type == 510) {
         /* Toxic Flask. Projectile.cs 53400-53413. Sound skipped. */
         float cx = proj->position.x + (float)(proj->width / 2);
@@ -9191,6 +9223,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 358 && proj->type != 406
                    /* 712: no owner-block arm. */
                    && proj->type != 712 && proj->type != 1012 && proj->type != 510
+                   && proj->type != 868 && proj->type != 869 && proj->type != 996
                    && proj->type != 604
                    /* Saucer turret laser 449: no owner-block arm (critters lane). */
                    && proj->type != 449
