@@ -3235,7 +3235,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
         /* Mount.cs 3365-3404. */
         switch (p->mount.type) {
         case 9:
-            num26 = !p->mount.flip_draw ? fabsf(p->velocity.x) : 0.0f - fabsf(p->velocity.x);
+            num26 = !p->mount.flip_draw ? fabsf(p->velocity.x) : tr_zero_minus_abs_f(p->velocity.x);
             break;
         case 6:
         case 13:

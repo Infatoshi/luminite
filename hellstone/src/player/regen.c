@@ -6,6 +6,7 @@
  * exercise the bodies. Unreached Dust / KillMe / toilet arms stay fail-closed.
  */
 
+#include "terraria/numeric.h"
 #include "terraria/player/player.h"
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
@@ -170,7 +171,7 @@ static int try_to_poop(tr_tick_sim_t *sim, tr_tick_player_t *p)
             vx /= 2.0f;
             vy /= 2.0f;
             vy = fabsf(vy);
-            vx = (0.0f - fabsf(vx)) * (float)dir;
+            vx = tr_zero_minus_abs_f(vx) * (float)dir;
             rc = tr_npc_gore_set_vec2(sim, slot, "velocity", vx, vy);
             if (rc != TR_TICK_OK)
                 return rc;
