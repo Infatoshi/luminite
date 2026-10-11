@@ -249,26 +249,31 @@ static int fail(ck_ctx *ctx, int code, const char *fmt, ...)
     return code;
 }
 
+/* Bump allocation with an atomic reserve so decode threads can share one
+ * arena (parallel entity-array decode); the serial path pays one atomic
+ * add per allocation. The reserved range is aligned inside the block, so
+ * any align works. On exhaustion the whole load aborts, so no rollback. */
 static void *arena_alloc(ck_ctx *ctx, size_t n, size_t align)
 {
-    size_t used;
     size_t mask;
+    size_t want;
+    size_t old;
     if (ctx->err_code != TR_CK_OK) return NULL;
     if (n == 0) return ctx->arena->base;
     if (align < 1) align = 1;
     mask = align - 1;
-    if (ctx->arena->used > SIZE_MAX - mask) {
+    if (n > SIZE_MAX - mask) {
         fail(ctx, TR_CK_ERR_ARENA, "load arena alignment overflow");
         return NULL;
     }
-    used = (ctx->arena->used + mask) & ~mask;
-    if (used > ctx->arena->cap || n > ctx->arena->cap - used) {
+    want = n + mask;
+    old = __atomic_fetch_add(&ctx->arena->used, want, __ATOMIC_RELAXED);
+    if (old > ctx->arena->cap || want > ctx->arena->cap - old) {
         fail(ctx, TR_CK_ERR_ARENA, "load arena exhausted (used %zu need %zu cap %zu)",
-             ctx->arena->used, n, ctx->arena->cap);
+             old, want, ctx->arena->cap);
         return NULL;
     }
-    ctx->arena->used = used + n;
-    return ctx->arena->base + used;
+    return ctx->arena->base + ((old + mask) & ~mask);
 }
 
 static char *arena_str(ck_ctx *ctx, const uint8_t *p, int32_t n)
@@ -1538,6 +1543,217 @@ static int encode_value(bout_t *b, const tr_ck_value_t *v)
     }
 }
 
+/* Parallel decode of the collections entity arrays (Main.player is 236 of
+ * the 264 MB payload, 84 independent slots). A skip_value pass marks each
+ * slot's byte range (the same walk collections_index does over the retain
+ * pack), then threads decode disjoint slots into the shared items array;
+ * the arena bump is atomic, everything else the threads touch is theirs.
+ * Falls back to plain decode_value on any shape it does not recognize, so
+ * the serial checks stay the ones that fire. */
+static int skip_value(bin_t *b, int depth);
+/* Same names collections_pool_for_name maps to a pool. */
+static int collections_pool_name(const char *name, int32_t nlen)
+{
+    if (nlen == 11 && memcmp(name, "Main.player", 11) == 0) return 1;
+    if (nlen == 8 && memcmp(name, "Main.npc", 8) == 0) return 1;
+    if (nlen == 15 && memcmp(name, "Main.projectile", 15) == 0) return 1;
+    if (nlen == 9 && memcmp(name, "Main.item", 9) == 0) return 1;
+    return 0;
+}
+
+
+
+/* Like statelog_threads: 2 under slot.sh or a --batch/--serve child (a
+ * sweep runs many replays at once), else 8. TICK_CK_THREADS overrides. */
+static int decode_thread_count(void)
+{
+    const char *e = getenv("TICK_CK_THREADS");
+    if (e && e[0]) {
+        int v = atoi(e);
+        if (v >= 0 && v <= 64) return v; /* 0: keep the serial decode */
+    }
+    if (getenv("LUMINITE_SLOT") || getenv("LUMINITE_BATCH"))
+        return 2;
+    return 8;
+}
+
+typedef struct {
+    tr_ck_arena_t *arena;
+    const uint8_t *p;
+    size_t n;
+    tr_ck_value_t *items;
+    const size_t *end;      /* slot end offsets, relative to p */
+    size_t start0;          /* first slot: right after the array header */
+    int32_t a, b;
+    int depth;
+    int elem_kind;
+    const char *elem;
+    size_t values;
+    int rc;
+    char err[256];
+} par_dec_t;
+
+static void *par_dec_thread(void *vp)
+{
+    par_dec_t *t = (par_dec_t *)vp;
+    ck_ctx c;
+    int32_t s;
+    memset(&c, 0, sizeof(c));
+    c.arena = t->arena;
+    c.err = t->err;
+    c.err_cap = sizeof(t->err);
+    c.value_count = &t->values;
+    t->rc = TR_CK_OK;
+    for (s = t->a; s < t->b; s++) {
+        bin_t sb;
+        memset(&sb, 0, sizeof(sb));
+        sb.p = t->p;
+        sb.n = t->n;
+        sb.o = s > 0 ? t->end[s - 1] : t->start0;
+        sb.ctx = &c;
+        c.err_code = TR_CK_OK;
+        if (decode_value(&sb, &t->items[s], t->depth, t->elem_kind, t->elem) != TR_CK_OK) {
+            t->rc = c.err_code ? c.err_code : TR_CK_ERR_SCHEMA;
+            break;
+        }
+        if (sb.o != t->end[s]) {
+            fail(&c, TR_CK_ERR_SCHEMA, "slot trailing bytes");
+            t->rc = c.err_code;
+            break;
+        }
+    }
+    return NULL;
+}
+
+/* Decode the entity array payload PB into V on threads; 0 when the serial
+ * path must run (unexpected shape), 1 when V is filled (or errored). */
+static int decode_entity_array_parallel(ck_ctx *ctx, bin_t *pb, tr_ck_value_t *v,
+                                        int expected_kind, const char *expected_clr,
+                                        int depth)
+{
+    par_dec_t pt[16];
+    pthread_t th[16];
+    int npt;
+    int32_t nslots;
+    uint8_t kind;
+    char elem_clr[512];
+    const char *elem = NULL;
+    int elem_kind = -1;
+    size_t *end = NULL;
+    size_t hdr_end = 0;
+    bin_t b = *pb;
+    int32_t s;
+    int i;
+    int rc = 0;
+    memset(v, 0, sizeof(*v));
+    kind = rd_u8(&b);
+    if (ctx->err_code != TR_CK_OK) return 0;
+    if (kind != TR_CK_KIND_ARRAY)
+        return 0;
+    if (expected_kind >= 0 && !kind_ok(kind, expected_kind, expected_clr))
+        return 0;
+    v->kind = (uint8_t)kind;
+    count_value(ctx);
+    if (rd_str_intern(&b, expected_clr, &v->u.seq.type_name, &v->u.seq.type_len) != TR_CK_OK)
+        return 0;
+    if (!v->u.seq.type_name)
+        return 0;
+    if (expected_clr && expected_clr[0]) {
+        if (v->u.seq.type_name != expected_clr && !type_eq(v->u.seq.type_name, expected_clr))
+            return 0;
+        if (strip_array_clr(expected_clr, elem_clr, sizeof(elem_clr)) != 0)
+            return 0;
+        elem = elem_clr;
+        elem_kind = kind_from_clr(elem);
+        if (elem_kind == 255)
+            return 0;
+    }
+    {
+        int32_t r = rd_i32(&b);
+        int32_t k;
+        int32_t *lens;
+        size_t total = 1;
+        if (ctx->err_code != TR_CK_OK) return 0;
+        if (r < 1 || r > 8) return 0;
+        lens = (int32_t *)arena_alloc(ctx, (size_t)r * sizeof(int32_t), 4);
+        if (!lens) return 1;
+        for (k = 0; k < r; k++) {
+            int32_t L = rd_i32(&b);
+            if (ctx->err_code != TR_CK_OK) return 0;
+            if (L < 0) return 0;
+            lens[k] = L;
+            if (L != 0 && total > (size_t)TR_TICK_MAX_ARRAY / (size_t)L) return 0;
+            total *= (size_t)L;
+        }
+        if (total > (size_t)TR_TICK_MAX_ARRAY) return 0;
+        v->u.seq.rank = r;
+        v->u.seq.lengths = lens;
+        nslots = (int32_t)total;
+        v->n = nslots;
+    }
+    if (nslots <= 0) return 0; /* serial path handles empty arrays */
+    hdr_end = b.o;
+    v->u.seq.items = (tr_ck_value_t *)arena_alloc(ctx, (size_t)nslots * sizeof(tr_ck_value_t), 8);
+    if (!v->u.seq.items) return 1;
+    memset(v->u.seq.items, 0, (size_t)nslots * sizeof(tr_ck_value_t));
+    /* Pass 1: slot boundaries (no allocation, no tree). */
+    end = (size_t *)malloc((size_t)nslots * sizeof(*end));
+    if (!end) return 0;
+    for (s = 0; s < nslots; s++) {
+        if (skip_value(&b, depth + 1) != TR_CK_OK) goto fallback;
+        end[s] = b.o;
+    }
+    if (b.o != pb->n) goto fallback;
+    /* Pass 2: decode the slots on threads. */
+    memset(pt, 0, sizeof(pt));
+    npt = decode_thread_count();
+    if (npt == 0) goto fallback;
+    if (npt > nslots) npt = nslots;
+    if (npt > 16) npt = 16;
+    for (i = 0; i < npt; i++) {
+        memset(&pt[i], 0, sizeof(pt[i]));
+        pt[i].arena = ctx->arena;
+        pt[i].p = pb->p;
+        pt[i].n = pb->n;
+        pt[i].items = v->u.seq.items;
+        pt[i].end = end;
+        pt[i].start0 = hdr_end;
+        pt[i].a = (int32_t)((int64_t)nslots * i / npt);
+        pt[i].b = (int32_t)((int64_t)nslots * (i + 1) / npt);
+        pt[i].depth = depth + 1;
+        pt[i].elem_kind = elem_kind;
+        pt[i].elem = elem;
+        pt[i].rc = TR_CK_OK;
+    }
+    for (i = 1; i < npt; i++)
+        if (pthread_create(&th[i], NULL, par_dec_thread, &pt[i]) != 0)
+            par_dec_thread(&pt[i]), th[i] = 0;
+    par_dec_thread(&pt[0]);
+    for (i = 1; i < npt; i++)
+        if (th[i]) pthread_join(th[i], NULL);
+    for (i = 0; i < npt; i++) {
+        if (pt[i].rc != TR_CK_OK) {
+            fail(ctx, pt[i].rc, "%s", pt[i].err[0] ? pt[i].err : "slot decode failed");
+            goto done;
+        }
+        if (ctx->value_count) *ctx->value_count += pt[i].values;
+    }
+    rc = 1;
+    goto done;
+fallback:
+    /* Re-run the serial decode from the payload start; V is overwritten. */
+    memset(v, 0, sizeof(*v));
+    {
+        bin_t sb = *pb;
+        sb.o = 0;
+        if (decode_value(&sb, v, depth, expected_kind, expected_clr) != TR_CK_OK)
+            rc = 1;
+    }
+done:
+    free(end);
+    return rc;
+}
+
 static int unpack_section(ck_ctx *ctx, const uint8_t *data, size_t n, tr_ck_section_t *sec,
                           int sec_index, const uint8_t digest[TR_CK_DIGEST_LEN])
 {
@@ -1601,7 +1817,15 @@ static int unpack_section(ck_ctx *ctx, const uint8_t *data, size_t n, tr_ck_sect
         pb.n = f->size;
         pb.o = 0;
         pb.ctx = ctx;
-        if (decode_value(&pb, &f->value, 0, (int)ek, clr) != TR_CK_OK) return ctx->err_code;
+        if (sec_index == 3
+            && collections_pool_name(f->name, f->name_len)
+            && decode_entity_array_parallel(ctx, &pb, &f->value, (int)ek, clr, 0)) {
+            /* The parallel path consumed the payload (or errored). */
+            if (ctx->err_code != TR_CK_OK) return ctx->err_code;
+            pb.o = pb.n;
+        } else if (decode_value(&pb, &f->value, 0, (int)ek, clr) != TR_CK_OK) {
+            return ctx->err_code;
+        }
         if (pb.o != pb.n)
             return fail(ctx, TR_CK_ERR_SCHEMA, "trailing bytes in field %s", f->name);
     }
