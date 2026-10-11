@@ -1001,3 +1001,28 @@ batching in load_tiles (~0.10 s warm per replay), or DCtx reuse for the
 collections window (~0.03 s, multi-load processes only) - the collections
 read itself is at the zstd floor.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 37 addendum: the c) gate is still RED on head)
+
+The queued gates landed minutes after the entry above. All 8 long runs
+PASS on a11f9ecb (wl-hm-30day-ck full: 2,592,000 ticks, 835.3 s,
+3103 t/s). But the coordinator's c) segment-resume check
+(RUNS="^(v3-full-day-54000|wl-gen-day-48200)$") FAILS both runs on head
+c4eb0df6 - a11f9ecb did NOT fix the segment path:
+- v3-full-day-54000: every segment replay to make a port snapshot
+  segfaults after the resume attempt ("slot.sh: line 25: Segmentation
+  fault"); the resume from tick-50000 fails with the old signature
+  "FAIL tick=50001 phase-run rc=24 Player.Update needs world tiles".
+- wl-gen-day-48200: same shape.
+- A standalone segment replay (LUMINITE_SLOT=1 tick_tape --conf ...
+  --set ticks=10000 --set player_update=full) PASSes, so the bug is in
+  the --resume-from-port-snapshot path (snapshot taken by binary
+  a838fbd1d741, replayed by d58fcf087805), not in the whole-replay flow
+  that session 36 verified.
+The rule-10 sample check (/tmp/glm-speed-sample.log) was still queued
+behind it at session end. NEXT SESSION: root-cause the resume path
+(why it still misses world tiles binding at tick 50001, and what
+segfaults in the resumed child), or revert the snapshot-store lever if
+unsound; do NOT report the 20 as fixed until this gate is green.
+<!-- /ai -->
