@@ -34,15 +34,15 @@ SLOT=${SLOT:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/slot.sh}
 # Verified-section stamps (tick_checkpoint.c): fixtures hashed once, not per conf.
 export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/verify-cache}
 mkdir -p "$TICK_VERIFY_CACHE"
-# JOBS: the free cores (nproc minus the 1-minute load average), at most what
-# MemAvailable above slot.sh's 32 GB floor holds at 0.5 GB a job, between 8
-# and 100, as run-sweep.sh (was a fixed 6). The sweep raises slot.sh's SLOTS
-# to JOBS for its own jobs.
+# JOBS: the free cores (nproc minus the 1-minute load average), at most
+# what MemAvailable above slot.sh's 32 GB floor holds at the measured peak
+# RSS of one tick_accept (1.6 GB), at most JOBS_CAP (default 16: 2026-10-11 a
+# sweep sized at 0.5 GB a job ran 55 tick_accept at 1.6 GB into the OOM
+# killer), at least 4.
 if [ -z "${JOBS:-}" ]; then
 	JOBS=$(awk -v n="$(nproc)" -v l="$(cut -d' ' -f1 /proc/loadavg)" \
-		'/^MemAvailable:/ { m = int(($2 / 1048576 - 32) * 2); j = int(n - l); if (j > m) j = m; if (j > 100) j = 100; if (j < 8) j = 8; print j }' /proc/meminfo)
+		'/^MemAvailable:/ { m = int(($2 / 1048576 - 32) / 1.6); j = int(n - l); if (j > m) j = m; if (j > cap) j = cap; if (j < 4) j = 4; print j }' cap="${JOBS_CAP:-16}" /proc/meminfo)
 fi
-[ "$JOBS" -gt "${SLOTS:-20}" ] && export SLOTS=$JOBS
 LOGS=$OUT.logs
 rm -rf "$LOGS"
 mkdir -p "$LOGS"

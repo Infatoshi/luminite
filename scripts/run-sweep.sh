@@ -57,10 +57,11 @@
 # .synced-commit (written by lane.sh sync) or else its Tetra git HEAD.
 #
 # Jobs go through slot.sh (machine-wide slots, free-memory guard). JOBS
-# defaults to the free cores: nproc minus the 1-minute load average, at most
-# what MemAvailable above slot.sh's 32 GB floor holds at 0.5 GB a job (tick_tape RSS averages 0.7 GB, much of it the batch arena it shares), between
-# 8 and 100 (was a fixed 20: 2,052 runs took 1170-1863 s). The sweep raises
-# slot.sh's SLOTS to JOBS for its own jobs. RUNS=<regex> limits the runs (testing); SKIP=<regex> drops runs.
+# defaults to the free cores (nproc minus the 1-minute load average), at most
+# what MemAvailable above slot.sh's 32 GB floor holds at the measured peak RSS
+# of one tick_tape (1.2 GB), at most JOBS_CAP (default 16: 2026-10-11 a sweep
+# sized at 0.5 GB a job ran 55 tick_accept at 1.6 GB into the OOM killer), at
+# least 4. RUNS=<regex> limits the runs (testing); SKIP=<regex> drops runs.
 # Output: OUT (default WORKTREE/../out-runsweep/NAME/table.txt) and per-run logs
 # beside it. Exit 1 if any row is FAIL.
 set -u
@@ -87,9 +88,8 @@ export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-$D/verify-cache}
 mkdir -p "$TICK_VERIFY_CACHE"
 if [ -z "${JOBS:-}" ]; then
 	JOBS=$(awk -v n="$(nproc)" -v l="$(cut -d' ' -f1 /proc/loadavg)" \
-		'/^MemAvailable:/ { m = int(($2 / 1048576 - 32) * 2); j = int(n - l); if (j > m) j = m; if (j > 100) j = 100; if (j < 8) j = 8; print j }' /proc/meminfo)
+		'/^MemAvailable:/ { m = int(($2 / 1048576 - 32) / 1.2); j = int(n - l); if (j > m) j = m; if (j > cap) j = cap; if (j < 4) j = 4; print j }' cap="${JOBS_CAP:-16}" /proc/meminfo)
 fi
-[ "$JOBS" -gt "${SLOTS:-20}" ] && export SLOTS=$JOBS
 COVERAGE=${COVERAGE:-0}
 KEY_MAX_TICKS=${KEY_MAX_TICKS:-20000}
 O=$(dirname "$W")/out-runsweep/$(basename "$W")
@@ -263,6 +263,85 @@ else
 	sed -E 's/^reuse ([^\t]*)\t([^\t]*\t){5}([0-9]+).*/replay \1 \3 full/' "$O/select-full.txt" > "$O/replay.txt"
 fi
 sort -k3,3 -rn "$O/replay.txt" | cut -d' ' -f2 > "$O/replay-order.txt"
+# Estimated seconds per run: the wall time of its last replay
+# ($CACHE/walltimes.txt, written at the end of every sweep), else ticks/2000.
+touch "$CACHE/walltimes.txt"
+est() { awk -v r="$1" -v t="${2:-0}" 'r == $1 { s = $2 } END { if (s == "") s = t / 2000 + 0.5; print s }' "$CACHE/walltimes.txt"; }
+# Segments (SEGMENTS=1, default): a run over SEG_MIN_TICKS ticks (default
+# 3000) with oracle tick-N checkpoints (recorded with checkpoint_every) and no
+# light log replays as parallel segments, each from the port snapshot at one
+# checkpoint to the next (tick_tape resume = SNAP/tick-N, ticks = next), with
+# every per-tick check and digest in its range. Snapshots (tick_tape
+# snapshot_dir/snapshot_every) come from one whole replay and are shared by
+# every tree: SNAPROOT (default out/cs/tick/port-snap/KEY/RUN, on the
+# zstd-compressed tick image), KEY being the tick schema hash and the
+# tick_tape --snapshot-layout signature, so a tree with another schema or
+# sim layout uses (and builds) its own set. The store is capped at
+# SNAP_CAP_GB (default 50): least recently used run sets go first. A set is
+# used a set is used only when every snapshot's
+# checkpoint equals the oracle's tick-N checkpoint and the recording is the
+# same, else this sweep replays the run whole and writes a fresh set.
+# Soundness: segment 0 replays from tick 0 on this code; a later segment
+# starts from a state whose checkpointed part equals the oracle's, but whose
+# off-checkpoint part (client RNG streams, lighting, caches in sim.bin) came
+# from the code that wrote the snapshot. FULL=1 sweeps (milestones) replay
+# such runs whole and refresh the snapshots.
+SEG_MIN=${SEG_MIN_TICKS:-3000}
+SNAPKEY=$(head -c 12 "$D/schema/luminite-tick.schema.sha256")-$("$COVTT" --snapshot-layout | sha256sum | head -c 12)
+SNAPBASE=${SNAPBASE:-/home/infatoshi/dev/luminite/out/cs/tick/port-snap}
+SNAPROOT=${SNAPROOT:-$SNAPBASE/$SNAPKEY}
+mkdir -p "$SNAPROOT"
+export SNAPROOT
+rm -rf "$O/seg"; mkdir -p "$O/seg"
+: > "$O/seg.runs"; : > "$O/jobs.txt"
+while read -r r; do
+	R=$D/runs/$r
+	[ -f "$R/c.conf" ] && [ -f "$R/tape/tape.json" ] || continue
+	[ -f "$R/statelog/light.zst" ] && continue
+	T=$(sed -n 's/^ticks = //p' "$R/run.conf"); K=$(sed -n 's/^checkpoint_every = //p' "$R/run.conf")
+	[ -n "$T" ] && [ -n "$K" ] && [ "$T" -gt "$SEG_MIN" ] || continue
+	cks=$(ls -d "$R"/tape/tick-* 2>/dev/null | sed 's/.*tick-//' | sort -n)
+	[ -n "$cks" ] || continue
+	echo "$r" >> "$O/seg.runs"
+	whole=$(est "$r" "$T")
+	SD=$SNAPROOT/$r ok=1
+	[ "${SEGMENTS:-1}" != 0 ] && [ -z "${FULL:-}" ] || ok=0
+	[ "$(cat "$SD/stamp" 2>/dev/null)" = "$(stamp "$r")" ] || ok=0
+	# A snapshot is taken at checkpoint ticks before the last tick.
+	for n in $cks; do [ "$n" -lt "$T" ] || continue; grep -q '"oracle_checkpoint":"equal"' "$SD/tick-$n/snapshot.json" 2>/dev/null || ok=0; done
+	if [ $ok = 1 ]; then
+		prev=0
+		for n in $cks $T; do
+			{ [ "$n" -gt "$T" ] || [ "$n" = "$prev" ] || { [ "$n" -lt "$T" ] && [ ! -d "$SD/tick-$n" ]; }; } && continue
+			echo "$(awk -v w="$whole" -v a="$prev" -v b="$n" -v t="$T" 'BEGIN { print w * (b - a) / t + 1 }') S $r $prev $n" >> "$O/jobs.txt"
+			prev=$n
+		done
+	else
+		echo "$whole N $r 0 $T" >> "$O/jobs.txt"
+	fi
+done < "$O/replay-order.txt"
+segjob() {
+	local r=$1 a=$2 b=$3 extra=()
+	[ "$a" -gt 0 ] && extra=(--set resume="$SNAPROOT/$r/tick-$a")
+	touch "$SNAPROOT/$r/.used" 2>/dev/null
+	# Shared with other trees' sweeps: a refresh (snapjob) holds the lock.
+	exec 8>"$SNAPROOT/$r.lock"; flock -s 8
+	LIGHT_CHECK=0 TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r.$a" "$W/scripts/tape-replay.sh" "$W" "$r" "${extra[@]}" \
+		--set ticks="$b" --set digest_check="${DIGEST_CHECK:-1}" > "$O/seg/$r.$a.log" 2>&1
+	echo $? > "$O/seg/$r.$a.rc"
+}
+snapjob() {
+	local r=$1 SD=$SNAPROOT/$1 K rc
+	K=$(sed -n 's/^checkpoint_every = //p' "$D/runs/$r/run.conf")
+	# Written in place: a snapshot's manifest names its store by absolute
+	# path. The stamp, written last, marks the set complete.
+	exec 8>"$SNAPROOT/$r.lock"; flock 8
+	rm -rf "$SD"; mkdir -p "$SD"
+	LIGHT_CHECK=0 TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
+		--set snapshot_dir="$SD" --set snapshot_every="$K" --set digest_check="${DIGEST_CHECK:-1}" > "$O/seg/$r.0.log" 2>&1
+	rc=$?; echo $rc > "$O/seg/$r.0.rc"
+	if [ $rc = 0 ]; then stamp "$r" > "$SD/stamp"; else rm -rf "$SD"; fi
+}
 if [ "${BATCH:-1}" != 0 ]; then
 	# Batch replays: tick_tape --batch is a fork server that runs a chunk
 	# of runs, one forked child per run with fresh process state, reusing
@@ -271,13 +350,18 @@ if [ "${BATCH:-1}" != 0 ]; then
 	# Longest first, dealt round-robin into CHUNKS (2 per job).
 	CH=${CHUNKS:-$((JOBS * 2))}
 	rm -rf "$O/batch"; mkdir -p "$O/batch"
+	: > "$O/batch/load.txt"
 	pins=0; grep -q abort_pins "$COVTT" && pins=1
 	i=0
 	while read -r r; do
 		R=$D/runs/$r
 		[ -f "$R/c.conf" ] && [ -f "$R/tape/tape.json" ] || continue
 		mode=$(sed -n 's/^player_update = //p' "$R/run.conf" 2>/dev/null); mode=${mode:-abort}
-		k=$((i % CH)); i=$((i + 1))
+		grep -qxF "$r" "$O/seg.runs" && continue
+		# Longest first onto the least-loaded chunk (est seconds).
+		e=$(est "$r" "$(sed -n 's/^ticks = //p' "$R/run.conf")")
+		k=$(awk -v ch="$CH" '{ load[$1] = $2 } END { b = 0; for (c = 0; c < ch; c++) if (load[c] + 0 < load[b] + 0) b = c; print b }' "$O/batch/load.txt")
+		awk -v k="$k" -v e="$e" 'BEGIN { done = 0 } $1 == k { $2 += e; done = 1 } { print } END { if (!done) print k, e }' "$O/batch/load.txt" > "$O/batch/load.tmp" && mv "$O/batch/load.tmp" "$O/batch/load.txt"
 		line="$O/cov/$r	--conf	$R/c.conf	--set	player_update=$mode"
 		[ "$mode" = abort ] && [ $pins = 1 ] && line="$line	--set	abort_pins=all"
 		printf '%s\t--set\tdigest_check=%s\n' "$line" "${DIGEST_CHECK:-1}" >> "$O/batch/$k.list"
@@ -293,12 +377,57 @@ if [ "${BATCH:-1}" != 0 ]; then
 		' "$O/batch/$1.out"
 	}
 	export -f batch_one
-	ls "$O/batch" | sed -n 's/\.list$//p' | xargs -P "$JOBS" -I{} bash -c 'batch_one "$1"' _ {} &
-	wait $!
+	awk '{ print $2 " B " $1 }' "$O/batch/load.txt" >> "$O/jobs.txt"
 fi
+# One queue, longest first: segments, snapshot refreshes and batch chunks.
+dispatch() {
+	case "$2" in
+	S) segjob "$3" "$4" "$5" ;;
+	N) snapjob "$3" ;;
+	B) batch_one "$3" ;;
+	esac
+}
+export -f est segjob snapjob dispatch
+sort -k1,1 -grn "$O/jobs.txt" | xargs -P "$JOBS" -L 1 bash -c 'dispatch "$@"' _ &
+wait $!
+# A segmented run's row: its first failing segment's log first (one() reads
+# the first PASS/FAIL line), then the others.
+while read -r r; do
+	# Snapshots from a binary with another tr_tick_sim_t layout are refused
+	# (tick_tape resume): replay the run whole now and refresh them.
+	if grep -qsE '^resume: (snapshot layout|no .*pools.bin)' "$O"/seg/"$r".*.log; then
+		rm -f "$O"/seg/"$r".*.log "$O"/seg/"$r".*.rc
+		snapjob "$r"
+	fi
+	rc=0; : > "$O/runs/$r.log"; fail=""
+	for a in $(ls "$O/seg" | sed -n "s/^$r\.\([0-9]*\)\.rc\$/\1/p" | sort -n); do
+		c=$(cat "$O/seg/$r.$a.rc")
+		if [ "$c" != 0 ] && [ -z "$fail" ]; then fail=$a; rc=$c; fi
+	done
+	[ -n "$fail" ] && cat "$O/seg/$r.$fail.log" >> "$O/runs/$r.log"
+	for a in $(ls "$O/seg" | sed -n "s/^$r\.\([0-9]*\)\.log\$/\1/p" | sort -n); do
+		[ "$a" = "$fail" ] || cat "$O/seg/$r.$a.log" >> "$O/runs/$r.log"
+	done
+	echo "$rc" > "$O/runs/$r.rc"
+done < "$O/seg.runs"
 xargs -P "$JOBS" -I{} bash -c 'one "$1"' _ {} < "$O/replay-order.txt" >> "$O/rows.tsv" &
 wait $!
 REPLAYED=$(wc -l < "$O/replay.txt")
+# Snapshot store cap: drop least recently used run sets (any key) while the
+# store is over SNAP_CAP_GB.
+cap=$(( ${SNAP_CAP_GB:-50} * 1048576 ))
+while [ "$(du -sk "$SNAPBASE" | cut -f1)" -gt "$cap" ]; do
+	old=$(ls -d "$SNAPBASE"/*/*/ 2>/dev/null | while read -r d; do echo "$(stat -c %Y "$d/.used" 2>/dev/null || stat -c %Y "$d") $d"; done | sort -n | head -1 | cut -d' ' -f2)
+	[ -n "$old" ] || break
+	rm -rf "$old"
+done
+# Wall seconds per run for the next sweep's scheduling: batch replays and
+# whole or summed segment replays.
+{
+	cat "$O"/batch/*.out 2>/dev/null | sed -n 's#^[A-Z]* tape=.*/runs/\([^/]*\)/tape .*wall_s=\([0-9.]*\).*#\1 \2#p'
+	for f in "$O"/seg/*.log; do [ -f "$f" ] || continue; b=$(basename "$f" .log); sed -n "s#.*wall_s=\([0-9.]*\).*#${b%.*} \1#p" "$f" | head -1; done | awk '{ s[$1] += $2 } END { for (r in s) print r, s[r] }'
+	cat "$CACHE/walltimes.txt"
+} | awk '!seen[$1]++' > "$CACHE/walltimes.tmp" && mv "$CACHE/walltimes.tmp" "$CACHE/walltimes.txt"
 
 {
 	echo "run-sweep $(basename "$W") $LABEL: $(wc -l < "$O/rows.tsv") runs ($REPLAYED replayed$([ "$CHANGED" = 1 ] && echo ", the rest cached: secs cN")) in ${SECONDS}s, JOBS=$JOBS, COVERAGE=$COVERAGE, newest patch $(tail -1 "$O/patches.txt" | cut -d' ' -f2)"
