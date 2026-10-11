@@ -2170,8 +2170,52 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             new_npc = slot;
             goto done;
         }
-        if (sim->world.invasion_type == 4)
-            return UNIMP(sim, 62330, "martian spawn table");
+        if (sim->world.invasion_type == 4) {
+            /* Martian Madness spawn table NPC.cs 62340-62386: the saucer 395
+             * once 30% is beaten, else walkers / drones by Main.rand.Next(7). */
+            int32_t num55 = 0;
+            int32_t num56 = tr_rng_next_max(&sim->main_rand, 7, 62342u);
+            int flag29 = (float)(sim->world.invasion_size_start - sim->world.invasion_size)
+                    / (float)sim->world.invasion_size_start >= 0.3f
+                && !any_npcs(sim, 395);
+            if (tr_rng_next_max(&sim->main_rand, 45, 62344u) == 0 && flag29) {
+                num55 = 395;
+            } else if (num56 >= 6) {
+                if (tr_rng_next_max(&sim->main_rand, 20, 62348u) == 0 && flag29) {
+                    num55 = 395;
+                } else {
+                    int32_t num57 = tr_rng_next_max(&sim->main_rand, 2, 62352u);
+                    if (num57 == 0)
+                        num55 = 390;
+                    if (num57 == 1)
+                        num55 = 386;
+                }
+            } else if (num56 >= 4) {
+                int32_t num58 = tr_rng_next_max(&sim->main_rand, 5, 62361u);
+                num55 = num58 < 2 ? 382 : (num58 >= 4 ? 388 : 381);
+            } else {
+                int32_t num59 = tr_rng_next_max(&sim->main_rand, 4, 62365u);
+                if (num59 == 3) {
+                    if (!any_npcs(sim, 520))
+                        num55 = 520;
+                    else
+                        num59 = tr_rng_next_max(&sim->main_rand, 3, 62370u);
+                }
+                if (num59 == 0)
+                    num55 = 385;
+                if (num59 == 1)
+                    num55 = 389;
+                if (num59 == 2)
+                    num55 = 383;
+            }
+            if (num55 != 0) {
+                rc = spawn_new(sim, num, num2, num55, 1, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                new_npc = slot;
+            }
+            goto done;
+        }
         goto done;
     }
     if (num50 == 244 && !sim->world.remix_world) {

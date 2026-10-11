@@ -5864,3 +5864,31 @@ flock; recordings take the shared lock through statelog-dev/oracle-lock.sh,
 which waits while the flag exists, so an install waits only for recordings
 already running.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: town NPC ai[0] 11 FindFrame dust (wl-movein-229)
+
+NPC.VanillaFindFrame ai[0] == 11 (NPC.cs 52370-52390, the Pirate's idle
+animation) at frameCounter 50 on the last frame: 3 + Main.rand.Next(4) dust
+216 at Center - 8 * direction, with velocity halved and scale 0.8, and on
+Main.rand.Next(30) == 0 a gore of type 580-582 whose velocity is halved and
+then mirrored. The port drew the rands but spawned nothing, so it was 27 draws
+short at tick 2103 (diagnosis from the client lane). wl-movein-229 passes and
+is back in runs/. Critters confirmed no overlapping change.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Martian Madness start (gap-probe NPC.cs:27880)
+
+AI_080 Martian Probe: when it escapes (off the top or ai[1] >= 180) it now
+calls Main.StartInvasion(4) and deactivates (NPC.cs 27880-27882). The SpawnNPC
+Martian Madness table (NPC.cs 62340-62386) is ported. Probe npc-399 runs all
+600 ticks.
+
+- wl-martian-escape (248 ticks, hardmode, statLifeMax 500): the probe spawns
+  at 32900,5200 and flees. At tick 241 the oracle sets invasionType 4,
+  invasionSize 200, invasionWarn 2, invasionX 2095 (spawnTileX - 1). PASS.
+- pending/wl-martian-probe (600 ticks): same scenario. The first martian
+  spawns at tick 249 and stops in AI_003_Fighters NPC.cs 44852 (npc lane,
+  gap-probe site NPC.cs:44852).
+<!-- /ai -->

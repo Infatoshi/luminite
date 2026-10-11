@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 50539-58430. Unreached inner branches stay fail-closed. */
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -927,14 +928,57 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
             return TR_TICK_OK;
         }
         if (npc->ai[0] == 11.0f) {
-            /* Pirate anim. NPC.cs 52369-52404. Dust/Gore/Emote are presentation. */
+            /* Pirate anim. NPC.cs 52369-52404. The emote bubble is
+             * presentation; the dust 216 and gore 580-582 are state.
+             * NPC.VanillaFindFrame ai[0] 11 dust arm NPC.cs 52370-52390 */
             int32_t fy = npc->frame.y / num;
             npc->frame_counter += 1.0;
             if (fy == num237 - 1 && npc->frame_counter >= 50.0) {
                 if (npc->frame_counter == 50.0) {
-                    (void)tr_rng_next_max(&sim->main_rand, 4, 52373u);
-                    if (tr_rng_next_max(&sim->main_rand, 30, 52381u) == 0)
-                        (void)tr_rng_next_range(&sim->main_rand, 580, 583, 52382u);
+                    /* Entity.Center: position + (width / 2, height / 2), int halves. */
+                    float cx = npc->position.x + (float)(npc->width / 2);
+                    float cy = npc->position.y + (float)(npc->height / 2);
+                    float dx = (float)(-npc->direction) * 8.0f;
+                    int32_t num242 = tr_rng_next_max(&sim->main_rand, 4, 52373u);
+                    int32_t m;
+                    int rc;
+                    for (m = 0; m < 3 + num242; m++) {
+                        int32_t ds = -1;
+                        float vx, vy;
+                        float px = cx + dx - 5.0f + 0.0f;
+                        float py = cy + 0.0f - 5.0f + 8.0f;
+                        rc = tr_npc_dust_new(sim, px, py, 3, 6, 216, (float)(-npc->direction), 1.0f,
+                                             0, 0, 0, 0, 0, 1.0f, &ds);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 0.5f, vy * 0.5f);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                    if (tr_rng_next_max(&sim->main_rand, 30, 52381u) == 0) {
+                        int32_t gs = 600;
+                        float gvx, gvy;
+                        int32_t gt = tr_rng_next_range(&sim->main_rand, 580, 583, 52382u);
+                        rc = tr_npc_gore_new_slot(sim, cx + dx, cy + 0.0f, 0.0f, 0.0f, gt, 1.0f, &gs);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gvx, &gvy);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        gvx *= 0.5f;
+                        gvy *= 0.5f;
+                        gvy = fabsf(gvy);
+                        gvx = -fabsf(gvx) * (float)npc->direction;
+                        rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gvx, gvy);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
                 }
                 if (npc->frame_counter >= 100.0
                     && tr_rng_next_max(&sim->main_rand, 20, 52390u) == 0) {
