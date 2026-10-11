@@ -3841,6 +3841,16 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                           (double)(0.0f - proj->velocity.x));
         else
             proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+    } else if (proj->type == 311) {
+        /* Projectile.cs 41127-41132. */
+        if (proj->ai[1] != 0.0f)
+            proj->rotation += proj->velocity.x * 0.1f
+                + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 41129u) * 0.025f;
+        else
+            proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+                + 1.57f;
+    } else if (proj->type == 312) {
+        proj->rotation += proj->velocity.x * 0.02f; /* Projectile.cs 41133-41135. */
     }
     else if (proj->type == 682 || proj->type == 435 || proj->type == 408) {
         /* Projectile.cs 41140-41149 (408 and 435/682 share the arm). */
