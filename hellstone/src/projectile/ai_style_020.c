@@ -9,6 +9,7 @@
  * run. PickTile is not in this AI body (Player.ItemCheck).
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -31,80 +32,6 @@ int tr_projectile_style20_supported_type(int32_t type)
             return 1;
     }
     return 0;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dummy_dust_style20(tr_tick_sim_t *sim, float vel_y)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *pos;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *ng;
-    int32_t i;
-
-    /* Culled NewDust returns 6000; later writes still land. Dust.cs 164. */
-    if (!sim || !sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for culled NewDust Dust.cs 165");
-    slot = &arr->u.seq.items[6000];
-    if (slot->kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    pos = ck_obj_field(slot, "position");
-    if (pos && pos->kind == TR_CK_KIND_VEC2)
-        pos->u.vec2.x -= 4.0f;
-    ng = ck_obj_field(slot, "noGravity");
-    if (ng && ng->kind == TR_CK_KIND_BOOL)
-        ng->b = 1u;
-    vel = ck_obj_field(slot, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= 0.2f;
-        vel->u.vec2.y *= 0.2f;
-        vel->u.vec2.y = vel_y;
-    }
-    return TR_TICK_OK;
 }
 
 static int held_shoot_speed(tr_tick_sim_t *sim, int32_t owner, int32_t selected,
@@ -185,13 +112,27 @@ static int style20_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     n = tr_rng_next_range(&sim->main_rand, 6, 10, 19014u);
     dust_pos.x = proj->position.x + proj->velocity.x * (float)n * 0.1f;
     dust_pos.y = proj->position.y + proj->velocity.y * (float)n * 0.1f;
-    if (dust_on_screen(sim, dust_pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 20 NewDust on-screen Projectile.cs 19014");
+    {
+        int32_t ds = 6000;
+        float dvx = 0.0f, dvy = 0.0f;
+        int rc = tr_npc_dust_new(sim, dust_pos.x, dust_pos.y, proj->width, proj->height, 31,
+                                 0.0f, 0.0f, 80, 0, 0, 0, 0, 1.4f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_position(sim, ds, -4.0f, 0.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        vy = tr_rng_next_range(&sim->main_rand, 7, 13, 19019u);
+        dust_vy = (float)(-vy) * 0.15f;
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", dvx, dust_vy);
+        return rc;
     }
-    vy = tr_rng_next_range(&sim->main_rand, 7, 13, 19019u);
-    dust_vy = (float)(-vy) * 0.15f;
-    return dummy_dust_style20(sim, dust_vy);
 }
 
 int tr_projectile_ai_style_020(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

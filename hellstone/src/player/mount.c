@@ -15,6 +15,7 @@
  * JumpMovement bodies; this file implements the mount.Active arms.
  */
 
+#include "terraria/light.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 
@@ -2483,6 +2484,11 @@ static float get_tile_rotation(const tr_tick_sim_t *sim, float px, float py)
 int tr_particle_flames(tr_tick_sim_t *sim, float px, float py, int32_t one_in)
 {
     int32_t i;
+
+    /* SpawnParticlesDirect is skipped on a dedicated server
+     * (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     for (i = -1; i <= 1; i++) {
         float vxp = px + (float)i * 5.3333335f;
         (void)tr_rng_next_max(&sim->main_rand, 3, 1476u);
@@ -2569,6 +2575,14 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
     }
     if (state != 0)
         p->mount.idle_time = 0;
+    if (d->emits_light) {
+        /* Mount.cs 2784-2788: Center.ToTileCoordinates(). */
+        int lrc = tr_light_add(sim, (int32_t)((p->position.x + (float)(p->width / 2)) / 16.0f),
+                               (int32_t)((p->position.y + (float)(p->height / 2)) / 16.0f),
+                               d->light_r, d->light_g, d->light_b);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     switch (p->mount.type) {
     case 52:
@@ -3221,7 +3235,7 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
         /* Mount.cs 3365-3404. */
         switch (p->mount.type) {
         case 9:
-            num26 = !p->mount.flip_draw ? fabsf(p->velocity.x) : 0.0f - fabsf(p->velocity.x);
+            num26 = !p->mount.flip_draw ? fabsf(p->velocity.x) : tr_zero_minus_abs_f(p->velocity.x);
             break;
         case 6:
         case 13:

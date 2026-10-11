@@ -15,6 +15,7 @@
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/numeric.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -222,9 +223,51 @@ static int flails_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                    150, 0, 0, 0, 0, 1.3f, &ds);
         return TR_TICK_OK;
     }
-    if (proj->type == 757)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_015 Dust type=757 Projectile.cs 31532");
+    if (proj->type == 757) {
+        /* Projectile.cs 31531-31553. velocity / 4f is * 0.25f. */
+        const tr_tick_player_t *op = &sim->players[proj->owner];
+        float vlen = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                          + proj->velocity.y * proj->velocity.y));
+        int32_t num = vlen < 8.0f ? 10 : 4;
+        float f;
+        int i;
+
+        if (do_fast_throw_dust)
+            num /= 2;
+        for (i = 0; i < 2; i++) {
+            if (tr_rng_next_max(&sim->main_rand, num, 31540u) == 0) {
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, px, py, proj->width, proj->height, 5, 0.0f, 0.0f, 0,
+                                     0, 0, 0, 0, 0.8f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                                  proj->velocity.y * 0.25f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.3f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        num = do_fast_throw_dust ? 20 : 40;
+        for (f = 0.0f; f < 1.0f; f += 0.1f) {
+            if (tr_rng_next_max(&sim->main_rand, num, 31551u) == 0) {
+                float ax = op->position.x + (float)(op->width / 2);
+                float ay = op->position.y + (float)(op->height / 2);
+                float bx = proj_center_x(proj), by = proj_center_y(proj);
+                float t = (float)tr_rng_next_double(&sim->main_rand, 31552u);
+
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, ax + (bx - ax) * t + -8.0f, ay + (by - ay) * t + -8.0f,
+                                     16, 16, 5, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.3f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                                  proj->velocity.y * 0.25f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (proj->type == 26) {
         rc = tr_npc_dust_new(sim, px, py, proj->width, proj->height, 172,
                              proj->velocity.x * 0.4f, proj->velocity.y * 0.4f, 100, 0, 0, 0, 0,
@@ -294,8 +337,9 @@ static int impact_tile_solid(tr_tick_sim_t *sim, const tr_world_t *w, int32_t x,
 }
 
 /* Projectile.CreateImpactExplosion Projectile.cs 49994-50031 with num = 4. */
-static int impact_explosion(tr_tick_sim_t *sim, int32_t mult, float ox, float oy, int32_t sx,
-                            int32_t sy, int32_t ex, int32_t ey, int32_t range, int *caused)
+int tr_projectile_impact_explosion(tr_tick_sim_t *sim, int32_t mult, float ox, float oy,
+                                   int32_t sx, int32_t sy, int32_t ex, int32_t ey, int32_t range,
+                                   int *caused)
 {
     const tr_world_t *w = &sim->ck->world;
     int32_t i, j, k;
@@ -439,17 +483,91 @@ static int flails_type247_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->owner != sim->world.my_player)
         return TR_TICK_OK;
 
-    proj->local_ai[0] += 1.0f;
-    if (proj->local_ai[0] >= 20.0f) {
-        proj->local_ai[0] = 17.0f;
-        for (i = 0; i < 200; i++) {
-            if (i >= sim->npc_count)
-                break;
-            if (!sim->npcs[i].active)
-                continue;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_015 type=247 NPC chase Projectile.cs 31278");
+    {
+        float num21 = 600.0f;
+        int32_t found = -1;
+        float pcx = proj->position.x + (float)(proj->width / 2);
+        float pcy = proj->position.y + (float)(proj->height / 2);
+
+        proj->local_ai[0] += 1.0f;
+        if (proj->local_ai[0] >= 20.0f) {
+            tr_collision_query_t cq;
+
+            proj->local_ai[0] = 17.0f;
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            cq.tile_solid = sim->world.tile_solid;
+            cq.tile_solid_len = 699;
+            cq.tile_solid_top = sim->world.tile_solid_top;
+            cq.tile_solid_top_len = 699;
+            for (i = 0; i < 200 && i < sim->npc_count; i++) {
+                const tr_tick_npc_t *n = &sim->npcs[i];
+                float dx, dy, d;
+
+                /* NPC.CanBeChasedBy. NPC.cs 73489-73494. */
+                if (!(n->active && n->chaseable && n->life_max > 5 && !n->dont_take_damage
+                      && !n->friendly && !n->immortal))
+                    continue;
+                dx = pcx - (n->position.x + (float)(n->width / 2));
+                dy = pcy - (n->position.y + (float)(n->height / 2));
+                d = (float)sqrt((double)(dx * dx + dy * dy));
+                if (!(d >= num21)
+                    && tr_collision_can_hit(&cq, proj->position.x, proj->position.y, proj->width,
+                                            proj->height, n->position.x, n->position.y,
+                                            n->width, n->height)) {
+                    found = i;
+                    num21 = d;
+                }
+            }
         }
+        if (found >= 0) {
+            /* Projectile.cs 31286-31293: Center.DirectionTo(npc.Center) * 14. */
+            const tr_tick_npc_t *n = &sim->npcs[found];
+            float dx = n->position.x + (float)(n->width / 2) - pcx;
+            float dy = n->position.y + (float)(n->height / 2) - pcy;
+            float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+            int32_t ps = -1, pk = (int32_t)(proj - sim->projectiles);
+            int rc;
+
+            proj->local_ai[0] = 0.0f;
+            rc = tr_projectile_new(sim, pcx, pcy, dx * inv * 14.0f, dy * inv * 14.0f, 248,
+                                   (int32_t)((double)proj->damage / 1.5), proj->knock_back / 2.0f,
+                                   sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* NewProjectile(GetProjectileSource_FromThis(), Center, velocity, 928, damage,
+ * knockBack, Main.myPlayer) for 757. Projectile.cs 31138 and 31148; the
+ * source stacks crit and armor penetration (Projectile.TML.cs 143-159). */
+static int spawn_757_child(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int32_t pk = (int32_t)(proj - sim->projectiles);
+    int32_t ps = -1;
+    int rc;
+
+    if (proj->owner != sim->world.my_player || proj->type != 757)
+        return TR_TICK_OK;
+    rc = tr_projectile_new(sim, proj_center_x(proj), proj_center_y(proj),
+                           proj->velocity.x, proj->velocity.y, 928, proj->damage,
+                           proj->knock_back, sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+        sim->projectiles[ps].crit += proj->crit;
+        sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+        sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+        sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
     }
     return TR_TICK_OK;
 }
@@ -516,8 +634,9 @@ int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 31003-31006. */
     if (proj->type == 948 && proj->wet && !proj->lava_wet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_015 type=948 wet convert Projectile.cs 31003");
+        /* Only the type field changes; no SetDefaults. */
+        proj->type = 947;
+        proj->net_update = 1;
     }
 
     mcx = mounted_center_x(pl);
@@ -674,19 +793,26 @@ int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             || (vec2_dist(proj_center_x(proj), proj_center_y(proj), mcx, mcy)
                 >= num3);
         if (pl->control_use_item) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_015 case 1 controlUseItem Projectile.cs 31132");
+            /* Projectile.cs 31132-31141. */
+            proj->ai[0] = 6.0f;
+            proj->ai[1] = 0.0f;
+            proj->net_update = 1;
+            proj->velocity.x *= 0.2f;
+            proj->velocity.y *= 0.2f;
+            rc = spawn_757_child(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            break;
         }
         if (flag3) {
-            if (proj->owner == sim->world.my_player && proj->type == 757) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_015 type=757 NewProjectile Projectile.cs 31148");
-            }
             proj->ai[0] = 2.0f;
             proj->ai[1] = 0.0f;
             proj->net_update = 1;
             proj->velocity.x *= 0.3f;
             proj->velocity.y *= 0.3f;
+            rc = spawn_757_child(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         change_dir(pl, (pcx < proj_center_x(proj)) ? 1 : -1);
         proj->local_npc_hit_cooldown = num13;
@@ -712,8 +838,13 @@ int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return TR_TICK_OK;
         }
         if (pl->control_use_item) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_015 case 2 controlUseItem Projectile.cs 31163");
+            /* Projectile.cs 31163-31168: no ChangeDir on this arm. */
+            proj->ai[0] = 6.0f;
+            proj->ai[1] = 0.0f;
+            proj->net_update = 1;
+            proj->velocity.x *= 0.2f;
+            proj->velocity.y *= 0.2f;
+            break;
         }
         proj->velocity.x *= 0.98f;
         proj->velocity.y *= 0.98f;
@@ -922,7 +1053,8 @@ int tr_projectile_ai_style_015_on_tile_collide(tr_tick_sim_t *sim,
         proj->local_npc_hit_cooldown = 10;
         proj->net_update = 1;
         num2 = 2;
-        rc = impact_explosion(sim, 2, ocx, ocy, sx, sy, ex, ey, proj->width, &caused);
+        rc = tr_projectile_impact_explosion(sim, 2, ocx, ocy, sx, sy, ex, ey, proj->width,
+                                            &caused);
         if (rc == TR_TICK_OK)
             rc = impact_flail_dust(sim, proj, ocx, ocy, caused, vector.x, vector.y);
         if (rc != TR_TICK_OK)

@@ -1418,6 +1418,67 @@ int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return post_place_hook(sim, &o, tx, ty, tile_to_create, it->place_style);
 }
 
+/* Chest.CreateChest Chest.cs 858-877 with id -1: FindEmptyChest, then a
+ * new Chest of 40 new Item(). *index is -1 when no slot is free. */
+int tr_world_chest_create_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *index)
+{
+    int32_t num;
+    int rc;
+
+    *index = -1;
+    rc = tr_world_find_empty_chest(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num == -1)
+        return rc;
+    rc = tr_world_chest_create(sim, x, y, num);
+    if (rc != TR_TICK_OK)
+        return rc;
+    *index = num;
+    return TR_TICK_OK;
+}
+
+/* WorldGen.PlaceObject WorldGen.cs 36504-36521 (TileObject.CanPlace,
+ * objectData.random = random, TileObject.Place, SquareTileFrame; the
+ * sound is client only) and WorldGen.PlaceChest WorldGen.cs 41638-41651
+ * (Boulders guard, CanPlace with direction 1, Place, Chest.CreateChest on
+ * the object's top-left; notNearOtherChests is false from PlaceTile).
+ * chest selects the PlaceChest form; *result is the PlaceObject bool or
+ * the chest index. */
+int tr_tile_object_place_world(tr_tick_sim_t *sim, int chest, int32_t x, int32_t y,
+                               int32_t type, int32_t style, int32_t dir, int32_t random,
+                               int32_t *result)
+{
+    tile_object_t o;
+    int ok = 0;
+    int placed = 0;
+    int rc;
+
+    *result = chest ? -1 : 0;
+    if (chest) {
+        int32_t t0 = t_in(sim, x, y + 1) ? (int32_t)sim->ck->world.tile_type[t_id(sim, x, y + 1)] : 0;
+        int32_t t1 = t_in(sim, x + 1, y + 1)
+            ? (int32_t)sim->ck->world.tile_type[t_id(sim, x + 1, y + 1)] : 0;
+        if (tr_tile_sets_boulders(t0) || tr_tile_sets_boulders(t1))
+            return TR_TICK_OK;
+    }
+    rc = can_place(sim, x, y, type, style, dir, 0, &o, &ok);
+    if (rc != TR_TICK_OK || !ok)
+        return rc;
+    if (!chest)
+        o.random = random;
+    rc = place_object(sim, &o, &placed);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (chest)
+        return tr_world_chest_create_find(sim, o.x, o.y, result);
+    if (placed) {
+        rc = tr_tick_square_tile_frame(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    *result = 1;
+    return TR_TICK_OK;
+}
+
 /* objectPreview state sync ----------------------------------------------- */
 
 static const char k_int2d[] =
@@ -1621,8 +1682,10 @@ static int te_item_slots(tr_tick_sim_t *sim, int32_t x, int32_t y, int rack,
 {
     tr_ck_value_t *bypos = section_field(sim, "TileEntity.ByPosition");
     tr_ck_value_t *byid = section_field(sim, "TileEntity.ByID");
-    int32_t want = rack ? sim->world.tile_entities_te_weapons_rack_my_entity_id
-                        : sim->world.tile_entities_te_item_frame_my_entity_id;
+    /* rack: 0 TEItemFrame, 1 TEWeaponsRack, 2 TEFoodPlatter. */
+    int32_t want = rack == 2 ? sim->world.tile_entities_te_food_platter_my_entity_id
+                   : rack ? sim->world.tile_entities_te_weapons_rack_my_entity_id
+                          : sim->world.tile_entities_te_item_frame_my_entity_id;
     int32_t k;
 
     slots[0] = slots[1] = NULL;
@@ -1674,13 +1737,15 @@ static int te_store_item(tr_tick_sim_t *sim, tr_ck_value_t *slots[2], const tr_t
     return TR_TICK_OK;
 }
 
-static int te_drop_item(tr_tick_sim_t *sim, int32_t x, int32_t y, tr_ck_value_t *slots[2])
+static int te_drop_item(tr_tick_sim_t *sim, int32_t x, int32_t y, tr_ck_value_t *slots[2],
+                        int32_t size)
 {
     /* TEItemFrame.DropItem TEItemFrame.cs 108-114 / TEWeaponsRack.DropItem
      * TEWeaponsRack.cs 155-161: Item.NewItem(Position * 16, 32, 32, item)
      * (NewItem_Inner with itemToClone, Item.cs 50475: no spawn cache), then
      * item = new Item(). The clone is SetDefaults + Prefix of the held item
-     * here; the held stack is one. */
+     * here; the held stack is one. TEFoodPlatter.DropItem
+     * GameContent/Tile_Entities/TEFoodPlatter.cs 108-114 drops into 16 x 16. */
     tr_tick_item_t held;
     tr_tick_item_t empty;
     int32_t slot = -1;
@@ -1694,7 +1759,7 @@ static int te_drop_item(tr_tick_sim_t *sim, int32_t x, int32_t y, tr_ck_value_t 
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED NewItem clone vs cache type=%d Item.cs:50520",
                                     (int)held.type);
-        TR_TRY(tr_item_new_item(sim, x * 16, y * 16, 32, 32, held.type, held.stack,
+        TR_TRY(tr_item_new_item(sim, x * 16, y * 16, size, size, held.type, held.stack,
                                 held.prefix, &slot));
     }
     tr_item_construct_new(&empty);
@@ -1706,6 +1771,8 @@ static void te_origin(const tr_tick_sim_t *sim, int rack, int32_t *x, int32_t *y
     int32_t fx = t_in(sim, *x, *y) ? sim->ck->world.state[t_id(sim, *x, *y)].frame_x : 0;
     int32_t fy = t_in(sim, *x, *y) ? sim->ck->world.state[t_id(sim, *x, *y)].frame_y : 0;
 
+    if (rack == 2)
+        return;
     if (rack) {
         *x -= fx % 54 / 18;
         *y -= fy % 54 / 18;
@@ -1732,16 +1799,16 @@ int tr_player_te_kill_tile_drop(tr_tick_sim_t *sim, int32_t i, int32_t j, int *h
     if (!t_active(sim, i, j))
         return TR_TICK_OK;
     type = t_type(sim, i, j);
-    if (type != 395 && type != 471)
+    if (type != 395 && type != 471 && type != 520)
         return TR_TICK_OK;
-    rack = type == 471;
+    rack = type == 520 ? 2 : type == 471;
     te_origin(sim, rack, &x, &y);
     if (!te_item_slots(sim, x, y, rack, slots))
         return TR_TICK_OK;
     TR_TRY(te_load_item(sim, slots, &held));
     if (held.stack <= 0)
         return TR_TICK_OK;
-    TR_TRY(te_drop_item(sim, x, y, slots));
+    TR_TRY(te_drop_item(sim, x, y, slots, rack == 2 ? 16 : 32));
     if (sim->world.net_mode != 2) {
         int32_t tx = sim->world.player_tile_target_x;
         int32_t ty = sim->world.player_tile_target_y;
@@ -1820,7 +1887,7 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
            : tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TE vanished at %d,%d", (int)x, (int)y));
     TR_TRY(te_load_item(sim, slots, &held));
     if (held.stack > 0)
-        TR_TRY(te_drop_item(sim, x, y, slots));
+        TR_TRY(te_drop_item(sim, x, y, slots, rack == 2 ? 16 : 32));
     dest = *it;
     if (it->stack <= 1) {
         tr_item_construct_new(it);
@@ -1848,6 +1915,83 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
     p->item_time_max = 20;
     TR_TRY(tr_player_drop_interrupt_animations(sim, p));
     TR_TRY(tr_tick_range_frame(sim, x, y, x + (rack ? 3 : 2), y + (rack ? 3 : 2)));
+    return tr_recipe_find_recipes(sim, p);
+}
+
+/* TEFoodPlatter.OnPlayerInteraction GameContent/Tile_Entities/TEFoodPlatter.cs 148-164
+ * TEFoodPlatter.FitsFoodPlatter GameContent/Tile_Entities/TEFoodPlatter.cs 166-172
+ * TEFoodPlatter.PlaceItemInFrame GameContent/Tile_Entities/TEFoodPlatter.cs 174-210
+ * TEFoodPlatter.TryPlacing GameContent/Tile_Entities/TEFoodPlatter.cs 116-146 */
+int tr_player_te_food_platter_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                          int32_t x, int32_t y)
+{
+    int32_t sel = p->selected_item;
+    tr_tick_item_t *it;
+    tr_ck_value_t *slots[2];
+    tr_tick_item_t held;
+    tr_tick_item_t dest;
+    tr_ck_value_t *inv_obj;
+    int handled;
+
+    if (sel < 0 || sel >= 59)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "selectedItem %d", (int)sel);
+    it = &p->inventory[sel];
+    if (!(it->stack > 0 && tr_item_sets_is_food(it->type)) || it->favorited) {
+        if (te_item_slots(sim, x, y, 2, slots)) {
+            TR_TRY(te_load_item(sim, slots, &held));
+            if (held.stack > 0) {
+                p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown */
+                /* WorldGen.KillTile(clickX, clickY, fail: true): the drop branch. */
+                TR_TRY(tr_player_te_kill_tile_drop(sim, x, y, &handled));
+                if (!handled)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "platter drop not taken at %d,%d", (int)x, (int)y);
+            }
+        }
+        return TR_TICK_OK;
+    }
+    p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown */
+    /* PlaceItemInFrame. */
+    if (p->item_time == 0 && te_item_slots(sim, x, y, 2, slots)) {
+        if (sel == 58)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED platter PlaceItemInFrame mouseItem TEFoodPlatter.cs:203");
+        TR_TRY(te_load_item(sim, slots, &held));
+        if (held.stack > 0)
+            TR_TRY(tr_player_te_kill_tile_drop(sim, x, y, &handled));
+        /* TryPlacing: RangeFrame, DropItem if still holding, then
+         * ItemLoader.TransferWithLimit(item, 1). */
+        TR_TRY(tr_tick_range_frame(sim, x, y, x + 1, y + 1));
+        if (!te_item_slots(sim, x, y, 2, slots))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED platter TryPlacing without TE TEFoodPlatter.cs:120");
+        TR_TRY(te_load_item(sim, slots, &held));
+        if (held.stack > 0)
+            TR_TRY(te_drop_item(sim, x, y, slots, 16));
+        dest = *it;
+        if (it->stack <= 1) {
+            /* ItemLoader.TransferWithLimit ModLoader/ItemLoader.cs 1630-1640:
+             * source.TurnToAir() (Item.cs 50735-50753, fullReset false). */
+            it->type = 0;
+            it->stack = 0;
+            it->prefix = 0;
+            it->net_id = 0;
+            it->dye = 0;
+            it->shoot = 0;
+            it->mount_type = -1;
+            it->active = 0;
+        } else {
+            it->stack -= 1;
+            dest.stack = 1;
+        }
+        TR_TRY(te_store_item(sim, slots, &dest));
+        inv_obj = tr_tick_sim_player_inventory_item(sim, p->who_am_i, sel);
+        if (inv_obj)
+            TR_TRY(tr_tick_sim_store_item_object(sim, it, inv_obj));
+        p->release_use_item = 0;
+        p->mouse_interface = 1;
+        TR_TRY(tr_tick_range_frame(sim, x, y, x + 1, y + 1));
+    }
     return tr_recipe_find_recipes(sim, p);
 }
 

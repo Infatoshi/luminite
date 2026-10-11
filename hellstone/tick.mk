@@ -117,7 +117,7 @@ src/npc/ai_style_067.c src/npc/ai_style_068.c src/npc/ai_style_069.c src/npc/ai_
 src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_style_125.c \
 	src/npc/npc_collision.c src/npc/npc_new.c src/npc/npc_slots.c src/npc/spawn_npc.c \
 	src/npc/npc_spawn_tables.c \
-	src/npc/combat.c src/npc/loot.c \
+	src/npc/combat.c src/npc/hit_effect_more.c src/npc/loot.c \
 	src/npc/spawn_boss.c \
 	src/npc/moon_lord_countdown.c \
 	src/npc/death_events.c \
@@ -174,6 +174,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_057.c \
 	src/projectile/ai_style_058.c \
 	src/projectile/ai_style_059.c \
+	src/projectile/ai_style_060.c \
 	src/projectile/ai_style_061.c \
 	src/projectile/ai_style_062.c \
 	src/projectile/ai_style_063.c \
@@ -181,6 +182,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_065.c \
 	src/projectile/ai_style_067.c \
 	src/projectile/ai_style_068.c \
+	src/projectile/ai_style_069.c \
 	src/projectile/ai_style_070.c \
 	src/projectile/ai_style_071.c \
 	src/projectile/ai_style_072.c \
@@ -189,6 +191,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_076.c \
 	src/projectile/ai_style_077.c \
 	src/projectile/ai_style_078.c \
+	src/projectile/ai_style_079.c \
 	src/projectile/ai_style_080.c \
 	src/projectile/ai_style_084.c \
 	src/projectile/ai_style_086.c \
@@ -210,6 +213,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_090.c \
 	src/projectile/ai_style_101.c \
 	src/projectile/ai_style_047.c \
+	src/projectile/ai_style_129.c \
 	src/projectile/ai_style_130.c \
 	src/projectile/ai_style_131.c src/projectile/ai_style_132.c src/projectile/ai_style_133.c src/projectile/ai_style_134.c src/projectile/ai_style_135.c src/projectile/ai_style_136.c src/projectile/ai_style_137.c src/projectile/ai_style_139.c \
 	src/projectile/ai_style_156.c \
@@ -740,6 +744,24 @@ $(TICK_DRIVER_STAMP): $(TICK_DRIVER_OBJS)
 $(TICK_DRIVER_SAN_STAMP): $(TICK_DRIVER_SAN_OBJS)
 	@mkdir -p $(dir $@)
 	@touch $@
+
+# Town NPC name lists (NPC.getNewNPCName) from tModLoader's en-US Town.json,
+# generated into $(OUT)/gen at build time so the game text stays out of git.
+# The build fails closed when the file is missing (docs/BOOTSTRAP.md
+# regenerates the tML tree). Hosts without the tML tree (Anvil) pass a copy
+# kept outside git: make TOWN_NAMES_JSON=/path/to/Town.json.
+TOWN_NAMES_JSON ?= /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/Localization/Content/en-US/Town.json
+TOWN_NAMES_INC := $(OUT)/gen/town_npc_names.inc
+
+$(TOWN_NAMES_INC): tools/gen_town_npc_names.sh
+	@test -r $(TOWN_NAMES_JSON) || { echo "missing $(TOWN_NAMES_JSON): the town NPC name table needs tModLoader's en-US Town.json (TOWN_NAMES_JSON=...)" >&2; exit 1; }
+	@mkdir -p $(dir $@)
+	sh tools/gen_town_npc_names.sh $(TOWN_NAMES_JSON) > $@.tmp
+	@mv $@.tmp $@
+
+$(TICK_DRIVER_OBJ_DIR)/src/npc/npc_new.o $(TICK_DRIVER_SAN_OBJ_DIR)/src/npc/npc_new.o: $(TOWN_NAMES_INC)
+# TICK_INC, not CFLAGS: run-sweep passes CFLAGS on the command line.
+$(TICK_DRIVER_OBJ_DIR)/src/npc/npc_new.o $(TICK_DRIVER_SAN_OBJ_DIR)/src/npc/npc_new.o: TICK_INC += -I$(OUT)/gen
 
 -include $(TICK_DRIVER_OBJS:.o=.d) $(TICK_DRIVER_SAN_OBJS:.o=.d)
 

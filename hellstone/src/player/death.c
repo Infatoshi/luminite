@@ -1169,9 +1169,11 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
                 return drc;
         }
     }
-    if (p->mount.active) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillMe mount.Dismount Player.cs:32176");
+    /* mount.Dismount(this) Player.cs:32176. */
+    {
+        int drc = tr_mount_dismount(sim, p);
+        if (drc != TR_TICK_OK)
+            return drc;
     }
     p->dead = 1;
     p->respawn_timer = get_respawn_time(sim, p, 0);

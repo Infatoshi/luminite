@@ -2,12 +2,11 @@
  * Oracle: Projectile.cs 25256-25280 inline body, OnTileCollide 14692-14699.
  * Census ai_styles.json projectile style=96 type 524 (Ichor Splash).
  *
- * Supported type: 524. Unknown types fail closed. Dust.NewDust is
- * screen-culled before its own RNG (Dust.cs 161-165); Main.rand.Next(3)
- * still runs, and writes after a culled NewDust land on Main.dust[6000].
+ * Supported type: 524. Unknown types fail closed. Dust.NewDust is real.
  * Tile bounce and timeLeft Kill live in the Update shell.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -22,116 +21,38 @@ int tr_projectile_style96_supported_type(int32_t type)
     return type == 524;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
-        || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for dummy write Dust.cs 164");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
 static int style96_dust_write(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                               int num821)
 {
-    /* Projectile.cs 25263-25276. Culled NewDust returns 6000; later writes
-     * still land. position += velocity/2 uses the projectile velocity. */
-    tr_ck_value_t *slot = NULL;
-    tr_ck_value_t *pos;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *ng;
-    tr_ck_value_t *sc;
+    /* Projectile.cs 25263-25276. position += velocity/2 uses the projectile
+     * velocity. */
     float cx;
     float cy;
+    float px = 0.0f;
+    float py = 0.0f;
     float num823;
+    int32_t ds = 6000;
     int rc;
 
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs 25263");
-    }
-    rc = dust_dummy(sim, &slot);
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                         170, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
     if (rc != TR_TICK_OK)
         return rc;
-    pos = ck_obj_field(slot, "position");
-    if (!pos || pos->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].position Projectile.cs 25264");
     cx = proj->position.x + (float)(proj->width / 2);
     cy = proj->position.y + (float)(proj->height / 2);
-    pos->u.vec2.x = (pos->u.vec2.x + cx) / 2.0f;
-    pos->u.vec2.y = (pos->u.vec2.y + cy) / 2.0f;
-    ng = ck_obj_field(slot, "noGravity");
-    if (!ng || ng->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].noGravity Projectile.cs 25265");
-    ng->b = 1u;
-    vel = ck_obj_field(slot, "velocity");
-    if (!vel || vel->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity Projectile.cs 25267");
-    vel->u.vec2.x *= 0.1f;
-    vel->u.vec2.y *= 0.1f;
-    if (num821 == 1) {
-        pos->u.vec2.x += proj->velocity.x / 2.0f;
-        pos->u.vec2.y += proj->velocity.y / 2.0f;
-    }
+    rc = tr_npc_dust_set_vec2(sim, ds, "position", (px + cx) / 2.0f, (py + cy) / 2.0f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+    if (rc == TR_TICK_OK && num821 == 1)
+        rc = tr_npc_dust_add_position(sim, ds, proj->velocity.x / 2.0f, proj->velocity.y / 2.0f);
     num823 = (800.0f - proj->ai[0]) / 800.0f;
-    sc = ck_obj_field(slot, "scale");
-    if (!sc || sc->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].scale Projectile.cs 25275");
-    sc->u.f32 *= num823 + 0.1f;
-    return TR_TICK_OK;
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_mul(sim, ds, num823 + 0.1f);
+    return rc;
 }
 
 int tr_projectile_ai_style_096_on_tile_collide(tr_tick_sim_t *sim,

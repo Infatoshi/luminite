@@ -9,6 +9,7 @@
  * (Player.cs 40548), not this AI; ai[1] is the already-chosen sword id.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -381,7 +382,27 @@ int tr_projectile_ai_style_182(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        /* Lighting.AddLight is presentation. Projectile.cs 30500-30503. */
+        {
+            /* Projectile.cs 30500-30503. Opacity is 1 - alpha / 255. */
+            uint8_t cr, cg, cb;
+            float v5[3], v6[3];
+            float op = 1.0f - (float)proj->alpha / 255.0f;
+            int k;
+
+            fractal_trail_color(tr_f32_to_i32(proj->ai[1]), &cr, &cg, &cb);
+            v5[0] = (float)cr / 255.0f;
+            v5[1] = (float)cg / 255.0f;
+            v5[2] = (float)cb / 255.0f;
+            for (k = 0; k < 3; k++)
+                v6[k] = 1.0f + (v5[k] - 1.0f) * 0.7f;
+            rc = tr_light_add_pos(sim, center.x, center.y, v5[0] * 0.5f * op,
+                                  v5[1] * 0.5f * op, v5[2] * 0.5f * op);
+            if (rc == TR_TICK_OK)
+                rc = tr_light_add_pos(sim, mounted.x, mounted.y, v6[0] * op * 0.15f,
+                                      v6[1] * op * 0.15f, v6[2] * op * 0.15f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
 
     set_opacity(proj,

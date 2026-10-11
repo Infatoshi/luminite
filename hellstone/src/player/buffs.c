@@ -107,6 +107,10 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
     case 110: p->max_minions++; return TR_TICK_OK;                /* 8336 */
     case 111: p->danger_sense = 1; return TR_TICK_OK;             /* 8345 */
     case 112: p->ammo_potion = 1; return TR_TICK_OK;              /* 8348 */
+    case 113:                                                     /* 8351-8354 Lifeforce */
+        p->life_force = 1;
+        p->stat_life_max2 += p->stat_life_max / 5 / 20 * 20;
+        return TR_TICK_OK;
     case 114: p->endurance += 0.1f; return TR_TICK_OK;            /* 8355 */
     case 115: tr_player_crit_add(sim, p, 1, 10.0f); return TR_TICK_OK; /* 8358 allCrit */
     case 119: p->love_struck = 1; return TR_TICK_OK;              /* 8416 */
@@ -404,6 +408,43 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         }
         return TR_TICK_OK;
     }
+    case 173: case 174: case 175:  /* Life Nebula Player.cs:8558-8583 */
+    case 176: case 177: case 178:  /* Mana Nebula Player.cs:8534-8556 */
+    case 179: case 180: case 181: { /* Damage Nebula Player.cs:8585-8608 */
+        int32_t base = type <= 175 ? 173 : type <= 178 ? 176 : 179;
+        int32_t *lvl = base == 173 ? &p->nebula_level_life
+                     : base == 176 ? &p->nebula_level_mana : &p->nebula_level_damage;
+        int32_t num9 = 1 + type - base;
+        int32_t m;
+        if (*lvl > 0 && *lvl != num9) {
+            if (*lvl > num9) {
+                tr_player_del_buff(p, idx);
+                (*j)--;
+            } else {
+                for (m = 0; m < TR_PLAYER_MAX_BUFFS; m++) {
+                    /* The upper bound is base + 2 + num9 - 1, as in C#. */
+                    if (p->buff_type[m] >= base && p->buff_type[m] <= base + 2 + num9 - 1) {
+                        tr_player_del_buff(p, m);
+                        m--;
+                    }
+                }
+            }
+        }
+        *lvl = num9;
+        if (*j < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED nebula buffTime[-1] Player.cs:8551");
+        if (p->buff_time[*j] == 2 && *lvl > 1) {
+            (*lvl)--;
+            p->buff_type[*j]--;
+            p->buff_time[*j] = 480;
+        }
+        if (base == 173)
+            p->life_regen += 6 * *lvl;
+        else if (base == 179)
+            tr_player_damage_add(sim, p, 1, 0.15f * (float)*lvl);
+        return TR_TICK_OK;
+    }
     case 117:
         /* Wrath Player.cs:8407. */
         tr_player_damage_add(sim, p, 1, 0.1f);
@@ -476,6 +517,11 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         tr_player_knockback_base_add(sim, p, 6, k_kb[lv]);
         return TR_TICK_OK;
     }
+    case 332:
+        /* Peckish (dontStarve hunger stage 0) has no UpdateBuffs arm
+         * (Player.cs 9728-9830 test 26, 206, 207, 333, 334 only);
+         * UpdateHungerBuffs Player.cs:9891 handles it. */
+        return TR_TICK_OK;
     case 333:
     case 334: {
         /* Hungry / Starving Player.cs 9791-9830. */

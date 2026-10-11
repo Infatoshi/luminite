@@ -12,6 +12,10 @@
 #include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
+#include "terraria/tile_query.h"
+#include "terraria/world.h"
+#include "terraria/tables/npc_sets.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 
@@ -34,12 +38,8 @@ int tr_npc_style5_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int is_it_day(const tr_tick_sim_t *sim)
@@ -56,6 +56,30 @@ static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
     if (npc->time_left > despawn_time)
         npc->time_left = despawn_time;
     npc->despawn_encouraged = 1;
+}
+
+static int mech_queen_up(tr_tick_sim_t *sim)
+{
+    /* NPC.IsMechQueenUp. NPC.cs 958-969. */
+    int32_t mq = sim->world.npc_mech_queen;
+    if (mq >= 0 && mq < 200 && mq < TR_TICK_SIM_NPC_CAP) {
+        if (sim->npcs[mq].active && sim->npcs[mq].type == 127)
+            return 1;
+        sim->world.npc_mech_queen = -1;
+    }
+    return 0;
+}
+
+static int solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile(int, int). WorldGen.cs 51917. */
+    const tr_world_t *w = &sim->ck->world;
+    size_t id = tr_tile_id(w, x, y);
+    uint32_t bits = w->state[id].bits;
+    uint16_t t = w->tile_type[id];
+    return (bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_solid[t]
+        && !sim->world.tile_solid_top[t] && !(bits & TR_STATE_HALF_BLOCK)
+        && !(bits & TR_STATE_SLOPE_MASK) && !(bits & TR_STATE_ACTUATED);
 }
 
 static float snap8(float v)
@@ -188,6 +212,10 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     float vec_y;
     int32_t ti;
     const tr_tick_player_t *pl;
+    int td_type; /* NPCTargetType: 0 None, 1 Player, 2 NPC */
+    float td_x = 0.0f, td_y = 0.0f;
+    int32_t td_w = 0, td_h = 0;
+    int flag2;
 
     if (!sim || !npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_005 has no sim");
@@ -272,24 +300,35 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* GetTargetData. NPC.cs 37745-37748 / 983-991. */
     ti = npc->target;
-    if (ti >= 300)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 NPC GetTargetData NPC.cs 985");
+    td_type = 0;
     if (ti < 0 || ti >= 255 || ti >= TR_TICK_SIM_PLAYER_CAP)
-        ti = 0;
-    pl = &sim->players[ti];
+        pl = &sim->players[0];
+    else
+        pl = &sim->players[ti];
     flag = 0;
-    tgt619_y = 0.0f;
-    if (!pl->active || pl->dead || pl->ghost) {
-        num4 = 0.0f;
-        num5 = 0.0f;
-    } else {
+    if (ti >= 0 && ti < 255 && ti < TR_TICK_SIM_PLAYER_CAP
+        && pl->active && !pl->dead && !pl->ghost) {
         /* NPCTargetType.Player. NPCAimedTarget(Player). */
+        td_type = 1;
         flag = pl->dead ? 1 : 0;
-        num4 = pl->position.x + (float)(pl->width / 2);
-        num5 = pl->position.y + (float)(pl->height / 2);
+        td_x = pl->position.x;
+        td_y = pl->position.y;
+        td_w = pl->width;
+        td_h = pl->height;
+    } else if (tr_npc_sets_uses_new_targetting(type) && ti >= 300 && ti < 500
+               && ti - 300 < TR_TICK_SIM_NPC_CAP && sim->npcs[ti - 300].active) {
+        /* NPCAimedTarget(NPC). NPC.cs 798-799, 988-989; NPCAimedTarget.cs 21-29. */
+        const tr_tick_npc_t *o = &sim->npcs[ti - 300];
+        td_type = 2;
+        td_x = o->position.x;
+        td_y = o->position.y;
+        td_w = o->width;
+        td_h = o->height;
     }
-    tgt619_y = num5;
+    /* NPC.cs 37843-37844: Position + Width / 2 (int division). */
+    num4 = td_x + (float)(td_w / 2);
+    num5 = td_y + (float)(td_h / 2);
+    tgt619_y = td_y + (float)td_h / 2.0f; /* NPCAimedTarget.Center */
 
     num = 6.0f;
     num2 = 0.05f;
@@ -353,8 +392,9 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->velocity.y *= 0.97f;
         }
     } else if (type == 205) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 205 NPC.cs 37799");
+        /* Moth. NPC.cs 37799-37802. */
+        num = 3.25f;
+        num2 = 0.018f;
     } else if (type == 176) {
         /* Moss Hornet. NPC.cs 37803-37806. */
         num = 4.0f;
@@ -383,8 +423,9 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num2 = 0.1f;
         num2 *= num3;
     } else if (type == 139 && sim->world.zenith_world) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 139 zenith NPC.cs 37839");
+        num = 3.0f; /* NPC.cs 37839-37841 */
+    } else if (type == 139) {
+        /* Probe: the default num 6, num2 0.05 (NPC.cs 37747-37748). */
     } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_005 type=%d NPC.cs 37750",
@@ -401,6 +442,7 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num5 -= vec_y;
     num6 = (float)sqrt((double)(num4 * num4 + num5 * num5));
     num7 = num6;
+    flag2 = num6 > 600.0f; /* NPC.cs 37854-37856 */
     if (num6 == 0.0f) {
         num4 = npc->velocity.x;
         num5 = npc->velocity.y;
@@ -448,9 +490,15 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 139 && npc->ai[3] != 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 139 ai[3] NPC.cs 37902");
-    }
+        /* NPC.cs 37902-37945. Orbiting the mech queen is zenith-only. */
+        if (mech_queen_up(sim))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_005 type 139 mech queen orbit NPC.cs 37903");
+        npc->dont_take_damage = 0;
+        if (npc->ai[3] > 0.0f)
+            npc->net_update = 1;
+        npc->ai[3] = 0.0f;
+    } else {
     if (type == 139)
         npc->dont_take_damage = 0;
 
@@ -472,6 +520,7 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (flag4 && npc->velocity.y > 0.0f && num5 < 0.0f)
             npc->velocity.y -= num2;
     }
+    } /* NPC.cs 37946-37971 */
 
     if (type == 23) {
         if (num4 > 0.0f) {
@@ -482,8 +531,64 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->rotation = (float)atan2((double)num5, (double)num4) + 3.14f;
         }
     } else if (type == 139) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 139 rotation NPC.cs 37983");
+        /* Probe laser, light and facing. NPC.cs 37983-38028. */
+        float num10 = 120.0f;
+        int32_t num13, num14;
+        npc->local_ai[0] += 1.0f;
+        if (npc->ai[3] != 0.0f)
+            npc->local_ai[0] += 2.0f;
+        if (npc->just_hit)
+            npc->local_ai[0] = 0.0f;
+        if (mech_queen_up(sim))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_005 type 139 mech queen laser NPC.cs 37993");
+        if (sim->world.net_mode != 1 && npc->local_ai[0] >= num10) {
+            npc->local_ai[0] = 0.0f;
+            if (td_type != 0) {
+                tr_collision_query_t cq;
+                tr_collision_query_init(&cq, &sim->ck->world);
+                cq.max_tiles_x = sim->world.max_tiles_x;
+                cq.max_tiles_y = sim->world.max_tiles_y;
+                cq.tile_solid = sim->world.tile_solid;
+                cq.tile_solid_len = 699;
+                cq.tile_solid_top = sim->world.tile_solid_top;
+                cq.tile_solid_top_len = 699;
+                if (tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                         npc->height, td_x, td_y, td_w, td_h)) {
+                    /* GetAttackDamage_ForProjectiles(25, 22). NPC.cs 1188-1195. */
+                    float amount = expert_mode(sim) ? 1.0f : 0.0f;
+                    int32_t dmg = tr_f32_to_i32(25.0f + (22.0f - 25.0f) * amount);
+                    int32_t slot = -1;
+                    rc = tr_projectile_new(sim, vec_x, vec_y, num4, num5, 84, dmg, 0.0f,
+                                           sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+        num13 = (tr_f32_to_i32(npc->position.x) + npc->width / 2) / 16;
+        num14 = (tr_f32_to_i32(npc->position.y) + npc->height / 2) / 16;
+        if (tr_worldgen_in_world(num13, num14, 0, sim->world.max_tiles_x,
+                                 sim->world.max_tiles_y)
+            && !solid_tile(sim, num13, num14)) {
+            rc = tr_light_add(sim,
+                              (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                              (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
+                              0.3f, 0.1f, 0.05f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (num4 > 0.0f) {
+            npc->sprite_direction = 1;
+            npc->rotation = (float)atan2((double)num5, (double)num4);
+        }
+        if (num4 < 0.0f) {
+            npc->sprite_direction = -1;
+            npc->rotation = (float)atan2((double)num5, (double)num4) + 3.14f;
+        }
     } else if (type == 6 || type == 94 || type == 173 || type == 619) {
         npc->rotation = (float)atan2((double)num5, (double)num4) - 1.57f;
     } else if (type == 42 || type == 176 || type == 205
@@ -585,8 +690,15 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 205 && npc->wet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 205 wet NPC.cs 38101");
+        /* NPC.cs 38101-38110. */
+        if (npc->velocity.y > 0.0f)
+            npc->velocity.y *= 0.95f;
+        npc->velocity.y -= 0.5f;
+        if (npc->velocity.y < -4.0f)
+            npc->velocity.y = -4.0f;
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (type == 42 || type == 176 || (type >= 231 && type <= 235)) {
         /* Hornet stinger. NPC.cs 38112-38172 (critters lane). */
@@ -678,10 +790,18 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
         }
     }
-    if (type == 139) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 139 probe NPC.cs 38175");
+    if (type == 139 && flag2) {
+        /* NPC.cs 38175-38187. num27 is 5 only with the mech queen up. */
+        if ((npc->velocity.x > 0.0f && num4 > 0.0f) || (npc->velocity.x < 0.0f && num4 < 0.0f)) {
+            if (fabsf(npc->velocity.x) < 12.0f)
+                npc->velocity.x *= 1.05f;
+        } else {
+            npc->velocity.x *= 0.9f;
+        }
     }
+    if (type == 139 && npc->ai[2] == 0.0f && mech_queen_up(sim))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_005 type 139 mech queen leash NPC.cs 38189");
 
     if (sim->world.net_mode != 1) {
         if (sim->world.get_good_world && type == 6) {

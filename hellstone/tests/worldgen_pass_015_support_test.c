@@ -771,13 +771,13 @@ static void test_special_unimp_and_lava(void)
     check(setup(&sim, &w) == 0, "selfframe neighbor");
     apply_prefix(&sim, &w);
     place(&w, CX + 2, CY, 1);
-    place(&w, CX + 3, CY, 385);
+    place(&w, CX + 3, CY, 454);
     check_i32(tr_worldgen_kill_tile_basic(&sim, CX + 2, CY),
-              TR_WG_ERR_UNIMPLEMENTED, "SelfFrame8Way neighbor 385");
-    check(!active(&w, CX + 2, CY), "stone cleared before 385 frame");
-    check(active(&w, CX + 3, CY), "385 remains");
-    check_i32((int32_t)ttype(&w, CX + 3, CY), 385, "385 type kept");
-    check(!active(&w, CX, CY), "prefix kept before 385 frame");
+              TR_WG_ERR_UNIMPLEMENTED, "unported neighbor 454");
+    check(!active(&w, CX + 2, CY), "stone cleared before 454 frame");
+    check(active(&w, CX + 3, CY), "454 remains");
+    check_i32((int32_t)ttype(&w, CX + 3, CY), 454, "454 type kept");
+    check(!active(&w, CX, CY), "prefix kept before 454 frame");
     teardown(&sim, &w);
 }
 

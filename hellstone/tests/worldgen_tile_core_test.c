@@ -183,18 +183,15 @@ static void test_fail_closed_place(void)
     check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
           "grass on stone does not mutate");
     /* WorldGen.cs 42886: corrupt grass on dirt overwrites the dirt (the
-     * default PlaceTile branch); hallowed grass 109 is still fail-closed. */
+     * default PlaceTile branch), and so does hallowed grass 109. */
     place(&w, CX, CY, 0);
     check_i32(tr_worldgen_place_tile(&sim, CX, CY, 23, true, true, -1, 0),
               1, "corrupt grass placed on dirt");
     check_i32((int32_t)w.tile_type[tid(&w, CX, CY)], 23, "corrupt grass type");
     place(&w, CX, CY, 0);
-    tr_tile_encode(&w, tid(&w, CX, CY), rec);
     check_i32(tr_worldgen_place_tile(&sim, CX, CY, 109, true, true, -1, 0),
-              TR_WG_ERR_UNIMPLEMENTED, "hallowed grass place unsupported");
-    tr_tile_encode(&w, tid(&w, CX, CY), rec2);
-    check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
-          "unsupported place does not mutate");
+              1, "hallowed grass placed on dirt");
+    check_i32((int32_t)w.tile_type[tid(&w, CX, CY)], 109, "hallowed grass type");
     teardown(&w);
 }
 
@@ -1196,7 +1193,7 @@ static void test_frame_unsupported_type(void)
     uint8_t rec2[TR_TILE_RECORD_BYTES];
 
     check(setup(&sim, &w, &store) == 0, "unimp frame setup");
-    place(&w, CX, CY, 405);
+    place(&w, CX, CY, 454);
     tr_tile_encode(&w, tid(&w, CX, CY), rec);
     check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 1), TR_WG_ERR_UNIMPLEMENTED,
               "ambient frame unsupported");
@@ -1898,7 +1895,7 @@ static void test_frame_ore_and_fail_closed_neighbor(void)
 
     check(setup(&sim, &w, &store) == 0, "marble+unimp setup");
     place(&w, CX, CY, TR_TILE_CORE_MARBLE);
-    place(&w, CX + 1, CY, 405);
+    place(&w, CX + 1, CY, 454);
     encode_at(&w, CX + 1, CY, rec);
     check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK,
               "marble reframe skips unimp neighbor");
@@ -1933,7 +1930,7 @@ static void test_tile_frame_neighbors_rng(void)
 
     check(setup(&sim, &w, &store) == 0, "neighbors unimp setup");
     place(&w, CX, CY, TR_TILE_CORE_MARBLE);
-    place(&w, CX + 1, CY, 405);
+    place(&w, CX + 1, CY, 454);
     encode_at(&w, CX + 1, CY, rec);
     check_i32(tr_worldgen_tile_frame_neighbors(&sim, CX, CY),
               TR_WG_ERR_UNIMPLEMENTED, "neighbors unimp fail-closed");

@@ -660,7 +660,7 @@ static int case_blood_shots(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float aimed_
                 int32_t num14 = tr_rng_next_range(&sim->main_rand, 5, 11, 35327u);
                 float vx0 = mdx * 10.0f, vy0 = mdy * 10.0f;
                 /* GetAttackDamage_ForProjectiles(30, 25). NPC.cs 1188-1195. */
-                float amount = (sim->world.override_for_expert_mode || sim->world.get_good_world)
+                float amount = tr_npc_expert_mode(sim)
                     ? 1.0f : 0.0f;
                 int32_t dmg = tr_f32_to_i32(30.0f + (25.0f - 30.0f) * amount);
                 int32_t k;

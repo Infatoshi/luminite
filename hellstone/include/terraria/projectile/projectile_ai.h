@@ -386,6 +386,14 @@ int tr_projectile_kill_601(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_portal_try_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 /* Player.TryPortalJumping. Player.cs 47255-47259. */
 int tr_projectile_portal_try_player(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Projectile.CreateImpactExplosion (Projectile.cs 49994-50031) over the
+ * tile rectangle [sx..ex] x [sy..ey]; ai_style_015.c. */
+int tr_projectile_impact_explosion(tr_tick_sim_t *sim, int32_t mult, float ox, float oy,
+                                   int32_t sx, int32_t sy, int32_t ex, int32_t ey, int32_t range,
+                                   int *caused);
+/* AI_141 Sleepy Octopod ground explosion 698. Projectile.cs 49977-49991. */
+int tr_projectile_style141_supported_type(int32_t type);
+int tr_projectile_ai_style_141(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* AI_142 (699) and AI_143 (700); SummonMonkGhast from the 699 hit. */
 int tr_projectile_ai_style_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_summon_monk_ghast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
@@ -718,6 +726,19 @@ int tr_projectile_ai_style_077(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * Kill 53106-53125. This lane names Xenopopper (444).
  */
 int tr_projectile_ai_style_078(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 69 Flairon 404. Projectile.cs 23005-23056. */
+int tr_projectile_style69_supported_type(int32_t type);
+/* aiStyle 60 Water Gun 358 / Slime Gun 406. Projectile.cs 22093-22227. */
+int tr_projectile_style60_supported_type(int32_t type);
+int tr_projectile_ai_style_060(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style60_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_069(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 129 Spirit Flame 659. Projectile.cs 28381-28467. */
+int tr_projectile_style129_supported_type(int32_t type);
+int tr_projectile_ai_style_129(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 79 Martian Saucer deathray 447. Projectile.cs 23517-23590. */
+int tr_projectile_style79_supported_type(int32_t type);
+int tr_projectile_ai_style_079(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_078_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
@@ -1476,5 +1497,27 @@ int tr_projectile_ai_style_108(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * DandelionSeed 836. Oracle: Projectile.cs 26323-26541.
  */
 int tr_projectile_ai_style_112(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* Utils.PlotTileLine (Utils.cs 1334-1347) with a TileActionAttempt: the
+ * callback returns 1 to continue, 0 to stop, <0 on error. projectile_update.c. */
+typedef int (*tr_tile_plot_fn)(tr_tick_sim_t *sim, void *ctx, int32_t x, int32_t y);
+int tr_plot_tile_line(tr_tick_sim_t *sim, double sx, double sy, double ex, double ey,
+                      double width, tr_tile_plot_fn fn, void *ctx);
+/* PlotTileLine(start, end, width, DelegateMethods.CastLight (open 0) or
+ * CastLightOpen (open 1)) with v3_1 = (r, g, b). */
+int tr_cast_light_line(tr_tick_sim_t *sim, float sx, float sy, float ex, float ey, float width,
+                       float r, float g, float b, int open);
+/* CastLightOpen lines Center..Center + v * vel_mul (width w_line) and
+ * Left..Right (width w_lr) for an entity at (px, py) of size w x h. */
+int tr_cast_light_entity(tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h, float vx,
+                         float vy, float vel_mul, float w_line, float w_lr, float r, float g,
+                         float b);
+/* DelegateMethods.CastLight[Open](x, y) called directly. */
+int tr_cast_light_point(tr_tick_sim_t *sim, int32_t x, int32_t y, float r, float g, float b,
+                        int open);
+
+/* Light Disc NPC-hit bounce dust (Projectile.cs 10815-10816, 15147-15157).
+ * projectile_update.c. */
+int tr_projectile_light_disc_bounce_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif

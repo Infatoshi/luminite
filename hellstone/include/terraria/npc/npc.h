@@ -436,6 +436,9 @@ float tr_npc_enemy_damage_multiplier(const tr_tick_sim_t *sim);
 float tr_npc_town_damage_multiplier(const tr_tick_sim_t *sim);
 /* Main.expertMode. Main.cs 2661-2673. */
 int tr_npc_expert_mode(const tr_tick_sim_t *sim);
+/* Main.masterMode (Main.cs 2644-2656): override, getGoodWorld in an expert
+ * game mode, then game mode 2. */
+int tr_npc_master_mode(const tr_tick_sim_t *sim);
 
 int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who);
 
@@ -741,5 +744,8 @@ int tr_bestiary_register_chat(tr_tick_sim_t *sim, const tr_tick_npc_t *npc);
 int tr_bestiary_scan_world_for_finds(tr_tick_sim_t *sim);
 /* 16 hex chars of the oracle aux hash of the tracker's encoding. */
 int tr_bestiary_aux_hash(const tr_tick_sim_t *sim, char hex[17]);
+
+/* NPC.GiveTownUniqueDataToNPCsThatNeedIt NPC.cs 65318-65332 (npc_new.c). */
+int tr_npc_give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type);
 
 #endif

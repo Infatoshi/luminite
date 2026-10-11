@@ -360,8 +360,10 @@ int tr_world_logic_sensor_kill(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return TR_TICK_OK;
 }
 
-/* TETrainingDummy.Update (TETrainingDummy.cs 40-66), Activate/Deactivate
- * (147-166). The training-dummy player boxes take active players only. */
+/* TETrainingDummy.Update (TETrainingDummy.cs 40-66). The training-dummy
+ * player boxes take active players only.
+ * TETrainingDummy.Activate GameContent/Tile_Entities/TETrainingDummy.cs 147-156
+ * TETrainingDummy.Deactivate GameContent/Tile_Entities/TETrainingDummy.cs 158-166 */
 static int training_dummy_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t px, int16_t py)
 {
     tr_ck_value_t *npcv = te_field(te, "npc");
@@ -607,6 +609,7 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
     pb->u.dict.keys = lpb->keys;
     pb->u.dict.vals = lpb->vals;
     sim->world.tile_entities_te_logic_sensor_player_box_filled = 1;
+    /* TileEntity.UpdateStart DataStructures/TileEntity.cs 42-46 (the _UpdateStart handlers). */
     /* TETrainingDummy.ClearBoxes (TETrainingDummy.cs 34-38). */
     {
         static int32_t td_hint = -1;
@@ -627,6 +630,7 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
                 return rc;
         }
     }
+    /* TileEntity.UpdateEnd DataStructures/TileEntity.cs 48-52 (the _UpdateEnd handlers). */
     /* TELogicSensor.UpdateEndInternal (TELogicSensor.cs 78-100). */
     sim->world.tile_entities_te_logic_sensor_in_update_loop = 0;
     /* TELogicSensor.cs 81-89: HitSwitch each trip point with
@@ -893,6 +897,7 @@ static int update_world_inner(tr_tick_sim_t *sim)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "skipCount reset");
     }
 
+    /* WorldGen.GetWorldUpdateRate WorldGen.cs 53138-53145 (inlined above). */
     world_update_rate = get_world_update_rate(sim);
     if (world_update_rate == 0)
         return TR_TICK_OK;

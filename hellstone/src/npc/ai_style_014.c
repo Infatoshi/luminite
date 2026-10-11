@@ -173,14 +173,58 @@ int tr_npc_ai_style_014(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 226) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_014 type 226 NPC.cs 15226");
+        /* NPC.cs 15226-15240: keep heading without line of sight. */
+        int num201 = npc->velocity.x < 0.0f ? -1 : 1;
+        int num202 = npc->velocity.y < 0.0f ? -1 : 1;
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+        if (!style14_can_hit_player(sim, npc)) {
+            npc->direction = num201;
+            npc->direction_y = num202;
+        }
+    } else {
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
     }
-    rc = tr_npc_target_closest(sim, npc, 1);
-    if (rc != TR_TICK_OK) return rc;
 
     if (type == 158) {
         style14_steer_158(sim, npc);
+    } else if (type == 226) {
+        /* Flying Snake. NPC.cs 15293-15334. */
+        if (npc->direction == -1 && npc->velocity.x > -4.0f) {
+            npc->velocity.x -= 0.2f;
+            if (npc->velocity.x > 4.0f)
+                npc->velocity.x -= 0.1f;
+            else if (npc->velocity.x > 0.0f)
+                npc->velocity.x += 0.05f;
+            if (npc->velocity.x < -4.0f)
+                npc->velocity.x = -4.0f;
+        } else if (npc->direction == 1 && npc->velocity.x < 4.0f) {
+            npc->velocity.x += 0.2f;
+            if (npc->velocity.x < -4.0f)
+                npc->velocity.x += 0.1f;
+            else if (npc->velocity.x < 0.0f)
+                npc->velocity.x -= 0.05f;
+            if (npc->velocity.x > 4.0f)
+                npc->velocity.x = 4.0f;
+        }
+        if (npc->direction_y == -1 && (double)npc->velocity.y > -2.5) {
+            npc->velocity.y -= 0.1f;
+            if ((double)npc->velocity.y > 2.5)
+                npc->velocity.y -= 0.05f;
+            else if (npc->velocity.y > 0.0f)
+                npc->velocity.y += 0.03f;
+            if ((double)npc->velocity.y < -2.5)
+                npc->velocity.y = -2.5f;
+        } else if (npc->direction_y == 1 && (double)npc->velocity.y < 2.5) {
+            npc->velocity.y += 0.1f;
+            if ((double)npc->velocity.y < -2.5)
+                npc->velocity.y += 0.05f;
+            else if (npc->velocity.y < 0.0f)
+                npc->velocity.y -= 0.03f;
+            if ((double)npc->velocity.y > 2.5)
+                npc->velocity.y = 2.5f;
+        }
     } else if (type == 660) {
         /* Heavenly Slime. NPC.cs 15336-15389 (critters lane). */
         const float a = 0.35f, ay = 0.3f, cap = 6.0f, capy = 5.0f;
@@ -423,8 +467,45 @@ int tr_npc_ai_style_014(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     if (type != 156)
         return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_014 type 156 projectile NPC.cs 15647");
+    /* Red Devil trident. NPC.cs 15647-15672. */
+    npc->ai[0] += 1.0f;
+    if (npc->ai[0] == 20.0f || npc->ai[0] == 40.0f || npc->ai[0] == 60.0f
+        || npc->ai[0] == 80.0f || npc->ai[0] == 100.0f) {
+        if (style14_can_hit_player(sim, npc)) {
+            const tr_tick_player_t *tp;
+            int32_t t156 = npc->target;
+            float vx = npc->position.x + (float)npc->width * 0.5f;
+            float vy = npc->position.y + (float)npc->height * 0.5f;
+            float n230, n231, n232;
+            int32_t slot = -1;
+            if (t156 < 0 || t156 >= TR_TICK_SIM_PLAYER_CAP)
+                t156 = 0;
+            tp = &sim->players[t156];
+            n230 = tp->position.x + (float)tp->width * 0.5f - vx
+                + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 15652u);
+            n231 = tp->position.y + (float)tp->height * 0.5f - vy
+                + (float)tr_rng_next_range(&sim->main_rand, -50, 51, 15653u);
+            n232 = (float)sqrt((double)(n230 * n230 + n231 * n231));
+            n232 = 0.2f / n232;
+            n230 *= n232;
+            n231 *= n232;
+            vx += npc->velocity.x * 5.0f;
+            vy += npc->velocity.y * 5.0f;
+            rc = tr_projectile_new(sim, vx + n230 * 100.0f, vy + n231 * 100.0f, n230, n231,
+                                   115, 80, 0.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                                   &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+                sim->projectiles[slot].time_left = 300;
+        }
+    } else if (npc->ai[0] >= (float)(250 + tr_rng_next_max(&sim->main_rand, 250, 15668u))) {
+        npc->ai[0] = 0.0f;
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_find_frame_style14(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -558,11 +639,21 @@ int tr_npc_find_frame_style14(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 return frc;
             }
         }
-        if (type == 634) {
-            npc->position.x -= npc->net_offset.x;
-            npc->position.y -= npc->net_offset.y;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame type 634 RNG NPC.cs 56753");
+        if (type == 634 && tr_rng_next_max(&sim->main_rand, 10, 56753u) == 0) {
+            /* NPC.cs 56753-56758. */
+            int32_t ds = 6000;
+            int frc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                      npc->height, 165, npc->velocity.x, npc->velocity.y, 50,
+                                      0, 0, 0, 0, 1.0f, &ds);
+            if (frc == TR_TICK_OK)
+                frc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+            if (frc == TR_TICK_OK)
+                frc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (frc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return frc;
+            }
         }
         if (npc->velocity.x > 0.0f)
             npc->sprite_direction = 1;
@@ -589,6 +680,17 @@ int tr_npc_find_frame_style14(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         if (npc->frame.y >= num * num293)
             npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    case 156:
+        /* Red Devil. NPC.cs 56133-56143. */
+        npc->sprite_direction = npc->direction;
+        npc->rotation = npc->velocity.x * 0.1f;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 20.0)
+            npc->frame_counter = 0.0;
+        npc->frame.y = ((int32_t)npc->frame_counter / 4) * num;
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;

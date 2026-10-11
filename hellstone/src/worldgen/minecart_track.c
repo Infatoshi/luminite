@@ -255,6 +255,7 @@ void tr_worldgen_minecart_init(void)
     g_inited = 1;
 }
 
+/* Minecart.PlaceTrack Minecart.cs 1313-1332 */
 int tr_worldgen_minecart_place_track(tr_worldgen_sim_t *sim, int32_t x,
                                      int32_t y, int32_t style)
 {
@@ -291,6 +292,7 @@ int tr_worldgen_minecart_place_track(tr_worldgen_sim_t *sim, int32_t x,
     return TR_WG_OK;
 }
 
+/* Minecart.GetNearbyTilesSetLookupIndex Minecart.cs 1021-1043 */
 static int nearby_lookup(const tr_world_t *w, int32_t i, int32_t j)
 {
     int num = 0;

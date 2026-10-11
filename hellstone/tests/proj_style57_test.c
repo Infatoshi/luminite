@@ -26,7 +26,7 @@ int main(void)
     check(!tr_projectile_style57_supported_type(344), "type 344 closed");
     check(!tr_projectile_style57_supported_type(-1), "type -1 closed");
     check(tr_projectile_new_supported_type(344), "new type 344");
-    check(!tr_projectile_new_supported_type(343), "new type 343 closed");
+    check(tr_projectile_new_supported_type(343), "new type 343 ported");
 
     rc = tr_tick_phase_resolve("projectile[0]", TR_TICK_SLOT_NONE, &info, &slot);
     check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_BODY, "projectile body");

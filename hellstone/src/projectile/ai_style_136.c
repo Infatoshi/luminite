@@ -2,9 +2,10 @@
  * Oracle: Projectile.cs 28642-28644 dispatch, body 49529-49593.
  *
  * Supported type: 687 (Betsy's flame breath). The three PlotTileLine
- * CastLight lines are lighting (as in AI_109 and AI_107's skeleton light).
+ * CastLight lines are ported (tr_cast_light_line).
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -82,6 +83,24 @@ int tr_projectile_ai_style_136(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num3 = 0.0f;
     ux = (float)cos((double)proj->rotation);
     uy = (float)sin((double)proj->rotation);
+    {
+        /* Projectile.cs 49541-49552: v3_1 = (1.2, 1, 0.3), three CastLight
+         * lines along the breath, centre and +-0.19634954631328583 rad. */
+        static const double k_rot[3] = { 0.0, 0.19634954631328583, -0.19634954631328583 };
+        float bcx = proj->position.x + (float)(proj->width / 2);
+        float bcy = proj->position.y + (float)(proj->height / 2);
+        int q;
+
+        for (q = 0; q < 3; q++) {
+            tr_tick_vec2_t d = q == 0 ? (tr_tick_vec2_t){ ux, uy } : tr_rotated_by(ux, uy, k_rot[q]);
+            rc = tr_cast_light_line(sim, bcx + d.x * 400.0f * num3, bcy + d.y * 400.0f * num3,
+                                    bcx + d.x * 400.0f * num2, bcy + d.y * 400.0f * num2, 16.0f,
+                                    1.2f, 1.0f, 0.3f, 0);
+
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
 
     if (num3 == 0.0f && num2 > 0.1f) {
         /* Projectile.cs 49553-49563. */

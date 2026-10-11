@@ -10,6 +10,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
@@ -248,11 +249,11 @@ static int ai_099_1(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (c3y < c4y)
                 v2y = fabsf(v2y);
             else if (c3y > c4y)
-                v2y = 0.0f - fabsf(v2y);
+                v2y = tr_zero_minus_abs_f(v2y);
             if (c3x < c4x)
                 v2x = fabsf(v2x);
             else if (c3x > c4x)
-                v2x = 0.0f - fabsf(v2x);
+                v2x = tr_zero_minus_abs_f(v2x);
             vec_normalize(&v2x, &v2y);
             sp = vec_len(proj->velocity.x, proj->velocity.y);
             v2x *= sp;
@@ -512,11 +513,20 @@ int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     num10 = f32_from_bits(tr_proj_sets_yoyos_maximum_range_bits(proj->type));
     num8 = f32_from_bits(tr_proj_sets_yoyos_top_speed_bits(proj->type));
 
-    /* Projectile.cs 48840-48850. Next sits before NewDust. */
-    if (proj->type == 545) {
-        (void)tr_rng_next_max(&sim->main_rand, 6, 48841u);
-    } else if (proj->type == 553) {
-        (void)tr_rng_next_max(&sim->main_rand, 2, 48846u);
+    /* Projectile.cs 48840-48850: Cascade 545 / Amarok 553 fire dust (real
+     * Dust.NewDust; it culls off screen). */
+    if ((proj->type == 545 && tr_rng_next_max(&sim->main_rand, 6, 48841u) == 0)
+        || (proj->type == 553 && tr_rng_next_max(&sim->main_rand, 2, 48846u) == 0)) {
+        int32_t ds = 6000;
+        int drc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                  proj->height, 6, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (drc == TR_TICK_OK)
+            drc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (drc == TR_TICK_OK && proj->type == 553)
+            drc = tr_npc_dust_set_f32(sim, ds, "scale", 1.6f);
+        if (drc != TR_TICK_OK)
+            return drc;
     }
 
     /* Projectile.cs 48852-48853. */

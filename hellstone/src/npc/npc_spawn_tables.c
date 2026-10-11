@@ -15,7 +15,7 @@ static int spawn_expert(const tr_tick_sim_t *sim)
 {
     /* Main.expertMode (Main.cs 2645-2653): the override, which the world
      * binding fills from the game mode; getGoodWorld fails closed upstream. */
-    return sim->world.override_for_expert_mode || sim->world.get_good_world;
+    return tr_npc_expert_mode(sim);
 }
 
 static int zone_bit(tr_tick_bits_byte_t z, int bit)

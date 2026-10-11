@@ -9,6 +9,7 @@
  * arms a fixture does not reach stay fail-closed.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -777,8 +778,7 @@ static int ai_075_type_445(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 {
     int rc;
 
-    /* Projectile.cs 47524-47622. Lighting / PlotTileLine are presentation. */
-    (void)vector;
+    /* Projectile.cs 47524-47622. */
     if (proj->sound_delay <= 0) {
         /* SoundEngine.PlaySound skipped under Main.dedServ. Projectile.cs 47526. */
         proj->sound_delay = 23;
@@ -786,6 +786,42 @@ static int ai_075_type_445(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     proj->local_ai[0] += 1.0f;
     if (proj->local_ai[0] >= 60.0f)
         proj->local_ai[0] = 0.0f;
+    {
+        /* Laser drill beam lights. Projectile.cs 47534-47551. */
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        float ddx = vector.x - cx, ddy = vector.y - cy;
+        float dist = (float)sqrt((double)(ddx * ddx + ddy * ddy));
+
+        if (dist >= 5.0f) {
+            float num12 = proj->local_ai[0] / 60.0f;
+            float t, v5[3];
+            static const float a3[3] = { 0.0f, 1.0f, 0.7f }, b3[3] = { 0.0f, 0.7f, 1.0f };
+            int k;
+
+            if (num12 > 0.5f)
+                num12 = 1.0f - num12;
+            t = 1.0f - num12 * 2.0f;
+            for (k = 0; k < 3; k++)
+                v5[k] = (a3[k] + (b3[k] - a3[k]) * t) * 0.5f;
+            if (dist >= 30.0f) {
+                float v6x = cx - vector.x, v6y = cy - vector.y;
+                float d2;
+
+                vec_normalize_inplace(&v6x, &v6y);
+                d2 = (float)sqrt((double)(ddx * ddx + ddy * ddy)) - 30.0f;
+                v6x *= d2;
+                v6y *= d2;
+                rc = tr_cast_light_line(sim, cx - v6x, cy - v6y, cx, cy, 8.0f, v5[0] * 0.8f,
+                                        v5[1] * 0.8f, v5[2] * 0.8f, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            rc = tr_light_add(sim, (int32_t)cx / 16, (int32_t)cy / 16, v5[0], v5[1], v5[2]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (sim->world.my_player == proj->owner) {
         if (proj->local_ai[1] > 0.0f)
             proj->local_ai[1] -= 1.0f;
@@ -794,8 +830,67 @@ static int ai_075_type_445(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             if (rc != TR_TICK_OK)
                 return rc;
         } else if (proj->local_ai[1] == 0.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_075 type 445 mouse aim Projectile.cs 47560");
+            /* Laser Drill aim. Projectile.cs 47560-47617. */
+            tr_tick_vec2_t v4 = mouse_delta(sim, pl, vector);
+            const tr_world_t *w = &sim->ck->world;
+            int32_t ttx = sim->world.player_tile_target_x, tty = sim->world.player_tile_target_y;
+            int32_t tb, num14, num15, num16, num17, num18 = 12;
+            int flag2 = 0;
+            float len;
+
+            if (ttx >= 0 && tty >= 0 && ttx < w->width && tty < w->height && w->state
+                && (w->state[tr_tile_id(w, ttx, tty)].bits & TR_STATE_ACTIVE) != 0) {
+                v4.x = (float)ttx * 16.0f + 8.0f - vector.x;
+                v4.y = (float)tty * 16.0f + 8.0f - vector.y;
+                proj->local_ai[1] = 2.0f;
+            }
+            v4.x = v4.x + (proj->velocity.x - v4.x) * 0.7f;
+            v4.y = v4.y + (proj->velocity.y - v4.y) * 0.7f;
+            if (isnan(v4.x) || isnan(v4.y)) {
+                v4.x = -0.0f;
+                v4.y = -1.0f;
+            }
+            len = (float)sqrt((double)(v4.x * v4.x + v4.y * v4.y));
+            if (len < 30.0f) {
+                float inv = 1.0f / len;
+
+                v4.x = v4.x * inv * 30.0f;
+                v4.y = v4.y * inv * 30.0f;
+            }
+            if (pl->selected_item < 0 || pl->selected_item >= 59)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "AI_075 445 selectedItem Projectile.cs 47580");
+            tb = pl->inventory[pl->selected_item].tile_boost;
+            num14 = -sim->world.player_tile_range_x - tb + 1;
+            num15 = sim->world.player_tile_range_x + tb - 1;
+            num16 = -sim->world.player_tile_range_y - tb;
+            num17 = sim->world.player_tile_range_y + tb - 1;
+            if (v4.x < (float)(num14 * 16 - num18))
+                flag2 = 1;
+            if (v4.y < (float)(num16 * 16 - num18))
+                flag2 = 1;
+            if (v4.x > (float)(num15 * 16 + num18))
+                flag2 = 1;
+            if (v4.y > (float)(num17 * 16 + num18))
+                flag2 = 1;
+            if (flag2) {
+                float inv = 1.0f / (float)sqrt((double)(v4.x * v4.x + v4.y * v4.y));
+                float v8x = v4.x * inv, v8y = v4.y * inv, num19 = -1.0f;
+
+                if (v8x < 0.0f && ((float)(num14 * 16 - num18) / v8x < num19 || num19 == -1.0f))
+                    num19 = (float)(num14 * 16 - num18) / v8x;
+                if (v8x > 0.0f && ((float)(num15 * 16 + num18) / v8x < num19 || num19 == -1.0f))
+                    num19 = (float)(num15 * 16 + num18) / v8x;
+                if (v8y < 0.0f && ((float)(num16 * 16 - num18) / v8y < num19 || num19 == -1.0f))
+                    num19 = (float)(num16 * 16 - num18) / v8y;
+                if (v8y > 0.0f && ((float)(num17 * 16 + num18) / v8y < num19 || num19 == -1.0f))
+                    num19 = (float)(num17 * 16 + num18) / v8y;
+                v4.x = v8x * num19;
+                v4.y = v8y * num19;
+            }
+            if (v4.x != proj->velocity.x || v4.y != proj->velocity.y)
+                proj->net_update = 1;
+            proj->velocity = v4;
         }
     }
     return TR_TICK_OK;
@@ -1159,8 +1254,35 @@ static int ai_075_type_633(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         if (pl->channel && flag10 && !pl->no_items && !player_cced(pl)) {
             if (proj->ai[0] == 1.0f) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_075 type 633 NewProjectile 632 Projectile.cs 47852");
+                /* Last Prism beams. Projectile.cs 47845-47856. */
+                float cx = proj->position.x + (float)(proj->width / 2);
+                float cy = proj->position.y + (float)(proj->height / 2);
+                float nx = proj->velocity.x, ny = proj->velocity.y;
+                float inv = 1.0f / sqrtf(nx * nx + ny * ny);
+                int32_t pk = (int32_t)(proj - sim->projectiles), m;
+
+                nx *= inv;
+                ny *= inv;
+                if (nx != nx || ny != ny) {
+                    nx = -0.0f;
+                    ny = -1.0f;
+                }
+                for (m = 0; m < 6; m++) {
+                    int32_t ps = -1;
+
+                    rc = tr_projectile_new(sim, cx, cy, nx, ny, 632, proj->damage,
+                                           proj->knock_back, proj->owner, (float)m, (float)pk,
+                                           0.0f, &ps);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                        sim->projectiles[ps].crit += proj->crit;
+                        sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                        sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                        sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                    }
+                }
+                proj->net_update = 1;
             }
         } else {
             rc = tr_projectile_kill(sim, proj);
@@ -1252,6 +1374,13 @@ static int ai_075_melee_hold(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
+    /* Lighting.AddLight(Center + velocity * 3, 0.8, 0.8, 0.8). Projectile.cs
+     * 47900-47901 / 47945-47946. */
+    rc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2) + proj->velocity.x * 3.0f,
+                          proj->position.y + (float)(proj->height / 2) + proj->velocity.y * 3.0f,
+                          0.8f, 0.8f, 0.8f);
+    if (rc != TR_TICK_OK)
+        return rc;
     return melee_hold_dust(sim, proj, dust_type, next_site, dust_site);
 }
 
@@ -2184,7 +2313,24 @@ int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
     if (proj->type == 927) {
+        float lcx, lcy, nx = 0.0f, ny = 0.0f;
+
         rc = ai_075_type_927(sim, proj, pl, vector, &num, &num2, &num3);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* v3_1 = (0.5, 0.5, 0.5), PlotTileLine(Center - velocity, Center +
+         * velocity.SafeNormalize(Zero) * 80, 16, CastLightOpen).
+         * Projectile.cs 47991-47992. */
+        lcx = proj->position.x + (float)(proj->width / 2);
+        lcy = proj->position.y + (float)(proj->height / 2);
+        if (!(proj->velocity.x == 0.0f && proj->velocity.y == 0.0f)
+            && !vec2_has_nans(proj->velocity.x, proj->velocity.y)) {
+            nx = proj->velocity.x;
+            ny = proj->velocity.y;
+            vec_normalize_inplace(&nx, &ny);
+        }
+        rc = tr_cast_light_line(sim, lcx - proj->velocity.x, lcy - proj->velocity.y,
+                                lcx + nx * 80.0f, lcy + ny * 80.0f, 16.0f, 0.5f, 0.5f, 0.5f, 1);
         if (rc != TR_TICK_OK)
             return rc;
     }

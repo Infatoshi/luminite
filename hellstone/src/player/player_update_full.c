@@ -21,6 +21,7 @@
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/npc.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
@@ -1265,6 +1266,79 @@ static int cart_run_sparks(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return rc;
 }
 
+static void collide_give_immune(tr_tick_player_t *p, int32_t time)
+{
+    /* Player.GiveImmuneTimeForCollisionAttack Player.cs:17344. */
+    if (p->time_since_last_immune_get <= 20)
+        p->immune_strikes++;
+    else
+        p->immune_strikes = 1;
+    p->time_since_last_immune_get = 0;
+    if (p->immune_strikes < 3 && (!p->immune || p->immune_time <= time)) {
+        p->immune = 1;
+        p->immune_no_blink = 1;
+        p->immune_time = time;
+    }
+}
+
+static int collide_with_npcs(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t rx, int32_t ry,
+                             int32_t rw, int32_t rh, float damage, float knockback,
+                             int32_t npc_immune, int32_t player_immune, int32_t dc)
+{
+    /* Player.CollideWithNPCs Player.cs:17214-17242: the first NPC hit, then
+     * break. dc 1 stands for a null damageType. */
+    tr_collision_query_t cq;
+    int32_t slot = p->who_am_i;
+    int32_t cap = sim->npc_count < TR_TICK_SIM_NPC_CAP ? sim->npc_count : TR_TICK_SIM_NPC_CAP;
+    int32_t n;
+
+    if (slot < 0 || slot >= 256)
+        return fail_line(sim, "CollideWithNPCs whoAmI Player.cs:17219");
+    tr_collision_query_init(&cq, sim->ck ? &sim->ck->world : NULL);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    for (n = 0; n < cap && n < 200; n++) {
+        tr_tick_npc_t *npc = &sim->npcs[n];
+        int32_t nx;
+        int32_t ny;
+        int32_t dir;
+
+        if (!npc->active || npc->dont_take_damage || npc->friendly || npc->immune[slot] != 0)
+            continue;
+        /* CanNPCBeHitByPlayerOrPlayerProjectile Player.cs:17359. */
+        if (p->dont_hurt_critters && tr_npc_sets_counts_as_critter(npc->type))
+            continue;
+        nx = tr_f32_to_i32(npc->position.x);
+        ny = tr_f32_to_i32(npc->position.y);
+        if (!(rx < nx + npc->width && nx < rx + rw && ry < ny + npc->height && ny < ry + rh))
+            continue;
+        if (!npc->no_tile_collide
+            && !tr_collision_can_hit(&cq, p->position.x, p->position.y, p->width, p->height,
+                                     npc->position.x, npc->position.y, npc->width,
+                                     npc->height))
+            continue;
+        dir = p->direction;
+        if (p->velocity.x < 0.0f)
+            dir = -1;
+        if (p->velocity.x > 0.0f)
+            dir = 1;
+        if (p->who_am_i == sim->world.my_player) {
+            int rc = tr_player_apply_damage_to_npc_dc(sim, p, n, (int32_t)damage, knockback, dir,
+                                                      0, dc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->immune[slot] = npc_immune;
+        collide_give_immune(p, player_immune);
+        break;
+    }
+    return TR_TICK_OK;
+}
+
 static int mow_the_lawn(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.MowTheLawn Player.cs:17145. */
@@ -1308,22 +1382,8 @@ static int mow_the_lawn(tr_tick_sim_t *sim, tr_tick_player_t *p)
     rx = tr_f32_to_i32(vx - 4.0f);
     ry = tr_f32_to_i32(vy - 10.0f);
     if (p->velocity.x * (float)p->direction > 0.0f || p->velocity.y * p->grav_dir > 0.0f) {
-        /* CollideWithNPCs(myRect, 8, 2, 12, 6) Player.cs:17214: fail closed
-         * when an NPC could be struck. */
-        int32_t my = ry + 2;
-        int32_t mh = rh - 4;
-        int32_t ni;
-        for (ni = 0; ni < 200 && ni < sim->npc_count; ni++) {
-            const tr_tick_npc_t *n = &sim->npcs[ni];
-            int32_t nx;
-            int32_t ny;
-            if (!n->active || n->dont_take_damage || n->friendly)
-                continue;
-            nx = tr_f32_to_i32(n->position.x);
-            ny = tr_f32_to_i32(n->position.y);
-            if (rx < nx + n->width && nx < rx + rw && my < ny + n->height && ny < my + mh)
-                return fail_line(sim, "MowTheLawn CollideWithNPCs Player.cs:17170");
-        }
+        /* CollideWithNPCs(myRect, 8, 2, 12, 6) Player.cs:17164-17172. */
+        TR_TRY(collide_with_npcs(sim, p, rx, ry + 2, rw, rh - 4, 8.0f, 2.0f, 12, 6, 1));
     }
     rx -= p->direction * 10;
     if (p->who_am_i == sim->world.my_player) {
@@ -1568,33 +1628,36 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
         int f4 = mt == 40 || mt == 41 || mt == 42;
         if (!ok)
             return fail_line(sim, "mount RunSpeed super cart Mount.cs:307");
-        if (((mt == 10 || mt == 47 || f4) && ax > ds - rs / 2.0f)
-            || (mt == 44 && ax > ds - rs / 4.0f) || (mt == 45 && ax > ds * 0.9f)
-            || ((mt == 14 || mt == 17) && ax > rs / 2.0f)) {
-            /* CollideWithNPCs Player.cs:17214 only acts on an NPC in the ram
-             * rect; fail closed when one could be hit. */
+        float dmg = 0.0f;
+        float kb = 0.0f;
+        int32_t pim = 6;
+        /* Each arm: getRect, Offset(width - 1, 0) facing right, Width 2,
+         * Inflate(6, 12), CollideWithNPCs(..., 30, pim, Summon). */
+        if ((mt == 10 || mt == 47 || f4) && ax > ds - rs / 2.0f) {
+            dmg = f4 ? 30.0f : 60.0f;
+            kb = f4 ? 7.0f : 10.0f;
+        } else if (mt == 44 && ax > ds - rs / 4.0f) {
+            dmg = 100.0f;
+            kb = 12.0f;
+        } else if (mt == 45 && ax > ds * 0.9f) {
+            dmg = 120.0f;
+            kb = 12.0f;
+        } else if (mt == 14 && ax > rs / 2.0f) {
+            dmg = 90.0f;
+            kb = 10.0f;
+        } else if (mt == 17 && ax > rs / 2.0f) {
+            dmg = 40.0f;
+            kb = 10.0f;
+            pim = 12;
+        }
+        if (kb != 0.0f) {
             int32_t rx = tr_f32_to_i32(p->position.x);
             int32_t ry = tr_f32_to_i32(p->position.y);
-            int32_t rw = 2;
-            int32_t rh = p->height;
-            int32_t ni;
             if (p->direction == 1)
                 rx += p->width - 1;
-            rx -= 6;
-            ry -= 12;
-            rw += 12;
-            rh += 24;
-            for (ni = 0; ni < 200 && ni < sim->npc_count; ni++) {
-                const tr_tick_npc_t *n = &sim->npcs[ni];
-                int32_t nx;
-                int32_t ny;
-                if (!n->active || n->dont_take_damage || n->friendly)
-                    continue;
-                nx = tr_f32_to_i32(n->position.x);
-                ny = tr_f32_to_i32(n->position.y);
-                if (rx < nx + n->width && nx < rx + rw && ry < ny + n->height && ny < ry + rh)
-                    return fail_line(sim, "mount dash CollideWithNPCs Player.cs:17214");
-            }
+            TR_TRY(collide_with_npcs(sim, p, rx - 6, ry - 12, 2 + 12, p->height + 24,
+                                     tr_player_total_damage_apply(sim, p, 6, dmg), kb, 30, pim,
+                                     6));
         }
     }
     /* TryUsingDiggerCart needs a mount. MowTheLawn is item 4049. */
@@ -2844,9 +2907,13 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
                 (void)tr_rng_next_double(&sim->main_rand, 19876u); /* 6 * NextFloat */
                 (void)tr_rng_next_double(&sim->main_rand, 19877u); /* NextVector2Circular */
                 (void)tr_rng_next_double(&sim->main_rand, 19877u);
-                (void)tr_rng_next_double(&sim->main_rand, 302u);   /* hue */
-                (void)tr_rng_next_double(&sim->main_rand, 306u);   /* rotation */
-                (void)tr_rng_next_double(&sim->main_rand, 307u);   /* scale */
+                /* Spawn_ShimmerBlock body; skipped on a dedicated server
+                 * (ParticleOrchestrator.cs 59). */
+                if (!tr_tick_particle_server(sim)) {
+                    (void)tr_rng_next_double(&sim->main_rand, 302u);   /* hue */
+                    (void)tr_rng_next_double(&sim->main_rand, 306u);   /* rotation */
+                    (void)tr_rng_next_double(&sim->main_rand, 307u);   /* scale */
+                }
             }
         }
         if (num3 != 147 && num3 != 25 && num3 != 53 && num3 != 189 && num3 != 0
@@ -4288,6 +4355,139 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
 
 /* ---- the composed tail --------------------------------------------------- */
 
+/* LucyAxeMessage statics (GameContent/LucyAxeMessage.cs 24-25): the seven
+ * message cooldowns and _variation. Outside the checkpoint; a cold tape
+ * starts with the class defaults (all 0) because the tape path neither
+ * restores them nor runs Hooks_OnEnterWorld. Per sim, tr_tick_sim_pool id 50. */
+enum { TR_PF_POOL_LUCY = 50 };
+typedef struct {
+    int32_t cooldown[7];
+    uint8_t variation;
+} lucy_state_t;
+
+static lucy_state_t *lucy_state(tr_tick_sim_t *sim)
+{
+    return (lucy_state_t *)tr_tick_sim_pool(sim, TR_PF_POOL_LUCY, sizeof(lucy_state_t));
+}
+
+size_t tr_player_lucy_aux_text(const tr_tick_sim_t *sim, char *out, size_t cap)
+{
+    /* Oracle 0133 aux "lucyAxe": "c=" + each cooldown + "," then ";v=" +
+     * _variation. A pool not yet allocated holds the class defaults. */
+    const lucy_state_t *ls = NULL;
+    size_t o = 0;
+    int k;
+    int n;
+
+    if (sim && sim->pool_ptr[TR_PF_POOL_LUCY]
+        && sim->pool_size[TR_PF_POOL_LUCY] == sizeof(lucy_state_t))
+        ls = (const lucy_state_t *)sim->pool_ptr[TR_PF_POOL_LUCY];
+    n = snprintf(out, cap, "c=");
+    if (n < 0 || (size_t)n >= cap)
+        return 0;
+    o = (size_t)n;
+    for (k = 0; k < 7; k++) {
+        n = snprintf(out + o, cap - o, "%d,", ls ? (int)ls->cooldown[k] : 0);
+        if (n < 0 || (size_t)n >= cap - o)
+            return 0;
+        o += (size_t)n;
+    }
+    n = snprintf(out + o, cap - o, ";v=%d", ls ? (int)ls->variation : 0);
+    if (n < 0 || (size_t)n >= cap - o)
+        return 0;
+    return o + (size_t)n;
+}
+
+void tr_player_lucy_sim_reset(tr_tick_sim_t *sim)
+{
+    lucy_state_t *ls = sim ? lucy_state(sim) : NULL;
+
+    if (ls)
+        memset(ls, 0, sizeof(*ls));
+}
+
+int tr_player_lucy_update_cooldowns(tr_tick_sim_t *sim)
+{
+    /* LucyAxeMessage.UpdateMessageCooldowns (LucyAxeMessage.cs 59-64), from
+     * Main.DoUpdate (Main.cs 14872) before DoUpdateInWorld. TerraRL_Headless
+     * is never set in tape recordings. */
+    lucy_state_t *ls = lucy_state(sim);
+    int32_t k;
+
+    if (!ls)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LucyAxeMessage pool");
+    for (k = 0; k < 7; k++) {
+        if (ls->cooldown[k] > 0)
+            ls->cooldown[k]--;
+    }
+    return TR_TICK_OK;
+}
+
+static int lucy_try_playing_idle_message(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* LucyAxeMessage.TryPlayingIdleMessage (LucyAxeMessage.cs 67-74) and
+     * Create (126-139), netMode 0. SpawnPopupText fills Main.popupText (not
+     * in the state, no RNG); PlaySound is culled. */
+    lucy_state_t *ls = lucy_state(sim);
+    tr_collision_query_t cq;
+    float pcx;
+    float pcy;
+    int32_t n;
+
+    if (!ls)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LucyAxeMessage pool");
+    if (ls->cooldown[0] > 0)
+        return TR_TICK_OK;
+    /* new Vector2(NextFloatDirection() * 7, -2 + NextFloat() * -2): both
+     * draws run as arguments. */
+    (void)tr_rng_next_double(&sim->main_rand, 72u);
+    (void)tr_rng_next_double(&sim->main_rand, 72u);
+    /* GiveIdleMessageCooldown LucyAxeMessage.cs 93-96. */
+    ls->cooldown[0] = tr_rng_next_range(&sim->main_rand, 7200, 14400, 95u);
+    /* SpawnEmoteBubble: EmoteBubble.MakeLocalPlayerEmote(149) then
+     * CheckForNPCsToReactToEmoteBubble (EmoteBubble.cs). The bubble itself
+     * is drawing state. */
+    tr_collision_query_init(&cq, sim->ck ? &sim->ck->world : NULL);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    pcx = p->position.x + (float)(p->width / 2);
+    pcy = p->position.y + (float)(p->height / 2);
+    for (n = 0; n < 200 && n < sim->npc_count && n < TR_TICK_SIM_NPC_CAP; n++) {
+        tr_tick_npc_t *npc = &sim->npcs[n];
+        int talk;
+        float ncx;
+        float ncy;
+        float dx;
+        float dy;
+
+        if (!npc->active || npc->ai_style != 7 || !npc->town_npc || npc->ai[0] >= 2.0f)
+            continue;
+        /* Player.CanBeTalkedTo Player.cs 2713: active, !dead, !ShouldNotDraw
+         * (invis && itemAnimation == 0 for a real player), stealth == 1. */
+        talk = p->active && !p->dead && !(p->invis && p->item_animation == 0)
+            && p->stealth == 1.0f;
+        ncx = npc->position.x + (float)(npc->width / 2);
+        ncy = npc->position.y + (float)(npc->height / 2);
+        dx = pcx - ncx;
+        dy = pcy - ncy;
+        if (!((talk && sqrtf(dx * dx + dy * dy) < 200.0f)
+              || !tr_collision_can_hit_line(&cq, ncx, npc->position.y, 0, 0, pcx,
+                                            p->position.y, 0, 0)))
+            continue;
+        npc->ai[0] = 19.0f;
+        npc->ai[1] = 220.0f;
+        npc->ai[2] = (float)p->who_am_i;
+        npc->direction = npc->position.x < p->position.x ? 1 : -1;
+        npc->net_update = 1;
+    }
+    ls->variation++;
+    return TR_TICK_OK;
+}
+
 static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
                              int *done)
 {
@@ -4328,8 +4528,11 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
             return rc;
     }
     p->was_in_shimmer_zone = zone_shimmer(p) ? 1 : 0;
-    if (i == sim->world.my_player && p->has_lucy_the_axe)
-        return fail_line(sim, "LucyAxeMessage.TryPlayingIdleMessage Player.cs:20533");
+    if (i == sim->world.my_player && p->has_lucy_the_axe) {
+        rc = lucy_try_playing_idle_message(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* Mount.FatigueRecovery Mount.cs:2312. */
     if (p->velocity.y == 0.0f) {
         if (p->mount.fatigue > 2.0f)

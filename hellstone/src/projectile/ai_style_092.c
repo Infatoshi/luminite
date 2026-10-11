@@ -216,6 +216,9 @@ static int is_world_point_solid(tr_tick_sim_t *sim, tr_tick_vec2_t pos)
 
 static int spawn_gas_trap_rng(tr_tick_sim_t *sim)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     /* ParticleOrchestrator.Spawn_GasTrap. ParticleOrchestrator.cs 646-688.
      * PlaySound skipped under dedServ. Particles are presentation. */
     int i;

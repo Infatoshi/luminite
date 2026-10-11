@@ -17,6 +17,7 @@ static int require_sim(const tr_worldgen_sim_t *sim)
     return TR_WG_OK;
 }
 
+/* WorldGen.PlaceWall WorldGen.cs 55445-55459 */
 int tr_worldgen_place_wall(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                            int32_t type, bool mute)
 {

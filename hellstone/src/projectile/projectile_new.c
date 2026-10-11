@@ -187,6 +187,80 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* Chlorophyte Orb 228 (AI_044) from Chlorophyte Partisan 222 and North
+     * Pole snowflake 343 (AI_057) from spear 342. Projectile.cs 32899 / 32905. */
+    if (type == 228 || type == 343)
+        return 1;
+    /* Mushroom spore 131 (AI_030) from spear 130; Ghastly Glaive shot 732
+     * (AI_044) from 730. Projectile.cs 32886 / 32892. */
+    if (type == 131 || type == 732)
+        return 1;
+    /* AI_001 ports: Stynger bolt 246 (Kill spawns 249), Candy Corn 311,
+     * Jack 'O Lantern 312, darts 477-479. Projectile.cs 40781-40934. */
+    if (type == 246 || type == 311 || type == 312 || type == 477 || type == 478 || type == 479)
+        return 1;
+    /* Bone Javelin 598 and Daybreak 636 (AI_113), Flying Dragon boom 684 and
+     * Electrosphere missile 442 (AI_001) from ItemCheck_Shoot. */
+    if (type == 598 || type == 636 || type == 684 || type == 442 || type == 404 || type == 405)
+        return 1;
+    /* Electrosphere 443 (AI_077) from the 442 Kill (Projectile.cs 53256); Life
+     * Crystal Boulder 1014 (AI_025) from a tile 665 placement (9159); Daybreak
+     * explosion 953 (AI_117) from the 636 Kill (51851). */
+    if (type == 443 || type == 953 || type == 1014)
+        return 1;
+    /* Dungeon caster shots from NPC AI_008: Ragged / Necromancer shadow beam
+     * 290 (AI_048), Diabolist lost soul 293 (AI_051), Rune Wizard rune 129
+     * and Ice Elemental-family spit 177 (AI_028). */
+    if (type == 290 || type == 293 || type == 129 || type == 177)
+        return 1;
+    /* Void Lens 734 (AI_154) from its item (ItemCheck_Shoot). */
+    if (tr_projectile_style154_supported_type(type))
+        return 1;
+    /* Last Prism beam 632 (AI_084) from the 633 holdout (Projectile.cs 47852). */
+    if (type == 632)
+        return 1;
+    /* Tiny Eater 307 (AI_036) from the 306 Kill. Projectile.cs 55459. */
+    if (type == 307)
+        return 1;
+    /* Gap probe 9159 (npc-combat lane): held drills / chainsaws / jackhammers
+     * (AI_020, every type in ai_style_020.c), yoyos (AI_099) and boomerangs
+     * (AI_003) whose AI is already ported. */
+    if (tr_projectile_style20_supported_type(type) || tr_projectile_style99_supported_type(type)
+        || tr_projectile_style3_supported_type(type)
+        /* Golf balls (AI_149), kites (AI_160), fishing bobbers (AI_061). */
+        || tr_projectile_style149_supported_type(type)
+        || tr_projectile_style160_supported_type(type)
+        || tr_projectile_style61_supported_type(type)
+        || tr_projectile_style29_supported_type(type)
+        /* Rope coils (AI_035) and held channel weapons (AI_075). */
+        || tr_projectile_style35_supported_type(type)
+        || tr_projectile_style75_supported_type(type))
+        return 1;
+    /* AI_001 batch (npc-combat lane, gap probe 9159). */
+    if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
+        || type == 592)
+        return 1;
+    /* AI_014 thrown family (npc-combat lane, gap probe 9159). */
+    if (type == 53 || type == 185 || type == 196 || type == 450 || type == 480 || type == 515
+        || type == 928)
+        return 1;
+    /* AI_016 explosives family (npc-combat lane, gap probe 9159). */
+    if (type == 75 || type == 303 || (type >= 776 && type <= 801) || (type >= 803 && type <= 810)
+        || type == 862 || type == 863 || (type >= 903 && type <= 906) || type == 910
+        || type == 911 || type == 1002)
+        return 1;
+    /* AI_002 thrown family (npc-combat lane, gap probe 9159): ai_style_002.c
+     * ports their AI; Kill arms that are not ported stay fail-closed there. */
+    if (type == 21 || type == 54 || type == 93 || type == 249 || type == 300 || type == 306
+        || type == 318 || type == 330 || type == 370 || type == 371 || type == 471
+        || type == 497 || type == 504 || type == 510 || type == 520 || type == 583
+        || type == 589 || type == 599 || type == 621 || type == 69 || type == 70
+        || type == 868 || type == 869 || type == 909 || type == 936 || type == 954
+        || type == 979 || type == 996 || type == 1012 || type == 861)
+        return 1;
+    /* Gigazapper zap 437 (AI_001). NPC.cs 44847. */
+    if (type == 437)
+        return 1;
     /* Scutlix laser 606 (AI_001) from Mount.UseAbility. Mount.cs 2539. */
     if (type == 606)
         return 1;
@@ -235,8 +309,19 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 89 || type == 90
         /* Chlorophyte Bullet 207, Chlorophyte Arrow 225, Nano Bullet 285. */
         || type == 207 || type == 225 || type == 285
-        /* Exploding Bullet 286, Book of Skulls skull 837. */
-        || type == 286 || type == 837
+        /* Exploding Bullet 286, Book of Skulls skull 837, Geode 772. */
+        || type == 286 || type == 837 || type == 772
+        /* Skeletron skull 270 (expert AI_011 shots); Clothier's curse 585 (town
+         * NPC attack); Spectre Heal 298 and Spectre
+         * Wrath 356 from ghostHeal / ghostHurt (Projectile.cs 9890-9966). */
+        || type == 270 || type == 585 || type == 298 || type == 356
+        /* Player-lane shoot fixtures: 6, 126, 273, 50, 954. */
+        || type == 6 || type == 126 || type == 273 || type == 50 || type == 954
+        /* Demon Scythe 45 (AI_018) and Ice Block 80 (AI_022). */
+        || type == 45 || type == 80
+        /* Player-lane shoot fixtures (15690091). */
+        || type == 22 || type == 27 || (type >= 122 && type <= 125) || type == 52 || type == 33
+        || (type >= 542 && type <= 555) || type == 272 || type == 274 || type == 95
         /* Coin Gun coins 158-161. */
         || (type >= 158 && type <= 161))
         return 1;
@@ -292,7 +377,7 @@ int tr_projectile_new_supported_type(int32_t type)
          * (AI_095), Kraken 534 (AI_099). */
         || type == 410 || type == 523 || type == 534
         /* Vortex Beater rocket 616 (AI_001). */
-        || type == 616 || type == 706 || type == 661 || type == 634 || type == 710
+        || type == 616 || type == 706 || type == 661 || type == 634 || type == 635 || type == 710
         || type == 711
         /* Celebration Mk2 rockets 715-718 (AI_147). */
         || (type >= 715 && type <= 718)
@@ -300,8 +385,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 631
         /* Portal gun bolt 601 (AI_001). */
         || type == 601 || type == 602
-        /* Sky Dragon's Fury 707 (AI_140). */
-        || type == 707
+        /* Sky Dragon's Fury 707 and Sleepy Octopod 697 (AI_140), its ground
+         * explosion 698 (AI_141). */
+        || type == 707 || type == 697 || type == 698
         /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). */
         || type == 699 || type == 700
         /* Dreadnautilus blood shot 814 (AI_001). */
@@ -363,7 +449,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 102
         || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
-        || type == 408 || type == 433 || type == 435 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 461 || type == 537 || type == 539 || type == 574
+        || type == 408 || type == 433 || type == 435 || type == 436 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 461 || type == 537 || type == 539 || type == 574
         || type == 601
         || type == 462
         || type == 593
@@ -392,10 +478,22 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     /* Light pets from their buffs (player lane fixtures pf-pet-19/152/190):
      * Shadow Orb 18 (AI_011), Magic Lantern 492 (AI_090), 650 (AI_124). */
-    if (type == 18 || type == 492 || type == 650)
+    if (type == 18 || type == 492 || type == 650
+        /* Fairy light pets 72, 86, 87 (AI_011; buffs 27, 101, 102). */
+        || type == 72 || type == 86 || type == 87
+        /* Crystal Leaf 226 (AI_042; Chlorophyte set buff 60). */
+        || type == 226)
         return 1;
     /* Golf club helper (aiStyle 150, ai_style_150.c). */
     if (tr_projectile_style150_supported_type(type))
+        return 1;
+    /* Golf balls 721 and 739-752 (aiStyle 149, one SetDefaults arm,
+     * Projectile.cs 7102) from ItemCheck_Shoot Player.cs:39654 (player-full). */
+    if (tr_projectile_style149_supported_type(type))
+        return 1;
+    /* Hammush 787 spores (aiStyle 30, ai_style_030.c) from
+     * ItemCheck_EmitHammushProjectiles Player.cs:37189 (player-full). */
+    if (type == 131)
         return 1;
     if (tr_projectile_style50_supported_type(type))
         return 1;
@@ -439,7 +537,13 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965 || type == 962 || type == 84
         || type == 288
         /* Spazmatism Eye Fire 101 (AI_023). NPC.cs 19143 (critters lane). */
-        || type == 101)
+        || type == 101
+        /* Ice Elemental Frost Blast 128 (AI_028). NPC.cs 16997 (critters lane). */
+        || type == 128
+        /* Red Devil Unholy Trident 115 (AI_027). NPC.cs 15663 (critters lane). */
+        || type == 115
+        /* Desert Spirit curse orb 596 (AI_107). NPC.cs 14023 (critters lane). */
+        || type == 596)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)
@@ -451,6 +555,23 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 586 || type == 587 || type == 588 || type == 589
         || type == 590 || type == 669 || type == 721 || type == 880
         || type == 929 || type == 950)
+        return 1;
+    /* Probe-3 water shots (npc-combat lane): each type is listed in the
+     * supported-type table of its ported AI style. Kill, tile-collide and
+     * damage arms that are not ported stay fail-closed downstream. */
+    if (type == 712 || type == 358 || type == 406 || type == 10 || type == 463 || type == 473 || type == 876 || type == 178 || type == 11 || type == 23 || type == 114 || type == 116
+        || type == 118 || type == 119
+        || type == 155 || type == 173 || type == 183 || type == 206 || type == 229
+        || type == 250 || type == 253 || type == 260 || type == 262 || type == 263
+        || type == 271 || type == 280 || type == 294 || type == 297 || type == 317
+        || type == 387 || type == 399 || type == 409 || type == 481 || type == 483
+        || type == 533 || type == 759 || type == 761 || type == 762 || type == 855
+        || type == 882 || type == 883 || type == 887 || type == 888 || type == 893
+        || type == 895 || type == 896 || type == 898 || type == 957 || type == 969
+        /* Cool Whip snowflake 917 (AI_177) from the 912 hit (Projectile.cs 11314). */
+        || type == 917
+        /* Fairy Glowstick 870 (AI_014 then AI_170, ai_style_170.c). */
+        || type == 870)
         return 1;
     return tr_projectile_style4_supported_type(type);
 }
@@ -786,12 +907,19 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     }
     if (owner == sim->world.my_player) {
         switch (type) {
-        case 206:
-        case 335:
-        case 358:
-        case 406:
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NewProjectile ai roll Projectile.cs 9206");
+        case 206: /* Projectile.cs 9206-9208. */
+            proj->ai[0] = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 9206u) * 0.0005f;
+            proj->ai[1] = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 9207u) * 0.0005f;
+            break;
+        case 335: /* Projectile.cs 9209-9211. */
+            proj->ai[1] = (float)tr_rng_next_max(&sim->main_rand, 4, 9210u);
+            break;
+        case 358: /* Projectile.cs 9212-9214. */
+            proj->ai[1] = (float)tr_rng_next_range(&sim->main_rand, 10, 31, 9213u) * 0.1f;
+            break;
+        case 406: /* Projectile.cs 9215-9217. */
+            proj->ai[1] = (float)tr_rng_next_range(&sim->main_rand, 10, 21, 9216u) * 0.1f;
+            break;
         default:
             proj->ai[0] = ai0;
             proj->ai[1] = ai1;
@@ -818,9 +946,25 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                 proj->ai[0] = (float)num2;
         }
         if (owner == sim->world.my_player && tr_proj_sets_is_agolf_ball(type)
-            && damage <= 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented golf ball cap Projectile.cs 9250");
+            && damage <= 0) {
+            /* Projectile.cs 9250-9265: more than 10 of the owner's golf balls
+             * kills the one with the least timeLeft. Only the count is ported;
+             * the Kill fails closed. */
+            int32_t j;
+            int32_t num3 = 0;
+
+            for (j = 0; j < TR_TICK_SIM_PROJECTILE_CAP; j++) {
+                const tr_tick_projectile_t *q = &sim->projectiles[j];
+
+                if (q->active && q->type > 0 && q->type < TR_PROJ_SETS_COUNT
+                    && tr_proj_sets_is_agolf_ball(q->type) && q->owner == owner
+                    && q->damage <= 0)
+                    num3++;
+            }
+            if (num3 > 10)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented golf ball cap Kill Projectile.cs 9265");
+        }
     }
     if (owner == sim->world.my_player) {
         /* Explosive fuses. Projectile.cs 9268-9334 (critters lane). */
@@ -829,7 +973,11 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
             {30, 180}, {517, 180}, {37, 180}, {773, 180}, {75, 180}, {133, 180},
             {136, 180}, {139, 180}, {142, 180}, {397, 180}, {419, 600}, {420, 600},
             {421, 600}, {422, 600}, {588, 180}, {779, 60}, {783, 60}, {443, 300},
-            {681, 600}, {684, 60}, {706, 120}
+            {862, 60}, {863, 60}, {681, 600}, {684, 60}, {706, 120},
+            /* Projectile.cs 9346-9347: the 180-tick liquid / grenade rockets. */
+            {777, 180}, {781, 180}, {794, 180}, {797, 180}, {800, 180}, {785, 180},
+            {788, 180}, {791, 180}, {903, 180}, {904, 180}, {905, 180}, {906, 180},
+            {910, 180}, {911, 180}
         };
         size_t fi;
         for (fi = 0; fi < sizeof(k_fuse) / sizeof(k_fuse[0]); fi++) {
@@ -840,9 +988,8 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
             && sim->players[owner].set_squire_t2)
             proj->penetrate = 7;
     }
-    if (type == 249)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NewProjectile type 249 frame Projectile.cs 9367");
+    if (type == 249) /* Projectile.cs 9366-9367. */
+        proj->frame = tr_rng_next_max(&sim->main_rand, 5, 9367u);
     if (owner == sim->world.my_player) {
         /* Player.TryUpdateChannel. Player.cs 43335-43337. */
         if (owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP) {

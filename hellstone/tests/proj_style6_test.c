@@ -23,7 +23,7 @@ int main(void)
     check(tr_projectile_style6_supported_type(11), "type 11");
     check(!tr_projectile_style6_supported_type(0), "type 0 closed");
     check(!tr_projectile_style6_supported_type(1), "type 1 closed");
-    check(!tr_projectile_style6_supported_type(463), "type 463 closed");
+    check(tr_projectile_style6_supported_type(463), "type 463 (Vicious Powder)");
     check(!tr_projectile_style6_supported_type(1019), "type 1019 closed");
     check(!tr_projectile_style6_supported_type(-1), "type -1 closed");
 

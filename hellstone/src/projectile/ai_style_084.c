@@ -5,8 +5,8 @@
  * Parent anchors: 455 -> NPC 396/400, 537 -> NPC 411, 461 -> projectile 460,
  * 632 -> projectile 633, 642 -> projectile 641. Unknown types fail closed.
  * Dust.NewDust screen-culls before its own RNG (Dust.cs 161-165); callers
- * still write Main.dust[6000]. Sound and Lighting.AddLight are skipped
- * under Main.dedServ. Type 632's GetLastPrismHue / WaterShaderData tail
+ * still write Main.dust[6000]. Sound is skipped under Main.dedServ; the
+ * beam CastLight lines are ported. Type 632's GetLastPrismHue / WaterShaderData tail
  * (Projectile.cs 24268-24320) is fail-closed if scale and localAI[1] enter
  * it; fixtures keep parent 633 at ai[0]=0 so scale stays 0 and the tail
  * does not run.
@@ -105,6 +105,17 @@ static void set_opacity(tr_tick_projectile_t *proj, float value)
     float a = (1.0f - value) * 255.0f;
     a = math_helper_clamp(a, 0.0f, 255.0f);
     proj->alpha = tr_f32_to_i32(a);
+}
+
+static float ent_cx(const tr_tick_projectile_t *p)
+{
+    /* Entity.Center X: int half width. */
+    return p->position.x + (float)(p->width / 2);
+}
+
+static float ent_cy(const tr_tick_projectile_t *p)
+{
+    return p->position.y + (float)(p->height / 2);
 }
 
 static float center_x(const tr_tick_projectile_t *p)
@@ -221,6 +232,147 @@ static int smoke_dust_maybe(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, tr_zero_minus_abs_f(vy));
     return rc;
+}
+
+static const char *const k_prism_names[] = {
+    "Cenx", "Crowno", "Tsuki", "Yoraiz0r", "Lazure", "Jaxrud", "Ghostar", "Devalaous",
+    "Leinfors", "Aeroblop", "Doylee", "Darkhalis", "Arkhalis", "Nike Leon", "Suweeka", "W1K",
+    "Grox The Great", "Acamaeda", "Alchemystics", "Antithesis", "Aurora3500", "Bame", "Criddle",
+    "Darthkitten", "darthmorf", "Discipile", "Jenosis", "Kazzymodus", "Khaios", "Loki",
+    "ManaUser", "Mid", "Nimbus", "ppowersteef", "RBrandon", "Redigit", "Serenity", "Sigma",
+    "teiull", "Unit One", "Vulpes Inculta", "Waze3174", "Xman101", "Zoomo", "Random",
+    "bluemagic123", "blushiemagic"
+};
+
+static int prism_special_name(const tr_tick_sim_t *sim, const tr_tick_player_t *pl)
+{
+    int32_t n = pl->name;
+    size_t k;
+
+    if (n < 0 || n >= sim->str_n)
+        return 0;
+    for (k = 0; k < sizeof(k_prism_names) / sizeof(k_prism_names[0]); k++) {
+        size_t len = strlen(k_prism_names[k]);
+
+        if ((size_t)sim->str_len[n] == len
+            && memcmp(sim->str_buf + sim->str_off[n], k_prism_names[k], len) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static void rgb_to_hsl_h(uint8_t r8, uint8_t g8, uint8_t b8, float *h)
+{
+    /* Main.rgbToHsl X. Main.cs 41290-41324. */
+    float r = (float)(int)r8 / 255.0f, g = (float)(int)g8 / 255.0f, b = (float)(int)b8 / 255.0f;
+    float mx = r > g ? r : g, mn = r < g ? r : g, d, num4 = 0.0f;
+
+    mx = mx > b ? mx : b;
+    mn = mn < b ? mn : b;
+    if (mx == mn) {
+        *h = 0.0f;
+        return;
+    }
+    d = mx - mn;
+    if (mx == r)
+        num4 = (g - b) / d + (float)(g < b ? 6 : 0);
+    if (mx == g)
+        num4 = (b - r) / d + 2.0f;
+    if (mx == b)
+        num4 = (r - g) / d + 4.0f;
+    *h = num4 / 6.0f;
+}
+
+static uint8_t lerp_u8(uint8_t a, uint8_t b, float t)
+{
+    /* Color.Lerp: (int)MathHelper.Lerp(a, b, clamp(t)). */
+    if (t < 0.0f)
+        t = 0.0f;
+    if (t > 1.0f)
+        t = 1.0f;
+    return (uint8_t)(int)((float)a + ((float)b - (float)a) * t);
+}
+
+/* Last Prism beam tip. Projectile.cs 24268-24318; the WaterDistortion ripple
+ * (24312) is presentation. */
+static int last_prism_tip(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    const tr_tick_player_t *pl;
+    float lum = 0.5f, amul = 0.0f, hue, x5, tx, ty;
+    uint8_t cr, cg, cb, ca;
+    int32_t k;
+    int rc;
+
+    if (proj->owner < 0 || proj->owner >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "632 owner Projectile.cs 16222");
+    pl = &sim->players[proj->owner];
+    /* GetLastPrismHue. Projectile.cs 16220-16359. */
+    if (pl->active && prism_special_name(sim, pl))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented GetLastPrismHue player name Projectile.cs 16224");
+    hue = (float)(int32_t)proj->ai[0] / 6.0f;
+    tr_projectile_hsl_to_rgb(hue, 1.0f, lum, &cr, &cg, &cb);
+    ca = (uint8_t)(int32_t)((float)(int)255 * amul);
+    tx = ent_cx(proj) + proj->velocity.x * (proj->local_ai[1] - 14.5f * proj->scale);
+    ty = ent_cy(proj) + proj->velocity.y * (proj->local_ai[1] - 14.5f * proj->scale);
+    rgb_to_hsl_h((uint8_t)sim->world.disco_r, (uint8_t)sim->world.disco_g,
+                 (uint8_t)sim->world.disco_b, &x5);
+    for (k = 0; k < 2; k++) {
+        float rot = vec2_to_rotation(proj->velocity.x, proj->velocity.y), mag, h2, t;
+        int32_t ds = 6000;
+        uint8_t hr, hg, hb;
+
+        rot += (tr_rng_next_max(&sim->main_rand, 2, 24280u) == 1 ? -1.0f : 1.0f) * (k_pi() / 2.0f);
+        mag = (float)tr_rng_next_double(&sim->main_rand, 24281u) * 0.8f + 1.0f;
+        rc = tr_npc_dust_new(sim, tx, ty, 0, 0, 267, (float)cos((double)rot) * mag,
+                             (float)sin((double)rot) * mag, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_color(sim, ds, "color", cr, cg, cb, ca);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f);
+        if (rc == TR_TICK_OK && proj->scale > 1.0f) {
+            rc = tr_npc_dust_scale_velocity(sim, ds, proj->scale, proj->scale);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f * proj->scale);
+        }
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK && proj->scale != 1.4f && ds != 6000) {
+            int32_t d2 = 6000;
+            float sc = 0.0f;
+            tr_ck_value_t *o;
+
+            rc = tr_npc_dust_clone(sim, ds, &d2);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_color(sim, d2, "color", 255, 255, 255, 255);
+            o = rc == TR_TICK_OK ? tr_npc_dust_obj(sim, d2) : NULL;
+            if (o) {
+                tr_ck_value_t *f = tr_ck_obj_field_fast(o, "scale");
+
+                if (f && f->kind == TR_CK_KIND_F32)
+                    sc = f->u.f32;
+                rc = tr_npc_dust_set_f32(sim, d2, "scale", sc / 2.0f);
+            }
+        }
+        if (rc != TR_TICK_OK)
+            return rc;
+        h2 = x5 + (float)tr_rng_next_double(&sim->main_rand, 24305u) * 0.4f;
+        h2 = fmodf(h2, 1.0f);
+        tr_projectile_hsl_to_rgb(h2, 1.0f, 0.75f, &hr, &hg, &hb);
+        t = proj->scale / 1.4f;
+        rc = tr_npc_dust_set_color(sim, ds, "color", lerp_u8(cr, hr, t), lerp_u8(cg, hg, t),
+                                   lerp_u8(cb, hb, t), lerp_u8(ca, 255, t));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    rc = smoke_dust_maybe(sim, proj, tx, ty, 5, 24308u);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                              ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                              ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
+                              (float)proj->width * proj->scale, (float)cr / 255.0f * 0.3f,
+                              (float)cg / 255.0f * 0.3f, (float)cb / 255.0f * 0.3f, 0);
 }
 
 static int beam_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
@@ -660,11 +812,24 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = beam_dust(sim, proj, tip_x, tip_y, 2, 2.0f, 2.0f, 1.7f, 24176u);
         if (rc != TR_TICK_OK)
             return rc;
-        /* PlotTileLine CastLight is Lighting.AddLight. Presentation. */
+        /* v3_1 = (0.3, 0.65, 0.7), CastLight along the beam. Projectile.cs 24191-24192. */
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
+                                (float)proj->width * proj->scale, 0.3f, 0.65f, 0.7f, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 642) {
         tip_x = center_x(proj) + proj->velocity.x * (proj->local_ai[1] - 14.0f);
         tip_y = center_y(proj) + proj->velocity.y * (proj->local_ai[1] - 14.0f);
         rc = beam_dust(sim, proj, tip_x, tip_y, 2, 2.0f, 2.0f, 1.7f, 24197u);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* Projectile.cs 24213-24214. */
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
+                                (float)proj->width * proj->scale, 0.3f, 0.65f, 0.7f, 0);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -673,6 +838,13 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         tip_x = center_x(proj) + proj->velocity.x * (proj->local_ai[1] - 8.0f);
         tip_y = center_y(proj) + proj->velocity.y * (proj->local_ai[1] - 8.0f);
         rc = beam_dust(sim, proj, tip_x, tip_y, 2, 0.8f, 1.0f, 1.2f, 24220u);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* Projectile.cs 24236-24237. */
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
+                                (float)proj->width * proj->scale, 0.4f, 0.85f, 0.9f, 0);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -697,6 +869,13 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = smoke_dust_maybe(sim, proj, tip_x, tip_y, max_value2, 24256u);
         if (rc != TR_TICK_OK)
             return rc;
+        /* Projectile.cs 24264-24265. */
+        rc = tr_cast_light_line(sim, ent_cx(proj), ent_cy(proj),
+                                ent_cx(proj) + proj->velocity.x * proj->local_ai[1],
+                                ent_cy(proj) + proj->velocity.y * proj->local_ai[1],
+                                (float)proj->width * proj->scale, 0.4f, 0.85f, 0.9f, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* Projectile.cs 24268-24269. Math.Abs(localAI[1] - num718). */
@@ -708,6 +887,5 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return TR_TICK_OK;
     }
 
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Last Prism dust/shader Projectile.cs 24268");
+    return last_prism_tip(sim, proj);
 }

@@ -230,20 +230,14 @@ static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode Main.cs 2661-2672. Classic fixtures: false. */
-    if (sim->world.get_good_world)
-        return 1;
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int master_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.masterMode. Classic fixtures: false. */
-    if (sim->world.override_for_master_mode)
-        return 1;
-    return 0;
+    /* Main.masterMode. Main.cs 2644-2656. */
+    return tr_npc_master_mode(sim);
 }
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
@@ -309,6 +303,25 @@ static int drop_item_box(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         && npc->net_id != -5 && npc->net_id != -6) {
         if (slot >= 0 && slot < TR_TICK_SIM_ITEM_CAP) {
             sim->items[slot].color = npc->color;
+        }
+    }
+    if (slot >= 0 && slot < TR_TICK_SIM_ITEM_CAP) {
+        tr_tick_item_t *it = &sim->items[slot];
+
+        if (type == 23 && sim->world.remix_world && npc->type == 59) {
+            it->color.r = 255; it->color.g = 127; it->color.b = 0; it->color.a = 255;
+        }
+        if (type == 319) {
+            /* Sand Shark fins. CommonCode.cs 126-143. */
+            static const uint8_t k_fin[4][3] = {
+                { 189, 148, 96 }, { 112, 85, 89 }, { 145, 27, 40 }, { 158, 113, 164 }
+            };
+            int32_t f = npc->net_id - 542;
+
+            if (f >= 0 && f < 4) {
+                it->color.r = k_fin[f][0]; it->color.g = k_fin[f][1];
+                it->color.b = k_fin[f][2]; it->color.a = 255;
+            }
         }
     }
     if (out_slot)
@@ -1250,6 +1263,9 @@ static int dust_new_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type
 static int nerdy_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                               tr_tick_vec2_t movement)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     int i;
     int rc;
     float last_vx = 0.0f;
@@ -1529,6 +1545,10 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         break;
     }
+    case 109:
+        /* Clown. NPC.cs 60564-60570. */
+        sim->world.npc_downed_clown = 1;
+        break;
     case 216: {
         /* Pirate Captain leaves the Pirate's Curse. NPC.SpawnBoss
          * NPC.cs 65168-65200 (no chat text for 662). */
@@ -1550,7 +1570,6 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
          * (Blue Slime 1) fall through. */
         if (npc->type == 327
             || npc->type == 344 || npc->type == 346
-            || npc->type == 109
             || npc->type == 661)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented DoDeathEvents type=%d NPC.cs 60421",

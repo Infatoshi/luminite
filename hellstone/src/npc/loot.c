@@ -152,20 +152,14 @@ static int excluded_from_death_tally(const tr_tick_npc_t *npc)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode Main.cs 2661-2672. Classic fixtures: false. */
-    if (sim->world.get_good_world)
-        return 1;
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int master_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.masterMode. Classic fixtures: false. */
-    if (sim->world.override_for_master_mode)
-        return 1;
-    return 0;
+    /* Main.masterMode. Main.cs 2644-2656. */
+    return tr_npc_master_mode(sim);
 }
 
 static float f32_from_u32(uint32_t bits)
@@ -330,6 +324,25 @@ static int drop_item_box(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         && npc->net_id != -5 && npc->net_id != -6) {
         if (slot >= 0 && slot < TR_TICK_SIM_ITEM_CAP) {
             sim->items[slot].color = npc->color;
+        }
+    }
+    if (slot >= 0 && slot < TR_TICK_SIM_ITEM_CAP) {
+        tr_tick_item_t *it = &sim->items[slot];
+
+        if (type == 23 && sim->world.remix_world && npc->type == 59) {
+            it->color.r = 255; it->color.g = 127; it->color.b = 0; it->color.a = 255;
+        }
+        if (type == 319) {
+            /* Sand Shark fins. CommonCode.cs 126-143. */
+            static const uint8_t k_fin[4][3] = {
+                { 189, 148, 96 }, { 112, 85, 89 }, { 145, 27, 40 }, { 158, 113, 164 }
+            };
+            int32_t f = npc->net_id - 542;
+
+            if (f >= 0 && f < 4) {
+                it->color.r = k_fin[f][0]; it->color.g = k_fin[f][1];
+                it->color.b = k_fin[f][2]; it->color.a = 255;
+            }
         }
     }
     if (out_slot)

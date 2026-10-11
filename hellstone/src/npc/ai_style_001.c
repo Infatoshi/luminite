@@ -10,6 +10,7 @@
 
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 
@@ -109,10 +110,6 @@ static int spiked_ice_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num13 = pl->position.x + (float)pl->width * 0.5f - cx;
     num14 = pl->position.y - cy;
     num15 = (float)sqrt((double)(num13 * num13 + num14 * num14));
-    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-        return fail_proj(sim, 45979);
-    if (!(num15 < 200.0f))
-        return TR_TICK_OK;
     tr_collision_query_init(&cq, &sim->ck->world);
     cq.max_tiles_x = sim->world.max_tiles_x;
     cq.max_tiles_y = sim->world.max_tiles_y;
@@ -120,6 +117,56 @@ static int spiked_ice_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     cq.tile_solid_len = 699;
     cq.tile_solid_top = sim->world.tile_solid_top;
     cq.tile_solid_top_len = 699;
+    if (tr_npc_expert_mode(sim) && num15 < 120.0f
+        && tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                npc->height, pl->position.x, pl->position.y, pl->width,
+                                pl->height)
+        && npc->velocity.y == 0.0f) {
+        /* Expert fan of five 174 shots. NPC.cs 45979-45995.
+         * GetAttackDamage_ForProjectiles(9f, 9f) is 9. */
+        npc->ai[0] = -40.0f;
+        if (npc->velocity.y == 0.0f)
+            npc->velocity.x *= 0.9f;
+        if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f) {
+            int i;
+
+            for (i = 0; i < 5; i++) {
+                float v3x = (float)(i - 2);
+                float v3y = -4.0f;
+                float inv;
+                int32_t r;
+                int32_t slot = -1;
+                int rc;
+
+                r = tr_rng_next_range(&sim->main_rand, -50, 51, 45985u);
+                v3x *= 1.0f + (float)r * 0.005f;
+                r = tr_rng_next_range(&sim->main_rand, -50, 51, 45986u);
+                v3y *= 1.0f + (float)r * 0.005f;
+                /* FNA Vector2.Normalize: multiply by 1 / Length. */
+                inv = 1.0f / (float)sqrt((double)(v3x * v3x + v3y * v3y));
+                v3x *= inv;
+                v3y *= inv;
+                r = tr_rng_next_range(&sim->main_rand, -50, 51, 45988u);
+                {
+                    float mag = 4.0f + (float)r * 0.01f;
+
+                    v3x *= mag;
+                    v3y *= mag;
+                }
+                rc = tr_projectile_new(sim, cx, cy, v3x, v3y, 174, 9, 0.0f,
+                                       sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                npc->local_ai[0] = 30.0f;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (!(num15 < 200.0f))
+        return TR_TICK_OK;
     if (!tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
                               npc->height, pl->position.x, pl->position.y,
                               pl->width, pl->height)
@@ -254,16 +301,42 @@ static int spiked_slime_535(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int multilerp_15_17_20(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int32_t *out)
+{
+    /* GetAttackDamage_ForProjectiles_MultiLerp(15, 17, 20). NPC.cs 1197-1206,
+     * Utils.MultiLerp (Utils.cs 176-187): 15 classic, 17 expert, 20 master. */
+    if (npc->strength_multiplier != 1.0f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented journey GetAttackDamage NPC.cs 1197");
+    *out = tr_npc_master_mode(sim) ? 20 : tr_npc_expert_mode(sim) ? 17 : 15;
+    return TR_TICK_OK;
+}
+
+static int count_npcs(const tr_tick_sim_t *sim, int32_t type)
+{
+    /* NPC.CountNPCS. NPC.cs 73301-73310. */
+    int i;
+    int n = 0;
+
+    for (i = 0; i < 200 && i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            n++;
+    }
+    return n;
+}
+
 static int qs_minion_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* Crystal and Bouncy Slimes (658, 659). NPC.cs 46064-46160 (critters
-     * lane). Expert arms (Main.expertMode) fail closed; classic damage is
-     * GetAttackDamage_ForProjectiles_MultiLerp(15, 17, 20) = 15. */
+     * lane; expert arms npc-combat lane). */
     const tr_tick_player_t *pl;
     tr_collision_query_t cq;
     float cx, cy, dx, dy, dist;
     int ti;
     int is658 = npc->type == 658;
+    int32_t dmg = 15;
+    int num22 = 0;
+    int rc;
 
     if (npc->local_ai[0] > 0.0f)
         npc->local_ai[0] -= 1.0f;
@@ -273,15 +346,11 @@ static int qs_minion_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     pl = &sim->players[ti];
     if (npc->wet || !pl->active || pl->dead || pl->npc_type_no_aggro[npc->type])
         return TR_TICK_OK;
-    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-        return fail_proj(sim, is658 ? 46076 : 46155);
     cx = npc->position.x + (float)(npc->width / 2);
     cy = npc->position.y + (float)(npc->height / 2);
     dx = pl->position.x + (float)(pl->width / 2) - cx;
     dy = pl->position.y + (float)(pl->height / 2) - cy;
     dist = (float)sqrt((double)(dx * dx + dy * dy));
-    if (!(fabsf(dx) < 500.0f && fabsf(dy) < 550.0f))
-        return TR_TICK_OK;
     tr_collision_query_init(&cq, &sim->ck->world);
     cq.max_tiles_x = sim->world.max_tiles_x;
     cq.max_tiles_y = sim->world.max_tiles_y;
@@ -289,6 +358,67 @@ static int qs_minion_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     cq.tile_solid_len = 699;
     cq.tile_solid_top = sim->world.tile_solid_top;
     cq.tile_solid_top_len = 699;
+    if (is658)
+        num22 = count_npcs(sim, 658);
+    if (is658 && tr_npc_expert_mode(sim) && num22 < 5 && fabsf(dx) < 500.0f
+        && fabsf(dy) < 550.0f
+        && tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                npc->height, pl->position.x, pl->position.y, pl->width,
+                                pl->height)
+        && npc->velocity.y == 0.0f) {
+        /* Expert fan of three 920 shots. NPC.cs 46076-46100. */
+        npc->ai[0] = -40.0f;
+        if (npc->velocity.y == 0.0f)
+            npc->velocity.x *= 0.9f;
+        if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f) {
+            int k;
+
+            for (k = 0; k < 3; k++) {
+                float vx = (float)(k - 1);
+                float vy = -4.0f;
+                float inv;
+                float mag;
+                int32_t r;
+                int32_t slot = -1;
+
+                r = tr_rng_next_range(&sim->main_rand, -50, 51, 46083u);
+                vx *= 1.0f + (float)r * 0.005f;
+                r = tr_rng_next_range(&sim->main_rand, -50, 51, 46084u);
+                vy *= 1.0f + (float)r * 0.005f;
+                /* FNA Vector2.Normalize: multiply by 1 / Length. */
+                inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                vx *= inv;
+                vy *= inv;
+                r = tr_rng_next_range(&sim->main_rand, -50, 51, 46086u);
+                mag = 6.0f + (float)r * 0.01f;
+                vx *= mag;
+                vy *= mag;
+                if (dist > 350.0f) {
+                    vx *= 2.0f;
+                    vy *= 2.0f;
+                } else if (dist > 250.0f) {
+                    vx *= 1.5f;
+                    vy *= 1.5f;
+                }
+                rc = multilerp_15_17_20(sim, npc, &dmg);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_projectile_new(sim, cx, cy, vx, vy, 920, dmg, 0.0f,
+                                       sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                npc->local_ai[0] = 25.0f;
+                if (num22 > 4)
+                    break;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (!(fabsf(dx) < 500.0f && fabsf(dy) < 550.0f))
+        return TR_TICK_OK;
     if (!tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
                               npc->height, pl->position.x, pl->position.y,
                               pl->width, pl->height)
@@ -300,7 +430,7 @@ static int qs_minion_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f) {
         float d0 = dist, k;
         int32_t slot = -1;
-        int rc;
+
         dy = pl->position.y - cy
             - (float)tr_rng_next_range(&sim->main_rand, 0, 200, is658 ? 46105u : 46143u);
         k = (float)sqrt((double)(dx * dx + dy * dy));
@@ -313,7 +443,12 @@ static int qs_minion_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dx *= k;
         dy *= k;
         npc->local_ai[0] = is658 ? 50.0f : 40.0f;
-        rc = tr_projectile_new(sim, cx, cy, dx, dy, is658 ? 920 : 921, 15, 0.0f,
+        if (!is658 && tr_npc_expert_mode(sim))
+            npc->local_ai[0] = 30.0f;
+        rc = multilerp_15_17_20(sim, npc, &dmg);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_projectile_new(sim, cx, cy, dx, dy, is658 ? 920 : 921, dmg, 0.0f,
                                sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
@@ -344,10 +479,6 @@ static int spiked_jungle_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num28 = pl->position.x + (float)pl->width * 0.5f - cx;
     num29 = pl->position.y - cy;
     num30 = (float)sqrt((double)(num28 * num28 + num29 * num29));
-    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-        return fail_proj(sim, 46177);
-    if (!(num30 < 400.0f))
-        return TR_TICK_OK;
     tr_collision_query_init(&cq, &sim->ck->world);
     cq.max_tiles_x = sim->world.max_tiles_x;
     cq.max_tiles_y = sim->world.max_tiles_y;
@@ -355,6 +486,57 @@ static int spiked_jungle_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     cq.tile_solid_len = 699;
     cq.tile_solid_top = sim->world.tile_solid_top;
     cq.tile_solid_top_len = 699;
+    if (tr_npc_expert_mode(sim) && num30 < 200.0f
+        && tr_collision_can_hit(&cq, npc->position.x, npc->position.y - 20.0f, npc->width,
+                                npc->height + 20, pl->position.x, pl->position.y, pl->width,
+                                pl->height)
+        && npc->velocity.y == 0.0f) {
+        /* Expert fan of five 176 shots. NPC.cs 46177-46193. The classic
+         * block below is a separate if and also runs this tick.
+         * GetAttackDamage_ForProjectiles(13f, 13f) is 13. */
+        npc->ai[0] = -40.0f;
+        if (npc->velocity.y == 0.0f)
+            npc->velocity.x *= 0.9f;
+        if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f) {
+            int l;
+
+            if (npc->strength_multiplier != 1.0f)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented journey GetAttackDamage NPC.cs 1188");
+            for (l = 0; l < 5; l++) {
+                float vx = (float)(l - 2);
+                float vy = -2.0f;
+                float inv;
+                float mag;
+                int32_t r;
+                int32_t slot = -1;
+                int rc;
+
+                r = tr_rng_next_range(&sim->main_rand, -50, 51, 46184u);
+                vx *= 1.0f + (float)r * 0.02f;
+                r = tr_rng_next_range(&sim->main_rand, -50, 51, 46185u);
+                vy *= 1.0f + (float)r * 0.02f;
+                /* FNA Vector2.Normalize: multiply by 1 / Length. */
+                inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                vx *= inv;
+                vy *= inv;
+                r = tr_rng_next_range(&sim->main_rand, -50, 51, 46187u);
+                mag = 3.0f + (float)r * 0.01f;
+                vx *= mag;
+                vy *= mag;
+                rc = tr_projectile_new(sim, cx, cy, vx, vy, 176, 13, 0.0f,
+                                       sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                npc->local_ai[0] = 80.0f;
+            }
+        }
+    }
+    if (!(num30 < 400.0f))
+        return TR_TICK_OK;
     if (!tr_collision_can_hit(&cq, npc->position.x, npc->position.y - 20.0f,
                               npc->width, npc->height + 20, pl->position.x,
                               pl->position.y, pl->width, pl->height)
@@ -431,8 +613,21 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 244) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented rainbow slime AI_001 NPC.cs 45872");
+        /* Rainbow Slime light and colour. NPC.cs 45872-45881, 46426-46433. */
+        float r3 = (float)sim->world.disco_r / 255.0f;
+        float g3 = (float)sim->world.disco_g / 255.0f;
+        float b3 = (float)sim->world.disco_b / 255.0f;
+        int lrc = tr_light_add(sim,
+                               (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                               (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
+                               r3, g3, b3);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+        npc->color.r = (uint8_t)sim->world.disco_r;
+        npc->color.g = (uint8_t)sim->world.disco_g;
+        npc->color.b = (uint8_t)sim->world.disco_b;
+        npc->color.a = 100;
+        npc->alpha = 175;
     }
 
     flag = 0;
@@ -483,6 +678,10 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     if (type == 183 || type == 304 || type == 667)
         flag = 1;
+    if (type == 244) { /* NPC.cs 45912-45915 */
+        flag = 1;
+        npc->ai[0] += 2.0f;
+    }
 
     if (type == 147 && tr_rng_next_max(&sim->main_rand, 10, 45917u) == 0) {
         /* NPC.cs 45917-45923. Culled dust; the dummy slot takes noGravity

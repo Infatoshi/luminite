@@ -17,7 +17,7 @@
 
 #include <string.h>
 
-static const int32_t k_style8_types[] = { 15, 27, 96, 253, 258 };
+static const int32_t k_style8_types[] = { 15, 27, 95, 96, 253, 258 };
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
@@ -162,12 +162,12 @@ int tr_projectile_ai_style_008(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         int rc = style8_dust_type27(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (proj->type == 96) {
-        /* Cursed Flame. Projectile.cs 18037-18040 (sound) and 18077-18080
-         * (critters lane): one dust 75 at position + velocity. */
+    } else if (proj->type == 95 || proj->type == 96) {
+        /* Cursed Flames 95 / Cursed Flame 96. Projectile.cs 18037-18040 (96
+         * sound flag only) and 18075-18078: one dust 75 at position + velocity. */
         int32_t ds = 6000;
         int rc;
-        if (proj->local_ai[0] == 0.0f)
+        if (proj->type == 96 && proj->local_ai[0] == 0.0f)
             proj->local_ai[0] = 1.0f;
         rc = tr_npc_dust_new(sim, proj->position.x + proj->velocity.x,
                              proj->position.y + proj->velocity.y, proj->width, proj->height,
@@ -294,8 +294,8 @@ int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
 
     if (proj && proj->type == 258)
         return TR_TICK_OK; /* No Kill visual arm for 258 (Projectile.cs 55000-55400). */
-    if (proj && proj->type == 96) {
-        /* Cursed Flame. Projectile.cs 55234-55245 (critters lane: real
+    if (proj && (proj->type == 95 || proj->type == 96)) {
+        /* Cursed Flames / Cursed Flame. Projectile.cs 55234-55245 (critters lane: real
          * Dust.NewDust; culled calls land on Main.dust[6000]). */
         for (i = 0; i < 20; i++) {
             int32_t ds = 6000;
