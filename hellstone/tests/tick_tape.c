@@ -14,6 +14,10 @@
 #include <sys/syscall.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <poll.h>
+#include <fcntl.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -134,9 +138,19 @@ typedef struct {
      * the state log, so a rand_draws failure lists the failing tick's calls
      * (main_draw, gen_draw lines) with their sites. */
     int draw_trace;
-    /* statelog_threads = N (default 16): state log encoder threads; the
-     * log is the same for any N. */
+    /* statelog_threads = N: state log encoder threads; the log is the same
+     * for any N. Default (0, auto): 2 under slot.sh (LUMINITE_SLOT set: a
+     * sweep or batch replay, many at once), else min(16, free cores =
+     * online CPUs minus the 1-minute load average), at least 1. A fixed 16
+     * per replay put Tetra at load 143 with 37 replays. */
     int statelog_threads;
+    /* statelog_from = T: the state log starts at tick T (a full snapshot),
+     * not at the restore; ticks before T run without store, prepare or
+     * capture. For a window before a known divergence. */
+    int32_t statelog_from;
+    /* statelog_state = 0: the statelog directory gets only the rng and
+     * light logs (no state capture, no store or prepare per tick). */
+    int statelog_state;
     /* client_ded_world = 1 (debug, 0083 runs only): run the client frame as
      * a client but the world update with Main.dedServ true, so the frame can
      * be checked while the dedServ-false paths of other lanes are missing. */
@@ -186,7 +200,8 @@ static void cfg_init(tape_cfg *c)
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = -1;
     c->probe_aim = 0;
-    c->statelog_threads = 16;
+    c->statelog_state = 1;
+    c->statelog_threads = 0;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
     c->client_skies = 1;
     /* Strip 0109 is live and every full-mode run re-recorded on it
@@ -469,6 +484,20 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "rng_trace must be 0 or 1", value);
         c->rng_trace = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "statelog_state") == 0) {
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "statelog_state must be 0 or 1", value);
+        c->statelog_state = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "statelog_from") == 0) {
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end != 0 || v < 0 || v > INT32_MAX)
+            return fail_cfg(err, "statelog_from must be a tick >= 0", value);
+        c->statelog_from = (int32_t)v;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "statelog_threads") == 0) {
@@ -2675,6 +2704,29 @@ static int statelog_tick(tr_tick_statelog_t *log, tr_tick_sim_t *sim, tr_tick_ch
     return 0;
 }
 
+/* statelog_threads = 0: see the config field. */
+static int statelog_threads_auto(int set)
+{
+    long cpus;
+    double load[1] = { 0.0 };
+    int n;
+    if (set > 0)
+        return set;
+    if (getenv("LUMINITE_SLOT"))
+        return 2;
+    cpus = sysconf(_SC_NPROCESSORS_ONLN);
+    if (cpus < 1)
+        cpus = 1;
+    if (getloadavg(load, 1) != 1)
+        load[0] = 0.0;
+    n = (int)((double)cpus - load[0]);
+    if (n > 16)
+        n = 16;
+    if (n < 1)
+        n = 1;
+    return n;
+}
+
 /* --batch LIST: a fork server. The parent creates one shared memory file
  * the size of the load arena; each line forks a child that maps it
  * (MAP_POPULATE: the pages, once faulted by an earlier child, map in one
@@ -2702,6 +2754,348 @@ static void tape_free_mem(void *m)
 static void tape_free_sim(tr_tick_sim_t *s)
 {
     free(s);
+}
+
+
+/* ---- fork server (TICK_TAPE_SERVER=1, tick_tape --client) ---------------
+ * A check replays the same run again and again; loading its input (the
+ * checkpoint decode, about 1.5 s of a 1200-tick replay) is the same every
+ * time. "tick_tape --serve SOCK ARGS" loads once, up to the end of setup,
+ * then listens on the unix socket SOCK; each request forks a child that
+ * takes the request's run keys (RUN_KEYS below), the client's stdout and
+ * stderr, and runs the tape from the loaded state. "tick_tape --client ARGS"
+ * splits ARGS into the load part (the server's identity, hashed with this
+ * binary's path and mtime into the socket name) and the run keys, starts a
+ * server when none listens, and returns the child's exit status. A server
+ * exits after SERVE_IDLE_S idle seconds or when its binary changes. */
+#define SERVE_IDLE_S 900
+static const char *g_serve_path;
+/* The server's load-phase output (memfd), replayed to every request. */
+static int g_serve_pre_fd = -1;
+static int g_serve_log_fd = -1;
+static const char *const RUN_KEYS[] = { "statelog", "statelog_from", "statelog_state", "statelog_threads", "ticks",
+                                        "keep_going", "rng_trace", "rng_trace_gen", "light_log",
+                                        "draw_trace", NULL };
+
+static int is_run_key(const char *kv)
+{
+    int i;
+    for (i = 0; RUN_KEYS[i]; i++) {
+        size_t n = strlen(RUN_KEYS[i]);
+        if (strncmp(kv, RUN_KEYS[i], n) == 0 && kv[n] == '=')
+            return 1;
+    }
+    return 0;
+}
+
+static int send_fds(int sock, const char *buf, size_t n, int fd1, int fd2)
+{
+    struct msghdr m;
+    struct iovec iov;
+    char cbuf[CMSG_SPACE(2 * sizeof(int))];
+    struct cmsghdr *c;
+    int fds[2];
+    memset(&m, 0, sizeof(m));
+    memset(cbuf, 0, sizeof(cbuf));
+    iov.iov_base = (void *)buf;
+    iov.iov_len = n;
+    m.msg_iov = &iov;
+    m.msg_iovlen = 1;
+    m.msg_control = cbuf;
+    m.msg_controllen = sizeof(cbuf);
+    c = CMSG_FIRSTHDR(&m);
+    c->cmsg_level = SOL_SOCKET;
+    c->cmsg_type = SCM_RIGHTS;
+    c->cmsg_len = CMSG_LEN(2 * sizeof(int));
+    fds[0] = fd1;
+    fds[1] = fd2;
+    memcpy(CMSG_DATA(c), fds, sizeof(fds));
+    return sendmsg(sock, &m, 0) == (ssize_t)n ? 0 : -1;
+}
+
+/* One request: NUL-separated "key=value" run keys; fds[0..1] stdout/err. */
+static ssize_t recv_fds(int sock, char *buf, size_t cap, int *fds)
+{
+    struct msghdr m;
+    struct iovec iov;
+    char cbuf[CMSG_SPACE(2 * sizeof(int))];
+    struct cmsghdr *c;
+    ssize_t n;
+    memset(&m, 0, sizeof(m));
+    iov.iov_base = buf;
+    iov.iov_len = cap;
+    m.msg_iov = &iov;
+    m.msg_iovlen = 1;
+    m.msg_control = cbuf;
+    m.msg_controllen = sizeof(cbuf);
+    n = recvmsg(sock, &m, 0);
+    fds[0] = fds[1] = -1;
+    for (c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c))
+        if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS
+            && c->cmsg_len == CMSG_LEN(2 * sizeof(int)))
+            memcpy(fds, CMSG_DATA(c), 2 * sizeof(int));
+    return n;
+}
+
+static char *g_serve_pre;
+static size_t g_serve_npre;
+
+static time_t self_mtime(void)
+{
+    struct stat st;
+    return stat("/proc/self/exe", &st) == 0 ? st.st_mtime : 0;
+}
+
+/* The server loop. Returns only in a request's child, with the request's
+ * run keys applied to cfg (0), or -1 on a setup error in the server. */
+static int serve_loop(tape_cfg *cfg)
+{
+    struct sockaddr_un sa;
+    int ls;
+    time_t mt = self_mtime(), last = time(NULL);
+    struct {
+        pid_t pid;
+        int conn;
+    } kids[64];
+    int nkids = 0;
+    ls = socket(AF_UNIX, SOCK_STREAM, 0);
+    memset(&sa, 0, sizeof(sa));
+    sa.sun_family = AF_UNIX;
+    if (strlen(g_serve_path) >= sizeof(sa.sun_path)) {
+        fprintf(stderr, "serve: socket path too long\n");
+        return -1;
+    }
+    memcpy(sa.sun_path, g_serve_path, strlen(g_serve_path) + 1);
+    unlink(g_serve_path);
+    if (ls < 0 || bind(ls, (struct sockaddr *)&sa, sizeof(sa)) != 0 || listen(ls, 16) != 0) {
+        fprintf(stderr, "serve: cannot listen on %s: %s\n", g_serve_path, strerror(errno));
+        return -1;
+    }
+    signal(SIGPIPE, SIG_IGN);
+    {
+        /* The load-phase lines (AUX, warnings) go to each request. */
+        static char *pre;
+        static size_t npre;
+        fflush(stdout);
+        fflush(stderr);
+        if (g_serve_pre_fd >= 0) {
+            off_t len = lseek(g_serve_pre_fd, 0, SEEK_END);
+            if (len > 0) {
+                pre = malloc((size_t)len);
+                if (pre && pread(g_serve_pre_fd, pre, (size_t)len, 0) == len)
+                    npre = (size_t)len;
+            }
+            if (g_serve_log_fd >= 0) {
+                dup2(g_serve_log_fd, 1);
+                dup2(g_serve_log_fd, 2);
+            }
+        }
+        g_serve_pre = pre;
+        g_serve_npre = npre;
+    }
+    for (;;) {
+        struct pollfd pf;
+        int i;
+        pf.fd = ls;
+        pf.events = POLLIN;
+        (void)poll(&pf, 1, 200);
+        for (i = 0; i < nkids; i++) {
+            int st = 0;
+            pid_t r = waitpid(kids[i].pid, &st, WNOHANG);
+            if (r == kids[i].pid) {
+                int32_t code = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
+                ssize_t wr = write(kids[i].conn, &code, sizeof(code));
+                (void)wr;
+                close(kids[i].conn);
+                kids[i] = kids[--nkids];
+                i--;
+                last = time(NULL);
+            }
+        }
+        if (pf.revents & POLLIN) {
+            static char buf[65536];
+            int fds[2];
+            int conn = accept(ls, NULL, NULL);
+            ssize_t n;
+            pid_t pid;
+            if (conn < 0)
+                continue;
+            n = recv_fds(conn, buf, sizeof(buf) - 1, fds);
+            if (n < 0 || fds[0] < 0 || nkids >= 64) {
+                close(conn);
+                continue;
+            }
+            buf[n] = 0;
+            pid = fork();
+            if (pid == 0) {
+                char *q = buf;
+                close(ls);
+                close(conn);
+                dup2(fds[0], 1);
+                dup2(fds[1], 2);
+                close(fds[0]);
+                close(fds[1]);
+                signal(SIGPIPE, SIG_DFL);
+                if (g_serve_npre) {
+                    ssize_t wr = write(1, g_serve_pre, g_serve_npre);
+                    (void)wr;
+                }
+                while (q < buf + n && *q) {
+                    char *eq = strchr(q, '=');
+                    size_t ln = strlen(q);
+                    if (eq) {
+                        *eq = 0;
+                        if (set_key(cfg, q, eq + 1, stderr) != TR_TICK_TAPE_OK)
+                            exit(TR_TICK_TAPE_CONFIG);
+                    }
+                    q += ln + 1;
+                }
+                return 0;
+            }
+            close(fds[0]);
+            close(fds[1]);
+            if (pid < 0) {
+                int32_t code = TR_TICK_TAPE_FAIL;
+                ssize_t wr = write(conn, &code, sizeof(code));
+                (void)wr;
+                close(conn);
+                continue;
+            }
+            kids[nkids].pid = pid;
+            kids[nkids].conn = conn;
+            nkids++;
+            last = time(NULL);
+        }
+        if (nkids == 0 && (time(NULL) - last > SERVE_IDLE_S || self_mtime() != mt)) {
+            unlink(g_serve_path);
+            exit(0);
+        }
+    }
+}
+
+static uint64_t fnv64(uint64_t h, const char *s)
+{
+    for (; *s; s++) {
+        h ^= (uint8_t)*s;
+        h *= 1099511628211ull;
+    }
+    return h * 1099511628211ull;
+}
+
+/* tick_tape --client ARGS: run ARGS through a fork server (started on
+ * demand). Falls back to running here when no server can be reached. */
+static int tape_main(int argc, char **argv);
+static int client_main(int argc, char **argv)
+{
+    char *srv[256];
+    int ns = 0;
+    char req[65536];
+    size_t rn = 0;
+    char dir[96], path[160], self[4096];
+    uint64_t h = 14695981039346656037ull;
+    struct stat st;
+    struct sockaddr_un sa;
+    int i, sock = -1, tries;
+    ssize_t sl = readlink("/proc/self/exe", self, sizeof(self) - 1);
+    if (sl <= 0)
+        return tape_main(argc, argv);
+    self[sl] = 0;
+    srv[ns++] = argv[0];
+    for (i = 1; i < argc && ns < 250; i++) {
+        if (strcmp(argv[i], "--set") == 0 && i + 1 < argc && is_run_key(argv[i + 1])) {
+            size_t ln = strlen(argv[i + 1]) + 1;
+            if (rn + ln >= sizeof(req))
+                return tape_main(argc, argv);
+            memcpy(req + rn, argv[i + 1], ln);
+            rn += ln;
+            i++;
+            continue;
+        }
+        srv[ns++] = argv[i];
+    }
+    srv[ns] = NULL;
+    h = fnv64(h, self);
+    if (stat(self, &st) == 0) {
+        char mt[64];
+        snprintf(mt, sizeof(mt), "%lld.%ld", (long long)st.st_mtim.tv_sec, (long)st.st_mtim.tv_nsec);
+        h = fnv64(h, mt);
+    }
+    for (i = 1; i < ns; i++)
+        h = fnv64(h, srv[i]);
+    if (getenv("TICK_VERIFY_CACHE"))
+        h = fnv64(h, getenv("TICK_VERIFY_CACHE"));
+    snprintf(dir, sizeof(dir), "/tmp/tick-tape-srv-%u", (unsigned)getuid());
+    (void)mkdir(dir, 0700);
+    snprintf(path, sizeof(path), "%s/%016llx.sock", dir, (unsigned long long)h);
+    memset(&sa, 0, sizeof(sa));
+    sa.sun_family = AF_UNIX;
+    if (strlen(path) >= sizeof(sa.sun_path))
+        return tape_main(argc, argv);
+    memcpy(sa.sun_path, path, strlen(path) + 1);
+    for (tries = 0; tries < 1200; tries++) {
+        sock = socket(AF_UNIX, SOCK_STREAM, 0);
+        if (sock >= 0 && connect(sock, (struct sockaddr *)&sa, sizeof(sa)) == 0)
+            break;
+        if (sock >= 0)
+            close(sock);
+        sock = -1;
+        if (tries == 0) {
+            /* Start a server: a detached child exec'ing --serve. */
+            pid_t pid = fork();
+            if (pid == 0) {
+                char *a[260];
+                int k = 0, j, fd;
+                char log[200];
+                setsid();
+                snprintf(log, sizeof(log), "%s/%016llx.log", dir, (unsigned long long)h);
+                fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+                if (fd >= 0) {
+                    dup2(fd, 1);
+                    dup2(fd, 2);
+                    close(fd);
+                }
+                fd = open("/dev/null", O_RDONLY);
+                if (fd >= 0) {
+                    dup2(fd, 0);
+                    close(fd);
+                }
+                if (fork() != 0)
+                    _exit(0);
+                a[k++] = self;
+                a[k++] = (char *)"--serve";
+                a[k++] = path;
+                for (j = 1; j < ns; j++)
+                    a[k++] = srv[j];
+                a[k] = NULL;
+                execv(self, a);
+                _exit(127);
+            }
+            if (pid > 0)
+                (void)waitpid(pid, NULL, 0);
+        }
+        {
+            struct timespec ts = { 0, 25000000 };
+            nanosleep(&ts, NULL);
+        }
+    }
+    if (sock < 0) {
+        fprintf(stderr, "tick_tape --client: no server at %s, running here\n", path);
+        return tape_main(argc, argv);
+    }
+    if (rn == 0)
+        req[rn++] = 0;
+    if (send_fds(sock, req, rn, 1, 2) != 0) {
+        close(sock);
+        return tape_main(argc, argv);
+    }
+    {
+        int32_t code = TR_TICK_TAPE_FAIL;
+        ssize_t got = read(sock, &code, sizeof(code));
+        close(sock);
+        if (got != (ssize_t)sizeof(code))
+            return TR_TICK_TAPE_FAIL;
+        return code;
+    }
 }
 
 static int tape_main(int argc, char **argv)
@@ -2824,9 +3218,13 @@ static int tape_main(int argc, char **argv)
         free(meta.recs);
         return TR_TICK_TAPE_FAIL;
     }
+    if (getenv("TICK_TAPE_TIMING"))
+        fprintf(stderr, "TIMING checkpoint_load %.3f\n", wall_seconds() - t0);
     rc = tr_tick_sim_load(sim, &ck);
     if (rc == TR_TICK_OK)
         tr_tick_sim_repair_projectile_damage_types(sim);
+    if (getenv("TICK_TAPE_TIMING"))
+        fprintf(stderr, "TIMING sim_load %.3f\n", wall_seconds() - t0);
     if (rc != TR_TICK_OK) {
         fprintf(stderr, "sim load failed rc=%d %s\n", rc, sim->err);
         tr_tick_checkpoint_release(&ck);
@@ -3029,6 +3427,20 @@ static int tape_main(int argc, char **argv)
     }
 
     load_s = wall_seconds() - t0;
+    if (getenv("TICK_TAPE_TIMING"))
+        fprintf(stderr, "TIMING setup_done %.3f\n", load_s);
+    if (g_serve_path) {
+        /* Fork server: the parent never returns; a request's child goes on
+         * with its run keys. Tick count and cut follow the request. */
+        if (serve_loop(&cfg) != 0)
+            goto fail;
+        g_serve_path = NULL;
+        load_s = 0.0;
+        t0 = wall_seconds(); /* wall_s from the fork, not the server's load */
+        if (cfg.have_ticks && cfg.ticks < run_ticks)
+            run_ticks = cfg.ticks;
+        g_tape_cut = run_ticks < meta.ticks;
+    }
     if (cfg.render_dir[0]) {
         int32_t px;
         int32_t py;
@@ -3048,12 +3460,21 @@ static int tape_main(int argc, char **argv)
             goto fail;
         }
         err[0] = 0;
+        /* A window that starts past the last tick logs the last tick. */
+        if (cfg.statelog_from > run_ticks)
+            cfg.statelog_from = run_ticks;
+        if (!cfg.statelog_state) {
+            if (mkdir(cfg.statelog_dir, 0755) != 0 && errno != EEXIST) {
+                fprintf(stderr, "FAIL statelog dir %s\n", cfg.statelog_dir);
+                goto fail;
+            }
+        } else {
         slog = tr_tick_statelog_open(cfg.statelog_dir, &ck, err, sizeof(err));
         if (!slog) {
             fprintf(stderr, "FAIL statelog open %s\n", err);
             goto fail;
         }
-        tr_tick_statelog_set_threads(slog, cfg.statelog_threads);
+        tr_tick_statelog_set_threads(slog, statelog_threads_auto(cfg.statelog_threads));
         sim->par_for = tr_tick_statelog_par_for;
         sim->par_ud = slog;
         snprintf(note, sizeof(note), "input=%s tape=%s ticks=%d player_update=%s",
@@ -3061,9 +3482,11 @@ static int tape_main(int argc, char **argv)
                  cfg.full_update ? "full" : "abort");
         tr_tick_statelog_text(slog, resume_tick, "tape", note);
         draws_origin = cfg.resume_dir[0] ? 0 : sim->main_rand.draw_count;
-        if (statelog_tick(slog, sim, &ck, &arena, resume_tick,
-                          cfg.resume_dir[0] ? (int64_t)(sim->main_rand.draw_count - draws_origin) : 0) != 0)
+        if (cfg.statelog_from <= resume_tick
+            && statelog_tick(slog, sim, &ck, &arena, resume_tick,
+                             cfg.resume_dir[0] ? (int64_t)(sim->main_rand.draw_count - draws_origin) : 0) != 0)
             goto fail;
+        }
         if (cfg.rng_trace) {
             char cmd[TR_TICK_TAPE_PATH + 64];
             snprintf(cmd, sizeof(cmd), "zstd -3 -q -f -o '%s/rng.zst'", cfg.statelog_dir);
@@ -3640,8 +4063,9 @@ worker:
         if (rng_gen_out)
             dump_rng_calls(rng_gen_out, tick_number, sim->gen_draws, sim->gen_rand.call_count,
                            sim->gen_rand.overflow);
-        if (slog && statelog_tick(slog, sim, &ck, &arena, tick_number,
-                                  (int64_t)(sim->main_rand.draw_count - draws_origin)) != 0)
+        if (slog && tick_number >= cfg.statelog_from
+            && statelog_tick(slog, sim, &ck, &arena, tick_number,
+                             (int64_t)(sim->main_rand.draw_count - draws_origin)) != 0)
             goto fail;
         /* Digest ticks rehash dirty 64x64 chunks only. TileFrame/KillTile
          * mark their written tiles; clean catalog slots stay cached. */
@@ -4090,6 +4514,23 @@ int main(int argc, char **argv)
     size_t max_high = 0;
     size_t *shared_high;
 
+    if (argc >= 2 && strcmp(argv[1], "--client") == 0) {
+        argv[1] = argv[0];
+        return client_main(argc - 1, argv + 1);
+    }
+    if (argc >= 3 && strcmp(argv[1], "--serve") == 0) {
+        g_serve_path = argv[2];
+        g_serve_log_fd = dup(1);
+        g_serve_pre_fd = memfd_create("tick_tape_pre", 0);
+        if (g_serve_pre_fd >= 0) {
+            fflush(stdout);
+            fflush(stderr);
+            dup2(g_serve_pre_fd, 1);
+            dup2(g_serve_pre_fd, 2);
+        }
+        argv[2] = argv[0];
+        return tape_main(argc - 2, argv + 2);
+    }
     if (argc != 3 || strcmp(argv[1], "--batch") != 0)
         return tape_main(argc, argv);
     list = fopen(argv[2], "r");

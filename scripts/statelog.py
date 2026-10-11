@@ -996,10 +996,66 @@ class Observed:
         return False
 
 
+SLDIFF_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hellstone", "tools", "sldiff.c")
+
+
+def sldiff_bin():
+    """hellstone/tools/sldiff.c built next to the repo's out/ (rebuilt when
+    the source is newer); None when it cannot be built (no cc or zstd.h)."""
+    out = os.path.join(os.path.dirname(SLDIFF_SRC), "..", "..", "out", "tools", "sldiff")
+    out = os.path.normpath(out)
+    try:
+        if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(SLDIFF_SRC):
+            return out
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        tmp = f"{out}.tmp{os.getpid()}"
+        r = subprocess.run(["cc", "-std=c11", "-O2", "-o", tmp, SLDIFF_SRC, "-lzstd"],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"statelog: sldiff build failed, using the Python diff: {r.stderr[:200]}", file=sys.stderr)
+            return None
+        os.rename(tmp, out)
+        return out
+    except OSError:
+        return None
+
+
+def cmd_diff_c(args, exe):
+    """cmd_diff through sldiff (same rules and output, about 10x faster):
+    sldiff streams both logs; the differing keys' values come back as files
+    and their field-level lines are printed here."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="sldiff.") as tmp:
+        cmd = [exe, args.a, args.b, "--start", str(args.start), "--max", str(args.max),
+               "--keys", str(args.keys), "--dump", tmp]
+        if args.ignore:
+            cmd += ["--ignore", args.ignore]
+        if args.follow:
+            cmd += ["--follow", args.follow]
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
+        for line in p.stdout:
+            line = line.rstrip("\n")
+            if line.startswith("  @"):
+                n, key = line[3:].split(" ", 1)
+                with open(os.path.join(tmp, n + ".a"), "rb") as fa, open(os.path.join(tmp, n + ".b"), "rb") as fb:
+                    for out in field_diff(key, fa.read(), fb.read(), args.limit):
+                        print(f"  {out}")
+            else:
+                print(line)
+            sys.stdout.flush()
+        rc = p.wait()
+    if rc == 2:
+        raise SystemExit(2)
+    return rc
+
+
 def cmd_diff(args):
     """A is the reference (normally the oracle). Keys are compared on ticks
     where A re-encoded them; a difference first seen on a key A had not
     re-encoded waits until A does."""
+    exe = None if os.environ.get("STATELOG_PY_DIFF") else sldiff_bin()
+    if exe:
+        return cmd_diff_c(args, exe)
     ra, rb = Reader(args.a), Reader(args.b, args.follow)
     obs = Observed(ra)
     ta0 = ra.ticks(args.start)

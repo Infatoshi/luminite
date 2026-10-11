@@ -2355,9 +2355,13 @@ static int validate_identity_json(ck_ctx *ctx, const tr_ck_json_t *id)
         return ctx->err_code;
     if (strcmp(schema_sha, tr_tick_schema_sha256_hex()) != 0)
         return fail(ctx, TR_CK_ERR_HASH, "identity schema_sha256 mismatch");
+    /* A scenario checkpoint is captured with Main.dedServ true; a full-mode
+     * tape's tick-N checkpoint (checkpoint_every, strip 0083 client frame)
+     * with it false. Either one is a valid tape input: the tape's
+     * player_update picks the mode, not the identity. */
     ded = json_get(id, "dedicated_server");
-    if (!ded || ded->kind != TR_CK_JSON_BOOL || !ded->bool_v)
-        return fail(ctx, TR_CK_ERR_SCHEMA, "identity.dedicated_server must be true");
+    if (!ded || ded->kind != TR_CK_JSON_BOOL)
+        return fail(ctx, TR_CK_ERR_SCHEMA, "identity.dedicated_server must be a bool");
     return TR_CK_OK;
 }
 

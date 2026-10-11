@@ -3,16 +3,20 @@
 # under out/cs/statelog-dev/runs against WORKTREE's tick_tape and print one
 # table row per run. The integrator's pre-push gate.
 #
-# Replays use a --coverage build of tick_tape, so each one also records
-# which port objects it executed. Every row is cached (CACHE, default
+# COVERAGE=1 replays on a --coverage build of tick_tape, so each replay also
+# records which port objects it executed (about 12% slower, plus a second
+# build), and every row is cached (CACHE, default
 # statelog-dev/runsweep-cache/<tree>, one per tree) with the SHA-256 of the
 # files it executed and their headers, the build files, tests/tick_tape.c
 # and the run's recording stamp (scripts/run_sweep_cache.py). --changed
 # replays only runs whose cached files, build, harness or recording differ
 # from this tree and reuses the other rows (secs shown as cN). That is sound:
 # a run whose executed code is unchanged takes the same path and never
-# reaches the changed code. Without --changed every run replays and the
-# cache is refreshed.
+# reaches the changed code. Without --changed every run replays.
+# COVERAGE=0 (the default since 2026-10-11): the plain build, for the gate's
+# pass/fail. The cache is still read (--changed reuse, long runs) but not
+# written, so replayed runs keep their last coverage entry. Run COVERAGE=1
+# when coverage-map.py or the --changed cache needs a refresh.
 #
 # runs/retired/ (superseded runs, kept) is skipped.
 # Every replay goes through scripts/tape-replay.sh, the same path check.sh
@@ -52,9 +56,11 @@
 # key that differs (oracle -> port). The header names the tree by its
 # .synced-commit (written by lane.sh sync) or else its Tetra git HEAD.
 #
-# Jobs go through slot.sh (machine-wide slots, free-memory guard); JOBS
-# (default 20, slot.sh's limit) at a time: 543 runs took 409 s at 20 and
-# 696 s at 16 on 2026-10-07. RUNS=<regex> limits the runs (testing); SKIP=<regex> drops runs.
+# Jobs go through slot.sh (machine-wide slots, free-memory guard). JOBS
+# defaults to the free cores: nproc minus the 1-minute load average, at most
+# what MemAvailable above slot.sh's 32 GB floor holds at 0.5 GB a job (tick_tape RSS averages 0.7 GB, much of it the batch arena it shares), between
+# 8 and 100 (was a fixed 20: 2,052 runs took 1170-1863 s). The sweep raises
+# slot.sh's SLOTS to JOBS for its own jobs. RUNS=<regex> limits the runs (testing); SKIP=<regex> drops runs.
 # Output: OUT (default WORKTREE/../out-runsweep/NAME/table.txt) and per-run logs
 # beside it. Exit 1 if any row is FAIL.
 set -u
@@ -79,7 +85,12 @@ SLOT=${SLOT:-$D/slot.sh}
 # Verified-section stamps (tick_checkpoint.c): inputs hashed once, not per run.
 export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-$D/verify-cache}
 mkdir -p "$TICK_VERIFY_CACHE"
-JOBS=${JOBS:-20}
+if [ -z "${JOBS:-}" ]; then
+	JOBS=$(awk -v n="$(nproc)" -v l="$(cut -d' ' -f1 /proc/loadavg)" \
+		'/^MemAvailable:/ { m = int(($2 / 1048576 - 32) * 2); j = int(n - l); if (j > m) j = m; if (j > 100) j = 100; if (j < 8) j = 8; print j }' /proc/meminfo)
+fi
+[ "$JOBS" -gt "${SLOTS:-20}" ] && export SLOTS=$JOBS
+COVERAGE=${COVERAGE:-0}
 KEY_MAX_TICKS=${KEY_MAX_TICKS:-20000}
 O=$(dirname "$W")/out-runsweep/$(basename "$W")
 OUT=${2:-$O/table.txt}
@@ -91,16 +102,22 @@ rm -rf "$O/runs" "$O/cov"
 mkdir -p "$O/runs" "$O/cov"
 SECONDS=0
 
-(cd "$W/hellstone" && make -j16 UV_PYTHON=true ../out/hellstone/tick_tape > "$O/build.log" 2>&1) \
+(cd "$W/hellstone" && make -j"${BUILD_JOBS:-$JOBS}" UV_PYTHON=true ../out/hellstone/tick_tape > "$O/build.log" 2>&1) \
 	|| { echo "tick_tape build failed: $O/build.log" >&2; exit 3; }
-# The --coverage build replays every run (about 12% slower) and records
-# which port objects it executed, for --changed.
-COVFLAGS="-std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror --coverage"
-(cd "$W/hellstone" && make -j16 UV_PYTHON=true OUT=../out/hellstone-cov CFLAGS="$COVFLAGS" \
-	../out/hellstone-cov/tick_tape >> "$O/build.log" 2>&1) \
-	|| { echo "coverage tick_tape build failed: $O/build.log" >&2; exit 3; }
-COVTT=$W/out/hellstone-cov/tick_tape
-COVOBJ=$W/out/hellstone-cov/obj-tick
+# COVERAGE=1: the --coverage build replays every run (about 12% slower) and
+# records which port objects it executed, for --changed and coverage-map.
+if [ "$COVERAGE" = 1 ]; then
+	COVFLAGS="-std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror --coverage"
+	(cd "$W/hellstone" && make -j"${BUILD_JOBS:-$JOBS}" UV_PYTHON=true OUT=../out/hellstone-cov CFLAGS="$COVFLAGS" \
+		../out/hellstone-cov/tick_tape >> "$O/build.log" 2>&1) \
+		|| { echo "coverage tick_tape build failed: $O/build.log" >&2; exit 3; }
+	COVTT=$W/out/hellstone-cov/tick_tape
+	COVOBJ=$W/out/hellstone-cov/obj-tick
+else
+	# The name stays COVTT: the binary every replay below runs.
+	COVTT=$W/out/hellstone/tick_tape
+	COVOBJ=$W/out/hellstone/obj-tick
+fi
 # Per tree: a row and its executed-function list describe one tree's code,
 # and trees at different commits would otherwise overwrite each other.
 CACHE=${CACHE:-$D/runsweep-cache/$(basename "$W")}
@@ -126,7 +143,7 @@ for p in "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch; do
 	echo "$(stat -c %Y "$p") $n"
 done | sort -n > "$O/patches.txt"
 NEWEST=$(tail -1 "$O/patches.txt" | cut -d' ' -f1)
-export W D SLOT O KEY_MAX_TICKS NEWEST COVTT COVOBJ CACHE
+export W D SLOT O KEY_MAX_TICKS NEWEST COVTT COVOBJ CACHE COVERAGE
 
 one() {
 	local r=$1 R=$D/runs/$1 mode ticks t0 level line rc first key tick stale res t_start dc
@@ -150,10 +167,12 @@ one() {
 			TICK_TAPE="$W/out/hellstone/tick_tape" "$W/scripts/tape-replay.sh" "$W" "$r" >> "$O/runs/$r.log" 2>&1 || rc=1
 		fi
 	else
-		LIGHT_CHECK=0 TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
+		# The plain build checks light in the same replay.
+		lc=0; [ "$COVERAGE" = 1 ] || lc=1
+		LIGHT_CHECK=$lc TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
 			--set digest_check="${DIGEST_CHECK:-1}" > "$O/runs/$r.log" 2>&1
 		rc=$?
-		if [ -f "$R/statelog/light.zst" ] && [ "$rc" -eq 0 ]; then
+		if [ "$lc" = 0 ] && [ -f "$R/statelog/light.zst" ] && [ "$rc" -eq 0 ]; then
 			TICK_TAPE="$W/out/hellstone/tick_tape" "$W/scripts/tape-replay.sh" "$W" "$r" >> "$O/runs/$r.log" 2>&1 || rc=1
 		fi
 	fi
@@ -173,7 +192,7 @@ one() {
 	if [ -n "$tick" ] && [ -f "$R/statelog/state.zst" ] && [ "$tick" -le "$KEY_MAX_TICKS" ]; then
 		rm -rf "$O/runs/$r.sl"
 		STATELOG="$O/runs/$r.sl" "$W/scripts/tape-replay.sh" "$W" "$r" --set ticks="$tick" > "$O/runs/$r.sl.log" 2>&1
-		key=$(cd "$W" && uv run -q --no-project --with zstandard python scripts/statelog.py diff \
+		key=$(cd "$W" && uv run -q --offline --no-project --with zstandard python scripts/statelog.py diff \
 			"$R/statelog" "$O/runs/$r.sl" --max 1 --keys 1 --limit 1 2>&1 \
 			| grep -v '_advancedShadows\[\|SeedArray\[' | awk '/^tick [0-9]+:/ { t = $2; sub(/:$/, "", t) } /^  [^ ]/ && t { sub(/^  /, ""); print "state " t " " $0; exit } /no (observed )?divergence/ { print "state: no divergence before the failing tick"; exit }')
 		rm -rf "$O/runs/$r.sl"
@@ -198,7 +217,7 @@ one() {
 emit() {
 	local r=$1 row=$2
 	printf '%s\n' "$row"
-	python3 "$W/scripts/run_sweep_cache.py" record "$r" "$O/cov/$r" "$COVOBJ" "$O/hashes.txt" \
+	[ "$COVERAGE" = 1 ] && python3 "$W/scripts/run_sweep_cache.py" record "$r" "$O/cov/$r" "$COVOBJ" "$O/hashes.txt" \
 		"$CACHE" "$(stamp "$r")" "$row" 2>> "$O/cache.log"
 	rm -rf "$O/cov/$r"
 }
@@ -282,7 +301,7 @@ wait $!
 REPLAYED=$(wc -l < "$O/replay.txt")
 
 {
-	echo "run-sweep $(basename "$W") $LABEL: $(wc -l < "$O/rows.tsv") runs ($REPLAYED replayed$([ "$CHANGED" = 1 ] && echo ", the rest cached: secs cN")) in ${SECONDS}s, JOBS=$JOBS, newest patch $(tail -1 "$O/patches.txt" | cut -d' ' -f2)"
+	echo "run-sweep $(basename "$W") $LABEL: $(wc -l < "$O/rows.tsv") runs ($REPLAYED replayed$([ "$CHANGED" = 1 ] && echo ", the rest cached: secs cN")) in ${SECONDS}s, JOBS=$JOBS, COVERAGE=$COVERAGE, newest patch $(tail -1 "$O/patches.txt" | cut -d' ' -f2)"
 	for s in clean FAIL stale unimpl incomplete; do printf '  %-10s %d\n' "$s" "$(grep -c "^$s	" "$O/rows.tsv")"; done
 	echo
 	{
