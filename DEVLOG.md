@@ -6788,3 +6788,12 @@ is dead on tape (oracle aborts at Player.cs 14188, biomes.c header
 documents it). make -j16 test passes (462 PASS). Fresh-cache sweep still
 load-gated.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+cover round 12: resolved the round-11 AnchorValid discrepancy - no constprop
+clone exists (gcno names anchor_valid plainly at worldgen_tile_core.c
+4478-4531); its three reaching runs (wl-trapdoor, wire-mech-c, pf-use-gate)
+had just not been re-recorded since the round-9 merge. All three replayed
+PASS on the current coverage build and are re-recorded into the sweep cache;
+map: AnchorValid exercised again, tick done 96.1%, exercised 68.9%,
+not-ported 2.5% hold. Full fresh-cache sweep still load-gated.
+<!-- /ai -->
