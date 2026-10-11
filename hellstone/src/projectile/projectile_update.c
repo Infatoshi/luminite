@@ -6337,6 +6337,72 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
             }
         }
+    } else if (proj->type == 596) {
+        /* Desert Spirit curse orb. Projectile.cs 52187-52218. Sound skipped. */
+        int32_t k;
+        float cx, cy, half;
+
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 60;
+        proj->height = 60;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        proj->damage = tr_npc_expert_mode(sim) ? 22 : 30;
+        rc = tr_projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        half = 1.0f / 2.0f;
+        for (k = 0; k < 24; k++) { /* 4 smoke (31), then 20 fire (27) */
+            int32_t ds = 6000;
+            int first = k < 4;
+            tr_tick_vec2_t r;
+            float nd;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, first ? 31 : 27, 0.0f, 0.0f, first ? 100 : 0,
+                                 0, 0, 0, 0, first ? 1.5f : 2.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            r = tr_rotated_by_random(sim, 0.0f, 1.0f, 3.1415927410125732,
+                                     first ? 52200u : 52205u);
+            nd = (float)tr_rng_next_double(&sim->main_rand, first ? 52200u : 52205u);
+            rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                      cx + r.x * nd * (float)proj->width * half,
+                                      cy + r.y * nd * (float)proj->width * half);
+            if (!first) {
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+            tr_tick_vec2_t r;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            r = tr_rotated_by_random(sim, 1.0f, 0.0f, 3.1415927410125732, 52213u);
+            r = tr_rotated_by(r.x, r.y,
+                              (double)(float)atan2((double)proj->velocity.y,
+                                                   (double)proj->velocity.x));
+            rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                      cx + r.x * (float)proj->width * half,
+                                      cy + r.y * (float)proj->width * half);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 474) {
         /* Merchant Bone Arrow. Projectile.cs 54751-54756. Sound skipped. */
         int32_t k;

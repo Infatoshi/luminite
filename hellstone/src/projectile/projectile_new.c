@@ -529,7 +529,9 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Ice Elemental Frost Blast 128 (AI_028). NPC.cs 16997 (critters lane). */
         || type == 128
         /* Red Devil Unholy Trident 115 (AI_027). NPC.cs 15663 (critters lane). */
-        || type == 115)
+        || type == 115
+        /* Desert Spirit curse orb 596 (AI_107). NPC.cs 14023 (critters lane). */
+        || type == 596)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)
