@@ -11050,6 +11050,15 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (proj->velocity.y != last_velocity.y && fabsf(last_velocity.y) > 1.0f)
                     proj->velocity.y = last_velocity.y * -0.95f;
                 proj->penetrate--;
+            } else if (proj->type == 855) {
+                /* Projectile.cs 14316-14324. */
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = 0.0f - last_velocity.x;
+                if (proj->velocity.y != last_velocity.y) {
+                    proj->velocity.y = 0.0f - last_velocity.y;
+                    if (last_velocity.y < 0.0f)
+                        proj->velocity.y *= 0.25f;
+                }
             } else if (proj->type == 969) {
                 /* Projectile.cs 14493-14499. */
                 if (proj->velocity.x != last_velocity.x && fabsf(last_velocity.x) > 1.0f)
