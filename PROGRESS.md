@@ -614,3 +614,44 @@ tick with the new keys. Est. 150-250 lines in tick_tape.c + ~20 in
 lane-check.sh; validate with a FAILing fixture (350 in the table) through
 lane-check.sh, then a full sweep.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 22)
+
+Landed the cheap half of the failing-check double-replay item (commit b43663c9):
+run-sweep one()'s pass-2 statelog key rerun now windows the state log at
+statelog_from = tick-KEY_WINDOW (default 64, lane-check.sh's WINDOW) instead of
+logging the whole 0..tick prefix, with a from-0 fallback whenever the windowed
+diff does not name a divergent field ("state " prefix missing), so the key
+column can only be equal or better. Validated end to end with an injected
+divergence (waterfall_lights=0 on arena-night-ft-50000, ticks=4000, oracle
+statelog present): windowed rerun 3.2 s vs full-prefix rerun 66.7 s (21x; the
+gap grows with the failing tick), diff output shape identical, and the
+fallback path fires correctly when the window shows no divergence. Note: no
+current baseline FAIL row reaches this path (all 350 are tape/store
+infrastructure gaps), so verdicts cannot change; the win matters when a real
+regression FAILs a run mid-sweep. `make -j16 test` 462 PASS / 0 FAIL; am-103
+and am-1006 replay PASS (wall 0.98 s / 0.97 s).
+
+Regression found (not mine, pre-existing on glm-base): xs-wb1 replays
+UNIMPLEMENTED tick=1 "ScaleStats mode=0 NPC.cs 11706" at HEAD 586eb571 (it was
+clean/PASS through session 20's b15783a8). Cause: npc lane commit 6860e6de
+(in glm-base before my 90885b6d merge) fail-closed
+mode==0 && world.override_for_expert_mode in apply_live_scale
+(npc_new.c:1071), but C# ScaleStats (NPC.cs 11696-11733) takes gameModeData as
+a parameter and has no such arm. xs-wb1 is the evidence that mode 0 with an
+expert override is reachable. Left for the npc lane (its --changed sweep is
+queued on the lock now); expect xs-wb1 clean -> FAIL in the confirmation sweep
+with this cause.
+
+Sweep: the confirmation sweep (flock PID 1090143) is STILL queued at session
+end, third behind glm-npc's --changed and glm-cover's batch on
+/tmp/glm-sweep.lock; log /tmp/glm-speed-sweep2.log still 0 bytes. It will pick
+up b43663c9's run-sweep.sh (flock execs the wrapper after acquiring the lock).
+Next session: when the log lands, record wall + 20 slowest, run
+`sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
+/tmp/glm-speed-prev-sweep-table.tsv (expect identical verdicts except
+xs-wb1 clean -> FAIL per above; known flaky: arena-walk-a/b load-rc,
+wl-hm-30day-ck detail column), then delete /tmp/glm-speed-sweep2.sh and the
+PID file. Then the in-memory COW fork snapshots for pass 1 (session 21's
+design) remain as the last item.
+<!-- /ai -->
