@@ -2943,8 +2943,16 @@ static int borders_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
         p->position.x = sim->world.right_world - 640.0f - 32.0f - (float)p->width;
         p->velocity.x = 0.0f;
     }
-    if (p->position.y < sim->world.top_world + 640.0f + 16.0f)
-        return fail_line(sim, "BordersMovement top Player.cs:20073");
+    if (p->position.y < sim->world.top_world + 640.0f + 16.0f) {
+        /* Player.cs 20073-20096; the remix / forced-gravity arm kills the
+         * player and stays fail-closed. AchievementsHelper is a no-op. */
+        if (sim->world.remix_world || p->forced_gravity > 0)
+            return fail_line(sim, "BordersMovement top remix/forcedGravity Player.cs:20074");
+        p->position.y = sim->world.top_world + 640.0f + 16.0f;
+        if ((double)p->velocity.y < 0.11)
+            p->velocity.y = 0.11f;
+        p->grav_dir = 1.0f;
+    }
     if (p->position.y > sim->world.bottom_world - 640.0f - 32.0f - (float)p->height) {
         p->position.y = sim->world.bottom_world - 640.0f - 32.0f - (float)p->height;
         p->velocity.y = 0.0f;
