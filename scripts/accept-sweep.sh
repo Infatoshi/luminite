@@ -7,7 +7,7 @@
 # recorded input tick by tick and checks RNG draws, RNG state and digests
 # against the oracle's tape.json. Every other conf (checkpoint pair, fixture
 # phase) runs on tick_accept. Each job goes through slot.sh (machine-wide
-# memory slots); JOBS (default 6) jobs at a time.
+# memory slots); JOBS (default: free cores, below) jobs at a time.
 #
 # OUT: one line per conf, sorted by conf: "PASS|FAIL TOOL CONF rc=N FIRST",
 # FIRST being the tool's first PASS/FAIL/mismatch line. A conf passes only
@@ -34,7 +34,15 @@ SLOT=${SLOT:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/slot.sh}
 # Verified-section stamps (tick_checkpoint.c): fixtures hashed once, not per conf.
 export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/verify-cache}
 mkdir -p "$TICK_VERIFY_CACHE"
-JOBS=${JOBS:-6}
+# JOBS: the free cores (nproc minus the 1-minute load average), at most what
+# MemAvailable above slot.sh's 32 GB floor holds at 0.5 GB a job, between 8
+# and 100, as run-sweep.sh (was a fixed 6). The sweep raises slot.sh's SLOTS
+# to JOBS for its own jobs.
+if [ -z "${JOBS:-}" ]; then
+	JOBS=$(awk -v n="$(nproc)" -v l="$(cut -d' ' -f1 /proc/loadavg)" \
+		'/^MemAvailable:/ { m = int(($2 / 1048576 - 32) * 2); j = int(n - l); if (j > m) j = m; if (j > 100) j = 100; if (j < 8) j = 8; print j }' /proc/meminfo)
+fi
+[ "$JOBS" -gt "${SLOTS:-20}" ] && export SLOTS=$JOBS
 LOGS=$OUT.logs
 rm -rf "$LOGS"
 mkdir -p "$LOGS"
