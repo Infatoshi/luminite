@@ -7925,3 +7925,37 @@ Kill catch-alls (per-type C# Kill arms), 765/945 enchantment visuals,
 plot cuts to document). Next: npc_update.c (18) and the ai_style_087/
 088 clusters, then combat.c's remaining sites.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 12)
+
+npc_update.c stop map (no code change; audit script kept at
+~/luminite-anvil/scratch/npc/fighter_audit.py). Extracted the C# aiStyle-3
+type set from SetDefaults_ForNetId (190 types, handling range and OR type
+ifs) and diffed against tr_npc_find_frame_style3's case list plus
+tr_npc_find_frame_is_town_like_type: the leftover set is EMPTY - every
+aiStyle-3 type has a ported FindFrame arm. Exhaustive probe sweep
+(scripts in ~/luminite-anvil/scratch/npc/ff3/, 190 types, probe=1
+probe.seed=2 probe.npc=T, hv-shoot-674 base, 300 ticks, pre-port binary):
+187 PASS; 460/461/469 fail at tick 1 in AI_003_Fighters (NPC.cs 43543,
+42553) before FindFrame, and those three have ported style3 cases anyway.
+So the "unimplemented FindFrame fighter type NPC.cs 57903" default is
+unreachable and stays fail-closed. Same analysis: style-65 stop (NPC.cs
+55268) is dead - the four supported types 356/444/653/661 are exactly the
+aiStyle-65 set; style-6 worm stop (NPC.cs 50557) is dead - k_style6_types
+(48) equals the extracted aiStyle-6 set exactly. The seven type>=688
+bound guards (NPC.cs 53839/56263/58430/56348/55920/55945/74024) are
+port-safety for an OOB read C# cannot have (Main.npcFrameCount is 688
+entries, SetDefaults accepts only 0-687); unreachable, kept. net_mode==1
+client stop (NPC.cs 73717) unreachable from probes (netMode 0). The
+NPC.cs 13050 catch-alls are the per-aiStyle dispatch front; the aiStyle-3
+sweep also mapped three new ai_style_003.c AI stops (types 460/461 at
+43543, 461 at 42553 - 469 shares 43543).
+
+Reachable npc_update.c ports found for next session: the style-5 default
+(NPC.cs 58423) is hit by 14 aiStyle-5 types, all with real C# cases -
+23 (56209), 42 (56805), 94 (58405), 176 (56836), 205 (56823), 210/211
+(56741/56742), 231-235 (56806-56810), 252 (55856), 619 (50787); and the
+style-24 default (NPC.cs 55908) is hit by type 611 (C# 55957, frame
+state machine with Main.rand). No prior lane ported these (rule 11
+checked). No oracle evidence (port-only probes only).
+<!-- /ai -->
