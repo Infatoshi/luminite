@@ -367,4 +367,11 @@ identical. The TICK_TAPE_TIMING logs were inconclusive (partial files, the
 /tmp/ab-* names likely collided with another session), so the unpack-bucket
 number for the boundary-copy win is unmeasured; the full-sweep wall
 comparison covers it. Do not reuse /tmp/ab-* log names.
+<!-- /ai --><!-- ai: GLM-5.3 -->
+Addendum 2 session 13: the A/B timing logs did land after all (tape-replay
+buffers its redirect until exit; the earlier partial reads were mid-run).
+Collections unpack bucket on am-103, TICK_TAPE_TIMING, interleaved 3x under
+load ~150: base cc64aae1 0.197/0.214/0.201 s, new bf1598b0 0.063/0.064/0.060
+s - the predicted ~0.14 s per replay, matching the session-9 pass-1 scan
+cost. Verdicts 6/6 identical.
 <!-- /ai -->
