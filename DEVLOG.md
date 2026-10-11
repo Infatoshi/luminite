@@ -6912,3 +6912,24 @@ probe.projectile=490 on hv-shoot-674 runs clean 300 ticks; fuzz session
 pf-sc-1002 (was an aiStyle 89 stop) re-runs PASS 3000/3000. make -j16 test
 PASS. Load avg >100 all round: sweep skipped (rule 10).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3 - event-to-completion probes in flight (port-only, no oracle evidence)
+
+Critters' blockers are stale: the Item.PickAnItemSlotToSpawnItemOn eviction
+(Item.cs 50575-50610) has been ported since 68052f71. New facts: the ref-pack
+has no gpe-*/gp-* action tapes under out/cs/statelog-dev/tapes and the gpe-*
+scenario checkpoints are each missing 24 tile chunks from
+out/cs/tick/store (gp-martian-1800 and all dd2-*/hv-* scenarios complete), so
+moon probes run on the hv-shoot-674 base with probe.night=1 and a synthetic
+action tape (hotbar select of the summon item, held use of a weapon). First
+runs: the medallion was only selected, never used - waves never started; the
+fixed tape is in flight. DD2 tier 1 from dd2-start with probe.weaken=1 and
+True Excalibur reaches LostThisRun at tick 4121 (crystal destroyed, single
+target DPS too low); a Solar Eruption (3473) rerun is in flight. Martian
+Madness from gp-martian-1800 with Space Gun + probe.aim=2 + probe.weaken=1
+(weaken_from=400 so the Martian Probe escapes, NPC.cs 27880 site) starts the
+invasion at tick 262 (invasionType 4, invasionSize 200) and kills land
+(invasionSize 197 at 12513, 196 at 24114) but too slowly; a Daedalus
+Stormbow (3029) + Holy Arrows (516) rerun is in flight. Probe logs and
+statelogs under /tmp/glm-cover-ev/*. make -j16 test PASS (462, 0 FAIL).
+<!-- /ai -->
