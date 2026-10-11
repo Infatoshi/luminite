@@ -6492,3 +6492,11 @@ TG_CU now exits 2 with "out of GPU memory" rather than a silent 0/256).
 - Martian (gp-martian-1800): invasion starts at 262 but invasionSize never drops in 30000 ticks; not diagnosed.
 - Old One's Army: tiers 1 and 2 reach wave 3 then lose (LostThisRun, Ongoing off, waveNumber 0) after the player dies; tier 3 stops at AI_111 on-screen spawn dust (NPC.cs 50213), next to world's 402a341c.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: overnight port-only work moves to Anvil with GLM lanes
+
+Reference pack: scripts/ref-pack.sh exported every recording once from Tetra (2,103 runs, 2,042 starting states) with checkpoint sections stored as .bin.zst. A 274 MB starting state packs to about 0.3 MB; the whole set is 1.9 GB. The checkpoint loaders read PATH.zst when PATH is missing (no unpacking step). The pack is installed under Anvil's out/cs; state logs stay on Tetra and are fetched per failing run.
+
+Agents: Claude Code on Anvil, pointed at Tetra's vLLM (GLM-5.3-Flash-NVFP4, Anthropic-compatible /v1/messages on port 8000) through an isolated CLAUDE_CONFIG_DIR (~/luminite-anvil/glm-claude). Four lanes (npc, speed, fuzz, cover) run from ~/luminite-anvil/glm/driver.sh in tmux, each on branch glm/LANE in ~/dev/luminite-lanes/glm-LANE, with shared rules in ~/luminite-anvil/glm/RULES.md. No oracle runs anywhere.
+<!-- /ai -->
