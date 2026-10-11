@@ -336,8 +336,9 @@ static int impact_tile_solid(tr_tick_sim_t *sim, const tr_world_t *w, int32_t x,
 }
 
 /* Projectile.CreateImpactExplosion Projectile.cs 49994-50031 with num = 4. */
-static int impact_explosion(tr_tick_sim_t *sim, int32_t mult, float ox, float oy, int32_t sx,
-                            int32_t sy, int32_t ex, int32_t ey, int32_t range, int *caused)
+int tr_projectile_impact_explosion(tr_tick_sim_t *sim, int32_t mult, float ox, float oy,
+                                   int32_t sx, int32_t sy, int32_t ex, int32_t ey, int32_t range,
+                                   int *caused)
 {
     const tr_world_t *w = &sim->ck->world;
     int32_t i, j, k;
@@ -1001,7 +1002,8 @@ int tr_projectile_ai_style_015_on_tile_collide(tr_tick_sim_t *sim,
         proj->local_npc_hit_cooldown = 10;
         proj->net_update = 1;
         num2 = 2;
-        rc = impact_explosion(sim, 2, ocx, ocy, sx, sy, ex, ey, proj->width, &caused);
+        rc = tr_projectile_impact_explosion(sim, 2, ocx, ocy, sx, sy, ex, ey, proj->width,
+                                            &caused);
         if (rc == TR_TICK_OK)
             rc = impact_flail_dust(sim, proj, ocx, ocy, caused, vector.x, vector.y);
         if (rc != TR_TICK_OK)

@@ -9,6 +9,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/player/player.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -173,30 +174,12 @@ static int rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl
                                   tr_tick_vec2_t pos, tr_tick_vec2_t *out)
 {
     /* Player.RotatedRelativePoint(pos, reverseRotation: false,
-     * addGfxOffY: true). Player.cs 2941-2964. fullRotation 0 makes
-     * RotatedBy a no-op and the mount offset pair cancel. */
-    if (pl->full_rotation != 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint fullRotation Projectile.cs 34471");
-    }
-    if (pl->sleeping.is_sleeping) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint sleeping Projectile.cs 34471");
-    }
-    if (pl->sitting.is_sitting) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint sitting Projectile.cs 34471");
-    }
-    if (pl->portable_stool_info.is_in_use) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint stool Projectile.cs 34471");
-    }
-    if (pl->mount.active) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint mount Projectile.cs 34471");
-    }
-    /* addGfxOffY true: pos.Y += gfxOffY, then identity rotate. */
-    pos.y += pl->gfx_off_y;
+     * addGfxOffY: true). Player.cs 2941-2965 (player-full's helper:
+     * fullRotation and the mount offsets; sleeping / sitting fail closed). */
+    int rc = tr_player_rotated_relative_point(sim, pl, &pos.x, &pos.y, 1);
+
+    if (rc != TR_TICK_OK)
+        return rc;
     *out = pos;
     return TR_TICK_OK;
 }
@@ -378,7 +361,9 @@ int tr_projectile_ai_style_160(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     pl = &sim->players[owner];
 
     /* Projectile.cs 34471. RotatedRelativePoint(MountedCenter). */
-    mounted = mounted_center(pl);
+    rc = tr_player_mounted_center(sim, pl, &mounted.x, &mounted.y);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = rotated_relative_point(sim, pl, mounted, &vector);
     if (rc != TR_TICK_OK)
         return rc;

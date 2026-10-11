@@ -166,7 +166,7 @@ static int write_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position,
             return rc;
         slot = tr_npc_dust_obj(sim, ds);
         /* customData = this (VoidLensHelper). VoidLensHelper.cs 51. */
-        tr_world_dust_custom_set(sim, ds, TR_DUST_CUSTOM_OTHER);
+        tr_world_dust_custom_set(sim, ds, TR_DUST_CUSTOM_LENS);
     }
     if (!slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -283,8 +283,8 @@ int tr_projectile_ai_style_154(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
 
-    /* Main.CurrentFrameFlags.HadAnActiveInteractibleProjectile is unbound.
-     * Projectile.cs 36718. */
+    /* Main.CurrentFrameFlags.HadAnActiveInteractibleProjectile. Projectile.cs 36718. */
+    sim->had_active_interactible_projectile = 1;
 
     rc = kill_other_void_lenses(sim, proj);
     if (rc != TR_TICK_OK)

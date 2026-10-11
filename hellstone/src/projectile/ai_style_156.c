@@ -8,6 +8,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/player/player.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
@@ -649,9 +650,6 @@ static int idle_946(tr_tick_sim_t *sim, const tr_tick_player_t *pl, int32_t stac
     tr_tick_vec2_t mc;
     tr_tick_vec2_t rv;
 
-    if (pl->mount.active || pl->portable_stool_info.is_in_use)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_156 MountedCenter offset Projectile.cs 36524");
     r = (float)num3 * (k_pi * 2.0f) * (1.0f / 60.0f) * (float)pl->direction + k_pi / 2.0f;
     r = wrap_angle(r);
     num4 = total_indexes != 0 ? num3 % total_indexes : 0;
@@ -660,7 +658,14 @@ static int idle_946(tr_tick_sim_t *sim, const tr_tick_player_t *pl, int32_t stac
     v = vec_rotated_by(vec2(0.0f, 0.5f), (double)ang);
     v.x *= 4.0f;
     v.y *= 4.0f;
-    mc = vec2(pl->position.x + (float)(pl->width / 2), pl->position.y + 21.0f);
+    {
+        /* Player.MountedCenter (player-full's helper; mount and stool
+         * HeightOffsetHitboxCenter). Projectile.cs 36524. */
+        int mrc = tr_player_mounted_center(sim, pl, &mc.x, &mc.y);
+
+        if (mrc != TR_TICK_OK)
+            return mrc;
+    }
     rv = to_rotation_vector2(r);
     spot->x = rv.x * 10.0f + mc.x + (float)(pl->direction * (num3 * -6 - 16));
     spot->y = rv.y * 10.0f + mc.y + pl->grav_dir * -15.0f;

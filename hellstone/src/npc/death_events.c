@@ -305,6 +305,25 @@ static int drop_item_box(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             sim->items[slot].color = npc->color;
         }
     }
+    if (slot >= 0 && slot < TR_TICK_SIM_ITEM_CAP) {
+        tr_tick_item_t *it = &sim->items[slot];
+
+        if (type == 23 && sim->world.remix_world && npc->type == 59) {
+            it->color.r = 255; it->color.g = 127; it->color.b = 0; it->color.a = 255;
+        }
+        if (type == 319) {
+            /* Sand Shark fins. CommonCode.cs 126-143. */
+            static const uint8_t k_fin[4][3] = {
+                { 189, 148, 96 }, { 112, 85, 89 }, { 145, 27, 40 }, { 158, 113, 164 }
+            };
+            int32_t f = npc->net_id - 542;
+
+            if (f >= 0 && f < 4) {
+                it->color.r = k_fin[f][0]; it->color.g = k_fin[f][1];
+                it->color.b = k_fin[f][2]; it->color.a = 255;
+            }
+        }
+    }
     if (out_slot)
         *out_slot = slot;
     return TR_TICK_OK;
@@ -1526,6 +1545,10 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         break;
     }
+    case 109:
+        /* Clown. NPC.cs 60564-60570. */
+        sim->world.npc_downed_clown = 1;
+        break;
     case 216: {
         /* Pirate Captain leaves the Pirate's Curse. NPC.SpawnBoss
          * NPC.cs 65168-65200 (no chat text for 662). */
@@ -1547,7 +1570,6 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
          * (Blue Slime 1) fall through. */
         if (npc->type == 327
             || npc->type == 344 || npc->type == 346
-            || npc->type == 109
             || npc->type == 661)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented DoDeathEvents type=%d NPC.cs 60421",
