@@ -403,8 +403,8 @@ int tr_projectile_impact_explosion(tr_tick_sim_t *sim, int32_t mult, float ox, f
     return TR_TICK_OK;
 }
 
-/* Projectile.CreateImpactExplosion2_FlailTileCollision Projectile.cs
- * 50068-50106. */
+/* Projectile.CreateImpactExplosion2_FlailTileCollision
+ * Projectile.cs 50068-50106. */
 static int impact_flail_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float ox,
                              float oy, int caused, float bvx, float bvy)
 {
