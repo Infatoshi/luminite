@@ -1110,6 +1110,15 @@ static int store_world(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+/* Main.player slots load as raw byte ranges (tr_tick_player_pool_t); a
+ * slot's tree is built the first time anything binds or stores it. */
+static int player_lazy(tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
+{
+    if (sim->ck->players.objects == objects && sim->ck->players.lazy_pending)
+        return tr_tick_player_pool_decode(sim->ck, i);
+    return TR_TICK_OK;
+}
+
 static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count, int32_t cap,
                        void *base, size_t stride, const tr_tick_sim_bind_row_t *rows, int nrow)
 {
@@ -1120,6 +1129,8 @@ static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count
     for (i = 0; i < count; i++) {
         tr_ck_value_t *obj = &objects[i];
         void *slot = (char *)base + (size_t)i * stride;
+        if (player_lazy(sim, objects, i) != TR_TICK_OK)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);
         if (obj->kind == TR_CK_KIND_NULL) continue;
         if (obj->kind != TR_CK_KIND_OBJECT) continue;
         for (j = 0; j < nrow; j++) {
@@ -1219,6 +1230,8 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
             if (i >= only_dirty_n || !only_dirty[i])
                 continue;
         }
+        if (player_lazy(sim, objects, i) != TR_TICK_OK)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);
         obj = &objects[i];
         slot = (const char *)base + (size_t)i * stride;
         if (obj->kind != TR_CK_KIND_OBJECT) continue;
@@ -1610,6 +1623,9 @@ tr_ck_value_t *tr_tick_sim_player_inventory_item(tr_tick_sim_t *sim, int32_t pla
         return NULL;
     if (player_slot < 0 || player_slot >= sim->player_count
         || player_slot >= TR_TICK_SIM_PLAYER_CAP)
+        return NULL;
+    if (sim->ck->players.lazy_pending
+        && tr_tick_player_pool_decode(sim->ck, player_slot) != TR_TICK_OK)
         return NULL;
     pl = &sim->ck->players.objects[player_slot];
     inv = obj_field_mut(pl, "inventory");
