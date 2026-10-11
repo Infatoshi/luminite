@@ -7023,3 +7023,15 @@ probe sessions pf-fz-028 v0/v1/v2 (journey slider 0.555, expert) all PASS
 3000 ticks, previously fail-closed at NPC.cs 11706/44671; replays am-1006,
 am-103 PASS. No oracle evidence for either port (probe fuzz only).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+tick_tape serve path (no oracle evidence; exercised only by lane-check.sh
+TICK_TAPE_SERVER=1 with --set snap_every and the dbg_fail_draw probe
+arena-night-ft-50000 ticks=400 dbg_fail_draw=300): the request child closed
+g_serve_wake[0..1] but kept the variables and the serve's serve_wake_sig
+SIGCHLD handler, so a stale fd number reused by a later popen (statelog
+state/events/rng) got a stray write(fd, "c", 1) on every child exit - one
+0x63 spliced into the plain-byte state log at a stdio flush boundary
+(resumed run offset 353468416, inside tick 300's chunk (39,13) record),
+which statelog.py read as "truncated state log". Fixed in c59e6972: clear
+both variables and reset SIGCHLD to SIG_DFL in the request child.
+<!-- /ai -->
