@@ -1035,17 +1035,26 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
         p->velocity.x *= 0.6f;
 
     if (p->grav_dir == -1.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StickyMovement gravDir -1 Player.cs:19094");
+        /* Player.cs:19094-19100: gravDir == -1 mirrors the clamp and damp. */
+        if (p->velocity.y < -1.0f)
+            p->velocity.y = -1.0f;
+        if (p->velocity.y > 5.0f)
+            p->velocity.y = 5.0f;
+        if (p->velocity.y > 0.0f)
+            p->velocity.y *= 0.96f;
+        else
+            p->velocity.y *= 0.3f;
+    } else {
+        /* Player.cs:19101-19108. */
+        if (p->velocity.y > 1.0f)
+            p->velocity.y = 1.0f;
+        if (p->velocity.y < -5.0f)
+            p->velocity.y = -5.0f;
+        if (p->velocity.y < 0.0f)
+            p->velocity.y *= 0.96f;
+        else
+            p->velocity.y *= 0.3f;
     }
-    if (p->velocity.y > 1.0f)
-        p->velocity.y = 1.0f;
-    if (p->velocity.y < -5.0f)
-        p->velocity.y = -5.0f;
-    if (p->velocity.y < 0.0f)
-        p->velocity.y *= 0.96f;
-    else
-        p->velocity.y *= 0.3f;
 
     if (type != TR_TILE_HONEY_BLOCK
         || tr_rng_next_max(&sim->main_rand, 5, TR_PLAYER_HONEY_DUST_SITE) != 0

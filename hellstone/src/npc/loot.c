@@ -10,6 +10,10 @@
 #include "terraria/npc/npc.h"
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/collision_tile.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/tile_query.h"
+
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
 #include "terraria/world/coin_revenge.h"
@@ -2291,6 +2295,36 @@ static int check_progress_dd2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static float loot_next_float(tr_tick_sim_t *sim, uint32_t site)
+{
+    /* Utils.NextFloat. Utils.cs 754. */
+    return (float)tr_rng_next_double(&sim->main_rand, site);
+}
+
+static int loot_tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return w && w->tile_type && w->state && x >= 0 && y >= 0
+        && x < w->width && y < w->height;
+}
+
+static int loot_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile. WorldGen.cs 51917-51933. OOB is false. */
+    const tr_world_t *w = &sim->ck->world;
+    uint32_t b;
+    uint16_t t;
+    if (!loot_tile_in(w, x, y))
+        return 0;
+    b = w->state[tr_tile_id(w, x, y)].bits;
+    t = w->tile_type[tr_tile_id(w, x, y)];
+    if (!(b & TR_STATE_ACTIVE) || t >= 699 || !sim->world.tile_solid[t]
+        || sim->world.tile_solid_top[t])
+        return 0;
+    if ((b & TR_STATE_HALF_BLOCK) || (b & TR_STATE_SLOPE_MASK) || (b & TR_STATE_ACTUATED))
+        return 0;
+    return 1;
+}
+
 int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int rc;
@@ -2365,13 +2399,93 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     if (sim->world.net_mode != 1 && sim->world.get_good_world
         && (npc->type == 42 || npc->type == 176
-            || (npc->type >= 231 && npc->type <= 235)))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld checkDead NPC.cs 59412");
-    if (sim->world.net_mode != 1 && sim->world.get_good_world
-        && (npc->type == 13 || npc->type == 36))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld checkDead NPC.cs 59412");
+            || (npc->type >= 231 && npc->type <= 235))) {
+        /* StingerExplosion NPC.cs 39760-39775. */
+        int num = tr_rng_next_range(&sim->main_rand, 4, 9, 59412u);
+        int si;
+
+        for (si = 0; si < num; si++) {
+            /* Vector2(Main.rand.NextFloat() - 0.5f, ...) then Normalize
+             * and * 8f. */
+            float vx = loot_next_float(sim, 39762u) - 0.5f;
+            float vy = loot_next_float(sim, 39762u) - 0.5f;
+            float len = sqrtf(vx * vx + vy * vy);
+            int32_t dmg = (int32_t)(10.0f * npc->scale);
+            int32_t pslot;
+
+            if (npc->type == 176)
+                dmg = (int32_t)(30.0f * npc->scale);
+            vx = vx / len * 8.0f;
+            vy = vy / len * 8.0f;
+            rc = tr_projectile_new(sim,
+                                   npc->position.x + (float)(npc->width / 2),
+                                   npc->position.y + (float)(npc->height / 2),
+                                   vx, vy, 55, dmg, 0.0f,
+                                   sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                                   &pslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (pslot < 0 || pslot >= TR_TICK_SIM_PROJECTILE_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                        "StingerExplosion slot %d NPC.cs 39770",
+                                        (int)pslot);
+            sim->projectiles[pslot].time_left = 300;
+        }
+    }
+    if (sim->world.net_mode != 1 && sim->world.get_good_world) {
+        if (npc->type == 13) {
+            /* NPC.NewNPC(GetSpawnSourceForNaturalSpawn(), Center.X,
+             * position.Y + height, -12). NPC.cs 59417-59420. SendData is
+             * presentation. */
+            int32_t nslot;
+
+            rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x
+                                               + (float)(npc->width / 2)),
+                            tr_f32_to_i32(npc->position.y
+                                          + (float)npc->height),
+                            -12, 0, 0.0f, 0.0f, 0.0f, 0.0f,
+                            sim->world.my_player, &nslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->type == 36) {
+            /* 3 probes, each up to 1000 tile samples; spawn NPC 32 just
+             * above the first solid tile found. NPC.cs 59423-59441. */
+            int32_t i;
+            int32_t j;
+
+            for (i = 0; i < 3; i++) {
+                int32_t num4 = 1000;
+
+                for (j = 0; j < num4; j++) {
+                    int32_t num5 = tr_f32_to_i32(
+                        (npc->position.x + (float)(npc->width / 2)) / 16.0f)
+                        + tr_rng_next_range(&sim->main_rand, -50, 51,
+                                            59427u);
+                    int32_t k;
+                    int32_t nslot;
+
+                    for (k = tr_f32_to_i32(
+                             (npc->position.y + (float)(npc->height / 2))
+                             / 16.0f)
+                             + tr_rng_next_range(&sim->main_rand, -50, 51,
+                                                 59428u);
+                         k < sim->world.max_tiles_y - 200
+                             && !loot_solid_tile(sim, num5, k); k++) {
+                    }
+                    k--;
+                    if (!loot_solid_tile(sim, num5, k)) {
+                        rc = tr_npc_new(sim, num5 * 16 + 8, k * 16, 32, 0,
+                                        0.0f, 0.0f, 0.0f, 0.0f,
+                                        sim->world.my_player, &nslot);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        break;
+                    }
+                }
+            }
+        }
+    }
     if (npc->town_npc && npc->type != 37 && npc->type != 453) {
         /* NPC.cs 59449-59482. Death text is presentation. The tombstone
          * (DropTombstoneTownNPC NPC.cs 59591-59615) drops only when every
@@ -2387,9 +2501,42 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         for (q = 0; all_hardcore && q < sim->player_count && q < TR_TICK_SIM_PLAYER_CAP; q++)
             if (sim->players[q].active && sim->players[q].difficulty != 2)
                 all_hardcore = 0;
-        if (all_hardcore)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED DropTombstoneTownNPC hardcore NPC.cs:59482");
+        if (all_hardcore) {
+            /* DropTombstoneTownNPC NPC.cs 59591-59615. The miscText death
+             * line is presentation. */
+            float num = 0.1f;
+            float num2;
+            int32_t num3;
+            int32_t pslot;
+
+            if (tr_rng_next_range(&sim->main_rand, 0, 2, 59594u) == 0)
+                num = -0.1f;
+            for (num2 = (float)tr_rng_next_range(&sim->main_rand, -35, 36,
+                                                 59596u)
+                     * 0.1f;
+                 num2 < 2.0f && num2 > -2.0f;
+                 num2 += (float)tr_rng_next_range(&sim->main_rand, -30, 31,
+                                                  59596u) * 0.1f) {
+            }
+            num3 = tr_rng_next_max(&sim->main_rand, 6, 59599u);
+            if (npc->type != 17 && npc->type != 441)
+                num3 = (num3 != 0) ? (num3 + 200) : 43;
+            else
+                num3 = tr_rng_next_max(&sim->main_rand, 5, 59603u) + 527;
+            rc = tr_projectile_new(sim,
+                                   npc->position.x + (float)(npc->width / 2),
+                                   npc->position.y + (float)(npc->height / 2),
+                                   (float)tr_rng_next_range(&sim->main_rand,
+                                                            10, 30, 59609u)
+                                       * num + num2,
+                                   (float)tr_rng_next_range(&sim->main_rand,
+                                                            -40, -20, 59609u)
+                                       * 0.1f,
+                                   num3, 0, 0.0f, sim->world.my_player,
+                                   0.0f, 0.0f, 0.0f, &pslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (sim->world.net_mode != 1 && !sim->world.day_time && npc->type == 54
         && !any_npcs_type(sim, 35)) {
@@ -2473,9 +2620,20 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     npc->active = 0;
     if (sim->world.get_good_world && sim->world.net_mode != 1
-        && npc->type == 631)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented type 631 death proj NPC.cs 59545");
+        && npc->type == 631) {
+        /* Projectile.NewProjectile(GetSpawnSource_ForProjectile(), Center,
+         * Vector2.Zero, 99, 70, 10f, Main.myPlayer). NPC.cs 59545. */
+        int32_t pslot;
+
+        rc = tr_projectile_new(sim,
+                               npc->position.x + (float)(npc->width / 2),
+                               npc->position.y + (float)(npc->height / 2),
+                               0.0f, 0.0f, 99, 70, 10.0f,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                               &pslot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     rc = check_progress_dd2(sim, npc);
     if (rc != TR_TICK_OK)
         return rc;

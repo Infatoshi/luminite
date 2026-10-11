@@ -9422,6 +9422,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* AI_026 minions: 266 has no StatusNPC arm; 390-392 above (9623). */
         || proj->type == 266 || (proj->type >= 390 && proj->type <= 392)
+        /* Sand ball 32 (AI_010 falling block): no StatusNPC arm
+         * (Projectile.cs 9427-12400). */
+        || proj->type == 32
         || proj->type == 606 || proj->type == 930 || proj->type == 591 || proj->type == 440
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491

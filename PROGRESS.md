@@ -927,6 +927,43 @@ it lands, compare verdicts against /tmp/glm-speed-prev-sweep-table.tsv
 load-rc, wl-hm-30day-ck detail), then delete /tmp/glm-speed-sweep2.sh and
 the PID file.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 3)
+
+<!-- ai: GLM-5.3 -->
+Chest.c burn-down continued, commits 7dbf3c3c + DEVLOG commit on glm/fuzz,
+`make -j8 test` 462 PASS / 0 fail:
+1. Named chest cursor text ported (Player.cs:28631-28638): a chest whose
+   Main.chest[n].name is non-empty gets cursorItemIconText = name and the
+   icon stays -1; was fail-closed.
+2. Named dresser cursor text ported (Player.cs:25939-25945): same rule; the
+   near arm's frameY > 0 override (icon 269, empty text,
+   Player.cs:27524-27528) is inside the named branch too; was fail-closed.
+   Both share an extended chest_name_empty helper that interns the ck
+   string in place.
+3. Void-bag key consume loop ported (Player.cs:26855-26874): Chest.Unlock
+   gates each bank4 slot, non-shadow-key stacks decrement (new Item() at
+   0), bank4 item stored back to the checkpoint, SendData(52) netMode-0
+   no-op; only the stack>0 detection existed before.
+4. chest.c:831 minecart stop marked dead code: door.c's
+   TileInteractionsUse dispatch handles type 314 first (door.c,
+   Player.cs:26927-26938); the chest.c fail-closed can never fire.
+Evidence: tape-replay PASS on all 8 chest recordings (pf-chest-key,
+pf-chest-open, pf-chest2-open, pf-dresser-open, pf-fall-shadow,
+pf-fall-shadow2, pf-lock-shadow, ux-chest-mine-empty); rule-10 sample
+sweep foreground 71 clean / FAIL 0 / no new UNIMPLEMENTED.
+Probe: new tick_tape key probe.chest_name=1 (commit 7dbf3c3c) names every
+Main.chest entry "Probe"; sessions run twice with identical digests
+(deterministic). Reach gap: on pf-chest-open the probe=1+name digest
+equals the pre-port binary's digest, so the hover's named branch is NOT
+executed by the existing tapes (the name enters the digest only through
+the checkpoint hash); verified "Probe" in the statelog is all
+Main.chest[n].name, no cursor text. Next step: build a probe session
+whose cursor rests on a chest tile with a found Main.chest entry
+(probe.aim/movement onto the chest, then hover) to prove the named arms,
+and a bank4-key probe for the void-bag arm (probe.inv covers slots 0-57
+only; bank4 needs a new key). Then continue: touch.c (42), mount.c (60),
+tile_object.c (34).
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 31)
 
@@ -1497,6 +1534,73 @@ the remaining load lever is extract/tiles scatter (session 42's
 load_tiles batching, ~0.10 s) plus the player bind loop. Then re-record
 clean per-fixture medians on a quiet machine and re-measure the sweep-side
 per-fixture targets from the task list.
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 7)
+
+Batch 7 port, committed 956614ee: the Dust.NewDust per-type table in
+hellstone/src/npc/death_events.c dust_fill_slot — the copy there still
+failed closed for every dust type but 4, while combat.c's copy of the
+same function already had the full table. Ported the Dust.cs 235-270
+arms with citations (235 low-tail list with its extra Next(-10,6) draw,
+127/187, 308, 33/52/266/98-105 alpha+drift, 41, 80, and 34/35/152
+shimmer incl. the type-34 WetCollision deactivation), mirroring
+combat.c. Reach: tr_npc_transform_copper_slime (item_update.c 451,
+Item.cs 49883-49900) -> copper_slime_effect -> dust type 43.
+
+New tick_tape probe key probe.screen=1: follows the my-player camera
+every tick (Main.screenPosition stand-in, port-only) so on-screen dust
+culls behave in probes — without it screen_position stays (0,0) in
+probe mode and every NewDust culls off-screen (found with a throwaway
+fprintf build; the copper effect fired but was culled, which is why the
+first probe attempt passed pre-port).
+
+Evidence: port-only probe (probe=1 probe.screen=1 probe.npc=1
+probe.drop_item=89, hv-shoot-674 base, 600 ticks) failed pre-port at
+exactly "unimplemented Dust.NewDust type 43 Dust.cs 235" tick 1; PASS
+twice post-port with identical events.zst sha256 151aba4a... and
+state.zst c8550c53...; make test PASS (462 PASS, exit 0); tape-replay
+hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill all PASS;
+rule-10 sample sweep (72 runs, JOBS=4, foreground): exit 0, 0 FAIL,
+0 unimpl. Rule 11 checked (prior Dust.NewDust ports are other files'
+copies). No oracle evidence: no recording transforms a copper slime.
+
+Also mapped this session: projectile_update.c stops 10304/10333/10360
+are plot_line_cut internal error propagations, not port sites; 10944/
+10960/10976 are owner-out-of-range guards (probes always own their
+projectiles); 12947 is the netMode-1 golf-ball client section
+(unreachable in single-player probes); 9381/9778 and 732 are
+grow-as-ported catch-alls. death_events.c 284 RollLuck luck!=0 and the
+Halloween/seasonal condition arms (386-416) remain portable candidates;
+combat.c 8462 (type 420 death) and 9521 StatusNPC residual types are
+the next portable arms.
+
+Next step: combat.c 8462/9521, death_events.c 284 RollLuck luck arm,
+then the loot.c documentation batch (unknown-class stops unreachable
+from table data, den<=0 guards, moon waveNumber range checks) and
+PROGRESS.md notes for the mapped-unreachable projectile_update.c stops.
+
+## 2026-10-11 (round 4, session 5)
+
+<!-- ai: GLM-5.3 -->
+Merged glm-base (commit c40146d9, conflicts kept both sides). Ported the
+touch.c StickyMovement gravDir == -1 arm (faba7f3b, Player.cs:19094-19100);
+touch.c 42 -> 41 stops, player/ total 622 -> 621. Probe: --scens Gravitation
+sessions (buff 18 + up pulses + cobweb canopy) reach the arm - pre-port
+binary stops tick 3 with the UNIMPLEMENTED, ported binary passes 3000 ticks
+x8 sessions, stdout-identical A/B. make test PASS; 8 replays PASS; rule-10
+sample sweep 71 clean / FAIL 0 / no new UNIMPLEMENTED.
+
+Stop classifications for touch.c (37 of 41 remaining, evidence-backed):
+- ~36 FindCollisionTile/TouchedTiles overflow guards: unreachable by game
+  geometry (max 4-8 points per FindCollisionTile call, <= 16 merged, cap
+  64).
+- 2 dust arms (StickyTiles cobweb Collision.cs:2428, honey dust
+  Player.cs:19119): blocked on a Dust.NewDust pool port (Dust.cs dCount /
+  maxDustToDraw rejection draws); fail-closed kept.
+
+Next step: tile_object.c (34) and item_drop.c (34) clusters, then mount.c
+(60, mostly per-mount-type data guards).
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 45: sim_load decomposed for real; fast clone for the decode memo landed)

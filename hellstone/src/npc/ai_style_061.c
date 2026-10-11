@@ -49,12 +49,12 @@ static float entity_center_y(float pos_y, int32_t height)
     return pos_y + (float)(height / 2);
 }
 
-/* Item.NPCtoBanner default for ids not in the switch. Item.cs 2636-2640. */
+/* Item.NPCtoBanner. Item.cs 1897-2640. Full switch lives in loot.c
+ * (tr_item_npc_to_banner): named negative ids, table for vanilla ids,
+ * default 0. */
 static int32_t npc_to_banner(int32_t id)
 {
-    if (id == 346)
-        return 0;
-    return -1;
+    return tr_item_npc_to_banner(id);
 }
 
 static int32_t npc_banner_id(const tr_tick_npc_t *npc)
