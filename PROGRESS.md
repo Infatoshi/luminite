@@ -286,3 +286,38 @@ compare verdict rows against the baseline table and record wall times and the
 fork-server-based sweep so the tree is built once per scenario, not once per
 replay.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 9)
+
+Sweep driver replaced. The session-4 driver (PID 895046) had spent all its
+6-hour budget polling for load < 40 and would have exited without ever
+running the sweep; load has stayed 60-190 all week (other lanes). New driver
+/tmp/glm-speed-queue-sweep2.sh (PID 2295876): waits up to 4 h for load < 40,
+then runs the full sweep at JOBS=8 through flock /tmp/glm-sweep.lock anyway
+(added load is half the baseline's JOBS=16; verdict rows are what get
+compared), gate recorded in /tmp/glm-speed-sweep2.gate, exit code in
+/tmp/glm-speed-sweep2.done. Baseline is
+/tmp/out-runsweep/glm-speed-base/table.txt (2102 runs, 4167 s at JOBS=16).
+
+Current per-replay profile on this tree (am-103, TICK_TAPE_TIMING,
+load ~80): wall 1.74 s, checkpoint_load 0.835 of it — collections read
+(zstd) 0.223 + unpack 0.444 + tiles 0.122, everything else 0.07. Confirmed
+the structural route target: extract_players reads only 12 scalars per slot,
+tr_tick_sim_store binds only ACTIVE sim slots into the trees
+(tick_sim.c:1525+), and the digest_check crosscheck is the only other
+consumer of undecoded slots. So Main.player's 84 slot trees (236 MB payload)
+are decoded at load but only the active slots are ever bound or spliced;
+lazy slot decode (raw byte range kept, decode on first bind/crosscheck)
+would cut most of the 0.444 unpack. The zstd 0.223 stays: the retain pack
+needs every loaded byte. Complication for the next session: extract_npcs/
+projectiles/items read their scalar columns from ALL slots at load, so lazy
+decode needs byte-level scalar readers for those ~12 fields per pool (npc
+1.7 MB, proj 5.4 MB, item 1.0 MB payloads could also stay serial-decoded
+cheaply; laziness is only worth it for Main.player).
+
+No code change this session. Next step: implement lazy pool-slot decode for
+Main.player (decode on first bind in store_layout or on crosscheck), replay
+am-103/am-1006/xs-wb1 + `make -j16 test`, then the sweep comparison when the
+driver fires.
+<!-- /ai -->
