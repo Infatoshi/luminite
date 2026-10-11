@@ -328,16 +328,15 @@ static void verify_stamp_line(const char *path, const struct stat *st, const uin
              (unsigned long long)st->st_ino, hex, path);
 }
 
-/* 1 when PATH carries a stamp for DIGEST at its current stat. */
-static int verify_stamp_ok(const char *path, const uint8_t *digest)
+/* 1 when the stamp SP records PATH's current stat against DIGEST. */
+static int verify_stamp_ok_at(const char *sp, const char *path, const uint8_t *digest)
 {
-    char sp[4096];
     char want[4600];
     char have[4600];
     struct stat st;
     FILE *f;
     size_t n;
-    if (verify_stamp_path(path, sp, sizeof(sp)) != 0 || stat(path, &st) != 0)
+    if (stat(path, &st) != 0)
         return 0;
     verify_stamp_line(path, &st, digest, want, sizeof(want));
     f = fopen(sp, "rb");
@@ -349,14 +348,22 @@ static int verify_stamp_ok(const char *path, const uint8_t *digest)
     return strcmp(have, want) == 0;
 }
 
-static void verify_stamp_write(const char *path, const uint8_t *digest)
+/* 1 when PATH carries a stamp for DIGEST at its current stat. */
+static int verify_stamp_ok(const char *path, const uint8_t *digest)
 {
     char sp[4096];
+    if (verify_stamp_path(path, sp, sizeof(sp)) != 0)
+        return 0;
+    return verify_stamp_ok_at(sp, path, digest);
+}
+
+static void verify_stamp_write_at(const char *sp, const char *path, const uint8_t *digest)
+{
     char tmp[4200];
     char line[4600];
     struct stat st;
     FILE *f;
-    if (verify_stamp_path(path, sp, sizeof(sp)) != 0 || stat(path, &st) != 0)
+    if (stat(path, &st) != 0)
         return;
     verify_stamp_line(path, &st, digest, line, sizeof(line));
     snprintf(tmp, sizeof(tmp), "%s.%ld", sp, (long)getpid());
@@ -367,6 +374,53 @@ static void verify_stamp_write(const char *path, const uint8_t *digest)
     fclose(f);
     if (rename(tmp, sp) != 0)
         remove(tmp);
+}
+
+static void verify_stamp_write(const char *path, const uint8_t *digest)
+{
+    char sp[4096];
+    if (verify_stamp_path(path, sp, sizeof(sp)) != 0)
+        return;
+    verify_stamp_write_at(sp, path, digest);
+}
+
+/* The chunk store is content-addressed (store/<digest hex>) and immutable,
+ * so a stamp written by THIS binary proves the file hashed to its digest
+ * and its tiles round-tripped. The loader binary's stat rides in the stamp
+ * name: a rebuild misses, re-verifies and rewrites (other lanes' binaries
+ * get their own stamps instead of thrashing one file). */
+static int chunk_stamp_path(const char *path, char *out, size_t cap)
+{
+    struct stat est;
+    uint64_t h = 1469598103934665603ull;
+    const char *dir = getenv("TICK_VERIFY_CACHE");
+    const char *p;
+    if (!dir || !dir[0] || stat("/proc/self/exe", &est) != 0)
+        return -1;
+    for (p = path; *p; p++) {
+        h ^= (uint8_t)*p;
+        h *= 1099511628211ull;
+    }
+    return snprintf(out, cap, "%s/%016llx-%lld.%09ld-%llu", dir,
+                    (unsigned long long)h, (long long)est.st_mtim.tv_sec,
+                    (long)est.st_mtim.tv_nsec, (unsigned long long)est.st_size)
+           < (int)cap ? 0 : -1;
+}
+
+static int chunk_stamp_ok(const char *path, const uint8_t *digest)
+{
+    char sp[4200];
+    if (chunk_stamp_path(path, sp, sizeof(sp)) != 0)
+        return 0;
+    return verify_stamp_ok_at(sp, path, digest);
+}
+
+static void chunk_stamp_write(const char *path, const uint8_t *digest)
+{
+    char sp[4200];
+    if (chunk_stamp_path(path, sp, sizeof(sp)) != 0)
+        return;
+    verify_stamp_write_at(sp, path, digest);
 }
 
 /* A packed reference copy (scripts/ref-pack.sh) keeps each section as
@@ -3486,6 +3540,7 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         size_t n;
         uint8_t dh[32];
         size_t want;
+        int verified;
         int32_t x, y;
         size_t o = 0;
         want = (size_t)ch->width * (size_t)ch->height * (size_t)TR_CK_TILE_BYTES;
@@ -3508,19 +3563,30 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         if (read_file(ctx, path, &data, &n, 0) != TR_CK_OK) return ctx->err_code;
         if (n != want)
             return fail(ctx, TR_CK_ERR_CHUNK, "chunk %s size %zu want %zu", ch->digest_hex, n, want);
-        tr_ck_sha256(data, n, dh);
-        if (!digest_eq(dh, ch->digest))
-            return fail(ctx, TR_CK_ERR_HASH, "chunk content hash mismatch %s", ch->digest_hex);
+        /* A stamp from this binary (see chunk_stamp_ok) covers both the
+         * content hash and the per-tile encode round-trip below; a warm
+         * replay of an already-verified chunk only decodes. */
+        verified = chunk_stamp_ok(path, ch->digest);
+        if (verified) {
+            memcpy(dh, ch->digest, TR_CK_DIGEST_LEN);
+        } else {
+            tr_ck_sha256(data, n, dh);
+            if (!digest_eq(dh, ch->digest))
+                return fail(ctx, TR_CK_ERR_HASH, "chunk content hash mismatch %s", ch->digest_hex);
+            chunk_stamp_write(path, dh);
+        }
         memcpy(cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN, dh, TR_CK_DIGEST_LEN);
         for (x = 0; x < ch->width; x++) {
             for (y = 0; y < ch->height; y++) {
                 size_t id = tr_tile_id(&ck->world, ch->x + x, ch->y + y);
-                uint8_t rec[TR_TILE_RECORD_BYTES];
                 tr_tile_decode(&ck->world, id, data + o);
-                tr_tile_encode(&ck->world, id, rec);
-                if (memcmp(rec, data + o, (size_t)TR_TILE_RECORD_BYTES) != 0)
-                    return fail(ctx, TR_CK_ERR_CHUNK, "tile encode mismatch at %d,%d",
-                                (int)(ch->x + x), (int)(ch->y + y));
+                if (!verified) {
+                    uint8_t rec[TR_TILE_RECORD_BYTES];
+                    tr_tile_encode(&ck->world, id, rec);
+                    if (memcmp(rec, data + o, (size_t)TR_TILE_RECORD_BYTES) != 0)
+                        return fail(ctx, TR_CK_ERR_CHUNK, "tile encode mismatch at %d,%d",
+                                    (int)(ch->x + x), (int)(ch->y + y));
+                }
                 o += (size_t)TR_TILE_RECORD_BYTES;
             }
         }

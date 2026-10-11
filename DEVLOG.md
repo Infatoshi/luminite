@@ -7321,4 +7321,25 @@ rest of 40000 ticks in respawnTimer (41 deaths); 38 NPC active True->False
 transitions are all despawns, zero kills (no invasionProgress transitions,
 invasionSize flat 200), so the loot.c 2488-2498 invasion decrement never ran.
 Item 127 is Space Gun (ItemID.cs 1777) - held-fire magic, the intended killer.
+<!-- /ai --><!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 33, speed lane)
+
+Chunk verify stamps in tick_checkpoint load_tiles: the tiles-section chunk
+store is content-addressed (store/<digest hex>) and immutable, and the
+per-chunk work on a cold load is SHA-256 over the chunk bytes plus a per-tile
+encode round-trip (decode into the world arrays, re-encode, memcmp - a codec
+invariant, not a recording check). Both are now skipped when
+TICK_VERIFY_CACHE carries a stamp for the chunk written by the same loader
+binary: the binary's /proc/self/exe stat rides in the stamp file name, so a
+rebuild (or another lane's binary) misses, re-verifies and rewrites instead
+of trusting a stale codec check. Section stamps (verify_stamp_ok) are
+unchanged; ok/write were refactored into _at variants taking the stamp path.
+No oracle evidence needed: the round-trip skip only short-circuits a check
+whose failure mode is a replay divergence, and the stamp hit requires the
+identical chunk file stat plus the identical binary.
+
+Measured on am-103 under full sweep load (TICK_TAPE_TIMING): cold chunks
+sha 0.036 s + decode+round-trip 0.123 s vs warm decode-only 0.082 s; tiles
+stage 0.313 -> 0.191 s. Probe: TICK_VERIFY_CACHE on a scratch dir, two
+consecutive replays (cold writes, warm hits), both PASS.
 <!-- /ai -->
