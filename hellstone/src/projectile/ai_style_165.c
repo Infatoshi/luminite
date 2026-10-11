@@ -71,6 +71,12 @@ static float math_lerp(float a, float b, float t)
     return a + (b - a) * t;
 }
 
+static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
+{
+    /* Utils.NextFloat: (float)NextDouble. Utils.cs 754. */
+    return (float)tr_rng_next_double(&sim->main_rand, site);
+}
+
 static void set_center(tr_tick_projectile_t *p, float cx, float cy)
 {
     /* Entity.Center setter. Entity.cs 79-80. Integer half-size. */
@@ -548,10 +554,19 @@ static int style165_dust_switch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 rc = tr_npc_dust_add_velocity(sim, ds, dx * 2.0f, dy * 2.0f);
             if (rc != TR_TICK_OK)
                 return rc;
-            /* BlackLightningSmall (clientOnly). Projectile.cs 34232-34237. */
-            if (tr_rng_next_max(&sim->main_rand, 2, 34232u) == 0 && !tr_tick_particle_server(sim))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Spawn_BlackLightningSmall Projectile.cs 34233");
+            /* BlackLightningSmall (clientOnly). Projectile.cs 34232-34237.
+             * RequestParticleSpawn -> SpawnParticlesDirect (clientOnly) is a
+             * no-op at netMode 2 (ParticleOrchestrator.cs 59); otherwise
+             * Spawn_BlackLightningSmall (ParticleOrchestrator.cs 1263-1266)
+             * runs NextFloat and Next(1, 3), then Main.instance.LoadProjectile
+             * 916 NREs on the dedicated-server oracle
+             * (ParticleOrchestrator.cs 1269) so the per-particle loop never
+             * draws. Same modeling as buffs.c spawn_black_lightning_small. */
+            if (tr_rng_next_max(&sim->main_rand, 2, 34232u) == 0
+                && !tr_tick_particle_server(sim)) {
+                (void)(rng_next_float(sim, 1265u) * (k_pi() * 2.0f));
+                (void)tr_rng_next_range(&sim->main_rand, 1, 3, 1266u);
+            }
         }
         break;
     }
