@@ -596,7 +596,16 @@ static int combat_supported_proj(int32_t type)
      * (Projectile.cs 9427-12400). */
     if (type == 728 || type == 729
         /* Lantern 918 (AI_178) and Flame sac 995 (AI_192): no Damage arm. */
-        || type == 918 || type == 995)
+        || type == 918 || type == 995
+        /* Nail 514: immune[owner] = 1 (11369-11371, apply_hit). First
+         * Fractal 857: array[i] = 10, immune 0 (11544-11546, apply_hit).
+         * Pellet-storm core 871: no Damage post-hit arm (9427-12400); its
+         * bullet-storm Colliding arm (12329-12341) fails closed in
+         * projectile_shell.c. Reaping scythe 916: only arm is
+         * EmitBlackLightningParticles (11341-11342), a netMode-2 no-op
+         * (NetManager.cs 93-102 skips SendToServerAndSelf; SpawnParticlesDirect
+         * skips at netMode 2). */
+        || type == 514 || type == 857 || type == 871 || type == 916)
         return 1;
     /* Boomerangs: the aiStyle 3 turn-back (10813-10824) and the 19 / 33 /
      * 113 StatusNPC arms are ported. */
@@ -9230,6 +9239,11 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
          * either. */
         || proj->type == 728 || proj->type == 729
         || proj->type == 918 || proj->type == 995
+        /* Nail 514 (AI_093), First Fractal 857 (AI_168), pellet-storm core
+         * 871 (AI_172) and Reaping scythe 916 (AI_176): no StatusNPC arm
+         * (Projectile.cs 9427-9756). */
+        || proj->type == 514 || proj->type == 857 || proj->type == 871
+        || proj->type == 916
         || tr_projectile_style29_supported_type(proj->type)
         /* Boomerangs other than 19 / 33 / 113 (arms above). */
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
@@ -10689,6 +10703,20 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj_npc_immunity_array(sim, proj)[i] = 10;
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 0;
+    }
+    if (proj->type == 857) {
+        /* First Fractal. Projectile.cs 11544-11546. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = 10;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+    }
+    if (proj->type == 916) {
+        /* EmitBlackLightningParticles(nPC). Projectile.cs 11341-11342,
+         * 11985-11990: RequestParticleSpawn(clientOnly: false) sends the
+         * packet with SendToServerAndSelf, which does nothing at netMode 2
+         * (NetManager.cs 93-102), and SpawnParticlesDirect skips at netMode 2
+         * (ParticleOrchestrator.cs 59) — a no-op on the dedicated server. */
     }
     if (proj->type == 611 || proj->type == 612) {
         /* Solar Eruption and its blast. Projectile.cs 11548-11551. */

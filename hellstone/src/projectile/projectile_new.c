@@ -263,7 +263,14 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Lantern 918 (AI_178) and Flame sac 995 (AI_192): no Damage,
          * StatusNPC, or Kill arm (Projectile.cs 9427-12400, 50708-57404). */
         || tr_projectile_style178_supported_type(type)
-        || tr_projectile_style192_supported_type(type))
+        || tr_projectile_style192_supported_type(type)
+        /* Nail 514 (AI_093), First Fractal 857 (AI_168), pellet-storm core
+         * 871 (AI_172) and Reaping scythe 916 (AI_176): npc-lane gap
+         * probes; Damage / Kill arms reviewed in combat.c. */
+        || tr_projectile_style93_supported_type(type)
+        || tr_projectile_style168_supported_type(type)
+        || tr_projectile_style172_supported_type(type)
+        || tr_projectile_style176_supported_type(type))
         return 1;
     /* AI_001 batch (npc-combat lane, gap probe 9159). */
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
