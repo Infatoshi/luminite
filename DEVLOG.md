@@ -5843,3 +5843,19 @@ then mirrored. The port drew the rands but spawned nothing, so it was 27 draws
 short at tick 2103 (diagnosis from the client lane). wl-movein-229 passes and
 is back in runs/. Critters confirmed no overlapping change.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Martian Madness start (gap-probe NPC.cs:27880)
+
+AI_080 Martian Probe: when it escapes (off the top or ai[1] >= 180) it now
+calls Main.StartInvasion(4) and deactivates (NPC.cs 27880-27882). The SpawnNPC
+Martian Madness table (NPC.cs 62340-62386) is ported. Probe npc-399 runs all
+600 ticks.
+
+- wl-martian-escape (248 ticks, hardmode, statLifeMax 500): the probe spawns
+  at 32900,5200 and flees. At tick 241 the oracle sets invasionType 4,
+  invasionSize 200, invasionWarn 2, invasionX 2095 (spawnTileX - 1). PASS.
+- pending/wl-martian-probe (600 ticks): same scenario. The first martian
+  spawns at tick 249 and stops in AI_003_Fighters NPC.cs 44852 (npc lane,
+  gap-probe site NPC.cs:44852).
+<!-- /ai -->
