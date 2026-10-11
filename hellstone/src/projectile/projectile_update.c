@@ -10540,6 +10540,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13778-13781. Explosive trap uses a 16-wide collide box. */
             override_width = 16;
             override_height = proj->height;
+        } else if (proj->type == 261 || proj->type == 277) {
+            /* Projectile.cs 13791-13794. Boulder of Earth / Bouncy Boulder. */
+            override_width = 26;
+            override_height = 26;
         } else if (proj->type == 6 || proj->type == 19 || proj->type == 52
             || proj->type == 106 || proj->type == 113 || proj->type == 262
             || proj->type == 271 || proj->type == 272 || proj->type == 273
