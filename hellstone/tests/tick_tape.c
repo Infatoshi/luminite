@@ -93,6 +93,7 @@ typedef struct {
     int32_t probe_drop_item;
     /* probe.convert: WorldGen.Convert(conversionType) around the player. */
     int32_t probe_convert;
+    int32_t probe_seed;
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -181,6 +182,7 @@ static void cfg_init(tape_cfg *c)
     memset(c, 0, sizeof(*c));
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
+    c->probe_seed = 0;
     c->probe_aim = 0;
     c->statelog_threads = 16;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
@@ -405,6 +407,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.aim") == 0) c->probe_aim = v != 0;
         else if (strcmp(key, "probe.drop_item") == 0) c->probe_drop_item = (int32_t)v;
         else if (strcmp(key, "probe.convert") == 0) c->probe_convert = (int32_t)v;
+        /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
+         * set before the probe spawns (port-only secret-seed probes). */
+        else if (strcmp(key, "probe.seed") == 0) c->probe_seed = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3164,6 +3169,12 @@ worker:
         float cx = pp->position.x + (float)(pp->width / 2), cy = pp->position.y + (float)(pp->height / 2);
         int32_t pslot = -1;
         int prc = TR_TICK_OK;
+        if (cfg.probe_seed & 1)
+            sim->world.tenth_anniversary_world = 1;
+        if (cfg.probe_seed & 2)
+            sim->world.get_good_world = 1;
+        if (cfg.probe_seed & 4)
+            sim->world.zenith_world = 1;
         if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
             probe_npc_slot = pslot;

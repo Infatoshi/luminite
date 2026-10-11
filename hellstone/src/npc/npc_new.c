@@ -184,6 +184,8 @@ static uint8_t u8_from_i64(int64_t v)
     return (uint8_t)v;
 }
 
+static int seed_adjustments(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type);
+
 static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type)
 {
     uint32_t i;
@@ -472,10 +474,122 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
             return trc;
         tr_npc_trail_reset_ck(sim, (int32_t)(npc - sim->npcs));
     }
-    return TR_TICK_OK;
+    return seed_adjustments(sim, npc, type);
 }
 
 
+
+/* NPC.getZenithSeedAdjustmentsBeforeEverything NPC.cs 11528-11533. */
+static void zenith_adjustments(tr_tick_npc_t *npc)
+{
+    if ((uint32_t)(npc->type - 125) <= 6u || npc->type == 139)
+        npc->life_max = (int32_t)((float)npc->life_max * 0.8f);
+}
+
+/* NPC.getTenthAnniversaryAdjustments NPC.cs 11458-11526: the scale factor
+ * per type, 0 when the type is not listed. */
+static float tenth_anniversary_factor(int32_t type)
+{
+    switch (type) {
+    case 4: case 13: case 14: case 15: case 266: case 267: case 35: case 36:
+    case 222: case 113: case 114: case 115: case 116: case 134: case 135:
+    case 136: case 139: case 125: case 126: case 127: case 128: case 129:
+    case 130: case 131: case 370: case 636: case 422: case 493: case 507:
+    case 517:
+        return 0.5f;
+    default:
+        return 0.0f;
+    }
+}
+
+/* NPC.getGoodAdjustments NPC.cs 11535-11642. Returns 0 for an unlisted type
+ * (the early return at 11633). */
+static int get_good_adjustments(tr_tick_npc_t *npc)
+{
+    switch (npc->type) {
+    case 13: npc->scale *= 1.35f; npc->defense += 2; break;
+    case 14: case 15: npc->scale *= 1.4f; npc->defense += 2; break;
+    case 35: npc->scale *= 1.25f; break;
+    case 36: npc->scale *= 1.15f; break;
+    case 113: case 114:
+        npc->scale *= 0.65f;
+        npc->life_max = (int32_t)((double)npc->life_max * 1.5);
+        npc->defense += 3;
+        break;
+    case 115: case 116: npc->scale *= 1.4f; break;
+    case 222: npc->scale *= 1.2f; break;
+    case 245: case 246: case 247: case 248:
+        npc->can_display_buffs = 0;
+        npc->scale *= 0.5f;
+        break;
+    case 249: npc->scale *= 0.5f; break;
+    case 262: npc->scale *= 1.3f; break;
+    case 266:
+        npc->defense = (int32_t)((double)npc->defense * 1.5);
+        npc->damage = (int32_t)((double)npc->damage * 1.2);
+        npc->scale *= 1.1f;
+        break;
+    case 125: case 126: npc->scale *= 0.8f; break;
+    case 127: case 128: case 129: case 130: case 131: npc->scale *= 1.1f; break;
+    case 134: case 135: case 136: npc->scale *= 1.3f; break;
+    case 139: npc->scale *= 1.6f; break;
+    default: return 0;
+    }
+    return 1;
+}
+
+/* SetDefaults NPC.cs 11440-11446, after the hitbox scale (11419-11420) the
+ * defaults table already holds. The table is a normal-world dump, so the
+ * secret-seed adjustments are applied here. Both helpers rescale the hitbox
+ * by the new scale and skip it (restoring scale) for a bestiary dummy. */
+static int seed_adjustments(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type)
+{
+    float old_scale = npc->scale;
+    int32_t old_life_max = npc->life_max;
+    int resized = 0;
+
+    if (type < 0) {
+        int32_t base = (int32_t)tr_npc_defaults_type(type);
+
+        if ((sim->world.zenith_world && ((uint32_t)(base - 125) <= 6u || base == 139))
+            || (sim->world.get_good_world
+                && (base == 13 || base == 14 || base == 15 || (base >= 35 && base <= 36)
+                    || (base >= 113 && base <= 116) || base == 222
+                    || (base >= 245 && base <= 249) || base == 262 || base == 266
+                    || (base >= 125 && base <= 131) || (base >= 134 && base <= 136)
+                    || base == 139))
+            || (!sim->world.get_good_world && sim->world.tenth_anniversary_world
+                && tenth_anniversary_factor(base) != 0.0f))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented seed adjustments on net base %d NPC.cs 11440",
+                                    (int)base);
+        return TR_TICK_OK;
+    }
+    if (sim->world.zenith_world)
+        zenith_adjustments(npc);
+    if (sim->world.get_good_world) {
+        resized = get_good_adjustments(npc);
+    } else if (sim->world.tenth_anniversary_world) {
+        float k = tenth_anniversary_factor(npc->type);
+
+        if (k != 0.0f) {
+            npc->scale *= k;
+            resized = 1;
+        }
+    }
+    if (resized) {
+        if (npc->is_a_bestiary_icon_dummy) {
+            npc->scale = old_scale;
+        } else {
+            npc->width = (int32_t)((float)npc->width * npc->scale);
+            npc->height = (int32_t)((float)npc->height * npc->scale);
+        }
+    }
+    /* life = lifeMax runs again after ScaleStats (NPC.cs 11447). */
+    if (npc->life_max != old_life_max)
+        npc->life = npc->life_max;
+    return TR_TICK_OK;
+}
 
 static int identity_game_mode(const tr_tick_sim_t *sim)
 {
@@ -756,7 +870,8 @@ static int scale_stats_fields(tr_tick_sim_t *sim, int mode, scale_fields_t *f)
         if (rc != TR_TICK_OK)
             return rc;
     }
-    /* ScaleStats_UseStrengthMultiplier(1f) returns at once. */
+    /* ScaleStats_UseStrengthMultiplier(1f) returns at once (NPC.cs 11738-11741);
+     * other strengths need journey mode, which apply_live_scale fails closed. */
     if ((f->type < 0 || !projectile_npc) && f->life_max < 6)
         f->life_max = 6;
     return TR_TICK_OK;

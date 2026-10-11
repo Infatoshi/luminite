@@ -6264,3 +6264,26 @@ C#, verified against an existing recording that reaches it, or listed as
   62 and 56 tiles changing. Type 7 leaves the stone as stone, which is
   right for Dirt.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: secret-seed SetDefaults adjustments
+
+- NPC.SetDefaults NPC.cs 11440-11446 runs getZenithSeedAdjustmentsBefore
+  Everything (11528-11533), then getGoodAdjustments (11535-11642) or
+  getTenthAnniversaryAdjustments (11458-11526). The defaults table is a
+  normal-world dump, so a tenthAnniversaryWorld NPC had full size before:
+  a silent gap, not a fail-closed one. Now applied after the table copy
+  (npc_new.c seed_adjustments): scale changes, the hitbox rescales by the
+  new scale, life follows lifeMax. A net-id variant whose base type is in a
+  list fails closed (none are today). getGoodWorld stays blocked downstream
+  (NewNPC remap fails closed at NPC.cs 65245, ScaleStats at 11706).
+- ScaleStats_UseStrengthMultiplier cited: strength 1 returns at once
+  (11738-11741); other strengths need journey mode, which fails closed.
+- No oracle evidence: no recording is a secret-seed world. Port-only probe:
+  tick_tape gains probe.seed (1 tenthAnniversaryWorld, 2 getGoodWorld,
+  4 zenithWorld), run on bulk/probe/probes/npc-10/c.conf with probe.npc.
+  Port state log at tick 1: Eye of Cthulhu 4 is 100x110 scale 1 without the
+  flag and 50x55 scale 0.5 with seed 1; Queen Bee 222 is 33x33 scale 0.5;
+  Merchant 17 is unchanged at 18x40; Retinazer 125 under seed 4 has
+  lifeMax and life 16000 (20000 * 0.8); seed 2 on 13 fails closed at 65245.
+<!-- /ai -->
