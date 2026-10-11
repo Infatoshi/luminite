@@ -140,12 +140,20 @@ static int rt_dump(const tr_tick_sim_t *sim, char *out, int len)
     int m = (int)sim->main_rand.call_count;
     if (m > 4096)
         m = 4096;
-    o += snprintf(out + o, (size_t)(len - o), " | real");
-    for (k = 0; k < m && o < len - 16; k++)
-        o += snprintf(out + o, (size_t)(len - o), " %u", g_rt_calls[k].site);
-    o += snprintf(out + o, (size_t)(len - o), " | slim");
-    for (k = 0; k < n && o < len - 16; k++)
-        o += snprintf(out + o, (size_t)(len - o), " %u", ss[k]);
+    {
+        /* The first index where the two site lists differ, and a window
+         * of both lists from a few draws before it. */
+        int d = 0, lo;
+        while (d < m && d < n && g_rt_calls[d].site == ss[d])
+            d++;
+        lo = d > 8 ? d - 8 : 0;
+        o += snprintf(out + o, (size_t)(len - o), " | %d real, %d slim; first difference at draw %d | real", m, n, d);
+        for (k = lo; k < m && k < lo + 40 && o < len - 16; k++)
+            o += snprintf(out + o, (size_t)(len - o), " %u", g_rt_calls[k].site);
+        o += snprintf(out + o, (size_t)(len - o), " | slim");
+        for (k = lo; k < n && k < lo + 40 && o < len - 16; k++)
+            o += snprintf(out + o, (size_t)(len - o), " %u", ss[k]);
+    }
     return o;
 }
 
@@ -373,7 +381,10 @@ static const int32_t k_item_def_types[] = {
     /* The Groom and The Bride: banners, Top Hat, 4271, Wedding Veil, Wedding Dress */
     2985, 4541, 239, 4271, 3478, 3479,
     /* Raincoat Zombie: banner, Rain Coat / Rain Hat (1135, 1136) */
-    1678, 1135, 1136
+    1678, 1135, 1136,
+    /* Eater of Worlds: Shadow Scale, trophy, Eater's Bone, mask (Demonite Ore
+     * 56 above) */
+    86, 1361, 994, 2111
 };
 enum { TG_N_ITEM_DEFS = (int)(sizeof(k_item_def_types) / sizeof(k_item_def_types[0])) };
 
@@ -591,6 +602,67 @@ static int tg_check_solid_tables(const tr_tick_sim_t *sim, char *msg, int len)
     return 0;
 }
 
+/* arena_player_full.h tr_player_chest_check_long: every chest tile's
+ * top-left (types 21 and 467) has a Main.chest entry with an empty name,
+ * so the long-distance hover finds it and clears the icon. A world where
+ * one is missing or named is refused. */
+static int tg_check_chests(const tr_tick_sim_t *sim, char *msg, int len)
+{
+    const tr_world_t *w = &sim->ck->world;
+    const tr_ck_section_t *sec = &sim->ck->bin_section[3];
+    const tr_ck_value_t *arr = NULL;
+    static int32_t keys[8000];
+    static uint8_t named[8000];
+    int32_t f, k, n = 0, x, y;
+    for (f = 0; f < sec->field_count; f++)
+        if (sec->fields[f].name && !strcmp(sec->fields[f].name, "Main.chest"))
+            arr = &sec->fields[f].value;
+    if (arr && arr->kind == TR_CK_KIND_ARRAY) {
+        for (k = 0; k < arr->n && n < 8000; k++) {
+            const tr_ck_value_t *o = &arr->u.seq.items[k];
+            int32_t q, cx = INT32_MIN, cy = INT32_MIN, nm = 0;
+            while (o->kind == TR_CK_KIND_NULLABLE && o->u.inner)
+                o = o->u.inner;
+            if (o->kind != TR_CK_KIND_OBJECT)
+                continue;
+            for (q = 0; q < o->n; q++) {
+                const char *fn = o->u.object.names[q];
+                const tr_ck_value_t *fv = &o->u.object.fields[q];
+                if (!fn)
+                    continue;
+                if (!strcmp(fn, "x") && fv->kind == TR_CK_KIND_I32)
+                    cx = fv->u.i32;
+                else if (!strcmp(fn, "y") && fv->kind == TR_CK_KIND_I32)
+                    cy = fv->u.i32;
+                else if (!strcmp(fn, "name") && fv->kind == TR_CK_KIND_STRING && fv->u.str.len > 0)
+                    nm = 1;
+            }
+            keys[n] = cx * 2048 + cy;
+            named[n] = (uint8_t)nm;
+            n++;
+        }
+    }
+    for (x = 0; x < w->width; x++)
+        for (y = 0; y < w->height; y++) {
+            size_t id = tr_tile_id(w, x, y);
+            uint16_t t = w->tile_type[id];
+            int found = 0;
+            if (!(w->state[id].bits & TR_STATE_ACTIVE) || (t != 21 && t != 467)
+                || w->state[id].frame_x % 36 != 0 || w->state[id].frame_y % 36 != 0)
+                continue;
+            for (k = 0; k < n; k++)
+                if (keys[k] == x * 2048 + y) {
+                    found = 1 + named[k];
+                    break;
+                }
+            if (found != 1) {
+                snprintf(msg, len, "chest at %d,%d: %s", x, y, found ? "named" : "no Main.chest entry");
+                return 1;
+            }
+        }
+    return 0;
+}
+
 /* arena_world_player.h tg_wf_src_build (the slim headers are C++). */
 static int32_t tg_wf_src_build(const tr_world_t *w, int32_t *out)
 {
@@ -610,7 +682,7 @@ static int32_t tg_wf_src_build(const tr_world_t *w, int32_t *out)
 static int tg_import_all(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
 {
     int import_rc;
-    if (tg_check_solid_tables(sim, msg, len))
+    if (tg_check_solid_tables(sim, msg, len) || tg_check_chests(sim, msg, len))
         return 1;
 
     if (tg_import(slim, sim, msg, len) || tg_import_signs(slim, sim, msg, len))
@@ -1019,6 +1091,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--verbose")) verbose = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--phases")) phase_mode = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--fence")) g_fence = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--fence-x")) g_fence_x = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--liquid")) g_liquid = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--god")) g_god = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--battle")) g_battle = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--king")) g_king = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--boss")) { g_boss = atoi(argv[i + 1]); g_king = g_boss > 0; }
@@ -1064,14 +1139,15 @@ int main(int argc, char **argv)
         /* arena_player_full.h tg_buff_arena / tg_buff_debuff: the slim's
          * AddBuff and UpdateBuffs assume these flags of the hellstone buff
          * table. */
-        static const int32_t arena_buffs[] = {13, 86, 87, 89, 146, 157, 158, 215, 350};
+        static const int32_t arena_buffs[] = {13, 86, 87, 89, 146, 157, 158, 215, 350, 33};
         size_t q;
         int bad = 0;
         for (q = 0; q < sizeof(arena_buffs) / sizeof(arena_buffs[0]); q++) {
             int row = tr_buff_find(arena_buffs[q]);
             if (row < 0 || tr_buff_sets_time_left_does_not_decrease(row)
                 || tr_buff_main_debuff(row) != (arena_buffs[q] != 13)
-                || tr_buff_sets_is_fed_state(row) || tr_buff_sets_longer_expert_debuff(row)
+                || tr_buff_sets_is_fed_state(row)
+                || (arena_buffs[q] != 33 && tr_buff_sets_longer_expert_debuff(row))
                 || tr_buff_main_light_pet(row)
                 || tr_buff_main_vanity_pet(row) || tr_buff_main_melee_buff(row)) {
                 fprintf(stderr, "buff %d breaks the slim's arena buff assumptions (row %d tl %d db %d fed %d lp %d vp %d mb %d)\n",
@@ -1087,13 +1163,14 @@ int main(int argc, char **argv)
             /* Mirror of tg_c_combat_npc (the slim headers are C++). */
             static const int32_t combat_npcs[] = {1, 61, 69, 224, 225, 50, 4, 5, 2, 190, 191, 192, 193, 194,
                                                   3, 132, 186, 187, 188, 189, 200, 590, 53, 536,
-                                                  223};
+                                                  223, 13, 14, 15};
             size_t ci;
             for (ci = 0; ci < sizeof(combat_npcs) / sizeof(combat_npcs[0]); ci++) {
                 int32_t t = combat_npcs[ci];
                 int32_t banner;
-                if (tr_npc_sets_projectile_npc(t)
-                    || tr_npc_sets_positive_npctypes_excluded_from_death_tally(t)) {
+                if (tr_item_npc_to_banner(t) > 0
+                    && (tr_npc_sets_projectile_npc(t)
+                        || tr_npc_sets_positive_npctypes_excluded_from_death_tally(t))) {
                     fprintf(stderr, "npc %d is excluded from the death tally\n", t);
                     bad = 1;
                 }
@@ -1253,6 +1330,7 @@ int main(int argc, char **argv)
             int32_t st;
             int32_t k;
             long ticks = 0;
+            int gen_warned = 0;
             char line[600];
             struct timespec t0, t1;
             tr_rng_stream_seed(&sim->main_rand, seed0 + i);
@@ -1265,6 +1343,8 @@ int main(int argc, char **argv)
             slim->ck = &g_host_ck;
             tg_host_bind_tiles(slim);
             slim->fence_tiles = g_fence;
+            slim->fence_x = g_fence_x;
+            slim->god = g_god;
             for (st = 0; st < steps; st++) {
                 if (g_use_net) {
                     static float pobs[TE_OBS], pinfo[TE_INFO];
@@ -1339,6 +1419,8 @@ int main(int argc, char **argv)
                                     slim->ck = &g_host_ck;
                                     tg_host_bind_tiles(slim);
             slim->fence_tiles = g_fence;
+            slim->fence_x = g_fence_x;
+            slim->god = g_god;
                                 }
                             }
                         }
@@ -1411,6 +1493,27 @@ int main(int argc, char **argv)
                         }
                         snprintf(line, sizeof(line), "C %d %ld clean died\n", i, ticks);
                         goto out;
+                    }
+                    if (g_slim && te_king_gone(sim)) {
+                        /* The boss's last part died or left this tick: the
+                         * envs end the episode at the tick (tick_env,
+                         * real_eval, terraria.cu), so the step's remaining
+                         * ticks (the meteor of downedBoss2) never run. */
+                        if (tg_compare(slim, sim, msg, sizeof(msg)))
+                            snprintf(line, sizeof(line), "D %d %ld %s\n", i, ticks, msg);
+                        else
+                            snprintf(line, sizeof(line), "C %d %ld clean king gone\n", i, ticks);
+                        goto out;
+                    }
+                    if (g_slim && verbose && !gen_warned
+                        && slim->gen_rand.draw_count != sim->gen_rand.draw_count) {
+                        /* gen_rand is not compared (tg_compare); report its
+                         * first drift here (WorldGen.genRand: Liquid,
+                         * KillTile_MakeTileDust). */
+                        fprintf(stderr, "gen_rand drift at tick %ld: slim draws %llu real %llu\n", ticks,
+                                (unsigned long long)slim->gen_rand.draw_count,
+                                (unsigned long long)sim->gen_rand.draw_count);
+                        gen_warned = 1;
                     }
                     if (g_slim && (tg_compare(slim, sim, msg, sizeof(msg))
                                    || tg_compare_dust(slim, sim, msg, sizeof(msg))

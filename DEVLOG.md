@@ -5929,4 +5929,17 @@ GiveTownUniqueData rows all get past that site. Five of them stop later in
 other lanes' code: fight-124 at projectile aiStyle 109 (Projectile.cs 16716),
 fight-588 at Kill 721 (Projectile.cs 50708), and the town pets 637/638/656 at
 NPC.cs 13050, which critters ported on its unmerged 780de54d.
+Step 4 brief, amended (2026-10-10, after the first CPU work): the normal-mode
+Eater of Worlds never spits; Vile Spit (112) comes from Corruptors and
+VileSpitEaterOfWorlds (666) from Eaters of Souls in getGoodWorld (NPC.cs
+38196, 38218), so the Weak fixture is dropped (AI_009 and Weak stay ported,
+unreachable). The arena runs with the new oracle option arena.liquid = 0
+(strip 0127): the corruption tiles' digging dust picks its type with
+WorldGen.genRand, which the real tick's Liquid.UpdateLiquid also draws and
+the read-only GPU world cannot follow. Earlier arenas ran with liquids on in
+the real tick and the oracle (the slim never read the genRand stream). That
+makes the EoW game differ from the stock world, so the success bar adds a
+real-tick eval with liquids on (real_eval --liquid 1, 256 episodes) next to
+the liquid-off one, and reports the gap; the live-client identity check
+under liquid-off proves parity, not transfer.
 <!-- /ai -->

@@ -354,8 +354,9 @@ TG_HD static TG_FN void tg_locomotion(tg_sim_t *sim)
         p->position.x = (float)(sim->world.max_tiles_x - 42) * 16.0f;
     /* tick_env --fence (sim->fence_tiles): same clamp around the spawn. */
     if (sim->fence_tiles > 0) {
-        float lo = (float)(sim->world.spawn_tile_x - sim->fence_tiles) * 16.0f;
-        float hi = (float)(sim->world.spawn_tile_x + sim->fence_tiles) * 16.0f;
+        int32_t fcx = sim->fence_x > 0 ? sim->fence_x : sim->world.spawn_tile_x;
+        float lo = (float)(fcx - sim->fence_tiles) * 16.0f;
+        float hi = (float)(fcx + sim->fence_tiles) * 16.0f;
         if (p->position.x < lo)
             p->position.x = lo;
         if (p->position.x > hi)
@@ -368,8 +369,9 @@ TG_HD static TG_FN void tg_fence(tg_sim_t *sim)
 {
     tg_player_t *p = &sim->players[0];
     if (sim->fence_tiles > 0) {
-        float lo = (float)(sim->world.spawn_tile_x - sim->fence_tiles) * 16.0f;
-        float hi = (float)(sim->world.spawn_tile_x + sim->fence_tiles) * 16.0f;
+        int32_t fcx = sim->fence_x > 0 ? sim->fence_x : sim->world.spawn_tile_x;
+        float lo = (float)(fcx - sim->fence_tiles) * 16.0f;
+        float hi = (float)(fcx + sim->fence_tiles) * 16.0f;
         if (p->position.x < lo)
             p->position.x = lo;
         if (p->position.x > hi)
@@ -409,6 +411,8 @@ TG_HD static TG_FN int tg_tick(tg_sim_t *sim, const int32_t *a)
         tg_locomotion(sim);
     else
         tg_fence(sim);
+    if (sim->god)
+        sim->players[0].stat_life = sim->players[0].stat_life_max2; /* tick_env --god (parity only) */
     for (q = 0; q < sim->npc_count; q++)
         if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
             sim->npcs[q].active = 0;

@@ -96,7 +96,7 @@ DEVICE_ROOTS = [
         "tr_npc_sets_counts_as_critter", "tr_npc_sets_can_hit_past_shimmer",
         "tr_npc_sets_belongs_to_invasion_pirate", "tr_npc_sets_belongs_to_invasion_martian_madness",
         "tr_npc_sets_belongs_to_invasion_goblin_army", "tr_npc_sets_belongs_to_invasion_frost_legion",
-        "tr_npc_sets_trailing_mode", "tr_npc_sets_is_town_pet",
+        "tr_npc_sets_trailing_mode", "tr_npc_sets_is_town_pet", "tr_npc_sets_doesnt_despawn_to_inactivity_and_counts_npcslots",
     ], "nsets_"),
     ("src/tables/item_sets.c", [
         "tr_item_sets_items_that_allow_repeated_right_click",
@@ -616,6 +616,27 @@ SIM_LIFT = [
      {"ns": "tgl_proj_hsl"}),
     ("src/projectile/ai_style_171.c", ["tr_projectile_find_target_los"], [], {}, None,
      {"ns": "tgl_proj_los"}),
+    # NPC.CheckActive (despawn.c), replacing the slim's hand port: the
+    # DoesntDespawnToInactivity types, the worm and boss-segment arms and
+    # CheckActive_WormSegments (the Eater of Worlds). The town-NPC slot count
+    # and the ladybug luck are not arena paths.
+    ("src/npc/despawn.c", ["tr_npc_check_active"],
+     ["add_into_players_town_npc_slots", "lady_bug_luck"], {}, None,
+     {"ns": "tgl_despawn", "players_ext": True,
+      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1")]}),
+    # Step 4, the Eater of Worlds: AI_006 (worm segments) and AI_009 (Vile
+    # Spit), with FindFrame 6 (npc_update.c) and 9.
+    # worm_die / worm_retype touch the full NPC record (HitEffect, checkDead,
+    # SetDefaults keeping the sparse interaction and immune arrays): slim
+    # versions in arena_player_full.h.
+    ("src/npc/ai_style_006.c", ["tr_npc_ai_style_006"], ["worm_die", "worm_retype", "copy_interactions"], {}, None,
+     {"ns": "tgl_npc_ai006", "players_ext": True,
+      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1"), ("TR_TICK_CS_MAX_NPCS", "200", None)]}),
+    ("src/npc/ai_style_009.c", ["tr_npc_ai_style_009", "tr_npc_find_frame_style9"], [], {}, None,
+     {"ns": "tgl_npc_ai009", "players_ext": True,
+      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1")]}),
+    ("src/npc/npc_update.c", ["tr_npc_find_frame_style6"], ["dust_sentinel_write"], {}, None,
+     {"ns": "tgl_npc_ff6", "export": False}),
     # Dawn (step 3): Main.UpdateTime_StartDay and its invasion rolls. The
     # checkpoint-only list clear (Main.anglerWhoFinishedToday) reads
     # world_field, which the slim answers with NULL (no tree).
@@ -816,6 +837,12 @@ STUB_RULES = [
     # statelog ca282f02 (player lane): ghost player (Player.Ghost) and the
     # chest gas trap; the arena player is never a ghost and opens no chest.
     (r"tr_player_ghost", "FAIL:990242"),
+    # AI_006 / AI_009 arms outside the Eater of Worlds and Vile Spit: the
+    # Stardust worm mark, the instant-kill strike of other style-9 types.
+    (r"tr_npc_stardust_mark", "FAIL:990244"),
+    (r"add_into_players_town_npc_slots", "FAIL:59234"),
+    (r"lady_bug_luck", "FAIL:59263"),
+    (r"tr_npc_strike_npc_hit", "FAIL:990245"),
     (r"tr_player_gas_trap_check", "FAIL:990243"),
     (r"set_celebrating", "FAIL:283"),
     (r"tr_world_(open_door|shift_tall_gate)", "FAIL:990241"),
@@ -826,7 +853,6 @@ STUB_RULES = [
     (r"tr_projectile_spear_extension_hitbox", "FAIL:990233"),
     (r"tr_projectile_hsl_full_sat_half_lum", "FAIL:990221"),
     (r"tr_minecart_(wheel_sparks|track_rotation|track_collision|on_track|get_on_track)", "FAIL:990211"),
-    (r"tr_tick_kill_tile_effect_only", "FAIL:990202"),
     # WorldGen paths a placed block's framing can reach that the arena does
     # not port (KillTile and its drops, multi-tile checks, plants, trees).
     (r"tr_worldgen_(kill_tile|check_3x2|check_bamboo|check_cat_tail|check_lily_pad|check_palm_tree"
