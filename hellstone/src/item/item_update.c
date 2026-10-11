@@ -42,7 +42,6 @@ static int rect_intersects(int32_t x1, int32_t y1, int32_t w1, int32_t h1,
 static int money_ping(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, float py);
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type);
-static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim);
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
 static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y);
 static int aabb_v_line2(float ax, float ay, float aw, float ah,
@@ -296,8 +295,6 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
     tr_tick_item_t *it = &sim->items[i];
     int k;
     int rc;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
 
     /* Item.cs 49475-49521. NewDust culls off-screen. Gore.NewGore runs. */
     if (it->type == 75 && sim->world.day_time && !sim->world.remix_world
@@ -339,32 +336,28 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
         int32_t num = tr_rng_next_range(&sim->main_rand, 18, 24, 49506u);
         float cx = it->position.x + (float)(it->width / 2);
         float cy = it->position.y + (float)(it->height / 2);
-        rc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
-                                         it->width, it->height, 64, "Item.cs:49508");
-        if (rc != TR_TICK_OK)
-            return rc;
-        slot = dust_dummy(sim);
-        if (!slot)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] missing Item.cs 49508");
+        /* Defender Medals vanish once the Old One's Army is over. Item.cs
+         * 49505-49522: real Dust.NewDust (culled writes land on dust[6000])
+         * (critters lane). */
         for (k = 0; k < num; k++) {
-            f = ck_obj_field(slot, "velocity");
-            if (f && f->kind == TR_CK_KIND_VEC2) {
-                f->u.vec2.x *= 8.0f;
-                f->u.vec2.y *= 8.0f;
-                f->u.vec2.y -= 1.0f;
-            }
-            f = ck_obj_field(slot, "position");
-            if (f && f->kind == TR_CK_KIND_VEC2) {
-                f->u.vec2.x = (f->u.vec2.x + cx) * 0.5f;
-                f->u.vec2.y = (f->u.vec2.y + cy) * 0.5f;
-            }
-            f = ck_obj_field(slot, "noGravity");
-            if (f && f->kind == TR_CK_KIND_BOOL)
-                f->b = 1u;
-            f = ck_obj_field(slot, "noLight");
-            if (f && f->kind == TR_CK_KIND_BOOL)
-                f->b = 1u;
+            int32_t ds = 6000;
+            float px = 0.0f, py = 0.0f, vx = 0.0f, vy = 0.0f;
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 61, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.7f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 8.0f, vy * 8.0f - 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px + (cx - px) * 0.5f,
+                                          py + (cy - py) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         it->active = 0;
         it->type = 0;
@@ -653,18 +646,6 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
 }
 
 
-static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim)
-{
-    tr_ck_value_t *dusts;
-
-    if (!sim->ck)
-        return NULL;
-    dusts = ck_named(&sim->ck->bin_section[3], "Main.dust");
-    if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        || dusts->n < 6001 || !dusts->u.seq.items)
-        return NULL;
-    return &dusts->u.seq.items[6000];
-}
 
 
 static int i32_sign(int32_t v)

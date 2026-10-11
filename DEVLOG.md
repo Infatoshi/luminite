@@ -6483,4 +6483,12 @@ gpu_parity takes the fence from the blob. Every old blob must be
 re-exported. The fenced gpu_parity set re-runs when GPU memory frees (a
 vLLM server holds about 92 GB of each Tetra GPU since 2026-10-10 11:47 pm;
 TG_CU now exits 2 with "out of GPU memory" rather than a silent 0/256).
+## 2026-10-11: critters event-to-completion probes (port-only, no oracle evidence)
+
+783def8d adds tick_tape probe.aim=2 (aim at the nearest hostile NPC), probe.weaken=N and probe.weaken_from=T. Scripts are in Tetra lanes/critters/out/scratch (run-ev2.sh, ev2-all.sh, ev3-all.sh, dd2-flags.sh). Results:
+- Goblin (gpe-goblinsum): invasion ends at tick 1521, invasionType 1 -> 0, downedGoblins set, as Main.cs 55871-55893.
+- Pirate (gpe-dutchman): ends at 1324, downedPirates and NextNightIsLanternNight set.
+- Pumpkin and Frost Moon from gpe-* recordings: those scenarios set the moon flag with NPC.waveNumber 0, so waves never advance (needs MoonEventRequiredPointsPerWaveLookup[0] = 0, same in C#). Started by the medallion / Naughty Present (waveNumber 1) from gpe-goblinsum: Pumpkin reaches wave 3, Frost wave 4 (downedChristmasTree set), then both stop at Item.PickAnItemSlotToSpawnItemOn overflow (Item.cs 50595), unported. Earlier ticks without kills: both moons end at dawn (tick 32401).
+- Martian (gp-martian-1800): invasion starts at 262 but invasionSize never drops in 30000 ticks; not diagnosed.
+- Old One's Army: tiers 1 and 2 reach wave 3 then lose (LostThisRun, Ongoing off, waveNumber 0) after the player dies; tier 3 stops at AI_111 on-screen spawn dust (NPC.cs 50213), next to world's 402a341c.
 <!-- /ai -->
