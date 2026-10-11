@@ -13882,10 +13882,13 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         break;
     case 53:
         /* WorldGen.cs 43604-43609 PlaceTile default branch. Sand from
-         * Projectile.Kill aiStyle 10. tenthAnniversaryWorld color(7) is
-         * skipped; that world flag is fail-closed at the caller. */
+         * Projectile.Kill aiStyle 10. */
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)num;
+        /* WorldGen.cs 43614-43616: celebrationmk10 sand paint. */
+        if (sim->identity.tenth_anniversary && !sim->identity.remix)
+            w->state[id].bits = (w->state[id].bits & ~TR_STATE_TILE_COLOR_MASK)
+                                | ((uint32_t)7 << TR_STATE_TILE_COLOR_SHIFT);
         break;
     case 59:
         w->state[id].bits |= TR_STATE_ACTIVE;
@@ -14446,13 +14449,14 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         break;
     default:
         if (num >= 0 && num < 693 && !place_tile_special_arm(num)) {
-            /* WorldGen.PlaceTile generic default arm WorldGen.cs 43613-43618.
-             * tenthAnniversaryWorld paints 53/396/397 (color 7). */
-            if ((num == 53 || num == 396 || num == 397) && sim->identity.tenth_anniversary
-                && !sim->identity.remix)
-                return TR_WG_ERR_UNIMPLEMENTED;
+            /* WorldGen.PlaceTile generic default arm WorldGen.cs 43613-43618. */
             w->state[id].bits |= TR_STATE_ACTIVE;
             w->tile_type[id] = (uint16_t)num;
+            /* WorldGen.cs 43614-43616: celebrationmk10 sand paint. */
+            if ((num == 53 || num == 396 || num == 397)
+                && sim->identity.tenth_anniversary && !sim->identity.remix)
+                w->state[id].bits = (w->state[id].bits & ~TR_STATE_TILE_COLOR_MASK)
+                                    | ((uint32_t)7 << TR_STATE_TILE_COLOR_SHIFT);
             dirty_id(w, id);
             break;
         }

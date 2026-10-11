@@ -341,6 +341,8 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
 
 int tr_projectile_find_oldest(const tr_tick_sim_t *sim);
 
+int tr_projectile_status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
+                                const tr_tick_projectile_t *proj);
 int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
                                         tr_tick_projectile_t *proj);
 int tr_projectile_damage_hostile(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
