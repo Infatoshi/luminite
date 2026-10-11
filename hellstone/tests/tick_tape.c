@@ -3206,6 +3206,13 @@ static int serve_loop(tape_cfg *cfg)
                 close(conn);
                 close(g_serve_wake[0]);
                 close(g_serve_wake[1]);
+                /* The numbers are now free: a later popen here (statelog,
+                 * events, rng) can reuse them, and this child keeps the
+                 * serve's SIGCHLD handler, whose write(fd, "c", 1) would
+                 * splice a byte into that pipe's stream mid-record. */
+                g_serve_wake[0] = -1;
+                g_serve_wake[1] = -1;
+                signal(SIGCHLD, SIG_DFL);
                 dup2(fds[0], 1);
                 dup2(fds[1], 2);
                 close(fds[0]);
