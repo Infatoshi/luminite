@@ -1072,3 +1072,35 @@ which extracts dominate; the col index from retain_init already gives slot
 boundaries, so a parallel extract per entity array may be safe), and re-check
 why faults tripled vs session 34 (260k vs 93k; same run, same THP mode).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 40: sim_load decomposed - it is the player tree decode)
+
+The coordinator's c) gates and the rule-10 sample check were STILL QUEUED at
+session end (flock PIDs 162421/2127905/2778978/2935877 all waiting on
+/tmp/glm-sweep.lock; /tmp/glm-speed-segresume2.log, segresume3.log and
+glm-speed-sample.log all 0 bytes). NEXT SESSION: read those three logs first;
+pass 2 green means the 20 regressions are fixed on 07bb7498.
+
+Decomposed the sim_load span (session 39's 0.566 s) with temporary tprof
+sub-spans around the four load_layout calls, pack_fp_fill and the per-slot
+player decode (instrumentation measured, then reverted - the tree is clean at
+1013d9f0). am-103 profile run (TICK_TAPE=tick_tape_profile
+scripts/tape-replay.sh $PWD am-103, PASS, machine loaded by the flock queue):
+- sim_load_players 645-709 ms - the whole sim_load cost.
+- Of that, the raw-bytes-to-tree decode (player_lazy ->
+  tr_tick_player_pool_decode for every slot; a11f9ecb binds all slots so all
+  decode) is 565 ms and the bind loop over the decoded trees only ~80 ms.
+- npcs 3 ms, projectiles 7.6 ms, items 0.7 ms, pack_fp_fill 2.2 ms.
+
+So the next lever is precisely tr_tick_player_pool_decode: ~565 us per slot
+tree (~1000 fields) built at load and then read once by the bind. Design
+direction: skip the tree for slots the digest will not re-encode - bind load
+scalars straight from the retained raw bytes (the layout_index map already
+exists; session 34's ordinal memo shows the raw walk is fast) and patch raw
+in place at store for fixed-width fields, building trees only for dirty
+slots. Constraint to design against: c774568e found a slot's tree does not
+always re-encode to its retained raw bytes, which is why the splice keeps the
+pack bytes for unchanged slots - the raw path must preserve those invariants
+exactly. NOT attempted this session; needs its own session with the
+pack_fp_mark/splice invariants in view.
+<!-- /ai -->
