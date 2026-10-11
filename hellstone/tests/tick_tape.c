@@ -2549,6 +2549,28 @@ static int snap_write(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck, tr_ck_arena_
         return -1;
     }
     fclose(f);
+    /* pools.bin: the sim's side pools (tr_tick_sim_pool, flat calloc
+     * blocks: pool_ptr in sim.bin is a heap address of this process), as
+     * i32 id, u64 size, bytes, for every allocated pool. */
+    snprintf(path, sizeof(path), "%s/pools.bin", tmp);
+    f = fopen(path, "wb");
+    if (!f)
+        return -1;
+    {
+        int pi;
+        for (pi = 0; pi < TR_TICK_SIM_POOL_IDS; pi++) {
+            int32_t id32 = pi;
+            uint64_t sz = (uint64_t)sim->pool_size[pi];
+            if (!sim->pool_ptr[pi] || !sz)
+                continue;
+            if (fwrite(&id32, sizeof(id32), 1, f) != 1 || fwrite(&sz, sizeof(sz), 1, f) != 1
+                || fwrite(sim->pool_ptr[pi], (size_t)sz, 1, f) != 1) {
+                fclose(f);
+                return -1;
+            }
+        }
+    }
+    fclose(f);
     snap_layout(layout, sizeof(layout));
     snap_exe_sha(exe);
     snprintf(path, sizeof(path), "%s/snapshot.json", tmp);
@@ -2626,6 +2648,36 @@ static int snap_overlay(tr_tick_sim_t *sim, const char *dir, int32_t *tick, int3
         return -1;
     }
     fclose(f);
+    /* Side pools: the fresh load's blocks are replaced by the snapshot's
+     * (pools.bin); sim.bin's pool_ptr values are another process's. */
+    {
+        int pi;
+        int32_t id32;
+        uint64_t sz;
+        for (pi = 0; pi < TR_TICK_SIM_POOL_IDS; pi++) {
+            free(fresh->pool_ptr[pi]);
+            sim->pool_ptr[pi] = NULL;
+            sim->pool_size[pi] = 0;
+        }
+        snprintf(path, sizeof(path), "%s/pools.bin", dir);
+        f = fopen(path, "rb");
+        if (!f) {
+            fprintf(stderr, "resume: no %s (snapshot from a tick_tape without pools.bin)\n", path);
+            free(fresh);
+            return -1;
+        }
+        while (fread(&id32, sizeof(id32), 1, f) == 1) {
+            void *blk;
+            if (fread(&sz, sizeof(sz), 1, f) != 1 || id32 < 0 || id32 >= TR_TICK_SIM_POOL_IDS || sz == 0
+                || !(blk = tr_tick_sim_pool(sim, id32, (size_t)sz)) || fread(blk, (size_t)sz, 1, f) != 1) {
+                fclose(f);
+                fprintf(stderr, "resume: bad %s\n", path);
+                free(fresh);
+                return -1;
+            }
+        }
+        fclose(f);
+    }
     sim->ck = fresh->ck;
     memcpy(sim->world_bind_fp, fresh->world_bind_fp, sizeof(sim->world_bind_fp));
     sim->par_for = fresh->par_for;
@@ -4861,6 +4913,14 @@ int main(int argc, char **argv)
         }
         argv[2] = argv[0];
         return tape_main(argc - 2, argv + 2);
+    }
+    /* --snapshot-layout: the sim layout signature a snapshot must match
+     * (run-sweep keys its shared snapshot store by it). */
+    if (argc == 2 && strcmp(argv[1], "--snapshot-layout") == 0) {
+        char layout[160];
+        snap_layout(layout, sizeof(layout));
+        puts(layout);
+        return 0;
     }
     if (argc != 3 || strcmp(argv[1], "--batch") != 0)
         return tape_main(argc, argv);
