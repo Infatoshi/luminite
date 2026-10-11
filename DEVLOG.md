@@ -5892,3 +5892,18 @@ Martian Madness table (NPC.cs 62340-62386) is ported. Probe npc-399 runs all
   spawns at tick 249 and stops in AI_003_Fighters NPC.cs 44852 (npc lane,
   gap-probe site NPC.cs:44852).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: long recordings run from a bin snapshot, no shared lock
+
+statelog-dev/rerecord.sh: a run over LONG_TICKS ticks (default 100000) with
+no ORACLE_BIN set copies the installed bin dir and the 9 tick source files
+into statelog-dev/tmp/bin-snap.* under the shared lock (about 2 s). It keeps
+the bin/../../.. layout, since the oracle hashes its sources from there for
+identity. It then records with ORACLE_NOLOCK=1 (run.sh skips oracle-lock.sh)
+and deletes the snapshot on exit. So an hours-long recording never holds up an
+oracle install. run.sh appends "oracle_dll sha256 <hash> bin <path>" to every
+run's oracle.log for provenance. Checked on full-idle-64: same RNG on all 64
+records, final sections equal apart from identity. wl-hm-30day-ck
+(2,592,000 ticks, checkpoints every 100,000) was restarted this way at 8:25 pm.
+<!-- /ai -->
