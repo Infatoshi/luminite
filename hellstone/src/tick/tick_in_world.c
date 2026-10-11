@@ -102,7 +102,8 @@ static void update_found_active_npcs(tr_tick_sim_t *sim)
 {
     int32_t i;
     int32_t n;
-    /* NPC.ClearFoundActiveNPCs / UpdateFoundActiveNPCs NPC.cs:1333.
+    /* NPC.ClearFoundActiveNPCs NPC.cs 1333-1338 / NPC.UpdateFoundActiveNPCs
+     * NPC.cs 1340-1349.
      * UpdateRGBPeriheralProbe is presentation. */
     memset(sim->world.npc_npcs_found_for_check_active, 0,
            sizeof(sim->world.npc_npcs_found_for_check_active));

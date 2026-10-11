@@ -88,6 +88,9 @@ typedef struct {
     /* probe.liquid: 0 water, 1 lava, 2 honey poured around the player;
      * probe.mount: SetMount type; probe.aim: aim every tick at the probe NPC. */
     int32_t probe_liquid, probe_mount, probe_aim;
+    /* probe.drop_item: Item.NewItem of this type on the probe NPC (or the
+     * player when there is none) after spawning it. */
+    int32_t probe_drop_item;
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -175,7 +178,7 @@ static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
-    c->probe_liquid = c->probe_mount = -1;
+    c->probe_liquid = c->probe_mount = c->probe_drop_item = -1;
     c->probe_aim = 0;
     c->statelog_threads = 16;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
@@ -398,6 +401,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.liquid") == 0) c->probe_liquid = (int32_t)v;
         else if (strcmp(key, "probe.mount") == 0) c->probe_mount = (int32_t)v;
         else if (strcmp(key, "probe.aim") == 0) c->probe_aim = v != 0;
+        else if (strcmp(key, "probe.drop_item") == 0) c->probe_drop_item = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3160,6 +3164,16 @@ worker:
         if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
             probe_npc_slot = pslot;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_drop_item > 0) {
+            float dx = cx, dy = cy;
+            int32_t islot = -1;
+            if (probe_npc_slot >= 0 && probe_npc_slot < sim->npc_count) {
+                dx = sim->npcs[probe_npc_slot].position.x;
+                dy = sim->npcs[probe_npc_slot].position.y;
+            }
+            prc = tr_item_new_item(sim, (int32_t)dx, (int32_t)dy, 16, 16, cfg.probe_drop_item, 1, -1,
+                                   &islot);
         }
         if (prc == TR_TICK_OK && cfg.probe_item >= 0) {
             prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);

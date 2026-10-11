@@ -1017,6 +1017,7 @@ static int spawn_allowed_by_inventory(const tr_tick_sim_t *sim, int which)
     return 0;
 }
 
+/* NPC.SpawnAllowed_Nurse NPC.cs 1280-1295. */
 static int spawn_allowed_nurse(const tr_tick_sim_t *sim)
 {
     int32_t i, n;

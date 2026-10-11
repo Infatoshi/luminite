@@ -6177,3 +6177,67 @@ Main.rand. Matching that would mean leaving the 0083 split.
   TileMergeAttempt, ExplodeMine, PlaceWire, KillWall_DropItems,
   GetChestItemDrop, coatingColor(s), and ReplaceTile_EliminateNaturalExtras.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: Main.cs / NPC.cs leftovers, DD2 wipe fixtures
+
+- Main.cs. Every not-ported tick-scope unit left is presentation or meta:
+  key toggles, UI, autosave, server and client netcode, IME, credits. Two
+  were ported but uncited: CheckBossIndexes with IsNPCActiveAndOneOfTypes
+  (Main.cs 15535-15567, tick_in_world.c) and AnimateTiles_WeatherVane
+  (16434-16453, client_frame.c); both are cited now. coverage-map marks as
+  presentation:
+  - DoUpdate_AnimateWaterfalls: wFrame is read by nothing in the sim, and
+    the oracle's client frame does not replay it.
+  - The dragonfly-jar and owl-cage frame helpers, which sit behind
+    AnimateTiles_CritterCages.
+- NPC.cs units no lane owns:
+  - getGoodAdjustments and getTenthAnniversaryAdjustments are secret-seed
+    worlds.
+  - ScaleStats_UseStrengthMultiplier is Journey mode (deferred, D5).
+  - RerollVariation needs the variant name text.
+  - DropTombstoneTownNPC: checkDead skipped the town NPC tombstone, which
+    drops when every active player is hardcore. That was a silent skip; it
+    now fails closed (NPC.cs:59482), since the tombstone's miscText needs
+    the localized death line and NPC display name.
+- DD2 wipe fixtures (pending/):
+  - wl-dd2-towers. The oracle places a Ballista (projectile 663) at tick 6,
+    loses at tick 1989, and at tick 2588 the event stops and
+    projectile[0] goes inactive (ClearAllTowersInGame). The port stops at
+    tick 1010 on projectile 664 hitting an NPC (Projectile.cs 10385), which
+    belongs to the projectile lane.
+  - wl-dd2-chests. The player keeps chest 183 open, holding 30 Etherian
+    Mana, through a loss; the event stops at tick 2558. The clear's chest
+    edit now marks Main.chest dirty (tr_tick_collections_touch); without
+    that the final collections digest went stale.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: frog spawns and the copper slime (no new recordings)
+
+The owner has ruled out new oracle recordings. Each unit is ported from the
+C#, verified against an existing recording that reaches it, or listed as
+"no oracle evidence" with a port-only probe that runs through it.
+
+- NPC.SpawnNPC_SpawnFrog (NPC.cs 64513-64521). The yellow slime 687 on
+  RollLuck(30) while it is locked and none is alive, else the gold frog 445
+  on RollLuck(goldCritterChance), else a frog 361. Both SpawnNPC sites failed
+  closed before (NPC.cs 62910, 63519). No oracle evidence. The port-only run
+  of wl-biome-jungle (probe=1, 6000 ticks) took the day dragonfly arm of the
+  same branch twice, but never the frog roll. No port-only probe reaches the
+  frog roll yet.
+- NPC.TransformCopperSlime (NPC.cs 12426-12447). A dropped Copper Helmet
+  touching a convertible NPC turns it into the copper town slime 684 and
+  sets unlockedSlimeCopperSpawn. The TownSlimeTransform particle loops back
+  to CopperSlimeEffect's dust and RNG on netMode 0. The helmet then resets
+  and goes inactive (Item.cs 49883-49901). This failed closed before. No
+  oracle evidence. Port-only probe: bulk/probe/probes/npc-10 c.conf with
+  probe=1 probe.npc=1 probe.drop_item=89. In the port state log,
+  NPC.unlockedSlimeCopperSpawn goes False to True and Main.npc[1].type 0 to
+  684. tick_tape gains a probe.drop_item key (Item.NewItem on the probe NPC)
+  for this.
+- Cited: SpawnAllowed_Nurse, Clear/UpdateFoundActiveNPCs, UsesPartyHat /
+  GetPartyHatColor. coverage-map marks IsDeerclopsHostile as presentation
+  (read only by the RGB boss tier).
+- Out of scope: StingerExplosion (getGoodWorld).
+<!-- /ai -->

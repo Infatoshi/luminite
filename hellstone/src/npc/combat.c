@@ -4698,8 +4698,8 @@ static int daybreak_death(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 static int party_hat_gore(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* VanillaHitEffect NPC.cs 66069-66140: a town NPC dying in its party
-     * hat drops its head gore and the hat gore. UsesPartyHat 50480-50501,
-     * GetPartyHatColor 50504-50522, GetPartyHatGore NPC.TML.cs 178-199. */
+     * hat drops its head gore and the hat gore. NPC.UsesPartyHat NPC.cs 50480-50501,
+     * NPC.GetPartyHatColor NPC.cs 50504-50522, GetPartyHatGore NPC.TML.cs 178-199. */
     static const struct { int16_t type, gore, shimmer; } k_hat[] = {
         { 38, 927, 1298 }, { 207, 928, 1305 }, { 17, 929, 1321 }, { 18, 930, 1325 },
         { 227, 931, 1331 }, { 229, 932, -1 }, { 142, 933, 1339 }, { 453, 934, 1343 },

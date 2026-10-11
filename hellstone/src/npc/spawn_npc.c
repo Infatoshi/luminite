@@ -847,6 +847,26 @@ static int spawn_at(tr_tick_sim_t *sim, int32_t num, int32_t y, int32_t type)
     return spawn_new(sim, num, y, type, 0, &slot);
 }
 
+/* NPC.SpawnNPC_SpawnFrog NPC.cs 64513-64521: the yellow slime 687 on
+ * RollLuck(30) while it is still locked and none is alive, else the gold
+ * frog 445 on RollLuck(goldCritterChance), else a frog 361. */
+static int spawn_frog(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t num, int32_t num2)
+{
+    int32_t rl;
+
+    if (!sim->world.npc_unlocked_slime_yellow_spawn) {
+        rl = roll_luck(sim, p, 30, 64515u);
+        if (rl < 0)
+            return UNIMP(sim, 64515, "RollLuck range<=0");
+        if (rl == 0 && !any_npcs(sim, 687))
+            return spawn_at(sim, num, num2, 687);
+    }
+    rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 64517u);
+    if (rl < 0)
+        return UNIMP(sim, 64517, "RollLuck range<=0");
+    return spawn_at(sim, num, num2, rl == 0 ? 445 : 361);
+}
+
 /* SpawnNPC chain NPC.cs 62516-62729: hardmode water, ocean, sleeping
  * Angler, frogs/piranha, deep water, surface water critters, and the
  * bound-town-NPC finds. *matched is 1 when a branch condition held (the
@@ -1157,7 +1177,7 @@ static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
             int32_t c = tr_rng_next_max(&sim->main_rand, 5, 63490u);
             return spawn_new(sim, num, num2, 671 + (c > 4 ? 4 : c), 0, &slot);
         }
-        return UNIMP(sim, 63509, "SpawnNPC_SpawnFrog");
+        return spawn_frog(sim, p, num, num2); /* NPC.cs 63519 */
     }
     if (num49 == 225 && tr_rng_next_max(&sim->main_rand, 2, 63512u) == 0) {
         *matched = 1;
@@ -1595,7 +1615,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
             int32_t c = tr_rng_next_max(&sim->main_rand, 5, 62877u);
             return spawn_at(sim, num, num2, 671 + (c > 4 ? 4 : c));
         }
-        return UNIMP(sim, 62896, "SpawnNPC_SpawnFrog");
+        return spawn_frog(sim, p, num, num2); /* NPC.cs 62910 */
     }
     if (num49 == 53)
         return spawn_at(sim, num, num2, tr_rng_next_range(&sim->main_rand, 366, 368, 62900u));

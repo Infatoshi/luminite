@@ -181,6 +181,10 @@ PRESENTATION = {
     ("Main", "UpdateDragonflyJarFrames"): "critter-cage frame animation",
     ("Main", "UpdateDragonflyJarFrame"): "critter-cage frame animation",
     ("Main", "UpdateOwlCageFrame"): "critter-cage frame animation",
+    # NPC.IsDeerclopsHostile (NPC.cs 32306-32324): read only by
+    # UpdateFoundActiveNPCs' highestTierBossOrEvent (NPC.cs 1413), which feeds
+    # only the RGB peripheral conditions (see UpdateRGBPeriheralProbe).
+    ("NPC", "IsDeerclopsHostile"): "RGB peripheral boss tier: read only by GameContent/RGB",
 }
 
 

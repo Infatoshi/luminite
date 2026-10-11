@@ -453,8 +453,22 @@ static int monsters_special(tr_tick_sim_t *sim, int32_t i)
                             tr_f32_to_i32(npc->position.x),
                             tr_f32_to_i32(npc->position.y),
                             npc->width, npc->height)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NPC.TransformCopperSlime Item.cs:49890");
+            /* Item.cs 49889-49901: TransformCopperSlime, then the helmet
+             * resets (SetDefaults) and goes inactive. */
+            int rc = tr_npc_transform_copper_slime(sim, j);
+            if (rc != TR_TICK_OK)
+                return rc;
+            {
+                /* Item.SetDefaults() keeps the Entity size (Item.cs 48324). */
+                int32_t wd = it->width, ht = it->height;
+                rc = tr_item_set_defaults_in_place(it, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                it->width = wd;
+                it->height = ht;
+            }
+            it->active = 0;
+            return TR_TICK_OK;
         }
     }
     return TR_TICK_OK;
