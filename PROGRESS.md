@@ -389,3 +389,14 @@ Next session: pending=never-bound invariant (bind/store/splice skip pending
 slots; releaseUseItem patched in raw bytes + retained pack). Full entry in
 the shared glm/speed PROGRESS. No branch changes this session.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 15) — lane copy
+
+Implemented + reverted the session-14 pending-slot design; full entry in
+the shared glm/speed PROGRESS. Branch HEAD 39de0b84 (revert), make test
+462 PASS, gate replays re-running to confirm.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Gate replays on 39de0b84 confirmed: am-103, am-1006, xs-wb1 all PASS.
+<!-- /ai -->
