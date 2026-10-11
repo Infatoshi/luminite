@@ -5907,3 +5907,24 @@ run's oracle.log for provenance. Checked on full-idle-64: same RNG on all 64
 records, final sections equal apart from identity. wl-hm-30day-ck
 (2,592,000 ticks, checkpoints every 100,000) was restarted this way at 8:25 pm.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: strips 0132-0134, warm minimap leak, 0130 stale tapes
+
+- 0132 (held-projectile draw pass, FORCE): warm sweep of 1,409 full runs
+  under 20,000 ticks. RNG equal on all. Final collections changed on 16
+  (cw-3309/3312, hv-yoyo-3262/3278, pf-shoot-3279..3292, pf-shootg-23).
+  18 more had tapes from before 0130 whose collections 0130 changed; the 0130
+  round missed them. All 34 re-recorded cold. 33 PASS with the 9aa89473
+  mirror. hv-p67-3062 needed the Crimson Heart light (client lane 359124ee).
+- Warm leak: Main.Map lights and MapHelper.numUpdateTile are not
+  checkpointed, and the oracle frame never draws the map, so the count only
+  grows. After 34 earlier tapes in a warm batch, rk-760-773 reached
+  maxUpdateTile and set Main.refreshMap (world_globals) at tick 74. Found by
+  bisecting and a statelog diff. 0133 clears both in FreshForWarm. A real
+  client resets the count in DrawToMap every frame, so a long lit cold tape
+  could still differ there from the client (none does today).
+- 0133 also adds aux "lucyAxe". 0134 adds aux "objectPreview"
+  (TileObjectPreviewData._data, which player-full saw diverge with the digest
+  passing). Aux keys need no re-record.
+<!-- /ai -->
