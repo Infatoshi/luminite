@@ -6177,3 +6177,9 @@ Main.rand. Matching that would mean leaving the 0083 split.
   TileMergeAttempt, ExplodeMine, PlaceWire, KillWall_DropItems,
   GetChestItemDrop, coatingColor(s), and ReplaceTile_EliminateNaturalExtras.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: no new oracle recordings (owner decision)
+
+From 1:40 am MT: no new tModLoader oracle or real-client runs. Verification uses only the recordings already in statelog-dev/runs and bulk/. Gap finding uses port-only probes (tick_tape probe keys on existing scenario checkpoints). Code that no existing recording reaches is ported from the C# with citations and a port-only probe that runs through it, and is listed as "no oracle evidence". The wl-hm-30day-ck re-record already in flight is the last oracle run. Lanes' focus moves to making the port loop (replay, checks, state-log analysis, sweeps) sub-second.
+<!-- /ai -->
