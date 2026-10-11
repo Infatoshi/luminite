@@ -6183,3 +6183,11 @@ Main.rand. Matching that would mean leaving the 0083 split.
 
 From 1:40 am MT: no new tModLoader oracle or real-client runs. Verification uses only the recordings already in statelog-dev/runs and bulk/. Gap finding uses port-only probes (tick_tape probe keys on existing scenario checkpoints). Code that no existing recording reaches is ported from the C# with citations and a port-only probe that runs through it, and is listed as "no oracle evidence". The wl-hm-30day-ck re-record already in flight is the last oracle run. Lanes' focus moves to making the port loop (replay, checks, state-log analysis, sweeps) sub-second.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: player-full session fuzzer (scripts/pf-fuzz.py)
+
+The first run used seeds 1-50, 3000 ticks each, recorded warm, with the earlier generator: loadout, biome box and time of day only, no mounts, hooks, liquids, blocks or chests. All 50 replayed with no divergence; 7 stopped at the hardmode piranha spawn (NPC.cs 62647), which critters later ported. Ten clean seeds are promoted to runs/: 1, 3, 5, 9, 11, 28, 32, 36, 38, 48. The seven piranha seeds are in pending/: 8, 13, 14, 16, 18, 44, 45. The other 33 clean seeds are deleted and can be regenerated from their seed: 2, 4, 6, 7, 10, 12, 15, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30, 31, 33, 34, 35, 37, 39, 40, 41, 42, 43, 46, 47, 49, 50. The current pf-fuzz.py draws a different, richer session from the same seed, so these 50 match the generator at commit 1b84bc36 only for the loadout, biome box and time draws.
+
+The 500-seed run (seeds 1001-1500) was stopped under the no-recording decision before any tape was recorded. 312 scenario checkpoints (scen/pf-fz-1001 onward) and all 500 tapes exist, and they now feed port-only fuzzing in bulk/pfz (tick_tape probe mode, no oracle).
+<!-- /ai -->
