@@ -6492,3 +6492,22 @@ TG_CU now exits 2 with "out of GPU memory" rather than a silent 0/256).
 - Martian (gp-martian-1800): invasion starts at 262 but invasionSize never drops in 30000 ticks; not diagnosed.
 - Old One's Army: tiers 1 and 2 reach wave 3 then lose (LostThisRun, Ongoing off, waveNumber 0) after the player dies; tier 3 stops at AI_111 on-screen spawn dust (NPC.cs 50213), next to world's 402a341c.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover lane, citation fixes for six ported units the map counted as not-ported
+
+The coverage map (preliminary COVERAGE=1 sweep, /tmp/glm-cover-pre.tsv) ranked
+reached sim-scope units; six turned out ported but cited at the C# method's
+signature line or with a name the citation regex cannot parse, so the split
+unit showed not-ported: Player.AdjTiles (29396-29491), Player.OnHit_Inner
+(4914-5005), the Player.HorizontalMovement controlRight arm (16790-16838),
+WorldGen.GrowSpike (30897-30984), WorldGen.KillTile_GetTreeDrops
+(48718-48795) and NPCLoot_DropHeals (60334-60412), about 482 lines. Comments
+only, e99212ff; make -j16 test passed (472 PASS, exit 0). No oracle evidence
+change: every unit is cited from code existing fixtures already execute.
+Remaining real gaps at the top of the reached list: ShopHelper.ProcessMood
+(89 lines), Player.ToggleInv (81, inventory UI), CombatText.Update (62),
+Star.SpawnStars (61), Rain.MakeRain (58), Item.FindOwner (57),
+WorldGen.MossConversion (57). The full COVERAGE=1 sweep for this tree was
+still replaying at this entry; the exercised classification lands when it
+finishes and the map is rerun.
+<!-- /ai -->
