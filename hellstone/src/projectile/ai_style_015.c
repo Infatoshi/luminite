@@ -15,6 +15,7 @@
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/numeric.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -482,16 +483,65 @@ static int flails_type247_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->owner != sim->world.my_player)
         return TR_TICK_OK;
 
-    proj->local_ai[0] += 1.0f;
-    if (proj->local_ai[0] >= 20.0f) {
-        proj->local_ai[0] = 17.0f;
-        for (i = 0; i < 200; i++) {
-            if (i >= sim->npc_count)
-                break;
-            if (!sim->npcs[i].active)
-                continue;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_015 type=247 NPC chase Projectile.cs 31278");
+    {
+        float num21 = 600.0f;
+        int32_t found = -1;
+        float pcx = proj->position.x + (float)(proj->width / 2);
+        float pcy = proj->position.y + (float)(proj->height / 2);
+
+        proj->local_ai[0] += 1.0f;
+        if (proj->local_ai[0] >= 20.0f) {
+            tr_collision_query_t cq;
+
+            proj->local_ai[0] = 17.0f;
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            cq.tile_solid = sim->world.tile_solid;
+            cq.tile_solid_len = 699;
+            cq.tile_solid_top = sim->world.tile_solid_top;
+            cq.tile_solid_top_len = 699;
+            for (i = 0; i < 200 && i < sim->npc_count; i++) {
+                const tr_tick_npc_t *n = &sim->npcs[i];
+                float dx, dy, d;
+
+                /* NPC.CanBeChasedBy. NPC.cs 73489-73494. */
+                if (!(n->active && n->chaseable && n->life_max > 5 && !n->dont_take_damage
+                      && !n->friendly && !n->immortal))
+                    continue;
+                dx = pcx - (n->position.x + (float)(n->width / 2));
+                dy = pcy - (n->position.y + (float)(n->height / 2));
+                d = (float)sqrt((double)(dx * dx + dy * dy));
+                if (!(d >= num21)
+                    && tr_collision_can_hit(&cq, proj->position.x, proj->position.y, proj->width,
+                                            proj->height, n->position.x, n->position.y,
+                                            n->width, n->height)) {
+                    found = i;
+                    num21 = d;
+                }
+            }
+        }
+        if (found >= 0) {
+            /* Projectile.cs 31286-31293: Center.DirectionTo(npc.Center) * 14. */
+            const tr_tick_npc_t *n = &sim->npcs[found];
+            float dx = n->position.x + (float)(n->width / 2) - pcx;
+            float dy = n->position.y + (float)(n->height / 2) - pcy;
+            float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+            int32_t ps = -1, pk = (int32_t)(proj - sim->projectiles);
+            int rc;
+
+            proj->local_ai[0] = 0.0f;
+            rc = tr_projectile_new(sim, pcx, pcy, dx * inv * 14.0f, dy * inv * 14.0f, 248,
+                                   (int32_t)((double)proj->damage / 1.5), proj->knock_back / 2.0f,
+                                   sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+            }
         }
     }
     return TR_TICK_OK;
@@ -584,8 +634,9 @@ int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 31003-31006. */
     if (proj->type == 948 && proj->wet && !proj->lava_wet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_015 type=948 wet convert Projectile.cs 31003");
+        /* Only the type field changes; no SetDefaults. */
+        proj->type = 947;
+        proj->net_update = 1;
     }
 
     mcx = mounted_center_x(pl);
