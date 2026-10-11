@@ -9172,6 +9172,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 num6 += 20;
                 if (tr_rng_next_max(&sim->main_rand, 10, 10733u) == 0)
                     crit = 1;
+                /* RequestParticleSpawn(RainbowRodHit, Center). Projectile.cs 10736. */
+                rc = tr_projectile_rainbow_rod_hit(sim, proj->position.x + (float)(proj->width / 2),
+                                                   proj->position.y + (float)(proj->height / 2),
+                                                   0.0f, 0.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
             num13 = 1.0f;
             if (proj_type_ok(proj->type))
