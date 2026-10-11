@@ -844,6 +844,9 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
          * slot values; a fresh slot uses Entity.direction = 1. tape-e3
          * tick 128. */
         int32_t saved_dir = proj->direction;
+        /* SetDefaults never assigns minionPos (Projectile.cs 559-700), so a
+         * reused slot keeps it; Update sets it for minions (13029). */
+        int32_t saved_minion_pos = proj->minion_pos;
         int32_t saved_old_dir = proj->old_direction;
         tr_tick_vec2_t saved_old_pos = proj->old_position;
         tr_tick_vec2_t saved_old_vel = proj->old_velocity;
@@ -859,6 +862,7 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         proj->old_direction = saved_old_dir;
         proj->old_position = saved_old_pos;
         proj->old_velocity = saved_old_vel;
+        proj->minion_pos = saved_minion_pos;
     }
     proj->position.x = x - (float)proj->width * 0.5f;
     proj->position.y = y - (float)proj->height * 0.5f;
