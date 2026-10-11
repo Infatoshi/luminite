@@ -4184,6 +4184,44 @@ static int skip_str_bytes(bin_t *b)
 
 static int skip_value(bin_t *b, int depth);
 
+/* Byte width of a fixed-size kind's payload (skip_value's advance for it),
+ * or -1 when the kind is variable-length and must skip per element. */
+static int skip_stride(uint8_t kind)
+{
+    switch (kind) {
+    case TR_CK_KIND_BOOL:
+    case TR_CK_KIND_I8:
+    case TR_CK_KIND_U8:
+        return 1;
+    case TR_CK_KIND_I16:
+    case TR_CK_KIND_U16:
+        return 2;
+    case TR_CK_KIND_I32:
+    case TR_CK_KIND_U32:
+    case TR_CK_KIND_F32:
+    case TR_CK_KIND_POINT16:
+    case TR_CK_KIND_COLOR:
+        return 4;
+    case TR_CK_KIND_I64:
+    case TR_CK_KIND_U64:
+    case TR_CK_KIND_F64:
+    case TR_CK_KIND_POINT:
+    case TR_CK_KIND_VEC2:
+        return 8;
+    case TR_CK_KIND_VEC2D:
+    case TR_CK_KIND_RECT:
+        return 16;
+    case TR_CK_KIND_DATETIME:
+        return 12;
+    case TR_CK_KIND_GUID:
+        return 16;
+    case TR_TICK_KIND_SLOT:
+        return 5;
+    default:
+        return -1;
+    }
+}
+
 static int skip_seq(bin_t *b, uint8_t kind, int depth)
 {
     int32_t i;
@@ -4216,6 +4254,29 @@ static int skip_seq(bin_t *b, uint8_t kind, int depth)
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "negative sequence count");
         if (n > TR_TICK_MAX_ARRAY)
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "sequence too large");
+    }
+    if (n > 0 && b->o < b->n) {
+        /* Fast path: a uniform fixed-size element kind (every element the
+         * same tag) is one bounds check and one advance, not a recursive
+         * skip_value call per scalar. Anything else - a variable-length
+         * first element, a differing tag, a short payload - falls through
+         * to the per-element walk, which reports the same first error the
+         * slow path always did. */
+        int st = skip_stride(b->p[b->o]);
+        if (st >= 0) {
+            size_t step = (size_t)1 + (size_t)st;
+            uint64_t need_n = (uint64_t)n * step;
+            int32_t e;
+            if (need_n <= (uint64_t)(b->n - b->o)) {
+                for (e = 1; e < n; e++)
+                    if (b->p[b->o + (size_t)e * step] != b->p[b->o])
+                        break;
+                if (e == n) {
+                    b->o += (size_t)need_n;
+                    return TR_CK_OK;
+                }
+            }
+        }
     }
     for (i = 0; i < n; i++) {
         if (skip_value(b, depth + 1) != TR_CK_OK)
