@@ -6557,3 +6557,18 @@ Probe clean; make test PASS; hv-shoot-674 replay PASS. 16 of the 77 stopping
 types now clear; 60 remain (59 NewProjectile admission + AI, plus the 868/869
 background-randomize sites).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+aiStyle 31 (sprays) and 33 (flares) admitted at NewProjectile: the AI ports
+(ai_style_031.c / ai_style_033.c) existed but were not wired into
+tr_projectile_new_supported_type. Style 31 extended to Sand/Snow/Dirt Spray
+1015-1017 (conversion 5/6/7, dust 311/312/313; Projectile.cs 19910-19944).
+Style 33: ported type 1010's hslToRgb dummy dust color (Projectile.cs
+20142-20147) and type 1008's SpelunkerProjectileHelper
+(SpelunkerProjectileHelper.cs 3-56: 10-frame OnPreUpdateAllProjectiles hook
+before the projectile loop in tick_in_world.c, positionsChecked in
+sim->spelunker_helper, tilesChecked as pool 32 bitmap, RNG site 45).
+proj_style31_test contract updated (1015-1017 open, 1018 closed).
+NO ORACLE EVIDENCE: all of the above exercised only by probe=1
+probe.projectile=TYPE probes (13 types clean, 300 ticks, hv-shoot-674 base).
+make test PASS (462); hv-shoot-674 and dd2-t2 replays PASS.
+<!-- /ai -->

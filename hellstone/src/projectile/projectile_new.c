@@ -242,7 +242,10 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style29_supported_type(type)
         /* Rope coils (AI_035) and held channel weapons (AI_075). */
         || tr_projectile_style35_supported_type(type)
-        || tr_projectile_style75_supported_type(type))
+        || tr_projectile_style75_supported_type(type)
+        /* Sprays (AI_031, 145 is admitted above) and flares (AI_033). */
+        || tr_projectile_style31_supported_type(type)
+        || tr_projectile_style33_supported_type(type))
         return 1;
     /* AI_001 batch (npc-combat lane, gap probe 9159). */
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484

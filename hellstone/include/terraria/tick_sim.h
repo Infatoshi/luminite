@@ -121,6 +121,16 @@ typedef struct tr_tick_sim {
      * schema-skipped): cleared before the projectile loop (Main.cs 15374),
      * set by Chester / money trough / void lens AI. */
     int had_active_interactible_projectile;
+    /* Main.instance.SpelunkerProjectileHelper runtime state (schema-skipped,
+     * SpelunkerProjectileHelper.cs 3-56): _frameCounter and _positionsChecked.
+     * _clampBox is recomputed from the world each frame; _tilesChecked is a
+     * per-sim pool bitmap (id 32). Only the helper's dust and RNG draws reach
+     * the digest. Zero-initialised with the sim. */
+    struct {
+        int32_t frame_counter;
+        int32_t positions_n;
+        tr_tick_vec2_t positions[64];
+    } spelunker_helper;
     /* Player.piggyBankProjTracker.ProjectileLocalIndex per player (struct,
      * schema "empty object layout"). The checkpoint restore leaves the
      * struct at default(TrackedProjectileReference), index 0, so a restored

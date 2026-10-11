@@ -8,15 +8,19 @@
  * write Main.dust[6000]. Lighting.AddLight is skipped under TerraRL
  * headless / netMode 2. Type 1008's SpelunkerProjectileHelper.CheckSpot
  * draws Main.rand before NewDust and stays fail-closed. Type 1010's
- * hslToRgb dummy writes stay fail-closed once alpha < 70.
+ * hslToRgb writes the dummy dust color (Projectile.cs 20142-20147).
  */
 
 #include "terraria/dust_cull.h"
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
+#include "terraria/world.h"
 
 #include <math.h>
 #include <string.h>
@@ -71,7 +75,7 @@ static int dust_dummy(tr_tick_sim_t *sim, tr_ck_value_t **out)
     return TR_TICK_OK;
 }
 
-static int flare_dust_dummy(tr_tick_sim_t *sim, float num282, float num283)
+static int flare_dust_dummy(tr_tick_sim_t *sim, int32_t type, float num282, float num283)
 {
     tr_ck_value_t *slot = NULL;
     tr_ck_value_t *v;
@@ -97,6 +101,165 @@ static int flare_dust_dummy(tr_tick_sim_t *sim, float num282, float num283)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
     v->u.vec2.x -= num282;
     v->u.vec2.y -= num283;
+    /* Projectile.cs 20142-20147. hslToRgb keeps alpha 255. */
+    if (type == 1010) {
+        uint8_t r, g, b;
+
+        tr_projectile_hsl_full_sat_half_lum(
+            fmodf(sim->world.global_time_wrapped_hourly * 0.6f, 1.0f), &r, &g, &b);
+        v = ck_obj_field(slot, "color");
+        if (!v || v->kind != TR_CK_KIND_COLOR)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].color");
+        v->u.color.r = r;
+        v->u.color.g = g;
+        v->u.color.b = b;
+        v->u.color.a = 255;
+        v = ck_obj_field(slot, "scale");
+        if (!v || v->kind != TR_CK_KIND_F32)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].scale");
+        v->u.f32 *= 0.5f;
+        v = ck_obj_field(slot, "velocity");
+        v->u.vec2.x *= 0.75f;
+        v->u.vec2.y *= 0.75f;
+    }
+    return TR_TICK_OK;
+}
+
+/* Main.instance.SpelunkerProjectileHelper (GameContent/SpelunkerProjectileHelper.cs
+ * 3-56). Runtime-only state: _frameCounter and _positionsChecked in the sim,
+ * _tilesChecked as the per-sim pool 32 bitmap (one bit per map tile). Only the
+ * helper's dust and RNG draws reach the digest. */
+
+static int tile_spelunkable(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* Main.IsTileSpelunkable Main.cs 18698-18713. No mods. */
+    const tr_world_t *w = &sim->ck->world;
+    size_t id = tr_tile_id(w, x, y);
+    uint16_t t = w->tile_type[id];
+    int16_t fx = w->state[id].frame_x;
+    int16_t fy = w->state[id].frame_y;
+
+    if (t < 699 && sim->world.tile_spelunker[t])
+        return 1;
+    if (t == 185 && fy == 18 && fx >= 576 && fx <= 882)
+        return 1;
+    if (t == 186 && fx >= 864 && fx <= 1170)
+        return 1;
+    return 0;
+}
+
+static int32_t clamp_box(int32_t v, int32_t lo, int32_t hi)
+{
+    /* Utils.Clamp. */
+    if (v < lo)
+        return lo;
+    if (v > hi)
+        return hi;
+    return v;
+}
+
+static int spelunker_check_spot(tr_tick_sim_t *sim, float center_x, float center_y)
+{
+    /* CheckSpot, SpelunkerProjectileHelper.cs 24-53. _clampBox is
+     * Rectangle(2, 2, maxTilesX - 2, maxTilesY - 2): Left/Top 2, Right/Bottom
+     * maxTilesX/maxTilesY. */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num = tr_f32_to_i32(center_x) / 16;
+    int32_t num2 = tr_f32_to_i32(center_y) / 16;
+    int32_t num3 = clamp_box(num - 30, 2, sim->world.max_tiles_x);
+    int32_t num4 = clamp_box(num + 30, 2, sim->world.max_tiles_x);
+    int32_t num5 = clamp_box(num2 - 30, 2, sim->world.max_tiles_y);
+    int32_t num6 = clamp_box(num2 + 30, 2, sim->world.max_tiles_y);
+    uint8_t *checked;
+    int32_t i, j;
+    size_t bytes;
+
+    if (sim->world.max_tiles_x <= 0 || sim->world.max_tiles_y <= 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Spelunker helper empty map");
+    bytes = ((size_t)sim->world.max_tiles_x * (size_t)sim->world.max_tiles_y + 7) / 8;
+    checked = tr_tick_sim_pool(sim, 32, bytes);
+    if (!checked)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Spelunker helper tile bitmap");
+    for (i = num3; i <= num4; i++) {
+        for (j = num5; j <= num6; j++) {
+            float lx = (float)(num - i);
+            float ly = (float)(num2 - j);
+            size_t bit;
+            int32_t ds;
+
+            /* Main.tile[i, j] is null outside the tile array. */
+            if (i < 0 || j < 0 || i >= w->width || j >= w->height)
+                continue;
+            if ((w->state[tr_tile_id(w, i, j)].bits & TR_STATE_ACTIVE) == 0)
+                continue;
+            if (!tile_spelunkable(sim, i, j))
+                continue;
+            if ((float)sqrt((double)(lx * lx + ly * ly)) > 30.0f)
+                continue;
+            bit = (size_t)i + (size_t)j * (size_t)sim->world.max_tiles_x;
+            if (checked[bit >> 3] & (uint8_t)(1u << (bit & 7u)))
+                continue; /* _tilesChecked.Add returned false. */
+            checked[bit >> 3] |= (uint8_t)(1u << (bit & 7u));
+            if (tr_rng_next_max(&sim->main_rand, 4, 45u) != 0)
+                continue; /* SpelunkerProjectileHelper.cs 45. */
+            if (tr_npc_dust_new(sim, (float)(i * 16), (float)(j * 16), 16, 16, 204,
+                                0.0f, 0.0f, 150, 0, 0, 0, 0, 0.3f, &ds) != TR_TICK_OK)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Spelunker helper dust");
+            /* NewDustDirect then fadeIn = 0.75f, velocity *= 0.1f,
+             * noLight = true (SpelunkerProjectileHelper.cs 46-50). */
+            if (tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.75f) != TR_TICK_OK
+                || tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f) != TR_TICK_OK
+                || tr_npc_dust_set_bool(sim, ds, "noLight", 1) != TR_TICK_OK)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Spelunker helper dust fields");
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int spelunker_add_spot(tr_tick_sim_t *sim, float center_x, float center_y)
+{
+    /* AddSpotToCheck, SpelunkerProjectileHelper.cs 24-53. HashSet<Vector2>
+     * equality is exact float equality; the set is small (one entry per
+     * distinct stuck position per 10-frame window). */
+    int32_t k;
+
+    for (k = 0; k < sim->spelunker_helper.positions_n; k++) {
+        if (sim->spelunker_helper.positions[k].x == center_x
+            && sim->spelunker_helper.positions[k].y == center_y)
+            return TR_TICK_OK;
+    }
+    if (sim->spelunker_helper.positions_n >= (int32_t)(
+            sizeof(sim->spelunker_helper.positions) / sizeof(sim->spelunker_helper.positions[0])))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Spelunker helper positions full");
+    sim->spelunker_helper.positions[sim->spelunker_helper.positions_n].x = center_x;
+    sim->spelunker_helper.positions[sim->spelunker_helper.positions_n].y = center_y;
+    sim->spelunker_helper.positions_n++;
+    return spelunker_check_spot(sim, center_x, center_y);
+}
+
+int tr_projectile_spelunker_helper_pre_update(tr_tick_sim_t *sim)
+{
+    /* OnPreUpdateAllProjectiles, SpelunkerProjectileHelper.cs 15-22; called
+     * from Main.PreUpdateAllProjectiles (Main.cs 15068). */
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    sim->spelunker_helper.frame_counter++;
+    if (sim->spelunker_helper.frame_counter >= 10) {
+        sim->spelunker_helper.frame_counter = 0;
+        sim->spelunker_helper.positions_n = 0;
+        if (sim->world.max_tiles_x > 0 && sim->world.max_tiles_y > 0) {
+            size_t bytes = ((size_t)sim->world.max_tiles_x * (size_t)sim->world.max_tiles_y + 7) / 8;
+            uint8_t *bits = tr_tick_sim_pool(sim, 32, bytes);
+
+            if (!bits)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Spelunker helper tile bitmap");
+            memset(bits, 0, bytes);
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -135,17 +298,13 @@ int tr_projectile_ai_style_033(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 20113-20148. Dust.NewDust screen-culls before RNG. */
     if (proj->alpha < 70) {
-        if (proj->type == 1010) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 33 type=1010 hslToRgb Projectile.cs 20142");
-        }
         {
             int rc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
                                                  proj->width, proj->height, 128,
                                                  "Projectile.cs 20136");
             if (rc != TR_TICK_OK)
                 return rc;
-            rc = flare_dust_dummy(sim, num282, num283);
+            rc = flare_dust_dummy(sim, proj->type, num282, num283);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -173,8 +332,26 @@ int tr_projectile_ai_style_033(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
 
         if (proj->type == 1008 && sim->world.net_mode != 2) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented SpelunkerProjectileHelper type=1008 Projectile.cs 20166");
+            /* Projectile.cs 20164-20170. num287 = 30. */
+            int32_t num287 = 30;
+            const tr_tick_player_t *me;
+            float dx, dy;
+
+            if (sim->world.my_player < 0 || sim->world.my_player >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                        "aiStyle 33 myPlayer Projectile.cs 20166");
+            me = &sim->players[sim->world.my_player];
+            dx = (proj->position.x + (float)(proj->width / 2))
+                - (me->position.x + (float)(me->width / 2));
+            dy = (proj->position.y + (float)(proj->height / 2))
+                - (me->position.y + (float)(me->height / 2));
+            if ((float)sqrt((double)(dx * dx + dy * dy))
+                < (float)(sim->world.screen_width + num287 * 16)) {
+                int rc = spelunker_add_spot(sim, proj->position.x + (float)(proj->width / 2),
+                                            proj->position.y + (float)(proj->height / 2));
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
 
         proj->damage = 0;
