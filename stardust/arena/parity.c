@@ -960,6 +960,8 @@ static void random_action(int32_t *a, unsigned *rs)
     a[5] = 0;
 }
 
+static int g_sandstorm; /* --sandstorm 1: start every episode in a sandstorm */
+
 static int export_blob(const char *path, tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
 {
     tg_sim_t *slim = calloc(1, sizeof(*slim));
@@ -1088,6 +1090,7 @@ int main(int argc, char **argv)
     long total_ticks = 0;
     int clean = 0;
     int died = 0;
+    int n_ss_r = 0, n_ss_s = 0, n_wp_r = 0, n_wp_s = 0;
     double slim_s = 0.0;
     double real_s = 0.0;
 
@@ -1102,6 +1105,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--phases")) phase_mode = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--fence")) g_fence = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--fence-x")) g_fence_x = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--sandstorm")) g_sandstorm = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--liquid")) g_liquid = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--god")) g_god = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--battle")) g_battle = atoi(argv[i + 1]);
@@ -1344,10 +1348,25 @@ int main(int argc, char **argv)
             int32_t st;
             int32_t k;
             long ticks = 0;
+            /* Episode flags (summary counts): Sandstorm.Happening and buff 194
+             * (Wind Pushed) at any tick, on the port and on the slim. */
+            int ss_r = 0, ss_s = 0, wp_r = 0, wp_s = 0;
             int gen_warned = 0;
             char line[600];
             struct timespec t0, t1;
             tr_rng_stream_seed(&sim->main_rand, seed0 + i);
+            if (g_sandstorm) {
+                /* --sandstorm 1 (parity only): a sandstorm under way at the
+                 * start, on the port before the slim imports it, so Wind
+                 * Pushed (buff 194, ZoneSandstorm) is compared. Wind 0.8
+                 * keeps Sandstorm.HasSufficientWind true. */
+                sim->world.sandstorm_happening = 1u;
+                sim->world.sandstorm_time_left = 86400.0;
+                sim->world.sandstorm_severity = 0.7f;
+                sim->world.sandstorm_intended_severity = 0.7f;
+                sim->world.wind_speed_current = 0.8f;
+                sim->world.wind_speed_target = 0.8f;
+            }
             sim->main_rand.verify = 0;
             sim->main_rand.calls = NULL;
             if (tg_import_all(slim, sim, msg, sizeof(msg)) && g_slim) {
@@ -1455,6 +1474,17 @@ int main(int argc, char **argv)
                     clock_gettime(CLOCK_MONOTONIC, &t0);
                     slim_s += (double)(t0.tv_sec - t1.tv_sec) + 1e-9 * (double)(t0.tv_nsec - t1.tv_nsec);
                     ticks++;
+                    {
+                        int b;
+                        ss_r |= sim->world.sandstorm_happening != 0;
+                        for (b = 0; b < (int)(sizeof(sim->players[0].buff_type) / sizeof(sim->players[0].buff_type[0])); b++)
+                            wp_r |= sim->players[0].buff_type[b] == 194;
+                        if (g_slim) {
+                            ss_s |= slim->world.sandstorm_happening != 0;
+                            for (b = 0; b < (int)(sizeof(slim->players[0].buff_type) / sizeof(slim->players[0].buff_type[0])); b++)
+                                wp_s |= slim->players[0].buff_type[b] == 194;
+                        }
+                    }
                     if (rr != TR_TICK_OK) {
                         snprintf(line, sizeof(line), "R %d %ld real-unported %.200s\n", i, ticks, sim->err);
                         goto out;
@@ -1645,7 +1675,8 @@ int main(int argc, char **argv)
                 dust_stats_print(i, sim);
             {
                 char buf[700];
-                int len = snprintf(buf, sizeof(buf), "%ld %.6f %.6f %s", ticks, real_s, slim_s, line);
+                int len = snprintf(buf, sizeof(buf), "%ld %.6f %.6f %d%d%d%d %s", ticks, real_s, slim_s, ss_r, ss_s,
+                                   wp_r, wp_s, line);
                 ssize_t wr = write(fds[1], buf, (size_t)len);
                 (void)wr;
             }
@@ -1691,6 +1722,7 @@ int main(int argc, char **argv)
             int ep;
             long at;
             char rest[600];
+            char epflags[5] = "0000";
             rest[0] = 0;
             snprintf(buf, sizeof(buf), "%s", lines[li].text);
             if (buf[0] == 'P') {
@@ -1715,8 +1747,12 @@ int main(int argc, char **argv)
                     counts[j]++;
                 continue;
             }
-            if (sscanf(buf, "%ld %lf %lf %c %d %ld %599[^\n]", &t, &rs, &ss, &kind, &ep, &at, rest) < 6)
+            if (sscanf(buf, "%ld %lf %lf %4s %c %d %ld %599[^\n]", &t, &rs, &ss, epflags, &kind, &ep, &at, rest) < 7)
                 continue;
+            n_ss_r += epflags[0] == '1';
+            n_ss_s += epflags[1] == '1';
+            n_wp_r += epflags[2] == '1';
+            n_wp_s += epflags[3] == '1';
             total_ticks += t;
             real_s += rs;
             slim_s += ss;
@@ -1742,6 +1778,8 @@ int main(int argc, char **argv)
         printf("SUMMARY clean %d/%d died %d ticks %ld real %.1f us/tick slim %.2f us/tick", clean,
                episodes, died, total_ticks, total_ticks ? 1e6 * real_s / (double)total_ticks : 0.0,
                total_ticks ? 1e6 * slim_s / (double)total_ticks : 0.0);
+        printf(" | sandstorm eps real %d slim %d, wind-pushed eps real %d slim %d", n_ss_r, n_ss_s, n_wp_r,
+               n_wp_s);
         for (i = 0; i < nf; i++)
             printf(" | %s x%d", fields[i], counts[i]);
         printf("\n");
