@@ -46,3 +46,40 @@ baseline (must be identical verdicts), record total wall time and the 20
 slowest runs from both. Then item 3a/3b: checkpoint load decode (~0.7 s)
 and incremental collection hashing in the final digest (~0.4-0.5 s).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 2)
+
+Profiled the per-check costs (am-103, TICK_TAPE_TIMING=1, plus the built-in
+tprof counters via `make -C hellstone tick-tape-profile`, replayed through
+TICK_TAPE=...). Machine heavily contended all session (load 110-190: the
+fuzz lane's 16 --batch jobs plus the cover lane's sweep), so absolute seconds
+are ~2-7x the uncontended figures; proportions are what matter:
+
+- checkpoint_load 2.6 s of a 5.4 s replay. Breakdown (new TIMING ckpt line,
+  commit 65e97f1b): manifest 0.003, unpack 1.4-2.3 (88-90%), extract 0.010,
+  tiles 0.19-0.25, root 0.000. So the ~0.7 s decode cost is
+  unpack_section/decode_value building the value tree over
+  sections/collections.bin (25 MB: Main.player/npc/projectile/item pools) —
+  not the 6 zstd popens, not hashing (verify stamps already cache the
+  section SHA-256s).
+- final digest 1.67 s: digest_pack (collections_retain_init +
+  collections_splice_dirty) 1.35, i.e. the 25 MB retain copy plus the
+  skip_value scan that builds col_slot_off/col_slot_len; digest_tiles 0.07.
+- worldgen checkpoint b107 (shared, plain files) is 31 MB; scenario
+  checkpoints are per-run .zst (am-103: 492 KB), decompressed through 6
+  popen("zstd -dcq") calls per replay.
+
+Committed 65e97f1b: per-stage load timing under TICK_TAPE_TIMING
+(diagnostic only; `make -j16 test` passes, am-103 replay PASS).
+
+Next step: (a) persist the collections slot index (col_slot_off/len) in
+TICK_VERIFY_CACHE keyed by the section digest, so prepare_digest's
+collections_retain_init skips the 25 MB skip_value scan on every replay of
+the same checkpoint; (b) same-cache idea or a decode fast path for
+unpack_section, which is the single biggest remaining cost. Baseline sweep
+(temp worktree, commit be111597) still running at 04:33 (started 03:40,
+contended); its wall-time numbers will stay contended — verdict rows are
+what get compared. Next sweep on this tree must go through
+`flock /tmp/glm-sweep.lock` with JOBS=8 once the load average is under 40.
+<!-- /ai -->
