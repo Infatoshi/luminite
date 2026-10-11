@@ -8232,6 +8232,16 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 488) {
+        /* Target Dummy. NPC.cs 66987-66996: the only 488 arm. */
+        npc->local_ai[0] = (float)(int32_t)dmg;
+        if (npc->local_ai[0] < 20.0f)
+            npc->local_ai[0] = 20.0f;
+        if (npc->local_ai[0] > 120.0f)
+            npc->local_ai[0] = 120.0f;
+        npc->local_ai[1] = (float)hit_direction;
+        return TR_TICK_OK;
+    }
     {
         /* Probe-3 fight types (src/npc/hit_effect_more.c). */
         int more = 0;
