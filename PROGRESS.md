@@ -965,3 +965,39 @@ up 90bf7bfa - when it lands, record wall + 20 slowest and run
 clean -> FAIL; known flaky: arena-walk-a/b load-rc, wl-hm-30day-ck
 detail), then delete /tmp/glm-speed-sweep2.sh and the PID file.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 37)
+
+Checked the two queued gates and re-recorded the per-fixture baseline on
+a11f9ecb. Status of the queued work: /tmp/glm-speed-long.sh (from session
+36, holding /tmp/glm-sweep.lock) re-ran all 8 long runs on the final
+binary - 7 PASS logged (v3-2day-172800 67.2 s, v3-cycle-86400 30.1 s,
+v3-full-day-54000 18.2 s, v3-week-604800 251.3 s, v3-week-604800-ck
+246.9 s, wl-gen-day-48200 12.9 s, wl-hm-200k 50.6 s) with wl-hm-30day-ck
+(2,592,000 ticks) still running at ~12:31 MT (ETA ~12:34); the gate
+script (flock PID 162421: seg-resume c) check then the rule-10 sample
+check) was still queued behind it at session end - its logs land at
+/tmp/glm-speed-segresume.log and /tmp/glm-speed-sample.log. Task item 2
+(thread caps) is already landed: 5ef06077 caps statelog+splice encoders
+at 2 threads under LUMINITE_SLOT/LUMINITE_BATCH; task item 3's polling
+step is also gone (serve loop blocks in poll with a SIGCHLD wake pipe),
+and 6b8de047 covers the failing-check pass-1 snapshots.
+
+Baseline (5 interleaved rounds, scripts/tape-replay.sh, TICK_TAPE_TIMING=1,
+machine loaded by the wl-hm-30day-ck replay + glm-cover lane), median
+wall_s: am-103 2.10, am-1006 1.97, arena-walk-a 2.50, pf-te-doll 2.05.
+All 20 replays PASS. Warm checkpoint-load breakdown (5-round avg, the
+cold first round excluded): unpack 0.22-0.31 s (dominated by the 264 MB
+collections zstd frame, which session 34 showed is at the one-shot
+decompress floor), extract ~0.11 s, tiles ~0.10 s, load total ~0.47-0.52 s
+of each ~2 s replay.
+
+NEXT SESSION: first read /tmp/glm-speed-segresume.log and
+/tmp/glm-speed-sample.log (expect 0 FAIL and the two c) runs PASS through
+the segment path) and report the 20-regression fix to the coordinator if
+green. Then the next lever: parallel chunk decode or scattered-write
+batching in load_tiles (~0.10 s warm per replay), or DCtx reuse for the
+collections window (~0.03 s, multi-load processes only) - the collections
+read itself is at the zstd floor.
+<!-- /ai -->
