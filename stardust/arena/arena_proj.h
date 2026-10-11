@@ -159,6 +159,7 @@ TG_HD static TG_FN int tr_tick_place_tile_result(tg_sim_t *sim, int32_t i, int32
     return TG_OK;
 }
 
+
 /* tick_worldgen.c tr_worldgen_tile_dust: the per-tile KillTile dust on the
  * tick, with the streams carried across like the real wrapper. */
 TG_HD static int tr_worldgen_tile_dust(tg_wg_t *wg, int32_t x, int32_t y, int32_t type, int32_t frame_x,
@@ -202,8 +203,10 @@ TG_HD static int tg_kill_tile_effect_only(tg_sim_t *sim, int32_t x, int32_t y)
         }
     }
     type = (int32_t)tg_rd_tile_type(w, tr_tile_id(w, x, y));
-    if (type == 334 || type == 128 || type == 269 || type == 470 || type == 475 || type == 31) {
-        /* weapon rack, mannequins, orbs: not ported */
+    if (type == 334 || type == 128 || type == 269 || type == 470 || type == 475 || type == 31
+        || type == 395 || type == 471 || type == 520) {
+        /* weapon rack, mannequins, orbs, held-item frames, food platter: not
+         * ported */
         tg_wg_unbind(sim, &wg);
         return TG_UNPORTED(sim, 46248u);
     }
@@ -214,6 +217,13 @@ TG_HD static int tg_kill_tile_effect_only(tg_sim_t *sim, int32_t x, int32_t y)
     if (rc < 0)
         return TG_UNPORTED(sim, 46380u);
     return TG_OK;
+}
+
+/* tick_worldgen.c tr_tick_kill_tile_effect_only (the Eater of Worlds'
+ * digging, ai_style_006.c): tg_kill_tile_effect_only. */
+TG_HD static int tr_tick_kill_tile_effect_only(tg_sim_t *sim, int32_t x, int32_t y)
+{
+    return tg_kill_tile_effect_only(sim, x, y);
 }
 
 /* tick_worldgen.c tr_tick_slope_tile (WorldGen.SlopeTile, WorldGen.cs

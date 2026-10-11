@@ -1537,8 +1537,8 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     } else if (type != 314) {
-        /* Dressers, chests, and every type with no arm (Player.cs
-         * 26578-26922; TileLoader.RightClick is empty for vanilla). */
+        /* Dressers, chests, and every type with no arm (Player.cs 26578-26922;
+         * TileLoader.RightClick is empty for vanilla). */
         rc = tr_player_chest_tile_use(sim, p, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)
             return rc;

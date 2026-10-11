@@ -1350,8 +1350,11 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
         damage *= tr_player_banner_offense_mul(sim, n);
         /* Main.DamageVar(damage, 15, luck): ToHitInfo passes Player.luck
          * (Player.cs 36981, NPC.TML.Hit.cs 219). */
-        varied = tr_main_damage_var(sim, damage, p->luck, 57327u);
-        damage = (float)varied;
+        /* SuperArmor skips GetDamage's DamageVar draw (NPC.TML.Hit.cs 205). */
+        if (n->defense < 9999) {
+            varied = tr_main_damage_var(sim, damage, p->luck, 57327u);
+            damage = (float)varied;
+        }
         def += def_flat;
         if (def < 0.0f)
             def = 0.0f;
@@ -1376,6 +1379,8 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     varied = tr_f32_to_i32(damage);
     if (varied < 1)
         varied = 1;
+    if (n->defense >= 9999) /* SuperArmor: 1, or 2 on a crit (NPC.TML.Hit.cs 205-211). */
+        varied = flag3 ? 2 : 1;
     memset(&hit, 0, sizeof(hit));
     hit.source_damage = tr_f32_to_i32(source);
     if (hit.source_damage < 1)
@@ -2273,8 +2278,8 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (p->item_time != 0 || p->item_animation <= 0)
         return TR_TICK_OK;
     if (it->type == 361 || it->type == 602 || it->type == 1315) {
-        /* Goblin Battle Standard, Snow Globe, Pirate Map: CanStartInvasion
-         * (1/2/3, ignoreDelay) Main.cs:55942, StartInvasion Player.cs
+        /* Goblin Battle Standard, Snow Globe, Pirate Map: Main.CanStartInvasion
+         * (1/2/3, ignoreDelay) Main.cs 55947-55965, StartInvasion Player.cs
          * 36542-36581. */
         int32_t inv_type = it->type == 361 ? 1 : it->type == 602 ? 2 : 3;
         int32_t n = 0;
@@ -2304,8 +2309,8 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (it->type == 1844 || it->type == 1958) {
         /* Pumpkin Moon Medallion / Naughty Present Player.cs 36584-36595,
-         * 36636-36647: Main.startPumpkinMoon / startSnowMoon Main.cs
-         * 10026-10066 (the wave text is chat only). */
+         * 36636-36647: Main.startPumpkinMoon Main.cs 10029-10048 /
+         * Main.startSnowMoon Main.cs 10050-10069 (the wave text is chat only). */
         if (sim->world.day_time || sim->world.pumpkin_moon || sim->world.snow_moon
             || sim->world.dd2_event_ongoing)
             return TR_TICK_OK;

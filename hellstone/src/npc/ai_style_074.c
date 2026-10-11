@@ -816,10 +816,13 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         npc->ai[1] += 1.0f;
         if (npc->ai[1] >= 3.0f) {
-            /* SoundEngine.PlaySound is presentation. NPC.cs 25798.
-             * HitEffect / death stays fail-closed until a death fixture. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_074 explode death NPC.cs 25797");
+            /* NPC.cs 25797-25802. PlaySound is presentation. */
+            int hrc;
+            npc->life = 0;
+            hrc = tr_npc_combat_hit_effect(sim, npc);
+            npc->active = 0;
+            if (hrc != TR_TICK_OK)
+                return hrc;
         }
     }
     return TR_TICK_OK;

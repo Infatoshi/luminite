@@ -289,10 +289,15 @@ int tr_projectile_ai_style_035(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 /* Projectile.cs 20292-20293. */
                 flag13 = !flag13;
             } else if (tr_tile_sets_main_tile_cut((int32_t)t) || t == 165) {
-                tr_tick_dirty_unbind();
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented aiStyle 35 KillTile type=%d Projectile.cs 20297",
-                                        (int)t);
+                /* Projectile.cs 20295-20299: KillTile with drops. */
+                int krc;
+
+                flag13 = 0;
+                krc = tr_tick_kill_tile(sim, num296, num297);
+                if (krc != TR_TICK_OK) {
+                    tr_tick_dirty_unbind();
+                    return krc;
+                }
             }
         }
 

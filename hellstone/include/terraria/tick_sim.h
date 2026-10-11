@@ -152,8 +152,8 @@ typedef struct tr_tick_sim {
         int32_t beam_cooldown;
         tr_tick_vec2_t crosshair;
     } mount_drill[TR_TICK_SIM_PLAYER_CAP];
-    /* Mount._mountSpecificData as the bool mounts 44/45 keep (Mount.cs
-     * 2983-2992, 3037-3046): null reads as false; SetMount and Dismount
+    /* Mount._mountSpecificData as the bool mounts 44/45 keep (Mount.cs 2983-2992,
+     * 3037-3046): null reads as false; SetMount and Dismount
      * null it (Mount.cs 4689, 4730). */
     int8_t mount_specific_flag[TR_TICK_SIM_PLAYER_CAP];
     /* Player.PotionDelayModifier (Player.TML.cs:101), schema-skipped. Only
@@ -363,6 +363,9 @@ typedef struct tr_tick_sim {
      * the Journey spawn slider's disabled stop in every game mode.
      * NPC.NewNPC from scenarios and NPC AIs is untouched. 0 off. */
     int arena_no_spawns;
+    /* Oracle tape key arena.liquid = 0 (the RL arena): WorldGen.UpdateWorld
+     * skips Liquid.UpdateLiquid (update_world.c), liquids stay frozen. */
+    int arena_liquid_off;
     /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
      * return when all are done (tick_tape sets the state log's pool).
      * NULL runs them in order. Store fingerprints entity slots with it. */

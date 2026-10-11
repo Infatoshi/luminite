@@ -187,7 +187,8 @@ static int sandstorm_dust_persist(const tr_tick_sim_t *sim)
     do {                                                                         \
         if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_OTHER                             \
             || sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER                         \
-            || sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PROJ)                          \
+            || sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PROJ                           \
+            || sim->dust_custom.kind[i] == TR_DUST_CUSTOM_LENS)                          \
             DFAIL(line, "customData");                                           \
     } while (0)
 
@@ -467,7 +468,8 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             }
             DLIGHT(num4 * n6, num4 * n7, num4 * n8);
         }
-        if ((type >= 86 && type <= 92) || type == 286)
+        if (((type >= 86 && type <= 92) || type == 286)
+            && sim->dust_custom.kind[i] != TR_DUST_CUSTOM_LENS)
             CUSTOM(524);
         if (type == 262 && !NL)
             DLIGHT(0.9f * *SC * 0.6f, 0.6f * *SC * 0.6f, 0.0f * *SC * 0.6f); /* Dust.cs 535-538 */

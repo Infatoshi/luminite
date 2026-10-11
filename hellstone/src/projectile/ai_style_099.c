@@ -249,11 +249,11 @@ static int ai_099_1(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (c3y < c4y)
                 v2y = fabsf(v2y);
             else if (c3y > c4y)
-                v2y = 0.0f - fabsf(v2y);
+                v2y = tr_zero_minus_abs_f(v2y);
             if (c3x < c4x)
                 v2x = fabsf(v2x);
             else if (c3x > c4x)
-                v2x = 0.0f - fabsf(v2x);
+                v2x = tr_zero_minus_abs_f(v2x);
             vec_normalize(&v2x, &v2y);
             sp = vec_len(proj->velocity.x, proj->velocity.y);
             v2x *= sp;

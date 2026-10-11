@@ -55,11 +55,19 @@ TG_HD static TG_FN int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t
  * tr_light_add in arena_player_full.h). */
 TG_HD static TG_FN int tg_dust_light(tg_sim_t *sim, float px, float py, float r, float g, float b);
 
-/* The dust types the slim ports (see the header comment). */
+/* Dust types with no NewDust / UpdateDust arm (gen_dust_plain.py). */
+#include "arena_dust_plain.inc"
+
+/* The dust types the slim ports (see the header comment): the ones with an
+ * arm ported below, and every type with no arm at all. */
 TG_HD static inline int tg_dust_type_ported(int32_t type)
 {
-    return type == 0 || type == 2 || type == 4 || type == 5 || type == 6 || type == 32 || type == 34
-        || type == 250 || tg_dust_is_water(type);
+    if (type >= 0 && type < 324 && (TG_T(k_tg_dust_plain)[type >> 3] >> (type & 7)) & 1)
+        return 1;
+    return type == 0 || type == 1 || type == 2 || type == 4 || type == 5 || type == 6 || type == 14 || type == 17
+        || type == 18
+        || type == 32
+        || type == 34 || type == 250 || tg_dust_is_water(type);
 }
 
 enum { TG_DUST_DUMMY = 6000 };
@@ -179,6 +187,12 @@ TG_HD static TG_FN int tg_dust_update(tg_sim_t *sim)
             d->vx *= 0.96f;
             if (!d->no_gravity)
                 d->vy += 0.1f;
+        } else if (d->type == 14) {
+            /* Main chain arm for 14/16/31/46/124/186/188/303, Dust.cs 1149:
+             * drag only (31's and 303's customData / noGravity arms are not
+             * 14's). */
+            d->vy *= 0.98f;
+            d->vx *= 0.98f;
         } else if (d->type == 6) {
             /* Main chain torch arm, Dust.cs 810-958 (dust_update.c 552):
              * customData is null, noLight and noLightEmittence false. */

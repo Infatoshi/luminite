@@ -1835,8 +1835,11 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
 {
     /* TEItemFrame.OnPlayerInteraction TEItemFrame.cs 146-170 and
      * TEWeaponsRack.OnPlayerInteraction TEWeaponsRack.cs 194-214, with
-     * PlaceItemInFrame / TryPlacing. GamepadEnableGrappleCooldown is gamepad
-     * only; NetMessage is netMode 1. */
+     * TEItemFrame.PlaceItemInFrame TEItemFrame.cs 175-218,
+     * TEItemFrame.TryPlacing TEItemFrame.cs 116-145,
+     * TEWeaponsRack.PlaceItemInFrame TEWeaponsRack.cs 227-266 and
+     * TEWeaponsRack.TryPlacing TEWeaponsRack.cs 163-192.
+     * GamepadEnableGrappleCooldown is gamepad only; NetMessage is netMode 1. */
     int rack = type == 471;
     int32_t sel = p->selected_item;
     tr_tick_item_t *it;
@@ -1884,7 +1887,8 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
      * ItemLoader.TransferWithLimit(item, 1) (ItemLoader.cs 1630-1640). */
     TR_TRY(tr_tick_range_frame(sim, x, y, x + (rack ? 3 : 2), y + (rack ? 3 : 2)));
     TR_TRY(te_item_slots(sim, x, y, rack, slots) ? TR_TICK_OK
-           : tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TE vanished at %d,%d", (int)x, (int)y));
+           : tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                              "UNIMPLEMENTED TryPlacing Find -1 Item.NewItem TEItemFrame.cs:128"));
     TR_TRY(te_load_item(sim, slots, &held));
     if (held.stack > 0)
         TR_TRY(te_drop_item(sim, x, y, slots, rack == 2 ? 16 : 32));

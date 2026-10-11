@@ -11,6 +11,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
 #include "terraria/world/game_mode.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
@@ -104,6 +105,68 @@ static int any_npcs(const tr_tick_sim_t *sim, int32_t type)
 
 
 
+
+static int desert_spirit_orb(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Curse orb 596 near the target. NPC.cs 13997-14031. */
+    const tr_world_t *w = &sim->ck->world;
+    const tr_tick_player_t *pl;
+    int32_t ti = npc->target;
+    float ncx, ncy, pcx, pcy, dx, dy;
+    int32_t p1x, p1y, p2x, p2y, tries = 0;
+    const int32_t num88 = 6, num89 = 6, num90 = 0, num91 = 2;
+
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        ti = 0;
+    pl = &sim->players[ti];
+    ncx = npc->position.x + (float)(npc->width / 2);
+    ncy = npc->position.y + (float)(npc->height / 2);
+    pcx = pl->position.x + (float)(pl->width / 2);
+    pcy = pl->position.y + (float)(pl->height / 2);
+    p1x = (int32_t)(ncx / 16.0f);
+    p1y = (int32_t)(ncy / 16.0f);
+    p2x = (int32_t)(pcx / 16.0f);
+    p2y = (int32_t)(pcy / 16.0f);
+    dx = pcx - ncx;
+    dy = pcy - ncy;
+    if ((float)sqrt((double)(dx * dx + dy * dy)) > 2000.0f)
+        return TR_TICK_OK;
+    while (tries < 50) {
+        int32_t x, y;
+        tries++;
+        x = tr_rng_next_range(&sim->main_rand, p2x - num88, p2x + num88 + 1, 14012u);
+        y = tr_rng_next_range(&sim->main_rand, p2y - num88, p2y + num88 + 1, 14013u);
+        if (!tile_in(w, x, y))
+            return fail_line(sim, 14014);
+        if ((y < p2y - num90 || y > p2y + num90 || x < p2x - num90 || x > p2x + num90)
+            && (y < p1y - num89 || y > p1y + num89 || x < p1x - num89 || x > p1x + num89)
+            && !tile_nactive(w, x, y)) {
+            int ok = !tile_lava(w, x, y);
+            if (ok) {
+                tr_collision_query_t cq;
+                int solid = 0;
+                tr_collision_query_init(&cq, w);
+                cq.max_tiles_x = sim->world.max_tiles_x;
+                cq.max_tiles_y = sim->world.max_tiles_y;
+                if (tr_collision_solid_tiles(&cq, x - num91, x + num91, y - num91, y + num91,
+                                             &solid) != TR_CQ_OK)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "SolidTiles curse orb NPC.cs 14020");
+                ok = !solid;
+            }
+            if (ok) {
+                int32_t slot = -1;
+                int rc = tr_projectile_new(sim, (float)(x * 16 + 8), (float)(y * 16 + 8), 0.0f,
+                                           0.0f, 596, 0, 1.0f, sim->world.my_player,
+                                           (float)npc->target, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                return tr_npc_projectile_from_npc(sim, npc, slot);
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
 
 static int dust_loop50(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                        uint32_t scale_site)
@@ -551,11 +614,10 @@ static int idle_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         return rc;
     }
-    if (npc->type == 533) {
-        /* Lighting.AddLight(Top, 0.6, 0.6, 0.3). NPC.cs 14177-14178. */
-        return tr_light_add_pos(sim, npc->position.x + (float)(npc->width / 2), npc->position.y,
-                                0.6f, 0.6f, 0.3f);
-    }
+    if (npc->type == 533) /* AddLight(Top). NPC.cs 14177-14178 */
+        return tr_light_add_pos(sim, npc->position.x + npc->net_offset.x
+                                         + (float)(npc->width / 2),
+                                npc->position.y + npc->net_offset.y, 0.6f, 0.6f, 0.3f);
     if (tr_rng_next_max(&sim->main_rand, 2, 14180u) == 0) {
         rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 6, svx, svy, 100,
                              0, 0, 0, 0, 2.0f, &ds);
@@ -576,7 +638,7 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_008 has no sim");
     type = npc->type;
     if (type != 24 && type != 32 && type != 29 && type != 45 && type != 172
-        && !(type >= 281 && type <= 286))
+        && !(type >= 281 && type <= 286) && type != 533)
         return fail_line(sim, 13791);
 
     rc = tr_npc_target_closest(sim, npc, 1);
@@ -622,9 +684,13 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     npc->ai[0] += 1.0f;
-    if (type == 533)
-        return fail_line(sim, 13945);
-    if (type == 283 || type == 284) {
+    if (type == 533) {
+        /* NPC.cs 13945-13950. */
+        if (npc->ai[0] == 180.0f) {
+            npc->ai[1] = 181.0f;
+            npc->net_update = 1;
+        }
+    } else if (type == 283 || type == 284) {
         /* NPC.cs 13930-13937. */
         float a = npc->ai[0];
         if (a == 100.0f || a == 150.0f || a == 200.0f || a == 250.0f || a == 300.0f) {
@@ -663,7 +729,7 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if ((type == 285 || type == 286) && npc->ai[0] > 400.0f)
         npc->ai[0] = 650.0f; /* NPC.cs 13973-13974 */
     if (type == 533 && npc->ai[0] >= 360.0f)
-        return fail_line(sim, 13976);
+        npc->ai[0] = 650.0f; /* NPC.cs 13976-13977 */
 
     if (npc->ai[0] >= 650.0f && sim->world.net_mode != 1) {
         float chosen_x;
@@ -692,9 +758,14 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     if (npc->ai[1] > 0.0f) {
         npc->ai[1] -= 1.0f;
-        if (type == 533)
-            return fail_line(sim, 13995);
-        if (npc->ai[1] == 25.0f) {
+        if (type == 533) {
+            if (fmodf(npc->ai[1], 30.0f) == 0.0f && npc->ai[1] / 30.0f < 5.0f
+                && sim->world.net_mode != 1) {
+                rc = desert_spirit_orb(sim, npc);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (npc->ai[1] == 25.0f) {
             rc = do_cast(sim, npc);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -767,6 +838,20 @@ int tr_npc_find_frame_style8(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     npc->frame_counter = 0.0;
             }
         }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    }
+    if (type == 533) {
+        /* Desert Spirit. NPC.cs 53184-53192. */
+        if (npc->velocity.y == 0.0f && npc->direction != 0)
+            npc->sprite_direction = npc->direction;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 48.0)
+            npc->frame_counter = 0.0;
+        npc->frame.y = (int32_t)(npc->frame_counter / 6.0) * num;
+        if (npc->ai[1] > 0.0f)
+            npc->frame.y += num * 8;
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;

@@ -44,15 +44,21 @@ typedef struct {
     int ready;
 } ht_state_t;
 
+/* Player.hitReplace (Player.cs 1094), the block-swap HitTile: same
+ * structure, its own pool. s_ht_pool selects the instance the ht_* helpers
+ * work on; it is TR_PF_POOL_HIT_TILE outside tr_player_replace_hit. */
+enum { TR_PF_POOL_HIT_REPLACE = 58 };
+static int s_ht_pool = TR_PF_POOL_HIT_TILE;
+
 static ht_state_t *ht_get(const tr_tick_sim_t *sim)
 {
-    return (ht_state_t *)sim->pool_ptr[TR_PF_POOL_HIT_TILE];
+    return (ht_state_t *)sim->pool_ptr[s_ht_pool];
 }
 
 static void ht_reset(tr_tick_sim_t *sim)
 {
     /* new HitTile: order[i] = i, bufferLocation 0 (HitTile.cs 77-87). */
-    ht_state_t *h = (ht_state_t *)tr_tick_sim_pool(sim, TR_PF_POOL_HIT_TILE, sizeof(ht_state_t));
+    ht_state_t *h = (ht_state_t *)tr_tick_sim_pool(sim, s_ht_pool, sizeof(ht_state_t));
     int32_t i;
 
     if (!h)
@@ -317,11 +323,10 @@ static void ht_prune(const tr_tick_sim_t *sim)
     }
 }
 
-static void ht_clear_mining_cache_at(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+static void ht_try_clearing_and_pruning(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
-    /* Player.ClearMiningCacheAt Player.cs 44263-44267: hitReplace is never
-     * filled here (TryReplacingTiles fails closed); hitTile.TryClearingAndPruning
-     * (x, y, 1) whatever the cache type asked for (HitTile.cs 87-113). */
+    /* HitTile.TryClearingAndPruning(x, y, 1) HitTile.cs 87-113 on the
+     * instance s_ht_pool selects. */
     ht_state_t *h = ht_get(sim);
     int32_t i;
 
@@ -340,6 +345,18 @@ static void ht_clear_mining_cache_at(const tr_tick_sim_t *sim, int32_t x, int32_
             break;
         }
     }
+}
+
+static void ht_clear_mining_cache_at(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* Player.ClearMiningCacheAt Player.cs 44266-44270: hitReplace, then
+     * hitTile, TryClearingAndPruning(x, y, 1). */
+    int saved = s_ht_pool;
+
+    s_ht_pool = TR_PF_POOL_HIT_REPLACE;
+    ht_try_clearing_and_pruning(sim, x, y);
+    s_ht_pool = saved;
+    ht_try_clearing_and_pruning(sim, x, y);
 }
 
 static int apply_item_time(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -1355,4 +1372,82 @@ void tr_player_item_tools_sim_reset(tr_tick_sim_t *sim)
     /* Per-load state (tr_player_sim_reset): HitTile starts empty. */
     if (sim && ht_get(sim))
         ht_get(sim)->ready = 0;
+    if (sim && sim->pool_ptr[TR_PF_POOL_HIT_REPLACE])
+        ((ht_state_t *)sim->pool_ptr[TR_PF_POOL_HIT_REPLACE])->ready = 0;
+}
+
+/* Player.GetBestPickaxe Player.cs 33127-33136. */
+const tr_tick_item_t *tr_player_best_pickaxe(const tr_tick_player_t *p)
+{
+    const tr_tick_item_t *best = NULL;
+    int32_t i;
+
+    for (i = 0; i < 50; i++) {
+        const tr_tick_item_t *c = &p->inventory[i];
+        if (c->stack > 0 && c->pick > 0 && (best == NULL || c->pick > best->pick))
+            best = c;
+    }
+    return best;
+}
+
+/* Player.PlaceThing_TryReplacingTiles Player.cs 32944-32982: the pickaxe
+ * half of a block swap. *proceed is 1 when the hit finished (ClearMiningCacheAt
+ * ran) and the caller goes on to WorldGen.ReplaceTile; 0 means the C#
+ * returned false (canUse = false). */
+int tr_player_replace_hit(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *held,
+                          int *proceed)
+{
+    const tr_tick_item_t *best = NULL;
+    int32_t x = sim->world.player_tile_target_x;
+    int32_t y = sim->world.player_tile_target_y;
+    int32_t num, dmg = 0;
+    int saved = s_ht_pool;
+    int rc;
+
+    *proceed = 0;
+    best = tr_player_best_pickaxe(p);
+    if (best == NULL)
+        return TR_TICK_OK;
+    s_ht_pool = TR_PF_POOL_HIT_REPLACE;
+    if (!sim->in_world_tick || !ht_get(sim) || !ht_get(sim)->ready)
+        ht_reset(sim);
+    num = ht_hit_object(sim, x, y, 1);
+    rc = get_pickaxe_damage(sim, x, y, best->pick, num, &dmg);
+    if (rc != TR_TICK_OK || dmg == 0 || !tr_tick_is_tile_replacable(sim, x, y)) {
+        s_ht_pool = saved;
+        return rc;
+    }
+    if (ht_add_damage(sim, num, dmg, 1) < 100) {
+        s_ht_pool = saved;
+        /* Player.cs 32967-32979: fail dust, sounds (client), the stack
+         * refund, dontConsumeWand, the pickaxe's item time and animation. */
+        rc = tr_tick_tile_dust_rolls(sim, x, y, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_item_defaults_consumable((uint32_t)held->type))
+            held->stack++;
+        p->dont_consume_wand = 1;
+        rc = apply_item_time(sim, p, best, p->pick_speed);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->item_animation = (int32_t)((float)best->use_time * p->pick_speed);
+        p->item_animation_max = p->item_animation;
+        return TR_TICK_OK;
+    }
+    s_ht_pool = saved;
+    ht_clear_mining_cache_at(sim, x, y);
+    *proceed = 1;
+    return TR_TICK_OK;
+}
+
+/* Player.ApplyItemTime(HeldItem) + SetItemAnimation(useAnimation) after a
+ * successful ReplaceTile, Player.cs 32996-32997. */
+int tr_player_replace_done(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *held)
+{
+    int rc = apply_item_time(sim, p, held, 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->item_animation = held->use_animation;
+    p->item_animation_max = held->use_animation;
+    return TR_TICK_OK;
 }

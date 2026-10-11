@@ -47,7 +47,7 @@ static int light_center(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, fl
                             proj->position.y + (float)(proj->height / 2), r, g, b);
 }
 
-static const int32_t k_style1_types[] = { 442, 684, 438, 357, 267, 344, 246, 311, 312, 477, 478, 479, 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270 };
+static const int32_t k_style1_types[] = { 442, 684, 438, 449, 357, 267, 344, 246, 311, 312, 477, 478, 479, 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270, 876, 178, 712, 635 };
 
 static int32_t p587_round_even(double x)
 {
@@ -881,25 +881,27 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
 
-    if (proj->type == 606) {
-        /* Scutlix laser. Projectile.cs 38833-38877 (the 440/449 arms are
-         * other types; Lighting is presentation). */
-        float num56 = 150.0f, num57 = 5.0f;
+    if (proj->type == 606 || proj->type == 449) {
+        /* Scutlix laser 606 and saucer turret laser 449. Projectile.cs
+         * 38833-38877 (440 is another type). */
+        float num56 = proj->type == 606 ? 150.0f : 100.0f;
+        float num57 = proj->type == 606 ? 5.0f : 3.0f;
 
         if (proj->alpha > 0)
             proj->alpha -= 25;
         if (proj->alpha < 0)
             proj->alpha = 0;
         {
-            /* Projectile.cs 38847. */
-            int lrc = light_center(sim, proj, 0.7f, 0.3f, 0.3f);
+            /* Projectile.cs 38843-38847. */
+            int lrc = proj->type == 606 ? light_center(sim, proj, 0.7f, 0.3f, 0.3f)
+                                        : light_tile(sim, proj, 0.7f, 0.65f, 0.3f);
 
             if (lrc != TR_TICK_OK)
                 return lrc;
         }
         if (proj->ai[1] == 0.0f) {
             proj->local_ai[0] += num57;
-            if (proj->local_ai[0] == num57 * 1.0f) {
+            if (proj->local_ai[0] == num57 * 1.0f && proj->type == 606) {
                 int k;
 
                 for (k = 0; k < 4; k++) {
@@ -978,6 +980,14 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         lrc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
         if (lrc != TR_TICK_OK)
             return lrc;
+    }
+    if (proj->type == 876) {
+        /* Zapinator. Projectile.cs 39792-39803. */
+        proj->tile_collide = proj->ai[1] == 0.0f;
+        if (proj->alpha > 0)
+            proj->alpha -= 10;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
     }
     if (proj->type == 88) {
         /* Projectile.cs 39805-39811. */
@@ -2591,6 +2601,78 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
+    if (proj->type == 712) {
+        /* Projectile.cs 39599-39624 (light above). */
+        if (proj->alpha == 255)
+            proj->frame = tr_rng_next_max(&sim->main_rand, 2, 39600u) * 4;
+        if (++proj->frame_counter >= 4) {
+            proj->frame_counter = 0;
+            proj->frame++;
+            if (proj->frame == 4)
+                proj->frame = 0;
+            if (proj->frame >= 8)
+                proj->frame = 4;
+        }
+        if (proj->alpha > 0) {
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+            float vr = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+            float vnx = 0.0f, vny = 0.0f;
+            int32_t k;
+            int rc;
+
+            proj->alpha = 0;
+            proj->scale = 1.1f;
+            proj->frame = tr_rng_next_max(&sim->main_rand, 14, 39613u);
+            if (!((proj->velocity.x == 0.0f && proj->velocity.y == 0.0f)
+                  || isnan(proj->velocity.x) || isnan(proj->velocity.y))) {
+                float inv = 1.0f / (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                                        + proj->velocity.y * proj->velocity.y));
+
+                vnx = proj->velocity.x * inv;
+                vny = proj->velocity.y * inv;
+            }
+            for (k = 0; (float)k < 4.0f; k++) {
+                double a = (double)((float)k * (3.14159265358979323846f * 2.0f / 4.0f));
+                float c = (float)cos(a), sn = (float)sin(a);
+                /* -UnitY rotated, then * (1, 4). */
+                float rx = 0.0f + (-0.0f * c - -1.0f * sn), ry = 0.0f + (-0.0f * sn + -1.0f * c);
+                float spx = 0.0f + rx * 1.0f, spy = 0.0f + ry * 4.0f;
+                float c2 = (float)cos((double)vr), s2 = (float)sin((double)vr);
+                float qx = 0.0f + (spx * c2 - spy * s2), qy = 0.0f + (spx * s2 + spy * c2);
+                float nx = qx, ny = qy, dvx = 0.0f, dvy = 0.0f, px, py;
+                int32_t ds = 6000;
+
+                if ((nx == 0.0f && ny == 0.0f) || nx != nx || ny != ny) {
+                    nx = 0.0f;
+                    ny = 1.0f;
+                } else {
+                    float inv = 1.0f / (float)sqrt((double)(nx * nx + ny * ny));
+
+                    nx *= inv;
+                    ny *= inv;
+                }
+                rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 15, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.7f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                px = cx + qx + vnx * 50.0f;
+                py = cy + qy + vny * 50.0f;
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy);
+                dvx = (dvx * 2.0f + nx * 0.3f + vnx * 3.0f) * 0.7f;
+                dvy = (dvy * 2.0f + ny * 0.3f + vny * 3.0f) * 0.7f;
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", dvx, dvy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", px + dvx * 5.0f,
+                                              py + dvy * 5.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
     if (proj->type == 270 || proj->type == 837) {
         /* Skeletron skull 270 and Book of Skulls skull 837. Projectile.cs
          * 40388-40420 (the 270 || 837 arm of the 299 chain). */
@@ -4039,7 +4121,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 41221-41222. */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
             - 3.14159265358979323846f / 2.0f;
-    else if (proj->type == 684 || proj->type == 686 || proj->type == 711)
+    else if (proj->type == 684 || proj->type == 686 || proj->type == 711 || proj->type == 712)
         /* Projectile.cs 41156-41157. */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
             + 3.14159265358979323846f / 2.0f;

@@ -1,5 +1,5 @@
-/* Registered pass 37: WorldGen "Gravitating Sand" lambda, WorldGen.cs
- * 9031-9052. Helpers: WorldGen.SolidOrSlopedTile (WorldGen.cs 51879-51895),
+/* Registered pass 37: WorldGen "Gravitating Sand" lambda, WorldGen.cs 9031-9052.
+ * Helpers: WorldGen.SolidOrSlopedTile (WorldGen.cs 51879-51895),
  * TileID.Sets.Falling (TileID.cs 423), Tile.ResetToType (Tile.cs 287-304).
  * GenerationProgress.Set is presentation and is skipped. Remix, drunk, and
  * other secret seeds are unsupported. Not wired into the pass table. */

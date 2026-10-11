@@ -466,8 +466,17 @@ TG_HD static TG_FN int tg_phase_time(tg_sim_t *sim)
              * Deerclops roll needs rain at the 16200 crossing. */
             if (sim->world.world_gen_spawn_eye || sim->world.world_gen_spawn_hard_boss > 0)
                 return TG_UNPORTED(sim, 56441);
-            if (sim->world.raining && prev_time < 16200.0 && time >= 16200.0)
-                return TG_UNPORTED(sim, 56485);
+            if (sim->world.raining && prev_time < 16200.0 && time >= 16200.0
+                && (!sim->world.npc_downed_deerclops
+                    || tr_rng_next_max(&sim->main_rand, 4, 56485u) == 0)) {
+                /* boss_night_spawn.c Deerclops (Main.cs 56485-56496): a
+                 * player above the surface in the snow biome spawns it (not
+                 * ported); none in the arena's biomes. */
+                const tg_player_t *p = &sim->players[0];
+                if (p->active && !p->dead && (double)p->position.y < sim->world.world_surface * 16.0
+                    && (p->zone1.value & (uint8_t)(1u << 5))) /* ZoneSnow, zone1[5] */
+                    return TG_UNPORTED(sim, 56485);
+            }
         }
         if (time > 32400.0) {
             /* Main.UpdateTime_StartDay (time_events.c, lifted). */
