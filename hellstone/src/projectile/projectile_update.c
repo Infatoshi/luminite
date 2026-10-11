@@ -7156,6 +7156,64 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style58_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 351 Present has no Kill visual
          * arm. SoundEngine is skipped under Main.dedServ. */
+    } else if (proj->type == 712) {
+        /* Projectile.cs 55168-55193. Sound skipped under dedServ. */
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t n, k;
+
+        rc = tr_projectile_hit_tiles(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        n = tr_rng_next_range(&sim->main_rand, 6, 12, 55171u);
+        for (k = 0; k < n; k++) {
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f, f, px = 0.0f, py = 0.0f;
+
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 15, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            vx *= 1.6f;
+            vy *= 1.6f;
+            vy -= 1.0f;
+            f = (float)tr_rng_next_double(&sim->main_rand, 55178u) * 2.0f - 1.0f;
+            vx += -proj->velocity.x * f * 0.5f;
+            vy += -proj->velocity.y * f * 0.5f;
+            vx *= 0.7f;
+            vy *= 0.7f;
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK) /* Color(255, 255, 255, 0) * 0.3f. */
+                rc = tr_npc_dust_set_color(sim, ds, "color", 76, 76, 76, 0);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px + vx * 5.0f, py + vy * 5.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 3; k++) {
+            int32_t gs = 600;
+            float sc = 1.0f + ((float)tr_rng_next_double(&sim->main_rand, 55190u) * 2.0f - 1.0f)
+                * 0.2f;
+            float gx = 0.0f, gy = 0.0f;
+
+            rc = tr_npc_gore_new_slot(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, 1008,
+                                      sc, &gs);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gx, &gy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gx * 4.0f, gy * 4.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (tr_projectile_style60_supported_type(proj->type)) {
         rc = tr_projectile_style60_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -8888,7 +8946,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Sharknado / Cthulhunado 384 / 386: no owner-block arm. */
                    && proj->type != 384 && proj->type != 386
                    /* Water / Slime Gun 358 / 406: no owner-block arm. */
-                   && proj->type != 358 && proj->type != 406) {
+                   && proj->type != 358 && proj->type != 406
+                   /* 712: no owner-block arm. */
+                   && proj->type != 712) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
