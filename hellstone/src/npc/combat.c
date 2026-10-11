@@ -12586,14 +12586,17 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
         num = gw;
         if (gh < num)
             num = gh;
-        num = (int32_t)((float)num * 0.9f);
         p2.x = px;
         p2.y = py;
         if (vy < 0.0f) {
+            /* Gore.cs 1001: only this branch shrinks the box to 0.9; the
+             * falling branch (1018-1027) uses the full texture size. */
+            int32_t n9 = (int32_t)((float)num * 0.9f);
+
             v2.x = vx;
             v2.y = 0.6f;
-            v2 = tr_tick_tile_collision(sim, p2, v2, (int32_t)((float)num * scale),
-                                        (int32_t)((float)num * scale), 0, 0, 1);
+            v2 = tr_tick_tile_collision(sim, p2, v2, (int32_t)((float)n9 * scale),
+                                        (int32_t)((float)n9 * scale), 0, 0, 1);
             v2.x *= 0.97f;
             if ((double)v2.x > -0.01 && (double)v2.x < 0.01)
                 v2.x = 0.0f;
