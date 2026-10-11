@@ -1584,6 +1584,69 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 386:
+        /* Martian Engineer. NPC.cs 54489-54510. */
+        if (npc->ai[2] > 0.0f) {
+            int32_t num71 = (int32_t)npc->ai[2] / 12;
+            npc->frame.y = num * (9 + num71 % 2);
+        } else if (npc->velocity.y == 0.0f) {
+            npc->sprite_direction = npc->direction;
+            if (npc->frame.y < num * 2)
+                npc->frame.y = num * 2;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+            if (npc->frame_counter > 6.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num >= 9)
+                npc->frame.y = num * 2;
+            if (npc->velocity.x == 0.0f)
+                npc->frame.y = 0;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 109:
+        /* Clown. NPC.cs 56624-56633. */
+        if (npc->velocity.y == 0.0f && ((npc->velocity.x <= 0.0f && npc->direction < 0)
+                                        || (npc->velocity.x >= 0.0f && npc->direction > 0)))
+            npc->sprite_direction = npc->direction;
+        npc->frame_counter += (double)fabsf(npc->velocity.x);
+        if (npc->frame_counter >= 7.0) {
+            npc->frame_counter -= 7.0;
+            npc->frame.y += num;
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 199:
+        /* Lihzahrd (wall-crawling form's ground twin). NPC.cs 56882-56907. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+        }
+        if (npc->frame.y < num * 3) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 6.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+            }
+        } else if (npc->velocity.y == 0.0f) {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter > 12.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y > num * 7)
+                    npc->frame.y = num * 3;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
     case 269: case 270: case 271: case 272: case 273: case 274:
     case 275: case 276: case 277: case 278: case 279: case 280:
         /* Dungeon armored skeletons. NPC.cs 57509-57557. */
