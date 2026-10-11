@@ -7746,7 +7746,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                || proj->type == 968 || proj->type == 285 || proj->type == 20
                || proj->type == 36 || proj->type == 104 || proj->type == 279
                || proj->type == 287 || proj->type == 207 || proj->type == 389
-               || proj->type == 302 || proj->type == 357) {
+               || proj->type == 302 || proj->type == 357 || proj->type == 876) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
@@ -8454,7 +8454,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type != 24 && proj->type != 594
                && proj->type != 374 && proj->type != 376 && proj->type != 682
-               && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 349 && proj->type != 345 && proj->type != 346 && proj->type != 347 && proj->type != 162 && proj->type != 166 && proj->type != 242 && proj->type != 265 && proj->type != 355 && proj->type != 336 && proj->type != 337 && proj->type != 819 && proj->type != 660 && proj->type != 503 && proj->type != 968 && proj->type != 587 && proj->type != 304 && !(proj->type >= 424 && proj->type <= 426) && proj->type != 645
+               && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 349 && proj->type != 345 && proj->type != 346 && proj->type != 347 && proj->type != 162 && proj->type != 166 && proj->type != 242 && proj->type != 265 && proj->type != 355 && proj->type != 336 && proj->type != 337 && proj->type != 819 && proj->type != 660 && proj->type != 503 && proj->type != 968 && proj->type != 876 && proj->type != 587 && proj->type != 304 && !(proj->type >= 424 && proj->type <= 426) && proj->type != 645
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                && proj->type != 50
                && proj->type != 538 && proj->type != 622 && proj->type != 593 /* no Kill visual arm (critters lane) */
@@ -8592,7 +8592,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
                    && proj->type != 240 && proj->type != 681 && proj->type != 662
-                   && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 349 && proj->type != 345 && proj->type != 346 && proj->type != 347 && proj->type != 162 && proj->type != 166 && proj->type != 242 && proj->type != 265 && proj->type != 355 && proj->type != 336 && proj->type != 337 && proj->type != 819 && proj->type != 660 && proj->type != 503 && proj->type != 968 && proj->type != 587 && proj->type != 304 && !(proj->type >= 424 && proj->type <= 426) && proj->type != 645 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 672
+                   && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 349 && proj->type != 345 && proj->type != 346 && proj->type != 347 && proj->type != 162 && proj->type != 166 && proj->type != 242 && proj->type != 265 && proj->type != 355 && proj->type != 336 && proj->type != 337 && proj->type != 819 && proj->type != 660 && proj->type != 503 && proj->type != 968 && proj->type != 876 && proj->type != 587 && proj->type != 304 && !(proj->type >= 424 && proj->type <= 426) && proj->type != 645 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 672
                    && proj->type != 673 && proj->type != 674 && proj->type != 713
                    && proj->type != 83 && proj->type != 84 && proj->type != 100
                    && proj->type != 275 && proj->type != 276
@@ -8774,7 +8774,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 38
                    && proj->type != 38 && proj->type != 594
                    && proj->type != 374 && proj->type != 376 && proj->type != 682
-                   && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 349 && proj->type != 345 && proj->type != 346 && proj->type != 347 && proj->type != 162 && proj->type != 166 && proj->type != 242 && proj->type != 265 && proj->type != 355 && proj->type != 336 && proj->type != 337 && proj->type != 819 && proj->type != 660 && proj->type != 503 && proj->type != 968 && proj->type != 587 && proj->type != 304 && !(proj->type >= 424 && proj->type <= 426) && proj->type != 645
+                   && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 349 && proj->type != 345 && proj->type != 346 && proj->type != 347 && proj->type != 162 && proj->type != 166 && proj->type != 242 && proj->type != 265 && proj->type != 355 && proj->type != 336 && proj->type != 337 && proj->type != 819 && proj->type != 660 && proj->type != 503 && proj->type != 968 && proj->type != 876 && proj->type != 587 && proj->type != 304 && !(proj->type >= 424 && proj->type <= 426) && proj->type != 645
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                    /* Dart trap dart: no owner-only Kill arm (wire-plate-dart). */
                    && proj->type != 98

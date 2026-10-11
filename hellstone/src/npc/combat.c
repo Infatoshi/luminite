@@ -761,6 +761,8 @@ static int combat_supported_proj(int32_t type)
         || type == 856
         /* Bouncing Shield 866: damage x0.8 (11040), immunity arm (11449). */
         || type == 866
+        /* Zapinator 876: the hit scramble (10395-10463). */
+        || type == 876
         /* 969 (AI_177): idStatic immunity; num4 is unused in tML (10540). */
         || type == 969 || type == 917
         /* Probe-3 water hits (npc-combat lane). Drills / chainsaws (AI_020)
@@ -8635,6 +8637,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
         || proj->type == 864 || proj->type == 866 || proj->type == 969 || proj->type == 917
+        || proj->type == 876
         /* Probe-3 water hits: no StatusNPC arm, or the arm runs above
          * (359, 295/296, stuck javelins). */
         || (proj->type >= 57 && proj->type <= 62) || proj->type == 107
@@ -8676,11 +8679,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || tr_projectile_style16_supported_type(proj->type)
         || tr_projectile_style2_supported_type(proj->type))
         return TR_TICK_OK;
-    if (proj->type != 876)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusNPC type=%d Projectile.cs 9427",
                                 (int)proj->type);
-    return TR_TICK_OK;
 }
 
 static int32_t *proj_npc_immunity_array(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -8746,6 +8747,114 @@ static float damage_num(const tr_tick_sim_t *sim, const tr_tick_projectile_t *pr
     return num;
 }
 
+static int zap_solid(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int *out)
+{
+    /* Collision.SolidTiles(position, width, height). Collision.cs 2470. */
+    tr_collision_query_t cq;
+
+    combat_init_cq(sim, &cq);
+    return tr_collision_solid_tiles(&cq, (int32_t)(proj->position.x / 16.0f),
+                                    (int32_t)((proj->position.x + (float)proj->width) / 16.0f),
+                                    (int32_t)(proj->position.y / 16.0f),
+                                    (int32_t)((proj->position.y + (float)proj->height) / 16.0f),
+                                    out);
+}
+
+/* Zapinator 876 on an NPC hit. Projectile.cs 10395-10463. */
+static int zapinator_scramble(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    tr_rng_stream_t *r = &sim->main_rand;
+    tr_tick_vec2_t v;
+    int solid = 0, rc;
+
+    if (tr_rng_next_max(r, 20, 10397u) == 0) {
+        proj->tile_collide = 0;
+        proj->position.x += (float)tr_rng_next_range(r, -256, 257, 10399u);
+    }
+    if (tr_rng_next_max(r, 20, 10402u) == 0) {
+        proj->tile_collide = 0;
+        proj->position.y += (float)tr_rng_next_range(r, -256, 257, 10404u);
+    }
+    if (tr_rng_next_max(r, 2, 10407u) == 0)
+        proj->tile_collide = 0;
+    if (tr_rng_next_max(r, 3, 10410u) != 0) {
+        float m;
+
+        v = proj->position;
+        m = (float)tr_rng_next_range(r, 0, 40, 10412u);
+        proj->position.x -= proj->velocity.x * m;
+        proj->position.y -= proj->velocity.y * m;
+        if (proj->tile_collide) {
+            rc = zap_solid(sim, proj, &solid);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->tile_collide && solid) {
+            proj->position = v;
+            m = (float)tr_rng_next_range(r, 0, 40, 10415u);
+            proj->position.x -= proj->velocity.x * m;
+            proj->position.y -= proj->velocity.y * m;
+            solid = 0;
+            if (proj->tile_collide) {
+                rc = zap_solid(sim, proj, &solid);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (proj->tile_collide && solid)
+                proj->position = v;
+        }
+    }
+    proj->velocity.x *= 0.6f;
+    proj->velocity.y *= 0.6f;
+    if (tr_rng_next_max(r, 7, 10422u) == 0)
+        proj->velocity.x += (float)tr_rng_next_range(r, 30, 31, 10423u) * 0.01f;
+    if (tr_rng_next_max(r, 7, 10425u) == 0)
+        proj->velocity.y += (float)tr_rng_next_range(r, 30, 31, 10426u) * 0.01f;
+    proj->damage = (int32_t)((double)proj->damage * 0.9);
+    proj->knock_back *= 0.9f;
+    if (tr_rng_next_max(r, 20, 10430u) == 0)
+        proj->knock_back *= 10.0f;
+    if (tr_rng_next_max(r, 50, 10433u) == 0)
+        proj->damage *= 10;
+    if (tr_rng_next_max(r, 7, 10436u) == 0) {
+        v = proj->position;
+        proj->position.x += (float)tr_rng_next_range(r, -64, 65, 10438u);
+        solid = 0;
+        if (proj->tile_collide) {
+            rc = zap_solid(sim, proj, &solid);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->tile_collide && solid)
+            proj->position = v;
+    }
+    if (tr_rng_next_max(r, 7, 10443u) == 0) {
+        v = proj->position;
+        proj->position.y += (float)tr_rng_next_range(r, -64, 65, 10445u);
+        solid = 0;
+        if (proj->tile_collide) {
+            rc = zap_solid(sim, proj, &solid);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->tile_collide && solid)
+            proj->position = v;
+    }
+    if (tr_rng_next_max(r, 14, 10450u) == 0)
+        proj->velocity.x *= -1.0f;
+    if (tr_rng_next_max(r, 14, 10453u) == 0)
+        proj->velocity.y *= -1.0f;
+    if (tr_rng_next_max(r, 10, 10456u) == 0) {
+        float m = (float)tr_rng_next_range(r, 1, 201, 10457u) * 0.0005f;
+
+        proj->velocity.x *= m;
+        proj->velocity.y *= m;
+    }
+    proj->ai[1] = proj->tile_collide ? 0.0f : 1.0f;
+    proj->net_update = 1;
+    return TR_TICK_OK;
+}
+
 static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                      tr_tick_npc_t *npc, int32_t i, int *flag4)
 {
@@ -8789,6 +8898,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
      * reflect, Horseman pumpkin) and StrikeNPC (NPC.cs 65709-65945) are
      * ported; the per-type HitEffect, checkDead and NPCLoot paths fail
      * closed on their own. Only the For-the-Worthy star reflect is not. */
+    if (proj->type == 876) { /* Before the reflect check (10466). */
+        rc = zapinator_scramble(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (sim->world.get_good_world && (proj->type == 955 || proj->type == 728)
         && npc->type >= 0 && tr_npc_sets_reflect_star_shots_in_for_the_worthy(npc->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -8810,7 +8924,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         *flag4 = 0;
         return TR_TICK_OK;
     }
-    if (proj->type == 876 || proj->type == 604) {
+    if (proj->type == 604) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Damage type=%d Projectile.cs 10395",
                                 (int)proj->type);
