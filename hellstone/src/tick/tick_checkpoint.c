@@ -3498,13 +3498,205 @@ static void collections_index_reset(tr_tick_checkpoint_t *ck)
     ck->col_idx_ready = 0;
 }
 
-static int collections_index(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
+/* The slot scan in collections_index walks the whole collections payload
+ * (tens of MB) on every replay of the same checkpoint. Under
+ * TICK_VERIFY_CACHE the index persists as DIR/colidx-<section digest hex>;
+ * the loader already verified those bytes against the manifest, so the
+ * digest pins the index. Body, little endian after the 60-byte header: for
+ * each pooled field in field order, i32 nslots then nslots x
+ * (u64 off, u32 len). A corrupt or truncated file only costs the scan it
+ * was built for. */
+#define CK_COLIDX_HEADER 60u
+
+static uint64_t colidx_fnv(const uint8_t *p, size_t n)
+{
+    uint64_t h = 1469598103934665603ull;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+static int colidx_digest_set(const uint8_t digest[TR_CK_DIGEST_LEN])
+{
+    int i;
+    for (i = 0; i < TR_CK_DIGEST_LEN; i++)
+        if (digest[i]) return 1;
+    return 0;
+}
+
+static uint32_t colidx_get_u32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8)
+         | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static uint64_t colidx_get_u64(const uint8_t *p)
+{
+    return (uint64_t)colidx_get_u32(p) | ((uint64_t)colidx_get_u32(p + 4) << 32);
+}
+
+/* Body of DIR/colidx-<hex> when a valid index for DIGEST naming RETAIN_N
+ * bytes and NFIELDS fields is there; NULL otherwise. */
+static uint8_t *colidx_load(const uint8_t digest[TR_CK_DIGEST_LEN], size_t retain_n,
+                            int32_t nfields, size_t *out_n)
+{
+    const char *dir = getenv("TICK_VERIFY_CACHE");
+    char path[4200];
+    char hex[2 * TR_CK_DIGEST_LEN + 1];
+    uint8_t head[CK_COLIDX_HEADER];
+    uint8_t *body;
+    long fsz;
+    size_t bn;
+    FILE *f;
+    int i;
+    *out_n = 0;
+    if (!dir || !dir[0] || !colidx_digest_set(digest))
+        return NULL;
+    for (i = 0; i < TR_CK_DIGEST_LEN; i++)
+        snprintf(hex + 2 * i, 3, "%02x", digest[i]);
+    if (snprintf(path, sizeof(path), "%s/colidx-%s", dir, hex) >= (int)sizeof(path))
+        return NULL;
+    f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    body = NULL;
+    if (fread(head, 1, sizeof(head), f) != sizeof(head))
+        goto done;
+    if (memcmp(head, "TRCI", 4) != 0 || head[4] != 1)
+        goto done;
+    if (memcmp(head + 8, digest, TR_CK_DIGEST_LEN) != 0)
+        goto done;
+    if (colidx_get_u64(head + 40) != (uint64_t)retain_n)
+        goto done;
+    if ((int32_t)colidx_get_u32(head + 48) != nfields)
+        goto done;
+    if (fseek(f, 0, SEEK_END) != 0 || (fsz = ftell(f)) < (long)sizeof(head))
+        goto done;
+    bn = (size_t)fsz - sizeof(head);
+    if (fseek(f, (long)sizeof(head), SEEK_SET) != 0)
+        goto done;
+    body = (uint8_t *)malloc(bn ? bn : 1);
+    if (!body)
+        goto done;
+    if (fread(body, 1, bn, f) != bn) {
+        free(body);
+        body = NULL;
+        goto done;
+    }
+    if (colidx_get_u64(head + 52) != colidx_fnv(body, bn)) {
+        free(body);
+        body = NULL;
+    }
+    if (body)
+        *out_n = bn;
+done:
+    fclose(f);
+    return body;
+}
+
+/* Serialize the index just computed over PACK_RETAIN for DIGEST. */
+static void colidx_store(const tr_tick_checkpoint_t *ck,
+                         const uint8_t digest[TR_CK_DIGEST_LEN])
+{
+    const char *dir = getenv("TICK_VERIFY_CACHE");
+    char path[4200];
+    char hex[2 * TR_CK_DIGEST_LEN + 1];
+    char tmp[4300];
+    uint8_t head[CK_COLIDX_HEADER];
+    uint8_t *body;
+    size_t bn;
+    int32_t i;
+    FILE *f;
+    if (!dir || !dir[0] || !colidx_digest_set(digest))
+        return;
+    bn = 0;
+    for (i = 0; i < ck->col_nfields; i++) {
+        if (ck->col_pool[i] == (int8_t)PACK_POOL_NONE) continue;
+        bn += 4u + (size_t)ck->col_nslots[i] * 12u;
+    }
+    body = (uint8_t *)malloc(bn ? bn : 1);
+    if (!body)
+        return;
+    {
+        size_t o = 0;
+        int32_t s;
+        for (i = 0; i < ck->col_nfields; i++) {
+            int32_t nslots;
+            if (ck->col_pool[i] == (int8_t)PACK_POOL_NONE) continue;
+            nslots = ck->col_nslots[i];
+            body[o++] = (uint8_t)((uint32_t)nslots);
+            body[o++] = (uint8_t)((uint32_t)nslots >> 8);
+            body[o++] = (uint8_t)((uint32_t)nslots >> 16);
+            body[o++] = (uint8_t)((uint32_t)nslots >> 24);
+            for (s = 0; s < nslots; s++) {
+                uint64_t off = (uint64_t)ck->col_slot_off[i][s];
+                uint32_t len = (uint32_t)ck->col_slot_len[i][s];
+                int k;
+                for (k = 0; k < 8; k++)
+                    body[o++] = (uint8_t)(off >> (8 * k));
+                for (k = 0; k < 4; k++)
+                    body[o++] = (uint8_t)(len >> (8 * k));
+            }
+        }
+    }
+    memset(head, 0, sizeof(head));
+    memcpy(head, "TRCI", 4);
+    head[4] = 1;
+    memcpy(head + 8, digest, TR_CK_DIGEST_LEN);
+    {
+        int k;
+        uint64_t v = (uint64_t)ck->pack_retain_n;
+        for (k = 0; k < 8; k++)
+            head[40 + k] = (uint8_t)(v >> (8 * k));
+        v = (uint64_t)ck->col_nfields;
+        for (k = 0; k < 4; k++)
+            head[48 + k] = (uint8_t)(v >> (8 * k));
+        v = colidx_fnv(body, bn);
+        for (k = 0; k < 8; k++)
+            head[52 + k] = (uint8_t)(v >> (8 * k));
+    }
+    for (i = 0; i < TR_CK_DIGEST_LEN; i++)
+        snprintf(hex + 2 * i, 3, "%02x", digest[i]);
+    if (snprintf(path, sizeof(path), "%s/colidx-%s", dir, hex) >= (int)sizeof(path)) {
+        free(body);
+        return;
+    }
+    snprintf(tmp, sizeof(tmp), "%s.%ld", path, (long)getpid());
+    f = fopen(tmp, "wb");
+    if (!f) {
+        free(body);
+        return;
+    }
+    if (fwrite(head, 1, sizeof(head), f) == sizeof(head)
+        && (bn == 0 || fwrite(body, 1, bn, f) == bn))
+        fclose(f);
+    else {
+        fclose(f);
+        remove(tmp);
+        free(body);
+        return;
+    }
+    free(body);
+    if (rename(tmp, path) != 0)
+        remove(tmp);
+}
+
+static int collections_index(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
+                             const uint8_t digest[TR_CK_DIGEST_LEN])
 {
     bin_t b;
     uint32_t magic;
     uint32_t ver;
     int32_t count;
     int32_t i;
+    int rc = TR_CK_OK;
+    uint8_t *cbuf = NULL;
+    const uint8_t *cp = NULL;
+    const uint8_t *ce = NULL;
+    int cached = 0;
     collections_index_reset(ck);
     memset(&b, 0, sizeof(b));
     b.p = ck->pack_retain;
@@ -3518,28 +3710,41 @@ static int collections_index(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
     if (magic != TR_CK_SECTION_MAGIC || ver != 1 || count < 0 || count > 16)
         return fail(ctx, TR_CK_ERR_SCHEMA, "collections retain header");
     ck->col_nfields = count;
+    {
+        size_t cn = 0;
+        cbuf = colidx_load(digest, ck->pack_retain_n, count, &cn);
+        if (cbuf) {
+            cp = cbuf;
+            ce = cbuf + cn;
+            cached = 1;
+        }
+    }
     for (i = 0; i < count; i++) {
         int32_t nlen;
         const uint8_t *np;
         int32_t plen;
         int8_t pool;
         nlen = rd_i32(&b);
-        if (ctx->err_code != TR_CK_OK) return ctx->err_code;
-        if (nlen < 0)
-            return fail(ctx, TR_CK_ERR_SCHEMA, "collections field name");
+        if (ctx->err_code != TR_CK_OK) goto done;
+        if (nlen < 0) {
+            rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections field name");
+            goto done;
+        }
         np = rd_raw(&b, (size_t)nlen);
-        if (nlen > 0 && !np) return ctx->err_code;
+        if (nlen > 0 && !np) goto done;
         ck->col_plen_off[i] = b.o;
         plen = rd_i32(&b);
-        if (ctx->err_code != TR_CK_OK) return ctx->err_code;
-        if (plen < 0)
-            return fail(ctx, TR_CK_ERR_SCHEMA, "collections payload");
+        if (ctx->err_code != TR_CK_OK) goto done;
+        if (plen < 0) {
+            rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections payload");
+            goto done;
+        }
         ck->col_payload_off[i] = b.o;
         ck->col_payload_len[i] = (size_t)plen;
         pool = collections_pool_for_name((const char *)np, nlen);
         ck->col_pool[i] = pool;
         if (pool == PACK_POOL_NONE) {
-            if (need(&b, (size_t)plen) != TR_CK_OK) return ctx->err_code;
+            if (need(&b, (size_t)plen) != TR_CK_OK) goto done;
             b.o += (size_t)plen;
             continue;
         }
@@ -3552,47 +3757,93 @@ static int collections_index(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
             int32_t s;
             size_t payload_end = ck->col_payload_off[i] + (size_t)plen;
             akind = rd_u8(&b);
-            if (ctx->err_code != TR_CK_OK) return ctx->err_code;
-            if (akind != TR_CK_KIND_ARRAY)
-                return fail(ctx, TR_CK_ERR_SCHEMA, "collections entity field is not array");
-            if (skip_str_bytes(&b) != TR_CK_OK) return ctx->err_code;
+            if (ctx->err_code != TR_CK_OK) goto done;
+            if (akind != TR_CK_KIND_ARRAY) {
+                rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections entity field is not array");
+                goto done;
+            }
+            if (skip_str_bytes(&b) != TR_CK_OK) goto done;
             r = rd_i32(&b);
-            if (ctx->err_code != TR_CK_OK) return ctx->err_code;
-            if (r < 1 || r > 8)
-                return fail(ctx, TR_CK_ERR_SCHEMA, "collections array rank");
+            if (ctx->err_code != TR_CK_OK) goto done;
+            if (r < 1 || r > 8) {
+                rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections array rank");
+                goto done;
+            }
             for (k = 0; k < r; k++) {
                 int32_t L = rd_i32(&b);
-                if (ctx->err_code != TR_CK_OK) return ctx->err_code;
-                if (L < 0)
-                    return fail(ctx, TR_CK_ERR_SCHEMA, "collections array length");
-                if (L != 0 && total > (uint64_t)TR_TICK_MAX_ARRAY / (uint64_t)L)
-                    return fail(ctx, TR_CK_ERR_SCHEMA, "collections array overflow");
+                if (ctx->err_code != TR_CK_OK) goto done;
+                if (L < 0) {
+                    rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections array length");
+                    goto done;
+                }
+                if (L != 0 && total > (uint64_t)TR_TICK_MAX_ARRAY / (uint64_t)L) {
+                    rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections array overflow");
+                    goto done;
+                }
                 total *= (uint64_t)L;
             }
-            if (total > (uint64_t)TR_TICK_MAX_ARRAY)
-                return fail(ctx, TR_CK_ERR_SCHEMA, "collections array too large");
+            if (total > (uint64_t)TR_TICK_MAX_ARRAY) {
+                rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections array too large");
+                goto done;
+            }
             nslots = (int32_t)total;
             ck->col_nslots[i] = nslots;
             if (nslots > 0) {
                 ck->col_slot_off[i] = (size_t *)malloc((size_t)nslots * sizeof(size_t));
                 ck->col_slot_len[i] = (size_t *)malloc((size_t)nslots * sizeof(size_t));
-                if (!ck->col_slot_off[i] || !ck->col_slot_len[i])
-                    return fail(ctx, TR_CK_ERR_ARENA, "collections slot index alloc");
+                if (!ck->col_slot_off[i] || !ck->col_slot_len[i]) {
+                    rc = fail(ctx, TR_CK_ERR_ARENA, "collections slot index alloc");
+                    goto done;
+                }
+            }
+            if (cached) {
+                /* The digest pinned these bytes, so the scan below would
+                 * replay work the stored index already did. */
+                if ((size_t)(ce - cp) >= 4u && colidx_get_u32(cp) == (uint32_t)nslots) {
+                    cp += 4;
+                    for (s = 0; s < nslots; s++) {
+                        uint64_t off;
+                        uint32_t len;
+                        if ((size_t)(ce - cp) < 12u)
+                            goto stale;
+                        off = colidx_get_u64(cp);
+                        len = colidx_get_u32(cp + 8);
+                        cp += 12;
+                        if (off < (uint64_t)ck->col_payload_off[i]
+                            || off > (uint64_t)payload_end
+                            || (uint64_t)len > (uint64_t)(payload_end - (size_t)off))
+                            goto stale;
+                        ck->col_slot_off[i][s] = (size_t)off;
+                        ck->col_slot_len[i][s] = (size_t)len;
+                    }
+                    b.o = payload_end;
+                    continue;
+                }
+stale:
+                cached = 0; /* fall back to scanning the rest */
             }
             for (s = 0; s < nslots; s++) {
                 size_t start = b.o;
-                if (skip_value(&b, 0) != TR_CK_OK) return ctx->err_code;
+                if (skip_value(&b, 0) != TR_CK_OK) goto done;
                 ck->col_slot_off[i][s] = start;
                 ck->col_slot_len[i][s] = b.o - start;
             }
-            if (b.o != payload_end)
-                return fail(ctx, TR_CK_ERR_SCHEMA, "collections array payload mismatch");
+            if (b.o != payload_end) {
+                rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections array payload mismatch");
+                goto done;
+            }
         }
     }
-    if (b.o != ck->pack_retain_n)
-        return fail(ctx, TR_CK_ERR_SCHEMA, "collections retain trailing bytes");
+    if (b.o != ck->pack_retain_n) {
+        rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections retain trailing bytes");
+        goto done;
+    }
     ck->col_idx_ready = 1;
-    return TR_CK_OK;
+    if (!cached)
+        colidx_store(ck, digest);
+done:
+    free(cbuf);
+    return rc;
 }
 
 static int collections_retain_init(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
@@ -3616,7 +3867,7 @@ static int collections_retain_init(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
         if (!ck->pack_scratch)
             return fail(ctx, TR_CK_ERR_ARENA, "collections splice scratch alloc");
     }
-    if (collections_index(ctx, ck) != TR_CK_OK) {
+    if (collections_index(ctx, ck, sec->digest) != TR_CK_OK) {
         ck->pack_retain_ready = 0;
         return ctx->err_code;
     }
