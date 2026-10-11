@@ -671,6 +671,13 @@ int tr_projectile_style65_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 89 (Moon Lord's Eye). Census:
+ * out/cs/tick/census-v1/ai_styles.json projectile style=89 method=inline.
+ * Projectile.cs 24749-24848. This lane names Moon Lord's Eye 490.
+ */
+int tr_projectile_ai_style_089(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 68 (ProjAIStyleID.MolotovCocktail).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=68
  * method=inline. Projectile.cs 22938-23004, OnTileCollide 15110-15115,

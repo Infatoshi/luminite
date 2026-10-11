@@ -6897,3 +6897,18 @@ mirrors ai_style_127). Port-only: no oracle evidence; probes
 probe=1 probe.projectile=TYPE on hv-shoot-674 all pass. No existing
 recording spawns any of these types.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 2 - aiStyle 89 (Moon Lord's Eye 490) ported
+
+ai_style_089.c: full AI_089 body (Projectile.cs 24749-24848) - alpha/scale
+timer, rotation PI/210, dust 228 ring at alpha==0 (Next(2,4), two
+Next(-10,11), Next(8)) and center dust at ai[0]>=60 (Next(1,3), Next(2),
+fadeIn 2), free-eye NPC.NewNPC 454/521 at ai[0]==300 behind AnyNPCs(454)
+(netMode!=1), Kill at 320 and flag39 kill when the tracked NPC slot is gone
+or not type 439/454/521. Kill chain gains a no-arm style 089 entry and the
+owner-block drop list exempts 490 (57066-57600 has no arm for it).
+NO ORACLE EVIDENCE: no recording spawns type 490. Evidence: probe=1
+probe.projectile=490 on hv-shoot-674 runs clean 300 ticks; fuzz session
+pf-sc-1002 (was an aiStyle 89 stop) re-runs PASS 3000/3000. make -j16 test
+PASS. Load avg >100 all round: sweep skipped (rule 10).
+<!-- /ai -->

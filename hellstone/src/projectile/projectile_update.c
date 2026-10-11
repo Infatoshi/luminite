@@ -537,6 +537,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_066(sim, proj);
     if (proj->ai_style == 88)
         return tr_projectile_ai_style_088(sim, proj);
+    if (proj->ai_style == 89)
+        return tr_projectile_ai_style_089(sim, proj);
     if (proj->ai_style == 102)
         return tr_projectile_ai_style_102(sim, proj);
     if (proj->ai_style == 105)
@@ -7330,6 +7332,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (tr_projectile_style86_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
+    } else if (tr_projectile_style089_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. Type 490 has no Kill visual body.
+         * Sound is presentation. */
     } else if (tr_projectile_style87_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Projectile.cs 50708-57042. */
     } else if (tr_projectile_style100_supported_type(proj->type)) {
@@ -9580,7 +9585,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 584
                    /* SporeTrap 567 / SporeTrap2 568: no owner-block arm
                     * (57066-57600). */
-                   && proj->type != 567 && proj->type != 568) {
+                   && proj->type != 567 && proj->type != 568
+                   /* Moon Lord's Eye 490: no owner-block arm. */
+                   && proj->type != 490) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
