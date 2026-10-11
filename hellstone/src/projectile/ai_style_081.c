@@ -215,7 +215,7 @@ int tr_projectile_ai_style_081(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
 
-    /* Projectile.cs 23828-23829. */
+    /* Projectile.cs 23828-23830. */
     num698 = (float)proj->alpha / 255.0f;
     return tr_light_add(sim, (int32_t)pcx(proj) / 16, (int32_t)pcy(proj) / 16, 0.3f * num698,
                         0.4f * num698, 1.0f * num698);
