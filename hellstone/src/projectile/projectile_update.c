@@ -8973,7 +8973,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Mechanic wrench 582, Golfer's ball 721: no Kill arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
                    /* Sandnado 657: no Kill arm (critters lane). */
-                   && proj->type != 657) {
+                   && proj->type != 657
+                   /* AI_174 pets 881-893 etc.: Main.projPet, no Kill arm
+                    * (Projectile.cs 54307 skips pets). */
+                   && !tr_projectile_style174_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
