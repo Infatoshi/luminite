@@ -393,6 +393,7 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     tr_collision_ctx_t ctx;
     tr_vec2_t pos;
     int32_t slot = 0;
+    int32_t pick;
     int rc;
 
     /* Item.NewItem_Inner Item.cs 50476-50572. netMode 0 ignores the
@@ -415,12 +416,36 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                                 "unimplemented Item.NewItem type=%d Item.cs 50470",
                                 (int)type);
     }
-    if ((type == 58 || type == 184)
-        && (sim->world.tenth_anniversary_world || sim->world.halloween
-            || sim->world.x_mas)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.NewItem seasonal type=%d Item.cs 50486",
-                                (int)type);
+    if (sim->world.tenth_anniversary_world && (type == 58 || type == 184)) {
+        /* Item.cs 50486-50500. */
+        static const int32_t k_season_58[3] = { 1734, 1867, 58 };
+        static const int32_t k_season_184[3] = { 1735, 1868, 184 };
+        if (type == 58) {
+            pick = tr_rng_next_max(&sim->main_rand, 3, 50488u);
+            if (pick < 0)
+                return (int)pick;
+            type = k_season_58[pick];
+        }
+        if (type == 184) {
+            pick = tr_rng_next_max(&sim->main_rand, 3, 50496u);
+            if (pick < 0)
+                return (int)pick;
+            type = k_season_184[pick];
+        }
+    }
+    if (sim->world.halloween) {
+        /* Item.cs 50502-50508. */
+        if (type == 58)
+            type = 1734;
+        if (type == 184)
+            type = 1735;
+    }
+    if (sim->world.x_mas) {
+        /* Item.cs 50510-50517. */
+        if (type == 58)
+            type = 1867;
+        if (type == 184)
+            type = 1868;
     }
     if (sim->world.item_cached_item_spawns_by_type[type] != -1) {
         sim->world.item_cached_item_spawns_by_type[type] += stack;
