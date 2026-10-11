@@ -512,3 +512,34 @@ infrastructure-gap exceptions), record wall + 20 slowest, then delete
 /tmp/glm-speed-sweep2.sh and the PID file. No branch code changes this
 session (measurement only); the branch stays at 117dbce4.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 19)
+
+Landed session 18's pack_fp follow-up (commit e9529953): pack_fp_job_t now
+carries ck->player_tree_edited and pack_fp_slot skips the 70 KB pack_fp64
+for inactive, never-edited player slots, keeping the last hashed fp as pure
+bookkeeping (their dirty mark is gated on active || tree_edited since
+c774568e, so the delta can never fire for them); active or edited slots
+hash as before, so a slot that turns active or edited resumes against its
+true previous fp. `make -j16 test` 462 PASS, gate fixtures am-103,
+am-1006, xs-wb1 all replay PASS (load 93).
+
+Measurement: the win is at or below the noise floor. am-103 has exactly
+one store per replay (single digest tick, tprof cnt=1); interleaved A/B
+(new e9529953 vs base 5a0514bc, 3 rounds each, profile binaries via
+`make -C hellstone tick-tape-profile`, TICK_TAPE=<bin>, load 86-93)
+gives store medians 133 vs 125 ms with +-30 ms swings, so the ~18 MB
+single-hash saving (a few ms) is unresolvable individually. Kept because
+it is provably dead work and safety-gated.
+
+Sweep: the queued wrapper (PID 1815027) is STILL waiting at session end
+(13m elapsed): /tmp/glm-sweep.lock held by another lane and load 87-93.
+Note: the sweep now builds from the tree at e9529953, so it confirms both
+c774568e and e9529953 in one pass; compare verdict rows to
+/tmp/out-runsweep/glm-speed-base/table.txt. Next session: when
+/tmp/glm-speed-sweep2.log lands, record wall + 20 slowest, then the
+load-time decode of 255 unused trees (session 16's bigger prize) - with
+the fp change above, skipping the bind for inactive slots no longer
+disturbs the fp bookkeeping, since skipped slots keep their last hashed
+fp either way.
+<!-- /ai -->
