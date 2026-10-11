@@ -12,7 +12,10 @@
  * stay unbound entity references.
  */
 
+#include "terraria/collision_query.h"
+#include "terraria/collision_tile.h"
 #include "terraria/light.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
 #include "terraria/npc/combat.h"
@@ -1645,6 +1648,131 @@ static int apply_wilson_beard(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+/* Collision.SolidCollision / WetCollision share one ctx. Player.cs 35419. */
+static void spore_sac_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
+{
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->world = &sim->ck->world;
+    ctx->max_tiles_x = sim->world.max_tiles_x;
+    ctx->max_tiles_y = sim->world.max_tiles_y;
+}
+
+/* Collision.CanHit with the tile_solid tables filled (Player.cs 35423). */
+static void spore_sac_can_hit_init(tr_tick_sim_t *sim, tr_collision_query_t *cq)
+{
+    tr_collision_query_init(cq, &sim->ck->world);
+    cq->max_tiles_x = sim->world.max_tiles_x;
+    cq->max_tiles_y = sim->world.max_tiles_y;
+    cq->tile_solid = sim->world.tile_solid;
+    cq->tile_solid_len = 699;
+    cq->tile_solid_top = sim->world.tile_solid_top;
+    cq->tile_solid_top_len = 699;
+}
+
+/* Player.SporeSac. Player.cs 35392-35458. GetProjectileSource_Accessory
+ * (35454) has no ported-side effect: Projectile.NewProjectile ignores the
+ * source without mods. */
+static int player_spore_sac(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int damage = 70;
+    float knock_back = 1.5f;
+    int num = 0;
+    int i, j, k;
+
+    /* Player.cs 35396-35398. */
+    if (tr_rng_next_max(&sim->main_rand, 15, 35396u) != 0)
+        return TR_TICK_OK;
+
+    /* Player.cs 35399-35403. */
+    for (i = 0; i < 1000; i++) {
+        if (sim->projectiles[i].active && sim->projectiles[i].owner == p->who_am_i
+            && (sim->projectiles[i].type == 567 || sim->projectiles[i].type == 568))
+            num++;
+    }
+    if (tr_rng_next_max(&sim->main_rand, 15, 35405u) < num || num >= 10)
+        return TR_TICK_OK;
+
+    for (j = 0; j < 50; j++) {
+        /* Player.cs 35412-35417. */
+        int num5 = tr_rng_next_range(&sim->main_rand, 200 - j * 2, 400 + j * 2, 35412u);
+        tr_collision_ctx_t ctx;
+        tr_collision_query_t cq;
+        tr_vec2_t center;
+        float hit_x, hit_y;
+        int num6, num7, flag = 0;
+
+        center.x = p->position.x + (float)(p->width / 2);
+        center.y = p->position.y + (float)(p->height / 2);
+        center.x += (float)tr_rng_next_range(&sim->main_rand, -num5, num5 + 1, 35414u);
+        center.y += (float)tr_rng_next_range(&sim->main_rand, -num5, num5 + 1, 35415u);
+        spore_sac_collision_ctx(sim, &ctx);
+        if (tr_collision_solid_collision(&ctx, center, 24, 24)
+            || tr_collision_wet_collision(&ctx, center, 24, 24))
+            continue;
+
+        center.x += 24 / 2;
+        center.y += 24 / 2;
+        hit_x = p->position.x + (float)(p->width / 2);
+        hit_y = p->position.y;
+        spore_sac_can_hit_init(sim, &cq);
+        if (!tr_collision_can_hit(&cq, hit_x, hit_y, 1, 1, center.x, center.y, 1, 1)
+            && !tr_collision_can_hit(&cq, hit_x, hit_y - 50.0f, 1, 1,
+                                     center.x, center.y, 1, 1))
+            continue;
+
+        /* Player.cs 35429-35443. */
+        num6 = tr_f32_to_i32(center.x) / 16;
+        num7 = tr_f32_to_i32(center.y) / 16;
+        if (tr_rng_next_max(&sim->main_rand, 3, 35427u) == 0
+            && tile_in(sim, num6, num7)
+            && sim->ck->world.wall_type[tr_tile_id(&sim->ck->world, num6, num7)] > 0) {
+            flag = 1;
+        } else {
+            center.x -= 90 / 2;
+            center.y -= 90 / 2;
+            spore_sac_collision_ctx(sim, &ctx);
+            if (tr_collision_solid_collision(&ctx, center, 90, 90)) {
+                center.x += 90 / 2;
+                center.y += 90 / 2;
+                flag = 1;
+            } else if (tile_in(sim, num6, num7)
+                       && (sim->ck->world.state[tr_tile_id(&sim->ck->world, num6, num7)].bits
+                           & TR_STATE_ACTIVE) != 0
+                       && sim->ck->world.tile_type[tr_tile_id(&sim->ck->world, num6, num7)] == 19) {
+                flag = 1;
+            }
+        }
+
+        if (!flag)
+            continue;
+
+        /* Player.cs 35445-35451. */
+        for (k = 0; k < 1000; k++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[k];
+            float dx = center.x - (q->position.x + (float)(q->width / 2));
+            float dy = center.y - (q->position.y + (float)(q->height / 2));
+            if (q->active && q->owner == p->who_am_i && q->ai_style == 105
+                && sqrtf(dx * dx + dy * dy) < 48.0f) {
+                flag = 0;
+                break;
+            }
+        }
+
+        /* Player.cs 35453-35455. */
+        if (flag && sim->world.my_player == p->who_am_i) {
+            int32_t slot = -1;
+            int rc = tr_projectile_new(sim, center.x, center.y, 0.0f, 0.0f,
+                                       567 + tr_rng_next_max(&sim->main_rand, 2, 35454u),
+                                       damage, knock_back, p->who_am_i, 0.0f, 0.0f, 0.0f,
+                                       &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            break;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                   int32_t slot, tr_ck_value_t *item, int hide)
 {
@@ -1925,8 +2053,9 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->move_speed += 0.075f;
     }
     if (type == 3336) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SporeSac Player.cs:12108 and Player.cs:35392-35458");
+        rc = player_spore_sac(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
         p->spore_sac = 1;
     }
     if (type == 4987) {

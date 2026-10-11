@@ -539,6 +539,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_088(sim, proj);
     if (proj->ai_style == 102)
         return tr_projectile_ai_style_102(sim, proj);
+    if (proj->ai_style == 105)
+        return tr_projectile_ai_style_105(sim, proj);
     if (proj->ai_style == 106)
         return tr_projectile_ai_style_106(sim, proj);
     if (proj->ai_style == 108)
@@ -7068,6 +7070,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type == 491 || proj->type == 254) {
         /* Flying Knife and Magnet Sphere: no Kill arm (Projectile.cs 50708-57060). */
+    } else if (tr_projectile_style105_supported_type(proj->type)) {
+        /* SporeTrap 567 / SporeTrap2 568: no Kill visual arm.
+         * Projectile.cs 50708-57404. Sound skipped under dedServ. */
     } else if (tr_projectile_style101_supported_type(proj->type)
                || tr_projectile_style100_supported_type(proj->type)) {
         /* MinecartMechLaser 591, Medusa ray 536 and head 535: no Kill arm. */
@@ -9344,7 +9349,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     * arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
                    && proj->type != 657 && proj->type != 658 && proj->type != 277
-                   && proj->type != 584) {
+                   && proj->type != 584
+                   /* SporeTrap 567 / SporeTrap2 568: no owner-block arm
+                    * (57066-57600). */
+                   && proj->type != 567 && proj->type != 568) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
