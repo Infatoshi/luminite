@@ -715,8 +715,8 @@ static int new_dust(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h,
 
 static int heart_update(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    /* Crimson Heart 500 frames and dust. Projectile.cs 35167-35185; the
-     * AddLight and the dust shader are visual only. */
+    /* Crimson Heart 500 light, frames and dust. Projectile.cs 35167-35185;
+     * the dust shader is visual only. */
     int32_t num6 = 6;
     int32_t ds;
     tr_tick_vec2_t c;
@@ -724,6 +724,11 @@ static int heart_update(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     tr_tick_vec2_t dv;
     int rc;
 
+    /* Lighting.AddLight(base.Center, 0.9f, 0.1f, 0.3f). Projectile.cs 35168. */
+    rc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2),
+                          proj->position.y + (float)(proj->height / 2), 0.9f, 0.1f, 0.3f);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (proj->frame == 0 || proj->frame == 2)
         num6 = 12;
     if (++proj->frame_counter >= num6) {
