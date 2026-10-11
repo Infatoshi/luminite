@@ -150,6 +150,18 @@ static int strike_instant(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return tr_npc_check_dead(sim, npc);
 }
 
+static int style9_any_npcs_type(const tr_tick_sim_t *sim, int32_t type)
+{
+    /* NPC.AnyNPCs NPC.cs 73327. */
+    int32_t i;
+
+    for (i = 0; i < TR_TICK_SIM_NPC_CAP; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            return 1;
+    }
+    return 0;
+}
+
 static int style9_acquire_velocity(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     float num118;
@@ -172,8 +184,13 @@ static int style9_acquire_velocity(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (npc->type == 112 || npc->type == 666)
         num118 = 7.0f;
     if (sim->world.get_good_world) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld style-9 speed NPC.cs 14223");
+        /* NPC.cs 14224-14231. */
+        if (npc->type == 33 && style9_any_npcs_type(sim, 35))
+            num118 = 10.0f;
+        if (npc->type == 25 && style9_any_npcs_type(sim, 113))
+            num118 = 14.0f;
+        if (npc->type == 666)
+            num118 = 10.0f;
     }
     ti = npc->target;
     if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
@@ -428,8 +445,15 @@ int tr_npc_ai_style_009(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return rc;
     }
     if (sim->world.get_good_world && !npc->dont_take_damage) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld dontTakeDamage NPC.cs 14243");
+        /* NPC.cs 14243-14250. */
+        if (npc->type == 33 && style9_any_npcs_type(sim, 35))
+            npc->dont_take_damage = 1;
+        else if (npc->type == 25 && style9_any_npcs_type(sim, 113))
+            npc->dont_take_damage = 1;
+        else if (npc->type == 666
+                 && (double)(npc->position.y + (float)npc->height * 0.5f)
+                        / 16.0f < sim->world.world_surface)
+            npc->dont_take_damage = 1;
     }
     if (npc->type == 112 || npc->type == 666) {
         rc = style9_type112_ai(sim, npc);

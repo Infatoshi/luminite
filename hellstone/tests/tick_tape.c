@@ -98,6 +98,9 @@ typedef struct {
      * kill their spawns and the waves advance; probe.weaken_from = T starts
      * that at tape tick T (a Martian Probe 399 must live to start its event). */
     int32_t probe_liquid, probe_mount, probe_aim, probe_weaken, probe_weaken_from;
+    /* probe.screen = 1: follow the my-player camera every tick
+     * (Main.screenPosition, port-only; dust/gore on-screen culls). */
+    int32_t probe_screen;
     /* probe.drop_item: Item.NewItem of this type on the probe NPC (or the
      * player when there is none) after spawning it. */
     int32_t probe_drop_item;
@@ -106,6 +109,19 @@ typedef struct {
     int32_t probe_seed;
     /* probe.gamemode: port-only Main.GameMode override (0-3). */
     int32_t probe_game_mode;
+    /* probe.hardcore = 1: set my player's difficulty to 2 (hardcore) before
+     * the probe spawns (port-only; death arms like DropTombstoneTownNPC). */
+    int32_t probe_hardcore;
+    /* probe.weaken_town = 1: let probe.weaken also clamp friendly (town)
+     * NPCs, so town-death arms get a kill (port-only). */
+    int32_t probe_weaken_town;
+    /* probe.npc2 = ID: a second probe NPC spawned 160 px left of the player
+     * (port-only; AnyNPCs(type) arms need a companion NPC alive). */
+    int32_t probe_npc2;
+    /* probe.halloween / probe.xmas = 1: set Main.halloween / Main.xMas
+     * before the run (port-only; seasonal drop-condition arms). */
+    int32_t probe_halloween;
+    int32_t probe_xmas;
     /* probe.difficulty = F: the DifficultySliderPower slider value (0..1);
      * probe.difficulty_unlocked = 0 turns GetIsUnlocked off (default on). */
     float probe_difficulty;
@@ -241,6 +257,11 @@ static void cfg_init(tape_cfg *c)
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
     c->probe_seed = 0;
+    c->probe_hardcore = 0;
+    c->probe_weaken_town = 0;
+    c->probe_npc2 = -1;
+    c->probe_halloween = 0;
+    c->probe_xmas = 0;
     c->probe_game_mode = -1;
     c->probe_difficulty = -1.0f;
     c->probe_difficulty_unlocked = 1;
@@ -254,6 +275,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_night = 0;
     c->probe_moon = 0;
     c->probe_aim = 0;
+    c->probe_screen = 0;
     c->statelog_state = 1;
     c->statelog_threads = 0;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
@@ -496,6 +518,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.liquid") == 0) c->probe_liquid = (int32_t)v;
         else if (strcmp(key, "probe.mount") == 0) c->probe_mount = (int32_t)v;
         else if (strcmp(key, "probe.aim") == 0) c->probe_aim = (int32_t)v;
+        else if (strcmp(key, "probe.screen") == 0) c->probe_screen = (int32_t)v;
         else if (strcmp(key, "probe.weaken") == 0) c->probe_weaken = (int32_t)v;
         else if (strcmp(key, "probe.weaken_from") == 0) c->probe_weaken_from = (int32_t)v;
         else if (strcmp(key, "probe.drop_item") == 0) c->probe_drop_item = (int32_t)v;
@@ -503,6 +526,11 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
          * set before the probe spawns (port-only secret-seed probes). */
         else if (strcmp(key, "probe.seed") == 0) c->probe_seed = (int32_t)v;
+        else if (strcmp(key, "probe.hardcore") == 0) c->probe_hardcore = (int32_t)v;
+        else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
+        else if (strcmp(key, "probe.npc2") == 0) c->probe_npc2 = (int32_t)v;
+        else if (strcmp(key, "probe.halloween") == 0) c->probe_halloween = (int32_t)v;
+        else if (strcmp(key, "probe.xmas") == 0) c->probe_xmas = (int32_t)v;
         /* probe.gamemode: Main.GameMode override (0-3, 3 = journey). */
         else if (strcmp(key, "probe.gamemode") == 0) c->probe_game_mode = (int32_t)v;
         /* probe.difficulty_unlocked: DifficultySliderPower.GetIsUnlocked. */
@@ -4347,6 +4375,12 @@ worker:
             sim->world.get_good_world = 1;
         if (cfg.probe_seed & 4)
             sim->world.zenith_world = 1;
+        if (cfg.probe_hardcore)
+            pp->difficulty = 2;
+        if (cfg.probe_halloween)
+            sim->world.halloween = 1;
+        if (cfg.probe_xmas)
+            sim->world.x_mas = 1;
         if (cfg.probe_difficulty >= 0.0f) {
             /* DifficultySliderPower slider (CreativePowers.cs 892-915). */
             sim->difficulty_slider.value = cfg.probe_difficulty;
@@ -4366,6 +4400,11 @@ worker:
         if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
             probe_npc_slot = pslot;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_npc2 >= 0) {
+            int32_t pslot2 = -1;
+            prc = tr_npc_new(sim, (int32_t)cx - 160, (int32_t)cy, cfg.probe_npc2, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot2);
+            (void)pslot2;
         }
         if (prc == TR_TICK_OK && cfg.probe_drop_item > 0) {
             float dx = cx, dy = cy;
@@ -4751,7 +4790,8 @@ worker:
             for (int32_t k = 0; k < sim->npc_count; k++) {
                 tr_tick_npc_t *wn = &sim->npcs[k];
                 float dx, dy, d2;
-                if (!wn->active || wn->friendly || wn->life_max <= 5 || wn->dont_take_damage
+                if (!wn->active || (wn->friendly && !cfg.probe_weaken_town)
+                    || wn->life_max <= 5 || wn->dont_take_damage
                     || wn->type == 548)
                     continue;
                 if (cfg.probe_weaken > 0 && t >= cfg.probe_weaken_from
@@ -4784,6 +4824,13 @@ worker:
             }
             cur_action.mouse_x = aim_x;
             cur_action.mouse_y = aim_y;
+        }
+        if (cfg.probe && cfg.probe_screen) {
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            sim->world.screen_position.x = mp->position.x + (float)(mp->width / 2)
+                - (float)sim->world.screen_width / 2.0f;
+            sim->world.screen_position.y = mp->position.y + (float)(mp->height / 2)
+                - (float)sim->world.screen_height / 2.0f;
         }
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &cur_action);
