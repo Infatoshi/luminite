@@ -109,6 +109,8 @@ typedef struct {
     int lazy_elem_kind;
     char *lazy_elem;            /* element CLR for decode_value */
     tr_ck_arena_t *lazy_arena;
+    uint32_t *lazy_hash;        /* per slot: FNV-1a of the raw range (decode memo) */
+    int32_t *lazy_who_off;      /* per slot: "whoAmI" payload offset, -1 = none */
 } tr_tick_player_pool_t;
 
 typedef struct {
