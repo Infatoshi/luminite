@@ -3129,20 +3129,31 @@ static int vx_grow(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
 static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
 {
     int32_t t = npc->type;
-    if (t >= 277 && t <= 280)
-        /* NPC.cs 44334-44336. */
-        return tr_light_add(sim, (int32_t)npc_center_x(npc) / 16,
-                            (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16,
-                            0.2f, 0.1f, 0.0f);
-    if (t == 520)
-        /* Top + (0, 20). NPC.cs 44337-44339. */
-        return tr_light_add_pos(sim, npc_center_x(npc), npc->position.y + 20.0f, 0.3f, 0.3f, 0.7f);
-    if (t == 525 || t == 526 || t == 527) {
-        /* Top + (0, 15), rgb * scale. NPC.cs 44340-44351. */
+    /* The light arms do not end the AI; the ranged block (44852) and the
+     * rest still run. NPC.cs 44334-44351. */
+    if (t >= 277 && t <= 280) {
+        int lrc = tr_light_add(sim, (int32_t)npc_center_x(npc) / 16,
+                               (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16,
+                               0.2f, 0.1f, 0.0f);
+
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    } else if (t == 520) {
+        /* Top + (0, 20). */
+        int lrc = tr_light_add_pos(sim, npc_center_x(npc), npc->position.y + 20.0f, 0.3f, 0.3f,
+                                   0.7f);
+
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    } else if (t == 525 || t == 526 || t == 527) {
+        /* Top + (0, 15), rgb * scale. */
         float r = t == 525 ? 0.7f * 0.5f : t == 526 ? 1.0f * 0.4f : 0.6f * 0.4f;
         float g = t == 525 ? 1.0f * 0.5f : t == 526 ? 1.0f * 0.4f : 0.3f * 0.4f;
         float b = t == 525 ? 0.2f * 0.5f : t == 526 ? 0.5f * 0.4f : 1.0f * 0.4f;
-        return tr_light_add_pos(sim, npc_center_x(npc), npc->position.y + 15.0f, r, g, b);
+        int lrc = tr_light_add_pos(sim, npc_center_x(npc), npc->position.y + 15.0f, r, g, b);
+
+        if (lrc != TR_TICK_OK)
+            return lrc;
     }
     if (t == 415) {
         /* Hidden while its rider (416) is mounted. NPC.cs 44353-44361 (critters lane). */
