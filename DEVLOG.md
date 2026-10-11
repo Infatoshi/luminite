@@ -6058,4 +6058,15 @@ damage clamped to 20..120, localAI[1] = hit direction) is in combat.c.
 Fixture wl-dummy-break: the dummy is placed at tick 5 (TileEntity.ByID.count
 0 to 1). At tick 65 it breaks: Main.item[0] becomes 3202 and ByID.count
 goes 1 to 0. It passes in full mode.
+## 2026-10-11: boss kill fixtures that never kill (critters lane)
+
+scripts/boss_trace.py RUN SLOT [FIELDS] prints, from the oracle statelog, a
+boss slot's phase fields, life, type and active changes, every NPC.downed* or
+Main.hardMode flip, and the item-spawn count. An audit of the 22 boss runs
+named *-kill found six with no downed flag (or hardMode flip) inside the
+recording: bs-king-kill and bs-eye-kill (the boss is never killed: King Slime
+is still alive at tick 1500), fk-eol-kill2, fk-fish-kill, fk-ml-kill,
+fk-wof-kill and fk-wof3-kill. The names stay; read them as fights, not kills.
+The death fixtures are gpb-ks, gpb-eoc, gpb-eow (critters lane), fk-boc-kill,
+fk-eol-kill, fk-fish-kill2 and the other fk-*-kill runs with a downed flag.
 <!-- /ai -->
