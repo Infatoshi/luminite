@@ -589,6 +589,12 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_103(sim, proj);
     if (proj->ai_style == 122)
         return tr_projectile_ai_style_122(sim, proj);
+    if (proj->ai_style == 81)
+        return tr_projectile_ai_style_081(sim, proj);
+    if (proj->ai_style == 97)
+        return tr_projectile_ai_style_097(sim, proj);
+    if (proj->ai_style == 118 || proj->ai_style == 119)
+        return tr_projectile_ai_style_118(sim, proj);
     if (proj->ai_style == 82)
         return tr_projectile_ai_style_082(sim, proj);
     if (proj->ai_style == 83)
@@ -7005,6 +7011,24 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 440) {
+        /* Laser Machinegun laser. Projectile.cs 53261-53269. */
+        int32_t num378 = tr_rng_next_range(&sim->main_rand, 3, 7, 53262u), k;
+
+        for (k = 0; k < num378; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim,
+                                 proj->position.x + (float)(proj->width / 2) - proj->velocity.x * 0.5f,
+                                 proj->position.y + (float)(proj->height / 2) - proj->velocity.y * 0.5f,
+                                 0, 0, 135, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.1f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 449) {
         /* Saucer turret laser. Projectile.cs 53281-53289. */
         int32_t num384 = tr_rng_next_range(&sim->main_rand, 3, 7, 53282u), k;
@@ -7581,6 +7605,15 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             rc = projectile_damage(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style118_supported_type(proj->type)) {
+        /* Nebula Arcanum 617 / 618. Projectile.cs 51995-52086, 52110-52132. */
+        rc = tr_projectile_ai_style_118_kill(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (tr_projectile_style081_supported_type(proj->type)
+               || tr_projectile_style097_supported_type(proj->type)) {
+        /* Influx Waver 451, Money Trough 525: no Kill visual arm
+         * (Projectile.cs 50708-57042). */
     } else if (tr_projectile_style082_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_082_kill(sim, proj);
         if (rc == TR_TICK_OK)
@@ -8587,6 +8620,65 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 459) {
+        /* Charged Blaster orb. Projectile.cs 53049-53082 (the 709 Sky Dragon's
+         * Fury arm is not admitted). */
+        int32_t num336 = 3, num337 = 10, num338 = 0, k;
+
+        if (proj->scale >= 1.0f) {
+            tr_projectile_resize(proj, 144, 144);
+            num336 = 7;
+            num337 = 30;
+            num338 = 2;
+            rc = projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < num336 + num337; k++) {
+            int32_t ds = 6000;
+            int big = k >= num336;
+            tr_tick_vec2_t rv;
+            float m, cx, cy;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, big ? 226 : 31, 0.0f, 0.0f, big ? 0 : 100, 0, 0,
+                                 0, 0, 1.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rv = tr_rotated_by((float)(proj->width / 2), 0.0f,
+                               6.2831854820251465
+                                   * tr_rng_next_double(&sim->main_rand, big ? 53064u : 53059u));
+            m = (float)tr_rng_next_double(&sim->main_rand, big ? 53064u : 53059u);
+            cx = proj->position.x + (float)(proj->width / 2);
+            cy = proj->position.y + (float)(proj->height / 2);
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", rv.x * m + cx, rv.y * m + cy);
+            if (rc == TR_TICK_OK && big)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < num338; k++) {
+            int32_t gs = 600, a, b, gt;
+            float gx, gy, gvx = 0.0f, gvy = 0.0f;
+
+            a = tr_rng_next_max(&sim->main_rand, 100, 53071u);
+            gx = proj->position.x + (float)(proj->width * a) / 100.0f;
+            b = tr_rng_next_max(&sim->main_rand, 100, 53071u);
+            gy = proj->position.y + (float)(proj->height * b) / 100.0f;
+            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 53071u);
+            rc = tr_npc_gore_new_slot(sim, gx - 10.0f, gy - 10.0f, 0.0f, 0.0f, gt, 1.0f, &gs);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gvx, &gvy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            gvx *= 0.3f;
+            gvy *= 0.3f;
+            gvx += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 53074u) * 0.05f;
+            gvy += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 53075u) * 0.05f;
+            rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gvx, gvy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 435 || proj->type == 436) {
         /* Martian bolts. Projectile.cs 53175-53185 (226) and 53211-53221 (220). */
         int32_t n = tr_rng_next_range(&sim->main_rand, 5, 10, proj->type == 435 ? 53176u : 53212u);
@@ -8886,8 +8978,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 404
                    /* Mechanic wrench 582, Golfer's ball 721: no Kill arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
-                   /* Sandnado 657, Plantera thorn ball 277: no Kill arm (critters lane). */
-                   && proj->type != 657 && proj->type != 277) {
+                   /* Sandnado 657: no Kill arm (critters lane). */
+                   && proj->type != 657
+                   /* Plantera thorn ball 277: no Kill arm (Projectile.cs 50708-57042). */
+                   && proj->type != 277
+                   /* AI_174 pets 881-893 etc.: Main.projPet, no Kill arm
+                    * (Projectile.cs 54307 skips pets). */
+                   && !tr_projectile_style174_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -8971,7 +9068,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 36 && proj->type != 41 && proj->type != 51
                    && proj->type != 117 && proj->type != 172 && proj->type != 289 && proj->type != 178
                    /* Boulder of Earth: no owner-block arm. */
-                   && proj->type != 261
+                   && proj->type != 261 && proj->type != 459 && proj->type != 277
                    && proj->type != 474 && proj->type != 507 && proj->type != 981
                    && proj->type != 469 && proj->type != 485 && proj->type != 1006
                    && proj->type != 103 && proj->type != 104 && proj->type != 120
@@ -9086,6 +9183,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style103_supported_type(proj->type)
                    && !tr_projectile_style122_supported_type(proj->type)
                    && !tr_projectile_style082_supported_type(proj->type)
+                   && !tr_projectile_style081_supported_type(proj->type)
+                   && !tr_projectile_style097_supported_type(proj->type)
+                   && !tr_projectile_style118_supported_type(proj->type)
                    && !tr_projectile_style083_supported_type(proj->type)
                    && !tr_projectile_style085_supported_type(proj->type)
                    && !tr_projectile_style136_supported_type(proj->type)
@@ -9238,7 +9338,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 868 && proj->type != 869 && proj->type != 996
                    && proj->type != 604
                    /* Saucer turret laser 449: no owner-block arm (critters lane). */
-                   && proj->type != 449
+                   && proj->type != 449 && proj->type != 440
                    /* 582 wrench, 721 golf ball, 657/658 sandnado: no owner-block
                     * arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
@@ -10549,6 +10649,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13778-13781. Explosive trap uses a 16-wide collide box. */
             override_width = 16;
             override_height = proj->height;
+        } else if (proj->type == 617) {
+            /* Projectile.cs 13838-13841. */
+            override_width = (int32_t)(20.0f * proj->scale);
+            override_height = (int32_t)(20.0f * proj->scale);
         } else if (proj->type == 261 || proj->type == 277) {
             /* Projectile.cs 13791-13794. Boulder of Earth / Bouncy Boulder. */
             override_width = 26;
@@ -10584,10 +10688,6 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13787-13789. Type 706 shares this 10x10 box. */
             override_width = 10;
             override_height = 10;
-        } else if (proj->type == 261 || proj->type == 277) {
-            /* Projectile.cs 13791-13794. 26x26 box (277 critters lane). */
-            override_width = 26;
-            override_height = 26;
         } else if (proj->type == 304) {
             /* Projectile.cs 13842-13845. Vampire Knives use a 4x4 box. */
             override_width = 4;
@@ -10971,8 +11071,14 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->velocity.x = last_velocity.x * -1.0f;
                 if (proj->velocity.y != last_velocity.y)
                     proj->velocity.y = last_velocity.y * -1.0f;
-            } else if (proj->type == 606 || proj->type == 449) {
-                /* Scutlix and saucer lasers. Projectile.cs 14366-14372: stop on the wall. */
+            } else if (proj->type == 617) {
+                /* Nebula Arcanum. Projectile.cs 14359-14365. */
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = (0.0f - last_velocity.x) * 0.35f;
+                if (proj->velocity.y != last_velocity.y)
+                    proj->velocity.y = (0.0f - last_velocity.y) * 0.35f;
+            } else if (proj->type == 606 || proj->type == 449 || proj->type == 440) {
+                /* Scutlix, saucer and Laser Machinegun lasers. Projectile.cs 14366-14372: stop on the wall. */
                 if (proj->ai[1] != 1.0f) {
                     proj->ai[1] = 1.0f;
                     proj->position.x += proj->velocity.x;
@@ -10986,8 +11092,6 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     return rc;
             } else if (proj->type == 601
                        || proj->type == 584 || proj->type == 532
-                       || proj->type == 617
-                       || proj->type == 440
                        || proj->type == 640 || proj->type == 851) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide type=%d Projectile.cs 14189",
@@ -11133,6 +11237,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+                /* AI_015_HandleMovementCollision(ref wetVelocity, ...) ends
+                 * with if (wet) wetVelocity = velocity. Projectile.cs 14920,
+                 * 30979-30980. */
+                if (proj->wet)
+                    wet_velocity = proj->velocity;
             } else if (proj->ai_style == 25) {
                 rc = tr_projectile_ai_style_025_on_tile_collide(sim, proj,
                                                                 last_velocity);

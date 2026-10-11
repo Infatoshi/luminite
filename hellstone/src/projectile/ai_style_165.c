@@ -9,6 +9,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/light.h"
 #include "terraria/player/player.h"
 
 #include "terraria/npc/combat.h"
@@ -695,6 +696,9 @@ static int style165_dust_switch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc == TR_TICK_OK)
                     rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             }
+            /* Lighting.AddLight(r5.Center.ToVector2(), (0.1, 0.1, 0.2)). Projectile.cs 34329. */
+            if (rc == TR_TICK_OK)
+                rc = tr_light_add_pos(sim, (float)(bx + 15), (float)(by + 15), 0.1f, 0.1f, 0.2f);
             if (rc != TR_TICK_OK)
                 return rc;
         }

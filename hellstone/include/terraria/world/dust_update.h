@@ -23,8 +23,9 @@ enum {
     TR_DUST_CUSTOM_PLAYER = 5, /* customData = Main.player[n]; n via _set_player */
     TR_DUST_CUSTOM_FLOAT = 6, /* customData = a float; value via _set_float */
     TR_DUST_CUSTOM_VEC2 = 7, /* customData = a Vector2; value via _set_vec2 */
-    /* customData = a Projectile. Only arms that test `is Player` accept it
-     * (Dust.cs 1918); every CUSTOM() site still fails closed. */
+    /* customData = a Projectile (Main.projectile[n], n via _set_proj; -1 when
+     * the setter did not name one). Dust.cs 528-533, 540-544 and 574-577 move
+     * the dust with a named projectile; other CUSTOM() sites fail closed. */
     TR_DUST_CUSTOM_PROJ = 8,
     /* customData = a VoidLensHelper (Projectile.cs AI_154): neither Player,
      * Projectile nor NPC, so the `is Player / is Projectile` arms of
@@ -34,6 +35,7 @@ enum {
 void tr_world_dust_custom_set(tr_tick_sim_t *sim, int32_t slot, int kind);
 void tr_world_dust_custom_set_npc(tr_tick_sim_t *sim, int32_t slot, int32_t npc_index);
 void tr_world_dust_custom_set_player(tr_tick_sim_t *sim, int32_t slot, int32_t who);
+void tr_world_dust_custom_set_proj(tr_tick_sim_t *sim, int32_t slot, int32_t proj_index);
 void tr_world_dust_custom_set_float(tr_tick_sim_t *sim, int32_t slot, float value);
 void tr_world_dust_custom_set_vec2(tr_tick_sim_t *sim, int32_t slot, float x, float y);
 int tr_world_dust_custom_get(const tr_tick_sim_t *sim, int32_t slot);

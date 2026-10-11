@@ -248,7 +248,8 @@ static int type731(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return tr_light_add_pos(sim, cx29(proj), cy29(proj), 0.2f, 0.5f, 0.7f); /* Projectile.cs 19793 */
 }
 
-static int shard_burst(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t dtype, int big)
+int tr_projectile_style29_shard_burst(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t dtype,
+                                      int big)
 {
     /* Projectile.cs 52112-52153 / 52982-53021: 20 (big) or 10 shard dusts. */
     int n = big ? 20 : 10;
@@ -357,13 +358,13 @@ int tr_projectile_ai_style_029_kill_visuals(tr_tick_sim_t *sim,
     }
     /* PlaySound skipped under dedServ. */
     if (proj->type == 620)
-        return shard_burst(sim, proj, tr_f32_to_i32(proj->ai[0]), 0);
+        return tr_projectile_style29_shard_burst(sim, proj, tr_f32_to_i32(proj->ai[0]), 0);
     if (proj->type == 619)
-        return shard_burst(sim, proj, tr_f32_to_i32(proj->ai[0]), 1);
+        return tr_projectile_style29_shard_burst(sim, proj, tr_f32_to_i32(proj->ai[0]), 1);
     if (proj->type == 522)
-        return shard_burst(sim, proj, 254, 0);
+        return tr_projectile_style29_shard_burst(sim, proj, 254, 0);
     if (proj->type == 521)
-        return shard_burst(sim, proj, 254, 1);
+        return tr_projectile_style29_shard_burst(sim, proj, 254, 1);
     if (proj->type == 731) {
         /* Projectile.cs 54671-54682. */
         for (k = 0; k < 15; k++) {
