@@ -11237,6 +11237,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+                /* AI_015_HandleMovementCollision(ref wetVelocity, ...) ends
+                 * with if (wet) wetVelocity = velocity. Projectile.cs 14920,
+                 * 30979-30980. */
+                if (proj->wet)
+                    wet_velocity = proj->velocity;
             } else if (proj->ai_style == 25) {
                 rc = tr_projectile_ai_style_025_on_tile_collide(sim, proj,
                                                                 last_velocity);
