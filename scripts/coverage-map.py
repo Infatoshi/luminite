@@ -163,6 +163,13 @@ PRESENTATION = {
     # _temporaryAnimations) are outside the tick schema and are read only by
     # TileDrawing (GetTemporaryFrame, TileDrawing.cs 3970-4093).
     ("Animation", "SetDefaults"): "tile frame animations: read only by TileDrawing, not in the schema",
+    # AmbienceServer.Update / SpawnForcedEntities (AmbienceServer.cs 86-149):
+    # sky entities only. Main.DoUpdate runs it (Main.cs 14809-14810) outside
+    # DoUpdateInWorld; the 0083 RNG split puts it on the Cosmetic stream in the
+    # oracle and in the client mod (LuminiteClientFrame.cs 40-58,
+    # cs/client-mod/LuminiteClient.cs 707-733). Coordinator, 2026-10-11.
+    ("AmbienceServer", "Update"): "sky ambience: Cosmetic stream under the 0083 split (LuminiteClientFrame.cs 40-58)",
+    ("AmbienceServer", "SpawnForcedEntities"): "sky ambience: Cosmetic stream under the 0083 split (LuminiteClientFrame.cs 40-58)",
 }
 
 

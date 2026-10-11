@@ -512,7 +512,8 @@ typedef struct {
 static int set_coating_colors(tr_tick_sim_t *sim, const uint8_t old[2][3], int nold)
 {
     /* WorldGen._coatingColors is a static List<Color> the checkpoint keeps
-     * (WorldGen.cs 29777-29790): Clear, then the tile's coatings. */
+     * (WorldGen.coatingColors WorldGen.cs 29785-29798): Clear, then the
+     * tile's coatings, colors from WorldGen.coatingColor WorldGen.cs 29773-29783. */
     tr_ck_field_t *f = NULL;
     tr_ck_value_t *list;
     coating_pool_t *cp = (coating_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_COATING,

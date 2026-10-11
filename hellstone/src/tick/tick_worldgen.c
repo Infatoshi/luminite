@@ -819,7 +819,7 @@ static int drop_kill_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     return TR_TICK_OK;
 }
 
-/* KillWall_DropItems WorldGen.cs:43723: a bare Item.NewItem. Unlike the
+/* WorldGen.KillWall_DropItems WorldGen.cs 43731-43736: a bare Item.NewItem. Unlike the
  * KillTile drops (WorldGen.cs:46594) it does not TryCombiningIntoNearbyItems
  * at spawn; the item merges on its own UpdateItem. */
 static int drop_wall_item(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type)
@@ -3079,7 +3079,7 @@ int tr_worldgen_chest_can_destroy(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 int tr_worldgen_chest_item_drop(tr_worldgen_sim_t *sim, int32_t type, int32_t frame_x,
                                 int32_t *out)
 {
-    /* WorldGen.GetChestItemDrop WorldGen.cs 41790-41797: Chest.chestItemSpawn
+    /* WorldGen.GetChestItemDrop WorldGen.cs 41799-41806: Chest.chestItemSpawn
      * (chestItemSpawn2 for 467) at frameX / 36, read from the checkpoint. */
     const char *name = type == 467 ? "Terraria.Chest.chestItemSpawn2"
                                    : "Terraria.Chest.chestItemSpawn";
@@ -4950,7 +4950,7 @@ static int rt_area(tr_tick_sim_t *sim, uint16_t target, int32_t style, int32_t x
 }
 
 /* ReplaceTile_DoActualReplacement_Single WorldGen.cs 45414-45440 with
- * ReplaceTile_EliminateNaturalExtras 45442-45451. */
+ * ReplaceTile_EliminateNaturalExtras WorldGen.cs 45442-45451. */
 static int rt_single(tr_tick_sim_t *sim, uint16_t target, int32_t style, int32_t x, int32_t y)
 {
     tr_world_t *w = wu_w(sim);

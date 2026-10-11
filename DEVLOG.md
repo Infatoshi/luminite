@@ -6142,3 +6142,44 @@ under the 0083 stream split they are presentation, and the oracle needs no
 strip. In the unsplit game their dust would take low slots and draw on
 Main.rand. Matching that would mean leaving the 0083 split.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: AmbienceServer gate, DD2 tier-2/3 event logic, citation hygiene
+
+- AmbienceServer. Main.DoUpdate runs AmbienceServer.Update under
+  `dedServ || (netMode != 1 && !gameMenu && !gamePaused)` (Main.cs
+  14809-14810), so a vanilla single-player client runs it on Main.rand. The
+  tape oracle calls Main.DoUpdateInWorld (Main.cs 15225) directly, and the
+  0083 split puts ambience on the Cosmetic stream in both the oracle
+  (LuminiteClientFrame.cs 40-58) and the client mod (LuminiteClient.cs
+  707-733). It spawns sky entities only. coverage-map now marks Update and
+  SpawnForcedEntities as presentation (coordinator's call).
+- Old One's Army, taken over from npc-combat for the event and wave logic:
+  - Difficulty_2_GetEnemiesForWave left LaneSpawnRate at 55 for wave 3; the
+    C# keeps 60 (DD2Event.cs 945-1018). Fixed from a reading of the C#. No
+    fixture shows the effect: LaneSpawnRate is not in the state log, and no
+    gate spawn fell in wl-dd2-t2-adv's window.
+  - ClearAllTowersInGame now kills DD2 turrets through Projectile.Kill.
+  - ClearAllDD2EnergyCrystalsInChests turns Etherian Mana in open chests to
+    air.
+  - RequestToSkipWaitTime (with IsStandActive) no longer fails closed.
+  - Tier-2/3 wave-kill, enemy-list and starter-crystal citations now name
+    their file.
+  Fixtures, in pending/:
+  - wl-dd2-skip: the event starts at the stand at tick 21
+    (_timeLeftUntilSpawningBegins 0 to 299). A second right-click at tick 81
+    drops it 240 to 59. Before this change it stopped there.
+  - wl-dd2-t2-adv (2700 ticks): tier 2, wave 2 with waveKills 79. A kill at
+    tick 1513 advances to wave 3 (NPC.waveNumber 2 to 3, wait 1799).
+  The turret kill and the chest clear have no fixture yet.
+- Citation hygiene for ported WorldGen helpers cited at drifted lines or
+  without the file name: PlatformProperTopFrame, PlaceGnome, the 4-ref
+  TileMergeAttempt, ExplodeMine, PlaceWire, KillWall_DropItems,
+  GetChestItemDrop, coatingColor(s), and ReplaceTile_EliminateNaturalExtras.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: no new oracle recordings (owner decision)
+
+From 1:40 am MT: no new tModLoader oracle or real-client runs. Verification uses only the recordings already in statelog-dev/runs and bulk/. Gap finding uses port-only probes (tick_tape probe keys on existing scenario checkpoints). Code that no existing recording reaches is ported from the C# with citations and a port-only probe that runs through it, and is listed as "no oracle evidence". The wl-hm-30day-ck re-record already in flight is the last oracle run. Lanes' focus moves to making the port loop (replay, checks, state-log analysis, sweeps) sub-second.
+<!-- /ai -->
