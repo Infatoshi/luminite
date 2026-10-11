@@ -9204,7 +9204,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
             && proj->type != 33 && proj->type != 113)
         || tr_projectile_style16_supported_type(proj->type)
-        || tr_projectile_style2_supported_type(proj->type))
+        || tr_projectile_style2_supported_type(proj->type)
+        /* SporeTrap 567 / SporeTrap2 568 (AI_105): no StatusNPC case. */
+        || proj->type == 567 || proj->type == 568)
         return TR_TICK_OK;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusNPC type=%d Projectile.cs 9427",

@@ -6667,4 +6667,46 @@ NO ORACLE EVIDENCE: all of the above exercised only by probe=1
 probe.projectile=TYPE probes (11 types clean, 300 ticks, hv-shoot-674 base).
 proj_style4_test contract: 709 open. make test PASS (462); hv-shoot-674 and
 dd2-t2 replays PASS. Load 74: no sweep.
+## 2026-10-11: cover lane round 4 (port-only, no oracle evidence)
+
+Player.SporeSac (Player.cs 35392-35458) ported at the equips.c item-3336
+branch, and projectile aiStyle 105 (Projectile.cs 25690-25808) ported as
+ai_style_105.c (SporeTrap 567 / SporeTrap2 568); Kill and StatusNPC have no
+type arm for either. No oracle evidence: no recording equips Spore Sac
+(item 3336 was fail-closed). Probe that reaches both:
+  tick_tape --conf <dir>/c.conf --set player_update=full --set probe=1 \
+    --set probe.armor=3,3336 --set keep_going=1
+over the hv-shoot-674 base scenario: 600 ticks PASS with 3 deterministic
+spawns (SporeSac 1/225-per-tick gates).
+<!-- /ai -->
+
+## 2026-10-11: cover lane round 5 (AnchorValid in full, citation drifts)
+
+WorldGen.AnchorValid (WorldGen.cs 36849-36886) was ported for the SolidTile
+arm only (anchor_valid_solid); now ported in full at worldgen_tile_core.c
+anchor_valid: SolidBottom, SolidWithTop/Table with the platform frameX
+ranges (PlatformFrameWidth 18, TileObjectData.cs 4964), SolidSide, and the
+EmptyTile arm. Existing call sites (CheckTallGate, CheckTileAnchors via
+trapdoor_anchors_ok) pass AnchorType.SolidTile, unchanged behavior. Citation
+drifts fixed: GetCampfireItemDrop 35137 -> 35145-35180, ChangeSpawn
+45044 -> 45051-45085, GetTileData cites named ObjectData.cs or line 4971 ->
+TileObjectData.cs 5005-5060. Map: tick done 95.8% -> 95.9%, not-ported
+2.9% -> 2.8%; AnchorValid reads exercised, ChangeSpawn and
+GetCampfireItemDrop unexercised, both GetTileData units exercised.
+<!-- /ai -->
+
+## 2026-10-11: cover lane round 6 (drifted cites: ItemCheckWrapped, GetDresserItemDrop, AI_108)
+
+Load gate (152 > 40) blocked the cache rebuild, so the round went to triage
+and citation drifts, comments only (commit ac02dbde). Recipe.Clone is a
+mod-API hook with no vanilla caller; PlatformProperSides' only callers sit
+behind SpinSmartPlatform's !Main.SmartCursorIsUsed early return (no oracle
+evidence possible, unreachable like aiStyle 98); OpenFishingCrate /
+OpenBossBag / OpenGoodieBag / OpenPresent are called only from
+UI/ItemSlot.cs (inventory right-click, UI scope). Fixed cites: ItemCheckWrapped
+25624 -> 25631-25672, GetDresserItemDrop 35055 -> 35063-35143, and
+ai_style_108.c's top comment carried the full 49455-49798 range without the
+file prefix so four split units read not-ported. Map: tick not-ported
+2.8% -> 2.7%, done holds 95.9%; all six flipped units read exercised.
+Replay hv-minion-2364 PASS, make -j16 test 463 PASS.
 <!-- /ai -->

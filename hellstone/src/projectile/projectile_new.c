@@ -191,6 +191,10 @@ int tr_projectile_new_supported_type(int32_t type)
      * when a chest holding a Gas Trap opens. Projectile.cs 29139. */
     if (type == 1007)
         return 1;
+    /* Spore minion 567/568 (AI_105, ai_style_105.c) from Player.SporeSac.
+     * Player.cs 35454. */
+    if (type == 567 || type == 568)
+        return 1;
     /* Bee hive 655 (AI_025, ai_style_025.c) dropped by WorldGen.ShakeTree on
      * a jungle tree. WorldGen.cs 46026-46028. */
     if (type == 655)

@@ -63,6 +63,7 @@ int tr_player_helper_item_known(int32_t type)
     return item_in_table(type);
 }
 
+/* Player.GetItemGrabRange Player.cs 28910-28945. */
 int32_t tr_player_get_item_grab_range(const tr_player_grab_state_t *player,
                                      int32_t item_type)
 {
