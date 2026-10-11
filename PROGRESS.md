@@ -446,3 +446,36 @@ read inactive players' bound structs? (2bad2c80 skipped the bind and
 failed, but its failure is now known to be elsewhere, so skipping the
 bind is back on the table, gated on a fixture sweep.)
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 17)
+
+Landed the session-16 next step (commit c774568e): inactive player slots go
+dirty only on real tree edits. pack_fp_mark now keeps the fingerprint
+bookkeeping (pack_fp_player[i] always updated) but marks the slot dirty from
+the delta only when sim->players[i].active or the new
+ck->player_tree_edited[i] is set; active slots keep the unconditional mark in
+tr_tick_sim_store. player_tree_edited is set at the three PinTickIdentity
+sites (tick_tape.c full and aimed branches, tick_env.c pin_identity) only
+when the write actually changes the tree value (releaseUseItem 0->1,
+_projectilesToInteractWith non-NULL -> NULL), and cleared per slot after a
+successful collections_splice_pool bakes the tree into the pack bytes (left
+set on splice failure so the retry re-marks).
+
+Evidence: `make -j16 test` 463 PASS. Gate fixtures under load 58-124:
+am-103 PASS (wall 2.59-2.77 s, three runs), am-1006 PASS, xs-wb1 PASS, plus
+the sweep's two slowest, v3-rain-4000 PASS 5.3 s and v3-biome-jungle PASS
+6.1 s (same integer walls as the sweep's table despite the load). No digest
+timing line without TICK_PROFILE, so the splice win is not yet directly
+measured; projection from session 16's digest_pack 0.42 s split is about
+0.25-0.30 s saved per 256-slot replay once the machine is quiet.
+
+Blocked: the confirmation full sweep (must match baseline
+/tmp/out-runsweep/glm-speed-base/table.txt verdict rows). flock
+/tmp/glm-sweep.lock is held by another lane and load was 124 at session
+start, so no sweep was started. Next session: run
+`flock /tmp/glm-sweep.lock JOBS=8 scripts/run-sweep.sh $PWD` in the
+background, compare verdict rows to the baseline (expect 2100/2103 plus the
+known store-dir infrastructure gaps), record wall + 20 slowest, then revisit
+the load-time decode of 255 unused trees (session 16's bigger prize,
+skipping the bind is back on the table per session 16's probe).
+<!-- /ai -->
