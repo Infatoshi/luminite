@@ -47,7 +47,7 @@ static int light_center(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, fl
                             proj->position.y + (float)(proj->height / 2), r, g, b);
 }
 
-static const int32_t k_style1_types[] = { 357, 267, 344, 246, 311, 312, 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270 };
+static const int32_t k_style1_types[] = { 357, 267, 344, 246, 311, 312, 477, 478, 479, 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270 };
 
 static int32_t p587_round_even(double x)
 {
@@ -3039,6 +3039,97 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->tile_collide = 1;
         } else {
             proj->tile_collide = proj->velocity.y > 0.0f;
+        }
+    } else if (proj->type == 267 || proj->type == 477 || proj->type == 478
+               || proj->type == 479) {
+        /* Darts. Projectile.cs 40886-40934. */
+        int32_t pk = (int32_t)(proj - sim->projectiles);
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        proj->local_ai[0] += 1.0f;
+        if (proj->local_ai[0] > 3.0f)
+            proj->alpha = 0;
+        if (proj->ai[0] >= 20.0f) {
+            proj->ai[0] = 20.0f;
+            if (proj->type != 477)
+                proj->velocity.y += 0.075f;
+        }
+        if (proj->type == 479 && sim->world.my_player == proj->owner) {
+            if (proj->ai[1] >= 0.0f) {
+                proj->penetrate = -1;
+                proj->max_penetrate = -1;
+            } else if (proj->penetrate < 0) {
+                proj->penetrate = 1;
+                proj->max_penetrate = 1;
+            }
+            if (proj->ai[1] >= 0.0f)
+                proj->ai[1] += 1.0f;
+            if (proj->ai[1] > (float)tr_rng_next_range(&sim->main_rand, 5, 30, 40904u)) {
+                float num221 = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                                    + proj->velocity.y * proj->velocity.y));
+                float ux = proj->velocity.x, uy = proj->velocity.y, inv;
+                int32_t num222, q;
+
+                proj->ai[1] = -1000.0f;
+                inv = 1.0f / (float)sqrt((double)(ux * ux + uy * uy));
+                ux *= inv;
+                uy *= inv;
+                num222 = tr_rng_next_range(&sim->main_rand, 2, 4, 40909u);
+                if (tr_rng_next_max(&sim->main_rand, 4, 40910u) == 0)
+                    num222++;
+                for (q = 0; q < num222; q++) {
+                    float vx = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 40914u);
+                    float vy = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 40914u);
+                    int32_t ps = -1;
+                    int rc;
+
+                    inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                    vx *= inv;
+                    vy *= inv;
+                    vx += ux * 2.0f;
+                    vy += uy * 2.0f;
+                    inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                    vx *= inv;
+                    vy *= inv;
+                    vx *= num221;
+                    vy *= num221;
+                    rc = tr_projectile_new(sim, cx, cy, vx, vy, proj->type, proj->damage,
+                                           proj->knock_back, proj->owner, 0.0f, -1000.0f, 0.0f,
+                                           &ps);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                        sim->projectiles[ps].crit += proj->crit;
+                        sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                        sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                        sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                    }
+                }
+            }
+        }
+        if (proj->type == 478 && sim->world.my_player == proj->owner) {
+            proj->ai[1] += 1.0f;
+            if (proj->ai[1] > (float)tr_rng_next_range(&sim->main_rand, 5, 20, 40928u)) {
+                int32_t ps = -1;
+                int rc;
+
+                if (proj->time_left > 40)
+                    proj->time_left -= 20;
+                proj->ai[1] = 0.0f;
+                rc = tr_projectile_new(sim, cx, cy, 0.0f, 0.0f, 480,
+                                       (int32_t)((double)proj->damage * 0.8),
+                                       proj->knock_back * 0.5f, proj->owner, 0.0f, 0.0f, 0.0f,
+                                       &ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                    sim->projectiles[ps].crit += proj->crit;
+                    sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                    sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                    sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                }
+            }
         }
     } else if (proj->type == 357) {
         /* Pulse Bolt trail. Projectile.cs 40467-40485. */

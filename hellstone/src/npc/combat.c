@@ -816,6 +816,9 @@ static int combat_supported_proj(int32_t type)
         /* Candy Corn 311 (immune 7, 11413) and Jack 'O Lantern 312: no
          * StatusNPC arm. */
         || type == 311 || type == 312
+        /* Darts: 478 / 479 StatusNPC above; 477 retargets on penetrate
+         * (fails closed below). */
+        || type == 477 || type == 478 || type == 479
         /* Spear children: Mushroom spore 131, Chlorophyte Orb 228, North Pole
          * snowflake 343, Ghastly Glaive shot 732: no Damage or StatusNPC arm
          * (Projectile.cs 9427-11400). */
@@ -8364,7 +8367,10 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             return npc_add_buff(sim, npc, bt, tr_rng_next_range(&sim->main_rand, 60, 240, 9568u));
         return npc_add_buff(sim, npc, bt, tr_rng_next_range(&sim->main_rand, 60, 120, 9570u));
     }
-    if (proj->type == 480) /* Projectile.cs 9614-9615 (the 478 / 480 arm). */
+    if (proj->type == 479) /* Ichor Dart. Projectile.cs 9617-9618. */
+        return npc_add_buff(sim, npc, 69,
+                            60 * tr_rng_next_range(&sim->main_rand, 7, 15, 9618u));
+    if (proj->type == 480 || proj->type == 478) /* Projectile.cs 9614-9615 (the 478 / 480 arm). */
         return npc_add_buff(sim, npc, 39,
                             60 * tr_rng_next_range(&sim->main_rand, 3, 7, 9615u));
     if (proj->type == 497) /* Projectile.cs 9599-9600. */
@@ -9484,6 +9490,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
     }
 
+    if (proj->type == 477 && proj->penetrate > 1)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Damage Crystal Dart retarget Projectile.cs 11100");
     if (proj->penetrate > 0 && proj->type != 317 && proj->type != 866) {
         if (proj->type == 357)
             proj->damage = (int32_t)((double)proj->damage * 0.8); /* Projectile.cs 11489-11490. */

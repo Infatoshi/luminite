@@ -196,8 +196,8 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 131 || type == 732)
         return 1;
     /* AI_001 ports: Stynger bolt 246 (Kill spawns 249), Candy Corn 311,
-     * Jack 'O Lantern 312. Projectile.cs 40781-40814. */
-    if (type == 246 || type == 311 || type == 312)
+     * Jack 'O Lantern 312, darts 477-479. Projectile.cs 40781-40934. */
+    if (type == 246 || type == 311 || type == 312 || type == 477 || type == 478 || type == 479)
         return 1;
     /* Tiny Eater 307 (AI_036) from the 306 Kill. Projectile.cs 55459. */
     if (type == 307)

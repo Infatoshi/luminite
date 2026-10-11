@@ -5891,6 +5891,30 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = kill_483(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 478) {
+        /* Cursed Dart. Projectile.cs 54735-54738. */
+        if (proj->owner == sim->world.my_player) {
+            int32_t ps = -1, pk = (int32_t)(proj - sim->projectiles);
+
+            rc = tr_projectile_new(sim, proj->position.x + (float)(proj->width / 2),
+                                   proj->position.y + (float)(proj->height / 2), 0.0f, 0.0f, 480,
+                                   (int32_t)((double)proj->damage * 0.8),
+                                   proj->knock_back * 0.5f, proj->owner, 0.0f, 0.0f, 0.0f, &ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+            }
+        }
+    } else if (proj->type == 477 || proj->type == 479) {
+        /* Crystal / Ichor Dart. Projectile.cs 54739-54744: the dust loop is
+         * empty, then Collision.HitTiles. */
+        rc = tr_projectile_hit_tiles(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 311) {
         /* Candy Corn. Projectile.cs 53872-53880. */
         int32_t k;
@@ -8670,6 +8694,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 370 && proj->type != 371 && proj->type != 936
                    && proj->type != 267 && proj->type != 357 && proj->type != 344 && proj->type != 246
                    && proj->type != 311 && proj->type != 312
+                   && proj->type != 477 && proj->type != 478 && proj->type != 479
                    && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
@@ -10657,6 +10682,9 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->alpha = 255;
                 proj->time_left = 3;
                 proj->net_update = 1;
+            } else if (proj->type == 477) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented OnTileCollide Crystal Dart 477 Projectile.cs 14597");
             } else if (proj->type == 311 || proj->type == 312) {
                 /* Candy Corn / Jack 'O Lantern bounce. Projectile.cs 14660-14684. */
                 if (proj->velocity.x != last_velocity.x) {
