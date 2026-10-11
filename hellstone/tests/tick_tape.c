@@ -2792,6 +2792,10 @@ static int tape_main(int argc, char **argv)
             return TR_TICK_TAPE_FAIL;
         }
         meta.recs = grown;
+        /* A run past the tape is a what-if: the recorded digests (and the aux
+         * check gated on them) no longer apply, so drop them all. */
+        for (i = 0; i < meta.ticks; i++)
+            meta.recs[i].digest[0] = 0;
         for (i = meta.ticks; i < cfg.ticks; i++) {
             memset(&meta.recs[i], 0, sizeof(meta.recs[i]));
             meta.recs[i].tick = i + 1;
