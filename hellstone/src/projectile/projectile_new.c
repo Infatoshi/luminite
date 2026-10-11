@@ -270,7 +270,17 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style93_supported_type(type)
         || tr_projectile_style168_supported_type(type)
         || tr_projectile_style172_supported_type(type)
-        || tr_projectile_style176_supported_type(type))
+        || tr_projectile_style176_supported_type(type)
+        /* Flames trap 188 (AI_023), Scutlix crosshair 441 (AI_076),
+         * Phantasmal Deathray 455 (AI_084), Stardust Guardian explosion 624
+         * (AI_117) and Blood Nautilus tears 813 (AI_108): npc-lane gap
+         * probes; their Damage / Kill / StatusNPC arms are reviewed in
+         * combat.c and projectile_update.c. */
+        || tr_projectile_style23_supported_type(type)
+        || tr_projectile_style76_supported_type(type)
+        || tr_projectile_style84_supported_type(type)
+        || tr_projectile_style117_supported_type(type)
+        || tr_projectile_style108_supported_type(type))
         return 1;
     /* AI_001 batch (npc-combat lane, gap probe 9159). */
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
