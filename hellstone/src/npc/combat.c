@@ -10490,6 +10490,18 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
+        } else if ((proj->type == 598 || proj->type == 614 || proj->type == 636)
+                   && npc->width > 8 && npc->height > 8) {
+            /* Javelins shrink the target: targetRect.Inflate(-w / 8, -h / 8).
+             * Projectile.cs 12309-12310, 12355-12356, 12365-12366. */
+            int32_t dw = npc->width / 8, dh = npc->height / 8;
+
+            if (!rect_intersects(hx, hy, hw, hh, nx + dw, ny + dh, npc->width - dw * 2,
+                                 npc->height - dh * 2)) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
         } else if (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type)) {
             /* Colliding whip arm: WhipPointsForCollision refilled, myRect
              * centred on each point. Projectile.cs 12342-12352. */
