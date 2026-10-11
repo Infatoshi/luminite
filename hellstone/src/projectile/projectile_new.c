@@ -245,7 +245,14 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style75_supported_type(type)
         /* Sprays (AI_031, 145 is admitted above) and flares (AI_033). */
         || tr_projectile_style31_supported_type(type)
-        || tr_projectile_style33_supported_type(type))
+        || tr_projectile_style33_supported_type(type)
+        /* Boulders (AI_025, 99/655/1014 are admitted above). */
+        || tr_projectile_style25_supported_type(type)
+        /* Beams (AI_027, 114/115/116/173 are admitted above). */
+        || tr_projectile_style27_supported_type(type)
+        /* Spore Sac clouds (AI_105) and spore gas (AI_106). */
+        || tr_projectile_style105_supported_type(type)
+        || tr_projectile_style106_supported_type(type))
         return 1;
     /* AI_001 batch (npc-combat lane, gap probe 9159). */
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484

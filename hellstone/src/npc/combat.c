@@ -625,6 +625,16 @@ static int combat_supported_proj(int32_t type)
     /* 583: StatusNPC buff 20 (Projectile.cs 9549). */
     if (type == 583)
         return 1;
+    /* Boulders (AI_025): no per-type Damage or StatusNPC arm in
+     * Projectile.cs 9427-12400. Beams (AI_027): only the 132 multihit
+     * cut (11088) below; no StatusNPC arm. Spore Sac clouds 567/568
+     * (AI_105): only the StatusNPC buff 20 arm (9510-9511), ported
+     * below; spore gas 569-571 (AI_106): no arm at all. */
+    if (tr_projectile_style25_supported_type(type)
+        || tr_projectile_style27_supported_type(type)
+        || tr_projectile_style105_supported_type(type)
+        || tr_projectile_style106_supported_type(type))
+        return 1;
     /* hv-shoot: high velocity bullet 242 (only the 0.85 multihit cut at
      * Projectile.cs 11073), venom / poison darts 265 / 355 (StatusNPC 9752,
      * 0.75 cut 11025). */
@@ -8956,6 +8966,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (proj->type == 706) /* Projectile.cs 9540-9541. */
         return npc_add_buff(sim, npc, 323, 480);
+    if (proj->type == 567 || proj->type == 568) /* Projectile.cs 9510-9511. */
+        return npc_add_buff(sim, npc, 20,
+                            60 * tr_rng_next_range(&sim->main_rand, 5, 11, 9511u));
     if (proj->type == 612 || proj->type == 953) /* Projectile.cs 9528-9535. */
         return npc_add_buff(sim, npc, 189, 300);
     if (proj->type == 978) /* Projectile.cs 9531-9532. */
@@ -8991,7 +9004,13 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 272 || proj->type == 274 || proj->type == 8 || proj->type == 24
         || proj->type == 21 || proj->type == 93 || proj->type == 590 || proj->type == 408
         || (proj->type >= 542 && proj->type <= 555 && proj->type != 545 && proj->type != 552
-            && proj->type != 553))
+            && proj->type != 553)
+        /* Boulders (AI_025): no StatusNPC arm (Projectile.cs 9427-9977). */
+        || tr_projectile_style25_supported_type(proj->type)
+        /* Beams (AI_027): no StatusNPC arm (Projectile.cs 9427-9977).
+         * Spore gas (AI_106): no StatusNPC arm either. */
+        || tr_projectile_style27_supported_type(proj->type)
+        || tr_projectile_style106_supported_type(proj->type))
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 583) /* Projectile.cs 9549-9550. */
         return npc_add_buff(sim, npc, 20,

@@ -539,6 +539,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_088(sim, proj);
     if (proj->ai_style == 102)
         return tr_projectile_ai_style_102(sim, proj);
+    if (proj->ai_style == 105)
+        return tr_projectile_ai_style_105(sim, proj);
     if (proj->ai_style == 106)
         return tr_projectile_ai_style_106(sim, proj);
     if (proj->ai_style == 108)
@@ -7663,7 +7665,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style066_supported_type(proj->type)
                || tr_projectile_style106_supported_type(proj->type)
                || tr_projectile_style108_supported_type(proj->type)
-               || tr_projectile_style088_supported_type(proj->type)) {
+               || tr_projectile_style088_supported_type(proj->type)
+               || tr_projectile_style105_supported_type(proj->type)) {
         /* Projectile.cs 50708. No type-local Kill visual body for styles
          * 66/88/106/108. SoundEngine is skipped under Main.dedServ. */
     } else if (tr_projectile_style102_supported_type(proj->type)) {
@@ -9213,6 +9216,26 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             /* Projectile.cs 57144-57312. noDropItem false. */
             if (!proj->no_drop_item) {
                 rc = kill_style10_place(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (tr_projectile_style105_supported_type(proj->type)) {
+            /* Spore Sac cloud: spawn one spore gas unless the AI expired
+             * it (ai[1] set). Projectile.cs 52673-52679. The two draws on
+             * 52674 share the line's site. */
+            if (proj->ai[1] == 0.0f) {
+                float vx = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 52674u);
+                float vy = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 52674u);
+                int32_t gas_type = tr_rng_next_range(&sim->main_rand, 569, 572, 52677u);
+                float inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                int32_t ps;
+
+                rc = tr_projectile_new(sim,
+                                       proj->position.x + (float)(proj->width / 2),
+                                       proj->position.y + (float)(proj->height / 2),
+                                       vx * inv * 0.3f, vy * inv * 0.3f, gas_type,
+                                       proj->damage, 0.0f, proj->owner, 0.0f, 0.0f,
+                                       0.0f, &ps);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
