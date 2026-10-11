@@ -6908,3 +6908,25 @@ with probe.seed=2 now runs to tick 2180 (was tick 1) and stops at DropTombstone
 getGoodWorld (Player.cs 32273, not ported; player-death path). No oracle
 evidence for either port (no recording sets getGoodWorld).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): ported the journey ScaleStats path and the
+AI_003_Fighters expert spit. scale_stats_fields now takes mode 3: strength
+from DifficultySliderPower (CreativePowers.cs 897-913, banker's-rounded
+slider remap) drives IsExpertMode/IsMasterMode/ExtraDamageForGetGoodWorld
+via NPCStrengthHelper (>=2/3/4 on the strength override), ApplyGameMode is a
+no-op under journey (GameModeData.cs 44-48) and ScaleStats_UseStrengthMultiplier
+(NPC.cs 11738-11782) applies life/damage/value/kbr remaps for strength != 1.
+The -1..-10 net-variant prep applies the journey strength's kbr remap to the
+base's surviving write (NPC.cs 11773-11775). Port-only probe state
+(tick_sim.h, not schema backed): difficulty_slider.value/unlocked from
+tick_tape keys probe.difficulty / probe.difficulty_unlocked, and
+probe.gamemode (Main.GameMode override feeding identity_game_mode).
+pf-fuzz.py --probe draws probe.gamemode=3 + a slider value on variant 1 and
+a 0-2 mode on variant 2. ai_style_003.c ports the expert Corite/Giant
+Corite/Featherfall spit (NPC.cs 44671-44692: CanHit-gated localAI[0]
+accumulator, Next(20,60) justHit decay site 44674, Next(180,900) site 44679,
+NewProjectile 472 with GetAttackDamage_ForProjectiles(18,18)). Evidence:
+probe sessions pf-fz-028 v0/v1/v2 (journey slider 0.555, expert) all PASS
+3000 ticks, previously fail-closed at NPC.cs 11706/44671; replays am-1006,
+am-103 PASS. No oracle evidence for either port (probe fuzz only).
+<!-- /ai -->

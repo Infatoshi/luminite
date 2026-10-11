@@ -3694,10 +3694,50 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
     if (sim->world.net_mode != 1) {
         int32_t num131 = -1;
 
-        /* NPC.cs 44670-44712. The expert spit is fail-closed. */
+        /* NPC.cs 44670-44712: the expert Corite (163) / Giant Corite (238) /
+         * Featherfall (236, 237) spit. */
         if (expert_mode(sim) && npc->target >= 0
-            && (t == 163 || t == 238 || t == 236 || t == 237))
-            return fail_line(sim, 44671);
+            && (t == 163 || t == 238 || t == 236 || t == 237)) {
+            tr_tick_player_t *vp = player_at(sim, npc->target);
+            tr_collision_query_t cq;
+            float cx = npc_center_x(npc);
+            float cy = npc->position.y + (float)(npc->height / 2);
+            float pcx, pcy;
+
+            if (!vp)
+                return fail_line(sim, 44671);
+            pcx = pl_center_x(vp);
+            pcy = pl_center_y(vp);
+            medusa_cq(sim, &cq);
+            if (tr_collision_can_hit(&cq, cx, cy, 1, 1, pcx, pcy, 1, 1)) {
+                npc->local_ai[0] += 1.0f;
+                if (npc->just_hit) {
+                    /* NPC.cs 44674. */
+                    npc->local_ai[0] -= (float)tr_rng_next_range(&sim->main_rand, 20, 60,
+                                                                 44674u);
+                    if (npc->local_ai[0] < 0.0f)
+                        npc->local_ai[0] = 0.0f;
+                }
+                /* NPC.cs 44679. */
+                if (npc->local_ai[0] > (float)tr_rng_next_range(&sim->main_rand, 180, 900,
+                                                                44679u)) {
+                    int32_t slot = -1;
+                    int rc;
+                    float vx = pcx - cx, vy = pcy - cy;
+
+                    npc->local_ai[0] = 0.0f;
+                    v2_normalize(&vx, &vy);
+                    vx *= 8.0f;
+                    vy *= 8.0f;
+                    rc = tr_projectile_new(sim, cx, cy, vx, vy, 472,
+                                           attack_damage_for_projectiles(sim, 18.0f, 18.0f),
+                                           0.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                                           &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
         if (npc->velocity.y == 0.0f) {
             switch (t) {
             case 164: num131 = 165; break;

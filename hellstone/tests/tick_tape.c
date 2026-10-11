@@ -104,6 +104,12 @@ typedef struct {
     /* probe.convert: WorldGen.Convert(conversionType) around the player. */
     int32_t probe_convert;
     int32_t probe_seed;
+    /* probe.gamemode: port-only Main.GameMode override (0-3). */
+    int32_t probe_game_mode;
+    /* probe.difficulty = F: the DifficultySliderPower slider value (0..1);
+     * probe.difficulty_unlocked = 0 turns GetIsUnlocked off (default on). */
+    float probe_difficulty;
+    int32_t probe_difficulty_unlocked;
     int32_t probe_tile_dy;
     int32_t probe_tile_clear;
     int32_t probe_gas_trap;
@@ -224,6 +230,9 @@ static void cfg_init(tape_cfg *c)
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
     c->probe_seed = 0;
+    c->probe_game_mode = -1;
+    c->probe_difficulty = -1.0f;
+    c->probe_difficulty_unlocked = 1;
     c->probe_tile_dy = 0;
     c->probe_tile_clear = 0;
     c->probe_gas_trap = 0;
@@ -455,6 +464,13 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
     }
     if (strcmp(key, "probe") == 0 || strncmp(key, "probe.", 6) == 0) {
         char *end = NULL;
+        if (strcmp(key, "probe.difficulty") == 0) {
+            float f = strtof(value, &end);
+            if (!end || *end != 0)
+                return fail_cfg(err, "probe.difficulty takes a float", value);
+            c->probe_difficulty = f;
+            return TR_TICK_TAPE_OK;
+        }
         long v = strtol(value, &end, 10);
         if (!end || *end != 0)
             return fail_cfg(err, "probe keys take an integer", value);
@@ -475,6 +491,10 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
          * set before the probe spawns (port-only secret-seed probes). */
         else if (strcmp(key, "probe.seed") == 0) c->probe_seed = (int32_t)v;
+        /* probe.gamemode: Main.GameMode override (0-3, 3 = journey). */
+        else if (strcmp(key, "probe.gamemode") == 0) c->probe_game_mode = (int32_t)v;
+        /* probe.difficulty_unlocked: DifficultySliderPower.GetIsUnlocked. */
+        else if (strcmp(key, "probe.difficulty_unlocked") == 0) c->probe_difficulty_unlocked = (int32_t)v;
         /* probe.tile_dy: rows to add to probe.tile's target (negative is up). */
         else if (strcmp(key, "probe.tile_dy") == 0) c->probe_tile_dy = (int32_t)v;
         /* probe.tile_clear=N: deactivate the 2-wide, N-high box ending at
@@ -4009,6 +4029,14 @@ worker:
             sim->world.get_good_world = 1;
         if (cfg.probe_seed & 4)
             sim->world.zenith_world = 1;
+        if (cfg.probe_difficulty >= 0.0f) {
+            /* DifficultySliderPower slider (CreativePowers.cs 892-915). */
+            sim->difficulty_slider.value = cfg.probe_difficulty;
+            sim->difficulty_slider.unlocked =
+                (uint8_t)(cfg.probe_difficulty_unlocked != 0);
+        }
+        if (cfg.probe_game_mode >= 0)
+            sim->game_mode_override = cfg.probe_game_mode;
         if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
             probe_npc_slot = pslot;
