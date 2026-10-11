@@ -330,3 +330,48 @@ measured: retain_init 0.12 s + splice_dirty 0.30 s of digest_pack 0.42 s on
 am-103; tprof counter for retain_init added, commit 7e093cbe; pre-lazy sweep
 still running at JOBS=8, PID 1680294).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 13)
+
+Landed the walk-fusion item (a) left from session 11/12 (commit bf1598b0):
+collections_retain_init now runs BEFORE the collections unpack (inside the
+load section loop, right after the section digest is verified) instead of
+after the extracts, and the parallel decode's pass-1 boundary scan copies
+the slot boundaries from the col index (col_bounds_copy, matched by
+nslots + first-slot offset + last-slot end, falling back to the skip_value
+scan on any mismatch) instead of walking the 264 MB payload a second time.
+Before, every sweep replay walked the payload twice (pass-1 scan + cold
+collections_index scan, since run-sweep gives each run a fresh per-run
+TICK_VERIFY_CACHE, so the colidx cache is always cold on the sweep path);
+now once. Fail-closed: any registry/match miss falls back to the scan.
+
+Evidence: `make -j16 test` passes in the temp worktree
+/tmp/glm-speed-bnd; am-103, am-1006, xs-wb1 replay PASS (rc=0) with the
+new build. Interleaved TICK_TAPE_TIMING A/B vs cc64aae1
+(/tmp/glm-speed-base12) queued under load ~150; numbers land in
+/tmp/ab-glm-speed-*.log. Expected: the collections "unpack" timing bucket
+drops by the pass-1 scan (~0.14 s uncontended per the session-9 split).
+
+Sweeps: the pre-lazy full sweep (PID 1680294, JOBS=8, f53cf2c3) still
+running at ~70 min elapsed (load 112-150 machine-wide, so it is slow);
+table lands in ../out-runsweep/glm-speed/table.txt. When it lands:
+compare verdict rows against
+/tmp/out-runsweep/glm-speed-base/table.txt (2102 runs), record wall time
++ 20 slowest, then rebuild the lane tree at HEAD and run the next full
+sweep (covers lazy d5401445 + adopt cc64aae1 + boundary-copy bf1598b0)
+the same way: flock /tmp/glm-sweep.lock, JOBS=8.
+<!-- ai: GLM-5.3 -->
+Addendum session 13: the interleaved A/B completed 6/6 replays rc=0
+(base cc64aae1 vs new bf1598b0, am-103, 3 rounds each) - verdicts
+identical. The TICK_TAPE_TIMING logs were inconclusive (partial files, the
+/tmp/ab-* names likely collided with another session), so the unpack-bucket
+number for the boundary-copy win is unmeasured; the full-sweep wall
+comparison covers it. Do not reuse /tmp/ab-* log names.
+<!-- /ai --><!-- ai: GLM-5.3 -->
+Addendum 2 session 13: the A/B timing logs did land after all (tape-replay
+buffers its redirect until exit; the earlier partial reads were mid-run).
+Collections unpack bucket on am-103, TICK_TAPE_TIMING, interleaved 3x under
+load ~150: base cc64aae1 0.197/0.214/0.201 s, new bf1598b0 0.063/0.064/0.060
+s - the predicted ~0.14 s per replay, matching the session-9 pass-1 scan
+cost. Verdicts 6/6 identical.
+<!-- /ai -->
