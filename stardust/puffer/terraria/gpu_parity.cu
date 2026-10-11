@@ -120,7 +120,7 @@ int main(int argc, char** argv)
     /* Device init from the env loader. */
     tg_load_blob(blob);
     tg_sim_t init_dev;
-    cudaMemcpy(&init_dev, g_tg.init, sizeof(tg_sim_t), cudaMemcpyDeviceToHost);
+    TG_CU(cudaMemcpy(&init_dev, g_tg.init, sizeof(tg_sim_t), cudaMemcpyDeviceToHost));
 
     std::vector<tg_sim_t> host(n), dev(n);
     std::vector<int32_t> host_stop(n), dev_stop(n);
@@ -130,16 +130,14 @@ int main(int argc, char** argv)
     }
     tg_sim_t* d_sims;
     int32_t* d_stop;
-    cudaMalloc(&d_sims, (size_t)n * sizeof(tg_sim_t));
-    cudaMalloc(&d_stop, (size_t)n * sizeof(int32_t));
-    cudaMemcpy(d_sims, dev.data(), (size_t)n * sizeof(tg_sim_t), cudaMemcpyHostToDevice);
+    TG_CU(cudaMalloc(&d_sims, (size_t)n * sizeof(tg_sim_t)));
+    TG_CU(cudaMalloc(&d_stop, (size_t)n * sizeof(int32_t)));
+    TG_CU(cudaMemcpy(d_sims, dev.data(), (size_t)n * sizeof(tg_sim_t), cudaMemcpyHostToDevice));
     gp_run<<<(n + 63) / 64, 64>>>(d_sims, n, ticks, d_stop);
-    if (cudaDeviceSynchronize() != cudaSuccess) {
-        fprintf(stderr, "kernel failed %s\n", cudaGetErrorString(cudaGetLastError()));
-        return 1;
-    }
-    cudaMemcpy(dev.data(), d_sims, (size_t)n * sizeof(tg_sim_t), cudaMemcpyDeviceToHost);
-    cudaMemcpy(dev_stop.data(), d_stop, (size_t)n * sizeof(int32_t), cudaMemcpyDeviceToHost);
+    TG_CU(cudaGetLastError());
+    TG_CU(cudaDeviceSynchronize());
+    TG_CU(cudaMemcpy(dev.data(), d_sims, (size_t)n * sizeof(tg_sim_t), cudaMemcpyDeviceToHost));
+    TG_CU(cudaMemcpy(dev_stop.data(), d_stop, (size_t)n * sizeof(int32_t), cudaMemcpyDeviceToHost));
 
     int same = 0, stopped = 0;
     for (int i = 0; i < n; i++) {
@@ -197,15 +195,17 @@ int main(int argc, char** argv)
         Env* d_env;
         obs_t* d_obs;
         std::vector<obs_t> gobs((size_t)n * TG_OBS);
-        cudaMemcpy(dev.data(), d_sims, (size_t)n * sizeof(tg_sim_t), cudaMemcpyDeviceToHost);
+        TG_CU(cudaMemcpy(dev.data(), d_sims, (size_t)n * sizeof(tg_sim_t), cudaMemcpyDeviceToHost));
         for (int i = 0; i < n; i++)
             he[i].sim = dev[i];
-        cudaMalloc(&d_env, (size_t)n * sizeof(Env));
-        cudaMalloc(&d_obs, (size_t)n * TG_OBS * sizeof(obs_t));
-        cudaMemcpy(d_env, he.data(), (size_t)n * sizeof(Env), cudaMemcpyHostToDevice);
+        TG_CU(cudaMalloc(&d_env, (size_t)n * sizeof(Env)));
+        TG_CU(cudaMalloc(&d_obs, (size_t)n * TG_OBS * sizeof(obs_t)));
+        TG_CU(cudaMemcpy(d_env, he.data(), (size_t)n * sizeof(Env), cudaMemcpyHostToDevice));
         tg_k_obs_grid<<<(unsigned)(((size_t)n * 315 + 255) / 256), 256>>>(d_env, n, d_obs);
         gp_head_tail<<<(n + 63) / 64, 64>>>(d_env, n, d_obs);
-        cudaMemcpy(gobs.data(), d_obs, gobs.size() * sizeof(obs_t), cudaMemcpyDeviceToHost);
+        TG_CU(cudaGetLastError());
+        TG_CU(cudaDeviceSynchronize());
+        TG_CU(cudaMemcpy(gobs.data(), d_obs, gobs.size() * sizeof(obs_t), cudaMemcpyDeviceToHost));
         for (int i = 0; i < n; i++) {
             float ho[TG_OBS];
             tg_observe(&host[i], ho, NULL, 0, 0, 0);
@@ -234,18 +234,18 @@ int main(int argc, char** argv)
         std::vector<float> gpx((size_t)n * TG_PX_N), hpx(TG_PX_N);
         static tr_light_vec3_t hcolors[TR_LIGHT_CAP_CELLS];
         static uint8_t hmask[TR_LIGHT_CAP_CELLS];
-        cudaMemcpy(dev.data(), d_sims, (size_t)n * sizeof(tg_sim_t), cudaMemcpyDeviceToHost);
+        TG_CU(cudaMemcpy(dev.data(), d_sims, (size_t)n * sizeof(tg_sim_t), cudaMemcpyDeviceToHost));
         for (int i = 0; i < n; i++)
             he[i].sim = dev[i];
-        cudaMalloc(&d_env, (size_t)n * sizeof(Env));
-        cudaMalloc(&d_px, gpx.size() * sizeof(float));
-        cudaMalloc(&d_colors, (size_t)blocks * TR_LIGHT_CAP_CELLS * sizeof(tr_light_vec3_t));
-        cudaMalloc(&d_mask, (size_t)blocks * TR_LIGHT_CAP_CELLS);
-        cudaMemcpy(d_env, he.data(), (size_t)n * sizeof(Env), cudaMemcpyHostToDevice);
+        TG_CU(cudaMalloc(&d_env, (size_t)n * sizeof(Env)));
+        TG_CU(cudaMalloc(&d_px, gpx.size() * sizeof(float)));
+        TG_CU(cudaMalloc(&d_colors, (size_t)blocks * TR_LIGHT_CAP_CELLS * sizeof(tr_light_vec3_t)));
+        TG_CU(cudaMalloc(&d_mask, (size_t)blocks * TR_LIGHT_CAP_CELLS));
+        TG_CU(cudaMemcpy(d_env, he.data(), (size_t)n * sizeof(Env), cudaMemcpyHostToDevice));
         tg_k_obs_px<<<blocks, TG_PX_THREADS>>>(d_env, n, d_px, d_colors, d_mask, TG_PX_N, 0, 0);
-        if (cudaDeviceSynchronize() != cudaSuccess)
-            printf("obs_px kernel failed %s\n", cudaGetErrorString(cudaGetLastError()));
-        cudaMemcpy(gpx.data(), d_px, gpx.size() * sizeof(float), cudaMemcpyDeviceToHost);
+        TG_CU(cudaGetLastError());
+        TG_CU(cudaDeviceSynchronize());
+        TG_CU(cudaMemcpy(gpx.data(), d_px, gpx.size() * sizeof(float), cudaMemcpyDeviceToHost));
         int lit = 0;
         for (int i = 0; i < n; i++) {
             int eq = 1;
