@@ -307,8 +307,10 @@ internal static class LuminiteClient
 		 * hooks (NPC.cs, Main.cs) read the same statics. */
 		LuminiteTickTape.ArenaOn = LuminiteTickTape.OptionalInt(_extra, "arena", 0) != 0;
 		LuminiteTickTape.ArenaFence = LuminiteTickTape.OptionalInt(_extra, "arena.fence", 0);
+		LuminiteTickTape.ArenaFenceX = LuminiteTickTape.OptionalInt(_extra, "arena.fence_x", 0);
 		LuminiteTickTape.ArenaBattle = LuminiteTickTape.OptionalInt(_extra, "arena.battle", 0) != 0;
 		LuminiteTickTape.ArenaTileUpdatesOff = LuminiteTickTape.OptionalInt(_extra, "arena.tile_updates", 1) == 0;
+		LuminiteTickTape.ArenaLiquidOff = LuminiteTickTape.OptionalInt(_extra, "arena.liquid", 1) == 0;
 		LuminiteTickTape.ArenaSpawnsOff = LuminiteTickTape.OptionalInt(_extra, "arena.spawns", 1) == 0;
 
 		var repairs = new List<string>();
@@ -458,6 +460,24 @@ internal static class LuminiteClient
 				if (_phase == Phase.Running && _done <= 3)
 					_log?.Event("water", "DrawWaters(isBackground " + bg + ") after tick " + _done + " renderNow " + Main.renderNow + " renderCount " + Main.renderCount
 						+ " liquidAlpha[0] " + before.ToString("R", CultureInfo.InvariantCulture) + " -> " + Main.liquidAlpha[0].ToString("R", CultureInfo.InvariantCulture)
+						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
+			}));
+		}
+		/* debug = itemrot: every Main.DrawProjDirect that changes
+		 * Main.player[proj.owner].itemRotation in the draws after ticks 1-80,
+		 * with the value before and after and the caller stack (event
+		 * "itemrot"). */
+		if (_extraDebug.Contains("itemrot")) {
+			MethodInfo dpd = typeof(Main).GetMethod("DrawProjDirect", BindingFlags.Instance | BindingFlags.Public);
+			if (dpd == null)
+				Fail("debug itemrot: Main.DrawProjDirect is missing");
+			MonoModHooks.Add(dpd, (Action<Action<Main, Projectile>, Main, Projectile>)((orig, self, proj) => {
+				bool on = _phase == Phase.Running && _done <= 80 && proj.owner >= 0 && proj.owner < Main.maxPlayers;
+				float before = on ? Main.player[proj.owner].itemRotation : 0f;
+				orig(self, proj);
+				if (on && Main.player[proj.owner].itemRotation != before)
+					_log?.Event("itemrot", "after tick " + _done + " proj " + proj.whoAmI + " type " + proj.type + " aiStyle " + proj.aiStyle
+						+ " itemRotation " + R(before) + " -> " + R(Main.player[proj.owner].itemRotation) + " heldProj " + Main.player[proj.owner].heldProj
 						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
 			}));
 		}

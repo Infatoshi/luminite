@@ -745,4 +745,7 @@ int tr_bestiary_scan_world_for_finds(tr_tick_sim_t *sim);
 /* 16 hex chars of the oracle aux hash of the tracker's encoding. */
 int tr_bestiary_aux_hash(const tr_tick_sim_t *sim, char hex[17]);
 
+/* NPC.GiveTownUniqueDataToNPCsThatNeedIt NPC.cs 65318-65332 (npc_new.c). */
+int tr_npc_give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type);
+
 #endif

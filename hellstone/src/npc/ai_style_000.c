@@ -15,28 +15,9 @@
 #include <string.h>
 
 static const int32_t k_style0_types[] = {
-    105, 106, 123, 354, 376, 579, 589
-};
-
-static const char *const k_goblin_names[] = {
-    "Grodax", "Sarx", "Xon", "Mrunok", "Nuxatk", "Tgerd", "Darz", "Smador",
-    "Stazen", "Mobart", "Knogs", "Tkanus", "Negurk", "Nort", "Durnok",
-    "Trogem", "Stezom", "Gnudar", "Ragz", "Fahd", "Xanos", "Arback", "Fjell",
-    "Dalek", "Knub"
-};
-
-static const char *const k_wizard_names[] = {
-    "Dalamar", "Dulais", "Elric", "Arddun", "Maelor", "Leomund", "Hirael",
-    "Gwentor", "Greum", "Gearroid", "Fizban", "Ningauble", "Seonag", "Sargon",
-    "Merlyn", "Magius", "Berwyn", "Arwyn", "Alasdair", "Tagar", "Abram",
-    "Xanadu"
-};
-
-static const char *const k_mechanic_names[] = {
-    "Shayna", "Korrie", "Ginger", "Brooke", "Jenny", "Autumn", "Nancy", "Ella",
-    "Kayla", "Selah", "Sophia", "Marshanna", "Lauren", "Trisha", "Shirlena",
-    "Sheena", "Ellen", "Amy", "Dawn", "Susana", "Meredith", "Selene", "Terra",
-    "Sally"
+    105, 106, 123, 354, 376, 579, 589,
+    /* No bound-NPC arm: TargetClosest and the plain slow-down. NPC.cs 12960-13047. */
+    76, 146, 403, 404, 408, 664
 };
 
 int tr_npc_style0_supported_type(int32_t type)
@@ -70,67 +51,6 @@ static int32_t bound_free_type(int32_t type)
     if (type == 376) return 369;
     if (type == 579) return 550;
     return -1;
-}
-
-static int names_for_type(int32_t type, const char *const **names, int32_t *count)
-{
-    if (type == 107) {
-        *names = k_goblin_names;
-        *count = (int32_t)(sizeof(k_goblin_names) / sizeof(k_goblin_names[0]));
-        return 1;
-    }
-    if (type == 108) {
-        *names = k_wizard_names;
-        *count = (int32_t)(sizeof(k_wizard_names) / sizeof(k_wizard_names[0]));
-        return 1;
-    }
-    if (type == 124) {
-        *names = k_mechanic_names;
-        *count = (int32_t)(sizeof(k_mechanic_names) / sizeof(k_mechanic_names[0]));
-        return 1;
-    }
-    return 0;
-}
-
-static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type)
-{
-    const char *const *names;
-    int32_t count;
-    int32_t idx;
-    const char *name;
-    size_t nlen;
-
-    /* GiveTownUniqueDataToNPCsThatNeedIt. NPC.cs 65308-65323. */
-    if (!(npc->town_npc || (type >= 0 && tr_npc_sets_spawns_with_custom_name(type))
-          || (type >= 0 && tr_npc_sets_acts_like_town_npc(type))))
-        return TR_TICK_OK;
-    if (!names_for_type(type, &names, &count)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GiveTownUniqueData type=%d NPC.cs 65313",
-                                (int)type);
-    }
-    /* getNewNPCName. NPC.cs 1466-1478. Then GetNameForVariant calls it again
-     * (LegacyNPCProfile.cs 70). StackedNPCProfile.RollVariation is 0. */
-    idx = tr_rng_next_max(&sim->gen_rand, count, 1477u);
-    (void)idx;
-    idx = tr_rng_next_max(&sim->gen_rand, count, 1477u);
-    if (idx < 0 || idx >= count) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "GiveTownUniqueData name index NPC.cs 1477");
-    }
-    name = names[idx];
-    nlen = strlen(name);
-    if (nlen > 2147483647u)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "GiveTownUniqueData name length NPC.cs 1477");
-    if (tr_tick_sim_intern(sim, name, (int32_t)nlen, &npc->given_name) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "GiveTownUniqueData intern NPC.cs 65313");
-    npc->town_npc_variation_index = 0;
-    if (type >= 0 && type < 688 && sim->world.npc_shimmered_town_npcs[type])
-        npc->town_npc_variation_index = 1;
-    npc->needs_unique_info_update = 1;
-    return TR_TICK_OK;
 }
 
 static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_type)
@@ -258,7 +178,7 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
 
-    rc = give_town_unique_data(sim, npc, npc->type);
+    rc = tr_npc_give_town_unique_data(sim, npc, npc->type);
     if (rc != TR_TICK_OK)
         return rc;
     if (npc->town_npc) {
@@ -445,6 +365,21 @@ int tr_npc_find_frame_style0(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.y -= npc->net_offset.y;
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame style-0 type NPC.cs 50557");
+    }
+    if (npc->type == 664) {
+        /* The bat-style case for 664. NPC.cs 56747-56789. */
+        if (npc->velocity.x > 0.0f)
+            npc->sprite_direction = 1;
+        if (npc->velocity.x < 0.0f)
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.1f;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y >= num * sim->world.npc_frame_count[664])
+            npc->frame.y = 0;
     }
     if (npc->type == 376) {
         /* Sleeping Angler. NPC.cs 53962-53969. */

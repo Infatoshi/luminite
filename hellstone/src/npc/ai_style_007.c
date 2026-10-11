@@ -807,7 +807,7 @@ static int shimmer_town_npc_burst(tr_tick_sim_t *sim, float cx, float cy)
     int32_t k;
     int rc;
 
-    if (sim->world.net_mode == 2)
+    if (sim->world.net_mode == 2 || tr_tick_particle_server(sim))
         return TR_TICK_OK;
     shimmer_sparkles(sim, 1301u);
     for (k = 0; k < 20; k++) {
@@ -952,7 +952,7 @@ static int shimmer_teleport_to_landing_spot(tr_tick_sim_t *sim, tr_tick_npc_t *n
         if ((float)sqrt((double)(mx * mx + my * my)) >= 560.0f) {
             /* BroadcastParticleSpawn(ShimmerTownNPCSend) loops back. */
             npc->ai[2] = 30.0f;
-            if (sim->world.net_mode != 2)
+            if (sim->world.net_mode != 2 && !tr_tick_particle_server(sim))
                 shimmer_sparkles(sim, 1272u);
         }
         npc->net_update = 1;
@@ -1068,7 +1068,7 @@ static int shimmer_state(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             (void)tr_rng_next_double(&sim->main_rand, 40152u);
             (void)tr_rng_next_max(&sim->main_rand, 2, 40155u);
             (void)tr_rng_next_double(&sim->main_rand, 40155u);
-            if (sim->world.net_mode != 2) {
+            if (sim->world.net_mode != 2 && !tr_tick_particle_server(sim)) {
                 /* Spawn_ShimmerBlock: hue, rotation, scale. 302-307. */
                 (void)tr_rng_next_double(&sim->main_rand, 302u);
                 (void)tr_rng_next_double(&sim->main_rand, 306u);
