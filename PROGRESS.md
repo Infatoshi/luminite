@@ -655,3 +655,45 @@ wl-hm-30day-ck detail column), then delete /tmp/glm-speed-sweep2.sh and the
 PID file. Then the in-memory COW fork snapshots for pass 1 (session 21's
 design) remain as the last item.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 23)
+
+Measurement session (no branch code changes; branch stays at 1d912205 so the
+pending confirmation sweep validates exactly the session-22 tree). Built the
+TICK_PROFILE binary (`make -C hellstone tick-tape-profile`) and measured on a
+quiet machine (load 11-20) for the first time:
+
+- am-103: load 1.263 s (61.7% of wall), digest 0.158 s (digest_pack 0.008 s,
+  digest_tiles 0.073 s, digest_sections 0.046 s), store 0.011 s, wall 2.25 s
+  PASS. am-1006: load 1.135 s (64.5%), digest 0.140 s, wall 2.02 s PASS.
+  Digest is down from session 16's 0.42-0.54 s to ~0.14-0.16 s (digest_pack
+  8 ms): the session 17-19 splice/fp work plus quiet-machine conditions.
+- Item-2 (statelog/digest threads 2 under LUMINITE_SLOT/LUMINITE_BATCH) and
+  item-3d (server blocks in poll instead of stepping 200 ms) are already
+  landed (tick_tape.c:166, tick_tape.c:3025).
+- The "load-time decode of 255 unused trees" prize is already banked too:
+  lazy Main.player slot decode (38a185a0, via glm-base) keeps slots raw at
+  load; extract_players is 0.08% of replay samples on am-103.
+- New top target, measured: checkpoint LOAD is now the dominant per-fixture
+  cost (~1.1-1.3 s, 61-64% of wall). perf (perf record --call-graph dwarf on
+  the profile binary, am-103): the generic CLR reader machinery is ~28% of
+  whole-replay samples — decode_value 9.0%, rd_str_intern 4.6%, rd_u32 4.4%,
+  skip_value 4.2%, memmove 3.3%, rd_u8 1.7%, skip_str_bytes 1.3%, kind_ok
+  1.0% — i.e. roughly half the load is field-by-field CLR decode/scan of the
+  sections (players excluded; sim-bound arrays still decode). Tiles are zstd
+  + sha256 (libcrypto frames ~5% total).
+
+Sweep: the confirmation sweep (flock PID 1090143) is STILL queued at session
+end, third on /tmp/glm-sweep.lock behind glm-npc's gap-probe (running since
+09:21) and glm-fuzz --changed; log /tmp/glm-speed-sweep2.log still 0 bytes.
+Deliberately no new commits ahead of it. Next session: when
+/tmp/glm-speed-sweep2.log lands, record wall + 20 slowest, run
+`sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
+/tmp/glm-speed-prev-sweep-table.tsv (expect identical verdicts except
+xs-wb1 clean -> FAIL, the documented npc-lane ScaleStats regression; known
+flaky: arena-walk-a/b load-rc, wl-hm-30day-ck detail column), then delete
+/tmp/glm-speed-sweep2.sh and the PID file. Code target after that: the CLR
+reader hot spots above (rd_str_intern and skip_value first — both pure
+decode-side, verdict-safe if the bytes stay identical), then the in-memory
+COW fork snapshots for pass 1 (session 21's design), the last task item.
+<!-- /ai -->
