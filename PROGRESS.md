@@ -697,3 +697,41 @@ reader hot spots above (rd_str_intern and skip_value first — both pure
 decode-side, verdict-safe if the bytes stay identical), then the in-memory
 COW fork snapshots for pass 1 (session 21's design), the last task item.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 24)
+
+Landed the first CLR reader trim (commit dc48393f): decode_value memsets each
+element before filling it (tick_checkpoint.c:962), so the arena-array memsets
+ahead of the per-element decode loops in decode_seq, the DICT path (keys and
+vals) and the TUPLE2 path were pure double zeroing — removed (3 insertions,
+4 deletions). The parallel entity-array path keeps its own memset (lazy
+player slots stay raw there and must be zero). Evidence: `make -j16 test`
+462 PASS / 0 FAIL; gate fixtures am-103 PASS (wall 2.56 s), am-1006 PASS
+(2.23 s), xs-wb1 unchanged (the documented npc-lane ScaleStats
+UNIMPLEMENTED). Considered and rejected: a thread-local strlen memo for
+rd_str_intern's expected-name compare — some `intern` arguments are stack
+buffers (elem_clr threaded through decode_seq), so a pointer-keyed memo can
+cache a dangling pointer; not verdict-safe by construction.
+
+Measurement: A/B of the profile binary (base 1d912205 tree vs dc48393f, 3
+interleaved rounds each on am-103, load 33 from other lanes): profile load
+stage medians 1.343 vs 1.362 s, wall medians 2.44 vs 2.51 s — at or below
+the noise floor (+-50 ms), same situation as the session-19 pack_fp change;
+kept as provably dead work. am-103 decodes few big seqs eagerly (Main.player
+is lazy), so the memset win needs a collection-heavy fixture to resolve.
+
+Sweep: the confirmation sweep (flock PID 1090143) is STILL queued at session
+end, third on /tmp/glm-sweep.lock behind glm-npc's gap-probe (running since
+09:21) and glm-fuzz --changed; /tmp/glm-speed-sweep2.log still 0 bytes. It
+builds from the tree when the lock frees, so it will confirm dc48393f (the
+memset trim cannot change decode bytes: every element is zeroed and filled
+by decode_value either way). Next session: when the log lands, record wall +
+20 slowest, run `sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
+/tmp/glm-speed-prev-sweep-table.tsv (expect identical verdicts except
+xs-wb1 clean -> FAIL, the documented npc-lane ScaleStats regression; known
+flaky: arena-walk-a/b load-rc, wl-hm-30day-ck detail column), then delete
+/tmp/glm-speed-sweep2.sh and the PID file. Code targets after that: the
+in-memory COW fork snapshots for pass 1 (session 21's design, last task
+item), and the per-read err_code pointer chase in need()/bin_t if the
+reader is still the top profile cost.
+<!-- /ai -->
