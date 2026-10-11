@@ -44,6 +44,8 @@ void tr_tick_sim_init(tr_tick_sim_t *sim)
     tr_rng_stream_init(&sim->main_rand, TR_RNG_STREAM_MAIN);
     tr_rng_stream_init(&sim->gen_rand, TR_RNG_STREAM_GEN);
     sim->starfall_boost = 1.0f;
+    /* -1 = no probe.gamemode override; 0 is a real mode (normal). */
+    sim->game_mode_override = -1;
 }
 
 int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...)
