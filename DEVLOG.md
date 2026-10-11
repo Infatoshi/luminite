@@ -6680,6 +6680,7 @@ over the hv-shoot-674 base scenario: 600 ticks PASS with 3 deterministic
 spawns (SporeSac 1/225-per-tick gates).
 <!-- /ai -->
 
+<!-- ai: GLM-5.3 -->
 ## 2026-10-11: cover lane round 5 (AnchorValid in full, citation drifts)
 
 WorldGen.AnchorValid (WorldGen.cs 36849-36886) was ported for the SolidTile
@@ -6695,6 +6696,7 @@ TileObjectData.cs 5005-5060. Map: tick done 95.8% -> 95.9%, not-ported
 GetCampfireItemDrop unexercised, both GetTileData units exercised.
 <!-- /ai -->
 
+<!-- ai: GLM-5.3 -->
 ## 2026-10-11: cover lane round 6 (drifted cites: ItemCheckWrapped, GetDresserItemDrop, AI_108)
 
 Load gate (152 > 40) blocked the cache rebuild, so the round went to triage
