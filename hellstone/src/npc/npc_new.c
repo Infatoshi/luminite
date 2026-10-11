@@ -1190,8 +1190,14 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
     if (!sim || !out_slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "NPC.NewNPC has no sim");
     if (sim->world.get_good_world) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld NewNPC remap NPC.cs 65245");
+        /* NPC.cs 65255-65261: the Main.rand.Next(3) draws whenever
+         * getGoodWorld is on, remap or not. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 65255u) != 0) {
+            if (type == 46)
+                type = 614;
+            if (type == 62)
+                type = 66;
+        }
     }
     slot = tr_npc_get_available_slot(sim, type, start);
     if (slot < 0) {

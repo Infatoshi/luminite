@@ -6897,3 +6897,14 @@ the sim does not model (probe keys needed). No oracle evidence (probe fuzz
 only; probe.seed=2 sessions currently stop earlier at the getGoodWorld
 biome-light site, Player.cs 14128).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): unblocked the probe.seed=2 (getGoodWorld) probe
+path so ScaleStats is reachable. biomes.c ports the getGoodWorld biome-light
+block (Player.cs 14128-14146: NPC 245 within 2000 px -> 0.6x decay, else
+jungle temple 0.88x, dungeon 0.94x). npc_new.c tr_npc_new ports the
+NewNPC getGoodWorld remap (NPC.cs 65255-65261: rand.Next(3) draw site 65255
+whenever getGoodWorld, then 46->614 and 62->66). Probe session pf-fz-001-v0
+with probe.seed=2 now runs to tick 2180 (was tick 1) and stops at DropTombstone
+getGoodWorld (Player.cs 32273, not ported; player-death path). No oracle
+evidence for either port (no recording sets getGoodWorld).
+<!-- /ai -->
