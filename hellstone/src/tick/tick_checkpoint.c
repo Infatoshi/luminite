@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE /* madvise, MADV_HUGEPAGE */
 
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tick_profile.h"
@@ -10,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -242,6 +244,18 @@ int tr_tick_checkpoint_refresh_dirty_tiles(tr_tick_checkpoint_t *ck)
     memset(ck->chunk_dirty, 0, (size_t)ck->chunk_count);
     ck->chunk_dirty_any = 0;
     return TR_CK_OK;
+}
+
+/* MADV_HUGEPAGE on a freshly allocated region: THP sits in madvise mode on
+ * the build host, and the load's 264 MB section buffers otherwise fault in
+ * 4 kB pages (385k minor faults per replay). Page-aligned inside, best
+ * effort - a kernel without THP keeps small pages and the bytes are the
+ * same either way. */
+static void buf_huge(const void *p, size_t n)
+{
+    uintptr_t a = ((uintptr_t)p + 0x1fffff) & ~(uintptr_t)0x1fffff;
+    uintptr_t e = ((uintptr_t)p + n) & ~(uintptr_t)0x1fffff;
+    if (e > a) (void)madvise((void *)a, e - a, MADV_HUGEPAGE);
 }
 
 static int fail(ck_ctx *ctx, int code, const char *fmt, ...)
@@ -495,6 +509,7 @@ static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, siz
                 ZSTD_freeDCtx(d);
                 return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
             }
+            buf_huge(tmp, want);
             n = ZSTD_decompressDCtx(d, tmp, fs, cbuf, cn);
             free(cbuf);
             ZSTD_freeDCtx(d);
@@ -517,6 +532,7 @@ static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, siz
                 free(tmp);
                 return ctx->err_code;
             }
+            buf_huge(buf, n + 1u);
             memcpy(buf, tmp, n);
             if (g_col_adopt != tmp)
                 free(tmp);
@@ -536,6 +552,7 @@ static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, siz
         fclose(f);
         return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
     }
+    buf_huge(tmp, cap);
     while ((got = fread(inbuf, 1, sizeof(inbuf), f)) > 0) {
         ZSTD_inBuffer in = {inbuf, got, 0};
         while (in.pos < in.size) {
@@ -4938,6 +4955,7 @@ static int collections_retain_init(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
         ck->pack_retain = (uint8_t *)malloc(cap);
         if (!ck->pack_retain)
             return fail(ctx, TR_CK_ERR_ARENA, "collections retain alloc");
+        buf_huge(ck->pack_retain, cap);
         memcpy(ck->pack_retain, sec->bytes, sec->size);
     }
     ck->pack_retain_n = sec->size;
