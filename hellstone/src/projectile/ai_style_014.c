@@ -763,7 +763,7 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
     } else if (proj->type == 24 || proj->type == 352 || proj->type == 346
                || proj->type == 378 || proj->type == 538 || proj->type == 53
                || proj->type == 183 || proj->type == 196 || proj->type == 483
-               || proj->type == 928 || proj->type == 473) {
+               || proj->type == 928 || proj->type == 473 || proj->type == 261) {
         /* Default bounce at Projectile.cs 15082-15088 (not 50/185/277/480/450). */
         if (proj->velocity.x != last.x)
             proj->velocity.x = last.x * -0.5f;

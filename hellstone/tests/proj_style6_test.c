@@ -24,7 +24,7 @@ int main(void)
     check(!tr_projectile_style6_supported_type(0), "type 0 closed");
     check(!tr_projectile_style6_supported_type(1), "type 1 closed");
     check(tr_projectile_style6_supported_type(463), "type 463 (Vicious Powder)");
-    check(tr_projectile_style6_supported_type(1019), "type 1019 open (Fertilizer)");
+    check(tr_projectile_style6_supported_type(1019), "type 1019 open");
     check(!tr_projectile_style6_supported_type(-1), "type -1 closed");
 
     rc = tr_tick_phase_resolve("projectile[0]", TR_TICK_SLOT_NONE, &info, &slot);

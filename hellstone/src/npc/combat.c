@@ -591,6 +591,10 @@ static int combat_supported_proj(int32_t type)
     if (type == 53 || type == 185 || type == 196 || type == 450 || type == 480 || type == 515
         || type == 928)
         return 1;
+    /* Boulder of Earth 261 (slow-hit halving, Projectile.cs 11130) and
+     * Meowmere cat 502: no StatusNPC or other Damage arm. */
+    if (type == 261 || type == 502)
+        return 1;
     /* AI_002 thrown family: StatusNPC arms 54, 497, 504, 583, 954, 979 are
      * ported; 318 hits town NPCs (Projectile.cs 10343). */
     if (tr_projectile_style2_supported_type(type))
@@ -789,6 +793,8 @@ static int combat_supported_proj(int32_t type)
         || type == 216 || type == 217 || type == 219 || type == 220 || type == 223
         || type == 224 || type == 252 || type == 369 || type == 428 || type == 430
         || type == 432 || type == 609 || (type >= 562 && type <= 564)
+        /* Terrarian 603 (AI_099_2): no type arm in Damage or StatusNPC. */
+        || type == 603
         /* Harp notes 76-78: damage x0.95 (11034). */
         || (type >= 76 && type <= 78)
         /* AI_027/028 bolts: 114 x0.9 (11031), 116, 118, 173; 119 / 359
@@ -9048,6 +9054,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 219 || proj->type == 220 || proj->type == 223 || proj->type == 224
         || proj->type == 252 || proj->type == 369 || proj->type == 428 || proj->type == 430
         || proj->type == 432 || proj->type == 609 || (proj->type >= 562 && proj->type <= 564)
+        || proj->type == 603
         || (proj->type >= 76 && proj->type <= 78) || proj->type == 114 || proj->type == 116
         || proj->type == 118 || proj->type == 173 || proj->type == 359 || proj->type == 206
         || proj->type == 251 || proj->type == 260 || proj->type == 433 || proj->type == 294
@@ -9072,7 +9079,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79
         /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
-        || proj->type == 515 || proj->type == 928
+        || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
         || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
