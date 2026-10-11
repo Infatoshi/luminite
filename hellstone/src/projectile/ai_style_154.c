@@ -4,11 +4,13 @@
  * GameContent/VoidLensHelper.cs 32-69. Census ai_styles.json projectile
  * style=154 type 734. Unknown types fail closed.
  *
- * Lighting.AddLight is presentation with no RNG. Dust.NewDust is real.
+ * Lighting.AddLight feeds the light map (Main.DrawDust kills unlit dust).
+ * Dust.NewDust is real.
  * Sound is absent. Kill has no type-734 visual arm.
  */
 
 #include "terraria/world/dust_update.h"
+#include "terraria/light.h"
 #include "terraria/npc/combat.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
@@ -208,8 +210,7 @@ static int spawn_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position)
     double half_pi;
     int32_t dtype;
 
-    /* VoidLensHelper.SpawnVoidLensDust. VoidLensHelper.cs 38-69.
-     * Lighting.AddLight at Update 34 is presentation with no RNG. */
+    /* VoidLensHelper.SpawnVoidLensDust. VoidLensHelper.cs 38-69. */
     if (tr_rng_next_max(&sim->main_rand, 3, 40u) != 0)
         return TR_TICK_OK;
 
@@ -316,5 +317,10 @@ int tr_projectile_ai_style_154(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         set_opacity(proj, opacity);
     }
 
+    /* new VoidLensHelper(this).Update(): Lighting.AddLight(Center, 0.4, 0.2,
+     * 0.9) (VoidLensHelper.cs 34), then the dust. */
+    rc = tr_light_add_pos(sim, proj_center(proj).x, proj_center(proj).y, 0.4f, 0.2f, 0.9f);
+    if (rc != TR_TICK_OK)
+        return rc;
     return spawn_void_lens_dust(sim, proj_center(proj));
 }
