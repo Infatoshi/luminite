@@ -7084,3 +7084,33 @@ empty until the table prints at the end; load 8-11, under 40):
 No probe results this session; the chain (pmoon5 -> mars10 -> dd2v7) runs
 unattended when glm-speed's sweep releases the lock.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 8 (fmoon2 queued, auto-trace watcher armed)
+
+The lock stayed with glm-speed's 2102-run confirmation sweep (1h42m; its
+remaining workers are multi-minute long-check runs, machine load 1.5-11, under
+40). No probe has run yet; the chain (pmoon5 -> mars10 -> dd2v7, pid 1290638)
+is intact and still queued.
+
+Progress this session:
+- Fixed trace3.sh: was mode 644 (never executable), chmod +x and verified on
+  the pmoon2 baseline - reproduces summon at tick 3 (pumpkinMoon False->True +
+  waveNumber 0->1) and the dawn clear at 32401 exactly.
+- Auto-trace watcher detached (pid 1578343,
+  /tmp/glm-cover-ev/auto-trace.sh, log /tmp/glm-cover-ev/auto-trace.log):
+  waits on the chain pid, then runs trace3.sh over pmoon5/mars10/dd2v7
+  statelogs and drops trace3-<name>.txt plus traces3.done. Results land with
+  no session needed.
+- Frost Moon gap closed: the chain had no snow-moon summon probe (the old
+  fmoon run was a gpe preset, waveNumber-0 blocker). Queued fmoon2
+  (flock /tmp/glm-sweep.lock, pid 1578462): gpe-goblinsum base + Naughty
+  Present 1958@0 + Space Gun 127@1 + Meteor armor (ItemID.cs 3608
+  NaughtyPresent = 1958; port summon site item_check.c 2310-2321 maps
+  1844 -> pumpkin_moon, 1958 -> snow_moon), probe.weaken=1, held-use
+  7-field actions.tape from the pmoon5 recipe, 40000 ticks; traces itself
+  into trace3-fmoon2.txt when it finishes.
+Next session: read trace3-pmoon5/mars10/dd2v7/fmoon2.txt (or wait for
+traces3.done) - pmoon5/fmoon2 waveNumber to 15 + dawn end at 32401, mars10
+invasionSize 200 -> 0 + downedMartians, dd2v7 waveNumber to 5 + WonThisRun;
+record as no oracle evidence, append LANE-DONE if all four events complete.
+<!-- /ai -->
