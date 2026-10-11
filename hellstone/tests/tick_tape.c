@@ -93,6 +93,10 @@ typedef struct {
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
      * scenario checkpoint (scripts/pf-fuzz.py --probe). */
     char probe_inv[1024], probe_armor[256], probe_buffs[256];
+    /* probe.tiles = "type@dx,dy:frameX,frameY;...": raw active tiles
+     * written at the player's feet tile plus (dx, dy), frames as given (a
+     * multi-tile object laid out by hand, like the scenario "tile" key). */
+    char probe_tiles[1024];
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -389,11 +393,13 @@ static int fail_cfg(FILE *err, const char *msg, const char *detail)
 static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
 {
     if (strcmp(key, "probe.inv") == 0 || strcmp(key, "probe.armor") == 0
-        || strcmp(key, "probe.buffs") == 0) {
+        || strcmp(key, "probe.buffs") == 0 || strcmp(key, "probe.tiles") == 0) {
         char *dst = strcmp(key, "probe.inv") == 0 ? c->probe_inv
-            : strcmp(key, "probe.armor") == 0 ? c->probe_armor : c->probe_buffs;
+            : strcmp(key, "probe.armor") == 0 ? c->probe_armor
+            : strcmp(key, "probe.tiles") == 0 ? c->probe_tiles : c->probe_buffs;
         size_t cap = strcmp(key, "probe.inv") == 0 ? sizeof(c->probe_inv)
-            : strcmp(key, "probe.armor") == 0 ? sizeof(c->probe_armor) : sizeof(c->probe_buffs);
+            : strcmp(key, "probe.armor") == 0 ? sizeof(c->probe_armor)
+            : strcmp(key, "probe.tiles") == 0 ? sizeof(c->probe_tiles) : sizeof(c->probe_buffs);
         if (strlen(value) >= cap)
             return fail_cfg(err, "probe list too long", key);
         memcpy(dst, value, strlen(value) + 1);
@@ -3234,6 +3240,30 @@ worker:
                     prc = tr_item_set_defaults(&ai, pt);
                 if (prc == TR_TICK_OK)
                     prc = tr_player_armor_store(sim, pp, sl, &ai);
+                q += used;
+                if (*q == ';')
+                    q++;
+            }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_tiles[0] && sim->ck) {
+            tr_world_t *tw = &sim->ck->world;
+            int32_t fx0 = (int32_t)(cx / 16.0f);
+            int32_t fy0 = (int32_t)((pp->position.y + (float)pp->height - 1.0f) / 16.0f);
+            const char *q = cfg.probe_tiles;
+            while (*q) {
+                int ty = 0, dx = 0, dy = 0, frx = 0, fry = 0, used = 0;
+                size_t tid;
+                if (sscanf(q, "%d@%d,%d:%d,%d%n", &ty, &dx, &dy, &frx, &fry, &used) != 5
+                    || fx0 + dx < 0 || fy0 + dy < 0 || fx0 + dx >= tw->width || fy0 + dy >= tw->height) {
+                    fprintf(stderr, "FAIL tick=0 probe.tiles entry %s\n", q);
+                    goto fail;
+                }
+                tid = tr_tile_id(tw, fx0 + dx, fy0 + dy);
+                tw->tile_type[tid] = (uint16_t)ty;
+                tw->state[tid].bits |= TR_STATE_ACTIVE;
+                tw->state[tid].frame_x = (int16_t)frx;
+                tw->state[tid].frame_y = (int16_t)fry;
+                tr_tick_dirty_xy(fx0 + dx, fy0 + dy);
                 q += used;
                 if (*q == ';')
                     q++;

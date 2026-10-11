@@ -6212,3 +6212,12 @@ The 500-seed run (seeds 1001-1500) was stopped under the no-recording decision b
 - 216458bf: tick_tape probe runs may go past the tape end; 30000-tick port-only
   event probes from gpe-*, gp-martian-1800 and pf-hm-yoyo run clean.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: player-full coverage batch 2 (port-only, no oracle evidence)
+
+- Weapon rack, legacy tile 334 (TileInteractionsUse Player.cs 26232-26275, ItemFitsWeaponRack 44462-44476, PlaceWeapon 44478-44553): tile_object.c tr_player_weapon_rack_use, called from door.c's dispatch, which used to fail closed. 32 port-only probes in /tmp/pf-b2 on Tetra (pf-fz-036 sky box, a rack laid out with the new tick_tape key probe.tiles) place, take, swap and place a fishing pole from four cells of a plain and a mirrored rack. All run clean. In the headless oracle nothing clears mouseInterface after PlaceWeapon (the clear is Main.cs 53444, client frame only), so a second interaction in the same tape does nothing.
+- TEItemFrame / TEWeaponsRack.OnPlayerInteraction now set _quickGrappleCooldown (GamepadEnableGrappleCooldown, Player.cs 20130-20133, which is not gamepad-gated).
+- Already ported inline, now cited: ApplyPaint, Item.GetPickedUpByMonsters_Money, SmartSelect_GetAvailableToolRanges, SmartSelectGamepadPointer.SmartSelectLookup_GetTargetTile, Mount.UpdateFrame states 0-4 and the type 46 arm. Item.GetPickedUpByMonsters_Money has 10 port-only probes in /tmp/pf-money (fk-town-expert, a thrown coin stack of each type taken by a slime); all run clean.
+- coverage-map.py: the method-level UNREACHABLE dict was shadowed by the site dict of the same name, so its entries never applied; the site dict is now UNREACHABLE_SITES. Added: no caller in the source for the mannequin wearables, StaffOfRegrowthCheck and Player.SmartSelectLookup_GetTargetTile; no tick path for HandleHotbar and ScrollHotbar (local input block, skipped for the film-controlled player), TrySwitchingLoadout (input, UI and net only), the Unity Potion (multiplayer map UI), and Item.Refresh, RefreshItems and Recipe.UpdateItemVariants (world entry only). Mount.Draw is PRESENTATION.
+<!-- /ai -->

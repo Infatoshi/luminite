@@ -3424,7 +3424,10 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 const tr_world_t *w;
 
                 /* SmartSelectLookup Player.cs 14812; SmartSelect_GetToolStrategy
-                 * Player.cs 15034-15093. */
+                 * Player.cs 15034-15093;
+                 * SmartSelectGamepadPointer.SmartSelectLookup_GetTargetTile
+                 * GameInput/SmartSelectGamepadPointer.cs 20-34, whose
+                 * ShouldBeUsed (12-18) is false without a gamepad. */
                 tX = (int32_t)(((float)sim->world.mouse_x
                                 + sim->world.screen_position.x) / 16.0f);
                 tY = (int32_t)(((float)sim->world.mouse_y
@@ -3443,6 +3446,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 if ((p->position.y + (float)p->height) / 16.0f <= (float)tY)
                     num2 = tY - (int32_t)((p->position.y + (float)p->height)
                                           / 16.0f);
+                /* SmartSelect_GetAvailableToolRanges Player.cs 15095-15122. */
                 for (si = 0; si < 50; si++) {
                     if (p->inventory[si].pick > 0 && pick_range == -10)
                         pick_range = p->inventory[si].tile_boost;

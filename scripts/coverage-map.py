@@ -122,12 +122,39 @@ UNREACHABLE = {
     # aiStyle 15 dispatch (Projectile.cs 18855) calls AI_015_Flails.
     # npc-combat lane, coordinator 2026-10-09.
     ("Projectile", "AI_015_Flails_Old"): "no caller: only its definition at Projectile.cs 31350",
+    # player-full lane, 2026-10-11: rg over the whole tModLoader source finds
+    # only the definitions of these three.
+    ("Player", "ItemCheck_TryPlacingWearablesOnMannequins"): "no caller: only its definition at Player.cs 43100",
+    ("Player", "PlaceThing_Tiles_PlaceIt_StaffOfRegrowthCheck"): "no caller: only its definition at Player.cs 33756",
+    ("Player", "SmartSelectLookup_GetTargetTile"): "no caller: SmartSelectLookup (Player.cs 14812) calls SmartSelectGamepadPointer's",
+    # player-full lane, 2026-10-11: callers exist, but none on a tick path.
+    # HandleHotbar is only called from the local input block (Player.cs
+    # 20928), which Player.cs 20546 skips for the film-controlled tape player
+    # (LuminiteTickTape.ApplyAction sets isControlledByFilm; the port fails
+    # closed at 20539 otherwise). ScrollHotbar's only caller is HandleHotbar.
+    ("Player", "HandleHotbar"): "local input block only (Player.cs 20928), skipped for the film-controlled player (20546)",
+    ("Player", "ScrollHotbar"): "called only from HandleHotbar (Player.cs 25627)",
+    # TrySwitchingLoadout: TriggersSet.cs 602-608 (input triggers), Main.cs
+    # 35809 (inventory UI draw), MessageBuffer.cs 3871 (net message 147).
+    ("Player", "TrySwitchingLoadout"): "callers are input triggers, inventory UI draw and net message 147 only",
+    # Unity Potion: Main.cs 48876-48889, the team-teleport map UI, gated on
+    # netMode == 1.
+    ("Player", "HasUnityPotion"): "multiplayer map UI only (Main.cs 48876, netMode == 1)",
+    ("Player", "TakeUnityPotion"): "multiplayer map UI only (Main.cs 48889, netMode == 1)",
+    # RefreshItems runs only from Spawn(SpawningIntoWorld) (Player.cs 31181),
+    # called on world entry (Main.cs 6006, WorldGen.cs 2827, MessageBuffer.cs
+    # 2273), before the tick fixture starts; Item.Refresh's other caller is
+    # Recipe.UpdateItemVariants (Recipe.cs 728-732), called from RefreshItems.
+    ("Player", "RefreshItems"): "world entry only: Spawn(SpawningIntoWorld) Player.cs 31181",
+    ("Item", "Refresh"): "world entry only: Player.RefreshItems and Recipe.UpdateItemVariants",
+    ("Recipe", "UpdateItemVariants"): "world entry only: Player.RefreshItems Player.cs 29090",
 }
 
 # Fail-closed sites no tape can reach (C# file, cited line): reason with the
 # evidence. A fail-closed citation of that line counts as neither a port
-# nor an UNIMPLEMENTED site. Coordinator, 2026-10-09.
-UNREACHABLE = {
+# nor an UNIMPLEMENTED site. Coordinator, 2026-10-09. (Named UNREACHABLE
+# until 2026-10-11, which shadowed the method dict above.)
+UNREACHABLE_SITES = {
     # DashMovement's StopVanityActions (Player.cs 17905) only runs with
     # dashDelay < 0, a dash started by a double-tap of left or right (tape
     # controls have no dash key). Those controls first stand the player up:
@@ -170,6 +197,10 @@ PRESENTATION = {
     # cs/client-mod/LuminiteClient.cs 707-733). Coordinator, 2026-10-11.
     ("AmbienceServer", "Update"): "sky ambience: Cosmetic stream under the 0083 split (LuminiteClientFrame.cs 40-58)",
     ("AmbienceServer", "SpawnForcedEntities"): "sky ambience: Cosmetic stream under the 0083 split (LuminiteClientFrame.cs 40-58)",
+    # Mount.Draw (Mount.cs 4204-4677): drawing only. No random draws; its one
+    # write is mount 35's ExtraFrameMountData frame and frameCounter
+    # (4489-4512), which only Draw itself reads. Coordinator, 2026-10-11.
+    ("Mount", "Draw"): "mount drawing: writes only mount 35's ExtraFrameMountData, read only by Draw",
 }
 
 
@@ -547,7 +578,7 @@ def scan_port(hs, idx, cfuncs, ex, slack, strips=None, blames=None):
                             stats["citations"] += 1
                             unimp = mo.group(0) in strs and (UNIMP.search(strs) or ln - last_unimp <= 3)
                             if unimp and not named and any(
-                                    (os.path.basename(fl), int(a_)) in UNREACHABLE
+                                    (os.path.basename(fl), int(a_)) in UNREACHABLE_SITES
                                     for fl in idx.resolve_file(mo.group(1)) for a_, _ in spans):
                                 stats["unreachable"] += 1
                                 continue

@@ -171,6 +171,10 @@ int tr_player_te_kill_tile_drop(tr_tick_sim_t *sim, int32_t i, int32_t j, int *h
 /* TEFoodPlatter.OnPlayerInteraction (tile 520). */
 int tr_player_te_food_platter_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                           int32_t x, int32_t y);
+/* Player.TileInteractionsUse tile 334, ItemFitsWeaponRack, PlaceWeapon
+ * (Player.cs 26232-26275, 44462-44553). */
+int tr_player_weapon_rack_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                              int32_t my_y);
 int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
                                     int32_t click_x, int32_t click_y);
 /* DropSelectedItem_InterruptActionsThatUseAnimations. item_drop.c. */
