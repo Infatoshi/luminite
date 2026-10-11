@@ -771,3 +771,40 @@ trim = ff94fe5f. Code target after the sweep: the in-memory COW fork
 snapshots for pass 1 (session 21's design, last task item, est. 150-250
 lines in tick_tape.c + ~20 in lane-check.sh).
 <!-- /ai -->
+## 2026-10-11 (session 26)
+
+Landed the in-memory COW fork snapshots for pass 1 (commit 6b8de047, the
+last task item, ~270 lines): new run key `snap_every` (default off, routed
+to serve children via RUN_KEYS) makes a replay fork a frozen COW child
+every K ticks at the existing snapshot hook (ring of 3, oldest killed and
+unlinked); on a failure the replay prints `AUX serve_snap tick=T pid=P`
+for the newest child and exits, and the child waits 300 s on
+/tmp/tick-tape-snap-<uid>/<pid>.sock. New `tick_tape --resume SOCK --set
+k=v ...` connects (5 s retry), hands over keys + stdout/stderr fds, and
+returns the child's exit code (4 = snapshot gone). The resumed child
+continues the tape loop at tick T + 1: lazy statelog open with a full
+capture at T, draws_origin rebased, gate forced to T + 1, cfg->ticks cut
+applied, snap_every cleared. lane-check.sh pass 1 sets snap_every=64;
+pass 2 resumes when an AUX line is present, falling back to the windowed
+replay when the snapshot is gone or its diff names no state field.
+Sockets are unlinked on ring trim, on pass, and by the child's SIGALRM.
+
+Evidence: `make -j16 test` 462 PASS / 0 FAIL; gates am-103 PASS (0.94 s),
+am-1006 PASS (0.97 s), xs-wb1 unchanged (documented npc-lane ScaleStats
+UNIMPLEMENTED). Fork path validated end to end through the fork server:
+am-103 ticks=400 with snap_every=64 replays PASS with an identical
+verdict and 0 stale sockets after the run (the kill-on-pass loop works);
+the direct --client invocation with the wrong player_update mode gave the
+expected FAIL at tick 1 (before any snapshot; no AUX, ring empty). NOT
+yet validated: the resume path itself - no current fixture FAILs pass 1
+mid-run (all 350 baseline FAILs are "tape file not found" load gaps, and
+waterfall_lights=0 / client_ded_world=1 injections pass pass 1 because
+they only affect logged state, not checked draws). Next session: inject
+a mid-run pass-1 FAIL (scratch debug key in a throwaway build, not
+committed) and run lane-check.sh to compare the resumed diff and timing
+against the windowed rerun; then wire run-sweep.sh one()'s pass 2 the
+same way; the queued confirmation sweep (still third on
+/tmp/glm-sweep.lock at session end, log 0 bytes) will pick up 6b8de047
+since run-sweep.sh builds from the tree - default-off makes it
+verdict-neutral by construction.
+<!-- /ai -->
