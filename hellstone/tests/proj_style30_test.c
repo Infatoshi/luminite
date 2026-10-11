@@ -27,7 +27,7 @@ int main(void)
     check(!tr_projectile_style30_supported_type(132), "type 132 closed");
     check(!tr_projectile_style30_supported_type(334), "type 334 closed");
     check(!tr_projectile_style30_supported_type(336), "type 336 closed");
-    check(!tr_projectile_style30_supported_type(907), "type 907 closed");
+    check(tr_projectile_style30_supported_type(907), "type 907 open");
     check(!tr_projectile_style30_supported_type(-1), "type -1 closed");
 
     rc = tr_tick_phase_resolve("projectile[0]", TR_TICK_SLOT_NONE, &info, &slot);
