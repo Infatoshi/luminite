@@ -759,6 +759,8 @@ static int combat_supported_proj(int32_t type)
         || type == 976
         /* 856: num19 x0.75 (10963), immunity 8 (11443). */
         || type == 856
+        /* Bouncing Shield 866: damage x0.8 (11040), immunity arm (11449). */
+        || type == 866
         /* Wiring traps: geyser 654, mine 164, explosives 108: no Damage arm. */
         || type == 654 || type == 164 || type == 108)
         return 1;
@@ -8497,7 +8499,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
-        || proj->type == 864
+        || proj->type == 864 || proj->type == 866
         || proj->type == 28 || proj->type == 29 || proj->type == 37 || proj->type == 397
         || proj->type == 470 || proj->type == 516 || proj->type == 517 || proj->type == 519
         || proj->type == 588 || proj->type == 637 || proj->type == 773
@@ -9112,6 +9114,14 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 915: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
     case 5: proj->damage = (int32_t)((double)proj->damage * 0.9); break; /* 11078 */
     case 4: proj->damage = (int32_t)((double)proj->damage * 0.95); break; /* 11081 */
+    case 294: proj->damage = (int32_t)((double)proj->damage * 0.9); break; /* 11021 */
+    case 114: proj->damage = (int32_t)((double)proj->damage * 0.9); break; /* 11030 */
+    case 76: case 77: case 78:
+        proj->damage = (int32_t)((double)proj->damage * 0.95); break; /* 11033 */
+    case 866: proj->damage = (int32_t)((double)proj->damage * 0.8); break; /* 11040 */
+    case 132: proj->damage = (int32_t)((double)proj->damage * 0.85); break; /* 11087 */
+    case 985: proj->damage = (int32_t)((double)proj->damage * 0.75); break; /* 11090 */
+    case 964: proj->damage = (int32_t)((double)proj->damage * 0.85); break; /* 11096 */
     default: break;
     }
 
@@ -9482,7 +9492,49 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->ai[0] = 1.0f;
             proj->net_update = 1;
         }
-    } else if (proj->type == 451 || proj->type == 866) {
+    } else if (proj->type == 866) {
+        /* Bouncing Shield. Projectile.cs 11449-11471. The break ends the NPC
+         * loop; the caller subtracts netOffset as C# does before it. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = -1;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+        proj->penetrate--;
+        if (proj->penetrate == 0) {
+            proj->penetrate = 1;
+            proj->damage = 0;
+            proj->ai[1] = -1.0f;
+            proj->net_update = 1;
+            *flag4 = 0;
+            return TR_TICK_OK;
+        }
+        if (proj->owner == sim->world.my_player) {
+            int32_t num43 = -1;
+            float num44 = proj->ai[1];
+
+            rc = tr_projectile_find_target_los(sim, proj, &num43);
+            if (rc != TR_TICK_OK)
+                return rc;
+            proj->ai[1] = (float)num43;
+            if (proj->ai[1] != num44)
+                proj->net_update = 1;
+            if (num43 != -1) {
+                /* velocity.Length() * DirectionTo(npc.Center): Normalize
+                 * multiplies by 1 / length. */
+                const tr_tick_npc_t *t = &sim->npcs[num43];
+                float len = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                                 + proj->velocity.y * proj->velocity.y));
+                float dx = t->position.x + (float)(t->width / 2)
+                    - (proj->position.x + (float)(proj->width / 2));
+                float dy = t->position.y + (float)(t->height / 2)
+                    - (proj->position.y + (float)(proj->height / 2));
+                float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+
+                proj->velocity.x = len * (dx * inv);
+                proj->velocity.y = len * (dy * inv);
+            }
+        }
+    } else if (proj->type == 451) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented immunity type=%d Projectile.cs 11353",
                                 (int)proj->type);
