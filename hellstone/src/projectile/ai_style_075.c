@@ -661,6 +661,10 @@ static int spawn_from_parent(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     child = &sim->projectiles[slot];
     child->crit += proj->crit;
     child->armor_penetration += proj->armor_penetration;
+    /* Projectile.TML.cs 155-156: OriginalCritChance / OriginalArmorPenetration
+     * stack too. */
+    sim->proj_original_crit[slot] += sim->proj_original_crit[proj - sim->projectiles];
+    sim->proj_original_armor_pen[slot] += sim->proj_original_armor_pen[proj - sim->projectiles];
     child->banner_id_to_respond_to = proj->banner_id_to_respond_to;
     owner = proj->owner;
     if (owner == sim->world.my_player && owner >= 0
