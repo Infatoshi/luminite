@@ -1110,10 +1110,32 @@ static int moss_hornet(tr_tick_sim_t *sim, int32_t num, int32_t num2, int32_t *n
 /* SpawnNPC chain NPC.cs 63488-63841 for a non-hardmode world (hardMode
  * fails closed earlier at 63400): surface jungle, hive, marble, deep and
  * surface jungle, sandstorm, crimson and corruption ground. */
+static int spawn_any_danger(const tr_tick_sim_t *sim)
+{
+    /* NPC.AnyDanger(). NPC.cs 64704-64740: countdown, invasion, moons, DD2,
+     * then any boss or DangerThatPreventsOtherDangers NPC. */
+    int32_t i;
+    int32_t n;
+    if (sim->world.npc_moon_lord_countdown > 0 || sim->world.invasion_type > 0
+        || sim->world.snow_moon || sim->world.pumpkin_moon || sim->world.dd2_event_ongoing)
+        return 1;
+    n = sim->npc_count;
+    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
+    if (n > 200) n = 200;
+    for (i = 0; i < n; i++) {
+        if (sim->npcs[i].active
+            && (sim->npcs[i].boss
+                || (sim->npcs[i].type >= 0
+                    && tr_npc_sets_danger_that_prevents_other_dangers(sim->npcs[i].type))))
+            return 1;
+    }
+    return 0;
+}
+
 static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
                            int32_t num2, int32_t num49, int32_t num50, int flag20,
                            int flag5, int flag7, int flag17, int flag21, int flag24,
-                           int *matched, int32_t *new_npc)
+                           int flag4, int *matched, int32_t *new_npc)
 {
     const tr_world_t *w = tiles(sim);
     int32_t slot;
@@ -1177,8 +1199,15 @@ static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
         *new_npc = slot;
         return rc;
     }
-    if (num49 == 226 || num49 == 232)
-        return UNIMP(sim, 63611, "Lihzahrd brick arm (flag4 wall 87)");
+    if (((num49 == 226 || num49 == 232) && flag4) || (sim->world.remix_world && flag4)) {
+        /* Lihzahrd 198, or Flying Snake 226 one time in 3. NPC.cs 63611-63613
+         * (critters lane). */
+        *matched = 1;
+        rc = spawn_new(sim, num, num2, tr_rng_next_max(&sim->main_rand, 3, 63612u) != 0 ? 198 : 226,
+                       0, &slot);
+        *new_npc = slot;
+        return rc;
+    }
     if (num50 == 86 && tr_rng_next_max(&sim->main_rand, 8, 63614u) != 0) {
         *matched = 1;
         return hornet_switch(sim, num, num2, 63615u, new_npc);
@@ -1994,7 +2023,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
                             int flag9, int flag10, int flag11, int flag12, int flag13,
                             int flag15, int too_windy, int flag17, int flag20, int flag21,
                             int flag19, int happy_windy, int flag24, int32_t num4,
-                            float num5)
+                            float num5, int flag4)
 {
     int32_t new_npc = 200;
     int32_t slot;
@@ -2857,7 +2886,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     }
     {
         int matched = 0;
-        rc = biome_mid_chain(sim, p, num, num2, num49, num50, flag20, flag5, flag7, flag17, flag21, flag24, &matched, &new_npc);
+        rc = biome_mid_chain(sim, p, num, num2, num49, num50, flag20, flag5, flag7, flag17, flag21, flag24, flag4, &matched, &new_npc);
         if (rc != TR_TICK_OK)
             return rc;
         if (matched)
@@ -2890,13 +2919,28 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
                 }
             } else if (!zone_bit(p->zone1, 5) && f24 && count_npcs(sim, 250) < 2
                        && tr_rng_next_max(&sim->main_rand, 10, 63856u) == 0) {
+                /* NPC.cs 63856-63857: NewNPC's result is not kept in newNPC. */
                 rc = spawn_new(sim, num, num2, 250, 0, &slot);
                 if (rc != TR_TICK_OK) return rc;
-                new_npc = slot;
                 goto done;
             }
-            if (sim->world.npc_downed_golem_boss)
-                return UNIMP(sim, 63859, "Martian probe arm");
+            {
+                /* Martian Probe 399. NPC.cs 63843-63845 (flag38), 63859-63861
+                 * (critters lane). NewNPC's result is not kept in newNPC. */
+                int32_t half = sim->world.max_tiles_x / 2;
+                int flag38 = (float)abs(num - half) / (float)half > 0.33f;
+                if (flag38 && spawn_any_danger(sim))
+                    flag38 = 0;
+                if (flag38 && sim->world.npc_downed_golem_boss
+                    && ((!sim->world.npc_downed_martians
+                         && tr_rng_next_max(&sim->main_rand, 100, 63859u) == 0)
+                        || tr_rng_next_max(&sim->main_rand, 400, 63859u) == 0)
+                    && !any_npcs(sim, 399)) {
+                    rc = spawn_new(sim, num, num2, 399, 0, &slot);
+                    if (rc != TR_TICK_OK) return rc;
+                    goto done;
+                }
+            }
         }
         if (!zone_bit(p->zone4, 6) && sim->world.day_time) {
             rc = spawn_day_surface(sim, p, num, num2, num3, num49, num50, k,
@@ -3759,7 +3803,7 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4, float n
                                 flag3, flag5, flag6, flag7, flag9, flag10,
                                 flag11, flag12, flag13, flag15, too_windy,
                                 flag17, flag20, flag21, flag19, happy_windy,
-                                flag24, num4, num5);
+                                flag24, num4, num5, flag4);
     }
     (void)flag5;
     (void)num4;
