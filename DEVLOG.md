@@ -7052,4 +7052,13 @@ rest of 40000 ticks in respawnTimer (41 deaths); 38 NPC active True->False
 transitions are all despawns, zero kills (no invasionProgress transitions,
 invasionSize flat 200), so the loot.c 2488-2498 invasion decrement never ran.
 Item 127 is Space Gun (ItemID.cs 1777) - held-fire magic, the intended killer.
+<!-- /ai --><!-- ai: GLM-5.3 -->
+Session 6: pre-run wiring audit of pmoon5/mars10/dd2v7 (all still queued on
+flock /tmp/glm-sweep.lock behind glm-speed's full sweep; load 9-17). tape.json
+"tape" points at each dir's own actions.tape; c.conf probe keys verified
+(pmoon5 probe.inv 1844:1@0;127:1@1 + Meteor armor "0,123;1,124;2,125" in the
+parser's slot,type format; weaken=1 weaken_from=0 so every hostile spawns at
+1 life). tick_tape.c probe.armor parse (set_key 443, loop 4107-4125) would
+reject a bare "0" - pmoon5's conf is already the correct format. No probe
+results this session; the chain runs unattended when the lock frees.
 <!-- /ai -->
