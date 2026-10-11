@@ -357,6 +357,14 @@ def scens_main(argv):
         # Main.cs 922, rolled at night start, Main.cs 56677-56686).
         if r.random() < 0.2:
             extra += f"\t--set\tprobe.moon={r.choice([1, 1, 2])}"
+        if r.random() < 0.25:
+            # Dresser interaction (port-only): probe.tiles lays a wood
+            # dresser (tile 88, 3x2) at feet +(3..5, -2..-1) and
+            # probe.dresser=900 right-clicks its bottom row (clothes window,
+            # Player.cs:26645 / Main.cs:37775).
+            extra += ("\t--set\tprobe.tiles=88@3,-2:0,0;88@4,-2:18,0;88@5,-2:36,0;"
+                      "88@3,-1:0,18;88@4,-1:18,18;88@5,-1:36,18"
+                      "\t--set\tprobe.dresser=900")
         pdir = f"{out}/{name}"
         os.makedirs(pdir, exist_ok=True)
         with open(f"{pdir}/action.tape", "w") as fh:
@@ -409,6 +417,11 @@ def probe_main(argv):
                     extra += f"\t--set\tprobe.buffs={lr2.choice([2, 3, 5, 6, 7, 9, 14, 26])},{lr2.randint(600, 6000)}"
                 if lr2.random() < 0.25:
                     extra += f"\t--set\tprobe.liquid={lr2.choice([0, 0, 1, 2])}"
+                if lr2.random() < 0.25:
+                    # Dresser interaction (port-only), as in --scens above.
+                    extra += ("\t--set\tprobe.tiles=88@3,-2:0,0;88@4,-2:18,0;88@5,-2:36,0;"
+                              "88@3,-1:0,18;88@4,-1:18,18;88@5,-1:36,18"
+                              "\t--set\tprobe.dresser=900")
             # Game mode / difficulty slider variation (port-only). A draw that
             # equals the recording's own game mode changes nothing; a draw that
             # differs forces an identity the recording does not have, so the

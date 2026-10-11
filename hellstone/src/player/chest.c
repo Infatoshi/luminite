@@ -658,12 +658,56 @@ static int chest_use_key(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int
     return TR_TICK_OK;
 }
 
+/* Main.CancelClothesWindow Main.cs:37802-37818 (the sound is presentation).
+ * dresserInterfaceDummy.skinVariant always equals oldClothesStyle here: the
+ * dummy is only mutated by the window UI, which the sim does not run. */
+static void cancel_clothes_window(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    if (!sim->world.clothes_window)
+        return;
+    sim->world.clothes_window = 0;
+    p->shirt_color = sim->world.old_clothes_color[0];
+    p->under_shirt_color = sim->world.old_clothes_color[1];
+    p->pants_color = sim->world.old_clothes_color[2];
+    p->shoe_color = sim->world.old_clothes_color[3];
+    p->eye_color = sim->world.old_clothes_color[4];
+    p->skin_color = sim->world.old_clothes_color[5];
+    p->skin_variant = sim->world.old_clothes_style;
+}
+
+/* Main.OpenClothesWindow Main.cs:37775-37822 (the sound is presentation). */
+static int open_clothes_window(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int rc;
+
+    if (sim->world.clothes_window) {
+        cancel_clothes_window(sim, p);
+        return TR_TICK_OK;
+    }
+    sim->world.h_bar = -1.0f;
+    sim->world.l_bar = -1.0f;
+    sim->world.s_bar = -1.0f;
+    sim->world.player_inventory = 0;
+    rc = intern_ok(sim, &sim->world.npc_chat_text);
+    if (rc != TR_TICK_OK)
+        return rc;
+    sim->world.clothes_window = 1;
+    sim->world.sel_clothes = 0;
+    sim->world.old_clothes_color[0] = p->shirt_color;
+    sim->world.old_clothes_color[1] = p->under_shirt_color;
+    sim->world.old_clothes_color[2] = p->pants_color;
+    sim->world.old_clothes_color[3] = p->shoe_color;
+    sim->world.old_clothes_color[4] = p->eye_color;
+    sim->world.old_clothes_color[5] = p->skin_color;
+    sim->world.old_clothes_style = p->skin_variant;
+    return TR_TICK_OK;
+}
+
 static int dresser_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
                            int32_t my_y, int *flag2)
 {
-    /* Dresser TileInteractionsUse Player.cs:26578-26641: the top row opens
-     * the drawers like a chest; the lower rows open the clothes window
-     * (UI, fail-closed). */
+    /* Dresser TileInteractionsUse Player.cs:26578-26656: the top row opens
+     * the drawers like a chest; the lower rows open the clothes window. */
     const tr_world_t *w = &sim->ck->world;
     int32_t num45 = ((int32_t)tile_frame_x(w, my_x, my_y) / 18) % 3;
     int32_t num46 = my_y - (int32_t)tile_frame_y(w, my_x, my_y) / 18;
@@ -672,12 +716,24 @@ static int dresser_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x
 
     *flag2 = 1;
     num45 = my_x - num45;
-    if (tile_frame_y(w, my_x, my_y) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED dresser OpenClothesWindow Player.cs:26638");
-    if (sim->world.clothes_window)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CancelClothesWindow Main.cs:37799");
+    if (tile_frame_y(w, my_x, my_y) != 0) {
+        /* Player.cs:26645-26656. */
+        sim->world.player_inventory = 0;
+        p->chest = -1;
+        rc = chest_find_recipes(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* SetTalkNPC(-1): talkNPC is schema-skipped. */
+        sim->world.npc_chat_corner_item = 0;
+        rc = intern_ok(sim, &sim->world.npc_chat_text);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->world.interacted_dresser_top_left_x = num45;
+        sim->world.interacted_dresser_top_left_y = num46;
+        return open_clothes_window(sim, p);
+    }
+    /* Main.CancelClothesWindow(quiet: true) Player.cs:26590. */
+    cancel_clothes_window(sim, p);
     sim->world.mouse_right_release = 0;
     if (p->sign > -1) {
         /* Player.CloseSign Player.cs 27131-27139 (the sound is presentation). */
@@ -692,12 +748,18 @@ static int dresser_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x
     rc = intern_ok(sim, &sim->world.npc_chat_text);
     if (rc != TR_TICK_OK)
         return rc;
-    if (sim->world.edit_chest)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED editChest dresser Player.cs:26591");
-    if (p->edited_chest_name)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED editedChestName dresser Player.cs:26597");
+    if (sim->world.edit_chest) {
+        /* Player.cs:26591-26594 (the sound is presentation). */
+        sim->world.edit_chest = 0;
+        rc = intern_ok(sim, &sim->world.npc_chat_text);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->edited_chest_name) {
+        /* SendData(33) is a netMode-0 no-op (NetMessage.cs:88-90),
+         * Player.cs:26596-26599. */
+        p->edited_chest_name = 0;
+    }
     if (sim->world.net_mode == 1)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED client dresser net Player.cs:26602");
@@ -754,20 +816,31 @@ static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
         num69 = tile_frame_x(w, my_x, my_y) != 36 ? num69 + 1 : num69 - 1;
         num70 += 2;
     }
-    if (p->sign > -1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CloseSign Player.cs:27126");
+    if (p->sign > -1) {
+        /* Player.CloseSign Player.cs 27131-27139 (the sound is presentation). */
+        p->sign = -1;
+        sim->world.edit_sign = 0;
+        rc = tr_tick_sim_intern_empty(sim, &sim->world.npc_chat_text);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* SetTalkNPC(-1) Player.cs:26776. talkNPC is schema-skipped. */
     sim->world.npc_chat_corner_item = 0;
     rc = intern_ok(sim, &sim->world.npc_chat_text);
     if (rc != TR_TICK_OK)
         return rc;
-    if (sim->world.edit_chest)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED editChest TileInteractionsUse Player.cs:26779");
-    if (p->edited_chest_name)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED editedChestName Player.cs:26785");
+    if (sim->world.edit_chest) {
+        /* Player.cs:26779-26783 (the sound is presentation). */
+        sim->world.edit_chest = 0;
+        rc = intern_ok(sim, &sim->world.npc_chat_text);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->edited_chest_name) {
+        /* SendData(33) is a netMode-0 no-op (NetMessage.cs:88-90),
+         * Player.cs:26785-26788. */
+        p->edited_chest_name = 0;
+    }
     flag13 = chest_is_locked(w, num69, num70);
     if (sim->world.net_mode == 1 && num68 == 0 && !flag13)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
