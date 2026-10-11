@@ -29,6 +29,7 @@
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
+#include "terraria/world/wiring.h"
 
 #include <string.h>
 
@@ -766,9 +767,6 @@ static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
         if (tile_type_at(w, num69, num70) == TR_TILE_CHEST2
             && (int32_t)tile_frame_x(w, num69, num70) / 36 == 4)
             num78 = 1;
-        if (num78)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED IsChestRigged Player.cs:26913");
         if (num71 == p->chest) {
             p->chest = -1;
             /* SoundEngine.PlaySound(11) Player.cs:26900. dedServ no-op. */
@@ -786,6 +784,15 @@ static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
             if (rc != TR_TICK_OK)
                 return rc;
             /* SoundEngine.PlaySound(12) Player.cs:26910. */
+        }
+        if (num78) {
+            /* WorldGen.IsChestRigged wired trap: Wiring.HitSwitch
+             * Player.cs:26915. NetMessage.SendData(59) is a netMode-0 no-op
+             * (NetMessage.cs:88-90). */
+            rc = tr_wiring_hit_switch(sim, my_x, my_y);
+            if (rc != TR_TICK_OK)
+                return rc;
+            p->frames_left_eligible_for_deadmans_chest_death_achievement = 600;
         }
         /* Recipe.FindRecipes Player.cs:26919. */
         rc = chest_find_recipes(sim);
