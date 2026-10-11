@@ -11494,8 +11494,30 @@ static int gore_update_leaf(tr_tick_sim_t *sim, tr_ck_value_t *obj, int32_t type
         flag = liq > 0
             && gore_rect_hit(ptx * 16, pty * 16 + liq / 16, 16, 16 - liq / 16,
                              tr_f32_to_i32(vecx), tr_f32_to_i32(vecy) + 6, num, num);
-        if (flag)
-            return gore_fail(sim, "leaf in liquid", type, 903);
+        if (flag) {
+            /* Gore.cs 905-920. */
+            uint8_t lt = (uint8_t)(w->liquid[tr_tile_id(w, ptx, pty)].flags & TR_LIQUID_TYPE_MASK);
+
+            if (lt == 2) {
+                v3x = 0.0f;
+            } else if (lt == 1) {
+                int32_t k;
+
+                *active = 0;
+                for (k = 0; k < 5; k++) {
+                    int32_t ds = 6000;
+                    int rc = tr_npc_dust_new(sim, *px, *py, num, num, 31, 0.0f, -0.2f, 0, 0, 0,
+                                             0, 0, 1.0f, &ds);
+
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            } else {
+                v3x = sim->world.wind_speed_current; /* Main.WindForVisuals */
+            }
+            if ((double)*py > sim->world.world_surface * 16.0)
+                v3x = 0.0f;
+        }
         if (!gore_solid_tile(sim, ptx, pty + 1) && !flag) {
             *vy = 0.1f;
             *time_left = 0;
@@ -11507,6 +11529,8 @@ static int gore_update_leaf(tr_tick_sim_t *sim, tr_ck_value_t *obj, int32_t type
         v.y = v3y;
         v = tr_tick_tile_collision(sim, p, v, num, num, 0, 0, 1);
         v3x = v.x;
+        if (flag) /* vector3.ToRotation() + pi / 2. Gore.cs 929. */
+            *rotation = (float)atan2((double)v.y, (double)v.x) + (float)3.14159265358979323846 / 2.0f;
         v3x *= 0.94f;
         if (!flag || ((double)v3x > -0.01 && (double)v3x < 0.01))
             v3x = 0.0f;
