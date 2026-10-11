@@ -355,6 +355,60 @@ static void verify_stamp_write(const char *path, const uint8_t *digest)
         remove(tmp);
 }
 
+/* A packed reference copy (scripts/ref-pack.sh) keeps each section as
+ * PATH.zst; the plain file wins when both exist. Decompressed through the
+ * zstd CLI, as the state log writer already pipes through it. */
+static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len)
+{
+    char zpath[4096], cmd[4200];
+    FILE *p;
+    size_t cap = 1u << 20, n = 0, got;
+    uint8_t *tmp, *buf;
+    if (snprintf(zpath, sizeof(zpath), "%s.zst", path) >= (int)sizeof(zpath))
+        return fail(ctx, TR_CK_ERR_IO, "path too long %s", path);
+    p = fopen(zpath, "rb");
+    if (!p) return fail(ctx, TR_CK_ERR_IO, "cannot open %s", path);
+    fclose(p);
+    if (strchr(zpath, '\'') != NULL)
+        return fail(ctx, TR_CK_ERR_IO, "quote in path %s", zpath);
+    snprintf(cmd, sizeof(cmd), "zstd -dcq --long=31 '%s'", zpath);
+    p = popen(cmd, "r");
+    if (!p) return fail(ctx, TR_CK_ERR_IO, "cannot run zstd for %s", zpath);
+    tmp = (uint8_t *)malloc(cap);
+    if (!tmp) {
+        pclose(p);
+        return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+    }
+    while ((got = fread(tmp + n, 1, cap - n, p)) > 0) {
+        n += got;
+        if (n == cap) {
+            uint8_t *g = (uint8_t *)realloc(tmp, cap * 2u);
+            if (!g) {
+                free(tmp);
+                pclose(p);
+                return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+            }
+            tmp = g;
+            cap *= 2u;
+        }
+    }
+    if (pclose(p) != 0) {
+        free(tmp);
+        return fail(ctx, TR_CK_ERR_IO, "zstd failed on %s", zpath);
+    }
+    buf = (uint8_t *)arena_alloc(ctx, n + 1u, 1);
+    if (!buf) {
+        free(tmp);
+        return ctx->err_code;
+    }
+    memcpy(buf, tmp, n);
+    free(tmp);
+    buf[n] = 0;
+    *out = buf;
+    *len = n;
+    return TR_CK_OK;
+}
+
 static int read_file(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len)
 {
     FILE *f;
@@ -362,7 +416,7 @@ static int read_file(ck_ctx *ctx, const char *path, const uint8_t **out, size_t 
     size_t n;
     uint8_t *buf;
     f = fopen(path, "rb");
-    if (!f) return fail(ctx, TR_CK_ERR_IO, "cannot open %s", path);
+    if (!f) return read_file_zst(ctx, path, out, len);
     if (fseek(f, 0, SEEK_END) != 0) {
         fclose(f);
         return fail(ctx, TR_CK_ERR_IO, "seek failed %s", path);
