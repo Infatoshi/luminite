@@ -1128,7 +1128,7 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
                           int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb,
                           uint8_t ca, float scale)
 {
-    /* Dust.NewDust Dust.cs 197-272. Type 4 uses the common path. */
+    /* Dust.NewDust Dust.cs 197-272. */
     int32_t num2 = width;
     int32_t num3 = height;
     int32_t num4;
@@ -1176,10 +1176,79 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
     ck_set_bool(dust, "noLight", 0);
     ck_set_bool(dust, "firstFrame", 1);
     ck_set_i32(dust, "dustIndex", index);
-    if (type != 4)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust type %d Dust.cs 235",
-                                (int)type);
+    /* Per-type tweaks. Dust.cs 235-270. */
+    if (type == 228 || type == 279 || type == 269 || type == 135 || type == 6
+        || type == 242 || type == 75 || type == 169 || type == 29
+        || (type >= 59 && type <= 65) || type == 158 || type == 293 || type == 294
+        || type == 295 || type == 296 || type == 297 || type == 298 || type == 302
+        || type == 307 || type == 310) {
+        vy = (float)tr_rng_next_range(&sim->main_rand, -10, 6, TR_DUST_NEW_SITE)
+            * 0.1f;
+        {
+            tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+            tr_ck_value_t *scf = ck_obj_field(dust, "scale");
+
+            if (vel && vel->kind == TR_CK_KIND_VEC2) {
+                vel->u.vec2.x *= 0.3f;
+                vel->u.vec2.y = vy;
+            }
+            if (scf && scf->kind == TR_CK_KIND_F32)
+                scf->u.f32 *= 0.7f;
+        }
+    }
+    if (type == 127 || type == 187) {
+        /* Dust.cs 241-244. */
+        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+        tr_ck_value_t *scf = ck_obj_field(dust, "scale");
+
+        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+            vel->u.vec2.x *= 0.3f;
+            vel->u.vec2.y *= 0.3f;
+        }
+        if (scf && scf->kind == TR_CK_KIND_F32)
+            scf->u.f32 *= 0.7f;
+    }
+    if (type == 308) {
+        /* Dust.cs 246-249. */
+        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+
+        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+            vel->u.vec2.x *= 0.5f;
+            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
+        }
+    }
+    if (type == 33 || type == 52 || type == 266 || (type >= 98 && type <= 105)) {
+        /* Dust.cs 251-255. */
+        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+
+        ck_set_i32(dust, "alpha", 170);
+        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+            vel->u.vec2.x *= 0.5f;
+            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
+        }
+    }
+    if (type == 41)
+        ck_set_vec2(dust, "velocity", 0.0f, 0.0f);
+    if (type == 80)
+        ck_set_i32(dust, "alpha", 50);
+    if (type == 34 || type == 35 || type == 152) {
+        /* Dust.cs 265-270. */
+        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+        tr_ck_value_t *dpos = ck_obj_field(dust, "position");
+
+        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+            vel->u.vec2.x *= 0.1f;
+            vel->u.vec2.y *= 0.1f;
+            vel->u.vec2.y = -0.5f;
+        }
+        if (type == 34 && dpos && dpos->kind == TR_CK_KIND_VEC2) {
+            tr_vec2_t p;
+            p.x = dpos->u.vec2.x;
+            p.y = dpos->u.vec2.y - 8.0f;
+            if (!tr_tick_wet_collision(sim, p, 4, 4))
+                ck_set_bool(dust, "active", 0);
+        }
+    }
     return TR_TICK_OK;
 }
 

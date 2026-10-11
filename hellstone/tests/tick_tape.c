@@ -98,6 +98,9 @@ typedef struct {
      * kill their spawns and the waves advance; probe.weaken_from = T starts
      * that at tape tick T (a Martian Probe 399 must live to start its event). */
     int32_t probe_liquid, probe_mount, probe_aim, probe_weaken, probe_weaken_from;
+    /* probe.screen = 1: follow the my-player camera every tick
+     * (Main.screenPosition, port-only; dust/gore on-screen culls). */
+    int32_t probe_screen;
     /* probe.drop_item: Item.NewItem of this type on the probe NPC (or the
      * player when there is none) after spawning it. */
     int32_t probe_drop_item;
@@ -266,6 +269,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_night = 0;
     c->probe_moon = 0;
     c->probe_aim = 0;
+    c->probe_screen = 0;
     c->statelog_state = 1;
     c->statelog_threads = 0;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
@@ -508,6 +512,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.liquid") == 0) c->probe_liquid = (int32_t)v;
         else if (strcmp(key, "probe.mount") == 0) c->probe_mount = (int32_t)v;
         else if (strcmp(key, "probe.aim") == 0) c->probe_aim = (int32_t)v;
+        else if (strcmp(key, "probe.screen") == 0) c->probe_screen = (int32_t)v;
         else if (strcmp(key, "probe.weaken") == 0) c->probe_weaken = (int32_t)v;
         else if (strcmp(key, "probe.weaken_from") == 0) c->probe_weaken_from = (int32_t)v;
         else if (strcmp(key, "probe.drop_item") == 0) c->probe_drop_item = (int32_t)v;
@@ -4807,6 +4812,13 @@ worker:
             }
             cur_action.mouse_x = aim_x;
             cur_action.mouse_y = aim_y;
+        }
+        if (cfg.probe && cfg.probe_screen) {
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            sim->world.screen_position.x = mp->position.x + (float)(mp->width / 2)
+                - (float)sim->world.screen_width / 2.0f;
+            sim->world.screen_position.y = mp->position.y + (float)(mp->height / 2)
+                - (float)sim->world.screen_height / 2.0f;
         }
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &cur_action);

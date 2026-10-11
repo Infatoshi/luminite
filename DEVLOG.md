@@ -7776,3 +7776,23 @@ either — the ball kills with its center inside an active tile and
 drops item 169 instead of placing. Those stay fail-closed. Rule 11
 checked.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 (round 4, npc lane): Dust.NewDust per-type table in
+hellstone/src/npc/death_events.c dust_fill_slot — replaces the
+"type != 4" fail-closed with the full Dust.cs 235-270 arms (235
+low-tail list, 127/187, 308, 33/52/266/98-105 alpha+drift, 41 zero
+velocity, 80 alpha 50, 34/35/152 shimmer incl. WetCollision), mirroring
+combat.c's ported copy; reached by tr_npc_transform_copper_slime
+(item_update.c 451, Item.cs 49883-49900) via copper_slime_effect dust
+43. New tick_tape probe key probe.screen=1 (follow my-player camera
+every tick, port-only: Main.screenPosition for dust/gore on-screen
+culls). No oracle evidence: no recording transforms a copper slime.
+Evidence: port-only probe (probe=1 probe.screen=1 probe.npc=1
+probe.drop_item=89, hv-shoot-674 base, 600 ticks) failed pre-port at
+exactly "unimplemented Dust.NewDust type 43 Dust.cs 235" tick 1, PASS
+twice post-port with identical events.zst 151aba4a... and state.zst
+c8550c53...; make test PASS (462 PASS); tape-replay hv-shoot-674,
+liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample
+sweep (72 runs, JOBS=4, foreground): 0 FAIL, 0 unimpl. Rule 11
+checked.
+<!-- /ai -->
