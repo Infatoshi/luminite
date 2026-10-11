@@ -1115,8 +1115,84 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 290:
+        /* Skeleton Sniper. NPC.cs 57623-57662. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                if (npc->ai[1] < 10.0f)
+                    npc->frame.y = num * 11;
+                else if (npc->ai[1] < 20.0f)
+                    npc->frame.y = num * 10;
+                else
+                    npc->frame.y = num * 9;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame_counter = 0.0;
+                npc->frame.y = 0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y > num * 8)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 449:
+    case 450:
+    case 451:
+    case 452:
+        /* Skeleton mages / bone-type casters. NPC.cs 54252-54298. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                int32_t num177 = sim->world.npc_frame_count[type] - 5, num179 = 7;
+                int32_t num176 = npc->ai[1] >= 50.0f ? 1
+                    : npc->ai[1] >= (float)(50 - num179) ? 2
+                    : npc->ai[1] >= (float)(50 - num179 * 2) ? 3
+                    : npc->ai[1] >= (float)(50 - num179 * 3) ? 4 : 0;
+
+                npc->sprite_direction = npc->direction;
+                npc->frame.y = num * (num177 + num176);
+                npc->frame_counter = 0.0;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= 15)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 291:
+    case 292:
     case 111:
-        /* VanillaFindFrame Goblin Archer. NPC.cs 57768-57801. */
+        /* VanillaFindFrame Goblin Archer / Tactical Skeleton / Skeleton
+         * Commando share the arm. NPC.cs 57768-57801. */
         if (npc->velocity.y == 0.0f) {
             if (npc->direction == 1)
                 npc->sprite_direction = 1;
