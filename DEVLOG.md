@@ -6861,6 +6861,27 @@ line "TIMING ckpt sec" prints per-section read/hash/unpack seconds
 (diagnostic only).
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 2 - projectile stop sites 34151, 53485 ported
+
+RotatedRelativePoint (Player.cs 2941-2965): ai_style_161.c drops its four
+fail-closed arms (fullRotation/sleeping/sitting/stool) and now calls the
+shared tr_player_rotated_relative_point. Identical at fullRotation 0 with
+addGfxOffY false, so recordings unaffected; probe sessions re-run PASS
+3000/3000 (pf-sc-2122, pf-sc-2762 among the 26 that stopped there). NO
+ORACLE EVIDENCE: reached only by fuzz probe sessions. aiStyle 89 (pf-sc-1002)
+not ported yet - next step. AI_026 44322 stops (pf-sc-0186, pf-sc-2228) are
+not a missing arm: the Pygmy Spear 195 child spawn takes the parent's own
+slot (NewProjectile 9159 admission, npc lane's site); fail_line now prints
+the type. make test PASS; rk161/iv161/ux-sandshark/hv-shoot-674 replays PASS.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 2 addendum - Kill 53485 Cthulhunado arm
+
+ai_style_065.c: ported the Kill ai[1]>=1 arm (Projectile.cs 53485-53515) -
+clamp the kill column 10 tiles off each world edge, scan down 100 tiles for
+the first active solid-or-liquid tile (default num417+15), spawn type 386
+there (expert 50 / normal 80). Probe session pf-sc-0235 re-run PASS
+3000/3000. NO ORACLE EVIDENCE: probe-only path.
 Five NewProjectile admissions (67c95d97): Flames trap 188 (AI_023, arm
 was already in ai_style_023.c), Scutlix crosshair 441 (AI_076), Phantasmal
 Deathray 455 (AI_084, beam Colliding arm already in projectile_shell.c),
@@ -6877,6 +6898,7 @@ probe=1 probe.projectile=TYPE on hv-shoot-674 all pass. No existing
 recording spawns any of these types.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+<<<<<<< HEAD
 2026-10-11 06:20: cleared the last NewProjectile stops (2 commits on
 glm/npc). 656: AI_127 arms (damage clamp 28220-28226, owner CanHitLine
 column scan 28243-28267) and the Damage apply_hit arm (11531-11535);
@@ -6920,4 +6942,19 @@ Kept fail-closed (16): 10 11 31 281 313 315 319 414 463 482 524 537 919
 transforms 11727-11766). Static scan over types 0..1199: NewProjectile
 gate and Damage gate now agree except those 16. Port-only, no oracle
 evidence; probes of 12 admitted types clean; hv-shoot-674, dd2-t2 PASS.
+=======
+## 2026-10-11: cover round 2 - aiStyle 89 (Moon Lord's Eye 490) ported
+
+ai_style_089.c: full AI_089 body (Projectile.cs 24749-24848) - alpha/scale
+timer, rotation PI/210, dust 228 ring at alpha==0 (Next(2,4), two
+Next(-10,11), Next(8)) and center dust at ai[0]>=60 (Next(1,3), Next(2),
+fadeIn 2), free-eye NPC.NewNPC 454/521 at ai[0]==300 behind AnyNPCs(454)
+(netMode!=1), Kill at 320 and flag39 kill when the tracked NPC slot is gone
+or not type 439/454/521. Kill chain gains a no-arm style 089 entry and the
+owner-block drop list exempts 490 (57066-57600 has no arm for it).
+NO ORACLE EVIDENCE: no recording spawns type 490. Evidence: probe=1
+probe.projectile=490 on hv-shoot-674 runs clean 300 ticks; fuzz session
+pf-sc-1002 (was an aiStyle 89 stop) re-runs PASS 3000/3000. make -j16 test
+PASS. Load avg >100 all round: sweep skipped (rule 10).
+>>>>>>> anvil/glm-cover
 <!-- /ai -->

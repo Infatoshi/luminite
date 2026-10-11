@@ -52,10 +52,11 @@ int tr_projectile_style26_supported_type(int32_t type)
     return 0;
 }
 
-static int fail_line(tr_tick_sim_t *sim, int32_t line)
+static int fail_line(tr_tick_sim_t *sim, int32_t line, int32_t type)
 {
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_026 Projectile.cs %d", line);
+                            "unimplemented AI_026 type=%d Projectile.cs %d",
+                            (int)type, (int)line);
 }
 
 static tr_tick_player_t *owner_player(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
@@ -535,7 +536,7 @@ static int fly_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         int32_t num99 = (int32_t)((proj->position.y + (float)(proj->height / 2)) / 16.0f);
 
         if (!tile_in(w, num98, num99))
-            return fail_line(sim, 43629);
+            return fail_line(sim, 43629, proj->type);
         if (w->wall_type[tr_tile_id(w, num98, num99)] > 0) {
             proj->rotation = to_rotation(proj->velocity.x, proj->velocity.y)
                 + (float)3.14159265358979323846 / 2.0f;
@@ -1240,7 +1241,7 @@ static int fly_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     tr_ck_value_t *cc = ck_obj_field(fr, "CurrentColumn");
                     tr_ck_value_t *tl = ck_obj_field(g, "timeLeft");
                     if (!cc || !tl)
-                        return fail_line(sim, 43987);
+                        return fail_line(sim, 43987, proj->type);
                     cc->u8v = 0;
                     if (tl->kind == TR_CK_KIND_I32)
                         tl->u.i32 = 1;
@@ -1766,7 +1767,7 @@ static int slime_spider_attack(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 int32_t num154 = (int32_t)((proj->position.y + (float)proj->height + 1.0f) / 16.0f);
 
                 if (!tile_in(w, num153, num154))
-                    return fail_line(sim, 44183);
+                    return fail_line(sim, 44183, proj->type);
                 if (tile_active(w, num153, num154)
                     && tr_tile_sets_platforms(tile_type_at(w, num153, num154)))
                     proj->tile_collide = 0;
@@ -3262,7 +3263,7 @@ static int walk_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_p
         }
         gravity_pet(proj, t == 324 ? 14.0f : 10.0f);
     } else {
-        return fail_line(sim, 44322);
+        return fail_line(sim, 44322, proj->type);
     }
     return TR_TICK_OK;
 }
@@ -3306,7 +3307,7 @@ static int walk_mode(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         int32_t num163 = (int32_t)((proj->position.y + (float)(proj->height / 2)) / 16.0f);
 
         if (!tile_in(w, num162, num163))
-            return fail_line(sim, 44332);
+            return fail_line(sim, 44332, proj->type);
         if (w->wall_type[tr_tile_id(w, num162, num163)] > 0) {
             flag2 = 0;
             flag3 = 0;
@@ -4205,7 +4206,7 @@ int tr_projectile_ai_style_026(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     pl = owner_player(sim, proj);
     if (!pl)
-        return fail_line(sim, 41438);
+        return fail_line(sim, 41438, proj->type);
     if (!pl->active) {
         proj->active = 0;
         return TR_TICK_OK;
