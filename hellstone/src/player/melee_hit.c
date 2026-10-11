@@ -1813,6 +1813,17 @@ int tr_player_melee_on_hit(tr_tick_sim_t *sim, tr_tick_player_t *p, float x,
                             pr->owner, 0.0f, (float)npc->who_am_i, &slot, NULL);
             if (rc != TR_TICK_OK)
                 return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* Projectile.InheritSource(projectile) is an EntitySource_Parent:
+                 * ApplyStatsFromSource stacks the parent's crit / armor pen
+                 * (Projectile.TML.cs 145-159). */
+                int32_t pk = (int32_t)(pr - sim->projectiles);
+
+                sim->projectiles[slot].crit += pr->crit;
+                sim->projectiles[slot].armor_penetration += pr->armor_penetration;
+                sim->proj_original_crit[slot] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[slot] += sim->proj_original_armor_pen[pk];
+            }
             pr->local_ai[1] = (float)(30
                 + tr_rng_next_max(&sim->main_rand, 4, 4948u) * 10);
         }
