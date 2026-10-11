@@ -5288,7 +5288,7 @@ static int place_object_485(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return 1;
 }
 
-/* WorldGen.cs 59899 PlatformProperTopFrame. */
+/* WorldGen.PlatformProperTopFrame WorldGen.cs 51959-51970 (PlatformFrameWidth 18). */
 static int platform_proper_top(int16_t frame_x)
 {
     int num = (int)frame_x / 18;
@@ -11803,8 +11803,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             if (rc < 0)
                 return rc;
         } else {
-            /* TileMergeAttempt(num, Dirt, ref up, down, left, right) — cardinals
-             * only. Corners stay distinct so generic 108/126/144,18 can fire. */
+            /* WorldGen.TileMergeAttempt(int lookfor, 4 refs) WorldGen.cs 60057-60070:
+             * (num, Dirt, ref up, down, left, right), cardinals only. Corners
+             * stay distinct so generic 108/126/144,18 can fire. */
             merge_lookfor_dirt(num, &up);
             merge_lookfor_dirt(num, &down);
             merge_lookfor_dirt(num, &left);
@@ -13858,7 +13859,7 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             return rc;
         break;
     case 567: {
-        /* WorldGen.cs 43431-43433, PlaceGnome 38817-38820: PlaceObject(x, y, 567,
+        /* WorldGen.cs 43431-43433, WorldGen.PlaceGnome WorldGen.cs 38817-38820: PlaceObject(x, y, 567,
          * mute: false, style), then PlaceTile's SquareTileFrame. */
         int32_t res = 0;
         rc = tr_worldgen_tile_object_hook(sim, 0, i, j, 567, style, -1, -1, &res);

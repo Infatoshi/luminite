@@ -28,7 +28,7 @@ static const int32_t k_style105_types[] = {
     548
 };
 
-/* ---- DD2Event (DD2Event.cs). Tier 1 only; tiers 2-3 fail closed. ---- */
+/* ---- DD2Event (DD2Event.cs): event and wave logic, tiers 1-3. ---- */
 
 static void report_invasion_progress(tr_tick_sim_t *sim, int32_t progress,
                                      int32_t progress_max, int32_t icon, int32_t wave)
@@ -54,8 +54,8 @@ int tr_dd2_get_invasion_status(tr_tick_sim_t *sim, int32_t *wave, int32_t *requi
     *wave = sim->world.npc_wave_number;
     *current = (int32_t)sim->world.npc_wave_kills;
     if (d == 2 || d == 3) {
-        /* Difficulty_2/3_GetRequiredWaveKills DD2Event.cs 1020-1050 /
-         * 1315-1349. */
+        /* DD2Event.Difficulty_2_GetRequiredWaveKills DD2Event.cs 1020-1050
+         * DD2Event.Difficulty_3_GetRequiredWaveKills DD2Event.cs 1315-1349 */
         switch (*wave) {
         case -1: *required = 0; return TR_TICK_OK;
         case 1: *required = 60; return TR_TICK_OK;
@@ -216,7 +216,7 @@ int tr_dd2_can_raise_goblins_here(tr_tick_sim_t *sim, float x, float y)
     return 0;
 }
 
-/* DD2Event.ShouldDropCrystals DD2Event.cs 655-744 (tier 1 and the
+/* DD2Event.ShouldDropCrystals DD2Event.cs 655-744, tiers 1-3 (and the
  * difficulty-0 fixture case). */
 int tr_dd2_should_drop_crystals(tr_tick_sim_t *sim, int *out)
 {
@@ -271,19 +271,98 @@ void tr_dd2_report_loss(tr_tick_sim_t *sim)
     sim->world.dd2_event_time_left_until_spawning_begins = 30;
 }
 
+static tr_ck_value_t *dd2_unwrap(tr_ck_value_t *v)
+{
+    if (v && v->kind == TR_CK_KIND_NULLABLE)
+        v = v->u.inner;
+    return (v && v->kind == TR_CK_KIND_OBJECT) ? v : NULL;
+}
+
+static tr_ck_value_t *dd2_obj_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+    if (!obj)
+        return NULL;
+    for (i = 0; i < obj->n; i++)
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
+            return &obj->u.object.fields[i];
+    return NULL;
+}
+
+/* DD2Event.ClearAllDD2EnergyCrystalsInChests DD2Event.cs 538-557 over
+ * Chest.GetCurrentlyOpenChests Chest.cs 300-309: Etherian Mana 3822 in an
+ * open chest turns to air (Item.TurnToAir Item.cs 50735-50752). */
+static int dd2_clear_crystals_in_chests(tr_tick_sim_t *sim)
+{
+    tr_ck_section_t *sec;
+    tr_ck_value_t *arr = NULL;
+    int32_t p, f, j;
+
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    sec = &sim->ck->bin_section[3];
+    for (p = 0; p < sim->player_count && p < TR_TICK_SIM_PLAYER_CAP; p++) {
+        int32_t c = sim->players[p].chest;
+        tr_ck_value_t *chest, *items;
+        if (c <= -1)
+            continue;
+        if (!arr) {
+            for (f = 0; f < sec->field_count; f++)
+                if (sec->fields[f].name && strcmp(sec->fields[f].name, "Main.chest") == 0)
+                    arr = &sec->fields[f].value;
+            if (!arr || arr->kind != TR_CK_KIND_ARRAY)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest missing DD2Event.cs:543");
+        }
+        if (c >= arr->n)
+            continue;
+        chest = dd2_unwrap(&arr->u.seq.items[c]);
+        items = dd2_obj_field(chest, "item");
+        if (items && items->kind == TR_CK_KIND_NULLABLE)
+            items = items->u.inner;
+        if (!items || items->kind != TR_CK_KIND_ARRAY)
+            continue;
+        for (j = 0; j < items->n && j < 40; j++) {
+            tr_ck_value_t *io = dd2_unwrap(&items->u.seq.items[j]);
+            tr_tick_item_t it;
+            int rc;
+            if (!io)
+                continue;
+            rc = tr_tick_sim_load_item_object(sim, io, &it);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (it.type != 3822 || it.stack <= 0)
+                continue;
+            it.type = 0;
+            it.stack = 0;
+            it.prefix = 0;
+            it.net_id = 0;
+            it.dye = 0;
+            it.shoot = 0;
+            it.mount_type = -1;
+            it.active = 0;
+            rc = tr_tick_sim_store_item_object(sim, &it, io);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 /* DD2Event.WipeEntities DD2Event.cs 498-505. */
 static int dd2_wipe_entities(tr_tick_sim_t *sim)
 {
     int32_t i, n;
 
-    /* ClearAllTowersInGame 507-513. */
+    /* DD2Event.ClearAllTowersInGame DD2Event.cs 507-513: Projectile.Kill. */
     for (i = 0; i < sim->projectile_count && i < 1000; i++) {
         tr_tick_projectile_t *pr = &sim->projectiles[i];
 
         if (pr->active && pr->type >= 0 && pr->type < TR_PROJ_SETS_COUNT
-            && tr_proj_sets_is_add2_turret(pr->type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented ClearAllTowersInGame Kill DD2Event.cs 511");
+            && tr_proj_sets_is_add2_turret(pr->type)) {
+            int krc = tr_projectile_kill(sim, pr);
+            if (krc != TR_TICK_OK)
+                return krc;
+        }
     }
     /* ClearAllDD2HostilesInGame 515-524. */
     n = sim->npc_count;
@@ -296,12 +375,7 @@ static int dd2_wipe_entities(tr_tick_sim_t *sim)
             && tr_npc_sets_belongs_to_invasion_old_ones_army(o->type))
             o->active = 0;
     }
-    /* ClearAllDD2EnergyCrystalsInChests 538-557: only open chests. */
-    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++)
-        if (sim->players[i].active && sim->players[i].chest != -1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented ClearAllDD2EnergyCrystalsInChests DD2Event.cs 542");
-    return TR_TICK_OK;
+    return dd2_clear_crystals_in_chests(sim);
 }
 
 /* DD2Event.StopInvasion DD2Event.cs 220-236. */
@@ -338,8 +412,11 @@ int tr_dd2_stop_invasion(tr_tick_sim_t *sim, int win)
 }
 
 /* GetEnemiesForWave's side effect on DD2Event.LaneSpawnRate (the enemy
- * list itself only feeds the broadcast text). DD2Event.cs 413-423, 779-822,
- * 945-1018, 1235-1313. */
+ * list itself only feeds the broadcast text):
+ * DD2Event.GetEnemiesForWave DD2Event.cs 413-423
+ * DD2Event.Difficulty_1_GetEnemiesForWave DD2Event.cs 779-822
+ * DD2Event.Difficulty_2_GetEnemiesForWave DD2Event.cs 945-1018 (wave 3 keeps 60)
+ * DD2Event.Difficulty_3_GetEnemiesForWave DD2Event.cs 1235-1313 */
 static int any_npc_type(const tr_tick_sim_t *sim, int32_t type);
 
 /* DD2Event.SummonBetsy. DD2Event.cs 746-757. */
@@ -390,7 +467,7 @@ static int dd2_summon_betsy(tr_tick_sim_t *sim)
 static void dd2_set_lane_spawn_rate(tr_tick_sim_t *sim, int32_t wave)
 {
     static const int32_t k1[6] = { 60, 90, 60, 55, 50, 40 };
-    static const int32_t k2[8] = { 60, 90, 70, 55, 55, 50, 45, 42 };
+    static const int32_t k2[8] = { 60, 90, 70, 60, 55, 50, 45, 42 };
     static const int32_t k3[8] = { 60, 85, 75, 60, 60, 55, 60, 90 };
     int32_t d = sim->world.dd2_event_ongoing_difficulty;
     int32_t r = 60;
@@ -1058,14 +1135,16 @@ static int dd2_start_invasion(tr_tick_sim_t *sim)
     sim->world.npc_total_invasion_points = 0.0f;
     sim->world.npc_wave_kills = 0.0f;
     sim->world.npc_wave_number = 1;
-    /* ClearAllTowersInGame. */
+    /* ClearAllTowersInGame DD2Event.cs 507-513: Projectile.Kill. */
     for (i = 0; i < sim->projectile_count && i < 1000; i++) {
         tr_tick_projectile_t *pr = &sim->projectiles[i];
 
         if (pr->active && pr->type >= 0 && pr->type < TR_PROJ_SETS_COUNT
-            && tr_proj_sets_is_add2_turret(pr->type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented ClearAllTowersInGame Kill DD2Event.cs 511");
+            && tr_proj_sets_is_add2_turret(pr->type)) {
+            int krc = tr_projectile_kill(sim, pr);
+            if (krc != TR_TICK_OK)
+                return krc;
+        }
     }
     report_invasion_progress(sim, 0, 1, 3, 1);
     sim->world.dd2_event_time_left_until_spawning_begins = 300;
@@ -1074,7 +1153,7 @@ static int dd2_start_invasion(tr_tick_sim_t *sim)
 
 /* Player.TileInteractionsUse type 466 (Eternia Crystal Stand), Player.cs
  * 26190-26223, with DD2Event.SummonCrystalDirect DD2Event.cs 460-475 and
- * DropStarterCrystals 759-770. Called from world/door.c. */
+ * DD2Event.DropStarterCrystals DD2Event.cs 759-770. Called from world/door.c. */
 int tr_player_dd2_stand_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
                                  int32_t my_y, int *flag2)
 {
@@ -1097,9 +1176,28 @@ int tr_player_dd2_stand_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_
         num22 += 2;
     if (fy == 36)
         num22++;
-    if (sim->world.dd2_event_ongoing)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DD2Event.RequestToSkipWaitTime DD2Event.cs 1553");
+    if (sim->world.dd2_event_ongoing) {
+        /* DD2Event.RequestToSkipWaitTime DD2Event.cs 1553-1562 with
+         * IsStandActive DD2Event.cs 1541-1551 (the first Eternia Crystal's
+         * Bottom within 36 px of the stand tile), AttemptToSkipWaitTime
+         * DD2Event.cs 1564-1568 and SetEnemySpawningOnHold DD2Event.cs 772-777.
+         * The sound is client only. */
+        int32_t n = sim->npc_count < 200 ? sim->npc_count : 200;
+        if (sim->world.dd2_event_time_left_until_spawning_begins <= 60)
+            return TR_TICK_OK;
+        for (i = 0; i < n; i++) {
+            const tr_tick_npc_t *c = &sim->npcs[i];
+            if (c->active && c->type == 548) {
+                float dx = c->position.x + (float)(c->width / 2) - (float)(my_x * 16 + 8);
+                float dy = c->position.y + (float)c->height - (float)(my_y * 16 + 8);
+                if ((float)sqrt((double)(dx * dx + dy * dy)) < 36.0f && sim->world.net_mode == 0
+                    && sim->world.dd2_event_time_left_until_spawning_begins > 60)
+                    sim->world.dd2_event_time_left_until_spawning_begins = 60;
+                break;
+            }
+        }
+        return TR_TICK_OK;
+    }
     ok = !any_npc_type(sim, 548) && !sim->world.pumpkin_moon && !sim->world.snow_moon;
     if (ok) {
         ok = 0;
