@@ -7285,4 +7285,14 @@ construction; the session passes on the fixed build with the recording's own
 mode, and forced-expert (pf-fz-016-v2), forced-master (pf-fz-001-v2) and
 journey (pf-fz-016-v1) probe sessions all PASS 3000 ticks on the fixed
 build.
+tick_tape serve path (no oracle evidence; exercised only by lane-check.sh
+TICK_TAPE_SERVER=1 with --set snap_every and the dbg_fail_draw probe
+arena-night-ft-50000 ticks=400 dbg_fail_draw=300): the request child closed
+g_serve_wake[0..1] but kept the variables and the serve's serve_wake_sig
+SIGCHLD handler, so a stale fd number reused by a later popen (statelog
+state/events/rng) got a stray write(fd, "c", 1) on every child exit - one
+0x63 spliced into the plain-byte state log at a stdio flush boundary
+(resumed run offset 353468416, inside tick 300's chunk (39,13) record),
+which statelog.py read as "truncated state log". Fixed in c59e6972: clear
+both variables and reset SIGCHLD to SIG_DFL in the request child.
 <!-- /ai -->

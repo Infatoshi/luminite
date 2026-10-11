@@ -808,3 +808,43 @@ same way; the queued confirmation sweep (still third on
 since run-sweep.sh builds from the tree - default-off makes it
 verdict-neutral by construction.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 29)
+
+ROOT-CAUSED AND FIXED the resumed run's "truncated state log" (commit
+c59e6972): the byte was NOT in the record writer. tick_tape's serve loop
+installs serve_wake_sig as SIGCHLD handler and writes a single 'c' to
+g_serve_wake[1] on each child exit; the request child closed the wake pipe
+but left both variables set, so the resumed child's later popens (statelog
+state/events/rng) could reuse the stale fd number - and the state popen
+pipe carries PLAIN bytes (zstd compresses after the pipe). Every child exit
+then spliced a 0x63 into the stream at a stdio flush boundary: offset
+353468416 = 4096 x 86296, between cx's 3rd and 4th bytes in tick 300's
+chunk (39,13) record, exactly as session 28 characterized. Fix: in the
+request child, set g_serve_wake[0..1] = -1 and SIGCHLD to SIG_DFL.
+Evidence chain: scratch instrumentation of sl_fput (TICK_SL_TRACE env, one
+line per fwrite: offset, size, head/tail bytes) showed trace-final-offset
+== stream size and 4/4 clean runs WITH tracing, while the untraced binary
+reproduced 353471962 bytes + sldiff "truncated state log" - the extra
+fopen/fprintf shifted fd allocation and timing, which is what pointed at
+fd numbering rather than the writer. After the fix: 3/3 runs resume
+ cleanly, stream 353471961 bytes, full statelog.py diff parses and names
+exactly the injected divergence (rn:Main._rand.SeedArray[32],
+inext/inextp at tick 300). Resume-vs-windowed timing: resumed child wall
+2 s (rc=1, keep_going) with the full 350 MB capture at tick 256; the
+windowed replay it replaces also re-loads and re-logs, so the win is the
+skipped prefix replay and re-load. Gates: make -j16 test 462 PASS / 0
+FAIL; am-103 PASS 0.97 s; am-1006 PASS 0.96 s; xs-wb1 unchanged
+(documented npc-lane ScaleStats UNIMPLEMENTED). DEVLOG entry added (serve
+path = no oracle evidence, probe = lane-check dbg_fail_draw scenario).
+NOT done: wiring run-sweep.sh one()'s pass 2 - the sweep's tape-replay
+calls do not set TICK_TAPE_SERVER, so pass 1 has no serve and no snapshots
+there; wiring needs TICK_TAPE_SERVER=1 + snap_every for sweep runs plus a
+memory budget (16 jobs x ring of 3 COW children; 43 GB available) - next
+session. The queued confirmation sweep (/tmp/glm-speed-sweep2.log) is
+STILL queued on /tmp/glm-sweep.lock (flock PID 1090143, log 0 bytes); when
+it lands, compare verdicts against /tmp/glm-speed-prev-sweep-table.tsv
+(expect identical except xs-wb1 clean -> FAIL; known flaky: arena-walk-a/b
+load-rc, wl-hm-30day-ck detail), then delete /tmp/glm-speed-sweep2.sh and
+the PID file.
+<!-- /ai -->

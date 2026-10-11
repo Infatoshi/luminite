@@ -80,7 +80,12 @@ pass2() {
 # at its tick T and the gate from T + 1; only the ticks T..F are simulated.
 resume2() {
   rm -rf $O/statelog $O/tick_tape.done
-  ( $WT/out/hellstone/tick_tape --resume $1 "${cut[@]}" --set statelog=$O/statelog > $O/c.log 2>&1
+  # rng_trace and keep_going like tape-replay's STATELOG block: without
+  # keep_going the child aborts at the failing tick and the log ends
+  # truncated; without rng_trace the differ sees 0 draws for every tick.
+  local rkeys=(--set statelog=$O/statelog --set keep_going=1 --set rng_trace=1 --set statelog_threads=1)
+  [ -f $R/statelog/rng-gen.zst ] && rkeys+=(--set rng_trace_gen=1)
+  ( $WT/out/hellstone/tick_tape --resume $1 "${cut[@]}" "${rkeys[@]}" > $O/c.log 2>&1
     echo $? > $O/tick_tape.rc; touch $O/tick_tape.done ) &
   tt_pid=$!
   $SL diff $R/statelog $O/statelog --follow $O/tick_tape.done --max 1 --keys ${KEYS:-25} --limit ${LIMIT:-60} > $O/diff.txt 2>&1 &
@@ -97,11 +102,20 @@ if [ -n "$sline" ]; then
   resume2 /tmp/tick-tape-snap-$(id -u)/$spid.sock
   if [ "$(cat $O/tick_tape.rc)" = 4 ]; then
     echo "frozen state gone; windowed replay instead"
-  elif grep -q "^state " $O/diff.txt; then
+  elif grep -q "^  [^ ]" $O/diff.txt; then
+    # Divergent keys print indented under their tick header (sldiff and the
+    # Python diff alike); the resumed child's full capture at tick T means a
+    # named key is a real divergence, not a window that started too late.
     did=1
   else
-    echo "resume diff names no state field; windowed replay instead"
+    echo "resume diff names no divergent key; windowed replay instead"
   fi
+fi
+if [ $did = 0 ] && [ -n "$sline" ]; then
+  # Keep the resume attempt's own log and diff: pass2 below wipes $O/statelog
+  # and rewrites diff.txt (the resumed child's evidence is otherwise lost).
+  mv $O/statelog $O/statelog.resume 2>/dev/null
+  cp $O/diff.txt $O/diff-resume.txt 2>/dev/null
 fi
 if [ $did = 0 ]; then
   pass2

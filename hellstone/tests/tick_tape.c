@@ -177,6 +177,10 @@ typedef struct {
      * every K ticks; on a failure the replay hands the newest one to pass 2
      * with tick_tape --resume, so the 0..F prefix is not simulated twice. */
     int32_t snap_every;
+    /* dbg_fail_draw = T (scratch, lane-check resume validation only): one
+     * extra main_rand draw at tick T, so pass 1 FAILs rand_draws mid-run
+     * with a frozen snapshot behind it. */
+    int32_t dbg_fail_draw;
     /* statelog_state = 0: the statelog directory gets only the rng and
      * light logs (no state capture, no store or prepare per tick). */
     int statelog_state;
@@ -596,6 +600,14 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (!end || *end != 0 || v < 0 || v > INT32_MAX)
             return fail_cfg(err, "snap_every must be a tick count >= 0", value);
         c->snap_every = (int32_t)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "dbg_fail_draw") == 0) {
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end != 0 || v < 0 || v > INT32_MAX)
+            return fail_cfg(err, "dbg_fail_draw must be a tick >= 0", value);
+        c->dbg_fail_draw = (int32_t)v;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "statelog_threads") == 0) {
@@ -2958,7 +2970,7 @@ static int g_serve_log_fd = -1;
 static const char *const RUN_KEYS[] = { "statelog", "statelog_from", "statelog_state", "statelog_base",
                                         "statelog_threads", "ticks",
                                         "keep_going", "rng_trace", "rng_trace_gen", "light_log",
-                                        "draw_trace", "snap_every", NULL };
+                                        "draw_trace", "snap_every", "dbg_fail_draw", NULL };
 
 static int is_run_key(const char *kv)
 {
@@ -3194,6 +3206,13 @@ static int serve_loop(tape_cfg *cfg)
                 close(conn);
                 close(g_serve_wake[0]);
                 close(g_serve_wake[1]);
+                /* The numbers are now free: a later popen here (statelog,
+                 * events, rng) can reuse them, and this child keeps the
+                 * serve's SIGCHLD handler, whose write(fd, "c", 1) would
+                 * splice a byte into that pipe's stream mid-record. */
+                g_serve_wake[0] = -1;
+                g_serve_wake[1] = -1;
+                signal(SIGCHLD, SIG_DFL);
                 dup2(fds[0], 1);
                 dup2(fds[1], 2);
                 close(fds[0]);
@@ -3486,6 +3505,22 @@ static int base_capture(void)
  * parent's ring trim both remove the socket. */
 static char g_snap_path[128];
 
+/* The resumed child holds its resume connection here: the exit code goes
+ * back over it when the run ends (resume_main blocks on that read; closing
+ * early would read as an immediate EOF, i.e. a FAIL before the resumed
+ * run even started). */
+static int g_snap_conn = -1;
+
+static void snap_resume_code(int32_t code)
+{
+    if (g_snap_conn < 0)
+        return;
+    if (write(g_snap_conn, &code, sizeof(code)) != (ssize_t)sizeof(code))
+        (void)code;
+    close(g_snap_conn);
+    g_snap_conn = -1;
+}
+
 static void snap_alarm(int sig)
 {
     (void)sig;
@@ -3508,7 +3543,8 @@ static void snap_unlink_sock(pid_t pid)
 static void snap_child_serve(int32_t t, tape_cfg *cfg, tr_tick_sim_t *sim,
                              tr_tick_checkpoint_t *ck, tr_ck_arena_t *arena,
                              const tape_meta *meta, int32_t *run_ticks,
-                             tr_tick_statelog_t **slog, uint64_t *origin)
+                             tr_tick_statelog_t **slog, uint64_t *origin,
+                             FILE **rng_out, FILE **rng_gen_out)
 {
     char dir[64], path[128], note[9216], buf[65536];
     struct sockaddr_un sa;
@@ -3538,7 +3574,7 @@ static void snap_child_serve(int32_t t, tape_cfg *cfg, tr_tick_sim_t *sim,
     close(ls);
     unlink(path);
     n = recv_fds(conn, buf, sizeof(buf) - 1, fds);
-    close(conn);
+    g_snap_conn = conn; /* held until the run ends: snap_resume_code */
     if (n < 0 || fds[0] < 0)
         _exit(TR_TICK_TAPE_FAIL);
     buf[n] = 0;
@@ -3584,10 +3620,34 @@ static void snap_child_serve(int32_t t, tape_cfg *cfg, tr_tick_sim_t *sim,
                  meta->input, meta->action_tape, (int)*run_ticks,
                  cfg->full_update ? "full" : "abort");
         tr_tick_statelog_text(*slog, t, "tape", note);
-        *origin = sim->main_rand.draw_count;
+        *origin = 0; /* draws stay absolute in the log, like the oracle's */
         cfg->statelog_from = t + 1;
-        if (statelog_tick(*slog, sim, ck, arena, t, 0) != 0)
+        if (statelog_tick(*slog, sim, ck, arena, t,
+                          (int64_t)sim->main_rand.draw_count) != 0)
             _exit(TR_TICK_TAPE_FAIL);
+    }
+    /* The rng trace starts at the resume tick like the state log: the
+     * differ compares per-tick draws, which a missing B trace would report
+     * as 0 for every tick. */
+    if (cfg->rng_trace && !*rng_out) {
+        char cmd[TR_TICK_TAPE_PATH + 64];
+        snprintf(cmd, sizeof(cmd), "zstd -3 -q -f -o '%s/rng.zst'", cfg->statelog_dir);
+        *rng_out = popen(cmd, "w");
+        if (!*rng_out)
+            _exit(TR_TICK_TAPE_FAIL);
+        sim->main_rand.verify = 1;
+        sim->main_rand.calls = sim->main_draws;
+        sim->main_rand.call_cap = TR_TICK_DRAW_CAP;
+    }
+    if (cfg->rng_trace_gen && !*rng_gen_out) {
+        char cmd[TR_TICK_TAPE_PATH + 64];
+        snprintf(cmd, sizeof(cmd), "zstd -3 -q -f -o '%s/rng-gen.zst'", cfg->statelog_dir);
+        *rng_gen_out = popen(cmd, "w");
+        if (!*rng_gen_out)
+            _exit(TR_TICK_TAPE_FAIL);
+        sim->gen_rand.verify = 1;
+        sim->gen_rand.calls = sim->gen_draws;
+        sim->gen_rand.call_cap = TR_TICK_DRAW_CAP;
     }
 }
 
@@ -4520,7 +4580,7 @@ worker:
             snap_pid = fork();
             if (snap_pid == 0) {
                 snap_child_serve(t, &cfg, sim, &ck, &arena, &meta, &run_ticks,
-                                 &slog, &draws_origin);
+                                 &slog, &draws_origin, &rng_out, &rng_gen_out);
                 snap_n = 0; /* resumed: this copy continues the tape */
             } else if (snap_pid > 0) {
                 if (snap_n == 3) {
@@ -4780,6 +4840,9 @@ worker:
                 free(img);
             }
         }
+
+        if (cfg.dbg_fail_draw == (int32_t)tick_number)
+            tr_rng_next(&sim->main_rand, 0x7fff); /* scratch: force a FAIL */
 
         draws = sim->main_rand.draw_count - draws_before;
         state = tr_rng_state_digest(&sim->main_rand);
@@ -5200,6 +5263,7 @@ worker:
     tape_free_sim(sim);
     free(actions);
     free(meta.recs);
+    snap_resume_code(TR_TICK_TAPE_OK);
     return TR_TICK_TAPE_OK;
 
 fail:
@@ -5245,6 +5309,7 @@ fail:
     tape_free_sim(sim);
     free(actions);
     free(meta.recs);
+    snap_resume_code(TR_TICK_TAPE_FAIL);
     return TR_TICK_TAPE_FAIL;
 }
 
