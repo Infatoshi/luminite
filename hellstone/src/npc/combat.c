@@ -590,7 +590,7 @@ static int combat_supported_proj(int32_t type)
     /* Boulder of Earth 261 (slow-hit halving, Projectile.cs 11130) and
      * Meowmere cat 502, Charged Blaster orb 459, Ornament Star 907 and its
      * ornaments 335: no StatusNPC or other Damage arm. */
-    if (type == 261 || type == 502 || type == 459 || type == 907 || type == 335)
+    if (type == 261 || type == 502 || type == 459 || type == 907 || type == 335 || type == 451)
         return 1;
     /* AI_002 thrown family: StatusNPC arms 54, 497, 504, 583, 954, 979 are
      * ported; 318 hits town NPCs (Projectile.cs 10343). */
@@ -9014,7 +9014,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
         || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502 || proj->type == 459 || proj->type == 907
-        || proj->type == 335
+        || proj->type == 335 || proj->type == 451
         || proj->type == 459
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
         || proj->type == 582 || proj->type == 721
@@ -10311,9 +10311,17 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             }
         }
     } else if (proj->type == 451) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented immunity type=%d Projectile.cs 11353",
-                                (int)proj->type);
+        /* Influx Waver. Projectile.cs 11424-11434: no immunity, no OnHit
+         * hooks, no penetrate count; the break ends the NPC loop (the
+         * caller subtracts netOffset once, as the C# arm does). */
+        if (proj->ai[0] == 0.0f)
+            proj->ai[0] += (float)proj->penetrate;
+        else
+            proj->ai[0] -= (float)(proj->penetrate + 1);
+        proj->ai[1] = 0.0f;
+        proj->net_update = 1;
+        *flag4 = 0;
+        return TR_TICK_OK;
     } else if (proj->type == 611) {
         /* Projectile.cs 11372-11379. GetProjectileSource_FromThis stacks
          * parent crit / armor pen, then CritChance = 0 (Fix #4161). */

@@ -587,6 +587,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_103(sim, proj);
     if (proj->ai_style == 122)
         return tr_projectile_ai_style_122(sim, proj);
+    if (proj->ai_style == 81)
+        return tr_projectile_ai_style_081(sim, proj);
     if (proj->ai_style == 82)
         return tr_projectile_ai_style_082(sim, proj);
     if (proj->ai_style == 83)
@@ -7597,6 +7599,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             rc = projectile_damage(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style081_supported_type(proj->type)) {
+        /* Influx Waver 451: no Kill visual arm (Projectile.cs 50708-57042). */
     } else if (tr_projectile_style082_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_082_kill(sim, proj);
         if (rc == TR_TICK_OK)
@@ -9157,6 +9161,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style103_supported_type(proj->type)
                    && !tr_projectile_style122_supported_type(proj->type)
                    && !tr_projectile_style082_supported_type(proj->type)
+                   && !tr_projectile_style081_supported_type(proj->type)
                    && !tr_projectile_style083_supported_type(proj->type)
                    && !tr_projectile_style085_supported_type(proj->type)
                    && !tr_projectile_style136_supported_type(proj->type)
