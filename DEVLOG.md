@@ -6633,3 +6633,16 @@ found by pf-fuzz session pf-sc-1996, which re-runs PASS 3000/3000. Reached
 only by probe sessions (no recording hits the overflow). reverseLookup
 (Item.cs 50580) stays fail-closed.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover lane round 4 (port-only, no oracle evidence)
+
+Player.SporeSac (Player.cs 35392-35458) ported at the equips.c item-3336
+branch, and projectile aiStyle 105 (Projectile.cs 25690-25808) ported as
+ai_style_105.c (SporeTrap 567 / SporeTrap2 568); Kill and StatusNPC have no
+type arm for either. No oracle evidence: no recording equips Spore Sac
+(item 3336 was fail-closed). Probe that reaches both:
+  tick_tape --conf <dir>/c.conf --set player_update=full --set probe=1 \
+    --set probe.armor=3,3336 --set keep_going=1
+over the hv-shoot-674 base scenario: 600 ticks PASS with 3 deterministic
+spawns (SporeSac 1/225-per-tick gates).
+<!-- /ai -->
