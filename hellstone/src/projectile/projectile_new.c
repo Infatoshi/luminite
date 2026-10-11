@@ -270,7 +270,19 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style93_supported_type(type)
         || tr_projectile_style168_supported_type(type)
         || tr_projectile_style172_supported_type(type)
-        || tr_projectile_style176_supported_type(type))
+        || tr_projectile_style176_supported_type(type)
+        /* Flames trap 188 (AI_023), Scutlix crosshair 441 (AI_076),
+         * Phantasmal Deathray 455 (AI_084), Stardust Guardian explosion 624
+         * (AI_117) and Blood Nautilus tears 813 (AI_108): npc-lane gap
+         * probes; their Damage / Kill / StatusNPC arms are reviewed in
+         * combat.c and projectile_update.c. */
+        || tr_projectile_style23_supported_type(type)
+        || tr_projectile_style76_supported_type(type)
+        || tr_projectile_style84_supported_type(type)
+        || tr_projectile_style117_supported_type(type)
+        || tr_projectile_style108_supported_type(type)
+        /* Ogre stomp 670 (AI_126) joins the geyser trap 654. */
+        || tr_projectile_style126_supported_type(type))
         return 1;
     /* AI_001 batch (npc-combat lane, gap probe 9159). */
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
@@ -433,8 +445,10 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Sky Dragon's Fury 707 and Sleepy Octopod 697 (AI_140), its ground
          * explosion 698 (AI_141). */
         || type == 707 || type == 697 || type == 698
-        /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). */
-        || type == 699 || type == 700
+        /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). Sky
+         * Dragon's Fury T3 708 shares AI_142's held arm (Projectile.cs
+         * 50168-50240). */
+        || type == 699 || type == 700 || type == 708
         /* Dreadnautilus blood shot 814 (AI_001). */
         || type == 814 || type == 811
         /* Magic missiles 16, 34, 79 (AI_009). */
@@ -591,6 +605,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 596
         /* Sandnado 657 from the Sand Elemental's 658 (AI_128). Projectile.cs 28370. */
         || type == 657
+        /* Lihzahrd power sphere 656 (AI_127). Projectile.cs 28206. */
+        || type == 656
         /* Giant Cursed Skull bolt 299 (AI_001). NPC.cs 14465 (critters lane). */
         || type == 299)
         return 1;

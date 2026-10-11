@@ -21,7 +21,7 @@
 
 int tr_projectile_style126_supported_type(int32_t type)
 {
-    return type == 654;
+    return type == 654 || type == 670;
 }
 
 static int solid_at(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h)
@@ -177,6 +177,12 @@ int tr_projectile_ai_style_126(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (num1020 != 0) {
         int32_t num1024 = 16, num1025 = 320;
 
+        /* Ogre stomps 670: the jet shortens with the sibling offset.
+         * Projectile.cs 28084-28086. */
+        if (proj->type == 670)
+            num1025 -= (int32_t)(proj->local_ai[1] < 0.0f ? -proj->local_ai[1]
+                                                          : proj->local_ai[1])
+                * 64;
         for (; num1024 < num1025
                && !solid_at(sim, proj->position.x,
                             proj->position.y
@@ -193,6 +199,45 @@ int tr_projectile_ai_style_126(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
     proj->ai[1] += 1.0f;
+    if (proj->type == 670 && proj->owner == sim->world.my_player && proj->ai[1] == 12.0f
+        && proj->local_ai[1] < 3.0f && proj->local_ai[1] > -3.0f) {
+        /* Ogre stomps split: two children at localAI[1] 0, then one per
+         * sibling stepping away from the sign. Projectile.cs 28101-28113. */
+        int32_t slot = -1;
+
+        if (proj->local_ai[1] == 0.0f) {
+            rc = tr_projectile_new(sim, proj->position.x + (float)(proj->width / 2)
+                                   - 50.0f,
+                                   proj->position.y + (float)proj->height - 10.0f, 0.0f, -1.0f,
+                                   proj->type, proj->damage, proj->knock_back, proj->owner,
+                                   0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+                sim->projectiles[slot].local_ai[1] = proj->local_ai[1] - 1.0f;
+            rc = tr_projectile_new(sim, proj->position.x + (float)(proj->width / 2)
+                                   + 50.0f,
+                                   proj->position.y + (float)proj->height - 10.0f, 0.0f, -1.0f,
+                                   proj->type, proj->damage, proj->knock_back, proj->owner,
+                                   0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+                sim->projectiles[slot].local_ai[1] = proj->local_ai[1] + 1.0f;
+        } else {
+            int32_t num1027 = proj->local_ai[1] < 0.0f ? -1 : 1;
+
+            rc = tr_projectile_new(sim, proj->position.x + (float)(proj->width / 2)
+                                   + (float)(50 * num1027),
+                                   proj->position.y + (float)proj->height - 10.0f, 0.0f, -1.0f,
+                                   proj->type, proj->damage, proj->knock_back, proj->owner,
+                                   0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+                sim->projectiles[slot].local_ai[1] = proj->local_ai[1] + (float)num1027;
+        }
+    }
     if (proj->ai[1] >= 60.0f) {
         rc = tr_projectile_kill(sim, proj);
         if (rc != TR_TICK_OK)

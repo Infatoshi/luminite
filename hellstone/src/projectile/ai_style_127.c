@@ -1,11 +1,12 @@
 /* Exact port of Projectile.VanillaAI aiStyle 127 (sandnado 657, from the
- * Sand Elemental's 658) and aiStyle 128 (658, the Sand Elemental's
- * sandnado marker). Oracle: Projectile.cs 28206-28376 (critters lane).
- * Supported types: 657 (style 127), 658 (style 128). Sound is skipped
- * under dedServ. */
+ * Sand Elemental's 658; Lihzahrd power sphere 656's style) and aiStyle 128
+ * (658, the Sand Elemental's sandnado marker). Oracle: Projectile.cs
+ * 28206-28376 (critters lane). Supported types: 656 and 657 (style 127),
+ * 658 (style 128). Sound is skipped under dedServ. */
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/light.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
@@ -22,7 +23,7 @@
 
 int tr_projectile_style127_supported_type(int32_t type)
 {
-    return type == 657;
+    return type == 656 || type == 657;
 }
 
 int tr_projectile_style128_supported_type(int32_t type)
@@ -140,7 +141,9 @@ int tr_projectile_ai_style_127(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented VanillaAI aiStyle=127 type=%d Projectile.cs 28206",
                                 (int)proj->type);
-    num1041 = 300.0f; /* type 657 */
+    num1041 = 900.0f;
+    if (proj->type == 657)
+        num1041 = 300.0f;
     if (proj->sound_delay == 0)
         proj->sound_delay = -1;
     proj->ai[0] += 1.0f;
@@ -148,6 +151,14 @@ int tr_projectile_ai_style_127(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_kill(sim, proj); /* the body runs on after Kill */
         if (rc != TR_TICK_OK)
             return rc;
+    }
+    if (proj->type == 656 && proj->local_ai[0] >= 30.0f) {
+        /* Projectile.cs 28220-28226. */
+        proj->damage = 0;
+        if (proj->ai[0] < num1041 - 120.0f) {
+            proj->ai[0] = num1041 - 120.0f + fmodf(proj->ai[0], 60.0f);
+            proj->net_update = 1;
+        }
     }
     tx = tr_f32_to_i32(cx_of(proj)) >> 4;
     ty = tr_f32_to_i32(cy_of(proj)) >> 4;
@@ -166,6 +177,38 @@ int tr_projectile_ai_style_127(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     proj->height = tr_f32_to_i32(sy);
     proj->position.x = c_x - (float)(proj->width / 2);
     proj->position.y = c_y - (float)(proj->height / 2);
+    if (proj->type == 656 && proj->owner == sim->world.my_player) {
+        /* Projectile.cs 28243-28267: drop the swirl onto the player unless
+         * some point of the column can see them. */
+        const tr_tick_player_t *pl = &sim->players[sim->world.my_player];
+        tr_collision_query_t cq;
+        float pcx = pl->position.x + (float)(pl->width / 2);
+        float pcy = pl->position.y + (float)(pl->height / 2);
+        int flag70 = 0;
+        float t;
+
+        tr_collision_query_init(&cq, &sim->ck->world);
+        cq.max_tiles_x = sim->world.max_tiles_x;
+        cq.max_tiles_y = sim->world.max_tiles_y;
+        cq.tile_solid = sim->world.tile_solid;
+        cq.tile_solid_len = 699;
+        cq.tile_solid_top = sim->world.tile_solid_top;
+        cq.tile_solid_top_len = 699;
+        for (t = 0.0f; t < 1.0f; t += 0.05f) {
+            float lx = v20x + (v21x - v20x) * t;
+            float ly = v20y + (v21y - v20y) * t;
+            if (tr_collision_can_hit_line(&cq, lx, ly, 0, 0, pcx, pcy, 0, 0)
+                || tr_collision_can_hit_line(&cq, lx, ly, 0, 0, pcx,
+                                             pl->position.y, 0, 0)) {
+                flag70 = 1;
+                break;
+            }
+        }
+        if (!flag70 && proj->ai[0] < num1041 - 120.0f) {
+            proj->ai[0] = num1041 - 120.0f + fmodf(proj->ai[0], 60.0f);
+            proj->net_update = 1;
+        }
+    }
     if (!(proj->ai[0] < num1041 - 120.0f))
         return TR_TICK_OK;
     return sand_dust(sim, c_x, c_y, sx, sy, 6.0f, 10.0f, 28265u);
