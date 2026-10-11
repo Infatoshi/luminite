@@ -3138,18 +3138,36 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
             if (pn < 0 || (size_t)pn >= sizeof(secpath))
                 return fail(&ctx, TR_CK_ERR_IO, "section path too long");
         }
-        if (read_file(&ctx, secpath, &bytes, &n) != TR_CK_OK) return ctx.err_code;
         {
+            double s0 = tpon ? ck_wall_now() : 0.0;
+            double s1, s2;
             uint8_t got[TR_CK_DIGEST_LEN];
-            if (verify_stamp_ok(secpath, out->section_digest[sec_id])) {
+            struct stat pst, zst;
+            char zbuf[sizeof(secpath) + 4];
+            const char *src = secpath;
+            /* Recordings pack the sections as <name>.bin.zst and read_file
+             * falls back to the .zst form. Stamp the file that really
+             * exists: a stamp keyed by the plain path never hits (its stat
+             * fails) and the digest is recomputed on every replay. */
+            if (stat(secpath, &pst) != 0
+                && snprintf(zbuf, sizeof(zbuf), "%s.zst", secpath) >= 0
+                && stat(zbuf, &zst) == 0)
+                src = zbuf;
+            if (read_file(&ctx, secpath, &bytes, &n) != TR_CK_OK) return ctx.err_code;
+            s1 = tpon ? ck_wall_now() : 0.0;
+            if (verify_stamp_ok(src, out->section_digest[sec_id])) {
                 memcpy(got, out->section_digest[sec_id], TR_CK_DIGEST_LEN);
             } else {
                 tr_ck_sha256(bytes, n, got);
                 if (!digest_eq(got, out->section_digest[sec_id]))
                     return fail(&ctx, TR_CK_ERR_HASH, "%s digest mismatch", k_bin_names[i]);
-                verify_stamp_write(secpath, got);
+                verify_stamp_write(src, got);
             }
+            s2 = tpon ? ck_wall_now() : 0.0;
             if (unpack_section(&ctx, bytes, n, sec, i, got) != TR_CK_OK) return ctx.err_code;
+            if (tpon)
+                fprintf(stderr, "TIMING ckpt sec: %s read %.3f hash %.3f unpack %.3f (%zu bytes)\n",
+                        k_bin_names[i], s1 - s0, s2 - s1, ck_wall_now() - s2, n);
         }
         sec->name = k_bin_names[i];
         out->field_count += sec->field_count;
