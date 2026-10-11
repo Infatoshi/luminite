@@ -1104,3 +1104,41 @@ pack bytes for unchanged slots - the raw path must preserve those invariants
 exactly. NOT attempted this session; needs its own session with the
 pack_fp_mark/splice invariants in view.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 41: seg gates GREEN - the 20 are fixed; decode memo for lazy player slots)
+
+UNBLOCKED the gate queue: /tmp/glm-speed-gates.sh (flock PID 162421) held
+/tmp/glm-sweep.lock while its own child re-flocked the same lock for the
+sample check - a deadlock, 35 min with 0-byte logs, every lane's sweep
+queued behind it. Killed my tree (162421/2104403/2127905) and a duplicate
+seg check (2935877); queue drained normally after that.
+
+BOTH c) segment-resume gates are GREEN on 8f1f3758 (07bb7498's fix
+confirmed): pass 1 /tmp/glm-speed-segresume2.log (fresh port snapshots)
+and pass 2 /tmp/glm-speed-segresume3.log (true segment path) each show
+v3-full-day-54000 and wl-gen-day-48200 clean, 0 FAIL, 20 s and 77 s. With
+session 36-38's whole-replay PASSes, all 20 coordinator regressions are
+fixed on head; coordinator can re-gate.
+
+Decode memo landed (7b05537f): tr_tick_player_pool_decode now clones an
+already-decoded twin slot's tree instead of decoding when the raw ranges
+are equal but for the whoAmI i32 (the only field that always differs per
+slot - it is the slot index). FNV-1a per slot at load excluding the
+whoAmI span (offset found by a patch_bool-style field walk), memcmp
+confirmation against current bytes, deep clone sharing only interned
+strings, whoAmI fixed up from the slot's own 4 raw bytes. Evidence:
+make -j8 test 462 PASS / 0 FAIL; rule-10 sample check (JOBS=4,
+sample-runs.re, foreground) 71/71 clean, 0 FAIL, no new UNIMPLEMENTED;
+replays PASS am-103, am-1006, arena-walk-a, pf-brk-doll, pf-te-hatrack,
+pf-te-doll, wl-doll-ui, xs-wb1. Wall (machine loaded by the gate queue,
+vs session-37 loaded baseline): pf-brk-doll 2.82 -> 1.63 s, wl-doll-ui
+-> 1.37 s, xs-wb1 -> 1.45 s, pf-te-hatrack -> 1.56 s, arena-walk-a 2.50
+-> 2.08 s; am-103 2.19 / am-1006 2.07 basically unchanged.
+
+NEXT SESSION: re-record the per-fixture medians unloaded (the numbers
+above are polluted by the queue); find why am-103/am-1006 barely moved
+(likely many distinct slots - check how many slots miss the memo and
+what the second-most-common diff is, e.g. selectedItem or position);
+then the remaining levers: final digest hashing incrementally
+(~0.4-0.5 s) and load_tiles scattered-write batching (~0.10 s).
+<!-- /ai -->
