@@ -4370,6 +4370,34 @@ static lucy_state_t *lucy_state(tr_tick_sim_t *sim)
     return (lucy_state_t *)tr_tick_sim_pool(sim, TR_PF_POOL_LUCY, sizeof(lucy_state_t));
 }
 
+size_t tr_player_lucy_aux_text(const tr_tick_sim_t *sim, char *out, size_t cap)
+{
+    /* Oracle 0133 aux "lucyAxe": "c=" + each cooldown + "," then ";v=" +
+     * _variation. A pool not yet allocated holds the class defaults. */
+    const lucy_state_t *ls = NULL;
+    size_t o = 0;
+    int k;
+    int n;
+
+    if (sim && sim->pool_ptr[TR_PF_POOL_LUCY]
+        && sim->pool_size[TR_PF_POOL_LUCY] == sizeof(lucy_state_t))
+        ls = (const lucy_state_t *)sim->pool_ptr[TR_PF_POOL_LUCY];
+    n = snprintf(out, cap, "c=");
+    if (n < 0 || (size_t)n >= cap)
+        return 0;
+    o = (size_t)n;
+    for (k = 0; k < 7; k++) {
+        n = snprintf(out + o, cap - o, "%d,", ls ? (int)ls->cooldown[k] : 0);
+        if (n < 0 || (size_t)n >= cap - o)
+            return 0;
+        o += (size_t)n;
+    }
+    n = snprintf(out + o, cap - o, ";v=%d", ls ? (int)ls->variation : 0);
+    if (n < 0 || (size_t)n >= cap - o)
+        return 0;
+    return o + (size_t)n;
+}
+
 void tr_player_lucy_sim_reset(tr_tick_sim_t *sim)
 {
     lucy_state_t *ls = sim ? lucy_state(sim) : NULL;
