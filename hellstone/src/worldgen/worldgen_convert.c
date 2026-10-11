@@ -65,7 +65,7 @@ static int convert_kill_tile(tr_worldgen_sim_t *sim, int32_t k, int32_t l)
 static int try_killing_trees_above(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                    int32_t new_floor)
 {
-    /* WorldGen.cs 39834-39873. */
+    /* WorldGen.TryKillingTreesAboveIfTheyWouldBecomeInvalid WorldGen.cs 39842-39881. */
     tr_world_t *w = sim->world;
     size_t id;
     int32_t type;
@@ -99,6 +99,8 @@ static int try_killing_trees_above(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         break;
     }
     if (flag) {
+        /* GrowTreeSettings.Profiles.TryGetFromTreeId WorldGen.cs 664-701, then
+         * the profile's GroundTest. */
         switch (type) {
         case 583:
         case 584:
@@ -455,6 +457,130 @@ skip_wall:
     return TR_WG_OK;
 }
 
+/* WorldGen.BlockBelowMakesSandConvertIntoHardenedSand WorldGen.cs 64884-64899. */
+static int block_below_hardens_sand(const tr_world_t *w, int32_t i, int32_t j, int32_t max_y)
+{
+    size_t id;
+    uint32_t bits;
+    if (j >= max_y - 1 || !in_array(w, i, j + 1))
+        return 0;
+    id = tr_tile_id(w, i, j + 1);
+    bits = w->state[id].bits;
+    if (!((bits & TR_STATE_ACTIVE) && !(bits & TR_STATE_ACTUATED)))
+        return 1;
+    return !tr_worldgen_tbl_solid((int32_t)w->tile_type[id]);
+}
+
+/* WorldGen.TileIsExposedToAir WorldGen.cs 39826-39840. */
+static int tile_exposed_to_air(const tr_world_t *w, int32_t x, int32_t y)
+{
+    int32_t i, j;
+    if (x < 2 || y < 2 || x >= w->width - 2 || y >= w->height - 2)
+        return 0;
+    for (i = x - 1; i <= x + 1; i++)
+        for (j = y - 1; j <= y + 1; j++) {
+            size_t id = tr_tile_id(w, i, j);
+            int32_t t = (int32_t)w->tile_type[id];
+            if (!active_at(w, id) || !tr_worldgen_tbl_solid(t) || tr_tile_sets_platforms(t))
+                return 1;
+        }
+    return 0;
+}
+
+static int conv_stoneish_wall(int32_t wall)
+{
+    return tr_wall_sets_conversion_stone(wall) || tr_wall_sets_conversion_new_wall1(wall)
+        || tr_wall_sets_conversion_new_wall2(wall) || tr_wall_sets_conversion_new_wall3(wall)
+        || tr_wall_sets_conversion_new_wall4(wall) || tr_wall_sets_conversion_ice(wall)
+        || tr_wall_sets_conversion_sandstone(wall);
+}
+
+static int conv_soilish_wall(int32_t wall)
+{
+    return tr_wall_sets_conversion_hardened_sand(wall) || tr_wall_sets_conversion_dirt(wall)
+        || tr_wall_sets_conversion_snow(wall);
+}
+
+/* Convert type 5 (Sand) WorldGen.cs 40279-40331, 6 (Snow) 40333-40376 and
+ * 7 (Dirt) 40378-40456. */
+static int convert_sand_snow_dirt_cell(tr_worldgen_sim_t *sim, int32_t ct, int32_t k, int32_t l,
+                                       size_t id, int32_t type, int32_t wall,
+                                       int convert_wall, int convert_tile)
+{
+    tr_world_t *w = sim->world;
+    int rc = TR_WG_OK;
+
+    if (convert_wall) {
+        if (ct == 5) {
+            if (conv_stoneish_wall(wall) && wall != 187)
+                rc = set_wall_and_frame(sim, k, l, id, 187);
+            else if (conv_soilish_wall(wall) && wall != 216)
+                rc = set_wall_and_frame(sim, k, l, id, 216);
+        } else if (ct == 6) {
+            if (conv_stoneish_wall(wall) && wall != 71)
+                rc = set_wall_and_frame(sim, k, l, id, 71);
+            else if (conv_soilish_wall(wall) && wall != 40)
+                rc = set_wall_and_frame(sim, k, l, id, 40);
+        } else {
+            if ((tr_wall_sets_conversion_stone(wall) || tr_wall_sets_conversion_ice(wall)
+                 || tr_wall_sets_conversion_sandstone(wall)) && wall != 1)
+                rc = set_wall_and_frame(sim, k, l, id, 1);
+            else if (conv_soilish_wall(wall) && wall != 2)
+                rc = set_wall_and_frame(sim, k, l, id, 2);
+            else if (tr_wall_sets_conversion_new_wall1(wall) && wall != 196)
+                rc = set_wall_and_frame(sim, k, l, id, 196);
+            else if (tr_wall_sets_conversion_new_wall2(wall) && wall != 197)
+                rc = set_wall_and_frame(sim, k, l, id, 197);
+            else if (tr_wall_sets_conversion_new_wall3(wall) && wall != 198)
+                rc = set_wall_and_frame(sim, k, l, id, 198);
+            else if (tr_wall_sets_conversion_new_wall4(wall) && wall != 199)
+                rc = set_wall_and_frame(sim, k, l, id, 199);
+        }
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    if (!convert_tile)
+        return TR_WG_OK;
+    if (ct == 5) {
+        if ((tr_tile_sets_conversion_grass(type) || tr_tile_sets_conversion_sand(type)
+             || tr_tile_sets_conversion_snow(type) || tr_tile_sets_conversion_dirt(type))
+            && type != 53)
+            return convert_type_and_frame(sim, k, l, id,
+                                          block_below_hardens_sand(w, k, l, sim->identity.max_tiles_y)
+                                              ? 397 : 53, 1);
+        if (tr_tile_sets_conversion_hardened_sand(type) && type != 397)
+            return convert_type_and_frame(sim, k, l, id, 397, 0);
+        if ((tr_tile_sets_main_tile_moss(type) || tr_tile_sets_conversion_stone(type)
+             || tr_tile_sets_conversion_ice(type) || tr_tile_sets_conversion_sandstone(type))
+            && type != 396)
+            return convert_type_and_frame(sim, k, l, id, 396, 1);
+    } else if (ct == 6) {
+        if ((tr_tile_sets_conversion_grass(type) || tr_tile_sets_conversion_sand(type)
+             || tr_tile_sets_conversion_hardened_sand(type) || tr_tile_sets_conversion_snow(type)
+             || tr_tile_sets_conversion_dirt(type)) && type != 147)
+            return convert_type_and_frame(sim, k, l, id, 147, 1);
+        if ((tr_tile_sets_main_tile_moss(type) || tr_tile_sets_conversion_stone(type)
+             || tr_tile_sets_conversion_ice(type) || tr_tile_sets_conversion_sandstone(type))
+            && type != 161)
+            return convert_type_and_frame(sim, k, l, id, 161, 1);
+    } else {
+        if ((tr_tile_sets_conversion_stone(type) || tr_tile_sets_conversion_ice(type)
+             || tr_tile_sets_conversion_sandstone(type)) && type != 1)
+            return convert_type_and_frame(sim, k, l, id, 1, 1);
+        if (tr_tile_sets_conversion_golf_grass(type) && type != 477)
+            return convert_type_and_frame(sim, k, l, id, 477, 1);
+        if (tr_tile_sets_conversion_grass(type) && type != 2 && type != 477)
+            return convert_type_and_frame(sim, k, l, id, 2, 1);
+        if ((tr_tile_sets_conversion_sand(type) || tr_tile_sets_conversion_hardened_sand(type)
+             || tr_tile_sets_conversion_snow(type) || tr_tile_sets_conversion_dirt(type))
+            && type != 0)
+            return convert_type_and_frame(sim, k, l, id, tile_exposed_to_air(w, k, l) ? 2 : 0, 1);
+    }
+    if (tr_tile_sets_conversion_thorn(type) && type != 69)
+        return convert_kill_tile(sim, k, l);
+    return TR_WG_OK;
+}
+
 static int convert_crimson_cell(tr_worldgen_sim_t *sim, int32_t k, int32_t l,
                                 size_t id, int32_t type, int32_t wall,
                                 int convert_wall, int convert_tile)
@@ -579,9 +705,9 @@ int tr_worldgen_convert(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             case 5:
             case 6:
             case 7:
-            case 8:
-            case 9:
-                return TR_WG_ERR_UNIMPLEMENTED;
+                rc = convert_sand_snow_dirt_cell(sim, conversion_type, k, l, id, type, wall,
+                                                 convert_wall, convert_tile);
+                break;
             default:
                 rc = convert_purity_cell(sim, k, l, id, type, wall,
                                          convert_wall, convert_tile);

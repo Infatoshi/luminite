@@ -1373,6 +1373,15 @@ int tr_tick_tree_grow_fx_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return TR_TICK_OK;
 }
 
+/* WorldGen.IsPalmOasisTree WorldGen.cs 15731-15737 (beachDistance 380,
+ * WorldGen.cs 786). */
+static int palm_oasis_tree(const tr_tick_sim_t *sim, int32_t x)
+{
+    if (x >= 380)
+        return x <= sim->world.max_tiles_x - 380;
+    return 0;
+}
+
 /* WorldGen.ShakeTree. WorldGen.cs 45843-46118. */
 static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
@@ -1392,8 +1401,12 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
     if (sim->world.world_gen_num_tree_shakes == sim->world.world_gen_max_tree_shakes)
         return TR_TICK_OK;
     /* GetTreeBottom. WorldGen.cs 46137-46168. */
-    if (wu_type(w, x, y) == 323)
-        return shake_fail(sim, "palm GetTreeBottom", 46142);
+    if (wu_type(w, x, y) == 323) {
+        /* WorldGen.cs 46147-46153: a palm walks down past its own trunk. */
+        while (y < sim->world.max_tiles_y - 50 && (!wu_active(w, x, y) || wu_type(w, x, y) == 323))
+            y++;
+        goto palm_bottom;
+    }
     fx = wu_frame_x(w, x, y) / 22;
     fy = wu_frame_y(w, x, y) / 22;
     if (fx == 3 && fy <= 2)
@@ -1413,6 +1426,7 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
                || tr_tile_sets_is_atree_trunk((int32_t)wu_type(w, x, y))
                || wu_type(w, x, y) == 72))
         y++;
+palm_bottom:
     num = y;
     tt = tree_type_of((int32_t)wu_type(w, x, y));
     if (tt == TT_NONE)
@@ -1513,7 +1527,13 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
             t2 = (wu_gen(sim, 2, 45952u) != 0) ? 539 : 442;
         rc = shake_npc(sim, x * 16, y * 16, t2, NULL);
     } else if (wu_gen(sim, 50, 45956u) == 0 && tt == TT_HALLOWED && !sim->world.day_time) {
-        return shake_fail(sim, "hallowed fairy", 45957);
+        /* WorldGen.cs 45964-45974: a fairy, NextFromList(583, 584, 585) on
+         * Main.rand; 3 in 4 are 583 on a tenthAnniversaryWorld. */
+        static const int32_t k_fairy[3] = { 583, 584, 585 };
+        int32_t t3 = k_fairy[tr_rng_next_max(&sim->main_rand, 3, 45965u)];
+        if (sim->world.tenth_anniversary_world && tr_rng_next_max(&sim->main_rand, 4, 45971u) != 0)
+            t3 = 583;
+        rc = shake_npc(sim, x * 16, y * 16, t3, NULL);
     } else if (wu_gen(sim, 50, 45967u) == 0 && tt == TT_FOREST && !sim->world.day_time) {
         int32_t slot = -1;
         rc = shake_npc(sim, x * 16, y * 16, 611, &slot);
@@ -1522,18 +1542,71 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
             sim->npcs[slot].net_update = 1;
         }
     } else if (wu_gen(sim, 50, 45972u) == 0 && tt == TT_JUNGLE && sim->world.day_time) {
-        return shake_fail(sim, "jungle dragonfly", 45973);
+        /* WorldGen.cs 45981-45991: a dragonfly, NextFromList(671..675) on
+         * Main.rand, velocity.Y = 1. */
+        static const int32_t k_fly[5] = { 671, 672, 673, 674, 675 };
+        int32_t slot = -1;
+        rc = shake_npc(sim, x * 16, y * 16, k_fly[tr_rng_next_max(&sim->main_rand, 5, 45982u)],
+                       &slot);
+        if (rc == TR_TICK_OK && slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+            sim->npcs[slot].velocity.y = 1.0f;
+            sim->npcs[slot].net_update = 1;
+        }
     } else if (wu_gen(sim, 40, 45984u) == 0 && tt == TT_FOREST && !sim->world.day_time
                && sim->world.halloween) {
         rc = shake_npc(sim, x * 16, y * 16, 301, NULL);
     } else if (wu_gen(sim, 50, 45987u) == 0 && (tt == TT_FOREST || tt == TT_HALLOWED)) {
-        return shake_fail(sim, "bird flock", 45988);
+        /* WorldGen.cs 45987-45999: five birds round the treetop. Each draws
+         * Main.rand.Next(-2, 2) for X then Y, GetClosestRollLuck, then
+         * NextFromList(74, 297, 298) on a nonzero roll (else Gold Bird 442),
+         * and leaves NewNPC with NextVector2CircularEdge(3, 3) (Utils.cs
+         * 762-765: NextVector2Unit is (2pi * NextFloat()).ToRotationVector2()). */
+        static const int32_t k_birds[3] = { 74, 297, 298 };
+        int32_t l;
+        rc = TR_TICK_OK;
+        for (l = 0; l < 5 && rc == TR_TICK_OK; l++) {
+            int32_t slot = -1;
+            int32_t px = x + tr_rng_next_range(&sim->main_rand, -2, 2, 45990u);
+            int32_t py = y - 1 + tr_rng_next_range(&sim->main_rand, -2, 2, 45990u);
+            int32_t t4 = 442;
+            if (shake_closest_roll_luck(sim, x, y, sim->world.npc_gold_critter_chance, 15513u) != 0)
+                t4 = k_birds[tr_rng_next_max(&sim->main_rand, 3, 45991u)];
+            rc = shake_npc(sim, px * 16, py * 16, t4, &slot);
+            if (rc == TR_TICK_OK) {
+                /* Drawn even when NewNPC returned 200 (the write lands on the
+                 * dummy Main.npc[200]). */
+                float ang = (float)3.14159265358979323846 * 2.0f
+                    * (float)tr_rng_next_double(&sim->main_rand, 45997u);
+                if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                    sim->npcs[slot].velocity.x = (float)cos((double)ang) * 3.0f;
+                    sim->npcs[slot].velocity.y = (float)sin((double)ang) * 3.0f;
+                    sim->npcs[slot].net_update = 1;
+                }
+            }
+        }
     } else if (wu_gen(sim, 40, 46001u) == 0 && tt == TT_JUNGLE) {
-        return shake_fail(sim, "jungle hornets", 46002);
+        /* WorldGen.cs 46001-46012: five bees round the treetop, Main.rand
+         * Next(-2, 2) for X then Y, NextFromList(210, 211), ai[1] = 65. */
+        static const int32_t k_bee[2] = { 210, 211 };
+        int32_t m;
+        rc = TR_TICK_OK;
+        for (m = 0; m < 5 && rc == TR_TICK_OK; m++) {
+            int32_t slot = -1;
+            int32_t px = x + tr_rng_next_range(&sim->main_rand, -2, 2, 46003u);
+            int32_t py = y - 1 + tr_rng_next_range(&sim->main_rand, -2, 2, 46003u);
+            int32_t bt = k_bee[tr_rng_next_max(&sim->main_rand, 2, 46004u)];
+            rc = shake_npc(sim, px * 16, py * 16, bt, &slot);
+            if (rc == TR_TICK_OK && slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                sim->npcs[slot].ai[1] = 65.0f;
+                sim->npcs[slot].net_update = 1;
+            }
+        }
     } else if (wu_gen(sim, 20, 46014u) == 0
                && (tt == TT_PALM || tt == TT_PALM_CORRUPT || tt == TT_PALM_CRIMSON
-                   || tt == TT_PALM_HALLOWED)) {
-        return shake_fail(sim, "palm seagull", 46015);
+                   || tt == TT_PALM_HALLOWED)
+               && !palm_oasis_tree(sim, x)) {
+        /* WorldGen.cs 46022-46024: a seagull 603 off a beach palm. */
+        rc = shake_npc(sim, x * 16, y * 16, 603, NULL);
     } else if (wu_gen(sim, 30, 46017u) == 0 && (tt == TT_CRIMSON || tt == TT_PALM_CRIMSON)) {
         rc = shake_npc(sim, x * 16 + 8, (y - 1) * 16, -22, NULL);
     } else if (wu_gen(sim, 30, 46020u) == 0 && (tt == TT_CORRUPT || tt == TT_PALM_CORRUPT)) {
@@ -1541,7 +1614,10 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
     } else if (wu_gen(sim, 30, 46023u) == 0 && tt == TT_JUNGLE && !sim->world.day_time) {
         rc = shake_npc(sim, x * 16, y * 16, 51, NULL);
     } else if (wu_gen(sim, 40, 46026u) == 0 && tt == TT_JUNGLE) {
-        return shake_fail(sim, "jungle bee projectile", 46027);
+        /* WorldGen.cs 46026-46028: projectile 655 at the treetop. */
+        int32_t ps = -1;
+        rc = tr_projectile_new(sim, (float)(x * 16 + 8), (float)((y - 1) * 16), 0.0f, 0.0f, 655, 0,
+                               0.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
     } else if (wu_gen(sim, 20, 46029u) == 0 && (tt == TT_FOREST || tt == TT_HALLOWED)
                && !sim->world.raining && !(fabsf(sim->world.wind_speed_target) >= 0.4f)
                && sim->world.day_time) {
@@ -1551,10 +1627,13 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
         rc = shake_npc(sim, x * 16, y * 16, t5, NULL);
     } else if (wu_gen(sim, 20, 46036u) == 0 && tt == TT_ASH
                && y > sim->world.max_tiles_y - 250) {
-        return shake_fail(sim, "ash critter", 46037);
+        /* WorldGen.cs 46037-46050: genRand.Next(3) picks 654, 653 or 655. */
+        int32_t g = wu_gen(sim, 3, 46045u);
+        rc = shake_npc(sim, x * 16, y * 16, g == 0 ? 654 : g == 1 ? 653 : 655, NULL);
     } else if (sim->world.remix_world && wu_gen(sim, 20, 46052u) == 0 && tt == TT_ASH
                && y > sim->world.max_tiles_y - 250) {
-        return shake_fail(sim, "remix ash item", 46053);
+        /* WorldGen.cs 46052-46054: 965 x genRand.Next(20, 41). */
+        rc = shake_item(sim, x, y, 965, wu_gen_range(sim, 20, 41, 46053u));
     } else if (wu_gen(sim, 12, 46055u) == 0 && tt == TT_FOREST) {
         static const int32_t k_fruit[5] = { 4009, 4293, 4282, 4290, 4291 };
         rc = shake_item(sim, x, y, k_fruit[wu_gen(sim, 5, 46057u)], 1);
@@ -1564,8 +1643,10 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
         rc = shake_item(sim, x, y, (wu_gen(sim, 2, 46081u) != 0) ? 4292 : 4294, 1);
     } else if (wu_gen(sim, 12, 46083u) == 0
                && (tt == TT_PALM || tt == TT_PALM_CORRUPT || tt == TT_PALM_CRIMSON
-                   || tt == TT_PALM_HALLOWED)) {
-        return shake_fail(sim, "palm fruit oasis", 46083);
+                   || tt == TT_PALM_HALLOWED)
+               && !palm_oasis_tree(sim, x)) {
+        /* WorldGen.cs 46091-46093: coconut 4287 or banana 4283. */
+        rc = shake_item(sim, x, y, (wu_gen(sim, 2, 46092u) != 0) ? 4287 : 4283, 1);
     } else if (wu_gen(sim, 12, 46086u) == 0 && (tt == TT_CORRUPT || tt == TT_PALM_CORRUPT)) {
         rc = shake_item(sim, x, y, (wu_gen(sim, 2, 46087u) != 0) ? 4289 : 4284, 1);
     } else if (wu_gen(sim, 12, 46089u) == 0 && (tt == TT_HALLOWED || tt == TT_PALM_HALLOWED)) {
@@ -1590,6 +1671,44 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return tree_grow_fx_hit(sim, x, y, pass);
     if (pass > 0 && sim->world.net_mode != 0)
         return shake_fail(sim, "TreeGrowFX netMode", 46113);
+    return TR_TICK_OK;
+}
+
+/* Port-only probe (tick_tape probe.shake): the first tree trunk 5 standing
+ * on GROUND that passes ShakeTree's gates is shaken N times, the
+ * WorldGen.treeShake list cleared before each shake. out_x and out_y get the
+ * trunk tile, -1 when none qualifies. */
+int tr_tick_shake_tree_probe(tr_tick_sim_t *sim, int32_t ground, int32_t n, int32_t *out_x,
+                             int32_t *out_y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t x, y, k;
+    int rc;
+
+    *out_x = *out_y = -1;
+    for (x = 50; x < w->width - 50; x++)
+        for (y = 50; y < w->height - 50; y++) {
+            tr_rng_stream_t before;
+            if (!wu_active(w, x, y) || wu_type(w, x, y) != 5 || !wu_active(w, x, y + 1)
+                || (int32_t)wu_type(w, x, y + 1) != ground)
+                continue;
+            before = sim->gen_rand;
+            sim->world.world_gen_num_tree_shakes = 0;
+            rc = shake_tree_or_unimp(sim, x, y);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (memcmp(&before, &sim->gen_rand, sizeof(before)) == 0)
+                continue;
+            *out_x = x;
+            *out_y = y;
+            for (k = 1; k < n; k++) {
+                sim->world.world_gen_num_tree_shakes = 0;
+                rc = shake_tree_or_unimp(sim, x, y);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
     return TR_TICK_OK;
 }
 
@@ -3571,6 +3690,7 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
     }
     id = wu_id(w, x, y);
     wall = (int32_t)wu_wall(w, x, y);
+    /* WorldGen.KillWall_CheckFailure WorldGen.cs 43706-43715. */
     if (tr_wall_sets_main_wall_dungeon(wall) && !sim->world.npc_downed_boss3)
         fail = 1;
     if (wall == 87 && !sim->world.npc_downed_golem_boss)

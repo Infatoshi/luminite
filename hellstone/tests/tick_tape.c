@@ -25,6 +25,7 @@
 #include <openssl/sha.h>
 
 #include "terraria/tick_driver.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tick_weather.h"
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
@@ -92,6 +93,18 @@ typedef struct {
     /* probe.liquid: 0 water, 1 lava, 2 honey poured around the player;
      * probe.mount: SetMount type; probe.aim: aim every tick at the probe NPC. */
     int32_t probe_liquid, probe_mount, probe_aim;
+    /* probe.drop_item: Item.NewItem of this type on the probe NPC (or the
+     * player when there is none) after spawning it. */
+    int32_t probe_drop_item;
+    /* probe.convert: WorldGen.Convert(conversionType) around the player. */
+    int32_t probe_convert;
+    int32_t probe_seed;
+    int32_t probe_tile_dy;
+    int32_t probe_tile_clear;
+    int32_t probe_gas_trap;
+    int32_t probe_pets_bought;
+    int32_t probe_big_mimic;
+    int32_t probe_shake, probe_shake_ground, probe_night;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -199,7 +212,16 @@ static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
-    c->probe_liquid = c->probe_mount = -1;
+    c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
+    c->probe_seed = 0;
+    c->probe_tile_dy = 0;
+    c->probe_tile_clear = 0;
+    c->probe_gas_trap = 0;
+    c->probe_pets_bought = 0;
+    c->probe_big_mimic = 0;
+    c->probe_shake = 0;
+    c->probe_shake_ground = 2;
+    c->probe_night = 0;
     c->probe_aim = 0;
     c->statelog_state = 1;
     c->statelog_threads = 0;
@@ -434,6 +456,31 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.liquid") == 0) c->probe_liquid = (int32_t)v;
         else if (strcmp(key, "probe.mount") == 0) c->probe_mount = (int32_t)v;
         else if (strcmp(key, "probe.aim") == 0) c->probe_aim = v != 0;
+        else if (strcmp(key, "probe.drop_item") == 0) c->probe_drop_item = (int32_t)v;
+        else if (strcmp(key, "probe.convert") == 0) c->probe_convert = (int32_t)v;
+        /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
+         * set before the probe spawns (port-only secret-seed probes). */
+        else if (strcmp(key, "probe.seed") == 0) c->probe_seed = (int32_t)v;
+        /* probe.tile_dy: rows to add to probe.tile's target (negative is up). */
+        else if (strcmp(key, "probe.tile_dy") == 0) c->probe_tile_dy = (int32_t)v;
+        /* probe.tile_clear=N: deactivate the 2-wide, N-high box ending at
+         * probe.tile's target before PlaceTile (no framing, no drops). */
+        else if (strcmp(key, "probe.tile_clear") == 0) c->probe_tile_clear = (int32_t)v;
+        /* probe.gas_trap=N: Gas Traps (5346) x N in slot 0 of the first
+         * chest, then Projectile.GasTrapCheck on that chest. */
+        else if (strcmp(key, "probe.gas_trap") == 0) c->probe_gas_trap = (int32_t)v;
+        /* probe.pets_bought=1: NPC.boughtCat/Dog/Bunny set before the probe. */
+        else if (strcmp(key, "probe.pets_bought") == 0) c->probe_pets_bought = (int32_t)v;
+        /* probe.big_mimic=KEY: hardmode on, the first chest emptied but for
+         * one KEY (3091 Night, 3092 Light), then NPC.BigMimicSummonCheck. */
+        else if (strcmp(key, "probe.big_mimic") == 0) c->probe_big_mimic = (int32_t)v;
+        /* probe.shake=N: shake the first qualifying tree on probe.shake_ground
+         * (tile type, default 2 grass) N times (WorldGen.ShakeTree), then
+         * list the NPC and item types present. probe.night=1 sets
+         * Main.dayTime false first. */
+        else if (strcmp(key, "probe.shake") == 0) c->probe_shake = (int32_t)v;
+        else if (strcmp(key, "probe.shake_ground") == 0) c->probe_shake_ground = (int32_t)v;
+        else if (strcmp(key, "probe.night") == 0) c->probe_night = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3812,9 +3859,84 @@ worker:
         float cx = pp->position.x + (float)(pp->width / 2), cy = pp->position.y + (float)(pp->height / 2);
         int32_t pslot = -1;
         int prc = TR_TICK_OK;
+        if (cfg.probe_pets_bought)
+            sim->world.npc_bought_cat = sim->world.npc_bought_dog = sim->world.npc_bought_bunny = 1;
+        if (cfg.probe_seed & 1)
+            sim->world.tenth_anniversary_world = 1;
+        if (cfg.probe_seed & 2)
+            sim->world.get_good_world = 1;
+        if (cfg.probe_seed & 4)
+            sim->world.zenith_world = 1;
         if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
             probe_npc_slot = pslot;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_drop_item > 0) {
+            float dx = cx, dy = cy;
+            int32_t islot = -1;
+            if (probe_npc_slot >= 0 && probe_npc_slot < sim->npc_count) {
+                dx = sim->npcs[probe_npc_slot].position.x;
+                dy = sim->npcs[probe_npc_slot].position.y;
+            }
+            prc = tr_item_new_item(sim, (int32_t)dx, (int32_t)dy, 16, 16, cfg.probe_drop_item, 1, -1,
+                                   &islot);
+        }
+        if (prc == TR_TICK_OK && cfg.probe_convert >= 0)
+            prc = tr_tick_worldgen_convert(sim, (int32_t)(cx / 16.0f), (int32_t)(cy / 16.0f) + 2,
+                                           cfg.probe_convert, 4);
+        if (prc == TR_TICK_OK && cfg.probe_gas_trap > 0) {
+            int32_t gx = 0, gy = 0, gc = 0;
+            while (gc < 8000 && !tr_player_chest_xy(sim, gc, &gx, &gy))
+                gc++;
+            prc = tr_player_chest_set_item(sim, gc, 0, 5346, cfg.probe_gas_trap);
+            if (prc == TR_TICK_OK) {
+                fprintf(stderr, "probe gas_trap chest %d at %d,%d\n", (int)gc, (int)gx, (int)gy);
+                prc = tr_player_gas_trap_check(sim, gx, gy);
+            }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_big_mimic > 0) {
+            int32_t gx = 0, gy = 0, gc = 0, gs, summon = 0;
+            const tr_world_t *gw = &sim->ck->world;
+            /* The first chest on a BasicChest tile other than the locked
+             * gold / shadow chest styles 5-6 the check skips. */
+            for (; gc < 8000; gc++) {
+                int32_t tt, st;
+                if (!tr_player_chest_xy(sim, gc, &gx, &gy) || gx < 0 || gy < 0
+                    || gx >= gw->width || gy >= gw->height)
+                    continue;
+                tt = (int32_t)gw->tile_type[tr_tile_id(gw, gx, gy)];
+                st = (int32_t)gw->state[tr_tile_id(gw, gx, gy)].frame_x / 36;
+                if (tr_tile_sets_basic_chest(tt) && (tt != 21 || st < 5 || st > 6))
+                    break;
+            }
+            sim->world.hard_mode = 1;
+            for (gs = 0; prc == TR_TICK_OK && gs < 40; gs++)
+                prc = tr_player_chest_set_item(sim, gc, gs, gs == 0 ? cfg.probe_big_mimic : 0,
+                                               gs == 0 ? 1 : 0);
+            if (prc == TR_TICK_OK) {
+                prc = tr_player_big_mimic_check(sim, gx, gy, &summon);
+                fprintf(stderr, "probe big_mimic chest %d at %d,%d summon %d\n", (int)gc, (int)gx,
+                        (int)gy, summon);
+            }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_shake > 0) {
+            int32_t sx = -1, sy = -1, si;
+            if (cfg.probe_night)
+                sim->world.day_time = 0;
+            prc = tr_tick_shake_tree_probe(sim, cfg.probe_shake_ground, cfg.probe_shake, &sx, &sy);
+            fprintf(stderr, "probe shake tree %d,%d rc=%d npcs:", (int)sx, (int)sy, prc);
+            for (si = 0; si < sim->npc_count && si < 200; si++)
+                if (sim->npcs[si].active)
+                    fprintf(stderr, " %d", (int)sim->npcs[si].type);
+            fprintf(stderr, " items:");
+            for (si = 0; si < sim->item_count && si < 400; si++)
+                if (sim->items[si].active)
+                    fprintf(stderr, " %d", (int)sim->items[si].type);
+            fprintf(stderr, " projs:");
+            for (si = 0; si < sim->projectile_count && si < 1000; si++)
+                if (sim->projectiles[si].active)
+                    fprintf(stderr, " %d", (int)sim->projectiles[si].type);
+            fprintf(stderr, "\n");
         }
         if (prc == TR_TICK_OK && cfg.probe_item >= 0) {
             prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);
@@ -3899,7 +4021,18 @@ worker:
         }
         if (prc == TR_TICK_OK && (cfg.probe_tile >= 0 || cfg.probe_wall >= 0)) {
             int32_t tx = (int32_t)(cx / 16.0f) + 3;
-            int32_t ty = (int32_t)((pp->position.y + (float)pp->height - 1.0f) / 16.0f);
+            int32_t ty = (int32_t)((pp->position.y + (float)pp->height - 1.0f) / 16.0f)
+                + cfg.probe_tile_dy;
+            if (cfg.probe_tile >= 0 && cfg.probe_tile_clear > 0 && sim->ck) {
+                tr_world_t *cw = &sim->ck->world;
+                for (int32_t qx = tx; qx <= tx + 1; qx++)
+                    for (int32_t qy = ty - cfg.probe_tile_clear + 1; qy <= ty; qy++) {
+                        if (qx < 0 || qy < 0 || qx >= cw->width || qy >= cw->height)
+                            continue;
+                        cw->state[tr_tile_id(cw, qx, qy)].bits &= ~TR_STATE_ACTIVE;
+                        tr_tick_mark_tile_dirty(sim->ck, qx, qy);
+                    }
+            }
             if (cfg.probe_tile >= 0) {
                 prc = tr_tick_place_tile(sim, tx, ty, cfg.probe_tile, 1, 1, sim->world.my_player, 0);
                 if (prc == TR_TICK_OK)

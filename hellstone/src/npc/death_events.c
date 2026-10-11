@@ -1292,6 +1292,83 @@ static int nerdy_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     return TR_TICK_OK;
 }
 
+/* ParticleOrchestrator.CopperSlimeEffect ParticleOrchestrator.cs: 40 dust 43
+ * around the position, Color.Lerp((183, 88, 25), White, NextFloat * 0.5),
+ * fadeIn 1.5, a downward velocity flipped on Main.rand.Next(2) == 0,
+ * noGravity. Off-screen dust lands in Main.dust[6000] as in C#. */
+static int copper_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, tr_tick_vec2_t movement)
+{
+    int i;
+
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
+    for (i = 0; i < 40; i++) {
+        tr_tick_vec2_t c1 = next_vector2_circular(sim, 20.0f, 20.0f, 0u);
+        tr_tick_vec2_t c2 = next_vector2_circular(sim, 6.0f, 6.0f, 0u);
+        float mag = rng_next_float(sim, 0u);
+        float vx = (movement.x * 0.75f + c2.x) * mag;
+        float vy = (movement.y * 0.75f + c2.y) * mag;
+        float t = rng_next_float(sim, 0u) * 0.5f;
+        float scale = 1.0f + rng_next_float(sim, 0u) * 1.4f;
+        tr_tick_vec2_t p2;
+        int32_t slot = TR_DUST_DUMMY;
+        tr_ck_value_t *d;
+        int rc;
+        uint8_t cr, cg, cb;
+
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        cr = (uint8_t)(int32_t)(183.0f + (255.0f - 183.0f) * t);
+        cg = (uint8_t)(int32_t)(88.0f + (255.0f - 88.0f) * t);
+        cb = (uint8_t)(int32_t)(25.0f + (255.0f - 25.0f) * t);
+        p2.x = pos.x + c1.x;
+        p2.y = pos.y + c1.y;
+        rc = dust_new(sim, p2, 0, 0, 43, 0.0f, 0.0f, 26, cr, cg, cb, 255, scale, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        d = dust_array_item(sim, slot);
+        if (!d)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "CopperSlimeEffect dust %d", (int)slot);
+        ck_set_vec2(d, "position", p2.x, p2.y);
+        ck_set_vec2(d, "velocity", vx, vy);
+        ck_set_f32(d, "fadeIn", 1.5f);
+        if (vy > 0.0f && tr_rng_next_max(&sim->main_rand, 2, 0u) == 0)
+            ck_set_vec2(d, "velocity", vx, vy * -1.0f);
+        ck_set_bool(d, "noGravity", 1);
+    }
+    return TR_TICK_OK;
+}
+
+/* NPC.TransformCopperSlime NPC.cs 12426-12447 (netMode 0), from the
+ * dropped copper helmet (Item.cs 49883-49900). */
+int tr_npc_transform_copper_slime(tr_tick_sim_t *sim, int32_t npc_index)
+{
+    tr_tick_npc_t *n;
+    tr_tick_vec2_t vel, center, zero;
+    int rc;
+
+    if (sim->world.npc_unlocked_slime_copper_spawn || npc_index < 0 || npc_index >= 200
+        || npc_index >= sim->npc_count)
+        return TR_TICK_OK;
+    n = &sim->npcs[npc_index];
+    if (n->type < 0 || !tr_npc_sets_can_convert_into_copper_slime_town_npc(n->type))
+        return TR_TICK_OK;
+    sim->world.npc_unlocked_slime_copper_spawn = 1;
+    vel = n->velocity;
+    rc = tr_npc_transform(sim, n, 684);
+    if (rc != TR_TICK_OK)
+        return rc;
+    n->net_update = 1;
+    n->velocity = vel;
+    /* BroadcastParticleSpawn(TownSlimeTransform, UniqueInfoPiece 1) loops
+     * back on netMode 0 (ParticleOrchestrator.cs 34-38, 139-140, 339-349). */
+    center.x = n->position.x + (float)(n->width / 2);
+    center.y = n->position.y + (float)(n->height / 2);
+    zero.x = 0.0f;
+    zero.y = 0.0f;
+    return copper_slime_effect(sim, center, zero);
+}
+
 static int violently_spawn_nerdy_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t slot = -1;

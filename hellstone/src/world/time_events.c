@@ -22,6 +22,7 @@
 enum { TR_STUMP_CAP = 256 };
 
 
+/* Main.IsFastForwardingTime Main.cs 5613-5619. */
 static int is_fast_forward(const tr_tick_sim_t *sim)
 {
     return (sim->world.fast_forward_time_to_dawn || sim->world.fast_forward_time_to_dusk) ? 1 : 0;
@@ -573,7 +574,8 @@ int tr_tick_time_start_day(tr_tick_sim_t *sim, int *stop_events)
 {
     int rc;
     /* Main.UpdateTime_StartDay Main.cs:56701. checkXMas/checkHalloween use
-     * identity calendar_date 2026-08-26 (neither holiday). */
+     * identity calendar_date 2026-08-26 (neither holiday).
+     * WorldGen.ResetTreeShakes WorldGen.cs 45846-45849. */
     sim->world.world_gen_num_tree_shakes = 0;
     if (sim->world.fast_forward_time_to_dawn) {
         sim->world.fast_forward_time_to_dawn = 0;

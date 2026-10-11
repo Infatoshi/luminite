@@ -135,6 +135,7 @@ static int tile_solid_top(const tr_tick_sim_t *sim, int32_t type)
     return sim->world.tile_solid_top[type] != 0;
 }
 
+/* NPC.CopyInteractions NPC.cs 38259-38266. */
 static void copy_interactions(tr_tick_npc_t *dst, const tr_tick_npc_t *src)
 {
     memcpy(dst->player_interaction, src->player_interaction, sizeof(dst->player_interaction));

@@ -6841,6 +6841,36 @@ static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j, int32_
     return tr_worldgen_tile_break_item(sim, num * 16, j * 16, 32, 32, item);
 }
 
+/* WorldGen.IsBelowANonHammeredPlatform WorldGen.cs 27931-27941. */
+static int below_non_hammered_platform(const tr_world_t *w, int32_t x, int32_t y)
+{
+    size_t id;
+
+    if (y < 1 || !in_array(w, x, y - 1))
+        return 0;
+    id = tr_tile_id(w, x, y - 1);
+    return active_at(w, id) && tr_tile_sets_platforms((int32_t)w->tile_type[id])
+        && !half_at(w, id) && slope_at(w, id) == 0;
+}
+
+/* WorldGen.SolidTileAllowTopSlope WorldGen.cs 52000-52014. Off the array the
+ * index throws inside the try: false. */
+static int solid_tile_allow_top_slope(const tr_world_t *w, int32_t i, int32_t j)
+{
+    size_t id;
+    int32_t t;
+    int32_t sl;
+
+    if (!in_array(w, i, j))
+        return 0;
+    id = tr_tile_id(w, i, j);
+    t = (int32_t)w->tile_type[id];
+    sl = slope_at(w, id);
+    return active_at(w, id) && (tr_worldgen_tbl_solid(t) || t == 380)
+        && (!(sl == 3 || sl == 4) || (tr_tile_sets_platforms(t) && half_at(w, id)))
+        && !actuated_at(w, id);
+}
+
 static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -6907,10 +6937,42 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
             flag = 1;
     }
 
-    if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, num, num6 + num4))
-        flag = 1;
-    if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, num + 1, num6 + num4))
-        flag = 1;
+    if (type == 465 || type == 531 || type == 591 || type == 592) {
+        /* WorldGen.cs 27584-27610: these hang from the tile above. A planter
+         * box (380) or platform reads the type of Framing.GetTileSafely
+         * without an active check (an off-array tile is type 0). */
+        int flag2 = 0;
+        int32_t l;
+
+        for (l = 0; l < 2; l++) {
+            int flag3 = 0;
+            int32_t above = in_array(w, num + l, num6 - 1)
+                ? (int32_t)w->tile_type[tr_tile_id(w, num + l, num6 - 1)] : 0;
+
+            if (type != 531 && above == 380) {
+                flag3 = 1;
+            } else if (type != 531 && tr_tile_sets_platforms(above)) {
+                if (l == 0) {
+                    flag2 = below_non_hammered_platform(w, num + l, num6);
+                    flag3 = 1;
+                } else if (flag2 == below_non_hammered_platform(w, num + l, num6)) {
+                    flag3 = 1;
+                }
+            } else {
+                flag3 = solid_tile_allow_top_slope(w, num + l, num6 - 1);
+            }
+            if (!flag3) {
+                flag = 1;
+                break;
+            }
+        }
+    } else {
+        /* WorldGen.cs 27612-27618. */
+        if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, num, num6 + num4))
+            flag = 1;
+        if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, num + 1, num6 + num4))
+            flag = 1;
+    }
 
     if (!flag)
         return TR_WG_OK;
@@ -11253,8 +11315,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 489:
         case 506:
         case 509:
+        case 531:
         case 545:
         case 560:
+        case 591:
+        case 592:
         case 657:
         case 658:
         case 663:

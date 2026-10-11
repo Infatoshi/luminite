@@ -18,7 +18,10 @@
 
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/tables/tile_object_data.h"
 #include "terraria/tick_worldgen.h"
 
 #include "terraria/tables/tile_sets.h"
@@ -1155,9 +1158,102 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
     return te_anchor_on_player_update(sim, p, slot);
 }
 
+/* NPC.BigMimicSummonCheck NPC.cs 58833-58876, the summon: the chest is
+ * emptied (new Item() in every slot) and destroyed, its 2x2 tiles cleared,
+ * then a Big Mimic spawns (Key of Night 3091: 473 or 474 on a crimson
+ * world, else 475) and BigMimicSpawnSmoke (58787-58806) runs: 20 dust 54
+ * (velocity * 2, noGravity) and 6 gore 99 (scale 1.1, velocity * 0.3).
+ * SendData calls are single-player no-ops. */
+static int big_mimic_summon(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num, int32_t num3)
+{
+    tr_world_t *w = &sim->ck->world;
+    int32_t num7, num8 = -1, k, l;
+    int rc;
+
+    if (x >= 0 && y >= 0 && x < w->width && y < w->height
+        && tr_tile_sets_basic_chest((int32_t)tile_type_at(w, x, y))) {
+        const tr_ck_field_t *f = find_field(&sim->ck->bin_section[3], "Main.chest");
+        const tr_ck_value_t *obj = unwrap_obj(&f->value.u.seq.items[num]);
+        const tr_ck_value_t *items = obj ? obj_field(obj, "item") : NULL;
+        int survive = 0;
+
+        if (tile_frame_x(w, x, y) % 36 != 0)
+            x--;
+        if ((int16_t)w->state[tr_tile_id(w, x, y)].frame_y % 36 != 0)
+            y--;
+        if (items && items->kind == TR_CK_KIND_NULLABLE)
+            items = items->u.inner;
+        if (!items || items->kind != TR_CK_KIND_ARRAY)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest item array NPC.cs 58845");
+        for (k = 0; k < 40 && k < items->n; k++) {
+            /* Main.chest[num].item[j] = new Item() (NPC.cs 58845-58847). */
+            tr_ck_value_t *io = (tr_ck_value_t *)unwrap_obj(&items->u.seq.items[k]);
+            if (!io)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented BigMimicSummonCheck null chest item NPC.cs 58846");
+            rc = tr_world_new_item_value(sim, io);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        tr_tick_collections_touch(sim->ck, "Main.chest");
+        rc = tr_player_chest_destroy(sim, x, y, &survive);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (k = x; k <= x + 1; k++)
+            for (l = y; l <= y + 1; l++) {
+                size_t id;
+                if (k < 0 || l < 0 || k >= w->width || l >= w->height)
+                    continue;
+                id = tr_tile_id(w, k, l);
+                if (!tr_tile_sets_basic_chest((int32_t)w->tile_type[id]))
+                    continue;
+                /* Tile.ClearTile Tile.cs 141-147. */
+                w->state[id].bits &= ~(TR_STATE_SLOPE_MASK | TR_STATE_HALF_BLOCK | TR_STATE_ACTIVE
+                                       | TR_STATE_ACTUATED);
+                tr_tick_mark_tile_dirty(sim->ck, k, l);
+            }
+    }
+    num7 = 475;
+    if (num3 == 1)
+        num7 = sim->world.world_gen_crimson ? 474 : 473;
+    rc = tr_npc_new(sim, x * 16 + 16, y * 16 + 32, num7, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &num8);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (num8 < 0 || num8 >= TR_TICK_SIM_NPC_CAP || num8 >= 200)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented BigMimicSpawnSmoke on Main.npc[200] NPC.cs 58874");
+    sim->npcs[num8].who_am_i = num8;
+    {
+        const tr_tick_npc_t *n = &sim->npcs[num8];
+        int32_t d, j;
+
+        for (d = 0; d < 20; d++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, n->position.x, n->position.y, n->width, n->height, 54, 0.0f,
+                                 0.0f, 50, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (j = 0; j < 3; j++)
+            for (k = 0; k < 2; k++) {
+                rc = tr_npc_gore_new_scaled_vel(sim,
+                                                n->position.x + (float)(n->width * j) * 0.45f - 20.0f,
+                                                n->position.y + (float)(n->height * k) * 0.5f + 10.0f,
+                                                0.0f, 0.0f, 99, 1.1f, 0.3f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+    }
+    return TR_TICK_OK;
+}
+
 /* NPC.BigMimicSummonCheck NPC.cs 58808-58880 up to the summon (critters
  * lane): *summon = 1 when the chest holds exactly one Key of Light/Night and
- * nothing else; the summon itself stays with the caller (fail-closed). */
+ * nothing else, and the summon runs (big_mimic_summon, world lane). */
 int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *summon)
 {
     const tr_ck_field_t *f;
@@ -1207,19 +1303,155 @@ int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *sum
         else
             num4++;
     }
-    if (num4 == 0 && num2 + num3 == 1)
+    if (num4 == 0 && num2 + num3 == 1) {
         *summon = 1;
+        return big_mimic_summon(sim, x, y, num, num3);
+    }
     return TR_TICK_OK;
 }
 
-/* Projectile.GasTrapCheck Projectile.cs:29100 for the chest at (x, y):
- * a Gas Trap (5346) among its 40 items fires (UseGasTrapInChest and
- * projectile 1007), which stays fail-closed; otherwise nothing changes. */
+/* Projectile.UseGasTrapInChest Projectile.cs 28957-29009 (single player:
+ * the SendData calls are no-ops). One Gas Trap is used up and one
+ * 5356 goes into the chest: onto the first stack of 5356 that has room,
+ * else into the trap's own slot when the trap stack ran out, else into the
+ * first empty slot, else Item.NewItem at the chest. */
+static int use_gas_trap_in_chest(tr_tick_sim_t *sim, tr_ck_value_t *items, int32_t chest_x,
+                                 int32_t chest_y, int32_t trap, int32_t off_x, int32_t off_y)
+{
+    tr_tick_item_t it;
+    tr_ck_value_t *io;
+    int flag = 0;
+    int32_t num = -1, i;
+    int rc;
+
+    for (i = 0; i < 40 && i < items->n; i++) {
+        io = (tr_ck_value_t *)unwrap_obj(&items->u.seq.items[i]);
+        if (!io)
+            continue;
+        rc = tr_tick_sim_load_item_object(sim, io, &it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (it.type <= 0 || it.stack <= 0) {
+            if (num == -1)
+                num = i;
+        } else if (it.type == 5356 && it.stack < it.max_stack) {
+            flag = 1;
+            it.stack++;
+            rc = tr_tick_sim_store_item_object(sim, &it, io);
+            if (rc != TR_TICK_OK)
+                return rc;
+            break;
+        }
+    }
+    io = (tr_ck_value_t *)unwrap_obj(&items->u.seq.items[trap]);
+    rc = tr_tick_sim_load_item_object(sim, io, &it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    it.stack--;
+    if (it.stack <= 0) {
+        if (flag) {
+            /* Item.TurnToAir Item.cs 50735-50750. */
+            it.type = 0;
+            it.stack = 0;
+            it.prefix = 0;
+            it.net_id = 0;
+            it.dye = 0;
+            it.shoot = 0;
+            it.mount_type = -1;
+            it.active = 0;
+        } else {
+            /* Item.ChangeItemType Item.cs 47373-47378. */
+            uint8_t fav = it.favorited;
+
+            flag = 1;
+            rc = tr_item_set_defaults(&it, 5356);
+            if (rc != TR_TICK_OK)
+                return rc;
+            it.favorited = fav;
+        }
+    }
+    rc = tr_tick_sim_store_item_object(sim, &it, io);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!flag && num > -1) {
+        uint8_t fav;
+
+        flag = 1;
+        io = (tr_ck_value_t *)unwrap_obj(&items->u.seq.items[num]);
+        rc = tr_tick_sim_load_item_object(sim, io, &it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        fav = it.favorited;
+        rc = tr_item_set_defaults(&it, 5356);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it.favorited = fav;
+        rc = tr_tick_sim_store_item_object(sim, &it, io);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    tr_tick_collections_touch(sim->ck, "Main.chest");
+    if (!flag) {
+        /* Item.NewItem(Vector2 pos, Vector2.One randomBox, 5356). */
+        int32_t slot = -1;
+
+        return tr_item_new_item(sim, chest_x * 16 + off_x, chest_y * 16 + off_y, 1, 1, 5356, 1,
+                                0, &slot);
+    }
+    return TR_TICK_OK;
+}
+
+/* Main.chest[chest].item[slot] = SetDefaults(type) with the given stack (port-only
+ * probes; no C# counterpart). */
+int tr_player_chest_set_item(tr_tick_sim_t *sim, int32_t chest, int32_t slot, int32_t type,
+                             int32_t stack)
+{
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *obj, *items;
+    tr_ck_value_t *io;
+    tr_tick_item_t it;
+    int rc;
+
+    if (!sim || !sim->ck || chest < 0 || slot < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "chest_set_item chest=%d slot=%d",
+                                (int)chest, (int)slot);
+    f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || chest >= f->value.n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "chest_set_item no chest %d", (int)chest);
+    obj = unwrap_obj(&f->value.u.seq.items[chest]);
+    items = obj ? obj_field(obj, "item") : NULL;
+    if (items && items->kind == TR_CK_KIND_NULLABLE)
+        items = items->u.inner;
+    if (!items || (items->kind != TR_CK_KIND_ARRAY && items->kind != TR_CK_KIND_LIST)
+        || slot >= items->n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "chest_set_item no slot %d", (int)slot);
+    io = (tr_ck_value_t *)unwrap_obj(&items->u.seq.items[slot]);
+    if (!io)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "chest_set_item null item");
+    rc = tr_tick_sim_load_item_object(sim, io, &it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_item_set_defaults(&it, type);
+    if (rc != TR_TICK_OK)
+        return rc;
+    it.stack = stack;
+    rc = tr_tick_sim_store_item_object(sim, &it, io);
+    if (rc != TR_TICK_OK)
+        return rc;
+    tr_tick_collections_touch(sim->ck, "Main.chest");
+    return TR_TICK_OK;
+}
+
+/* Projectile.GasTrapCheck Projectile.cs 29100-29143 for the chest at (x, y):
+ * a Gas Trap (5346) among its 40 items is used (UseGasTrapInChest) and a
+ * projectile 1007 spawns at the chest. */
 int tr_player_gas_trap_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int32_t num = -1, j;
+    int32_t num2 = 16, num3 = 16;
+    int32_t chest_x = 0, chest_y = 0;
     const tr_ck_field_t *f;
-    const tr_ck_value_t *obj, *items;
+    const tr_ck_value_t *obj, *items, *v;
     int rc;
 
     if (sim->world.net_mode == 1)
@@ -1235,12 +1467,51 @@ int tr_player_gas_trap_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
     if (!items || (items->kind != TR_CK_KIND_ARRAY && items->kind != TR_CK_KIND_LIST))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest[%d].item Projectile.cs:29111",
                                 (int)num);
+    v = obj_field(obj, "x");
+    if (v && v->kind == TR_CK_KIND_I32)
+        chest_x = v->u.i32;
+    v = obj_field(obj, "y");
+    if (v && v->kind == TR_CK_KIND_I32)
+        chest_y = v->u.i32;
     for (j = 0; j < items->n && j < 40; j++) {
         const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[j]);
         const tr_ck_value_t *t = it ? obj_field(it, "type") : NULL;
-        if (t && t->kind == TR_CK_KIND_I32 && t->u.i32 == 5346)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED GasTrapCheck UseGasTrapInChest Projectile.cs:29130");
+
+        if (!(t && t->kind == TR_CK_KIND_I32 && t->u.i32 == 5346))
+            continue;
+        /* Projectile.cs 29112-29126: the offsets from the chest tile's
+         * TileObjectData width (the loop recomputes the same values). */
+        {
+            const tr_world_t *w = &sim->ck->world;
+            int32_t t4 = (chest_x >= 0 && chest_y >= 0 && chest_x < w->width && chest_y < w->height)
+                ? (int32_t)w->tile_type[tr_tile_id(w, chest_x, chest_y)] : 0;
+
+            if (tr_tod_custom_place(t4, 0)) {
+                const tr_tod_t *td = tr_tod_get(t4, 0, 0);
+
+                if (td) {
+                    int32_t num5 = (td->width + 1) / 2;
+                    int32_t num6 = (td->width + 1) / 2;
+
+                    num2 = num5 * 16;
+                    num3 = num6 * 16;
+                    if (num5 % 2 != 0)
+                        num2 += 8;
+                    if (num6 % 2 != 0)
+                        num3 += 8;
+                }
+            }
+        }
+        rc = use_gas_trap_in_chest(sim, (tr_ck_value_t *)items, chest_x, chest_y, j, num2, num3);
+        if (rc != TR_TICK_OK)
+            return rc;
+        {
+            int32_t ps = -1;
+
+            num3 -= 8;
+            return tr_projectile_new(sim, (float)(x * 16 + num2), (float)(y * 16 + num3), 0.0f, 0.0f,
+                                     1007, 10, 0.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+        }
     }
     return TR_TICK_OK;
 }

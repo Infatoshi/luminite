@@ -117,7 +117,7 @@ DEFERRED = {
 
 # Methods nothing in 1.4.4.9 calls (type, method): evidence. They count as
 # "unreachable", not "not-ported", and leave the work list.
-UNREACHABLE = {
+UNREACHABLE_METHODS = {
     # Projectile.cs 31350 is the only occurrence of AI_015_Flails_Old; the
     # aiStyle 15 dispatch (Projectile.cs 18855) calls AI_015_Flails.
     # npc-combat lane, coordinator 2026-10-09.
@@ -170,6 +170,57 @@ PRESENTATION = {
     # cs/client-mod/LuminiteClient.cs 707-733). Coordinator, 2026-10-11.
     ("AmbienceServer", "Update"): "sky ambience: Cosmetic stream under the 0083 split (LuminiteClientFrame.cs 40-58)",
     ("AmbienceServer", "SpawnForcedEntities"): "sky ambience: Cosmetic stream under the 0083 split (LuminiteClientFrame.cs 40-58)",
+    # Main.DoUpdate_AnimateWaterfalls (Main.cs 16621-16641): wFrame/wFrCounter
+    # are read by nothing else (only Main.cs 16621-16641 touch them) and
+    # WaterfallManager.UpdateFrame advances its own draw counters; the oracle's
+    # client frame replays only DoUpdate_AnimateWalls / AnimateTiles /
+    # AnimateItemIcons (LuminiteClientFrame.cs 119-120, 1214).
+    ("Main", "DoUpdate_AnimateWaterfalls"): "waterfall draw frames: wFrame read by nothing in the sim",
+    # Critter-cage animation helpers under AnimateTiles_CritterCages, which
+    # returns while Main.critterCage is false (only TileDrawing sets it).
+    ("Main", "UpdateDragonflyJarFrames"): "critter-cage frame animation",
+    ("Main", "UpdateDragonflyJarFrame"): "critter-cage frame animation",
+    ("Main", "UpdateOwlCageFrame"): "critter-cage frame animation",
+    # NPC.IsDeerclopsHostile (NPC.cs 32306-32324): read only by
+    # UpdateFoundActiveNPCs' highestTierBossOrEvent (NPC.cs 1413), which feeds
+    # only the RGB peripheral conditions (see UpdateRGBPeriheralProbe).
+    ("NPC", "IsDeerclopsHostile"): "RGB peripheral boss tier: read only by GameContent/RGB",
+    # ChromaHotkeyPainter / PaintKey (GameContent/ChromaHotkeyPainter.cs):
+    # RGB keyboard hotkey colours; only Main references the painter.
+    ("ChromaHotkeyPainter", "CollectBoundKeys"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "PressKey"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "SetGroupClear"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "SetGroupColorBase"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_ClearAll"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_Grapple"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_Jump"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_KeybindsMenu"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_Mount"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_Movement"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_QuickHeal"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_QuickMana"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_SmartKeys"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_Throw"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Step_UpdateReactiveKeys"): "RGB keyboard hotkey painter",
+    ("ChromaHotkeyPainter", "Update"): "RGB keyboard hotkey painter",
+    ("PaintKey", "Bind"): "RGB keyboard hotkey painter",
+    ("PaintKey", "PaintKey"): "RGB keyboard hotkey painter",
+    ("PaintKey", "SetAlert"): "RGB keyboard hotkey painter",
+    ("PaintKey", "SetClear"): "RGB keyboard hotkey painter",
+    ("PaintKey", "SetSolid"): "RGB keyboard hotkey painter",
+    ("PaintKey", "Unbind"): "RGB keyboard hotkey painter",
+    # ScreenDarkness / ScreenObstruction Update: screenObstruction is read
+    # only by their own Draw methods (Moon Lord / WoF screen dimming).
+    ("ScreenDarkness", "Update"): "screen dimming: screenObstruction read only by its Draw",
+    ("ScreenObstruction", "Update"): "screen dimming: screenObstruction read only by its Draw",
+    # WorldGen.UpdateMapTile (WorldGen.cs 59961-59977) returns false at once
+    # under Main.dedServ; it only queues map refreshes.
+    ("WorldGen", "UpdateMapTile"): "minimap refresh queue, off under dedServ",
+    # NPC.GetColor (NPC.cs 76393-76434): every caller is a SpriteBatch.Draw.
+    ("NPC", "GetColor"): "draw tint, read only by Draw calls",
+    # WorldGen.GetLiquidChangeType (WorldGen.cs 1141-1162): its result only
+    # feeds PlayLiquidChangeSound and the server's SendTileSquare.
+    ("WorldGen", "GetLiquidChangeType"): "liquid-merge sound and net message kind only",
 }
 
 
@@ -253,7 +304,7 @@ def make_units(root, ms, big):
                 "cites": 0, "exec": 0, "unimp": 0, "sub": None, "table": is_table(m),
                 "deferred": DEFERRED.get((m["type"], m["name"])),
                 "presentation": PRESENTATION.get((m["type"], m["name"])),
-                "unreachable": UNREACHABLE.get((m["type"], m["name"]))}
+                "unreachable": UNREACHABLE_METHODS.get((m["type"], m["name"]))}
         pieces = [(m["start"], m["end"])]
         if m["lines"] > big and not base["table"]:
             pieces = split_method(read_code(root, m["file"]), m["start"], m["end"], big)

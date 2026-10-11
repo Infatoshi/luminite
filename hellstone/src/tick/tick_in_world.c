@@ -84,7 +84,8 @@ static int npc_active_type(const tr_tick_sim_t *sim, int32_t index, int32_t type
 
 static void check_boss_indexes(tr_tick_sim_t *sim)
 {
-    /* Main.CheckBossIndexes Main.cs:15530. */
+    /* Main.CheckBossIndexes Main.cs 15535-15551 with
+     * Main.IsNPCActiveAndOneOfTypes Main.cs 15553-15567. */
     if (!npc_active_type(sim, sim->world.wof_npc_index, 113))
         sim->world.wof_npc_index = -1;
     if (!npc_active_type(sim, sim->world.npc_golem_boss, 245))
@@ -101,7 +102,8 @@ static void update_found_active_npcs(tr_tick_sim_t *sim)
 {
     int32_t i;
     int32_t n;
-    /* NPC.ClearFoundActiveNPCs / UpdateFoundActiveNPCs NPC.cs:1333.
+    /* NPC.ClearFoundActiveNPCs NPC.cs 1333-1338 / NPC.UpdateFoundActiveNPCs
+     * NPC.cs 1340-1349.
      * UpdateRGBPeriheralProbe is presentation. */
     memset(sim->world.npc_npcs_found_for_check_active, 0,
            sizeof(sim->world.npc_npcs_found_for_check_active));

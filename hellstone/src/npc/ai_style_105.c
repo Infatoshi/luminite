@@ -343,6 +343,7 @@ static int dd2_clear_crystals_in_chests(tr_tick_sim_t *sim)
             rc = tr_tick_sim_store_item_object(sim, &it, io);
             if (rc != TR_TICK_OK)
                 return rc;
+            tr_tick_collections_touch(sim->ck, "Main.chest");
         }
     }
     return TR_TICK_OK;

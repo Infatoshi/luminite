@@ -6179,6 +6179,147 @@ Main.rand. Matching that would mean leaving the 0083 split.
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-11: Main.cs / NPC.cs leftovers, DD2 wipe fixtures
+
+- Main.cs. Every not-ported tick-scope unit left is presentation or meta:
+  key toggles, UI, autosave, server and client netcode, IME, credits. Two
+  were ported but uncited: CheckBossIndexes with IsNPCActiveAndOneOfTypes
+  (Main.cs 15535-15567, tick_in_world.c) and AnimateTiles_WeatherVane
+  (16434-16453, client_frame.c); both are cited now. coverage-map marks as
+  presentation:
+  - DoUpdate_AnimateWaterfalls: wFrame is read by nothing in the sim, and
+    the oracle's client frame does not replay it.
+  - The dragonfly-jar and owl-cage frame helpers, which sit behind
+    AnimateTiles_CritterCages.
+- NPC.cs units no lane owns:
+  - getGoodAdjustments and getTenthAnniversaryAdjustments are secret-seed
+    worlds.
+  - ScaleStats_UseStrengthMultiplier is Journey mode (deferred, D5).
+  - RerollVariation needs the variant name text.
+  - DropTombstoneTownNPC: checkDead skipped the town NPC tombstone, which
+    drops when every active player is hardcore. That was a silent skip; it
+    now fails closed (NPC.cs:59482), since the tombstone's miscText needs
+    the localized death line and NPC display name.
+- DD2 wipe fixtures (pending/):
+  - wl-dd2-towers. The oracle places a Ballista (projectile 663) at tick 6,
+    loses at tick 1989, and at tick 2588 the event stops and
+    projectile[0] goes inactive (ClearAllTowersInGame). The port stops at
+    tick 1010 on projectile 664 hitting an NPC (Projectile.cs 10385), which
+    belongs to the projectile lane.
+  - wl-dd2-chests. The player keeps chest 183 open, holding 30 Etherian
+    Mana, through a loss; the event stops at tick 2558. The clear's chest
+    edit now marks Main.chest dirty (tr_tick_collections_touch); without
+    that the final collections digest went stale.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: frog spawns and the copper slime (no new recordings)
+
+The owner has ruled out new oracle recordings. Each unit is ported from the
+C#, verified against an existing recording that reaches it, or listed as
+"no oracle evidence" with a port-only probe that runs through it.
+
+- NPC.SpawnNPC_SpawnFrog (NPC.cs 64513-64521). The yellow slime 687 on
+  RollLuck(30) while it is locked and none is alive, else the gold frog 445
+  on RollLuck(goldCritterChance), else a frog 361. Both SpawnNPC sites failed
+  closed before (NPC.cs 62910, 63519). No oracle evidence. The port-only run
+  of wl-biome-jungle (probe=1, 6000 ticks) took the day dragonfly arm of the
+  same branch twice, but never the frog roll. No port-only probe reaches the
+  frog roll yet.
+- NPC.TransformCopperSlime (NPC.cs 12426-12447). A dropped Copper Helmet
+  touching a convertible NPC turns it into the copper town slime 684 and
+  sets unlockedSlimeCopperSpawn. The TownSlimeTransform particle loops back
+  to CopperSlimeEffect's dust and RNG on netMode 0. The helmet then resets
+  and goes inactive (Item.cs 49883-49901). This failed closed before. No
+  oracle evidence. Port-only probe: bulk/probe/probes/npc-10 c.conf with
+  probe=1 probe.npc=1 probe.drop_item=89. In the port state log,
+  NPC.unlockedSlimeCopperSpawn goes False to True and Main.npc[1].type 0 to
+  684. tick_tape gains a probe.drop_item key (Item.NewItem on the probe NPC)
+  for this.
+- Cited: SpawnAllowed_Nurse, Clear/UpdateFoundActiveNPCs, UsesPartyHat /
+  GetPartyHatColor. coverage-map marks IsDeerclopsHostile as presentation
+  (read only by the RGB boss tier).
+- Out of scope: StingerExplosion (getGoodWorld).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: palm tree shakes, Convert types 5-9
+
+- WorldGen.ShakeTree palm arms. GetTreeBottom on a palm walks down past its
+  own trunk (WorldGen.cs 46147-46153). A beach palm, not an oasis one
+  (IsPalmOasisTree WorldGen.cs 15731-15737, beachDistance 380), drops a
+  seagull 603 on genRand.Next(20) (46022-46024), or a coconut 4287 / banana
+  4283 on genRand.Next(12) (46091-46093). All three failed closed before. No
+  oracle evidence: no existing recording shakes a palm.
+- WorldGen.Convert types 5 (Sand), 6 (Snow) and 7 (Dirt) (WorldGen.cs
+  40279-40456), with BlockBelowMakesSandConvertIntoHardenedSand
+  (64884-64899) and TileIsExposedToAir (39826-39840). Types 8 and 9 (tML's
+  PurificationPowder and Chlorophyte) fall through to the purity path, as in
+  the C# switch. They failed closed before. No oracle evidence: only the
+  sand, snow and dirt solutions reach these (projectiles 1015-1017), and
+  NewProjectile does not port them yet. Port-only probe: tick_tape gains
+  probe.convert=TYPE (Convert at the player's feet, size 4), run on
+  bulk/probe/probes/npc-10/c.conf. Port state log at tick 1: the stone at
+  (2134,437) becomes sandstone 396 under type 5 and ice 161 under type 6,
+  62 and 56 tiles changing. Type 7 leaves the stone as stone, which is
+  right for Dirt.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: secret-seed SetDefaults adjustments
+
+- NPC.SetDefaults NPC.cs 11440-11446 runs getZenithSeedAdjustmentsBefore
+  Everything (11528-11533), then getGoodAdjustments (11535-11642) or
+  getTenthAnniversaryAdjustments (11458-11526). The defaults table is a
+  normal-world dump, so a tenthAnniversaryWorld NPC had full size before:
+  a silent gap, not a fail-closed one. Now applied after the table copy
+  (npc_new.c seed_adjustments): scale changes, the hitbox rescales by the
+  new scale, life follows lifeMax. A net-id variant whose base type is in a
+  list fails closed (none are today). getGoodWorld stays blocked downstream
+  (NewNPC remap fails closed at NPC.cs 65245, ScaleStats at 11706).
+- ScaleStats_UseStrengthMultiplier cited: strength 1 returns at once
+  (11738-11741); other strengths need journey mode, which fails closed.
+- No oracle evidence: no recording is a secret-seed world. Port-only probe:
+  tick_tape gains probe.seed (1 tenthAnniversaryWorld, 2 getGoodWorld,
+  4 zenithWorld), run on bulk/probe/probes/npc-10/c.conf with probe.npc.
+  Port state log at tick 1: Eye of Cthulhu 4 is 100x110 scale 1 without the
+  flag and 50x55 scale 0.5 with seed 1; Queen Bee 222 is 33x33 scale 0.5;
+  Merchant 17 is unchanged at 18x40; Retinazer 125 under seed 4 has
+  lifeMax and life 16000 (20000 * 0.8); seed 2 on 13 fails closed at 65245.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: hanging 2xX tiles, gas trap, bird flock
+
+- WorldGen.Check2xX (WorldGen.cs 27519-27929): the War Table Banner 465,
+  Boulder Statue 531, Pots 591 and Brazier 592 (both suspended) hang from
+  the tile above (27584-27610), with IsBelowANonHammeredPlatform
+  (27931-27941) and SolidTileAllowTopSlope (52000-52014). Before this, the
+  port checked them against the floor like the other 2xX objects, and 531,
+  591 and 592 failed closed in TileFrame. No oracle evidence: no recording
+  places one. Port-only probe: tick_tape gains probe.tile_dy and
+  probe.tile_clear (deactivate a 2-wide box first), run on
+  bulk/probe/probes/npc-10/c.conf with probe.tile=T probe.tile_dy=1
+  probe.tile_clear=3. That spot is a minecart track over stone, cleared to
+  stone. WorldGen.PlaceTile stands each one on the floor, then its frame
+  check removes it with its item: 3815, 4355, 4858 and 4867. Statue 105 as
+  the control stays put.
+- Projectile.GasTrapCheck / UseGasTrapInChest (Projectile.cs 29100-29143,
+  28957-29009): opening a chest holding a Gas Trap 5346 uses one (onto a
+  5356 stack with room, into the trap slot when it runs out, else the first
+  empty slot, else Item.NewItem at the chest) and spawns cloud 1007 (AI_092)
+  at the chest. NewProjectile now allows 1007. It failed closed before. No
+  oracle evidence. Port-only probe: probe.gas_trap=N puts N traps in slot 0
+  of chest 0 and runs GasTrapCheck. With N=1, slot 0 becomes 5356 x1; with
+  N=3, slot 0 is 5346 x2 and slot 1 is 5356 x1. Both spawn projectile 1007
+  with damage 10, owner 0.
+- WorldGen.ShakeTree bird flock (WorldGen.cs 45987-45999): five birds
+  (74/297/298, Gold Bird 442 on a zero luck roll) with
+  NextVector2CircularEdge(3, 3) velocity. It failed closed at 45988 and
+  stopped three player-full fuzz runs (bulk/pfz2 pf-fz-1036-v9,
+  pf-fz-1051-v18, pf-fz-1059-v15). No oracle evidence.
+- Cited: Main.IsFastForwardingTime, NPC.CopyInteractions.
+
 ## 2026-10-11: no new oracle recordings (owner decision)
 
 From 1:40 am MT: no new tModLoader oracle or real-client runs. Verification uses only the recordings already in statelog-dev/runs and bulk/. Gap finding uses port-only probes (tick_tape probe keys on existing scenario checkpoints). Code that no existing recording reaches is ported from the C# with citations and a port-only probe that runs through it, and is listed as "no oracle evidence". The wl-hm-30day-ck re-record already in flight is the last oracle run. Lanes' focus moves to making the port loop (replay, checks, state-log analysis, sweeps) sub-second.
@@ -6211,4 +6352,82 @@ The 500-seed run (seeds 1001-1500) was stopped under the no-recording decision b
   night spawn (63467-63468). Probes: player-full's pfz pf-fz-1098-v4, pf-fz-1267-v2.
 - 216458bf: tick_tape probe runs may go past the tape end; 30000-tick port-only
   event probes from gpe-*, gp-martian-1800 and pf-hm-yoyo run clean.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: pet license exchange
+
+- NPC.UnlockOrExchangePet (NPC.cs 65336-65354), RerollVariationForNPCType
+  (65356-65365) and RerollVariation (65367-65393): using a cat, dog or
+  bunny license (4829/4830/4910) when that pet is already bought rolls a new
+  variant (Main.rand.Next(6), up to 100 times until it changes), draws a
+  new name for it on genRand (Profiles.cs 159-160) and sets life to
+  lifeMax. The PetExchange particles are skipped on the dedicated server.
+  It failed closed at 65337 before. No oracle evidence. Port-only probe:
+  tick_tape gains probe.pets_bought=1, run on
+  bulk/probe/probes/item-10/c.conf (use.tape) with probe.npc=637/638/656,
+  probe.item=4829/4830/4910. At tick 3, the use tick, the pet's
+  townNpcVariationIndex goes 0 -> 4 and its GivenName changes. Without
+  probe.pets_bought only NPC.boughtCat is set.
+- coverage-map: the method-level UNREACHABLE dict was shadowed by the
+  site-level one of the same name (AI_015_Flails_Old counted as
+  not-ported); renamed UNREACHABLE_METHODS. WorldGen.UpdateMapTile (off
+  under dedServ) and NPC.GetColor (Draw only) marked presentation.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: Big Mimic summon
+
+- NPC.BigMimicSummonCheck summon (NPC.cs 58833-58876) and
+  BigMimicSpawnSmoke (58787-58806): closing a hardmode chest that holds
+  only one Key of Night 3091 or Key of Light 3092 empties it (new Item() in
+  every slot), destroys it, clears its 2x2 tiles and spawns a Big Mimic:
+  473 (Corrupt), 474 (Crimson) or 475 (Hallowed). Then 20 dust 54 and
+  6 gore 99, and the chest tiles go inactive. The caller in Player.Update stopped here before ("summon
+  NPC.cs:58833"). No oracle evidence: no recording is in hardmode with a
+  key in a chest. Port-only probe: tick_tape gains probe.big_mimic=KEY
+  (hardmode on, the first basic chest emptied but for one KEY, then the
+  check), run on bulk/probe/probes/npc-10/c.conf. Chest 9 at (3174,528)
+  becomes null, NPC 1 is netID 473 for 3091 (this world is corrupt) and 475
+  for 3092, lifeMax 3500, and Main.gore[0..5] are type 99.
+- coverage-map: WorldGen.GetLiquidChangeType marked presentation (it only
+  feeds the merge sound and SendTileSquare).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: ShakeTree critter branches
+
+- WorldGen.ShakeTree (WorldGen.cs 45964-46054), the branches that still
+  failed closed: hallowed fairy 583-585 at night (3 in 4 are 583 on a
+  tenthAnniversaryWorld), jungle dragonfly 671-675 by day (velocity.Y 1),
+  five jungle bees 210/211 (ai[1] 65), bee hive projectile 655 (now allowed
+  in NewProjectile), ash critter 653-655 near the underworld, and the
+  remixWorld ash drop 965 x 20-40. No oracle evidence. Port-only probe:
+  tick_tape gains probe.shake=N with probe.shake_ground=TILE and
+  probe.night=1. It shakes the first tree on that ground that gets past
+  ShakeTree's gates N times, clearing WorldGen.treeShake before each shake,
+  then lists the NPC, item and projectile types. On
+  bulk/probe/probes/npc-10/c.conf with N=400: on grass 2 (day), birds
+  74/297/298, the bird flock, butterflies 356 and squirrels 299/538, all
+  passing. On jungle grass 60 by day, dragonflies 671-675, bees 210/211 and
+  eight 655 hives. At night the jungle tree also gives 51 (Jungle Bat)
+  next to the bees and hives. That world has no hallowed (109) or ash
+  (633) tree, so the fairy and ash branches have no probe yet.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: h2-dd2-lane-t3-w2 passes (lightning bug fade-in dust)
+
+- The tick-120 collections digest mismatch in h2-dd2-lane-t3-w2 was
+  Main.dust[6000], the shared dummy slot. AI_111_DD2LightningBug's spawn
+  fade-in (NPC.cs 50206-50218) takes a NewDustDirect that is culled
+  off-screen, which returns 6000, and then writes scale 0.55, fadeIn 0.7,
+  velocity *= 0.1 * Size.Length() / 40 and velocity += npc.velocity into
+  that dummy. The port made the culled call but skipped the writes, so the
+  dummy's final bytes differed and no compared per-tick key showed it. The
+  dummy is a cold key the oracle encodes only at tick 0. Found by listing
+  the keys whose port value changed after the oracle's last encode
+  (harness2's suggestion); Lightning Bug 578 is the only tier-3-only DD2
+  type, which is why the t1/t2 lane fixtures passed. The run now passes on
+  the fixed build.
 <!-- /ai -->
