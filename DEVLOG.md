@@ -7333,3 +7333,31 @@ transitions are all despawns, zero kills (no invasionProgress transitions,
 invasionSize flat 200), so the loot.c 2488-2498 invasion decrement never ran.
 Item 127 is Space Gun (ItemID.cs 1777) - held-fire magic, the intended killer.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 2)
+
+<!-- ai: GLM-5.3 -->
+Round-4 burn-down continued (652 stops in hellstone/src/player/ at round
+start; death.c 41 -> 33 after 51df8996):
+1. Death-batch evidence (commit 51df8996): the previous session's probe
+   batch had a runner bug (tick_tape got the whole batch.list line as one
+   quoted arg; "unknown argument: --conf"). Fixed (unquoted $1, same
+   convention as /tmp/glm-fuzz-batch3c.sh) and re-run: 9 kill/pf-death scen
+   sessions x 3000 ticks x 2 runs. 12/18 PASS; tape.json md5 identical
+   across A/B per session and full stdout diff shows only timing. The 6
+   rc=1 hits all cite NPC.cs (AI_004 retransform 13712, Fire Imp spawn
+   17568, AI_015 enrage 15682 - npc lane's files), none cite death.c. No
+   oracle evidence (probe=1 sessions only).
+2. chest.c port, commit 0493bfd8: rigged-chest arm. WorldGen.IsChestRigged
+   (WorldGen.cs:25914, tile 467 + frameX/36 == 4) was already computed as
+   num78 but failed closed; now runs Wiring.HitSwitch + the deadmans-chest
+   achievement frame write (Player.cs:26914-26918), SendData(59) is a
+   netMode-0 no-op. Open/close branches reordered to C# order. Sample
+   sweep 71 clean / 0 FAIL / no new UNIMPLEMENTED.
+Not ported this session: MouseOver_Containers Lang.chestType2 strings
+(Player.cs:28627) - the LegacyChestType2 localization content is not in
+the C# tree (only Town.json), so the exact strings cannot be cited; left
+fail-closed rather than guess.
+Next: chest.c remaining ~57 stops (dresser clothes window, named-chest
+cursor text, void-bag key, minecart TileInteractionsUse), then touch.c.
+<!-- /ai -->
