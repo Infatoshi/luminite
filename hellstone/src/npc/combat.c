@@ -789,6 +789,8 @@ static int combat_supported_proj(int32_t type)
         || type == 216 || type == 217 || type == 219 || type == 220 || type == 223
         || type == 224 || type == 252 || type == 369 || type == 428 || type == 430
         || type == 432 || type == 609 || (type >= 562 && type <= 564)
+        /* Terrarian 603 (AI_099_2): no type arm in Damage or StatusNPC. */
+        || type == 603
         /* Harp notes 76-78: damage x0.95 (11034). */
         || (type >= 76 && type <= 78)
         /* AI_027/028 bolts: 114 x0.9 (11031), 116, 118, 173; 119 / 359
@@ -8983,6 +8985,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 219 || proj->type == 220 || proj->type == 223 || proj->type == 224
         || proj->type == 252 || proj->type == 369 || proj->type == 428 || proj->type == 430
         || proj->type == 432 || proj->type == 609 || (proj->type >= 562 && proj->type <= 564)
+        || proj->type == 603
         || (proj->type >= 76 && proj->type <= 78) || proj->type == 114 || proj->type == 116
         || proj->type == 118 || proj->type == 173 || proj->type == 359 || proj->type == 206
         || proj->type == 251 || proj->type == 260 || proj->type == 433 || proj->type == 294
