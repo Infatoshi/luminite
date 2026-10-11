@@ -600,6 +600,8 @@ static int combat_supported_proj(int32_t type)
         || type == 669
         /* Hellfire Arrow 82, Stinger 55: their arms are player-only (Projectile.cs 10059, 10075). */
         || type == 82 || type == 55
+        /* Rune 129, Golden Shower 288 (hostile), Cursed Flame 96: only StatusPlayer arms (Projectile.cs 10085-10095). */
+        || type == 129 || type == 288 || type == 96
         /* Laser Drill 445 (AI_075 holdout, ownerHitCheck): no type arm. */
         || type == 445)
         return 1;
@@ -9138,6 +9140,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502 || proj->type == 459 || proj->type == 907
         || proj->type == 335 || proj->type == 451 || proj->type == 617 || proj->type == 618
         || proj->type == 623 || proj->type == 669 || proj->type == 82 || proj->type == 55
+        || proj->type == 129 || proj->type == 288 || proj->type == 96
         || proj->type == 445
         || proj->type == 459
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
