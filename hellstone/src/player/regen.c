@@ -135,42 +135,46 @@ static int try_to_poop(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                 "UNIMPLEMENTED TryToPoop MountedCenter offset Player.cs:16096");
     cx = p->position.x + (float)(p->width / 2);
     cy = p->position.y + 21.0f;
-    /* ParticleOrchestrator Digestion (netMode 0 loops back to self):
-     * Spawn_Digestion ParticleOrchestrator.cs 274-293, MovementVector.X =
-     * -direction. */
-    dir = (float)(-p->direction) < 0.0f ? 1 : -1;
-    n2 = tr_rng_next_max(&sim->main_rand, 4, 278u);
-    for (i = 0; i < 3 + n2; i++) {
-        float dx = cx + (float)(-dir) * 8.0f - 5.0f;
-        float dy = cy - 5.0f + 8.0f;
-        rc = tr_npc_dust_new(sim, dx, dy, 3, 6, 216, (float)(-dir), 1.0f, 0, 0, 0, 0, 0, 1.0f,
-                             &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = tr_npc_dust_scale_velocity(sim, slot, 0.5f, 0.5f);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = tr_npc_dust_set_f32(sim, slot, "scale", 0.8f);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    if (tr_rng_next_max(&sim->main_rand, 30, 285u) == 0) {
-        int32_t gtype = tr_rng_next_range(&sim->main_rand, 580, 583, 286u);
-        float vx;
-        float vy;
-        rc = tr_npc_gore_new(sim, cx + (float)(-dir) * 8.0f, cy, 0.0f, 0.0f, gtype, 1.0f, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = tr_npc_gore_get_vec2(sim, slot, "velocity", &vx, &vy);
-        if (rc != TR_TICK_OK)
-            return rc;
-        vx /= 2.0f;
-        vy /= 2.0f;
-        vy = fabsf(vy);
-        vx = (0.0f - fabsf(vx)) * (float)dir;
-        rc = tr_npc_gore_set_vec2(sim, slot, "velocity", vx, vy);
-        if (rc != TR_TICK_OK)
-            return rc;
+    /* SpawnParticlesDirect is skipped on a dedicated server
+     * (ParticleOrchestrator.cs 59). */
+    if (!tr_tick_particle_server(sim)) {
+        /* ParticleOrchestrator Digestion (netMode 0 loops back to self):
+         * Spawn_Digestion ParticleOrchestrator.cs 274-293, MovementVector.X =
+         * -direction. */
+        dir = (float)(-p->direction) < 0.0f ? 1 : -1;
+        n2 = tr_rng_next_max(&sim->main_rand, 4, 278u);
+        for (i = 0; i < 3 + n2; i++) {
+            float dx = cx + (float)(-dir) * 8.0f - 5.0f;
+            float dy = cy - 5.0f + 8.0f;
+            rc = tr_npc_dust_new(sim, dx, dy, 3, 6, 216, (float)(-dir), 1.0f, 0, 0, 0, 0, 0, 1.0f,
+                                 &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_scale_velocity(sim, slot, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_f32(sim, slot, "scale", 0.8f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 30, 285u) == 0) {
+            int32_t gtype = tr_rng_next_range(&sim->main_rand, 580, 583, 286u);
+            float vx;
+            float vy;
+            rc = tr_npc_gore_new(sim, cx + (float)(-dir) * 8.0f, cy, 0.0f, 0.0f, gtype, 1.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_gore_get_vec2(sim, slot, "velocity", &vx, &vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            vx /= 2.0f;
+            vy /= 2.0f;
+            vy = fabsf(vy);
+            vx = (0.0f - fabsf(vx)) * (float)dir;
+            rc = tr_npc_gore_set_vec2(sim, slot, "velocity", vx, vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     /* Item.NewItem(source, MountedCenter, Vector2.Zero, 5395, stack, ...,
      * noGrabDelay: true) then noGrabDelay = 100 (netMode 0). */
