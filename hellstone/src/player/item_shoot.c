@@ -968,6 +968,8 @@ static int shoot_default_type(int32_t t)
     /* Flamethrower 506 (shoot 85): only the ported projToShoot 85 point
      * arm (Player.cs 39472-39476); pf-ammo-434-506. */
     case 506:
+    /* Football 4743 (shoot 861): no arm in ItemCheck_Shoot. */
+    case 4743:
         return 1;
     default:
         return 0;
