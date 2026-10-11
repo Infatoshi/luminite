@@ -5929,6 +5929,19 @@ GiveTownUniqueData rows all get past that site. Five of them stop later in
 other lanes' code: fight-124 at projectile aiStyle 109 (Projectile.cs 16716),
 fight-588 at Kill 721 (Projectile.cs 50708), and the town pets 637/638/656 at
 NPC.cs 13050, which critters ported on its unmerged 780de54d.
+Step 4 brief, amended (2026-10-10, after the first CPU work): the normal-mode
+Eater of Worlds never spits; Vile Spit (112) comes from Corruptors and
+VileSpitEaterOfWorlds (666) from Eaters of Souls in getGoodWorld (NPC.cs
+38196, 38218), so the Weak fixture is dropped (AI_009 and Weak stay ported,
+unreachable). The arena runs with the new oracle option arena.liquid = 0
+(strip 0127): the corruption tiles' digging dust picks its type with
+WorldGen.genRand, which the real tick's Liquid.UpdateLiquid also draws and
+the read-only GPU world cannot follow. Earlier arenas ran with liquids on in
+the real tick and the oracle (the slim never read the genRand stream). That
+makes the EoW game differ from the stock world, so the success bar adds a
+real-tick eval with liquids on (real_eval --liquid 1, 256 episodes) next to
+the liquid-off one, and reports the gap; the live-client identity check
+under liquid-off proves parity, not transfer.
 <!-- /ai -->
 
 <!-- ai: Claude -->
@@ -5967,6 +5980,18 @@ Fixtures, each with the oracle log showing the change:
   NPC.waveNumber 0 to 1.
 - wl-goblin-army: Main.invasionType 0 to 1, invasionSize 120.
 All five pass in full mode.
+## 2026-10-10: long recordings run from a bin snapshot, no shared lock
+
+statelog-dev/rerecord.sh: a run over LONG_TICKS ticks (default 100000) with
+no ORACLE_BIN set copies the installed bin dir and the 9 tick source files
+into statelog-dev/tmp/bin-snap.* under the shared lock (about 2 s). It keeps
+the bin/../../.. layout, since the oracle hashes its sources from there for
+identity. It then records with ORACLE_NOLOCK=1 (run.sh skips oracle-lock.sh)
+and deletes the snapshot on exit. So an hours-long recording never holds up an
+oracle install. run.sh appends "oracle_dll sha256 <hash> bin <path>" to every
+run's oracle.log for provenance. Checked on full-idle-64: same RNG on all 64
+records, final sections equal apart from identity. wl-hm-30day-ck
+(2,592,000 ticks, checkpoints every 100,000) was restarted this way at 8:25 pm.
 <!-- /ai -->
 
 <!-- ai: Claude -->

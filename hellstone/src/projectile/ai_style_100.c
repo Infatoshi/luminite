@@ -7,6 +7,7 @@
  * are skipped under Main.dedServ. Unknown types fail closed.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
@@ -518,7 +519,12 @@ int tr_projectile_ai_style_100(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             (void)flag;
         }
 
-        /* Lighting.AddLight skipped under Main.dedServ. Projectile.cs 31694. */
+        {
+            /* Projectile.cs 31694. */
+            int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.9f, 0.75f, 0.1f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
     }
 
     /* Projectile.cs 31697-31708. */

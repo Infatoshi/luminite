@@ -6,6 +6,7 @@
  * Dust.NewDustPerfect goes through tr_npc_dust_new (screen cull inside).
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -370,7 +371,7 @@ static int style190_dust_984(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     float op;
     int rc;
 
-    /* Projectile.cs 29695-29718. Lighting.AddLight is presentation. */
+    /* Projectile.cs 29695-29718. */
     num11 = proj->rotation + rng_next_float_direction(sim, 29696u)
         * (k_pi() / 2.0f) * 0.7f;
     center = proj_center(proj);
@@ -378,6 +379,11 @@ static int style190_dust_984(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     vector7.x = center.x + rot.x * 85.0f * proj->scale;
     vector7.y = center.y + rot.y * 85.0f * proj->scale;
     vector8 = to_rot_vec2(num11 + proj->ai[0] * (k_pi() / 2.0f));
+    /* Lighting.AddLight(Center, value2.ToVector3()). Projectile.cs 29701. */
+    rc = tr_light_add_pos(sim, center.x, center.y, (float)value2.r / 255.0f,
+                          (float)value2.g / 255.0f, (float)value2.b / 255.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
     op = opacity_of(proj);
     if (rng_next_float(sim, 29702u) * 2.0f < op) {
         color_t value3 = color_lerp(value2, value, remap_01(num, 0.0f, 0.6f));

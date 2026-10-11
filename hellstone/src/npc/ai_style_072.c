@@ -4,6 +4,7 @@
  * Lighting.AddLight is presentation. HitEffect death dust is screen-culled
  * under netMode 0 (Dust.cs 144-165); callers still write Main.dust[6000]. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -128,8 +129,8 @@ int tr_npc_ai_style_072(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.y = entity_center_y(parent->position.y, parent->height)
             - (float)(npc->height / 2);
         npc->gfx_off_y = parent->gfx_off_y;
-        /* Lighting.AddLight is presentation. NPC.cs 25423. */
-        return TR_TICK_OK;
+        /* NPC.cs 25423. */
+        return tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16, (int32_t)(npc->position.y + (float)(npc->height / 2) + 0.0f) / 16, 0.1f, 0.5f, 0.7f);
     }
     npc->life = 0;
     rc = hit_effect_384(sim, npc);

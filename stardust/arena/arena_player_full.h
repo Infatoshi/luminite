@@ -222,7 +222,8 @@ TG_HD static TG_FN void tr_player_del_buff(tg_player_t *p, int32_t b)
 TG_HD static inline int tg_buff_arena(int32_t t)
 {
     return t == 13 || t == 86 || t == 87 || t == 89 || t == 146 || t == 157 || t == 158
-        || t == 215 || t == 350;
+        || t == 215 || t == 350
+        || t == 33; /* Weak, from Vile Spit (step 4); LongerExpertDebuff, normal mode only */
 }
 
 /* Main.debuff for an empty slot (type 0) or an arena buff. */
@@ -242,6 +243,10 @@ TG_HD static TG_FN int tr_player_add_buff(tg_sim_t *sim, tg_player_t *p, int32_t
     (void)quiet;
     if (!tg_buff_arena(type))
         return TG_UNPORTED(sim, 3711);
+    /* BuffID.Sets.LongerExpertDebuff (Weak): only expert mode scales the time. */
+    if (type == 33 && (sim->world.get_good_world || sim->world.override_for_expert_mode
+                       || sim->tgs_game_mode == 1 || sim->tgs_game_mode == 2))
+        return TG_UNPORTED(sim, 3715);
     if (p->buff_immune[type])
         return TG_OK;
     /* AddBuff_TryUpdatingExistingBuffTime Player.cs:3801. */
@@ -313,6 +318,16 @@ TG_HD static TG_FN int tr_tick_player_update_dyes(tg_sim_t *sim, int32_t slot)
     return TG_OK;
 }
 
+/* The lifted stat helpers the Weak arm calls (defense.c, attack_speed.c). */
+namespace tgl_defense {
+TG_HD TG_LIFT_PUB void tr_player_defense_add(tg_sim_t *sim, const tg_player_t *p, int32_t add);
+}
+namespace tgl_attack_speed {
+TG_HD TG_LIFT_PUB void tr_player_damage_add(tg_sim_t *sim, const tg_player_t *p, int32_t dc, float add);
+TG_HD TG_LIFT_PUB void tr_player_attack_speed_add(tg_sim_t *sim, const tg_player_t *p, int32_t dc,
+                                                  float delta);
+}
+
 /* Player.UpdateBuffs Player.cs:8117 (buffs.c tr_tick_player_update_buffs
  * and the debuffs.c arms) for the arena's buffs. */
 TG_HD static TG_FN int tr_tick_player_update_buffs(tg_sim_t *sim, int32_t slot)
@@ -346,6 +361,12 @@ TG_HD static TG_FN int tr_tick_player_update_buffs(tg_sim_t *sim, int32_t slot)
             break;
         case 215: /* Bast Defense Player.cs:8288: defense.c tr_player_defense_add(5) */
             sim->player_defense[0].positive += 5;
+            break;
+        case 33: /* Weak Player.cs:9715-9718 (debuffs.c case 33) */
+            tgl_attack_speed::tr_player_damage_add(sim, p, 2, -0.051f);
+            tgl_defense::tr_player_defense_add(sim, p, -4);
+            tgl_attack_speed::tr_player_attack_speed_add(sim, p, 2, -0.051f);
+            p->move_speed -= 0.1f;
             break;
         default: /* 86 87 89 157 350: no UpdateBuffs arm */
             break;
@@ -939,6 +960,23 @@ TG_HD static TG_FN int tr_player_chest_check_long(tg_sim_t *sim, tg_player_t *p,
     if (!(st.bits & TR_STATE_ACTIVE))
         return TG_OK;
     type = (int32_t)tg_rd_tile_type(w, tr_tile_id(w, x, y));
+    if (type < 693 && tr_tile_sets_basic_chest(type)) {
+        /* chest.c mouse_over_containers (Player.MouseOver_Containers,
+         * Player.cs 28600-28640) then the long-distance reset: a world
+         * chest is in Main.chest at its top-left with an empty name
+         * (parity.c tg_check_chests refuses a sim where one is not), so
+         * the icon text is the empty string and the long-distance arm
+         * clears the icon. */
+        int32_t style = (int32_t)st.frame_x / 36;
+        if (type != 21 && type != 467)
+            return TG_UNPORTED(sim, 28607);
+        if (style < 0 || style >= (type == 467 ? 17 : 52))
+            return TG_UNPORTED(sim, 28634);
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 0;
+        p->cursor_item_icon_id = 0;
+        return TG_OK;
+    }
     if (type >= 693 || !tr_tile_sets_main_tile_sign(type))
         return TG_UNPORTED(sim, 25920);
     num5 = x - ((int32_t)st.frame_x / 18) % 2;
@@ -1899,6 +1937,87 @@ TG_HD static TG_FN int tr_npc_set_defaults_keep_place(tg_sim_t *sim, tg_npc_t *n
 TG_HD static TG_FN int tr_npc_frame_height(tg_sim_t *sim, int32_t type, int32_t *num)
 {
     return tg_npc_frame_height(sim, type, num);
+}
+
+/* npc.h tr_npc_hit_info_t (NPC.StrikeNPC HitInfo), for the stubbed
+ * tr_npc_strike_npc_hit's prototype. */
+#ifndef TR_NPC_HIT_INFO_T_DEFINED
+#define TR_NPC_HIT_INFO_T_DEFINED
+typedef struct {
+    int32_t source_damage;
+    int32_t damage;
+    int crit;
+    float knockback;
+    int32_t hit_direction;
+    int instant_kill;
+    int hide_combat_text;
+} tr_npc_hit_info_t;
+#endif
+
+/* ai_style_006.c worm_die (NPC.cs 38717-38781: life = 0, HitEffect(),
+ * checkDead(), active = false) and worm_retype (NPC.cs 38797-38823: an EoW
+ * body becomes a head or a tail through SetDefaultsKeepPlayerInteraction,
+ * life scaled) on the slim record. */
+namespace tgl_npc_ai006 {
+/* copy_interactions (a split's new head / tail keeps the hit history). */
+TG_HD static inline void copy_interactions(tg_npc_t *dst, const tg_npc_t *src)
+{
+    dst->player_interaction = src->player_interaction;
+    dst->last_interaction = src->last_interaction;
+}
+TG_HD static TG_FN int worm_die(tg_sim_t *sim, tg_npc_t *npc, int32_t line)
+{
+    int rc;
+    (void)line;
+    npc->life = 0;
+    rc = tg_c_hit_effect(sim, npc, 0, 10.0); /* HitEffect() defaults, NPC.cs 66043 */
+    if (rc != TG_OK)
+        return rc;
+    rc = tg_c_check_dead(sim, npc);
+    if (rc != TG_OK)
+        return rc;
+    npc->active = 0;
+    return TG_OK;
+}
+TG_HD static TG_FN int worm_retype(tg_sim_t *sim, tg_npc_t *npc, int32_t new_type, int keep_ai0)
+{
+    float frac = (float)npc->life / (float)npc->life_max;
+    float keep_ai = keep_ai0 ? npc->ai[0] : npc->ai[1];
+    int32_t who = npc->who_am_i;
+    int rc;
+    tg_npc_t before = *npc;
+    rc = tg_npc_set_defaults_keep_place(sim, npc, new_type);
+    if (rc != TG_OK)
+        return rc;
+    npc->player_interaction = before.player_interaction;
+    npc->velocity = before.velocity;
+    npc->old_velocity = before.old_velocity;
+    npc->old_position = before.old_position;
+    npc->direction_y = before.direction_y;
+    npc->old_direction_y = before.old_direction_y;
+    npc->frame = before.frame;
+    npc->last_interaction = before.last_interaction;
+    npc->immune = before.immune;
+    npc->life = (int32_t)((float)npc->life_max * frac);
+    if (keep_ai0)
+        npc->ai[0] = keep_ai;
+    else
+        npc->ai[1] = keep_ai;
+    rc = tr_npc_target_closest(sim, npc, 1);
+    if (rc != TG_OK)
+        return rc;
+    npc->net_update = 1;
+    npc->who_am_i = who;
+    npc->alpha = 0;
+    return TG_OK;
+}
+}
+/* ai_style_009.c's checkDead (Vile Spit's instant kill): the slim's. */
+namespace tgl_npc_ai009 {
+TG_HD static TG_FN int tr_npc_check_dead(tg_sim_t *sim, tg_npc_t *npc)
+{
+    return tg_c_check_dead(sim, npc);
+}
 }
 
 #include "arena_wg.h"

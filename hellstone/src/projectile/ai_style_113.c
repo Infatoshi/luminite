@@ -10,6 +10,7 @@
  * sim binds 10, so a full Update of 636 fail-closes in post-AI.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -336,8 +337,11 @@ int tr_projectile_ai_style_113(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             set_center(&proj->position, proj->width, proj->height, stuck);
             proj->gfx_off_y = sim->npcs[num908].gfx_off_y;
             if (flag53) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented HitEffect Projectile.cs 26622");
+                /* Main.npc[num908].HitEffect(0, 1.0). Projectile.cs 26622. */
+                int hrc = tr_npc_combat_hit_effect_dmg(sim, &sim->npcs[num908], 0, 1.0);
+
+                if (hrc != TR_TICK_OK)
+                    return hrc;
             }
         } else {
             flag52 = 1;
@@ -375,7 +379,11 @@ int tr_projectile_ai_style_113(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
-    /* Projectile.cs 26680-26684. Lighting.AddLight is presentation. */
+    /* Projectile.cs 26680-26684. */
+    if (proj->type == 614)
+        return tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.2f, 0.6f, 0.7f);
+    if (proj->type == 636)
+        return tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.8f, 0.7f, 0.4f);
     return TR_TICK_OK;
 }
 

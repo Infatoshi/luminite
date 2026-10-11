@@ -5,6 +5,7 @@
  * Day despawn, type-344 dust/shot, and unreached ai[0] 2/3/4 NewProjectile
  * paths stay fail-closed until a fixture reaches them. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_tile.h"
@@ -101,7 +102,18 @@ int tr_npc_ai_style_057(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if ((double)npc->life < (double)npc->life_max * 0.5)
         num877 = 4.0f;
 
-    /* Lighting.AddLight is presentation. NPC.cs 23490-23494. */
+    {
+        /* Lighting.AddLight(Bottom + (0, -30), ...). NPC.cs 23490-23494. */
+        float bx = npc->position.x + (float)(npc->width / 2);
+        float by = npc->position.y + (float)npc->height - 30.0f;
+        int lrc = TR_TICK_OK;
+        if (npc->type == 344)
+            lrc = tr_light_add_pos(sim, bx, by, 0.3f, 0.16f, 0.125f);
+        if (lrc == TR_TICK_OK && npc->type == 325)
+            lrc = tr_light_add_pos(sim, bx, by, 0.3f, 0.125f, 0.06f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     if (sim->world.day_time) {
         /* EncourageDespawn(10), num877 = 8. NPC.cs 23496-23499. */

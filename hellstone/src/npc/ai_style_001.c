@@ -584,8 +584,12 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->ai[1] = -1.0f;
 
     if (type == 1 && npc->ai[1] == 75.0f) {
-        /* Lighting is presentation. Dust.NewDust is skipped under dedServ
-         * before RNG (GOAL.md D2), so Next(12) is not consumed. */
+        /* NPC.cs 45841-45842. Dust.NewDust is skipped under dedServ before
+         * RNG (GOAL.md D2), so Next(12) is not consumed. */
+        float num = 0.3f;
+        int lrc = tr_light_add(sim, (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f), (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f), 0.8f * num, 0.7f * num, 0.1f * num);
+        if (lrc != TR_TICK_OK)
+            return lrc;
     }
 
     /* NPC.cs 45852-45863 */
@@ -701,8 +705,12 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 667) {
-        /* Golden Slime sparkle. NPC.cs 45925-45941; the light is
-         * presentation. Velocity.Length() short-circuits the roll. */
+        /* Golden Slime sparkle. NPC.cs 45925-45941. Velocity.Length()
+         * short-circuits the roll. Light: Color(204, 181, 72) * 1.1, the B
+         * channel / 255 * 1.1 too (NPC.cs 45927). */
+        int lrc = tr_light_add(sim, (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f), (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f), 204.0f / 255.0f * 1.1f, 181.0f / 255.0f * 1.1f, 72.0f / 255.0f * 1.1f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
         float vlen = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
                                           + npc->velocity.y * npc->velocity.y));
 
@@ -728,7 +736,16 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     if (type == 676) {
         /* Shimmer Slime sparkle. NPC.cs 45943-45964 (critters lane).
-         * Lighting.AddLight is presentation. */
+         * Lighting.AddLight(Center, 23): TorchColor(23) at ((int)X / 16,
+         * (int)Y / 16) through AddLight(int, int, float, float, float).
+         * NPC.cs 45944, Lighting.cs 161-165. */
+        float tr, tg, tb;
+        int lrc;
+        tr_light_torch_color(sim, 23, &tr, &tg, &tb);
+        lrc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16,
+                           (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16, tr, tg, tb);
+        if (lrc != TR_TICK_OK)
+            return lrc;
         int go = vec_len(npc->velocity.x, npc->velocity.y) > 1.0f
             && tr_rng_next_max(&sim->main_rand, 3, 45945u) == 0;
         if (!go)
@@ -812,11 +829,17 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 59) {
-        /* NPC.cs 46223-46229. Lighting is presentation; Dust.NewDust (type 6,
-         * alpha 100, scale 1.7) then noGravity on the returned slot, which is
-         * the dummy 6000 when culled (critters lane, sh-lavaslime). */
+        /* NPC.cs 46223-46229. Lighting.AddLight (46225) at the netOffset
+         * position; Dust.NewDust (type 6, alpha 100, scale 1.7) then noGravity
+         * on the returned slot, which is the dummy 6000 when culled (critters
+         * lane, sh-lavaslime). */
         int32_t ds = 6000;
         int rc;
+        rc = tr_light_add(sim, (int32_t)((npc->position.x + npc->net_offset.x + (float)(npc->width / 2)) / 16.0f),
+                          (int32_t)((npc->position.y + npc->net_offset.y + (float)(npc->height / 2)) / 16.0f),
+                          1.0f, 0.3f, 0.1f);
+        if (rc != TR_TICK_OK)
+            return rc;
         rc = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x,
                              npc->position.y + npc->net_offset.y,
                              npc->width, npc->height, 6, npc->velocity.x * 0.2f,

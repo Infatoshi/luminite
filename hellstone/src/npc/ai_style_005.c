@@ -574,6 +574,7 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (tr_worldgen_in_world(num13, num14, 0, sim->world.max_tiles_x,
                                  sim->world.max_tiles_y)
             && !solid_tile(sim, num13, num14)) {
+            /* NPC.cs 38016. */
             rc = tr_light_add(sim,
                               (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
                               (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),

@@ -9,6 +9,7 @@
  * NewProjectile child spawns stay fail-closed until a fixture reaches them.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
@@ -400,7 +401,10 @@ static int style19_late_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             return rc;
     }
     if (proj->type == 342) {
-        /* Lighting.AddLight is presentation. Dust on even timeLeft. */
+        /* Projectile.cs 32995. Dust on even timeLeft. */
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.65f, 0.9f, 1.0f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
         if ((proj->time_left % 2) == 0) {
             int32_t ds = 6000;
             int rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x * 3.0f - 10.0f,

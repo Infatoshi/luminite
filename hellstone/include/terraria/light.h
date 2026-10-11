@@ -80,6 +80,10 @@ void tr_light_update_global_brightness(struct tr_tick_sim *sim);
 int tr_light_add(struct tr_tick_sim *sim, int32_t i, int32_t j, float r, float g, float b);
 /* Lighting.AddLight(Vector2 position, float r, float g, float b). */
 int tr_light_add_pos(struct tr_tick_sim *sim, float px, float py, float r, float g, float b);
+/* Lighting.AddLight(entity.Center, r, g, b): Center = position + (w / 2,
+ * h / 2) with int halves (Entity.cs). */
+int tr_light_add_center(struct tr_tick_sim *sim, float px, float py, int32_t w, int32_t h,
+                        float r, float g, float b);
 /* Utils.PlotTileArea(px, py, DelegateMethods.SpreadLightOpen_StopForSolids)
  * with v2_1 = (px, py), f_1 = 4.5 (Utils.cs 1376, DelegateMethods.cs 587).
  * Defined in src/projectile/projectile_update.c. */

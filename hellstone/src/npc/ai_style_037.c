@@ -3,6 +3,7 @@
  * Unreached enrage, despawn, mech-queen, HitEffect, and laser fire stay
  * fail-closed. */
 
+#include "terraria/light.h"
 #include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
@@ -433,7 +434,14 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (!flag2) {
-        /* Lighting.AddLight is presentation. NPC.cs 37461. */
+        if (type != 135 || npc->ai[2] != 1.0f) {
+            /* NPC.cs 37460-37461. */
+            int lrc = tr_light_add(sim, (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                                   (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
+                                   0.3f, 0.1f, 0.05f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         npc->local_ai[1] = 1.0f;
         if (type == 134) {
             int32_t rx = tr_f32_to_i32(npc->position.x);

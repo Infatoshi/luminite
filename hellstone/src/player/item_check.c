@@ -1350,8 +1350,11 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
         damage *= tr_player_banner_offense_mul(sim, n);
         /* Main.DamageVar(damage, 15, luck): ToHitInfo passes Player.luck
          * (Player.cs 36981, NPC.TML.Hit.cs 219). */
-        varied = tr_main_damage_var(sim, damage, p->luck, 57327u);
-        damage = (float)varied;
+        /* SuperArmor skips GetDamage's DamageVar draw (NPC.TML.Hit.cs 205). */
+        if (n->defense < 9999) {
+            varied = tr_main_damage_var(sim, damage, p->luck, 57327u);
+            damage = (float)varied;
+        }
         def += def_flat;
         if (def < 0.0f)
             def = 0.0f;
@@ -1376,6 +1379,8 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     varied = tr_f32_to_i32(damage);
     if (varied < 1)
         varied = 1;
+    if (n->defense >= 9999) /* SuperArmor: 1, or 2 on a crit (NPC.TML.Hit.cs 205-211). */
+        varied = flag3 ? 2 : 1;
     memset(&hit, 0, sizeof(hit));
     hit.source_damage = tr_f32_to_i32(source);
     if (hit.source_damage < 1)

@@ -99,6 +99,7 @@ struct Env {
 enum { TG_ERR_HIST = 4096 };
 static float g_tg_l2_mb;
 static int32_t g_tg_fence;
+static int32_t g_tg_fence_x; /* [env] fence_x: the fence centre tile (0 = spawn) */
 static int g_tg_no_pack; /* 1: device collision reads the three tile arrays (A/B tests) */ /* [env] fence: tick_env --fence, tiles from spawn (0 off) */
 /* Unported-site histogram: open addressing on the site number. */
 __device__ int g_tg_err_site[TG_ERR_HIST];
@@ -284,15 +285,21 @@ __global__ void __launch_bounds__(TG_PX_THREADS) tg_k_obs_px(Env* envs, int n, T
 
 /* [env] king 1 (tick_env te_king_gone): no King Slime (type 50) is active;
  * *won is 1 when one died (life <= 0) rather than despawned. */
+/* tick_env te_boss_part: the boss type, or any Eater of Worlds segment. */
+__device__ static int tg_boss_part(int32_t type, int32_t boss)
+{
+    return type == boss || (boss == 13 && type >= 13 && type <= 15);
+}
+
 __device__ static int tg_king_gone(const tg_sim_t* s, int32_t boss, int* won)
 {
     int q;
     *won = 0;
     for (q = 0; q < s->npc_count; q++)
-        if (s->npcs[q].active && s->npcs[q].type == boss)
+        if (s->npcs[q].active && tg_boss_part(s->npcs[q].type, boss))
             return 0;
     for (q = 0; q < s->npc_count; q++)
-        if (s->npcs[q].type == boss && s->npcs[q].life <= 0)
+        if (tg_boss_part(s->npcs[q].type, boss) && s->npcs[q].life <= 0)
             *won = 1;
     return 1;
 }
@@ -301,7 +308,7 @@ __device__ static float tg_king_left(const tg_sim_t* s, int32_t boss)
 {
     int q;
     for (q = 0; q < s->npc_count; q++)
-        if (s->npcs[q].active && s->npcs[q].type == boss && s->npcs[q].life_max > 0)
+        if (s->npcs[q].active && tg_boss_part(s->npcs[q].type, boss) && s->npcs[q].life_max > 0)
             return (float)s->npcs[q].life / (float)s->npcs[q].life_max;
     return 0.0f;
 }
@@ -579,6 +586,7 @@ static void tg_load_blob(const char* path)
     assert(cudaMemcpyToSymbol(g_tg_world_c, &host_ck.world, sizeof(tr_world_t)) == cudaSuccess);
     assert(cudaMemcpyToSymbol(g_tg_pack_c, &host_ck.tile_pack, sizeof(host_ck.tile_pack)) == cudaSuccess);
     host_init.fence_tiles = g_tg_fence;
+    host_init.fence_x = g_tg_fence_x;
     assert(cudaMalloc(&g_tg.init, sizeof(tg_sim_t)) == cudaSuccess);
     assert(cudaMemcpy(g_tg.init, &host_init, sizeof(tg_sim_t), cudaMemcpyHostToDevice) == cudaSuccess);
     fprintf(stderr, "terraria: blob %s (%.1f MB), sim %zu B/env, Env %zu B/env, world %dx%d\n", path,
@@ -592,6 +600,7 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     DictItem* init = dict_find(env_kwargs, "init");
     const char* path = (init && init->str && init->str[0]) ? init->str : "arena_init.bin";
     g_tg_fence = (int32_t)tg_kw(env_kwargs, "fence", 0);
+    g_tg_fence_x = (int32_t)tg_kw(env_kwargs, "fence_x", 0);
     tg_load_blob(path);
     g_tg.cfg.max_steps = (int32_t)tg_kw(env_kwargs, "max_steps", 1000);
     g_tg.cfg.frame_skip = (int32_t)tg_kw(env_kwargs, "frame_skip", 4);

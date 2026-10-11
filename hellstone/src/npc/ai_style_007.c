@@ -22,6 +22,32 @@
 #include <math.h>
 #include <string.h>
 
+static void magic_aura_rgb(const tr_tick_npc_t *npc, float *r, float *g, float *b)
+{
+    /* NPC.GetMagicAuraColor().ToVector3(). NPC.cs GetMagicAuraColor. */
+    int32_t t = npc->type;
+    int32_t cr = tr_npc_sets_magic_aura_color_r(t), cg = tr_npc_sets_magic_aura_color_g(t),
+            cb = tr_npc_sets_magic_aura_color_b(t);
+    if (t == 160 && npc->town_npc_variation_index == 1) {
+        int32_t s = cr;
+        cr = cb;
+        cb = s;
+    }
+    if (t == 20 && npc->town_npc_variation_index == 1) {
+        cr = 90;
+        cg = 20;
+        cb = 210;
+    }
+    if (t == 663 && npc->town_npc_variation_index == 1) {
+        cr = 255;
+        cg = 0;
+        cb = 77;
+    }
+    *r = (float)cr / 255.0f;
+    *g = (float)cg / 255.0f;
+    *b = (float)cb / 255.0f;
+}
+
 static int fail_line(tr_tick_sim_t *sim, const char *what, int32_t line)
 {
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1023,7 +1049,8 @@ static int shimmer_state(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     hh = npc->height - 20;
     num5 = (float)tr_rng_next_double(&sim->main_rand, 40144u) * 2.0f - 1.0f;
     {
-        /* Lighting.AddLight(Center, hslToRgb(...) * Remap(ai[1], 30, 90, 0, 0.7)). */
+        /* Lighting.AddLight(Center, hslToRgb(...) * Remap(ai[1], 30, 90, 0, 0.7)).
+         * NPC.cs 40159. */
         tr_light_vec3_t c;
         float m = remap(npc->ai[1], 30.0f, 90.0f, 0.0f, 0.7f);
         tr_light_hsl_to_rgb(fmodf((float)sim->world.time_for_visual_effects / 360.0f, 1.0f),
@@ -2089,12 +2116,17 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                || npc->ai[0] == 14.0f || npc->ai[0] == 15.0f) {
         rc = tr_npc_ai_007_attack_state(sim, npc, num2, c.flag13, num11, num12, num13);
     } else if (npc->ai[0] == 24.0f) {
-        /* NPC.cs 41784-41798. Lighting.AddLight is presentation. */
+        /* NPC.cs 41784-41798. */
+        float ar, ag, ab;
         npc->velocity.x *= 0.8f;
         npc->ai[1] -= 1.0f;
         npc->local_ai[3] += 1.0f;
         npc->direction = 1;
         npc->sprite_direction = 1;
+        magic_aura_rgb(npc, &ar, &ag, &ab);
+        rc = tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, ar, ag, ab); /* NPC.cs 41791 */
+        if (rc != TR_TICK_OK)
+            return rc;
         if (npc->ai[1] <= 0.0f) {
             npc->ai[0] = 0.0f;
             npc->ai[1] = 480.0f;
@@ -2174,6 +2206,26 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     rc = tr_npc_ai_007_social_attack(sim, npc, c.flag3, c.flag13, flag14, num,
                                      num11, num12, num13);
     if (rc != TR_TICK_OK) return rc;
-    /* Types 681/683/687 only add light. NPC.cs 42153-42168. */
+    if (npc->type == 681) {
+        /* TorchID.TorchColor(23) * 0.35. NPC.cs 42153-42162. */
+        float tr, tg, tb;
+        tr_light_torch_color(sim, 23, &tr, &tg, &tb);
+        tr *= 0.35f;
+        tg *= 0.35f;
+        tb *= 0.35f;
+        rc = tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, tr, tg, tb);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (npc->type == 683 || npc->type == 687) {
+        /* Utils.WrappedLerp(0.75, 1, timeForVisualEffects % 120 / 120).
+         * NPC.cs 42165-42167. */
+        float pct = fmodf((float)sim->world.time_for_visual_effects, 120.0f) / 120.0f;
+        float w = pct * 2.0f, num129;
+        if (w > 1.0f)
+            w = 2.0f - w;
+        num129 = 0.75f + (1.0f - 0.75f) * w;
+        rc = tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, 0.25f * num129, 0.25f * num129, 0.1f * num129);
+        if (rc != TR_TICK_OK) return rc;
+    }
     return TR_TICK_OK;
 }

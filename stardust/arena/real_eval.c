@@ -133,6 +133,8 @@ static int parse(re_cfg *c, int argc, char **argv)
         else if (!strcmp(k, "--input")) snprintf(c->input, sizeof(c->input), "%s", v);
         else if (!strcmp(k, "--frames")) snprintf(c->frames, sizeof(c->frames), "%s", v);
         else if (!strcmp(k, "--fence")) g_fence = atoi(v);
+        else if (!strcmp(k, "--fence-x")) g_fence_x = atoi(v);
+        else if (!strcmp(k, "--liquid")) g_liquid = atoi(v);
         else if (!strcmp(k, "--battle")) g_battle = atoi(v);
         else if (!strcmp(k, "--king")) g_king = atoi(v);
         else if (!strcmp(k, "--boss")) { g_boss = atoi(v); g_king = g_boss > 0; }
@@ -437,9 +439,9 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
                         const tr_tick_npc_t *kn = &sim->npcs[q];
                         if (tr.npc_live[q] && !kn->active && tr.npc_life[q] > 0
                             && kn->life <= 0
-                            && tr.npc_type[q] != g_boss && tr.npc_type[q] != 5)
+                            && !te_boss_part(tr.npc_type[q]) && tr.npc_type[q] != 5)
                             r->kills_other += 1.0f;
-                        if (kn->active && kn->type != g_boss) {
+                        if (kn->active && !te_boss_part(kn->type)) {
                             int32_t z;
                             for (z = 0; z < r->nseen && r->seen[z] != kn->type; z++)
                                 ;
@@ -458,7 +460,7 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
                     for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++) {
                         const tr_tick_npc_t *kn = &sim->npcs[q];
                         float dx, dy;
-                        if (!kn->active || kn->type != g_boss)
+                        if (!kn->active || !te_boss_part(kn->type))
                             continue;
                         dx = kn->position.x + (float)kn->width * 0.5f - pcx;
                         dy = kn->position.y + (float)kn->height * 0.5f - pcy;
@@ -512,13 +514,13 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
         int32_t q;
         r->king_frac = 0.0f;
         for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
-            if (sim->npcs[q].active && sim->npcs[q].type == g_boss && sim->npcs[q].life_max > 0)
+            if (sim->npcs[q].active && te_boss_part(sim->npcs[q].type) && sim->npcs[q].life_max > 0)
                 r->king_frac = (float)sim->npcs[q].life / (float)sim->npcs[q].life_max;
         /* Despawned without dying is not a win. */
         if (r->won) {
             int32_t killed = 0;
             for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
-                if (sim->npcs[q].type == g_boss && sim->npcs[q].life <= 0)
+                if (te_boss_part(sim->npcs[q].type) && sim->npcs[q].life <= 0)
                     killed = 1;
             if (!killed)
                 r->won = 0;

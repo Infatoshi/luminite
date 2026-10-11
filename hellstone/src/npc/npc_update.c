@@ -3398,7 +3398,7 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
                     return rc;
             }
             if (npc->type == 209) {
-                /* Cyborg. NPC.cs 75329-75342. */
+                /* Cyborg. NPC.cs 75341-75353. */
                 float n14 = (float)tr_rng_next_range(&sim->main_rand, 28, 42, 75330u) * 0.005f + mt;
                 rc = tr_light_add(sim, lx, ly, 0.1f * 0.35f, (0.3f + n14 / 2.0f) * 0.35f,
                                   (0.4f + n14 / 2.0f) * 0.35f);
@@ -3409,7 +3409,7 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
                     return rc;
             }
             if (npc->type == 44) {
-                /* Undead Miner's lamp. NPC.cs 75344-75345. */
+                /* Undead Miner's lamp. NPC.cs 75356-75357. */
                 rc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16,
                                   (int32_t)(npc->position.y + 4.0f) / 16, 0.9f, 0.75f, 0.5f);
                 if (rc != TR_TICK_OK)

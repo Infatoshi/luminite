@@ -573,6 +573,35 @@ internal static class LuminiteClient
 					_log?.Event("dustwatch", "after DrawDust after tick " + _done + " dust " + slot + " active " + Main.dust[slot].active);
 			}));
 		}
+		/* debug = dustspawn: Dust.NewDust calls that return slot dustspawn_slot
+		 * in tick dustspawn_tick (client.conf), with their arguments and the
+		 * caller stack (event "dustspawn"). */
+		if (_extraDebug.Contains("dustspawn")) {
+			int dsSlot = GetInt(_kvRaw, "dustspawn_slot", -1), dsTick = GetInt(_kvRaw, "dustspawn_tick", -1);
+			MethodInfo nd = typeof(Dust).GetMethod("NewDust", BindingFlags.Static | BindingFlags.Public);
+			if (nd == null)
+				Fail("debug dustspawn: Dust.NewDust is missing");
+			MonoModHooks.Add(nd, (Func<Func<Vector2, int, int, int, float, float, int, Color, float, int>, Vector2, int, int, int, float, float, int, Color, float, int>)
+				((orig, pos, w, h, type, sx, sy, alpha, col, scale) => {
+					int r = orig(pos, w, h, type, sx, sy, alpha, col, scale);
+					if (_phase == Phase.Running && dsSlot < 0 && _done + 1 == dsTick) {
+						/* dustspawn_slot unset: every NewDust in the tick, with its three
+						 * nearest callers. */
+						var st = new StackTrace(1, false);
+						var sb = new StringBuilder();
+						for (int k = 0; k < st.FrameCount && k < 3; k++) {
+							MethodBase m = st.GetFrame(k)?.GetMethod();
+							sb.Append(m?.DeclaringType?.Name + "." + m?.Name + " ");
+						}
+						_log?.Event("dustspawn", "[" + Tag + "] dust " + r + " type " + type + " Position " + R(pos.X) + "," + R(pos.Y) + " size " + w + "x" + h + " <- " + sb);
+					}
+					if (_phase == Phase.Running && r == dsSlot && (_done + 1 == dsTick || _done == dsTick))
+						_log?.Event("dustspawn", "done " + _done + " [" + Tag + "] dust " + r + " type " + type + " Position " + R(pos.X) + "," + R(pos.Y) + " size " + w + "x" + h
+							+ " speed " + R(sx) + "," + R(sy) + " alpha " + alpha + " scale " + R(scale) + " -> position " + R(Main.dust[r].position.X) + "," + R(Main.dust[r].position.Y)
+							+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
+					return r;
+				}));
+		}
 		/* debug = dragon: Projectile.AI_121_StardustDragon's inputs and result
 		 * for the body segments in ticks 1-8 (event "dragon"). */
 		if (_extraDebug.Contains("dragon")) {
@@ -769,6 +798,18 @@ internal static class LuminiteClient
 	 * SuppressLight). */
 	internal static bool InWaterfallSparkle;
 	internal static void MarkDust(int i) { if (i >= 0 && i < 6000) _drawDust[i] = _phase == Phase.Running && Main.rand == _cos && !InWaterfallSparkle; }
+	/* Dust.NewDust's slot for a draw-born dust (cosmetic stream, not a
+	 * waterfall sparkle): the highest free slot (6000 when none is free); -1
+	 * for any other dust, which keeps vanilla's lowest-free search. */
+	internal static int DrawDustSlot()
+	{
+		if (_phase != Phase.Running || !ReferenceEquals(Main.rand, _cos) || InWaterfallSparkle)
+			return -1;
+		for (int i = 5999; i >= 0; i--)
+			if (!Main.dust[i].active)
+				return i;
+		return 6000;
+	}
 	internal static void DustLoopEnter() { _dustWorld = Main.rand; }
 	internal static void DustSlot(int i)
 	{

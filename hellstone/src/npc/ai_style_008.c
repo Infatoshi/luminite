@@ -4,6 +4,7 @@
  * Fixtures reach type 24 (Fire Imp) and type 32 (Dark Caster). Other
  * registered types fail closed at the first unreached branch. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
 

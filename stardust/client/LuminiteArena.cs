@@ -15,6 +15,7 @@
 //   arena_greedy   1: argmax actions; 0: sampled (default)
 //   arena_steps    steps per episode (default 1000; 4 ticks a step)
 //   arena_fence    tiles from the world spawn (tick_env --fence)
+//   arena_fence_x  the fence centre tile column, 0 = the world spawn (tick_env --fence-x)
 //   arena_battle   1: a Battle Potion buff at the start (tick_env --battle)
 //   arena_spawns   0: no natural NPC spawning (tick_env --spawns 0, oracle
 //                  strip 0112's LuminiteTickTape.ArenaSpawnsOff)
@@ -55,7 +56,7 @@ internal static class LuminiteArena
 	internal static int Seed;
 	static Dictionary<string, string> _kv;
 	static Net _net;
-	static int _greedy, _steps, _fence, _battle, _king, _boss = 50;
+	static int _greedy, _steps, _fence, _fence_x, _battle, _king, _boss = 50;
 	static bool _won;
 	static ulong _rng;
 	static readonly int[] _act = new int[5];
@@ -89,6 +90,7 @@ internal static class LuminiteArena
 		_greedy = Int("arena_greedy", 0);
 		_steps = Int("arena_steps", 1000);
 		_fence = Int("arena_fence", 0);
+		_fence_x = Int("arena_fence_x", 0);
 		_battle = Int("arena_battle", 0);
 		_king = Int("arena_king", 0);
 		_boss = Int("arena_boss", 50);
@@ -197,11 +199,11 @@ internal static class LuminiteArena
 			/* tick_env te_king_gone; a win when one died rather than despawned. */
 			kingGone = true;
 			for (int q = 0; q < 200; q++)
-				if (Main.npc[q].active && Main.npc[q].type == _boss)
+				if (Main.npc[q].active && BossPart(Main.npc[q].type))
 					kingGone = false;
 			if (kingGone)
 				for (int q = 0; q < 200; q++)
-					if (Main.npc[q].type == _boss && Main.npc[q].life <= 0)
+					if (BossPart(Main.npc[q].type) && Main.npc[q].life <= 0)
 						_won = true;
 		}
 		bool end = _dead || kingGone || done >= _steps * 4;
@@ -228,10 +230,13 @@ internal static class LuminiteArena
 	static float KingLeft()
 	{
 		for (int q = 0; q < 200; q++)
-			if (Main.npc[q].active && Main.npc[q].type == _boss && Main.npc[q].lifeMax > 0)
+			if (Main.npc[q].active && BossPart(Main.npc[q].type) && Main.npc[q].lifeMax > 0)
 				return (float)Main.npc[q].life / Main.npc[q].lifeMax;
 		return 0f;
 	}
+
+	/* tick_env te_boss_part: the boss type, or any Eater of Worlds segment. */
+	static bool BossPart(int type) => type == _boss || (_boss == 13 && type >= 13 && type <= 15);
 
 	static bool IsMonster(NPC n) => n.active && !n.townNPC && !n.friendly && n.catchItem == 0 && n.lifeMax > 1;
 
@@ -241,8 +246,9 @@ internal static class LuminiteArena
 		if (_fence <= 0)
 			return;
 		Player p = Main.player[Main.myPlayer];
-		float lo = (Main.spawnTileX - _fence) * 16f;
-		float hi = (Main.spawnTileX + _fence) * 16f;
+		int cx = _fence_x > 0 ? _fence_x : Main.spawnTileX;
+		float lo = (cx - _fence) * 16f;
+		float hi = (cx + _fence) * 16f;
 		if (p.position.X < lo)
 			p.position.X = lo;
 		if (p.position.X > hi)

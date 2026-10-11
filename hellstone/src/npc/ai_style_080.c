@@ -4,6 +4,7 @@
  * Main.StartInvasion(4) on despawn stays fail-closed until a fixture reaches
  * NPC.cs 27879-27882. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -270,8 +271,17 @@ int tr_npc_ai_style_080(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
 
-    /* Lighting.AddLight. NPC.cs 27886-27891. Presentation, no RNG. */
-    return TR_TICK_OK;
+    {
+        /* NPC.cs 27886-27891: Color.SkyBlue (135, 206, 235), or Red when
+         * ai[0] == 2, ToVector3() * 0.65. */
+        float lr = 135.0f / 255.0f, lg = 206.0f / 255.0f, lb = 235.0f / 255.0f;
+        if (npc->ai[0] == 2.0f) {
+            lr = 1.0f;
+            lg = 0.0f;
+            lb = 0.0f;
+        }
+        return tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, lr * 0.65f, lg * 0.65f, lb * 0.65f);
+    }
 }
 
 int tr_npc_find_frame_style80(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

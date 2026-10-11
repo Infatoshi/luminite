@@ -10,6 +10,7 @@
  * sound are presentation.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_tile.h"
@@ -502,6 +503,19 @@ int tr_projectile_ai_style_114(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     proj->alpha -= 25;
     if (proj->alpha < 0)
         proj->alpha = 0;
+    if (proj->alpha == 0) {
+        /* Lighting.AddLight(Center + velocity * 3, GetPortalColor(owner,
+         * (int)ai[1]).ToVector3() * 0.5). Projectile.cs 26714. */
+        uint8_t pr, pg, pb;
+        int lrc;
+
+        portal_color((int32_t)proj->ai[1], &pr, &pg, &pb);
+        lrc = tr_light_add_pos(sim, cx + proj->velocity.x * 3.0f, cy + proj->velocity.y * 3.0f,
+                               (float)pr / 255.0f * 0.5f, (float)pg / 255.0f * 0.5f,
+                               (float)pb / 255.0f * 0.5f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
     if (++proj->frame_counter >= 6) {
         proj->frame_counter = 0;
         if (++proj->frame >= sim->world.proj_frames[proj->type])

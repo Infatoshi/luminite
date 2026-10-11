@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 16775-16821. Census ai_styles.json style=21 type 72.
  * Lighting.AddLight is presentation (Lighting.cs 178, TerraRL_Headless). */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -80,9 +81,13 @@ int tr_npc_ai_style_021(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     npc->velocity.x = (float)(num296 * npc->direction);
     npc->velocity.y = (float)(num296 * npc->direction_y);
-    /* NPC.cs 16819-16820. mouseTextColor is only used for AddLight, which
-     * returns before work under TerraRL_Headless. Lighting.cs 178. */
-    return TR_TICK_OK;
+    {
+        /* NPC.cs 16819-16820. */
+        float num297 = (float)(270 - (int32_t)sim->world.mouse_text_color) / 400.0f;
+        return tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16,
+                            (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16, 0.9f,
+                            0.3f + num297, 0.2f);
+    }
 }
 
 int tr_npc_find_frame_style21(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

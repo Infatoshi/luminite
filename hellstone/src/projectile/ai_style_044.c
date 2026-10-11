@@ -8,6 +8,7 @@
  * Dust.NewDust is real.
  */
 
+#include "terraria/light.h"
 #include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -184,7 +185,10 @@ int tr_projectile_ai_style_044(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
         proj->rotation = to_rotation(proj->velocity);
-        /* Lighting.AddLight skipped under TerraRL_Headless. Projectile.cs 20883. */
+        /* Projectile.cs 20883. */
+        rc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.3f, 0.6f, 0.8f);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 229) {
         /* SoundEngine.PlaySound skipped under Main.dedServ when ai[0]==0.
          * Projectile.cs 20886-20887. */

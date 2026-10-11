@@ -9,6 +9,7 @@
  * and ai[0]==3 stay fail-closed.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -279,8 +280,7 @@ int tr_projectile_ai_style_120(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     flag2 = 1;
 
     if (flag) {
-        /* Projectile.cs 31726-31750. Lighting.AddLight is a no-op under
-         * TerraRL_Headless (Lighting.cs 178-179). */
+        /* Projectile.cs 31726-31750. */
         if (pl->dead)
             pl->stardust_guardian = 0;
         if (pl->stardust_guardian)
@@ -288,6 +288,12 @@ int tr_projectile_ai_style_120(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num = 150.0f;
         vector.x -= (float)((5 + pl->width / 2) * pl->direction);
         vector.y -= 25.0f;
+        {
+            /* Projectile.cs 31736. */
+            int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.9f, 0.9f, 0.7f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         if (proj->ai[0] != 3.0f && proj->alpha == 255) {
             /* Projectile.cs 31737-31749. */
             int rcs;

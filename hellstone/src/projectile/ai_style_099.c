@@ -249,11 +249,11 @@ static int ai_099_1(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (c3y < c4y)
                 v2y = fabsf(v2y);
             else if (c3y > c4y)
-                v2y = 0.0f - fabsf(v2y);
+                v2y = tr_zero_minus_abs_f(v2y);
             if (c3x < c4x)
                 v2x = fabsf(v2x);
             else if (c3x > c4x)
-                v2x = 0.0f - fabsf(v2x);
+                v2x = tr_zero_minus_abs_f(v2x);
             vec_normalize(&v2x, &v2y);
             sp = vec_len(proj->velocity.x, proj->velocity.y);
             v2x *= sp;
@@ -462,8 +462,77 @@ int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 48773-48806. Terrarian (603) companion projectile. */
     if (proj->type == 603 && proj->owner == sim->world.my_player) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_099_2 type=603 NewProjectile Projectile.cs 48773");
+        proj->local_ai[1] += 1.0f;
+        if (proj->local_ai[1] >= 6.0f) {
+            float n3 = 400.0f, vx = proj->velocity.x, vy = proj->velocity.y;
+            float v2x = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 48778u);
+            float v2y = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 48778u);
+            float iv = 1.0f / (float)sqrt((double)(v2x * v2x + v2y * v2y)), m;
+            float pcx = proj->position.x + (float)(proj->width / 2);
+            float pcy = proj->position.y + (float)(proj->height / 2);
+            int32_t j, ps = -1, pk = (int32_t)(proj - sim->projectiles);
+            tr_collision_query_t cq;
+            int rc3;
+
+            v2x *= iv;
+            v2y *= iv;
+            m = (float)tr_rng_next_range(&sim->main_rand, 10, 41, 48780u) * 0.1f;
+            v2x *= m;
+            v2y *= m;
+            if (tr_rng_next_max(&sim->main_rand, 3, 48781u) == 0) {
+                v2x *= 2.0f;
+                v2y *= 2.0f;
+            }
+            vx *= 0.25f;
+            vy *= 0.25f;
+            vx += v2x;
+            vy += v2y;
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            cq.tile_solid = sim->world.tile_solid;
+            cq.tile_solid_len = 699;
+            cq.tile_solid_top = sim->world.tile_solid_top;
+            cq.tile_solid_top_len = 699;
+            for (j = 0; j < 200 && j < sim->npc_count; j++) {
+                const tr_tick_npc_t *n = &sim->npcs[j];
+                float num4, num5, num6;
+
+                if (!(n->active && n->chaseable && n->life_max > 5 && !n->dont_take_damage
+                      && !n->friendly && !n->immortal))
+                    continue;
+                num4 = n->position.x + (float)(n->width / 2);
+                num5 = n->position.y + (float)(n->height / 2);
+                num6 = fabsf(proj->position.x + (float)(proj->width / 2) - num4)
+                    + fabsf(proj->position.y + (float)(proj->height / 2) - num5);
+                if (num6 < n3
+                    && tr_collision_can_hit(&cq, proj->position.x, proj->position.y, proj->width,
+                                            proj->height, n->position.x, n->position.y,
+                                            n->width, n->height)) {
+                    float i2;
+
+                    n3 = num6;
+                    vx = num4 - pcx;
+                    vy = num5 - pcy;
+                    i2 = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                    vx = vx * i2 * 8.0f;
+                    vy = vy * i2 * 8.0f;
+                }
+            }
+            vx *= 0.8f;
+            vy *= 0.8f;
+            rc3 = tr_projectile_new(sim, pcx - vx, pcy - vy, vx, vy, 604, proj->damage,
+                                    proj->knock_back, proj->owner, 0.0f, 0.0f, 0.0f, &ps);
+            if (rc3 != TR_TICK_OK)
+                return rc3;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+            }
+            proj->local_ai[1] = 0.0f;
+        }
     }
 
     /* Projectile.cs 48808-48810. */

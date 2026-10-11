@@ -141,6 +141,8 @@ int tr_mount_update_frame(tr_tick_sim_t *sim, int32_t slot);
 int tr_mount_run_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_mount_is_cart(int32_t type);
 int32_t tr_mount_height_boost(const tr_tick_player_t *p);
+int32_t tr_mount_x_offset(int32_t type);
+float tr_mount_ability_charge(const tr_tick_player_t *p);
 int32_t tr_mount_type_height_boost(int32_t type);
 int32_t tr_mount_player_offset(const tr_tick_player_t *p);
 int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p);

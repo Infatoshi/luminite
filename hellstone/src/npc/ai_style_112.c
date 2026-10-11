@@ -4,6 +4,7 @@
  * (ai[2]==1) and the released fairy's lead to treasure (ai[2] 2-5,
  * fk-fairy-lead). */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -1049,8 +1050,25 @@ int tr_npc_ai_style_112(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     rc = fairy_dust(sim, npc);
     if (rc != TR_TICK_OK)
         return rc;
-    /* Lighting.AddLight is presentation. NPC.cs 36377.
-     * AchievementsHelper.HandleSpecialEvent is presentation; on dedicated
+    {
+        /* Lighting.AddLight(Center, value3.ToVector3() * 0.7): HotPink,
+         * LimeGreen (584) or RoyalBlue (585). NPC.cs 36354-36377. */
+        float lr = 255.0f, lg = 105.0f, lb = 180.0f;
+        if (npc->type == 584) {
+            lr = 50.0f;
+            lg = 205.0f;
+            lb = 50.0f;
+        }
+        if (npc->type == 585) {
+            lr = 65.0f;
+            lg = 105.0f;
+            lb = 225.0f;
+        }
+        rc = tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, lr / 255.0f * 0.7f, lg / 255.0f * 0.7f, lb / 255.0f * 0.7f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* AchievementsHelper.HandleSpecialEvent is presentation; on dedicated
      * server myPlayer != whoAmI so it returns. NPC.cs 36378-36381. */
     return TR_TICK_OK;
 }

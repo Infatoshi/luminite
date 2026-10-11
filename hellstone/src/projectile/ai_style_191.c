@@ -8,6 +8,7 @@
  * and writes land on Main.dust[6000]. customData is schema-skipped.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -359,7 +360,7 @@ static int style191_dust_985(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     int rc;
 
     /* Projectile.cs 29563-29577. Color.Lerp is discarded; NextFloat still
-     * runs. Lighting.AddLight is presentation. */
+     * runs. */
     (void)from_value;
     num14 = proj->rotation + rng_next_float_direction(sim, 29563u)
         * (k_pi() / 2.0f) * 0.9f;
@@ -368,6 +369,16 @@ static int style191_dust_985(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     vector3.x = center.x + rot.x * 85.0f * proj->scale;
     vector3.y = center.y + rot.y * 85.0f * proj->scale;
     (void)to_rot_vec2(num14 + proj->ai[0] * (k_pi() / 2.0f));
+    {
+        /* Lighting.AddLight(Center + rotation.ToRotationVector2() * 85 * scale,
+         * new Color(64, 220, 96).ToVector3()). Projectile.cs 29568. */
+        tr_tick_vec2_t rv = to_rot_vec2(proj->rotation);
+        rc = tr_light_add_pos(sim, center.x + rv.x * 85.0f * proj->scale,
+                              center.y + rv.y * 85.0f * proj->scale, 64.0f / 255.0f,
+                              220.0f / 255.0f, 96.0f / 255.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     op = opacity_of(proj);
     for (j = 0; j < 3; j++) {
         if (!(rng_next_float(sim, 29570u) < op + 0.1f))

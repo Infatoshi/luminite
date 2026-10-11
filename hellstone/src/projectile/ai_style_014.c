@@ -8,6 +8,7 @@
  * plus the Dust.NewDust screen cull skip them before RNG.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -66,11 +67,21 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->scale += proj->local_ai[1] * 0.01f;
     }
     if (proj->type == 346) {
-        /* Everscream ornament. Projectile.cs 18451-18476. Sound and light
-         * are presentation. */
+        /* Everscream ornament. Projectile.cs 18451-18476. Sound is
+         * presentation. */
         if (proj->local_ai[0] == 0.0f)
             proj->local_ai[0] = 1.0f;
         proj->frame = tr_f32_to_i32(proj->ai[1]);
+        {
+            /* Projectile.cs 18459-18461. */
+            int lrc = proj->frame == 0
+                          ? tr_light_add_center(sim, proj->position.x, proj->position.y,
+                                                proj->width, proj->height, 0.25f, 0.2f, 0.0f)
+                          : tr_light_add_center(sim, proj->position.x, proj->position.y,
+                                                proj->width, proj->height, 0.15f, 0.15f, 0.15f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         if (proj->owner == sim->world.my_player && proj->time_left == 1) {
             int32_t k;
 

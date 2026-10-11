@@ -11,6 +11,7 @@
  * (SoundEngine.cs:87). ItemLoader wing hooks are no-ops without mods.
  */
 
+#include "terraria/light.h"
 #include "terraria/player/player.h"
 #include "terraria/npc/combat.h"
 #include "terraria/world/dust_update.h"
@@ -1001,9 +1002,14 @@ static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
         return wing_frame_39(sim, p, wing_flap);
     if (p->wings == 38)
         return wing_frame_38(sim, p, wing_flap);
-    /* Player.cs:24085-24090: wings 28 always animated only lights. */
-    if (p->wings == 28 && wings_always_animated(p))
+    /* Player.cs:24085-24094: wings 28 always animated only lights (flag =
+     * wingsLogic != wings). */
+    if (p->wings == 28 && wings_always_animated(p)) {
+        if (!(p->wings_logic != p->wings) && p->velocity.y != 0.0f)
+            return tr_light_add_pos(sim, p->position.x + (float)(p->width / 2),
+                                    p->position.y + (float)p->height, 0.3f, 0.1f, 0.4f);
         return TR_TICK_OK;
+    }
 
     if (p->wings == 34 && wings_always_animated(p)) {
         /* Player.cs WingFrame wings 34. */

@@ -5,6 +5,7 @@
  * Dust.NewDust is culled off-screen under netMode 0 (Dust.cs 144-165);
  * Lighting.AddLight is presentation. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -334,14 +335,19 @@ int tr_npc_ai_style_073(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             rc = spawn_in_dust(sim, npc, num1071);
             if (rc != TR_TICK_OK)
                 return rc;
-            /* Lighting.AddLight is presentation. NPC.cs 25492. */
-            return TR_TICK_OK;
+            /* NPC.cs 25492. */
+            return tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16, (int32_t)(npc->position.y + (float)(npc->height / 2) + - 10.0f) / 16, 0.1f * num1071, 0.5f * num1071, 0.7f * num1071);
         }
         if (npc->ai[1] == num1068) {
             npc->ai[1] += 1.0f;
             npc->net_update = 1;
         }
-        /* Lighting.AddLight is presentation. NPC.cs 25501. */
+        {
+            /* NPC.cs 25501. */
+            int lrc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16, (int32_t)(npc->position.y + (float)(npc->height / 2) + - 10.0f) / 16, 0.1f, 0.5f, 0.7f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         npc->dont_take_damage = 0;
     }
 

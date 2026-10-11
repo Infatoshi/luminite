@@ -830,8 +830,67 @@ static int ai_075_type_445(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             if (rc != TR_TICK_OK)
                 return rc;
         } else if (proj->local_ai[1] == 0.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_075 type 445 mouse aim Projectile.cs 47560");
+            /* Laser Drill aim. Projectile.cs 47560-47617. */
+            tr_tick_vec2_t v4 = mouse_delta(sim, pl, vector);
+            const tr_world_t *w = &sim->ck->world;
+            int32_t ttx = sim->world.player_tile_target_x, tty = sim->world.player_tile_target_y;
+            int32_t tb, num14, num15, num16, num17, num18 = 12;
+            int flag2 = 0;
+            float len;
+
+            if (ttx >= 0 && tty >= 0 && ttx < w->width && tty < w->height && w->state
+                && (w->state[tr_tile_id(w, ttx, tty)].bits & TR_STATE_ACTIVE) != 0) {
+                v4.x = (float)ttx * 16.0f + 8.0f - vector.x;
+                v4.y = (float)tty * 16.0f + 8.0f - vector.y;
+                proj->local_ai[1] = 2.0f;
+            }
+            v4.x = v4.x + (proj->velocity.x - v4.x) * 0.7f;
+            v4.y = v4.y + (proj->velocity.y - v4.y) * 0.7f;
+            if (isnan(v4.x) || isnan(v4.y)) {
+                v4.x = -0.0f;
+                v4.y = -1.0f;
+            }
+            len = (float)sqrt((double)(v4.x * v4.x + v4.y * v4.y));
+            if (len < 30.0f) {
+                float inv = 1.0f / len;
+
+                v4.x = v4.x * inv * 30.0f;
+                v4.y = v4.y * inv * 30.0f;
+            }
+            if (pl->selected_item < 0 || pl->selected_item >= 59)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "AI_075 445 selectedItem Projectile.cs 47580");
+            tb = pl->inventory[pl->selected_item].tile_boost;
+            num14 = -sim->world.player_tile_range_x - tb + 1;
+            num15 = sim->world.player_tile_range_x + tb - 1;
+            num16 = -sim->world.player_tile_range_y - tb;
+            num17 = sim->world.player_tile_range_y + tb - 1;
+            if (v4.x < (float)(num14 * 16 - num18))
+                flag2 = 1;
+            if (v4.y < (float)(num16 * 16 - num18))
+                flag2 = 1;
+            if (v4.x > (float)(num15 * 16 + num18))
+                flag2 = 1;
+            if (v4.y > (float)(num17 * 16 + num18))
+                flag2 = 1;
+            if (flag2) {
+                float inv = 1.0f / (float)sqrt((double)(v4.x * v4.x + v4.y * v4.y));
+                float v8x = v4.x * inv, v8y = v4.y * inv, num19 = -1.0f;
+
+                if (v8x < 0.0f && ((float)(num14 * 16 - num18) / v8x < num19 || num19 == -1.0f))
+                    num19 = (float)(num14 * 16 - num18) / v8x;
+                if (v8x > 0.0f && ((float)(num15 * 16 + num18) / v8x < num19 || num19 == -1.0f))
+                    num19 = (float)(num15 * 16 + num18) / v8x;
+                if (v8y < 0.0f && ((float)(num16 * 16 - num18) / v8y < num19 || num19 == -1.0f))
+                    num19 = (float)(num16 * 16 - num18) / v8y;
+                if (v8y > 0.0f && ((float)(num17 * 16 + num18) / v8y < num19 || num19 == -1.0f))
+                    num19 = (float)(num17 * 16 + num18) / v8y;
+                v4.x = v8x * num19;
+                v4.y = v8y * num19;
+            }
+            if (v4.x != proj->velocity.x || v4.y != proj->velocity.y)
+                proj->net_update = 1;
+            proj->velocity = v4;
         }
     }
     return TR_TICK_OK;
@@ -1315,8 +1374,8 @@ static int ai_075_melee_hold(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
-    /* Lighting.AddLight(Center + velocity * 3, 0.8, 0.8, 0.8). Projectile.cs
-     * 47900-47901 / 47945-47946. */
+    /* Lighting.AddLight(Center + velocity * 3, 0.8, 0.8, 0.8).
+     * Projectile.cs 47900-47901, 47945-47946. */
     rc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2) + proj->velocity.x * 3.0f,
                           proj->position.y + (float)(proj->height / 2) + proj->velocity.y * 3.0f,
                           0.8f, 0.8f, 0.8f);

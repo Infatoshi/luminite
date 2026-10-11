@@ -8,6 +8,7 @@
  * presentation or netMode==2. Dust.NewDust screen-culls before RNG.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -307,7 +308,12 @@ int tr_projectile_ai_style_195(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
-    /* Lighting.AddLight. Presentation. Projectile.cs 28924. */
+    {
+        /* Lighting.AddLight(Center, Vector3.One * 0.3). Projectile.cs 28924. */
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.3f, 0.3f, 0.3f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
     proj->time_left = 2;
 
     if (!flag6) {
