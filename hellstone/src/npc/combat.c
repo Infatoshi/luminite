@@ -791,6 +791,9 @@ static int combat_supported_proj(int32_t type)
         /* Javelins 598 / 636 / 614 / 971 / 975: stick (10903), buffs
          * (9513-9523, 9543), KillOldestJavelin (11356). */
         || type == 598 || type == 636 || type == 614 || type == 971 || type == 975
+        /* Sleepy Octopod 697 (staff line 12426, localAI[1] 11563, hit
+         * direction 11164) and its ground explosion 698 (no arm). */
+        || type == 697 || type == 698
         /* Wiring traps: geyser 654, mine 164, explosives 108: no Damage arm. */
         || type == 654 || type == 164 || type == 108)
         return 1;
@@ -8577,7 +8580,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 409 || proj->type == 509 || proj->type == 595 || proj->type == 735
         || proj->type == 759 || (proj->type >= 877 && proj->type <= 879) || proj->type == 999
         || proj->type == 598 || proj->type == 636 || proj->type == 614 || proj->type == 971
-        || proj->type == 975
+        || proj->type == 975 || proj->type == 697 || proj->type == 698
         || proj->type == 28 || proj->type == 29 || proj->type == 37 || proj->type == 397
         || proj->type == 470 || proj->type == 516 || proj->type == 517 || proj->type == 519
         || proj->type == 588 || proj->type == 637 || proj->type == 773
@@ -9914,7 +9917,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->net_update = 1;
         }
     }
-    if (proj->type == 699) { /* Projectile.cs 11567-11569. */
+    if (proj->type == 697) { /* Projectile.cs 11563-11566. */
+        if (proj->ai[0] >= 42.0f)
+            proj->local_ai[1] = 1.0f;
+    } else if (proj->type == 699) { /* Projectile.cs 11567-11569. */
         rc = tr_projectile_summon_monk_ghast(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
@@ -10524,9 +10530,10 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
-        } else if (proj->type == 707) {
+        } else if (proj->type == 707 || proj->type == 697) {
             /* Intersects (12415), then the staff line. Projectile.cs 12425-12437. */
             int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
+            float reach = proj->type == 697 ? 65.0f : 110.0f;
 
             if (!hit) {
                 float sg = proj->velocity.x > 0.0f ? 1.0f : proj->velocity.x < 0.0f ? -1.0f : 0.0f;
@@ -10536,9 +10543,9 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 float pcy = proj->position.y + (float)(proj->height / 2);
 
                 hit = aabb_v_line_width((float)nx, (float)ny, (float)npc->width,
-                                        (float)npc->height, pcx + ux * (0.0f - 110.0f),
-                                        pcy + uy * (0.0f - 110.0f), pcx + ux * 110.0f,
-                                        pcy + uy * 110.0f, 23.0f * proj->scale);
+                                        (float)npc->height, pcx + ux * (0.0f - reach),
+                                        pcy + uy * (0.0f - reach), pcx + ux * reach,
+                                        pcy + uy * reach, 23.0f * proj->scale);
             }
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;

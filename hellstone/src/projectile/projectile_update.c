@@ -423,6 +423,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_036(sim, proj);
     if (proj->ai_style == 39)
         return tr_projectile_ai_style_039(sim, proj);
+    if (proj->ai_style == 141)
+        return tr_projectile_ai_style_141(sim, proj);
     if (proj->ai_style == 140)
         return tr_projectile_ai_style_140(sim, proj);
     if (proj->ai_style == 114)
@@ -6981,8 +6983,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style142_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-699 / 700 Kill arm. */
-    } else if (tr_projectile_style140_supported_type(proj->type)) {
-        /* Projectile.cs 50708-57404. No type-707 Kill arm. */
+    } else if (tr_projectile_style140_supported_type(proj->type)
+               || tr_projectile_style141_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57404. No type-697 / 698 / 707 Kill arm. */
     } else if (tr_projectile_style123_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_123_kill(sim, proj);
         if (rc != TR_TICK_OK)
@@ -8591,6 +8594,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style36_supported_type(proj->type)
                    && !tr_projectile_style39_supported_type(proj->type)
                    && !tr_projectile_style140_supported_type(proj->type)
+                   && !tr_projectile_style141_supported_type(proj->type)
                    && !tr_projectile_style142_supported_type(proj->type)
                    && !tr_projectile_style114_supported_type(proj->type) && proj->type != 601
                    && !tr_projectile_style123_supported_type(proj->type)
@@ -9485,6 +9489,21 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (double)(cx + vx * (is927 ? 220.0f : 200.0f) * proj->scale),
                                 (double)(cy + vy * (is927 ? 220.0f : 200.0f) * proj->scale),
                                 (double)((is927 ? 80.0f : 22.0f) * proj->scale));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (proj->type == 697 || proj->type == 707) {
+        /* Projectile.cs 12082-12088; flag stays true, CutTilesAt follows. */
+        float num = proj->type == 707 ? 60.0f : 40.0f;
+        float sg = proj->velocity.x > 0.0f ? 1.0f : proj->velocity.x < 0.0f ? -1.0f : 0.0f;
+        float f = proj->rotation - 3.14159274f / 4.0f * sg;
+        float ux = (float)cos((double)f), uy = (float)sin((double)f);
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        rc = plot_tile_line_seg(sim, proj, (double)(cx + ux * (0.0f - num)),
+                                (double)(cy + uy * (0.0f - num)), (double)(cx + ux * num),
+                                (double)(cy + uy * num), (double)((float)proj->width * proj->scale));
         if (rc != TR_TICK_OK)
             return rc;
     }

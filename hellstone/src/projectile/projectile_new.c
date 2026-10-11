@@ -382,8 +382,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 631
         /* Portal gun bolt 601 (AI_001). */
         || type == 601 || type == 602
-        /* Sky Dragon's Fury 707 (AI_140). */
-        || type == 707
+        /* Sky Dragon's Fury 707 and Sleepy Octopod 697 (AI_140), its ground
+         * explosion 698 (AI_141). */
+        || type == 707 || type == 697 || type == 698
         /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). */
         || type == 699 || type == 700
         /* Dreadnautilus blood shot 814 (AI_001). */
