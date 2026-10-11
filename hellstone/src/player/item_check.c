@@ -2695,7 +2695,7 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (it->type == 3335 && p->item_animation > 0 && !p->extra_accessory
         && tr_main_expert_mode(sim) && p->item_time == 0) {
-        /* ItemCheck_UseDemonHeart Player.cs 37725-37732 (pf-consume-b
+        /* ItemCheck_UseDemonHeart Player.cs 37734-37741 (pf-consume-b
          * classic no-op, pf-expert-hurt in an expert world). */
         rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
@@ -3544,7 +3544,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     }
     if (p->mount.active) {
-        /* ItemCheck_HandleMount Player.cs 43294. MountLoader.UseAbility is
+        /* ItemCheck_HandleMount Player.cs 43301-43324. MountLoader.UseAbility is
          * empty without mods. Type 8 is the drill mount; other types return. */
         if (p->who_am_i == sim->world.my_player && p->grav_dir == -1.0f) {
             rc = tr_mount_dismount(sim, p);

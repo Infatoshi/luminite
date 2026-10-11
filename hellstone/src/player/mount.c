@@ -201,7 +201,7 @@ int32_t tr_mount_height_boost(const tr_tick_player_t *p)
 
 int32_t tr_mount_type_height_boost(int32_t type)
 {
-    /* Mount.GetHeightBoost Mount.cs. */
+    /* Mount.GetHeightBoost Mount.cs 2170-2176. */
     const tr_mount_data_t *d = mount_data(type);
     return d ? d->height_boost : 0;
 }
@@ -2014,7 +2014,7 @@ static float mc_wrap_angle(float angle)
 
 static tr_tick_vec2_t minecart_mech_point(const tr_tick_player_t *p, int32_t off_x, int32_t off_y)
 {
-    /* Mount.GetMinecartMechPoint Mount.cs 3970-3990. */
+    /* Mount.GetMinecartMechPoint Mount.cs 3981-4001. */
     const float q = 3.14159274f / 4.0f;
     int32_t num = p->velocity.x > 0.0f ? 1 : (p->velocity.x < 0.0f ? -1 : 0);
     float num2 = (float)off_x;

@@ -344,6 +344,8 @@ int tr_npc_any_danger(const tr_tick_sim_t *sim, int ignore_pillars);
 int tr_npc_anyone_near_cultists(const tr_tick_sim_t *sim);
 /* WorldGen.StartImpendingDoom (src/npc/moon_lord_countdown.c). */
 int tr_world_start_impending_doom(tr_tick_sim_t *sim, int32_t countdown_time);
+/* Player.Spawn_ForceClearArea Player.cs:31261 (death.c). */
+int tr_player_spawn_force_clear_area(tr_tick_sim_t *sim, int32_t floor_x, int32_t floor_y);
 /* Player.TryFloatingInFluid Player.cs:19577 (lava_honey.c). */
 int tr_player_try_floating_in_fluid(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Oracle 0133 aux "lucyAxe" text (tick_tape AUX_X_LUCY). */

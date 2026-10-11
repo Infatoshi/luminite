@@ -1533,7 +1533,7 @@ static int place_it_after(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * Main.SmartCursorIsUsed is false on the dedicated step. */
     {
         /* PlaceThing_Tiles_PlaceIt_ConsumeFlexibleWandMaterial Player.cs
-         * 33190-33198 (the held item is inventory[selectedItem]). */
+         * 33193-33201 (the held item is inventory[selectedItem]). */
         int32_t wt;
         int32_t ws;
         int32_t slot;
@@ -1661,7 +1661,7 @@ static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     }
     if (tile_to_create == 79 || tile_to_create == 90) {
-        /* PlaceThing_Tiles_PlaceIt_SpinBedsAndBaths Player.cs 33701.
+        /* PlaceThing_Tiles_PlaceIt_SpinBedsAndBaths Player.cs 33708-33712.
          * netMode 0: SendTileSquare is a no-op. */
     }
     return place_it_after(sim, p, it, tile_to_create, cache);
@@ -2192,7 +2192,7 @@ static int place_lock_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
 static int place_cannon_ball(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *it)
 {
-    /* PlaceThing_CannonBall Player.cs 34426-34434; ShootFromCannon 34612-34647. */
+    /* PlaceThing_CannonBall Player.cs 34426-34434; ShootFromCannon Player.cs 34615-34650. */
     int32_t x = sim->world.player_tile_target_x;
     int32_t y = sim->world.player_tile_target_y;
     int32_t num = 0;

@@ -277,10 +277,8 @@ static int spawn_set_world(tr_tick_sim_t *sim, tr_tick_player_t *p)
     floor_y = sim->world.spawn_tile_y;
     searched = spawn_get_world(sim, &floor_x, &floor_y);
     spawn_set_position(p, floor_x, floor_y);
-    if (searched && !spawn_area_valid(sim, floor_x, floor_y)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Spawn_ForceClearArea Player.cs:31230");
-    }
+    if (searched && !spawn_area_valid(sim, floor_x, floor_y))
+        return tr_player_spawn_force_clear_area(sim, floor_x, floor_y); /* Player.cs:31230 */
     return TR_TICK_OK;
 }
 
@@ -648,7 +646,7 @@ static int potion_of_return(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slo
                 return rc;
         }
         if (p->who_am_i == sim->world.my_player) {
-            /* DoPotionOfReturnTeleportationAndSetTheComebackPoint. */
+            /* DoPotionOfReturnTeleportationAndSetTheComebackPoint Player.cs:30994-31006. */
             uint8_t imm;
             int32_t imm_time;
             rc = tr_player_remove_all_grappling_hooks(sim, p);
@@ -1457,7 +1455,7 @@ static int check_good_tp_spot(tr_tick_sim_t *sim, tr_tick_player_t *p, int *can_
 
 static int teleportation_potion(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* Player.TeleportationPotion. */
+    /* Player.TeleportationPotion Player.cs:46526-46558. */
     tp_settings_t st;
     int can_spawn = 0;
     tr_vec2_t v;
@@ -1590,7 +1588,7 @@ static int conch_request_position(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx,
     return 1;
 }
 
-/* Player.MagicConch (Player.cs 46406-46459) and Player.DemonConch
+/* Player.MagicConch (Player.cs 46409-46462) and Player.DemonConch (Player.cs 46481-46524)
  * (46478-46521): the teleport (styles 5 and 7) and velocity = 0. */
 static int conch_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, int demon)
 {
@@ -1728,9 +1726,8 @@ static int shellphone_spawn_arm(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (p->item_time == item->use_time / 2 && sim->world.net_mode == 0) {
         int32_t fx = sim->world.spawn_tile_x, fy = sim->world.spawn_tile_y;
         (void)spawn_get_world(sim, &fx, &fy);
-        if (!spawn_area_valid(sim, fx, fy))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Shellphone_Spawn Spawn_ForceClearArea Player.cs:46466");
+        if (!spawn_area_valid(sim, fx, fy)) /* Player.Shellphone_Spawn Player.cs:46464-46479 */
+            TR_TRY(tr_player_spawn_force_clear_area(sim, fx, fy));
         TR_TRY(tr_player_teleport(sim, p, (float)(fx * 16) + 8.0f - (float)(p->width / 2),
                                   (float)(fy * 16) - (float)p->height, 11));
         p->velocity.x = 0.0f;

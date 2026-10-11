@@ -1,5 +1,5 @@
 /* Item.Prefix and TryGetPrefixStatMultipliersForItem.
- * Oracle: Item.cs 1013-1501, RollAPrefix 1572, PrefixLoader.cs 84-151,
+ * Oracle: Item.cs 1013-1501, RollAPrefix Item.cs 1572-1585, PrefixLoader.cs 84-151,
  * PrefixLegacy.cs, PrefixID.cs 16. Overlap: worldgen buried_chest.c has a
  * private Prefix(-1) for chest loot on tr_bc_item_t; this file is the tick
  * Item path. */

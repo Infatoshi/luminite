@@ -19,6 +19,8 @@
 #include "terraria/tables/buff.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/world.h"
+#include "terraria/tick_checkpoint.h"
+#include "terraria/tick_worldgen.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -410,6 +412,48 @@ static int spawn_area_valid(const tr_tick_sim_t *sim, int32_t floor_x, int32_t f
     return 1;
 }
 
+int tr_player_spawn_force_clear_area(tr_tick_sim_t *sim, int32_t floor_x, int32_t floor_y)
+{
+    /* Player.Spawn_ForceClearArea Player.cs:31261-31277: kill the solid
+     * (not solid-top) active tiles and drain the liquid of the 3x3 above
+     * the floor. Main.tile[i, j] is never null in the port. */
+    int32_t i;
+    int32_t j;
+
+    for (i = floor_x - 1; i < floor_x + 2; i++) {
+        for (j = floor_y - 3; j < floor_y; j++) {
+            tr_world_t *w;
+            size_t id;
+            uint16_t t;
+            int rc;
+
+            if (!tile_in_world(sim, i, j))
+                continue;
+            if (tile_nactive(sim, i, j)) {
+                t = tile_type(sim, i, j);
+                if (tr_tile_sets_main_tile_solid(t) && !tr_tile_sets_main_tile_solid_top(t)) {
+                    rc = tr_tick_kill_tile(sim, i, j);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+            w = &sim->ck->world;
+            id = tr_tile_id(w, i, j);
+            if (w->liquid[id].amount > 0) {
+                /* lava(false): clears the lava liquid type (flags type 1). */
+                if ((w->liquid[id].flags & TR_LIQUID_TYPE_MASK) == 1)
+                    w->liquid[id].flags &= (uint8_t)~TR_LIQUID_TYPE_MASK;
+                w->liquid[id].amount = 0;
+                tr_tick_mark_tile_dirty(sim->ck, i, j);
+                rc = tr_tick_square_tile_frame(sim, i, j);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int32_t spawn_descend(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int32_t i;
@@ -496,10 +540,8 @@ static int spawn_set_world(tr_tick_sim_t *sim, tr_tick_player_t *p)
     floor_y = sim->world.spawn_tile_y;
     searched = spawn_get_world(sim, &floor_x, &floor_y);
     spawn_set_position(p, floor_x, floor_y);
-    if (searched && !spawn_area_valid(sim, floor_x, floor_y)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Spawn_ForceClearArea Player.cs:31230");
-    }
+    if (searched && !spawn_area_valid(sim, floor_x, floor_y))
+        return tr_player_spawn_force_clear_area(sim, floor_x, floor_y); /* Player.cs:31230 */
     return TR_TICK_OK;
 }
 
@@ -811,7 +853,7 @@ static void item_turn_to_air_partial(tr_tick_item_t *it)
 static int try_dropping_single_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                     tr_tick_item_t *it)
 {
-    /* Player.TryDroppingSingleItem Player.cs:44781: Item.NewItem with the
+    /* Player.TryDroppingSingleItem Player.cs:44788-44810: Item.NewItem with the
      * item to clone (Item.TML.cs:234, NewItem_Inner Item.cs 50475), then
      * the drop velocity; theItem.TurnToAir(fullReset: true). */
     if (it->stack > 0) {
@@ -878,8 +920,8 @@ static int drop_ck_items(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_ck_value_t 
 
 static int drop_items(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
 {
-    /* Player.DropItems Player.cs:44691 (mediumcore KillMe). No mods: the
-     * starting items are DropItems_GetDefaults (copper shortsword, pickaxe,
+    /* Player.DropItems Player.cs:44698-44760 (mediumcore KillMe). No mods: the
+     * starting items are DropItems_GetDefaults (Player.cs:44763-44779; copper shortsword, pickaxe,
      * axe, each Prefix(-1)); modded accessory slots are empty. */
     static const int32_t k_start[3] = { 3507, 3509, 3506 };
     tr_tick_item_t start[3];
