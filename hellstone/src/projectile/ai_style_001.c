@@ -4006,6 +4006,17 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Bee Arrow. Projectile.cs 41165-41174. */
         proj->sprite_direction = proj->velocity.x > 0.0f ? -1 : 1;
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x) + 1.57f;
+    } else if (proj->type == 477) {
+        /* Crystal Dart. Projectile.cs 41175-41183. */
+        if (proj->local_ai[1] < 5.0f) {
+            proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+                + 1.57f;
+            proj->local_ai[1] += 1.0f;
+        } else {
+            proj->rotation = (proj->rotation * 2.0f
+                              + (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+                              + 1.57f) / 3.0f;
+        }
     } else if (proj->type == 675)
         proj->rotation += proj->velocity.x * 0.03f; /* Projectile.cs 41135. */
     else if (proj->type == 676) {
