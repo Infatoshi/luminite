@@ -1373,6 +1373,15 @@ int tr_tick_tree_grow_fx_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return TR_TICK_OK;
 }
 
+/* WorldGen.IsPalmOasisTree WorldGen.cs 15731-15737 (beachDistance 380,
+ * WorldGen.cs 786). */
+static int palm_oasis_tree(const tr_tick_sim_t *sim, int32_t x)
+{
+    if (x >= 380)
+        return x <= sim->world.max_tiles_x - 380;
+    return 0;
+}
+
 /* WorldGen.ShakeTree. WorldGen.cs 45843-46118. */
 static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
@@ -1392,8 +1401,12 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
     if (sim->world.world_gen_num_tree_shakes == sim->world.world_gen_max_tree_shakes)
         return TR_TICK_OK;
     /* GetTreeBottom. WorldGen.cs 46137-46168. */
-    if (wu_type(w, x, y) == 323)
-        return shake_fail(sim, "palm GetTreeBottom", 46142);
+    if (wu_type(w, x, y) == 323) {
+        /* WorldGen.cs 46147-46153: a palm walks down past its own trunk. */
+        while (y < sim->world.max_tiles_y - 50 && (!wu_active(w, x, y) || wu_type(w, x, y) == 323))
+            y++;
+        goto palm_bottom;
+    }
     fx = wu_frame_x(w, x, y) / 22;
     fy = wu_frame_y(w, x, y) / 22;
     if (fx == 3 && fy <= 2)
@@ -1413,6 +1426,7 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
                || tr_tile_sets_is_atree_trunk((int32_t)wu_type(w, x, y))
                || wu_type(w, x, y) == 72))
         y++;
+palm_bottom:
     num = y;
     tt = tree_type_of((int32_t)wu_type(w, x, y));
     if (tt == TT_NONE)
@@ -1532,8 +1546,10 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return shake_fail(sim, "jungle hornets", 46002);
     } else if (wu_gen(sim, 20, 46014u) == 0
                && (tt == TT_PALM || tt == TT_PALM_CORRUPT || tt == TT_PALM_CRIMSON
-                   || tt == TT_PALM_HALLOWED)) {
-        return shake_fail(sim, "palm seagull", 46015);
+                   || tt == TT_PALM_HALLOWED)
+               && !palm_oasis_tree(sim, x)) {
+        /* WorldGen.cs 46022-46024: a seagull 603 off a beach palm. */
+        rc = shake_npc(sim, x * 16, y * 16, 603, NULL);
     } else if (wu_gen(sim, 30, 46017u) == 0 && (tt == TT_CRIMSON || tt == TT_PALM_CRIMSON)) {
         rc = shake_npc(sim, x * 16 + 8, (y - 1) * 16, -22, NULL);
     } else if (wu_gen(sim, 30, 46020u) == 0 && (tt == TT_CORRUPT || tt == TT_PALM_CORRUPT)) {
@@ -1564,8 +1580,10 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
         rc = shake_item(sim, x, y, (wu_gen(sim, 2, 46081u) != 0) ? 4292 : 4294, 1);
     } else if (wu_gen(sim, 12, 46083u) == 0
                && (tt == TT_PALM || tt == TT_PALM_CORRUPT || tt == TT_PALM_CRIMSON
-                   || tt == TT_PALM_HALLOWED)) {
-        return shake_fail(sim, "palm fruit oasis", 46083);
+                   || tt == TT_PALM_HALLOWED)
+               && !palm_oasis_tree(sim, x)) {
+        /* WorldGen.cs 46091-46093: coconut 4287 or banana 4283. */
+        rc = shake_item(sim, x, y, (wu_gen(sim, 2, 46092u) != 0) ? 4287 : 4283, 1);
     } else if (wu_gen(sim, 12, 46086u) == 0 && (tt == TT_CORRUPT || tt == TT_PALM_CORRUPT)) {
         rc = shake_item(sim, x, y, (wu_gen(sim, 2, 46087u) != 0) ? 4289 : 4284, 1);
     } else if (wu_gen(sim, 12, 46089u) == 0 && (tt == TT_HALLOWED || tt == TT_PALM_HALLOWED)) {
@@ -3571,6 +3589,7 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
     }
     id = wu_id(w, x, y);
     wall = (int32_t)wu_wall(w, x, y);
+    /* WorldGen.KillWall_CheckFailure WorldGen.cs 43706-43715. */
     if (tr_wall_sets_main_wall_dungeon(wall) && !sim->world.npc_downed_boss3)
         fail = 1;
     if (wall == 87 && !sim->world.npc_downed_golem_boss)

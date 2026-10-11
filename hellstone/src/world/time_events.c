@@ -573,7 +573,8 @@ int tr_tick_time_start_day(tr_tick_sim_t *sim, int *stop_events)
 {
     int rc;
     /* Main.UpdateTime_StartDay Main.cs:56701. checkXMas/checkHalloween use
-     * identity calendar_date 2026-08-26 (neither holiday). */
+     * identity calendar_date 2026-08-26 (neither holiday).
+     * WorldGen.ResetTreeShakes WorldGen.cs 45846-45849. */
     sim->world.world_gen_num_tree_shakes = 0;
     if (sim->world.fast_forward_time_to_dawn) {
         sim->world.fast_forward_time_to_dawn = 0;
