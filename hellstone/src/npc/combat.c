@@ -9983,8 +9983,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     } else if (proj->type == 598 || proj->type == 636 || proj->type == 614) {
         /* KillOldestJavelin. Projectile.cs 11356-11365, 11948-11969: buffers
          * of 6 / 8 / 10 stuck javelins on this NPC; the soonest to expire dies. */
+        /* The static Point[] buffers keep stale entries between calls. */
         int32_t cap = proj->type == 636 ? 8 : proj->type == 614 ? 10 : 6;
-        int32_t idx[10], tl[10], num = 0, q, num2 = 0;
+        tr_tick_point_t *buf = proj->type == 636 ? sim->world.projectile_javelins_max8
+            : proj->type == 614 ? sim->world.projectile_javelins_max10
+                                : sim->world.projectile_javelins_max6;
+        int32_t num = 0, q, num2 = 0;
         int32_t pk = (int32_t)(proj - sim->projectiles);
 
         for (q = 0; q < 1000 && q < TR_TICK_SIM_PROJECTILE_CAP; q++) {
@@ -9992,8 +9996,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
             if (q != pk && o->active && o->owner == sim->world.my_player
                 && o->type == proj->type && o->ai[0] == 1.0f && o->ai[1] == (float)i) {
-                idx[num] = q;
-                tl[num] = o->time_left;
+                buf[num].x = q;
+                buf[num].y = o->time_left;
                 num++;
                 if (num >= cap)
                     break;
@@ -10001,9 +10005,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         if (num >= cap) {
             for (q = 1; q < cap; q++)
-                if (tl[q] < tl[num2])
+                if (buf[q].y < buf[num2].y)
                     num2 = q;
-            rc = tr_projectile_kill(sim, &sim->projectiles[idx[num2]]);
+            rc = tr_projectile_kill(sim, &sim->projectiles[buf[num2].x]);
             if (rc != TR_TICK_OK)
                 return rc;
         }
