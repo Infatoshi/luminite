@@ -564,11 +564,11 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
          * client frame: DrawNPCs spike-ball rotation, SortDrawCacheWorms,
          * DrawProj itemRotation (sim->draw_writes_0125) and the DrawDust
          * kill (draw_dust_kill). Default 0 until 0125 is live. */
-        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
-            return fail_cfg(err, "draw_writes must be 0 or 1", value);
-        c->draw_writes = value[0] == '1';
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0 && strcmp(value, "2") != 0)
+            return fail_cfg(err, "draw_writes must be 0, 1 or 2", value);
+        c->draw_writes = value[0] - '0';
         c->draw_writes_set = 1;
-        c->draw_dust_kill = c->draw_writes;
+        c->draw_dust_kill = c->draw_writes > 0;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "draw_dust_kill") == 0) {
@@ -835,7 +835,7 @@ static int parse_tape_json(const char *path, tape_meta *m, FILE *err)
         long av;
         m->arena = json_find_number_at(json, "arena", &av) == 0 ? (int32_t)av : 0;
         m->film_double_tap = json_find_number_at(json, "film_double_tap", &av) == 0 && av == 1;
-        m->draw_writes = json_find_number_at(json, "draw_writes", &av) == 0 && av == 1;
+        m->draw_writes = json_find_number_at(json, "draw_writes", &av) == 0 && av >= 1 && av <= 2 ? (int)av : 0;
         m->server_particles = json_find_number_at(json, "server_particles", &av) == 0 && av == 1;
         m->arena_fence = json_find_number_at(json, "arena_fence", &av) == 0 ? (int32_t)av : 0;
         m->arena_battle = json_find_number_at(json, "arena_battle", &av) == 0 ? (int32_t)av : 0;
@@ -2803,7 +2803,7 @@ static int tape_main(int argc, char **argv)
     sim->client_skies = cfg.client_skies;
     /* Oracle 0125 tapes say so in tape.json; the key overrides. */
     if (!cfg.draw_writes_set && meta.draw_writes) {
-        cfg.draw_writes = 1;
+        cfg.draw_writes = meta.draw_writes;
         cfg.draw_dust_kill = 1;
     }
     sim->draw_dust_kill = cfg.draw_dust_kill;
