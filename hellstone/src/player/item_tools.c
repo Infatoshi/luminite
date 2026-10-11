@@ -640,9 +640,72 @@ static int get_pickaxe_damage(tr_tick_sim_t *sim, int32_t x, int32_t y,
             sim->world.block_mouse = 1;
         }
     }
-    if (type == 334)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetPickaxeDamage weapon rack Player.cs:44401");
+    if (type == 334) {
+        /* Weapon rack Player.cs:44401-44423: walk from the rack edge to the
+         * item tile, then no damage, blockMouse while an item is mounted
+         * (frameX >= 5000, num4 counts the 5000-marks). x and y are local,
+         * each move updates the hit buffer entry. */
+        int32_t fy = tile_frame_y(sim, x, y);
+        int32_t fx;
+        int flag;
+        int flag2;
+        if (fy == 0) {
+            y++;
+            if (!tile_in(sim, x, y))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "GetPickaxeDamage weapon rack y+1 Player.cs:44403");
+            ht_state_t *h = ht_get(sim);
+            if (h && hit_id >= 0 && hit_id <= TR_HIT_TILE_CAP) {
+                h->data[hit_id].x = x;
+                h->data[hit_id].y = y;
+            }
+            fy = tile_frame_y(sim, x, y);
+        }
+        if (fy == 36) {
+            y--;
+            if (!tile_in(sim, x, y))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "GetPickaxeDamage weapon rack y-1 Player.cs:44408");
+            ht_state_t *h = ht_get(sim);
+            if (h && hit_id >= 0 && hit_id <= TR_HIT_TILE_CAP) {
+                h->data[hit_id].x = x;
+                h->data[hit_id].y = y;
+            }
+            fy = tile_frame_y(sim, x, y);
+        }
+        fx = tile_frame_x(sim, x, y);
+        flag = fx >= 5000;
+        flag2 = 0;
+        if (!flag) {
+            int32_t num3 = fx / 18 % 3;
+            x -= num3;
+            if (!tile_in(sim, x, y))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "GetPickaxeDamage weapon rack x-num3 Player.cs:44414");
+            ht_state_t *h = ht_get(sim);
+            if (h && hit_id >= 0 && hit_id <= TR_HIT_TILE_CAP) {
+                h->data[hit_id].x = x;
+                h->data[hit_id].y = y;
+            }
+            fx = tile_frame_x(sim, x, y);
+            if (fx >= 5000)
+                flag = 1;
+        }
+        if (flag) {
+            int32_t num4 = 0;
+            fx = tile_frame_x(sim, x, y);
+            while (fx >= 5000) {
+                fx -= 5000;
+                num4++;
+            }
+            if (num4 != 0)
+                flag2 = 1;
+        }
+        if (flag2) {
+            num = 0;
+            sim->world.block_mouse = 1;
+        }
+    }
     *out = num;
     return TR_TICK_OK;
 }
@@ -1236,9 +1299,22 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "UNIMPLEMENTED dontStarve cactus Player.cs:38220");
             if (ht_add_damage(sim, hit_id, dmg, 1) >= 100) {
-                if (p->who_am_i == sim->world.my_player && it->type == 5095)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED LucyAxeMessage Player.cs:38224");
+                /* Player.cs 38224-38239: Lucy the Axe talks when a tree,
+                 * gem tree or cactus breaks. The popup velocity is drawing
+                 * state only. */
+                if (p->who_am_i == sim->world.my_player && it->type == 5095
+                    && (tr_tile_sets_is_atree_trunk(type) || type == 323
+                        || type == 80)) {
+                    if (type == 80) {
+                        rc = tr_player_lucy_try_with_cooldown(sim, p, 6);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    } else {
+                        rc = tr_player_lucy_create(sim, p);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
                 ht_clear_mining_cache_at(sim, x, y);
                 rc = tr_tick_kill_tile(sim, x, y);
                 if (rc != TR_TICK_OK)

@@ -6591,3 +6591,45 @@ Probe clean; make test PASS; hv-shoot-674 replay PASS. 16 of the 77 stopping
 types now clear; 60 remain (59 NewProjectile admission + AI, plus the 868/869
 background-randomize sites).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 1 (port-only, no oracle evidence)
+
+pf-fuzz.py gains --scens: probe sessions from every scenario checkpoint under
+out/cs/tick/statelog-scen (all runs' starting states), 3000 ticks, fresh
+loadouts via probe.inv/armor/buffs/mount/liquid with probe.npc=1 +
+probe.aim=1. 3000 sessions in /tmp/glm-fuzz-probe run 16 chunks in
+/tmp/glm-fuzz-run (cluster.py clusters first stop sites). Fixed player-side
+stops (both re-run clean, and both fixes are code no recording reaches):
+LucyAxeMessage.Create for PickedUp/ThrownAway/tree-chop (2931f4be) and the
+fullRotation case of the AI 19/20/158 owner_center copies, now delegated to
+tr_player_rotated_relative_point (29d8721c). make test passes; the
+run-sweep --changed gate was still running at wind-down.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 2 (port-only, no oracle evidence)
+
+Full 3,000-session sweep finished (16 chunks, /tmp/glm-fuzz-run). Caution: the
+long-running chunk processes had loaded the pre-round-1 binary, so 15 residual
+player-side stops in the cluster table were stale; re-running the 68 failing
+sessions on the current build clears 14 (the last one progresses to the
+projectile-side 34151 stop). Ported three player stops, all reached only by
+probe sessions (0aacf379): GetPickaxeDamage weapon rack (Player.cs 44401),
+Ghost world-edge clamps (Player.cs 4845-4864, OffScreenTiles = 35 from the
+Color mode setter), and Yoraiz0rEye's general path (MountedCenter, sitting
+offset, mount 52, cart lean, fullRotation rotation). Fleet on the current
+build: 2,833/3,000 clean, 54 stopped, all at projectile/NPC/item sites except
+Player.cs 31088 (Spawn OnRespawn). make test passes; run-sweep --changed gate
+still running at wind-down.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 4 (port-only, no oracle evidence)
+
+Item.PickAnItemSlotToSpawnItemOn overflow (Item.cs 50595-50613) ported: when
+all 400 slots are active or reuse-blocked, evict the stalest non-instanced
+item by timeSinceItemSpawned, else the stalest by
+timeSinceItemSpawned - timeItemSlotCannotBeReusedFor (Item.cs 50597-50611);
+found by pf-fuzz session pf-sc-1996, which re-runs PASS 3000/3000. Reached
+only by probe sessions (no recording hits the overflow). reverseLookup
+(Item.cs 50580) stays fail-closed.
+<!-- /ai -->
