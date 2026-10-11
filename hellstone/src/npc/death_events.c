@@ -1526,6 +1526,10 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         break;
     }
+    case 109:
+        /* Clown. NPC.cs 60564-60570. */
+        sim->world.npc_downed_clown = 1;
+        break;
     case 216: {
         /* Pirate Captain leaves the Pirate's Curse. NPC.SpawnBoss
          * NPC.cs 65168-65200 (no chat text for 662). */
@@ -1547,7 +1551,6 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
          * (Blue Slime 1) fall through. */
         if (npc->type == 327
             || npc->type == 344 || npc->type == 346
-            || npc->type == 109
             || npc->type == 661)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented DoDeathEvents type=%d NPC.cs 60421",
