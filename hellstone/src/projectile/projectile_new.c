@@ -187,6 +187,10 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* Gas Trap cloud 1007 (AI_092, ai_style_092.c) from Projectile.GasTrapCheck
+     * when a chest holding a Gas Trap opens. Projectile.cs 29139. */
+    if (type == 1007)
+        return 1;
     /* Chlorophyte Orb 228 (AI_044) from Chlorophyte Partisan 222 and North
      * Pole snowflake 343 (AI_057) from spear 342. Projectile.cs 32899 / 32905. */
     if (type == 228 || type == 343)

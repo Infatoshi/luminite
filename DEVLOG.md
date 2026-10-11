@@ -6287,3 +6287,36 @@ C#, verified against an existing recording that reaches it, or listed as
   Merchant 17 is unchanged at 18x40; Retinazer 125 under seed 4 has
   lifeMax and life 16000 (20000 * 0.8); seed 2 on 13 fails closed at 65245.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: hanging 2xX tiles, gas trap, bird flock
+
+- WorldGen.Check2xX (WorldGen.cs 27519-27929): the War Table Banner 465,
+  Boulder Statue 531, Pots 591 and Brazier 592 (both suspended) hang from
+  the tile above (27584-27610), with IsBelowANonHammeredPlatform
+  (27931-27941) and SolidTileAllowTopSlope (52000-52014). Before this, the
+  port checked them against the floor like the other 2xX objects, and 531,
+  591 and 592 failed closed in TileFrame. No oracle evidence: no recording
+  places one. Port-only probe: tick_tape gains probe.tile_dy and
+  probe.tile_clear (deactivate a 2-wide box first), run on
+  bulk/probe/probes/npc-10/c.conf with probe.tile=T probe.tile_dy=1
+  probe.tile_clear=3. That spot is a minecart track over stone, cleared to
+  stone. WorldGen.PlaceTile stands each one on the floor, then its frame
+  check removes it with its item: 3815, 4355, 4858 and 4867. Statue 105 as
+  the control stays put.
+- Projectile.GasTrapCheck / UseGasTrapInChest (Projectile.cs 29100-29143,
+  28957-29009): opening a chest holding a Gas Trap 5346 uses one (onto a
+  5356 stack with room, into the trap slot when it runs out, else the first
+  empty slot, else Item.NewItem at the chest) and spawns cloud 1007 (AI_092)
+  at the chest. NewProjectile now allows 1007. It failed closed before. No
+  oracle evidence. Port-only probe: probe.gas_trap=N puts N traps in slot 0
+  of chest 0 and runs GasTrapCheck. With N=1, slot 0 becomes 5356 x1; with
+  N=3, slot 0 is 5346 x2 and slot 1 is 5356 x1. Both spawn projectile 1007
+  with damage 10, owner 0.
+- WorldGen.ShakeTree bird flock (WorldGen.cs 45987-45999): five birds
+  (74/297/298, Gold Bird 442 on a zero luck roll) with
+  NextVector2CircularEdge(3, 3) velocity. It failed closed at 45988 and
+  stopped three player-full fuzz runs (bulk/pfz2 pf-fz-1036-v9,
+  pf-fz-1051-v18, pf-fz-1059-v15). No oracle evidence.
+- Cited: Main.IsFastForwardingTime, NPC.CopyInteractions.
+<!-- /ai -->

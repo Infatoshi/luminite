@@ -1541,7 +1541,34 @@ palm_bottom:
                && sim->world.halloween) {
         rc = shake_npc(sim, x * 16, y * 16, 301, NULL);
     } else if (wu_gen(sim, 50, 45987u) == 0 && (tt == TT_FOREST || tt == TT_HALLOWED)) {
-        return shake_fail(sim, "bird flock", 45988);
+        /* WorldGen.cs 45987-45999: five birds round the treetop. Each draws
+         * Main.rand.Next(-2, 2) for X then Y, GetClosestRollLuck, then
+         * NextFromList(74, 297, 298) on a nonzero roll (else Gold Bird 442),
+         * and leaves NewNPC with NextVector2CircularEdge(3, 3) (Utils.cs
+         * 762-765: NextVector2Unit is (2pi * NextFloat()).ToRotationVector2()). */
+        static const int32_t k_birds[3] = { 74, 297, 298 };
+        int32_t l;
+        rc = TR_TICK_OK;
+        for (l = 0; l < 5 && rc == TR_TICK_OK; l++) {
+            int32_t slot = -1;
+            int32_t px = x + tr_rng_next_range(&sim->main_rand, -2, 2, 45990u);
+            int32_t py = y - 1 + tr_rng_next_range(&sim->main_rand, -2, 2, 45990u);
+            int32_t t4 = 442;
+            if (shake_closest_roll_luck(sim, x, y, sim->world.npc_gold_critter_chance, 15513u) != 0)
+                t4 = k_birds[tr_rng_next_max(&sim->main_rand, 3, 45991u)];
+            rc = shake_npc(sim, px * 16, py * 16, t4, &slot);
+            if (rc == TR_TICK_OK) {
+                /* Drawn even when NewNPC returned 200 (the write lands on the
+                 * dummy Main.npc[200]). */
+                float ang = (float)3.14159265358979323846 * 2.0f
+                    * (float)tr_rng_next_double(&sim->main_rand, 45997u);
+                if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                    sim->npcs[slot].velocity.x = (float)cos((double)ang) * 3.0f;
+                    sim->npcs[slot].velocity.y = (float)sin((double)ang) * 3.0f;
+                    sim->npcs[slot].net_update = 1;
+                }
+            }
+        }
     } else if (wu_gen(sim, 40, 46001u) == 0 && tt == TT_JUNGLE) {
         return shake_fail(sim, "jungle hornets", 46002);
     } else if (wu_gen(sim, 20, 46014u) == 0

@@ -22,6 +22,7 @@
 enum { TR_STUMP_CAP = 256 };
 
 
+/* Main.IsFastForwardingTime Main.cs 5613-5619. */
 static int is_fast_forward(const tr_tick_sim_t *sim)
 {
     return (sim->world.fast_forward_time_to_dawn || sim->world.fast_forward_time_to_dusk) ? 1 : 0;

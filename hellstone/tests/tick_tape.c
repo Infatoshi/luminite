@@ -94,6 +94,9 @@ typedef struct {
     /* probe.convert: WorldGen.Convert(conversionType) around the player. */
     int32_t probe_convert;
     int32_t probe_seed;
+    int32_t probe_tile_dy;
+    int32_t probe_tile_clear;
+    int32_t probe_gas_trap;
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -183,6 +186,9 @@ static void cfg_init(tape_cfg *c)
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
     c->probe_seed = 0;
+    c->probe_tile_dy = 0;
+    c->probe_tile_clear = 0;
+    c->probe_gas_trap = 0;
     c->probe_aim = 0;
     c->statelog_threads = 16;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
@@ -410,6 +416,14 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
          * set before the probe spawns (port-only secret-seed probes). */
         else if (strcmp(key, "probe.seed") == 0) c->probe_seed = (int32_t)v;
+        /* probe.tile_dy: rows to add to probe.tile's target (negative is up). */
+        else if (strcmp(key, "probe.tile_dy") == 0) c->probe_tile_dy = (int32_t)v;
+        /* probe.tile_clear=N: deactivate the 2-wide, N-high box ending at
+         * probe.tile's target before PlaceTile (no framing, no drops). */
+        else if (strcmp(key, "probe.tile_clear") == 0) c->probe_tile_clear = (int32_t)v;
+        /* probe.gas_trap=N: Gas Traps (5346) x N in slot 0 of the first
+         * chest, then Projectile.GasTrapCheck on that chest. */
+        else if (strcmp(key, "probe.gas_trap") == 0) c->probe_gas_trap = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3192,6 +3206,16 @@ worker:
         if (prc == TR_TICK_OK && cfg.probe_convert >= 0)
             prc = tr_tick_worldgen_convert(sim, (int32_t)(cx / 16.0f), (int32_t)(cy / 16.0f) + 2,
                                            cfg.probe_convert, 4);
+        if (prc == TR_TICK_OK && cfg.probe_gas_trap > 0) {
+            int32_t gx = 0, gy = 0, gc = 0;
+            while (gc < 8000 && !tr_player_chest_xy(sim, gc, &gx, &gy))
+                gc++;
+            prc = tr_player_chest_set_item(sim, gc, 0, 5346, cfg.probe_gas_trap);
+            if (prc == TR_TICK_OK) {
+                fprintf(stderr, "probe gas_trap chest %d at %d,%d\n", (int)gc, (int)gx, (int)gy);
+                prc = tr_player_gas_trap_check(sim, gx, gy);
+            }
+        }
         if (prc == TR_TICK_OK && cfg.probe_item >= 0) {
             prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);
             pp->selected_item = 0;
@@ -3225,7 +3249,18 @@ worker:
         }
         if (prc == TR_TICK_OK && (cfg.probe_tile >= 0 || cfg.probe_wall >= 0)) {
             int32_t tx = (int32_t)(cx / 16.0f) + 3;
-            int32_t ty = (int32_t)((pp->position.y + (float)pp->height - 1.0f) / 16.0f);
+            int32_t ty = (int32_t)((pp->position.y + (float)pp->height - 1.0f) / 16.0f)
+                + cfg.probe_tile_dy;
+            if (cfg.probe_tile >= 0 && cfg.probe_tile_clear > 0 && sim->ck) {
+                tr_world_t *cw = &sim->ck->world;
+                for (int32_t qx = tx; qx <= tx + 1; qx++)
+                    for (int32_t qy = ty - cfg.probe_tile_clear + 1; qy <= ty; qy++) {
+                        if (qx < 0 || qy < 0 || qx >= cw->width || qy >= cw->height)
+                            continue;
+                        cw->state[tr_tile_id(cw, qx, qy)].bits &= ~TR_STATE_ACTIVE;
+                        tr_tick_dirty_xy(qx, qy);
+                    }
+            }
             if (cfg.probe_tile >= 0) {
                 prc = tr_tick_place_tile(sim, tx, ty, cfg.probe_tile, 1, 1, sim->world.my_player, 0);
                 if (prc == TR_TICK_OK)
