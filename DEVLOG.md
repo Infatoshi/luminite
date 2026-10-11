@@ -7144,3 +7144,32 @@ Commit d088357e. Probes of the six types PASS, hv-shoot-674 replay
 PASS, make -j16 test PASS. Port-only, no oracle evidence: no recording
 reaches a fresh Eventide/CAR/... ammo-conservation shot.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 09:45 (round 3, session: full five-class gap sweep + whip particle arm)
+
+Full five-class gap sweep started on the port alone (27275 probes, 182
+batches, 8 jobs under /tmp/glm-sweep.lock, TICK_TAPE = this lane's
+build). First ~3500 probes: 3540 PASS, 3 stops. New stop ported: whip
+AI_165 case 849 (item 4680) requested BlackLightningSmall particles and
+failed closed (Projectile.cs 34233); now modeled like buffs.c
+spawn_black_lightning_small -- RequestParticleSpawn(clientOnly) is a
+no-op at netMode 2 (ParticleOrchestrator.cs 59), otherwise
+Spawn_BlackLightningSmall consumes NextFloat and Next(1,3)
+(ParticleOrchestrator.cs 1263-1266) and LoadProjectile 916 NREs so the
+per-particle loop never draws. lava-4680 re-probe PASS. The other two
+stops are the blocked 868/869 Kill world-state arms (TreeTops
+Projectile.cs 53423, RandomizeBackground 53426), left fail-closed.
+Port-only, no oracle evidence: the arm fires only in probe lava-4680;
+no recording reaches a whip 849 particle tick.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 11:20 (round 3, session: full sweep finished, report clean)
+
+Full five-class sweep done: 27275 probes, 27264 runs PASS, 11
+unimplemented -> 3 clusters, all accounted for: the blocked 868/869
+Kill world-state arms (TreeTops Projectile.cs 53423,
+RandomizeBackgroundBasedOnPlayer 53426; stay fail-closed) and the stale
+lava-4680 Spawn_BlackLightningSmall hit from the pre-rebuild binary
+(re-run with the current binary: PASS). No new clusters. Round-3 worklist
+is clear; changed-gate (run-sweep --changed, 2102 runs) in progress.
+<!-- /ai -->
