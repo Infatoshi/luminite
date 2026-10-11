@@ -2499,8 +2499,35 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                        : (type == 381 || type == 382 || type == 411 || type == 409 ? 0.5f
                        : (type == 426 ? 0.6f : type == 520 ? 1.0f : 0.07f)));
         float num177 = type == 426 ? 0.95f : type == 520 ? 0.7f : 0.8f;
+        int flag21 = 0;
 
-        if (npc->velocity.x < 0.0f - num175 || npc->velocity.x > num175) {
+        if (type == 381 || type == 382 || type == 520) {
+            /* NPC.cs 45382-45391: close martians with line of sight stop. */
+            const tr_tick_player_t *tp = player_at(sim, npc->target);
+            float ncx = npc->position.x + (float)(npc->width / 2);
+            float ncy = npc->position.y + (float)(npc->height / 2);
+            float pcx, pcy, d;
+            tr_collision_query_t cq2;
+
+            if (!tp)
+                return fail_line(sim, 45383);
+            pcx = tp->position.x + (float)(tp->width / 2);
+            pcy = tp->position.y + (float)(tp->height / 2);
+            d = sqrtf((ncx - pcx) * (ncx - pcx) + (ncy - pcy) * (ncy - pcy));
+            tr_collision_query_init(&cq2, &sim->ck->world);
+            cq2.max_tiles_x = sim->world.max_tiles_x;
+            cq2.max_tiles_y = sim->world.max_tiles_y;
+            cq2.tile_solid = sim->world.tile_solid;
+            cq2.tile_solid_len = 699;
+            cq2.tile_solid_top = sim->world.tile_solid_top;
+            cq2.tile_solid_top_len = 699;
+            if (d < (type == 520 ? 400.0f : 300.0f)
+                && tr_collision_can_hit_line(&cq2, ncx, ncy, 0, 0, pcx, pcy, 0, 0)) {
+                flag21 = 1;
+                npc->ai[3] = 0.0f;
+            }
+        }
+        if (npc->velocity.x < 0.0f - num175 || npc->velocity.x > num175 || flag21) {
             if (npc->velocity.y == 0.0f) {
                 npc->velocity.x *= num177;
                 npc->velocity.y *= num177;
@@ -2513,6 +2540,23 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->velocity.x -= num176;
             if (npc->velocity.x < 0.0f - num175)
                 npc->velocity.x = 0.0f - num175;
+        }
+    }
+    if (type == 520) {
+        /* Walker head aim. NPC.cs 45408-45414. */
+        npc->local_ai[2] += 1.0f;
+        if (npc->local_ai[2] >= 6.0f) {
+            const tr_tick_player_t *tp = player_at(sim, npc->target);
+            float dx, dy, inv;
+
+            if (!tp)
+                return fail_line(sim, 45411);
+            npc->local_ai[2] = 0.0f;
+            dx = tp->position.x + (float)(tp->width / 2)
+                - (npc->position.x + (float)(npc->width / 2));
+            dy = tp->position.y + (float)(tp->height / 2) - (npc->position.y + 20.0f);
+            inv = 1.0f / sqrtf(dx * dx + dy * dy);
+            npc->local_ai[3] = (float)atan2((double)(dy * inv), (double)(dx * inv));
         }
     }
     return TR_TICK_OK;
