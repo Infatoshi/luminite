@@ -591,6 +591,11 @@ static int combat_supported_proj(int32_t type)
     if (type == 532 || type == 638 || type == 639 || type == 640 || type == 709
         || type == 937)
         return 1;
+    /* Empress star 728: the per-hit SummonSuperStarSlash arm (11573-11574)
+     * is ported in apply_hit; Super Star Cannon beam 729: no Damage arm
+     * (Projectile.cs 9427-12400). */
+    if (type == 728 || type == 729)
+        return 1;
     /* Boomerangs: the aiStyle 3 turn-back (10813-10824) and the 19 / 33 /
      * 113 StatusNPC arms are ported. */
     if (tr_projectile_style3_supported_type(type))
@@ -9218,6 +9223,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
          * StatusNPC arm (Projectile.cs 9427-10200). */
         || proj->type == 532 || proj->type == 638 || proj->type == 639
         || proj->type == 640 || proj->type == 709 || proj->type == 937
+        /* Empress star 728 / Super Star Cannon beam 729: no StatusNPC arm
+         * (Projectile.cs 9427-10200). */
+        || proj->type == 728 || proj->type == 729
         || tr_projectile_style29_supported_type(proj->type)
         /* Boomerangs other than 19 / 33 / 113 (arms above). */
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
@@ -10733,6 +10741,45 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         rc = tr_projectile_summon_monk_ghast(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 728) {
+        /* SummonSuperStarSlash. Projectile.cs 11573-11574, 12007-12015. */
+        float ang = (float)3.14159265358979323846 * 2.0f
+            * (float)tr_rng_next_double(&sim->main_rand, 12008u);
+        float vx = (float)cos((double)ang) * 200.0f;
+        float vy = (float)sin((double)ang) * 200.0f;
+        float nx, ny, inv;
+        float tx = npc->position.x + (float)(npc->width / 2);
+        float ty = npc->position.y + (float)(npc->height / 2);
+        int32_t ps = 1000;
+        size_t pk = (size_t)(proj - sim->projectiles);
+
+        if (vy < 0.0f)
+            vy = -vy;
+        vy += 100.0f;
+        /* v.SafeNormalize(Vector2.UnitY) * 6f. */
+        inv = 1.0f / sqrtf(vx * vx + vy * vy);
+        if (vx == 0.0f && vy == 0.0f) {
+            nx = 0.0f;
+            ny = 1.0f;
+        } else {
+            nx = vx * inv;
+            ny = vy * inv;
+        }
+        nx *= 6.0f;
+        ny *= 6.0f;
+        rc = tr_projectile_new(sim, tx - nx * 20.0f, ty - ny * 20.0f, nx, ny,
+                               729, (int32_t)((double)proj->damage * 0.75),
+                               0.0f, proj->owner, 0.0f, ty, 0.0f, &ps);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+            /* Parent CritChance / ArmorPenetration stack. Projectile.TML.cs
+             * 143-159. */
+            sim->projectiles[ps].crit += proj->crit;
+            sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+            sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+            sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+        }
     }
     if (proj->type == 706) /* Projectile.cs 11570-11572. */
         proj->damage = (int32_t)((float)proj->damage * 0.95f);

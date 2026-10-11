@@ -643,6 +643,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_144(sim, proj);
     if (proj->ai_style == 145)
         return tr_projectile_ai_style_145(sim, proj);
+    if (proj->ai_style == 151)
+        return tr_projectile_ai_style_151(sim, proj);
     if (proj->ai_style == 152)
         return tr_projectile_ai_style_152(sim, proj);
     if (proj->ai_style == 154)
@@ -7850,6 +7852,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style145_supported_type(proj->type)) {
         /* Projectile.cs 51356-51361. GetActiveSound skipped under dedServ. */
 
+    } else if (tr_projectile_style151_supported_type(proj->type)) {
+        /* Projectile.cs 54442-54461. Dust and screen-gore body. */
+        rc = tr_projectile_ai_style_151_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 729 || proj->type == 976) {
         rc = tr_projectile_ai_style_152_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -9392,6 +9399,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style194_supported_type(proj->type)
                    && !tr_projectile_style145_supported_type(proj->type)
                    && !tr_projectile_style152_supported_type(proj->type)
+                   && !tr_projectile_style151_supported_type(proj->type)
                    && !tr_projectile_style154_supported_type(proj->type)
                    && !tr_projectile_style167_supported_type(proj->type)
                    && !tr_projectile_style175_supported_type(proj->type)
