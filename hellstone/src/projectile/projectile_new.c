@@ -191,6 +191,10 @@ int tr_projectile_new_supported_type(int32_t type)
      * when a chest holding a Gas Trap opens. Projectile.cs 29139. */
     if (type == 1007)
         return 1;
+    /* Spore minion 567/568 (AI_105, ai_style_105.c) from Player.SporeSac.
+     * Player.cs 35454. */
+    if (type == 567 || type == 568)
+        return 1;
     /* Bee hive 655 (AI_025, ai_style_025.c) dropped by WorldGen.ShakeTree on
      * a jungle tree. WorldGen.cs 46026-46028. */
     if (type == 655)
@@ -242,11 +246,55 @@ int tr_projectile_new_supported_type(int32_t type)
         || tr_projectile_style29_supported_type(type)
         /* Rope coils (AI_035) and held channel weapons (AI_075). */
         || tr_projectile_style35_supported_type(type)
-        || tr_projectile_style75_supported_type(type))
+        || tr_projectile_style75_supported_type(type)
+        /* Sprays (AI_031, 145 is admitted above) and flares (AI_033). */
+        || tr_projectile_style31_supported_type(type)
+        || tr_projectile_style33_supported_type(type)
+        /* Boulders (AI_025, 99/655/1014 are admitted above). */
+        || tr_projectile_style25_supported_type(type)
+        /* Beams (AI_027, 114/115/116/173 are admitted above). */
+        || tr_projectile_style27_supported_type(type)
+        /* Spore Sac clouds (AI_105) and spore gas (AI_106). */
+        || tr_projectile_style105_supported_type(type)
+        || tr_projectile_style106_supported_type(type)
+        /* Empress star 728 (AI_151) and Super Star Cannon beam 729 (AI_152). */
+        || tr_projectile_style151_supported_type(type)
+        || tr_projectile_style152_supported_type(type)
+        /* Lantern 918 (AI_178) and Flame sac 995 (AI_192): no Damage,
+         * StatusNPC, or Kill arm (Projectile.cs 9427-12400, 50708-57404). */
+        || tr_projectile_style178_supported_type(type)
+        || tr_projectile_style192_supported_type(type)
+        /* Nail 514 (AI_093), First Fractal 857 (AI_168), pellet-storm core
+         * 871 (AI_172) and Reaping scythe 916 (AI_176): npc-lane gap
+         * probes; Damage / Kill arms reviewed in combat.c. */
+        || tr_projectile_style93_supported_type(type)
+        || tr_projectile_style168_supported_type(type)
+        || tr_projectile_style172_supported_type(type)
+        || tr_projectile_style176_supported_type(type)
+        /* Flames trap 188 (AI_023), Scutlix crosshair 441 (AI_076),
+         * Phantasmal Deathray 455 (AI_084), Stardust Guardian explosion 624
+         * (AI_117) and Blood Nautilus tears 813 (AI_108): npc-lane gap
+         * probes; their Damage / Kill / StatusNPC arms are reviewed in
+         * combat.c and projectile_update.c. */
+        || tr_projectile_style23_supported_type(type)
+        || tr_projectile_style76_supported_type(type)
+        || tr_projectile_style84_supported_type(type)
+        || tr_projectile_style117_supported_type(type)
+        || tr_projectile_style108_supported_type(type)
+        /* Ogre stomp 670 (AI_126) joins the geyser trap 654. */
+        || tr_projectile_style126_supported_type(type))
         return 1;
     /* AI_001 batch (npc-combat lane, gap probe 9159). */
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
         || type == 592)
+        return 1;
+    /* aiStyle 0 (no AI body, no SetDefaults branch: Phasic Warp Ejector/Disc,
+     * Storm Tiger attack, Fairy Queen Hymn, Stardust Punch) and aiStyle 1
+     * (Bone Glove skull 532, Moon Lord bullet/arrows 638-640, Sky Dragon's
+     * Fury shot 709, Volatile Gelatin Ball 937) — npc lane gap probes. */
+    if (type == 457 || type == 458 || type == 832 || type == 924 || type == 925
+        || type == 532 || type == 638 || type == 639 || type == 640 || type == 709
+        || type == 937)
         return 1;
     /* AI_014 thrown family (npc-combat lane, gap probe 9159). */
     if (type == 53 || type == 185 || type == 196 || type == 450 || type == 480 || type == 515
@@ -364,8 +412,9 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 12)
         return 1;
     /* Star Cloak / Bee Cloak / Star Veil stars from Player.Hurt
-     * (Player.cs:31861); 723 (Mana Cloak) has extra dust and stays out. */
-    if (type == 724 || type == 725 || type == 726)
+     * (Player.cs:31861), Mana Cloak 723 (its extra dust is ported in
+     * ai_style_005.c), and 955 (aiStyle 5). */
+    if (type == 723 || type == 724 || type == 725 || type == 726 || type == 955)
         return 1;
     /* AI_001 hostile shots: Goblin Archer arrow 81 and Greek Skeleton
      * javelin 508 (NPC.cs 45093-45137), flaming arrow 82, Spiked Ice Slime
@@ -396,8 +445,10 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Sky Dragon's Fury 707 and Sleepy Octopod 697 (AI_140), its ground
          * explosion 698 (AI_141). */
         || type == 707 || type == 697 || type == 698
-        /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). */
-        || type == 699 || type == 700
+        /* Ghastly Glaive 699 (AI_142) and its ghast 700 (AI_143). Sky
+         * Dragon's Fury T3 708 shares AI_142's held arm (Projectile.cs
+         * 50168-50240). */
+        || type == 699 || type == 700 || type == 708
         /* Dreadnautilus blood shot 814 (AI_001). */
         || type == 814 || type == 811
         /* Magic missiles 16, 34, 79 (AI_009). */
@@ -554,6 +605,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 596
         /* Sandnado 657 from the Sand Elemental's 658 (AI_128). Projectile.cs 28370. */
         || type == 657
+        /* Lihzahrd power sphere 656 (AI_127). Projectile.cs 28206. */
+        || type == 656
         /* Giant Cursed Skull bolt 299 (AI_001). NPC.cs 14465 (critters lane). */
         || type == 299)
         return 1;
@@ -640,6 +693,9 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     proj->width = i32_sat(tr_projectile_defaults_width(type));
     proj->whip_points_for_collision =
         i32_sat(tr_projectile_defaults_WhipPointsForCollision_count(type));
+    /* WhipSettings comes from the generated per-type defaults table, which
+     * bakes in VanillaWhipSettings Projectile.cs 34430-34467 (via
+     * DefaultToWhip, 9089-9105). */
     proj->whip_settings.range_multiplier =
         tr_projectile_defaults_WhipSettings_RangeMultiplier(type);
     proj->whip_settings.segments =

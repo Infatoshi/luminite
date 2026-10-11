@@ -539,6 +539,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_088(sim, proj);
     if (proj->ai_style == 102)
         return tr_projectile_ai_style_102(sim, proj);
+    if (proj->ai_style == 105)
+        return tr_projectile_ai_style_105(sim, proj);
     if (proj->ai_style == 106)
         return tr_projectile_ai_style_106(sim, proj);
     if (proj->ai_style == 108)
@@ -641,6 +643,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_144(sim, proj);
     if (proj->ai_style == 145)
         return tr_projectile_ai_style_145(sim, proj);
+    if (proj->ai_style == 151)
+        return tr_projectile_ai_style_151(sim, proj);
     if (proj->ai_style == 152)
         return tr_projectile_ai_style_152(sim, proj);
     if (proj->ai_style == 154)
@@ -1907,7 +1911,7 @@ static int kill_star_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     float f;
 
     /* Projectile.cs 54826-54884. Sound skipped under dedServ. */
-    if (proj->type == 12) {
+    if (proj->type == 12 || proj->type == 955) {
         /* Projectile.cs 54828-54852: real dust and gore (on-screen dust
          * is live in client-faithful full mode). */
         tr_tick_vec2_t center;
@@ -2101,7 +2105,8 @@ static int fluid_empty_liquid(tr_tick_sim_t *sim, int32_t x, int32_t y, int *emp
     if (fluid_tile_blocks(sim, x, y))
         return TR_TICK_OK;
     id = tr_tile_id(w, x, y);
-    /* Tile.Clear(TileDataType.Liquid): amount and the liquid type bits. */
+    /* Tile.Clear(TileDataType.Liquid) Tile.cs 617-660: amount and the
+     * liquid type bits. */
     w->liquid[id].amount = 0;
     w->liquid[id].flags = 0;
     *emptied = 1;
@@ -4359,14 +4364,35 @@ static int confetti_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t
     return TR_TICK_OK;
 }
 
+/* Projectile.GetNextSlot. Projectile.cs 9159 region: first inactive slot of
+ * the 1000 live slots, else the oldest slot. */
+static int next_projectile_slot(tr_tick_sim_t *sim)
+{
+    int32_t i, num = 1000, n = 1000;
+
+    if (n > TR_TICK_SIM_PROJECTILE_CAP)
+        n = TR_TICK_SIM_PROJECTILE_CAP;
+    for (i = 0; i < n; i++) {
+        if (!sim->projectiles[i].active) {
+            num = i;
+            break;
+        }
+    }
+    if (num == 1000)
+        num = tr_projectile_find_oldest(sim);
+    return num;
+}
+
 int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int flag;
     int rc;
+    int kill_time_left;
 
     /* Projectile.Kill. Projectile.cs 50708-57404. */
     if (!proj->active)
         return TR_TICK_OK;
+    kill_time_left = proj->time_left; /* int num = timeLeft; Projectile.cs 50714. */
     if (proj->owner >= 0 && proj->owner < 256
         && proj->identity >= 0 && proj->identity < 1001)
         sim->world.projectile_identity[proj->owner][proj->identity] = -1;
@@ -6908,6 +6934,42 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 723) {
+        /* Projectile.cs 54472-54492: star cloak star (Sound is presentation). */
+        int32_t k;
+        for (k = 0; k < 10; k++) {
+            int32_t dslot = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 88, proj->velocity.x * 0.1f,
+                                 proj->velocity.y * 0.1f, 150, 0, 0, 0, 0, 1.2f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, dslot, 2.0f, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 3; k++) {
+            /* SelectRandom(16, 17, 17), then gore.velocity *= 2f. */
+            static const int32_t k_gore[3] = { 16, 17, 17 };
+            int32_t gt = k_gore[tr_rng_next_max(&sim->main_rand, 3, 54484u)];
+            float gx = (proj->velocity.x * 0.05f) * 2.0f;
+            float gy = (proj->velocity.y * 0.05f) * 2.0f;
+            rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y, gx, gy, gt,
+                                 1.0f, NULL);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->owner == sim->world.my_player
+            && sim->players[proj->owner].star_cloak_cooldown == 0) {
+            sim->players[proj->owner].star_cloak_cooldown = 60;
+            rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
+                               tr_f32_to_i32(proj->position.y), proj->width, proj->height,
+                               4143, 1, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type >= 724 && proj->type <= 726) {
         /* Projectile.cs 54493-54516: star cloak stars (Sound is presentation). */
         int32_t k;
@@ -6927,7 +6989,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 9 || proj->type == 12 || proj->type == 503) {
+    } else if (proj->type == 9 || proj->type == 12 || proj->type == 503
+               || proj->type == 955) {
         rc = kill_star_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
@@ -7067,6 +7130,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type == 491 || proj->type == 254) {
         /* Flying Knife and Magnet Sphere: no Kill arm (Projectile.cs 50708-57060). */
+    } else if (tr_projectile_style105_supported_type(proj->type)) {
+        /* SporeTrap 567 / SporeTrap2 568: no Kill visual arm.
+         * Projectile.cs 50708-57404. Sound skipped under dedServ. */
     } else if (tr_projectile_style101_supported_type(proj->type)
                || tr_projectile_style100_supported_type(proj->type)) {
         /* MinecartMechLaser 591, Medusa ray 536 and head 535: no Kill arm. */
@@ -7170,7 +7236,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (tr_projectile_style142_supported_type(proj->type)) {
-        /* Projectile.cs 50708-57404. No type-699 / 700 Kill arm. */
+        /* Projectile.cs 50708-57404. No type-699 / 700 / 708 Kill arm. */
     } else if (tr_projectile_style140_supported_type(proj->type)
                || tr_projectile_style141_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-697 / 698 / 707 Kill arm. */
@@ -7642,7 +7708,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style066_supported_type(proj->type)
                || tr_projectile_style106_supported_type(proj->type)
                || tr_projectile_style108_supported_type(proj->type)
-               || tr_projectile_style088_supported_type(proj->type)) {
+               || tr_projectile_style088_supported_type(proj->type)
+               || tr_projectile_style105_supported_type(proj->type)) {
         /* Projectile.cs 50708. No type-local Kill visual body for styles
          * 66/88/106/108. SoundEngine is skipped under Main.dedServ. */
     } else if (tr_projectile_style102_supported_type(proj->type)) {
@@ -7822,6 +7889,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style145_supported_type(proj->type)) {
         /* Projectile.cs 51356-51361. GetActiveSound skipped under dedServ. */
 
+    } else if (tr_projectile_style151_supported_type(proj->type)) {
+        /* Projectile.cs 54442-54461. Dust and screen-gore body. */
+        rc = tr_projectile_ai_style_151_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 729 || proj->type == 976) {
         rc = tr_projectile_ai_style_152_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -8268,7 +8340,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
             }
         }
-    } else if (proj->type == 471) {
+    } else if (proj->type == 471 || proj->type == 532) {
         /* Projectile.cs 55315-55320 (the 21 / 471 / 532 arm). */
         int32_t k;
 
@@ -8620,7 +8692,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 459) {
+    } else if (proj->type == 459 || proj->type == 709) {
         /* Charged Blaster orb. Projectile.cs 53049-53082 (the 709 Sky Dragon's
          * Fury arm is not admitted). */
         int32_t num336 = 3, num337 = 10, num338 = 0, k;
@@ -8679,6 +8751,49 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+        if (proj->type == 709 && proj->owner == sim->world.my_player) {
+            /* Sky Dragon's Fury shot: pull nearby Electrosphere missiles and
+             * spawn a new one. Projectile.cs 53084-53105. Sound is
+             * presentation, so the spawned 443's localAI[0] sound float is 0. */
+            int num345;
+            for (num345 = 0; num345 < 1000; num345++) {
+                tr_tick_projectile_t *o;
+                if (num345 == proj->who_am_i)
+                    continue;
+                if (num345 < 0 || num345 >= TR_TICK_SIM_PROJECTILE_CAP)
+                    continue;
+                o = &sim->projectiles[num345];
+                if (!o->active || o->owner != proj->owner || o->type != 443)
+                    continue;
+                {
+                    int ox = tr_f32_to_i32(o->position.x);
+                    int oy = tr_f32_to_i32(o->position.y);
+                    int ow = o->width, oh = o->height;
+                    int vx = tr_f32_to_i32(proj->position.x + (float)(proj->width / 2)) - 40;
+                    int vy = tr_f32_to_i32(proj->position.y + (float)(proj->height / 2)) - 40;
+                    if (vx < ox + ow && vx + 80 > ox && vy < oy + oh && vy + 80 > oy) {
+                        o->ai[1] = 1.0f;
+                        o->velocity.x = (proj->position.x + (float)(proj->width / 2)
+                                         - (o->position.x + (float)(o->width / 2))) / 5.0f;
+                        o->velocity.y = (proj->position.y + (float)(proj->height / 2)
+                                         - (o->position.y + (float)(o->height / 2))) / 5.0f;
+                        o->net_update = 1;
+                    }
+                }
+            }
+            {
+                int32_t ps = -1;
+                int rc709 = tr_projectile_new(
+                    sim, proj->position.x + (float)(proj->width / 2),
+                    proj->position.y + (float)(proj->height / 2), 0.0f, 0.0f, 443,
+                    proj->damage, 0.0f, proj->owner, 0.0f, 0.0f, 0.0f, &ps);
+                if (rc709 != TR_TICK_OK)
+                    return rc709;
+                if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP)
+                    sim->projectiles[ps].time_left =
+                        30 * tr_rng_next_range(&sim->main_rand, 2, 6, 53087u);
+            }
+        }
     } else if (proj->type == 435 || proj->type == 436) {
         /* Martian bolts. Projectile.cs 53175-53185 (226) and 53211-53221 (220). */
         int32_t n = tr_rng_next_range(&sim->main_rand, 5, 10, proj->type == 435 ? 53176u : 53212u);
@@ -8705,6 +8820,96 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc != TR_TICK_OK)
                 return rc;
+        }
+    } else if (proj->type == 639 || proj->type == 640) {
+        /* Moon Lord arrow / trail. Projectile.cs 53139-53162. */
+        int num352 = tr_rng_next_range(&sim->main_rand, 5, 10, 53140u);
+        int num353;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        for (num353 = 0; num353 < num352; num353++) {
+            int32_t ds = 6000;
+            float vx, vy, px, py;
+            int rc639 = tr_npc_dust_new(sim, cx, cy, 0, 0, 220, 0.0f, 0.0f, 100, 0, 0, 0, 0,
+                                     0.5f, &ds);
+            if (rc639 == TR_TICK_OK)
+                rc639 = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc639 == TR_TICK_OK)
+                rc639 = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 1.6f, vy * 1.6f - 1.0f);
+            if (rc639 == TR_TICK_OK)
+                rc639 = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc639 == TR_TICK_OK)
+                rc639 = tr_npc_dust_set_vec2(sim, ds, "position", px + (cx - px) * 0.5f,
+                                          py + (cy - py) * 0.5f);
+            if (rc639 == TR_TICK_OK)
+                rc639 = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc639 != TR_TICK_OK)
+                return rc639;
+        }
+        if (proj->owner == sim->world.my_player && proj->type == 639) {
+            /* Projectile.cs 53150-53161: ai[1] = num + 1, +1 more when the
+             * spawn slot lands after the update-loop cursor. */
+            int num355 = kill_time_left + 1;
+            int32_t ps = -1;
+
+            if (sim->world.projectile_update_loop_index < next_projectile_slot(sim)
+                && sim->world.projectile_update_loop_index != -1)
+                num355++;
+            rc = tr_projectile_new(sim, proj->local_ai[0], proj->local_ai[1], proj->ai[0],
+                                   proj->ai[1], 640, proj->damage, proj->knock_back,
+                                   proj->owner, 0.0f, (float)num355, 0.0f, &ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 638) {
+        /* Moon Lord bullet. Projectile.cs 55195-55212. */
+        int num697 = tr_rng_next_range(&sim->main_rand, 2, 5, 55199u);
+        int num698;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        rc = tr_projectile_hit_tiles(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (num698 = 0; num698 < num697; num698++) {
+            int32_t ds = 6000;
+            float vx, vy, px, py;
+            int rc2 = tr_npc_dust_new(sim, cx, cy, 0, 0, 229, 0.0f, 0.0f, 100, 0, 0, 0, 0,
+                                      0.0f, &ds);
+            if (rc2 == TR_TICK_OK)
+                rc2 = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc2 == TR_TICK_OK)
+                rc2 = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 1.6f, vy * 1.6f - 1.0f);
+            if (rc2 == TR_TICK_OK)
+                rc2 = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc2 == TR_TICK_OK)
+                rc2 = tr_npc_dust_set_vec2(sim, ds, "position", px - 4.0f + (cx - px) * 0.5f,
+                                           py - 4.0f + (cy - py) * 0.5f);
+            if (rc2 == TR_TICK_OK)
+                rc2 = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc2 != TR_TICK_OK)
+                return rc2;
+        }
+    } else if (proj->type == 937) {
+        /* Volatile Gelatin Ball. Projectile.cs 51297-51304. */
+        int num63;
+        for (num63 = 0; num63 < 12; num63++) {
+            int32_t ds = 6000;
+            float th = (float)num63 * 6.2831854820251465f
+                + (float)tr_rng_next_double(&sim->main_rand, 51298u) * 3.1415927410125732f;
+            float m = 3.0f + (float)tr_rng_next_double(&sim->main_rand, 51298u) * 0.5f;
+            uint8_t cr, cg, cb;
+            int rc937;
+
+            tr_npc_queen_slime_dust_color(sim, &cr, &cg, &cb);
+            rc937 = tr_npc_dust_new(sim, proj->position.x - 8.0f, proj->position.y - 8.0f,
+                                 proj->width + 16, proj->height + 16, 31, -sinf(th) * m,
+                                 cosf(th) * m, 40, cr, cg, cb, 150, 1.5f, &ds);
+            if (rc937 == TR_TICK_OK)
+                rc937 = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc937 != TR_TICK_OK)
+                return rc937;
         }
     } else if (proj->type == 437 || proj->type == 299) {
         /* No Kill visual arm (Projectile.cs 50708-57060). */
@@ -8978,8 +9183,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 404
                    /* Mechanic wrench 582, Golfer's ball 721: no Kill arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
-                   /* Sandnado 657: no Kill arm (critters lane). */
-                   && proj->type != 657
+                   /* Sandnado 657: no Kill arm (critters lane). Power
+                    * sphere 656: none either (Projectile.cs 50708-57404). */
+                   && proj->type != 657 && proj->type != 656
                    /* Plantera thorn ball 277: no Kill arm (Projectile.cs 50708-57042). */
                    && proj->type != 277
                    /* AI_174 pets 881-893 etc.: Main.projPet, no Kill arm
@@ -9062,6 +9268,26 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
+        } else if (tr_projectile_style105_supported_type(proj->type)) {
+            /* Spore Sac cloud: spawn one spore gas unless the AI expired
+             * it (ai[1] set). Projectile.cs 52673-52679. The two draws on
+             * 52674 share the line's site. */
+            if (proj->ai[1] == 0.0f) {
+                float vx = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 52674u);
+                float vy = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 52674u);
+                int32_t gas_type = tr_rng_next_range(&sim->main_rand, 569, 572, 52677u);
+                float inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                int32_t ps;
+
+                rc = tr_projectile_new(sim,
+                                       proj->position.x + (float)(proj->width / 2),
+                                       proj->position.y + (float)(proj->height / 2),
+                                       vx * inv * 0.3f, vy * inv * 0.3f, gas_type,
+                                       proj->damage, 0.0f, proj->owner, 0.0f, 0.0f,
+                                       0.0f, &ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         } else if (proj->type != 1 && proj->type != 2 && proj->type != 9
                    /* Classic ammo: no owner-block arm (Projectile.cs 57066-57480). */
                    && proj->type != 4 && proj->type != 5 && proj->type != 20
@@ -9078,7 +9304,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 89 && proj->type != 207 && proj->type != 225
                    && proj->type != 285 && proj->type != 286 && proj->type != 837
                    && !(proj->type >= 158 && proj->type <= 161)
-                   && proj->type != 12 && proj->type != 81 && proj->type != 82
+                   && proj->type != 12 && proj->type != 955 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
                    && proj->type != 240 && proj->type != 681 && proj->type != 662
@@ -9090,6 +9316,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 257
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80
+                   /* Bone Glove skull 532, Moon Lord bullet/arrows 638-640,
+                    * Sky Dragon's Fury shot 709, Volatile Gelatin Ball 937:
+                    * no owner-block drop arm (Projectile.cs 57066-57480). */
+                   && proj->type != 532 && proj->type != 638 && proj->type != 639
+                   && proj->type != 640 && proj->type != 709 && proj->type != 937
                    && !tr_projectile_style3_supported_type(proj->type)
                    && !tr_projectile_style4_supported_type(proj->type)
                    && !tr_projectile_style7_supported_type(proj->type)
@@ -9206,6 +9437,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style194_supported_type(proj->type)
                    && !tr_projectile_style145_supported_type(proj->type)
                    && !tr_projectile_style152_supported_type(proj->type)
+                   && !tr_projectile_style151_supported_type(proj->type)
                    && !tr_projectile_style154_supported_type(proj->type)
                    && !tr_projectile_style167_supported_type(proj->type)
                    && !tr_projectile_style175_supported_type(proj->type)
@@ -9276,8 +9508,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 634 && proj->type != 635 && proj->type != 710 && proj->type != 711
                    && proj->type != 814 && proj->type != 811
                    && proj->type != 518
-                   /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
-                   && !(proj->type >= 724 && proj->type <= 726)
+                   /* Star cloak stars: no owner-only Kill arm (Player.cs:31861);
+                    * 723's own starCloakCooldown drop is in its 54472 arm. */
+                   && !(proj->type >= 723 && proj->type <= 726)
                    /* Wire kite 651 (aiStyle 125): no type or aiStyle arm
                     * in the owner block (Projectile.cs 57066-57600). */
                    && proj->type != 651
@@ -9343,7 +9576,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     * arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
                    && proj->type != 657 && proj->type != 658 && proj->type != 277
-                   && proj->type != 584) {
+                   && proj->type != 656
+                   && proj->type != 584
+                   /* SporeTrap 567 / SporeTrap2 568: no owner-block arm
+                    * (57066-57600). */
+                   && proj->type != 567 && proj->type != 568) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -11060,7 +11297,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->ai[0] = 0.0f;
                 proj->ai[1] = -1.0f;
                 proj->net_update = 1;
-            } else if (proj->type == 466 || proj->type == 580) {
+            } else if (proj->type == 466 || proj->type == 580 || proj->type == 640) {
                 /* Projectile.cs 14376-14382 (critters lane). */
                 rc = tr_projectile_ai_style_088_on_tile_collide(sim, proj, last_velocity);
                 if (rc != TR_TICK_OK)
@@ -11090,9 +11327,35 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 rc = tr_projectile_ai_style_008_on_tile_collide_502(sim, proj, last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->type == 532) {
+                /* Bone Glove skull bounce. Projectile.cs 14257-14278. */
+                int flag8 = 0;
+                if (proj->velocity.x != last_velocity.x) {
+                    proj->velocity.x = last_velocity.x * -0.75f;
+                    flag8 = 1;
+                }
+                if ((proj->velocity.y != last_velocity.y && last_velocity.y > 2.0f)
+                    || proj->velocity.y == 0.0f) {
+                    proj->velocity.y = last_velocity.y * -0.75f;
+                    flag8 = 1;
+                }
+                if (flag8) {
+                    float num18 = sqrtf(last_velocity.x * last_velocity.x
+                                        + last_velocity.y * last_velocity.y)
+                        / (sqrtf(proj->velocity.x * proj->velocity.x
+                                 + proj->velocity.y * proj->velocity.y));
+                    if (num18 == 0.0f)
+                        num18 = 1.0f;
+                    proj->velocity.x /= num18;
+                    proj->velocity.y /= num18;
+                    proj->penetrate--;
+                    rc = tr_projectile_hit_tiles(sim, proj);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             } else if (proj->type == 601
-                       || proj->type == 584 || proj->type == 532
-                       || proj->type == 640 || proj->type == 851) {
+                       || proj->type == 584
+                       || proj->type == 851) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide type=%d Projectile.cs 14189",
                                         (int)proj->type);
@@ -11500,8 +11763,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",
                                         (int)proj->ai_style);
-            } else if (proj->type == 921 || proj->type == 926) {
-                /* Projectile.cs 14484-14491 (critters lane). */
+            } else if (proj->type == 921 || proj->type == 926 || proj->type == 937) {
+                /* Projectile.cs 14484-14491 (critters lane; 937 npc lane). */
                 if (proj->velocity.x != last_velocity.x && fabsf(last_velocity.x) > 1.0f)
                     proj->velocity.x = last_velocity.x * -0.4f;
                 if (proj->velocity.y != last_velocity.y && fabsf(last_velocity.y) > 1.0f)

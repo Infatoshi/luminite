@@ -585,6 +585,40 @@ static int combat_supported_proj(int32_t type)
     if (type == 88 || type == 248 || type == 302 || type == 323 || type == 389 || type == 484
         || type == 592)
         return 1;
+    /* aiStyle 1 gap probes: 532/709/937 have no behavioral Damage arm (the
+     * 532 case at 10534 only bumps the dead num4); 638-640's post-hit arm
+     * (11522-11526) is ported in apply_hit. */
+    if (type == 532 || type == 638 || type == 639 || type == 640 || type == 709
+        || type == 937)
+        return 1;
+    /* Empress star 728: the per-hit SummonSuperStarSlash arm (11573-11574)
+     * is ported in apply_hit; Super Star Cannon beam 729: no Damage arm
+     * (Projectile.cs 9427-12400). */
+    if (type == 728 || type == 729
+        /* Lantern 918 (AI_178) and Flame sac 995 (AI_192): no Damage arm. */
+        || type == 918 || type == 995
+        /* Nail 514: immune[owner] = 1 (11369-11371, apply_hit). First
+         * Fractal 857: array[i] = 10, immune 0 (11544-11546, apply_hit).
+         * Pellet-storm core 871: no Damage post-hit arm (9427-12400); its
+         * bullet-storm Colliding arm (12329-12341) fails closed in
+         * projectile_shell.c. Reaping scythe 916: only arm is
+         * EmitBlackLightningParticles (11341-11342), a netMode-2 no-op
+         * (NetManager.cs 93-102 skips SendToServerAndSelf; SpawnParticlesDirect
+         * skips at netMode 2). */
+        || type == 514 || type == 857 || type == 871 || type == 916
+        /* Lihzahrd power sphere 656: the immunity/localAI[0] arm
+         * (11531-11535) is ported in apply_hit. */
+        || type == 656)
+        return 1;
+    /* Flames trap 188: only the hitbox Inflate(20) (11888, ported in
+     * projectile_shell.c) and the StatusNPC buff 323 (9724). Scutlix
+     * crosshair 441, Phantasmal Deathray 455 and Blood Nautilus tears 813:
+     * no Damage or StatusNPC arm (Projectile.cs 9427-12400; 455's beam
+     * Colliding arm is ported in projectile_shell.c). Stardust Guardian
+     * explosion 624: the knockback/direction arm (10840-10853) is ported
+     * in apply_hit. */
+    if (type == 188 || type == 441 || type == 455 || type == 624 || type == 813)
+        return 1;
     /* Boomerangs: the aiStyle 3 turn-back (10813-10824) and the 19 / 33 /
      * 113 StatusNPC arms are ported. */
     if (tr_projectile_style3_supported_type(type))
@@ -618,6 +652,16 @@ static int combat_supported_proj(int32_t type)
         return 1;
     /* 583: StatusNPC buff 20 (Projectile.cs 9549). */
     if (type == 583)
+        return 1;
+    /* Boulders (AI_025): no per-type Damage or StatusNPC arm in
+     * Projectile.cs 9427-12400. Beams (AI_027): only the 132 multihit
+     * cut (11088) below; no StatusNPC arm. Spore Sac clouds 567/568
+     * (AI_105): only the StatusNPC buff 20 arm (9510-9511), ported
+     * below; spore gas 569-571 (AI_106): no arm at all. */
+    if (tr_projectile_style25_supported_type(type)
+        || tr_projectile_style27_supported_type(type)
+        || tr_projectile_style105_supported_type(type)
+        || tr_projectile_style106_supported_type(type))
         return 1;
     /* hv-shoot: high velocity bullet 242 (only the 0.85 multihit cut at
      * Projectile.cs 11073), venom / poison darts 265 / 355 (StatusNPC 9752,
@@ -753,8 +797,10 @@ static int combat_supported_proj(int32_t type)
         || (type >= 715 && type <= 718)
         /* Sky Dragon's Fury 707: hit direction 11165, Colliding line 12425. */
         || type == 707
-        /* Ghastly Glaive 699 (Colliding line 12442, SummonMonkGhast 11567), ghast 700. */
-        || type == 699 || type == 700
+        /* Ghastly Glaive 699 (Colliding line 12442, SummonMonkGhast 11567),
+         * ghast 700 and Sky Dragon's Fury 708: no Damage or StatusNPC arm
+         * (Projectile.cs 9427-12400). */
+        || type == 699 || type == 700 || type == 708
         /* Magic missiles: 16 immune 8 (11407), 34 burn (9694), 79 particles (11582). */
         || type == 16 || type == 34 || type == 79
         /* Paintball 587: no Damage arm. */
@@ -850,10 +896,11 @@ static int combat_supported_proj(int32_t type)
      * StatusNPC; Kill visuals live in projectile_update.c. */
     if (type >= 121 && type <= 126)
         return 1;
-    /* Star cloak stars 724-726 (player lane): only the TML-replaced armor
+    /* Star cloak stars 723-726 (player lane): only the TML-replaced armor
      * penetration arm at Projectile.cs 10529 (ArmorPenetration 25 from
-     * SetDefaults) and no StatusNPC arm. */
-    if (type >= 724 && type <= 726)
+     * SetDefaults) and no StatusNPC arm. Falling star 955: no Damage arm
+     * either (the getGood reflect at 10468 fails closed in the Damage path). */
+    if ((type >= 723 && type <= 726) || type == 955)
         return 1;
     return type == 1 || type == 2 || type == 3 || type == 14 || type == 30 || type == 101 || type == 195
         || type == 434 || type == 688 || type == 689 || type == 690
@@ -8950,6 +8997,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (proj->type == 706) /* Projectile.cs 9540-9541. */
         return npc_add_buff(sim, npc, 323, 480);
+    if (proj->type == 567 || proj->type == 568) /* Projectile.cs 9510-9511. */
+        return npc_add_buff(sim, npc, 20,
+                            60 * tr_rng_next_range(&sim->main_rand, 5, 11, 9511u));
     if (proj->type == 612 || proj->type == 953) /* Projectile.cs 9528-9535. */
         return npc_add_buff(sim, npc, 189, 300);
     if (proj->type == 978) /* Projectile.cs 9531-9532. */
@@ -8961,6 +9011,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return npc_add_buff(sim, npc, 151, 30);
     if (proj->type == 85) /* Flamethrower. Projectile.cs 9720-9723. */
         return npc_add_buff(sim, npc, proj->ai[0] == 1.0f ? 324 : 323, 1200);
+    if (proj->type == 188) /* Flames trap. Projectile.cs 9724-9727. */
+        return npc_add_buff(sim, npc, 323, 1200);
     if (proj->type == 309) /* Frost Hydra bolt. Projectile.cs 9460-9461. */
         return npc_add_buff(sim, npc, 324, 300);
     if (proj->type == 379) /* Queen Spider spiderling. Projectile.cs 9620-9621. */
@@ -8985,7 +9037,13 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 272 || proj->type == 274 || proj->type == 8 || proj->type == 24
         || proj->type == 21 || proj->type == 93 || proj->type == 590 || proj->type == 408
         || (proj->type >= 542 && proj->type <= 555 && proj->type != 545 && proj->type != 552
-            && proj->type != 553))
+            && proj->type != 553)
+        /* Boulders (AI_025): no StatusNPC arm (Projectile.cs 9427-9977). */
+        || tr_projectile_style25_supported_type(proj->type)
+        /* Beams (AI_027): no StatusNPC arm (Projectile.cs 9427-9977).
+         * Spore gas (AI_106): no StatusNPC arm either. */
+        || tr_projectile_style27_supported_type(proj->type)
+        || tr_projectile_style106_supported_type(proj->type))
         return TR_TICK_OK; /* No StatusNPC arm (Projectile.cs 9427-9977). */
     if (proj->type == 583) /* Projectile.cs 9549-9550. */
         return npc_add_buff(sim, npc, 20,
@@ -9117,11 +9175,13 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     /* World lane: StatusNPC has no falling star (12) arm. */
     if (proj->type == 1 || proj->type == 2 || proj->type == 3 || proj->type == 12
-        || proj->type == 14 || proj->type == 30 || proj->type == 101 || proj->type == 119 || proj->type == 188
+        || proj->type == 14 || proj->type == 30 || proj->type == 101 || proj->type == 119
         || proj->type == 195 || proj->type == 434 || proj->type == 608
         || proj->type == 688 || proj->type == 689 || proj->type == 690
-        /* Gem staff bolts and star cloak stars: no StatusNPC arm. */
-        || (proj->type >= 121 && proj->type <= 126) || (proj->type >= 724 && proj->type <= 726)
+        /* Gem staff bolts and star cloak stars: no StatusNPC arm. Falling
+         * star 955: none either. */
+        || (proj->type >= 121 && proj->type <= 126) || (proj->type >= 723 && proj->type <= 726)
+        || proj->type == 955
         /* DD2 hostile shots: no StatusNPC arm (Projectile.cs 9427-10184). */
         || proj->type == 662 || proj->type == 671 || proj->type == 675 || proj->type == 676 || proj->type == 681 || proj->type == 683 || proj->type == 682 || proj->type == 685 || proj->type == 686 || proj->type == 687 || (proj->type >= 325 && proj->type <= 329) || proj->type == 345 || proj->type == 346 || proj->type == 347 || proj->type == 348 || proj->type == 349 || proj->type == 350 || proj->type == 352 || proj->type == 1001
         /* Whips: tag buffs above are their only StatusNPC arm. */
@@ -9168,6 +9228,10 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 908
         || proj->type == 181 || proj->type == 566 || proj->type == 307 || proj->type == 25 || proj->type == 26 || proj->type == 154 || proj->type == 247 || proj->type == 757 || proj->type == 947 || proj->type == 659 || proj->type == 357 || proj->type == 344 || proj->type == 246 || proj->type == 311 || proj->type == 312 || tr_projectile_style4_supported_type(proj->type) || proj->type == 684 || proj->type == 404 || proj->type == 405 || proj->type == 443 || proj->type == 131 || proj->type == 228 || proj->type == 343 || proj->type == 732 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
         || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 635 || proj->type == 710 || proj->type == 631
+        /* Scutlix crosshair 441, Phantasmal Deathray 455, Stardust Guardian
+         * explosion 624, Blood Nautilus tears 813: no StatusNPC arm
+         * (Projectile.cs 9427-10184). */
+        || proj->type == 441 || proj->type == 455 || proj->type == 624 || proj->type == 813
         || (proj->type >= 739 && proj->type <= 752)
         || (proj->type >= 715 && proj->type <= 718) || proj->type == 707
         || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79
@@ -9188,12 +9252,32 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880 || proj->type == 929
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
         || proj->type == 389 || proj->type == 484 || proj->type == 592
+        /* aiStyle 1 gap probes: Bone Glove skull 532, Moon Lord bullet/arrows
+         * 638-640, Sky Dragon's Fury shot 709, Volatile Gelatin Ball 937: no
+         * StatusNPC arm (Projectile.cs 9427-10200). */
+        || proj->type == 532 || proj->type == 638 || proj->type == 639
+        || proj->type == 640 || proj->type == 709 || proj->type == 937
+        /* Empress star 728 / Super Star Cannon beam 729: no StatusNPC arm
+         * (Projectile.cs 9427-10200). Lantern 918 / Flame sac 995: none
+         * either. */
+        || proj->type == 728 || proj->type == 729
+        || proj->type == 918 || proj->type == 995
+        /* Nail 514 (AI_093), First Fractal 857 (AI_168), pellet-storm core
+         * 871 (AI_172) and Reaping scythe 916 (AI_176): no StatusNPC arm
+         * (Projectile.cs 9427-9756). */
+        || proj->type == 514 || proj->type == 857 || proj->type == 871
+        || proj->type == 916
+        /* Lihzahrd power sphere 656 (AI_127): no StatusNPC arm.
+         * Sky Dragon's Fury 708 (AI_142 held): none either. */
+        || proj->type == 656 || proj->type == 708
         || tr_projectile_style29_supported_type(proj->type)
         /* Boomerangs other than 19 / 33 / 113 (arms above). */
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
             && proj->type != 33 && proj->type != 113)
         || tr_projectile_style16_supported_type(proj->type)
-        || tr_projectile_style2_supported_type(proj->type))
+        || tr_projectile_style2_supported_type(proj->type)
+        /* SporeTrap 567 / SporeTrap2 568 (AI_105): no StatusNPC case. */
+        || proj->type == 567 || proj->type == 568)
         return TR_TICK_OK;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusNPC type=%d Projectile.cs 9427",
@@ -9688,6 +9772,19 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         if (proj->type == 612 || proj->type == 953 || proj->type == 978)
             proj->direction = pl->direction; /* Projectile.cs 10837-10839. */
+        else if (proj->type == 624) {
+            /* Stardust Cell staff shot: knockback scales with the target's
+             * resist and the hit always faces away from the projectile.
+             * Projectile.cs 10840-10853 (num3 = knockBack at 10846). */
+            float num21 = 1.0f;
+
+            if (npc->knock_back_resist > 0.0f)
+                num21 = 1.0f / npc->knock_back_resist;
+            proj->knock_back = 4.0f * num21;
+            num3 = proj->knock_back;
+            proj->direction = npc->position.x + (float)(npc->width / 2)
+                < proj->position.x + (float)(proj->width / 2) ? 1 : -1;
+        }
         if (proj->ai_style == 16) {
             /* Explosive contact: short fuse, face away. Projectile.cs
              * 10852-10859 (critters lane). */
@@ -10622,6 +10719,15 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         proj->ai[0] = 1.0f;
         proj->net_update = 1;
     }
+    if (proj->type == 638 || proj->type == 639 || proj->type == 640) {
+        /* Moon Lord bullets/arrows: no immunity window, 4% damage decay per
+         * hit. Projectile.cs 11522-11526. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = -1;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+        proj->damage = (int32_t)((double)proj->damage * 0.96);
+    }
     if (proj->type == 617 || proj->type == 618) {
         /* Nebula Arcanum orb and bolt. Projectile.cs 11527-11530, 11536-11539
          * (the post-hit chain; 617/618 use none of aiStyle 7/13/69). */
@@ -10636,6 +10742,28 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj_npc_immunity_array(sim, proj)[i] = 10;
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 0;
+    }
+    if (proj->type == 857) {
+        /* First Fractal. Projectile.cs 11544-11546. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = 10;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+    }
+    if (proj->type == 656) {
+        /* Lihzahrd power sphere. Projectile.cs 11531-11535. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = 8;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+        proj->local_ai[0] += 1.0f;
+    }
+    if (proj->type == 916) {
+        /* EmitBlackLightningParticles(nPC). Projectile.cs 11341-11342,
+         * 11985-11990: RequestParticleSpawn(clientOnly: false) sends the
+         * packet with SendToServerAndSelf, which does nothing at netMode 2
+         * (NetManager.cs 93-102), and SpawnParticlesDirect skips at netMode 2
+         * (ParticleOrchestrator.cs 59) — a no-op on the dedicated server. */
     }
     if (proj->type == 611 || proj->type == 612) {
         /* Solar Eruption and its blast. Projectile.cs 11548-11551. */
@@ -10692,6 +10820,45 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         rc = tr_projectile_summon_monk_ghast(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 728) {
+        /* SummonSuperStarSlash. Projectile.cs 11573-11574, 12007-12015. */
+        float ang = (float)3.14159265358979323846 * 2.0f
+            * (float)tr_rng_next_double(&sim->main_rand, 12008u);
+        float vx = (float)cos((double)ang) * 200.0f;
+        float vy = (float)sin((double)ang) * 200.0f;
+        float nx, ny, inv;
+        float tx = npc->position.x + (float)(npc->width / 2);
+        float ty = npc->position.y + (float)(npc->height / 2);
+        int32_t ps = 1000;
+        size_t pk = (size_t)(proj - sim->projectiles);
+
+        if (vy < 0.0f)
+            vy = -vy;
+        vy += 100.0f;
+        /* v.SafeNormalize(Vector2.UnitY) * 6f. */
+        inv = 1.0f / sqrtf(vx * vx + vy * vy);
+        if (vx == 0.0f && vy == 0.0f) {
+            nx = 0.0f;
+            ny = 1.0f;
+        } else {
+            nx = vx * inv;
+            ny = vy * inv;
+        }
+        nx *= 6.0f;
+        ny *= 6.0f;
+        rc = tr_projectile_new(sim, tx - nx * 20.0f, ty - ny * 20.0f, nx, ny,
+                               729, (int32_t)((double)proj->damage * 0.75),
+                               0.0f, proj->owner, 0.0f, ty, 0.0f, &ps);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+            /* Parent CritChance / ArmorPenetration stack. Projectile.TML.cs
+             * 143-159. */
+            sim->projectiles[ps].crit += proj->crit;
+            sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+            sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+            sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+        }
     }
     if (proj->type == 706) /* Projectile.cs 11570-11572. */
         proj->damage = (int32_t)((float)proj->damage * 0.95f);

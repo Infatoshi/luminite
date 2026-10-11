@@ -22,13 +22,16 @@ int main(void)
 
     for (t = 145; t <= 149; t++)
         check(tr_projectile_style31_supported_type(t), "spray type");
+    /* Sand/Snow/Dirt Spray (Projectile.cs 19910-19944). */
+    check(tr_projectile_style31_supported_type(1015), "type 1015 open");
+    check(tr_projectile_style31_supported_type(1016), "type 1016 open");
+    check(tr_projectile_style31_supported_type(1017), "type 1017 open");
     check(!tr_projectile_style31_supported_type(0), "type 0 closed");
     check(!tr_projectile_style31_supported_type(1), "type 1 closed");
     check(!tr_projectile_style31_supported_type(144), "type 144 closed");
     check(!tr_projectile_style31_supported_type(150), "type 150 closed");
-    check(!tr_projectile_style31_supported_type(1015), "type 1015 closed");
-    check(!tr_projectile_style31_supported_type(1016), "type 1016 closed");
-    check(!tr_projectile_style31_supported_type(1017), "type 1017 closed");
+    /* 1018 is aiStyle 67 in the defaults table. */
+    check(!tr_projectile_style31_supported_type(1018), "type 1018 closed");
     check(!tr_projectile_style31_supported_type(-1), "type -1 closed");
 
     rc = tr_tick_phase_resolve("projectile[0]", TR_TICK_SLOT_NONE, &info, &slot);

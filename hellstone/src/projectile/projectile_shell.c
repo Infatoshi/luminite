@@ -437,7 +437,51 @@ static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
         }
         *hit = 0;
         return TR_TICK_OK;
-    } else if (proj->type == 871 || proj->type == 927 || proj->type == 974
+    } else if (proj->type == 871) {
+        /* HallowBossSplitShotCore bullet storm. Projectile.cs 12329-12341:
+         * 6 storms (AI_172_GetPelletStormsCount 32549) of 3 bullets
+         * (AI_172_GetPelletStormInfo 32551-32562); the per-bullet progress
+         * bonus is 0, so all 3 bullets share the storm progress. */
+        int k;
+        int l;
+        float storm_pi = (float)3.14159265358979323846;
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        for (k = 0; k < 6; k++) {
+            /* AI_172_GetPelletStormInfo. Projectile.cs 32551-32562. */
+            float from = (float)k * 10.0f;
+            float to = 90.0f + (float)k * 10.0f;
+            float start_angle = (float)k * (storm_pi / 3.0f) - storm_pi / 2.0f
+                + (float)k * (storm_pi / 5.0f);
+            float angle_per_bullet = storm_pi * 2.0f / 3.0f;
+            /* Utils.GetLerpValue(from, to, localAI[0]), clamped. */
+            float t = (proj->local_ai[0] - from) / (to - from);
+            float progress;
+            t = (t < 0.0f) ? 0.0f : t;
+            t = (t > 1.0f) ? 1.0f : t;
+            progress = t;
+            for (l = 0; l < 3; l++) {
+                /* IsValid: 0 <= progress <= 1 (Projectile.cs 51-56); the
+                 * lerp is already clamped, so this holds. */
+                if (progress < 0.0f || progress > 1.0f)
+                    continue;
+                /* GetBulletHitbox 61: CenteredRectangle(pos, (16, 16)),
+                 * pos = Center + UnitX.RotatedBy(angle) * 500 * progress
+                 * (GetBulletPosition 60). */
+                float ang = start_angle + angle_per_bullet * (float)l;
+                float bx = cx + (float)cos((double)ang) * 500.0f * progress;
+                float by = cy + (float)sin((double)ang) * 500.0f * progress;
+                int32_t bhx = tr_f32_to_i32(bx - 8.0f);
+                int32_t bhy = tr_f32_to_i32(by - 8.0f);
+                if (rect_intersects(bhx, bhy, 16, 16, px, py, pw, ph)) {
+                    *hit = 1;
+                    return TR_TICK_OK;
+                }
+            }
+        }
+        *hit = 0;
+        return TR_TICK_OK;
+    } else if (proj->type == 927 || proj->type == 974
                || proj->type == 598 || proj->type == 614 || proj->type == 963
                || proj->type == 758 || proj->type == 636 || proj->type == 607
                || proj->type == 661 || proj->ai_style == 137

@@ -348,6 +348,10 @@ int tr_projectile_ai_style_033(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_033_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
+/* Main.instance.SpelunkerProjectileHelper.OnPreUpdateAllProjectiles
+ * (SpelunkerProjectileHelper.cs 15-22), from Main.PreUpdateAllProjectiles
+ * (Main.cs 15068) before the projectile loop. */
+int tr_projectile_spelunker_helper_pre_update(tr_tick_sim_t *sim);
 
 /*
  * VanillaAI dispatch for aiStyle 34 (ProjAIStyleID.FireWork).
@@ -1187,6 +1191,16 @@ int tr_projectile_ai_style_189(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_194(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 151 (ProjAIStyleID.SuperStar).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=151
+ * method=AI_151_SuperStar. Projectile.cs 28687-28689 and body 16433-16466.
+ * Kill 54442-54462. This lane names Empress star (728). Only 728.
+ */
+int tr_projectile_ai_style_151(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_151_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 152 (ProjAIStyleID.SuperStarBeam).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=152
  * method=AI_152_SuperStarSlash. Projectile.cs 28690-28691 and body
@@ -1516,6 +1530,13 @@ int tr_projectile_ai_style_088_trailing_mode1_dust(tr_tick_sim_t *sim,
  * Oracle: Projectile.cs 25436-25640.
  */
 int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 105 (spore minion).
+ * Census: SporeTrap 567, SporeTrap2 568 (Player.SporeSac). Shared arm.
+ * Oracle: Projectile.cs 25690-25808.
+ */
+int tr_projectile_ai_style_105(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 106 (spore gas).

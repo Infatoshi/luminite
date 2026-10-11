@@ -196,7 +196,7 @@ static int monk_t1(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_playe
 int tr_projectile_ai_style_141(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     /* AI_141_MonkStaffT1Explosion. Projectile.cs 49977-49991, and
-     * CreateImpactExplosion2_SleepyOctopod 50033-50066. */
+     * CreateImpactExplosion2_SleepyOctopod Projectile.cs 50033-50066. */
     int32_t sx, sy, ex, ey;
     float bx, by;
     int caused = 0, pass, rc;

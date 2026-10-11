@@ -2153,7 +2153,7 @@ int tr_worldgen_smooth_slope(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_OK;
 }
 
-/* WorldGen.GetStalagtiteStyle WorldGen.cs 28308. */
+/* WorldGen.GetStalagtiteStyle WorldGen.cs 28316-28358. */
 static int get_stalagtite_style(const tr_world_t *w, int32_t x, int32_t y,
                                 int32_t *style)
 {
@@ -2201,7 +2201,7 @@ static int get_stalagtite_style(const tr_world_t *w, int32_t x, int32_t y,
     }
 }
 
-/* WorldGen.GetDesiredStalagtiteStyle WorldGen.cs 28255. */
+/* WorldGen.GetDesiredStalagtiteStyle WorldGen.cs 28263-28314. */
 static int get_desired_stalagtite_style(const tr_worldgen_sim_t *sim, int32_t x,
                                         int32_t j, int32_t *desired,
                                         int32_t *height, int32_t *y_out)
@@ -2266,6 +2266,7 @@ static int get_desired_stalagtite_style(const tr_worldgen_sim_t *sim, int32_t x,
     return 1;
 }
 
+/* WorldGen.UpdateStalagtiteStyle WorldGen.cs 28198-28261. */
 static int update_stalagtite_style(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
 {
     tr_world_t *w = sim->world;
@@ -4463,21 +4464,70 @@ static int check_sign(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type
     return TR_WG_OK;
 }
 
-/* WorldGen.AnchorValid (WorldGen.cs 36843) for AnchorType.SolidTile only;
- * an out-of-world GetTileSafely is an empty tile. */
-static int anchor_valid_solid(const tr_world_t *w, int32_t x, int32_t y)
+/* WorldGen.AnchorValid (WorldGen.cs 36849-36886). AnchorType bits
+ * (Enums/AnchorType.cs): SolidTile 1, SolidWithTop 2, Table 4, SolidSide 8,
+ * EmptyTile 0x40, SolidBottom 0x80. An out-of-world GetTileSafely is an
+ * empty tile. */
+#define AG_SOLID_TILE    0x1
+#define AG_SOLID_WITH_TOP 0x2
+#define AG_TABLE         0x4
+#define AG_SOLID_SIDE    0x8
+#define AG_EMPTY_TILE    0x40
+#define AG_SOLID_BOTTOM  0x80
+
+static int anchor_valid(const tr_world_t *w, int32_t x, int32_t y, int anchor)
 {
     size_t id;
-    int32_t t;
+    int32_t t, num;
+    int flag = 0;
 
-    if (!in_array(w, x, y))
-        return 0;
-    id = tr_tile_id(w, x, y);
-    if (!nactive_at(w, id))
-        return 0;
-    t = (int32_t)w->tile_type[id];
-    return tr_worldgen_tbl_solid(t) && !tr_worldgen_tbl_solid_top(t)
-        && !tr_tile_sets_main_tile_no_attach(t) && !half_at(w, id) && slope_at(w, id) == 0;
+    if (in_array(w, x, y)) {
+        id = tr_tile_id(w, x, y);
+        if (nactive_at(w, id)) {
+            t = (int32_t)w->tile_type[id];
+            if ((anchor & AG_SOLID_TILE) && tr_worldgen_tbl_solid(t)
+                && !tr_worldgen_tbl_solid_top(t)
+                && !tr_tile_sets_main_tile_no_attach(t)
+                && block_type_at(w, id) == 0)
+                flag = 1;
+            if ((anchor & AG_SOLID_BOTTOM)
+                && ((tr_worldgen_tbl_solid(t)
+                     && (!tr_worldgen_tbl_solid_top(t)
+                         || (tr_tile_sets_platforms(t)
+                             && (!half_at(w, id)
+                                 || (slope_at(w, id) == 1 || slope_at(w, id) == 2)))))
+                    || slope_at(w, id) == 1 || slope_at(w, id) == 2
+                    || half_at(w, id))
+                && !tr_tile_sets_not_really_solid(t)
+                && !(slope_at(w, id) == 3 || slope_at(w, id) == 4))
+                flag = 1;
+            if (!flag && ((anchor & AG_SOLID_WITH_TOP) || (anchor & AG_TABLE))) {
+                if (tr_tile_sets_platforms(t)) {
+                    /* TileObjectData.PlatformFrameWidth 18 (tile 19:
+                     * CoordinateWidth 16 + padding 2, TileObjectData.cs
+                     * 4964, 1914). */
+                    num = (int32_t)w->state[id].frame_x / 18;
+                    if ((!half_at(w, id) && num >= 0 && num <= 7)
+                        || (num >= 12 && num <= 16) || (num >= 25 && num <= 26))
+                        flag = 1;
+                } else if (tr_worldgen_tbl_solid(t)
+                           && tr_worldgen_tbl_solid_top(t)) {
+                    flag = 1;
+                }
+            }
+            if (!flag && (anchor & AG_TABLE) && !tr_tile_sets_platforms(t)
+                && tr_tile_sets_main_tile_table(t)
+                && block_type_at(w, id) == 0)
+                flag = 1;
+            if (!flag && (anchor & AG_SOLID_SIDE) && tr_worldgen_tbl_solid(t)
+                && !tr_worldgen_tbl_solid_top(t)
+                && (block_type_at(w, id) == 4 || block_type_at(w, id) == 5))
+                flag = 1;
+            return flag;
+        }
+        return (anchor & AG_EMPTY_TILE) != 0;
+    }
+    return (anchor & AG_EMPTY_TILE) != 0;
 }
 
 /* WorldGen.CheckTrapDoor WorldGen.cs 36637-36688 (386 closed 2x2, 387
@@ -4520,7 +4570,8 @@ static int check_tall_gate(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t
         }
         num2 += k_heights[j] + 2;
     }
-    if (!flag && anchor_valid_solid(w, x, y - 1) && anchor_valid_solid(w, x, y + height))
+    if (!flag && anchor_valid(w, x, y - 1, AG_SOLID_TILE)
+        && anchor_valid(w, x, y + height, AG_SOLID_TILE))
         return TR_WG_OK;
     sim->destroy_object = true;
     for (k = x; k < x + 1; k++) {
@@ -6099,7 +6150,7 @@ static int32_t bench_item(int32_t style)
     return 335;
 }
 
-/* WorldGen.GetDresserItemDrop WorldGen.cs 35055. */
+/* WorldGen.GetDresserItemDrop WorldGen.cs 35063-35143. */
 static int32_t dresser_item(int32_t style)
 {
     static const int16_t k[] = {
@@ -6118,7 +6169,7 @@ static int32_t dresser_item(int32_t style)
     return 334;
 }
 
-/* WorldGen.GetCampfireItemDrop WorldGen.cs 35137. */
+/* WorldGen.GetCampfireItemDrop WorldGen.cs 35145-35180. */
 static int32_t campfire_item(int32_t style)
 {
     if (style >= 1 && style <= 5)
@@ -10479,7 +10530,8 @@ static int trapdoor_anchors_ok(const tr_world_t *w, int32_t sx, int32_t sy, int3
 {
     /* WorldGen.CheckTileAnchors WorldGen.cs 36826-36849 with (sx, sy, wd, 1,
      * mode 1, SolidTile): left and right. */
-    return anchor_valid_solid(w, sx - 1, sy) && anchor_valid_solid(w, sx + wd, sy);
+    return anchor_valid(w, sx - 1, sy, AG_SOLID_TILE)
+        && anchor_valid(w, sx + wd, sy, AG_SOLID_TILE);
 }
 
 static int check_trap_door(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)

@@ -1,5 +1,6 @@
 /* Exact port of NPC.AI_108_DivingFlyer.
- * Oracle: NPC.cs 31991-31993 / 49455-49798. Census ai_styles.json style=108.
+ * Oracle: NPC.cs 31991-31993 / NPC.cs 49455-49798. Census ai_styles.json
+ * style=108.
  * Types 558-560 Etherian Wyvern, 574-575 Kobold Glider. */
 
 #include "terraria/dust_cull.h"

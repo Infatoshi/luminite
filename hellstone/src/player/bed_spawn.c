@@ -405,7 +405,7 @@ static void remove_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
     }
 }
 
-/* Player.ChangeSpawn Player.cs:45044. */
+/* Player.ChangeSpawn Player.cs 45051-45085. */
 static void change_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
                          int32_t y)
 {

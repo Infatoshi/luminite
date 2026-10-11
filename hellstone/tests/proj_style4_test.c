@@ -35,8 +35,9 @@ int main(void)
     check(!tr_projectile_style4_supported_type(153), "type 153 closed");
     check(!tr_projectile_style4_supported_type(-1), "type -1 closed");
     check(tr_projectile_new_supported_type(1), "new type 1 arrow");
-    check(!tr_projectile_new_supported_type(708), "new type 708 closed");
-    check(!tr_projectile_new_supported_type(709), "new type 709 closed");
+    check(tr_projectile_new_supported_type(708), "new type 708 open (Sky Dragon's Fury, glm/npc 0565103f)");
+    /* 709 (Sky Dragon's Fury shot, aiStyle 1) was admitted by the npc lane. */
+    check(tr_projectile_new_supported_type(709), "new type 709");
 
     rc = tr_tick_phase_resolve("projectile[0]", TR_TICK_SLOT_NONE, &info, &slot);
     check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_BODY, "projectile body");

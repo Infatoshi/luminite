@@ -6591,6 +6591,21 @@ Probe clean; make test PASS; hv-shoot-674 replay PASS. 16 of the 77 stopping
 types now clear; 60 remain (59 NewProjectile admission + AI, plus the 868/869
 background-randomize sites).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+aiStyle 31 (sprays) and 33 (flares) admitted at NewProjectile: the AI ports
+(ai_style_031.c / ai_style_033.c) existed but were not wired into
+tr_projectile_new_supported_type. Style 31 extended to Sand/Snow/Dirt Spray
+1015-1017 (conversion 5/6/7, dust 311/312/313; Projectile.cs 19910-19944).
+Style 33: ported type 1010's hslToRgb dummy dust color (Projectile.cs
+20142-20147) and type 1008's SpelunkerProjectileHelper
+(SpelunkerProjectileHelper.cs 3-56: 10-frame OnPreUpdateAllProjectiles hook
+before the projectile loop in tick_in_world.c, positionsChecked in
+sim->spelunker_helper, tilesChecked as pool 32 bitmap, RNG site 45).
+proj_style31_test contract updated (1015-1017 open, 1018 closed).
+NO ORACLE EVIDENCE: all of the above exercised only by probe=1
+probe.projectile=TYPE probes (13 types clean, 300 ticks, hv-shoot-674 base).
+make test PASS (462); hv-shoot-674 and dd2-t2 replays PASS.
+<!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11: fuzz lane round 1 (port-only, no oracle evidence)
@@ -6634,9 +6649,230 @@ only by probe sessions (no recording hits the overflow). reverseLookup
 (Item.cs 50580) stays fail-closed.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+aiStyle 0/1 gap types admitted (11 types). aiStyle 0 (457/458/832/924/925)
+has no AI body and no SetDefaults branch: admission only. aiStyle 1:
+ported the AI_001 arms (709 alpha/frame/ai[1] Kill-at-30, 38765-38798; 639
+start-point memory 39360-39377; 640 oldPos-Kill + dust 39378-39420; 638 speed
+fade + NPC-proximity burst 39753-39799; 532 ai[0] counter 39813; 937 Queen
+Slime dust in the shared 605/920/921/926/937 arm 39078-39126), the
+OnTileCollide bounces (532 at 14257-14278; 640 through the 466/580/640
+helper 14377-14387; 937 in the 921/926/937 arm 14484-14491), Kill visuals
+(532 in the 21/471/532 arm 55315; 709 in the 459/709 arm 53049-53105 with
+its Electrosphere 443 pull + spawn; 639/640 dust + 640 trail spawn
+53139-53162; 638 HitTiles dust 55195-55212; 937 dust 51297-51304) and the
+638-640 Damage post-hit arm 11522-11526. Gates (NewProjectile, Damage hit,
+StatusNPC, Kill visuals, Kill owner drop 57066) admit the types; Shimmer
+16618 (639) stays fail-closed.
+NO ORACLE EVIDENCE: all of the above exercised only by probe=1
+probe.projectile=TYPE probes (11 types clean, 300 ticks, hv-shoot-674 base).
+proj_style4_test contract: 709 open. make test PASS (462); hv-shoot-674 and
+dd2-t2 replays PASS. Load 74: no sweep.
+## 2026-10-11: cover lane round 4 (port-only, no oracle evidence)
+
+Player.SporeSac (Player.cs 35392-35458) ported at the equips.c item-3336
+branch, and projectile aiStyle 105 (Projectile.cs 25690-25808) ported as
+ai_style_105.c (SporeTrap 567 / SporeTrap2 568); Kill and StatusNPC have no
+type arm for either. No oracle evidence: no recording equips Spore Sac
+(item 3336 was fail-closed). Probe that reaches both:
+  tick_tape --conf <dir>/c.conf --set player_update=full --set probe=1 \
+    --set probe.armor=3,3336 --set keep_going=1
+over the hv-shoot-674 base scenario: 600 ticks PASS with 3 deterministic
+spawns (SporeSac 1/225-per-tick gates).
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover lane round 5 (AnchorValid in full, citation drifts)
+
+WorldGen.AnchorValid (WorldGen.cs 36849-36886) was ported for the SolidTile
+arm only (anchor_valid_solid); now ported in full at worldgen_tile_core.c
+anchor_valid: SolidBottom, SolidWithTop/Table with the platform frameX
+ranges (PlatformFrameWidth 18, TileObjectData.cs 4964), SolidSide, and the
+EmptyTile arm. Existing call sites (CheckTallGate, CheckTileAnchors via
+trapdoor_anchors_ok) pass AnchorType.SolidTile, unchanged behavior. Citation
+drifts fixed: GetCampfireItemDrop 35137 -> 35145-35180, ChangeSpawn
+45044 -> 45051-45085, GetTileData cites named ObjectData.cs or line 4971 ->
+TileObjectData.cs 5005-5060. Map: tick done 95.8% -> 95.9%, not-ported
+2.9% -> 2.8%; AnchorValid reads exercised, ChangeSpawn and
+GetCampfireItemDrop unexercised, both GetTileData units exercised.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover lane round 6 (drifted cites: ItemCheckWrapped, GetDresserItemDrop, AI_108)
+
+Load gate (152 > 40) blocked the cache rebuild, so the round went to triage
+and citation drifts, comments only (commit ac02dbde). Recipe.Clone is a
+mod-API hook with no vanilla caller; PlatformProperSides' only callers sit
+behind SpinSmartPlatform's !Main.SmartCursorIsUsed early return (no oracle
+evidence possible, unreachable like aiStyle 98); OpenFishingCrate /
+OpenBossBag / OpenGoodieBag / OpenPresent are called only from
+UI/ItemSlot.cs (inventory right-click, UI scope). Fixed cites: ItemCheckWrapped
+25624 -> 25631-25672, GetDresserItemDrop 35055 -> 35063-35143, and
+ai_style_108.c's top comment carried the full 49455-49798 range without the
+file prefix so four split units read not-ported. Map: tick not-ported
+2.8% -> 2.7%, done holds 95.9%; all six flipped units read exercised.
+Replay hv-minion-2364 PASS, make -j16 test 463 PASS.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+aiStyle 25/27/105/106 families cleared (11 types). Style 25 (1005/1013/1021/
+727) and 27 (132/156/157): AI, OnTileCollide, and Kill arms were already
+ported in ai_style_025.c / ai_style_027.c; wired the supported-type helpers
+into the NewProjectile, Damage-hit, and StatusNPC no-arm gates. Style 105
+(Spore Sac cloud 567/568) is new: ai_style_105.c with the AI body
+(Projectile.cs 25690-25808: localAI pulse, scale/rotation, identity%6
+velocity wobble, ai[0] lifetime with sporeSac pull, nearest-chaseable-NPC
+homing) and the Kill spore-gas spawn (52673-52679, RNG sites 52674/52677),
+plus the StatusNPC buff 20 arm (9510-9511). Style 106 (569-571, no per-type
+arm) admitted alongside. Port-only: no oracle evidence; probes
+probe=1 probe.projectile=TYPE on hv-shoot-674 (300 ticks) pass for 1005,
+1013, 1021, 727, 132, 156, 157, 567, 568, 569, 570, 571. No existing
+recording spawns any of these types (checked every runs/*/tape/tape.json).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+aiStyle 151/152 cleared (2 types). Empress star 728: new ai_style_151.c with
+AI_151_SuperStar (Projectile.cs 16433-16460: alpha, soundDelay RNG, rotation,
+screen-gated gore with SelectRandom, dust 228 loop) and the Kill dust/gore
+body (54442-54461), plus the Damage per-hit SummonSuperStarSlash arm
+(11573-11574, 12007-12015) that spawns 729. Super Star Cannon beam 729 had
+AI and Kill already ported (ai_style_152.c); both types admitted into the
+NewProjectile, Damage-hit, and StatusNPC no-arm gates and the Kill
+owner-drop fail-closed list. Port-only: no oracle evidence; probes
+probe=1 probe.projectile=728/729 on hv-shoot-674 (300 ticks) pass. No
+existing recording spawns either type.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Lantern 918 (AI_178) and Flame sac 995 (AI_192) admitted: neither has a
+Damage, StatusNPC, or Kill arm in Projectile.cs (SetDefaults only, 8121 /
+8839); wired into the NewProjectile, Damage-hit, and StatusNPC no-arm
+gates. Port-only: no oracle evidence; probes probe=1
+probe.projectile=918/995 on hv-shoot-674 (300 ticks) pass. No existing
+recording spawns either type.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Projectile spawn coverage round 2, batch 6: Nail 514 (AI_093), First
+Fractal 857 (AI_168), HallowBossSplitShotCore 871 (AI_172) and Reaping
+scythe 916 (AI_176) admitted. 514's Damage immune arm (11369-11371) and
+Kill dust (55396) were already ported. 857's Damage post-hit arm
+(11544-11546) ported into apply_hit. 871's AI_172 bullet-storm Colliding
+arm (12329-12341, storms from AI_172_GetPelletStormInfo 32551-32562)
+ported into colliding(); the bullets are deterministic off localAI[0].
+916's only arm, EmitBlackLightningParticles (11341), is a netMode-2 no-op
+(NetManager.cs 93-102, ParticleOrchestrator.cs 59). Port-only: no oracle
+evidence; probes pass. No existing recording spawns these types.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+aiStyle 5 batch: Mana Cloak 723 and falling star 955. 723: tileCollide
+and alpha arms, the 17826-17845 visual arm (screen-gated gore 17, 3x
+NewDustPerfect 267 pairs) and the Kill arm (54472-54492: dust 88, gores
+SelectRandom(16, 17, 17), starCloakCooldown = 60 plus the 4143 drop).
+955: shares the type-12 arms (17798-17810 visuals, 54828-54852 Kill);
+no Damage, StatusNPC, or owner-block arm. proj_style5_test: 955 open.
+Port-only: no oracle evidence; probes pass. No existing recording
+spawns either type.
+
+## 2026-10-11: cover lane round 7 (ProcessMood verdict, 6 more drifted cites, done 96.0%)
+
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+Load gate blocked the cache rebuild again (68-144 > 40). Verdict on the last
+sizeable reached sim gap: ShopHelper.ProcessMood + its helper chain is
+shop-UI scope, skipped. Its only products are HappinessReport and
+PriceAdjustment, consumed by the chat bubble (Main.cs 34068), shop pricing
+and tax (Main.cs 33558, Player.cs 29134), achievements
+(HandleSpecialEvent 20, Condition.HappyEnough), and the angler reward chain
+itself not-ported; currentShoppingSettings is schema-skipped and both
+SetTalkNPC sites already document the skip (player_update_full.c:6406,
+ai_style_000.c transform_bound).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Six drifted cites fixed, comments only: ai_style_062.c was missing inline
+cites for the ported 407/613/423 target search (Projectile.cs 46779-46813)
+and wind-up counter (46894-46913); tr_player_get_item_grab_range had no cite
+for Player.GetItemGrabRange 28910-28945; the inlined CalculateCoinLuck
+(Player.cs 15455-15487) had no cite; and both CreateImpactExplosion2 cites
+split the file name from the range across comment lines, which the
+line-scanned parser never matches - joined (commits 157fcad4, 4b038490).
+Map: tick done 95.9% -> 96.0%, exercised 68.8%, not-ported 2.7%. Flips to
+exercised: AI_062@46779-46813, AI_062@46894-46913, GetItemGrabRange,
+CalculateCoinLuck, CreateImpactExplosion2_FlailTileCollision;
+SleepyOctopod reads unexercised (cite matches, no cached run execs it).
+Also triaged: SpawnWebs is getGoodWorld-gated; Spawning_SandstoneCheck is a
+real gap unreached by fixtures (needs a sandstorm+sand probe); the
+UpdateArmorSets@13328-13368 beetle chunk is a real gap needing an
+armor-3335-class probe. make -j16 test passes both runs (463, 462 PASS).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 8: the round-7 "real gap" verdicts on Spawning_SandstoneCheck and the
+beetle UpdateArmorSets chunk were wrong - both are already ported
+(spawn_npc.c sandstone_check, equips.c beetle offense/defense); their cites
+pointed at signature lines or were missing, so the map read them
+not-ported. Fixed cites: SandstoneCheck -> NPC.cs 61262-61295,
+UpdateArmorSets chunks -> Player.cs 13328-13368 / 13369-13394, and
+VanillaWhipSettings (Projectile.cs 34430-34467) cited at the generated
+defaults-table consumer in projectile_new.c (commit 9b96ee58). Map:
+tick done 96.0% -> 96.1%, exercised 68.8% -> 68.9%, not-ported 2.7% ->
+2.6%; all three units read exercised (SandstoneCheck is reached by 1 cached
+run). Minecart.TryFittingTileOrientation triaged skip: only caller is
+MinecartDiggerHelper (smart-cursor UI scope). Remaining reached not-ported
+band is presentation, UI, bestiary/achievements, mod-loader tables, and the
+LuminiteTick recording harness. make -j16 test passes (462 PASS).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 9: merged glm-base (clean, 17 files) and re-audited the reached sim
+not-ported band before the fresh cache rebuild. Found one more drifted cite:
+NPC.AI_120_HallowBoss@34799-34840 (Queen Slime attack case 12, projectile
+873 ring) is ported in ai_style_120.c but its cite comment put "(case 2)"
+between the comma and the second range, so the parser's continuation regex
+never matched NPC.cs 34800-34837. Joined the ranges (commit c912a0e7);
+reconfirmed every other reached sim unit is triaged (the 30821-31038
+VanillaAI_Inner chunks are all inside aiStyle 98 unused). Map with the
+existing exec cache (/tmp/glm-cover10.tsv): AI_120@34799-34840 flips
+not-ported -> exercised, tick exercised 68.8% -> 68.9%, done holds 96.1%,
+not-ported holds 2.6%. make -j16 test passes (462 PASS). Fresh-cache
+sweep still load-gated (98 > 40).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 10: load still above 40 (99), so audited citations against the
+coverage parser's actual regexes instead of sweeping. Extended the item
+table's cite to the full Item.SetDefaults body (Item.cs 50475-50572,
+48324-48561 in one MORE-matchable list, commit b191af40): the oracle dump
+bakes in the whole body, and the tail split unit @48488-48561 (74 lines)
+flips not-ported -> exercised; tick not-ported 2.6% -> 2.5%, done holds
+96.1% (/tmp/glm-cover11.tsv). New verdicts: Collision.SolidTiles
+allowTopSurfaces overloads (Collision.cs 2499/2501-2534) have no vanilla
+caller (every call site passes 4 args) - skip, name shared with live
+overloads so no UNREACHABLE_METHODS entry; Player.UpdateBiomes@14288-14344
+is dead on tape (oracle aborts at Player.cs 14188, biomes.c header
+documents it). make -j16 test passes (462 PASS). Fresh-cache sweep still
+load-gated.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+cover round 12: resolved the round-11 AnchorValid discrepancy - no constprop
+clone exists (gcno names anchor_valid plainly at worldgen_tile_core.c
+4478-4531); its three reaching runs (wl-trapdoor, wire-mech-c, pf-use-gate)
+had just not been re-recorded since the round-9 merge. All three replayed
+PASS on the current coverage build and are re-recorded into the sweep cache;
+map: AnchorValid exercised again, tick done 96.1%, exercised 68.9%,
+not-ported 2.5% hold. Full fresh-cache sweep still load-gated.
 tick_checkpoint load: the per-section digest verify stamp is keyed on the
 file that really exists (.bin.zst), so the 264 MB collections section is no
 longer re-hashed on every replay (0.11-0.13 s each). New TICK_TAPE_TIMING
 line "TIMING ckpt sec" prints per-section read/hash/unpack seconds
 (diagnostic only).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Five NewProjectile admissions (67c95d97): Flames trap 188 (AI_023, arm
+was already in ai_style_023.c), Scutlix crosshair 441 (AI_076), Phantasmal
+Deathray 455 (AI_084, beam Colliding arm already in projectile_shell.c),
+Stardust Guardian explosion 624 (AI_117) and Blood Nautilus tears 813
+(AI_108). 188's StatusNPC buff 323 (9724-9727) ported (it was wrongly
+listed as no-arm); its hitbox Inflate(20) (11888) was already in
+projectile_shell.c. 624's Damage knockback/direction arm (10840-10853)
+ported into apply_hit. 441's Kill StopAbilityCharge (53103) already
+ported in tr_projectile_style76_kill_mount; 813's only extra is GetAlpha
+(presentation). Ogre stomp 670: AI_126 child split ported (28084-28113,
+num1025 sibling shortening and the ai[1] == 12 spawns; ApplyStatsFromSource
+mirrors ai_style_127). Port-only: no oracle evidence; probes
+probe=1 probe.projectile=TYPE on hv-shoot-674 all pass. No existing
+recording spawns any of these types.
 <!-- /ai -->

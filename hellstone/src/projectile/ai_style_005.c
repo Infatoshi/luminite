@@ -18,7 +18,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style5_types[] = { 9, 12, 92, 503, 724, 725, 726 };
+static const int32_t k_style5_types[] = { 9, 12, 92, 503, 723, 724, 725, 726, 955 };
 
 int tr_projectile_style5_supported_type(int32_t type)
 {
@@ -97,8 +97,9 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
 
-    /* Projectile.cs 17712-17731. Types 503/723/92 fail closed above. */
-    if (proj->type == 503 || (proj->type >= 724 && proj->type <= 726)) {
+    /* Projectile.cs 17712-17731. Type 92 fails closed above. */
+    if (proj->type == 503 || proj->type == 723
+        || (proj->type >= 724 && proj->type <= 726)) {
         if (proj->position.y + (float)(proj->height / 2) > proj->ai[1])
             proj->tile_collide = 1;
     } else if (proj->type == 92) {
@@ -128,7 +129,8 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->sound_delay = 20 + tr_rng_next_max(&sim->main_rand, 40, 17734u);
     }
 
-    if (proj->type == 9 || proj->type == 503 || (proj->type >= 724 && proj->type <= 726)) {
+    if (proj->type == 9 || proj->type == 503 || proj->type == 723
+        || (proj->type >= 724 && proj->type <= 726)) {
         int32_t num83;
 
         /* Projectile.cs 17738-17747. */
@@ -206,7 +208,7 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
-    if (proj->type == 12) {
+    if (proj->type == 12 || proj->type == 955) {
         /* Projectile.cs 17798-17810. */
         if (star_screen_intersects(sim, proj)) {
             if (tr_rng_next_max(&sim->main_rand, 6, 17800u) == 0) {
@@ -238,7 +240,7 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type >= 724 && proj->type <= 726) {
+    } else if (proj->type == 723 || (proj->type >= 724 && proj->type <= 726)) {
         /* Projectile.cs 17812-17824 (type 724 only takes the 726/725 test
          * by its own listing: 726 || 725 || 726). */
         if (proj->type == 726 || proj->type == 725) {
@@ -261,6 +263,57 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
                 (void)tr_npc_dust_scale_velocity(sim, dslot, 0.5f, 0.5f);
                 (void)tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+            }
+        }
+        if (proj->type == 723) {
+            /* Projectile.cs 17826-17845. */
+            int num88;
+            if (star_screen_intersects(sim, proj)
+                && tr_rng_next_max(&sim->main_rand, 6, 17828u) == 0) {
+                rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y,
+                                     proj->velocity.x * 0.2f, proj->velocity.y * 0.2f, 17,
+                                     1.0f, NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (num88 = 0; num88 < 3; num88++) {
+                /* vector13 = Center + (0, 12 * scale).RotatedBy(position.Y / 200f
+                 * + num88 * 2pi + rotation) - velocity * 0.5f. Projectile.cs 17829.
+                 * The angle sums in float before RotatedBy widens to double. */
+                float ang = proj->position.y / 200.0f
+                    + (float)num88 * ((float)3.14159265358979323846f * 2.0f)
+                    + proj->rotation;
+                tr_tick_vec2_t v13 = tr_rotated_by(0.0f, 12.0f * proj->scale,
+                                                   (double)ang);
+                v13.x += proj->position.x + (float)(proj->width / 2)
+                    - proj->velocity.x * 0.5f;
+                v13.y += proj->position.y + (float)(proj->height / 2)
+                    - proj->velocity.y * 0.5f;
+                /* Two NewDustPerfect(267) per turn: Blue, then White at 0.4
+                 * scale; noLight and noGravity on both (17830-17834). */
+                static const uint8_t k_r[2] = { 0, 255 };
+                static const uint8_t k_g[2] = { 0, 255 };
+                static const uint8_t k_b[2] = { 255, 255 };
+                static const float k_scale[2] = { 1.0f, 0.4f };
+                int d2;
+                for (d2 = 0; d2 < 2; d2++) {
+                    int32_t dslot = 6000;
+                    rc = tr_npc_dust_new(sim, v13.x, v13.y, 0, 0, 267, 0.0f, 0.0f, 0,
+                                         k_r[d2], k_g[d2], k_b[d2], 255, k_scale[d2], &dslot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    rc = tr_npc_dust_set_vec2(sim, dslot, "position", v13.x, v13.y);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_vec2(sim, dslot, "velocity",
+                                                  proj->velocity.x * 0.2f * (float)num88,
+                                                  proj->velocity.y * 0.2f * (float)num88);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, dslot, "noLight", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             }
         }
     } else if (proj->type == 9) {
