@@ -19,6 +19,14 @@ enum { TR_TICK_MAX_DEPTH = 64 };
 enum { TR_TICK_MAX_ARRAY = 16 * 1024 * 1024 };
 enum { TR_TICK_KIND_SLOT = 30 };
 
+enum {
+    PACK_POOL_NONE = -1,
+    PACK_POOL_PLAYER = 0,
+    PACK_POOL_NPC = 1,
+    PACK_POOL_PROJ = 2,
+    PACK_POOL_ITEM = 3
+};
+
 static void (*g_col_shift_hook)(void);
 
 void tr_tick_set_col_shift_hook(void (*fn)(void))
@@ -2422,6 +2430,92 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
     return TR_CK_OK;
 }
 
+/* Patch a top-level BOOL field of a still-pending slot in place: the kind
+ * tag plus one value byte is the same length, and the payload is the
+ * retained pack itself, so the patch is live for the next splice. `probe`
+ * (either name may be NULL) reports through *probe_is_null whether that
+ * field is already serialized as TR_CK_KIND_NULL. Returns 1 when the slot
+ * was patched raw, 0 when the slot already has a tree (the caller patches
+ * the tree instead), negative on a malformed range. */
+int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
+                                   const char *name, uint8_t val,
+                                   const char *probe, int *probe_is_null)
+{
+    tr_tick_player_pool_t *p = &ck->players;
+    ck_ctx c;
+    bin_t sb;
+    size_t slot_start;
+    int32_t nfields, i;
+
+    if (probe_is_null) *probe_is_null = 0;
+    if (!p->lazy_pending) return 0;
+    if (slot < 0 || slot >= p->count) return TR_CK_ERR_SCHEMA;
+    if (!p->lazy_pending[slot]) return 0;
+    slot_start = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    memset(&sb, 0, sizeof(sb));
+    sb.p = p->lazy_p;
+    sb.n = p->lazy_n;
+    sb.o = slot_start;
+    sb.ctx = &c;
+    if (rd_u8(&sb) != TR_CK_KIND_OBJECT) return TR_CK_ERR_SCHEMA;
+    {
+        const char *clr;
+        int32_t clen;
+        if (rd_str_intern(&sb, NULL, &clr, &clen) != TR_CK_OK) return TR_CK_ERR_SCHEMA;
+    }
+    nfields = rd_i32(&sb);
+    if (c.err_code) return c.err_code;
+    for (i = 0; i < nfields; i++) {
+        const char *fname;
+        int32_t nlen;
+        size_t val_off;
+        uint8_t kind;
+        if (rd_str_intern(&sb, NULL, &fname, &nlen) != TR_CK_OK) return TR_CK_ERR_SCHEMA;
+        if (!fname) return TR_CK_ERR_SCHEMA;
+        val_off = sb.o;
+        kind = rd_u8(&sb);
+        if (c.err_code) return c.err_code;
+        if (probe && strcmp(fname, probe) == 0) {
+            if (kind == TR_CK_KIND_NULL) {
+                if (probe_is_null) *probe_is_null = 1;
+            } else {
+                sb.o = val_off; /* rewind: skip_value reads its own tag */
+                if (skip_value(&sb, p->lazy_depth + 1) != TR_CK_OK) return TR_CK_ERR_SCHEMA;
+            }
+            continue;
+        }
+        if (name && strcmp(fname, name) == 0 && kind == TR_CK_KIND_BOOL) {
+            uint8_t x = rd_u8(&sb);
+            if (c.err_code) return c.err_code;
+            if (x > 1) return TR_CK_ERR_SCHEMA;
+            if (x != val) {
+                int32_t f;
+                /* lazy_p is the retained pack (or a copy of it): the bytes
+                 * are mutable state, the const only marks the read path. */
+                ((uint8_t *)p->lazy_p)[val_off] = val; /* see const note above */
+                /* Mirror into the retained pack when the lazy payload is a
+                 * different buffer (non-adopt fallback copy). */
+                for (f = 0; f < ck->col_nfields; f++) {
+                    size_t pack_off;
+                    if (ck->col_pool[f] != PACK_POOL_PLAYER) continue;
+                    if (slot >= ck->col_nslots[f]) continue;
+                    pack_off = ck->col_slot_off[f][slot] + (val_off - slot_start);
+                    if (ck->pack_retain && p->lazy_p + val_off != ck->pack_retain + pack_off)
+                        ck->pack_retain[pack_off] = val;
+                    break;
+                }
+            }
+            continue;
+        }
+        sb.o = val_off;
+        if (skip_value(&sb, p->lazy_depth + 1) != TR_CK_OK) return TR_CK_ERR_SCHEMA;
+    }
+    if (sb.o != p->lazy_end[slot]) return TR_CK_ERR_SCHEMA;
+    return 1;
+}
+
 static int extract_projectiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
 {
     tr_tick_projectile_pool_t *p = &ck->projectiles;
@@ -3661,6 +3755,15 @@ int tr_tick_checkpoint_rewrite(const tr_tick_checkpoint_t *ck, const char *dest,
 
     if (!ck || !dest || !arena)
         return TR_CK_ERR_ARG;
+    /* The collections section packs from the value trees, so pending lazy
+     * player slots must be decoded first (the splice path does not need
+     * this: it keeps their raw bytes). */
+    if (ck->players.lazy_pending) {
+        int32_t s;
+        for (s = 0; s < ck->players.count; s++)
+            if (tr_tick_player_pool_decode((tr_tick_checkpoint_t *)ck, s) != TR_CK_OK)
+                return TR_CK_ERR_SCHEMA;
+    }
     memset(&ctx, 0, sizeof(ctx));
     ctx.arena = arena;
     ctx.err = err;
@@ -3833,14 +3936,6 @@ int tr_tick_checkpoint_write_mutated(tr_tick_checkpoint_t *ck, const char *dest,
     if (write_manifest(&ctx, ck, path) != TR_CK_OK) return ctx.err_code;
     return TR_CK_OK;
 }
-
-enum {
-    PACK_POOL_NONE = -1,
-    PACK_POOL_PLAYER = 0,
-    PACK_POOL_NPC = 1,
-    PACK_POOL_PROJ = 2,
-    PACK_POOL_ITEM = 3
-};
 
 static void poke_i32(uint8_t *p, int32_t v)
 {
@@ -4753,16 +4848,27 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     int changed = 0;
     int rc = TR_CK_OK;
     int64_t total = 0;
+    /* Still-pending lazy player slots keep their raw bytes: their tree
+     * never existed, so the retained bytes are the live state and no
+     * re-encode is needed (the tape harness raw-patches them in place). */
+    uint8_t *eff = NULL;
+    const uint8_t *eff_dirty = dirty;
+    if (objs == ck->players.objects && ck->players.lazy_pending) {
+        eff = (uint8_t *)malloc((size_t)n);
+        if (!eff)
+            return fail(ctx, TR_CK_ERR_ARENA, "collections splice eff alloc");
+        memcpy(eff, dirty, (size_t)n);
+        for (s = 0; s < n; s++)
+            if (eff[s] && ck->players.lazy_pending[s])
+                eff[s] = 0;
+        eff_dirty = eff;
+    }
+    dirty = eff_dirty;
     for (s = 0; s < n; s++)
         nd += dirty[s] ? 1 : 0;
-    if (nd == 0)
+    if (nd == 0) {
+        free(eff);
         return TR_CK_OK;
-    /* Lazy player slots: decode before the (possibly parallel) encode so
-     * the threads only ever read finished trees. */
-    if (objs == ck->players.objects && ck->players.lazy_pending) {
-        for (s = 0; s < n; s++)
-            if (dirty[s] && tr_tick_player_pool_decode(ck, s) != TR_CK_OK)
-                return fail(ctx, TR_CK_ERR_SCHEMA, "lazy player slot %d decode", (int)s);
     }
     memset(pt, 0, sizeof(pt));
     slots = (int32_t *)malloc((size_t)nd * sizeof(*slots));
@@ -4959,6 +5065,7 @@ done:
         for (t = 0; t < 16; t++)
             free(pt[t].buf);
     }
+    free(eff);
     free(pslot);
     free(poff);
     free(plen);

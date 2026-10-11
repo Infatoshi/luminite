@@ -257,6 +257,13 @@ void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck);
  * the slot is already decoded. Returns TR_CK_OK or the error code. */
 int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot);
 
+/* Patch a top-level BOOL field of a still-pending slot in its raw bytes
+ * (same length). Returns 1 when patched, 0 when the slot already has a
+ * tree, negative on a malformed range. */
+int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
+                                   const char *name, uint8_t val,
+                                   const char *probe, int *probe_is_null);
+
 /* A process-wide cache of the last decoded tile section: with it on, a load
  * whose tiles section digest equals the cached one copies the decoded
  * arrays instead of reading, hashing and decoding every chunk (tick_accept
