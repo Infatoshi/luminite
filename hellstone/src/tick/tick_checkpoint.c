@@ -2674,6 +2674,14 @@ static int load_tiles_tail(ck_ctx *ctx, tr_tick_checkpoint_t *ck, uint8_t *cat)
     return TR_CK_OK;
 }
 
+/* Wall clock for the TICK_TAPE_TIMING per-stage load breakdown below. */
+static double ck_wall_now(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
 int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
                                      tr_tick_checkpoint_t *out, uint32_t section_mask,
                                      const uint8_t *skip_digest,
@@ -2712,6 +2720,9 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
     ctx.err_cap = err_cap;
     ctx.value_count = &value_count;
     if (err && err_cap) err[0] = 0;
+    double tp0, tp1, tp2, tp3, tp4, tp5, tp6;
+    int tpon = getenv("TICK_TAPE_TIMING") != NULL;
+    tp0 = ck_wall_now();
 
     if (stat(path, &st) != 0)
         return fail(&ctx, TR_CK_ERR_IO, "checkpoint path missing: %s", path);
@@ -2730,6 +2741,7 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
     memcpy(out->source_dir, dir, strlen(dir) + 1);
     if (read_file(&ctx, manifest_path, &man_bytes, &man_len) != TR_CK_OK)
         return ctx.err_code;
+    tp1 = ck_wall_now();
 
     memset(&root, 0, sizeof(root));
     jin.p = man_bytes;
@@ -2897,6 +2909,7 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
         out->field_count += sec->field_count;
         out->loaded_mask |= TR_TICK_MASK_BIT(sec_id);
     }
+    tp2 = ck_wall_now();
 
     if (want_random) {
         const tr_ck_field_t *mr = find_field(&out->bin_section[5], "Main._rand");
@@ -2922,6 +2935,7 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
         if (extract_projectiles(&ctx, out) != TR_CK_OK) return ctx.err_code;
         if (extract_items(&ctx, out) != TR_CK_OK) return ctx.err_code;
     }
+    tp3 = ck_wall_now();
 
     if (want_tiles) {
         if (load_tiles(&ctx, out) != TR_CK_OK) {
@@ -2930,6 +2944,7 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
         }
         out->loaded_mask |= TR_TICK_MASK_BIT(TR_TICK_SEC_TILES);
     }
+    tp4 = ck_wall_now();
 
     for (i = 0; i < TR_CK_SECTION_COUNT; i++)
         memcpy(root_cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN, out->section_digest[i], TR_CK_DIGEST_LEN);
@@ -2939,6 +2954,11 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
         return fail(&ctx, TR_CK_ERR_HASH, "semantic root mismatch");
     }
     out->value_count = value_count;
+    tp5 = ck_wall_now();
+    tp6 = ck_wall_now();
+    if (tpon)
+        fprintf(stderr, "TIMING ckpt: manifest %.3f unpack %.3f extract %.3f tiles %.3f root+end %.3f total %.3f\n",
+                tp1 - tp0, tp2 - tp1, tp3 - tp2, tp4 - tp3, tp5 - tp4, tp6 - tp0);
     return TR_CK_OK;
 }
 
