@@ -6668,3 +6668,18 @@ probe.projectile=TYPE probes (11 types clean, 300 ticks, hv-shoot-674 base).
 proj_style4_test contract: 709 open. make test PASS (462); hv-shoot-674 and
 dd2-t2 replays PASS. Load 74: no sweep.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+aiStyle 25/27/105/106 families cleared (11 types). Style 25 (1005/1013/1021/
+727) and 27 (132/156/157): AI, OnTileCollide, and Kill arms were already
+ported in ai_style_025.c / ai_style_027.c; wired the supported-type helpers
+into the NewProjectile, Damage-hit, and StatusNPC no-arm gates. Style 105
+(Spore Sac cloud 567/568) is new: ai_style_105.c with the AI body
+(Projectile.cs 25690-25808: localAI pulse, scale/rotation, identity%6
+velocity wobble, ai[0] lifetime with sporeSac pull, nearest-chaseable-NPC
+homing) and the Kill spore-gas spawn (52673-52679, RNG sites 52674/52677),
+plus the StatusNPC buff 20 arm (9510-9511). Style 106 (569-571, no per-type
+arm) admitted alongside. Port-only: no oracle evidence; probes
+probe=1 probe.projectile=TYPE on hv-shoot-674 (300 ticks) pass for 1005,
+1013, 1021, 727, 132, 156, 157, 567, 568, 569, 570, 571. No existing
+recording spawns any of these types (checked every runs/*/tape/tape.json).
+<!-- /ai -->
