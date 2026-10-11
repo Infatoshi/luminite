@@ -972,10 +972,10 @@ static int combat_lane_pending_npc(int32_t type)
 static int combat_listed_npc(int32_t type);
 static int lava_slime_pool(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
-static int combat_supported_npc(int32_t type)
+static int combat_hfx_live_dust_npc(int32_t type)
 {
-    /* The Projectile.Damage NPC gate (Projectile.cs 10385): the committed
-     * allow-list plus the lane's pending set. */
+    /* Types whose living HitEffect was checked to be Dust.NewDust only (the
+     * old Projectile.Damage allow-list): off screen the dust culls. */
     return combat_listed_npc(type) || combat_lane_pending_npc(type);
 }
 
@@ -7787,7 +7787,7 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
-    if (combat_supported_npc(npc->type) && npc->life > 0) {
+    if (combat_hfx_live_dust_npc(npc->type) && npc->life > 0) {
         /* Living VanillaHitEffect for residue types is Dust.NewDust. Types
          * without a ported dust loop stay fail-closed on-screen. */
         if (dust_on_screen(sim, npc->position))
@@ -8614,11 +8614,16 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         fprintf(stderr, "GATE-PROBE npc type=%d proj type=%d\n", (int)npc->type,
                 (int)proj->type);
 #endif
-    if (!combat_supported_npc(npc->type)) {
+    /* The NPC-type arms of Projectile.Damage (Projectile.cs 10330-11230:
+     * guide / clothier, jellyfish zaps, 414 inflate, OOA traps, EoW and
+     * destroyer resistances, Cultist resistance, vampires, werewolf, Ghost
+     * reflect, Horseman pumpkin) and StrikeNPC (NPC.cs 65709-65945) are
+     * ported; the per-type HitEffect, checkDead and NPCLoot paths fail
+     * closed on their own. Only the For-the-Worthy star reflect is not. */
+    if (sim->world.get_good_world && (proj->type == 955 || proj->type == 728)
+        && npc->type >= 0 && tr_npc_sets_reflect_star_shots_in_for_the_worthy(npc->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage hit npc type=%d Projectile.cs 10385",
-                                (int)npc->type);
-    }
+                                "unimplemented ReflectStarShotsInForTheWorthy Projectile.cs 10468");
     if (npc->reflects_projectiles && can_be_reflected(proj)) {
         /* Projectile.cs 10471-10475. Reflect then return from Damage. */
         rc = reflect_projectile(sim, proj);
@@ -9011,6 +9016,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 num19 = (float)(int32_t)((double)num19 * 0.75); /* 10958 */
             if (proj->type == 1002)
                 num19 /= 2.0f;
+            if (proj->trap && npc->type >= 0 && tr_npc_sets_belongs_to_invasion_old_ones_army(npc->type))
+                num19 /= 2.0f; /* Projectile.cs 10762-10763. */
             if (proj->type == 482 && (npc->ai_style == 6 || npc->ai_style == 37))
                 num19 /= 2.0f;
             if (proj->type == 856) {
@@ -9035,6 +9042,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             if (tr_npc_expert_mode(sim) && proj->type == 280
                 && ((npc->type >= 134 && npc->type <= 136) || npc->type == 139))
                 num19 = (float)(int32_t)((double)num19 * 0.75); /* Projectile.cs 10996-10997. */
+            if (sim->world.net_mode != 2 && npc->type == 439 && proj->type >= 0
+                && proj_type_ok(proj->type) && tr_proj_sets_cultist_is_resistant_to(proj->type))
+                num19 = (float)(int32_t)(num19 * 0.75f); /* Projectile.cs 11000-11001. */
             if (proj->type == 323 && (npc->type == 159 || npc->type == 158))
                 num19 *= 10.0f; /* Stake vs vampires. Projectile.cs 11013-11014. */
             if (proj->type == 981 && npc->type == 104)
