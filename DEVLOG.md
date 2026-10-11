@@ -6523,4 +6523,67 @@ Star.SpawnStars (61), Rain.MakeRain (58), Item.FindOwner (57),
 WorldGen.MossConversion (57). The full COVERAGE=1 sweep for this tree was
 still replaying at this entry; the exercised classification lands when it
 finishes and the map is rerun.
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: Martian invasionSize diagnosis (npc lane, port-only, no oracle evidence)
+
+Follow-up to the critters entry above ("invasionSize never drops in 30000
+ticks; not diagnosed"): the gp-martian-1800 probe never kills anything. With
+the exact probe invocation (probe=1 aim=2 weaken=1) there are zero StrikeNPC
+calls in the first 700 ticks — the scenario action tape is empty (idle
+player), and even with probe.item=122 (Enchanted Boomerang, selected_item 0)
+the 54 swings never connect because martians fly out of shortsword range. So
+checkDead never runs and Main.invasionSize stays 200; that is not a missing
+port. The checkDead invasion tail (NPC.cs 59551-59584, invasionSize -=
+NPCID.Sets.InvasionSlotCount, ReportInvasionProgress with
+invasionSizeStart - invasionSize) is ported in npc/loot.c, and the
+npc_sets.c col_invasion_slot_count table matches
+Factory.CreateIntSet(1, 216, 5, 395, 10, 491, 10, 471, 10, 472, 0, 387, 0)
+(default 1 for every NPC; type 387 has slot count 0).
+
+Verified with a temporary tick_tape hack (GLM_FORCE_KILL, reverted after):
+striking one hostile per 60 ticks gives 15 kills, 15 checkDead-tail hits
+(group 4 == invasionType 4), and the statelog shows Main.invasionSize
+200 -> 198 -> 196 -> 194 -> 192 -> 191 -> 186 (multiple kills in one tick
+batch). Probe PASSes; the clean probe (no hack) also PASSes with
+invasionSize flat at 200, as expected with zero kills.
+
+Note for future probe authors: probe.weaken only clamps life; the recorded
+action tape must contain the attacks. Empty action tape = idle player = no
+kills, so event-completion probes need a scenario whose tape swings (or a
+tape= override with "use" lines plus a weapon that reaches).
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: projectile spawn re-probe (npc lane, round 2, port-only, no oracle evidence)
+
+Re-probed all 391 types in ~/luminite-anvil/glm/npc/newproj.tsv with port-only
+probes (probe=1 probe.projectile=TYPE on the hv-shoot-674 base, 300 ticks):
+314 now run clean; 77 still stop. Sites: 59 at NewProjectile admission
+(Projectile.cs 9159), 15 at the Damage-hit gate (combat.c:9395 /
+Projectile.cs 10385), and one each at StatusNPC 9427 (dart 477),
+TreeTops 53423 (868) and RandomizeBackground 53426 (869).
+
+Fixed first family: DD2 golf balls 739-752 (IsAGolfBall, aiStyle 149) and
+Nebula Blaze 635 stop only at the Damage/StatusNPC allowlists. C# check: no
+per-type Damage or StatusNPC arm for 739-752 (Projectile.cs 9427-12400);
+635's only arm is the 634/635 immune[owner]=5 at 11395-11397, already ported
+(combat.c StatusNPC). Added them to combat_supported_proj and the StatusNPC
+gate. All 15 probes now clean. make test PASS; replays hv-shoot-674 and
+dd2-t2 PASS. No existing recording uses these types (grep over runs).
+
+Next families by size, all needing real AI work (NewProjectile admission +
+AI arm): aiStyle 31 (7 types: 146-149, 1015-1017), 33 (6: 163, 310, 1008-1011),
+1 (8: 477, 532, 638-640, 709, 937; 477 next stop is its retarget arm at
+11100, already ported at combat.c tr_projectile_crystal_dart_retarget - the
+StatusNPC gate just needs the entry), 27 (3), 25 (3), 2 (868/869 next stop is
+background randomize, likely probe-incidental).
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+Follow-up: poison dart 477's StatusNPC stop was also a gate entry only - its
+retarget arm (Projectile.cs 11100) is already ported (combat.c
+tr_projectile_crystal_dart_retarget); added 477 to the StatusNPC no-arm gate.
+Probe clean; make test PASS; hv-shoot-674 replay PASS. 16 of the 77 stopping
+types now clear; 60 remain (59 NewProjectile admission + AI, plus the 868/869
+background-randomize sites).
 <!-- /ai -->
