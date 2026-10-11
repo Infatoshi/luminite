@@ -1703,10 +1703,9 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         || type == 826 || type == 827 || (type >= 910 && type <= 925)
         || (type >= 1113 && type <= 1121)
         || (type >= 1248 && type <= 1255) || type == 1257 || type == 1278
-        || type == 1007 || type == 1008
         || (type >= 1202 && type <= 1204)
         || (type >= 706 && type <= 717) || type == 943 || type == 1147
-        || (type >= 1160 && type <= 1162) || (type >= 411 && type <= 430)
+        || (type >= 1160 && type <= 1162)
         || (type >= 907 && type <= 909))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Gore.NewGore extra type=%d Gore.cs 1153",
@@ -1813,7 +1812,9 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         ck_set_vec2(obj, "velocity", nvx, nvy);
         row = (uint8_t)tr_rng_next_max(&sim->main_rand, 8, 1191u);
         if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-            ck_set_u8(frame, "ColumnCount", 32);
+            /* GoreID.Sets.PaintedFallingLeaf (GoreID.TML.cs 25): every
+             * SpecialAI 3 type but 1007 / 1008. */
+            ck_set_u8(frame, "ColumnCount", (type == 1007 || type == 1008) ? 1 : 32);
             ck_set_u8(frame, "RowCount", 8);
             ck_set_u8(frame, "_currentRow", row);
         }
@@ -1827,6 +1828,30 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
             * ((float)3.14159265358979323846 * 2.0f);
 
         ck_set_vec2(obj, "velocity", nvx, nvy);
+    }
+    if (type >= 411 && type <= 430) {
+        /* Gore.cs 1201-1212. TextureAssets.Gore[Type].IsLoaded under the
+         * oracle's textures; the size table stands in. */
+        int32_t gw = 0, gh = 0, gt = sim->world.gore_gore_time, tl;
+        float gvx = 0.0f, gvy = 0.0f;
+        int32_t ty2;
+
+        if (!tr_gore_texture_size(type, &gw, &gh))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Gore.NewGore %d without texture Gore.cs 1201",
+                                    (int)type);
+        ck_set_vec2(obj, "position", x - (float)(gw / 2) * scale, y - (float)gh * scale);
+        ck_get_vec2(obj, "velocity", &gvx, &gvy);
+        gvy *= (float)tr_rng_next_range(&sim->main_rand, 90, 150, 1204u) * 0.01f;
+        gvx *= (float)tr_rng_next_range(&sim->main_rand, 40, 90, 1205u) * 0.01f;
+        ck_set_vec2(obj, "velocity", gvx, gvy);
+        ty2 = type + tr_rng_next_max(&sim->main_rand, 4, 1206u) * 5;
+        ck_set_i32(obj, "type", ty2);
+        tl = tr_rng_next_range(&sim->main_rand, gt / 2, gt * 2, 1208u);
+        ck_set_i32(obj, "timeLeft", tl);
+        ck_set_bool(obj, "sticky", 1);
+        if (gt == 0)
+            ck_set_i32(obj, "timeLeft", tr_rng_next_range(&sim->main_rand, 150, 600, 1211u));
     }
     /* SpecialAI 4/5 ambient clouds (GoreID.Sets.SpecialAI), Gore.cs 1231-1239. */
     if (gore_special_ai(type) == 4) {
@@ -8194,6 +8219,25 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int32_t percent;
     int rc;
 
+    if (npc->defense >= 9999) {
+        /* NPC.SuperArmor (NPC.TML.cs 56): GetDamage returns 1, or the
+         * CritDamage 2x for crits, with no DamageVar draw (NPC.TML.Hit.cs
+         * 205-211). Knockback and direction as below. */
+        *out_damage = crit ? 2 : 1;
+        if (npc->knock_back_resist == 0.0f) {
+            *out_knockback = 0.0f;
+        } else {
+            float add = 1.0f + (npc->on_fire2 ? 0.1f : 0.0f);
+            float mul = npc->knock_back_resist * (base_knockback / proj->knock_back);
+            float kb = base_knockback * add * mul;
+
+            *out_knockback = kb != kb ? 0.0f : kb < 0.0f ? 0.0f : kb;
+        }
+        *out_dir = proj->direction;
+        (void)sim;
+        (void)luck;
+        return TR_TICK_OK;
+    }
     /* SourceDamage.ApplyTo: base * Multiplicative (Projectile.cs 10643's
      * num5 / 1000). NPC.TML.Hit.cs 213. */
     /* StatModifier.ApplyTo: (base + Base) * Multiplicative. */
