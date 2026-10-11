@@ -245,7 +245,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 497 || type == 504 || type == 510 || type == 520 || type == 583
         || type == 589 || type == 599 || type == 621 || type == 69 || type == 70
         || type == 868 || type == 869 || type == 909 || type == 936 || type == 954
-        || type == 979 || type == 996 || type == 1012)
+        || type == 979 || type == 996 || type == 1012 || type == 861)
         return 1;
     /* Scutlix laser 606 (AI_001) from Mount.UseAbility. Mount.cs 2539. */
     if (type == 606)
