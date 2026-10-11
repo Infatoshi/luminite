@@ -83,7 +83,7 @@ resume2() {
   # rng_trace and keep_going like tape-replay's STATELOG block: without
   # keep_going the child aborts at the failing tick and the log ends
   # truncated; without rng_trace the differ sees 0 draws for every tick.
-  local rkeys=(--set statelog=$O/statelog --set keep_going=1 --set rng_trace=1)
+  local rkeys=(--set statelog=$O/statelog --set keep_going=1 --set rng_trace=1 --set statelog_threads=1)
   [ -f $R/statelog/rng-gen.zst ] && rkeys+=(--set rng_trace_gen=1)
   ( $WT/out/hellstone/tick_tape --resume $1 "${cut[@]}" "${rkeys[@]}" > $O/c.log 2>&1
     echo $? > $O/tick_tape.rc; touch $O/tick_tape.done ) &
@@ -110,6 +110,12 @@ if [ -n "$sline" ]; then
   else
     echo "resume diff names no divergent key; windowed replay instead"
   fi
+fi
+if [ $did = 0 ] && [ -n "$sline" ]; then
+  # Keep the resume attempt's own log and diff: pass2 below wipes $O/statelog
+  # and rewrites diff.txt (the resumed child's evidence is otherwise lost).
+  mv $O/statelog $O/statelog.resume 2>/dev/null
+  cp $O/diff.txt $O/diff-resume.txt 2>/dev/null
 fi
 if [ $did = 0 ]; then
   pass2
