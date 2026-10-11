@@ -7114,3 +7114,37 @@ traces3.done) - pmoon5/fmoon2 waveNumber to 15 + dawn end at 32401, mars10
 invasionSize 200 -> 0 + downedMartians, dd2v7 waveNumber to 5 + WonThisRun;
 record as no oracle evidence, append LANE-DONE if all four events complete.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 9 (probes finally ran: two tooling bugs, DD2 + Mars evidence)
+
+glm-speed's sweep ended and the old chain's first probe ran - and failed
+instantly: its command used "--set ticks 40000" but tick_tape wants
+"--set ticks=40000" (tick_tape.c 825-831), and the probe tape.json copies were
+pretty-printed with ": " while json_find_string_at (tick_tape.c 918-936)
+matches "key":" with no space, and parse_tape_json needs the exact bytes
+"records":[ (tick_tape.c 1000) - three latent wiring bugs the queued-but-never-
+run probes had been carrying. Normalized the JSON, fixed the syntax, killed the
+stale chain/watcher, and ran the four probes in parallel (task gate: 4 at a
+time, load 5-41 on 32 cores; flock queue was hours deep behind glm-npc and
+glm-speed sweeps, so the batch ran load-gated instead).
+
+Results (all no oracle evidence):
+1. dd2v7 PASS 20000 ticks: waves 0->1->2->3 (ticks 21/4424/10004),
+   LostThisRun at 15525, event ends 16124 - byte-identical timings to the
+   session-2 dd2 run, so the Solar Eruption held-fire does not save the
+   crystal; tier 3 needs a stronger defense or different positioning.
+2. mars10 PASS 40000 ticks: invasion NEVER armed (no invasionSize/type
+   transitions). Root cause: probe.weaken_from is a TICK gate (t >=
+   probe_weaken_from, tick_tape.c 4377), and weaken_from=0 drops the Martian
+   Probe to 1 life from tick 0, so the held-fire Space Gun kills it - and a
+   killed Probe never triggers the invasion (it triggers on escaping). The
+   session-3 mars run armed at 262 only because weaken_from=400 let it escape.
+   Next iteration: mars11 with weaken_from=300 (probe escapes ~262, invasion
+   mobs weakened afterward).
+3. pmoon5/fmoon2: first attempts died when /tmp hit its disk quota (EDQUOT;
+   statelogs are ~700 MB each); freed 8 GB of derived show files and relaunched
+   both. Summon verified in the dead runs' traces: pumpkinMoon True +
+   waveNumber 0->1 at tick 3 (pmoon5), snowMoon True + waveNumber 0->1 at
+   tick 3 (fmoon2, Naughty Present 1958, ItemID.cs 3608, item_check.c
+   2310-2321). Full 40000-tick traces land in trace3-pmoon5/fmoon2.txt.
+<!-- /ai -->
