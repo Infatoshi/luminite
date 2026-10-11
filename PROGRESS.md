@@ -360,3 +360,11 @@ compare verdict rows against
 + 20 slowest, then rebuild the lane tree at HEAD and run the next full
 sweep (covers lazy d5401445 + adopt cc64aae1 + boundary-copy bf1598b0)
 the same way: flock /tmp/glm-sweep.lock, JOBS=8.
+<!-- ai: GLM-5.3 -->
+Addendum session 13: the interleaved A/B completed 6/6 replays rc=0
+(base cc64aae1 vs new bf1598b0, am-103, 3 rounds each) - verdicts
+identical. The TICK_TAPE_TIMING logs were inconclusive (partial files, the
+/tmp/ab-* names likely collided with another session), so the unpack-bucket
+number for the boundary-copy win is unmeasured; the full-sweep wall
+comparison covers it. Do not reuse /tmp/ab-* log names.
+<!-- /ai -->
