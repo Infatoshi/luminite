@@ -479,3 +479,36 @@ known store-dir infrastructure gaps), record wall + 20 slowest, then revisit
 the load-time decode of 255 unused trees (session 16's bigger prize,
 skipping the bind is back on the table per session 16's probe).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 18)
+
+Measured the session-17 splice win directly (it had only a projection).
+Built the TICK_PROFILE binary both at HEAD (117dbce4, lane tree,
+`make -C hellstone tick-tape-profile`) and at the pre-change base b5fbdda7
+(temp worktree /tmp/glm-speed-ab-base), then replayed am-103 interleaved
+(HEAD, base, HEAD, base, HEAD, base) so machine load (61-65, another lane's
+sweep) hits both sides equally, TICK_TAPE_TIMING=1:
+- digest: HEAD 0.430/0.468/0.482 s vs base 0.518/0.538/0.650 s
+  (medians 0.468 vs 0.538) — about 0.07-0.11 s saved per 256-slot replay,
+  all six replays PASS. Less than session 17's 0.25-0.30 s projection: the
+  projection assumed digest_pack's non-splice part was small, but under
+  load the whole digest is noisy; the direction and verdict safety are
+  confirmed. Sequential (non-interleaved) batches were misleading in the
+  opposite direction — measure interleaved.
+- The 256-slot fingerprint in pack_fp_mark is now pure waste for inactive
+  slots (their mark is gated on tree_edited, not the fp delta), so
+  pack_fp_task could skip hashing inactive players' 70 KB structs
+  (keep last fp or set 0; active slots are marked unconditionally so a
+  stale fp can never hide dirtiness). Not attempted this session.
+Sweep: the confirmation sweep for c774568e is QUEUED, not run: the lock was
+held by another lane and load was 53-65 at session start (rule 10: no sweep
+above 40). Queued detached as
+`nohup flock /tmp/glm-sweep.lock /tmp/glm-speed-sweep2.sh > /tmp/glm-speed-sweep2.log &`
+(PID in /tmp/glm-speed-sweep2.pid); the wrapper waits for load < 40 then
+runs JOBS=8 scripts/run-sweep.sh on the lane tree (binary built 07:06 from
+c774568e). Next session: when /tmp/glm-speed-sweep2.log lands, compare
+verdict rows to /tmp/out-runsweep/glm-speed-base/table.txt (expect the same
+infrastructure-gap exceptions), record wall + 20 slowest, then delete
+/tmp/glm-speed-sweep2.sh and the PID file. No branch code changes this
+session (measurement only); the branch stays at 117dbce4.
+<!-- /ai -->
