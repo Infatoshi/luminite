@@ -9231,6 +9231,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 567 || proj->type == 568) /* Projectile.cs 9510-9511. */
         return npc_add_buff(sim, npc, 20,
                             60 * tr_rng_next_range(&sim->main_rand, 5, 11, 9511u));
+    if (proj->type == 611) /* Projectile.cs 9525-9526. */
+        return npc_add_buff(sim, npc, 189, 300);
     if (proj->type == 612 || proj->type == 953) /* Projectile.cs 9528-9535. */
         return npc_add_buff(sim, npc, 189, 300);
     if (proj->type == 978) /* Projectile.cs 9531-9532. */
@@ -9380,7 +9382,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 495) /* Shadowflame Arrow. Projectile.cs 9596-9597. */
         return npc_add_buff(sim, npc, 153,
                             tr_rng_next_range(&sim->main_rand, 120, 300, 9597u));
-    if (proj->type == 95 || proj->type == 103 || proj->type == 104) /* Projectile.cs 9727-9729. */
+    if (proj->type == 95 || proj->type == 103 || proj->type == 104
+        || proj->type == 482) /* Projectile.cs 9727-9729. */
         return npc_add_buff(sim, npc, 39, 420);
     if (proj->type == 278 || proj->type == 279 || proj->type == 280) /* Projectile.cs 9730-9732. */
         return npc_add_buff(sim, npc, 69, 600);
@@ -9397,6 +9400,29 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 496) /* Shadowflame Hex Doll. Projectile.cs 9601-9602. */
         return npc_add_buff(sim, npc, 153,
                             tr_rng_next_range(&sim->main_rand, 240, 480, 9602u));
+    if (proj->type == 524) /* Projectile.cs 9552-9553. */
+        return npc_add_buff(sim, npc, 69,
+                            60 * tr_rng_next_range(&sim->main_rand, 3, 8, 9553u));
+    if (proj->type == 694 || proj->type == 695 || proj->type == 696) {
+        /* Projectile.cs 9584-9585. */
+        if (pl->set_huntress_t2)
+            return npc_add_buff(sim, npc, 204,
+                                tr_rng_next_range(&sim->main_rand, 8, 18, 9585u) * 30);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 163 || proj->type == 310 || proj->type == 1008
+        || proj->type == 1010 || proj->type == 1011) /* Projectile.cs 9737-9742. */
+        return tr_rng_next_max(&sim->main_rand, 3, 9738u) == 0
+                   ? npc_add_buff(sim, npc, 24, 600)
+                   : npc_add_buff(sim, npc, 24, 300);
+    if (proj->type == 1009) /* Projectile.cs 9744-9745. */
+        return npc_add_buff(sim, npc, 39, 600);
+    if (proj->type == 98) /* Projectile.cs 9746-9747. */
+        return npc_add_buff(sim, npc, 20, 600);
+    if (proj->type == 184) /* Projectile.cs 9748-9749. */
+        return npc_add_buff(sim, npc, 20, 900);
+    if (proj->type == 980) /* Projectile.cs 9750-9751. */
+        return npc_add_buff(sim, npc, 70, 300);
     /* Projectile.cs 9752-9755. */
     if (proj->type == 265)
         return npc_add_buff(sim, npc, 20, 1800);
@@ -9460,7 +9486,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
-        || proj->type == 181 || proj->type == 566 || proj->type == 307 || proj->type == 25 || proj->type == 26 || proj->type == 154 || proj->type == 247 || proj->type == 757 || proj->type == 947 || proj->type == 659 || proj->type == 357 || proj->type == 344 || proj->type == 246 || proj->type == 311 || proj->type == 312 || tr_projectile_style4_supported_type(proj->type) || proj->type == 684 || proj->type == 404 || proj->type == 405 || proj->type == 443 || proj->type == 131 || proj->type == 228 || proj->type == 343 || proj->type == 732 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
+        || proj->type == 181 || proj->type == 566 || proj->type == 307 || proj->type == 25 || proj->type == 26 || proj->type == 154 || proj->type == 247 || proj->type == 757 || proj->type == 947 || proj->type == 659 || proj->type == 357 || proj->type == 344 || proj->type == 246 || proj->type == 311 || proj->type == 312 || tr_projectile_style4_supported_type(proj->type) || proj->type == 684 || proj->type == 404 || proj->type == 405 || proj->type == 443 || proj->type == 131 || proj->type == 228 || proj->type == 343 || proj->type == 732 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
         || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 635 || proj->type == 710 || proj->type == 631
         /* Scutlix crosshair 441, Phantasmal Deathray 455, Stardust Guardian
          * explosion 624, Blood Nautilus tears 813: no StatusNPC arm
