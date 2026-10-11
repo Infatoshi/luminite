@@ -6319,4 +6319,37 @@ C#, verified against an existing recording that reaches it, or listed as
   stopped three player-full fuzz runs (bulk/pfz2 pf-fz-1036-v9,
   pf-fz-1051-v18, pf-fz-1059-v15). No oracle evidence.
 - Cited: Main.IsFastForwardingTime, NPC.CopyInteractions.
+
+## 2026-10-11: no new oracle recordings (owner decision)
+
+From 1:40 am MT: no new tModLoader oracle or real-client runs. Verification uses only the recordings already in statelog-dev/runs and bulk/. Gap finding uses port-only probes (tick_tape probe keys on existing scenario checkpoints). Code that no existing recording reaches is ported from the C# with citations and a port-only probe that runs through it, and is listed as "no oracle evidence". The wl-hm-30day-ck re-record already in flight is the last oracle run. Lanes' focus moves to making the port loop (replay, checks, state-log analysis, sweeps) sub-second.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: critters ports with no oracle evidence (port-only probes)
+
+Under the no-new-recordings rule these were found by port-only probe sweeps
+(bulk/probe-3 fight-N with probe.liquid 0/1/2, out/scratch/npc-liquid-sweep.sh)
+and ported from the C# with citations. No existing recording reaches them; each
+has a port-only probe that runs through it.
+- 68f1c0f8: Derpling 174 wet hop (NPC.cs 21150-21172), FishTransformationDuringRain
+  230/55 and 593/592 (75747-75788), Hemogoblin Shark 620 swimming (48089-48121) and
+  leave-water hop (76004-76005). Probes fight-174/593/620, water.
+- 8eecb568: town HitEffect arms for 18, 38, 178, 207, 229, 353/354, 368, 441
+  (71240-71914); Martian Probe 399 HitEffect (68564-68588); Nurse heal bolt 584,
+  projectile aiStyle 110 and its Kill dust (Projectile.cs 26284-26317, 55327-55332).
+  Probes fight-N in lava (441 in honey).
+- AI_108 invalid target centre (0, 0) (NPC.cs 983-991). Probe fight-560, lava.
+- 4c455237: Blood Moon / graveyard 53 and 536 spawns no longer set newNPC
+  (NPC.cs 64153-64157). Read from the source; no probe reaches a graveyard spawn.
+- Zoologist projectile 880 admitted to Damage (no type arm); probe npc-633 only.
+## 2026-10-11: player-full session fuzzer (scripts/pf-fuzz.py)
+
+The first run used seeds 1-50, 3000 ticks each, recorded warm, with the earlier generator: loadout, biome box and time of day only, no mounts, hooks, liquids, blocks or chests. All 50 replayed with no divergence; 7 stopped at the hardmode piranha spawn (NPC.cs 62647), which critters later ported. Ten clean seeds are promoted to runs/: 1, 3, 5, 9, 11, 28, 32, 36, 38, 48. The seven piranha seeds are in pending/: 8, 13, 14, 16, 18, 44, 45. The other 33 clean seeds are deleted and can be regenerated from their seed: 2, 4, 6, 7, 10, 12, 15, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30, 31, 33, 34, 35, 37, 39, 40, 41, 42, 43, 46, 47, 49, 50. The current pf-fuzz.py draws a different, richer session from the same seed, so these 50 match the generator at commit 1b84bc36 only for the loadout, biome box and time draws.
+
+The 500-seed run (seeds 1001-1500) was stopped under the no-recording decision before any tape was recorded. 312 scenario checkpoints (scen/pf-fz-1001 onward) and all 500 tapes exist, and they now feed port-only fuzzing in bulk/pfz (tick_tape probe mode, no oracle).
+- b074ceb2: Fungi Bulb 260 spore spawn (NPC.cs 15173-15200) and the Doctor Bones
+  night spawn (63467-63468). Probes: player-full's pfz pf-fz-1098-v4, pf-fz-1267-v2.
+- 216458bf: tick_tape probe runs may go past the tape end; 30000-tick port-only
+  event probes from gpe-*, gp-martian-1800 and pf-hm-yoyo run clean.
 <!-- /ai -->

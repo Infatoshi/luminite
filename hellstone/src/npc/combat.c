@@ -568,7 +568,7 @@ static int combat_supported_proj(int32_t type)
         return 1;
     /* Tavernkeep ale 669, Zoologist 880: no Damage arm (Projectile.cs
      * 9427-12400; critters lane). */
-    if (type == 669 || type == 880)
+    if (type == 669 || type == 880 || type == 929) /* 929: no Damage arm either */
         return 1;
     /* AI_016 explosives: the contact arm is the shared aiStyle 16 one
      * (Projectile.cs 10852-10859); no explosive type has a StatusNPC or
@@ -592,8 +592,16 @@ static int combat_supported_proj(int32_t type)
         || type == 928)
         return 1;
     /* Boulder of Earth 261 (slow-hit halving, Projectile.cs 11130) and
-     * Meowmere cat 502: no StatusNPC or other Damage arm. */
-    if (type == 261 || type == 502)
+     * Meowmere cat 502, Charged Blaster orb 459, Ornament Star 907 and its
+     * ornaments 335: no StatusNPC or other Damage arm. */
+    if (type == 261 || type == 502 || type == 459 || type == 907 || type == 335 || type == 451
+        || type == 617 || type == 618 || type == 623
+        /* Town NPC throw 669 (AI_068): only the aiStyle 68 fuse arm (10861). */
+        || type == 669
+        /* Hellfire Arrow 82, Stinger 55: their arms are player-only (Projectile.cs 10059, 10075). */
+        || type == 82 || type == 55
+        /* Laser Drill 445 (AI_075 holdout, ownerHitCheck): no type arm. */
+        || type == 445)
         return 1;
     /* AI_002 thrown family: StatusNPC arms 54, 497, 504, 583, 954, 979 are
      * ported; 318 hits town NPCs (Projectile.cs 10343). */
@@ -807,7 +815,7 @@ static int combat_supported_proj(int32_t type)
          * buff 323 9635), 297 (AI_051), 317 (ai[1] = -1, 11155), 407
          * (AI_062), 409 (immune 6, 11410). */
         || type == 206 || type == 251 || type == 260 || type == 433 || type == 294
-        || type == 262 || type == 271 || type == 481 || type == 280 || type == 296
+        || type == 262 || type == 271 || type == 481 || type == 280 || type == 296 || type == 295
         || type == 297 || type == 317 || type == 407 || type == 409
         /* 509: 504 splinters (10883). 595 / 735 (AI_075): immune 5 (11380).
          * 759: hit direction (11168). 877-879: num (10226) and knockback
@@ -909,6 +917,8 @@ static int combat_supported_proj(int32_t type)
         /* Mount shots: Scutlix laser 606 and Santank rocket 930 have no
          * type arm in Damage (930 takes the aiStyle 16 fuse cut). */
         || type == 606 || type == 930
+        /* Laser Machinegun laser 440: no Damage or StatusNPC arm. */
+        || type == 440
         /* Super cart laser 591 (AI_101): no Damage arm. */
         || type == 591;
 }
@@ -1481,6 +1491,10 @@ static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
         } else {
             sim->world.dust_d_count = 0.0f;
         }
+        /* dust.customData = null (Dust.cs 219): a slot freed outside
+         * UpdateDust (Main.DrawDust, a type arm's active = false) must not
+         * carry its old customData into the new dust. */
+        tr_world_dust_custom_set(sim, i, TR_DUST_CUSTOM_NULL);
         rc = dust_fill_slot(sim, dust, i, pos, width, height, type, speed_x,
                             speed_y, alpha, cr, cg, cb, ca, scale);
         if (rc != TR_TICK_OK)
@@ -4777,20 +4791,37 @@ static int hit_effect_dust_n(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int32
 
 static int hit_effect_town_basic(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, double dmg)
 {
-    /* Town NPC blood-and-gore arms: 105-108 (NPC.cs 71425-71453), 123/124
-     * (71455-71471), 227 (71619-71638), 228 (71640-71658) (critters lane).
-     * head: 0 none, 1 always, 2 only when altTexture == 0 (106 always). */
-    static const struct { int16_t t, head; int16_t g[5], sg[5]; } k[] = {
-        { 105, 1, { 124, 125, 125, 126, 126 }, { 1308, 1309, 1309, 1310, 1310 } },
-        { 107, 1, { 124, 125, 125, 126, 126 }, { 1308, 1309, 1309, 1310, 1310 } },
-        { 106, 1, { 127, 128, 128, 129, 129 }, { 1373, 1374, 1375, 1376, 1376 } },
-        { 108, 2, { 127, 128, 128, 129, 129 }, { 1373, 1374, 1375, 1376, 1376 } },
-        { 123, 1, { 151, 152, 152, 153, 153 }, { 1317, 1318, 1318, 1319, 1319 } },
-        { 124, 1, { 151, 152, 152, 153, 153 }, { 1317, 1318, 1318, 1319, 1319 } },
-        { 227, 2, { 320, 321, 322, 323, 323 }, { 1331, 1334, 1333, 1332, 1332 } },
-        { 228, 1, { 324, 325, 326, 327, 327 }, { 1369, 1370, 1372, 1371, 1371 } },
+    /* Town NPC blood-and-gore arms (critters lane): 105-108 (NPC.cs
+     * 71425-71453), 123/124 (71455-71471), 227 (71619-71638), 228
+     * (71640-71658), 550 (71493-71510), 588/589 (71511-71531), 633
+     * (71533-71566). Gore entries: x offset, y offset, normal type, shimmer
+     * type; alt 1 skips the gore when altTexture != 0. */
+    struct tg { int8_t dx, dy; int16_t g, sg; int8_t alt; };
+    static const struct { int16_t t; int8_t n; struct tg g[6]; } k[] = {
+        { 105, 5, { {0,0,124,1308,0},{0,20,125,1309,0},{0,20,125,1309,0},{0,34,126,1310,0},{0,34,126,1310,0} } },
+        { 107, 5, { {0,0,124,1308,0},{0,20,125,1309,0},{0,20,125,1309,0},{0,34,126,1310,0},{0,34,126,1310,0} } },
+        { 106, 5, { {0,0,127,1373,0},{0,20,128,1374,0},{0,20,128,1375,0},{0,34,129,1376,0},{0,34,129,1376,0} } },
+        { 108, 5, { {0,0,127,1373,1},{0,20,128,1374,0},{0,20,128,1375,0},{0,34,129,1376,0},{0,34,129,1376,0} } },
+        { 123, 5, { {0,0,151,1317,0},{0,20,152,1318,0},{0,20,152,1318,0},{0,34,153,1319,0},{0,34,153,1319,0} } },
+        { 124, 5, { {0,0,151,1317,0},{0,20,152,1318,0},{0,20,152,1318,0},{0,34,153,1319,0},{0,34,153,1319,0} } },
+        { 227, 5, { {0,0,320,1331,1},{0,20,321,1334,0},{0,20,322,1333,0},{0,34,323,1332,0},{0,34,323,1332,0} } },
+        { 228, 5, { {0,0,324,1369,0},{0,20,325,1370,0},{0,20,326,1372,0},{0,34,327,1371,0},{0,34,327,1371,0} } },
+        { 550, 5, { {0,0,967,1355,0},{0,20,968,1356,0},{8,20,968,1356,0},{0,34,969,1357,0},{8,34,969,1357,0} } },
+        { 588, 5, { {0,0,1109,1311,1},{0,20,1110,1312,0},{8,20,1110,1312,0},{0,34,1111,1313,0},{8,34,1111,1313,0} } },
+        { 589, 5, { {0,0,1109,1311,1},{0,20,1110,1312,0},{8,20,1110,1312,0},{0,34,1111,1313,0},{8,34,1111,1313,0} } },
+        { 633, 6, { {0,0,1219,1377,0},{0,20,1220,1379,0},{8,20,1220,1379,0},{0,34,1221,1382,0},{0,34,1222,1381,0},{8,34,1222,1381,0} } },
+        /* 18 (71814-71834), 38 (71854-71874), 178 (71713-71731), 207 (71894-71914),
+         * 229 (71659-71690), 353/354 (71733-71756), 368 (71569-71589), 441 (71240-71258). */
+        { 18, 5, { {0,0,33,1324,1},{0,20,34,1326,0},{0,20,34,1326,0},{0,34,35,1327,0},{0,34,35,1327,0} } },
+        { 38, 5, { {0,0,64,1297,1},{0,20,65,1299,0},{0,20,65,1299,0},{0,34,66,1300,0},{0,34,66,1300,0} } },
+        { 178, 4, { {0,0,231,1348,1},{0,20,232,1349,0},{0,20,232,1349,0},{0,34,233,1350,0} } },
+        { 207, 5, { {0,0,283,1304,1},{0,20,284,1306,0},{0,20,284,1306,0},{0,34,285,1307,0},{0,34,285,1307,0} } },
+        { 229, 5, { {0,0,328,328,1},{0,20,329,329,0},{0,20,329,329,0},{0,34,330,330,0},{0,34,330,330,0} } },
+        { 353, 6, { {0,0,544,1353,1},{0,0,543,-1,0},{0,20,546,1353,0},{0,20,546,1353,0},{0,34,545,1354,0},{0,34,545,1354,0} } },
+        { 354, 6, { {0,0,544,1353,1},{0,0,543,-1,0},{0,20,546,1353,0},{0,20,546,1353,0},{0,34,545,1354,0},{0,34,545,1354,0} } },
+        { 368, 5, { {0,0,567,1362,1},{0,20,568,1364,0},{0,20,568,1364,0},{0,34,569,1365,0},{0,34,569,1365,0} } },
+        { 441, 5, { {0,0,768,1358,0},{0,20,769,1359,0},{0,20,770,1361,0},{0,34,771,1360,0},{0,34,771,1360,0} } },
     };
-    static const float gy[5] = { 0.0f, 20.0f, 20.0f, 34.0f, 34.0f };
     int shimmer = npc->town_npc_variation_index == 1
         && tr_npc_sets_shimmer_town_transform(npc->type);
     size_t e;
@@ -4810,16 +4841,39 @@ static int hit_effect_town_basic(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 229 && shimmer) {
+        /* Shimmered Pirate: a puff of dust 180 and no gore. NPC.cs 71667-71675. */
+        for (i = 0; i < 50; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 180, npc->velocity.x,
+                          npc->velocity.y, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     for (i = 0; i < 50; i++) {
         rc = dust_new_npc(sim, npc, 5, 2.5f * (float)hd, -2.5f, 0, 0, 0, 0, 0, 1.0f);
         if (rc != TR_TICK_OK)
             return rc;
     }
-    for (i = 0; i < 5; i++) {
-        if (i == 0 && k[e].head == 2 && npc->alt_texture != 0)
+    for (i = 0; i < k[e].n; i++) {
+        const struct tg *g = &k[e].g[i];
+        int32_t gt = shimmer ? g->sg : g->g;
+        if (g->alt && npc->alt_texture != 0 && !(npc->type == 106))
             continue;
-        rc = gore_new(sim, npc->position.x, npc->position.y + gy[i], npc->velocity.x,
-                      npc->velocity.y, shimmer ? k[e].sg[i] : k[e].g[i], 1.0f);
+        if (gt < 0) /* this gore is skipped for the shimmer variant */
+            continue;
+        if (npc->type == 633 && npc->alt_texture == 2 && i < 3)
+            gt = shimmer ? (i == 0 ? 1378 : 1380) : (i == 0 ? 1223 : 1224); /* 71547-71558 */
+        rc = gore_new(sim, npc->position.x + (float)g->dx, npc->position.y + (float)g->dy,
+                      npc->velocity.x, npc->velocity.y, gt, 1.0f);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -5045,7 +5099,10 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return drc;
     }
     if ((npc->type >= 105 && npc->type <= 108) || npc->type == 123 || npc->type == 124
-        || npc->type == 227 || npc->type == 228)
+        || npc->type == 227 || npc->type == 228 || npc->type == 550 || npc->type == 588
+        || npc->type == 589 || npc->type == 633 || npc->type == 18 || npc->type == 38
+        || npc->type == 178 || npc->type == 207 || npc->type == 229 || npc->type == 353
+        || npc->type == 354 || npc->type == 368 || npc->type == 441)
         return hit_effect_town_basic(sim, npc, hit_direction, dmg);
     if (npc->type == 139 || npc->type == 156 || npc->type == 169 || npc->type == 226
         || npc->type == 533 || npc->type == 586 || npc->type == 619 || npc->type == 620
@@ -8279,8 +8336,7 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return TR_TICK_OK;
     }
     if (npc->type == 488) {
-        /* Target dummy NPC.cs 66997-67006: localAI[0] = (int)dmg clamped
-         * to 20..120, localAI[1] = hitDirection (world lane, dummy break). */
+        /* Target Dummy. NPC.cs 66987-66996: the only 488 arm. */
         npc->local_ai[0] = (float)(int32_t)dmg;
         if (npc->local_ai[0] < 20.0f)
             npc->local_ai[0] = 20.0f;
@@ -9038,7 +9094,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* AI_026 minions: 266 has no StatusNPC arm; 390-392 above (9623). */
         || proj->type == 266 || (proj->type >= 390 && proj->type <= 392)
-        || proj->type == 606 || proj->type == 930 || proj->type == 591
+        || proj->type == 606 || proj->type == 930 || proj->type == 591 || proj->type == 440
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
@@ -9079,9 +9135,13 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79
         /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
-        || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502
+        || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502 || proj->type == 459 || proj->type == 907
+        || proj->type == 335 || proj->type == 451 || proj->type == 617 || proj->type == 618
+        || proj->type == 623 || proj->type == 669 || proj->type == 82 || proj->type == 55
+        || proj->type == 445
+        || proj->type == 459
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
-        || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880
+        || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880 || proj->type == 929
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
         || proj->type == 389 || proj->type == 484 || proj->type == 592
         || tr_projectile_style29_supported_type(proj->type)
@@ -10375,9 +10435,17 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             }
         }
     } else if (proj->type == 451) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented immunity type=%d Projectile.cs 11353",
-                                (int)proj->type);
+        /* Influx Waver. Projectile.cs 11424-11434: no immunity, no OnHit
+         * hooks, no penetrate count; the break ends the NPC loop (the
+         * caller subtracts netOffset once, as the C# arm does). */
+        if (proj->ai[0] == 0.0f)
+            proj->ai[0] += (float)proj->penetrate;
+        else
+            proj->ai[0] -= (float)(proj->penetrate + 1);
+        proj->ai[1] = 0.0f;
+        proj->net_update = 1;
+        *flag4 = 0;
+        return TR_TICK_OK;
     } else if (proj->type == 611) {
         /* Projectile.cs 11372-11379. GetProjectileSource_FromThis stacks
          * parent crit / armor pen, then CritChance = 0 (Fix #4161). */
@@ -10510,6 +10578,14 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         proj->ai[0] = 1.0f;
         proj->net_update = 1;
     }
+    if (proj->type == 617 || proj->type == 618) {
+        /* Nebula Arcanum orb and bolt. Projectile.cs 11527-11530, 11536-11539
+         * (the post-hit chain; 617/618 use none of aiStyle 7/13/69). */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = proj->type == 617 ? 8 : 20;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
+    }
     if (proj->type == 642) {
         /* Projectile.cs 11540-11543. */
         if (i >= 0 && i < 200)
@@ -10577,6 +10653,34 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         proj->damage = (int32_t)((float)proj->damage * 0.95f);
     if (proj->ai_style == 165 && npc->active)
         pl->minion_attack_target_npc = i; /* Projectile.cs 11600-11603. */
+    else if (proj->type == 623) {
+        /* Stardust Guardian punch. Projectile.cs 11604-11609: PositionInWorld
+         * = Lerp(Center, npc.Hitbox.ClosestPointInRect(Center), 0.5) + (0,
+         * NextFloatDirection * 10), then MovementVector = (direction,
+         * NextFloatDirection * 0.5) * (3 + 3 * NextFloat). */
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t rl = (int32_t)npc->position.x, rt = (int32_t)npc->position.y;
+        float qx = cx, qy = cy, px, py, mx, my, k;
+
+        if (qx < (float)rl)
+            qx = (float)rl;
+        if (qx > (float)(rl + npc->width))
+            qx = (float)(rl + npc->width);
+        if (qy < (float)rt)
+            qy = (float)rt;
+        if (qy > (float)(rt + npc->height))
+            qy = (float)(rt + npc->height);
+        px = cx + (qx - cx) * 0.5f;
+        py = cy + (qy - cy) * 0.5f;
+        py += ((float)tr_rng_next_double(&sim->main_rand, 11606u) * 2.0f - 1.0f) * 10.0f;
+        mx = (float)proj->direction;
+        my = ((float)tr_rng_next_double(&sim->main_rand, 11607u) * 2.0f - 1.0f) * 0.5f;
+        k = 3.0f + 3.0f * (float)tr_rng_next_double(&sim->main_rand, 11607u);
+        rc = tr_projectile_stardust_punch(sim, px, py + 0.0f, mx * k, my * k);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     proj->num_hits++;
     if (proj->uses_owner_melee_hit_cd && flag && owner < 255 && i >= 0
         && i < 200)
@@ -10981,6 +11085,28 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                                         (float)npc->height, pcx, pcy, pcx + vx + ux * 48.0f,
                                         pcy + vy + uy * 48.0f, 16.0f * proj->scale);
             }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 623) {
+            /* Projectile.Colliding 623: during the punch (ai[0] == 2) the
+             * CenteredRectangle(Center + (direction * 40, 0), (80, 40)); then
+             * myRect.Intersects. Projectile.cs 12206-12211, 12415. */
+            int hit = 0;
+
+            if (proj->ai[0] == 2.0f) {
+                float pcx = proj->position.x + (float)(proj->width / 2)
+                    + (float)(proj->direction * 40);
+                float pcy = proj->position.y + (float)(proj->height / 2) + 0.0f;
+
+                hit = rect_intersects(nx, ny, npc->width, npc->height,
+                                      (int32_t)(pcx - 80.0f / 2.0f), (int32_t)(pcy - 40.0f / 2.0f),
+                                      80, 40);
+            }
+            if (!hit)
+                hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
@@ -12563,14 +12689,17 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
         num = gw;
         if (gh < num)
             num = gh;
-        num = (int32_t)((float)num * 0.9f);
         p2.x = px;
         p2.y = py;
         if (vy < 0.0f) {
+            /* Gore.cs 1001: only this branch shrinks the box to 0.9; the
+             * falling branch (1018-1027) uses the full texture size. */
+            int32_t n9 = (int32_t)((float)num * 0.9f);
+
             v2.x = vx;
             v2.y = 0.6f;
-            v2 = tr_tick_tile_collision(sim, p2, v2, (int32_t)((float)num * scale),
-                                        (int32_t)((float)num * scale), 0, 0, 1);
+            v2 = tr_tick_tile_collision(sim, p2, v2, (int32_t)((float)n9 * scale),
+                                        (int32_t)((float)n9 * scale), 0, 0, 1);
             v2.x *= 0.97f;
             if ((double)v2.x > -0.01 && (double)v2.x < 0.01)
                 v2.x = 0.0f;

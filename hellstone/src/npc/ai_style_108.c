@@ -215,37 +215,30 @@ static int target_closest_old_ones(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 static int get_target_center(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                              float *out_x, float *out_y)
 {
-    /* GetTargetData. NPC.cs 983-991. */
+    /* GetTargetData().Center. NPC.cs 983-991: an invalid target (dead or
+     * inactive player, inactive NPC, out-of-range index) is
+     * default(NPCAimedTarget), whose Center is (0, 0) (critters lane). */
     tr_tick_player_t *pl;
     int32_t ti = npc->target;
-    if (ti >= 300 && ti < 500 && tr_npc_sets_uses_new_targetting(npc->type)) {
-        /* NPC target (the Eternia Crystal). NPC.cs 988-989. */
-        const tr_tick_npc_t *o;
-
-        ti -= 300;
-        if (ti >= sim->npc_count || ti >= TR_TICK_SIM_NPC_CAP || !sim->npcs[ti].active)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_108 invalid NPC target NPC.cs 985");
-        o = &sim->npcs[ti];
-        *out_x = entity_center_x(o->position.x, o->width);
-        *out_y = entity_center_y(o->position.y, o->height);
+    *out_x = 0.0f;
+    *out_y = 0.0f;
+    if (ti >= 0 && ti < 255) {
+        pl = player_at(sim, ti);
+        if (pl && pl->active && !pl->dead && !pl->ghost) {
+            *out_x = entity_center_x(pl->position.x, pl->width);
+            *out_y = entity_center_y(pl->position.y, pl->height);
+        }
         return TR_TICK_OK;
     }
-    if (ti >= 300 && ti < 500)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_108 NPC target GetTargetData NPC.cs 988");
-    if (ti < 0 || ti >= 255)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_108 invalid target NPC.cs 985");
-    pl = player_at(sim, ti);
-    if (!pl)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_108 target slot NPC.cs 991");
-    if (!pl->active || pl->dead || pl->ghost)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_108 dead target NPC.cs 985");
-    *out_x = entity_center_x(pl->position.x, pl->width);
-    *out_y = entity_center_y(pl->position.y, pl->height);
+    if (ti >= 300 && ti < 500 && tr_npc_sets_uses_new_targetting(npc->type)) {
+        /* NPC target (the Eternia Crystal). NPC.cs 988-989. */
+        ti -= 300;
+        if (ti < sim->npc_count && ti < TR_TICK_SIM_NPC_CAP && sim->npcs[ti].active) {
+            const tr_tick_npc_t *o = &sim->npcs[ti];
+            *out_x = entity_center_x(o->position.x, o->width);
+            *out_y = entity_center_y(o->position.y, o->height);
+        }
+    }
     return TR_TICK_OK;
 }
 

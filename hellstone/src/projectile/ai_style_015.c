@@ -1082,9 +1082,7 @@ int tr_projectile_ai_style_015_on_tile_collide(tr_tick_sim_t *sim,
         proj->net_update = 1;
     }
 
-    if (proj->wet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_015 wetVelocity bounce Projectile.cs 30979");
-    }
+    /* Projectile.cs 30979-30980: if (wet) wetVelocity = velocity; the
+     * caller (handle_movement) applies it after this returns. */
     return TR_TICK_OK;
 }

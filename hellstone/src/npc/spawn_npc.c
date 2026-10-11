@@ -999,8 +999,10 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         }
         if (!flag32) {
-            if (sim->world.hard_mode)
-                return UNIMP(sim, 62647, "hardMode piranha");
+            /* Angler Fish 102 two times in 3 in hardmode, else Piranha 58.
+             * NPC.cs 62645-62648 (critters lane). */
+            if (sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 3, 62645u) > 0)
+                return spawn_at(sim, num, num2, 102);
             return spawn_at(sim, num, num2, 58);
         }
         return TR_TICK_OK;
@@ -1009,8 +1011,10 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!flag12 && flag7 && (double)num2 > sim->world.world_surface
         && tr_rng_next_max(&sim->main_rand, 3, 62652u) == 0) {
         *matched = 1;
-        if (sim->world.hard_mode)
-            return UNIMP(sim, 62653, "hardMode deep water");
+        /* Green Jellyfish 103 two times in 3 in hardmode, else Blue
+         * Jellyfish 63. NPC.cs 62652-62655 (critters lane). */
+        if (sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 3, 62652u) > 0)
+            return spawn_at(sim, num, num2, 103);
         return spawn_at(sim, num, num2, 63);
     }
     /* Water critters. NPC.cs 62658-62720. */
@@ -2856,8 +2860,14 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         rl = roll_luck(sim, p, 500, 63467u);
         if (rl < 0)
             return UNIMP(sim, 63467, "RollLuck range<=0");
-        if (rl == 0)
-            return UNIMP(sim, 63467, "doctor Bones");
+        if (rl == 0 && !sim->world.day_time) {
+            /* Doctor Bones. NPC.cs 63467-63468 (critters lane). */
+            rc = spawn_new(sim, num, num2, 52, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            goto done;
+        }
         if ((double)num2 > sim->world.world_surface
             && tr_rng_next_max(&sim->main_rand, 60, 63470u) == 0) {
             /* Lac Beetle. NPC.cs 63470-63471 (critters lane). */

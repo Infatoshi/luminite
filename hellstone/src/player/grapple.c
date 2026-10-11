@@ -364,8 +364,10 @@ int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot)
     if (rc != TR_TICK_OK)
         return rc;
     if (sim->world.my_player == p->who_am_i && p->mount.active) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GrappleMovement mount.Dismount Player.cs:18785");
+        /* mount.Dismount(this) Player.cs:18785. */
+        rc = tr_mount_dismount(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     p->can_carpet = 1;

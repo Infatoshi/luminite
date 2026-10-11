@@ -97,6 +97,11 @@ typedef struct {
     int32_t probe_tile_dy;
     int32_t probe_tile_clear;
     int32_t probe_gas_trap;
+    /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
+     * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
+     * "type,time;..." (AddBuff): port-only loadout changes on an existing
+     * scenario checkpoint (scripts/pf-fuzz.py --probe). */
+    char probe_inv[1024], probe_armor[256], probe_buffs[256];
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -134,8 +139,11 @@ typedef struct {
      * the state log, so a rand_draws failure lists the failing tick's calls
      * (main_draw, gen_draw lines) with their sites. */
     int draw_trace;
-    /* statelog_threads = N (default 16): state log encoder threads; the
-     * log is the same for any N. */
+    /* statelog_threads = N: state log encoder threads; the log is the same
+     * for any N. Default (0, auto): 2 under slot.sh (LUMINITE_SLOT set: a
+     * sweep or batch replay, many at once), else min(16, free cores =
+     * online CPUs minus the 1-minute load average), at least 1. A fixed 16
+     * per replay put Tetra at load 143 with 37 replays. */
     int statelog_threads;
     /* client_ded_world = 1 (debug, 0083 runs only): run the client frame as
      * a client but the world update with Main.dedServ true, so the frame can
@@ -190,7 +198,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_tile_clear = 0;
     c->probe_gas_trap = 0;
     c->probe_aim = 0;
-    c->statelog_threads = 16;
+    c->statelog_threads = 0;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
     c->client_skies = 1;
     /* Strip 0109 is live and every full-mode run re-recorded on it
@@ -396,6 +404,17 @@ static int fail_cfg(FILE *err, const char *msg, const char *detail)
 
 static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
 {
+    if (strcmp(key, "probe.inv") == 0 || strcmp(key, "probe.armor") == 0
+        || strcmp(key, "probe.buffs") == 0) {
+        char *dst = strcmp(key, "probe.inv") == 0 ? c->probe_inv
+            : strcmp(key, "probe.armor") == 0 ? c->probe_armor : c->probe_buffs;
+        size_t cap = strcmp(key, "probe.inv") == 0 ? sizeof(c->probe_inv)
+            : strcmp(key, "probe.armor") == 0 ? sizeof(c->probe_armor) : sizeof(c->probe_buffs);
+        if (strlen(value) >= cap)
+            return fail_cfg(err, "probe list too long", key);
+        memcpy(dst, value, strlen(value) + 1);
+        return TR_TICK_TAPE_OK;
+    }
     if (strcmp(key, "probe") == 0 || strncmp(key, "probe.", 6) == 0) {
         char *end = NULL;
         long v = strtol(value, &end, 10);
@@ -2679,6 +2698,29 @@ static int statelog_tick(tr_tick_statelog_t *log, tr_tick_sim_t *sim, tr_tick_ch
     return 0;
 }
 
+/* statelog_threads = 0: see the config field. */
+static int statelog_threads_auto(int set)
+{
+    long cpus;
+    double load[1] = { 0.0 };
+    int n;
+    if (set > 0)
+        return set;
+    if (getenv("LUMINITE_SLOT"))
+        return 2;
+    cpus = sysconf(_SC_NPROCESSORS_ONLN);
+    if (cpus < 1)
+        cpus = 1;
+    if (getloadavg(load, 1) != 1)
+        load[0] = 0.0;
+    n = (int)((double)cpus - load[0]);
+    if (n > 16)
+        n = 16;
+    if (n < 1)
+        n = 1;
+    return n;
+}
+
 /* --batch LIST: a fork server. The parent creates one shared memory file
  * the size of the load arena; each line forks a child that maps it
  * (MAP_POPULATE: the pages, once faulted by an earlier child, map in one
@@ -2764,6 +2806,24 @@ static int tape_main(int argc, char **argv)
     run_ticks = meta.ticks;
     if (cfg.have_ticks && cfg.ticks < run_ticks)
         run_ticks = cfg.ticks;
+    if (cfg.probe && cfg.have_ticks && cfg.ticks > meta.ticks) {
+        /* Port-only probes may run past the recorded tape (critters lane):
+         * the extra ticks get blank records (no digest, no RNG check; probe
+         * mode already skips those) and the tape's last action holds. */
+        tape_rec *grown = realloc(meta.recs, (size_t)cfg.ticks * sizeof(*grown));
+        int32_t i;
+        if (!grown) {
+            fprintf(stderr, "probe ticks: out of memory\n");
+            free(meta.recs);
+            return TR_TICK_TAPE_FAIL;
+        }
+        meta.recs = grown;
+        for (i = meta.ticks; i < cfg.ticks; i++) {
+            memset(&meta.recs[i], 0, sizeof(meta.recs[i]));
+            meta.recs[i].tick = i + 1;
+        }
+        run_ticks = cfg.ticks;
+    }
     if (run_ticks < 1) {
         fprintf(stderr, "ticks must be positive\n");
         free(meta.recs);
@@ -3039,7 +3099,7 @@ static int tape_main(int argc, char **argv)
             fprintf(stderr, "FAIL statelog open %s\n", err);
             goto fail;
         }
-        tr_tick_statelog_set_threads(slog, cfg.statelog_threads);
+        tr_tick_statelog_set_threads(slog, statelog_threads_auto(cfg.statelog_threads));
         sim->par_for = tr_tick_statelog_par_for;
         sim->par_ud = slog;
         snprintf(note, sizeof(note), "input=%s tape=%s ticks=%d player_update=%s",
@@ -3224,6 +3284,56 @@ worker:
             prc = tr_projectile_new(sim, cx, cy, 1.f, 0.f, cfg.probe_proj, 10, 1.f, sim->world.my_player, 0.f, 0.f, 0.f, &pslot);
         if (prc == TR_TICK_OK && cfg.probe_buff >= 0)
             prc = tr_player_add_buff(sim, pp, cfg.probe_buff, 300, 1);
+        if (prc == TR_TICK_OK && cfg.probe_inv[0]) {
+            const char *q = cfg.probe_inv;
+            while (prc == TR_TICK_OK && *q) {
+                int pt = 0, st = 0, sl = 0, used = 0;
+                if (sscanf(q, "%d:%d@%d%n", &pt, &st, &sl, &used) != 3 || sl < 0 || sl >= 58) {
+                    fprintf(stderr, "FAIL tick=0 probe.inv entry %s\n", q);
+                    goto fail;
+                }
+                prc = tr_item_set_defaults(&pp->inventory[sl], pt);
+                if (prc == TR_TICK_OK && pt > 0)
+                    pp->inventory[sl].stack = st;
+                q += used;
+                if (*q == ';')
+                    q++;
+            }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_armor[0]) {
+            const char *q = cfg.probe_armor;
+            while (prc == TR_TICK_OK && *q) {
+                int sl = 0, pt = 0, used = 0;
+                tr_tick_item_t ai;
+                if (sscanf(q, "%d,%d%n", &sl, &pt, &used) != 2 || sl < 0 || sl >= 20) {
+                    fprintf(stderr, "FAIL tick=0 probe.armor entry %s\n", q);
+                    goto fail;
+                }
+                memset(&ai, 0, sizeof(ai));
+                prc = tr_player_armor_load(sim, pp, sl, &ai);
+                if (prc == TR_TICK_OK)
+                    prc = tr_item_set_defaults(&ai, pt);
+                if (prc == TR_TICK_OK)
+                    prc = tr_player_armor_store(sim, pp, sl, &ai);
+                q += used;
+                if (*q == ';')
+                    q++;
+            }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_buffs[0]) {
+            const char *q = cfg.probe_buffs;
+            while (prc == TR_TICK_OK && *q) {
+                int pt = 0, tm = 0, used = 0;
+                if (sscanf(q, "%d,%d%n", &pt, &tm, &used) != 2) {
+                    fprintf(stderr, "FAIL tick=0 probe.buffs entry %s\n", q);
+                    goto fail;
+                }
+                prc = tr_player_add_buff(sim, pp, pt, tm, 1);
+                q += used;
+                if (*q == ';')
+                    q++;
+            }
+        }
         if (prc == TR_TICK_OK && cfg.probe_mount >= 0)
             prc = tr_mount_set(sim, pp, cfg.probe_mount, 0);
         if (prc == TR_TICK_OK && cfg.probe_liquid >= 0 && sim->ck) {

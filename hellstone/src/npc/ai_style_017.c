@@ -167,9 +167,16 @@ int tr_npc_ai_style_017(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->wet) {
-        /* NPC.cs 16393-16401. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_017 wet NPC.cs 16393");
+        /* NPC.cs 16393-16401 (critters lane). */
+        int trc;
+        if (npc->velocity.y > 0.0f)
+            npc->velocity.y *= 0.95f;
+        npc->velocity.y -= 0.5f;
+        if (npc->velocity.y < -4.0f)
+            npc->velocity.y = -4.0f;
+        trc = tr_npc_target_closest(sim, npc, 1);
+        if (trc != TR_TICK_OK)
+            return trc;
     }
     return TR_TICK_OK;
 }

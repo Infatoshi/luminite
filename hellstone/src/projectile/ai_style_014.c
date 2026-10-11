@@ -12,13 +12,13 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
 
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
 #include "terraria/rng_stream.h"
 #include "terraria/numeric.h"
-#include "terraria/npc/npc.h"
 
 #include <math.h>
 
@@ -382,16 +382,42 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     if (proj->type == 277) {
-        /* Plantera's thorn ball fades in. Projectile.cs 18530-18535; the
-         * expert homing at 18537 stays fail-closed (critters lane). */
+        /* Plantera thorn ball. Projectile.cs 18530-18550. */
         if (proj->alpha > 0) {
             proj->alpha -= 30;
             if (proj->alpha < 0)
                 proj->alpha = 0;
         }
-        if (tr_npc_expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 14 type 277 expert homing Projectile.cs 18537");
+        if (tr_npc_expert_mode(sim)) {
+            tr_tick_vec2_t pc;
+            int32_t pi;
+            const tr_tick_player_t *tp;
+            float tx, ty, inv, l;
+
+            pc.x = proj->position.x + (float)(proj->width / 2);
+            pc.y = proj->position.y + (float)(proj->height / 2);
+            pi = tr_projectile_find_closest_player(sim, pc, 1, 1);
+            if (pi < 0 || pi >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "277 FindClosest Projectile.cs 18538");
+            tp = &sim->players[pi];
+            tx = tp->position.x + (float)(tp->width / 2) - pc.x;
+            ty = tp->position.y + (float)(tp->height / 2) - pc.y;
+            inv = 1.0f / (float)sqrt((double)(tx * tx + ty * ty));
+            tx *= inv;
+            ty *= inv;
+            tx *= 12.0f;
+            (void)ty;
+            proj->velocity.x = (proj->velocity.x * (float)(200 - 1) + tx) / 200.0f;
+            l = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                     + proj->velocity.y * proj->velocity.y));
+            if (l > 16.0f) {
+                inv = 1.0f / l;
+                proj->velocity.x *= inv;
+                proj->velocity.y *= inv;
+                proj->velocity.x *= 16.0f;
+                proj->velocity.y *= 16.0f;
+            }
+        }
     }
 
     /* Projectile.cs 18552-18686: type 261/277/378/483/538. Types 24 and 50
@@ -399,7 +425,7 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->type == 261)
         return ai_261(sim, proj);
     if (proj->type == 277) {
-        /* Projectile.cs 18601-18614, then the 16 cap at 18851. */
+        /* Projectile.cs 18601-18614. */
         proj->ai[0] += 1.0f;
         if (proj->ai[0] > 15.0f) {
             proj->ai[0] = 15.0f;
@@ -415,7 +441,7 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->velocity.y += 0.2f;
         }
         proj->rotation += proj->velocity.x * 0.05f;
-        if (proj->velocity.y > 16.0f)
+        if (proj->velocity.y > 16.0f) /* Projectile.cs 18851-18852. */
             proj->velocity.y = 16.0f;
         return TR_TICK_OK;
     }

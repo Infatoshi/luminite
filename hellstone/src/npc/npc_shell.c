@@ -595,10 +595,51 @@ static int get_melee_collision_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
-    if (t == 417 || t == 668)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GetMeleeCollisionData type=%d NPC.cs 77866",
-                                (int)t);
+    if (t == 417) {
+        /* Sroller roll. NPC.cs 77866-77872: CenteredRectangle(Center, 100x100)
+         * while ai[0] == 6 and 0 < ai[3] < 4, used only when it touches the
+         * victim. */
+        if (other->ai[0] == 6.0f && other->ai[3] > 0.0f && other->ai[3] < 4.0f) {
+            float cx = other->position.x + (float)(other->width / 2);
+            float cy = other->position.y + (float)(other->height / 2);
+            int32_t bx = tr_f32_to_i32(cx - 100.0f / 2.0f), by = tr_f32_to_i32(cy - 100.0f / 2.0f);
+            int32_t vx = tr_f32_to_i32(npc->position.x), vy = tr_f32_to_i32(npc->position.y);
+
+            if (vx < bx + 100 && bx < vx + npc->width && vy < by + 100 && by < vy + npc->height) {
+                *rx = bx;
+                *ry = by;
+                *rw = 100;
+                *rh = 100;
+                *damage_mul *= 1.35f;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (t == 668) {
+        /* Deerclops. NPC.cs 77946-77978: the body box loses 80 px of height;
+         * frame.Y 15 (unless ai[0] == 4) swaps in the 64x180 stomp box when it
+         * touches the victim. */
+        *rh -= 80;
+        if (other->frame.y == 15 && other->ai[0] != 4.0f) {
+            int32_t bw = 64, bh = 180, num6 = 80, num5 = -42;
+            int32_t bx = tr_f32_to_i32(other->position.x + (float)(other->width / 2))
+                - num5 * other->direction;
+            int32_t by, vx, vy;
+
+            if (other->direction < 0)
+                bx -= bw;
+            by = tr_f32_to_i32(other->position.y + (float)(other->height / 2)) - bh + num6;
+            vx = tr_f32_to_i32(npc->position.x);
+            vy = tr_f32_to_i32(npc->position.y);
+            if (vx < bx + bw && bx < vx + npc->width && vy < by + bh && by < vy + npc->height) {
+                *rx = bx;
+                *ry = by;
+                *rw = bw;
+                *rh = bh;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (t == 460 || t == 466
         || ((t == 552 || t == 553 || t == 554) && other->ai[0] > 0.0f
             && other->ai[0] < 24.0f)) {

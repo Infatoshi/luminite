@@ -125,7 +125,7 @@ src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_
 	src/npc/despawn.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c src/projectile/projectile_tiles.c src/projectile/projectile_switch_tiles.c src/projectile/ai_style_000.c \
 	src/projectile/ai_style_010.c \
-	src/projectile/ai_style_109.c src/projectile/ai_style_127.c \
+	src/projectile/ai_style_109.c src/projectile/ai_style_110.c src/projectile/ai_style_127.c \
 	src/projectile/ai_style_001.c src/projectile/ai_style_002.c \
 	src/projectile/ai_style_003.c src/projectile/ai_style_004.c \
 	src/projectile/ai_style_005.c src/projectile/ai_style_006.c \
@@ -270,7 +270,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_195.c \
 	src/projectile/ai_style_170.c \
 	src/projectile/ai_style_066.c \
-	src/projectile/ai_style_088.c src/projectile/ai_style_098.c src/projectile/ai_style_107.c src/projectile/ai_style_103.c src/projectile/ai_style_122.c src/projectile/ai_style_082.c \
+	src/projectile/ai_style_088.c src/projectile/ai_style_098.c src/projectile/ai_style_107.c src/projectile/ai_style_103.c src/projectile/ai_style_122.c src/projectile/ai_style_082.c src/projectile/ai_style_081.c src/projectile/ai_style_097.c src/projectile/ai_style_118.c \
 	src/projectile/ai_style_102.c \
 	src/projectile/ai_style_106.c \
 	src/projectile/ai_style_108.c \

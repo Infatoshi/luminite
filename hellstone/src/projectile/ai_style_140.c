@@ -425,7 +425,7 @@ int tr_projectile_ai_style_140(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
             if (ds >= 0 && ds < 6000)
-                tr_world_dust_custom_set(sim, ds, TR_DUST_CUSTOM_PROJ); /* customData = this */
+                tr_world_dust_custom_set_proj(sim, ds, (int32_t)(proj - sim->projectiles)); /* customData = this */
             if (tr_rng_next_max(&sim->main_rand, 4, 50008u) == 0) {
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 0);
                 if (rc != TR_TICK_OK)
