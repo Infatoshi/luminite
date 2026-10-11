@@ -9007,7 +9007,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79
         /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
-        || proj->type == 515 || proj->type == 928
+        || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
         || proj->type == 582 || proj->type == 721
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
