@@ -1926,7 +1926,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 3336) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SporeSac Player.cs:12108");
+                                "UNIMPLEMENTED SporeSac Player.cs:12108 and Player.cs:35392-35458");
         p->spore_sac = 1;
     }
     if (type == 4987) {

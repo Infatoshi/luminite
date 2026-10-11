@@ -2153,7 +2153,7 @@ int tr_worldgen_smooth_slope(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_OK;
 }
 
-/* WorldGen.GetStalagtiteStyle WorldGen.cs 28308. */
+/* WorldGen.GetStalagtiteStyle WorldGen.cs 28316-28358. */
 static int get_stalagtite_style(const tr_world_t *w, int32_t x, int32_t y,
                                 int32_t *style)
 {
@@ -2201,7 +2201,7 @@ static int get_stalagtite_style(const tr_world_t *w, int32_t x, int32_t y,
     }
 }
 
-/* WorldGen.GetDesiredStalagtiteStyle WorldGen.cs 28255. */
+/* WorldGen.GetDesiredStalagtiteStyle WorldGen.cs 28263-28314. */
 static int get_desired_stalagtite_style(const tr_worldgen_sim_t *sim, int32_t x,
                                         int32_t j, int32_t *desired,
                                         int32_t *height, int32_t *y_out)
@@ -2266,6 +2266,7 @@ static int get_desired_stalagtite_style(const tr_worldgen_sim_t *sim, int32_t x,
     return 1;
 }
 
+/* WorldGen.UpdateStalagtiteStyle WorldGen.cs 28198-28261. */
 static int update_stalagtite_style(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
 {
     tr_world_t *w = sim->world;

@@ -2101,7 +2101,8 @@ static int fluid_empty_liquid(tr_tick_sim_t *sim, int32_t x, int32_t y, int *emp
     if (fluid_tile_blocks(sim, x, y))
         return TR_TICK_OK;
     id = tr_tile_id(w, x, y);
-    /* Tile.Clear(TileDataType.Liquid): amount and the liquid type bits. */
+    /* Tile.Clear(TileDataType.Liquid) Tile.cs 617-660: amount and the
+     * liquid type bits. */
     w->liquid[id].amount = 0;
     w->liquid[id].flags = 0;
     *emptied = 1;
