@@ -5891,6 +5891,90 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = kill_483(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 311) {
+        /* Candy Corn. Projectile.cs 53872-53880. */
+        int32_t k;
+
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 189, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.85f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.5f,
+                                              proj->velocity.y * 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 312) {
+        /* Jack 'O Lantern. Projectile.cs 55905-55963. Sound skipped. */
+        static const float k_s[4][2] = { { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+        int32_t k, j;
+
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 22;
+        proj->height = 22;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        for (k = 0; k < 30; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 3.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 7.0f, 7.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 2; k++) {
+            float m = k == 1 ? 0.8f : 0.4f;
+
+            for (j = 0; j < 4; j++) {
+                int32_t gs = 600;
+                int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 55928u);
+                tr_ck_value_t *g;
+
+                rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                g = gore_slot_obj(sim, gs);
+                gore_mul_vel(g, m);
+                gore_add_vel(g, k_s[j][0], k_s[j][1]);
+            }
+        }
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 128;
+        proj->height = 128;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        rc = tr_projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 246) {
         /* Stynger bolt. Projectile.cs 56496-56542. Sound skipped. */
         int32_t k, gs = 600, gt;
@@ -8585,6 +8669,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 183 && proj->type != 483 && proj->type != 249
                    && proj->type != 370 && proj->type != 371 && proj->type != 936
                    && proj->type != 267 && proj->type != 357 && proj->type != 344 && proj->type != 246
+                   && proj->type != 311 && proj->type != 312
                    && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
@@ -10572,6 +10657,21 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->alpha = 255;
                 proj->time_left = 3;
                 proj->net_update = 1;
+            } else if (proj->type == 311 || proj->type == 312) {
+                /* Candy Corn / Jack 'O Lantern bounce. Projectile.cs 14660-14684. */
+                if (proj->velocity.x != last_velocity.x) {
+                    proj->velocity.x = 0.0f - last_velocity.x;
+                    proj->ai[1] += 1.0f;
+                }
+                if (proj->velocity.y != last_velocity.y) {
+                    proj->velocity.y = 0.0f - last_velocity.y;
+                    proj->ai[1] += 1.0f;
+                }
+                if (proj->type == 311 && proj->ai[1] > 4.0f) {
+                    rc = tr_projectile_kill(sim, proj);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             } else if (proj->type == 522 || proj->type == 620) {
                 /* Crystal Serpent shards bounce. Projectile.cs 14685-14690. */
                 if (proj->velocity.x != last_velocity.x)
