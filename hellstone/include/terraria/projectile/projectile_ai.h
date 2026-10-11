@@ -958,6 +958,8 @@ int tr_projectile_ai_style_047(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_150(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* Magic Lantern 492. Projectile.cs 24849-24940. */
 int tr_projectile_ai_style_090(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Boss summon portal 490. Projectile.cs 24749-24857. */
+int tr_projectile_ai_style_089(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_125(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
