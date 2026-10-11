@@ -4,9 +4,8 @@
  *
  * Supported type: Sharknado bolt 385. Unknown types fail closed.
  * Dust.NewDust is real; SoundEngine is skipped under
- * Main.dedServ. Kill with ai[1] < 1 and owner == myPlayer spawns type 384.
- * The ai[1] >= 1 Cthulhunado spawn stays fail-closed until a fixture
- * reaches it.
+ * Main.dedServ. Kill with ai[1] < 1 and owner == myPlayer spawns type 384;
+ * ai[1] >= 1 spawns type 386 on the ground scan (Projectile.cs 53485-53515).
  */
 
 #include "terraria/npc/combat.h"
@@ -16,6 +15,7 @@
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tick_checkpoint.h"
 
 #include <math.h>
@@ -248,8 +248,54 @@ int tr_projectile_style65_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t 
         sim->projectiles[slot].net_update = 1;
         return TR_TICK_OK;
     }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Kill type 385 ai[1]>=1 Cthulhunado Projectile.cs 53485");
+    else {
+        /* Projectile.cs 53485-53515. Cthulhunado: spawn type 386 on the
+         * first solid or liquid tile at the kill X, scanning down from
+         * Center.Y clamped 10 tiles off every world edge. */
+        const tr_world_t *w = &sim->ck->world;
+        int32_t num417 = (int32_t)(center_y(proj) / 16.0f);
+        int32_t num418 = (int32_t)(center_x(proj) / 16.0f);
+        int32_t num419 = 100;
+        int32_t num420;
+        int32_t num421;
+        int32_t num422;
+        int32_t num423;
+
+        if (num418 < 10)
+            num418 = 10;
+        if (num418 > w->width - 10)
+            num418 = w->width - 10;
+        if (num417 < 10)
+            num417 = 10;
+        if (num417 > w->height - num419 - 10)
+            num417 = w->height - num419 - 10;
+
+        num420 = num417 + num419;
+        num421 = num417 + 15;
+        for (num422 = num417; num422 < num420; num422++) {
+            size_t id = tr_tile_id(w, num418, num422);
+            uint16_t tt = w->tile_type[id];
+
+            if ((w->state[id].bits & TR_STATE_ACTIVE)
+                && (tr_tile_sets_main_tile_solid(tt) || w->liquid[id].amount != 0)) {
+                num421 = num422;
+                break;
+            }
+        }
+
+        num417 = num421;
+        num423 = expert_mode(sim) ? 50 : 80;
+        rc = tr_projectile_new(sim, (float)(num418 * 16 + 8), (float)(num417 * 16 - 24),
+                               0.0f, 0.0f, 386, num423, 4.0f, sim->world.my_player,
+                               16.0f, 24.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot < 0 || slot >= TR_TICK_SIM_PROJECTILE_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                    "Kill type 386 NewProjectile slot Projectile.cs 53513");
+        sim->projectiles[slot].net_update = 1;
+    }
+    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_065(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
