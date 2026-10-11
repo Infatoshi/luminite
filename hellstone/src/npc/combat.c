@@ -970,7 +970,9 @@ static int combat_supported_proj(int32_t type)
             type == 601 || type == 605 || type == 622 || type == 680 || type == 719 ||
             type == 811 || type == 814 || (type >= 920 && type <= 921) || type == 926 ||
             type == 962 ||
-        /* aiStyle 6: 4 types. */ (type >= 10 && type <= 11) || type == 463 || type == 1019 ||
+        /* aiStyle 6: 1 types (10 / 11 / 463 stay out: their post-loop
+         * NPC-transform arms at Projectile.cs 11727-11766 are not ported). */
+        type == 1019 ||
         /* aiStyle 7: 31 types. */ type == 13 || type == 32 || (type >= 73 && type <= 74) ||
             type == 165 || (type >= 230 && type <= 235) || type == 256 || type == 322 ||
             (type >= 331 && type <= 332) || type == 372 || type == 396 || type == 403 ||
