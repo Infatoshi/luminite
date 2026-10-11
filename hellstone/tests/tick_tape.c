@@ -100,6 +100,7 @@ typedef struct {
     int32_t probe_gas_trap;
     int32_t probe_pets_bought;
     int32_t probe_big_mimic;
+    int32_t probe_shake, probe_shake_ground, probe_night;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -202,6 +203,9 @@ static void cfg_init(tape_cfg *c)
     c->probe_gas_trap = 0;
     c->probe_pets_bought = 0;
     c->probe_big_mimic = 0;
+    c->probe_shake = 0;
+    c->probe_shake_ground = 2;
+    c->probe_night = 0;
     c->probe_aim = 0;
     c->statelog_threads = 0;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
@@ -453,6 +457,13 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         /* probe.big_mimic=KEY: hardmode on, the first chest emptied but for
          * one KEY (3091 Night, 3092 Light), then NPC.BigMimicSummonCheck. */
         else if (strcmp(key, "probe.big_mimic") == 0) c->probe_big_mimic = (int32_t)v;
+        /* probe.shake=N: shake the first qualifying tree on probe.shake_ground
+         * (tile type, default 2 grass) N times (WorldGen.ShakeTree), then
+         * list the NPC and item types present. probe.night=1 sets
+         * Main.dayTime false first. */
+        else if (strcmp(key, "probe.shake") == 0) c->probe_shake = (int32_t)v;
+        else if (strcmp(key, "probe.shake_ground") == 0) c->probe_shake_ground = (int32_t)v;
+        else if (strcmp(key, "probe.night") == 0) c->probe_night = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3312,6 +3323,25 @@ worker:
                 fprintf(stderr, "probe big_mimic chest %d at %d,%d summon %d\n", (int)gc, (int)gx,
                         (int)gy, summon);
             }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_shake > 0) {
+            int32_t sx = -1, sy = -1, si;
+            if (cfg.probe_night)
+                sim->world.day_time = 0;
+            prc = tr_tick_shake_tree_probe(sim, cfg.probe_shake_ground, cfg.probe_shake, &sx, &sy);
+            fprintf(stderr, "probe shake tree %d,%d rc=%d npcs:", (int)sx, (int)sy, prc);
+            for (si = 0; si < sim->npc_count && si < 200; si++)
+                if (sim->npcs[si].active)
+                    fprintf(stderr, " %d", (int)sim->npcs[si].type);
+            fprintf(stderr, " items:");
+            for (si = 0; si < sim->item_count && si < 400; si++)
+                if (sim->items[si].active)
+                    fprintf(stderr, " %d", (int)sim->items[si].type);
+            fprintf(stderr, " projs:");
+            for (si = 0; si < sim->projectile_count && si < 1000; si++)
+                if (sim->projectiles[si].active)
+                    fprintf(stderr, " %d", (int)sim->projectiles[si].type);
+            fprintf(stderr, "\n");
         }
         if (prc == TR_TICK_OK && cfg.probe_item >= 0) {
             prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);

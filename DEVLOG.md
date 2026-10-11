@@ -6393,3 +6393,24 @@ The 500-seed run (seeds 1001-1500) was stopped under the no-recording decision b
 - coverage-map: WorldGen.GetLiquidChangeType marked presentation (it only
   feeds the merge sound and SendTileSquare).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: ShakeTree critter branches
+
+- WorldGen.ShakeTree (WorldGen.cs 45964-46054), the branches that still
+  failed closed: hallowed fairy 583-585 at night (3 in 4 are 583 on a
+  tenthAnniversaryWorld), jungle dragonfly 671-675 by day (velocity.Y 1),
+  five jungle bees 210/211 (ai[1] 65), bee hive projectile 655 (now allowed
+  in NewProjectile), ash critter 653-655 near the underworld, and the
+  remixWorld ash drop 965 x 20-40. No oracle evidence. Port-only probe:
+  tick_tape gains probe.shake=N with probe.shake_ground=TILE and
+  probe.night=1. It shakes the first tree on that ground that gets past
+  ShakeTree's gates N times, clearing WorldGen.treeShake before each shake,
+  then lists the NPC, item and projectile types. On
+  bulk/probe/probes/npc-10/c.conf with N=400: on grass 2 (day), birds
+  74/297/298, the bird flock, butterflies 356 and squirrels 299/538, all
+  passing. On jungle grass 60 by day, dragonflies 671-675, bees 210/211 and
+  eight 655 hives. At night the jungle tree also gives 51 (Jungle Bat)
+  next to the bees and hives. That world has no hallowed (109) or ash
+  (633) tree, so the fairy and ash branches have no probe yet.
+<!-- /ai -->

@@ -147,6 +147,9 @@ int tr_tick_check_alch(tr_tick_sim_t *sim, int32_t x, int32_t y);
 void tr_tick_dirty_bind(tr_tick_sim_t *sim);
 void tr_tick_dirty_unbind(void);
 void tr_tick_dirty_xy(int32_t x, int32_t y);
+/* Port-only probe: shake the first qualifying tree on GROUND N times. */
+int tr_tick_shake_tree_probe(tr_tick_sim_t *sim, int32_t ground, int32_t n, int32_t *out_x,
+                             int32_t *out_y);
 
 /* TileEntity lookups on the checkpoint (TileEntity.ByPosition / ByID). */
 int tr_tick_te_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t te_type, int32_t *id);

@@ -191,6 +191,10 @@ int tr_projectile_new_supported_type(int32_t type)
      * when a chest holding a Gas Trap opens. Projectile.cs 29139. */
     if (type == 1007)
         return 1;
+    /* Bee hive 655 (AI_025, ai_style_025.c) dropped by WorldGen.ShakeTree on
+     * a jungle tree. WorldGen.cs 46026-46028. */
+    if (type == 655)
+        return 1;
     /* Chlorophyte Orb 228 (AI_044) from Chlorophyte Partisan 222 and North
      * Pole snowflake 343 (AI_057) from spear 342. Projectile.cs 32899 / 32905. */
     if (type == 228 || type == 343)
