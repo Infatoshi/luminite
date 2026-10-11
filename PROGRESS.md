@@ -1420,6 +1420,7 @@ medians when the machine is quiet (load avg was ~47 all session; the A/B
 medians above are same-conditions, so the delta is trustworthy even though
 the absolutes are not).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 43: encode-memo lever measured - clone slots re-encode identical but whoAmI)
 
 Measured the store side of the player decode memo. Today's biggest digest
@@ -1458,4 +1459,42 @@ NEXT SESSION: implement the store-side encode memo against (a) or (b)
 above; verify with the full rule-10 sample check plus am-103, arena-walk-a
 (many distinct slots - watch it), pf-brk-doll, wl-doll-ui replays; then
 re-record clean per-fixture medians.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 44: store-side twin encode memo landed - digest_pack halved)
+
+Implemented the store-side encode memo (f8c656ed, design option (a) from
+session 43 with a calibration twist). pack_fp_mark now hashes each player sim
+with whoAmI excluded (player_fp64, two-range pack_fp64) and stores the masked
+values in ck->player_twin_fp; the masked value still drives dirty detection
+(whoAmI never changes per slot). collections_splice_pool groups dirty player
+slots by (masked fp, retained length): an earlier slot is the prototype, the
+rest are twins. The prototype encodes once; each twin memcpy's the prototype's
+bytes and patches the 4-byte whoAmI window. The window offset is PROVEN, not
+assumed: once per splice, the prototype's tree is re-encoded with whoAmI
+XORed by 0x3a3a3a3a and the diff must be exactly one 4-byte span whose LE32
+reads as the slot index in the original and the sentinel in the re-encoding
+(am-103: offset 278, spans=1). Any shape mismatch refuses the memo for that
+splice (full re-encode fallback, parallel bytes dropped via npt=0). Poison
+stores invalidate the fingerprints. Two bugs found while landing: the
+probe-style span counter counts contiguous diff bytes as separate spans
+(k > de must be k > de + 1), and the pre-refusal fallback used to read the
+parallel encoder's uninitialized off/len for skipped slots.
+
+Evidence: am-103 TICK_ENC_MEMO trace nd=256 twins=254 woff=278 (patched bytes
+verified identical-but-whoAmI against slot 1's fresh encoding); make -j8 test
+462 PASS / 0 FAIL; rule-10 sample check (JOBS=4, sample-runs.re, foreground)
+71 clean / 0 FAIL / no new UNIMPLEMENTED; replays PASS am-103, am-1006,
+arena-walk-a, pf-brk-doll, pf-te-doll, pf-te-hatrack, wl-doll-ui, xs-wb1.
+Same-conditions profile (am-103, machine loaded): digest_pack 193 -> 105 ms,
+whole digest span 285 -> 188 ms, load/store unchanged. Wall medians too noisy
+under load to resolve ~90 ms; the span numbers are the trustworthy measure.
+
+NEXT SESSION: digest_pack is now ~105 ms (prototype encode ~1 ms + 254
+memcpys ~25 ms + SHA submit), so the top span on am-103 is load (812 ms,
+52%): the collections zstd frame is at its one-shot floor (session 37), so
+the remaining load lever is extract/tiles scatter (session 42's
+load_tiles batching, ~0.10 s) plus the player bind loop. Then re-record
+clean per-fixture medians on a quiet machine and re-measure the sweep-side
+per-fixture targets from the task list.
 <!-- /ai -->
