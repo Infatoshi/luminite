@@ -257,6 +257,7 @@ enum { PACK_FP_ALL = TR_TICK_SIM_PLAYER_CAP + TR_TICK_SIM_NPC_CAP
  * projectiles and items; task t covers [start[t], start[t + 1]). */
 typedef struct {
     const tr_tick_sim_t *sim;
+    const uint8_t *player_tree_edited;
     int32_t n[4];
     uint64_t *out;
     int32_t start[PACK_FP_ALL + 1];
@@ -267,6 +268,16 @@ static void pack_fp_slot(const pack_fp_job_t *job, int32_t i)
     const tr_tick_sim_t *sim = job->sim;
     int32_t k = i;
     if (k < job->n[0]) {
+        /* Inactive, never-edited slots skip the 70 KB hash: their dirty
+         * mark is gated on active || tree_edited (pack_fp_mark), so the
+         * delta can never mark them and the fp is pure bookkeeping.
+         * Keep the last hashed value so a slot that later turns active
+         * or edited resumes hashing against its true previous fp. */
+        if (!sim->players[k].active && job->player_tree_edited
+            && !job->player_tree_edited[k]) {
+            job->out[i] = sim->pack_fp_player[k];
+            return;
+        }
         job->out[i] = pack_fp64(&sim->players[k], sizeof(sim->players[k]));
         return;
     }
@@ -324,6 +335,7 @@ static void pack_fp_mark(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
     if (n > (int32_t)sizeof(ck->item_slot_dirty)) n = (int32_t)sizeof(ck->item_slot_dirty);
     job.n[3] = n < 0 ? 0 : n;
     job.sim = sim;
+    job.player_tree_edited = ck->player_tree_edited;
     job.out = fp;
     total = job.n[0] + job.n[1] + job.n[2] + job.n[3];
     /* One task per player (70 KB each), 32 slots per task otherwise. */
