@@ -309,8 +309,62 @@ int tr_npc_ai_style_013(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (type != 260 || player_dead_or_ghost(pl))
         return TR_TICK_OK;
 
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_013 type 260 spawn NPC.cs 15170");
+    /* Fungi Bulb spore. NPC.cs 15173-15200 (critters lane). num193 is the
+     * function's earlier value when the 99-arm test reads it. */
+    if (npc->just_hit)
+        npc->local_ai[0] = 0.0f;
+    npc->local_ai[0] += 1.0f;
+    if (!(npc->local_ai[0] >= 150.0f))
+        return TR_TICK_OK;
+    {
+        tr_collision_ctx_t ctx;
+        tr_collision_query_t cq;
+        int hit;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.world = &sim->ck->world;
+        ctx.max_tiles_x = sim->world.max_tiles_x;
+        ctx.max_tiles_y = sim->world.max_tiles_y;
+        tr_collision_query_init(&cq, &sim->ck->world);
+        cq.max_tiles_x = sim->world.max_tiles_x;
+        cq.max_tiles_y = sim->world.max_tiles_y;
+        hit = !tr_collision_solid_collision(&ctx, (tr_vec2_t){ npc->position.x, npc->position.y },
+                                            npc->width, npc->height)
+            && tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                    npc->height, pl->position.x, pl->position.y, pl->width,
+                                    pl->height);
+        if (hit) {
+            float cx = npc->position.x + (float)npc->width * 0.5f;
+            float cy = npc->position.y + (float)npc->height * 0.5f;
+            float n192 = pl->position.x + (float)pl->width * 0.5f - cx
+                + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 15183u);
+            float n199 = fabsf(n192 * 0.1f);
+            float n193, n194;
+            int32_t slot = 200;
+            int rc2;
+            if (num193 > 0.0f)
+                n199 = 0.0f;
+            n193 = pl->position.y + (float)pl->height * 0.5f - cy
+                + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 15188u) - n199;
+            n194 = (float)sqrt((double)(n192 * n192 + n193 * n193));
+            n194 = 14.0f / n194;
+            n192 *= n194;
+            n193 *= n194;
+            rc2 = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                             tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)), 261, 0,
+                             0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+            if (rc2 != TR_TICK_OK)
+                return rc2;
+            if (slot >= 0 && slot < 200 && slot < TR_TICK_SIM_NPC_CAP) {
+                sim->npcs[slot].velocity.x = n192;
+                sim->npcs[slot].velocity.y = n193;
+                sim->npcs[slot].net_update = 1;
+            }
+            npc->local_ai[0] = 0.0f;
+        } else {
+            npc->local_ai[0] = 250.0f;
+        }
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_find_frame_style13(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

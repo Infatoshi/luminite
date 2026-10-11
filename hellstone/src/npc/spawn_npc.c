@@ -2840,8 +2840,14 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         rl = roll_luck(sim, p, 500, 63467u);
         if (rl < 0)
             return UNIMP(sim, 63467, "RollLuck range<=0");
-        if (rl == 0)
-            return UNIMP(sim, 63467, "doctor Bones");
+        if (rl == 0 && !sim->world.day_time) {
+            /* Doctor Bones. NPC.cs 63467-63468 (critters lane). */
+            rc = spawn_new(sim, num, num2, 52, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            goto done;
+        }
         if ((double)num2 > sim->world.world_surface
             && tr_rng_next_max(&sim->main_rand, 60, 63470u) == 0) {
             /* Lac Beetle. NPC.cs 63470-63471 (critters lane). */
