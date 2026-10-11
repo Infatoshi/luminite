@@ -7349,6 +7349,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (tr_projectile_style86_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
+    } else if (tr_projectile_style089_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. Type 490 has no Kill visual body.
+         * Sound is presentation. */
     } else if (tr_projectile_style87_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Projectile.cs 50708-57042. */
     } else if (tr_projectile_style100_supported_type(proj->type)) {
@@ -9603,7 +9606,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* SporeTrap 567 / SporeTrap2 568: no owner-block arm
                     * (57066-57600). Trap blade 186, flame trap 187,
                     * Magical Harp 434, Ancient Doom 565, Solar Eruption
-                    * pillar 607: none either (57066-57600). */
+                    * pillar 607: none either (57066-57600). Moon Lord's Eye
+                    * 490: no owner-block arm. */
                    && proj->type != 567 && proj->type != 568
                    && proj->type != 186 && proj->type != 187
                    && proj->type != 434 && proj->type != 565 && proj->type != 607

@@ -6861,6 +6861,27 @@ line "TIMING ckpt sec" prints per-section read/hash/unpack seconds
 (diagnostic only).
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 2 - projectile stop sites 34151, 53485 ported
+
+RotatedRelativePoint (Player.cs 2941-2965): ai_style_161.c drops its four
+fail-closed arms (fullRotation/sleeping/sitting/stool) and now calls the
+shared tr_player_rotated_relative_point. Identical at fullRotation 0 with
+addGfxOffY false, so recordings unaffected; probe sessions re-run PASS
+3000/3000 (pf-sc-2122, pf-sc-2762 among the 26 that stopped there). NO
+ORACLE EVIDENCE: reached only by fuzz probe sessions. aiStyle 89 (pf-sc-1002)
+not ported yet - next step. AI_026 44322 stops (pf-sc-0186, pf-sc-2228) are
+not a missing arm: the Pygmy Spear 195 child spawn takes the parent's own
+slot (NewProjectile 9159 admission, npc lane's site); fail_line now prints
+the type. make test PASS; rk161/iv161/ux-sandshark/hv-shoot-674 replays PASS.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 2 addendum - Kill 53485 Cthulhunado arm
+
+ai_style_065.c: ported the Kill ai[1]>=1 arm (Projectile.cs 53485-53515) -
+clamp the kill column 10 tiles off each world edge, scan down 100 tiles for
+the first active solid-or-liquid tile (default num417+15), spawn type 386
+there (expert 50 / normal 80). Probe session pf-sc-0235 re-run PASS
+3000/3000. NO ORACLE EVIDENCE: probe-only path.
 Five NewProjectile admissions (67c95d97): Flames trap 188 (AI_023, arm
 was already in ai_style_023.c), Scutlix crosshair 441 (AI_076), Phantasmal
 Deathray 455 (AI_084, beam Colliding arm already in projectile_shell.c),
@@ -6920,6 +6941,87 @@ Kept fail-closed (16): 10 11 31 281 313 315 319 414 463 482 524 537 919
 transforms 11727-11766). Static scan over types 0..1199: NewProjectile
 gate and Damage gate now agree except those 16. Port-only, no oracle
 evidence; probes of 12 admitted types clean; hv-shoot-674, dd2-t2 PASS.
+## 2026-10-11: cover round 2 - aiStyle 89 (Moon Lord's Eye 490) ported
+
+ai_style_089.c: full AI_089 body (Projectile.cs 24749-24848) - alpha/scale
+timer, rotation PI/210, dust 228 ring at alpha==0 (Next(2,4), two
+Next(-10,11), Next(8)) and center dust at ai[0]>=60 (Next(1,3), Next(2),
+fadeIn 2), free-eye NPC.NewNPC 454/521 at ai[0]==300 behind AnyNPCs(454)
+(netMode!=1), Kill at 320 and flag39 kill when the tracked NPC slot is gone
+or not type 439/454/521. Kill chain gains a no-arm style 089 entry and the
+owner-block drop list exempts 490 (57066-57600 has no arm for it).
+NO ORACLE EVIDENCE: no recording spawns type 490. Evidence: probe=1
+probe.projectile=490 on hv-shoot-674 runs clean 300 ticks; fuzz session
+pf-sc-1002 (was an aiStyle 89 stop) re-runs PASS 3000/3000. make -j16 test
+PASS. Load avg >100 all round: sweep skipped (rule 10).
+fuzz lane round 2: ported four fuzz-routed fail-closed sites. npc_shell.c
+SwitchTiles type 210 now runs the WorldGen.ExplodeMine sequence (Collision.cs
+2332, WorldGen.cs 19513-19519: KillTile noItem + projectile 164), same shape
+as wiring.c case 210. ai_style_003.c type 586 now runs the expert-hop
+velocity ladder (NPC.cs 45681-45693). ai_style_024.c owl (611) now calls
+Collision.CanHit between the two NPCs and sets ai[0]=2 on miss (NPC.cs
+17339; Collision.cs 313 raw-rect overload). npc_spawn_tables.c now spawns the
+firefly/snail plus up to four fireFlyMultiple neighbours (NPC.cs
+64094-64107). No oracle recording reaches any of these (probe fuzz only;
+gen: scripts/pf-fuzz.py --probe, 17 scen checkpoints x 3 variants); the
+CanHit owl branch and firefly spawn ran under probe=1 sessions only - "no
+oracle evidence". Remaining from the round-1 routing: NPC.cs 11706
+(ScaleStats journey/getGoodWorld; journey needs the DifficultySliderPower
+strength, which the sim does not model yet) and NPC.cs 52644 (FindFrame
+ai[0]=16/17 talk frames). Session results: /tmp/glm-fuzz-r2-probe/results.log.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): find_frame_styles.c now ports the FindFrame
+ai[0]=16/17 pair-talk block (NPC.cs 52644-52792): frame ladder, and for
+ai[0]=16 the emote-pair pick (NPC.cs 52701-52788) incl. the Main.rand.Next(2)
+retry loop (site 52726) and Utils.SelectRandom 38/37/36 (site 52747,
+Utils.cs 1441); EmoteBubble.NewBubble is presentation, no RNG. Partner is
+Main.npc[ai[2]] with a bounds check. No oracle evidence (probe fuzz only).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): npc_new.c ScaleStats now ports the getGoodWorld
+path for modes 0-2 (NPC.cs 11706): NPCStrengthHelper difficulty ladder
+1+expert+master+getGood (NPCStrengthHelper.cs 5-46) drives ApplyExpertTweaks
+incl. its getGood AnyNPCs arms (NPC.cs 11818-11827), ApplyGameMode's +1
+multipliers (11860-11861), the ExtraDamageForGetGoodWorld bump (11714-11715)
+and the 0.85 master bossAdjustment. Journey (mode 3) stays fail-closed: it
+needs the DifficultySliderPower strength (CreativePowers.cs 892-915), which
+the sim does not model (probe keys needed). No oracle evidence (probe fuzz
+only; probe.seed=2 sessions currently stop earlier at the getGoodWorld
+biome-light site, Player.cs 14128).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): unblocked the probe.seed=2 (getGoodWorld) probe
+path so ScaleStats is reachable. biomes.c ports the getGoodWorld biome-light
+block (Player.cs 14128-14146: NPC 245 within 2000 px -> 0.6x decay, else
+jungle temple 0.88x, dungeon 0.94x). npc_new.c tr_npc_new ports the
+NewNPC getGoodWorld remap (NPC.cs 65255-65261: rand.Next(3) draw site 65255
+whenever getGoodWorld, then 46->614 and 62->66). Probe session pf-fz-001-v0
+with probe.seed=2 now runs to tick 2180 (was tick 1) and stops at DropTombstone
+getGoodWorld (Player.cs 32273, not ported; player-death path). No oracle
+evidence for either port (no recording sets getGoodWorld).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): ported the journey ScaleStats path and the
+AI_003_Fighters expert spit. scale_stats_fields now takes mode 3: strength
+from DifficultySliderPower (CreativePowers.cs 897-913, banker's-rounded
+slider remap) drives IsExpertMode/IsMasterMode/ExtraDamageForGetGoodWorld
+via NPCStrengthHelper (>=2/3/4 on the strength override), ApplyGameMode is a
+no-op under journey (GameModeData.cs 44-48) and ScaleStats_UseStrengthMultiplier
+(NPC.cs 11738-11782) applies life/damage/value/kbr remaps for strength != 1.
+The -1..-10 net-variant prep applies the journey strength's kbr remap to the
+base's surviving write (NPC.cs 11773-11775). Port-only probe state
+(tick_sim.h, not schema backed): difficulty_slider.value/unlocked from
+tick_tape keys probe.difficulty / probe.difficulty_unlocked, and
+probe.gamemode (Main.GameMode override feeding identity_game_mode).
+pf-fuzz.py --probe draws probe.gamemode=3 + a slider value on variant 1 and
+a 0-2 mode on variant 2. ai_style_003.c ports the expert Corite/Giant
+Corite/Featherfall spit (NPC.cs 44671-44692: CanHit-gated localAI[0]
+accumulator, Next(20,60) justHit decay site 44674, Next(180,900) site 44679,
+NewProjectile 472 with GetAttackDamage_ForProjectiles(18,18)). Evidence:
+probe sessions pf-fz-028 v0/v1/v2 (journey slider 0.555, expert) all PASS
+3000 ticks, previously fail-closed at NPC.cs 11706/44671; replays am-1006,
+am-103 PASS. No oracle evidence for either port (probe fuzz only).
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 07:20 (round 2, session 11)

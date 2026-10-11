@@ -108,6 +108,16 @@ typedef struct tr_tick_sim {
         int32_t hitbox_n;
         int32_t hitbox[TR_TICK_SIM_PLAYER_CAP][4];
     } bestiary;
+    /* CreativePowers.DifficultySliderPower (CreativePowers.cs 892-915):
+     * port-only probe state (tick_tape probe.difficulty), not schema
+     * backed. Unlocked 0 keeps the ScaleStats strength at 1. */
+    struct {
+        float value;
+        uint8_t unlocked;
+    } difficulty_slider;
+    /* probe.gamemode: port-only Main.GameMode override (-1 = the scenario
+     * checkpoint's identity). */
+    int32_t game_mode_override;
     /* Player.talkNPC is schema-skipped (compiler-generated backing field).
      * GetUninitializedObject restore leaves the int at 0. tick_accept may
      * override via talk_npc. */

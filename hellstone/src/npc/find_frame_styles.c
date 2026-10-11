@@ -720,6 +720,167 @@ static int town_talk_frames(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num,
     return TR_TICK_OK;
 }
 
+static int town_talk_emote_frames(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                  int32_t num, int32_t num237)
+{
+    int32_t num272;
+    int32_t num17;
+    int flag13;
+    int32_t num273 = 0;
+    int32_t num274 = -1;
+    int32_t num275, num276, num277, num278, num279, num280, num281;
+    int32_t num282, num283, num284, num285;
+    tr_tick_npc_t *partner;
+    int32_t oi;
+
+    /* Pair-talk frames. NPC.cs 52644-52792. */
+    npc->frame_counter += 1.0;
+    num272 = npc->frame.y / num;
+    num17 = num237 - num272;
+    if ((uint32_t)(num17 - 1) > 1u && (uint32_t)(num17 - 4) > 1u && num272 != 0) {
+        npc->frame.y = 0;
+        npc->frame_counter = 0.0;
+    }
+    flag13 = (npc->ai[0] == 16.0f) ? 1 : 0;
+    if (npc->frame_counter < 10.0)
+        num273 = 0;
+    else if (npc->frame_counter < 16.0)
+        num273 = num237 - 5;
+    else if (npc->frame_counter < 22.0)
+        num273 = num237 - 4;
+    else if (npc->frame_counter < 28.0)
+        num273 = num237 - 5;
+    else if (npc->frame_counter < 34.0)
+        num273 = num237 - 4;
+    else if (npc->frame_counter < 40.0)
+        num273 = num237 - 5;
+    else if (npc->frame_counter == 40.0 && sim->world.net_mode != 1)
+        num274 = 45; /* NPC.cs 52669 */
+    else if (npc->frame_counter < 70.0)
+        num273 = num237 - 4;
+    else if (npc->frame_counter < 76.0)
+        num273 = num237 - 5;
+    else if (npc->frame_counter < 82.0)
+        num273 = num237 - 4;
+    else if (npc->frame_counter < 88.0)
+        num273 = num237 - 5;
+    else if (npc->frame_counter < 94.0)
+        num273 = num237 - 4;
+    else if (npc->frame_counter < 100.0)
+        num273 = num237 - 5;
+    else if (npc->frame_counter == 100.0 && sim->world.net_mode != 1)
+        num274 = 45; /* NPC.cs 52683 */
+    else if (npc->frame_counter < 130.0)
+        num273 = num237 - 4;
+    else if (npc->frame_counter < 136.0)
+        num273 = num237 - 5;
+    else if (npc->frame_counter < 142.0)
+        num273 = num237 - 4;
+    else if (npc->frame_counter < 148.0)
+        num273 = num237 - 5;
+    else if (npc->frame_counter < 154.0)
+        num273 = num237 - 4;
+    else if (npc->frame_counter < 160.0)
+        num273 = num237 - 5;
+    else if (npc->frame_counter != 160.0 || sim->world.net_mode == 1)
+        num273 = ((npc->frame_counter < 220.0)
+                  ? (num237 - 4)
+                  : ((npc->frame_counter < 226.0) ? (num237 - 5) : 0));
+    else
+        num274 = 75; /* NPC.cs 52699 */
+
+    if (flag13 && num274 != -1) {
+        /* Emote pair pick. NPC.cs 52701-52788. */
+        oi = (int32_t)npc->ai[2];
+        if (oi < 0 || oi >= 200 || oi >= TR_TICK_SIM_NPC_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "emote partner index NPC.cs 52704");
+        partner = &sim->npcs[oi];
+        num275 = (int32_t)npc->local_ai[2];
+        num276 = (int32_t)npc->local_ai[3];
+        num277 = (int32_t)partner->local_ai[3]; /* NPC.cs 52704 */
+        num278 = (int32_t)partner->local_ai[2]; /* NPC.cs 52705 */
+        num279 = 3 - num275 - num276;
+        num280 = 0;
+        if (npc->frame_counter == 40.0)
+            num280 = 1;
+        if (npc->frame_counter == 100.0)
+            num280 = 2;
+        if (npc->frame_counter == 160.0)
+            num280 = 3;
+        num281 = 3 - num280;
+        num282 = -1;
+        num283 = 0;
+        while (num282 < 0) {
+            num17 = num283 + 1;
+            num283 = num17;
+            if (num17 >= 100)
+                break;
+            num282 = emote_rng(sim, 2, 52726u);
+            if (num282 == 0 && num278 >= num276)
+                num282 = -1;
+            if (num282 == 1 && num277 >= num275)
+                num282 = -1;
+            if (num282 == -1 && num281 <= num279)
+                num282 = 2;
+        }
+        if (num282 == 0) {
+            partner->local_ai[3] += 1.0f; /* NPC.cs 52738 */
+            num277++;
+        }
+        if (num282 == 1) {
+            partner->local_ai[2] += 1.0f; /* NPC.cs 52743 */
+            num278++;
+        }
+        /* Utils.SelectRandom<int>(Main.rand, 38, 37, 36). Utils.cs 1441. */
+        {
+            static const int32_t pick[3] = { 38, 37, 36 };
+            num284 = pick[emote_rng(sim, 3, 52747u)];
+        }
+        num285 = num284;
+        switch (num282) {
+            case 0:
+                switch (num284) {
+                    case 38:
+                        num285 = 37;
+                        break;
+                    case 37:
+                        num285 = 36;
+                        break;
+                    case 36:
+                        num285 = 38;
+                        break;
+                }
+                break;
+            case 1:
+                switch (num284) {
+                    case 38:
+                        num285 = 36;
+                        break;
+                    case 37:
+                        num285 = 38;
+                        break;
+                    case 36:
+                        num285 = 37;
+                        break;
+                }
+                break;
+        }
+        if (num281 == 0) {
+            if (num277 >= 2)
+                num284 -= 3;
+            if (num278 >= 2)
+                num285 -= 3;
+        }
+        /* EmoteBubble.NewBubble x2 (NPC.cs 52786-52787) is presentation:
+         * EmoteBubble.cs 132-156 draws no RNG. */
+    }
+    npc->frame.y = num * num273; /* NPC.cs 52790: both ternary arms are num273. */
+    if (npc->frame_counter >= 420.0)
+        npc->frame_counter = 0.0;
+    return TR_TICK_OK;
+}
+
 static int town_walk_frames(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num,
                             int32_t num236)
 {
@@ -1259,8 +1420,7 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
         if (can_talk(npc) && (npc->ai[0] == 3.0f || npc->ai[0] == 4.0f))
             return town_talk_frames(sim, npc, num, num237);
         if (can_talk(npc) && (npc->ai[0] == 16.0f || npc->ai[0] == 17.0f))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=16 NPC.cs 52644");
+            return town_talk_emote_frames(sim, npc, num, num237);
         if (npc->velocity.x == 0.0f) {
             /* Idle. NPC.cs 52794-52817. */
             if (type == 638) {
