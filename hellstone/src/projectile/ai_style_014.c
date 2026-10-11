@@ -18,11 +18,12 @@
 #include "terraria/npc/combat.h"
 #include "terraria/rng_stream.h"
 #include "terraria/numeric.h"
+#include "terraria/npc/npc.h"
 
 #include <math.h>
 
 static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352, 378, 400, 401, 402, 538,
-                                           53, 183, 185, 196, 450, 480, 483, 515, 928, 473 };
+                                           53, 183, 185, 196, 450, 480, 483, 515, 928, 473, 277 };
 
 int tr_projectile_style14_supported_type(int32_t type)
 {
@@ -193,8 +194,42 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
+    if (proj->type == 277) {
+        /* Plantera's thorn ball fades in. Projectile.cs 18530-18535; the
+         * expert homing at 18537 stays fail-closed (critters lane). */
+        if (proj->alpha > 0) {
+            proj->alpha -= 30;
+            if (proj->alpha < 0)
+                proj->alpha = 0;
+        }
+        if (tr_npc_expert_mode(sim))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented aiStyle 14 type 277 expert homing Projectile.cs 18537");
+    }
+
     /* Projectile.cs 18552-18686: type 261/277/378/483/538. Types 24 and 50
      * fall through to the default gravity/friction arm. */
+    if (proj->type == 277) {
+        /* Projectile.cs 18601-18614, then the 16 cap at 18851. */
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] > 15.0f) {
+            proj->ai[0] = 15.0f;
+            if (proj->velocity.y == 0.0f && proj->velocity.x != 0.0f) {
+                proj->velocity.x *= 0.97f;
+                if ((double)proj->velocity.x > -0.01 && (double)proj->velocity.x < 0.01) {
+                    int krc = tr_projectile_kill(sim, proj);
+
+                    if (krc != TR_TICK_OK)
+                        return krc;
+                }
+            }
+            proj->velocity.y += 0.2f;
+        }
+        proj->rotation += proj->velocity.x * 0.05f;
+        if (proj->velocity.y > 16.0f)
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
     if (proj->type == 483) {
         /* Projectile.cs 18647-18665. */
         proj->ai[0] += 1.0f;
@@ -549,6 +584,12 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
         if (proj->velocity.x != last.x)
             proj->velocity.x = last.x * -0.9f;
         if (proj->velocity.y != last.y && last.y > 1.0f)
+            proj->velocity.y = last.y * -0.9f;
+    } else if (proj->type == 277) {
+        /* Projectile.cs 15070-15076. */
+        if (proj->velocity.x != last.x)
+            proj->velocity.x = last.x * -0.9f;
+        if (proj->velocity.y != last.y && last.y > 3.0f)
             proj->velocity.y = last.y * -0.9f;
     } else if (proj->type == 480) {
         /* Projectile.cs 15077: no bounce. */

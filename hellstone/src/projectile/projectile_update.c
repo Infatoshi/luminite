@@ -8844,8 +8844,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 404
                    /* Mechanic wrench 582, Golfer's ball 721: no Kill arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
-                   /* Sandnado 657: no Kill arm (critters lane). */
-                   && proj->type != 657) {
+                   /* Sandnado 657, Plantera thorn ball 277: no Kill arm (critters lane). */
+                   && proj->type != 657 && proj->type != 277) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -9197,7 +9197,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* 582 wrench, 721 golf ball, 657/658 sandnado: no owner-block
                     * arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
-                   && proj->type != 657 && proj->type != 658) {
+                   && proj->type != 657 && proj->type != 658 && proj->type != 277) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -10534,6 +10534,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13787-13789. Type 706 shares this 10x10 box. */
             override_width = 10;
             override_height = 10;
+        } else if (proj->type == 261 || proj->type == 277) {
+            /* Projectile.cs 13791-13794. 26x26 box (277 critters lane). */
+            override_width = 26;
+            override_height = 26;
         } else if (proj->type == 304) {
             /* Projectile.cs 13842-13845. Vampire Knives use a 4x4 box. */
             override_width = 4;
