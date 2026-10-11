@@ -2384,6 +2384,56 @@ int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_ERR_INVAL;
 }
 
+/* WorldGen.PlaceObject / PlaceChest / Chest.CreateChest reached from
+ * WorldGen.PlaceTile on the worldgen view. op 0 PlaceObject, 1 PlaceChest,
+ * 2 CreateChest(x, y). Streams cross like tr_worldgen_tile_break_item. */
+int tr_worldgen_tile_object_hook(tr_worldgen_sim_t *sim, int op, int32_t x, int32_t y,
+                                 int32_t type, int32_t style, int32_t dir,
+                                 int32_t random, int32_t *result)
+{
+    int rc;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    if (op == 2)
+        rc = tr_world_chest_create_find(s_tick, x, y, result);
+    else
+        rc = tr_tile_object_place_world(s_tick, op == 1, x, y, type, style, dir, random,
+                                        result);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
+}
+
+/* WorldGen.PlaceTile 529 (WorldGen.cs 43121-43122) on the worldgen view. */
+int tr_worldgen_place_tile_sea_oat(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                   int *planted)
+{
+    int rc;
+
+    (void)sim;
+    *planted = 0;
+    if (!s_tick)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_tick_plant_sea_oat(s_tick, x, y, planted);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
+}
+
 static int wg_new_item_32(int32_t x, int32_t y, int32_t item)
 {
     int32_t slot;
@@ -3969,8 +4019,11 @@ int tr_tick_place_tile_result(tr_tick_sim_t *sim, int32_t i, int32_t j,
     }
     sync_rng_in(sim);
     mark_radius(sim, i, j, 4);
+    s_wg.place_player_direction = (plr >= 0 && plr < sim->player_count && plr < TR_TICK_SIM_PLAYER_CAP)
+                                      ? sim->players[plr].direction : 0;
     rc = tr_worldgen_place_tile(&s_wg, i, j, type, mute ? true : false,
                                 forced ? true : false, plr, style);
+    s_wg.place_player_direction = 0;
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
