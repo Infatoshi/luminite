@@ -3352,6 +3352,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit Player.cs:13325 */
     }
 
+    /* Player.UpdateArmorSets Player.cs 13328-13368 (BeetleDamage). */
     if (p->head == 157 && p->body == 105 && p->legs == 98) {
         int32_t num = 0;
         int32_t num2 = 400;
@@ -3397,6 +3398,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             }
         }
     } else if (p->head == 157 && p->body == 106 && p->legs == 98) {
+        /* Player.UpdateArmorSets Player.cs 13369-13394 (BeetleDefense). */
         int32_t num5 = 180;
 
         rc = intern_set_bonus(sim, p, "Beetles protect you from damage");
