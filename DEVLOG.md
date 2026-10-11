@@ -7361,3 +7361,23 @@ pf-te-doll, pf-te-hatrack PASS; xs-wb1 unchanged; make -j16 test 462
 PASS / 0 FAIL. The --changed sweep queued since 11:38 (flock PID 2195739)
 builds from the tree and covers both commits when it lands.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 36)
+
+Root-caused the gate's 20 regressions. The coordinator's bisect named
+a753afda, but on the lane line the first bad is c774568e (inactive slots
+dirty only on tree edits), and head still fails arena-walk-a until ALL
+THREE inactive-slot skips are lifted: the load must bind pending+inactive
+slots (a753afda's load skip leaves the sim slot reset; arena-walk-a's
+Main.dust[11].position diverges at tick 2336), the store must write
+inactive slots back (b15783a8's store skip drops the oracle's
+PinTickIdentity releaseUseItem that reaches inactive players through the
+store-back), and pack_fp_mark must mark inactive slots from the
+fingerprint delta alone (c774568e's gating: an inactive slot's tree does
+not always encode back to its retained raw bytes - it does on
+am-103/am-1006/xs-wb1, which is what the 0660b6d8 probe checked, but not
+in arena-walk-a). Fix a11f9ecb restores the pre-a753afda player flow;
+patch_bool stays and takes the tree path. The pending-stays-raw design is
+unsound as built: no oracle evidence problem, the oracle really does read
+and write inactive players mid-replay.
+<!-- /ai -->
