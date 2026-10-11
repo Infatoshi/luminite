@@ -176,3 +176,41 @@ sweeping), so it has not started. When it lands: compare result rows against
 the baseline table (must match modulo the 28 stale), record wall time and
 the 20 slowest.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 6)
+
+Measured where the remaining per-replay time is before touching anything:
+TICK_TAPE_TIMING on am-103 (three runs, load 112-151): ckpt unpack
+0.92/0.96/1.02 s of wall 2.01/2.2/2.3 s; extract 0.007, tiles 0.13-0.16,
+manifest and root+end 0.00. So the load decode is still the single biggest
+item. Decompression is not it: the CLI-free libzstd path decompresses all six
+sections in about 0.14 s (collections.bin.zst is 112 KB packed, 264,511,706
+bytes unpacked; work 4.3 MB; world_globals 5.0 MB; rest tiny). About 95% of
+the unpack cost is the tr_ck_value_t tree build over the collections section.
+
+Mapped the collections payload per top-level field (parser over
+/tmp/col.bin): Main.player 236.4 MB (84 slots, about 2.8 MB each), chest
+18.0, projectile 5.4, dust 1.7, npc 1.7, item 1.0, gore 0.2. Inside a player:
+Loadouts 57 MB, inventory 37 MB, bank/bank2/bank3/bank4 25.2 MB each, armor
+12.6, dye 6.3 - mostly empty Terraria.Item objects, each still serialized
+with its full field list. This kills the cheap idea of skipping unneeded
+subtrees: the splice machinery re-encodes a dirty slot's bytes from the tree
+(encode_value(&objs[s]) in collections_splice_pool, and crosscheck_encode for
+non-pool fields like Main.chest at tick_checkpoint.c:4487), so any pruned
+subtree would corrupt the retained pack at the first digest tick where that
+slot goes dirty. The tree must either stay complete or go away entirely.
+
+That makes the structural route concrete for the next session: supply
+live-state slot encoders through the prepare_digest pre callback (the
+statelog capture already encodes the same objects - chest, dust arrays, a
+player object - as parts) so the collections tree is never built at load.
+Expected: unpack 1.0 s -> about 0.2 s, per-replay wall to about 1.2 s.
+Second candidate if that stalls: per-thread decode of the 84 independent
+player slot payloads. Micro-opts (rd_str_intern strlen caching etc.) stay
+1-3% each - not worth it first.
+
+Post-change full sweep (for the session-5 zstd change) still queued:
+driver PID 895046 alive, load 112-151 all session so its load-guard has not
+released it; exit code lands in /tmp/glm-speed-sweep2.done.
+<!-- /ai -->
