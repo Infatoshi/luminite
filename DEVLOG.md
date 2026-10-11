@@ -6769,3 +6769,19 @@ no Damage, StatusNPC, or owner-block arm. proj_style5_test: 955 open.
 Port-only: no oracle evidence; probes pass. No existing recording
 spawns either type.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Five NewProjectile admissions (67c95d97): Flames trap 188 (AI_023, arm
+was already in ai_style_023.c), Scutlix crosshair 441 (AI_076), Phantasmal
+Deathray 455 (AI_084, beam Colliding arm already in projectile_shell.c),
+Stardust Guardian explosion 624 (AI_117) and Blood Nautilus tears 813
+(AI_108). 188's StatusNPC buff 323 (9724-9727) ported (it was wrongly
+listed as no-arm); its hitbox Inflate(20) (11888) was already in
+projectile_shell.c. 624's Damage knockback/direction arm (10840-10853)
+ported into apply_hit. 441's Kill StopAbilityCharge (53103) already
+ported in tr_projectile_style76_kill_mount; 813's only extra is GetAlpha
+(presentation). Ogre stomp 670: AI_126 child split ported (28084-28113,
+num1025 sibling shortening and the ai[1] == 12 spawns; ApplyStatsFromSource
+mirrors ai_style_127). Port-only: no oracle evidence; probes
+probe=1 probe.projectile=TYPE on hv-shoot-674 all pass. No existing
+recording spawns any of these types.
+<!-- /ai -->
