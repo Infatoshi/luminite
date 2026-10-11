@@ -735,3 +735,39 @@ in-memory COW fork snapshots for pass 1 (session 21's design, last task
 item), and the per-read err_code pointer chase in need()/bin_t if the
 reader is still the top profile cost.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 25)
+
+Landed the reader trims (commit ff94fe5f, on top of dc48393f): (1) need() no
+longer re-loads ctx->err_code on every read — fail() is first-error-wins
+(tick_checkpoint.c:249) and no read advances o past n, so the recorded first
+error is identical without the per-read ctx chase and post-error decode
+output is discarded; (2) rd_str_intern() first-byte-rejects before strlen —
+the expected name is a literal and most decoded strings are not it; the
+n==0/empty-name arm preserves the old match exactly and a match still returns
+the intern pointer itself (callers compare type_name pointers for identity,
+tick_checkpoint.c:891). Evidence: `make -j16 test` 462 PASS / 0 FAIL; gate
+fixtures am-103 PASS (wall 1.53 s), am-1006 PASS (1.38 s), xs-wb1 unchanged
+(documented npc-lane ScaleStats UNIMPLEMENTED). A/B of the profile binary on
+am-103 (5 interleaved rounds, dc48393f vs ff94fe5f): load medians 0.469 vs
+0.456 s — ~13 ms, at the noise floor, same as session 24 on this fixture
+(am-103 decodes few big seqs eagerly); kept as provably dead-work removal.
+The queued confirmation sweep (now validating ff94fe5f, since run-sweep.sh
+builds from the tree) is the real judge: the trims cannot change decode bytes
+by construction, so per-run verdicts are expected identical to
+/tmp/glm-speed-prev-sweep-table.tsv except xs-wb1 clean -> FAIL (npc-lane
+ScaleStats regression).
+
+Sweep: STILL queued at session end, third on /tmp/glm-sweep.lock behind
+glm-npc's gap-probe (running since 09:21, over an hour) and glm-fuzz
+--changed; /tmp/glm-speed-sweep2.log still 0 bytes (flock PID 1090143 waits,
+log lands only once the lock frees). Next session: when the log lands,
+record wall + 20 slowest, run `sh /tmp/glm-speed-cmp-verdicts.sh <table>`
+against /tmp/glm-speed-prev-sweep-table.tsv (expect identical except
+xs-wb1 clean -> FAIL; known flaky: arena-walk-a/b load-rc, wl-hm-30day-ck
+detail column), then delete /tmp/glm-speed-sweep2.sh and the PID file.
+/binaries for A/B: /tmp/glm-speed-prof-new = dc48393f, /tmp/glm-speed-prof-
+trim = ff94fe5f. Code target after the sweep: the in-memory COW fork
+snapshots for pass 1 (session 21's design, last task item, est. 150-250
+lines in tick_tape.c + ~20 in lane-check.sh).
+<!-- /ai -->
