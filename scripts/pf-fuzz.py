@@ -2,6 +2,14 @@
 """pf-fuzz.py: player-full session fuzzer (oracle tick fixtures).
 
 usage: pf-fuzz.py OUT_SH FIRST_SEED COUNT [TICKS]
+       pf-fuzz.py --probe OUT_DIR FIRST_SEED COUNT VARIANTS [TICKS]
+
+The --probe form is port-only (no oracle): for each seed whose scenario
+checkpoint scen/pf-fz-NNN already exists, it writes VARIANTS tapes (variant
+0 is the seed's own tape, variant v > 0 draws the tape from
+random.Random(seed * 1000 + v) over the same loadout) and tick_tape probe
+directories OUT_DIR/pf-fz-NNN-vV/{tape.json,c.conf}, plus OUT_DIR/batch.list
+for tick_tape --batch.
 
 Writes statelog-dev/tapes/pf-fz-NNN.tape for each seed and OUT_SH, a bash
 script that builds every scenario (scen/pf-fz-NNN, at most $PAR oracle
@@ -122,7 +130,7 @@ HOOKS = [84, 1236, 3572, 437]
 BLOCKS = [9, 3, 2, 94]
 
 
-def gen(seed, ticks):
+def gen(seed, ticks, variant=0):
     r = random.Random(seed)
     hard = r.random() < 0.45
     tier = HM if hard else PRE
@@ -180,6 +188,9 @@ def gen(seed, ticks):
         armor.append(f"3,{r.choice(tier['wings'])}")
     life = r.randint(*tier["life"])
     weapon_slots = list(range(len(weapons)))
+    lr = r  # loadout draws stay on the seed's stream
+    if variant:
+        r = random.Random(seed * 1000 + variant)
 
     desc = (f"{'hardmode' if hard else 'pre-hardmode'}, {biome} box, {tod}; weapons {[w for w, _ in weapons]}, "
             f"tool {tool}, potions {potions}, features {sorted(feats)}" + (f", summon {summon}" if summon else ""))
@@ -237,6 +248,7 @@ def gen(seed, ticks):
     tl += [f"{t}, , npc0, npc0, 0, 0, 9", f"{t + 10}, use, npc0, npc0, 0, 0, 9",
            f"{t + 14}, , npc0, npc0, 0, 0, 9", f"{ticks - 1}, , npc0, npc0, 0, 0, 9"]
 
+    r = lr
     args = list(bargs) + TIMES[tod]
     if pos:
         args += [f"player.x={pos[0]}", f"player.y={pos[1]}"]
@@ -257,7 +269,42 @@ def gen(seed, ticks):
     return tl, args
 
 
+def probe_main(argv):
+    import json
+    import os
+    out, first, count, variants = argv[0], int(argv[1]), int(argv[2]), int(argv[3])
+    ticks = int(argv[4]) if len(argv) > 4 else 3000
+    os.makedirs(out, exist_ok=True)
+    lst = []
+    for seed in range(first, first + count):
+        base = f"pf-fz-{seed:03d}"
+        scen = f"{D}/scen/{base}/scenario"
+        if not os.path.isdir(scen):
+            continue
+        for v in range(variants):
+            name = f"{base}-v{v}"
+            tl, _ = gen(seed, ticks, v)
+            pdir = f"{out}/{name}"
+            os.makedirs(pdir, exist_ok=True)
+            with open(f"{pdir}/action.tape", "w") as fh:
+                fh.write("\n".join(tl) + "\n")
+            meta = {"operation": "probe", "ticks": ticks, "digest_every": 0, "checkpoint_every": 0,
+                    "input": scen, "tape": f"{pdir}/action.tape",
+                    "records": [{"tick": t} for t in range(1, ticks + 1)]}
+            with open(f"{pdir}/tape.json", "w") as fh:
+                json.dump(meta, fh, separators=(",", ":"))
+            with open(f"{pdir}/c.conf", "w") as fh:
+                fh.write(f"tape = {pdir}\n")
+            lst.append(f"\t--conf\t{pdir}/c.conf\t--set\tplayer_update=full\t--set\tprobe=1\t--set\tkeep_going=1")
+    with open(f"{out}/batch.list", "w") as fh:
+        fh.write("\n".join(lst) + "\n")
+    print(len(lst))
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--probe":
+        probe_main(sys.argv[2:])
+        return
     out_sh, first, count = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
     ticks = int(sys.argv[4]) if len(sys.argv) > 4 else 3000
     mk_lines = []
