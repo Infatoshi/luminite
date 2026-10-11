@@ -9467,6 +9467,14 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
             num3 *= plen / 7.0f;
         }
+        if (proj->type == 261
+            && (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                    + proj->velocity.y * proj->velocity.y)) < 3.5f) {
+            /* Boulder of Earth. Projectile.cs 11130-11133: SourceDamage /= 2,
+             * knockback /= 2. */
+            source_mul *= 0.5f;
+            num3 /= 2.0f;
+        }
         /* Projectile.cs 10769. NextVector2FromRectangle always runs for flag. */
         if (flag) {
             float pxw = (float)tr_f32_to_i32(npc->position.x)

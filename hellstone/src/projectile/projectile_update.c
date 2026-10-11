@@ -5919,6 +5919,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 }
             }
         }
+    } else if (proj->type == 261) {
+        rc = tr_projectile_ai_style_014_kill_261(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 483) {
         /* Seedler Nut. Projectile.cs 52866-52964. */
         rc = kill_483(sim, proj);
