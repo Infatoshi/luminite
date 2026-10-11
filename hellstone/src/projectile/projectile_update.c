@@ -7917,10 +7917,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_152_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (tr_projectile_style152_supported_type(proj->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill type=%d Projectile.cs 54463",
-                                (int)proj->type);
+    } else if (proj->type == 977) {
+        /* Projectile.cs 54463 arm is type-729 only; no 977 Kill visual. */
 
     } else if (tr_projectile_style154_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 734 has no Kill visual body. */
