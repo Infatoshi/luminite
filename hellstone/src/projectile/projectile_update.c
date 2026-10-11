@@ -8379,8 +8379,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 450 && proj->type != 480 && proj->type != 515
                    /* Football 861: only the owner-block item drop (57365). */
                    && proj->type != 861
-                   /* Saucer deathray 447: no Kill arm. */
-                   && proj->type != 447) {
+                   /* Saucer deathray 447 and Ray Gunner laser 438: no Kill arm. */
+                   && proj->type != 447 && proj->type != 438) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -8695,7 +8695,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 267 && proj->type != 357 && proj->type != 344 && proj->type != 246
                    && proj->type != 311 && proj->type != 312
                    && proj->type != 477 && proj->type != 478 && proj->type != 479
-                   && proj->type != 447 && proj->type != 659
+                   && proj->type != 447 && proj->type != 659 && proj->type != 438
                    && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
