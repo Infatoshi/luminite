@@ -5683,6 +5683,7 @@ typedef const uint8_t *(*col_pre_fn)(void *ud, int32_t f, int32_t slot, size_t *
 typedef struct {
     const tr_ck_value_t *objs;
     const int32_t *slots;
+    const int32_t *twin_of; /* dirty indices whose bytes the memo provides */
     int32_t a, b;
     uint8_t *buf;
     size_t cap, n;
@@ -5701,6 +5702,8 @@ static void *par_enc_thread(void *vp)
     c.err_cap = sizeof(err);
     t->rc = TR_CK_OK;
     for (i = t->a; i < t->b; i++) {
+        if (t->twin_of && t->twin_of[i] >= 0)
+            continue;
         for (;;) {
             bout_t enc;
             memset(&enc, 0, sizeof(enc));
@@ -5733,6 +5736,60 @@ static void *par_enc_thread(void *vp)
     return NULL;
 }
 
+/* Encode V into *buf (grown as needed); *len gets the byte count. */
+static int crosscheck_encode(ck_ctx *ctx, uint8_t **buf, size_t *cap,
+                             const tr_ck_value_t *v, size_t *len);
+
+/* Locate the whoAmI window in a player slot's encoding: re-encode the tree
+ * with whoAmI XORed by a sentinel (every byte differs, so the diff is one
+ * 4-byte span) and require that span to read as the slot's own index in the
+ * original bytes and as the sentinel in the re-encoding. Returns the window
+ * start, or -1 when the shape does not match (the memo then stays off). */
+static int player_twin_calibrate(ck_ctx *ctx, const tr_ck_value_t *obj, int32_t slot,
+                                 const uint8_t *enc, size_t enc_n,
+                                 uint8_t **scratch, size_t *scratch_cap)
+{
+    tr_ck_value_t *v = (tr_ck_value_t *)obj;
+    tr_ck_value_t *fw = NULL;
+    size_t pn = 0, k, ds = (size_t)-1, de = 0;
+    int32_t i, own = -1, sent;
+    int spans = 0, rc;
+    for (i = 0; i < v->n; i++) {
+        if (v->u.object.names[i] && strcmp(v->u.object.names[i], "whoAmI") == 0) {
+            own = i;
+            break;
+        }
+    }
+    if (own < 0 || v->u.object.fields[own].kind != TR_CK_KIND_I32)
+        return -1;
+    fw = &v->u.object.fields[own];
+    if (fw->u.i32 != slot)
+        return -1;
+    sent = (int32_t)((uint32_t)slot ^ 0x3a3a3a3au);
+    fw->u.i32 = sent;
+    rc = crosscheck_encode(ctx, scratch, scratch_cap, v, &pn);
+    fw->u.i32 = slot;
+    if (rc != TR_CK_OK || pn != enc_n)
+        return -1;
+    for (k = 0; k < pn; k++) {
+        if (enc[k] != (*scratch)[k]) {
+            if (ds == (size_t)-1) { ds = k; spans = 1; }
+            else if (k > de + 1) spans++;
+            de = k;
+        }
+    }
+    if (spans != 1 || de - ds != 3 || ds + 4 > pn)
+        return -1;
+    if ((int32_t)((uint32_t)enc[ds] | ((uint32_t)enc[ds + 1] << 8)
+                  | ((uint32_t)enc[ds + 2] << 16) | ((uint32_t)enc[ds + 3] << 24)) != slot)
+        return -1;
+    if ((int32_t)((uint32_t)(*scratch)[ds] | ((uint32_t)(*scratch)[ds + 1] << 8)
+                  | ((uint32_t)(*scratch)[ds + 2] << 16)
+                  | ((uint32_t)(*scratch)[ds + 3] << 24)) != sent)
+        return -1;
+    return (int)ds;
+}
+
 static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_t f,
                                    const uint8_t *dirty, int32_t n, const tr_ck_value_t *objs,
                                    col_pre_fn pre, void *ud)
@@ -5750,6 +5807,10 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     size_t stage_n = 0;
     size_t stage_cap = 0;
     uint8_t *tmp = NULL;
+    int32_t *twin_of = NULL;
+    uint8_t *cal_buf = NULL;
+    size_t cal_cap = 0;
+    int twin_woff = -1;
     int32_t nd = 0;
     int32_t i;
     int32_t s;
@@ -5797,6 +5858,36 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
         rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice list alloc");
         goto done;
     }
+    nd = 0;
+    for (s = 0; s < n; s++)
+        if (dirty[s])
+            slots[nd++] = s;
+    /* Twin encode memo: player slots whose sim state (pack_fp_mark's
+     * whoAmI-masked fingerprint) and retained length match an earlier dirty
+     * slot encode to bytes equal but for the whoAmI window, so one slot of
+     * the group is encoded and the rest copy it with the window patched.
+     * Calibration proves the window's position on the prototype's own tree
+     * before any copy is made. */
+    if (!pre && objs == ck->players.objects && ck->player_twin_fp_ready && nd > 1) {
+        twin_of = (int32_t *)malloc((size_t)nd * sizeof(*twin_of));
+        if (twin_of) {
+            for (i = 0; i < nd; i++)
+                twin_of[i] = -1;
+            for (i = 0; i < nd; i++) {
+                int32_t j;
+                for (j = 0; j < i; j++) {
+                    int32_t sj = slots[j];
+                    if (twin_of[j] >= 0)
+                        continue;
+                    if (ck->player_twin_fp[sj] == ck->player_twin_fp[slots[i]]
+                        && ck->col_slot_len[f][sj] == ck->col_slot_len[f][slots[i]]) {
+                        twin_of[i] = j;
+                        break;
+                    }
+                }
+            }
+        }
+    }
     if (!pre && nd >= 16 && !getenv("TICK_SPLICE_SERIAL")) {
         /* Encode the dirty slots on threads first; the loop below takes
          * them as precomputed bytes. */
@@ -5823,6 +5914,7 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
                 memset(&pt[t], 0, sizeof(pt[t]));
                 pt[t].objs = objs;
                 pt[t].slots = pslot;
+                pt[t].twin_of = twin_of;
                 pt[t].a = (int32_t)((int64_t)nd * t / npt);
                 pt[t].b = (int32_t)((int64_t)nd * (t + 1) / npt);
                 pt[t].off = poff;
@@ -5849,17 +5941,68 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     for (s = 0; s < n; s++) {
         const uint8_t *pb;
         size_t pn = 0;
+        int did_twin = 0;
         if (!dirty[s])
             continue;
         slots[nd] = s;
         pb = pre ? pre(ud, f, s, &pn) : NULL;
-        if (npt > 0) {
-            pb = pt[powner[nd]].buf + poff[nd];
-            pn = plen[nd];
+        if (!pb && twin_of && twin_of[nd] >= 0) {
+            int32_t pj = twin_of[nd];
+            const uint8_t *pb2 = ptr[pj] ? ptr[pj] : stage + off[pj];
+            size_t pn2 = len[pj];
+            if (twin_woff < 0) {
+                twin_woff = player_twin_calibrate(ctx, &objs[slots[pj]], slots[pj],
+                                                  pb2, pn2, &cal_buf, &cal_cap);
+                if (twin_woff < 0) {
+                    /* Refuse the memo for this splice: every remaining slot
+                     * encodes for itself. The parallel encoder skipped the
+                     * twin slots, so their thread bytes do not exist. */
+                    free(twin_of);
+                    twin_of = NULL;
+                    free(cal_buf);
+                    cal_buf = NULL;
+                    cal_cap = 0;
+                    npt = 0;
+                    ctx->err_code = TR_CK_OK;
+                    if (ctx->err && ctx->err_cap)
+                        ctx->err[0] = 0;
+                }
+            }
+            if (twin_of) {
+                for (;;) {
+                    size_t cap;
+                    uint8_t *q;
+                    if (stage && pn2 <= stage_cap - stage_n)
+                        break;
+                    cap = stage_cap ? stage_cap * 2 : (size_t)4 << 20;
+                    q = (uint8_t *)realloc(stage, cap);
+                    if (!q) {
+                        rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice twin stage alloc");
+                        goto done;
+                    }
+                    stage = q;
+                    stage_cap = cap;
+                }
+                memcpy(stage + stage_n, pb2, pn2);
+                stage[stage_n + (size_t)twin_woff] = (uint8_t)(uint32_t)slots[nd];
+                stage[stage_n + (size_t)twin_woff + 1] = (uint8_t)((uint32_t)slots[nd] >> 8);
+                stage[stage_n + (size_t)twin_woff + 2] = (uint8_t)((uint32_t)slots[nd] >> 16);
+                stage[stage_n + (size_t)twin_woff + 3] = (uint8_t)((uint32_t)slots[nd] >> 24);
+                ptr[nd] = NULL;
+                off[nd] = stage_n;
+                len[nd] = pn2;
+                stage_n += pn2;
+                did_twin = 1;
+            }
         }
-        if (pb) {
+        if (did_twin) {
+            /* Bytes staged above. */
+        } else if (pb) {
             ptr[nd] = pb;
             len[nd] = pn;
+        } else if (npt > 0) {
+            ptr[nd] = pt[powner[nd]].buf + poff[nd];
+            len[nd] = plen[nd];
         } else {
             /* Encode at the end of the staging buffer, growing it. */
             for (;;) {
@@ -6052,6 +6195,8 @@ done:
             free(pt[t].buf);
     }
     free(eff);
+    free(twin_of);
+    free(cal_buf);
     free(pslot);
     free(poff);
     free(plen);
@@ -6065,7 +6210,6 @@ done:
     return rc;
 }
 
-/* Encode V into *buf (grown as needed); *len gets the byte count. */
 static int crosscheck_encode(ck_ctx *ctx, uint8_t **buf, size_t *cap,
                              const tr_ck_value_t *v, size_t *len)
 {
