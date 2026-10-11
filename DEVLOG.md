@@ -6860,3 +6860,26 @@ longer re-hashed on every replay (0.11-0.13 s each). New TICK_TAPE_TIMING
 line "TIMING ckpt sec" prints per-section read/hash/unpack seconds
 (diagnostic only).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 2 - projectile stop sites 34151, 53485 ported
+
+RotatedRelativePoint (Player.cs 2941-2965): ai_style_161.c drops its four
+fail-closed arms (fullRotation/sleeping/sitting/stool) and now calls the
+shared tr_player_rotated_relative_point. Identical at fullRotation 0 with
+addGfxOffY false, so recordings unaffected; probe sessions re-run PASS
+3000/3000 (pf-sc-2122, pf-sc-2762 among the 26 that stopped there). NO
+ORACLE EVIDENCE: reached only by fuzz probe sessions. aiStyle 89 (pf-sc-1002)
+not ported yet - next step. AI_026 44322 stops (pf-sc-0186, pf-sc-2228) are
+not a missing arm: the Pygmy Spear 195 child spawn takes the parent's own
+slot (NewProjectile 9159 admission, npc lane's site); fail_line now prints
+the type. make test PASS; rk161/iv161/ux-sandshark/hv-shoot-674 replays PASS.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 2 addendum - Kill 53485 Cthulhunado arm
+
+ai_style_065.c: ported the Kill ai[1]>=1 arm (Projectile.cs 53485-53515) -
+clamp the kill column 10 tiles off each world edge, scan down 100 tiles for
+the first active solid-or-liquid tile (default num417+15), spawn type 386
+there (expert 50 / normal 80). Probe session pf-sc-0235 re-run PASS
+3000/3000. NO ORACLE EVIDENCE: probe-only path.
+<!-- /ai -->
