@@ -1104,3 +1104,49 @@ pack bytes for unchanged slots - the raw path must preserve those invariants
 exactly. NOT attempted this session; needs its own session with the
 pack_fp_mark/splice invariants in view.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 7)
+
+Batch 7 port, committed 956614ee: the Dust.NewDust per-type table in
+hellstone/src/npc/death_events.c dust_fill_slot — the copy there still
+failed closed for every dust type but 4, while combat.c's copy of the
+same function already had the full table. Ported the Dust.cs 235-270
+arms with citations (235 low-tail list with its extra Next(-10,6) draw,
+127/187, 308, 33/52/266/98-105 alpha+drift, 41, 80, and 34/35/152
+shimmer incl. the type-34 WetCollision deactivation), mirroring
+combat.c. Reach: tr_npc_transform_copper_slime (item_update.c 451,
+Item.cs 49883-49900) -> copper_slime_effect -> dust type 43.
+
+New tick_tape probe key probe.screen=1: follows the my-player camera
+every tick (Main.screenPosition stand-in, port-only) so on-screen dust
+culls behave in probes — without it screen_position stays (0,0) in
+probe mode and every NewDust culls off-screen (found with a throwaway
+fprintf build; the copper effect fired but was culled, which is why the
+first probe attempt passed pre-port).
+
+Evidence: port-only probe (probe=1 probe.screen=1 probe.npc=1
+probe.drop_item=89, hv-shoot-674 base, 600 ticks) failed pre-port at
+exactly "unimplemented Dust.NewDust type 43 Dust.cs 235" tick 1; PASS
+twice post-port with identical events.zst sha256 151aba4a... and
+state.zst c8550c53...; make test PASS (462 PASS, exit 0); tape-replay
+hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill all PASS;
+rule-10 sample sweep (72 runs, JOBS=4, foreground): exit 0, 0 FAIL,
+0 unimpl. Rule 11 checked (prior Dust.NewDust ports are other files'
+copies). No oracle evidence: no recording transforms a copper slime.
+
+Also mapped this session: projectile_update.c stops 10304/10333/10360
+are plot_line_cut internal error propagations, not port sites; 10944/
+10960/10976 are owner-out-of-range guards (probes always own their
+projectiles); 12947 is the netMode-1 golf-ball client section
+(unreachable in single-player probes); 9381/9778 and 732 are
+grow-as-ported catch-alls. death_events.c 284 RollLuck luck!=0 and the
+Halloween/seasonal condition arms (386-416) remain portable candidates;
+combat.c 8462 (type 420 death) and 9521 StatusNPC residual types are
+the next portable arms.
+
+Next step: combat.c 8462/9521, death_events.c 284 RollLuck luck arm,
+then the loot.c documentation batch (unknown-class stops unreachable
+from table data, den<=0 guards, moon waveNumber range checks) and
+PROGRESS.md notes for the mapped-unreachable projectile_update.c stops.
+<!-- /ai -->
