@@ -365,7 +365,16 @@ static void verify_stamp_write(const char *path, const uint8_t *digest)
  * PATH.zst; the plain file wins when both exist. Decompressed in process
  * with libzstd; the recordings were packed by the zstd CLI with --long=31,
  * so the decoder window limit is raised to match. */
-static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len)
+/* The decompressed collections payload stashed by read_file_zst so
+ * collections_retain_init can adopt it instead of copying the 264 MB
+ * section again (the load-arena copy stays pristine for the lazy slot
+ * ranges). Consumed by retain_init, freed at the start of each load. */
+static uint8_t *g_col_adopt;
+static size_t g_col_adopt_n;
+static size_t g_col_adopt_cap;
+
+static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len,
+                         int adopt)
 {
     char zpath[4096];
     uint8_t inbuf[1 << 16];
@@ -423,27 +432,42 @@ static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, siz
         return fail(ctx, TR_CK_ERR_IO, "zstd failed on %s", zpath);
     }
     fclose(f);
+    if (adopt) {
+        /* Hand the malloc'd buffer to collections_retain_init: it grows
+         * by 32 MiB for splice headroom and keeps the section bytes out
+         * of a second full copy. On failure the plain copy below still
+         * runs and retain_init memcpys as before. */
+        uint8_t *g = (uint8_t *)realloc(tmp, n + 1u + (size_t)32 * 1024u * 1024u);
+        if (g) {
+            tmp = g;
+            g_col_adopt = tmp;
+            g_col_adopt_n = n;
+            g_col_adopt_cap = n + 1u + (size_t)32 * 1024u * 1024u;
+        }
+    }
     buf = (uint8_t *)arena_alloc(ctx, n + 1u, 1);
     if (!buf) {
         free(tmp);
         return ctx->err_code;
     }
     memcpy(buf, tmp, n);
-    free(tmp);
+    if (g_col_adopt != tmp)
+        free(tmp);
     buf[n] = 0;
     *out = buf;
     *len = n;
     return TR_CK_OK;
 }
 
-static int read_file(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len)
+static int read_file(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len,
+                     int adopt)
 {
     FILE *f;
     long sz;
     size_t n;
     uint8_t *buf;
     f = fopen(path, "rb");
-    if (!f) return read_file_zst(ctx, path, out, len);
+    if (!f) return read_file_zst(ctx, path, out, len, adopt);
     if (fseek(f, 0, SEEK_END) != 0) {
         fclose(f);
         return fail(ctx, TR_CK_ERR_IO, "seek failed %s", path);
@@ -3045,7 +3069,7 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         }
         if (join_path(path, sizeof(path), ck->chunk_store, ch->digest_hex) != 0)
             return fail(ctx, TR_CK_ERR_IO, "chunk path too long");
-        if (read_file(ctx, path, &data, &n) != TR_CK_OK) return ctx->err_code;
+        if (read_file(ctx, path, &data, &n, 0) != TR_CK_OK) return ctx->err_code;
         if (n != want)
             return fail(ctx, TR_CK_ERR_CHUNK, "chunk %s size %zu want %zu", ch->digest_hex, n, want);
         tr_ck_sha256(data, n, dh);
@@ -3118,6 +3142,9 @@ static double ck_wall_now(void)
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+static int collections_retain_init(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
+                                   const tr_ck_section_t *sec);
+
 int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
                                      tr_tick_checkpoint_t *out, uint32_t section_mask,
                                      const uint8_t *skip_digest,
@@ -3125,6 +3152,8 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
 {
     ck_ctx ctx;
     g_player_lazy.valid = 0;
+    free(g_col_adopt);
+    g_col_adopt = NULL;
     char manifest_path[4096];
     char dir[4096];
     char secpath[4096];
@@ -3176,7 +3205,7 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
     if (strlen(dir) >= sizeof(out->source_dir))
         return fail(&ctx, TR_CK_ERR_IO, "source dir too long");
     memcpy(out->source_dir, dir, strlen(dir) + 1);
-    if (read_file(&ctx, manifest_path, &man_bytes, &man_len) != TR_CK_OK)
+    if (read_file(&ctx, manifest_path, &man_bytes, &man_len, 0) != TR_CK_OK)
         return ctx.err_code;
     tp1 = ck_wall_now();
 
@@ -3264,7 +3293,7 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
     ident_json = json_get(&root, "identity");
     if (join_path(secpath, sizeof(secpath), dir, "sections/identity.json") != 0)
         return fail(&ctx, TR_CK_ERR_IO, "identity path too long");
-    if (read_file(&ctx, secpath, &out->identity.bytes, &out->identity.size) != TR_CK_OK)
+    if (read_file(&ctx, secpath, &out->identity.bytes, &out->identity.size, 0) != TR_CK_OK)
         return ctx.err_code;
     {
         const char *needle = "\"identity\":";
@@ -3344,7 +3373,8 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
                 && snprintf(zbuf, sizeof(zbuf), "%s.zst", secpath) >= 0
                 && stat(zbuf, &zst) == 0)
                 src = zbuf;
-            if (read_file(&ctx, secpath, &bytes, &n) != TR_CK_OK) return ctx.err_code;
+            if (read_file(&ctx, secpath, &bytes, &n, sec_id == TR_TICK_SEC_COLLECTIONS)
+                != TR_CK_OK) return ctx.err_code;
             s1 = tpon ? ck_wall_now() : 0.0;
             if (verify_stamp_ok(src, out->section_digest[sec_id])) {
                 memcpy(got, out->section_digest[sec_id], TR_CK_DIGEST_LEN);
@@ -3389,6 +3419,21 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
         if (extract_players(&ctx, out) != TR_CK_OK) return ctx.err_code;
         if (extract_projectiles(&ctx, out) != TR_CK_OK) return ctx.err_code;
         if (extract_items(&ctx, out) != TR_CK_OK) return ctx.err_code;
+        /* Init the retained pack here so the first digest tick only pays
+         * for the splice. A failure keeps the load alive: prepare_digest
+         * retries with a plain copy and falls back to tree hashing, the
+         * same path a failed splice takes. */
+        if (out->loaded_mask & TR_TICK_MASK_BIT(TR_TICK_SEC_COLLECTIONS)) {
+            tr_ck_section_t *csec = &out->bin_section[TR_TICK_SEC_COLLECTIONS - 2];
+            if (csec->bytes && csec->size
+                && collections_retain_init(&ctx, out, csec) != TR_CK_OK) {
+                out->pack_retain_ready = 0;
+                out->col_idx_ready = 0;
+                ctx.err_code = TR_CK_OK;
+                if (ctx.err && ctx.err_cap)
+                    ctx.err[0] = 0;
+            }
+        }
     }
     tp3 = ck_wall_now();
 
@@ -4309,10 +4354,19 @@ static int collections_retain_init(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
         return fail(ctx, TR_CK_ERR_ARG, "collections packed bytes missing");
     cap = sec->size + (size_t)32 * 1024u * 1024u;
     free(ck->pack_retain);
-    ck->pack_retain = (uint8_t *)malloc(cap);
-    if (!ck->pack_retain)
-        return fail(ctx, TR_CK_ERR_ARENA, "collections retain alloc");
-    memcpy(ck->pack_retain, sec->bytes, sec->size);
+    if (g_col_adopt && g_col_adopt_n == sec->size) {
+        /* read_file_zst kept the decompressed payload for us: adopt it
+         * instead of copying the section a second time. */
+        ck->pack_retain = g_col_adopt;
+        ck->pack_retain_cap = g_col_adopt_cap;
+        g_col_adopt = NULL;
+    } else {
+        ck->pack_retain = (uint8_t *)malloc(cap);
+        if (!ck->pack_retain)
+            return fail(ctx, TR_CK_ERR_ARENA, "collections retain alloc");
+        memcpy(ck->pack_retain, sec->bytes, sec->size);
+    }
+    ck->pack_retain_n = sec->size;
     ck->pack_retain_n = sec->size;
     ck->pack_retain_cap = cap;
     if (ck->pack_scratch_n < (size_t)4 * 1024u * 1024u) {
