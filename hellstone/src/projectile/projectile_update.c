@@ -7240,6 +7240,111 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style58_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 351 Present has no Kill visual
          * arm. SoundEngine is skipped under Main.dedServ. */
+    } else if (proj->type == 510) {
+        /* Toxic Flask. Projectile.cs 53400-53413. Sound skipped. */
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t n, k, pk = (int32_t)(proj - sim->projectiles);
+
+        rc = tr_npc_gore_new(sim, cx, cy, -proj->old_velocity.x * 0.2f,
+                             -proj->old_velocity.y * 0.2f, 704, 1.0f, NULL);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_gore_new(sim, cx, cy, -proj->old_velocity.x * 0.2f,
+                                 -proj->old_velocity.y * 0.2f, 705, 1.0f, NULL);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj->owner == sim->world.my_player) {
+            n = tr_rng_next_range(&sim->main_rand, 20, 31, 53405u);
+            for (k = 0; k < n; k++) {
+                float vx = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 53407u);
+                float vy = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 53407u);
+                float inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy)), m;
+                int32_t ps = -1, t;
+
+                vx *= inv;
+                vy *= inv;
+                m = (float)tr_rng_next_range(&sim->main_rand, 10, 201, 53409u) * 0.01f;
+                vx *= m;
+                vy *= m;
+                t = 511 + tr_rng_next_max(&sim->main_rand, 3, 53410u);
+                rc = tr_projectile_new(sim, cx, cy, vx, vy, t, proj->damage, 1.0f, proj->owner,
+                                       0.0f, 0.0f, 0.0f, &ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                    sim->projectiles[ps].crit += proj->crit;
+                    sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                    sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                    sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                }
+            }
+        }
+    } else if (proj->type == 1012) {
+        /* Projectile.cs 51237-51270. Sound skipped under dedServ. */
+        static const uint8_t k_col[4][3] = {
+            { 176, 64, 36 }, { 226, 116, 56 }, { 243, 175, 93 }, { 254, 210, 146 }
+        };
+        int32_t k;
+
+        for (k = 0; k < 40; k++) {
+            double a = (double)((float)k * (3.14159274f * 2.0f));
+            float c = (float)cos(a), sn = (float)sin(a);
+            float m = 2.0f + (float)tr_rng_next_double(&sim->main_rand, 51240u) * 0.5f;
+            float v14x = (0.0f * c - 1.0f * sn) * m, v14y = (0.0f * sn + 1.0f * c) * m, f;
+            int32_t ds = 6000;
+            float ang, mag, ox, oy, px = 0.0f, py = 0.0f, vx = 0.0f, vy = 0.0f;
+
+            f = (float)tr_rng_next_double(&sim->main_rand, 51241u);
+            v14x += proj->velocity.x * f;
+            v14y += proj->velocity.y * f;
+            if (tr_rng_next_max(&sim->main_rand, 3, 51243u) == 0) {
+                int32_t pick = tr_rng_next_max(&sim->main_rand, 3, 51244u);
+                const uint8_t *col = k_col[pick == 0 ? 1 : pick == 1 ? 2 : 3];
+                float sc;
+
+                ang = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 51258u);
+                mag = (float)tr_rng_next_double(&sim->main_rand, 51258u);
+                ox = (float)cos((double)ang) * 18.0f * mag * proj->scale;
+                oy = (float)sin((double)ang) * 18.0f * mag * proj->scale;
+                sc = (float)tr_rng_next_double(&sim->main_rand, 51258u) * 1.0f + 1.0f;
+                rc = tr_npc_dust_new(sim, proj->position.x + ox, proj->position.y + oy, 2, 2, 284,
+                                     v14x, v14y, 0, col[0], col[1], col[2], 255, sc, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                if (rc == TR_TICK_OK && (isnan(vx) || isnan(vy)))
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", px - proj->velocity.x,
+                                              py - proj->velocity.y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            } else {
+                float sc;
+
+                v14x *= 0.3f;
+                v14y *= 0.3f;
+                ang = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 51266u);
+                mag = (float)tr_rng_next_double(&sim->main_rand, 51266u);
+                ox = (float)cos((double)ang) * 18.0f * mag * proj->scale;
+                oy = (float)sin((double)ang) * 18.0f * mag * proj->scale;
+                sc = (float)tr_rng_next_double(&sim->main_rand, 51266u) * 0.3f + 0.6f;
+                rc = tr_npc_dust_new(sim, proj->position.x + ox, proj->position.y + oy, 2, 2, 138,
+                                     v14x, v14y, 0, 0, 0, 0, 0, sc, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                if (rc == TR_TICK_OK && (isnan(vx) || isnan(vy)))
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", px - proj->velocity.x,
+                                              py - proj->velocity.y);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 712) {
         /* Projectile.cs 55168-55193. Sound skipped under dedServ. */
         float cx = proj->position.x + (float)(proj->width / 2);
@@ -9032,7 +9137,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Water / Slime Gun 358 / 406: no owner-block arm. */
                    && proj->type != 358 && proj->type != 406
                    /* 712: no owner-block arm. */
-                   && proj->type != 712
+                   && proj->type != 712 && proj->type != 1012 && proj->type != 510
                    /* Saucer turret laser 449: no owner-block arm (critters lane). */
                    && proj->type != 449) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

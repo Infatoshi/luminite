@@ -763,7 +763,8 @@ static int combat_supported_proj(int32_t type)
         /* Bouncing Shield 866: damage x0.8 (11040), immunity arm (11449). */
         || type == 866
         /* Zapinator 876: the hit scramble (10395-10463). */
-        || type == 876 || type == 712 || type == 632
+        || type == 876 || type == 712 || type == 632 || type == 510
+        || (type >= 511 && type <= 513)
         /* 969 (AI_177): idStatic immunity; num4 is unused in tML (10540). */
         || type == 969 || type == 917
         /* Probe-3 water hits (npc-combat lane). Drills / chainsaws (AI_020)
@@ -8762,7 +8763,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
         || proj->type == 864 || proj->type == 866 || proj->type == 969 || proj->type == 917
-        || proj->type == 876 || proj->type == 712 || proj->type == 632
+        || proj->type == 876 || proj->type == 712 || proj->type == 632 || proj->type == 510
+        || (proj->type >= 511 && proj->type <= 513)
         /* Probe-3 water hits: no StatusNPC arm, or the arm runs above
          * (359, 295/296, stuck javelins). */
         || (proj->type >= 57 && proj->type <= 62) || proj->type == 107
@@ -9344,6 +9346,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             float ox = pl->position.x + (float)(pl->width / 2);
 
             proj->direction = npc->position.x + (float)(npc->width / 2) < ox ? -1 : 1;
+        }
+        if (proj->type >= 511 && proj->type <= 513) {
+            /* Projectile.cs 10910-10913. */
+            proj->ai[1] += 1.0f;
+            proj->net_update = 1;
         }
         if (proj->type == 598 || proj->type == 636 || proj->type == 614 || proj->type == 971
             || proj->type == 975) {
