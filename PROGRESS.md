@@ -374,4 +374,18 @@ Collections unpack bucket on am-103, TICK_TAPE_TIMING, interleaved 3x under
 load ~150: base cc64aae1 0.197/0.214/0.201 s, new bf1598b0 0.063/0.064/0.060
 s - the predicted ~0.14 s per replay, matching the session-9 pass-1 scan
 cost. Verdicts 6/6 identical.
+<!-- /ai --><!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 14)
+
+Full sweep on HEAD 5044f66e: 2102 runs in 889 s at JOBS=8 (baseline 4167 s
+at JOBS=16); verdicts 2100/2103 identical, 3 diffs all "load input failed
+rc=2 cannot open scen/base-v2/store/45|d0" (missing recording files, not
+port divergences). Per-run secs: 2040/2102 under 1 s, 60 at 1 s, 2 above
+(v3-rain-4000 5 s, v3-biome-jungle 6 s; table secs are integer-rounded).
+Next target measured and designed: load_layout builds 255 unused player
+slot trees per replay (decode 0.50-0.55 s of sim_load 0.68; am-103: 256
+slots, all non-NULL, 1 active, inactive slots hold default Player values).
+Next session: pending=never-bound invariant (bind/store/splice skip pending
+slots; releaseUseItem patched in raw bytes + retained pack). Full entry in
+the shared glm/speed PROGRESS. No branch changes this session.
 <!-- /ai -->
