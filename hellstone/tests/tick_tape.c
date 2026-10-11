@@ -2268,6 +2268,14 @@ static int col_hash_drain_cmp(FILE *err)
         if (j->want[0] && strcmp(got, j->want) != 0) {
             fprintf(err, "FAIL tick=%d digest expected=%s actual=%s\n",
                     (int)j->tick, j->want, got);
+            if (getenv("TICK_SEC_DIFF")) {
+                int si;
+                for (si = 0; si < TR_CK_SECTION_COUNT; si++) {
+                    char h[65];
+                    tr_ck_hex32(j->section_digest[si], h);
+                    fprintf(err, "SEC %d actual=%s\n", si, h);
+                }
+            }
             return -1;
         }
     }
@@ -2287,6 +2295,24 @@ static int col_hash_submit(tr_tick_checkpoint_t *ck, int32_t tick, const char *w
     int p[2];
     pid_t pid;
     col_hash_job *j = NULL;
+
+    /* Debug probe: dump the retained pack at every digest tick. */
+    {
+        const char *dp = getenv("TICK_DUMP_COL");
+        if (dp) {
+            char path[512];
+            fprintf(stderr, "DUMPCOL ready=%d fallback_err=[%s]\n",
+                    (int)ck->pack_retain_ready, ck->col_fallback_err);
+            if (ck->pack_retain_ready) {
+                snprintf(path, sizeof(path), "%s.t%d", dp, (int)tick);
+                FILE *f = fopen(path, "wb");
+                if (f) {
+                    fwrite(ck->pack_retain, 1, ck->pack_retain_n, f);
+                    fclose(f);
+                }
+            }
+        }
+    }
 
     /* No retained pack (prepare_digest fell back to hashing the section
      * from the tree): the forked hasher would hash stale bytes. */

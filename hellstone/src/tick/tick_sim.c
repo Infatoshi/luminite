@@ -1150,12 +1150,16 @@ static int player_pending_inactive(const tr_tick_sim_t *sim, const tr_ck_value_t
     return p->lazy_pending[i] && !p->active[i];
 }
 
-static int player_pending(const tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
+/* Never bound: the load skips pending+inactive slots, so the sim struct
+ * still holds reset values. Storing them back would clobber the slot's
+ * tree (or raw bytes) with defaults; every write the old flow made to
+ * such a slot was the bound value written back unchanged. */
+static int player_store_skip(const tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
 {
     const tr_tick_player_pool_t *p = &sim->ck->players;
-    if (p->objects != objects || !p->lazy_pending || i >= p->count)
+    if (p->objects != objects || i >= p->count)
         return 0;
-    return p->lazy_pending[i];
+    return !p->active[i];
 }
 
 static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count, int32_t cap,
@@ -1271,7 +1275,7 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
             if (i >= only_dirty_n || !only_dirty[i])
                 continue;
         }
-        if (player_pending(sim, objects, i))
+        if (player_store_skip(sim, objects, i))
             continue; /* never bound: the retained raw bytes are the live state */
         if (player_lazy(sim, objects, i) != TR_TICK_OK)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);

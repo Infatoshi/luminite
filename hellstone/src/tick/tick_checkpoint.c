@@ -2692,17 +2692,29 @@ int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
             if (x > 1) return TR_CK_ERR_SCHEMA;
             if (x != val) {
                 int32_t f;
+                size_t voff = val_off + 1; /* val_off is the kind tag; the
+                                            * BOOL value byte follows it */
                 /* lazy_p is the retained pack (or a copy of it): the bytes
                  * are mutable state, the const only marks the read path. */
-                ((uint8_t *)p->lazy_p)[val_off] = val; /* see const note above */
+                ((uint8_t *)p->lazy_p)[voff] = val; /* see const note above */
+                {
+                    /* The payload lives in the arena copy of the section,
+                     * but retain_init adopts the decompressed read buffer
+                     * instead: patch that one too, or the edit is lost
+                     * when the adopt happens after the pin. */
+                    const tr_ck_section_t *sec = &ck->bin_section[3];
+                    size_t pay = (size_t)(p->lazy_p - sec->bytes);
+                    if (g_col_adopt && g_col_adopt_n == sec->size && pay < sec->size)
+                        g_col_adopt[pay + voff] = val;
+                }
                 /* Mirror into the retained pack when the lazy payload is a
                  * different buffer (non-adopt fallback copy). */
                 for (f = 0; f < ck->col_nfields; f++) {
                     size_t pack_off;
                     if (ck->col_pool[f] != PACK_POOL_PLAYER) continue;
                     if (slot >= ck->col_nslots[f]) continue;
-                    pack_off = ck->col_slot_off[f][slot] + (val_off - slot_start);
-                    if (ck->pack_retain && p->lazy_p + val_off != ck->pack_retain + pack_off)
+                    pack_off = ck->col_slot_off[f][slot] + (voff - slot_start);
+                    if (ck->pack_retain && p->lazy_p + voff != ck->pack_retain + pack_off)
                         ck->pack_retain[pack_off] = val;
                     break;
                 }
@@ -5619,6 +5631,12 @@ int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t 
                 tr_ck_value_t *objs = pool_objects(ck, pool, &obj_n);
                 int32_t n = ck->col_nslots[f] < obj_n ? ck->col_nslots[f] : obj_n;
                 for (sl = 0; objs && sl < n; sl++) {
+                    /* A still-pending lazy player slot has no tree: its
+                     * retained bytes ARE the live state (nothing bound or
+                     * stored it), so the tree crosscheck does not apply. */
+                    if (pool == PACK_POOL_PLAYER && ck->players.lazy_pending
+                        && ck->players.lazy_pending[sl])
+                        continue;
                     rc = crosscheck_encode(&ctx, &buf, &cap, &objs[sl], &len);
                     if (rc != TR_CK_OK)
                         break;
