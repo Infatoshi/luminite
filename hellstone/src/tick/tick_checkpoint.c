@@ -1908,6 +1908,7 @@ static int pslot_scalar_id(const char *name)
 static uint8_t **g_slotdiff_raw;
 static size_t *g_slotdiff_len;
 static int g_slotdiff_on = -1;
+static int g_encmemo_on = -1;
 static int32_t g_slotdiff_nslots;
 static long g_slotdiff_lines;
 
@@ -5755,6 +5756,8 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     int changed = 0;
     int rc = TR_CK_OK;
     int64_t total = 0;
+    if (g_encmemo_on < 0)
+        g_encmemo_on = getenv("TICK_ENC_MEMO") != NULL;
     /* Still-pending lazy player slots keep their raw bytes: their tree
      * never existed, so the retained bytes are the live state and no
      * re-encode is needed (the tape harness raw-patches them in place). */
@@ -5896,6 +5899,69 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
             changed = 1;
         total += (int64_t)len[nd] - (int64_t)ck->col_slot_len[f][s];
         nd++;
+    }
+    if (g_encmemo_on && objs == ck->players.objects && nd > 1) {
+        /* TEMP instrumentation: are all dirty players' encodings equal but
+         * for the whoAmI i32 (a 1-4 byte diff inside one 4-byte window
+         * whose LE i32 reads as each slot's own index)? */
+        int32_t ai = -1;
+        size_t alen = 0;
+        const uint8_t *abytes = NULL;
+        size_t woff = (size_t)-1;
+        int32_t twins = 0, mism = 0, idn = 0;
+        for (i = 0; i < nd; i++) {
+            const uint8_t *b = ptr[i] ? ptr[i] : stage + off[i];
+            if (ai < 0 || (ai == 0 && len[i] != alen && i + 1 < nd)) {
+                ai = i;
+                abytes = b;
+                alen = len[i];
+                continue;
+            }
+            if (len[i] != alen) { mism++; continue; }
+            {
+                size_t k, ds = (size_t)-1, de = 0;
+                int spans = 0;
+                for (k = 0; k < alen; k++) {
+                    if (abytes[k] != b[k]) {
+                        if (ds == (size_t)-1) { ds = k; spans = 1; }
+                        else if (k > de) spans++;
+                        de = k;
+                    }
+                }
+                if (ds == (size_t)-1) { idn++; continue; }
+                if (spans == 1) {
+                    /* the differing span must sit inside one 4-byte window
+                     * whose i32 is each slot's own index */
+                    size_t wlo = de >= 3 ? de - 3 : 0;
+                    size_t whi = ds;
+                    size_t w;
+                    int ok = 0;
+                    for (w = wlo; w <= whi; w++) {
+                        int32_t va = (int32_t)((uint32_t)abytes[w]
+                            | ((uint32_t)abytes[w + 1] << 8)
+                            | ((uint32_t)abytes[w + 2] << 16)
+                            | ((uint32_t)abytes[w + 3] << 24));
+                        int32_t vb = (int32_t)((uint32_t)b[w]
+                            | ((uint32_t)b[w + 1] << 8)
+                            | ((uint32_t)b[w + 2] << 16)
+                            | ((uint32_t)b[w + 3] << 24));
+                        if (va == slots[ai] && vb == slots[i]) {
+                            if (woff == (size_t)-1) woff = w;
+                            ok = woff == w && (int32_t)((uint32_t)b[woff]
+                                  | ((uint32_t)b[woff + 1] << 8)
+                                  | ((uint32_t)b[woff + 2] << 16)
+                                  | ((uint32_t)b[woff + 3] << 24)) == slots[i];
+                            break;
+                        }
+                    }
+                    if (ok) { twins++; continue; }
+                }
+                mism++;
+            }
+        }
+        fprintf(stderr, "ENCMEMO nd=%d twins=%d ident=%d mism=%d woff=%d\n",
+                (int)nd, (int)twins, (int)idn, (int)mism,
+                woff == (size_t)-1 ? -1 : (int)woff);
     }
     if (!changed) {
         for (i = 0; i < nd; i++) {
