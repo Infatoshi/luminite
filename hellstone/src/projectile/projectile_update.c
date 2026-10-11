@@ -9599,19 +9599,14 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 656
                    && proj->type != 584
                    /* SporeTrap 567 / SporeTrap2 568: no owner-block arm
-<<<<<<< HEAD
                     * (57066-57600). Trap blade 186, flame trap 187,
                     * Magical Harp 434, Ancient Doom 565, Solar Eruption
-                    * pillar 607: none either (57066-57600). */
+                    * pillar 607: none either (57066-57600). Moon Lord's Eye
+                    * 490: no owner-block arm. */
                    && proj->type != 567 && proj->type != 568
                    && proj->type != 186 && proj->type != 187
-                   && proj->type != 434 && proj->type != 565 && proj->type != 607) {
-=======
-                    * (57066-57600). */
-                   && proj->type != 567 && proj->type != 568
-                   /* Moon Lord's Eye 490: no owner-block arm. */
+                   && proj->type != 434 && proj->type != 565 && proj->type != 607
                    && proj->type != 490) {
->>>>>>> anvil/glm-cover
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);

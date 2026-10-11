@@ -6898,7 +6898,6 @@ probe=1 probe.projectile=TYPE on hv-shoot-674 all pass. No existing
 recording spawns any of these types.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
-<<<<<<< HEAD
 2026-10-11 06:20: cleared the last NewProjectile stops (2 commits on
 glm/npc). 656: AI_127 arms (damage clamp 28220-28226, owner CanHitLine
 column scan 28243-28267) and the Damage apply_hit arm (11531-11535);
@@ -6942,7 +6941,6 @@ Kept fail-closed (16): 10 11 31 281 313 315 319 414 463 482 524 537 919
 transforms 11727-11766). Static scan over types 0..1199: NewProjectile
 gate and Damage gate now agree except those 16. Port-only, no oracle
 evidence; probes of 12 admitted types clean; hv-shoot-674, dd2-t2 PASS.
-=======
 ## 2026-10-11: cover round 2 - aiStyle 89 (Moon Lord's Eye 490) ported
 
 ai_style_089.c: full AI_089 body (Projectile.cs 24749-24848) - alpha/scale
@@ -6956,5 +6954,4 @@ NO ORACLE EVIDENCE: no recording spawns type 490. Evidence: probe=1
 probe.projectile=490 on hv-shoot-674 runs clean 300 ticks; fuzz session
 pf-sc-1002 (was an aiStyle 89 stop) re-runs PASS 3000/3000. make -j16 test
 PASS. Load avg >100 all round: sweep skipped (rule 10).
->>>>>>> anvil/glm-cover
 <!-- /ai -->
