@@ -195,6 +195,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * (AI_044) from 730. Projectile.cs 32886 / 32892. */
     if (type == 131 || type == 732)
         return 1;
+    /* Stynger bolt 246 (AI_001; Kill spawns 249). Projectile.cs 40781, 56496. */
+    if (type == 246)
+        return 1;
     /* Tiny Eater 307 (AI_036) from the 306 Kill. Projectile.cs 55459. */
     if (type == 307)
         return 1;

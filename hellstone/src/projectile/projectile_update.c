@@ -5891,6 +5891,99 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = kill_483(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 246) {
+        /* Stynger bolt. Projectile.cs 56496-56542. Sound skipped. */
+        int32_t k, gs = 600, gt;
+        float gx, gy;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.9f, 0.9f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56514u);
+        rc = tr_npc_gore_new_slot(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f,
+                                  &gs);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gx, &gy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        gx *= 0.3f;
+        gy *= 0.3f;
+        gx += (float)tr_rng_next_range(&sim->main_rand, -1, 2, 56517u);
+        gy += (float)tr_rng_next_range(&sim->main_rand, -1, 2, 56518u);
+        rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gx, gy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 150;
+        proj->height = 150;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        proj->penetrate = -1;
+        proj->max_penetrate = 0;
+        rc = tr_projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj->owner == sim->world.my_player) {
+            int32_t n = tr_rng_next_range(&sim->main_rand, 2, 6, 56529u);
+            int32_t pk = (int32_t)(proj - sim->projectiles);
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+
+            for (k = 0; k < n; k++) {
+                /* Projectile.cs 56531-56540: the +0.01 / -0.01 both land
+                 * on X. */
+                float x = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 56531u);
+                float y, len;
+                int32_t ps = -1;
+
+                x += 0.01f;
+                y = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 56533u);
+                x -= 0.01f;
+                len = (float)sqrt((double)(x * x + y * y));
+                len = 8.0f / len;
+                x *= len;
+                y *= len;
+                rc = tr_projectile_new(sim, cx - proj->old_velocity.x, cy - proj->old_velocity.y,
+                                       x, y, 249, proj->damage, proj->knock_back, proj->owner,
+                                       0.0f, 0.0f, 0.0f, &ps);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                    sim->projectiles[ps].crit += proj->crit;
+                    sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                    sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                    sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                    sim->projectiles[ps].max_penetrate = 0;
+                }
+            }
+        }
     } else if (proj->type == 249) {
         /* Stynger shrapnel. Projectile.cs 56544-56575. Sound skipped. */
         int32_t k, gs = 600, gt;
@@ -8491,7 +8584,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     * (57066-57600 has no arm). */
                    && proj->type != 183 && proj->type != 483 && proj->type != 249
                    && proj->type != 370 && proj->type != 371 && proj->type != 936
-                   && proj->type != 267 && proj->type != 357 && proj->type != 344
+                   && proj->type != 267 && proj->type != 357 && proj->type != 344 && proj->type != 246
                    && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
