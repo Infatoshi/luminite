@@ -107,6 +107,32 @@ int tr_tick_wg_copy_players(tr_cq_entity_t *dst, int32_t cap)
     return n;
 }
 
+int tr_tick_wg_copy_npcs(tr_cq_entity_t *dst, int32_t cap)
+{
+    int32_t i;
+    int32_t n;
+
+    /* Collision.EmptyTile NPC loop Collision.cs 971-974 over Main.npc. */
+    if (!dst || cap <= 0 || !s_tick)
+        return -1;
+    n = 0;
+    for (i = 0; i < s_tick->npc_count && i < 200 && n < cap; i++) {
+        const tr_tick_npc_t *o = &s_tick->npcs[i];
+
+        if (!o->active)
+            continue;
+        dst[n].active = 1;
+        dst[n].dead = 0;
+        dst[n].ghost = 0;
+        dst[n].x = tr_f32_to_i32(o->position.x);
+        dst[n].y = tr_f32_to_i32(o->position.y);
+        dst[n].width = o->width;
+        dst[n].height = o->height;
+        n++;
+    }
+    return n;
+}
+
 static void mark_radius(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t r)
 {
     int32_t dx, dy;

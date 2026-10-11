@@ -222,9 +222,51 @@ static int flails_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                    150, 0, 0, 0, 0, 1.3f, &ds);
         return TR_TICK_OK;
     }
-    if (proj->type == 757)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_015 Dust type=757 Projectile.cs 31532");
+    if (proj->type == 757) {
+        /* Projectile.cs 31531-31553. velocity / 4f is * 0.25f. */
+        const tr_tick_player_t *op = &sim->players[proj->owner];
+        float vlen = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                          + proj->velocity.y * proj->velocity.y));
+        int32_t num = vlen < 8.0f ? 10 : 4;
+        float f;
+        int i;
+
+        if (do_fast_throw_dust)
+            num /= 2;
+        for (i = 0; i < 2; i++) {
+            if (tr_rng_next_max(&sim->main_rand, num, 31540u) == 0) {
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, px, py, proj->width, proj->height, 5, 0.0f, 0.0f, 0,
+                                     0, 0, 0, 0, 0.8f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                                  proj->velocity.y * 0.25f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.3f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        num = do_fast_throw_dust ? 20 : 40;
+        for (f = 0.0f; f < 1.0f; f += 0.1f) {
+            if (tr_rng_next_max(&sim->main_rand, num, 31551u) == 0) {
+                float ax = op->position.x + (float)(op->width / 2);
+                float ay = op->position.y + (float)(op->height / 2);
+                float bx = proj_center_x(proj), by = proj_center_y(proj);
+                float t = (float)tr_rng_next_double(&sim->main_rand, 31552u);
+
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, ax + (bx - ax) * t + -8.0f, ay + (by - ay) * t + -8.0f,
+                                     16, 16, 5, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.3f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                                  proj->velocity.y * 0.25f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (proj->type == 26) {
         rc = tr_npc_dust_new(sim, px, py, proj->width, proj->height, 172,
                              proj->velocity.x * 0.4f, proj->velocity.y * 0.4f, 100, 0, 0, 0, 0,
@@ -454,6 +496,31 @@ static int flails_type247_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     return TR_TICK_OK;
 }
 
+/* NewProjectile(GetProjectileSource_FromThis(), Center, velocity, 928, damage,
+ * knockBack, Main.myPlayer) for 757. Projectile.cs 31138 and 31148; the
+ * source stacks crit and armor penetration (Projectile.TML.cs 143-159). */
+static int spawn_757_child(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int32_t pk = (int32_t)(proj - sim->projectiles);
+    int32_t ps = -1;
+    int rc;
+
+    if (proj->owner != sim->world.my_player || proj->type != 757)
+        return TR_TICK_OK;
+    rc = tr_projectile_new(sim, proj_center_x(proj), proj_center_y(proj),
+                           proj->velocity.x, proj->velocity.y, 928, proj->damage,
+                           proj->knock_back, sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+        sim->projectiles[ps].crit += proj->crit;
+        sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+        sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+        sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+    }
+    return TR_TICK_OK;
+}
+
 int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_tick_player_t *pl;
@@ -674,19 +741,26 @@ int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             || (vec2_dist(proj_center_x(proj), proj_center_y(proj), mcx, mcy)
                 >= num3);
         if (pl->control_use_item) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_015 case 1 controlUseItem Projectile.cs 31132");
+            /* Projectile.cs 31132-31141. */
+            proj->ai[0] = 6.0f;
+            proj->ai[1] = 0.0f;
+            proj->net_update = 1;
+            proj->velocity.x *= 0.2f;
+            proj->velocity.y *= 0.2f;
+            rc = spawn_757_child(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            break;
         }
         if (flag3) {
-            if (proj->owner == sim->world.my_player && proj->type == 757) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_015 type=757 NewProjectile Projectile.cs 31148");
-            }
             proj->ai[0] = 2.0f;
             proj->ai[1] = 0.0f;
             proj->net_update = 1;
             proj->velocity.x *= 0.3f;
             proj->velocity.y *= 0.3f;
+            rc = spawn_757_child(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         change_dir(pl, (pcx < proj_center_x(proj)) ? 1 : -1);
         proj->local_npc_hit_cooldown = num13;
@@ -712,8 +786,13 @@ int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return TR_TICK_OK;
         }
         if (pl->control_use_item) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_015 case 2 controlUseItem Projectile.cs 31163");
+            /* Projectile.cs 31163-31168: no ChangeDir on this arm. */
+            proj->ai[0] = 6.0f;
+            proj->ai[1] = 0.0f;
+            proj->net_update = 1;
+            proj->velocity.x *= 0.2f;
+            proj->velocity.y *= 0.2f;
+            break;
         }
         proj->velocity.x *= 0.98f;
         proj->velocity.y *= 0.98f;

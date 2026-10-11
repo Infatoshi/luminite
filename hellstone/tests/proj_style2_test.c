@@ -23,8 +23,8 @@ int main(void)
     check(tr_projectile_style2_supported_type(48), "throwing knife");
     check(!tr_projectile_style2_supported_type(0), "type 0 closed");
     check(!tr_projectile_style2_supported_type(1), "type 1 closed");
-    check(!tr_projectile_style2_supported_type(21), "type 21 closed");
-    check(!tr_projectile_style2_supported_type(54), "type 54 closed");
+    check(tr_projectile_style2_supported_type(21), "type 21 ported");
+    check(tr_projectile_style2_supported_type(54), "type 54 ported");
     check(!tr_projectile_style2_supported_type(-1), "type -1 closed");
     check(!tr_projectile_style2_supported_type(1021), "type 1021 closed");
 
