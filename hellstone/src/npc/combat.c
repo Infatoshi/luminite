@@ -816,8 +816,7 @@ static int combat_supported_proj(int32_t type)
         /* Candy Corn 311 (immune 7, 11413) and Jack 'O Lantern 312: no
          * StatusNPC arm. */
         || type == 311 || type == 312
-        /* Darts: 478 / 479 StatusNPC above; 477 retargets on penetrate
-         * (fails closed below). */
+        /* Darts: 478 / 479 StatusNPC above; 477 retargets on hit (11100). */
         || type == 477 || type == 478 || type == 479
         /* Spear children: Mushroom spore 131, Chlorophyte Orb 228, North Pole
          * snowflake 343, Ghastly Glaive shot 732: no Damage or StatusNPC arm
@@ -9061,6 +9060,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     default: break;
     }
 
+    if (proj->type == 477 && proj->penetrate > 1) {
+        rc = tr_projectile_crystal_dart_retarget(sim, proj, (int32_t)(npc - sim->npcs));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* StatusNPC. Projectile.cs 9427-9756. Type 1/3 with meleeEnchant 0 and
      * frostBurn/magmaStone 0 is a no-op. Type 2 rolls On Fire. */
     rc = status_npc(sim, proj, npc, pl);
@@ -9490,9 +9494,6 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
     }
 
-    if (proj->type == 477 && proj->penetrate > 1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage Crystal Dart retarget Projectile.cs 11100");
     if (proj->penetrate > 0 && proj->type != 317 && proj->type != 866) {
         if (proj->type == 357)
             proj->damage = (int32_t)((double)proj->damage * 0.8); /* Projectile.cs 11489-11490. */
@@ -11730,6 +11731,57 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
             ck_set_u8(frame, "_currentColumn", 0);
             ck_set_u8(frame, "_currentRow", 0);
         }
+    }
+    return TR_TICK_OK;
+}
+
+int tr_projectile_crystal_dart_retarget(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                                        int32_t skip)
+{
+    /* Crystal Dart 477 picks a random chaseable NPC 20..700 away in line of
+     * sight (at most 9) and turns toward it at the same speed. Projectile.cs
+     * 11100-11124 (on hit, skip = the hit NPC) and 14610-14634 (bounce). */
+    int32_t arr[10];
+    int32_t n = 0, l, cnt = sim->npc_count < 200 ? sim->npc_count : 200;
+    float cx = proj->position.x + (float)(proj->width / 2);
+    float cy = proj->position.y + (float)(proj->height / 2);
+    tr_collision_query_t cq;
+
+    combat_init_cq(sim, &cq);
+    for (l = 0; l < cnt; l++) {
+        const tr_tick_npc_t *o = &sim->npcs[l];
+        float ox, oy, d;
+
+        if (l == skip)
+            continue;
+        if (!(o->active && o->chaseable && o->life_max > 5 && !o->dont_take_damage
+              && !o->friendly && !o->immortal))
+            continue;
+        ox = o->position.x + (float)(o->width / 2);
+        oy = o->position.y + (float)(o->height / 2);
+        d = (float)sqrt((double)((cx - ox) * (cx - ox) + (cy - oy) * (cy - oy)));
+        if (d > 20.0f && d < 700.0f && tr_collision_can_hit_line(&cq, cx, cy, 1, 1, ox, oy, 1, 1)) {
+            arr[n++] = l;
+            if (n >= 9)
+                break;
+        }
+    }
+    if (n > 0) {
+        const tr_tick_npc_t *o;
+        float vx, vy, inv, sp;
+
+        n = tr_rng_next_max(&sim->main_rand, n, 11119u);
+        o = &sim->npcs[arr[n]];
+        vx = o->position.x + (float)(o->width / 2) - cx;
+        vy = o->position.y + (float)(o->height / 2) - cy;
+        sp = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                  + proj->velocity.y * proj->velocity.y));
+        inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+        vx *= inv;
+        vy *= inv;
+        proj->velocity.x = vx * sp;
+        proj->velocity.y = vy * sp;
+        proj->net_update = 1;
     }
     return TR_TICK_OK;
 }

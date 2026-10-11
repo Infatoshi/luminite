@@ -10684,8 +10684,24 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->time_left = 3;
                 proj->net_update = 1;
             } else if (proj->type == 477) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented OnTileCollide Crystal Dart 477 Projectile.cs 14597");
+                /* Crystal Dart bounce and retarget. Projectile.cs 14597-14635. */
+                if (proj->velocity.y != last_velocity.y || proj->velocity.x != last_velocity.x) {
+                    proj->penetrate--;
+                    if (proj->penetrate <= 0) {
+                        rc = tr_projectile_kill(sim, proj);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                    if (proj->velocity.x != last_velocity.x)
+                        proj->velocity.x = 0.0f - last_velocity.x;
+                    if (proj->velocity.y != last_velocity.y)
+                        proj->velocity.y = 0.0f - last_velocity.y;
+                }
+                if (proj->penetrate > 0 && proj->owner == sim->world.my_player) {
+                    rc = tr_projectile_crystal_dart_retarget(sim, proj, -1);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             } else if (proj->type == 311 || proj->type == 312) {
                 /* Candy Corn / Jack 'O Lantern bounce. Projectile.cs 14660-14684. */
                 if (proj->velocity.x != last_velocity.x) {
