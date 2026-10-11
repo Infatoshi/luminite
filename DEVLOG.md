@@ -6921,3 +6921,35 @@ transforms 11727-11766). Static scan over types 0..1199: NewProjectile
 gate and Damage gate now agree except those 16. Port-only, no oracle
 evidence; probes of 12 admitted types clean; hv-shoot-674, dd2-t2 PASS.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 07:20 (round 2, session 11)
+
+Closed the last two static-gate gaps and fixed the one dynamic re-probe
+stop so far (3 commits: 81d2fc0a, 06b655e5, plus the 524 commit folded
+into 81d2fc0a):
+
+- Damage-hit residue re-check: of the 16 types kept fail-closed, 12 are
+  now admitted (31 281 313 315 319 414 482 524 537 919 923 977 978 minus
+  10/11/463): 31/414/482 inline arms already ported (combat.c 11287,
+  11314, 10230), 537/919/923/281 only exist as vanilla_cannot_damage
+  clauses or in the unported hostile-player section (11778-11786, fails
+  closed on its own), 978 shares the ported 612/953 arms, 313/315/319
+  are buff-type case labels in the shared debuff loop (10676-10688), 977
+  num4 += 5 (10561) only feeds the commented-out checkArmorPenetration
+  (11200), dead in tML. 524's ai[0] += 50 arm (10918-10922) ported into
+  apply_hit. 10/11/463 stay fail-closed (AttemptToConvertNPCToEvil,
+  11727-11766, unported).
+- Re-probe stop type 163 (Flare, aiStyle 33): the alpha < 70 trail-dust
+  arm required a screen-culled call; on-screen probes stopped at tick 4.
+  Ported the real Dust.NewDust (Projectile.cs 20113-20148: per-type dust
+  127/187/169/75/66/310, position.Y - 2, 6x6, alpha 100, scale 1.6f,
+  noGravity + num282/num283 shifts; 1010 hslToRgb color, scale * 0.5,
+  velocity * 0.75). Culled calls still land on Main.dust[6000] with no
+  fill RNG (Dust.cs 146-165), so off-screen behavior is unchanged. All
+  six flare types 163/310/1008/1009/1010/1011 probe clean.
+- 392-type dynamic re-probe (/tmp/glm-npc-reprobe.tsv) at 233/392; only
+  stops are 163 and 310, both fixed above. Port-only, no oracle
+  evidence; no existing recording spawns the flare types (grep over
+  runs/*/tape/tape.json, prior sessions). make test 462 PASS, 0 FAIL;
+  hv-shoot-674 (400 ticks), dd2-t2 (1200 ticks) PASS.
+<!-- /ai -->
