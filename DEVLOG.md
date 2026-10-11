@@ -5943,3 +5943,20 @@ real-tick eval with liquids on (real_eval --liquid 1, 256 episodes) next to
 the liquid-off one, and reports the gap; the live-client identity check
 under liquid-off proves parity, not transfer.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+Step 4, second amendment: the arena runs by day (time 0, day). In
+Main.DoUpdateInWorld, UpdateTime runs after the NPC and projectile phases
+of the same tick (Main.cs 15335/15344 npc.UpdateNPC, 15448/15455
+UpdateTime), so the last segment's death sets WorldGen.spawnMeteor
+(downedBoss2) and that tick's HandleMeteorFall reads it before any env can
+end the episode. The flag part is ported; WorldGen.dropMeteor, which runs
+on that tick when the night time is past 16200, is not, so a late night win
+would be an error. By day HandleMeteorFall never runs (day lasts 54,000
+ticks, the episode at most 32,000). Transfer caveats, next to liquid-off: in
+the real game the Eater of Worlds is fought at night as well, so the
+real-tick evals also run a night start, and the gap is reported. Other
+fail-closed sites ported on the way: the chest long-distance hover (site
+25920; every world chest must be unnamed in Main.chest, checked at import)
+and the rain Deerclops gate (no spawn outside snow).
+<!-- /ai -->
