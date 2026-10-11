@@ -215,6 +215,12 @@ typedef struct tr_tick_checkpoint {
     /* Why prepare_digest last dropped the retained pack (empty: never). */
     char col_fallback_err[160];
     uint8_t player_slot_dirty[256];
+    /* Player slots whose tree was edited in place (PinTickIdentity's
+     * releaseUseItem / _projectilesToInteractWith writes) since the last
+     * splice. Inactive slots are otherwise never marked dirty: their sim
+     * fingerprint moves (the 70 KB struct padds and holds unbound fields)
+     * but their trees still encode back to the recorded bytes. */
+    uint8_t player_tree_edited[256];
     uint8_t npc_slot_dirty[201];
     uint8_t proj_slot_dirty[1001];
     uint8_t item_slot_dirty[401];

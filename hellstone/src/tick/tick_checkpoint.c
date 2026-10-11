@@ -5161,6 +5161,11 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
                 ck->col_slot_off[i][s] = (size_t)((int64_t)ck->col_slot_off[i][s] + total);
         }
     }
+    /* The splice baked the trees into the pack bytes, so the in-place edit
+     * flag has done its job (a failed splice leaves it set and retries). */
+    if (rc == TR_CK_OK && nd > 0 && slots && objs == ck->players.objects)
+        for (i = 0; i < nd; i++)
+            ck->player_tree_edited[slots[i]] = 0;
 done:
     {
         int32_t t;
