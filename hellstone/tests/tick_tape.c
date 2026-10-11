@@ -106,6 +106,12 @@ typedef struct {
     int32_t probe_seed;
     /* probe.gamemode: port-only Main.GameMode override (0-3). */
     int32_t probe_game_mode;
+    /* probe.hardcore = 1: set my player's difficulty to 2 (hardcore) before
+     * the probe spawns (port-only; death arms like DropTombstoneTownNPC). */
+    int32_t probe_hardcore;
+    /* probe.weaken_town = 1: let probe.weaken also clamp friendly (town)
+     * NPCs, so town-death arms get a kill (port-only). */
+    int32_t probe_weaken_town;
     /* probe.difficulty = F: the DifficultySliderPower slider value (0..1);
      * probe.difficulty_unlocked = 0 turns GetIsUnlocked off (default on). */
     float probe_difficulty;
@@ -238,6 +244,8 @@ static void cfg_init(tape_cfg *c)
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
     c->probe_seed = 0;
+    c->probe_hardcore = 0;
+    c->probe_weaken_town = 0;
     c->probe_game_mode = -1;
     c->probe_difficulty = -1.0f;
     c->probe_difficulty_unlocked = 1;
@@ -499,6 +507,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
          * set before the probe spawns (port-only secret-seed probes). */
         else if (strcmp(key, "probe.seed") == 0) c->probe_seed = (int32_t)v;
+        else if (strcmp(key, "probe.hardcore") == 0) c->probe_hardcore = (int32_t)v;
+        else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
         /* probe.gamemode: Main.GameMode override (0-3, 3 = journey). */
         else if (strcmp(key, "probe.gamemode") == 0) c->probe_game_mode = (int32_t)v;
         /* probe.difficulty_unlocked: DifficultySliderPower.GetIsUnlocked. */
@@ -4333,6 +4343,8 @@ worker:
             sim->world.get_good_world = 1;
         if (cfg.probe_seed & 4)
             sim->world.zenith_world = 1;
+        if (cfg.probe_hardcore)
+            pp->difficulty = 2;
         if (cfg.probe_difficulty >= 0.0f) {
             /* DifficultySliderPower slider (CreativePowers.cs 892-915). */
             sim->difficulty_slider.value = cfg.probe_difficulty;
@@ -4729,7 +4741,8 @@ worker:
             for (int32_t k = 0; k < sim->npc_count; k++) {
                 tr_tick_npc_t *wn = &sim->npcs[k];
                 float dx, dy, d2;
-                if (!wn->active || wn->friendly || wn->life_max <= 5 || wn->dont_take_damage
+                if (!wn->active || (wn->friendly && !cfg.probe_weaken_town)
+                    || wn->life_max <= 5 || wn->dont_take_damage
                     || wn->type == 548)
                     continue;
                 if (cfg.probe_weaken > 0 && t >= cfg.probe_weaken_from

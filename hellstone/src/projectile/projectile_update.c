@@ -4430,8 +4430,32 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                     "unimplemented Kill getGoodWorld Projectile.cs 50732");
         }
         if (sim->world.net_mode != 1 && proj->type == 99) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill getGoodWorld Projectile.cs 50735");
+            /* BoulderExplosion Projectile.cs 50662-50674. */
+            int32_t num = tr_rng_next_range(&sim->main_rand, 2, 5, 50735u);
+            int32_t bi;
+
+            for (bi = 0; bi < num; bi++) {
+                float vx = (float)tr_rng_next_double(&sim->main_rand, 50667u)
+                    - 0.5f;
+                float vy = -(float)tr_rng_next_double(&sim->main_rand, 50667u)
+                    / 2.0f;
+                float len = sqrtf(vx * vx + vy * vy);
+                int32_t num3 = (int32_t)((double)proj->damage * 0.75);
+                int32_t pslot;
+
+                rc = tr_projectile_new(sim,
+                                       proj->position.x
+                                           + (float)(proj->width / 2),
+                                       proj->position.y
+                                           + (float)(proj->height / 2),
+                                       vx / len * 8.0f, vy / len * 8.0f,
+                                       1005, num3, 0.0f,
+                                       sim->world.my_player, 0.0f, 0.0f,
+                                       0.0f, &pslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->projectiles[pslot].time_left = 300;
+            }
         }
     }
     if (proj->type == 14) {
@@ -12324,8 +12348,29 @@ static int projectile_shimmer(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             && proj->velocity.y < 0.0f) {
             if (proj->time_left > 5)
                 proj->time_left = 5;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Projectile.Shimmer aiStyle 2 Projectile.cs 16675");
+            /* Projectile.cs 16680-16690. SendData(7) is net sync and
+             * CheckAchievement_RealEstateAndTownSlimes is achievement
+             * presentation; neither writes sim state. NewNPC defaults
+             * Start = 0, Target = 255 (NPC.cs 65250). Same shape as the
+             * item lane spawn (Item.cs 49143-49146). */
+            if (sim->world.net_mode != 1) {
+                int32_t slot;
+                sim->world.npc_unlocked_slime_rainbow_spawn = 1;
+                rc = tr_npc_new(sim,
+                                tr_f32_to_i32(proj->position.x
+                                              + (float)(proj->width / 2)) + 4,
+                                tr_f32_to_i32(proj->position.y
+                                              + (float)(proj->height / 2)),
+                                681, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP
+                    && slot < sim->npc_count) {
+                    sim->npcs[slot].velocity = proj->velocity;
+                    sim->npcs[slot].net_update = 1;
+                }
+            }
+            return TR_TICK_OK;
         }
         proj->time_left -= 20;
         return TR_TICK_OK;
