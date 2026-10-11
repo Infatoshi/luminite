@@ -1849,6 +1849,58 @@ static struct {
     size_t payload_n;
 } g_player_lazy;
 
+/* The lazy scalar walk (players_slot_scalars_raw) runs once per Main.player
+ * slot: ~1000 fields x 255 slots per load, nearly all of them skipped. Every
+ * slot serializes the same CLR type, so the first slot walked records each
+ * ordinal's name bytes and which load scalar (if any) sits there; later
+ * slots match the raw name bytes against that record instead of copying
+ * every name into the arena and strcmp-ing the chain. A slot whose bytes
+ * disagree with the record falls back to the per-name path from that field
+ * on, so a schema oddity still reports the way the walk always did. */
+static struct {
+    const uint8_t *payload; /* the lazy payload the record was built from */
+    int32_t nfields;
+    const char **name; /* per ordinal: first slot's arena name copy */
+    int32_t *len;      /* per ordinal: name length */
+    int32_t *id;       /* per ordinal: load-scalar id, -1 = skipped */
+} g_pslot_memo;
+
+/* Load-scalar ids for g_pslot_memo.id and the switch in
+ * players_slot_scalars_raw; the order matches the pl-> writes there. */
+enum {
+    PSCAL_POSITION = 0,
+    PSCAL_VELOCITY,
+    PSCAL_ACTIVE,
+    PSCAL_WHOAMI,
+    PSCAL_WIDTH,
+    PSCAL_HEIGHT,
+    PSCAL_DIRECTION,
+    PSCAL_LIFE,
+    PSCAL_LIFEMAX,
+    PSCAL_MANA,
+    PSCAL_SELECTED,
+    PSCAL_N
+};
+
+/* Which load scalar a field name binds, -1 when the walk skips it. */
+static int pslot_scalar_id(const char *name)
+{
+    switch (name[0]) {
+    case 'p': return strcmp(name, "position") == 0 ? PSCAL_POSITION
+                  : strcmp(name, "velocity") == 0 ? PSCAL_VELOCITY : -1;
+    case 'a': return strcmp(name, "active") == 0 ? PSCAL_ACTIVE : -1;
+    case 'w': return strcmp(name, "whoAmI") == 0 ? PSCAL_WHOAMI
+                  : strcmp(name, "width") == 0 ? PSCAL_WIDTH : -1;
+    case 'h': return strcmp(name, "height") == 0 ? PSCAL_HEIGHT : -1;
+    case 'd': return strcmp(name, "direction") == 0 ? PSCAL_DIRECTION : -1;
+    case 's': return strcmp(name, "statLife") == 0 ? PSCAL_LIFE
+                  : strcmp(name, "statLifeMax") == 0 ? PSCAL_LIFEMAX
+                  : strcmp(name, "statMana") == 0 ? PSCAL_MANA
+                  : strcmp(name, "selectedItem") == 0 ? PSCAL_SELECTED : -1;
+    }
+    return -1;
+}
+
 /* TICK_SLOT_DIFF=1 probe: keep the original raw bytes of every decoded
  * player slot; at splice time the live (post-store) tree is diffed against a
  * fresh decode of those bytes to name the fields sim/store rewrote. Debug
@@ -2615,6 +2667,7 @@ static size_t players_slot_scalars_raw(ck_ctx *ctx, const uint8_t *p, size_t n, 
     ck_ctx c;
     uint8_t kind;
     int32_t nfields, i;
+    int building, use_memo;
     memset(&c, 0, sizeof(c));
     c.arena = ctx->arena;
     c.err = ctx->err;
@@ -2637,52 +2690,117 @@ static size_t players_slot_scalars_raw(ck_ctx *ctx, const uint8_t *p, size_t n, 
     }
     nfields = rd_i32(&sb);
     if (c.err_code) return 0;
+    building = g_pslot_memo.payload != p;
+    use_memo = !building;
+    if (building) {
+        /* First slot of this payload: record the ordinals as we walk. */
+        g_pslot_memo.payload = NULL; /* valid only once the slot completes */
+        g_pslot_memo.nfields = nfields;
+        g_pslot_memo.name = (const char **)arena_alloc(ctx, (size_t)nfields * sizeof(*g_pslot_memo.name), 8);
+        g_pslot_memo.len = arena_alloc(ctx, (size_t)nfields * sizeof(*g_pslot_memo.len), 8);
+        g_pslot_memo.id = arena_alloc(ctx, (size_t)nfields * sizeof(*g_pslot_memo.id), 8);
+        if (!g_pslot_memo.name || !g_pslot_memo.len || !g_pslot_memo.id) return 0;
+    } else if (g_pslot_memo.nfields != nfields) {
+        use_memo = 0;
+    }
     for (i = 0; i < nfields; i++) {
         const char *name;
         int32_t nlen;
         tr_ck_value_t v;
-        if (rd_str_intern(&sb, NULL, &name, &nlen) != TR_CK_OK) return 0;
-        if (!name) {
-            fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
-            return 0;
+        int id;
+        if (use_memo) {
+            int32_t n2 = rd_i32(&sb);
+            const uint8_t *raw;
+            if (c.err_code) return 0;
+            if (n2 < 0) {
+                /* rd_str_intern's reports, reached the record path's way */
+                if (n2 < -1)
+                    fail(&c, TR_CK_ERR_SCHEMA, "invalid string length %d", (int)n2);
+                else
+                    fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
+                return 0;
+            }
+            raw = rd_raw(&sb, (size_t)n2);
+            if (!raw && n2 > 0) return 0;
+            if (n2 == g_pslot_memo.len[i]
+                && (n2 == 0 || memcmp(raw, g_pslot_memo.name[i], (size_t)n2) == 0)) {
+                id = g_pslot_memo.id[i];
+                name = g_pslot_memo.name[i];
+            } else {
+                /* This slot's field order differs from the record: intern
+                 * and match by name from here on, like the first slot. */
+                name = arena_str(&c, raw, n2);
+                if (!name) {
+                    fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
+                    return 0;
+                }
+                use_memo = 0;
+                id = pslot_scalar_id(name);
+            }
+        } else {
+            if (rd_str_intern(&sb, NULL, &name, &nlen) != TR_CK_OK) return 0;
+            if (!name) {
+                fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
+                return 0;
+            }
+            id = pslot_scalar_id(name);
+            if (building) {
+                g_pslot_memo.name[i] = name;
+                g_pslot_memo.len[i] = nlen;
+                g_pslot_memo.id[i] = id;
+            }
         }
-        if (strcmp(name, "position") == 0 || strcmp(name, "velocity") == 0) {
-            float *x = name[0] == 'p' ? &pl->position_x[idx] : &pl->velocity_x[idx];
-            float *y = name[0] == 'p' ? &pl->position_y[idx] : &pl->velocity_y[idx];
+        switch (id) {
+        case PSCAL_POSITION:
+        case PSCAL_VELOCITY: {
+            float *x = id == PSCAL_POSITION ? &pl->position_x[idx] : &pl->velocity_x[idx];
+            float *y = id == PSCAL_POSITION ? &pl->position_y[idx] : &pl->velocity_y[idx];
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_VEC2) {
                 *x = v.u.vec2.x;
                 *y = v.u.vec2.y;
             }
-        } else if (strcmp(name, "active") == 0) {
+            break;
+        }
+        case PSCAL_ACTIVE:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_BOOL) pl->active[idx] = v.b;
-        } else if (strcmp(name, "whoAmI") == 0) {
+            break;
+        case PSCAL_WHOAMI:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->who_am_i[idx] = v.u.i32;
-        } else if (strcmp(name, "width") == 0) {
+            break;
+        case PSCAL_WIDTH:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->width[idx] = v.u.i32;
-        } else if (strcmp(name, "height") == 0) {
+            break;
+        case PSCAL_HEIGHT:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->height[idx] = v.u.i32;
-        } else if (strcmp(name, "direction") == 0) {
+            break;
+        case PSCAL_DIRECTION:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->direction[idx] = v.u.i32;
-        } else if (strcmp(name, "statLife") == 0) {
+            break;
+        case PSCAL_LIFE:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->stat_life[idx] = v.u.i32;
-        } else if (strcmp(name, "statLifeMax") == 0) {
+            break;
+        case PSCAL_LIFEMAX:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->stat_life_max[idx] = v.u.i32;
-        } else if (strcmp(name, "statMana") == 0) {
+            break;
+        case PSCAL_MANA:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->stat_mana[idx] = v.u.i32;
-        } else if (strcmp(name, "selectedItem") == 0) {
+            break;
+        case PSCAL_SELECTED:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->selected_item[idx] = v.u.i32;
-        } else {
+            break;
+        default:
             if (skip_value(&sb, depth + 1) != TR_CK_OK) return 0;
+            break;
         }
         if (c.err_code) return 0;
     }
@@ -2690,6 +2808,7 @@ static size_t players_slot_scalars_raw(ck_ctx *ctx, const uint8_t *p, size_t n, 
         fail(&c, TR_CK_ERR_SCHEMA, "lazy player slot trailing bytes");
         return 0;
     }
+    if (building) g_pslot_memo.payload = p;
     return sb.o;
 }
 
@@ -2733,6 +2852,7 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         p->lazy_arena = g_player_lazy.arena;
         g_player_lazy.valid = 0;
         if (!p->lazy_pending) return ctx->err_code;
+        g_pslot_memo.payload = NULL; /* the record is per load */
         for (i = 0; i < p->count; i++) {
             size_t idx = tr_tick_entity_index(i, p->count);
             size_t o = i > 0 ? p->lazy_end[i - 1] : p->lazy_start0;
