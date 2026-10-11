@@ -165,18 +165,18 @@ int tr_npc_spawn_night_surface(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
     }
     if (tr_rng_next_max(&sim->main_rand, 250, 64153u) == 0
         && (sim->world.blood_moon || zone_bit(p->zone4, 6))) {
+        /* NPC.cs 64153: NewNPC's result is not kept in newNPC. */
         rc = spawn_new(sim, num, num2, 53, 0, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        *new_npc = slot;
         goto done;
     }
     if (tr_rng_next_max(&sim->main_rand, 250, 64156u) == 0
         && (sim->world.blood_moon || zone_bit(p->zone4, 6))) {
+        /* NPC.cs 64156: NewNPC's result is not kept in newNPC. */
         rc = spawn_new(sim, num, num2, 536, 0, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        *new_npc = slot;
         goto done;
     }
     {
