@@ -7166,3 +7166,36 @@ weapon to slot 0 and Medallion to slot 1 (hotbar2 summons, hotbar1+held-use
 fires - the slot-0 path mars10/dd2v7 prove works), then mars11 with
 weaken_from=300 and a DD2 crystal-defense loadout.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 11 (BOTH MOONS COMPLETE: waves to 20, downed flags, dawn end 32401)
+
+Traced the run-3 moon probes (selected_item fix verified working):
+- pmoon5 PASS (stopped tick 33057): pumpkinMoon True + waveNumber 0->1 at
+  tick 3; kill points invasionSize 100 -> 0 by tick 1696; waveNumber 15 at
+  tick 9826, internal cap 20 at 14774; downedHalloweenTree (Mourning Wood)
+  True at 4525, downedHalloweenKing (Pumpking) True at 6271; dawn end at
+  exactly 32401 (pumpkinMoon True->False, waveNumber ->0).
+- fmoon2 PASS (stopped tick 35512): snowMoon True + waveNumber 0->1 at 3;
+  invasionSize 100 -> 0 by 1696; waveNumber 15 at 10724, cap 20 at 21072;
+  downedChristmasTree (Everscream) 3397, downedChristmasSantank 5866,
+  downedChristmasIceQueen 7362; dawn end at exactly 32401. Matches the C#
+  dawn path (time_events.c 573 -> 122, Main.cs 56701 -> 10003) and
+  SetEventFlagCleared (NPC.cs 60427-60443). Task item 1 done, no oracle
+  evidence.
+Both runs then stopped fail-closed on October-seasonal gaps past dawn; both
+ported and committed (each with sample sweep 213-214 runs, 0 FAIL):
+- 6259e546: Hoppin' Jack halloween natural spawn, spawn_npc.c, NPC.cs
+  63464-63465 (type 304, aiStyle 1 already in k_style1_types) - was the
+  pmoon5 stop at 33057.
+- 21bda3dd: Item.NewItem seasonal 58/184 remap, item_new.c, Item.cs
+  50486-50517 (halloween 58->1734/184->1735, xMas 58->1867/184->1868,
+  tenthAnniversary NextFromList) - was the fmoon2 stop at 35512 (Frost Moon
+  loot drop).
+Relaunched detached (run-one.sh, ~20 min + trace each): fmoon3 (fmoon2 rerun
+with the loot port, expect clean 40000-tick PASS) and mars11 (weaken_from=300
+so the Martian Probe escapes and arms the invasion; Space Gun held-fire from
+slot 0). Traces land at /tmp/glm-cover-ev/trace3-{fmoon3,mars11}.txt.
+Remaining: mars11 trace (invasionSize 200 -> 0 + downedMartians), DD2 tier-3
+win (needs a crystal-defense loadout that outlives wave 3; waves to 3 +
+LostThisRun handling already verified twice).
+<!-- /ai -->
