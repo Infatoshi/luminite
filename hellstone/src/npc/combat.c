@@ -568,7 +568,7 @@ static int combat_supported_proj(int32_t type)
         return 1;
     /* Tavernkeep ale 669, Zoologist 880: no Damage arm (Projectile.cs
      * 9427-12400; critters lane). */
-    if (type == 669 || type == 880)
+    if (type == 669 || type == 880 || type == 929) /* 929: no Damage arm either */
         return 1;
     /* AI_016 explosives: the contact arm is the shared aiStyle 16 one
      * (Projectile.cs 10852-10859); no explosive type has a StatusNPC or
@@ -4768,20 +4768,26 @@ static int hit_effect_dust_n(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int32
 
 static int hit_effect_town_basic(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, double dmg)
 {
-    /* Town NPC blood-and-gore arms: 105-108 (NPC.cs 71425-71453), 123/124
-     * (71455-71471), 227 (71619-71638), 228 (71640-71658) (critters lane).
-     * head: 0 none, 1 always, 2 only when altTexture == 0 (106 always). */
-    static const struct { int16_t t, head; int16_t g[5], sg[5]; } k[] = {
-        { 105, 1, { 124, 125, 125, 126, 126 }, { 1308, 1309, 1309, 1310, 1310 } },
-        { 107, 1, { 124, 125, 125, 126, 126 }, { 1308, 1309, 1309, 1310, 1310 } },
-        { 106, 1, { 127, 128, 128, 129, 129 }, { 1373, 1374, 1375, 1376, 1376 } },
-        { 108, 2, { 127, 128, 128, 129, 129 }, { 1373, 1374, 1375, 1376, 1376 } },
-        { 123, 1, { 151, 152, 152, 153, 153 }, { 1317, 1318, 1318, 1319, 1319 } },
-        { 124, 1, { 151, 152, 152, 153, 153 }, { 1317, 1318, 1318, 1319, 1319 } },
-        { 227, 2, { 320, 321, 322, 323, 323 }, { 1331, 1334, 1333, 1332, 1332 } },
-        { 228, 1, { 324, 325, 326, 327, 327 }, { 1369, 1370, 1372, 1371, 1371 } },
+    /* Town NPC blood-and-gore arms (critters lane): 105-108 (NPC.cs
+     * 71425-71453), 123/124 (71455-71471), 227 (71619-71638), 228
+     * (71640-71658), 550 (71493-71510), 588/589 (71511-71531), 633
+     * (71533-71566). Gore entries: x offset, y offset, normal type, shimmer
+     * type; alt 1 skips the gore when altTexture != 0. */
+    struct tg { int8_t dx, dy; int16_t g, sg; int8_t alt; };
+    static const struct { int16_t t; int8_t n; struct tg g[6]; } k[] = {
+        { 105, 5, { {0,0,124,1308,0},{0,20,125,1309,0},{0,20,125,1309,0},{0,34,126,1310,0},{0,34,126,1310,0} } },
+        { 107, 5, { {0,0,124,1308,0},{0,20,125,1309,0},{0,20,125,1309,0},{0,34,126,1310,0},{0,34,126,1310,0} } },
+        { 106, 5, { {0,0,127,1373,0},{0,20,128,1374,0},{0,20,128,1375,0},{0,34,129,1376,0},{0,34,129,1376,0} } },
+        { 108, 5, { {0,0,127,1373,1},{0,20,128,1374,0},{0,20,128,1375,0},{0,34,129,1376,0},{0,34,129,1376,0} } },
+        { 123, 5, { {0,0,151,1317,0},{0,20,152,1318,0},{0,20,152,1318,0},{0,34,153,1319,0},{0,34,153,1319,0} } },
+        { 124, 5, { {0,0,151,1317,0},{0,20,152,1318,0},{0,20,152,1318,0},{0,34,153,1319,0},{0,34,153,1319,0} } },
+        { 227, 5, { {0,0,320,1331,1},{0,20,321,1334,0},{0,20,322,1333,0},{0,34,323,1332,0},{0,34,323,1332,0} } },
+        { 228, 5, { {0,0,324,1369,0},{0,20,325,1370,0},{0,20,326,1372,0},{0,34,327,1371,0},{0,34,327,1371,0} } },
+        { 550, 5, { {0,0,967,1355,0},{0,20,968,1356,0},{8,20,968,1356,0},{0,34,969,1357,0},{8,34,969,1357,0} } },
+        { 588, 5, { {0,0,1109,1311,1},{0,20,1110,1312,0},{8,20,1110,1312,0},{0,34,1111,1313,0},{8,34,1111,1313,0} } },
+        { 589, 5, { {0,0,1109,1311,1},{0,20,1110,1312,0},{8,20,1110,1312,0},{0,34,1111,1313,0},{8,34,1111,1313,0} } },
+        { 633, 6, { {0,0,1219,1377,0},{0,20,1220,1379,0},{8,20,1220,1379,0},{0,34,1221,1382,0},{0,34,1222,1381,0},{8,34,1222,1381,0} } },
     };
-    static const float gy[5] = { 0.0f, 20.0f, 20.0f, 34.0f, 34.0f };
     int shimmer = npc->town_npc_variation_index == 1
         && tr_npc_sets_shimmer_town_transform(npc->type);
     size_t e;
@@ -4806,11 +4812,15 @@ static int hit_effect_town_basic(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
         if (rc != TR_TICK_OK)
             return rc;
     }
-    for (i = 0; i < 5; i++) {
-        if (i == 0 && k[e].head == 2 && npc->alt_texture != 0)
+    for (i = 0; i < k[e].n; i++) {
+        const struct tg *g = &k[e].g[i];
+        int32_t gt = shimmer ? g->sg : g->g;
+        if (g->alt && npc->alt_texture != 0 && !(npc->type == 106))
             continue;
-        rc = gore_new(sim, npc->position.x, npc->position.y + gy[i], npc->velocity.x,
-                      npc->velocity.y, shimmer ? k[e].sg[i] : k[e].g[i], 1.0f);
+        if (npc->type == 633 && npc->alt_texture == 2 && i < 3)
+            gt = shimmer ? (i == 0 ? 1378 : 1380) : (i == 0 ? 1223 : 1224); /* 71547-71558 */
+        rc = gore_new(sim, npc->position.x + (float)g->dx, npc->position.y + (float)g->dy,
+                      npc->velocity.x, npc->velocity.y, gt, 1.0f);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -5036,7 +5046,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return drc;
     }
     if ((npc->type >= 105 && npc->type <= 108) || npc->type == 123 || npc->type == 124
-        || npc->type == 227 || npc->type == 228)
+        || npc->type == 227 || npc->type == 228 || npc->type == 550 || npc->type == 588
+        || npc->type == 589 || npc->type == 633)
         return hit_effect_town_basic(sim, npc, hit_direction, dmg);
     if (npc->type == 139 || npc->type == 156 || npc->type == 169 || npc->type == 226
         || npc->type == 533 || npc->type == 586 || npc->type == 619 || npc->type == 620
@@ -9059,7 +9070,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
         || proj->type == 515 || proj->type == 928
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
-        || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880
+        || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880 || proj->type == 929
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
         || proj->type == 389 || proj->type == 484 || proj->type == 592
         || tr_projectile_style29_supported_type(proj->type)
