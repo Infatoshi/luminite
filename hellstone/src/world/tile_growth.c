@@ -553,7 +553,7 @@ static int spread_grass(tr_tick_sim_t *sim, int32_t i, int32_t j, int dirt, int 
     return 1;
 }
 
-/* WorldGen.MossConversion WorldGen.cs:52916. */
+/* WorldGen.MossConversion WorldGen.cs:52924-52980. */
 static int moss_conversion(const tr_tick_sim_t *sim, int this_type, int other_type)
 {
     if (tr_tile_sets_tile_moss_brick(this_type) && other_type == 38)
