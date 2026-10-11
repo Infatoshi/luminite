@@ -607,8 +607,14 @@ static int combat_supported_proj(int32_t type)
          * skips at netMode 2). */
         || type == 514 || type == 857 || type == 871 || type == 916
         /* Lihzahrd power sphere 656: the immunity/localAI[0] arm
-         * (11531-11535) is ported in apply_hit. */
-        || type == 656)
+         * (11531-11535) is ported in apply_hit. Solar Eruption pillar
+         * 607: ai[0] = 1 / friendly = false (11517-11520, apply_hit).
+         * Magical Harp 434: numUpdates = 0 (11353-11355, apply_hit).
+         * Shadow hand 964: the x0.85 cut (11097, apply_hit switch). */
+        || type == 656 || type == 607 || type == 434 || type == 964
+        /* Trap blade 186, flame trap 187, Ancient Doom 565: no Damage
+         * arm (Projectile.cs 9427-12400). */
+        || type == 186 || type == 187 || type == 565)
         return 1;
     /* Flames trap 188: only the hitbox Inflate(20) (11888, ported in
      * projectile_shell.c) and the StatusNPC buff 323 (9724). Scutlix
@@ -9268,8 +9274,13 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 514 || proj->type == 857 || proj->type == 871
         || proj->type == 916
         /* Lihzahrd power sphere 656 (AI_127): no StatusNPC arm.
-         * Sky Dragon's Fury 708 (AI_142 held): none either. */
+         * Sky Dragon's Fury 708 (AI_142 held): none either. Trap blade
+         * 186, flame trap 187, Magical Harp 434, Ancient Doom 565, Solar
+         * Eruption pillar 607, shadow hand 964: none either
+         * (Projectile.cs 9427-12400). */
         || proj->type == 656 || proj->type == 708
+        || proj->type == 186 || proj->type == 187 || proj->type == 434
+        || proj->type == 565 || proj->type == 607 || proj->type == 964
         || tr_projectile_style29_supported_type(proj->type)
         /* Boomerangs other than 19 / 33 / 113 (arms above). */
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
@@ -10758,6 +10769,16 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             npc->immune[owner] = 0;
         proj->local_ai[0] += 1.0f;
     }
+    if (proj->type == 607) {
+        /* Solar Eruption pillar. Projectile.cs 11517-11520. */
+        proj->ai[0] = 1.0f;
+        proj->net_update = 1;
+        proj->friendly = 0;
+    }
+    if (proj->type == 434) {
+        /* Magical Harp. Projectile.cs 11353-11355. */
+        proj->num_updates = 0;
+    }
     if (proj->type == 916) {
         /* EmitBlackLightningParticles(nPC). Projectile.cs 11341-11342,
          * 11985-11990: RequestParticleSpawn(clientOnly: false) sends the
@@ -11248,8 +11269,17 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
+        } else if (proj->type == 607) {
+            /* Solar Eruption pillar 607 shifts its own hitbox by velocity
+             * before the intersect. Projectile.cs 12368-12371, 12415. */
+            if (!rect_intersects(hx + (int32_t)proj->velocity.x,
+                                 hy + (int32_t)proj->velocity.y, hw, hh, nx, ny,
+                                 npc->width, npc->height)) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
         } else if (proj->type == 963 && proj->ai[0] >= 2.0f) {
-            /* targetRect.Inflate(30, 30), then myRect.Intersects. Projectile.cs 12358, 12415. */
             if (!rect_intersects(hx, hy, hw, hh, nx - 30, ny - 30, npc->width + 60,
                                  npc->height + 60)) {
                 npc->position.x -= npc->net_offset.x;
