@@ -12,6 +12,7 @@
 #include "terraria/world/dust_update.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/npc_ai.h"
@@ -11955,7 +11956,78 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
         return gore_fail(sim, "SpecialAI 2 smoke", type, 638);
 
     if (type >= 411 && type <= 430) {
-        return gore_fail(sim, "411-430 balloon", type, 699);
+        /* Balloon gores. Gore.cs 699-746. */
+        int32_t gw = 0, gh = 0;
+
+        alpha = 50;
+        vx = (vx * 50.0f + sim->world.wind_speed_current * 2.0f
+              + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 701u) * 0.1f) / 51.0f;
+        vy = (vy * 50.0f + -0.25f
+              + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 702u) * 0.2f) / 51.0f;
+        rotation = vx * 0.3f;
+        if (!tr_gore_texture_size(type, &gw, &gh))
+            return gore_fail(sim, "411-430 balloon texture", type, 704);
+        {
+            int32_t rw = (int32_t)((float)gw * scale), rh = (int32_t)((float)gh * scale);
+            int32_t rx = (int32_t)px, ry = (int32_t)py, k;
+            tr_collision_ctx_t ctx;
+            tr_vec2_t pos;
+
+            for (k = 0; k < TR_TICK_SIM_PLAYER_CAP && k < 255; k++) {
+                const tr_tick_player_t *q = &sim->players[k];
+                int32_t qx, qy;
+
+                if (!q->active || q->dead)
+                    continue;
+                qx = (int32_t)q->position.x;
+                qy = (int32_t)q->position.y;
+                if (rx < qx + q->width && qx < rx + rw && ry < qy + q->height && qy < ry + rh)
+                    time_left = 0;
+            }
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.world = &sim->ck->world;
+            ctx.max_tiles_x = sim->world.max_tiles_x;
+            ctx.max_tiles_y = sim->world.max_tiles_y;
+            pos.x = px;
+            pos.y = py;
+            if (tr_collision_solid_collision(&ctx, pos, rw, rh))
+                time_left = 0;
+        }
+        if (time_left > 0) {
+            if (tr_rng_next_max(&sim->main_rand, 2, 716u) == 0)
+                time_left--;
+            if (tr_rng_next_max(&sim->main_rand, 50, 719u) == 0)
+                time_left -= 5;
+            if (tr_rng_next_max(&sim->main_rand, 100, 722u) == 0)
+                time_left -= 10;
+        } else {
+            /* Pop dust (TerraRL_Headless off in the oracle). Gore.cs 725-744. */
+            float num25 = (float)gw * scale * 0.8f, num26 = (float)gw * scale,
+                  num27 = (float)gh * scale;
+            int32_t num28 = 176, l;
+
+            alpha = 255;
+            if (type >= 416 && type <= 420)
+                num28 = 177;
+            if (type >= 421 && type <= 425)
+                num28 = 178;
+            if (type >= 426 && type <= 430)
+                num28 = 179;
+            for (l = 0; (float)l < num25; l++) {
+                int32_t ds = 6000;
+                int rc = tr_npc_dust_new(sim, px, py, (int32_t)num26, (int32_t)num27, num28, 0.0f,
+                                         0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", scale);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     } else if (sa != 3 && sa != 1) {
         if (sticky) {
             int32_t w = 0;
