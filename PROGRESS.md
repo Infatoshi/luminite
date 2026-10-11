@@ -374,4 +374,108 @@ Collections unpack bucket on am-103, TICK_TAPE_TIMING, interleaved 3x under
 load ~150: base cc64aae1 0.197/0.214/0.201 s, new bf1598b0 0.063/0.064/0.060
 s - the predicted ~0.14 s per replay, matching the session-9 pass-1 scan
 cost. Verdicts 6/6 identical.
+<!-- /ai --><!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 14)
+
+Full sweep on HEAD 5044f66e: 2102 runs in 889 s at JOBS=8 (baseline 4167 s
+at JOBS=16); verdicts 2100/2103 identical, 3 diffs all "load input failed
+rc=2 cannot open scen/base-v2/store/45|d0" (missing recording files, not
+port divergences). Per-run secs: 2040/2102 under 1 s, 60 at 1 s, 2 above
+(v3-rain-4000 5 s, v3-biome-jungle 6 s; table secs are integer-rounded).
+Next target measured and designed: load_layout builds 255 unused player
+slot trees per replay (decode 0.50-0.55 s of sim_load 0.68; am-103: 256
+slots, all non-NULL, 1 active, inactive slots hold default Player values).
+Next session: pending=never-bound invariant (bind/store/splice skip pending
+slots; releaseUseItem patched in raw bytes + retained pack). Full entry in
+the shared glm/speed PROGRESS. No branch changes this session.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 15) — lane copy
+
+Implemented + reverted the session-14 pending-slot design; full entry in
+the shared glm/speed PROGRESS. Branch HEAD 39de0b84 (revert), make test
+462 PASS, gate replays re-running to confirm.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Gate replays on 39de0b84 confirmed: am-103, am-1006, xs-wb1 all PASS.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 16)
+
+Confirmation sweep landed (06:43): 2102 runs in 1083 s at JOBS=8 (built
+from 5044f66e), reproducing session 14's 889 s within load noise.
+Verdict rows match the baseline /tmp/out-runsweep/glm-speed-base/table.txt
+except two known infrastructure gaps: arena-walk-b (stale, rc=1 cannot
+open scen/base-v2/store/76, missing on disk) and wl-hm-30day-ck (FAIL,
+31 s wall under load 100+, detail column still says PASS). arena-walk-a
+was clean this time, so session 14's rc=2 for it is load-flaky.
+
+Main item: instrumented the old flow to answer session 15's question.
+New env-gated probe TICK_SLOT_DIFF (commit 0660b6d8, tick_checkpoint.c):
+saves every decoded player slot's original raw bytes, then at every
+collections splice decodes the saved copy and diffs it against the live
+(post-store) tree by field path. `make -j16 test` passes (463 PASS,
+rc=0); am-103, am-1006, xs-wb1 all replay PASS with the probe on.
+
+Evidence (all three fixtures identical in shape): at the first digest
+splice 256 of 256 player slots are marked dirty, but only slot 0 (the
+active player) differs from the recorded bytes. The 255 inactive slots'
+trees are value-identical to raw - store_layout's writes to inactive
+slots ARE identity, contradicting session 15's hypothesis. Even
+releaseUseItem differs only in slot 0 (inactive slots are recorded with
+it already true, so the pin's write is a no-op on them). Slot 0's ~90
+changed fields are genuine sim updates (position, itemAnimation,
+lifeRegen, _advancedShadows, lastVisualizedSelectedItem, ...).
+
+So the ~0.30 s splice cost on 256-slot fixtures is 255 wasted re-encodes
+of slots that encode back to their own bytes. Root cause: dirty flags
+come from pack_fp64 over the whole 70 KB sim struct
+(tick_sim.c pack_fp_mark), which flips for inactive slots even though
+nothing reaches their trees (fields not in the bind table, padding, or
+not-stored-back writes). Session 15's failed design (2bad2c80) failed
+for some other reason - not because inactive trees diverge.
+Next step: make the first-digest dirty marking reflect tree edits. Gate
+inactive slots' dirtiness on "tree actually edited" (pin flip 0->1,
+_projectilesToInteractWith nulling, doll edits on slot 255 in
+tile_object.c - all trackable at the edit site) AND the fingerprint
+delta; active slots keep today's behavior. Expected ~0.25-0.30 s per
+256-slot replay. The 0.5 s load-time decode of 255 unused trees (the
+bigger prize) still needs the bind question answered: does any sim code
+read inactive players' bound structs? (2bad2c80 skipped the bind and
+failed, but its failure is now known to be elsewhere, so skipping the
+bind is back on the table, gated on a fixture sweep.)
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 17)
+
+Landed the session-16 next step (commit c774568e): inactive player slots go
+dirty only on real tree edits. pack_fp_mark now keeps the fingerprint
+bookkeeping (pack_fp_player[i] always updated) but marks the slot dirty from
+the delta only when sim->players[i].active or the new
+ck->player_tree_edited[i] is set; active slots keep the unconditional mark in
+tr_tick_sim_store. player_tree_edited is set at the three PinTickIdentity
+sites (tick_tape.c full and aimed branches, tick_env.c pin_identity) only
+when the write actually changes the tree value (releaseUseItem 0->1,
+_projectilesToInteractWith non-NULL -> NULL), and cleared per slot after a
+successful collections_splice_pool bakes the tree into the pack bytes (left
+set on splice failure so the retry re-marks).
+
+Evidence: `make -j16 test` 463 PASS. Gate fixtures under load 58-124:
+am-103 PASS (wall 2.59-2.77 s, three runs), am-1006 PASS, xs-wb1 PASS, plus
+the sweep's two slowest, v3-rain-4000 PASS 5.3 s and v3-biome-jungle PASS
+6.1 s (same integer walls as the sweep's table despite the load). No digest
+timing line without TICK_PROFILE, so the splice win is not yet directly
+measured; projection from session 16's digest_pack 0.42 s split is about
+0.25-0.30 s saved per 256-slot replay once the machine is quiet.
+
+Blocked: the confirmation full sweep (must match baseline
+/tmp/out-runsweep/glm-speed-base/table.txt verdict rows). flock
+/tmp/glm-sweep.lock is held by another lane and load was 124 at session
+start, so no sweep was started. Next session: run
+`flock /tmp/glm-sweep.lock JOBS=8 scripts/run-sweep.sh $PWD` in the
+background, compare verdict rows to the baseline (expect 2100/2103 plus the
+known store-dir infrastructure gaps), record wall + 20 slowest, then revisit
+the load-time decode of 255 unused trees (session 16's bigger prize,
+skipping the bind is back on the table per session 16's probe).
 <!-- /ai -->

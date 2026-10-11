@@ -3647,8 +3647,11 @@ static int tape_main(int argc, char **argv)
                 for (fi = 0; fi < obj->n; fi++) {
                     if (obj->u.object.names[fi]
                         && strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
-                        && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL)
+                        && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
+                        && !obj->u.object.fields[fi].b) {
                         obj->u.object.fields[fi].b = 1;
+                        ck.player_tree_edited[pi] = 1;
+                    }
                 }
             }
         } else if (aimed || cfg.abort_pins_all) {
@@ -3677,11 +3680,17 @@ static int tape_main(int argc, char **argv)
                     if (!obj->u.object.names[fi])
                         continue;
                     if (strcmp(obj->u.object.names[fi],
-                               "_projectilesToInteractWith") == 0)
+                               "_projectilesToInteractWith") == 0
+                        && obj->u.object.fields[fi].kind != TR_CK_KIND_NULL) {
                         obj->u.object.fields[fi].kind = TR_CK_KIND_NULL;
+                        ck.player_tree_edited[pi] = 1;
+                    }
                     if (strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
-                        && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL)
+                        && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
+                        && !obj->u.object.fields[fi].b) {
                         obj->u.object.fields[fi].b = 1;
+                        ck.player_tree_edited[pi] = 1;
+                    }
                 }
             }
         }

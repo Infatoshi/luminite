@@ -337,7 +337,16 @@ static void pack_fp_mark(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
             pack_fp_slot(&job, i);
     at = 0;
     for (i = 0; i < job.n[0]; i++) {
-        if (!sim->pack_fp_ready || sim->pack_fp_player[i] != fp[at + i])
+        /* Inactive slots keep the fingerprint bookkeeping but only get
+         * marked when their tree was edited in place: the whole 70 KB
+         * struct fingerprint moves for them every tick (padding, unbound
+         * fields, not-stored-back writes) while their tree still encodes
+         * back to the recorded bytes, so the delta alone is a false dirty
+         * (a TICK_SLOT_DIFF probe showed only the active slot's tree
+         * diverges on am-103/am-1006/xs-wb1). Active slots are marked
+         * unconditionally by tr_tick_sim_store. */
+        if ((!sim->pack_fp_ready || sim->pack_fp_player[i] != fp[at + i])
+            && (sim->players[i].active || ck->player_tree_edited[i]))
             ck->player_slot_dirty[i] = 1;
         sim->pack_fp_player[i] = fp[at + i];
     }

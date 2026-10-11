@@ -1684,6 +1684,205 @@ static struct {
     size_t payload_n;
 } g_player_lazy;
 
+/* TICK_SLOT_DIFF=1 probe: keep the original raw bytes of every decoded
+ * player slot; at splice time the live (post-store) tree is diffed against a
+ * fresh decode of those bytes to name the fields sim/store rewrote. Debug
+ * only, never compiled out paths are gated on the env flag. */
+static uint8_t **g_slotdiff_raw;
+static size_t *g_slotdiff_len;
+static int g_slotdiff_on = -1;
+static int32_t g_slotdiff_nslots;
+static long g_slotdiff_lines;
+
+static void slotdiff_save(tr_tick_player_pool_t *p, int32_t slot)
+{
+    size_t st, ln;
+    if (g_slotdiff_on < 0)
+        g_slotdiff_on = getenv("TICK_SLOT_DIFF") != NULL;
+    if (!g_slotdiff_on || g_slotdiff_raw) return;
+    g_slotdiff_nslots = p->count;
+    g_slotdiff_raw = (uint8_t **)calloc((size_t)p->count, sizeof(*g_slotdiff_raw));
+    g_slotdiff_len = (size_t *)calloc((size_t)p->count, sizeof(*g_slotdiff_len));
+    if (!g_slotdiff_raw || !g_slotdiff_len) return;
+    st = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
+    ln = p->lazy_end[slot] - st;
+    g_slotdiff_raw[slot] = (uint8_t *)malloc(ln);
+    if (!g_slotdiff_raw[slot]) return;
+    memcpy(g_slotdiff_raw[slot], p->lazy_p + st, ln);
+    g_slotdiff_len[slot] = ln;
+}
+
+static void slotdiff_print(const tr_ck_value_t *a, const tr_ck_value_t *b,
+                           const char *path, int32_t slot);
+
+static void slotdiff_print(const tr_ck_value_t *a, const tr_ck_value_t *b,
+                           const char *path, int32_t slot)
+{
+    char npath[512];
+    if (g_slotdiff_lines > 400) return;
+    if (a->kind != b->kind) {
+        fprintf(stderr, "SLOTDIFF s=%d %s kind %u -> %u\n", (int)slot, path,
+                (unsigned)a->kind, (unsigned)b->kind);
+        g_slotdiff_lines++;
+        return;
+    }
+    switch (a->kind) {
+    case TR_CK_KIND_OBJECT: {
+        int32_t i;
+        if (a->n != b->n) {
+            fprintf(stderr, "SLOTDIFF s=%d %s nfields %d -> %d\n", (int)slot, path,
+                    (int)a->n, (int)b->n);
+            g_slotdiff_lines++;
+            return;
+        }
+        for (i = 0; i < a->n; i++) {
+            const tr_ck_value_t *bf = NULL;
+            int32_t j;
+            for (j = 0; j < b->n; j++) {
+                if (b->u.object.names[j] && a->u.object.names[i]
+                    && strcmp(b->u.object.names[j], a->u.object.names[i]) == 0) {
+                    bf = &b->u.object.fields[j];
+                    break;
+                }
+            }
+            if (snprintf(npath, sizeof(npath), "%s.%s", path,
+                         a->u.object.names[i]) >= (int)sizeof(npath))
+                continue;
+            if (!bf) {
+                fprintf(stderr, "SLOTDIFF s=%d %s field missing in live tree\n",
+                        (int)slot, npath);
+                g_slotdiff_lines++;
+                continue;
+            }
+            slotdiff_print(&a->u.object.fields[i], bf, npath, slot);
+        }
+        break;
+    }
+    case TR_CK_KIND_ARRAY:
+    case TR_CK_KIND_LIST:
+    case TR_CK_KIND_QUEUE:
+    case TR_CK_KIND_HASHSET: {
+        int32_t i;
+        if (a->n != b->n) {
+            fprintf(stderr, "SLOTDIFF s=%d %s count %d -> %d\n", (int)slot, path,
+                    (int)a->n, (int)b->n);
+            g_slotdiff_lines++;
+            return;
+        }
+        for (i = 0; i < a->n; i++) {
+            if (snprintf(npath, sizeof(npath), "%s[%d]", path, (int)i) < (int)sizeof(npath))
+                slotdiff_print(&a->u.seq.items[i], &b->u.seq.items[i], npath, slot);
+        }
+        break;
+    }
+    case TR_CK_KIND_DICT:
+        break;
+    default: {
+        int same = 0;
+        char va[128], vb[128];
+        va[0] = vb[0] = 0;
+        switch (a->kind) {
+        case TR_CK_KIND_BOOL:
+            same = a->b == b->b;
+            snprintf(va, sizeof(va), "%d", (int)a->b);
+            snprintf(vb, sizeof(vb), "%d", (int)b->b);
+            break;
+        case TR_CK_KIND_I8:
+            same = a->i8v == b->i8v;
+            snprintf(va, sizeof(va), "%d", (int)a->i8v);
+            snprintf(vb, sizeof(vb), "%d", (int)b->i8v);
+            break;
+        case TR_CK_KIND_U8:
+            same = a->u8v == b->u8v;
+            snprintf(va, sizeof(va), "%u", (unsigned)a->u8v);
+            snprintf(vb, sizeof(vb), "%u", (unsigned)b->u8v);
+            break;
+        case TR_CK_KIND_I16:
+            same = a->u.i16 == b->u.i16;
+            snprintf(va, sizeof(va), "%d", (int)a->u.i16);
+            snprintf(vb, sizeof(vb), "%d", (int)b->u.i16);
+            break;
+        case TR_CK_KIND_U16:
+            same = a->u.u16 == b->u.u16;
+            snprintf(va, sizeof(va), "%u", (unsigned)a->u.u16);
+            snprintf(vb, sizeof(vb), "%u", (unsigned)b->u.u16);
+            break;
+        case TR_CK_KIND_I32:
+            same = a->u.i32 == b->u.i32;
+            snprintf(va, sizeof(va), "%d", (int)a->u.i32);
+            snprintf(vb, sizeof(vb), "%d", (int)b->u.i32);
+            break;
+        case TR_CK_KIND_U32:
+            same = a->u.u32 == b->u.u32;
+            snprintf(va, sizeof(va), "%u", (unsigned)a->u.u32);
+            snprintf(vb, sizeof(vb), "%u", (unsigned)b->u.u32);
+            break;
+        case TR_CK_KIND_I64:
+            same = a->u.i64 == b->u.i64;
+            snprintf(va, sizeof(va), "%lld", (long long)a->u.i64);
+            snprintf(vb, sizeof(vb), "%lld", (long long)b->u.i64);
+            break;
+        case TR_CK_KIND_U64:
+            same = a->u.u64 == b->u.u64;
+            snprintf(va, sizeof(va), "%llu", (unsigned long long)a->u.u64);
+            snprintf(vb, sizeof(vb), "%llu", (unsigned long long)b->u.u64);
+            break;
+        case TR_CK_KIND_F32:
+            same = a->u.f32 == b->u.f32;
+            snprintf(va, sizeof(va), "%.9g", (double)a->u.f32);
+            snprintf(vb, sizeof(vb), "%.9g", (double)b->u.f32);
+            break;
+        case TR_CK_KIND_F64:
+            same = a->u.f64 == b->u.f64;
+            snprintf(va, sizeof(va), "%.17g", a->u.f64);
+            snprintf(vb, sizeof(vb), "%.17g", b->u.f64);
+            break;
+        case TR_CK_KIND_STRING:
+            same = a->u.str.len == b->u.str.len
+                   && (!a->u.str.ptr || !b->u.str.ptr
+                       ? a->u.str.ptr == b->u.str.ptr
+                       : memcmp(a->u.str.ptr, b->u.str.ptr, (size_t)a->u.str.len) == 0);
+            snprintf(va, sizeof(va), "len %d", (int)a->u.str.len);
+            snprintf(vb, sizeof(vb), "len %d", (int)b->u.str.len);
+            break;
+        default:
+            same = memcmp(&a->u, &b->u, sizeof(a->u)) == 0;
+            break;
+        }
+        if (!same) {
+            fprintf(stderr, "SLOTDIFF s=%d %s : %s -> %s\n", (int)slot, path, va, vb);
+            g_slotdiff_lines++;
+        }
+        break;
+    }
+    }
+}
+
+static void slotdiff_check(tr_tick_checkpoint_t *ck, int32_t slot)
+{
+    tr_tick_player_pool_t *p = &ck->players;
+    tr_ck_value_t a;
+    bin_t sb;
+    ck_ctx c;
+    int rc;
+    if (!g_slotdiff_raw || !g_slotdiff_raw[slot]) return;
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    memset(&sb, 0, sizeof(sb));
+    sb.p = g_slotdiff_raw[slot];
+    sb.n = g_slotdiff_len[slot];
+    sb.ctx = &c;
+    memset(&a, 0, sizeof(a));
+    rc = decode_value(&sb, &a, p->lazy_depth, p->lazy_elem_kind, p->lazy_elem);
+    if (rc != TR_CK_OK || sb.o != g_slotdiff_len[slot]) {
+        fprintf(stderr, "SLOTDIFF s=%d saved-copy decode rc=%d o=%zu n=%zu\n",
+                (int)slot, rc, sb.o, g_slotdiff_len[slot]);
+        g_slotdiff_lines++;
+        return;
+    }
+    slotdiff_print(&a, &p->objects[slot], "player", slot);
+}
+
 static void *par_dec_thread(void *vp)
 {
     par_dec_t *t = (par_dec_t *)vp;
@@ -2407,6 +2606,7 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
     if (!p->lazy_pending) return TR_CK_OK;
     if (slot < 0 || slot >= p->count) return TR_CK_ERR_SCHEMA;
     if (!p->lazy_pending[slot]) return TR_CK_OK;
+    slotdiff_save(p, slot);
     memset(&c, 0, sizeof(c));
     c.arena = p->lazy_arena;
     memset(&sb, 0, sizeof(sb));
@@ -4764,6 +4964,14 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
             if (dirty[s] && tr_tick_player_pool_decode(ck, s) != TR_CK_OK)
                 return fail(ctx, TR_CK_ERR_SCHEMA, "lazy player slot %d decode", (int)s);
     }
+    if (objs == ck->players.objects && g_slotdiff_on && g_slotdiff_raw) {
+        int32_t ndirty = 0;
+        for (s = 0; s < n; s++)
+            ndirty += dirty[s] ? 1 : 0;
+        fprintf(stderr, "SLOTDIFF splice: %d of %d player slots dirty\n", (int)ndirty, (int)n);
+        for (s = 0; s < n; s++)
+            if (dirty[s]) slotdiff_check(ck, s);
+    }
     memset(pt, 0, sizeof(pt));
     slots = (int32_t *)malloc((size_t)nd * sizeof(*slots));
     ptr = (const uint8_t **)malloc((size_t)nd * sizeof(*ptr));
@@ -4953,6 +5161,11 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
                 ck->col_slot_off[i][s] = (size_t)((int64_t)ck->col_slot_off[i][s] + total);
         }
     }
+    /* The splice baked the trees into the pack bytes, so the in-place edit
+     * flag has done its job (a failed splice leaves it set and retries). */
+    if (rc == TR_CK_OK && nd > 0 && slots && objs == ck->players.objects)
+        for (i = 0; i < nd; i++)
+            ck->player_tree_edited[slots[i]] = 0;
 done:
     {
         int32_t t;
