@@ -4564,7 +4564,6 @@ int tr_player_lucy_try_with_cooldown(tr_tick_sim_t *sim, tr_tick_player_t *p,
     /* LucyAxeMessage.TryCreatingMessageWithCooldown (LucyAxeMessage.cs
      * 119-124), netMode 0. PutMessageTypeOnCooldown LucyAxeMessage.cs 98. */
     lucy_state_t *ls = lucy_state(sim);
-    int rc;
 
     if (!ls)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LucyAxeMessage pool");

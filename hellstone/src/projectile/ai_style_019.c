@@ -132,6 +132,7 @@ static int owner_center(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
                         tr_tick_vec2_t *out)
 {
     tr_tick_vec2_t pos;
+    int rc;
 
     /* Player.MountedCenter. Player.cs 2304-2307. HeightOffsetHitboxCenter
      * is 0 without a mount or portable stool. */
@@ -139,10 +140,13 @@ static int owner_center(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
     pos.y = pl->position.y + 21.0f;
 
     /* Player.RotatedRelativePoint. Player.cs 2941-2963. Defaults:
-     * reverseRotation=false, addGfxOffY=true. */
+     * reverseRotation=false, addGfxOffY=true. A rotating mount takes the
+     * general path (item_check.c). */
     if (pl->full_rotation != 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_019 RotatedRelativePoint fullRotation Player.cs 2943");
+        rc = tr_player_mounted_center(sim, pl, &pos.x, &pos.y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_player_rotated_relative_point(sim, pl, &pos.x, &pos.y, 1);
     }
     if (pl->sleeping.is_sleeping) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
