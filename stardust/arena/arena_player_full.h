@@ -223,7 +223,8 @@ TG_HD static inline int tg_buff_arena(int32_t t)
 {
     return t == 13 || t == 86 || t == 87 || t == 89 || t == 146 || t == 157 || t == 158
         || t == 215 || t == 350
-        || t == 33; /* Weak, from Vile Spit (step 4); LongerExpertDebuff, normal mode only */
+        || t == 33  /* Weak, from Vile Spit (step 4); LongerExpertDebuff, normal mode only */
+        || t == 194; /* Wind Pushed: ZoneSandstorm outside a back wall (Player.cs:21332) */
 }
 
 /* Main.debuff for an empty slot (type 0) or an arena buff. */
@@ -367,6 +368,9 @@ TG_HD static TG_FN int tr_tick_player_update_buffs(tg_sim_t *sim, int32_t slot)
             tgl_defense::tr_player_defense_add(sim, p, -4);
             tgl_attack_speed::tr_player_attack_speed_add(sim, p, 2, -0.051f);
             p->move_speed -= 0.1f;
+            break;
+        case 194: /* Wind Pushed Player.cs:9655 (debuffs.c case 194) */
+            p->wind_pushed = 1;
             break;
         default: /* 86 87 89 157 350: no UpdateBuffs arm */
             break;
