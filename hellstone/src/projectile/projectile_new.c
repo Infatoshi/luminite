@@ -208,6 +208,11 @@ int tr_projectile_new_supported_type(int32_t type)
      * explosion 953 (AI_117) from the 636 Kill (51851). */
     if (type == 443 || type == 953 || type == 1014)
         return 1;
+    /* Dungeon caster shots from NPC AI_008: Ragged / Necromancer shadow beam
+     * 290 (AI_048), Diabolist lost soul 293 (AI_051), Rune Wizard rune 129
+     * and Ice Elemental-family spit 177 (AI_028). */
+    if (type == 290 || type == 293 || type == 129 || type == 177)
+        return 1;
     /* Last Prism beam 632 (AI_084) from the 633 holdout (Projectile.cs 47852). */
     if (type == 632)
         return 1;
