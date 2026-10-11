@@ -9014,7 +9014,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Water / Slime Gun 358 / 406: no owner-block arm. */
                    && proj->type != 358 && proj->type != 406
                    /* 712: no owner-block arm. */
-                   && proj->type != 712) {
+                   && proj->type != 712 && proj->type != 1012) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
