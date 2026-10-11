@@ -558,6 +558,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 533 || type == 759 || type == 761 || type == 762 || type == 855
         || type == 882 || type == 883 || type == 887 || type == 888 || type == 893
         || type == 895 || type == 896 || type == 898 || type == 957 || type == 969
+        /* Cool Whip snowflake 917 (AI_177) from the 912 hit (Projectile.cs 11314). */
+        || type == 917
         /* Fairy Glowstick 870 (AI_014 then AI_170, ai_style_170.c). */
         || type == 870)
         return 1;

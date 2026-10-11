@@ -762,7 +762,7 @@ static int combat_supported_proj(int32_t type)
         /* Bouncing Shield 866: damage x0.8 (11040), immunity arm (11449). */
         || type == 866
         /* 969 (AI_177): idStatic immunity; num4 is unused in tML (10540). */
-        || type == 969
+        || type == 969 || type == 917
         /* Probe-3 water hits (npc-combat lane). Drills / chainsaws (AI_020)
          * and yoyos 562-564 have no type arm in Damage or StatusNPC. */
         || (type >= 57 && type <= 62) || type == 107 || type == 213 || type == 214
@@ -821,6 +821,11 @@ static int combat_supported_proj(int32_t type)
         || type == 662 || type == 671 || type == 675 || type == 676 || type == 681 || type == 683 || type == 682 || type == 685 || type == 686 || type == 687 || (type >= 325 && type <= 329) || type == 345 || type == 346 || type == 347 || type == 348 || type == 349 || type == 350 || type == 352 || type == 1001
         /* Whips 841 (Leather), 914 (Thorn), 952 (Bone): hv-whip-*. */
         || type == 841 || type == 914 || type == 952
+        /* Whips 847 / 848 / 849 / 912 / 913 / 915: StatusNPC 9473-9497, damage
+         * factors 11052-11067, owner buffs and the Cool Whip flake 11302-11319,
+         * 913 localAI[0] 11327. */
+        || type == 847 || type == 848 || type == 849 || type == 912 || type == 913
+        || type == 915
         /* Minions (player lane fixtures): Pirates 393-395 (hv-p67-2584),
          * Hornet stinger 374 (hv-minion-2364), Terraprisma 755
          * (hv-p156-4269), Empress Blade 946 (hv-p156-5005). Damage has no
@@ -8629,7 +8634,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Counterweights: no StatusNPC arm. */
         || proj->type == 541 || (proj->type >= 556 && proj->type <= 561) || proj->type == 491
         || proj->type == 48 || proj->type == 255 || proj->type == 536 || proj->type == 758
-        || proj->type == 864 || proj->type == 866 || proj->type == 969
+        || proj->type == 864 || proj->type == 866 || proj->type == 969 || proj->type == 917
         /* Probe-3 water hits: no StatusNPC arm, or the arm runs above
          * (359, 295/296, stuck javelins). */
         || (proj->type >= 57 && proj->type <= 62) || proj->type == 107
@@ -9658,8 +9663,22 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if (proj->type == 912) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Cool Whip snowflake Projectile.cs 11311");
+                /* Cool Whip snowflake. Projectile.cs 11311-11319. */
+                if (!pl->cool_whip_buff) {
+                    int32_t ps = 1000;
+
+                    rc = tr_projectile_new(sim, npc->position.x + (float)(npc->width / 2),
+                                           npc->position.y + (float)(npc->height / 2), 0.0f,
+                                           0.0f, 917, 15, 0.0f, proj->owner, 0.0f, 0.0f, 0.0f,
+                                           &ps);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    combat_stack_parent(sim, ps, (size_t)(proj - sim->projectiles));
+                    pl->cool_whip_buff = 1;
+                }
+                rc = tr_player_add_buff(sim, pl, 312, 180, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
     }
@@ -9676,6 +9695,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (rc != TR_TICK_OK)
             return rc;
     }
+    if (flag && proj->type == 913)
+        proj->local_ai[0] = 1.0f; /* Projectile.cs 11327-11328. */
     if (sim->world.net_mode != 0) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented SendStrikeNPC Projectile.cs 11331");
