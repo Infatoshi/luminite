@@ -26,12 +26,12 @@ int main(void)
     check(!tr_projectile_style29_supported_type(1), "type 1 closed");
     check(!tr_projectile_style29_supported_type(120), "type 120 closed");
     check(!tr_projectile_style29_supported_type(127), "type 127 closed");
-    check(!tr_projectile_style29_supported_type(521), "type 521 closed");
-    check(!tr_projectile_style29_supported_type(522), "type 522 closed");
-    check(!tr_projectile_style29_supported_type(597), "type 597 closed");
-    check(!tr_projectile_style29_supported_type(619), "type 619 closed");
-    check(!tr_projectile_style29_supported_type(620), "type 620 closed");
-    check(!tr_projectile_style29_supported_type(731), "type 731 closed");
+    check(tr_projectile_style29_supported_type(521), "type 521 ported");
+    check(tr_projectile_style29_supported_type(522), "type 522 ported");
+    check(tr_projectile_style29_supported_type(597), "type 597 ported");
+    check(tr_projectile_style29_supported_type(619), "type 619 ported");
+    check(tr_projectile_style29_supported_type(620), "type 620 ported");
+    check(tr_projectile_style29_supported_type(731), "type 731 ported");
     check(!tr_projectile_style29_supported_type(-1), "type -1 closed");
 
     rc = tr_tick_phase_resolve("projectile[0]", TR_TICK_SLOT_NONE, &info, &slot);

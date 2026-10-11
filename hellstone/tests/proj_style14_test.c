@@ -24,7 +24,7 @@ int main(void)
     check(!tr_projectile_style14_supported_type(0), "type 0 closed");
     check(!tr_projectile_style14_supported_type(1), "type 1 closed");
     check(!tr_projectile_style14_supported_type(14), "type 14 closed");
-    check(!tr_projectile_style14_supported_type(53), "type 53 closed");
+    check(tr_projectile_style14_supported_type(53), "type 53 ported");
     check(!tr_projectile_style14_supported_type(-1), "type -1 closed");
     check(!tr_projectile_style14_supported_type(870), "type 870 closed");
 

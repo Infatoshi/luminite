@@ -1244,6 +1244,9 @@ static int dust_new_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type
 static int nerdy_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                               tr_tick_vec2_t movement)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     int i;
     int rc;
     float last_vx = 0.0f;

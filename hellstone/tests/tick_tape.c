@@ -29,6 +29,7 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/tick_profile.h"
 #include "terraria/world/ambient_wind.h"
+#include "terraria/world/update_world.h"
 #include "terraria/world/time_events.h"
 
 enum {
@@ -84,6 +85,9 @@ typedef struct {
      * and a Solar Flare Pickaxe (2786) or Solar Flare Hamaxe (3522) in slot 0
      * for the tape to mine it. */
     int32_t probe_tile, probe_wall;
+    /* probe.liquid: 0 water, 1 lava, 2 honey poured around the player;
+     * probe.mount: SetMount type; probe.aim: aim every tick at the probe NPC. */
+    int32_t probe_liquid, probe_mount, probe_aim;
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -169,6 +173,8 @@ static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
+    c->probe_liquid = c->probe_mount = -1;
+    c->probe_aim = 0;
     c->statelog_threads = 16;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
     c->client_skies = 1;
@@ -387,6 +393,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.buff") == 0) c->probe_buff = (int32_t)v;
         else if (strcmp(key, "probe.tile") == 0) c->probe_tile = (int32_t)v;
         else if (strcmp(key, "probe.wall") == 0) c->probe_wall = (int32_t)v;
+        else if (strcmp(key, "probe.liquid") == 0) c->probe_liquid = (int32_t)v;
+        else if (strcmp(key, "probe.mount") == 0) c->probe_mount = (int32_t)v;
+        else if (strcmp(key, "probe.aim") == 0) c->probe_aim = v != 0;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -564,11 +573,11 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
          * client frame: DrawNPCs spike-ball rotation, SortDrawCacheWorms,
          * DrawProj itemRotation (sim->draw_writes_0125) and the DrawDust
          * kill (draw_dust_kill). Default 0 until 0125 is live. */
-        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
-            return fail_cfg(err, "draw_writes must be 0 or 1", value);
-        c->draw_writes = value[0] == '1';
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0 && strcmp(value, "2") != 0)
+            return fail_cfg(err, "draw_writes must be 0, 1 or 2", value);
+        c->draw_writes = value[0] - '0';
         c->draw_writes_set = 1;
-        c->draw_dust_kill = c->draw_writes;
+        c->draw_dust_kill = c->draw_writes > 0;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "draw_dust_kill") == 0) {
@@ -835,7 +844,7 @@ static int parse_tape_json(const char *path, tape_meta *m, FILE *err)
         long av;
         m->arena = json_find_number_at(json, "arena", &av) == 0 ? (int32_t)av : 0;
         m->film_double_tap = json_find_number_at(json, "film_double_tap", &av) == 0 && av == 1;
-        m->draw_writes = json_find_number_at(json, "draw_writes", &av) == 0 && av == 1;
+        m->draw_writes = json_find_number_at(json, "draw_writes", &av) == 0 && av >= 1 && av <= 2 ? (int)av : 0;
         m->server_particles = json_find_number_at(json, "server_particles", &av) == 0 && av == 1;
         m->arena_fence = json_find_number_at(json, "arena_fence", &av) == 0 ? (int32_t)av : 0;
         m->arena_battle = json_find_number_at(json, "arena_battle", &av) == 0 ? (int32_t)av : 0;
@@ -2684,6 +2693,7 @@ static int tape_main(int argc, char **argv)
     uint64_t draws_origin = 0;
     int32_t resume_tick = 0;
     int32_t resume_aim_x = INT32_MIN;
+    int32_t probe_npc_slot = -1;
     int32_t resume_aim_y = 0;
     tr_tick_statelog_t *slog = NULL;
     FILE *rng_out = NULL;
@@ -2803,7 +2813,7 @@ static int tape_main(int argc, char **argv)
     sim->client_skies = cfg.client_skies;
     /* Oracle 0125 tapes say so in tape.json; the key overrides. */
     if (!cfg.draw_writes_set && meta.draw_writes) {
-        cfg.draw_writes = 1;
+        cfg.draw_writes = meta.draw_writes;
         cfg.draw_dust_kill = 1;
     }
     sim->draw_dust_kill = cfg.draw_dust_kill;
@@ -3135,8 +3145,10 @@ worker:
         float cx = pp->position.x + (float)(pp->width / 2), cy = pp->position.y + (float)(pp->height / 2);
         int32_t pslot = -1;
         int prc = TR_TICK_OK;
-        if (cfg.probe_npc >= 0)
+        if (cfg.probe_npc >= 0) {
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
+            probe_npc_slot = pslot;
+        }
         if (prc == TR_TICK_OK && cfg.probe_item >= 0) {
             prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);
             pp->selected_item = 0;
@@ -3145,6 +3157,29 @@ worker:
             prc = tr_projectile_new(sim, cx, cy, 1.f, 0.f, cfg.probe_proj, 10, 1.f, sim->world.my_player, 0.f, 0.f, 0.f, &pslot);
         if (prc == TR_TICK_OK && cfg.probe_buff >= 0)
             prc = tr_player_add_buff(sim, pp, cfg.probe_buff, 300, 1);
+        if (prc == TR_TICK_OK && cfg.probe_mount >= 0)
+            prc = tr_mount_set(sim, pp, cfg.probe_mount, 0);
+        if (prc == TR_TICK_OK && cfg.probe_liquid >= 0 && sim->ck) {
+            /* Full liquid in every empty tile of a 13 x 6 box around the
+             * player (feet row up), each queued with Liquid.AddWater. */
+            tr_world_t *lw = &sim->ck->world;
+            int32_t ptx = (int32_t)(cx / 16.0f);
+            int32_t pty = (int32_t)((pp->position.y + (float)pp->height - 1.0f) / 16.0f);
+            for (int32_t lx = ptx - 6; prc == TR_TICK_OK && lx <= ptx + 6; lx++)
+                for (int32_t ly = pty - 5; prc == TR_TICK_OK && ly <= pty; ly++) {
+                    size_t id;
+                    if (lx < 0 || ly < 0 || lx >= lw->width || ly >= lw->height)
+                        continue;
+                    id = tr_tile_id(lw, lx, ly);
+                    if (lw->state[id].bits & TR_STATE_ACTIVE)
+                        continue;
+                    lw->liquid[id].amount = 255;
+                    lw->liquid[id].flags = (uint8_t)((lw->liquid[id].flags & (uint8_t)~TR_LIQUID_TYPE_MASK)
+                                                     | (uint8_t)(cfg.probe_liquid & (int)TR_LIQUID_TYPE_MASK));
+                    tr_tick_dirty_xy(lx, ly);
+                    prc = tr_liquid_add_water(sim, lx, ly);
+                }
+        }
         if (prc == TR_TICK_OK && (cfg.probe_tile >= 0 || cfg.probe_wall >= 0)) {
             int32_t tx = (int32_t)(cx / 16.0f) + 3;
             int32_t ty = (int32_t)((pp->position.y + (float)pp->height - 1.0f) / 16.0f);
@@ -3309,6 +3344,8 @@ worker:
         if (t == 0)
             aim_x = INT32_MIN;
         cur_action = actions[t];
+        if (cfg.probe && cfg.probe_aim && probe_npc_slot >= 0)
+            cur_action.aim_npc1 = probe_npc_slot + 1;
         if (cur_action.aim_npc1) {
             /* LuminiteTickTape.ApplyAction 0093: the NPC's Center as it stands
              * before this tick, (int) truncation; an inactive NPC keeps the

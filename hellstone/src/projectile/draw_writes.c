@@ -336,6 +336,124 @@ static void chain_item_rotation(tr_tick_projectile_t *p, tr_tick_player_t *o, fl
     }
 }
 
+static int proj_writes(tr_tick_sim_t *sim, tr_tick_projectile_t *p)
+{
+    /* DrawProjDirect writes for one projectile: the yoyo string, then the
+     * DrawExtras chain arms that set the owner's itemRotation. */
+    tr_tick_player_t *o;
+    float mx = 0.0f, my = 0.0f;
+    int rc;
+
+    if (p->owner < 0 || p->owner >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "0125 projectile owner out of range Main.cs 24046");
+    o = &sim->players[p->owner];
+    rc = mounted_center(sim, o, &mx, &my);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->ai_style == 99 && !p->counterweight) {
+        /* DrawProj_DrawYoyoString. Main.cs 24064-24079. */
+        float vy0 = my + o->gfx_off_y;
+        float num = center_x(p) - mx;
+        float num2 = center_y(p) - vy0;
+        int32_t num4 = -1;
+
+        if (p->position.x + (float)(p->width / 2) < o->position.x + (float)(o->width / 2))
+            num4 = 1;
+        num4 *= -1;
+        o->item_rotation = (float)atan2((double)(num2 * (float)num4),
+                                        (double)(num * (float)num4));
+    }
+    if (extras_arm_before(sim, p))
+        return TR_TICK_OK;
+    if (p->type == 262 || p->type == 273 || p->type == 481 || p->type == 271) {
+        chain_item_rotation(p, o, mx, my, 4.0f);
+    } else if (p->ai_style == 13) {
+        chain_item_rotation(p, o, mx, my, 20.0f);
+    } else if (p->type == 190) {
+        /* Main.cs 25441-25460. */
+        float x11 = mx - center_x(p);
+        float y10 = my + o->gfx_off_y - center_y(p);
+
+        if (p->alpha == 0) {
+            int32_t s = -1;
+
+            if (p->position.x + (float)(p->width / 2) < mx)
+                s = 1;
+            o->item_rotation = (float)atan2((double)(y10 * (float)s),
+                                            (double)(x11 * (float)s));
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int is_held_proj(const tr_tick_sim_t *sim, int32_t i)
+{
+    /* Some active player's heldProj (oracle strip 0132). */
+    int32_t k;
+
+    for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+        if (sim->players[k].active && sim->players[k].held_proj == i)
+            return 1;
+    }
+    return 0;
+}
+
+static int held_proj_player(tr_tick_sim_t *sim, tr_tick_player_t *pl, int locked)
+{
+    /* PlayerDrawLayers.DrawHeldProj (3393-3404) reached through
+     * DrawPlayer_27_HeldItem (2396) or DrawPlayer_31_ProjectileOverArm
+     * (2986): proj.gfxOffY = player.gfxOffY unless
+     * HeldProjDoesNotUsePlayerGfxOffY, then DrawProjDirect with no active,
+     * hide or screen check. */
+    int32_t hp = pl->held_proj;
+    tr_tick_projectile_t *p;
+    int is_locked = pl->sitting.is_sitting || pl->sleeping.is_sleeping;
+    int over_hand, t;
+
+    if (is_locked != locked)
+        return TR_TICK_OK;
+    if (hp < 0 || pl->ghost)
+        return TR_TICK_OK;
+    if (pl->invis && pl->item_animation == 0)
+        return TR_TICK_OK; /* ShouldNotDraw (Player.cs 2796-2805) */
+    if (pl->invis && pl->aggro <= -750)
+        return TR_TICK_OK; /* drawn with shadow 1 */
+    if (hp >= TR_TICK_SIM_PROJECTILE_CAP || hp >= 1000)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "0132 heldProj %d out of range PlayerDrawLayers.cs 3393", (int)hp);
+    p = &sim->projectiles[hp];
+    t = p->type;
+    over_hand = t == 460 || t == 535 || t == 600;
+    if (pl->just_dropped_an_item && !over_hand)
+        return TR_TICK_OK;
+    if (!(t == 947 || t == 948 || t == 25 || t == 26 || t == 35 || t == 63 || t == 154
+          || t == 247 || t == 757 || t == 699))
+        p->gfx_off_y = pl->gfx_off_y;
+    return proj_writes(sim, p);
+}
+
+static int held_proj_pass(tr_tick_sim_t *sim, int locked)
+{
+    /* Players in DoDraw order (Main.cs 19088-19101): other active players
+     * with !outOfRange by slot, then the local player. */
+    int32_t k, me = sim->world.my_player;
+    int rc;
+
+    for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+        tr_tick_player_t *pl = &sim->players[k];
+
+        if (k == me || !pl->active || pl->out_of_range)
+            continue;
+        rc = held_proj_player(sim, pl, locked);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (me < 0 || me >= TR_TICK_SIM_PLAYER_CAP)
+        return TR_TICK_OK;
+    return held_proj_player(sim, &sim->players[me], locked);
+}
+
 static int proj_item_rotation(tr_tick_sim_t *sim)
 {
     /* Main.DrawProjectiles 19015-19047 -> DrawProj screen check (Camera
@@ -346,16 +464,14 @@ static int proj_item_rotation(tr_tick_sim_t *sim)
 
     for (i = 0; i < 1000 && i < sim->projectile_count; i++) {
         tr_tick_projectile_t *p = &sim->projectiles[i];
-        tr_tick_player_t *o;
         dw_rect_t cam, box;
         int32_t fluff;
-        float mx = 0.0f, my = 0.0f;
         int rc;
 
         if (!p->active || p->type <= 0)
             continue;
         if (p->hide) {
-            if (writes_item_rotation(sim, p))
+            if (writes_item_rotation(sim, p) && !(sim->draw_writes_0125 >= 2 && is_held_proj(sim, i)))
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented 0125 hidden projectile %d type %d writes itemRotation",
                                         (int)i, (int)p->type);
@@ -374,46 +490,9 @@ static int proj_item_rotation(tr_tick_sim_t *sim)
             continue;
         if (!writes_item_rotation(sim, p))
             continue;
-        if (p->owner < 0 || p->owner >= TR_TICK_SIM_PLAYER_CAP)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "0125 projectile owner out of range Main.cs 24046");
-        o = &sim->players[p->owner];
-        rc = mounted_center(sim, o, &mx, &my);
+        rc = proj_writes(sim, p);
         if (rc != TR_TICK_OK)
             return rc;
-        if (p->ai_style == 99 && !p->counterweight) {
-            /* DrawProj_DrawYoyoString. Main.cs 24064-24079. */
-            float vy0 = my + o->gfx_off_y;
-            float num = center_x(p) - mx;
-            float num2 = center_y(p) - vy0;
-            int32_t num4 = -1;
-
-            if (p->position.x + (float)(p->width / 2) < o->position.x + (float)(o->width / 2))
-                num4 = 1;
-            num4 *= -1;
-            o->item_rotation = (float)atan2((double)(num2 * (float)num4),
-                                            (double)(num * (float)num4));
-        }
-        if (extras_arm_before(sim, p))
-            continue;
-        if (p->type == 262 || p->type == 273 || p->type == 481 || p->type == 271) {
-            chain_item_rotation(p, o, mx, my, 4.0f);
-        } else if (p->ai_style == 13) {
-            chain_item_rotation(p, o, mx, my, 20.0f);
-        } else if (p->type == 190) {
-            /* Main.cs 25441-25460. */
-            float x11 = mx - center_x(p);
-            float y10 = my + o->gfx_off_y - center_y(p);
-
-            if (p->alpha == 0) {
-                int32_t s = -1;
-
-                if (p->position.x + (float)(p->width / 2) < mx)
-                    s = 1;
-                o->item_rotation = (float)atan2((double)(y10 * (float)s),
-                                                (double)(x11 * (float)s));
-            }
-        }
     }
     return TR_TICK_OK;
 }
@@ -433,5 +512,16 @@ int tr_tick_draw_writes(tr_tick_sim_t *sim)
     rc = stardust_dragons(sim);
     if (rc != TR_TICK_OK)
         return rc;
-    return proj_item_rotation(sim);
+    if (sim->draw_writes_0125 >= 2) {
+        /* Oracle strip 0132: HeldProjPass(locked) before DrawProjectiles. */
+        rc = held_proj_pass(sim, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    rc = proj_item_rotation(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->draw_writes_0125 >= 2)
+        return held_proj_pass(sim, 0); /* players drawn after projectiles */
+    return TR_TICK_OK;
 }

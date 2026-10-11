@@ -18,7 +18,20 @@ Templates:
               Solar Flare Pickaxe (2786) held on it, 300 ticks
   wall        probe.wall = TYPE placed beside the player, hammered with a Solar
               Flare Hamaxe (3522), 300 ticks
---class picks a subset (e.g. --class tile,wall), --out keeps sets apart.
+  rclick      probe.tile = TYPE placed beside the player and right-clicked
+              (TileInteractionsUse) at ticks 2, 62, 122 and 182, 300 ticks;
+              --tiles-from RESULTS.tsv limits it to the tile types whose
+              placement ran in an earlier tile set
+  water / lava / honey
+              probe.item = TYPE used as for item, with the liquid poured into
+              the empty tiles of a 13 x 6 box around the player (probe.liquid)
+  mounted     probe.item = TYPE used as for item while on mount MOUNT (default
+              3, Slime; probe.mount)
+  fight       probe.npc = TYPE against the base player holding item 674 (True
+              Excalibur) with use held, aimed at the NPC every tick
+              (probe.aim), 600 ticks
+--class picks a subset (e.g. --class tile,wall); the default is the first six
+classes. --out keeps sets apart.
 IDs that an existing scenario already sets (scen/*/scenario.conf inventory,
 loadout, spawn.npc, spawn.projectile, player.buff) are skipped unless --all.
 
@@ -45,6 +58,13 @@ COUNTS = {"npc": 688, "item": 5456, "projectile": 1022, "buff": 355, "tile": 693
 TICKS = {"npc": 600, "item": 300, "projectile": 300, "buff": 300, "tile": 300, "wall": 300}
 KEY = {"npc": "probe.npc", "item": "probe.item", "projectile": "probe.projectile", "buff": "probe.buff",
        "tile": "probe.tile", "wall": "probe.wall"}
+# Third set: (ID class, tape, extra --set values, ticks).
+EXTRA = {"rclick": ("tile", "rclick", [], 300),
+         "water": ("item", "use", ["probe.liquid=0"], 300),
+         "lava": ("item", "use", ["probe.liquid=1"], 300),
+         "honey": ("item", "use", ["probe.liquid=2"], 300),
+         "mounted": ("item", "use", ["probe.mount={mount}"], 300),
+         "fight": ("npc", "use", ["probe.aim=1"], 600)}
 # The probed tile sits at tile (2137, 437) and the wall at (2137, 435): 3 tiles
 # right of the base player's centre, on its feet row / 2 rows up.
 MINE = {"tile": (2137 * 16 + 8, 437 * 16 + 8), "wall": (2137 * 16 + 8, 435 * 16 + 8)}
@@ -93,9 +113,17 @@ def gen(a):
     for cls, (mx, my) in MINE.items():
         open(f"{out}/tapes/mine-{cls}.tape", "w").write(
             f"# gap-probe mine {cls}\n0, hotbar1, {mx}, {my}, 0, 0, 0\n2, use, {mx}, {my}, 0, 0, 0\n")
+    tx, ty = MINE["tile"]
+    open(f"{out}/tapes/rclick.tape", "w").write(
+        f"# gap-probe right-click the probed tile\n0, , {tx}, {ty}, 0, 0, 0\n"
+        + "".join(f"{k}, , {tx}, {ty}, 0, 1, 0\n{k + 1}, , {tx}, {ty}, 0, 0, 0\n" for k in (2, 62, 122, 182)))
     cov = covered() if not a.all else {k: set() for k in COUNTS}
     cov.setdefault("tile", set()); cov.setdefault("wall", set())
     classes = a.classes.split(",") if a.classes else list(COUNTS)
+    only_tiles = None
+    if a.tiles_from:
+        only_tiles = {int(l.split("\t")[0].split("-")[1]) for l in open(a.tiles_from)
+                      if l.startswith("tile-") and l.split("\t")[1] == "runs"}
     lists = collections.defaultdict(list)
     n = 0
     for cls, cnt in COUNTS.items():
@@ -118,11 +146,33 @@ def gen(a):
                     "--set", f"{KEY[cls]}={i}", "--set", "keep_going=1"]
             lists[n // a.chunk].append(name + "\t" + "\t".join(args))
             n += 1
+    for cls, (idc, tname, sets, t) in EXTRA.items():
+        if cls not in classes:
+            continue
+        for i in range(0 if idc == "tile" else 1, COUNTS[idc]):
+            if idc == "tile" and only_tiles is not None and i not in only_tiles:
+                continue
+            name = f"{cls}-{i}"
+            td = f"{out}/probes/{name}"
+            os.makedirs(td, exist_ok=True)
+            recs = ",".join(f'{{"tick":{k}}}' for k in range(1, t + 1))
+            open(td + "/tape.json", "w").write(
+                f'{{"operation":"probe","ticks":{t},"digest_every":0,"checkpoint_every":0,'
+                f'"input":"{BASE}","tape":"{out}/tapes/{tname}.tape","records":[{recs}]}}')
+            open(td + "/c.conf", "w").write(f"tape = {td}\n")
+            args = ["--conf", f"{td}/c.conf", "--set", "player_update=full", "--set", "probe=1",
+                    "--set", f"{KEY[idc]}={i}", "--set", "keep_going=1"]
+            for sv in sets:
+                args += ["--set", sv.format(mount=a.mount)]
+            lists[n // a.chunk].append(name + "\t" + "\t".join(args))
+            n += 1
     os.makedirs(out + "/batch", exist_ok=True)
     for k, lines in lists.items():
         open(f"{out}/batch/{k}.list", "w").write("".join("\t".join(l.split("\t")[1:]).join(["\t", "\n"]) for l in lines))
         open(f"{out}/batch/{k}.names", "w").write("".join(l.split("\t")[0] + "\n" for l in lines))
     skipped = {k: len(v & set(range(1, COUNTS[k]))) for k, v in cov.items() if k in classes}
+    if only_tiles is not None:
+        skipped["rclick"] = f"limited to {len(only_tiles)} placeable tiles"
     print(f"{n} probes in {len(lists)} batches; skipped as covered: {skipped}")
 
 
@@ -223,6 +273,7 @@ def main():
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest="cmd", required=True)
     g = sp.add_parser("gen"); g.add_argument("out"); g.add_argument("--all", action="store_true"); g.add_argument("--chunk", type=int, default=150); g.add_argument("--class", dest="classes", default="")
+    g.add_argument("--tiles-from", default=""); g.add_argument("--mount", type=int, default=3)
     r = sp.add_parser("run"); r.add_argument("out"); r.add_argument("--jobs", type=int, default=12)
     p = sp.add_parser("report"); p.add_argument("out")
     a = ap.parse_args()

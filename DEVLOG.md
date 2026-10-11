@@ -5830,6 +5830,39 @@ wl-movein-178, wl-movein-682, wl-movein-20 PASS. At tick 1020 the oracle
 spawns npc[4] type 178 named 'Minerva', 682 'Smeagol', 20 'Elysia'.
 wl-movein-229 (Pirate 'Black Beard' at 1020, a dust/rand split at 2103) and
 wl-movein-142 (Santa at 740, then projectile 589 AI_002) are in pending/.
+## 2026-10-10: oracle 0127-0129, rerecord.sh keys, oracle lock writer preference
+
+0127 (installed, dll 782ffc836591): the arena lane's tape keys arena.fence_x
+(fence centre column, 0 = spawnTileX) and arena.liquid (0 skips
+Liquid.UpdateLiquid in WorldGen.UpdateWorld), one strip; 16-run sample
+unchanged.
+
+0128 (installed, dll 8731e2902279): checkpoint encode speed with
+byte-identical digests: cached UTF-8 type names, compiled struct access for
+tiles, chunks and large object arrays encoded in parallel
+(LUMINITE_ENCODE_THREADS, default 4), each chunk hashed once, ResolveType
+cache. 54 runs (abort, full, arena) identical in RNG and final sections.
+CaptureCurrent about 2.3 s -> 1.0-1.3 s; the rest is the 236 MB of empty
+player slots.
+
+0129 (warm batch): `--batch LIST` runs every conf<TAB>output line in one
+booted process (same boot settings and player_update mode, else it fails),
+with the client lane's fresh-state resets before each tape after the first
+(WaterfallManager counters, tile preview caches, SkyManager.Reset,
+Lighting.Clear, lighting engine back to ExportMetrics). Self-test 40/40
+identical to cold (state log, RNG values, records, final sections); 3.6-3.9x
+faster. statelog-dev/rerecord-warm.sh drives it for bulk re-records.
+
+rerecord.sh only carried rng_trace_gen and the statelog_* keys; 14
+re-records lost arena.*, main.rand_seed or light_log and were re-recorded
+from their saved confs. It now carries every run.conf key beyond base.conf.
+Replacing a shared script while an instance runs is unsafe (bash reads it as
+it goes); swap scripts with mv.
+
+oracle-install.sh now touches oracle-bin.lock.pending before its exclusive
+flock; recordings take the shared lock through statelog-dev/oracle-lock.sh,
+which waits while the flag exists, so an install waits only for recordings
+already running.
 <!-- /ai -->
 
 <!-- ai: Claude -->

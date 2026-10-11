@@ -325,6 +325,10 @@ int tr_tick_player_quick_mount(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_quick_actions(tr_tick_sim_t *sim, int32_t slot);
 /* Player.TryToResetHungerToNeutral Player.cs:9871 (quick_actions.c). */
 int tr_player_try_to_reset_hunger(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* LucyAxeMessage statics (player_update_full.c): per-load reset and the
+ * Main.cs 14872 cooldown decrement before DoUpdateInWorld. */
+void tr_player_lucy_sim_reset(tr_tick_sim_t *sim);
+int tr_player_lucy_update_cooldowns(tr_tick_sim_t *sim);
 /* Red Potion 678 Player.cs 35811-35894 (recall.c). */
 int tr_player_item_red_potion(tr_tick_sim_t *sim, tr_tick_player_t *p,
                               tr_tick_item_t *item);

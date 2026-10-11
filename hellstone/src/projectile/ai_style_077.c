@@ -158,11 +158,9 @@ int tr_projectile_ai_style_077(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
 
-    /* Projectile.cs 23412-23423. GetActiveSound is null under Main.dedServ. */
-    if (!sim->world.ded_serv) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented SoundEngine.GetActiveSound Projectile.cs 23412");
-    }
+    /* Projectile.cs 23412-23423. GetActiveSound is null under Main.dedServ and
+     * under the oracle's headless SoundEngine (PlaySound hands out no slot),
+     * so localAI[0] becomes SlotId.Invalid either way. */
     proj->local_ai[0] = slot_id_invalid_float();
 
     /* Projectile.cs 23425-23442. */

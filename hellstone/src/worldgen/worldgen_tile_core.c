@@ -65,6 +65,16 @@ int tr_tick_wg_copy_players(tr_cq_entity_t *dst, int32_t cap)
     return 0;
 }
 
+/* Strong definition is tick_worldgen.c: the tick sim's NPCs, or -1 when no
+ * tick sim is attached (worldgen uses its own NPC table). */
+__attribute__((weak))
+int tr_tick_wg_copy_npcs(tr_cq_entity_t *dst, int32_t cap)
+{
+    (void)dst;
+    (void)cap;
+    return -1;
+}
+
 static void dirty_id(const tr_world_t *w, size_t id)
 {
     int32_t h;
@@ -12400,8 +12410,14 @@ static int place_tile_empty(const tr_worldgen_sim_t *sim, int32_t i, int32_t j)
         cq.players = players;
         cq.player_count = np;
     }
-    n = 0;
-    for (k = 0; k < TR_WG_NPC_CAP && n < TR_CQ_MAX_NPCS; k++) {
+    /* In the tick, Main.npc is the tick sim's NPC table. */
+    n = tr_tick_wg_copy_npcs(npcs, TR_CQ_MAX_NPCS);
+    k = 0;
+    if (n >= 0)
+        k = TR_WG_NPC_CAP; /* the tick table replaces the worldgen one */
+    else
+        n = 0;
+    for (; k < TR_WG_NPC_CAP && n < TR_CQ_MAX_NPCS; k++) {
         if (!sim->npcs[k].active)
             continue;
         npcs[n].active = 1;

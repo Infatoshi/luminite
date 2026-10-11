@@ -9,6 +9,8 @@
 #   projectile  spawn.projectile = ID at the player centre, velocity (1,0); idle, 300 ticks
 #   buff        player.buff = ID,300; idle, 300 ticks
 # Full mode, rng_trace, final_checkpoint = manifest, normal slot class.
+# With WARM_LIST set, only the scenario is built here and the tape is queued
+# for statelog-dev/warm-batch.sh (3.6-3.9x faster per tape than cold).
 set -u
 OUT=${1:?usage: bulk-record.sh OUT NAME CLASS ID}; name=${2:?}; cls=${3:?}; id=${4:?}
 D=${STATELOG_DEV:-/home/infatoshi/dev/luminite/out/cs/statelog-dev}
@@ -33,6 +35,14 @@ esac
 	|| { echo "$name scenario failed: $(tail -n 2 "$S/scenario.log" | tr '\n' ' ' | cut -c1-200)"; exit 1; }
 { cat "$D/base.conf"; echo "input = $S/scenario"; echo "ticks = $ticks"; echo "tape = $tape"; echo "statelog = $S/statelog"
   echo "player_update = full"; echo "rng_trace = 1"; echo "final_checkpoint = manifest"; } > "$S/run.conf"
+# WARM_LIST=<file>: queue the tape for statelog-dev/warm-batch.sh (one
+# booted oracle for the whole list, oracle strip 0129) instead of recording
+# it now; run warm-batch.sh WARM_LIST after the scenarios are built.
+if [ -n "${WARM_LIST:-}" ]; then
+	printf '%s\t%s\n' "$S/run.conf" "$S/tape" >> "$WARM_LIST"
+	echo "$name queued for warm-batch.sh $WARM_LIST"
+	exit 0
+fi
 (cd "$BIN" && TMPDIR=$D/tmp MONOMOD_HelperDropPath=$D/tmp "$D/slot.sh" "$D/oracle-lock.sh" \
 	dotnet tModLoader.dll --luminite-tick tape --conf "$S/run.conf" --output "$S/tape") > "$S/oracle.log" 2>&1
 rc=$?

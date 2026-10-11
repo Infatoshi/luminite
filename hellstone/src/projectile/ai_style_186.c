@@ -328,6 +328,9 @@ static int dummy_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 static int spawn_princess_weapon(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                                  tr_tick_vec2_t movement, uint32_t site)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     /* ParticleOrchestrator.Spawn_PrincessWeapon. ParticleOrchestrator.cs
      * 1113-1163. PrettySparkleParticle is presentation. Dust.NewDust is
      * culled off-screen; dummy writes still land. */

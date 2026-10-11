@@ -652,6 +652,9 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
 
 static int spawn_black_lightning_small(tr_tick_sim_t *sim)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     /* ParticleOrchestrator.Spawn_BlackLightningSmall ParticleOrchestrator.cs
      * 1263-1266. NextFloat and Next(1,3) run, then Main.instance.LoadProjectile
      * 916 NREs on the dedicated-server oracle (ParticleOrchestrator.cs 1269)

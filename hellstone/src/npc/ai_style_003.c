@@ -2103,14 +2103,18 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * walking between shots) and the 120..240 aim window are 411's. */
     int32_t type = npc->type;
     int sal = type >= 498 && type <= 506; /* Salamanders (critters lane). */
-    int32_t num157 = type == 111 ? 180 : (type == 481 ? 100 : (type == 206 ? 50
+    int32_t num157 = type == 381 || type == 382 ? 80 : type == 520 ? 15 : type == 291 ? 200
+        : type == 292 ? 120 : type == 293 ? 90 : type == 290 ? 30
+        : type == 111 ? 180 : (type == 481 ? 100 : (type == 206 ? 50
                      : (type == 214 ? 40 : (type == 215 ? 80
                         : (type == 411 ? 330
                            : (type == 379 || type == 380 ? 80
                               : (type == 424 ? 180 : (type == 426 || type == 409 ? 60 : (type == 350 ? 110 : 70)))))))));
     int32_t num158;
-    int flag16 = 0;
+    int flag16 = type == 381 || type == 382 || type == 520; /* NPC.cs 44853. */
     int flag17 = type == 426; /* NPC.cs 44854 (critters lane). */
+    int mart = type == 381 || type == 382 || type == 520;
+    int sk449 = type >= 449 && type <= 452;
     int flag18 = 1;
     int32_t num155 = -1;
     int32_t num156 = -1;
@@ -2183,6 +2187,49 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                                                    : 82))))))));
             float ai1_new = 0.0f;
 
+            /* Martians 381 / 382 / 520, skeleton commandos 290-293, 449-452:
+             * NPC.cs 44955-45190. */
+            if (type == 290)
+                num159 = 9.0f;
+            if (type == 293)
+                num159 = 4.0f;
+            if (type == 382 || sk449)
+                num159 = 7.0f;
+            if (type == 520)
+                num159 = 8.0f;
+            if (type == 381) {
+                num165 = 436;
+                num164 = 24;
+            }
+            if (type == 382) {
+                num165 = 438;
+                num164 = 30;
+            }
+            if (type == 520) {
+                num165 = 592;
+                num164 = 35;
+            }
+            if (sk449) {
+                num165 = 471;
+                num164 = 15;
+            }
+            if (type == 291) {
+                num165 = 302;
+                num164 = 100;
+            }
+            if (type == 290) {
+                num165 = 300;
+                num164 = 60;
+            }
+            if (type == 293) {
+                num165 = 303;
+                num164 = 60;
+            }
+            if (type == 292) {
+                num164 = 50;
+                num165 = 180;
+            }
+
             if (type == 426) {
                 /* Alien Queen spit. NPC.cs 45156-45159 (critters lane). */
                 num165 = 581;
@@ -2209,6 +2256,12 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 chy -= 10.0f;
             if (sal)
                 chy -= 8.0f;
+            if (type == 290)
+                chy -= 10.0f;
+            if (type == 381 || type == 382)
+                chy += 6.0f;
+            if (type == 520)
+                chy = npc->position.y + 20.0f;
             if (type == 409)
                 num159 = 4.0f; /* Twinkle Popper. NPC.cs 44980 (critters lane). */
             if (type == 426) {
@@ -2230,14 +2283,36 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 num161 = fabsf(num160)
                     * (float)tr_rng_next_range(&sim->main_rand, 10, 50, 45040u)
                     * 0.01f;
+            else if (sk449)
+                num161 = fabsf(num160)
+                    * (float)tr_rng_next_range(&sim->main_rand, 10, 50, 45037u)
+                    * 0.01f;
             else if (type == 215)
                 num161 = fabsf(num160) * 0.08f;
-            else if (type == 214 || (type == 216 && !flag19))
+            else if (type == 214 || (type == 216 && !flag19) || type == 291 || type == 292
+                     || mart)
                 num161 = 0.0f;
             else
                 num161 = fabsf(num160) * 0.1f;
             num162 = pl->position.y + (float)pl->height * 0.5f - chy - num161;
-            if (sal) {
+            if (type == 291) {
+                num160 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45050u) * 0.2f;
+                num162 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45051u) * 0.2f;
+            } else if (mart) {
+                /* NPC.cs 45053-45063. */
+                num160 += (float)tr_rng_next_range(&sim->main_rand, -100, 101, 45054u) * 0.4f;
+                num162 += (float)tr_rng_next_range(&sim->main_rand, -100, 101, 45055u) * 0.4f;
+                num160 *= (float)tr_rng_next_range(&sim->main_rand, 85, 116, 45056u) * 0.01f;
+                num162 *= (float)tr_rng_next_range(&sim->main_rand, 85, 116, 45057u) * 0.01f;
+                if (type == 520) {
+                    num160 += (float)tr_rng_next_range(&sim->main_rand, -100, 101, 45059u) * 0.6f;
+                    num162 += (float)tr_rng_next_range(&sim->main_rand, -100, 101, 45060u) * 0.6f;
+                    num160 *= (float)tr_rng_next_range(&sim->main_rand, 85, 116, 45061u) * 0.015f;
+                    num162 *= (float)tr_rng_next_range(&sim->main_rand, 85, 116, 45062u) * 0.015f;
+                }
+            } else if (type == 292) {
+                /* No jitter here. NPC.cs 45077. */
+            } else if (sal) {
                 num160 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45070u)
                     * 0.3f;
                 num162 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45071u)
@@ -2278,7 +2353,33 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
             chx += num160;
             chy += num162;
-            if (sim->world.net_mode != 1 && type == 409) {
+            if (type == 290) /* NPC.cs 45217-45218. */
+                num164 = attack_damage_for_projectiles(sim, (float)num164, (float)num164 * 0.75f);
+            if (type >= 381 && type <= 392) /* NPC.cs 45220-45221. */
+                num164 = attack_damage_for_projectiles(sim, (float)num164, (float)num164 * 0.8f);
+            if (sim->world.net_mode != 1 && type == 292) {
+                /* Four shots. NPC.cs 45224-45234. */
+                int32_t k;
+
+                for (k = 0; k < 4; k++) {
+                    int32_t slot = -1;
+                    float dx = pl->position.x + (float)pl->width * 0.5f - chx;
+                    float dy = pl->position.y + (float)pl->height * 0.5f - chy;
+                    float m = sqrtf(dx * dx + dy * dy);
+
+                    m = 12.0f / m;
+                    dx += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45229u);
+                    dy += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45230u);
+                    num160 = dx * m;
+                    num162 = dy * m;
+                    rc = tr_projectile_new(sim, chx, chy, num160, num162, num165, num164, 0.0f,
+                                           sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            } else if (sim->world.net_mode != 1 && type == 409) {
                 /* A Twinkle hops out. NPC.cs 45245-45248 (critters lane). */
                 int32_t slot = -1;
                 rc = tr_npc_new(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)),
@@ -2353,6 +2454,11 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         flag20 = tr_collision_can_hit(&cq, npc->position.x, npc->position.y,
                                       npc->width, npc->height, pl->position.x,
                                       pl->position.y, pl->width, pl->height);
+        if (type == 520) /* CanHitLine(Top + (0, 20)). NPC.cs 45287-45288. */
+            flag20 = tr_collision_can_hit_line(&cq,
+                                               npc->position.x + (float)(npc->width / 2),
+                                               npc->position.y + 20.0f, 0, 0, pl->position.x,
+                                               pl->position.y, pl->width, pl->height);
         if (pl->stealth == 0.0f && pl->item_animation == 0)
             flag20 = 0;
         if (flag20) {
@@ -2362,7 +2468,7 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             float num171 = fabsf(num170) * 0.1f;
             float num172 = pl->position.y + (float)pl->height * 0.5f - vy - num171;
             float num173;
-            float num174 = type == 481 || type == 468 ? 400.0f
+            float num174 = sk449 ? 200.0f : type == 481 || type == 468 ? 400.0f
                 : (sal ? 190.0f : (type == 214 ? 550.0f : (type == 215 ? 800.0f : 700.0f)));
 
             num170 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45298u);
@@ -2386,13 +2492,42 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         || (flag16 && (num155 == -1 || !(npc->ai[1] >= (float)num155)
                        || !(npc->ai[1] < (float)(num155 + num156))))) {
         /* NPC.cs 45347-45375. */
-        float num175 = type == 214 ? 2.0f : (type == 215 ? 1.5f : (type == 411 || type == 409 ? 2.0f
-                       : (type == 426 ? 4.0f : 1.0f)));
-        float num176 = type == 214 ? 0.09f : (type == 215 ? 0.08f : (type == 411 || type == 409 ? 0.5f
-                       : (type == 426 ? 0.6f : 0.07f)));
-        float num177 = type == 426 ? 0.95f : 0.8f;
+        float num175 = type == 214 ? 2.0f : (type == 215 ? 1.5f
+                       : (type == 381 || type == 382 || type == 411 || type == 409 ? 2.0f
+                       : (type == 426 || type == 520 ? 4.0f : 1.0f)));
+        float num176 = type == 214 ? 0.09f : (type == 215 ? 0.08f
+                       : (type == 381 || type == 382 || type == 411 || type == 409 ? 0.5f
+                       : (type == 426 ? 0.6f : type == 520 ? 1.0f : 0.07f)));
+        float num177 = type == 426 ? 0.95f : type == 520 ? 0.7f : 0.8f;
+        int flag21 = 0;
 
-        if (npc->velocity.x < 0.0f - num175 || npc->velocity.x > num175) {
+        if (type == 381 || type == 382 || type == 520) {
+            /* NPC.cs 45382-45391: close martians with line of sight stop. */
+            const tr_tick_player_t *tp = player_at(sim, npc->target);
+            float ncx = npc->position.x + (float)(npc->width / 2);
+            float ncy = npc->position.y + (float)(npc->height / 2);
+            float pcx, pcy, d;
+            tr_collision_query_t cq2;
+
+            if (!tp)
+                return fail_line(sim, 45383);
+            pcx = tp->position.x + (float)(tp->width / 2);
+            pcy = tp->position.y + (float)(tp->height / 2);
+            d = sqrtf((ncx - pcx) * (ncx - pcx) + (ncy - pcy) * (ncy - pcy));
+            tr_collision_query_init(&cq2, &sim->ck->world);
+            cq2.max_tiles_x = sim->world.max_tiles_x;
+            cq2.max_tiles_y = sim->world.max_tiles_y;
+            cq2.tile_solid = sim->world.tile_solid;
+            cq2.tile_solid_len = 699;
+            cq2.tile_solid_top = sim->world.tile_solid_top;
+            cq2.tile_solid_top_len = 699;
+            if (d < (type == 520 ? 400.0f : 300.0f)
+                && tr_collision_can_hit_line(&cq2, ncx, ncy, 0, 0, pcx, pcy, 0, 0)) {
+                flag21 = 1;
+                npc->ai[3] = 0.0f;
+            }
+        }
+        if (npc->velocity.x < 0.0f - num175 || npc->velocity.x > num175 || flag21) {
             if (npc->velocity.y == 0.0f) {
                 npc->velocity.x *= num177;
                 npc->velocity.y *= num177;
@@ -2405,6 +2540,23 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->velocity.x -= num176;
             if (npc->velocity.x < 0.0f - num175)
                 npc->velocity.x = 0.0f - num175;
+        }
+    }
+    if (type == 520) {
+        /* Walker head aim. NPC.cs 45408-45414. */
+        npc->local_ai[2] += 1.0f;
+        if (npc->local_ai[2] >= 6.0f) {
+            const tr_tick_player_t *tp = player_at(sim, npc->target);
+            float dx, dy, inv;
+
+            if (!tp)
+                return fail_line(sim, 45411);
+            npc->local_ai[2] = 0.0f;
+            dx = tp->position.x + (float)(tp->width / 2)
+                - (npc->position.x + (float)(npc->width / 2));
+            dy = tp->position.y + (float)(tp->height / 2) - (npc->position.y + 20.0f);
+            inv = 1.0f / sqrtf(dx * dx + dy * dy);
+            npc->local_ai[3] = (float)atan2((double)(dy * inv), (double)(dx * inv));
         }
     }
     return TR_TICK_OK;
@@ -3021,20 +3173,31 @@ static int vx_grow(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
 static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
 {
     int32_t t = npc->type;
-    if (t >= 277 && t <= 280)
-        /* NPC.cs 44334-44336. */
-        return tr_light_add(sim, (int32_t)npc_center_x(npc) / 16,
-                            (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16,
-                            0.2f, 0.1f, 0.0f);
-    if (t == 520)
-        /* Top + (0, 20). NPC.cs 44337-44339. */
-        return tr_light_add_pos(sim, npc_center_x(npc), npc->position.y + 20.0f, 0.3f, 0.3f, 0.7f);
-    if (t == 525 || t == 526 || t == 527) {
-        /* Top + (0, 15), rgb * scale. NPC.cs 44340-44351. */
+    /* The light arms do not end the AI; the ranged block (44852) and the
+     * rest still run. NPC.cs 44334-44351. */
+    if (t >= 277 && t <= 280) {
+        int lrc = tr_light_add(sim, (int32_t)npc_center_x(npc) / 16,
+                               (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16,
+                               0.2f, 0.1f, 0.0f);
+
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    } else if (t == 520) {
+        /* Top + (0, 20). */
+        int lrc = tr_light_add_pos(sim, npc_center_x(npc), npc->position.y + 20.0f, 0.3f, 0.3f,
+                                   0.7f);
+
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    } else if (t == 525 || t == 526 || t == 527) {
+        /* Top + (0, 15), rgb * scale. */
         float r = t == 525 ? 0.7f * 0.5f : t == 526 ? 1.0f * 0.4f : 0.6f * 0.4f;
         float g = t == 525 ? 1.0f * 0.5f : t == 526 ? 1.0f * 0.4f : 0.3f * 0.4f;
         float b = t == 525 ? 0.2f * 0.5f : t == 526 ? 0.5f * 0.4f : 1.0f * 0.4f;
-        return tr_light_add_pos(sim, npc_center_x(npc), npc->position.y + 15.0f, r, g, b);
+        int lrc = tr_light_add_pos(sim, npc_center_x(npc), npc->position.y + 15.0f, r, g, b);
+
+        if (lrc != TR_TICK_OK)
+            return lrc;
     }
     if (t == 415) {
         /* Hidden while its rider (416) is mounted. NPC.cs 44353-44361 (critters lane). */
@@ -3177,6 +3340,9 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
     if (t == 110 || t == 111 || t == 206 || (t >= 214 && t <= 216) || t == 468
         || t == 481 || (t >= 498 && t <= 506) || t == 411 || t == 379 || t == 380
         || t == 424 || t == 426 || t == 409
+        /* Martians and skeleton commandos (npc-combat lane). */
+        || (t >= 290 && t <= 293) || t == 381 || t == 382 || (t >= 449 && t <= 452)
+        || t == 520
         /* Elf Archer: num157 110 (NPC.cs 44884), num164 45 (45098). */
         || t == 350)
         return ranged_fighter(sim, npc);
