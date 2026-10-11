@@ -5071,8 +5071,11 @@ static int prepare_digest(tr_tick_checkpoint_t *ck, tr_ck_arena_t *arena,
             pctx.err_cap = err_cap;
             tprof_begin(TPROF_DIGEST_PACK);
             rc_pack = TR_CK_OK;
-            if (!ck->pack_retain_ready)
+            if (!ck->pack_retain_ready) {
+                tprof_begin(TPROF_RETAIN_INIT);
                 rc_pack = collections_retain_init(&pctx, ck, sec);
+                tprof_end(TPROF_RETAIN_INIT);
+            }
             if (rc_pack == TR_CK_OK)
                 rc_pack = collections_splice_dirty(&pctx, ck, pre, pre_ud);
             tprof_end(TPROF_DIGEST_PACK);
