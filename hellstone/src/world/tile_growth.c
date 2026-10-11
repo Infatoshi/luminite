@@ -426,6 +426,7 @@ static int grow_cactus(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return TR_TICK_OK;
 }
 
+/* WorldGen.GrowSpike WorldGen.cs 30897-30984 (30889 is the signature). */
 static int grow_spike(tr_tick_sim_t *sim, int32_t i, int32_t j,
                       uint16_t spike_type, uint16_t land_type)
 {
@@ -552,7 +553,7 @@ static int spread_grass(tr_tick_sim_t *sim, int32_t i, int32_t j, int dirt, int 
     return 1;
 }
 
-/* WorldGen.MossConversion WorldGen.cs:52916. */
+/* WorldGen.MossConversion WorldGen.cs:52924-52980. */
 static int moss_conversion(const tr_tick_sim_t *sim, int this_type, int other_type)
 {
     if (tr_tile_sets_tile_moss_brick(this_type) && other_type == 38)

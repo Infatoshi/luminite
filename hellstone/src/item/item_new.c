@@ -294,25 +294,61 @@ int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id)
     return TR_TICK_OK;
 }
 
-/* Item.PickAnItemSlotToSpawnItemOn Item.cs 50575. reverseLookup and the
- * two overflow-eviction loops stay fail-closed until a fixture reaches them. */
-static int pick_item_slot(tr_tick_sim_t *sim, int reverse_lookup, int32_t *out_slot)
+/* Item.PickAnItemSlotToSpawnItemOn Item.cs 50575-50610. next_item is the
+ * incoming slot (400 from NewItem_Inner) and is returned unchanged when
+ * every search misses. */
+static int pick_item_slot(tr_tick_sim_t *sim, int reverse_lookup,
+                          int32_t next_item, int32_t *out_slot)
 {
+    int32_t start = 0;
+    int32_t end = TR_ITEM_WORLD_MAX;
+    int32_t step = 1;
     int32_t i;
+    int found = 0;
 
     if (reverse_lookup) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.PickAnItemSlotToSpawnItemOn reverseLookup Item.cs 50580");
+        /* Item.cs 50577-50580. */
+        start = TR_ITEM_WORLD_MAX - 1;
+        end = -1;
+        step = -1;
     }
-    for (i = 0; i < TR_ITEM_WORLD_MAX; i++) {
+    for (i = start; i != end; i += step) {
         if (!sim->items[i].active
             && sim->world.time_item_slot_cannot_be_reused_for[i] == 0) {
-            *out_slot = i;
-            return TR_TICK_OK;
+            next_item = i;
+            found = 1;
+            break;
         }
     }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Item.PickAnItemSlotToSpawnItemOn overflow Item.cs 50595");
+    if (!found) {
+        /* Overflow eviction: oldest active item loses its slot. Item.cs
+         * 50586-50594. */
+        int32_t num4 = 0;
+
+        for (i = 0; i < TR_ITEM_WORLD_MAX; i++) {
+            if (sim->world.time_item_slot_cannot_be_reused_for[i] == 0
+                && !sim->items[i].instanced
+                && sim->items[i].time_since_item_spawned > num4) {
+                num4 = sim->items[i].time_since_item_spawned;
+                next_item = i;
+                found = 1;
+            }
+        }
+        if (!found) {
+            /* No instanced-free candidate either: fall back to the oldest
+             * slot ignoring instanced. Item.cs 50597-50604. */
+            for (i = 0; i < TR_ITEM_WORLD_MAX; i++) {
+                if (sim->items[i].time_since_item_spawned
+                    - sim->world.time_item_slot_cannot_be_reused_for[i] > num4) {
+                    num4 = sim->items[i].time_since_item_spawned
+                        - sim->world.time_item_slot_cannot_be_reused_for[i];
+                    next_item = i;
+                }
+            }
+        }
+    }
+    *out_slot = next_item;
+    return TR_TICK_OK;
 }
 
 int tr_item_set_defaults(tr_tick_item_t *it, int32_t type)
@@ -392,8 +428,8 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     }
     /* Item.cs 50525: Main.item[400] = new Item(). */
     tr_item_construct_new(&sim->items[TR_ITEM_WORLD_MAX]);
-    /* Item.cs 50527: netMode != 1 searches 0..399. */
-    rc = pick_item_slot(sim, 0, &slot);
+    /* Item.cs 50527-50529: netMode != 1 searches 0..399; num starts at 400. */
+    rc = pick_item_slot(sim, 0, TR_ITEM_WORLD_MAX, &slot);
     if (rc != TR_TICK_OK)
         return rc;
     sim->world.time_item_slot_cannot_be_reused_for[slot] = 0;

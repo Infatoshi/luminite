@@ -434,9 +434,9 @@ static int spawn_recall(tr_tick_sim_t *sim, int32_t slot)
         }
     }
     p->immune = 1;
-    if (p->dead)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Spawn OnRespawn Player.cs:31088");
+    /* RecallFromItem always has flag == false, so the dead branch runs.
+     * PlayerLoader.OnRespawn is a no-op without mods. Player.cs:31094,
+     * PlayerLoader.cs:1303. */
     p->dead = 0;
     p->immune_time = 0;
     p->active = 1;

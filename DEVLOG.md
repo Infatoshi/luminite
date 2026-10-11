@@ -6492,3 +6492,144 @@ TG_CU now exits 2 with "out of GPU memory" rather than a silent 0/256).
 - Martian (gp-martian-1800): invasion starts at 262 but invasionSize never drops in 30000 ticks; not diagnosed.
 - Old One's Army: tiers 1 and 2 reach wave 3 then lose (LostThisRun, Ongoing off, waveNumber 0) after the player dies; tier 3 stops at AI_111 on-screen spawn dust (NPC.cs 50213), next to world's 402a341c.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: overnight port-only work moves to Anvil with GLM lanes
+
+Reference pack: scripts/ref-pack.sh exported every recording once from Tetra (2,103 runs, 2,042 starting states) with checkpoint sections stored as .bin.zst. A 274 MB starting state packs to about 0.3 MB; the whole set is 1.9 GB. The checkpoint loaders read PATH.zst when PATH is missing (no unpacking step). The pack is installed under Anvil's out/cs; state logs stay on Tetra and are fetched per failing run.
+
+Agents: Claude Code on Anvil, pointed at Tetra's vLLM (GLM-5.3-Flash-NVFP4, Anthropic-compatible /v1/messages on port 8000) through an isolated CLAUDE_CONFIG_DIR (~/luminite-anvil/glm-claude). Four lanes (npc, speed, fuzz, cover) run from ~/luminite-anvil/glm/driver.sh in tmux, each on branch glm/LANE in ~/dev/luminite-lanes/glm-LANE, with shared rules in ~/luminite-anvil/glm/RULES.md. No oracle runs anywhere.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: arena c32 final (supersedes the "still running" line in the 2512dece entry)
+
+CPU parity of the slim against the port at 5189c725: all 51 configs SUMMARY clean 128/128, including mix-eowdaygod rerun after the 3:06 am OOM (3,284,099 ticks). Fixture replays 25/25 PASS (21 runs/ plus the 4 day EoW fixtures). Forced-sandstorm configs (hunt, mix, random): sandstorm and Wind Pushed 128/128 on both sides, clean over 3.0 to 4.1 M ticks each. No natural sandstorm in any 32,000-tick eowdaygod episode. The fenced gpu_parity set still waits for GPU memory.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover lane, citation fixes for six ported units the map counted as not-ported
+
+The coverage map (preliminary COVERAGE=1 sweep, /tmp/glm-cover-pre.tsv) ranked
+reached sim-scope units; six turned out ported but cited at the C# method's
+signature line or with a name the citation regex cannot parse, so the split
+unit showed not-ported: Player.AdjTiles (29396-29491), Player.OnHit_Inner
+(4914-5005), the Player.HorizontalMovement controlRight arm (16790-16838),
+WorldGen.GrowSpike (30897-30984), WorldGen.KillTile_GetTreeDrops
+(48718-48795) and NPCLoot_DropHeals (60334-60412), about 482 lines. Comments
+only, e99212ff; make -j16 test passed (472 PASS, exit 0). No oracle evidence
+change: every unit is cited from code existing fixtures already execute.
+Remaining real gaps at the top of the reached list: ShopHelper.ProcessMood
+(89 lines), Player.ToggleInv (81, inventory UI), CombatText.Update (62),
+Star.SpawnStars (61), Rain.MakeRain (58), Item.FindOwner (57),
+WorldGen.MossConversion (57). The full COVERAGE=1 sweep for this tree was
+still replaying at this entry; the exercised classification lands when it
+finishes and the map is rerun.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: Martian invasionSize diagnosis (npc lane, port-only, no oracle evidence)
+
+Follow-up to the critters entry above ("invasionSize never drops in 30000
+ticks; not diagnosed"): the gp-martian-1800 probe never kills anything. With
+the exact probe invocation (probe=1 aim=2 weaken=1) there are zero StrikeNPC
+calls in the first 700 ticks — the scenario action tape is empty (idle
+player), and even with probe.item=122 (Enchanted Boomerang, selected_item 0)
+the 54 swings never connect because martians fly out of shortsword range. So
+checkDead never runs and Main.invasionSize stays 200; that is not a missing
+port. The checkDead invasion tail (NPC.cs 59551-59584, invasionSize -=
+NPCID.Sets.InvasionSlotCount, ReportInvasionProgress with
+invasionSizeStart - invasionSize) is ported in npc/loot.c, and the
+npc_sets.c col_invasion_slot_count table matches
+Factory.CreateIntSet(1, 216, 5, 395, 10, 491, 10, 471, 10, 472, 0, 387, 0)
+(default 1 for every NPC; type 387 has slot count 0).
+
+Verified with a temporary tick_tape hack (GLM_FORCE_KILL, reverted after):
+striking one hostile per 60 ticks gives 15 kills, 15 checkDead-tail hits
+(group 4 == invasionType 4), and the statelog shows Main.invasionSize
+200 -> 198 -> 196 -> 194 -> 192 -> 191 -> 186 (multiple kills in one tick
+batch). Probe PASSes; the clean probe (no hack) also PASSes with
+invasionSize flat at 200, as expected with zero kills.
+
+Note for future probe authors: probe.weaken only clamps life; the recorded
+action tape must contain the attacks. Empty action tape = idle player = no
+kills, so event-completion probes need a scenario whose tape swings (or a
+tape= override with "use" lines plus a weapon that reaches).
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: projectile spawn re-probe (npc lane, round 2, port-only, no oracle evidence)
+
+Re-probed all 391 types in ~/luminite-anvil/glm/npc/newproj.tsv with port-only
+probes (probe=1 probe.projectile=TYPE on the hv-shoot-674 base, 300 ticks):
+314 now run clean; 77 still stop. Sites: 59 at NewProjectile admission
+(Projectile.cs 9159), 15 at the Damage-hit gate (combat.c:9395 /
+Projectile.cs 10385), and one each at StatusNPC 9427 (dart 477),
+TreeTops 53423 (868) and RandomizeBackground 53426 (869).
+
+Fixed first family: DD2 golf balls 739-752 (IsAGolfBall, aiStyle 149) and
+Nebula Blaze 635 stop only at the Damage/StatusNPC allowlists. C# check: no
+per-type Damage or StatusNPC arm for 739-752 (Projectile.cs 9427-12400);
+635's only arm is the 634/635 immune[owner]=5 at 11395-11397, already ported
+(combat.c StatusNPC). Added them to combat_supported_proj and the StatusNPC
+gate. All 15 probes now clean. make test PASS; replays hv-shoot-674 and
+dd2-t2 PASS. No existing recording uses these types (grep over runs).
+
+Next families by size, all needing real AI work (NewProjectile admission +
+AI arm): aiStyle 31 (7 types: 146-149, 1015-1017), 33 (6: 163, 310, 1008-1011),
+1 (8: 477, 532, 638-640, 709, 937; 477 next stop is its retarget arm at
+11100, already ported at combat.c tr_projectile_crystal_dart_retarget - the
+StatusNPC gate just needs the entry), 27 (3), 25 (3), 2 (868/869 next stop is
+background randomize, likely probe-incidental).
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+Follow-up: poison dart 477's StatusNPC stop was also a gate entry only - its
+retarget arm (Projectile.cs 11100) is already ported (combat.c
+tr_projectile_crystal_dart_retarget); added 477 to the StatusNPC no-arm gate.
+Probe clean; make test PASS; hv-shoot-674 replay PASS. 16 of the 77 stopping
+types now clear; 60 remain (59 NewProjectile admission + AI, plus the 868/869
+background-randomize sites).
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 1 (port-only, no oracle evidence)
+
+pf-fuzz.py gains --scens: probe sessions from every scenario checkpoint under
+out/cs/tick/statelog-scen (all runs' starting states), 3000 ticks, fresh
+loadouts via probe.inv/armor/buffs/mount/liquid with probe.npc=1 +
+probe.aim=1. 3000 sessions in /tmp/glm-fuzz-probe run 16 chunks in
+/tmp/glm-fuzz-run (cluster.py clusters first stop sites). Fixed player-side
+stops (both re-run clean, and both fixes are code no recording reaches):
+LucyAxeMessage.Create for PickedUp/ThrownAway/tree-chop (2931f4be) and the
+fullRotation case of the AI 19/20/158 owner_center copies, now delegated to
+tr_player_rotated_relative_point (29d8721c). make test passes; the
+run-sweep --changed gate was still running at wind-down.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 2 (port-only, no oracle evidence)
+
+Full 3,000-session sweep finished (16 chunks, /tmp/glm-fuzz-run). Caution: the
+long-running chunk processes had loaded the pre-round-1 binary, so 15 residual
+player-side stops in the cluster table were stale; re-running the 68 failing
+sessions on the current build clears 14 (the last one progresses to the
+projectile-side 34151 stop). Ported three player stops, all reached only by
+probe sessions (0aacf379): GetPickaxeDamage weapon rack (Player.cs 44401),
+Ghost world-edge clamps (Player.cs 4845-4864, OffScreenTiles = 35 from the
+Color mode setter), and Yoraiz0rEye's general path (MountedCenter, sitting
+offset, mount 52, cart lean, fullRotation rotation). Fleet on the current
+build: 2,833/3,000 clean, 54 stopped, all at projectile/NPC/item sites except
+Player.cs 31088 (Spawn OnRespawn). make test passes; run-sweep --changed gate
+still running at wind-down.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 4 (port-only, no oracle evidence)
+
+Item.PickAnItemSlotToSpawnItemOn overflow (Item.cs 50595-50613) ported: when
+all 400 slots are active or reuse-blocked, evict the stalest non-instanced
+item by timeSinceItemSpawned, else the stalest by
+timeSinceItemSpawned - timeItemSlotCannotBeReusedFor (Item.cs 50597-50611);
+found by pf-fuzz session pf-sc-1996, which re-runs PASS 3000/3000. Reached
+only by probe sessions (no recording hits the overflow). reverseLookup
+(Item.cs 50580) stays fail-closed.
+<!-- /ai -->

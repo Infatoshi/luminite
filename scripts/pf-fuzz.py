@@ -275,6 +275,63 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
     return tl, args
 
 
+# Mount IDs for probe.mount (SetMount type, MountID.cs, not item IDs).
+MOUNT_PROBE = [1, 3, 5, 6, 7, 10, 23, 52]
+
+
+def scens_main(argv):
+    """--scens OUT_DIR SRC COUNT [TICKS]: like --probe but the checkpoints are
+    every scenario under SRC (e.g. out/cs/tick/statelog-scen, all runs'
+    starting states) and every session gets a fresh loadout applied with the
+    probe.inv / probe.armor / probe.buffs / probe.mount / probe.liquid keys.
+    probe.npc=1 + probe.aim=1 give the held uses a live target."""
+    import json
+    import os
+    out, src, count = argv[0], argv[1], int(argv[2])
+    ticks = int(argv[3]) if len(argv) > 3 else 3000
+    ckpts = sorted(
+        os.path.join(src, d) for d in os.listdir(src)
+        if os.path.exists(os.path.join(src, d, "scenario", "manifest.json")))
+    if not ckpts:
+        raise SystemExit(f"no scenario checkpoints under {src}")
+    os.makedirs(out, exist_ok=True)
+    lst = []
+    for i in range(count):
+        scen = ckpts[i % len(ckpts)]
+        seed = 900000 + i
+        name = f"pf-sc-{i:04d}"
+        # Surface-only gen: the tape's targets are all npcN slots, so it fits
+        # any checkpoint's player position.
+        dm = {}
+        tl, _ = gen(seed, ticks, 0, force_biome="surface", meta=dm)
+        clear = ";".join(f"0:0@{k}" for k in list(range(0, 14)) + list(range(54, 58)))
+        extra = (f"\t--set\tprobe.npc=1\t--set\tprobe.aim=1"
+                 f"\t--set\tprobe.inv={clear};{';'.join(dm['inv'])}"
+                 f"\t--set\tprobe.armor={';'.join(dm['armor'])}")
+        r = random.Random(seed * 7919)
+        if r.random() < 0.5:
+            extra += f"\t--set\tprobe.buffs={r.choice([2, 3, 5, 6, 7, 9, 14, 26])},{r.randint(600, 6000)}"
+        if r.random() < 0.25:
+            extra += f"\t--set\tprobe.liquid={r.choice([0, 0, 1, 2])}"
+        if r.random() < 0.35:
+            extra += f"\t--set\tprobe.mount={r.choice(MOUNT_PROBE)}"
+        pdir = f"{out}/{name}"
+        os.makedirs(pdir, exist_ok=True)
+        with open(f"{pdir}/action.tape", "w") as fh:
+            fh.write("\n".join(tl) + "\n")
+        meta = {"operation": "probe", "ticks": ticks, "digest_every": 0, "checkpoint_every": 0,
+                "input": f"{scen}/scenario", "tape": f"{pdir}/action.tape",
+                "records": [{"tick": t} for t in range(1, ticks + 1)]}
+        with open(f"{pdir}/tape.json", "w") as fh:
+            json.dump(meta, fh, separators=(",", ":"))
+        with open(f"{pdir}/c.conf", "w") as fh:
+            fh.write(f"tape = {pdir}\n")
+        lst.append(f"\t--conf\t{pdir}/c.conf\t--set\tplayer_update=full\t--set\tprobe=1\t--set\tkeep_going=1{extra}")
+    with open(f"{out}/batch.list", "w") as fh:
+        fh.write("\n".join(lst) + "\n")
+    print(len(lst))
+
+
 def probe_main(argv):
     import json
     import os
@@ -328,6 +385,9 @@ def probe_main(argv):
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--probe":
         probe_main(sys.argv[2:])
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "--scens":
+        scens_main(sys.argv[2:])
         return
     out_sh, first, count = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
     ticks = int(sys.argv[4]) if len(sys.argv) > 4 else 3000

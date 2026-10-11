@@ -563,8 +563,10 @@ static int combat_supported_proj(int32_t type)
     if (type == 608)
         return 1;
     /* Mechanic wrench 582: Damage arms 10833, 11416. Golfer's ball 721:
-     * no Damage arm (critters lane). */
-    if (type == 582 || type == 721)
+     * no Damage arm (critters lane). Golf balls 739-752 (IsAGolfBall):
+     * no Damage or StatusNPC arm either (Projectile.cs 9427-12400).
+     * Nebula Blaze 635: only the 634/635 immunity arm (11395-11397). */
+    if (type == 582 || type == 721 || (type >= 739 && type <= 752) || type == 635)
         return 1;
     /* Tavernkeep ale 669, Zoologist 880: no Damage arm (Projectile.cs
      * 9427-12400; critters lane). */
@@ -638,6 +640,9 @@ static int combat_supported_proj(int32_t type)
         || type == 972 || (type >= 982 && type <= 984) || type == 997
         /* Sentry shots: 309 (StatusNPC 9460, penalty 11084), 379 (9620). */
         || type == 309 || type == 379 || type == 967
+        /* DD2 Flame Burst Tower shots 664/666/668 (on-hit buffs 9501-9508)
+         * and Spore Trap 567/568 (9510): their only Damage arms. */
+        || type == 664 || type == 666 || type == 668 || type == 567 || type == 568
         /* Starfury 9: no Damage arm. Flamethrower 85: 9720, 11036. */
         || type == 9 || type == 85
         /* 476: StatusNPC 9608, facing 10895. */
@@ -8850,6 +8855,36 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (rc != TR_TICK_OK)
             return rc;
     }
+    if (proj->type == 664) { /* Projectile.cs 9501-9502. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9501u) == 0) {
+            roll = tr_rng_next_range(&sim->main_rand, 3, 6, 9502u);
+            rc = npc_add_buff(sim, npc, 24, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (proj->type == 666) { /* Projectile.cs 9504-9505. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 9504u) == 0) {
+            roll = tr_rng_next_range(&sim->main_rand, 3, 9, 9505u);
+            rc = npc_add_buff(sim, npc, 323, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (proj->type == 668) { /* Projectile.cs 9507-9508. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9507u) != 0) {
+            roll = tr_rng_next_range(&sim->main_rand, 6, 9, 9508u);
+            rc = npc_add_buff(sim, npc, 323, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (proj->type == 567 || proj->type == 568) { /* Projectile.cs 9510-9511. */
+        roll = tr_rng_next_range(&sim->main_rand, 5, 11, 9511u);
+        rc = npc_add_buff(sim, npc, 20, 60 * roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     {
         /* Stuck javelins. Projectile.cs 9513-9523, 9543-9544. */
         float ni = (float)(int32_t)(npc - sim->npcs);
@@ -9132,18 +9167,24 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || (proj->type >= 625 && proj->type <= 628)
         || proj->type == 908
         || proj->type == 181 || proj->type == 566 || proj->type == 307 || proj->type == 25 || proj->type == 26 || proj->type == 154 || proj->type == 247 || proj->type == 757 || proj->type == 947 || proj->type == 659 || proj->type == 357 || proj->type == 344 || proj->type == 246 || proj->type == 311 || proj->type == 312 || tr_projectile_style4_supported_type(proj->type) || proj->type == 684 || proj->type == 404 || proj->type == 405 || proj->type == 443 || proj->type == 131 || proj->type == 228 || proj->type == 343 || proj->type == 732 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
-        || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 710 || proj->type == 631
+        || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 635 || proj->type == 710 || proj->type == 631
+        || (proj->type >= 739 && proj->type <= 752)
         || (proj->type >= 715 && proj->type <= 718) || proj->type == 707
         || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79
         /* Explosives (AI_016), the AI_002 thrown family and AI_014 lights: no arm. */
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
         || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502 || proj->type == 459 || proj->type == 907
+        /* Poison dart 477: its only on-hit arm is the Damage-path retarget
+         * (Projectile.cs 11100, ported in tr_projectile_crystal_dart_retarget). */
+        || proj->type == 477
         || proj->type == 335 || proj->type == 451 || proj->type == 617 || proj->type == 618
         || proj->type == 623 || proj->type == 669 || proj->type == 82 || proj->type == 55
         || proj->type == 129 || proj->type == 288 || proj->type == 96
         || proj->type == 445
         || proj->type == 459
-        /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
+        /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane).
+         * Golf balls 739-752: no StatusNPC arm either. Nebula Blaze 635:
+         * only the 634/635 immunity arm (Projectile.cs 11395-11397). */
         || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880 || proj->type == 929
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
         || proj->type == 389 || proj->type == 484 || proj->type == 592

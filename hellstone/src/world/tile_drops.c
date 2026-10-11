@@ -114,7 +114,8 @@ static int tree_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
                       int32_t frame_x, int32_t frame_y, int32_t *drop_item,
                       int32_t *drop_stack, int32_t *secondary_item)
 {
-    /* KillTile_GetTreeDrops WorldGen.cs 48710. */
+    /* KillTile_GetTreeDrops WorldGen.cs 48718-48795 (48710 is the
+     * signature). */
     int32_t bx = x;
     int32_t by = y;
     int32_t fx = frame_x / 22;
