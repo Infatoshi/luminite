@@ -652,8 +652,9 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             if (!NG)
                 *VY += 0.05f;
             if (type == 229 || type == 228 || type == 279) {
-                if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_OTHER
-                    || sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PROJ)
+                /* A Projectile customData matches none of the NPC / Player /
+                 * Vector2 arms (Dust.cs 815-832), so it is a no-op. */
+                if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_OTHER)
                     DFAIL(815, "customData");
                 if (sim->dust_custom.kind[i] == TR_DUST_CUSTOM_PLAYER) {
                     /* Dust.cs 819-822: follow the player's step. */

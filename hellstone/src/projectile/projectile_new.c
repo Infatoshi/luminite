@@ -543,7 +543,11 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Red Devil Unholy Trident 115 (AI_027). NPC.cs 15663 (critters lane). */
         || type == 115
         /* Desert Spirit curse orb 596 (AI_107). NPC.cs 14023 (critters lane). */
-        || type == 596)
+        || type == 596
+        /* Sandnado 657 from the Sand Elemental's 658 (AI_128). Projectile.cs 28370. */
+        || type == 657
+        /* Giant Cursed Skull bolt 299 (AI_001). NPC.cs 14465 (critters lane). */
+        || type == 299)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)
@@ -559,7 +563,7 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Probe-3 water shots (npc-combat lane): each type is listed in the
      * supported-type table of its ported AI style. Kill, tile-collide and
      * damage arms that are not ported stay fail-closed downstream. */
-    if (type == 712 || type == 358 || type == 406 || type == 10 || type == 463 || type == 473 || type == 876 || type == 178 || type == 11 || type == 23 || type == 114 || type == 116
+    if (type == 604 || type == 603 || type == 388 || (type >= 511 && type <= 513) || type == 712 || type == 358 || type == 406 || type == 10 || type == 463 || type == 1019 || type == 502 || type == 261 || type == 473 || type == 876 || type == 178 || type == 11 || type == 23 || type == 114 || type == 116
         || type == 118 || type == 119
         || type == 155 || type == 173 || type == 183 || type == 206 || type == 229
         || type == 250 || type == 253 || type == 260 || type == 262 || type == 263
@@ -844,6 +848,9 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
          * slot values; a fresh slot uses Entity.direction = 1. tape-e3
          * tick 128. */
         int32_t saved_dir = proj->direction;
+        /* SetDefaults never assigns minionPos (Projectile.cs 559-700), so a
+         * reused slot keeps it; Update sets it for minions (13029). */
+        int32_t saved_minion_pos = proj->minion_pos;
         int32_t saved_old_dir = proj->old_direction;
         tr_tick_vec2_t saved_old_pos = proj->old_position;
         tr_tick_vec2_t saved_old_vel = proj->old_velocity;
@@ -859,6 +866,7 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         proj->old_direction = saved_old_dir;
         proj->old_position = saved_old_pos;
         proj->old_velocity = saved_old_vel;
+        proj->minion_pos = saved_minion_pos;
     }
     proj->position.x = x - (float)proj->width * 0.5f;
     proj->position.y = y - (float)proj->height * 0.5f;

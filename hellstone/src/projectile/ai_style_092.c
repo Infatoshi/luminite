@@ -201,16 +201,37 @@ static int is_world_point_solid(tr_tick_sim_t *sim, tr_tick_vec2_t pos)
         return 0;
     if (t > 0 && (tr_tile_sets_platforms((int32_t)t) || t == 380))
         return 0;
-    if ((bits & (UINT32_C(1) << 24)) != 0)
+    /* Tile.blockType: halfBrick 1, else slope + 1 when sloped. */
+    if ((bits & (UINT32_C(1) << 24)) != 0) {
         block = 1;
-    else
+    } else {
         block = (int32_t)((bits >> 25) & 7u);
-    if (block != 0) {
-        return -1;
+        if (block > 0)
+            block++;
     }
-    if (pos.x >= (float)(px * 16) && pos.x <= (float)(px * 16 + 16)
-        && pos.y >= (float)(py * 16) && pos.y <= (float)(py * 16 + 16))
-        return 1;
+    if (block == 0) {
+        if (pos.x >= (float)(px * 16) && pos.x <= (float)(px * 16 + 16)
+            && pos.y >= (float)(py * 16) && pos.y <= (float)(py * 16 + 16))
+            return 1;
+        return 0;
+    }
+    if (block == 1) {
+        if (pos.x >= (float)(px * 16) && pos.x <= (float)(px * 16 + 16)
+            && pos.y >= (float)(py * 16 + 8) && pos.y <= (float)(py * 16 + 16))
+            return 1;
+        return 0;
+    }
+    if (block >= 2 && block <= 5) {
+        /* The X/Y bounds test with && never rejects (Collision.cs 1050). */
+        float n2 = fmodf(pos.x, 16.0f), n3 = fmodf(pos.y, 16.0f);
+
+        switch (block) {
+        case 3: return n2 + n3 >= 16.0f;
+        case 2: return n3 >= n2;
+        case 5: return n3 <= n2;
+        default: return n2 + n3 <= 16.0f;
+        }
+    }
     return 0;
 }
 

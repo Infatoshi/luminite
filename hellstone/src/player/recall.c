@@ -1539,8 +1539,8 @@ static int conch_in_solid(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx, const tr_
     return 0;
 }
 
-/* TeleportHelpers.RequestMagicConchTeleportPosition, TeleportHelpers.cs
- * 7-90. Returns 1 with the landing tile, else 0. */
+/* TeleportHelpers.RequestMagicConchTeleportPosition, TeleportHelpers.cs 7-90.
+ * Returns 1 with the landing tile, else 0. */
 static int conch_request_position(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx,
                                   const tr_tick_player_t *p, int32_t crawl, int32_t start_x,
                                   int32_t *lx, int32_t *ly)

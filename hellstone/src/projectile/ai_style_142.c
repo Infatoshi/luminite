@@ -5,6 +5,7 @@
  * T3) stays fail-closed. Lighting and sound are presentation.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -120,6 +121,10 @@ static int ai_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         float num, num2, num3, num4, num5 = 22.0f, spx, spy, rx, ry, ax, ay, tx, ty, v3x, v3y,
                                      v4x, v4y, cx, cy;
 
+        /* Lighting.AddLight(player.Center, 0.75, 0.9, 1.15). Projectile.cs 50169. */
+        rc = tr_light_add_center(sim, pl->position.x, pl->position.y, pl->width, pl->height, 0.75f, 0.9f, 1.15f);
+        if (rc != TR_TICK_OK)
+            return rc;
         proj->direction = pl->direction;
         proj->sprite_direction = proj->direction;
         proj->alpha -= 127;

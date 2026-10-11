@@ -2690,8 +2690,8 @@ int tr_tick_te_item_type_at(int32_t x, int32_t y, uint8_t te_type, int32_t *item
     return 0;
 }
 
-/* WorldGen.SmashAltar returns at once while WorldGen.gen (WorldGen.cs
- * 34130); the tick build supplies the strong definition in tick_worldgen.c. */
+/* WorldGen.SmashAltar returns at once while WorldGen.gen (WorldGen.cs 34130);
+ * the tick build supplies the strong definition in tick_worldgen.c. */
 __attribute__((weak))
 int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 {

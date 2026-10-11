@@ -3840,8 +3840,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->velocity.y += 0.5f;
         }
     } else if (proj->type == 312) {
-        /* Jack 'O Lantern. Projectile.cs 40805-40814; the light is
-         * presentation. */
+        /* Jack 'O Lantern. Projectile.cs 40805-40815. */
         if (proj->ai[0] >= 5.0f)
             proj->alpha = 0;
         if (proj->ai[0] >= 20.0f) {

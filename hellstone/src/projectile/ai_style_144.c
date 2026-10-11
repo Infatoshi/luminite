@@ -238,7 +238,7 @@ int tr_projectile_ai_style_144(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
         /* v3_1 = (0.3, 0.5, 1); CastLightOpen lines for the pet and its
-         * owner. Projectile.cs 50347-50351. */
+         * owner. Projectile.cs 50347-50352. */
         rc = tr_cast_light_entity(sim, proj->position.x, proj->position.y, proj->width,
                                   proj->height, proj->velocity.x, proj->velocity.y, 6.0f, 20.0f,
                                   20.0f, 0.3f, 0.5f, 1.0f);

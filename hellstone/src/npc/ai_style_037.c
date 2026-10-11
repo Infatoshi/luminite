@@ -3,6 +3,7 @@
  * Unreached enrage, despawn, mech-queen, HitEffect, and laser fire stay
  * fail-closed. */
 
+#include "terraria/light.h"
 #include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
@@ -433,7 +434,14 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (!flag2) {
-        /* Lighting.AddLight is presentation. NPC.cs 37461. */
+        if (type != 135 || npc->ai[2] != 1.0f) {
+            /* NPC.cs 37460-37461. */
+            int lrc = tr_light_add(sim, (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                                   (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
+                                   0.3f, 0.1f, 0.05f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         npc->local_ai[1] = 1.0f;
         if (type == 134) {
             int32_t rx = tr_f32_to_i32(npc->position.x);
@@ -679,13 +687,15 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 int tr_npc_find_frame_style37(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    /* VanillaFindFrame has no type 134/135/136 case; dedServ keeps frame
-     * height 1. NPC.cs 50535-50547. */
+    /* FindFrame NPC.cs 50535-50547: num is 1 under dedServ, else the
+     * texture frame height. VanillaFindFrame has no 134/136 case; 135
+     * shows frame 1 once its probe launched (NPC.cs 55762-55767). */
+    int32_t num = 1;
+
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        int32_t fh_unused;
-        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
         if (frc != TR_TICK_OK) {
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
@@ -698,6 +708,8 @@ int tr_npc_find_frame_style37(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame destroyer type NPC.cs 50557");
     }
+    if (npc->type == 135)
+        npc->frame.y = (npc->ai[2] == 0.0f) ? 0 : num;
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
     return TR_TICK_OK;

@@ -105,6 +105,13 @@ int tr_projectile_ai_style_012(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names Spiky Ball (24) and Glowstick (50).
  */
 int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Boulder of Earth 261 Kill dust. Projectile.cs 53982-53999. */
+int tr_projectile_ai_style_014_kill_261(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Projectile.CreateGroundExplosion. Projectile.cs 37705-37759 (ai_style_147.c). */
+int tr_projectile_create_ground_explosion(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                          float max_spread, int32_t fluff, int32_t dist_fluff,
+                                          int32_t layer_start, int32_t layer_end,
+                                          int32_t layer_jump);
 int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
@@ -133,6 +140,9 @@ int tr_projectile_ai_style_008(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_008_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
+int tr_projectile_ai_style_008_on_tile_collide_502(tr_tick_sim_t *sim,
+                                                   tr_tick_projectile_t *proj,
+                                                   tr_tick_vec2_t last);
 int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
@@ -369,8 +379,8 @@ int tr_projectile_ai_style_036_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
- * VanillaAI dispatch for aiStyle 39 (chained chomper). Projectile.cs
- * 20503-20706. This lane names Piranha Gun (190).
+ * VanillaAI dispatch for aiStyle 39 (chained chomper). Projectile.cs 20503-20706.
+ * This lane names Piranha Gun (190).
  */
 int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
@@ -728,6 +738,9 @@ int tr_projectile_ai_style_077(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_078(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 69 Flairon 404. Projectile.cs 23005-23056. */
 int tr_projectile_style69_supported_type(int32_t type);
+/* aiStyle 115 Terrarian beam 604. Projectile.cs 26724-26741. */
+int tr_projectile_style115_supported_type(int32_t type);
+int tr_projectile_ai_style_115(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 60 Water Gun 358 / Slime Gun 406. Projectile.cs 22093-22227. */
 int tr_projectile_style60_supported_type(int32_t type);
 int tr_projectile_ai_style_060(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
@@ -893,6 +906,14 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
  * This lane names DryadsWardCircle (586).
  */
 int tr_projectile_ai_style_111(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 109: Mechanic wrench 582 (critters lane). */
+int tr_projectile_style109_supported_type(int32_t type);
+int tr_projectile_ai_style_109(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 127 sandnado 657 and 128 Sand Elemental marker 658 (critters lane). */
+int tr_projectile_style127_supported_type(int32_t type);
+int tr_projectile_style128_supported_type(int32_t type);
+int tr_projectile_ai_style_127(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_128(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 120 (ProjAIStyleID.StardustGuardian).
@@ -969,8 +990,8 @@ int tr_projectile_ai_style_146(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
- * VanillaAI dispatch for aiStyle 135 (AI_135_OgreStomp). Projectile.cs
- * 28638-28640 and body 49428-49526. Critters lane: type 922 (Queen Slime
+ * VanillaAI dispatch for aiStyle 135 (AI_135_OgreStomp). Projectile.cs 28638-28640
+ * and body 49428-49526. Critters lane: type 922 (Queen Slime
  * stomp) only.
  */
 int tr_projectile_style135_supported_type(int32_t type);

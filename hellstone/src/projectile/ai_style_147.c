@@ -8,6 +8,7 @@
  * tr_npc_dust_new; later writes land on the Main.dust[6000] dummy.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
@@ -253,9 +254,10 @@ static int solid_full(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *type)
     return sim->world.tile_solid[t] && !sim->world.tile_solid_top[t];
 }
 
-static int ground_explosion(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
-                            float max_spread, int32_t fluff, int32_t dist_fluff,
-                            int32_t layer_start, int32_t layer_end, int32_t layer_jump)
+int tr_projectile_create_ground_explosion(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                          float max_spread, int32_t fluff, int32_t dist_fluff,
+                                          int32_t layer_start, int32_t layer_end,
+                                          int32_t layer_jump)
 {
     /* Projectile.CreateGroundExplosion. Projectile.cs 37705-37759. */
     const tr_world_t *w = &sim->ck->world;
@@ -542,7 +544,7 @@ int tr_projectile_ai_style_147_explosion(tr_tick_sim_t *sim, tr_tick_projectile_
         if (rc == TR_TICK_OK)
             rc = smoke_gore(sim, proj, 3);
         if (rc == TR_TICK_OK)
-            rc = ground_explosion(sim, proj, 40.0f, 20, 100, 2, 10, 2);
+            rc = tr_projectile_create_ground_explosion(sim, proj, 40.0f, 20, 100, 2, 10, 2);
         return rc;
     case 2:
         return explosion_star(sim, proj);
@@ -721,12 +723,21 @@ int tr_projectile_ai_style_147(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
 
-    /* Projectile.cs 37245-37252. Lighting is presentation. */
+    /* Projectile.cs 37245-37252. */
     proj->local_ai[0] += 1.0f;
     proj->alpha = 0;
     proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
         + 1.57079637f;
     kind = (int32_t)proj->ai[0];
+    {
+        /* Lighting.AddLight(Center, GetCeleb2Color().ToVector3() * 0.5).
+         * Projectile.cs 37252. */
+        c147_t lc = celeb2_color(proj);
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, (float)lc.r / 255.0f * 0.5f, (float)lc.g / 255.0f * 0.5f,
+                                      (float)lc.b / 255.0f * 0.5f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
     t = proj->local_ai[0];
     switch (kind) {
     case 0:

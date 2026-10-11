@@ -1,14 +1,17 @@
 /* Exact port of Projectile.VanillaAI aiStyle 107 (homing spheres).
  * Oracle: Projectile.cs 25834-25932. Type 575, the Flow Invader's nebula
- * sphere, and type 596, the Desert Spirit's curse orb (critters lane).
+ * sphere (with its light), and type 596, the Desert Spirit's curse orb
+ * (critters lane).
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
 #include "terraria/rng_stream.h"
 #include "terraria/rotate.h"
 
@@ -143,6 +146,12 @@ int tr_projectile_ai_style_107(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->frame_counter = 0;
         if (++proj->frame >= 4)
             proj->frame = 0;
+    }
+    if (proj->type == 575) {
+        /* Projectile.cs 25854. */
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.5f, 0.1f, 0.3f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
     }
     if (proj->type == 596) {
         int stop = 0;

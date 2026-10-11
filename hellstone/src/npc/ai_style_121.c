@@ -5,6 +5,7 @@
  * hop, and the landing tick. Teleport, phase-2 flight, stomp, crystal
  * volley, enrage, and minion spawns stay fail-closed. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -352,7 +353,10 @@ int tr_npc_ai_style_121(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->net_update = 1;
     }
 
-    /* Lighting.AddLight is presentation. NPC.cs 33389. */
+    /* NPC.cs 33389. */
+    rc = tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, 1.0f, 0.7f, 0.9f);
+    if (rc != TR_TICK_OK)
+        return rc;
     num4 = 500;
     if (player_dead_or_far(sim, npc, (float)num4)) {
         rc = tr_npc_target_closest(sim, npc, 1);
@@ -446,11 +450,31 @@ int tr_npc_ai_style_121(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 }
             }
             if (num8 >= 100) {
-                /* Player.FindClosest(position, width, height): one player. */
+                /* Player.FindClosest(position, width, height). Player.cs 3342-3363. */
                 const tr_tick_player_t *fp;
-                if (sim->player_count > 1)
-                    return fail_line(sim, 33462);
-                fp = &sim->players[0];
+                int32_t k, best_i = 0;
+                float best = -1.0f;
+                float cx = npc->position.x + (float)(npc->width / 2);
+                float cy = npc->position.y + (float)(npc->height / 2);
+                for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP && k < 255; k++) {
+                    if (sim->players[k].active) {
+                        best_i = k;
+                        break;
+                    }
+                }
+                for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP && k < 255; k++) {
+                    const tr_tick_player_t *q = &sim->players[k];
+                    float d;
+                    if (!q->active || q->dead)
+                        continue;
+                    d = fabsf(q->position.x + (float)(q->width / 2) - cx)
+                        + fabsf(q->position.y + (float)(q->height / 2) - cy);
+                    if (best == -1.0f || d < best) {
+                        best = d;
+                        best_i = k;
+                    }
+                }
+                fp = &sim->players[best_i];
                 npc->local_ai[1] = fp->position.x + (float)(fp->width / 2);
                 npc->local_ai[2] = fp->position.y + (float)fp->height;
                 npc->ai[3] = 0.0f;

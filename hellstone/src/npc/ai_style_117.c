@@ -3,6 +3,7 @@
  * Fixtures cover spawn-in (ai[0]==-1) and the first approach / attack-enter
  * ticks (ai[0]==0). Charge, blood-shot, and call-for-help stay fail-closed. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -764,7 +765,7 @@ static int call_for_help(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 static int case_call_for_help(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float aimed_x,
                               int32_t *num9)
 {
-    /* NPC.cs 35353-35386. num8 = 180. Lighting is presentation. */
+    /* NPC.cs 35353-35386. num8 = 180. */
     const float num8 = 180.0f;
     float target_angle = 0.0f;
     int rc;
@@ -785,6 +786,16 @@ static int case_call_for_help(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float aime
         npc->velocity.x = 0.0f;
         npc->velocity.y = 0.0f;
         npc->rotation = angle_lerp(npc->rotation, target_angle, 0.02f);
+        {
+            /* t = ai[1] / num8; num11 = GetLerpValue(0, 0.5, t) *
+             * GetLerpValue(1, 0.5, t) (unclamped); Lighting.AddLight(Center,
+             * (1, 0.5, 0.5) * num11). NPC.cs 35364-35366. */
+            float t = npc->ai[1] / num8;
+            float num11 = ((t - 0.0f) / (0.5f - 0.0f)) * ((t - 1.0f) / (0.5f - 1.0f));
+            rc = tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, 1.0f * num11, 0.5f * num11, 0.5f * num11);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (tr_rng_next_max(&sim->main_rand, 3, 35369u) != 0) {
             int32_t ds = 6000;
             float dpx = 0.0f, dpy = 0.0f;

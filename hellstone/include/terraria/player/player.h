@@ -141,6 +141,8 @@ int tr_mount_update_frame(tr_tick_sim_t *sim, int32_t slot);
 int tr_mount_run_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_mount_is_cart(int32_t type);
 int32_t tr_mount_height_boost(const tr_tick_player_t *p);
+int32_t tr_mount_x_offset(int32_t type);
+float tr_mount_ability_charge(const tr_tick_player_t *p);
 int32_t tr_mount_type_height_boost(int32_t type);
 int32_t tr_mount_player_offset(const tr_tick_player_t *p);
 int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p);
@@ -266,6 +268,8 @@ void tr_player_grapple_blacklist_clear(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_remove_all_grappling_hooks(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_grapple_blacklisted(tr_tick_sim_t *sim, int32_t who, int32_t x, int32_t y);
 int tr_player_object_preview_reset(tr_tick_sim_t *sim);
+/* Oracle 0134 aux "objectPreview" text (tick_tape AUX_X_PREVIEW). */
+size_t tr_player_object_preview_aux_text(tr_tick_sim_t *sim, char *out, size_t cap);
 int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                        const tr_tick_item_t *it);
 int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -334,6 +338,12 @@ int tr_player_lucy_update_cooldowns(tr_tick_sim_t *sim);
 int tr_player_mounted_center(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *x, float *y);
 int tr_player_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *px,
                                      float *py, int add_gfx_off_y);
+/* NPC.AnyDanger (quick boss check off) and NPC.AnyoneNearCultists
+ * (item_consume.c). */
+int tr_npc_any_danger(const tr_tick_sim_t *sim, int ignore_pillars);
+int tr_npc_anyone_near_cultists(const tr_tick_sim_t *sim);
+/* WorldGen.StartImpendingDoom (src/npc/moon_lord_countdown.c). */
+int tr_world_start_impending_doom(tr_tick_sim_t *sim, int32_t countdown_time);
 /* Player.TryFloatingInFluid Player.cs:19577 (lava_honey.c). */
 int tr_player_try_floating_in_fluid(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Oracle 0133 aux "lucyAxe" text (tick_tape AUX_X_LUCY). */
@@ -362,6 +372,10 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
 /* Chest.FindEmptyChest / AfterPlacement_Hook (src/player/chest.c). */
 int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out);
 int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num);
+const tr_tick_item_t *tr_player_best_pickaxe(const tr_tick_player_t *p);
+int tr_player_replace_hit(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *held,
+                          int *proceed);
+int tr_player_replace_done(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *held);
 int tr_world_chest_create_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *index);
 int tr_tile_object_place_world(tr_tick_sim_t *sim, int chest, int32_t x, int32_t y,
                                int32_t type, int32_t style, int32_t dir, int32_t random,

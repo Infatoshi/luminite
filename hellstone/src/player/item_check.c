@@ -2278,8 +2278,8 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (p->item_time != 0 || p->item_animation <= 0)
         return TR_TICK_OK;
     if (it->type == 361 || it->type == 602 || it->type == 1315) {
-        /* Goblin Battle Standard, Snow Globe, Pirate Map: CanStartInvasion
-         * (1/2/3, ignoreDelay) Main.cs:55942, StartInvasion Player.cs
+        /* Goblin Battle Standard, Snow Globe, Pirate Map: Main.CanStartInvasion
+         * (1/2/3, ignoreDelay) Main.cs 55947-55965, StartInvasion Player.cs
          * 36542-36581. */
         int32_t inv_type = it->type == 361 ? 1 : it->type == 602 ? 2 : 3;
         int32_t n = 0;
@@ -2309,8 +2309,8 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (it->type == 1844 || it->type == 1958) {
         /* Pumpkin Moon Medallion / Naughty Present Player.cs 36584-36595,
-         * 36636-36647: Main.startPumpkinMoon / startSnowMoon Main.cs
-         * 10026-10066 (the wave text is chat only). */
+         * 36636-36647: Main.startPumpkinMoon Main.cs 10029-10048 /
+         * Main.startSnowMoon Main.cs 10050-10069 (the wave text is chat only). */
         if (sim->world.day_time || sim->world.pumpkin_moon || sim->world.snow_moon
             || sim->world.dd2_event_ongoing)
             return TR_TICK_OK;
@@ -2349,10 +2349,19 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
             sim->world.moon_phase = 5;
         return TR_TICK_OK;
     }
-    if (it->type == 3601)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseEventItems type %d Player.cs:36540",
-                                (int)it->type);
+    if (it->type == 3601) {
+        /* Player.cs 36627-36634: WorldGen.StartImpendingDoom(720) in
+         * single player; the sound is presentation. */
+        if (!sim->world.npc_downed_golem_boss || !sim->world.hard_mode
+            || tr_npc_any_danger(sim, 0) || tr_npc_anyone_near_cultists(sim))
+            return TR_TICK_OK;
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sim->world.net_mode == 0)
+            return tr_world_start_impending_doom(sim, 720);
+        return TR_TICK_OK;
+    }
     return TR_TICK_OK;
 }
 

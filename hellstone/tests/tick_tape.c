@@ -1377,8 +1377,8 @@ static int g_aux_travel_compared;
 /* Oracle strip 0117 aux fields: built here as the same text and hashed the
  * same way (SHA-256, first 8 bytes hex). Each is compared at digest ticks
  * when the oracle's tick-0 hash equals the port's start. */
-enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_PORTAL_CD = 3, AUX_X_LUCY = 4, AUX_X_N = 5 };
-static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData", "portalCooldown", "lucyAxe" };
+enum { AUX_X_HIT_TILE = 0, AUX_X_CLOUD_BG = 1, AUX_X_MOUNT_DATA = 2, AUX_X_PORTAL_CD = 3, AUX_X_LUCY = 4, AUX_X_PREVIEW = 5, AUX_X_N = 6 };
+static const char *const k_aux_x_name[AUX_X_N] = { "hitTile", "cloudBG", "mountData", "portalCooldown", "lucyAxe", "objectPreview" };
 static char g_aux_x[AUX_X_N][AUX_CAP][17];
 static int g_aux_x_on[AUX_X_N];
 
@@ -1397,6 +1397,8 @@ static size_t aux_x_text(const tr_tick_sim_t *sim, int k, char *out, size_t cap)
         return tr_player_hit_tile_aux_text(sim, out, cap);
     if (k == AUX_X_LUCY) /* oracle 0133: LucyAxeMessage statics */
         return tr_player_lucy_aux_text(sim, out, cap);
+    if (k == AUX_X_PREVIEW) /* oracle 0134: TileObject.objectPreview._data */
+        return tr_player_object_preview_aux_text((tr_tick_sim_t *)sim, out, cap);
     if (k == AUX_X_PORTAL_CD) {
         /* Oracle 0120: PortalHelper.PortalCooldownForPlayers. The port
          * decrements lazily against Main._gameUpdateCount
@@ -1676,7 +1678,8 @@ static int aux_report(const char *tape_dir)
                        && !(g_aux_x_on[AUX_X_CLOUD_BG] && strcmp(key, "cloudBG") == 0)
                        && !(g_aux_x_on[AUX_X_MOUNT_DATA] && strcmp(key, "mountData") == 0)
                        && !(g_aux_x_on[AUX_X_PORTAL_CD] && strcmp(key, "portalCooldown") == 0)
-                       && !(g_aux_x_on[AUX_X_LUCY] && strcmp(key, "lucyAxe") == 0)) {
+                       && !(g_aux_x_on[AUX_X_LUCY] && strcmp(key, "lucyAxe") == 0)
+                       && !(g_aux_x_on[AUX_X_PREVIEW] && strcmp(key, "objectPreview") == 0)) {
                 changed[k] = 1;
                 nchanged++;
                 printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",

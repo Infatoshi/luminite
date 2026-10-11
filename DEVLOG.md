@@ -5960,3 +5960,181 @@ fail-closed sites ported on the way: the chest long-distance hover (site
 25920; every world chest must be unnamed in Main.chest, checked at import)
 and the rain Deerclops gate (no spawn outside snow).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: coverage-map units, batch 1 (block swap, moon events, TE frames, citations)
+
+Worked from `coverage-map.py --all`: the not-ported and fail-closed tick-scope
+units in WorldGen.cs, GameContent and Main.cs, ranked by lines.
+
+- Block swap. Player.PlaceThing_TryReplacingTiles (Player.cs 32938-33002)
+  failed closed. It now runs the hitReplace HitTile (a second HitTile pool),
+  GetBestPickaxe, GetPickaxeDamage, the fail dust, the stack refund and the
+  pickaxe's item time. Then WorldGen.ReplaceTile with WouldTileReplacementWork
+  (rope and locked-chest arms included), IsTileReplacable,
+  MoveReplaceTileAnchor, the dust, KillTile_DropItems with the large-object
+  drops, AttemptFossilShattering, and DoActualReplacement (Single with
+  EliminateNaturalExtras, Area for chests, dressers and campfires). A rigged
+  chest swap (Wiring.HitSwitch) fails closed. ClearMiningCacheAt clears
+  hitReplace too. PlaceThing_CheckSpecificValidtyCaseForBlockSwap reads the
+  real best pickaxe instead of assuming copper.
+- Moon and invasion items: Main.startPumpkinMoon, startSnowMoon and
+  CanStartInvasion were ported under old-strip line numbers; the citations now
+  match the Tetra tree.
+- TEItemFrame / TEWeaponsRack PlaceItemInFrame and TryPlacing were ported
+  inside the holder interaction without method citations; they now have them.
+  TryPlacing's Find == -1 arm fails closed (TEItemFrame.cs:128).
+- 27 citations in world, worldgen and tick files were split across a comment
+  line break ("File.cs" then the line numbers on the next line), which
+  coverage-map cannot read; they are now on one line.
+
+Fixtures, each with the oracle log showing the change:
+- wl-block-swap: dirt at (2044,341) becomes wood 30 by tick 20 and dirt at
+  (2045,341) becomes gray brick 38 by tick 104.
+- wl-swap-furniture: a campfire's frameX goes 18 to 72 (cursed campfire, the
+  Area arm) at tick 65; a torch's frameY goes 0 to 22 (blue torch) at tick 155.
+- wl-pumpkin-moon, wl-snow-moon: Main.pumpkinMoon / snowMoon False to True and
+  NPC.waveNumber 0 to 1.
+- wl-goblin-army: Main.invasionType 0 to 1, invasionSize 120.
+All five pass in full mode.
+## 2026-10-10: long recordings run from a bin snapshot, no shared lock
+
+statelog-dev/rerecord.sh: a run over LONG_TICKS ticks (default 100000) with
+no ORACLE_BIN set copies the installed bin dir and the 9 tick source files
+into statelog-dev/tmp/bin-snap.* under the shared lock (about 2 s). It keeps
+the bin/../../.. layout, since the oracle hashes its sources from there for
+identity. It then records with ORACLE_NOLOCK=1 (run.sh skips oracle-lock.sh)
+and deletes the snapshot on exit. So an hours-long recording never holds up an
+oracle install. run.sh appends "oracle_dll sha256 <hash> bin <path>" to every
+run's oracle.log for provenance. Checked on full-idle-64: same RNG on all 64
+records, final sections equal apart from identity. wl-hm-30day-ck
+(2,592,000 ticks, checkpoints every 100,000) was restarted this way at 8:25 pm.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: coin-loss revenge markers (CoinLossRevengeSystem.cs)
+
+NPC.CheckActive failed closed when an enemy holding picked-up coins
+(extraValue > 0) despawned (NPC.cs 59323), which a player who dies near
+enemies reaches. Ported NPC.RevengeManager:
+- CacheEnemy, with the RevengeMarker constructor and its expiration time.
+- CheckRespawns from SpawnNPC.
+- RemoveExpiredOrInvalidMarkers, IsInvalid, IsExpired.
+- WouldNPCBeDiscouraged, with the floating-eye and fighter despawn rules
+  for a null NPC instance. Type 631 fails closed, since the C# dereferences
+  null there.
+- SpawnEnemy, including moneyPing.
+The markers are edited in place in the checkpoint's
+NPC.RevengeManager._markers list, so the state log compares them. The
+RevengeMarker._uniqueIDCounter static restarts at 0 per load, as in a fresh
+oracle process.
+
+Fixture wl-revenge (900 ticks, night). npc[0] is a zombie with extraValue
+5000 and timeLeft 1, placed 4400 px from the player. The oracle log shows:
+- tick 1: the marker is cached (_markers.count 0 to 1, _coinsValue 5000,
+  _expirationTime 89637, hitbox 2160x1440 around the zombie);
+- tick 755: the player has run right into range, and the marker respawns the
+  zombie as npc[2] with extraValue 5000 (_markers.count 1 to 0).
+The fixture passes in full mode, and the state log matches with FULL=1.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: tall gate auto-open, weighted pressure plates
+
+- DoorOpeningHelper.TallGateOpeningInfoProvider (DoorOpeningHelper.cs
+  143-208) failed closed on both open and close. Walking into a Tall Gate 388
+  now opens it with WorldGen.ShiftTallGate, using the 16x80 box and the
+  gravity-adjusted bounds. Leaving the gate's area closes it again. The
+  checkpoint stores only tileCoordsForToggling per open door, so an entry on
+  388/389 takes the tall-gate handler. The CommonDoor citations moved to the
+  current line ranges.
+- PressurePlateHelper (PressurePlateHelper.cs 45-154). MoveInto and
+  MoveAwayFrom failed closed. They now keep PressurePlatesPressed with .NET
+  Dictionary slot order and PokeLocation through Wiring.HitSwitch.
+  DestroyPlate from KillTile_GetItemDrops (WorldGen.cs 47769) is ported too.
+  The tick schema does not carry the dictionary or PlayerLastPosition, so
+  both start empty or Zero at a tape's start, as in a fresh oracle process,
+  and persist across in-world ticks.
+
+Fixtures, with the oracle log:
+- wl-tallgate: the gate is placed at tick 5, opens at tick 67
+  (_ongoingOpenDoors gains point(2046,337)) and closes at tick 80.
+- wl-wplate-walk: a weighted plate wired to a torch. The torch toggles at
+  tick 42 when the player steps on, and at tick 53 when the player steps off.
+Both pass in full mode; wl-wplate still passes.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Target Dummy break
+
+Check2xX's type-378 drop failed closed. It now drops 3202 in a 32x48 box and
+runs TETrainingDummy.Kill (WorldGen.cs 27918-27921, TETrainingDummy.cs
+119-127; tr_worldgen_te_kill kind 5). The pickaxe swing also hits the dummy
+NPC 488, so its VanillaHitEffect arm (NPC.cs 66997-67006: localAI[0] =
+damage clamped to 20..120, localAI[1] = hit direction) is in combat.c.
+Fixture wl-dummy-break: the dummy is placed at tick 5 (TileEntity.ByID.count
+0 to 1). At tick 65 it breaks: Main.item[0] becomes 3202 and ByID.count
+goes 1 to 0. It passes in full mode.
+## 2026-10-11: boss kill fixtures that never kill (critters lane)
+
+scripts/boss_trace.py RUN SLOT [FIELDS] prints, from the oracle statelog, a
+boss slot's phase fields, life, type and active changes, every NPC.downed* or
+Main.hardMode flip, and the item-spawn count. An audit of the 22 boss runs
+named *-kill found six with no downed flag (or hardMode flip) inside the
+recording: bs-king-kill and bs-eye-kill (the boss is never killed: King Slime
+is still alive at tick 1500), fk-eol-kill2, fk-fish-kill, fk-ml-kill,
+fk-wof-kill and fk-wof3-kill. The names stay; read them as fights, not kills.
+The death fixtures are gpb-ks, gpb-eoc, gpb-eow (critters lane), fk-boc-kill,
+fk-eol-kill, fk-fish-kill2 and the other fk-*-kill runs with a downed flag.
+## 2026-10-10: strips 0132-0134, warm minimap leak, 0130 stale tapes
+
+- 0132 (held-projectile draw pass, FORCE): warm sweep of 1,409 full runs
+  under 20,000 ticks. RNG equal on all. Final collections changed on 16
+  (cw-3309/3312, hv-yoyo-3262/3278, pf-shoot-3279..3292, pf-shootg-23).
+  18 more had tapes from before 0130 whose collections 0130 changed; the 0130
+  round missed them. All 34 re-recorded cold. 33 PASS with the 9aa89473
+  mirror. hv-p67-3062 needed the Crimson Heart light (client lane 359124ee).
+- Warm leak: Main.Map lights and MapHelper.numUpdateTile are not
+  checkpointed, and the oracle frame never draws the map, so the count only
+  grows. After 34 earlier tapes in a warm batch, rk-760-773 reached
+  maxUpdateTile and set Main.refreshMap (world_globals) at tick 74. Found by
+  bisecting and a statelog diff. 0133 clears both in FreshForWarm. A real
+  client resets the count in DrawToMap every frame, so a long lit cold tape
+  could still differ there from the client (none does today).
+- 0133 also adds aux "lucyAxe". 0134 adds aux "objectPreview"
+  (TileObjectPreviewData._data, which player-full saw diverge with the digest
+  passing). Aux keys need no re-record.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: Lucy cooldowns (0135), warm-recording audit, bestiary reset (0136), downed keys (0137)
+
+- 0135: the tape now runs LucyAxeMessage.UpdateMessageCooldowns after
+  PortalHelper.UpdatePortalPoints (Main.cs:14875). Before, the cooldowns never
+  counted down in a tape. pf-lucy-idle-aux was re-recorded (RNG moves at tick
+  14178) and passes on the port.
+- Audit of the rest of Main.DoUpdate before DoUpdateInWorld. Full mode
+  already runs the client part (BeforeTick). The tape skips these:
+  AmbienceServer.Update (Main.rand: Next(600, 7200) per attempt, sky
+  entities), BackgroundsCache.UpdateFlashValues, LocalGolfState.Update (aux
+  LocalGolfState, golf only), Rain.MakeRain, Main.Ambience (sounds),
+  snowing() and Sandstorm.EmitDust (dust in Main.dust), Star.UpdateStars,
+  Cloud.UpdateClouds and the shimmer star fall (Main.rand), EmoteBubble.UpdateAll
+  (bubble lifetimes only), CheckInvasionProgressDisplay, UpdateAudio and the
+  UI and notification updates. By the stream split (LuminiteClientFrame
+  point 3) the Main.rand users are presentation on the Cosmetic stream. The
+  ones that write compared state are snowing and Sandstorm.EmitDust (dust).
+  None of today's fixtures shows them. Abort tapes also skip
+  UpdateWindyDayState, updateCloudLayer, UpdateWeather and UnpausedUpdateSeed,
+  which a real dedicated server runs. That is the existing abort scope, and
+  changing it would re-record every abort run.
+- Warm audit: 49 runs in runs/ were recorded warm (batch_done in oracle.log).
+  All 49 replay PASS on statelog. Cold references (digest_every = ticks) had
+  the same RNG and the same final sections on all 49. Aux differed on 40, all
+  in BestiaryTracker at tick 0: the kills of earlier tapes in the batch. 0136
+  resets the tracker at restore. The 40 were re-recorded cold and all PASS
+  (tick-0 BestiaryTracker 391da718495393ce, as in cold runs). A cold reference
+  without digest_every runs MeasureCost first and then restores, so it showed
+  the same leak.
+- 0137: scenario keys for the remaining 14 NPC.downed* flags.
+<!-- /ai -->

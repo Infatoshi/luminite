@@ -1048,6 +1048,13 @@ static int attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x, int32_t
     return TR_TICK_OK;
 }
 
+/* Exported for Fertilizer 1019 (Projectile.cs 18011-18021). */
+int tr_tick_attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                           int underground)
+{
+    return attempt_grow_tree_from_sapling(sim, x, y, underground);
+}
+
 /* Hang a vine one tile below (i,j) if an origin tile sits within 10 up.
  * WorldGen.cs 53584 / 54142 / 54587. origin_b may equal origin_a. */
 static int hang_vine(tr_tick_sim_t *sim, int32_t i, int32_t j,

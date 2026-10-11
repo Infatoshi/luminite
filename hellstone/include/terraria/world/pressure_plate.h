@@ -16,4 +16,12 @@ int tr_world_switch_tiles(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                           int32_t width, int32_t height,
                           tr_tick_vec2_t old_pos, int32_t obj_type);
 
+/* PressurePlateHelper (GameContent/PressurePlateHelper.cs). */
+int tr_world_pplate_move_into(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t player);
+int tr_world_pplate_move_away_from(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t player);
+int tr_world_pplate_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y);
+int tr_world_pplate_last_position(tr_tick_sim_t *sim, int32_t who, float *x, float *y);
+int tr_world_pplate_set_last_position(tr_tick_sim_t *sim, int32_t who, float x, float y);
+void tr_world_pplate_sim_reset(tr_tick_sim_t *sim);
+
 #endif

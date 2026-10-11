@@ -2,6 +2,7 @@
  * Oracle: NPC.cs hostile search 40334-40433, attack states 41000-41783,
  * social/attack RNG 41847-42150. Unreached branches stay fail-closed. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -16,6 +17,32 @@
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+
+static void magic_aura_rgb(const tr_tick_npc_t *npc, float *r, float *g, float *b)
+{
+    /* NPC.GetMagicAuraColor().ToVector3(). NPC.cs GetMagicAuraColor. */
+    int32_t t = npc->type;
+    int32_t cr = tr_npc_sets_magic_aura_color_r(t), cg = tr_npc_sets_magic_aura_color_g(t),
+            cb = tr_npc_sets_magic_aura_color_b(t);
+    if (t == 160 && npc->town_npc_variation_index == 1) {
+        int32_t s = cr;
+        cr = cb;
+        cb = s;
+    }
+    if (t == 20 && npc->town_npc_variation_index == 1) {
+        cr = 90;
+        cg = 20;
+        cb = 210;
+    }
+    if (t == 663 && npc->town_npc_variation_index == 1) {
+        cr = 255;
+        cg = 0;
+        cb = 77;
+    }
+    *r = (float)cr / 255.0f;
+    *g = (float)cg / 255.0f;
+    *b = (float)cb / 255.0f;
+}
 
 static const int32_t town_attack_types[] = {
     17, 18, 19, 20, 22, 38, 54, 107, 108, 124, 142, 160, 178, 207, 208, 209,
@@ -1522,8 +1549,16 @@ static int attack_state_14(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num2,
         }
     }
 
-    /* Lighting.AddLight is presentation. NPC.cs 41638-41642. */
-    (void)num62;
+    if (num62 > 0.0f) {
+        /* Lighting.AddLight(Center, GetMagicAuraColor().ToVector3() * num62).
+         * NPC.cs 41638-41642. */
+        float ar, ag, ab;
+        int lrc;
+        magic_aura_rgb(npc, &ar, &ag, &ab);
+        lrc = tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, ar * num62, ag * num62, ab * num62);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     if (npc->ai[1] <= 0.0f) {
         npc->ai[0] = (npc->local_ai[2] == 8.0f && flag13) ? 8.0f : 0.0f;

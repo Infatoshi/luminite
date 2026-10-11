@@ -7,6 +7,7 @@
  * presentation; Spawn_StellarTune still draws Main.rand.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -224,7 +225,12 @@ int tr_projectile_ai_style_167(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     cy = catmull_rom(value.y, center.y, vector.y, value2.y, num2);
     set_center(proj, cx, cy);
     if (proj->type == 856) {
-        /* Lighting.AddLight is presentation. Projectile.cs 33347. */
+        /* Lighting.AddLight(Center, Color.HotPink.ToVector3() * 0.3).
+         * Projectile.cs 33347. */
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 255.0f / 255.0f * 0.3f, 105.0f / 255.0f * 0.3f,
+                                      180.0f / 255.0f * 0.3f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
         proj->rotation = k_pi() * 2.0f * num2 * 1.0f;
     }
     return TR_TICK_OK;

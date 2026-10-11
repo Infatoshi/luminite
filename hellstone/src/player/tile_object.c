@@ -26,6 +26,7 @@
 #include "terraria/world/update_world.h"
 #include "terraria/world.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* TE kinds for te_add. */
@@ -1648,6 +1649,34 @@ int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+size_t tr_player_object_preview_aux_text(tr_tick_sim_t *sim, char *out, size_t cap)
+{
+    /* Oracle 0134 aux "objectPreview": "<w>x<h>:" then each _data value in
+     * row-major order followed by ",". A null _data prints 0x0. */
+    const tr_ck_value_t *d = preview_ck_data(sim);
+    int32_t w = 0;
+    int32_t h = 0;
+    int32_t i;
+    size_t o;
+    int n;
+
+    if (d && d->kind == TR_CK_KIND_ARRAY && d->u.seq.rank == 2) {
+        w = d->u.seq.lengths[0];
+        h = d->u.seq.lengths[1];
+    }
+    n = snprintf(out, cap, "%dx%d:", (int)w, (int)h);
+    if (n < 0 || (size_t)n >= cap)
+        return 0;
+    o = (size_t)n;
+    for (i = 0; i < w * h; i++) {
+        n = snprintf(out + o, cap - o, "%d,", (int)d->u.seq.items[i].u.i32);
+        if (n < 0 || (size_t)n >= cap - o)
+            return 0;
+        o += (size_t)n;
+    }
+    return o;
+}
+
 int tr_player_object_preview_reset(tr_tick_sim_t *sim)
 {
     /* TileObject.objectPreview.Reset (Player.Update, Player.cs:20327). */
@@ -1835,8 +1864,11 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
 {
     /* TEItemFrame.OnPlayerInteraction TEItemFrame.cs 146-170 and
      * TEWeaponsRack.OnPlayerInteraction TEWeaponsRack.cs 194-214, with
-     * PlaceItemInFrame / TryPlacing. GamepadEnableGrappleCooldown is gamepad
-     * only; NetMessage is netMode 1. */
+     * TEItemFrame.PlaceItemInFrame TEItemFrame.cs 175-218,
+     * TEItemFrame.TryPlacing TEItemFrame.cs 116-145,
+     * TEWeaponsRack.PlaceItemInFrame TEWeaponsRack.cs 227-266 and
+     * TEWeaponsRack.TryPlacing TEWeaponsRack.cs 163-192.
+     * GamepadEnableGrappleCooldown is gamepad only; NetMessage is netMode 1. */
     int rack = type == 471;
     int32_t sel = p->selected_item;
     tr_tick_item_t *it;
@@ -1884,7 +1916,8 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
      * ItemLoader.TransferWithLimit(item, 1) (ItemLoader.cs 1630-1640). */
     TR_TRY(tr_tick_range_frame(sim, x, y, x + (rack ? 3 : 2), y + (rack ? 3 : 2)));
     TR_TRY(te_item_slots(sim, x, y, rack, slots) ? TR_TICK_OK
-           : tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TE vanished at %d,%d", (int)x, (int)y));
+           : tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                              "UNIMPLEMENTED TryPlacing Find -1 Item.NewItem TEItemFrame.cs:128"));
     TR_TRY(te_load_item(sim, slots, &held));
     if (held.stack > 0)
         TR_TRY(te_drop_item(sim, x, y, slots, rack == 2 ? 16 : 32));

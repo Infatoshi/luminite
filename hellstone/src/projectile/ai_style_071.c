@@ -7,6 +7,7 @@
  * is real. Lighting.AddLight is skipped under presentation.
  */
 
+#include "terraria/light.h"
 #include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -190,8 +191,11 @@ static int style71_dust_branch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->alpha = 50;
     proj->rotation += proj->velocity.x * 0.1f;
     proj->frame = tr_f32_to_i32(proj->local_ai[1] / 3.0f) % 3;
-    /* Lighting.AddLight. Projectile.cs 23130. Presentation. */
-    return TR_TICK_OK;
+    /* Lighting.AddLight((int)Center.X / 16, (int)Center.Y / 16, ...).
+     * Projectile.cs 23130. */
+    return tr_light_add(sim, (int32_t)(proj->position.x + (float)(proj->width / 2)) / 16,
+                        (int32_t)(proj->position.y + (float)(proj->height / 2)) / 16, 0.1f, 0.4f,
+                        0.6f);
 }
 
 int tr_projectile_ai_style_071_on_tile_collide(tr_tick_sim_t *sim,

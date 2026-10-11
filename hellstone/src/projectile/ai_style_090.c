@@ -160,7 +160,7 @@ int tr_projectile_ai_style_090(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     proj->direction = pl->direction;
     proj->sprite_direction = proj->direction;
-    rc = tr_light_add_pos(sim, proj->position.x, proj->position.y, 0.35f, 0.35f, 0.1f);
+    rc = tr_light_add_pos(sim, proj->position.x, proj->position.y, 0.35f, 0.35f, 0.1f); /* Projectile.cs 24865 */
     if (rc != TR_TICK_OK)
         return rc;
     proj->local_ai[0] += 1.0f;

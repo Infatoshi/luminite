@@ -4484,8 +4484,8 @@ static int anchor_valid_solid(const tr_world_t *w, int32_t x, int32_t y)
  * open 2x1; drop Trap Door item 3239). */
 
 /* WorldGen.CheckTallGate WorldGen.cs 36690-36744 (tiles 388/389: 1x5,
- * CoordinateHeights {18,16,16,16,18}, padding 2, TileObjectData.cs
- * 2101-2140). CheckTileAnchors mode 2 SolidTile (WorldGen.cs 36803). */
+ * CoordinateHeights {18,16,16,16,18}, padding 2, TileObjectData.cs 2101-2140).
+ * CheckTileAnchors mode 2 SolidTile (WorldGen.cs 36803). */
 static int check_tall_gate(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
 {
     static const int32_t k_heights[5] = { 18, 16, 16, 16, 18 };
@@ -6136,6 +6136,17 @@ static int32_t campfire_item(int32_t style)
     return 966;
 }
 
+/* KillTile_GetItemDrops includeLargeObjectDrops arms for the dresser 88
+ * and campfire 215 (WorldGen.cs 46620-46629): style frameX / 54. */
+int32_t tr_worldgen_large_object_item(int32_t type, int32_t frame_x)
+{
+    if (type == 88)
+        return dresser_item(frame_x / 54);
+    if (type == 215)
+        return campfire_item(frame_x / 54);
+    return 0;
+}
+
 /* Check3x2 table (14) drop. WorldGen.cs 34527-34611. */
 static int32_t table_item(int32_t num6)
 {
@@ -6764,8 +6775,8 @@ int32_t tr_clock_item(int32_t num7)
 }
 
 /* Check2xX drops. WorldGen.cs 27519-27929. 378 (training dummy) also
- * kills its tile entity and stays fail-closed. */
-static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j,
+ * kills its tile entity. */
+static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j, int32_t num6,
                           int32_t type, int32_t frame_x, int32_t frame_y)
 {
     static const int16_t k_statue[][2] = {
@@ -6781,8 +6792,14 @@ static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j,
     int32_t item = 0;
     size_t n;
 
-    if (type == 378)
-        return TR_WG_ERR_UNIMPLEMENTED; /* TETrainingDummy.Kill 27744 */
+    if (type == 378) {
+        /* WorldGen.cs 27918-27921: the dummy item in a 32x48 box, then
+         * TETrainingDummy.Kill(num, num6) (TETrainingDummy.cs 119-127). */
+        int rc = tr_worldgen_tile_break_item(sim, num * 16, j * 16, 32, 48, 3202);
+        if (rc < 0)
+            return rc;
+        return tr_worldgen_te_kill(sim, num, num6, 5);
+    }
     if (type == 104) {
         item = tr_clock_item(frame_x / 36);
     } else if (type == 105) {
@@ -6914,7 +6931,7 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
         }
     }
     if (!sim->gen) {
-        rc = check_2xX_drop(sim, num, j, type, frame_x, frame_y0);
+        rc = check_2xX_drop(sim, num, j, num6, type, frame_x, frame_y0);
         if (rc < 0)
             return restore_destroy_object(sim, rc);
     }
@@ -10377,6 +10394,7 @@ static int check_stinkbug_blocker(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
  * 386 2x2) with GetTopLeftAndStyles / CheckTileFrames / CheckTileAnchors
  * (AnchorType.SolidTile). The neighbourhood reframes before destroyObject
  * clears. */
+/* WorldGen.CheckTileFrames WorldGen.cs 36813-36824 (frameInc 18). */
 static int trapdoor_frames_ok(const tr_world_t *w, int32_t type, int32_t sx, int32_t sy,
                               int32_t wd, int32_t ht, int32_t px, int32_t py)
 {
@@ -10397,7 +10415,8 @@ static int trapdoor_frames_ok(const tr_world_t *w, int32_t type, int32_t sx, int
 
 static int trapdoor_anchors_ok(const tr_world_t *w, int32_t sx, int32_t sy, int32_t wd)
 {
-    /* CheckTileAnchors(sx, sy, wd, 1, mode 1, SolidTile): left and right. */
+    /* WorldGen.CheckTileAnchors WorldGen.cs 36826-36849 with (sx, sy, wd, 1,
+     * mode 1, SolidTile): left and right. */
     return anchor_valid_solid(w, sx - 1, sy) && anchor_valid_solid(w, sx + wd, sy);
 }
 
@@ -11119,8 +11138,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 186:
         case 187:
         case 488:
-        /* Rubblemaker fakes 647 / 648 / 651 share the 488 arm (WorldGen.cs
-         * 60853-60856 break to Check3x2). */
+        /* Rubblemaker fakes 647 / 648 / 651 share the 488 arm (WorldGen.cs 60853-60856
+         * break to Check3x2). */
         case 647:
         case 648:
         case 651:

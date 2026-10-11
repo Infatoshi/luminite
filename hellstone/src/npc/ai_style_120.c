@@ -1337,7 +1337,7 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->alpha = clamp_i32(npc->alpha - 5, 0, 255);
     {
         float op = opacity_of(npc);
-        return tr_light_add_pos(sim, npc_center_x(npc), npc_center_y(npc), op, op, op);
+        return tr_light_add_pos(sim, npc_center_x(npc), npc_center_y(npc), op, op, op); /* NPC.cs 34928 */
     }
 }
 

@@ -8,6 +8,7 @@
  * fail closed. Shot types 664/666/668 are spawned through projectile_new.c.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
 
@@ -464,6 +465,15 @@ int tr_projectile_ai_style_130(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     num8 = 80;
 
     if (proj->type == 663) {
+        {
+        /* Projectile.cs 49013-49014. */
+        float bx = proj->position.x + (float)(proj->width / 2), by = proj->position.y + (float)proj->height;
+        rc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.4f * 1.0f, 0.2f * 1.0f, 0.1f * 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_light_add_pos(sim, bx, by - 10.0f, 0.4f * 1.0f, 0.2f * 1.0f, 0.1f * 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
         rc = type_663_visuals(sim, proj, &vector_x, &vector_y);
         if (rc != TR_TICK_OK)
             return rc;
@@ -472,6 +482,15 @@ int tr_projectile_ai_style_130(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num4 += 3.0f;
         num6 = 8;
         num2 = 666;
+        {
+        /* Projectile.cs 49055-49056. */
+        float bx = proj->position.x + (float)(proj->width / 2), by = proj->position.y + (float)proj->height;
+        rc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.4f * 1.2f, 0.2f * 1.2f, 0.1f * 1.2f);
+        if (rc == TR_TICK_OK)
+            rc = tr_light_add_pos(sim, bx, by - 10.0f, 0.4f * 1.2f, 0.2f * 1.2f, 0.1f * 1.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
         rc = type_665_visuals(sim, proj, &vector_x, &vector_y);
         if (rc != TR_TICK_OK)
             return rc;
@@ -480,6 +499,15 @@ int tr_projectile_ai_style_130(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num4 += 6.0f;
         num6 = 8;
         num2 = 668;
+        {
+        /* Projectile.cs 49101-49102. */
+        float bx = proj->position.x + (float)(proj->width / 2), by = proj->position.y + (float)proj->height;
+        rc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.4f * 1.5f, 0.2f * 1.5f, 0.1f * 1.5f);
+        if (rc == TR_TICK_OK)
+            rc = tr_light_add_pos(sim, bx, by - 10.0f, 0.4f * 1.5f, 0.2f * 1.5f, 0.1f * 1.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
         rc = type_667_visuals(sim, proj, &vector_x, &vector_y);
         if (rc != TR_TICK_OK)
             return rc;

@@ -16,6 +16,7 @@
  */
 
 #include "terraria/light.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 
@@ -167,6 +168,22 @@ static const tr_mount_data_t *mount_data(int32_t type)
     if (!tr_mount_supported(type))
         return NULL;
     return &k_mounts[type];
+}
+
+int32_t tr_mount_x_offset(int32_t type)
+{
+    /* MountData.xOffset. */
+    const tr_mount_data_t *d = mount_data(type);
+    return d ? d->x_offset : 0;
+}
+
+float tr_mount_ability_charge(const tr_tick_player_t *p)
+{
+    /* Mount.AbilityCharge Mount.cs:380: _abilityCharge / abilityChargeMax. */
+    const tr_mount_data_t *d = mount_data(p->mount.type);
+    if (!d)
+        return 0.0f;
+    return (float)p->mount.ability_charge / (float)d->ability_charge_max;
 }
 
 int32_t tr_mount_height_boost(const tr_tick_player_t *p)
@@ -1770,8 +1787,7 @@ static int hell_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p)
 
 static int mech_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_mount_data_t *d)
 {
-    /* Mount.UpdateEffects case 11 Mount.cs 3824-3877. Lighting.AddLight is
-     * not modelled here (as case 24). */
+    /* Mount.UpdateEffects case 11 Mount.cs 3824-3877. */
     const float qpi = 3.14159274f / 4.0f;
     int32_t num5 = p->velocity.x > 0.0f ? 1 : (p->velocity.x < 0.0f ? -1 : 0);
     float fr = p->full_rotation;
@@ -1788,6 +1804,24 @@ static int mech_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, const t
         num5 = p->direction;
     if (sim->world.net_mode == 2)
         return TR_TICK_OK;
+    {
+        /* vector4 = (0.4, 0.12, 0.15) * (1 + |velocity.X| / RunSpeed * 2.5)
+         * at Center, Top, Bottom, Left, Right. Mount.cs 3825-3839. */
+        int ok = 1;
+        float rs = tr_mount_run_speed(p, &ok);
+        float num4 = 1.0f + fabsf(p->velocity.x) / rs * 2.5f;
+        float lr = 0.4f * num4, lg = 0.12f * num4, lb = 0.15f * num4;
+        float cx = p->position.x + (float)(p->width / 2), cy = p->position.y + (float)(p->height / 2);
+        if (!ok)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED Mount.RunSpeed type %d Mount.cs:3826",
+                                    (int)p->mount.type);
+        TR_TRY(tr_light_add_pos(sim, cx, cy, lr, lg, lb));
+        TR_TRY(tr_light_add_pos(sim, cx, p->position.y, lr, lg, lb));
+        TR_TRY(tr_light_add_pos(sim, cx, p->position.y + (float)p->height, lr, lg, lb));
+        TR_TRY(tr_light_add_pos(sim, p->position.x, cy, lr, lg, lb));
+        TR_TRY(tr_light_add_pos(sim, p->position.x + (float)p->width, cy, lr, lg, lb));
+    }
     num6 = -24.0f;
     if (p->direction != num5)
         num6 = -22.0f;
@@ -1883,6 +1917,10 @@ static int witch_broom_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     pos3.x = c.x + (float)(29 * p->direction) + rv.x * 11.0f;
     pos3.y = c.y + -4.0f + rv.y * 11.0f;
     rc = rotated_relative_point(sim, p, pos3, &v11);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Lighting.AddLight(vector11, (1, 0.75, 0.5) * 0.85). Mount.cs 3657-3659. */
+    rc = tr_light_add_pos(sim, v11.x, v11.y, 1.0f * 0.85f, 0.75f * 0.85f, 0.5f * 0.85f);
     if (rc != TR_TICK_OK)
         return rc;
     if (tr_rng_next_max(&sim->main_rand, 45, 3660u) == 0) {
@@ -2250,6 +2288,46 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED InAPlaceWithWind off the map WorldGen.cs:65141");
         if (fs) {
+            /* Colors.CurrentLiquidColor.ToVector3() * 0.4 at the tile ahead,
+             * or beside the player when that tile is solid. Mount.cs 3798-3805. */
+            static const uint8_t liq[11][3] = {
+                { 9, 61, 191 }, { 253, 32, 3 }, { 59, 29, 131 }, { 7, 145, 142 },
+                { 171, 11, 209 }, { 9, 137, 191 }, { 168, 106, 32 }, { 36, 60, 148 },
+                { 65, 59, 101 }, { 200, 0, 0 }, { 177, 54, 79 }
+            };
+            int32_t cr = 0, cg = 0, cb = 0, k, first = 1, tx, ty;
+            float cx = p->position.x + (float)(p->width / 2), cy = p->position.y + (float)(p->height / 2);
+            float lr, lg, lb;
+            int lrc;
+            for (k = 0; k < 11; k++) {
+                float a = sim->world.liquid_alpha[k];
+                if (!(a > 0.0f))
+                    continue;
+                if (first) {
+                    first = 0;
+                    cr = liq[k][0];
+                    cg = liq[k][1];
+                    cb = liq[k][2];
+                } else {
+                    /* Color.Lerp: amount clamped, (int)MathHelper.Lerp. */
+                    float t = a > 1.0f ? 1.0f : a;
+                    cr = (int32_t)((float)cr + ((float)liq[k][0] - (float)cr) * t);
+                    cg = (int32_t)((float)cg + ((float)liq[k][1] - (float)cg) * t);
+                    cb = (int32_t)((float)cb + ((float)liq[k][2] - (float)cb) * t);
+                }
+            }
+            lr = (float)cr / 255.0f * 0.4f;
+            lg = (float)cg / 255.0f * 0.4f;
+            lb = (float)cb / 255.0f * 0.4f;
+            tx = (int32_t)((cx + 1.0f * (float)p->direction * 20.0f + p->velocity.x * 10.0f) / 16.0f);
+            ty = (int32_t)((cy + 0.0f * (float)p->direction * 20.0f + p->velocity.y * 10.0f) / 16.0f);
+            /* Mount.cs 3802-3805. */
+            if (!tr_player_worldgen_solid_tile(sim, tx, ty))
+                lrc = tr_light_add(sim, tx, ty, lr, lg, lb);
+            else
+                lrc = tr_light_add_pos(sim, cx + 1.0f * (float)p->direction * 20.0f, cy + 0.0f * (float)p->direction * 20.0f, lr, lg, lb);
+            if (lrc != TR_TICK_OK)
+                return lrc;
             /* Player.cs:3802 allDamage = GetDamage(Generic). */
             tr_player_damage_add(sim, p, 1, 0.15f);
         }
@@ -2278,8 +2356,20 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
     case 16:
         p->ignore_water = 1;
         break;
-    case 24:
+    case 24: {
+        /* v3_1 = (0.1, 0.3, 1) * 0.4; CastLightOpen from MountedCenter along
+         * velocity * 6 (width 40), then Left..Right (width 40).
+         * Mount.cs 3916-3918. */
+        float mcx, mcy;
+        float cy = p->position.y + (float)(p->height / 2);
+        TR_TRY(tr_player_mounted_center(sim, p, &mcx, &mcy));
+        TR_TRY(tr_cast_light_line(sim, mcx, mcy, mcx + p->velocity.x * 6.0f,
+                                  mcy + p->velocity.y * 6.0f, 40.0f, 0.1f * 0.4f, 0.3f * 0.4f,
+                                  1.0f * 0.4f, 1));
+        TR_TRY(tr_cast_light_line(sim, p->position.x, cy, p->position.x + (float)p->width, cy,
+                                  40.0f, 0.1f * 0.4f, 0.3f * 0.4f, 1.0f * 0.4f, 1));
         break;
+    }
     case 36:
         return steam_minecart_effect(sim, p, 303);
     case 32:
@@ -2366,10 +2456,70 @@ static int golf_wheel_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, float lx, fl
     return TR_TICK_OK;
 }
 
+typedef struct {
+    float v2x, v2y, f1;
+    int rc;
+} golf_light_ctx_t;
+
+static int golf_light_plot(tr_tick_sim_t *sim, void *vctx, int32_t x, int32_t y)
+{
+    /* DelegateMethods.CastLightOpen_StopForSolids_ScaleWithDistance
+     * DelegateMethods.cs 550-567 with v3_1 = (0.7, 0.7, 0.7). */
+    golf_light_ctx_t *c = (golf_light_ctx_t *)vctx;
+    const tr_world_t *w = &sim->ck->world;
+    size_t id;
+    uint32_t bits;
+    int32_t t;
+
+    if (x < 0 || x >= sim->world.max_tiles_x || y < 0 || y >= sim->world.max_tiles_y)
+        return 0;
+    id = tr_tile_id(w, x, y);
+    bits = w->state[id].bits;
+    t = (int32_t)w->tile_type[id];
+    if ((bits & TR_STATE_ACTIVE) == 0 || (bits & TR_STATE_ACTUATED) != 0
+        || (t < 699 && sim->world.tile_solid_top[t]) || !(t < 699 && sim->world.tile_solid[t])) {
+        float dx = c->v2x - (float)x, dy = c->v2y - (float)y;
+        float num = (float)sqrt((double)(dx * dx + dy * dy));
+        float m = 0.65f + (1.0f - 0.65f) * (num / c->f1);
+        c->rc = tr_light_add(sim, x, y, 0.7f * m, 0.7f * m, 0.7f * m);
+        return c->rc == TR_TICK_OK ? 1 : -1;
+    }
+    return 0;
+}
+
+static int golf_cart_light(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    /* Mount.EmitGolfCartlight(Bottom + (direction * 40, -20), direction).
+     * Mount.cs 3481, 3499-3515. */
+    float wx = p->position.x + (float)(p->width / 2) + (float)(p->direction * 40);
+    float wy = p->position.y + (float)p->height + -20.0f;
+    float num = p->direction == -1 ? 3.14159274f : 0.0f;
+    const float num2 = 3.14159274f / 32.0f;
+    const int32_t num3 = 5;
+    const float num4 = 200.0f;
+    golf_light_ctx_t c;
+    float num5;
+
+    c.v2x = (float)(int32_t)(wx / 16.0f);
+    c.v2y = (float)(int32_t)(wy / 16.0f);
+    c.f1 = num4 / 16.0f;
+    for (num5 = 0.0f; num5 < (float)num3; num5 += 1.0f) {
+        float a = num + num2 * (num5 - (float)(num3 / 2));
+        float vx = (float)cos((double)a), vy = (float)sin((double)a);
+        int pr;
+        c.rc = TR_TICK_OK;
+        pr = tr_plot_tile_line(sim, (double)wx, (double)wy, (double)(wx + vx * num4),
+                               (double)(wy + vy * num4), 8.0, golf_light_plot, &c);
+        if (pr < 0)
+            return c.rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int golf_cart_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
 {
     /* Mount.UpdateFrame_GolfCart Mount.cs:3442. Wheel dust is skipped for
-     * state 0/2/3/4. EmitGolfCartlight is presentation. */
+     * state 0/2/3/4. */
     if (state != 2) {
         if (p->mount.frame_extra_counter != 0.0f || p->mount.frame_extra != 0) {
             if (p->mount.frame_extra_counter == -1.0f) {
@@ -2406,9 +2556,11 @@ static int golf_cart_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
         int rc = golf_wheel_dust(sim, p, bx + (float)(p->direction * -20), by);
         if (rc != TR_TICK_OK)
             return rc;
-        return golf_wheel_dust(sim, p, bx + (float)(p->direction * 20), by);
+        rc = golf_wheel_dust(sim, p, bx + (float)(p->direction * 20), by);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
-    return TR_TICK_OK;
+    return golf_cart_light(sim, p);
 }
 
 static float get_tile_rotation(const tr_tick_sim_t *sim, float px, float py)
@@ -2741,6 +2893,12 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
                 p->basilisk_charge = 0.0f;
             if (p->basilisk_charge > 1.0f)
                 p->basilisk_charge = 1.0f;
+        }
+        if ((double)p->position.y > sim->world.world_surface * 16.0 + 160.0) {
+            /* Mount.cs 3134-3135. */
+            rc = tr_light_add_pos(sim, p->position.x + (float)(p->width / 2), p->position.y + (float)(p->height / 2), 0.5f, 0.1f, 0.1f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         if (fast && p->velocity.y == 0.0f) {
             for (i = 0; i < 2; i++) {

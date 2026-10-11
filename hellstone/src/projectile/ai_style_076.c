@@ -10,6 +10,8 @@
  * spawned from UseAbility when the owner stops channeling.
  */
 
+#include "terraria/light.h"
+#include "terraria/player/player.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -106,7 +108,7 @@ static int aim_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
     int32_t mount_type;
 
     /* Mount.AimAbility. Mount.cs 4069-4201. MountLoader is a no-op without
-     * mods. Lighting.AddLight is presentation. */
+     * mods. */
     mount_type = pl->mount.type;
     pl->mount.aiming = 1;
     if (mount_type == 9) {
@@ -156,13 +158,44 @@ static int aim_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         } else if ((double)num3 > -112.5) {
             pl->mount.frame_extra = 6;
         }
-        /* AbilityCharge > 0 only lights. Presentation. Mount.cs 4115-4131. */
+        {
+            /* AbilityCharge > 0: two eye lights. Mount.cs 4115-4131. */
+            static const float eye[10][2] = {
+                { 60.0f, 2.0f }, { 70.0f, 6.0f }, { 68.0f, 6.0f }, { 76.0f, 12.0f },
+                { 80.0f, 10.0f }, { 84.0f, 18.0f }, { 74.0f, 20.0f }, { 76.0f, 24.0f },
+                { 70.0f, 34.0f }, { 76.0f, 34.0f }
+            };
+            float charge = tr_mount_ability_charge(pl);
+            if (charge > 0.0f) {
+                float vx = pl->position.x + (float)(pl->width / 2);
+                float vy = pl->position.y + (float)pl->height;
+                int32_t num4 = (pl->mount.frame_extra - 6) * 2;
+                int32_t i;
+                for (i = 0; i < 2; i++) {
+                    float x2, y2;
+                    int lrc;
+                    if (num4 + i < 0 || num4 + i >= 10)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                                "scutlixEyePositions index %d Mount.cs:4122",
+                                                (int)(num4 + i));
+                    y2 = vy + eye[num4 + i][1];
+                    if (pl->direction == -1)
+                        x2 = vx - eye[num4 + i][0] - (float)tr_mount_x_offset(9);
+                    else
+                        x2 = vx + eye[num4 + i][0] + (float)tr_mount_x_offset(9);
+                    lrc = tr_light_add(sim, (int32_t)(x2 / 16.0f), (int32_t)(y2 / 16.0f),
+                                       1.0f * charge, 0.0f, 0.0f);
+                    if (lrc != TR_TICK_OK)
+                        return lrc;
+                }
+            }
+        }
         (void)frame_extra;
         (void)direction;
         return TR_TICK_OK;
     }
     if (mount_type == 46) {
-        /* Mount.cs 4140-4171. AbilityCharge > 0 only lights. */
+        /* Mount.cs 4140-4171. */
         float num3;
         tr_tick_vec2_t clamped = mouse;
         float cx = pl->position.x + (float)(pl->width / 2);
@@ -181,6 +214,19 @@ static int aim_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
             pl->mount.flip_draw = 1;
         else
             pl->mount.flip_draw = 0;
+        if (tr_mount_ability_charge(pl) > 0.0f) {
+            /* Mount.cs 4160-4168: two lights at (Center.X + width *
+             * direction, Bottom.Y - 12). */
+            float vx = pl->position.x + (float)(pl->width / 2) + (float)(pl->width * pl->direction);
+            float vy = pl->position.y + (float)pl->height - 12.0f;
+            int32_t j;
+            for (j = 0; j < 2; j++) {
+                int lrc = tr_light_add(sim, (int32_t)(vx / 16.0f), (int32_t)(vy / 16.0f), 0.7f,
+                                       0.4f, 0.4f); /* Mount.cs 4166 */
+                if (lrc != TR_TICK_OK)
+                    return lrc;
+            }
+        }
         return TR_TICK_OK;
     }
     if (mount_type == 8) {

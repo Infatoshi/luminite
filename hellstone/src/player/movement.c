@@ -15,6 +15,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/world/pressure_plate.h"
 
 #include "terraria/numeric.h"
 #include "terraria/world.h"
@@ -193,6 +194,11 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot)
 
     last_x = 0.0f;
     last_y = 0.0f;
+    if (sim->in_world_tick) {
+        rc = tr_world_pplate_last_position(sim, p->who_am_i, &last_x, &last_y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     width_f = (float)p->width;
     height_f = (float)p->height;
 
@@ -229,8 +235,10 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot)
             plate.w = 16;
             plate.h = 10;
             if (!rect_intersects(hitbox, plate) && !point_in(tiles_now, n_now, tiles_last[i])) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED PressurePlateHelper.MoveAwayFrom PressurePlateHelper.cs:64");
+                rc = tr_world_pplate_move_away_from(sim, tiles_last[i].x, tiles_last[i].y,
+                                                    p->who_am_i);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
         for (i = 0; i < n_now; i++) {
@@ -247,12 +255,15 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot)
             if (rect_intersects(hitbox, plate)
                 && (!point_in(tiles_last, n_last, tiles_now[i])
                     || !rect_intersects(hitbox_last, plate))) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED PressurePlateHelper.MoveInto PressurePlateHelper.cs:75");
+                rc = tr_world_pplate_move_into(sim, tiles_now[i].x, tiles_now[i].y, p->who_am_i);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
     }
-    /* PlayerLastPosition[whoAmI] = player.position is unbound. */
-    (void)p->who_am_i;
+    /* PlayerLastPosition[whoAmI] = player.position (PressurePlateHelper.cs 79),
+     * kept across in-world ticks; an isolated step starts from Zero. */
+    if (sim->in_world_tick)
+        return tr_world_pplate_set_last_position(sim, p->who_am_i, p->position.x, p->position.y);
     return TR_TICK_OK;
 }

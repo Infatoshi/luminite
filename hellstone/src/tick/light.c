@@ -586,6 +586,12 @@ int tr_light_add_pos(tr_tick_sim_t *sim, float px, float py, float r, float g, f
     return tr_light_add(sim, (int32_t)(px / 16.f), (int32_t)(py / 16.f), r, g, b);
 }
 
+int tr_light_add_center(tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h, float r,
+                        float g, float b)
+{
+    return tr_light_add_pos(sim, px + (float)(w / 2), py + (float)(h / 2), r, g, b);
+}
+
 int tr_light_add_torch(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t torch_id, float amount)
 {
     /* Lighting.AddLight(int, int, int torchID, float) Lighting.cs:150-154: no

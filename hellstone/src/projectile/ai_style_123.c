@@ -6,6 +6,7 @@
  * screen cull); customData Vector2 is recorded for Dust.cs 823-829.
  */
 
+#include "terraria/light.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -230,6 +231,14 @@ int tr_projectile_ai_style_123(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->direction = pl->direction;
         proj->rotation -= (float)proj->direction * (K_PI * 2.0f) / 120.0f;
         proj->scale = 1.0f - (float)proj->alpha / 255.0f;
+        {
+            /* Lighting.AddLight(Center, (0.3, 0.9, 0.7) * Opacity).
+             * Projectile.cs 27222. */
+            float op = 1.0f - (float)proj->alpha / 255.0f;
+            rc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.3f * op, 0.9f * op, 0.7f * op);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         rc = portal_dust(sim, proj, cx, cy);
         if (rc != TR_TICK_OK)
             return rc;

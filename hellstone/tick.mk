@@ -36,7 +36,8 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/door.c \
 	src/world/housing.c \
 	src/world/tile_drops.c \
-	src/world/pylon_system.c
+	src/world/pylon_system.c \
+	src/world/coin_revenge.c
 TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/pass_015_support.c src/worldgen/pass_085_dye_plants.c \
 	src/worldgen/pass_089_jungle_plants.c \
@@ -124,6 +125,7 @@ src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_
 	src/npc/despawn.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c src/projectile/projectile_tiles.c src/projectile/projectile_switch_tiles.c src/projectile/ai_style_000.c \
 	src/projectile/ai_style_010.c \
+	src/projectile/ai_style_109.c src/projectile/ai_style_127.c \
 	src/projectile/ai_style_001.c src/projectile/ai_style_002.c \
 	src/projectile/ai_style_003.c src/projectile/ai_style_004.c \
 	src/projectile/ai_style_005.c src/projectile/ai_style_006.c \
@@ -175,6 +177,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_058.c \
 	src/projectile/ai_style_059.c \
 	src/projectile/ai_style_060.c \
+	src/projectile/ai_style_115.c \
 	src/projectile/ai_style_061.c \
 	src/projectile/ai_style_062.c \
 	src/projectile/ai_style_063.c \

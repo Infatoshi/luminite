@@ -805,78 +805,19 @@ static int check_liquid_placement(const tr_tick_sim_t *sim, int32_t type,
     return 1;
 }
 
-static void reset_object_preview(tr_tick_sim_t *sim)
-{
-    /* TileObject.objectPreview.Reset TileObjectPreviewData.cs 138. */
-    sim->world.tile_object_object_preview.active = 0;
-    sim->world.tile_object_object_preview.coordinates.x = 0;
-    sim->world.tile_object_object_preview.coordinates.y = 0;
-    sim->world.tile_object_object_preview.object_start.x = 0;
-    sim->world.tile_object_object_preview.object_start.y = 0;
-    sim->world.tile_object_object_preview.percent_valid = 0.0f;
-    sim->world.tile_object_object_preview.type = 0;
-    sim->world.tile_object_object_preview.style = 0;
-    sim->world.tile_object_object_preview.alternate = -1;
-    sim->world.tile_object_object_preview.random = -1;
-    sim->world.tile_object_object_preview.size.x = 0;
-    sim->world.tile_object_object_preview.size.y = 0;
-}
 
-static int replace_tile_is_valid_solid(const tr_tick_sim_t *sim, int32_t type)
-{
-    /* WorldGen.ReplaceTile_IsValidSolid WorldGen.cs 45524. */
-    if (type_solid(sim, type) && !type_solid_top(sim, type)) {
-        if (!type_rope(sim, type))
-            return type_frame_important(sim, type) ? 0 : 1;
-        return 1;
-    }
-    return 0;
-}
-
-static int would_tile_replacement_work(const tr_tick_sim_t *sim,
-                                       int32_t attempting, int32_t occ)
-{
-    int flag;
-    int flag2;
-    int flag3;
-    int num;
-    int flag4;
-    int flag5;
-    int flag6;
-
-    /* WorldGen.WouldTileReplacementWork WorldGen.cs 45494. */
-    if (attempting < 0 || attempting >= TR_TILE_TABLE_CAP)
-        return 0;
-    if (tr_tile_sets_conversion_grass(attempting) || attempting == 633)
-        return 0;
-    flag = (!replace_tile_is_valid_solid(sim, attempting)
-            || !replace_tile_is_valid_solid(sim, occ)) ? 1 : 0;
-    flag2 = (!tr_tile_sets_torch(attempting) || !tr_tile_sets_torch(occ)) ? 1 : 0;
-    flag3 = (!tr_tile_sets_campfire(attempting)
-             || !tr_tile_sets_campfire(occ)) ? 1 : 0;
-    num = (!tr_tile_sets_platforms(attempting)
-           || !tr_tile_sets_platforms(occ)) ? 1 : 0;
-    flag4 = ((!replace_tile_is_valid_solid(sim, attempting)
-              && !tr_tile_sets_platforms(attempting))
-             || (!replace_tile_is_valid_solid(sim, occ)
-                 && !tr_tile_sets_platforms(occ))) ? 1 : 0;
-    flag5 = (!tr_tile_sets_basic_chest(attempting)
-             || !tr_tile_sets_basic_chest(occ)) ? 1 : 0;
-    flag6 = (!tr_tile_sets_basic_dresser(attempting)
-             || !tr_tile_sets_basic_dresser(occ)) ? 1 : 0;
-    return !(num && flag2 && flag3 && flag && flag4 && flag5 && flag6);
-}
-
-static int check_specific_block_swap(const tr_tick_sim_t *sim, int32_t placing,
-                                     int32_t occ)
+static int check_specific_block_swap(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                     int32_t placing, int32_t occ)
 {
     int flag2;
 
     /* PlaceThing_CheckSpecificValidtyCaseForBlockSwap Player.cs 33092. */
     flag2 = (tr_tile_sets_falling(occ) && !tr_tile_sets_falling(placing)) ? 1 : 0;
     if (flag2) {
-        /* GetBestPickaxe pick>=110 clears flag2. Loadout pickaxes are copper. */
-        flag2 = 1;
+        /* Player.cs 33096-33099: GetBestPickaxe pick >= 110 clears flag2. */
+        const tr_tick_item_t *best = tr_player_best_pickaxe(p);
+        if (best != NULL && best->pick >= 110)
+            flag2 = 0;
     }
     if (flag2 && sim->world.player_tile_target_y > 0) {
         int32_t ax = sim->world.player_tile_target_x;
@@ -950,7 +891,7 @@ static int valid_tile_for_replacement(tr_tick_sim_t *sim, tr_tick_player_t *p,
     occ = tile_in(sim, tx, ty) ? (int32_t)tile_type(sim, tx, ty) : 0;
     if (tr_tile_sets_doesnt_get_replaced_with_tile_replacement(occ))
         return TR_TICK_OK;
-    if (!check_specific_block_swap(sim, create, occ))
+    if (!check_specific_block_swap(sim, p, create, occ))
         return TR_TICK_OK;
     if (type_cut(sim, occ))
         return TR_TICK_OK;
@@ -1012,14 +953,17 @@ static int valid_tile_for_replacement(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (drop == it->type)
             return TR_TICK_OK;
     }
-    if (!would_tile_replacement_work(sim, create, occ))
+    /* WorldGen.WouldTileReplacementWork WorldGen.cs 45502 (rope and locked
+     * chest arms included). */
+    if (!tr_tick_would_tile_replacement_work(sim, create, sim->world.player_tile_target_x,
+                                             sim->world.player_tile_target_y))
         return TR_TICK_OK;
     *out = 1;
     return TR_TICK_OK;
 }
 
 static int try_replacing_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                               const tr_tick_item_t *it, int can_use, int *out)
+                               tr_tick_item_t *it, int can_use, int *out)
 {
     int valid;
     int rc;
@@ -1032,13 +976,63 @@ static int try_replacing_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (rc != TR_TICK_OK)
         return rc;
     if (valid)
-        reset_object_preview(sim);
+    {
+        /* TileObject.objectPreview.Reset clears _data too
+         * (TileObjectPreviewData.cs 138-150); go through the tile_object.c
+         * preview so its cached copy stays in step. */
+        int prc = tr_player_object_preview_reset(sim);
+        if (prc != TR_TICK_OK)
+            return prc;
+    }
     tx = sim->world.player_tile_target_x;
     ty = sim->world.player_tile_target_y;
     if (p->control_use_item && can_use && tile_active(sim, tx, ty)
-        && p->item_animation > 0 && p->item_time == 0 && valid)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TryReplacingTiles pickaxe Player.cs:32937");
+        && p->item_animation > 0 && p->item_time == 0 && valid) {
+        int proceed = 0;
+        int ok = 0;
+        int32_t num3 = it->create_tile;
+        int32_t num4 = it->place_style;
+        int32_t cache;
+
+        rc = tr_player_replace_hit(sim, p, it, &proceed);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!proceed) {
+            *out = 0;
+            return TR_TICK_OK;
+        }
+        /* Player.cs 32985-32993: the auto-accessory cache (1x1 for blocks)
+         * and the biome torch / campfire styles. */
+        if ((p->auto_paint || p->auto_actuator)
+            && (tr_tile_sets_basic_chest(num3) || tr_tile_sets_basic_dresser(num3)
+                || tr_tile_sets_campfire(num3)))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED block swap auto-accessory cache multitile Player.cs:32986");
+        cache = tile_active(sim, tx, ty) ? (int32_t)tile_type(sim, tx, ty) : -1;
+        if (using_biome_torches(p) && num3 == 4) {
+            rc = biome_torch_place_style(sim, p, &num3, &num4);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (using_biome_torches(p) && num3 == 215) {
+            rc = tr_player_biome_campfire_place_style(sim, p, &num3, &num4);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        /* WorldGen.ReplaceTile Player.cs 32994-32999. */
+        rc = tr_tick_replace_tile(sim, tx, ty, (uint16_t)num3, num4, &ok);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (ok) {
+            *out = 0;
+            rc = tr_player_replace_done(sim, p, it);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = auto_paint_and_actuate(sim, p, num3, cache);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     return TR_TICK_OK;
 }
 

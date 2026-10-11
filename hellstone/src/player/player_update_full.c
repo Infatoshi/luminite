@@ -13,6 +13,8 @@
  * dedServ. Unported arms fail closed with the C# line.
  */
 
+#include "terraria/light.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
 #include "terraria/tick_worldgen.h"
 #include "terraria/tables/npc_sets.h"
@@ -3277,7 +3279,13 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
         TR_TRY(tr_npc_dust_scale_velocity(sim, slot, 2.0f, 2.0f));
         armor_set_dye(sim);
     }
-    /* wings 27 Lighting.AddLight (29771) is the light map's. */
+    if (p->wings == 27 && p->wings_logic == p->wings) {
+        /* Player.cs 29774-29776. */
+        float num4 = 0.4f * p->stealth;
+        TR_TRY(tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16,
+                            (int32_t)(p->position.y + (float)(p->height / 2)) / 16, num4,
+                            num4 * 0.9f, num4 * 0.2f));
+    }
     if ((h == 5 && b == 5 && l == 5) || (h == 76 && b == 49 && l == 45)
         || (h == 74 && b == 48 && l == 44))
         p->social_shadow_rocket_boots = 1;
@@ -4178,7 +4186,7 @@ static int door_list(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_ck_value_t **li
 static int door_try_open(tr_tick_sim_t *sim, int32_t tx, int32_t ty, int32_t dir,
                          int32_t grav, puf_rect_t hit, int *opened)
 {
-    /* CommonDoorOpeningInfoProvider.TryOpenDoor DoorOpeningHelper.cs:64. */
+    /* CommonDoorOpeningInfoProvider.TryOpenDoor DoorOpeningHelper.cs 68-107. */
     puf_rect_t r;
     int ok = 0;
     int rc;
@@ -4215,8 +4223,9 @@ static int door_try_open(tr_tick_sim_t *sim, int32_t tx, int32_t ty, int32_t dir
 int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     puf_vals_t *vpool = puf_vals(sim);
-    /* DoorOpeningHelper.Update DoorOpeningHelper.cs:205. PreferenceSettings
-     * is EnabledForEverything. */
+    /* DoorOpeningHelper.Update DoorOpeningHelper.cs 224-232. PreferenceSettings
+     * is EnabledForEverything (ShouldTryOpeningDoors DoorOpeningHelper.cs 234-244);
+     * GetPlayerInfoForClosingDoor DoorOpeningHelper.cs 271-276 is the hitbox. */
     tr_ck_value_t *list;
     tr_ck_value_t *timev;
     puf_rect_t hb;
@@ -4231,15 +4240,40 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (rc != TR_TICK_OK)
         return rc;
     hb = player_hitbox(p);
-    /* LookForDoorsToClose DoorOpeningHelper.cs:239. */
+    /* LookForDoorsToClose DoorOpeningHelper.cs 261-269, CommonDoorOpeningInfoProvider.TryCloseDoor 109-141. */
     for (k = list->n - 1; k >= 0; k--) {
         int32_t tx = vpool->door_fields[k].u.point.x;
         int32_t ty = vpool->door_fields[k].u.point.y;
         int remove = 0;
-        if (!t_active(sim, tx, ty) || t_type(sim, tx, ty) == 10) {
+        /* The entry's handler is not in the checkpoint (only
+         * tileCoordsForToggling); a tall gate entry is one on 388/389. */
+        if (t_active(sim, tx, ty) && (t_type(sim, tx, ty) == 388 || t_type(sim, tx, ty) == 389)) {
+            /* TallGateOpeningInfoProvider.TryCloseDoor DoorOpeningHelper.cs 185-207. */
+            if (t_type(sim, tx, ty) != 389) {
+                remove = 1;
+            } else {
+                puf_rect_t v;
+                int32_t ix0, iy0, ix1, iy1;
+                v.x = tx * 16 - 1;
+                v.y = ty * 16;
+                v.w = 18;
+                v.h = 80;
+                ix0 = v.x > hb.x ? v.x : hb.x;
+                iy0 = v.y > hb.y ? v.y : hb.y;
+                ix1 = (v.x + v.w) < (hb.x + hb.w) ? (v.x + v.w) : (hb.x + hb.w);
+                iy1 = (v.y + v.h) < (hb.y + hb.h) ? (v.y + v.h) : (hb.y + hb.h);
+                if (!(ix1 > ix0 && iy1 > iy0)) {
+                    int sh = 0;
+                    rc = tr_world_shift_tall_gate(sim, tx, ty, 1, 0, &sh);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    remove = 1; /* ClosedDoor or FailedToCloseDoor: both != 0 */
+                }
+            }
+        } else if (!t_active(sim, tx, ty) || t_type(sim, tx, ty) == 10) {
             remove = 1;
         } else if (t_type(sim, tx, ty) != 11) {
-            return fail_line(sim, "doorHelper tall gate close DoorOpeningHelper.cs:165");
+            return fail_line(sim, "doorHelper door entry not a door DoorOpeningHelper.cs:114");
         } else {
             puf_rect_t v;
             int32_t num = t_frame_x(sim, tx, ty) % 72 / 18;
@@ -4277,7 +4311,10 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
             list->n--;
         }
     }
-    /* LookForDoorsToOpen DoorOpeningHelper.cs:256. */
+    /* LookForDoorsToOpen DoorOpeningHelper.cs 278-292,
+     * GetPlayerInfoForOpeningDoor DoorOpeningHelper.cs 294-324,
+     * TryGetHandler DoorOpeningHelper.cs 335-351,
+     * TryAutoOpeningDoor 326-333, TryGetHandler 335-351. */
     {
         int32_t num = (p->control_right ? 1 : 0) - (p->control_left ? 1 : 0);
         int32_t grav = tr_f32_to_i32(p->grav_dir);
@@ -4327,12 +4364,33 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                               sim->world.max_tiles_y))
                         continue;
                     type = t_type(sim, i, j);
-                    if (type == 388)
-                        return fail_line(sim, "doorHelper tall gate open DoorOpeningHelper.cs:131");
-                    if (type != 10)
+                    if (type == 388) {
+                        /* TallGateOpeningInfoProvider ProvideInfo / TryOpenDoor
+                         * DoorOpeningHelper.cs 145-183: a 16x80 box, then
+                         * ShiftTallGate(closing: false). */
+                        puf_rect_t r;
+                        ty = j - t_frame_y(sim, i, j) % 90 / 18;
+                        r.x = i * 16;
+                        r.y = ty * 16;
+                        r.w = 16;
+                        r.h = 80;
+                        if (grav == 1) {
+                            r.h += 16;
+                        } else if (grav == -1) {
+                            r.y -= 16;
+                            r.h += 16;
+                        }
+                        if (prect_intersects(r, hit) && !(hit.y < r.y || hit.y + hit.h > r.y + r.h)) {
+                            rc = tr_world_shift_tall_gate(sim, i, ty, 0, 0, &opened);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    } else if (type == 10) {
+                        ty = j - t_frame_y(sim, i, j) % 54 / 18;
+                        rc = door_try_open(sim, i, ty, num, grav, hit, &opened);
+                    } else {
                         continue;
-                    ty = j - t_frame_y(sim, i, j) % 54 / 18;
-                    rc = door_try_open(sim, i, ty, num, grav, hit, &opened);
+                    }
                     if (rc != TR_TICK_OK)
                         return rc;
                     if (opened) {
@@ -4964,10 +5022,33 @@ static int rocket_boot_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static float yz_rgb_hue(tr_tick_color_t c)
+{
+    /* Main.rgbToHsl(c).X Main.cs:41290 (as wings.c). */
+    float r = (float)(int)c.r / 255.0f;
+    float g = (float)(int)c.g / 255.0f;
+    float b = (float)(int)c.b / 255.0f;
+    float mx = r > g ? r : g;
+    float mn = r < g ? r : g;
+    float h = 0.0f;
+    float d;
+    mx = mx > b ? mx : b;
+    mn = mn < b ? mn : b;
+    if (mx == mn)
+        return 0.0f;
+    d = mx - mn;
+    if (mx == r)
+        h = (g - b) / d + (float)(g < b ? 6 : 0);
+    if (mx == g)
+        h = (b - r) / d + 2.0f;
+    if (mx == b)
+        h = (r - g) / d + 4.0f;
+    return h / 6.0f;
+}
+
 static int yoraiz0r_eye(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* Player.Yoraiz0rEye Player.cs:10158. The eye light (PlotTileLine
-     * CastLightOpen) is presentation. */
+    /* Player.Yoraiz0rEye Player.cs:10158. */
     int32_t num = p->body_frame.y / 56;
     tr_tick_vec2_t hg;
     float v2x;
@@ -5023,6 +5104,23 @@ static int yoraiz0r_eye(tr_tick_sim_t *sim, tr_tick_player_t *p)
     case 6: num4 = 1.0f; break;
     case 7: num4 = 1.1f; break;
     default: break;
+    }
+    if (p->yoraiz0r_eye < 7) {
+        /* v3_1 = hslToRgb(rgbToHsl(eyeColor).X, 1, 0.5).ToVector3() * 0.5 *
+         * num4; CastLightOpen along Center..Center + velocity * 2 (width 4),
+         * or Left..Right when still. Player.cs 10228-10234. */
+        tr_light_vec3_t c;
+        float lcx = p->position.x + (float)(p->width / 2), lcy = p->position.y + (float)(p->height / 2);
+        tr_light_hsl_to_rgb(yz_rgb_hue(p->eye_color), 1.0f, 0.5f, &c);
+        c.x = c.x * 0.5f * num4;
+        c.y = c.y * 0.5f * num4;
+        c.z = c.z * 0.5f * num4;
+        if (p->velocity.x != 0.0f || p->velocity.y != 0.0f)
+            TR_TRY(tr_cast_light_line(sim, lcx, lcy, lcx + p->velocity.x * 2.0f,
+                                      lcy + p->velocity.y * 2.0f, 4.0f, c.x, c.y, c.z, 1));
+        else
+            TR_TRY(tr_cast_light_line(sim, p->position.x, lcy, p->position.x + (float)p->width,
+                                      lcy, 4.0f, c.x, c.y, c.z, 1));
     }
     dx = v6x - v7x;
     dy = v6y - v7y;
@@ -5183,7 +5281,7 @@ static tr_tick_vec2_t armor_light_point(const tr_tick_player_t *p, float x, floa
 
 static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* Player.UpdateArmorLights Player.cs:25069-25226. */
+    /* Player.UpdateArmorLights Player.cs:25069-25228. */
     float num = 0.f, num2 = 0.f, num3 = 0.f;
     float num4 = 0.f, num5 = 0.f, num6 = 0.f;
     float num7 = 0.f, num8 = 0.f, num9 = 0.f;

@@ -8,6 +8,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 
 static const int32_t k_style50_types[] = {
     261, 265
@@ -68,8 +69,13 @@ int tr_npc_ai_style_050(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* NPC.cs 22523-22530. */
         npc->no_tile_collide = 0;
         if (npc->collide_x || npc->collide_y) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect type 261 NPC.cs 72540");
+            /* Fungi Spore pops on a wall. NPC.cs 22525-22528 (critters lane). */
+            int hrc;
+            npc->life = 0;
+            hrc = tr_npc_combat_hit_effect_dmg(sim, npc, 0, 100.0);
+            if (hrc != TR_TICK_OK)
+                return hrc;
+            return tr_npc_check_dead(sim, npc);
         }
     } else {
         /* NPC.cs 22532-22534. Type 265 keeps noTileCollide. */

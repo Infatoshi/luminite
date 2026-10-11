@@ -8,6 +8,7 @@
  * skipped under Main.dedServ. NewProjectile uses src/projectile/projectile_new.c.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
@@ -221,9 +222,12 @@ static int fire_minion_shot(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     /* Player.TryUpdateChannel. Player.cs 43335-43337. */
     if (pl->channel_shot_cache.projectile_type_expected == child->type)
         pl->channel_shot_cache.projectile_index_expected = child->who_am_i;
-    if (set_time_left)
+    /* Only the 613 and default arms set timeLeft and netUpdate on the shot;
+     * 423's UFO laser does neither (Projectile.cs 47383 vs 47398-47399, 47425-47426). */
+    if (set_time_left) {
         child->time_left = 300;
-    child->net_update = 1;
+        child->net_update = 1;
+    }
     if (recoil) {
         /* velocity -= v / 3f: FNA Vector2 / float is a reciprocal multiply. */
         proj->velocity.x -= vel.x * (1.0f / 3.0f);
@@ -374,7 +378,12 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         minion_keep_alive(pl, &pl->ufo_minion, &proj->time_left);
     if (proj->type == 613) {
         minion_keep_alive(pl, &pl->stardust_minion, &proj->time_left);
-        /* Lighting.AddLight. Projectile.cs 46601. Presentation. */
+        {
+            /* Projectile.cs 46601. */
+            int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.2f, 0.6f, 0.7f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         if (proj->local_ai[1] > 0.0f)
             proj->local_ai[1] -= 1.0f;
     }

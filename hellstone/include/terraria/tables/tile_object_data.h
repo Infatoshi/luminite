@@ -102,8 +102,8 @@ typedef struct {
     int32_t place_override;
 } tr_tod_t;
 
-/* TileObjectData.GetTileData(type, style, alternate) TileObjectData.cs
- * 4971-4999: NULL when the type has none or style < 0. */
+/* TileObjectData.GetTileData(type, style, alternate) TileObjectData.cs 4971-4999:
+ * NULL when the type has none or style < 0. */
 const tr_tod_t *tr_tod_get(int32_t type, int32_t style, int32_t alternate);
 /* GetTileData(type, style).AlternatesCount. */
 int32_t tr_tod_alternates_count(int32_t type, int32_t style);

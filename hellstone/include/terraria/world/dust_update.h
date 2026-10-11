@@ -17,8 +17,8 @@ enum {
     TR_DUST_CUSTOM_INT0 = 1,
     TR_DUST_CUSTOM_INT1 = 2,
     TR_DUST_CUSTOM_OTHER = 3,
-    /* customData = an NPC (Main.npc slots are fixed objects): Dust.cs
-     * 1158-1170 for type 31 (critters lane). */
+    /* customData = an NPC (Main.npc slots are fixed objects): Dust.cs 1158-1170
+     * for type 31 (critters lane). */
     TR_DUST_CUSTOM_NPC = 4,
     TR_DUST_CUSTOM_PLAYER = 5, /* customData = Main.player[n]; n via _set_player */
     TR_DUST_CUSTOM_FLOAT = 6, /* customData = a float; value via _set_float */

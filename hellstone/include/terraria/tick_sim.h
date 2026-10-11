@@ -152,8 +152,8 @@ typedef struct tr_tick_sim {
         int32_t beam_cooldown;
         tr_tick_vec2_t crosshair;
     } mount_drill[TR_TICK_SIM_PLAYER_CAP];
-    /* Mount._mountSpecificData as the bool mounts 44/45 keep (Mount.cs
-     * 2983-2992, 3037-3046): null reads as false; SetMount and Dismount
+    /* Mount._mountSpecificData as the bool mounts 44/45 keep (Mount.cs 2983-2992,
+     * 3037-3046): null reads as false; SetMount and Dismount
      * null it (Mount.cs 4689, 4730). */
     int8_t mount_specific_flag[TR_TICK_SIM_PLAYER_CAP];
     /* Player.PotionDelayModifier (Player.TML.cs:101), schema-skipped. Only
