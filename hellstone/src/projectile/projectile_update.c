@@ -8513,17 +8513,18 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 }
             }
         } else if (proj->type == 861) {
-            /* Projectile.cs 57365. Football item 4743. */
+            /* Projectile.cs 57365. Football item 4743; nothing after NewItem, so
+             * newAndShiny stays as Item.cs 50562 left it. */
             rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
                                tr_f32_to_i32(proj->position.y),
-                               proj->width, proj->height, 4743, 1, 0);
+                               proj->width, proj->height, 4743, 1, 2);
             if (rc != TR_TICK_OK)
                 return rc;
         } else if (proj->type == 155) {
-            /* Projectile.cs 57362. Beach Ball item 859. */
+            /* Projectile.cs 57362. Beach Ball item 859; newAndShiny untouched. */
             rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
                                tr_f32_to_i32(proj->position.y),
-                               proj->width, proj->height, 859, 1, 0);
+                               proj->width, proj->height, 859, 1, 2);
             if (rc != TR_TICK_OK)
                 return rc;
         } else if (tr_projectile_style10_supported_type(proj->type)) {
