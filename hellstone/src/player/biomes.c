@@ -1291,8 +1291,32 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
     sim->world.shimmer_alpha = num7;
 
     if (sim->world.get_good_world) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED getGoodWorld biome light Player.cs:14128");
+        /* Player.cs 14128-14146: an Eater's Head (245) within 2000 px cuts
+         * the decay to 0.6x, else jungle temple 0.88x, dungeon 0.94x. */
+        int flag7 = 0;
+        int n = sim->npc_count < 200 ? sim->npc_count : 200;
+        int32_t k;
+
+        for (k = 0; k < n; k++) {
+            /* NPC.FindFirstNPC(245). */
+            if (sim->npcs[k].active && sim->npcs[k].type == 245) {
+                if (npc_center_dist(p, &sim->npcs[k]) < 2000.0f)
+                    flag7 = 1;
+                break;
+            }
+        }
+        if (flag7) {
+            num5 *= 0.6f;
+            num6 *= 0.6f;
+        } else if (p->zone4.value & (1u << 5)) {
+            /* ZoneLihzhardTemple. */
+            num5 *= 0.88f;
+            num6 *= 0.88f;
+        } else if (p->zone1.value & 1u) {
+            /* ZoneDungeon. */
+            num5 *= 0.94f;
+            num6 *= 0.94f;
+        }
     }
 
     if (num5 != sim->world.player_air_light_decay) {

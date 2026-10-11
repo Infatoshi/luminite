@@ -421,6 +421,10 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_035(sim, proj);
     if (proj->ai_style == 36)
         return tr_projectile_ai_style_036(sim, proj);
+    if (proj->ai_style == 37)
+        return tr_projectile_ai_style_037(sim, proj);
+    if (proj->ai_style == 38)
+        return tr_projectile_ai_style_038(sim, proj);
     if (proj->ai_style == 39)
         return tr_projectile_ai_style_039(sim, proj);
     if (proj->ai_style == 141)
@@ -473,6 +477,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_059(sim, proj);
     if (proj->ai_style == 115)
         return tr_projectile_ai_style_115(sim, proj);
+    if (proj->ai_style == 116)
+        return tr_projectile_ai_style_116(sim, proj);
     if (proj->ai_style == 60)
         return tr_projectile_ai_style_060(sim, proj);
     if (proj->ai_style == 61)
@@ -499,6 +505,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_069(sim, proj);
     if (proj->ai_style == 73)
         return tr_projectile_ai_style_073(sim, proj);
+    if (proj->ai_style == 74)
+        return tr_projectile_ai_style_074(sim, proj);
     if (proj->ai_style == 75)
         return tr_projectile_ai_style_075(sim, proj);
     if (proj->ai_style == 76)
@@ -537,8 +545,12 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_066(sim, proj);
     if (proj->ai_style == 88)
         return tr_projectile_ai_style_088(sim, proj);
+    if (proj->ai_style == 89)
+        return tr_projectile_ai_style_089(sim, proj);
     if (proj->ai_style == 102)
         return tr_projectile_ai_style_102(sim, proj);
+    if (proj->ai_style == 104)
+        return tr_projectile_ai_style_104(sim, proj);
     if (proj->ai_style == 105)
         return tr_projectile_ai_style_105(sim, proj);
     if (proj->ai_style == 106)
@@ -7330,6 +7342,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (tr_projectile_style86_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
+    } else if (tr_projectile_style089_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. Type 490 has no Kill visual body.
+         * Sound is presentation. */
     } else if (tr_projectile_style87_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Projectile.cs 50708-57042. */
     } else if (tr_projectile_style100_supported_type(proj->type)) {
@@ -9188,6 +9203,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 657 && proj->type != 656
                    /* Plantera thorn ball 277: no Kill arm (Projectile.cs 50708-57042). */
                    && proj->type != 277
+                   /* Trap blade 186, flame trap 187, Magical Harp 434,
+                    * Ancient Doom 565, Solar Eruption pillar 607: no Kill
+                    * arm (Projectile.cs 50708-57404). */
+                   && proj->type != 186 && proj->type != 187
+                   && proj->type != 434 && proj->type != 565 && proj->type != 607
                    /* AI_174 pets 881-893 etc.: Main.projPet, no Kill arm
                     * (Projectile.cs 54307 skips pets). */
                    && !tr_projectile_style174_supported_type(proj->type)) {
@@ -9579,8 +9599,14 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 656
                    && proj->type != 584
                    /* SporeTrap 567 / SporeTrap2 568: no owner-block arm
-                    * (57066-57600). */
-                   && proj->type != 567 && proj->type != 568) {
+                    * (57066-57600). Trap blade 186, flame trap 187,
+                    * Magical Harp 434, Ancient Doom 565, Solar Eruption
+                    * pillar 607: none either (57066-57600). Moon Lord's Eye
+                    * 490: no owner-block arm. */
+                   && proj->type != 567 && proj->type != 568
+                   && proj->type != 186 && proj->type != 187
+                   && proj->type != 434 && proj->type != 565 && proj->type != 607
+                   && proj->type != 490) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);

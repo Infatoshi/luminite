@@ -671,6 +671,13 @@ int tr_projectile_style65_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 89 (Moon Lord's Eye). Census:
+ * out/cs/tick/census-v1/ai_styles.json projectile style=89 method=inline.
+ * Projectile.cs 24749-24848. This lane names Moon Lord's Eye 490.
+ */
+int tr_projectile_ai_style_089(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 68 (ProjAIStyleID.MolotovCocktail).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=68
  * method=inline. Projectile.cs 22938-23004, OnTileCollide 15110-15115,
@@ -1581,4 +1588,28 @@ int tr_cast_light_point(tr_tick_sim_t *sim, int32_t x, int32_t y, float r, float
  * projectile_update.c. */
 int tr_projectile_light_disc_bounce_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/* VanillaAI dispatch for aiStyle 37 (trap blade 186). Projectile.cs
+ * 20468-20493. Unknown types fail closed. */
+int tr_projectile_ai_style_037(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style37_supported_type(int32_t type);
+
+/* VanillaAI dispatch for aiStyle 38 (flame trap 187, spits 188 every 6
+ * ticks). Projectile.cs 20494-20505. Unknown types fail closed. */
+int tr_projectile_ai_style_038(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style38_supported_type(int32_t type);
+
+/* VanillaAI dispatch for aiStyle 74 (Magical Harp 434).
+ * Projectile.cs 23357-23366. Unknown types fail closed. */
+int tr_projectile_ai_style_074(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style74_supported_type(int32_t type);
+
+/* VanillaAI dispatch for aiStyle 104 (Ancient Doom 565).
+ * Projectile.cs 25663-25694. Unknown types fail closed. */
+int tr_projectile_ai_style_104(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style104_supported_type(int32_t type);
+
+/* VanillaAI dispatch for aiStyle 116 (Solar Eruption pillar 607).
+ * Projectile.cs 26742-26766. Unknown types fail closed. */
+int tr_projectile_ai_style_116(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style116_supported_type(int32_t type);
 #endif

@@ -552,6 +552,65 @@ static int combat_counterweight(tr_tick_sim_t *sim, int32_t who, float hx, float
     return TR_TICK_OK;
 }
 
+/* Projectile.Damage's vanillaCanDamage gate (Projectile.cs 10188-10195):
+ * vanilla minions, pets and state-gated projectiles deal no contact damage
+ * unless their condition holds. With no mods loaded ProjectileLoader
+ * .CanDamage and .MinionContactDamage return null, so Main.projPet types
+ * never re-enable damage (ProjectileLoader.cs). Returns 1 when Damage
+ * returns before any hit. */
+static int vanilla_cannot_damage(const tr_tick_projectile_t *proj)
+{
+    const int32_t type = proj->type;
+
+    if (type == 18 || type == 72 || type == 86 || type == 87
+        || proj->ai_style == 31 || proj->ai_style == 32 || type == 226
+        || type == 378 || type == 613 || type == 650 || type == 882
+        || type == 888 || type == 895 || type == 896
+        || (type == 434 && proj->local_ai[0] != 0.0f)
+        || type == 439 || type == 444
+        || (type == 451 && ((int32_t)(proj->ai[0] - 1.0f) / proj->penetrate == 0
+                            || proj->ai[1] < 5.0f)
+            && proj->ai[0] != 0.0f)
+        || type == 500 || type == 653 || type == 1018 || type == 460
+        || type == 633 || type == 600 || type == 601 || type == 602
+        || type == 535 || (type == 631 && proj->local_ai[1] == 0.0f)
+        || (type == 537 && proj->local_ai[0] <= 30.0f) || type == 651
+        || (type == 188 && proj->local_ai[0] < 5.0f)
+        || (proj->ai_style == 137 && proj->ai[0] != 0.0f)
+        || proj->ai_style == 138
+        || (type == 261 && sqrtf(proj->velocity.x * proj->velocity.x
+                                 + proj->velocity.y * proj->velocity.y) < 1.5f)
+        || (type == 818 && proj->ai[0] < 1.0f) || type == 831 || type == 970
+        || (type == 833 && proj->ai[0] == 4.0f) || (type == 834 && proj->ai[0] == 4.0f)
+        || (type == 835 && proj->ai[0] == 4.0f)
+        || (type == 281 && proj->ai[0] == -3.0f)
+        || ((type == 598 || type == 636 || type == 614 || type == 971 || type == 975)
+            && proj->ai[0] == 1.0f)
+        || (type == 923 && proj->local_ai[0] <= 60.0f)
+        || (type == 919 && proj->local_ai[0] <= 60.0f)
+        || (proj->ai_style == 15 && proj->ai[0] == 0.0f && proj->local_ai[1] <= 12.0f)
+        || type == 861
+        || (type >= 511 && type <= 513 && proj->ai[1] >= 1.0f)
+        || type == 1007
+        || (proj->ai_style == 93 && proj->ai[0] != 0.0f && proj->ai[0] != 2.0f)
+        || (proj->ai_style == 10 && proj->local_ai[1] == -1.0f)
+        || (type == 85 && proj->local_ai[0] >= 54.0f)
+        || (tr_proj_sets_main_proj_pet(type) && type != 266 && type != 407
+            && type != 317 && (type != 388 || proj->ai[0] != 2.0f)
+            && (type < 390 || type > 392) && (type < 393 || type > 395)
+            && (type != 533 || !(proj->ai[0] >= 6.0f) || !(proj->ai[0] <= 8.0f))
+            && (type < 625 || type > 628)
+            && (type != 755 || proj->ai[0] == 0.0f)
+            && (type != 946 || proj->ai[0] == 0.0f) && type != 758 && type != 951
+            && type != 963
+            && (type != 759
+                || proj->frame == tr_proj_sets_main_proj_frames(type) - 1)
+            && type != 833 && type != 834 && type != 835 && type != 864
+            && (type != 623 || proj->ai[0] != 2.0f)))
+        return 1;
+    return 0;
+}
+
 static int combat_supported_proj(int32_t type)
 {
     /* tape-e3 copper shortsword stab 938 (aiStyle 161). Residue fixtures
@@ -607,8 +666,14 @@ static int combat_supported_proj(int32_t type)
          * skips at netMode 2). */
         || type == 514 || type == 857 || type == 871 || type == 916
         /* Lihzahrd power sphere 656: the immunity/localAI[0] arm
-         * (11531-11535) is ported in apply_hit. */
-        || type == 656)
+         * (11531-11535) is ported in apply_hit. Solar Eruption pillar
+         * 607: ai[0] = 1 / friendly = false (11517-11520, apply_hit).
+         * Magical Harp 434: numUpdates = 0 (11353-11355, apply_hit).
+         * Shadow hand 964: the x0.85 cut (11097, apply_hit switch). */
+        || type == 656 || type == 607 || type == 434 || type == 964
+        /* Trap blade 186, flame trap 187, Ancient Doom 565: no Damage
+         * arm (Projectile.cs 9427-12400). */
+        || type == 186 || type == 187 || type == 565)
         return 1;
     /* Flames trap 188: only the hitbox Inflate(20) (11888, ported in
      * projectile_shell.c) and the StatusNPC buff 323 (9724). Scutlix
@@ -884,6 +949,155 @@ static int combat_supported_proj(int32_t type)
         /* Wiring traps: geyser 654, mine 164, explosives 108: no Damage arm. */
         || type == 654 || type == 164 || type == 108)
         return 1;
+    /* newproj.tsv sweep, static scan residue: these types reach the Damage
+     * NPC branch with no per-type arm at all - no case in the armor-pen /
+     * knockback / post-hit type switches (Projectile.cs 10494-11162,
+     * 11163-11180) and no inline "type ==" arm in the branch body
+     * (10310-10494: 11, 31, 47, 57, 69, 22, 54, 318, 414, 604, 626-628,
+     * 676, 728, 756, 876, 955, 997; all ported above), or the type is
+     * swallowed by vanilla_cannot_damage (10188) before any arm runs.
+     * They take the fully ported generic path only. Grouped by aiStyle. */
+    if (
+        /* aiStyle 0: 7 types. */ type == 0 || (type >= 457 && type <= 458) || type == 832 ||
+            type == 874 || (type >= 924 && type <= 925) ||
+        /* aiStyle 1: 45 types. */ type == 38 || type == 81 || (type >= 83 && type <= 84) ||
+            type == 98 || type == 100 || type == 110 || type == 174 || type == 176 ||
+            type == 178 || type == 180 || type == 257 || type == 259 || type == 270 ||
+            (type >= 275 && type <= 276) || type == 289 || type == 299 ||
+            (type >= 435 && type <= 438) || type == 449 || type == 462 ||
+            (type >= 467 && type <= 468) || type == 498 || type == 508 || type == 572 ||
+            (type >= 576 && type <= 577) || type == 581 || (type >= 593 && type <= 594) ||
+            type == 601 || type == 605 || type == 622 || type == 680 || type == 719 ||
+            type == 811 || type == 814 || (type >= 920 && type <= 921) || type == 926 ||
+            type == 962 ||
+        /* aiStyle 6: 1 types (10 / 11 / 463 stay out: their post-loop
+         * NPC-transform arms at Projectile.cs 11727-11766 are not ported). */
+        type == 1019 ||
+        /* aiStyle 7: 31 types. */ type == 13 || type == 32 || (type >= 73 && type <= 74) ||
+            type == 165 || (type >= 230 && type <= 235) || type == 256 || type == 322 ||
+            (type >= 331 && type <= 332) || type == 372 || type == 396 || type == 403 ||
+            type == 446 || (type >= 486 && type <= 489) || (type >= 646 && type <= 649) ||
+            type == 652 || type == 753 || type == 865 || type == 935 ||
+        /* aiStyle 8: 1 types. */ type == 258 ||
+        /* aiStyle 10: 20 types. */ type == 17 || (type >= 39 && type <= 40) || type == 42 ||
+            type == 56 || type == 65 || (type >= 67 && type <= 68) || type == 71 ||
+            type == 109 || type == 179 || type == 241 || type == 354 ||
+            (type >= 411 && type <= 413) || (type >= 736 && type <= 738) || type == 812 ||
+        /* aiStyle 11: 4 types. */ type == 18 || type == 72 || (type >= 86 && type <= 87) ||
+        /* aiStyle 14: 5 types. */ type == 277 || type == 378 || type == 473 || type == 538 ||
+            type == 870 ||
+        /* aiStyle 17: 11 types. */ type == 43 || (type >= 201 && type <= 205) ||
+            (type >= 527 && type <= 531) ||
+        /* aiStyle 20: 4 types. */ type == 427 || type == 429 || type == 431 || type == 610 ||
+        /* aiStyle 26: 60 types. */ (type >= 111 && type <= 112) || type == 127 ||
+            type == 175 || (type >= 191 && type <= 194) || (type >= 197 && type <= 200) ||
+            (type >= 208 && type <= 211) || type == 236 || (type >= 268 && type <= 269) ||
+            type == 314 || type == 324 || type == 334 || type == 353 || type == 380 ||
+            type == 398 || type == 499 || type == 765 || type == 774 ||
+            (type >= 815 && type <= 817) || type == 821 || type == 825 || type == 854 ||
+            (type >= 858 && type <= 860) || type == 875 || type == 881 ||
+            (type >= 884 && type <= 886) || (type >= 889 && type <= 892) || type == 894 ||
+            type == 897 || (type >= 899 && type <= 901) || type == 934 || type == 956 ||
+            (type >= 958 && type <= 960) || type == 994 || type == 998 ||
+            (type >= 1003 && type <= 1004) ||
+        /* aiStyle 28: 2 types. */ type == 128 || type == 177 ||
+        /* aiStyle 31: 8 types. */ (type >= 145 && type <= 149) ||
+            (type >= 1015 && type <= 1017) ||
+        /* aiStyle 32: 1 types. */ type == 155 ||
+        /* aiStyle 33: 6 types. */ type == 163 || type == 310 ||
+            (type >= 1008 && type <= 1011) ||
+        /* aiStyle 34: 7 types. */ (type >= 167 && type <= 168) || type == 170 ||
+            (type >= 415 && type <= 418) ||
+        /* aiStyle 35: 4 types. */ type == 171 || type == 475 || (type >= 505 && type <= 506) ||
+        /* aiStyle 41: 1 types. */ type == 221 ||
+        /* aiStyle 42: 1 types. */ type == 226 ||
+        /* aiStyle 44: 1 types. */ type == 229 ||
+        /* aiStyle 45: 7 types. */ (type >= 237 && type <= 239) ||
+            (type >= 243 && type <= 245) || type == 264 ||
+        /* aiStyle 46: 1 types. */ type == 250 ||
+        /* aiStyle 47: 1 types. */ type == 254 ||
+        /* aiStyle 48: 1 types. */ type == 290 ||
+        /* aiStyle 50: 2 types. */ (type >= 291 && type <= 292) ||
+        /* aiStyle 51: 1 types. */ type == 293 ||
+        /* aiStyle 52: 2 types. */ type == 298 || type == 305 ||
+        /* aiStyle 53: 3 types. */ type == 308 || type == 377 || type == 966 ||
+        /* aiStyle 55: 1 types. */ type == 321 ||
+        /* aiStyle 58: 1 types. */ type == 351 ||
+        /* aiStyle 60: 2 types. */ type == 358 || type == 406 ||
+        /* aiStyle 61: 19 types. */ (type >= 360 && type <= 366) ||
+            (type >= 381 && type <= 382) || type == 760 || type == 775 ||
+            (type >= 986 && type <= 993) ||
+        /* aiStyle 62: 4 types. */ type == 373 || type == 375 || type == 423 || type == 613 ||
+        /* aiStyle 64: 2 types. */ type == 384 || type == 386 ||
+        /* aiStyle 65: 1 types. */ type == 385 ||
+        /* aiStyle 67: 3 types. */ type == 500 || type == 653 || type == 1018 ||
+        /* aiStyle 73: 4 types. */ (type >= 419 && type <= 422) ||
+        /* aiStyle 75: 8 types. */ type == 439 || type == 460 || type == 600 || type == 615 ||
+            type == 630 || type == 633 || type == 705 || type == 714 ||
+        /* aiStyle 76: 1 types. */ type == 453 ||
+        /* aiStyle 78: 1 types. */ type == 444 ||
+        /* aiStyle 79: 1 types. */ type == 447 ||
+        /* aiStyle 80: 1 types. */ type == 448 ||
+        /* aiStyle 82: 1 types. */ type == 452 ||
+        /* aiStyle 83: 1 types. */ type == 454 ||
+        /* aiStyle 84: 1 types. */ type == 461 ||
+        /* aiStyle 85: 1 types. */ type == 456 ||
+        /* aiStyle 86: 1 types. */ type == 464 ||
+        /* aiStyle 88: 3 types. */ (type >= 465 && type <= 466) || type == 580 ||
+        /* aiStyle 89: 1 types. */ type == 490 ||
+        /* aiStyle 90: 1 types. */ type == 492 ||
+        /* aiStyle 92: 1 types. */ type == 1007 ||
+        /* aiStyle 94: 1 types. */ type == 518 ||
+        /* aiStyle 97: 1 types. */ type == 525 ||
+        /* aiStyle 98: 1 types. */ type == 526 ||
+        /* aiStyle 100: 1 types. */ type == 535 ||
+        /* aiStyle 102: 3 types. */ type == 539 || (type >= 573 && type <= 574) ||
+        /* aiStyle 103: 1 types. */ type == 540 ||
+        /* aiStyle 107: 2 types. */ type == 575 || type == 596 ||
+        /* aiStyle 108: 2 types. */ (type >= 578 && type <= 579) ||
+        /* aiStyle 110: 1 types. */ type == 584 ||
+        /* aiStyle 111: 1 types. */ type == 586 ||
+        /* aiStyle 112: 1 types. */ type == 836 ||
+        /* aiStyle 114: 1 types. */ type == 602 ||
+        /* aiStyle 122: 1 types. */ type == 629 ||
+        /* aiStyle 123: 2 types. */ type == 641 || type == 643 ||
+        /* aiStyle 124: 7 types. */ type == 650 || type == 882 || type == 888 ||
+            (type >= 895 && type <= 896) || type == 898 || type == 957 ||
+        /* aiStyle 125: 1 types. */ type == 651 ||
+        /* aiStyle 126: 1 types. */ type == 670 ||
+        /* aiStyle 127: 1 types. */ type == 657 ||
+        /* aiStyle 128: 1 types. */ type == 658 ||
+        /* aiStyle 130: 3 types. */ type == 663 || type == 665 || type == 667 ||
+        /* aiStyle 132: 1 types. */ type == 672 ||
+        /* aiStyle 133: 2 types. */ (type >= 673 && type <= 674) ||
+        /* aiStyle 134: 3 types. */ (type >= 677 && type <= 679) ||
+        /* aiStyle 135: 1 types. */ type == 922 ||
+        /* aiStyle 138: 3 types. */ (type >= 691 && type <= 693) ||
+        /* aiStyle 139: 3 types. */ (type >= 694 && type <= 696) ||
+        /* aiStyle 144: 4 types. */ (type >= 701 && type <= 703) || type == 764 ||
+        /* aiStyle 145: 1 types. */ type == 704 ||
+        /* aiStyle 146: 1 types. */ type == 713 ||
+        /* aiStyle 148: 1 types. */ type == 720 ||
+        /* aiStyle 150: 1 types. */ type == 722 ||
+        /* aiStyle 153: 1 types. */ type == 733 ||
+        /* aiStyle 154: 1 types. */ type == 734 ||
+        /* aiStyle 157: 1 types. */ type == 961 ||
+        /* aiStyle 159: 2 types. */ (type >= 761 && type <= 762) ||
+        /* aiStyle 160: 24 types. */ (type >= 766 && type <= 771) ||
+            (type >= 822 && type <= 824) || (type >= 826 && type <= 830) ||
+            (type >= 838 && type <= 840) || (type >= 843 && type <= 846) || type == 850 ||
+            (type >= 852 && type <= 853) ||
+        /* aiStyle 161: 1 types. */ type == 842 ||
+        /* aiStyle 163: 1 types. */ type == 820 ||
+        /* aiStyle 164: 2 types. */ type == 831 || type == 970 ||
+        /* aiStyle 165: 1 types. */ type == 841 ||
+        /* aiStyle 166: 2 types. */ type == 851 || type == 855 ||
+        /* aiStyle 171: 1 types. */ type == 873 ||
+        /* aiStyle 173: 1 types. */ type == 872 ||
+        /* aiStyle 174: 3 types. */ type == 883 || type == 887 || type == 893 ||
+        /* aiStyle 184: 1 types. */ type == 949 ||
+        /* aiStyle 187: 1 types. */ type == 965)
+        return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
     if (type == 12)
@@ -974,7 +1188,22 @@ static int combat_supported_proj(int32_t type)
         /* Laser Machinegun laser 440: no Damage or StatusNPC arm. */
         || type == 440
         /* Super cart laser 591 (AI_101): no Damage arm. */
-        || type == 591;
+        || type == 591
+        /* Static residue re-check, session 11: the 31 / 414 / 482 inline
+         * arms are ported below (11287, 11314, 10230); 537 / 919 / 923 /
+         * 281 exist only as vanilla_cannot_damage clauses (10310-10385)
+         * or in the unported hostile-player section (11778-11786), which
+         * fails closed on its own. 978 shares the ported 612 / 953 arms
+         * (10837-10839, 9531-9532, 9997). 313 / 315 / 319 are buff-type
+         * case labels in the shared debuff loop (10676-10688), not
+         * projectile arms. 977's num4 += 5 (10561) only feeds the
+         * commented-out checkArmorPenetration call (11200), i.e. dead in
+         * tML. 524's ai[0] += 50 (10918-10922) is ported in apply_hit.
+         * 10 / 11 / 463 stay out: their post-loop NPC-transform arms
+         * (11727-11766) need AttemptToConvertNPCToEvil, not ported. */
+        || type == 31 || type == 313 || type == 315 || type == 319 || type == 414
+        || type == 482 || type == 524 || type == 537 || type == 281
+        || type == 919 || type == 923 || type == 977 || type == 978;
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -9268,8 +9497,13 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 514 || proj->type == 857 || proj->type == 871
         || proj->type == 916
         /* Lihzahrd power sphere 656 (AI_127): no StatusNPC arm.
-         * Sky Dragon's Fury 708 (AI_142 held): none either. */
+         * Sky Dragon's Fury 708 (AI_142 held): none either. Trap blade
+         * 186, flame trap 187, Magical Harp 434, Ancient Doom 565, Solar
+         * Eruption pillar 607, shadow hand 964: none either
+         * (Projectile.cs 9427-12400). */
         || proj->type == 656 || proj->type == 708
+        || proj->type == 186 || proj->type == 187 || proj->type == 434
+        || proj->type == 565 || proj->type == 607 || proj->type == 964
         || tr_projectile_style29_supported_type(proj->type)
         /* Boomerangs other than 19 / 33 / 113 (arms above). */
         || (tr_projectile_style3_supported_type(proj->type) && proj->type != 19
@@ -9486,6 +9720,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Damage hit type=%d Projectile.cs 10385",
                                 (int)proj->type);
+    }
+    if (vanilla_cannot_damage(proj)) {
+        /* Projectile.cs 10194-10195: Damage returns before any hit. */
+        *flag4 = 0;
+        return TR_TICK_OK;
     }
 #if TR_NPC_COMBAT_LANE_PENDING == 3
     if (!combat_listed_npc(npc->type))
@@ -9859,6 +10098,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 10910-10913. */
             proj->ai[1] += 1.0f;
             proj->net_update = 1;
+        }
+        if (proj->type == 524) {
+            /* Projectile.cs 10918-10922. */
+            proj->net_update = 1;
+            proj->ai[0] += 50.0f;
         }
         if (proj->type == 598 || proj->type == 636 || proj->type == 614 || proj->type == 971
             || proj->type == 975) {
@@ -10758,6 +11002,16 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             npc->immune[owner] = 0;
         proj->local_ai[0] += 1.0f;
     }
+    if (proj->type == 607) {
+        /* Solar Eruption pillar. Projectile.cs 11517-11520. */
+        proj->ai[0] = 1.0f;
+        proj->net_update = 1;
+        proj->friendly = 0;
+    }
+    if (proj->type == 434) {
+        /* Magical Harp. Projectile.cs 11353-11355. */
+        proj->num_updates = 0;
+    }
     if (proj->type == 916) {
         /* EmitBlackLightningParticles(nPC). Projectile.cs 11341-11342,
          * 11985-11990: RequestParticleSpawn(clientOnly: false) sends the
@@ -11248,8 +11502,17 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
+        } else if (proj->type == 607) {
+            /* Solar Eruption pillar 607 shifts its own hitbox by velocity
+             * before the intersect. Projectile.cs 12368-12371, 12415. */
+            if (!rect_intersects(hx + (int32_t)proj->velocity.x,
+                                 hy + (int32_t)proj->velocity.y, hw, hh, nx, ny,
+                                 npc->width, npc->height)) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
         } else if (proj->type == 963 && proj->ai[0] >= 2.0f) {
-            /* targetRect.Inflate(30, 30), then myRect.Intersects. Projectile.cs 12358, 12415. */
             if (!rect_intersects(hx, hy, hw, hh, nx - 30, ny - 30, npc->width + 60,
                                  npc->height + 60)) {
                 npc->position.x -= npc->net_offset.x;
