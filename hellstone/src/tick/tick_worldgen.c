@@ -3952,6 +3952,19 @@ int tr_tick_place_tile_result(tr_tick_sim_t *sim, int32_t i, int32_t j,
         return map_rc(sim, rc, 42916, "PlaceTile", i, j);
     if (placed)
         *placed = rc ? 1 : 0;
+    if (rc > 0 && !mute && !sim->world.world_gen_generating_world
+        && (type == 22 || type == 140)) {
+        /* WorldGen.cs 43652-43655: demonite / demonite brick placement
+         * puffs three dust 14 (sounds are presentation). */
+        int k;
+        for (k = 0; k < 3; k++) {
+            int32_t ds = -1;
+            int drc = tr_npc_dust_new(sim, (float)(i * 16), (float)(j * 16), 16, 16, 14, 0.0f,
+                                      0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+    }
     return TR_TICK_OK;
 }
 
