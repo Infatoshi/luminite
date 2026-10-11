@@ -7796,3 +7796,38 @@ liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample
 sweep (72 runs, JOBS=4, foreground): 0 FAIL, 0 unimpl. Rule 11
 checked.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 8)
+
+Batch 8, committed c84f2a0d: death_events.c burn-down. (1) roll_luck
+(Player.RollLuck Player.cs 15501-15509) now ports the luck!=0 arms -
+NextFloat draw then Next(Next(range/2,range)) / Next(Next(range,
+range*2)) - mirroring loot.c's verified copy; roll_luck is live via
+summon_dungeon_spirit (NPC.cs 60314). (2) condition_can_drop's
+fail-closed arms ported to mirror loot.c: HalloweenWeapons
+(Conditions.cs 442-450), HalloweenGoodieBagDrop 498-504,
+XmasPresentDrop 512-518, the six key conditions, LivingFlames 526-531,
+PirateMap 233-236, the four yoyo conditions 645-687 and
+SoulOfWhatever 804-829 (local soul_of_whatever_can_drop). New tick_tape
+keys probe.halloween / probe.xmas set Main.halloween / Main.xMas.
+
+Mapping notes: (a) combat.c 8462 ("HitEffect type 420 death") is dead
+code - type 420 is routed to hit_effect_lunar2 case 420
+(combat.c:4573, death gores 782/783/784 per NPC.cs 67620-67630) and
+hit_effect returns on handled, so the duplicate block never runs. (b)
+death_events.c's resolve_rule/condition_can_drop cluster has no
+external entry at HEAD (mutually recursive statics; loot.c's drop_items
+is the live NPCLoot path), so the ported copy is loot.c-mirror only,
+no oracle evidence. (c) The 9521 StatusNPC residual catch-all needs a
+full audit of StatusNPC's ~120 C# type branches vs the port's
+exclusion list - deferred as its own batch.
+
+Evidence: port-only probes (probe=1 probe.npc=3 probe.aim=1
+probe.weaken=1, hv-shoot-674 base, 600 ticks) with probe.halloween=1
+and probe.xmas=1 PASS twice each, identical statelog sha256s per probe
+(state 3f4b6460... halloween, 8fea0ad1... xmas; events 2acadbbd...
+both). make test PASS (462 PASS, exit 0); tape-replay hv-shoot-674,
+liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample
+sweep (foreground, JOBS=4): exit 0, 0 FAIL, 0 unimpl. Rule 11 checked
+(git log -S RollLuck: loot.c only; condition classes: loot.c only).
+<!-- /ai -->
