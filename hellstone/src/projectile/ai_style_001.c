@@ -47,7 +47,7 @@ static int light_center(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, fl
                             proj->position.y + (float)(proj->height / 2), r, g, b);
 }
 
-static const int32_t k_style1_types[] = { 442, 684, 438, 449, 357, 267, 344, 246, 311, 312, 477, 478, 479, 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270, 876, 178, 712, 635 };
+static const int32_t k_style1_types[] = { 442, 684, 438, 449, 357, 267, 344, 246, 311, 312, 477, 478, 479, 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270, 876, 178, 712, 635, 459 };
 
 static int32_t p587_round_even(double x)
 {
@@ -1044,6 +1044,66 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->alpha < 0)
             proj->alpha = 0;
         proj->sprite_direction = proj->direction;
+    }
+    if (proj->type == 459) {
+        /* Charged Blaster orb. Projectile.cs 38726-38763. */
+        int32_t num51, k, sz;
+        float cx, cy;
+        int rc;
+
+        proj->alpha -= 30;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        proj->sprite_direction = proj->direction;
+        proj->frame_counter++;
+        if (proj->frame_counter >= 3) {
+            proj->frame++;
+            proj->frame_counter = 0;
+            if (proj->frame >= 3)
+                proj->frame = 0;
+        }
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        proj->scale = proj->ai[1];
+        sz = (int32_t)(22.0f * proj->scale);
+        proj->width = sz;
+        proj->height = sz;
+        proj->position.x = cx - (float)(sz / 2);
+        proj->position.y = cy - (float)(sz / 2);
+        rc = light_tile(sim, proj, 0.4f, 0.85f, 0.9f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if ((double)proj->scale < 0.85) {
+            num51 = tr_rng_next_max(&sim->main_rand, 3, 38747u) == 0 ? 1 : 0;
+        } else {
+            num51 = 1;
+            proj->penetrate = -1;
+            proj->max_penetrate = -1;
+        }
+        for (k = 0; k < num51; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 226, proj->velocity.x, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                                 &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_position(sim, ds, -3.0f, -3.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK) {
+                float inv = 1.0f / 3.0f;
+
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", proj->velocity.x * inv,
+                                          proj->velocity.y * inv);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_i32(sim, ds, "alpha",
+                                         255 - (int32_t)(255.0f * proj->scale));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (proj->type == 442) {
         /* Electrosphere missile. Projectile.cs 38790-38831. */
@@ -4043,8 +4103,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (proj->type == 312) {
         proj->rotation += proj->velocity.x * 0.02f; /* Projectile.cs 41133-41135. */
     }
-    else if (proj->type == 682 || proj->type == 435 || proj->type == 408) {
-        /* Projectile.cs 41140-41149 (408 and 435/682 share the arm). */
+    else if (proj->type == 682 || proj->type == 435 || proj->type == 408 || proj->type == 459) {
+        /* Projectile.cs 41140-41149 (408 and 435/459/682 share the arm). */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
         if (proj->direction == -1)
             proj->rotation += 3.14159265358979323846f;

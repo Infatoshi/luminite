@@ -8581,6 +8581,65 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 459) {
+        /* Charged Blaster orb. Projectile.cs 53049-53082 (the 709 Sky Dragon's
+         * Fury arm is not admitted). */
+        int32_t num336 = 3, num337 = 10, num338 = 0, k;
+
+        if (proj->scale >= 1.0f) {
+            tr_projectile_resize(proj, 144, 144);
+            num336 = 7;
+            num337 = 30;
+            num338 = 2;
+            rc = projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < num336 + num337; k++) {
+            int32_t ds = 6000;
+            int big = k >= num336;
+            tr_tick_vec2_t rv;
+            float m, cx, cy;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, big ? 226 : 31, 0.0f, 0.0f, big ? 0 : 100, 0, 0,
+                                 0, 0, 1.5f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rv = tr_rotated_by((float)(proj->width / 2), 0.0f,
+                               6.2831854820251465
+                                   * tr_rng_next_double(&sim->main_rand, big ? 53064u : 53059u));
+            m = (float)tr_rng_next_double(&sim->main_rand, big ? 53064u : 53059u);
+            cx = proj->position.x + (float)(proj->width / 2);
+            cy = proj->position.y + (float)(proj->height / 2);
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", rv.x * m + cx, rv.y * m + cy);
+            if (rc == TR_TICK_OK && big)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < num338; k++) {
+            int32_t gs = 600, a, b, gt;
+            float gx, gy, gvx = 0.0f, gvy = 0.0f;
+
+            a = tr_rng_next_max(&sim->main_rand, 100, 53071u);
+            gx = proj->position.x + (float)(proj->width * a) / 100.0f;
+            b = tr_rng_next_max(&sim->main_rand, 100, 53071u);
+            gy = proj->position.y + (float)(proj->height * b) / 100.0f;
+            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 53071u);
+            rc = tr_npc_gore_new_slot(sim, gx - 10.0f, gy - 10.0f, 0.0f, 0.0f, gt, 1.0f, &gs);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gvx, &gvy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            gvx *= 0.3f;
+            gvy *= 0.3f;
+            gvx += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 53074u) * 0.05f;
+            gvy += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 53075u) * 0.05f;
+            rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gvx, gvy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 435 || proj->type == 436) {
         /* Martian bolts. Projectile.cs 53175-53185 (226) and 53211-53221 (220). */
         int32_t n = tr_rng_next_range(&sim->main_rand, 5, 10, proj->type == 435 ? 53176u : 53212u);
@@ -8965,7 +9024,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 36 && proj->type != 41 && proj->type != 51
                    && proj->type != 117 && proj->type != 172 && proj->type != 289 && proj->type != 178
                    /* Boulder of Earth: no owner-block arm. */
-                   && proj->type != 261
+                   && proj->type != 261 && proj->type != 459
                    && proj->type != 474 && proj->type != 507 && proj->type != 981
                    && proj->type != 469 && proj->type != 485 && proj->type != 1006
                    && proj->type != 103 && proj->type != 104 && proj->type != 120
