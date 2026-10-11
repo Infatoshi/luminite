@@ -882,10 +882,11 @@ static int combat_supported_proj(int32_t type)
      * StatusNPC; Kill visuals live in projectile_update.c. */
     if (type >= 121 && type <= 126)
         return 1;
-    /* Star cloak stars 724-726 (player lane): only the TML-replaced armor
+    /* Star cloak stars 723-726 (player lane): only the TML-replaced armor
      * penetration arm at Projectile.cs 10529 (ArmorPenetration 25 from
-     * SetDefaults) and no StatusNPC arm. */
-    if (type >= 724 && type <= 726)
+     * SetDefaults) and no StatusNPC arm. Falling star 955: no Damage arm
+     * either (the getGood reflect at 10468 fails closed in the Damage path). */
+    if ((type >= 723 && type <= 726) || type == 955)
         return 1;
     return type == 1 || type == 2 || type == 3 || type == 14 || type == 30 || type == 101 || type == 195
         || type == 434 || type == 688 || type == 689 || type == 690
@@ -9161,8 +9162,10 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 14 || proj->type == 30 || proj->type == 101 || proj->type == 119 || proj->type == 188
         || proj->type == 195 || proj->type == 434 || proj->type == 608
         || proj->type == 688 || proj->type == 689 || proj->type == 690
-        /* Gem staff bolts and star cloak stars: no StatusNPC arm. */
-        || (proj->type >= 121 && proj->type <= 126) || (proj->type >= 724 && proj->type <= 726)
+        /* Gem staff bolts and star cloak stars: no StatusNPC arm. Falling
+         * star 955: none either. */
+        || (proj->type >= 121 && proj->type <= 126) || (proj->type >= 723 && proj->type <= 726)
+        || proj->type == 955
         /* DD2 hostile shots: no StatusNPC arm (Projectile.cs 9427-10184). */
         || proj->type == 662 || proj->type == 671 || proj->type == 675 || proj->type == 676 || proj->type == 681 || proj->type == 683 || proj->type == 682 || proj->type == 685 || proj->type == 686 || proj->type == 687 || (proj->type >= 325 && proj->type <= 329) || proj->type == 345 || proj->type == 346 || proj->type == 347 || proj->type == 348 || proj->type == 349 || proj->type == 350 || proj->type == 352 || proj->type == 1001
         /* Whips: tag buffs above are their only StatusNPC arm. */

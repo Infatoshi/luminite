@@ -1911,7 +1911,7 @@ static int kill_star_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     float f;
 
     /* Projectile.cs 54826-54884. Sound skipped under dedServ. */
-    if (proj->type == 12) {
+    if (proj->type == 12 || proj->type == 955) {
         /* Projectile.cs 54828-54852: real dust and gore (on-screen dust
          * is live in client-faithful full mode). */
         tr_tick_vec2_t center;
@@ -6934,6 +6934,42 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 723) {
+        /* Projectile.cs 54472-54492: star cloak star (Sound is presentation). */
+        int32_t k;
+        for (k = 0; k < 10; k++) {
+            int32_t dslot = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 88, proj->velocity.x * 0.1f,
+                                 proj->velocity.y * 0.1f, 150, 0, 0, 0, 0, 1.2f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, dslot, 2.0f, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 3; k++) {
+            /* SelectRandom(16, 17, 17), then gore.velocity *= 2f. */
+            static const int32_t k_gore[3] = { 16, 17, 17 };
+            int32_t gt = k_gore[tr_rng_next_max(&sim->main_rand, 3, 54484u)];
+            float gx = (proj->velocity.x * 0.05f) * 2.0f;
+            float gy = (proj->velocity.y * 0.05f) * 2.0f;
+            rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y, gx, gy, gt,
+                                 1.0f, NULL);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->owner == sim->world.my_player
+            && sim->players[proj->owner].star_cloak_cooldown == 0) {
+            sim->players[proj->owner].star_cloak_cooldown = 60;
+            rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
+                               tr_f32_to_i32(proj->position.y), proj->width, proj->height,
+                               4143, 1, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type >= 724 && proj->type <= 726) {
         /* Projectile.cs 54493-54516: star cloak stars (Sound is presentation). */
         int32_t k;
@@ -6953,7 +6989,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 9 || proj->type == 12 || proj->type == 503) {
+    } else if (proj->type == 9 || proj->type == 12 || proj->type == 503
+               || proj->type == 955) {
         rc = kill_star_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
@@ -9266,7 +9303,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 89 && proj->type != 207 && proj->type != 225
                    && proj->type != 285 && proj->type != 286 && proj->type != 837
                    && !(proj->type >= 158 && proj->type <= 161)
-                   && proj->type != 12 && proj->type != 81 && proj->type != 82
+                   && proj->type != 12 && proj->type != 955 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
                    && proj->type != 240 && proj->type != 681 && proj->type != 662
@@ -9470,8 +9507,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 634 && proj->type != 635 && proj->type != 710 && proj->type != 711
                    && proj->type != 814 && proj->type != 811
                    && proj->type != 518
-                   /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
-                   && !(proj->type >= 724 && proj->type <= 726)
+                   /* Star cloak stars: no owner-only Kill arm (Player.cs:31861);
+                    * 723's own starCloakCooldown drop is in its 54472 arm. */
+                   && !(proj->type >= 723 && proj->type <= 726)
                    /* Wire kite 651 (aiStyle 125): no type or aiStyle arm
                     * in the owner block (Projectile.cs 57066-57600). */
                    && proj->type != 651

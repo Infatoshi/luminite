@@ -400,8 +400,9 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 12)
         return 1;
     /* Star Cloak / Bee Cloak / Star Veil stars from Player.Hurt
-     * (Player.cs:31861); 723 (Mana Cloak) has extra dust and stays out. */
-    if (type == 724 || type == 725 || type == 726)
+     * (Player.cs:31861), Mana Cloak 723 (its extra dust is ported in
+     * ai_style_005.c), and 955 (aiStyle 5). */
+    if (type == 723 || type == 724 || type == 725 || type == 726 || type == 955)
         return 1;
     /* AI_001 hostile shots: Goblin Archer arrow 81 and Greek Skeleton
      * javelin 508 (NPC.cs 45093-45137), flaming arrow 82, Spiked Ice Slime
