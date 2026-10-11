@@ -14,6 +14,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/tables/proj_sets.h"
 
@@ -393,9 +394,18 @@ static int rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl
     if (pl->sitting.is_sitting)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented RotatedRelativePoint sitting Player.cs 2959");
-    if (pl->full_rotation != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint fullRotation Player.cs 2943");
+    if (pl->full_rotation != 0.0f) {
+        /* A rotating mount takes the general path (item_check.c). */
+        float fx = pos.x;
+        float fy = pos.y;
+        int rc2 = tr_player_rotated_relative_point(sim, pl, &fx, &fy, 1);
+
+        if (rc2 != TR_TICK_OK)
+            return rc2;
+        out->x = fx;
+        out->y = fy;
+        return TR_TICK_OK;
+    }
     if (pl->portable_stool_info.is_in_use)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented RotatedRelativePoint stool Player.cs 2244");

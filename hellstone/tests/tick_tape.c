@@ -157,10 +157,11 @@ typedef struct {
      * (main_draw, gen_draw lines) with their sites. */
     int draw_trace;
     /* statelog_threads = N: state log encoder threads; the log is the same
-     * for any N. Default (0, auto): 2 under slot.sh (LUMINITE_SLOT set: a
-     * sweep or batch replay, many at once), else min(16, free cores =
-     * online CPUs minus the 1-minute load average), at least 1. A fixed 16
-     * per replay put Tetra at load 143 with 37 replays. */
+     * for any N. Default (0, auto): 2 under slot.sh (LUMINITE_SLOT set by
+     * tape-replay.sh) or in a --batch/--serve child (LUMINITE_BATCH set by
+     * main): a sweep or batch replay runs many at once. Else min(16, free
+     * cores = online CPUs minus the 1-minute load average), at least 1. A
+     * fixed 16 per replay put Tetra at load 143 with 37 replays. */
     int statelog_threads;
     /* statelog_from = T: the state log starts at tick T (a full snapshot),
      * not at the restore; ticks before T run without store, prepare or
@@ -2829,7 +2830,10 @@ static int statelog_threads_auto(int set)
     int n;
     if (set > 0)
         return set;
-    if (getenv("LUMINITE_SLOT"))
+    /* LUMINITE_SLOT: under slot.sh (tape-replay.sh sets it). LUMINITE_BATCH:
+     * a --batch or --serve child (main sets it before forking): the machine
+     * is already full of replay jobs. The log is the same for any N. */
+    if (getenv("LUMINITE_SLOT") || getenv("LUMINITE_BATCH"))
         return 2;
     cpus = sysconf(_SC_NPROCESSORS_ONLN);
     if (cpus < 1)
@@ -2972,6 +2976,21 @@ static time_t self_mtime(void)
 static int (*g_base_capture)(void);
 static int g_base_done;
 
+/* The server blocks in poll instead of stepping 200 ms: a request child's
+ * SIGCHLD writes a byte here, and the loop polls the pipe beside the
+ * listening socket, so an exiting child is reaped (and its exit code sent
+ * to the client) the moment it exits. */
+static int g_serve_wake[2] = { -1, -1 };
+
+static void serve_wake_sig(int sig)
+{
+    ssize_t wr;
+    (void)sig;
+    if (g_serve_wake[1] >= 0)
+        wr = write(g_serve_wake[1], "c", 1);
+    (void)wr;
+}
+
 /* The server loop. Returns only in a request's child, with the request's
  * run keys applied to cfg (0), or -1 on a setup error in the server. */
 static int serve_loop(tape_cfg *cfg)
@@ -3029,12 +3048,44 @@ static int serve_loop(tape_cfg *cfg)
         g_serve_pre = pre;
         g_serve_npre = npre;
     }
+    {
+        struct sigaction chld;
+        memset(&chld, 0, sizeof(chld));
+        chld.sa_handler = serve_wake_sig;
+        sigemptyset(&chld.sa_mask);
+        sigaction(SIGCHLD, &chld, NULL);
+        if (pipe(g_serve_wake) != 0)
+            g_serve_wake[0] = g_serve_wake[1] = -1;
+    }
     for (;;) {
-        struct pollfd pf;
-        int i;
-        pf.fd = ls;
-        pf.events = POLLIN;
-        (void)poll(&pf, 1, 200);
+        struct pollfd pf[2];
+        int i, npf = 1, to;
+        pf[0].fd = ls;
+        pf[0].events = POLLIN;
+        if (g_serve_wake[0] >= 0) {
+            pf[1].fd = g_serve_wake[0];
+            pf[1].events = POLLIN;
+            npf = 2;
+        }
+        if (nkids == 0 || npf == 1) {
+            /* Idle (any), or live children with no wake pipe: wake for the
+             * idle exit check / the 200 ms reap sweep. With live children
+             * and the pipe, block: their SIGCHLD wakes us. */
+            long rem = (long)SERVE_IDLE_S - (time(NULL) - last);
+            to = rem < 0 ? 0 : (int)(rem * 1000);
+            if (nkids > 0 && g_serve_wake[0] < 0)
+                to = 200;
+        }
+        (void)poll(pf, (nfds_t)npf, to);
+        if (npf == 2 && (pf[1].revents & POLLIN)) {
+            /* Drain the wake pipe (one byte per SIGCHLD), then the reap
+             * sweep below collects exactly the children that exited. */
+            char w[64];
+            ssize_t rd;
+            do
+                rd = read(g_serve_wake[0], w, sizeof(w));
+            while (rd == (ssize_t)sizeof(w));
+        }
         for (i = 0; i < nkids; i++) {
             int st = 0;
             pid_t r = waitpid(kids[i].pid, &st, WNOHANG);
@@ -3048,7 +3099,7 @@ static int serve_loop(tape_cfg *cfg)
                 last = time(NULL);
             }
         }
-        if (pf.revents & POLLIN) {
+        if (pf[0].revents & POLLIN) {
             static char buf[65536];
             int fds[2];
             int conn = accept(ls, NULL, NULL);
@@ -3083,6 +3134,8 @@ static int serve_loop(tape_cfg *cfg)
                 char *q = buf;
                 close(ls);
                 close(conn);
+                close(g_serve_wake[0]);
+                close(g_serve_wake[1]);
                 dup2(fds[0], 1);
                 dup2(fds[1], 2);
                 close(fds[0]);
@@ -4950,6 +5003,9 @@ int main(int argc, char **argv)
     }
     if (argc >= 3 && strcmp(argv[1], "--serve") == 0) {
         g_serve_path = argv[2];
+        /* The request children inherit it: server mode runs many at once,
+         * so the state-log and splice encoders cap at 2 threads. */
+        setenv("LUMINITE_BATCH", "1", 0);
         g_serve_log_fd = dup(1);
         g_serve_pre_fd = memfd_create("tick_tape_pre", 0);
         if (g_serve_pre_fd >= 0) {
@@ -4971,6 +5027,10 @@ int main(int argc, char **argv)
     }
     if (argc != 3 || strcmp(argv[1], "--batch") != 0)
         return tape_main(argc, argv);
+    /* The children inherit it (set in the parent, before any fork): a batch
+     * runs many replays at once, so the state-log and splice encoders cap at
+     * 2 threads each. */
+    setenv("LUMINITE_BATCH", "1", 0);
     list = fopen(argv[2], "r");
     if (!list) {
         fprintf(stderr, "cannot open batch list %s\n", argv[2]);

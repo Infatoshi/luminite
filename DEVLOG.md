@@ -6493,6 +6493,40 @@ TG_CU now exits 2 with "out of GPU memory" rather than a silent 0/256).
 - Old One's Army: tiers 1 and 2 reach wave 3 then lose (LostThisRun, Ongoing off, waveNumber 0) after the player dies; tier 3 stops at AI_111 on-screen spawn dust (NPC.cs 50213), next to world's 402a341c.
 <!-- /ai -->
 
+<!-- ai: Claude -->
+## 2026-10-11: overnight port-only work moves to Anvil with GLM lanes
+
+Reference pack: scripts/ref-pack.sh exported every recording once from Tetra (2,103 runs, 2,042 starting states) with checkpoint sections stored as .bin.zst. A 274 MB starting state packs to about 0.3 MB; the whole set is 1.9 GB. The checkpoint loaders read PATH.zst when PATH is missing (no unpacking step). The pack is installed under Anvil's out/cs; state logs stay on Tetra and are fetched per failing run.
+
+Agents: Claude Code on Anvil, pointed at Tetra's vLLM (GLM-5.3-Flash-NVFP4, Anthropic-compatible /v1/messages on port 8000) through an isolated CLAUDE_CONFIG_DIR (~/luminite-anvil/glm-claude). Four lanes (npc, speed, fuzz, cover) run from ~/luminite-anvil/glm/driver.sh in tmux, each on branch glm/LANE in ~/dev/luminite-lanes/glm-LANE, with shared rules in ~/luminite-anvil/glm/RULES.md. No oracle runs anywhere.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: arena c32 final (supersedes the "still running" line in the 2512dece entry)
+
+CPU parity of the slim against the port at 5189c725: all 51 configs SUMMARY clean 128/128, including mix-eowdaygod rerun after the 3:06 am OOM (3,284,099 ticks). Fixture replays 25/25 PASS (21 runs/ plus the 4 day EoW fixtures). Forced-sandstorm configs (hunt, mix, random): sandstorm and Wind Pushed 128/128 on both sides, clean over 3.0 to 4.1 M ticks each. No natural sandstorm in any 32,000-tick eowdaygod episode. The fenced gpu_parity set still waits for GPU memory.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover lane, citation fixes for six ported units the map counted as not-ported
+
+The coverage map (preliminary COVERAGE=1 sweep, /tmp/glm-cover-pre.tsv) ranked
+reached sim-scope units; six turned out ported but cited at the C# method's
+signature line or with a name the citation regex cannot parse, so the split
+unit showed not-ported: Player.AdjTiles (29396-29491), Player.OnHit_Inner
+(4914-5005), the Player.HorizontalMovement controlRight arm (16790-16838),
+WorldGen.GrowSpike (30897-30984), WorldGen.KillTile_GetTreeDrops
+(48718-48795) and NPCLoot_DropHeals (60334-60412), about 482 lines. Comments
+only, e99212ff; make -j16 test passed (472 PASS, exit 0). No oracle evidence
+change: every unit is cited from code existing fixtures already execute.
+Remaining real gaps at the top of the reached list: ShopHelper.ProcessMood
+(89 lines), Player.ToggleInv (81, inventory UI), CombatText.Update (62),
+Star.SpawnStars (61), Rain.MakeRain (58), Item.FindOwner (57),
+WorldGen.MossConversion (57). The full COVERAGE=1 sweep for this tree was
+still replaying at this entry; the exercised classification lands when it
+finishes and the map is rerun.
+<!-- /ai -->
+
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11: Martian invasionSize diagnosis (npc lane, port-only, no oracle evidence)
 
@@ -6571,4 +6605,46 @@ proj_style31_test contract updated (1015-1017 open, 1018 closed).
 NO ORACLE EVIDENCE: all of the above exercised only by probe=1
 probe.projectile=TYPE probes (13 types clean, 300 ticks, hv-shoot-674 base).
 make test PASS (462); hv-shoot-674 and dd2-t2 replays PASS.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 1 (port-only, no oracle evidence)
+
+pf-fuzz.py gains --scens: probe sessions from every scenario checkpoint under
+out/cs/tick/statelog-scen (all runs' starting states), 3000 ticks, fresh
+loadouts via probe.inv/armor/buffs/mount/liquid with probe.npc=1 +
+probe.aim=1. 3000 sessions in /tmp/glm-fuzz-probe run 16 chunks in
+/tmp/glm-fuzz-run (cluster.py clusters first stop sites). Fixed player-side
+stops (both re-run clean, and both fixes are code no recording reaches):
+LucyAxeMessage.Create for PickedUp/ThrownAway/tree-chop (2931f4be) and the
+fullRotation case of the AI 19/20/158 owner_center copies, now delegated to
+tr_player_rotated_relative_point (29d8721c). make test passes; the
+run-sweep --changed gate was still running at wind-down.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 2 (port-only, no oracle evidence)
+
+Full 3,000-session sweep finished (16 chunks, /tmp/glm-fuzz-run). Caution: the
+long-running chunk processes had loaded the pre-round-1 binary, so 15 residual
+player-side stops in the cluster table were stale; re-running the 68 failing
+sessions on the current build clears 14 (the last one progresses to the
+projectile-side 34151 stop). Ported three player stops, all reached only by
+probe sessions (0aacf379): GetPickaxeDamage weapon rack (Player.cs 44401),
+Ghost world-edge clamps (Player.cs 4845-4864, OffScreenTiles = 35 from the
+Color mode setter), and Yoraiz0rEye's general path (MountedCenter, sitting
+offset, mount 52, cart lean, fullRotation rotation). Fleet on the current
+build: 2,833/3,000 clean, 54 stopped, all at projectile/NPC/item sites except
+Player.cs 31088 (Spawn OnRespawn). make test passes; run-sweep --changed gate
+still running at wind-down.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: fuzz lane round 4 (port-only, no oracle evidence)
+
+Item.PickAnItemSlotToSpawnItemOn overflow (Item.cs 50595-50613) ported: when
+all 400 slots are active or reuse-blocked, evict the stalest non-instanced
+item by timeSinceItemSpawned, else the stalest by
+timeSinceItemSpawned - timeItemSlotCannotBeReusedFor (Item.cs 50597-50611);
+found by pf-fuzz session pf-sc-1996, which re-runs PASS 3000/3000. Reached
+only by probe sessions (no recording hits the overflow). reverseLookup
+(Item.cs 50580) stays fail-closed.
 <!-- /ai -->

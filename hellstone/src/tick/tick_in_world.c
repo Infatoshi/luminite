@@ -301,9 +301,6 @@ static int run_in_world(tr_tick_sim_t *sim)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (sim->film_quick_keys) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED abort-mode ApplyFilmQuickKeys Player.cs:20539");
     } else
     /* Player.cs 21193-21208. Isolated player-step fixtures abort inside
      * UpdateBiomes, so this assignment lives on the in-world path. */
@@ -347,6 +344,17 @@ static int run_in_world(tr_tick_sim_t *sim)
             tr_tick_player_t *p = &sim->players[slot];
             int32_t tx;
             int32_t ty;
+            /* Player.cs 20518-21085: UpdateMinionTarget, TrySpawningFaelings,
+             * LucyAxeMessage, FatigueRecovery, ApplyFilmQuickKeys (20539),
+             * ApplyFilmDoubleTap, then the local input block fail for a
+             * non-film player. Sits before the fall block (21104) below.
+             * Gated on the tape quick keys so abort fixtures without them
+             * keep their recorded path. */
+            if (p->active && (sim->film_quick_keys || sim->film_double_tap)) {
+                rc = tr_player_update_abort_pre_input(sim, slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             tx = tr_f32_to_i32(((float)sim->world.mouse_x
                                 + sim->world.screen_position.x) / 16.0f);
             ty = tr_f32_to_i32(((float)sim->world.mouse_y

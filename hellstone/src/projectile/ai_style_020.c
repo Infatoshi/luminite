@@ -13,6 +13,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 
@@ -69,9 +70,18 @@ static int rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl
     if (pl->sitting.is_sitting)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented RotatedRelativePoint sitting Player.cs 2959");
-    if (pl->full_rotation != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint fullRotation Player.cs 2943");
+    if (pl->full_rotation != 0.0f) {
+        /* A rotating mount takes the general path (item_check.c). */
+        float fx = pos.x;
+        float fy = pos.y;
+        int rc = tr_player_rotated_relative_point(sim, pl, &fx, &fy, 1);
+
+        if (rc != TR_TICK_OK)
+            return rc;
+        out->x = fx;
+        out->y = fy;
+        return TR_TICK_OK;
+    }
     pos.y += pl->gfx_off_y;
     /* mount.PlayerOffset is 0 when inactive; vector2 cancels to (0,0). */
     *out = pos;
