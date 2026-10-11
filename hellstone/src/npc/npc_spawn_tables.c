@@ -75,8 +75,30 @@ int tr_npc_spawn_night_surface(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
         && !sim->world.raining && (double)num2 <= sim->world.world_surface) {
         if (sim->world.npc_fire_fly_chance <= 0)
             return UNIMP(sim, 64081, "fireFlyChance<=0");
-        if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_chance, 64081u) == 0)
-            return UNIMP(sim, 64081, "firefly spawn");
+        if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_chance, 64081u) == 0) {
+            /* NPC.cs 64094-64107: firefly (355) or snail (358 on 109) plus up
+             * to four neighbours at fireFlyMultiple odds. NewNPC results are
+             * discarded. Same shape as the lava critters in spawn_npc.c. */
+            int32_t num108 = 355;
+
+            if (num49 == 109)
+                num108 = 358;
+            rc = spawn_new(sim, num, num2, num108, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64097u) == 0
+                && (rc = spawn_new(sim, num - 1, num2, num108, 0, &slot)) != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64100u) == 0
+                && (rc = spawn_new(sim, num + 1, num2, num108, 0, &slot)) != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64103u) == 0
+                && (rc = spawn_new(sim, num, num2 - 1, num108, 0, &slot)) != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64106u) == 0
+                && (rc = spawn_new(sim, num, num2 + 1, num108, 0, &slot)) != TR_TICK_OK)
+                return rc;
+        }
     }
     if ((sim->world.halloween || zone_bit(p->zone4, 6))
         && tr_rng_next_max(&sim->main_rand, 12, 64099u) == 0) {

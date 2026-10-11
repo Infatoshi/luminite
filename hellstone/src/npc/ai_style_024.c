@@ -3,6 +3,8 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/collision_query.h"
+
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/tile_query.h"
@@ -119,8 +121,23 @@ static int style24_type_611(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (fabsf(npc_center_x(npc) - npc_center_x(other)) < 96.0f) {
                 float num342 = npc_center_y(other) - npc_center_y(npc);
                 if (num342 > 32.0f && num342 < 320.0f) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented Collision.CanHit owl NPC.cs 17339");
+                    /* NPC.cs 17339: !Collision.CanHit(this, Main.npc[num341])
+                     * -> ai[0] = 2f. CanHit(Entity, Entity) (Collision.cs 313)
+                     * is the raw rect overload. */
+                    tr_collision_query_t cq;
+
+                    tr_collision_query_init(&cq, &sim->ck->world);
+                    cq.max_tiles_x = sim->world.max_tiles_x;
+                    cq.max_tiles_y = sim->world.max_tiles_y;
+                    cq.tile_solid = sim->world.tile_solid;
+                    cq.tile_solid_len = 699;
+                    cq.tile_solid_top = sim->world.tile_solid_top;
+                    cq.tile_solid_top_len = 699;
+                    if (!tr_collision_can_hit(&cq, npc->position.x, npc->position.y,
+                                              npc->width, npc->height,
+                                              other->position.x, other->position.y,
+                                              other->width, other->height))
+                        npc->ai[0] = 2.0f;
                 }
             }
         } else if (other->type == npc->type && other->ai[0] != 1.0f

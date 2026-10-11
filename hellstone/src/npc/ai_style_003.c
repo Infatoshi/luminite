@@ -4237,8 +4237,29 @@ static int jump_and_step(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
                 if (tr_collision_can_hit(&cqx, npc->position.x, npc->position.y, npc->width,
                                          npc->height, pl->position.x, pl->position.y,
                                          pl->width, pl->height)) {
-                    if (type == 586)
-                        return fail_line(sim, 45680);
+                    if (type == 586) {
+                        /* NPC.cs 45681-45693: jump strength by gap in tiles.
+                         * The inner Collision.CanHit repeat (45682) is the
+                         * same query evaluated above. */
+                        int32_t num199 = (int32_t)(((npc->position.y + (float)npc->height)
+                                                    - 16.0f
+                                                    - (pl->position.y + (float)pl->height))
+                                                   / 16.0f);
+                        if (num199 < 14) {
+                            if (num199 < 7)
+                                npc->velocity.y = -8.8f;
+                            else if (num199 < 8)
+                                npc->velocity.y = -9.2f;
+                            else if (num199 < 9)
+                                npc->velocity.y = -9.7f;
+                            else if (num199 < 10)
+                                npc->velocity.y = -10.3f;
+                            else if (num199 < 11)
+                                npc->velocity.y = -10.6f;
+                            else
+                                npc->velocity.y = -11.0f;
+                        }
+                    }
                     if (npc->velocity.y == 0.0f) {
                         int32_t num200 = 6;
 
