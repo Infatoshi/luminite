@@ -960,6 +960,23 @@ TG_HD static TG_FN int tr_player_chest_check_long(tg_sim_t *sim, tg_player_t *p,
     if (!(st.bits & TR_STATE_ACTIVE))
         return TG_OK;
     type = (int32_t)tg_rd_tile_type(w, tr_tile_id(w, x, y));
+    if (type < 693 && tr_tile_sets_basic_chest(type)) {
+        /* chest.c mouse_over_containers (Player.MouseOver_Containers,
+         * Player.cs 28600-28640) then the long-distance reset: a world
+         * chest is in Main.chest at its top-left with an empty name
+         * (parity.c tg_check_chests refuses a sim where one is not), so
+         * the icon text is the empty string and the long-distance arm
+         * clears the icon. */
+        int32_t style = (int32_t)st.frame_x / 36;
+        if (type != 21 && type != 467)
+            return TG_UNPORTED(sim, 28607);
+        if (style < 0 || style >= (type == 467 ? 17 : 52))
+            return TG_UNPORTED(sim, 28634);
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 0;
+        p->cursor_item_icon_id = 0;
+        return TG_OK;
+    }
     if (type >= 693 || !tr_tile_sets_main_tile_sign(type))
         return TG_UNPORTED(sim, 25920);
     num5 = x - ((int32_t)st.frame_x / 18) % 2;
