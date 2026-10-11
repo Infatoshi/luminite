@@ -6677,3 +6677,34 @@ file prefix so four split units read not-ported. Map: tick not-ported
 2.8% -> 2.7%, done holds 95.9%; all six flipped units read exercised.
 Replay hv-minion-2364 PASS, make -j16 test 463 PASS.
 <!-- /ai -->
+
+## 2026-10-11: cover lane round 7 (ProcessMood verdict, 6 more drifted cites, done 96.0%)
+
+<!-- ai: GLM-5.3 -->
+Load gate blocked the cache rebuild again (68-144 > 40). Verdict on the last
+sizeable reached sim gap: ShopHelper.ProcessMood + its helper chain is
+shop-UI scope, skipped. Its only products are HappinessReport and
+PriceAdjustment, consumed by the chat bubble (Main.cs 34068), shop pricing
+and tax (Main.cs 33558, Player.cs 29134), achievements
+(HandleSpecialEvent 20, Condition.HappyEnough), and the angler reward chain
+itself not-ported; currentShoppingSettings is schema-skipped and both
+SetTalkNPC sites already document the skip (player_update_full.c:6406,
+ai_style_000.c transform_bound).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Six drifted cites fixed, comments only: ai_style_062.c was missing inline
+cites for the ported 407/613/423 target search (Projectile.cs 46779-46813)
+and wind-up counter (46894-46913); tr_player_get_item_grab_range had no cite
+for Player.GetItemGrabRange 28910-28945; the inlined CalculateCoinLuck
+(Player.cs 15455-15487) had no cite; and both CreateImpactExplosion2 cites
+split the file name from the range across comment lines, which the
+line-scanned parser never matches - joined (commits 157fcad4, 4b038490).
+Map: tick done 95.9% -> 96.0%, exercised 68.8%, not-ported 2.7%. Flips to
+exercised: AI_062@46779-46813, AI_062@46894-46913, GetItemGrabRange,
+CalculateCoinLuck, CreateImpactExplosion2_FlailTileCollision;
+SleepyOctopod reads unexercised (cite matches, no cached run execs it).
+Also triaged: SpawnWebs is getGoodWorld-gated; Spawning_SandstoneCheck is a
+real gap unreached by fixtures (needs a sandstorm+sand probe); the
+UpdateArmorSets@13328-13368 beetle chunk is a real gap needing an
+armor-3335-class probe. make -j16 test passes both runs (463, 462 PASS).
+<!-- /ai -->
