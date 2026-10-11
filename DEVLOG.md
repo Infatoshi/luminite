@@ -6241,3 +6241,26 @@ C#, verified against an existing recording that reaches it, or listed as
   (read only by the RGB boss tier).
 - Out of scope: StingerExplosion (getGoodWorld).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: palm tree shakes, Convert types 5-9
+
+- WorldGen.ShakeTree palm arms. GetTreeBottom on a palm walks down past its
+  own trunk (WorldGen.cs 46147-46153). A beach palm, not an oasis one
+  (IsPalmOasisTree WorldGen.cs 15731-15737, beachDistance 380), drops a
+  seagull 603 on genRand.Next(20) (46022-46024), or a coconut 4287 / banana
+  4283 on genRand.Next(12) (46091-46093). All three failed closed before. No
+  oracle evidence: no existing recording shakes a palm.
+- WorldGen.Convert types 5 (Sand), 6 (Snow) and 7 (Dirt) (WorldGen.cs
+  40279-40456), with BlockBelowMakesSandConvertIntoHardenedSand
+  (64884-64899) and TileIsExposedToAir (39826-39840). Types 8 and 9 (tML's
+  PurificationPowder and Chlorophyte) fall through to the purity path, as in
+  the C# switch. They failed closed before. No oracle evidence: only the
+  sand, snow and dirt solutions reach these (projectiles 1015-1017), and
+  NewProjectile does not port them yet. Port-only probe: tick_tape gains
+  probe.convert=TYPE (Convert at the player's feet, size 4), run on
+  bulk/probe/probes/npc-10/c.conf. Port state log at tick 1: the stone at
+  (2134,437) becomes sandstone 396 under type 5 and ice 161 under type 6,
+  62 and 56 tiles changing. Type 7 leaves the stone as stone, which is
+  right for Dirt.
+<!-- /ai -->

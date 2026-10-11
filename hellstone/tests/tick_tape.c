@@ -91,6 +91,8 @@ typedef struct {
     /* probe.drop_item: Item.NewItem of this type on the probe NPC (or the
      * player when there is none) after spawning it. */
     int32_t probe_drop_item;
+    /* probe.convert: WorldGen.Convert(conversionType) around the player. */
+    int32_t probe_convert;
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -178,7 +180,7 @@ static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
-    c->probe_liquid = c->probe_mount = c->probe_drop_item = -1;
+    c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
     c->probe_aim = 0;
     c->statelog_threads = 16;
     /* Strip 0107 is live (installed 2026-10-09 21:53). */
@@ -402,6 +404,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.mount") == 0) c->probe_mount = (int32_t)v;
         else if (strcmp(key, "probe.aim") == 0) c->probe_aim = v != 0;
         else if (strcmp(key, "probe.drop_item") == 0) c->probe_drop_item = (int32_t)v;
+        else if (strcmp(key, "probe.convert") == 0) c->probe_convert = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3175,6 +3178,9 @@ worker:
             prc = tr_item_new_item(sim, (int32_t)dx, (int32_t)dy, 16, 16, cfg.probe_drop_item, 1, -1,
                                    &islot);
         }
+        if (prc == TR_TICK_OK && cfg.probe_convert >= 0)
+            prc = tr_tick_worldgen_convert(sim, (int32_t)(cx / 16.0f), (int32_t)(cy / 16.0f) + 2,
+                                           cfg.probe_convert, 4);
         if (prc == TR_TICK_OK && cfg.probe_item >= 0) {
             prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);
             pp->selected_item = 0;
