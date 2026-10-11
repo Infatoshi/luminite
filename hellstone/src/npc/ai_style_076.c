@@ -1,8 +1,8 @@
 /* Exact port of the inline aiStyle 76 body (Martian Saucer).
  * Oracle: NPC.cs 26299-26674. Census type 395.
- * Ported: part spawn, hover phases 0-5 and despawn (critters lane). The
- * parts-dead states ai[0] 1/2/3 stay fail-closed until a fixture kills
- * the saucer's parts.
+ * Ported: part spawn, hover phases 0-5, despawn and the classic parts-dead
+ * kill ai[0] 3 (critters lane). ai[0] 1/2 (wind-up, deathray) are set only
+ * in expert mode (NPC.cs 25888-25893) and stay fail-closed.
  * SoundEngine.PlaySound is presentation under dedServ with no RNG. */
 
 #include "terraria/npc/npc_ai.h"
@@ -437,9 +437,8 @@ int tr_npc_ai_style_076(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return rc;
     }
 
-    if (npc->ai[0] == 3.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StrikeNPCNoInteraction AI_076 NPC.cs 26332");
+    if (npc->ai[0] == 3.0f) /* all parts dead, classic (NPC.cs 25880-25886, 26331-26334) */
+        return tr_npc_strike_no_interaction_kill(sim, npc);
 
     center_x = npc_center_x(npc);
     center_y = npc_center_y(npc);
@@ -487,7 +486,7 @@ int tr_npc_ai_style_076(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (npc->ai[0] == 1.0f) {
-        /* No fixture reaches the parts-dead wind-up yet. */
+        /* Expert only: NPC.cs 25888. */
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_076 ai[0]==1 NPC.cs 26555");
     } else if (npc->ai[0] == 2.0f) {
