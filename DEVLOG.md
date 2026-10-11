@@ -7447,7 +7447,7 @@ liq-gap-800, fk-wof-kill, fk-ml-kill all PASS. Rule-10 sample sweep
 (72 runs): 0 FAIL, 0 unimpl. No oracle evidence: no recording runs a
 getGoodWorld death of these types.
 
-<!-- /ai --><!-- ai: GLM-5.3 -->
+<!-- /ai -->
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 33, speed lane)
 
@@ -7509,7 +7509,7 @@ unsound as built: no oracle evidence problem, the oracle really does read
 and write inactive players mid-replay.
 <!-- /ai -->
 
-<!-- /ai --><!-- ai: GLM-5.3 -->
+<!-- ai: GLM-5.3 -->
 Session 6: pre-run wiring audit of pmoon5/mars10/dd2v7 (all still queued on
 flock /tmp/glm-sweep.lock behind glm-speed's full sweep; load 9-17). tape.json
 "tape" points at each dir's own actions.tape; c.conf probe keys verified
@@ -7518,7 +7518,6 @@ parser's slot,type format; weaken=1 weaken_from=0 so every hostile spawns at
 1 life). tick_tape.c probe.armor parse (set_key 443, loop 4107-4125) would
 reject a bare "0" - pmoon5's conf is already the correct format. No probe
 results this session; the chain runs unattended when the lock frees.
-<!-- ai: GLM-5.3 -->
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
 Session 7: pre-trace verification while the probe chain stays queued on
