@@ -10609,22 +10609,20 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
         if (hurt > 0.0 && !pl->dead) {
-            /* Projectile.StatusPlayer. Projectile.cs 9978. Type 28/29/37/108
-             * have no StatusPlayer body. */
-            if (proj->type != 28 && proj->type != 29 && proj->type != 37
-                && proj->type != 108 && proj->type != 30 && proj->type != 516
-                && proj->type != 519 && proj->type != 397 && proj->type != 470
-                && proj->type != 517 && proj->type != 588 && proj->type != 637
-                && proj->type != 773 && !(proj->type >= 133 && proj->type <= 144)
-                /* No explosive has a StatusPlayer arm (Projectile.cs 9978-10184). */
-                && !tr_projectile_style16_supported_type(proj->type)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented BombsHurtPlayers Hurt Projectile.cs 11929");
-            }
+            /* Projectile.StatusPlayer. Projectile.cs 9978-10184. Types with
+             * no arm (28/29/37/108, 133-144, explosives) fall through and
+             * consume no RNG. */
+            rc = tr_projectile_status_player(sim, pl, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         if (proj->trap) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented BombsHurtPlayers Hurt Projectile.cs 11929");
+            /* Projectile.cs 11931-11936. HandleSpecialEvent is achievement
+             * state, same fail-closed as the Damage hostile arm. */
+            pl->trap_debuff_source = 1;
+            if (pl->dead)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented trap AchievementsHelper Projectile.cs 11934");
         }
         return TR_TICK_OK;
     }
