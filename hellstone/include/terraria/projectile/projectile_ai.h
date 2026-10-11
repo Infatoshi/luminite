@@ -1000,6 +1000,9 @@ int tr_projectile_style098_supported_type(int32_t type);
 int tr_projectile_ai_style_098(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 82 Phantasmal Eye 452 (critters lane). */
 int tr_projectile_style082_supported_type(int32_t type);
+/* aiStyle 97, Money Trough 525 (ai_style_097.c). */
+int tr_projectile_style097_supported_type(int32_t type);
+int tr_projectile_ai_style_097(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 81, Influx Waver blade 451 (ai_style_081.c). */
 int tr_projectile_style081_supported_type(int32_t type);
 int tr_projectile_ai_style_081(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
