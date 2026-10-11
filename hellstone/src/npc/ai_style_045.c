@@ -127,6 +127,43 @@ static int spawn_parts(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int golem_socket_dust(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float off,
+                             uint32_t site)
+{
+    /* NPC.cs 12773-12786 (and the mirrored 12789-12802). */
+    float x = npc->position.x + (float)(npc->width / 2) + off * npc->scale;
+    float y = npc->position.y + (float)(npc->height / 2) - 9.0f;
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, x, y, 8, 8, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_i32(sim, ds, "alpha",
+                                 100 + tr_rng_next_max(&sim->main_rand, 100, site));
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_add_velocity(sim, ds, 0.0f,
+                                      -(0.5f + (float)tr_rng_next_max(&sim->main_rand, 10, site)
+                                                   * 0.1f));
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                 0.5f + (float)tr_rng_next_max(&sim->main_rand, 10, site) * 0.1f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_rng_next_max(&sim->main_rand, 10, site) == 0) {
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, x, y, 8, 8, 6, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 20, site) != 0) {
+            float mul = 1.0f + (float)tr_rng_next_max(&sim->main_rand, 10, site) * 0.1f;
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_mul(sim, ds, mul);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.0f);
+        }
+    }
+    return rc;
+}
+
 int tr_npc_ai_style_045(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     float num;
@@ -237,17 +274,19 @@ int tr_npc_ai_style_045(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * still draws Main.rand when a fist is missing; fixtures spawn both. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
-    if (!flag2) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_045 missing-fist dust NPC.cs 12773");
-    }
-    if (!flag3) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_045 missing-fist dust NPC.cs 12789");
+    if (!sim->world.get_good_world) {
+        /* Smoke and sparks at a missing fist's socket. NPC.cs 12771-12804
+         * (critters lane). */
+        int frc = TR_TICK_OK;
+        if (!flag2)
+            frc = golem_socket_dust(sim, npc, -80.0f, 12773u);
+        if (frc == TR_TICK_OK && !flag3)
+            frc = golem_socket_dust(sim, npc, 62.0f, 12789u);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
