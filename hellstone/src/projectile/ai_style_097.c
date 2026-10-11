@@ -1,7 +1,6 @@
 /* Exact port of Projectile.VanillaAI aiStyle 97 (Money Trough / flying
  * piggy bank 525). Oracle: Projectile.cs 25281-25351. Kill has no type-525
- * visual arm (50708-57042). Main.CurrentFrameFlags.HadAnActiveInteractible-
- * Projectile is a per-frame UI flag outside the state log.
+ * visual arm (50708-57042).
  */
 
 #include "terraria/projectile/projectile.h"
@@ -53,6 +52,11 @@ int tr_projectile_ai_style_097(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->frame_counter = 0;
         proj->frame = 0;
     }
+
+    /* Main.CurrentFrameFlags.HadAnActiveInteractibleProjectile = true
+     * (Projectile.cs 25313); Player.UpdateNearbyInteractibleProjectilesList
+     * reads it. */
+    sim->had_active_interactible_projectile = 1;
 
     /* Projectile.cs 25314-25323: one trough per owner, the older one dies. */
     if (proj->owner == sim->world.my_player) {
