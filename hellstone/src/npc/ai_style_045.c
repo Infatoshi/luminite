@@ -3,12 +3,12 @@
  * Census type 245 Golem body. Head (246, style 46) and fists (247/248,
  * style 47) are other lanes. Unknown types fail closed.
  * Fixtures reach the first-tick NewNPC of head and fists, the grounded
- * wait, the jump (ai[1] == -1), and one airborne tick. getGoodWorld,
- * missing-fist dust RNG, landing gore/dust, and the 3000-pixel despawn
- * stay fail-closed. */
+ * wait, the jump (ai[1] == -1), airborne ticks, landing gore/dust, the
+ * missing-fist smoke (NPC.cs 12771-12801) and the 3000-pixel despawn. */
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/checkpoint.h"
 #include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
@@ -127,6 +127,59 @@ static int spawn_parts(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+/* Golem body smoke where a fist is missing. NPC.cs 12771-12785 (left,
+ * dx -80) and 12787-12801 (right, dx +62). */
+static int missing_fist_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float dx, uint32_t site)
+{
+    float x = npc->position.x + (float)(npc->width / 2) + dx * npc->scale;
+    float y = npc->position.y + (float)(npc->height / 2) - 9.0f;
+    int32_t ds = 6000, add;
+    float vx = 0.0f, vy = 0.0f;
+    tr_ck_value_t *obj, *f;
+    int rc;
+
+    rc = tr_npc_dust_new(sim, x, y, 8, 8, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    add = tr_rng_next_max(&sim->main_rand, 100, site);
+    obj = tr_npc_dust_obj(sim, ds);
+    f = obj ? tr_ck_obj_field_fast(obj, "alpha") : NULL;
+    if (!f || f->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].alpha NPC.cs 12773",
+                                (int)ds);
+    f->u.i32 += add;
+    rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+    if (rc != TR_TICK_OK)
+        return rc;
+    vy -= 0.5f + (float)tr_rng_next_max(&sim->main_rand, 10, site + 2u) * 0.1f;
+    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                 0.5f + (float)tr_rng_next_max(&sim->main_rand, 10, site + 3u) * 0.1f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_rng_next_max(&sim->main_rand, 10, site + 4u) == 0) {
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, x, y, 8, 8, 6, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 20, site + 6u) != 0) {
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_mul(sim, ds,
+                                           1.0f + (float)tr_rng_next_max(&sim->main_rand, 10,
+                                                                         site + 8u) * 0.1f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_045(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     float num;
@@ -237,17 +290,23 @@ int tr_npc_ai_style_045(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * still draws Main.rand when a fist is missing; fixtures spawn both. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
-    if (!flag2) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_045 missing-fist dust NPC.cs 12773");
-    }
-    if (!flag3) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_045 missing-fist dust NPC.cs 12789");
+    if (!sim->world.get_good_world) {
+        if (!flag2) {
+            rc = missing_fist_dust(sim, npc, -80.0f, 12772u);
+            if (rc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return rc;
+            }
+        }
+        if (!flag3) {
+            rc = missing_fist_dust(sim, npc, 62.0f, 12788u);
+            if (rc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return rc;
+            }
+        }
     }
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
