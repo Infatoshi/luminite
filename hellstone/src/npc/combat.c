@@ -823,6 +823,8 @@ static int combat_supported_proj(int32_t type)
         || tr_projectile_style4_supported_type(type)
         /* Flying Dragon sonic boom 684: no Damage or StatusNPC arm. */
         || type == 684
+        /* Electrosphere missile 442: Kill on the first hit (10567). */
+        || type == 442
         /* Spear children: Mushroom spore 131, Chlorophyte Orb 228, North Pole
          * snowflake 343, Ghastly Glaive shot 732: no Damage or StatusNPC arm
          * (Projectile.cs 9427-11400). */
@@ -8614,7 +8616,16 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         *flag4 = 0;
         return TR_TICK_OK;
     }
-    if (proj->type == 876 || proj->type == 604 || proj->type == 442) {
+    if (proj->type == 442) {
+        /* Electrosphere missile: flag13, Kill() and return from Damage.
+         * Projectile.cs 10495-10497, 10567-10570. */
+        rc = tr_projectile_kill(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *flag4 = 0;
+        return TR_TICK_OK;
+    }
+    if (proj->type == 876 || proj->type == 604) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Damage type=%d Projectile.cs 10395",
                                 (int)proj->type);

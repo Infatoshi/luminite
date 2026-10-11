@@ -8086,6 +8086,55 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (tl && tl->kind == TR_CK_KIND_I32)
                 tl->u.i32 /= 10;
         }
+    } else if (proj->type == 442) {
+        /* Electrosphere missile. Projectile.cs 53237-53258. Sound skipped. */
+        int32_t k, n = tr_rng_next_range(&sim->main_rand, 3, 7, 53239u);
+
+        for (k = 0; k < n; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 135, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.1f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (sim->world.my_player == proj->owner) {
+            int32_t pk = (int32_t)(proj - sim->projectiles), q, ps = -1;
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+            int32_t rx = (int32_t)cx - 40, ry = (int32_t)cy - 40;
+
+            for (q = 0; q < 1000 && q < TR_TICK_SIM_PROJECTILE_CAP; q++) {
+                tr_tick_projectile_t *o = &sim->projectiles[q];
+
+                if (q == pk || !o->active || o->owner != proj->owner || o->type != 443)
+                    continue;
+                if (rect_intersects(tr_f32_to_i32(o->position.x), tr_f32_to_i32(o->position.y),
+                                    o->width, o->height, rx, ry, 80, 80)) {
+                    /* (Center - other.Center) / 5 multiplies by 1 / 5. */
+                    float d = 1.0f / 5.0f;
+
+                    o->ai[1] = 1.0f;
+                    o->velocity.x = (cx - (o->position.x + (float)(o->width / 2))) * d;
+                    o->velocity.y = (cy - (o->position.y + (float)(o->height / 2))) * d;
+                    o->net_update = 1;
+                }
+            }
+            rc = tr_projectile_new(sim, cx, cy, 0.0f, 0.0f, 443, proj->damage, 0.0f, proj->owner,
+                                   0.0f, 0.0f, 0.0f, &ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+            }
+        }
     } else if (proj->type == 684) {
         /* Flying Dragon sonic boom. Projectile.cs 53161-53173. */
         int32_t k, n = tr_rng_next_range(&sim->main_rand, 15, 25, 53162u);
@@ -8727,7 +8776,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 267 && proj->type != 357 && proj->type != 344 && proj->type != 246
                    && proj->type != 311 && proj->type != 312
                    && proj->type != 477 && proj->type != 478 && proj->type != 479
-                   && proj->type != 447 && proj->type != 659 && proj->type != 438 && proj->type != 684
+                   && proj->type != 447 && proj->type != 659 && proj->type != 438 && proj->type != 684 && proj->type != 442
                    && proj->type != 659
                    /* Molotov fire 400-402: no owner-block arm. */
                    && !(proj->type >= 400 && proj->type <= 402)
