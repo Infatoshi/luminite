@@ -158,9 +158,8 @@ int tr_npc_ai_style_122(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->velocity.x *= 0.9f;
         npc->velocity.y *= 0.9f;
         npc->alpha = clamp_i32(npc->alpha + 5, 0, 255);
-        if (npc->alpha >= 255)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented StrikeNPCNoInteraction NPC.cs 33076");
+        if (npc->alpha >= 255) /* faded out: StrikeNPCNoInteraction(9999, 0, 0) */
+            return tr_npc_strike_no_interaction_kill(sim, npc);
         return TR_TICK_OK;
     }
 
