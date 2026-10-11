@@ -7154,6 +7154,24 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style58_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 351 Present has no Kill visual
          * arm. SoundEngine is skipped under Main.dedServ. */
+    } else if (proj->type == 384 || proj->type == 386) {
+        /* Sharknado / Cthulhunado. Projectile.cs 53598-53606: Color.Lerp(
+         * CornflowerBlue, White, 0.3f) = (146, 180, 242, 255). */
+        int32_t k;
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 212, (float)(proj->direction * 2), 0.0f, 100, 0,
+                                 0, 0, 0, 1.4f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_color(sim, ds, "color", 146, 180, 242, 255);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (tr_projectile_style65_supported_type(proj->type)) {
         rc = tr_projectile_style65_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
