@@ -80,6 +80,7 @@ static tr_ck_value_t *town_manager(tr_tick_sim_t *sim)
     return ck_named(&sim->ck->bin_section[0], "WorldGen.TownManager");
 }
 
+/* TownRoomManager.HasRoomQuick GameContent/TownRoomManager.cs 29. */
 static int has_room_quick(tr_tick_sim_t *sim, int32_t npc_id)
 {
     tr_ck_value_t *tm = town_manager(sim);
@@ -94,6 +95,7 @@ static int has_room_quick(tr_tick_sim_t *sim, int32_t npc_id)
     return item->b ? 1 : 0;
 }
 
+/* TownRoomManager.HasRoom GameContent/TownRoomManager.cs 31-47. */
 static int has_room(tr_tick_sim_t *sim, int32_t npc_id, int32_t *out_x, int32_t *out_y)
 {
     tr_ck_value_t *tm;
@@ -129,6 +131,7 @@ static int has_room(tr_tick_sim_t *sim, int32_t npc_id, int32_t *out_x, int32_t 
     return 0;
 }
 
+/* TownRoomManager.AddOccupantsToList GameContent/TownRoomManager.cs 16-27. */
 static int occupants_at(tr_tick_sim_t *sim, int32_t x, int32_t y,
                         int32_t *out, int32_t cap, int32_t *n_out)
 {
