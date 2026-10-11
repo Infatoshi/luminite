@@ -8489,7 +8489,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* AI_001 88, 248, 592: no Kill arm. */
                    && proj->type != 88 && proj->type != 248 && proj->type != 592
                    /* AI_014 53, 185, 196, 450, 480, 515: no Kill arm either. */
-                   && proj->type != 53 && proj->type != 185 && proj->type != 196
+                   && proj->type != 53 && proj->type != 185 && proj->type != 196 && proj->type != 473
                    && proj->type != 450 && proj->type != 480 && proj->type != 515
                    /* Football 861: only the owner-block item drop (57365). */
                    && proj->type != 861
@@ -8812,7 +8812,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 323 && proj->type != 389 && proj->type != 484
                    && proj->type != 592
                    /* AI_014 thrown lights and 928: no owner-block arm. */
-                   && proj->type != 53 && proj->type != 185 && proj->type != 196
+                   && proj->type != 53 && proj->type != 185 && proj->type != 196 && proj->type != 473
                    && proj->type != 450 && proj->type != 480 && proj->type != 515
                    && proj->type != 928
                    /* Beenade 183, Seedler Nut 483 and Stynger shrapnel 249

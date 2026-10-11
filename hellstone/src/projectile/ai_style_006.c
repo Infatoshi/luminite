@@ -20,7 +20,7 @@
 
 #include <string.h>
 
-static const int32_t k_style6_types[] = { 10, 11 };
+static const int32_t k_style6_types[] = { 10, 11, 463 };
 
 int tr_projectile_style6_supported_type(int32_t type)
 {
@@ -167,9 +167,10 @@ static int convert_loop(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            if (proj->type == 11) {
-                /* Projectile.cs 17994-17995. conversionType 1 size 1. */
-                rc = tr_tick_worldgen_convert(sim, num96, num97, 1, 1);
+            if (proj->type == 11 || proj->type == 463) {
+                /* Projectile.cs 17993-17999. conversionType 1 (11) or 4
+                 * (463), size 1. */
+                rc = tr_tick_worldgen_convert(sim, num96, num97, proj->type == 11 ? 1 : 4, 1);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -220,7 +221,8 @@ int tr_projectile_ai_style_006(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             int32_t ds = 6000;
 
             rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
-                                 proj->height, 10 + proj->type, proj->velocity.x,
+                                 proj->height, proj->type == 463 ? 231 : 10 + proj->type,
+                                 proj->velocity.x,
                                  proj->velocity.y, 50, 0, 0, 0, 0, 1.0f, &ds);
             if (rc != TR_TICK_OK)
                 return rc;

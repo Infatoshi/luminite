@@ -21,7 +21,7 @@
 #include <math.h>
 
 static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352, 378, 400, 401, 402, 538,
-                                           53, 183, 185, 196, 450, 480, 483, 515, 928 };
+                                           53, 183, 185, 196, 450, 480, 483, 515, 928, 473 };
 
 int tr_projectile_style14_supported_type(int32_t type)
 {
@@ -44,6 +44,13 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     /* Projectile.cs 18421-18550: type 870/473/352/346/196/53/277. */
+    if (proj->type == 473 && sim->world.net_mode != 2) {
+        /* Spelunker Glowstick. Projectile.cs 18424-18432. AddSpotToCheck
+         * feeds the client tile glow only. */
+        proj->local_ai[0] += 1.0f;
+        if (proj->local_ai[0] >= 10.0f)
+            proj->local_ai[0] = 0.0f;
+    }
     if (proj->type == 352) {
         /* Projectile.cs 18434-18449. */
         if (proj->local_ai[1] == 0.0f)
