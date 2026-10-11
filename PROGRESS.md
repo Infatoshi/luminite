@@ -1420,3 +1420,42 @@ medians when the machine is quiet (load avg was ~47 all session; the A/B
 medians above are same-conditions, so the delta is trustworthy even though
 the absolutes are not).
 <!-- /ai -->
+## 2026-10-11 (session 43: encode-memo lever measured - clone slots re-encode identical but whoAmI)
+
+Measured the store side of the player decode memo. Today's biggest digest
+cost is not the pack SHA-256 (already forked off the critical path by
+col_hash_submit) and not the splice's memmoves (batched) but the re-encode
+of all 256 player slots at the final digest (~236 MB through encode_value;
+digest_pack 265 ms of a 368 ms digest span on the loaded machine, wall
+1.96 s, am-103, retain_init 0.06 ms since the load adopts the pack).
+
+Added a default-off probe (5dc55af6, TICK_ENC_MEMO=1, alongside
+TICK_SLOT_DIFF) that diffs every dirty player slot's encoded bytes at
+splice time against the first same-length dirty slot. Result on am-103's
+final digest: nd=256 twins=254 ident=0 mism=0 woff=278 - slots 2..255
+encode BYTE-IDENTICAL to slot 1 except one 4-byte LE i32 window at encoded
+offset 278 that reads as each slot's own whoAmI (LE, so small slot indices
+differ in 1 byte only; the probe searches the window, it does not assume
+the span width). Slot 0 (the real player) has a unique length and is
+excluded. The invariant the decode memo proved at load therefore SURVIVES
+the sim's per-tick writes for inactive slots.
+
+So the next lever is concrete: at splice, encode the prototype clone slot
+once plus any unique-length/d diverged slots, then produce every twin slot's
+bytes by memcpy + 4-byte whoAmI patch. Expected win ~200 ms of the ~211 ms
+digest_pack (session 42's numbers), i.e. ~10-12% of a ~1.3-1.6 s replay.
+Design constraint for next session: the runtime decision "slot s is a
+twin" must be cheap and sound - candidates are (a) sim-side pack_fp
+fingerprints proving sim(s) == sim(proto) except whoAmI, with an exact
+memcmp fallback on first mismatch, or (b) re-encode-once-per-store-
+prototype then verify with the same probe's window check on a hash.
+Note c774568e's invariant (a tree need not re-encode to its retained raw
+bytes) is untouched: the patch writes fresh bytes, it never keeps stale ones.
+Evidence: TICK_ENC_MEMO=1 am-103 PASS (wall 1.78-2.97 s, machine loaded,
+load avg 24-53); make -j8 test 462 PASS / 0 FAIL. Machine never went quiet
+this session, so no clean medians were re-recorded.
+NEXT SESSION: implement the store-side encode memo against (a) or (b)
+above; verify with the full rule-10 sample check plus am-103, arena-walk-a
+(many distinct slots - watch it), pf-brk-doll, wl-doll-ui replays; then
+re-record clean per-fixture medians.
+<!-- /ai -->
