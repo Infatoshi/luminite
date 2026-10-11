@@ -363,7 +363,7 @@ int tr_projectile_new_supported_type(int32_t type)
          * (AI_095), Kraken 534 (AI_099). */
         || type == 410 || type == 523 || type == 534
         /* Vortex Beater rocket 616 (AI_001). */
-        || type == 616 || type == 706 || type == 661 || type == 634 || type == 710
+        || type == 616 || type == 706 || type == 661 || type == 634 || type == 635 || type == 710
         || type == 711
         /* Celebration Mk2 rockets 715-718 (AI_147). */
         || (type >= 715 && type <= 718)
