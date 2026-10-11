@@ -2738,6 +2738,24 @@ static int tape_main(int argc, char **argv)
     run_ticks = meta.ticks;
     if (cfg.have_ticks && cfg.ticks < run_ticks)
         run_ticks = cfg.ticks;
+    if (cfg.probe && cfg.have_ticks && cfg.ticks > meta.ticks) {
+        /* Port-only probes may run past the recorded tape (critters lane):
+         * the extra ticks get blank records (no digest, no RNG check; probe
+         * mode already skips those) and the tape's last action holds. */
+        tape_rec *grown = realloc(meta.recs, (size_t)cfg.ticks * sizeof(*grown));
+        int32_t i;
+        if (!grown) {
+            fprintf(stderr, "probe ticks: out of memory\n");
+            free(meta.recs);
+            return TR_TICK_TAPE_FAIL;
+        }
+        meta.recs = grown;
+        for (i = meta.ticks; i < cfg.ticks; i++) {
+            memset(&meta.recs[i], 0, sizeof(meta.recs[i]));
+            meta.recs[i].tick = i + 1;
+        }
+        run_ticks = cfg.ticks;
+    }
     if (run_ticks < 1) {
         fprintf(stderr, "ticks must be positive\n");
         free(meta.recs);
