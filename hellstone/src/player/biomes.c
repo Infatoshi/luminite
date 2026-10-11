@@ -1085,12 +1085,16 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (persist_scene == 2) {
         /* Player.ForceUpdateBiomes Player.cs:13939 (respawn): a real scan;
          * its auto-property counts stay for later tape ticks. */
-        if (p->acc_ore_finder)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED ForceUpdateBiomes ScanOreFinderData Player.cs:13949");
         rc = scan_and_export(sim, p, &sc);
         if (rc != TR_TICK_OK)
             return rc;
+        /* ScanOreFinderData = accOreFinder Player.cs:13949, scanned as in
+         * the per-frame client scan above. */
+        if (p->acc_ore_finder) {
+            rc = ore_finder_scan(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         {
             int32_t ax0, ax1, ay0, ay1;
             area_to_light(sim, &ax0, &ax1, &ay0, &ay1);

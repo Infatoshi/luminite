@@ -218,6 +218,7 @@ internal static class LuminiteClient
 	static void ReadClientConf()
 	{
 		var kv = ParseFlat(File.ReadAllText(ConfPath));
+		_kvRaw = kv;
 		string tapeConf = kv["tape_conf"];
 		_warmupFrames = GetInt(kv, "warmup_frames", 60);
 		_showItemText = GetInt(kv, "show_item_text", 1) != 0;
@@ -307,8 +308,10 @@ internal static class LuminiteClient
 		 * hooks (NPC.cs, Main.cs) read the same statics. */
 		LuminiteTickTape.ArenaOn = LuminiteTickTape.OptionalInt(_extra, "arena", 0) != 0;
 		LuminiteTickTape.ArenaFence = LuminiteTickTape.OptionalInt(_extra, "arena.fence", 0);
+		LuminiteTickTape.ArenaFenceX = LuminiteTickTape.OptionalInt(_extra, "arena.fence_x", 0);
 		LuminiteTickTape.ArenaBattle = LuminiteTickTape.OptionalInt(_extra, "arena.battle", 0) != 0;
 		LuminiteTickTape.ArenaTileUpdatesOff = LuminiteTickTape.OptionalInt(_extra, "arena.tile_updates", 1) == 0;
+		LuminiteTickTape.ArenaLiquidOff = LuminiteTickTape.OptionalInt(_extra, "arena.liquid", 1) == 0;
 		LuminiteTickTape.ArenaSpawnsOff = LuminiteTickTape.OptionalInt(_extra, "arena.spawns", 1) == 0;
 
 		var repairs = new List<string>();
@@ -458,6 +461,59 @@ internal static class LuminiteClient
 				if (_phase == Phase.Running && _done <= 3)
 					_log?.Event("water", "DrawWaters(isBackground " + bg + ") after tick " + _done + " renderNow " + Main.renderNow + " renderCount " + Main.renderCount
 						+ " liquidAlpha[0] " + before.ToString("R", CultureInfo.InvariantCulture) + " -> " + Main.liquidAlpha[0].ToString("R", CultureInfo.InvariantCulture)
+						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
+			}));
+		}
+		/* debug = itemrot: every Main.DrawProjDirect that changes
+		 * Main.player[proj.owner].itemRotation in the draws after ticks 1-80,
+		 * with the value before and after and the caller stack (event
+		 * "itemrot"). */
+		if (_extraDebug.Contains("itemrot")) {
+			/* itemrot_in: every DrawProjDirect's inputs in the draws after ticks
+			 * itemrot_from..itemrot_to (client.conf, default 51-53); DrawProj(i)
+			 * calls are logged as "itemrot_drawproj". */
+			_itemRotFrom = GetInt(_kvRaw, "itemrot_from", 51);
+			_itemRotTo = GetInt(_kvRaw, "itemrot_to", 53);
+			MethodInfo dps = typeof(Main).GetMethod("DrawProjectiles", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+			if (dps != null)
+				MonoModHooks.Add(dps, (Action<Action<Main>, Main>)((orig, self) => {
+					if (_phase == Phase.Running && _done >= _itemRotFrom && _done <= _itemRotTo) {
+						var sb = new StringBuilder();
+						for (int k = 0; k < Main.maxProjectiles; k++) {
+							Projectile q = Main.projectile[k];
+							if (q.active && q.owner == Main.myPlayer)
+								sb.Append(" proj " + k + " type " + q.type + " hide " + q.hide + " heldProj " + (Main.player[q.owner].heldProj == k) + ";");
+						}
+						_log?.Event("itemrot_drawprojectiles", "after tick " + _done + sb);
+					}
+					orig(self);
+				}));
+			MethodInfo dp = typeof(Main).GetMethod("DrawProj", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(int) }, null);
+			if (dp != null)
+				MonoModHooks.Add(dp, (Action<Action<Main, int>, Main, int>)((orig, self, i) => {
+					if (_phase == Phase.Running && _done >= _itemRotFrom && _done <= _itemRotTo)
+						_log?.Event("itemrot_drawproj", "after tick " + _done + " DrawProj(" + i + ") type " + Main.projectile[i].type + " hide " + Main.projectile[i].hide);
+					orig(self, i);
+				}));
+			MethodInfo dpd = typeof(Main).GetMethod("DrawProjDirect", BindingFlags.Instance | BindingFlags.Public);
+			if (dpd == null)
+				Fail("debug itemrot: Main.DrawProjDirect is missing");
+			MonoModHooks.Add(dpd, (Action<Action<Main, Projectile>, Main, Projectile>)((orig, self, proj) => {
+				bool on = _phase == Phase.Running && _done <= 80 && proj.owner >= 0 && proj.owner < Main.maxPlayers;
+				float before = on ? Main.player[proj.owner].itemRotation : 0f;
+				if (on && _done >= _itemRotFrom && _done <= _itemRotTo) {
+					Player o = Main.player[proj.owner];
+					_log?.Event("itemrot_in", "after tick " + _done + " proj " + proj.whoAmI + " type " + proj.type
+						+ " caller " + new StackFrame(2).GetMethod()?.Name
+						+ " owner pos " + R(o.position.X) + "," + R(o.position.Y) + " MountedCenter " + R(o.MountedCenter.X) + "," + R(o.MountedCenter.Y)
+						+ " gfxOffY " + R(o.gfxOffY) + " direction " + o.direction + " mount " + o.mount.Active + " itemRotation " + R(o.itemRotation)
+						+ " | proj pos " + R(proj.position.X) + "," + R(proj.position.Y) + " Center " + R(proj.Center.X) + "," + R(proj.Center.Y)
+						+ " hide " + proj.hide + " counterweight " + proj.counterweight + " gfxOffY " + R(proj.gfxOffY));
+				}
+				orig(self, proj);
+				if (on && Main.player[proj.owner].itemRotation != before)
+					_log?.Event("itemrot", "after tick " + _done + " proj " + proj.whoAmI + " type " + proj.type + " aiStyle " + proj.aiStyle
+						+ " itemRotation " + R(before) + " -> " + R(Main.player[proj.owner].itemRotation) + " heldProj " + Main.player[proj.owner].heldProj
 						+ " <- " + new StackTrace(1, true).ToString().Replace("\n", " | "));
 			}));
 		}
@@ -725,6 +781,8 @@ internal static class LuminiteClient
 		return "fresh client state before the restore: WaterfallManager " + string.Join(", ", WaterfallCounters) + " = 0 (no waterfalls found yet); TileObject.objectPreview new, TileObjectPreviewData placementCache and randomCache null; SkyManager.Reset (every sky reset, none active); Lighting.Clear (light maps empty, as in a process that has not lit a frame)";
 	}
 
+	static int _itemRotFrom = 51, _itemRotTo = 53;
+	static Dictionary<string, string> _kvRaw = new Dictionary<string, string>();
 	static string R(float v) => v.ToString("R", CultureInfo.InvariantCulture);
 
 	static string Describe(Vector2 screenBefore)

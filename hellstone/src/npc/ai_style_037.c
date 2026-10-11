@@ -470,8 +470,24 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     num18 = 16.0f;
-    if (is_it_day(sim) || pl->dead)
-        return fail_line(sim, 37489);
+    if (is_it_day(sim) || pl->dead) {
+        /* NPC.cs 37489-37502: fall away; below the rock layer every NPC of
+         * this aiStyle despawns (Main.npc[n].active = false). */
+        flag2 = 0;
+        npc->velocity.y += 1.0f;
+        if ((double)npc->position.y > sim->world.world_surface * 16.0) {
+            npc->velocity.y += 1.0f;
+            num18 = 32.0f;
+        }
+        if ((double)npc->position.y > sim->world.rock_layer * 16.0) {
+            int32_t n;
+
+            for (n = 0; n < 200 && n < sim->npc_count; n++) {
+                if (sim->npcs[n].ai_style == npc->ai_style)
+                    sim->npcs[n].active = 0;
+            }
+        }
+    }
 
     num19 = 0.1f;
     num20 = 0.15f;

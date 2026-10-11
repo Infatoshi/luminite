@@ -5798,6 +5798,38 @@ last segment and downedBoss2 set.
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-10: GiveTownUniqueData for all town NPCs (bulk probe NPC.cs:65313)
+
+NPC.GiveTownUniqueDataToNPCsThatNeedIt now covers every type: the
+getNewNPCNameInner category (NPC.cs 1489-1574), a second getNewNPCName draw
+for legacy / stacked / transformable profiles (GameContent/TownNPCProfiles.cs
+45-86), and for the cat, dog and bunny pets RollVariation (Main.rand.Next(6))
+then a name from the variant's category (Profiles.cs 126-160). NewNPC,
+NPC.Transform (npc_shell.c) and the bound-NPC transform (ai_style_000.c) share
+tr_npc_give_town_unique_data.
+
+The name lists are not in git. tools/gen_town_npc_names.sh turns
+tModLoader's en-US Town.json (TOWN_NAMES_JSON, default the Tetra tML tree)
+into $(OUT)/gen/town_npc_names.inc at build time (tick.mk); the build fails
+closed when the file is missing. Order is the file order; a repeated key
+(Lloyd, Phi) keeps its first slot, as Newtonsoft's dictionary load does. The
+hand-written guide/merchant/... arrays that were in npc_new.c and
+ai_style_000.c are gone.
+
+Also SpawnNPC_GetGemBunnyToSpawn / GetGemSquirrelToSpawn (NPC.cs
+64523-64569), the next stop for 14 of the probes.
+
+Probes (bulk/probe, my tick_tape): all 26 GiveTownUniqueData IDs now pass that
+site. 12 run all 600 ticks (142, 178, 207, 209, 353, 663, 678, 679, 680, 682,
+683, 684); the rest stop later in npc-lane code (town NPC attack projectiles
+Projectile.cs 10385 / 38211 / 16716 / 16721, HitEffect 227, pet aiStyle 7 for
+637/638/656).
+
+Fixtures (full mode, guide pre-spawned, two scenario houses, 3000 ticks):
+wl-movein-178, wl-movein-682, wl-movein-20 PASS. At tick 1020 the oracle
+spawns npc[4] type 178 named 'Minerva', 682 'Smeagol', 20 'Elysia'.
+wl-movein-229 (Pirate 'Black Beard' at 1020, a dust/rand split at 2103) and
+wl-movein-142 (Santa at 740, then projectile 589 AI_002) are in pending/.
 ## 2026-10-10: oracle 0127-0129, rerecord.sh keys, oracle lock writer preference
 
 0127 (installed, dll 782ffc836591): the arena lane's tape keys arena.fence_x
@@ -5831,4 +5863,32 @@ oracle-install.sh now touches oracle-bin.lock.pending before its exclusive
 flock; recordings take the shared lock through statelog-dev/oracle-lock.sh,
 which waits while the flag exists, so an install waits only for recordings
 already running.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: town NPC ai[0] 11 FindFrame dust (wl-movein-229)
+
+NPC.VanillaFindFrame ai[0] == 11 (NPC.cs 52370-52390, the Pirate's idle
+animation) at frameCounter 50 on the last frame: 3 + Main.rand.Next(4) dust
+216 at Center - 8 * direction, with velocity halved and scale 0.8, and on
+Main.rand.Next(30) == 0 a gore of type 580-582 whose velocity is halved and
+then mirrored. The port drew the rands but spawned nothing, so it was 27 draws
+short at tick 2103 (diagnosis from the client lane). wl-movein-229 passes and
+is back in runs/. Critters confirmed no overlapping change.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Martian Madness start (gap-probe NPC.cs:27880)
+
+AI_080 Martian Probe: when it escapes (off the top or ai[1] >= 180) it now
+calls Main.StartInvasion(4) and deactivates (NPC.cs 27880-27882). The SpawnNPC
+Martian Madness table (NPC.cs 62340-62386) is ported. Probe npc-399 runs all
+600 ticks.
+
+- wl-martian-escape (248 ticks, hardmode, statLifeMax 500): the probe spawns
+  at 32900,5200 and flees. At tick 241 the oracle sets invasionType 4,
+  invasionSize 200, invasionWarn 2, invasionX 2095 (spawnTileX - 1). PASS.
+- pending/wl-martian-probe (600 ticks): same scenario. The first martian
+  spawns at tick 249 and stops in AI_003_Fighters NPC.cs 44852 (npc lane,
+  gap-probe site NPC.cs:44852).
 <!-- /ai -->

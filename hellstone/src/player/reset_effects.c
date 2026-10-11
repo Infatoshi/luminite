@@ -552,6 +552,7 @@ void tr_player_sim_reset(tr_tick_sim_t *sim)
     tr_player_item_tools_sim_reset(sim);
     tr_player_melee_hit_sim_reset();
     tr_player_tile_object_sim_reset(sim);
+    tr_player_lucy_sim_reset(sim);
     if (!sim)
         return;
     memset(sim->potion_delay_mult, 0, sizeof(sim->potion_delay_mult));

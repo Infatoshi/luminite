@@ -2907,9 +2907,13 @@ int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling
                 (void)tr_rng_next_double(&sim->main_rand, 19876u); /* 6 * NextFloat */
                 (void)tr_rng_next_double(&sim->main_rand, 19877u); /* NextVector2Circular */
                 (void)tr_rng_next_double(&sim->main_rand, 19877u);
-                (void)tr_rng_next_double(&sim->main_rand, 302u);   /* hue */
-                (void)tr_rng_next_double(&sim->main_rand, 306u);   /* rotation */
-                (void)tr_rng_next_double(&sim->main_rand, 307u);   /* scale */
+                /* Spawn_ShimmerBlock body; skipped on a dedicated server
+                 * (ParticleOrchestrator.cs 59). */
+                if (!tr_tick_particle_server(sim)) {
+                    (void)tr_rng_next_double(&sim->main_rand, 302u);   /* hue */
+                    (void)tr_rng_next_double(&sim->main_rand, 306u);   /* rotation */
+                    (void)tr_rng_next_double(&sim->main_rand, 307u);   /* scale */
+                }
             }
         }
         if (num3 != 147 && num3 != 25 && num3 != 53 && num3 != 189 && num3 != 0
@@ -4351,6 +4355,111 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
 
 /* ---- the composed tail --------------------------------------------------- */
 
+/* LucyAxeMessage statics (GameContent/LucyAxeMessage.cs 24-25): the seven
+ * message cooldowns and _variation. Outside the checkpoint; a cold tape
+ * starts with the class defaults (all 0) because the tape path neither
+ * restores them nor runs Hooks_OnEnterWorld. Per sim, tr_tick_sim_pool id 50. */
+enum { TR_PF_POOL_LUCY = 50 };
+typedef struct {
+    int32_t cooldown[7];
+    uint8_t variation;
+} lucy_state_t;
+
+static lucy_state_t *lucy_state(tr_tick_sim_t *sim)
+{
+    return (lucy_state_t *)tr_tick_sim_pool(sim, TR_PF_POOL_LUCY, sizeof(lucy_state_t));
+}
+
+void tr_player_lucy_sim_reset(tr_tick_sim_t *sim)
+{
+    lucy_state_t *ls = sim ? lucy_state(sim) : NULL;
+
+    if (ls)
+        memset(ls, 0, sizeof(*ls));
+}
+
+int tr_player_lucy_update_cooldowns(tr_tick_sim_t *sim)
+{
+    /* LucyAxeMessage.UpdateMessageCooldowns (LucyAxeMessage.cs 59-64), from
+     * Main.DoUpdate (Main.cs 14872) before DoUpdateInWorld. TerraRL_Headless
+     * is never set in tape recordings. */
+    lucy_state_t *ls = lucy_state(sim);
+    int32_t k;
+
+    if (!ls)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LucyAxeMessage pool");
+    for (k = 0; k < 7; k++) {
+        if (ls->cooldown[k] > 0)
+            ls->cooldown[k]--;
+    }
+    return TR_TICK_OK;
+}
+
+static int lucy_try_playing_idle_message(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* LucyAxeMessage.TryPlayingIdleMessage (LucyAxeMessage.cs 67-74) and
+     * Create (126-139), netMode 0. SpawnPopupText fills Main.popupText (not
+     * in the state, no RNG); PlaySound is culled. */
+    lucy_state_t *ls = lucy_state(sim);
+    tr_collision_query_t cq;
+    float pcx;
+    float pcy;
+    int32_t n;
+
+    if (!ls)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LucyAxeMessage pool");
+    if (ls->cooldown[0] > 0)
+        return TR_TICK_OK;
+    /* new Vector2(NextFloatDirection() * 7, -2 + NextFloat() * -2): both
+     * draws run as arguments. */
+    (void)tr_rng_next_double(&sim->main_rand, 72u);
+    (void)tr_rng_next_double(&sim->main_rand, 72u);
+    /* GiveIdleMessageCooldown LucyAxeMessage.cs 93-96. */
+    ls->cooldown[0] = tr_rng_next_range(&sim->main_rand, 7200, 14400, 95u);
+    /* SpawnEmoteBubble: EmoteBubble.MakeLocalPlayerEmote(149) then
+     * CheckForNPCsToReactToEmoteBubble (EmoteBubble.cs). The bubble itself
+     * is drawing state. */
+    tr_collision_query_init(&cq, sim->ck ? &sim->ck->world : NULL);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    pcx = p->position.x + (float)(p->width / 2);
+    pcy = p->position.y + (float)(p->height / 2);
+    for (n = 0; n < 200 && n < sim->npc_count && n < TR_TICK_SIM_NPC_CAP; n++) {
+        tr_tick_npc_t *npc = &sim->npcs[n];
+        int talk;
+        float ncx;
+        float ncy;
+        float dx;
+        float dy;
+
+        if (!npc->active || npc->ai_style != 7 || !npc->town_npc || npc->ai[0] >= 2.0f)
+            continue;
+        /* Player.CanBeTalkedTo Player.cs 2713: active, !dead, !ShouldNotDraw
+         * (invis && itemAnimation == 0 for a real player), stealth == 1. */
+        talk = p->active && !p->dead && !(p->invis && p->item_animation == 0)
+            && p->stealth == 1.0f;
+        ncx = npc->position.x + (float)(npc->width / 2);
+        ncy = npc->position.y + (float)(npc->height / 2);
+        dx = pcx - ncx;
+        dy = pcy - ncy;
+        if (!((talk && sqrtf(dx * dx + dy * dy) < 200.0f)
+              || !tr_collision_can_hit_line(&cq, ncx, npc->position.y, 0, 0, pcx,
+                                            p->position.y, 0, 0)))
+            continue;
+        npc->ai[0] = 19.0f;
+        npc->ai[1] = 220.0f;
+        npc->ai[2] = (float)p->who_am_i;
+        npc->direction = npc->position.x < p->position.x ? 1 : -1;
+        npc->net_update = 1;
+    }
+    ls->variation++;
+    return TR_TICK_OK;
+}
+
 static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
                              int *done)
 {
@@ -4391,8 +4500,11 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
             return rc;
     }
     p->was_in_shimmer_zone = zone_shimmer(p) ? 1 : 0;
-    if (i == sim->world.my_player && p->has_lucy_the_axe)
-        return fail_line(sim, "LucyAxeMessage.TryPlayingIdleMessage Player.cs:20533");
+    if (i == sim->world.my_player && p->has_lucy_the_axe) {
+        rc = lucy_try_playing_idle_message(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* Mount.FatigueRecovery Mount.cs:2312. */
     if (p->velocity.y == 0.0f) {
         if (p->mount.fatigue > 2.0f)

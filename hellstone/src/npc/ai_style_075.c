@@ -972,8 +972,13 @@ int tr_npc_ai_style_075(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_npc_transform(sim, npc, 382);
     if (npc->type == 416)
         return tr_npc_transform(sim, npc, 518);
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_075 HitEffect death NPC.cs 26295");
+    /* NPC.cs 26294-26298: life = 0; HitEffect(); active = false. */
+    npc->life = 0;
+    rc = tr_npc_combat_hit_effect(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->active = 0;
+    return TR_TICK_OK;
 }
 
 int tr_npc_find_frame_style75(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

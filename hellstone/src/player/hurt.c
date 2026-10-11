@@ -18,6 +18,7 @@
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/item/item.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/npc_sets.h"
@@ -1638,11 +1639,36 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
     }
     p->stealth = 1.0f;
     if (p->who_am_i == sim->world.my_player && p->has_football) {
+        /* Player.cs 31545-31553: every Football (4743) in the 59 slots is
+         * dropped as projectile 861 (GetProjectileSource_Misc, no item
+         * stats) and the slot is SetDefaults()'d. */
         for (i = 0; i < TR_PLAYER_INVENTORY; i++) {
             if (p->inventory[i].stack > 0
-                && p->inventory[i].type == TR_PLAYER_FOOTBALL_ITEM)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED Hurt hasFootball NewProjectile 861 Player.cs:31548");
+                && p->inventory[i].type == TR_PLAYER_FOOTBALL_ITEM) {
+                tr_tick_item_t *it = &p->inventory[i];
+                int32_t keep_w;
+                int32_t keep_h;
+                int32_t pslot;
+
+                if (i == 58)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED Hurt hasFootball mouseItem Player.cs:31551");
+                rc = tr_projectile_new(sim, p->position.x + (float)(p->width / 2),
+                                       p->position.y + (float)(p->height / 2),
+                                       (float)(-hit_direction * 4), -6.0f, 861, 0, 0.0f,
+                                       p->who_am_i, 0.0f, 1.0f, 0.0f, &pslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                /* Item.SetDefaults() on an existing Item (Item.cs 48324):
+                 * ResetStats keeps width and height; netMode 0 reserves for
+                 * myPlayer. */
+                keep_w = it->width;
+                keep_h = it->height;
+                (void)tr_item_set_defaults(it, 0);
+                it->width = keep_w;
+                it->height = keep_h;
+                it->player_index_the_item_is_reserved_for = sim->world.my_player;
+            }
         }
     }
     /* InterruptChannelOnHurt / StopAnimationOnHurt are tMod item flags

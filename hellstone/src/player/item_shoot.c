@@ -957,6 +957,19 @@ static int shoot_default_type(int32_t t)
      * (Player.cs 39264-40664); hv-yoyo-3262, hv-whip-4913. */
     case 3262:
     case 4913:
+    /* Only pre-spawn arms in ItemCheck_Shoot, all ported (Player.cs 39350,
+     * 39390, 39401, 39409, 40890), then the default arm: Flairon 2611,
+     * Electrosphere Launcher 2796, 3378, Daybreak 3543, Flying Dragon 3827. */
+    case 2611:
+    case 2796:
+    case 3378:
+    case 3543:
+    case 3827:
+    /* Flamethrower 506 (shoot 85): only the ported projToShoot 85 point
+     * arm (Player.cs 39472-39476); pf-ammo-434-506. */
+    case 506:
+    /* Football 4743 (shoot 861): no arm in ItemCheck_Shoot. */
+    case 4743:
         return 1;
     default:
         return 0;

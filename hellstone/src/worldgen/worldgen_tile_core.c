@@ -39,6 +39,16 @@ int tr_tick_wg_copy_players(tr_cq_entity_t *dst, int32_t cap)
     return 0;
 }
 
+/* Strong definition is tick_worldgen.c: the tick sim's NPCs, or -1 when no
+ * tick sim is attached (worldgen uses its own NPC table). */
+__attribute__((weak))
+int tr_tick_wg_copy_npcs(tr_cq_entity_t *dst, int32_t cap)
+{
+    (void)dst;
+    (void)cap;
+    return -1;
+}
+
 static void dirty_id(const tr_world_t *w, size_t id)
 {
     int32_t h;
@@ -568,6 +578,26 @@ static int is_desert_frame_type(int32_t type)
     }
 }
 
+/* Blocks that WorldGen.TileFrame (WorldGen.cs 60261-64431) never names:
+ * not frameImportant and no merge rule of their own, so they take only the
+ * generic merge path (bricks, gemstone/coloured blocks, 1.4.4 blocks). */
+static int frame_center_plain_block(int32_t t)
+{
+    switch (t) {
+    case 170: case 194: case 248: case 272: case 273: case 274: case 284: case 312:
+    case 313: case 325: case 326: case 327: case 329: case 336: case 340: case 341:
+    case 342: case 343: case 344: case 345: case 351: case 379: case 409: case 415:
+    case 416: case 417: case 418: case 426: case 430: case 431: case 432: case 433:
+    case 434: case 435: case 436: case 437: case 438: case 439: case 458: case 507:
+    case 508: case 618: case 667: case 669: case 670: case 671: case 672: case 673:
+    case 674: case 675: case 676: case 687: case 688: case 689: case 690: case 691:
+    case 692:
+        return !tr_worldgen_tbl_frame_important(t);
+    default:
+        return 0;
+    }
+}
+
 static int is_supported_frame_center(int32_t type)
 {
     /* WorldGen.cs 60252 TileFrame and 59551 RangeFrame. Types 56 (obsidian)
@@ -647,7 +677,8 @@ static int is_supported_frame_center(int32_t type)
          * generic block framing. */
         || type == 546 || type == 557
         /* Rope coil PlaceTile SquareTileFrame. WorldGen.cs 61701 tileRope. */
-        || tr_tile_sets_main_tile_rope(type);
+        || tr_tile_sets_main_tile_rope(type)
+        || frame_center_plain_block(type);
 }
 
 static int dirt_cardinal_needs_frame(int32_t slot)
@@ -3152,6 +3183,115 @@ static int place_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     return TR_WG_OK;
 }
 
+static int runtime_tile_solid(const tr_worldgen_sim_t *sim, int32_t type);
+static int runtime_tile_solid_top(const tr_worldgen_sim_t *sim, int32_t type);
+
+/* WorldGen.CanPlaceSink WorldGen.cs 36888-36910 */
+static int can_place_sink(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    int result = 1;
+    int32_t i, j;
+    if (x < 5 || x > max_x(sim) - 5 || y < 5 || y > max_y(sim) - 5)
+        return 0;
+    x--;
+    y--;
+    for (i = 0; i < 2; i++) {
+        int st;
+        for (j = 0; j < 2; j++)
+            if (in_array(w, x + i, y + j) && active_at(w, tr_tile_id(w, x + i, y + j)))
+                result = 0;
+        if (!in_array(w, x + i, y + 2) || !nactive_at(w, tr_tile_id(w, x + i, y + 2))) {
+            result = 0;
+            continue;
+        }
+        st = tr_worldgen_solid_tile(sim, x + i, y + 2, 0);
+        if (st < 0)
+            return st;
+        if (!st)
+            result = 0;
+    }
+    return result;
+}
+
+/* WorldGen.Place6x3 WorldGen.cs 35627-35665 (direction and style unused
+ * by PlaceTile's call). */
+static int place_6x3(tr_worldgen_sim_t *sim, int32_t x, int32_t y, uint16_t type)
+{
+    tr_world_t *w = sim->world;
+    int flag = 1;
+    int32_t i, j, num = 0;
+    if (x < 5 || x > max_x(sim) - 5 || y < 5 || y > max_y(sim) - 5)
+        return TR_WG_OK;
+    for (i = x - 3; i < x + 3; i++) {
+        size_t bid;
+        int st;
+        for (j = y - 2; j <= y; j++) {
+            if (!in_array(w, i, j))
+                return TR_WG_CS_EXCEPTION;
+            if (active_at(w, tr_tile_id(w, i, j)))
+                flag = 0;
+        }
+        if (!in_array(w, i, y + 1))
+            return TR_WG_CS_EXCEPTION;
+        bid = tr_tile_id(w, i, y + 1);
+        st = tr_worldgen_solid_tile2(sim, i, y + 1);
+        if (st < 0)
+            return st;
+        if (!st && (!nactive_at(w, bid)
+                    || !runtime_tile_solid_top(sim, (int32_t)w->tile_type[bid])
+                    || w->state[bid].frame_y != 0))
+            flag = 0;
+    }
+    if (!flag)
+        return TR_WG_OK;
+    for (i = x - 3; i < x + 3; i++) {
+        int32_t num2 = 0;
+        for (j = y - 2; j <= y; j++) {
+            write_tile_frame(w, i, j, type, (int16_t)num, (int16_t)num2);
+            num2 += 18;
+        }
+        num += 18;
+    }
+    return TR_WG_OK;
+}
+
+/* WorldGen.PlaceOnTable1x1 WorldGen.cs 30798-30828 */
+static int place_on_table_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type,
+                              int32_t style)
+{
+    tr_world_t *w = sim->world;
+    size_t id, bid;
+    int32_t bt;
+    int flag = 0;
+    if (!in_array(w, x, y) || !in_array(w, x, y + 1))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, x, y);
+    bid = tr_tile_id(w, x, y + 1);
+    bt = (int32_t)w->tile_type[bid];
+    if (!active_at(w, id) && nactive_at(w, bid) && is_tile_table(bt))
+        flag = 1;
+    if (type == 78 && !active_at(w, id) && nactive_at(w, bid) && runtime_tile_solid(sim, bt)
+        && !half_at(w, bid) && slope_at(w, bid) == 0)
+        flag = 1;
+    if (!flag)
+        return TR_WG_OK;
+    w->state[id].bits |= TR_STATE_ACTIVE;
+    w->tile_type[id] = (uint16_t)type;
+    if (type == 33) {
+        w->state[id].frame_x = 0;
+        w->state[id].frame_y = (int16_t)(style * 22);
+    } else {
+        w->state[id].frame_x = (int16_t)(style * 18);
+        w->state[id].frame_y = 0;
+    }
+    if (type == 50)
+        w->state[id].frame_x = (int16_t)(18 * tr_rng_next_max(&sim->gen_rand, 5, 30826u));
+    dirty_id(w, id);
+    return TR_WG_OK;
+}
+
+/* WorldGen.Place2x2 WorldGen.cs 36430-36502 */
 static int place_2x2(tr_worldgen_sim_t *sim, int32_t x, int32_t y, uint16_t type,
                      int32_t style)
 {
@@ -3168,30 +3308,69 @@ static int place_2x2(tr_worldgen_sim_t *sim, int32_t x, int32_t y, uint16_t type
         y++;
     if (x < 5 || x > max_x(sim) - 5 || y < 5 || y > max_y(sim) - 5)
         return TR_WG_OK;
-    if (type == 172)
-        return TR_WG_ERR_UNIMPLEMENTED;
-    for (i = x - 1; i < x + 1; i++) {
-        for (j = y - 1; j < y + 1; j++) {
-            if (!in_array(w, i, j))
-                return TR_WG_OK;
-            if (active_at(w, tr_tile_id(w, i, j)))
-                return TR_WG_OK;
-            if (type == 98 && w->liquid[tr_tile_id(w, i, j)].amount > 0)
-                return TR_WG_OK;
-        }
-        if (!in_array(w, i, y + 1))
-            return TR_WG_OK;
-        id = tr_tile_id(w, i, y + 1);
-        st = tr_worldgen_solid_tile2(sim, i, y + 1);
+    if (type == 172) {
+        st = can_place_sink(sim, x, y);
         if (st < 0)
             return st;
-        if (!nactive_at(w, id)
-            || (!st && !is_tile_table((int32_t)w->tile_type[id])))
+        if (!st)
+            return TR_WG_OK;
+    } else {
+        for (i = x - 1; i < x + 1; i++) {
+            for (j = y - 1; j < y + 1; j++) {
+                if (!in_array(w, i, j))
+                    return TR_WG_OK;
+                if (active_at(w, tr_tile_id(w, i, j)))
+                    return TR_WG_OK;
+                if (type == 98 && w->liquid[tr_tile_id(w, i, j)].amount > 0)
+                    return TR_WG_OK;
+            }
+            if (type == 132)
+                continue;
+            if (type == 95 || type == 126) {
+                int32_t t2;
+                if (!in_array(w, i, y - 2))
+                    return TR_WG_OK;
+                id = tr_tile_id(w, i, y - 2);
+                t2 = (int32_t)w->tile_type[id];
+                if (!nactive_at(w, id) || !runtime_tile_solid(sim, t2)
+                    || runtime_tile_solid_top(sim, t2))
+                    return TR_WG_OK;
+                continue;
+            }
+            if (!in_array(w, i, y + 1))
+                return TR_WG_OK;
+            id = tr_tile_id(w, i, y + 1);
+            st = tr_worldgen_solid_tile2(sim, i, y + 1);
+            if (st < 0)
+                return st;
+            if (!nactive_at(w, id)
+                || (!st && !is_tile_table((int32_t)w->tile_type[id])))
+                return TR_WG_OK;
+        }
+    }
+    if (type == 132) {
+        int flag = 1;
+        int32_t k;
+        for (k = x - 1; k <= x; k++) {
+            if (!in_array(w, k, y + 1))
+                return TR_WG_CS_EXCEPTION;
+            id = tr_tile_id(w, k, y + 1);
+            st = tr_worldgen_solid_tile2(sim, k, y + 1);
+            if (st < 0)
+                return st;
+            if (!nactive_at(w, id) || (!st && !is_tile_table((int32_t)w->tile_type[id])))
+                flag = 0;
+        }
+        /* The C# tests tile[x - 1, y].wall twice and never tile[x, y]. */
+        if (!flag
+            && (w->wall_type[tr_tile_id(w, x - 1, y - 1)] < 1
+                || w->wall_type[tr_tile_id(w, x, y - 1)] < 1
+                || w->wall_type[tr_tile_id(w, x - 1, y)] < 1))
             return TR_WG_OK;
     }
     ox = x - 1;
     oy = y - 1;
-    num = 36;
+    num = type == 172 ? 38 : 36;
     for (i = 0; i < 2; i++) {
         for (j = 0; j < 2; j++) {
             write_tile_frame(w, ox + i, oy + j, type, (int16_t)(i * 18),
@@ -3284,8 +3463,13 @@ static int place_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type,
     if (tr_worldgen_solid_tile2(sim, x, y + 1) && !active_at(w, id)) {
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)type;
-        w->state[id].frame_y = (int16_t)(style * 18);
-        w->state[id].frame_x = 0;
+        if (type == 36 || type == 144 || type == 239) {
+            w->state[id].frame_x = (int16_t)(style * 18);
+            w->state[id].frame_y = 0;
+        } else {
+            w->state[id].frame_y = (int16_t)(style * 18);
+            w->state[id].frame_x = 0;
+        }
     }
     return TR_WG_OK;
 }
@@ -3980,6 +4164,7 @@ static int check_wall_multitile(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_OK;
 }
 
+/* WorldGen.Place3x2 WorldGen.cs 37041-37147 */
 static int place_3x2(tr_worldgen_sim_t *sim, int32_t x, int32_t y, uint16_t type,
                      int32_t style)
 {
@@ -3987,56 +4172,61 @@ static int place_3x2(tr_worldgen_sim_t *sim, int32_t x, int32_t y, uint16_t type
     int32_t i;
     int32_t j;
     int32_t num;
+    int flag = 0;
     int flag2 = 1;
     int st;
     int16_t num2;
 
     if (x < 5 || x > max_x(sim) - 5 || y < 5 || y > max_y(sim) - 5)
         return TR_WG_OK;
-    /* WorldGen.cs 37040-37112: type 14 style 25 is a 3x1 table. */
-    if (type == 14 && style == 25) {
-        int flag2_low = 1;
-
-        for (i = x - 1; i < x + 2; i++) {
-            if (!in_array(w, i, y) || active_at(w, tr_tile_id(w, i, y)))
-                flag2_low = 0;
-            if (!in_array(w, i, y + 1))
-                flag2_low = 0;
-            else {
-                st = tr_worldgen_solid_tile2(sim, i, y + 1);
-                if (st < 0)
-                    return st;
-                if (!st)
-                    flag2_low = 0;
-            }
+    if (type == 14 && style == 25)
+        flag = 1;
+    num = flag ? y : y - 1;
+    for (i = x - 1; i < x + 2; i++) {
+        size_t bid;
+        int32_t below;
+        for (j = num; j < y + 1; j++) {
+            if (!in_array(w, i, j))
+                return TR_WG_CS_EXCEPTION;
+            if (active_at(w, tr_tile_id(w, i, j)))
+                flag2 = 0;
+            if (type == 215 && w->liquid[tr_tile_id(w, i, j)].amount > 0)
+                flag2 = 0;
         }
-        if (!flag2_low)
-            return TR_WG_OK;
-        num2 = (int16_t)(54 * style);
+        if (!in_array(w, i, y + 1))
+            return TR_WG_CS_EXCEPTION;
+        bid = tr_tile_id(w, i, y + 1);
+        below = (int32_t)w->tile_type[bid];
+        st = tr_worldgen_solid_tile2(sim, i, y + 1);
+        if (st < 0)
+            return st;
+        switch (type) {
+        case 285: case 286: case 298: case 299: case 310: case 361: case 362: case 363:
+        case 364: case 582: case 619:
+            /* WorldGen.cs 37075-37086: a solid-top platform row 0 holds it too. */
+            if (!st && (!nactive_at(w, bid) || !runtime_tile_solid_top(sim, below)
+                        || w->state[bid].frame_y != 0))
+                flag2 = 0;
+            break;
+        default:
+            if (type == 26 && tr_tile_sets_boulders(below))
+                flag2 = 0;
+            if (!st)
+                flag2 = 0;
+            break;
+        }
+    }
+    if (tr_tile_sets_basic_dresser((int32_t)type) && flag2)
+        return TR_WG_ERR_UNIMPLEMENTED; /* Chest.CreateChest WorldGen.cs 37088 */
+    if (!flag2)
+        return TR_WG_OK;
+    num2 = (int16_t)(54 * style);
+    if (flag) {
         write_tile_frame(w, x - 1, y, type, num2, 0);
         write_tile_frame(w, x, y, type, (int16_t)(num2 + 18), 0);
         write_tile_frame(w, x + 1, y, type, (int16_t)(num2 + 36), 0);
         return TR_WG_OK;
     }
-    num = y - 1;
-    for (i = x - 1; i < x + 2; i++) {
-        for (j = num; j < y + 1; j++) {
-            if (!in_array(w, i, j))
-                return TR_WG_OK;
-            if (active_at(w, tr_tile_id(w, i, j)))
-                flag2 = 0;
-        }
-        if (!in_array(w, i, y + 1))
-            return TR_WG_OK;
-        st = tr_worldgen_solid_tile2(sim, i, y + 1);
-        if (st < 0)
-            return st;
-        if (!st)
-            flag2 = 0;
-    }
-    if (!flag2)
-        return TR_WG_OK;
-    num2 = (int16_t)(54 * style);
     write_tile_frame(w, x - 1, y - 1, type, num2, 0);
     write_tile_frame(w, x, y - 1, type, (int16_t)(num2 + 18), 0);
     write_tile_frame(w, x + 1, y - 1, type, (int16_t)(num2 + 36), 0);
@@ -4235,8 +4425,9 @@ static int place_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t y, uint16_t type
     int16_t frame_x = 0;
     int16_t num;
 
+    /* WorldGen.Place1x2 WorldGen.cs 31745-31768 */
     if (tr_tile_sets_tree_sapling((int32_t)type))
-        return TR_WG_ERR_UNIMPLEMENTED;
+        frame_x = (int16_t)(tr_rng_next_max(&sim->gen_rand, 3, 31750u) * 18);
     if (!in_array(w, x, y - 1) || !in_array(w, x, y + 1))
         return TR_WG_OK;
     st = tr_worldgen_solid_tile2(sim, x, y + 1);
@@ -4272,8 +4463,35 @@ static int place_3x3(tr_worldgen_sim_t *sim, int32_t x, int32_t y, uint16_t type
     int st;
     int16_t num2;
 
-    if (!place_3x3_floor_type((int32_t)type))
-        return TR_WG_ERR_UNIMPLEMENTED;
+    /* WorldGen.Place3x3 WorldGen.cs 38496-38579 */
+    if (!place_3x3_floor_type((int32_t)type)) {
+        /* Ceiling-hung (WorldGen.cs 38522-38536): the 3x3 below the cursor
+         * is empty and the tile above is a solid, non-solid-top block. */
+        size_t aid;
+        int32_t at;
+        for (i = x - 1; i < x + 2; i++)
+            for (j = y; j < y + 3; j++) {
+                if (!in_array(w, i, j))
+                    return TR_WG_CS_EXCEPTION;
+                if (active_at(w, tr_tile_id(w, i, j)))
+                    flag = 0;
+            }
+        if (!in_array(w, x, y - 1))
+            return TR_WG_CS_EXCEPTION;
+        aid = tr_tile_id(w, x, y - 1);
+        at = (int32_t)w->tile_type[aid];
+        if (!nactive_at(w, aid) || !runtime_tile_solid(sim, at) || runtime_tile_solid_top(sim, at))
+            flag = 0;
+        num = 0;
+        if (!flag)
+            return TR_WG_OK;
+        num2 = (int16_t)(style * 18 * 3);
+        for (j = 0; j < 3; j++)
+            for (i = 0; i < 3; i++)
+                write_tile_frame(w, x - 1 + i, y + num + j, type,
+                                 (int16_t)((int32_t)num2 + i * 18), (int16_t)(j * 18));
+        return TR_WG_OK;
+    }
     for (i = x - 1; i < x + 2; i++) {
         for (j = y + num; j < y + 1; j++) {
             if (!in_array(w, i, j))
@@ -11660,8 +11878,14 @@ static int place_tile_empty(const tr_worldgen_sim_t *sim, int32_t i, int32_t j)
         cq.players = players;
         cq.player_count = np;
     }
-    n = 0;
-    for (k = 0; k < TR_WG_NPC_CAP && n < TR_CQ_MAX_NPCS; k++) {
+    /* In the tick, Main.npc is the tick sim's NPC table. */
+    n = tr_tick_wg_copy_npcs(npcs, TR_CQ_MAX_NPCS);
+    k = 0;
+    if (n >= 0)
+        k = TR_WG_NPC_CAP; /* the tick table replaces the worldgen one */
+    else
+        n = 0;
+    for (; k < TR_WG_NPC_CAP && n < TR_CQ_MAX_NPCS; k++) {
         if (!sim->npcs[k].active)
             continue;
         npcs[n].active = 1;
@@ -11796,6 +12020,47 @@ static int has_valid_ground_for_glow_tulip_below_spot(tr_worldgen_sim_t *sim,
     return tr_worldgen_solid_tile_allow_bottom_slope(sim, x, y + 1) > 0;
 }
 
+/* Every type that WorldGen.PlaceTile (WorldGen.cs 42865-43662) sends to a
+ * dedicated arm rather than the generic `tile.active(true); tile.type = num`
+ * default (WorldGen.cs 43613-43618). Types not listed here take the default. */
+static int place_tile_special_arm(int32_t n)
+{
+    if ((n >= 275 && n <= 281) || (n >= 288 && n <= 295) || (n >= 300 && n <= 308)
+        || (n >= 316 && n <= 318) || (n >= 361 && n <= 364))
+        return 1;
+    switch (n) {
+    case 3: case 4: case 10: case 13: case 14: case 15: case 16: case 17: case 18:
+    case 19: case 20: case 21: case 24: case 26: case 27: case 28: case 29: case 33:
+    case 34: case 35: case 36: case 42: case 49: case 50: case 55: case 61: case 71:
+    case 77: case 78: case 79: case 81: case 82: case 83: case 84: case 85: case 86:
+    case 87: case 88: case 89: case 90: case 91: case 92: case 93: case 94: case 95:
+    case 96: case 97: case 98: case 99: case 100: case 101: case 102: case 103:
+    case 104: case 105: case 106: case 110: case 114: case 125: case 126: case 128:
+    case 129: case 132: case 133: case 134: case 135: case 136: case 137: case 138:
+    case 139: case 141: case 142: case 143: case 144: case 149: case 165: case 171:
+    case 172: case 173: case 174: case 178: case 184: case 186: case 187: case 201:
+    case 207: case 209: case 210: case 212: case 215: case 216: case 217: case 218:
+    case 219: case 220: case 227: case 228: case 231: case 235: case 236: case 237:
+    case 238: case 239: case 240: case 241: case 242: case 243: case 244: case 245:
+    case 246: case 247: case 254: case 269: case 270: case 271: case 282: case 283:
+    case 285: case 286: case 287: case 296: case 297: case 298: case 299: case 309:
+    case 310: case 314: case 319: case 320: case 324: case 334: case 335: case 337:
+    case 338: case 339: case 349: case 354: case 355: case 356: case 358: case 359:
+    case 372: case 376: case 377: case 378: case 380: case 390: case 410: case 411:
+    case 413: case 414: case 419: case 420: case 423: case 424: case 425: case 429:
+    case 440: case 442: case 445: case 453: case 456: case 457: case 462: case 463:
+    case 464: case 465: case 466: case 467: case 469: case 476: case 480: case 484:
+    case 485: case 486: case 488: case 491: case 494: case 506: case 509: case 510:
+    case 511: case 518: case 519: case 529: case 531: case 532: case 533: case 538:
+    case 542: case 544: case 545: case 549: case 564: case 567: case 571: case 582:
+    case 591: case 592: case 594: case 619: case 624: case 629: case 637: case 642:
+    case 646: case 654: case 656: case 657: case 658: case 663: case 664:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int place_tile_type_supported(int32_t num)
 {
     switch (num) {
@@ -11855,6 +12120,27 @@ static int place_tile_type_supported(int32_t num)
     case 506:
     case 656:
         return 1;
+    case 216: case 338: case 390: case 102: case 463: case 29: case 103: case 134:
+    case 462: case 440: case 334: case 20:
+    case 275: case 276: case 277: case 278: case 279: case 280: case 281: case 296:
+    case 297: case 309: case 358: case 359: case 413: case 414: case 542:
+    case 13: case 33: case 49: case 50: case 78: case 174: case 372: case 646:
+    case 36: case 144: case 210: case 239: case 476: case 494:
+    case 104: case 207: case 320: case 337: case 356: case 378: case 410: case 456:
+    case 465: case 480: case 509: case 531: case 545: case 591: case 592: case 657:
+    case 658: case 663:
+    case 106: case 212: case 220: case 228: case 243: case 247: case 283: case 300:
+    case 301: case 302: case 303: case 305: case 306: case 307: case 308: case 354:
+    case 355: case 491: case 642:
+    case 26: case 88: case 89: case 114: case 133: case 17: case 217: case 218:
+    case 237: case 244: case 285: case 286: case 298: case 299: case 310: case 339:
+    case 538: case 361: case 362: case 363: case 364: case 532: case 533: case 486:
+    case 544: case 582: case 619: case 629:
+    case 95: case 97: case 98: case 99: case 100: case 125: case 126: case 172:
+    case 173: case 287: case 335: case 564: case 594: case 654: case 319: case 132:
+    case 142: case 143: case 282: case 288: case 289: case 290: case 291: case 292:
+    case 293: case 294: case 295: case 316: case 317: case 318:
+        return 1;
     case 504:
     case 213:
     case 353:
@@ -11895,9 +12181,8 @@ static int place_tile_type_supported(int32_t num)
     case 461:
         return 1;
     default:
-        /* Gemspark blocks 255-268: no PlaceTile arm (WorldGen.cs 42884+),
-         * the generic solid placement; framing is SelfFrame8Way. */
-        return num >= 255 && num <= 268;
+        /* The generic default arm (WorldGen.cs 43613-43618). */
+        return num >= 0 && num < 693 && !place_tile_special_arm(num);
     }
 }
 
@@ -12723,7 +13008,8 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 return rc;
         }
         break;
-    case 15:
+    case 15: case 216: case 338: case 390:
+        /* WorldGen.cs 43417-43427 Place1x2, SquareTileFrame. */
         rc = place_1x2(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
@@ -12740,12 +13026,15 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (rc < 0)
             return rc;
         break;
-    case 94:
+    case 94: case 95: case 97: case 98: case 99: case 100: case 125: case 126:
+    case 172: case 173: case 287:
+        /* WorldGen.cs 43563-43574 Place2x2(num, style). */
         rc = place_2x2(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
         break;
-    case 101:
+    case 101: case 102: case 463:
+        /* WorldGen.cs 43522-43527 Place3x4, SquareTileFrame. */
         rc = place_3x4(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
@@ -13060,11 +13349,10 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         }
         break;
     }
-    case 138:
-    case 411:
-    case 484:
-    case 664:
-        /* WorldGen.cs 43191 Place2x2. 664 is the tenth boulder. */
+    case 138: case 411: case 484: case 664: case 335: case 564: case 594: case 654:
+    case 319: case 132: case 142: case 143: case 282: case 288: case 289: case 290:
+    case 291: case 292: case 293: case 294: case 295: case 316: case 317: case 318:
+        /* WorldGen.cs 43197-43205 Place2x2(num, 0). */
         rc = place_2x2(sim, i, j, (uint16_t)num, 0);
         if (rc < 0)
             return rc;
@@ -13077,15 +13365,10 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (rc < 0)
             return rc;
         break;
-    case 14:
-    case 77:
-    case 86:
-    case 87:
-    case 186:
-    case 187:
-    case 215:
-    case 377:
-    case 469:
+    case 14: case 26: case 77: case 86: case 87: case 88: case 89: case 114: case 133:
+    case 17: case 186: case 187: case 215: case 217: case 218: case 377: case 469:
+        /* WorldGen.cs 43378-43394 and 43465-43470: Place3x2(num, style),
+         * SquareTileFrame. */
         rc = place_3x2(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
@@ -13093,16 +13376,17 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (rc < 0)
             return rc;
         break;
-    case 488:
-        /* WorldGen.cs 43291-43292: Place3x2 only. The outer
-         * SquareTileFrame at 43621 still runs. The switch cases that
-         * SquareTileFrame inside the Place3x2 arm do not include 488. */
-        rc = place_3x2(sim, i, j, (uint16_t)num, style);
+    case 488: case 237: case 244: case 285: case 286: case 298: case 299: case 310:
+    case 339: case 538: case 361: case 362: case 363: case 364: case 532: case 533:
+    case 486: case 544: case 582: case 619: case 629:
+        /* WorldGen.cs 43300-43301: Place3x2(num) with style 0 and no
+         * SquareTileFrame in the arm (the outer one still runs). */
+        rc = place_3x2(sim, i, j, (uint16_t)num, 0);
         if (rc < 0)
             return rc;
         break;
-    case 16:
-    case 18:
+    case 16: case 18: case 29: case 103: case 134: case 462:
+        /* WorldGen.cs 43436-43444 Place2x1, SquareTileFrame. */
         rc = place_2x1(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
@@ -13118,14 +13402,46 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (rc < 0)
             return rc;
         break;
-    case 240:
+    case 240: case 440:
+        /* WorldGen.cs 43339-43344 Place3x3Wall (no SquareTileFrame in the arm). */
         rc = place_3x3_wall(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
         break;
-    case 219:
-    case 231:
-    case 304:
+    case 334:
+        /* WorldGen.cs 43311-43318: Place3x3Wall(334, style == -1 ? 1 : 0),
+         * SquareTileFrame. */
+        rc = place_3x3_wall(sim, i, j, 334, style == -1 ? 1 : 0);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        break;
+    case 20: {
+        /* WorldGen.cs 43403-43416 TreeSapling: Place1x2(20, 0) on a grass,
+         * sand or snow-type floor (SaplingGrowthType is empty without mods). */
+        int32_t bt;
+        if (!in_array(w, i, j + 1))
+            return TR_WG_CS_EXCEPTION;
+        bt = (int32_t)w->tile_type[tr_tile_id(w, i, j + 1)];
+        if (active_at(w, tr_tile_id(w, i, j + 1))
+            && (bt == 2 || bt == 109 || bt == 147 || bt == 60 || bt == 23 || bt == 199
+                || bt == 661 || bt == 662 || bt == 53 || bt == 234 || bt == 116
+                || bt == 112)) {
+            rc = place_1x2(sim, i, j, 20, 0);
+            if (rc < 0)
+                return rc;
+            rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+            if (rc < 0)
+                return rc;
+        }
+        break;
+    }
+    case 106: case 212: case 219: case 220: case 228: case 231: case 243: case 247:
+    case 283: case 300: case 301: case 302: case 303: case 304: case 305: case 306:
+    case 307: case 308: case 354: case 355: case 491: case 642:
+        /* WorldGen.cs 43361-43363 Place3x3, SquareTileFrame. */
         rc = place_3x3(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
@@ -13133,9 +13449,10 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (rc < 0)
             return rc;
         break;
-    case 105:
-    case 349:
-    case 506:
+    case 104: case 105: case 207: case 320: case 337: case 349: case 356: case 378:
+    case 410: case 456: case 465: case 480: case 506: case 509: case 531: case 545:
+    case 591: case 592: case 657: case 658: case 663:
+        /* WorldGen.cs 43451-43489 Place2xX(num, style), SquareTileFrame. */
         rc = place_2x_x(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
@@ -13143,8 +13460,24 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (rc < 0)
             return rc;
         break;
-    case 135:
-    case 141:
+    case 275: case 276: case 277: case 278: case 279: case 280: case 281: case 296:
+    case 297: case 309: case 358: case 359: case 413: case 414: case 542:
+        /* WorldGen.cs 43297-43298 Place6x3 (no SquareTileFrame in the arm). */
+        rc = place_6x3(sim, i, j, (uint16_t)num);
+        if (rc < 0)
+            return rc;
+        break;
+    case 13: case 33: case 49: case 50: case 78: case 174: case 372: case 646:
+        /* WorldGen.cs 43367-43377 PlaceOnTable1x1, SquareTileFrame. */
+        rc = place_on_table_1x1(sim, i, j, num, style);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        break;
+    case 36: case 135: case 141: case 144: case 210: case 239: case 476: case 494:
+        /* WorldGen.cs 43510-43521 Place1x1, SquareTileFrame. */
         rc = place_1x1(sim, i, j, num, style);
         if (rc < 0)
             return rc;
@@ -13200,8 +13533,12 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             return rc;
         break;
     default:
-        if (num >= 255 && num <= 268) {
-            /* Gemspark blocks: WorldGen.cs 43604-43609 default branch. */
+        if (num >= 0 && num < 693 && !place_tile_special_arm(num)) {
+            /* WorldGen.PlaceTile generic default arm WorldGen.cs 43613-43618.
+             * tenthAnniversaryWorld paints 53/396/397 (color 7). */
+            if ((num == 53 || num == 396 || num == 397) && sim->identity.tenth_anniversary
+                && !sim->identity.remix)
+                return TR_WG_ERR_UNIMPLEMENTED;
             w->state[id].bits |= TR_STATE_ACTIVE;
             w->tile_type[id] = (uint16_t)num;
             dirty_id(w, id);

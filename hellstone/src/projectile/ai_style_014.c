@@ -20,7 +20,8 @@
 
 #include <math.h>
 
-static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352, 378, 400, 401, 402, 538 };
+static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 346, 352, 378, 400, 401, 402, 538,
+                                           53, 183, 185, 196, 450, 480, 483, 515, 928 };
 
 int tr_projectile_style14_supported_type(int32_t type)
 {
@@ -99,8 +100,109 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
+    if (proj->type == 196) {
+        /* Smoke bomb. Projectile.cs 18478-18491. */
+        int32_t n = tr_rng_next_range(&sim->main_rand, 1, 3, 18479u), k;
+
+        for (k = 0; k < n; k++) {
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f;
+            int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            tr_ck_value_t *o;
+
+            if (rc != TR_TICK_OK)
+                return rc;
+            o = tr_npc_dust_obj(sim, ds);
+            if (o) {
+                tr_ck_value_t *a = tr_ck_obj_field_fast(o, "alpha");
+
+                if (a && a->kind == TR_CK_KIND_I32)
+                    a->u.i32 += tr_rng_next_max(&sim->main_rand, 100, 18483u);
+                else
+                    (void)tr_rng_next_max(&sim->main_rand, 100, 18483u);
+            }
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            vx += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 18486u) * 0.025f;
+            vy -= 0.4f + (float)tr_rng_next_range(&sim->main_rand, -3, 14, 18487u) * 0.15f;
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(
+                    sim, ds, "fadeIn",
+                    1.25f + (float)tr_rng_next_max(&sim->main_rand, 20, 18488u) * 0.15f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (proj->type == 53) {
+        /* Sticky glowstick. Projectile.cs 18493-18526: try/catch. */
+        const tr_world_t *w = &sim->ck->world;
+        int32_t a = tr_f32_to_i32(proj->position.x / 16.0f) - 1;
+        int32_t b = tr_f32_to_i32((proj->position.x + (float)proj->width) / 16.0f) + 2;
+        int32_t c = tr_f32_to_i32(proj->position.y / 16.0f) - 1;
+        int32_t d = tr_f32_to_i32((proj->position.y + (float)proj->height) / 16.0f) + 2;
+        int32_t i, j;
+
+        if (a < 0)
+            a = 0;
+        if (b > sim->world.max_tiles_x)
+            b = sim->world.max_tiles_x;
+        if (c < 0)
+            c = 0;
+        if (d > sim->world.max_tiles_y)
+            d = sim->world.max_tiles_y;
+        for (i = a; i < b; i++) {
+            for (j = c; j < d; j++) {
+                size_t id = tr_tile_id(w, i, j);
+                uint32_t bits = w->state[id].bits;
+                int32_t t = (int32_t)w->tile_type[id];
+                float vx = (float)(i * 16), vy = (float)(j * 16);
+
+                if ((bits & TR_STATE_ACTIVE) == 0 || (bits & TR_STATE_ACTUATED) != 0 || t >= 699
+                    || !sim->world.tile_solid[t] || sim->world.tile_solid_top[t])
+                    continue;
+                if (proj->position.x + (float)proj->width > vx && proj->position.x < vx + 16.0f
+                    && proj->position.y + (float)proj->height > vy
+                    && proj->position.y < vy + 16.0f) {
+                    proj->velocity.x = 0.0f;
+                    proj->velocity.y = -0.2f;
+                }
+            }
+        }
+    }
+
     /* Projectile.cs 18552-18686: type 261/277/378/483/538. Types 24 and 50
      * fall through to the default gravity/friction arm. */
+    if (proj->type == 483) {
+        /* Projectile.cs 18647-18665. */
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] > 5.0f) {
+            if (proj->owner == sim->world.my_player
+                && proj->ai[0] > (float)tr_rng_next_range(&sim->main_rand, 20, 130, 18650u)) {
+                int krc = tr_projectile_kill(sim, proj);
+
+                if (krc != TR_TICK_OK)
+                    return krc;
+            }
+            if (proj->velocity.y == 0.0f && proj->velocity.x != 0.0f) {
+                proj->velocity.x *= 0.97f;
+                if ((double)proj->velocity.x > -0.01 && (double)proj->velocity.x < 0.01) {
+                    proj->velocity.x = 0.0f;
+                    proj->net_update = 1;
+                }
+            }
+            proj->velocity.y += 0.3f;
+            proj->velocity.x *= 0.99f;
+        }
+        proj->rotation += proj->velocity.x * 0.05f;
+        if (proj->velocity.y > 16.0f)
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
 
     if (proj->type == 538) {
         /* Twinkle sparkle. Projectile.cs 18667-18686, 18705-18730 (critters lane). */
@@ -222,6 +324,68 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     proj->rotation += proj->velocity.x * 0.1f;
 
     /* Projectile.cs 18705-18849: type 538/450/480/326-328/400-402. */
+    if (proj->type == 450 || proj->type == 480) {
+        /* Projectile.cs 18732-18791: 450 (dust 228, Next(2) / Next(4)) and
+         * 480 (dust 75, always then Next(2)). Sound is presentation. */
+        int is450 = proj->type == 450;
+        int32_t dt = is450 ? 228 : 75;
+        int k;
+
+        if (is450 && proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+        if (!is450)
+            proj->alpha = 255;
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            float px = 0.0f, py = 0.0f;
+            int rc;
+
+            if (is450) {
+                if (tr_rng_next_max(&sim->main_rand, k == 0 ? 2 : 4, k == 0 ? 18738u : 18747u)
+                    != 0)
+                    continue;
+            } else if (k == 1 && tr_rng_next_max(&sim->main_rand, 2, 18783u) != 0) {
+                continue;
+            }
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px - 2.0f, py + 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_scale_plus(sim, ds,
+                                        (k == 0 ? 0.0f : 0.3f)
+                                            + (float)tr_rng_next_max(&sim->main_rand, 50,
+                                                                     18742u) * 0.01f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK) {
+                if (k == 0) {
+                    float vx = 0.0f, vy = 0.0f;
+
+                    rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy - 2.0f);
+                } else {
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+                }
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (is450) {
+            if (++proj->frame_counter >= 3) {
+                proj->frame_counter = 0;
+                if (++proj->frame >= 5)
+                    proj->frame = 0;
+            }
+            if ((double)proj->velocity.y < 0.25 && (double)proj->velocity.y > 0.15)
+                proj->velocity.x *= 0.8f;
+            proj->rotation = (0.0f - proj->velocity.x) * 0.05f;
+        }
+    }
     if (proj->type >= 326 && proj->type <= 328) {
         /* Projectile.cs 18793-18814. The sound is presentation. */
         if (proj->wet) {
@@ -327,6 +491,22 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
 
     /* Projectile.cs 15023-15055: type 928/261/326-328/400-402/870. Types 24
      * and 50 skip them. */
+    if (proj->type == 928) {
+        /* Projectile.cs 15023-15031: older same-owner copies past the second
+         * fade out. The scan starts at index 1000 (out of range). */
+        int32_t n50 = 0, k;
+        int32_t me = (int32_t)(proj - sim->projectiles);
+
+        for (k = 999; k >= 0; k--) {
+            tr_tick_projectile_t *o = &sim->projectiles[k];
+
+            if (k != me && o->active && o->owner == proj->owner && o->type == proj->type) {
+                n50++;
+                if (n50 >= 2 && proj->time_left > o->time_left && o->time_left > 30)
+                    o->time_left = 2;
+            }
+        }
+    }
 
     /* Projectile.cs 15056-15088. */
     if (proj->type >= 400 && proj->type <= 402) {
@@ -346,8 +526,21 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
             proj->velocity.x = last.x * -0.5f;
         if (proj->velocity.y != last.y && last.y > 1.0f)
             proj->velocity.y = last.y * -0.5f;
+    } else if (proj->type == 185) {
+        /* Projectile.cs 15063-15069. */
+        if (proj->velocity.x != last.x)
+            proj->velocity.x = last.x * -0.9f;
+        if (proj->velocity.y != last.y && last.y > 1.0f)
+            proj->velocity.y = last.y * -0.9f;
+    } else if (proj->type == 480) {
+        /* Projectile.cs 15077: no bounce. */
+    } else if (proj->type == 450) {
+        if (proj->velocity.x != last.x)
+            proj->velocity.x = last.x * -0.1f;
     } else if (proj->type == 24 || proj->type == 352 || proj->type == 346
-               || proj->type == 378 || proj->type == 538) {
+               || proj->type == 378 || proj->type == 538 || proj->type == 53
+               || proj->type == 183 || proj->type == 196 || proj->type == 483
+               || proj->type == 928) {
         /* Default bounce at Projectile.cs 15082-15088 (not 50/185/277/480/450). */
         if (proj->velocity.x != last.x)
             proj->velocity.x = last.x * -0.5f;

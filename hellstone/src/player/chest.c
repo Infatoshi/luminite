@@ -708,11 +708,6 @@ static int chest_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
     } else if (type == 97) {
         num68 = 2;
     } else if (type == 463 || type == 491) {
-        /* The Void Vault fixture (pf-voidvault-open) stops placing the
-         * tile in WorldGen.SquareTileFrame (world lane) first. */
-        if (type == 491)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED void vault TileInteractionsUse Player.cs:26769");
         num68 = type == 463 ? 3 : 4;
         num69 = tile_frame_x(w, my_x, my_y) != 36 ? num69 + 1 : num69 - 1;
         num70 += 2;
