@@ -7248,3 +7248,22 @@ the sky; Martian Probe (383) is skipped by the weaken loop because it is
 dont_take_damage while scanning (tick_tape.c 4373 skip, NPC.cs scan AI).
 mars13 (weaken_from=300, armor kept, 80000 ticks) queued behind load.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 14 (firefly port committed; Mars stack analysis; mars14 queued)
+
+- Pre-commit sample sweep landed: 213 runs, 0 FAIL, 0 new UNIMPLEMENTED
+  (/tmp/glm-cover-presweep.log). Firefly night-surface natural spawn port
+  COMMITTED as 377f778a (npc_spawn_tables.c, NPC.cs 64091-64108; verified
+  before committing).
+- Mars root cause from mars12 statelog snapshots (mars-snap.py, no oracle
+  evidence): invasion NPCs spawn around Main.invasionX = world spawn tile - 1
+  (C# Main.cs 56000, x=31966 in gp-martian-1800) while the player sits 424 px
+  away, so the stack pinning is faithful. Six scanning Probes (383) sit in the
+  stack with dontTakeDamage=True (NPC.cs scan AI), so both the probe.weaken
+  loop and probe.aim=2 skip them (tick_tape.c 4373) and their hitboxes absorb
+  the lasers aimed at the stack - 2 kills in 34000 ticks.
+- mars14 prepared: walk player LEFT ticks 2-110 (~370 px, stops ~60 px from
+  the stack), then held Space Gun fire from tick 300 with weaken=1 from 300 +
+  aim=2, 80000 ticks. Point-blank nearest-hostile aim should pick a weakenable
+  NPC with no Probe shielding in between.
+<!-- /ai -->
