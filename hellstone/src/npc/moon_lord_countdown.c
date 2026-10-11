@@ -90,6 +90,11 @@ static int start_impending_doom(tr_tick_sim_t *sim, int32_t countdown_time)
     return TR_TICK_OK;
 }
 
+int tr_world_start_impending_doom(tr_tick_sim_t *sim, int32_t countdown_time)
+{
+    return start_impending_doom(sim, countdown_time);
+}
+
 int tr_world_update_lunar_apocalypse(tr_tick_sim_t *sim)
 {
     int32_t i;

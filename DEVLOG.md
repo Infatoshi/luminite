@@ -5993,3 +5993,213 @@ run's oracle.log for provenance. Checked on full-idle-64: same RNG on all 64
 records, final sections equal apart from identity. wl-hm-30day-ck
 (2,592,000 ticks, checkpoints every 100,000) was restarted this way at 8:25 pm.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: coin-loss revenge markers (CoinLossRevengeSystem.cs)
+
+NPC.CheckActive failed closed when an enemy holding picked-up coins
+(extraValue > 0) despawned (NPC.cs 59323), which a player who dies near
+enemies reaches. Ported NPC.RevengeManager:
+- CacheEnemy, with the RevengeMarker constructor and its expiration time.
+- CheckRespawns from SpawnNPC.
+- RemoveExpiredOrInvalidMarkers, IsInvalid, IsExpired.
+- WouldNPCBeDiscouraged, with the floating-eye and fighter despawn rules
+  for a null NPC instance. Type 631 fails closed, since the C# dereferences
+  null there.
+- SpawnEnemy, including moneyPing.
+The markers are edited in place in the checkpoint's
+NPC.RevengeManager._markers list, so the state log compares them. The
+RevengeMarker._uniqueIDCounter static restarts at 0 per load, as in a fresh
+oracle process.
+
+Fixture wl-revenge (900 ticks, night). npc[0] is a zombie with extraValue
+5000 and timeLeft 1, placed 4400 px from the player. The oracle log shows:
+- tick 1: the marker is cached (_markers.count 0 to 1, _coinsValue 5000,
+  _expirationTime 89637, hitbox 2160x1440 around the zombie);
+- tick 755: the player has run right into range, and the marker respawns the
+  zombie as npc[2] with extraValue 5000 (_markers.count 1 to 0).
+The fixture passes in full mode, and the state log matches with FULL=1.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: tall gate auto-open, weighted pressure plates
+
+- DoorOpeningHelper.TallGateOpeningInfoProvider (DoorOpeningHelper.cs
+  143-208) failed closed on both open and close. Walking into a Tall Gate 388
+  now opens it with WorldGen.ShiftTallGate, using the 16x80 box and the
+  gravity-adjusted bounds. Leaving the gate's area closes it again. The
+  checkpoint stores only tileCoordsForToggling per open door, so an entry on
+  388/389 takes the tall-gate handler. The CommonDoor citations moved to the
+  current line ranges.
+- PressurePlateHelper (PressurePlateHelper.cs 45-154). MoveInto and
+  MoveAwayFrom failed closed. They now keep PressurePlatesPressed with .NET
+  Dictionary slot order and PokeLocation through Wiring.HitSwitch.
+  DestroyPlate from KillTile_GetItemDrops (WorldGen.cs 47769) is ported too.
+  The tick schema does not carry the dictionary or PlayerLastPosition, so
+  both start empty or Zero at a tape's start, as in a fresh oracle process,
+  and persist across in-world ticks.
+
+Fixtures, with the oracle log:
+- wl-tallgate: the gate is placed at tick 5, opens at tick 67
+  (_ongoingOpenDoors gains point(2046,337)) and closes at tick 80.
+- wl-wplate-walk: a weighted plate wired to a torch. The torch toggles at
+  tick 42 when the player steps on, and at tick 53 when the player steps off.
+Both pass in full mode; wl-wplate still passes.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-10: Target Dummy break
+
+Check2xX's type-378 drop failed closed. It now drops 3202 in a 32x48 box and
+runs TETrainingDummy.Kill (WorldGen.cs 27918-27921, TETrainingDummy.cs
+119-127; tr_worldgen_te_kill kind 5). The pickaxe swing also hits the dummy
+NPC 488, so its VanillaHitEffect arm (NPC.cs 66997-67006: localAI[0] =
+damage clamped to 20..120, localAI[1] = hit direction) is in combat.c.
+Fixture wl-dummy-break: the dummy is placed at tick 5 (TileEntity.ByID.count
+0 to 1). At tick 65 it breaks: Main.item[0] becomes 3202 and ByID.count
+goes 1 to 0. It passes in full mode.
+## 2026-10-11: boss kill fixtures that never kill (critters lane)
+
+scripts/boss_trace.py RUN SLOT [FIELDS] prints, from the oracle statelog, a
+boss slot's phase fields, life, type and active changes, every NPC.downed* or
+Main.hardMode flip, and the item-spawn count. An audit of the 22 boss runs
+named *-kill found six with no downed flag (or hardMode flip) inside the
+recording: bs-king-kill and bs-eye-kill (the boss is never killed: King Slime
+is still alive at tick 1500), fk-eol-kill2, fk-fish-kill, fk-ml-kill,
+fk-wof-kill and fk-wof3-kill. The names stay; read them as fights, not kills.
+The death fixtures are gpb-ks, gpb-eoc, gpb-eow (critters lane), fk-boc-kill,
+fk-eol-kill, fk-fish-kill2 and the other fk-*-kill runs with a downed flag.
+## 2026-10-10: strips 0132-0134, warm minimap leak, 0130 stale tapes
+
+- 0132 (held-projectile draw pass, FORCE): warm sweep of 1,409 full runs
+  under 20,000 ticks. RNG equal on all. Final collections changed on 16
+  (cw-3309/3312, hv-yoyo-3262/3278, pf-shoot-3279..3292, pf-shootg-23).
+  18 more had tapes from before 0130 whose collections 0130 changed; the 0130
+  round missed them. All 34 re-recorded cold. 33 PASS with the 9aa89473
+  mirror. hv-p67-3062 needed the Crimson Heart light (client lane 359124ee).
+- Warm leak: Main.Map lights and MapHelper.numUpdateTile are not
+  checkpointed, and the oracle frame never draws the map, so the count only
+  grows. After 34 earlier tapes in a warm batch, rk-760-773 reached
+  maxUpdateTile and set Main.refreshMap (world_globals) at tick 74. Found by
+  bisecting and a statelog diff. 0133 clears both in FreshForWarm. A real
+  client resets the count in DrawToMap every frame, so a long lit cold tape
+  could still differ there from the client (none does today).
+- 0133 also adds aux "lucyAxe". 0134 adds aux "objectPreview"
+  (TileObjectPreviewData._data, which player-full saw diverge with the digest
+  passing). Aux keys need no re-record.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: Lucy cooldowns (0135), warm-recording audit, bestiary reset (0136), downed keys (0137)
+
+- 0135: the tape now runs LucyAxeMessage.UpdateMessageCooldowns after
+  PortalHelper.UpdatePortalPoints (Main.cs:14875). Before, the cooldowns never
+  counted down in a tape. pf-lucy-idle-aux was re-recorded (RNG moves at tick
+  14178) and passes on the port.
+- Audit of the rest of Main.DoUpdate before DoUpdateInWorld. Full mode
+  already runs the client part (BeforeTick). The tape skips these:
+  AmbienceServer.Update (Main.rand: Next(600, 7200) per attempt, sky
+  entities), BackgroundsCache.UpdateFlashValues, LocalGolfState.Update (aux
+  LocalGolfState, golf only), Rain.MakeRain, Main.Ambience (sounds),
+  snowing() and Sandstorm.EmitDust (dust in Main.dust), Star.UpdateStars,
+  Cloud.UpdateClouds and the shimmer star fall (Main.rand), EmoteBubble.UpdateAll
+  (bubble lifetimes only), CheckInvasionProgressDisplay, UpdateAudio and the
+  UI and notification updates. By the stream split (LuminiteClientFrame
+  point 3) the Main.rand users are presentation on the Cosmetic stream. The
+  ones that write compared state are snowing and Sandstorm.EmitDust (dust).
+  None of today's fixtures shows them. Abort tapes also skip
+  UpdateWindyDayState, updateCloudLayer, UpdateWeather and UnpausedUpdateSeed,
+  which a real dedicated server runs. That is the existing abort scope, and
+  changing it would re-record every abort run.
+- Warm audit: 49 runs in runs/ were recorded warm (batch_done in oracle.log).
+  All 49 replay PASS on statelog. Cold references (digest_every = ticks) had
+  the same RNG and the same final sections on all 49. Aux differed on 40, all
+  in BestiaryTracker at tick 0: the kills of earlier tapes in the batch. 0136
+  resets the tracker at restore. The 40 were re-recorded cold and all PASS
+  (tick-0 BestiaryTracker 391da718495393ce, as in cold runs). A cold reference
+  without digest_every runs MeasureCost first and then restores, so it showed
+  the same leak.
+- 0137: scenario keys for the remaining 14 NPC.downed* flags.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: snowing() and Sandstorm.EmitDust stay out of BeforeTick
+
+Both run in Main.DoUpdate (Main.cs 14839-14848) on a client and put dust in
+Main.dust. The oracle tape never calls them. Checked on the real client
+(client lane):
+- wl-biome-snow: snowing() fires (42,257 draws, Main.snowDust climbs).
+- h2-sandstorm-emit (new, 600 ticks, full mode: the wl-sandstorm scenario
+  with wind 0.6, since wind 0 made EmitDust return early): EmitDust fires
+  (about 59k draws).
+In both, every draw is on the Cosmetic stream (apply_client puts
+RandCosmetic at skipWeatherUpdates, Main.cs 14836). Their dust is draw-born
+in the client (highest free slot, cosmetic update, no light), and world-stream
+draws match the oracle. The only state they write is Main.snowDust,
+Dust.SandStormCount and Sandstorm._effectsUp, which are read only by these
+calls or by presentation and are on the client's ignore list (bbed463a). So
+under the 0083 stream split they are presentation, and the oracle needs no
+strip. In the unsplit game their dust would take low slots and draw on
+Main.rand. Matching that would mean leaving the 0083 split.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: AmbienceServer gate, DD2 tier-2/3 event logic, citation hygiene
+
+- AmbienceServer. Main.DoUpdate runs AmbienceServer.Update under
+  `dedServ || (netMode != 1 && !gameMenu && !gamePaused)` (Main.cs
+  14809-14810), so a vanilla single-player client runs it on Main.rand. The
+  tape oracle calls Main.DoUpdateInWorld (Main.cs 15225) directly, and the
+  0083 split puts ambience on the Cosmetic stream in both the oracle
+  (LuminiteClientFrame.cs 40-58) and the client mod (LuminiteClient.cs
+  707-733). It spawns sky entities only. coverage-map now marks Update and
+  SpawnForcedEntities as presentation (coordinator's call).
+- Old One's Army, taken over from npc-combat for the event and wave logic:
+  - Difficulty_2_GetEnemiesForWave left LaneSpawnRate at 55 for wave 3; the
+    C# keeps 60 (DD2Event.cs 945-1018). Fixed from a reading of the C#. No
+    fixture shows the effect: LaneSpawnRate is not in the state log, and no
+    gate spawn fell in wl-dd2-t2-adv's window.
+  - ClearAllTowersInGame now kills DD2 turrets through Projectile.Kill.
+  - ClearAllDD2EnergyCrystalsInChests turns Etherian Mana in open chests to
+    air.
+  - RequestToSkipWaitTime (with IsStandActive) no longer fails closed.
+  - Tier-2/3 wave-kill, enemy-list and starter-crystal citations now name
+    their file.
+  Fixtures, in pending/:
+  - wl-dd2-skip: the event starts at the stand at tick 21
+    (_timeLeftUntilSpawningBegins 0 to 299). A second right-click at tick 81
+    drops it 240 to 59. Before this change it stopped there.
+  - wl-dd2-t2-adv (2700 ticks): tier 2, wave 2 with waveKills 79. A kill at
+    tick 1513 advances to wave 3 (NPC.waveNumber 2 to 3, wait 1799).
+  The turret kill and the chest clear have no fixture yet.
+- Citation hygiene for ported WorldGen helpers cited at drifted lines or
+  without the file name: PlatformProperTopFrame, PlaceGnome, the 4-ref
+  TileMergeAttempt, ExplodeMine, PlaceWire, KillWall_DropItems,
+  GetChestItemDrop, coatingColor(s), and ReplaceTile_EliminateNaturalExtras.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: no new oracle recordings (owner decision)
+
+From 1:40 am MT: no new tModLoader oracle or real-client runs. Verification uses only the recordings already in statelog-dev/runs and bulk/. Gap finding uses port-only probes (tick_tape probe keys on existing scenario checkpoints). Code that no existing recording reaches is ported from the C# with citations and a port-only probe that runs through it, and is listed as "no oracle evidence". The wl-hm-30day-ck re-record already in flight is the last oracle run. Lanes' focus moves to making the port loop (replay, checks, state-log analysis, sweeps) sub-second.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: critters ports with no oracle evidence (port-only probes)
+
+Under the no-new-recordings rule these were found by port-only probe sweeps
+(bulk/probe-3 fight-N with probe.liquid 0/1/2, out/scratch/npc-liquid-sweep.sh)
+and ported from the C# with citations. No existing recording reaches them; each
+has a port-only probe that runs through it.
+- 68f1c0f8: Derpling 174 wet hop (NPC.cs 21150-21172), FishTransformationDuringRain
+  230/55 and 593/592 (75747-75788), Hemogoblin Shark 620 swimming (48089-48121) and
+  leave-water hop (76004-76005). Probes fight-174/593/620, water.
+- 8eecb568: town HitEffect arms for 18, 38, 178, 207, 229, 353/354, 368, 441
+  (71240-71914); Martian Probe 399 HitEffect (68564-68588); Nurse heal bolt 584,
+  projectile aiStyle 110 and its Kill dust (Projectile.cs 26284-26317, 55327-55332).
+  Probes fight-N in lava (441 in honey).
+- AI_108 invalid target centre (0, 0) (NPC.cs 983-991). Probe fight-560, lava.
+- 4c455237: Blood Moon / graveyard 53 and 536 spawns no longer set newNPC
+  (NPC.cs 64153-64157). Read from the source; no probe reaches a graveyard spawn.
+- Zoologist projectile 880 admitted to Damage (no type arm); probe npc-633 only.
+<!-- /ai -->

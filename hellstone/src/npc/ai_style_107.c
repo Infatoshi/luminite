@@ -2109,8 +2109,47 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
 
-    if (flag27)
-        return fail_line(sim, 48089);
+    if (flag27) {
+        /* Hemogoblin Shark swimming. NPC.cs 48089-48121 (critters lane).
+         * targetData is the struct read before this TargetClosest. */
+        const float num28 = 5.0f, num29 = 3.0f, num30 = 8.0f;
+        const float amount = 0.05f, amount2 = 0.04f, amount3 = 0.1f;
+        npc->no_gravity = 1;
+        rc = tr_npc_target_closest(sim, npc, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (npc->collide_x)
+            npc->velocity.x = 0.0f - npc->old_velocity.x;
+        if (npc->velocity.x != 0.0f)
+            npc->direction = npc->direction > 0 ? 1 : npc->direction < 0 ? -1 : 0;
+        if (can_hit_rect(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                         target.pos_x, target.pos_y, target.width, target.height)) {
+            float vx = target.pos_x + (float)target.width / 2.0f - npc_center_x(npc);
+            float vy = target.pos_y + (float)target.height / 2.0f - npc_center_y(npc);
+            float inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+            vx = vx * inv * num28;
+            vy = vy * inv * num28;
+            npc->velocity.x = npc->velocity.x + (vx - npc->velocity.x) * amount;
+            npc->velocity.y = npc->velocity.y + (vy - npc->velocity.y) * amount;
+            return TR_TICK_OK;
+        }
+        {
+            float num56 = num28, vx, vy, inv, am;
+            if (npc->velocity.y > 0.0f)
+                num56 = num29;
+            if (npc->velocity.y < 0.0f)
+                num56 = num30;
+            vx = (float)npc->direction;
+            vy = -1.0f;
+            inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+            vx = vx * inv * num56;
+            vy = vy * inv * num56;
+            am = num56 < num28 ? amount2 : amount3;
+            npc->velocity.x = npc->velocity.x + (vx - npc->velocity.x) * am;
+            npc->velocity.y = npc->velocity.y + (vy - npc->velocity.y) * am;
+        }
+        return TR_TICK_OK;
+    }
 
     if ((flag12 || flag5) && npc->ai[0] > 0.0f)
         flag18 = 0;

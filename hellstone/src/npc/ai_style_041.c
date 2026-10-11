@@ -192,9 +192,27 @@ int tr_npc_ai_style_041(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
         }
     } else if (npc->wet && type != 177) {
-        /* NPC.cs 21150-21172. Wet hop for type 174. Type 177 skips it. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_041 wet hop NPC.cs 21150");
+        /* NPC.cs 21150-21172. Wet hop for type 174 (critters lane).
+         * direction *= -direction is as decompiled (always -1). */
+        if (npc->collide_x) {
+            npc->direction *= -npc->direction;
+            npc->sprite_direction = npc->direction;
+        }
+        if (npc->collide_y) {
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (npc->old_velocity.y < 0.0f)
+                npc->velocity.y = 5.0f;
+            else
+                npc->velocity.y -= 2.0f;
+            npc->sprite_direction = npc->direction;
+        }
+        if (npc->velocity.y > 4.0f)
+            npc->velocity.y *= 0.95f;
+        npc->velocity.y -= 0.3f;
+        if (npc->velocity.y < -4.0f)
+            npc->velocity.y = -4.0f;
     }
 
     if (npc->velocity.y == 0.0f) {

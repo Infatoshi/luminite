@@ -206,10 +206,17 @@ static int anchor_bottom_ok(tr_tick_sim_t *sim, const tr_world_t *w,
         flag5 = 1;
     if (!flag5 && (tr_tile_sets_platforms(t) || table_solid(sim, t))) {
         if (tr_tile_sets_platforms(t)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented tombstone platform anchor TileObject.cs 330");
+            /* TileObject.cs 330-333: !halfBrick && WorldGen.PlatformProperTopFrame
+             * (WorldGen.cs 51951-51962); platform frames are 18 wide
+             * (TileObjectData.PlatformFrameWidth) (critters lane). */
+            int32_t num = (int32_t)w->state[tr_tile_id(w, x, y)].frame_x / 18;
+            int proper = !((num < 0 || num > 7) && (num < 12 || num > 16))
+                || (num >= 25 && num <= 26);
+            if (!(w->state[tr_tile_id(w, x, y)].bits & TR_STATE_HALF_BLOCK) && proper)
+                flag5 = 1;
+        } else {
+            flag5 = 1;
         }
-        flag5 = 1;
     }
     if (!flag5 && main_table(sim, t) && !tr_tile_sets_platforms(t) && bt == 0)
         flag5 = 1;

@@ -807,8 +807,21 @@ static int water_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         npc->velocity.x *= 0.5f;
         npc->wet = 0;
         if (npc->type == 620) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented type 620 leave-water NPC.cs 76004");
+            /* NPC.cs 76004-76005: GetTargetData().Center.Y < Center.Y. An
+             * invalid target is default(NPCAimedTarget), centre (0, 0)
+             * (NPC.cs 983-991; NPCAimedTarget.Center is Size / 2f) (critters lane). */
+            float ty = 0.0f;
+            int32_t ti = npc->target;
+            if (ti >= 0 && ti < 255 && ti < TR_TICK_SIM_PLAYER_CAP && sim->players[ti].active
+                && !sim->players[ti].dead && !sim->players[ti].ghost) {
+                ty = sim->players[ti].position.y + (float)sim->players[ti].height / 2.0f;
+            } else if (tr_npc_sets_uses_new_targetting(npc->type) && ti >= 300 && ti < 500
+                       && ti - 300 < TR_TICK_SIM_NPC_CAP && sim->npcs[ti - 300].active) {
+                const tr_tick_npc_t *o = &sim->npcs[ti - 300];
+                ty = o->position.y + (float)o->height / 2.0f;
+            }
+            if (ty < npc->position.y + (float)(npc->height / 2))
+                npc->velocity.y -= 8.0f;
         }
         if (npc->wet_count == 0) {
             npc->wet_count = 10;
@@ -1309,21 +1322,41 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     npc->old_velocity = npc->velocity;
     npc->collide_x = 0;
     npc->collide_y = 0;
-    /* FishTransformationDuringRain. NPC.cs 75747-75788. Transform stays
-     * fail-closed; the no-op paths (type 55 dry while not raining) continue. */
+    /* FishTransformationDuringRain. NPC.cs 75747-75788 (critters lane):
+     * walking goldfish and their gold kin become swimmers in water and walk
+     * again when dry in the rain. Transform keeps direction and velocity. */
     if (sim->world.net_mode != 1) {
-        if (npc->type == 230 && npc->wet)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FishTransformationDuringRain Transform 55 NPC.cs 75752");
-        if (npc->type == 55 && !npc->wet && sim->world.raining)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FishTransformationDuringRain Transform 230 NPC.cs 75762");
-        if (npc->type == 593 && npc->wet)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FishTransformationDuringRain Transform 592 NPC.cs 75770");
-        if (npc->type == 592 && !npc->wet && sim->world.raining)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FishTransformationDuringRain Transform 593 NPC.cs 75780");
+        int32_t to = -1;
+        int to_water = 0;
+        if (npc->type == 230 && npc->wet) {
+            to = 55;
+            to_water = 1;
+        } else if (npc->type == 55 && !npc->wet && sim->world.raining) {
+            to = 230;
+        } else if (npc->type == 593 && npc->wet) {
+            to = 592;
+            to_water = 1;
+        } else if (npc->type == 592 && !npc->wet && sim->world.raining) {
+            to = 593;
+        }
+        if (to >= 0) {
+            int32_t dir = npc->direction;
+            tr_tick_vec2_t v = npc->velocity;
+            rc = tr_npc_transform(sim, npc, to);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->direction = dir;
+            npc->velocity = v;
+            if (to_water) {
+                npc->wet = 1;
+                if (npc->velocity.y < 0.0f)
+                    npc->velocity.y = 0.0f;
+            } else {
+                /* UpdateHomeTileState(homeless, x, homeTileY). NPC.cs 39928-39937:
+                 * the household status and NetMessage are netMode 2 only. */
+                npc->home_tile_x = (int32_t)(npc->position.x / 16.0f) + 10 * npc->direction;
+            }
+        }
     }
     tr_npc_tile_collision_params(sim, npc, &cpos, &cwidth, &cheight);
     old_dry.x = npc->velocity.x;

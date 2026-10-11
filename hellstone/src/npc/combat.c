@@ -566,6 +566,10 @@ static int combat_supported_proj(int32_t type)
      * no Damage arm (critters lane). */
     if (type == 582 || type == 721)
         return 1;
+    /* Tavernkeep ale 669, Zoologist 880: no Damage arm (Projectile.cs
+     * 9427-12400; critters lane). */
+    if (type == 669 || type == 880 || type == 929) /* 929: no Damage arm either */
+        return 1;
     /* AI_016 explosives: the contact arm is the shared aiStyle 16 one
      * (Projectile.cs 10852-10859); no explosive type has a StatusNPC or
      * Damage arm of its own (9427-12400). */
@@ -4783,6 +4787,97 @@ static int hit_effect_dust_n(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int32
                     0, 0, 0, 0, scale, ds);
 }
 
+static int hit_effect_town_basic(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, double dmg)
+{
+    /* Town NPC blood-and-gore arms (critters lane): 105-108 (NPC.cs
+     * 71425-71453), 123/124 (71455-71471), 227 (71619-71638), 228
+     * (71640-71658), 550 (71493-71510), 588/589 (71511-71531), 633
+     * (71533-71566). Gore entries: x offset, y offset, normal type, shimmer
+     * type; alt 1 skips the gore when altTexture != 0. */
+    struct tg { int8_t dx, dy; int16_t g, sg; int8_t alt; };
+    static const struct { int16_t t; int8_t n; struct tg g[6]; } k[] = {
+        { 105, 5, { {0,0,124,1308,0},{0,20,125,1309,0},{0,20,125,1309,0},{0,34,126,1310,0},{0,34,126,1310,0} } },
+        { 107, 5, { {0,0,124,1308,0},{0,20,125,1309,0},{0,20,125,1309,0},{0,34,126,1310,0},{0,34,126,1310,0} } },
+        { 106, 5, { {0,0,127,1373,0},{0,20,128,1374,0},{0,20,128,1375,0},{0,34,129,1376,0},{0,34,129,1376,0} } },
+        { 108, 5, { {0,0,127,1373,1},{0,20,128,1374,0},{0,20,128,1375,0},{0,34,129,1376,0},{0,34,129,1376,0} } },
+        { 123, 5, { {0,0,151,1317,0},{0,20,152,1318,0},{0,20,152,1318,0},{0,34,153,1319,0},{0,34,153,1319,0} } },
+        { 124, 5, { {0,0,151,1317,0},{0,20,152,1318,0},{0,20,152,1318,0},{0,34,153,1319,0},{0,34,153,1319,0} } },
+        { 227, 5, { {0,0,320,1331,1},{0,20,321,1334,0},{0,20,322,1333,0},{0,34,323,1332,0},{0,34,323,1332,0} } },
+        { 228, 5, { {0,0,324,1369,0},{0,20,325,1370,0},{0,20,326,1372,0},{0,34,327,1371,0},{0,34,327,1371,0} } },
+        { 550, 5, { {0,0,967,1355,0},{0,20,968,1356,0},{8,20,968,1356,0},{0,34,969,1357,0},{8,34,969,1357,0} } },
+        { 588, 5, { {0,0,1109,1311,1},{0,20,1110,1312,0},{8,20,1110,1312,0},{0,34,1111,1313,0},{8,34,1111,1313,0} } },
+        { 589, 5, { {0,0,1109,1311,1},{0,20,1110,1312,0},{8,20,1110,1312,0},{0,34,1111,1313,0},{8,34,1111,1313,0} } },
+        { 633, 6, { {0,0,1219,1377,0},{0,20,1220,1379,0},{8,20,1220,1379,0},{0,34,1221,1382,0},{0,34,1222,1381,0},{8,34,1222,1381,0} } },
+        /* 18 (71814-71834), 38 (71854-71874), 178 (71713-71731), 207 (71894-71914),
+         * 229 (71659-71690), 353/354 (71733-71756), 368 (71569-71589), 441 (71240-71258). */
+        { 18, 5, { {0,0,33,1324,1},{0,20,34,1326,0},{0,20,34,1326,0},{0,34,35,1327,0},{0,34,35,1327,0} } },
+        { 38, 5, { {0,0,64,1297,1},{0,20,65,1299,0},{0,20,65,1299,0},{0,34,66,1300,0},{0,34,66,1300,0} } },
+        { 178, 4, { {0,0,231,1348,1},{0,20,232,1349,0},{0,20,232,1349,0},{0,34,233,1350,0} } },
+        { 207, 5, { {0,0,283,1304,1},{0,20,284,1306,0},{0,20,284,1306,0},{0,34,285,1307,0},{0,34,285,1307,0} } },
+        { 229, 5, { {0,0,328,328,1},{0,20,329,329,0},{0,20,329,329,0},{0,34,330,330,0},{0,34,330,330,0} } },
+        { 353, 6, { {0,0,544,1353,1},{0,0,543,-1,0},{0,20,546,1353,0},{0,20,546,1353,0},{0,34,545,1354,0},{0,34,545,1354,0} } },
+        { 354, 6, { {0,0,544,1353,1},{0,0,543,-1,0},{0,20,546,1353,0},{0,20,546,1353,0},{0,34,545,1354,0},{0,34,545,1354,0} } },
+        { 368, 5, { {0,0,567,1362,1},{0,20,568,1364,0},{0,20,568,1364,0},{0,34,569,1365,0},{0,34,569,1365,0} } },
+        { 441, 5, { {0,0,768,1358,0},{0,20,769,1359,0},{0,20,770,1361,0},{0,34,771,1360,0},{0,34,771,1360,0} } },
+    };
+    int shimmer = npc->town_npc_variation_index == 1
+        && tr_npc_sets_shimmer_town_transform(npc->type);
+    size_t e;
+    int32_t i;
+    int rc;
+
+    for (e = 0; e < sizeof k / sizeof k[0]; e++)
+        if (k[e].t == npc->type)
+            break;
+    if (e == sizeof k / sizeof k[0])
+        return TR_TICK_OK;
+    if (npc->life > 0) {
+        for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+            rc = dust_new_npc(sim, npc, 5, (float)hd, -1.0f, 0, 0, 0, 0, 0, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 229 && shimmer) {
+        /* Shimmered Pirate: a puff of dust 180 and no gore. NPC.cs 71667-71675. */
+        for (i = 0; i < 50; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 180, npc->velocity.x,
+                          npc->velocity.y, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    for (i = 0; i < 50; i++) {
+        rc = dust_new_npc(sim, npc, 5, 2.5f * (float)hd, -2.5f, 0, 0, 0, 0, 0, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (i = 0; i < k[e].n; i++) {
+        const struct tg *g = &k[e].g[i];
+        int32_t gt = shimmer ? g->sg : g->g;
+        if (g->alt && npc->alt_texture != 0 && !(npc->type == 106))
+            continue;
+        if (gt < 0) /* this gore is skipped for the shimmer variant */
+            continue;
+        if (npc->type == 633 && npc->alt_texture == 2 && i < 3)
+            gt = shimmer ? (i == 0 ? 1378 : 1380) : (i == 0 ? 1223 : 1224); /* 71547-71558 */
+        rc = gore_new(sim, npc->position.x + (float)g->dx, npc->position.y + (float)g->dy,
+                      npc->velocity.x, npc->velocity.y, gt, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int hit_effect_critters(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, double dmg)
 {
     /* VanillaHitEffect arms for types whose AI the critters lane ported. */
@@ -5001,6 +5096,12 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (drc != TR_TICK_OK)
             return drc;
     }
+    if ((npc->type >= 105 && npc->type <= 108) || npc->type == 123 || npc->type == 124
+        || npc->type == 227 || npc->type == 228 || npc->type == 550 || npc->type == 588
+        || npc->type == 589 || npc->type == 633 || npc->type == 18 || npc->type == 38
+        || npc->type == 178 || npc->type == 207 || npc->type == 229 || npc->type == 353
+        || npc->type == 354 || npc->type == 368 || npc->type == 441)
+        return hit_effect_town_basic(sim, npc, hit_direction, dmg);
     if (npc->type == 139 || npc->type == 156 || npc->type == 169 || npc->type == 226
         || npc->type == 533 || npc->type == 586 || npc->type == 619 || npc->type == 620
         || npc->type == 112 || npc->type == 666)
@@ -9038,7 +9139,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 445
         || proj->type == 459
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
-        || proj->type == 582 || proj->type == 721
+        || proj->type == 582 || proj->type == 721 || proj->type == 669 || proj->type == 880 || proj->type == 929
         || proj->type == 88 || proj->type == 248 || proj->type == 302 || proj->type == 323
         || proj->type == 389 || proj->type == 484 || proj->type == 592
         || tr_projectile_style29_supported_type(proj->type)

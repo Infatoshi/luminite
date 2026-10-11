@@ -17,7 +17,6 @@
 
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
-#include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
 #include "terraria/numeric.h"
 

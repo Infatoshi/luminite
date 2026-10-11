@@ -3,6 +3,7 @@
  * AddIntoPlayersTownNPCSlots). Called from UpdateNPC_Inner at NPC.cs 73877
  * after AI, FindFrame, and UpdateNetworkCode. */
 
+#include "terraria/world/coin_revenge.h"
 #include "terraria/npc/npc.h"
 
 #include "terraria/numeric.h"
@@ -371,12 +372,14 @@ int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented CheckActive netMode 2 netSkip NPC.cs 59316");
         }
-        if (npc->extra_value > 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented RevengeManager.CacheEnemy NPC.cs 59323");
-        }
         sim->world.npc_no_spawn_cycle = 1;
         npc->active = 0;
+        /* NPC.cs 59322-59323: RevengeManager.CacheEnemy after the despawn. */
+        if (npc->extra_value > 0) {
+            int rrc = tr_world_revenge_cache_enemy(sim, npc);
+            if (rrc != TR_TICK_OK)
+                return rrc;
+        }
         return check_active_worm_segments(sim, npc);
     }
     return TR_TICK_OK;
