@@ -10394,6 +10394,7 @@ static int check_stinkbug_blocker(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
  * 386 2x2) with GetTopLeftAndStyles / CheckTileFrames / CheckTileAnchors
  * (AnchorType.SolidTile). The neighbourhood reframes before destroyObject
  * clears. */
+/* WorldGen.CheckTileFrames WorldGen.cs 36813-36824 (frameInc 18). */
 static int trapdoor_frames_ok(const tr_world_t *w, int32_t type, int32_t sx, int32_t sy,
                               int32_t wd, int32_t ht, int32_t px, int32_t py)
 {
@@ -10414,7 +10415,8 @@ static int trapdoor_frames_ok(const tr_world_t *w, int32_t type, int32_t sx, int
 
 static int trapdoor_anchors_ok(const tr_world_t *w, int32_t sx, int32_t sy, int32_t wd)
 {
-    /* CheckTileAnchors(sx, sy, wd, 1, mode 1, SolidTile): left and right. */
+    /* WorldGen.CheckTileAnchors WorldGen.cs 36826-36849 with (sx, sy, wd, 1,
+     * mode 1, SolidTile): left and right. */
     return anchor_valid_solid(w, sx - 1, sy) && anchor_valid_solid(w, sx + wd, sy);
 }
 

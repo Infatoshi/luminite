@@ -207,8 +207,9 @@ static int32_t rv_expiration(int32_t game_time, int32_t coin)
     return game_time + num + 18000;
 }
 
-/* RevengeManager.CacheEnemy CoinLossRevengeSystem.cs 262-279 (and the
- * RevengeMarker constructor 56-72), from NPC.CheckActive NPC.cs 59322-59323. */
+/* RevengeManager.CacheEnemy CoinLossRevengeSystem.cs 292-310 and the
+ * RevengeMarker constructor CoinLossRevengeSystem.cs 55-71, from
+ * NPC.CheckActive NPC.cs 59322-59323. */
 int tr_world_revenge_cache_enemy(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
     rv_pool_t *p;
@@ -311,7 +312,7 @@ static int rv_invalid(const tr_tick_sim_t *sim, int32_t type)
 }
 
 /* RemoveExpiredOrInvalidMarkers CoinLossRevengeSystem.cs 386-404: RemoveAll
- * invalid, then RemoveAll expired (IsExpired 120-126). */
+ * invalid, then RemoveAll expired (IsExpired CoinLossRevengeSystem.cs 119-125). */
 static void rv_remove_expired_or_invalid(const tr_tick_sim_t *sim, tr_ck_value_t *list,
                                          int32_t game_time)
 {
@@ -528,11 +529,13 @@ int tr_world_revenge_check_respawns(tr_tick_sim_t *sim)
         }
         if (rv_f(list, j, F_ATTEMPTED)->b)
             continue;
+        /* SetRespawnAttemptLock CoinLossRevengeSystem.cs 50-53. */
         rv_f(list, j, F_ATTEMPTED)->b = 1;
         rc = rv_discouraged(sim, list, j, &sim->players[who[hit]], &disc);
         if (rc != TR_TICK_OK)
             return rc;
         if (disc) {
+            /* SetToExpire CoinLossRevengeSystem.cs 45-48. */
             rv_f(list, j, F_FORCE_EXPIRE)->b = 1;
             continue;
         }

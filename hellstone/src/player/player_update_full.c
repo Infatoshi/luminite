@@ -4223,8 +4223,9 @@ static int door_try_open(tr_tick_sim_t *sim, int32_t tx, int32_t ty, int32_t dir
 int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     puf_vals_t *vpool = puf_vals(sim);
-    /* DoorOpeningHelper.Update DoorOpeningHelper.cs:205. PreferenceSettings
-     * is EnabledForEverything. */
+    /* DoorOpeningHelper.Update DoorOpeningHelper.cs 224-232. PreferenceSettings
+     * is EnabledForEverything (ShouldTryOpeningDoors DoorOpeningHelper.cs 234-244);
+     * GetPlayerInfoForClosingDoor DoorOpeningHelper.cs 271-276 is the hitbox. */
     tr_ck_value_t *list;
     tr_ck_value_t *timev;
     puf_rect_t hb;
@@ -4310,7 +4311,9 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
             list->n--;
         }
     }
-    /* LookForDoorsToOpen DoorOpeningHelper.cs 278-292, GetPlayerInfoForOpeningDoor 294-324,
+    /* LookForDoorsToOpen DoorOpeningHelper.cs 278-292,
+     * GetPlayerInfoForOpeningDoor DoorOpeningHelper.cs 294-324,
+     * TryGetHandler DoorOpeningHelper.cs 335-351,
      * TryAutoOpeningDoor 326-333, TryGetHandler 335-351. */
     {
         int32_t num = (p->control_right ? 1 : 0) - (p->control_left ? 1 : 0);
