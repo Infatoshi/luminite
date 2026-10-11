@@ -6892,3 +6892,17 @@ ai seed (9225-9228, was fail-closed). Port-only: no oracle evidence;
 probes probe=1 probe.projectile=TYPE on hv-shoot-674 all pass. No
 existing recording spawns any of these types.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 06:40: static re-check of the newproj.tsv list plus a port-only
+re-probe sweep. Compiled a one-off scanner over the NewProjectile gate
+(tr_projectile_new_supported_type): all 392 types in newproj.tsv are
+admitted, so the list is fully cleared. Started a sequential re-probe
+(probe=1 probe.projectile=TYPE on hv-shoot-674, 300 ticks; 27/392 done
+this session, all clean but one). The one stop: type 27 (Water Bolt,
+aiStyle 8) hit the on-screen Dust.NewDust fail-closed at tick 1; ported
+the real body (Projectile.cs 18042-18064, five NewDust 172 at
+position + (4,4) / width - 8 with the Next(5) sixth at 0.6f scale; a
+culled call returns the 6000 dummy before fill RNG, Dust.cs 146-165, so
+culled-path behavior is unchanged). Port-only: no oracle evidence; no
+existing recording spawns type 27 (grep over runs/*/tape/tape.json).
+<!-- /ai -->
