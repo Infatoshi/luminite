@@ -1658,8 +1658,7 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
     if (gore_special_ai(type) == 3) {
         /* handled below */
     } else if (type == 825
-        || type == 826 || type == 827 || type == 1014 || type == 1015
-        || type == 1016 || (type >= 910 && type <= 925)
+        || type == 826 || type == 827 || (type >= 910 && type <= 925)
         || (type >= 1113 && type <= 1121)
         || (type >= 1248 && type <= 1255) || type == 1257 || type == 1278
         || type == 1007 || type == 1008
