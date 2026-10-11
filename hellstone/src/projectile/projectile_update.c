@@ -8974,6 +8974,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 582 && proj->type != 721
                    /* Sandnado 657: no Kill arm (critters lane). */
                    && proj->type != 657
+                   /* Plantera thorn ball 277: no Kill arm (Projectile.cs 50708-57042). */
+                   && proj->type != 277
                    /* AI_174 pets 881-893 etc.: Main.projPet, no Kill arm
                     * (Projectile.cs 54307 skips pets). */
                    && !tr_projectile_style174_supported_type(proj->type)) {
