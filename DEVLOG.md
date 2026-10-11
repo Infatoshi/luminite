@@ -7062,3 +7062,25 @@ parser's slot,type format; weaken=1 weaken_from=0 so every hostile spawns at
 reject a bare "0" - pmoon5's conf is already the correct format. No probe
 results this session; the chain runs unattended when the lock frees.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Session 7: pre-trace verification while the probe chain stays queued on
+flock /tmp/glm-sweep.lock (glm-speed's 2102-run confirmation sweep, logs
+empty until the table prints at the end; load 8-11, under 40):
+- load_actions (tick_tape.c 1459-1466) HOLDS each row forward: the last
+  mouse_left=1 row persists to the end of the run, so pmoon5 fires the Space
+  Gun (autoReuse, Item.cs 4832-4849, useAnimation 17, ~2350 shots/40k ticks,
+  Meteor set makes it 0 mana) and dd2v7 fires the Solar Eruption (Item.cs
+  case 3473, autoReuse) from their last rows. No rewiring needed.
+- Port downed-Martians site confirmed: invasion_start.c 118-124 sets
+  npc_downed_martians at invasion end (C# Main.cs 55875 area, type=4), so
+  mars10's success signature is invasionSize 200 -> 0 then
+  downedMartians False -> True.
+- trace2.sh extended with all five moon downed flags (downedHalloweenTree /
+  downedHalloweenKing / downedChristmasTree / downedChristmasIceQueen /
+  downedChristmasSantank, NPC.cs 351-371, cleared via SetEventFlagCleared
+  NPC.cs 60427-60443); new trace3.sh drops Main.time per-tick noise.
+- Baseline trace of pmoon2 (trace3.sh): pumpkinMoon False->True +
+  waveNumber 0->1 at tick 3, dawn clear at 32401 - matches session 3.
+No probe results this session; the chain (pmoon5 -> mars10 -> dd2v7) runs
+unattended when glm-speed's sweep releases the lock.
+<!-- /ai -->
