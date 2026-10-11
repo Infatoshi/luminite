@@ -943,7 +943,7 @@ static int decode_seq(bin_t *b, tr_ck_value_t *v, uint8_t kind, int depth,
     if (count > 0) {
         v->u.seq.items = (tr_ck_value_t *)arena_alloc(b->ctx, (size_t)count * sizeof(tr_ck_value_t), 8);
         if (!v->u.seq.items) return b->ctx->err_code;
-        memset(v->u.seq.items, 0, (size_t)count * sizeof(tr_ck_value_t));
+        /* decode_value zeroes each element, so no array memset here */
         for (i = 0; i < count; i++) {
             if (decode_value(b, &v->u.seq.items[i], depth + 1,
                              elem ? (int)elem_kind : -1, elem) != TR_CK_OK)
@@ -1112,8 +1112,7 @@ static int decode_value(bin_t *b, tr_ck_value_t *v, int depth,
             v->u.dict.keys = (tr_ck_value_t *)arena_alloc(b->ctx, (size_t)count * sizeof(tr_ck_value_t), 8);
             v->u.dict.vals = (tr_ck_value_t *)arena_alloc(b->ctx, (size_t)count * sizeof(tr_ck_value_t), 8);
             if (!v->u.dict.keys || !v->u.dict.vals) return b->ctx->err_code;
-            memset(v->u.dict.keys, 0, (size_t)count * sizeof(tr_ck_value_t));
-            memset(v->u.dict.vals, 0, (size_t)count * sizeof(tr_ck_value_t));
+            /* decode_value zeroes each element, so no array memsets here */
             for (i = 0; i < count; i++) {
                 if (decode_value(b, &v->u.dict.keys[i], depth + 1, ks ? (int)kkind : -1, ks) != TR_CK_OK)
                     return b->ctx->err_code;
@@ -1146,7 +1145,7 @@ static int decode_value(bin_t *b, tr_ck_value_t *v, int depth,
         v->u.seq.rank = 1;
         v->u.seq.items = (tr_ck_value_t *)arena_alloc(b->ctx, 2 * sizeof(tr_ck_value_t), 8);
         if (!v->u.seq.items) return b->ctx->err_code;
-        memset(v->u.seq.items, 0, 2 * sizeof(tr_ck_value_t));
+        /* decode_value zeroes each element, so no array memset here */
         if (decode_value(b, &v->u.seq.items[0], depth + 1, as ? (int)ak : -1, as) != TR_CK_OK)
             return b->ctx->err_code;
         return decode_value(b, &v->u.seq.items[1], depth + 1, bs ? (int)bk : -1, bs);
