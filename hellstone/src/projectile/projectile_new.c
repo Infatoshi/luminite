@@ -545,7 +545,9 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Desert Spirit curse orb 596 (AI_107). NPC.cs 14023 (critters lane). */
         || type == 596
         /* Sandnado 657 from the Sand Elemental's 658 (AI_128). Projectile.cs 28370. */
-        || type == 657)
+        || type == 657
+        /* Giant Cursed Skull bolt 299 (AI_001). NPC.cs 14465 (critters lane). */
+        || type == 299)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)
