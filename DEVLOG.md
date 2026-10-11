@@ -6414,3 +6414,20 @@ The 500-seed run (seeds 1001-1500) was stopped under the no-recording decision b
   next to the bees and hives. That world has no hallowed (109) or ash
   (633) tree, so the fairy and ash branches have no probe yet.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: h2-dd2-lane-t3-w2 passes (lightning bug fade-in dust)
+
+- The tick-120 collections digest mismatch in h2-dd2-lane-t3-w2 was
+  Main.dust[6000], the shared dummy slot. AI_111_DD2LightningBug's spawn
+  fade-in (NPC.cs 50206-50218) takes a NewDustDirect that is culled
+  off-screen, which returns 6000, and then writes scale 0.55, fadeIn 0.7,
+  velocity *= 0.1 * Size.Length() / 40 and velocity += npc.velocity into
+  that dummy. The port made the culled call but skipped the writes, so the
+  dummy's final bytes differed and no compared per-tick key showed it. The
+  dummy is a cold key the oracle encodes only at tick 0. Found by listing
+  the keys whose port value changed after the oracle's last encode
+  (harness2's suggestion); Lightning Bug 578 is the only tier-3-only DD2
+  type, which is why the t1/t2 lane fixtures passed. The run now passes on
+  the fixed build.
+<!-- /ai -->

@@ -698,9 +698,40 @@ static int type578_fade_in(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         max_value = 5;
         for (i = 0; i < num15; i++) {
             if (tr_rng_next_max(&sim->main_rand, max_value, 50212u) == 0) {
+                /* NPC.cs 50213-50217: the culled NewDustDirect returns the
+                 * Main.dust[6000] dummy, and the writes still land on it. */
+                tr_ck_value_t *slot;
+                tr_ck_value_t *f;
+                float num16 = (float)sqrt((double)((float)npc->width * (float)npc->width
+                                                   + (float)npc->height * (float)npc->height))
+                    / 2.0f / 20.0f;
+
                 rc = dust_new_culled(sim, npc->position.x, npc->position.y, 50213);
                 if (rc != TR_TICK_OK)
                     return rc;
+                rc = dust_slot6000(sim, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot) {
+                    f = ck_obj_field(slot, "velocity");
+                    if (f && f->kind == TR_CK_KIND_VEC2 && vec2_has_nans(f->u.vec2.x, f->u.vec2.y)) {
+                        f->u.vec2.x = 0.0f;
+                        f->u.vec2.y = 0.0f;
+                    }
+                    f = ck_obj_field(slot, "scale");
+                    if (f && f->kind == TR_CK_KIND_F32)
+                        f->u.f32 = 0.55f;
+                    f = ck_obj_field(slot, "fadeIn");
+                    if (f && f->kind == TR_CK_KIND_F32)
+                        f->u.f32 = 0.7f;
+                    f = ck_obj_field(slot, "velocity");
+                    if (f && f->kind == TR_CK_KIND_VEC2) {
+                        f->u.vec2.x *= 0.1f * num16;
+                        f->u.vec2.y *= 0.1f * num16;
+                        f->u.vec2.x += npc->velocity.x;
+                        f->u.vec2.y += npc->velocity.y;
+                    }
+                }
             }
         }
     }
