@@ -10504,9 +10504,10 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.y -= npc->net_offset.y;
                 continue;
             }
-        } else if (proj->type == 642) {
+        } else if (proj->type == 642 || proj->type == 632) {
             /* myRect.Intersects, then Center -> Center + velocity * localAI[1],
-             * width 30 * scale. Projectile.cs 12415, 12451-12456. */
+             * width 30 * scale (642) or 22 * scale (Last Prism 632).
+             * Projectile.cs 12415, 12451-12456, 12468-12473. */
             int hit = rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height);
 
             if (!hit) {
@@ -10517,7 +10518,7 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                                         (float)npc->height, pcx, pcy,
                                         pcx + proj->velocity.x * proj->local_ai[1],
                                         pcy + proj->velocity.y * proj->local_ai[1],
-                                        30.0f * proj->scale);
+                                        (proj->type == 632 ? 22.0f : 30.0f) * proj->scale);
             }
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
