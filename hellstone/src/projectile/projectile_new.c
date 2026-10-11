@@ -208,6 +208,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * explosion 953 (AI_117) from the 636 Kill (51851). */
     if (type == 443 || type == 953 || type == 1014)
         return 1;
+    /* Last Prism beam 632 (AI_084) from the 633 holdout (Projectile.cs 47852). */
+    if (type == 632)
+        return 1;
     /* Tiny Eater 307 (AI_036) from the 306 Kill. Projectile.cs 55459. */
     if (type == 307)
         return 1;

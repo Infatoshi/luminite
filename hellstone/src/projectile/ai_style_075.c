@@ -1195,8 +1195,35 @@ static int ai_075_type_633(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         if (pl->channel && flag10 && !pl->no_items && !player_cced(pl)) {
             if (proj->ai[0] == 1.0f) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_075 type 633 NewProjectile 632 Projectile.cs 47852");
+                /* Last Prism beams. Projectile.cs 47845-47856. */
+                float cx = proj->position.x + (float)(proj->width / 2);
+                float cy = proj->position.y + (float)(proj->height / 2);
+                float nx = proj->velocity.x, ny = proj->velocity.y;
+                float inv = 1.0f / sqrtf(nx * nx + ny * ny);
+                int32_t pk = (int32_t)(proj - sim->projectiles), m;
+
+                nx *= inv;
+                ny *= inv;
+                if (nx != nx || ny != ny) {
+                    nx = -0.0f;
+                    ny = -1.0f;
+                }
+                for (m = 0; m < 6; m++) {
+                    int32_t ps = -1;
+
+                    rc = tr_projectile_new(sim, cx, cy, nx, ny, 632, proj->damage,
+                                           proj->knock_back, proj->owner, (float)m, (float)pk,
+                                           0.0f, &ps);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                        sim->projectiles[ps].crit += proj->crit;
+                        sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                        sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                        sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+                    }
+                }
+                proj->net_update = 1;
             }
         } else {
             rc = tr_projectile_kill(sim, proj);
