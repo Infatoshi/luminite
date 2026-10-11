@@ -7704,3 +7704,42 @@ the sky; Martian Probe (383) is skipped by the weaken loop because it is
 dont_take_damage while scanning (tick_tape.c 4373 skip, NPC.cs scan AI).
 mars13 (weaken_from=300, armor kept, 80000 ticks) queued behind load.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 5)
+
+<!-- ai: GLM-5.3 -->
+Round-4 burn-down continued. Merged glm-base (c40146d9; both DEVLOG/PROGRESS
+conflicts kept both sides), `make -j8 test` PASS on the merge.
+
+touch.c port, commit faba7f3b: StickyMovement gravDir == -1 arm
+(Player.cs:19094-19100, mirrored clamp -1..5 and damp x0.96/x0.3) was
+fail-closed; now the gravDir == 1 branch is the else arm
+(Player.cs:19101-19108). touch.c stops 42 -> 41.
+
+Probe reach (no oracle evidence): pf-fuzz.py --scens now draws Gravitation
+(buff 18 sets gravControl, Player.cs:8236-8238) with up-press pulses
+(Player.cs:22258-22266) under a probe.tiles cobweb canopy (tile 51,
+feet-relative dy -3..-8, dx -5..5, within the 1024-byte key buffer). On the
+pre-port binary 2/8 grav sessions stop at tick 3 with "UNIMPLEMENTED
+StickyMovement gravDir -1 Player.cs:19094"; on the ported binary all 8 run
+3000 ticks rc=0, single-session stdout byte-identical across two runs
+(digest_every=0, so determinism is judged on full stdout minus timing
+lines). Gotcha found while wiring: make (without test) does not rebuild
+out/hellstone/tick_tape - use make -C hellstone ../out/hellstone/tick_tape;
+the first reach check ran against a stale binary and showed no reach.
+
+Checks: make -j8 test PASS; tape-replay PASS am-1006, xs-gm2,
+pf-expert-hurt, fk-town-expert, pf-fall-shadow(2), liq-honey-600,
+pf2-honey-192, pf3-acc-honeyballoon-320; rule-10 sample sweep foreground 71
+clean / FAIL 0 / no new UNIMPLEMENTED (/tmp/glm-fuzz-r4s5-sweep.log).
+
+Noted, not ported: mount.c "InAPlaceWithWind off the map" x4 is fail-closed
+by design - Tilemap's indexer throws IndexOutOfRangeException out of bounds
+(Tilemap.cs:14), so no oracle recording can reach it. touch.c
+FindCollisionTile/TouchedTiles overflow guards (~36 stops) are geometry-
+unreachable: one FindCollisionTile call yields at most ceil(width/16)+1
+points (width 42 -> 4, height 114 -> 8), merged <= 16 < TR_PLAYER_TOUCHED_CAP
+64. Remaining touch.c stops: the two StickyTiles/honey dust arms, blocked on
+a Dust.NewDust pool port (Dust.cs dCount/maxDustToDraw rejection logic).
+Next: tile_object.c (34), item_drop.c (34), mount.c data-table guards.
+<!-- /ai -->
