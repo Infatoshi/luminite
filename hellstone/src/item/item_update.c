@@ -9,6 +9,7 @@
 #include "terraria/item/item.h"
 #include "terraria/dust_cull.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/coin_revenge.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -1134,6 +1135,11 @@ static int item_shimmering(tr_tick_sim_t *sim, tr_tick_item_t *it)
             it->shimmer_time = 0.0f;
     }
     return TR_TICK_OK;
+}
+
+int tr_npc_money_ping(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, float py)
+{
+    return money_ping(sim, npc, px, py);
 }
 
 static int money_ping(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, float py)

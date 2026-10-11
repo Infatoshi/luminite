@@ -12,6 +12,7 @@
 
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/coin_revenge.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_sets.h"
@@ -1958,6 +1959,13 @@ static int check_progress_moon(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         report_invasion_progress(sim, (int32_t)sim->world.npc_wave_kills, need,
                                  pumpkin ? 2 : 1, wave);
     return TR_TICK_OK;
+}
+
+static int32_t npc_invasion_group(int32_t type);
+
+int32_t tr_npc_invasion_group(int32_t type)
+{
+    return npc_invasion_group(type);
 }
 
 static int32_t npc_invasion_group(int32_t type)

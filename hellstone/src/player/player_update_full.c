@@ -4186,7 +4186,7 @@ static int door_list(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_ck_value_t **li
 static int door_try_open(tr_tick_sim_t *sim, int32_t tx, int32_t ty, int32_t dir,
                          int32_t grav, puf_rect_t hit, int *opened)
 {
-    /* CommonDoorOpeningInfoProvider.TryOpenDoor DoorOpeningHelper.cs:64. */
+    /* CommonDoorOpeningInfoProvider.TryOpenDoor DoorOpeningHelper.cs 68-107. */
     puf_rect_t r;
     int ok = 0;
     int rc;
@@ -4223,8 +4223,9 @@ static int door_try_open(tr_tick_sim_t *sim, int32_t tx, int32_t ty, int32_t dir
 int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     puf_vals_t *vpool = puf_vals(sim);
-    /* DoorOpeningHelper.Update DoorOpeningHelper.cs:205. PreferenceSettings
-     * is EnabledForEverything. */
+    /* DoorOpeningHelper.Update DoorOpeningHelper.cs 224-232. PreferenceSettings
+     * is EnabledForEverything (ShouldTryOpeningDoors DoorOpeningHelper.cs 234-244);
+     * GetPlayerInfoForClosingDoor DoorOpeningHelper.cs 271-276 is the hitbox. */
     tr_ck_value_t *list;
     tr_ck_value_t *timev;
     puf_rect_t hb;
@@ -4239,15 +4240,40 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (rc != TR_TICK_OK)
         return rc;
     hb = player_hitbox(p);
-    /* LookForDoorsToClose DoorOpeningHelper.cs:239. */
+    /* LookForDoorsToClose DoorOpeningHelper.cs 261-269, CommonDoorOpeningInfoProvider.TryCloseDoor 109-141. */
     for (k = list->n - 1; k >= 0; k--) {
         int32_t tx = vpool->door_fields[k].u.point.x;
         int32_t ty = vpool->door_fields[k].u.point.y;
         int remove = 0;
-        if (!t_active(sim, tx, ty) || t_type(sim, tx, ty) == 10) {
+        /* The entry's handler is not in the checkpoint (only
+         * tileCoordsForToggling); a tall gate entry is one on 388/389. */
+        if (t_active(sim, tx, ty) && (t_type(sim, tx, ty) == 388 || t_type(sim, tx, ty) == 389)) {
+            /* TallGateOpeningInfoProvider.TryCloseDoor DoorOpeningHelper.cs 185-207. */
+            if (t_type(sim, tx, ty) != 389) {
+                remove = 1;
+            } else {
+                puf_rect_t v;
+                int32_t ix0, iy0, ix1, iy1;
+                v.x = tx * 16 - 1;
+                v.y = ty * 16;
+                v.w = 18;
+                v.h = 80;
+                ix0 = v.x > hb.x ? v.x : hb.x;
+                iy0 = v.y > hb.y ? v.y : hb.y;
+                ix1 = (v.x + v.w) < (hb.x + hb.w) ? (v.x + v.w) : (hb.x + hb.w);
+                iy1 = (v.y + v.h) < (hb.y + hb.h) ? (v.y + v.h) : (hb.y + hb.h);
+                if (!(ix1 > ix0 && iy1 > iy0)) {
+                    int sh = 0;
+                    rc = tr_world_shift_tall_gate(sim, tx, ty, 1, 0, &sh);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    remove = 1; /* ClosedDoor or FailedToCloseDoor: both != 0 */
+                }
+            }
+        } else if (!t_active(sim, tx, ty) || t_type(sim, tx, ty) == 10) {
             remove = 1;
         } else if (t_type(sim, tx, ty) != 11) {
-            return fail_line(sim, "doorHelper tall gate close DoorOpeningHelper.cs:165");
+            return fail_line(sim, "doorHelper door entry not a door DoorOpeningHelper.cs:114");
         } else {
             puf_rect_t v;
             int32_t num = t_frame_x(sim, tx, ty) % 72 / 18;
@@ -4285,7 +4311,10 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
             list->n--;
         }
     }
-    /* LookForDoorsToOpen DoorOpeningHelper.cs:256. */
+    /* LookForDoorsToOpen DoorOpeningHelper.cs 278-292,
+     * GetPlayerInfoForOpeningDoor DoorOpeningHelper.cs 294-324,
+     * TryGetHandler DoorOpeningHelper.cs 335-351,
+     * TryAutoOpeningDoor 326-333, TryGetHandler 335-351. */
     {
         int32_t num = (p->control_right ? 1 : 0) - (p->control_left ? 1 : 0);
         int32_t grav = tr_f32_to_i32(p->grav_dir);
@@ -4335,12 +4364,33 @@ int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                               sim->world.max_tiles_y))
                         continue;
                     type = t_type(sim, i, j);
-                    if (type == 388)
-                        return fail_line(sim, "doorHelper tall gate open DoorOpeningHelper.cs:131");
-                    if (type != 10)
+                    if (type == 388) {
+                        /* TallGateOpeningInfoProvider ProvideInfo / TryOpenDoor
+                         * DoorOpeningHelper.cs 145-183: a 16x80 box, then
+                         * ShiftTallGate(closing: false). */
+                        puf_rect_t r;
+                        ty = j - t_frame_y(sim, i, j) % 90 / 18;
+                        r.x = i * 16;
+                        r.y = ty * 16;
+                        r.w = 16;
+                        r.h = 80;
+                        if (grav == 1) {
+                            r.h += 16;
+                        } else if (grav == -1) {
+                            r.y -= 16;
+                            r.h += 16;
+                        }
+                        if (prect_intersects(r, hit) && !(hit.y < r.y || hit.y + hit.h > r.y + r.h)) {
+                            rc = tr_world_shift_tall_gate(sim, i, ty, 0, 0, &opened);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    } else if (type == 10) {
+                        ty = j - t_frame_y(sim, i, j) % 54 / 18;
+                        rc = door_try_open(sim, i, ty, num, grav, hit, &opened);
+                    } else {
                         continue;
-                    ty = j - t_frame_y(sim, i, j) % 54 / 18;
-                    rc = door_try_open(sim, i, ty, num, grav, hit, &opened);
+                    }
                     if (rc != TR_TICK_OK)
                         return rc;
                     if (opened) {

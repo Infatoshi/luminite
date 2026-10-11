@@ -2349,10 +2349,19 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
             sim->world.moon_phase = 5;
         return TR_TICK_OK;
     }
-    if (it->type == 3601)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseEventItems type %d Player.cs:36540",
-                                (int)it->type);
+    if (it->type == 3601) {
+        /* Player.cs 36627-36634: WorldGen.StartImpendingDoom(720) in
+         * single player; the sound is presentation. */
+        if (!sim->world.npc_downed_golem_boss || !sim->world.hard_mode
+            || tr_npc_any_danger(sim, 0) || tr_npc_anyone_near_cultists(sim))
+            return TR_TICK_OK;
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sim->world.net_mode == 0)
+            return tr_world_start_impending_doom(sim, 720);
+        return TR_TICK_OK;
+    }
     return TR_TICK_OK;
 }
 

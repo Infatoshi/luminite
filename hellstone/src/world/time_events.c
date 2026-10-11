@@ -75,6 +75,7 @@ static int lanterns_can_start(const tr_tick_sim_t *sim)
         return 0;
     if (sim->world.invasion_type != 0 || sim->world.npc_moon_lord_countdown != 0)
         return 0;
+    /* LanternNight.BossIsActive LanternNight.cs 58-67. */
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     for (i = 0; i < n; i++) {
@@ -402,6 +403,7 @@ static int mystic_start_night(tr_tick_sim_t *sim)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented MysticLogFairiesEvent stump cap MysticLogFairiesEvent.cs:144");
             }
+            /* MysticLogFairiesEvent.GetStumpTopLeft MysticLogFairiesEvent.cs 154-161. */
             sx = x - wu_frame_x(w, x, y) / 18;
             sy = y - wu_frame_y(w, x, y) / 18;
             memset(&s_stump_pts[n], 0, sizeof(s_stump_pts[n]));

@@ -55,3 +55,8 @@
 # Main.stackCounter (DoDraw's right-click stack timer, Main.cs 53417-53439,
 # read only there and by the inventory slot UI).
 ^wg:Main\.(CreativeMenu\._initialized|inventoryScale|stackCounter)$
+# Sandstorm.EmitDust's own state (cosmetic stream): Dust.SandStormCount, the
+# count of live sandstorm dust (Dust.cs 413, 1551), read only by EmitDust
+# (Sandstorm.cs 164), and Sandstorm._effectsUp, the sky/filter toggle of
+# HandleEffectAndSky (Sandstorm.cs 111-114).
+^wg:(Dust\.SandStormCount|Terraria\.GameContent\.Events\.Sandstorm\._effectsUp)$

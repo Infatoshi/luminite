@@ -512,7 +512,8 @@ typedef struct {
 static int set_coating_colors(tr_tick_sim_t *sim, const uint8_t old[2][3], int nold)
 {
     /* WorldGen._coatingColors is a static List<Color> the checkpoint keeps
-     * (WorldGen.cs 29777-29790): Clear, then the tile's coatings. */
+     * (WorldGen.coatingColors WorldGen.cs 29785-29798): Clear, then the
+     * tile's coatings, colors from WorldGen.coatingColor WorldGen.cs 29773-29783. */
     tr_ck_field_t *f = NULL;
     tr_ck_value_t *list;
     coating_pool_t *cp = (coating_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_COATING,
@@ -805,22 +806,6 @@ static int check_liquid_placement(const tr_tick_sim_t *sim, int32_t type,
     return 1;
 }
 
-static void reset_object_preview(tr_tick_sim_t *sim)
-{
-    /* TileObject.objectPreview.Reset TileObjectPreviewData.cs 138. */
-    sim->world.tile_object_object_preview.active = 0;
-    sim->world.tile_object_object_preview.coordinates.x = 0;
-    sim->world.tile_object_object_preview.coordinates.y = 0;
-    sim->world.tile_object_object_preview.object_start.x = 0;
-    sim->world.tile_object_object_preview.object_start.y = 0;
-    sim->world.tile_object_object_preview.percent_valid = 0.0f;
-    sim->world.tile_object_object_preview.type = 0;
-    sim->world.tile_object_object_preview.style = 0;
-    sim->world.tile_object_object_preview.alternate = -1;
-    sim->world.tile_object_object_preview.random = -1;
-    sim->world.tile_object_object_preview.size.x = 0;
-    sim->world.tile_object_object_preview.size.y = 0;
-}
 
 static int check_specific_block_swap(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                      int32_t placing, int32_t occ)
@@ -992,7 +977,14 @@ static int try_replacing_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (rc != TR_TICK_OK)
         return rc;
     if (valid)
-        reset_object_preview(sim);
+    {
+        /* TileObject.objectPreview.Reset clears _data too
+         * (TileObjectPreviewData.cs 138-150); go through the tile_object.c
+         * preview so its cached copy stays in step. */
+        int prc = tr_player_object_preview_reset(sim);
+        if (prc != TR_TICK_OK)
+            return prc;
+    }
     tx = sim->world.player_tile_target_x;
     ty = sim->world.player_tile_target_y;
     if (p->control_use_item && can_use && tile_active(sim, tx, ty)

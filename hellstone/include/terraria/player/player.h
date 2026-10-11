@@ -268,6 +268,8 @@ void tr_player_grapple_blacklist_clear(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_remove_all_grappling_hooks(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_grapple_blacklisted(tr_tick_sim_t *sim, int32_t who, int32_t x, int32_t y);
 int tr_player_object_preview_reset(tr_tick_sim_t *sim);
+/* Oracle 0134 aux "objectPreview" text (tick_tape AUX_X_PREVIEW). */
+size_t tr_player_object_preview_aux_text(tr_tick_sim_t *sim, char *out, size_t cap);
 int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                        const tr_tick_item_t *it);
 int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -336,6 +338,12 @@ int tr_player_lucy_update_cooldowns(tr_tick_sim_t *sim);
 int tr_player_mounted_center(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *x, float *y);
 int tr_player_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *px,
                                      float *py, int add_gfx_off_y);
+/* NPC.AnyDanger (quick boss check off) and NPC.AnyoneNearCultists
+ * (item_consume.c). */
+int tr_npc_any_danger(const tr_tick_sim_t *sim, int ignore_pillars);
+int tr_npc_anyone_near_cultists(const tr_tick_sim_t *sim);
+/* WorldGen.StartImpendingDoom (src/npc/moon_lord_countdown.c). */
+int tr_world_start_impending_doom(tr_tick_sim_t *sim, int32_t countdown_time);
 /* Player.TryFloatingInFluid Player.cs:19577 (lava_honey.c). */
 int tr_player_try_floating_in_fluid(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Oracle 0133 aux "lucyAxe" text (tick_tape AUX_X_LUCY). */

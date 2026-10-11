@@ -26,6 +26,7 @@
 #include "terraria/world/update_world.h"
 #include "terraria/world.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* TE kinds for te_add. */
@@ -1646,6 +1647,34 @@ int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return rc;
     preview_store(sim);
     return TR_TICK_OK;
+}
+
+size_t tr_player_object_preview_aux_text(tr_tick_sim_t *sim, char *out, size_t cap)
+{
+    /* Oracle 0134 aux "objectPreview": "<w>x<h>:" then each _data value in
+     * row-major order followed by ",". A null _data prints 0x0. */
+    const tr_ck_value_t *d = preview_ck_data(sim);
+    int32_t w = 0;
+    int32_t h = 0;
+    int32_t i;
+    size_t o;
+    int n;
+
+    if (d && d->kind == TR_CK_KIND_ARRAY && d->u.seq.rank == 2) {
+        w = d->u.seq.lengths[0];
+        h = d->u.seq.lengths[1];
+    }
+    n = snprintf(out, cap, "%dx%d:", (int)w, (int)h);
+    if (n < 0 || (size_t)n >= cap)
+        return 0;
+    o = (size_t)n;
+    for (i = 0; i < w * h; i++) {
+        n = snprintf(out + o, cap - o, "%d,", (int)d->u.seq.items[i].u.i32);
+        if (n < 0 || (size_t)n >= cap - o)
+            return 0;
+        o += (size_t)n;
+    }
+    return o;
 }
 
 int tr_player_object_preview_reset(tr_tick_sim_t *sim)

@@ -5288,7 +5288,7 @@ static int place_object_485(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return 1;
 }
 
-/* WorldGen.cs 59899 PlatformProperTopFrame. */
+/* WorldGen.PlatformProperTopFrame WorldGen.cs 51959-51970 (PlatformFrameWidth 18). */
 static int platform_proper_top(int16_t frame_x)
 {
     int num = (int)frame_x / 18;
@@ -6775,8 +6775,8 @@ int32_t tr_clock_item(int32_t num7)
 }
 
 /* Check2xX drops. WorldGen.cs 27519-27929. 378 (training dummy) also
- * kills its tile entity and stays fail-closed. */
-static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j,
+ * kills its tile entity. */
+static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j, int32_t num6,
                           int32_t type, int32_t frame_x, int32_t frame_y)
 {
     static const int16_t k_statue[][2] = {
@@ -6792,8 +6792,14 @@ static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j,
     int32_t item = 0;
     size_t n;
 
-    if (type == 378)
-        return TR_WG_ERR_UNIMPLEMENTED; /* TETrainingDummy.Kill 27744 */
+    if (type == 378) {
+        /* WorldGen.cs 27918-27921: the dummy item in a 32x48 box, then
+         * TETrainingDummy.Kill(num, num6) (TETrainingDummy.cs 119-127). */
+        int rc = tr_worldgen_tile_break_item(sim, num * 16, j * 16, 32, 48, 3202);
+        if (rc < 0)
+            return rc;
+        return tr_worldgen_te_kill(sim, num, num6, 5);
+    }
     if (type == 104) {
         item = tr_clock_item(frame_x / 36);
     } else if (type == 105) {
@@ -6925,7 +6931,7 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
         }
     }
     if (!sim->gen) {
-        rc = check_2xX_drop(sim, num, j, type, frame_x, frame_y0);
+        rc = check_2xX_drop(sim, num, j, num6, type, frame_x, frame_y0);
         if (rc < 0)
             return restore_destroy_object(sim, rc);
     }
@@ -10388,6 +10394,7 @@ static int check_stinkbug_blocker(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
  * 386 2x2) with GetTopLeftAndStyles / CheckTileFrames / CheckTileAnchors
  * (AnchorType.SolidTile). The neighbourhood reframes before destroyObject
  * clears. */
+/* WorldGen.CheckTileFrames WorldGen.cs 36813-36824 (frameInc 18). */
 static int trapdoor_frames_ok(const tr_world_t *w, int32_t type, int32_t sx, int32_t sy,
                               int32_t wd, int32_t ht, int32_t px, int32_t py)
 {
@@ -10408,7 +10415,8 @@ static int trapdoor_frames_ok(const tr_world_t *w, int32_t type, int32_t sx, int
 
 static int trapdoor_anchors_ok(const tr_world_t *w, int32_t sx, int32_t sy, int32_t wd)
 {
-    /* CheckTileAnchors(sx, sy, wd, 1, mode 1, SolidTile): left and right. */
+    /* WorldGen.CheckTileAnchors WorldGen.cs 36826-36849 with (sx, sy, wd, 1,
+     * mode 1, SolidTile): left and right. */
     return anchor_valid_solid(w, sx - 1, sy) && anchor_valid_solid(w, sx + wd, sy);
 }
 
@@ -11795,8 +11803,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             if (rc < 0)
                 return rc;
         } else {
-            /* TileMergeAttempt(num, Dirt, ref up, down, left, right) — cardinals
-             * only. Corners stay distinct so generic 108/126/144,18 can fire. */
+            /* WorldGen.TileMergeAttempt(int lookfor, 4 refs) WorldGen.cs 60057-60070:
+             * (num, Dirt, ref up, down, left, right), cardinals only. Corners
+             * stay distinct so generic 108/126/144,18 can fire. */
             merge_lookfor_dirt(num, &up);
             merge_lookfor_dirt(num, &down);
             merge_lookfor_dirt(num, &left);
@@ -13850,7 +13859,7 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             return rc;
         break;
     case 567: {
-        /* WorldGen.cs 43431-43433, PlaceGnome 38817-38820: PlaceObject(x, y, 567,
+        /* WorldGen.cs 43431-43433, WorldGen.PlaceGnome WorldGen.cs 38817-38820: PlaceObject(x, y, 567,
          * mute: false, style), then PlaceTile's SquareTileFrame. */
         int32_t res = 0;
         rc = tr_worldgen_tile_object_hook(sim, 0, i, j, 567, style, -1, -1, &res);

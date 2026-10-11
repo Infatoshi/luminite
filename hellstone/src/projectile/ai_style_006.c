@@ -7,7 +7,8 @@
  * do not write dummy dust[6000] fields after a culled spawn. TileLoader
  * Convert(PurificationPowder=8) is a vanilla fallback no-op that restores
  * the original type, so type 10 uses the inline remaps plus SquareTileFrame.
- * Type 11 calls WorldGen.Convert(..., 1, 1). Types 463 and 1019 fail closed.
+ * Type 11 calls WorldGen.Convert(..., 1, 1); 463 converts with 4. Fertilizer
+ * 1019 grows saplings (WorldGen.AttemptToGrowTreeFromSapling).
  */
 
 #include "terraria/npc/combat.h"
@@ -18,9 +19,10 @@
 #include "terraria/tick_worldgen.h"
 #include "terraria/world.h"
 
+#include <math.h>
 #include <string.h>
 
-static const int32_t k_style6_types[] = { 10, 11, 463 };
+static const int32_t k_style6_types[] = { 10, 11, 463, 1019 };
 
 int tr_projectile_style6_supported_type(int32_t type)
 {
@@ -176,6 +178,26 @@ static int convert_loop(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             }
             /* SkipPurificationConversion: type 10 OnTileConverted / OnWallConverted
              * are empty-mod no-ops. Projectile.cs 18001-18010. */
+            /* Projectile.cs 18011-18021: Fertilizer grows CommonSapling tiles
+             * (TileID.cs 175: 20, 590, 595, 615). */
+            if (proj->type == 1019) {
+                uint16_t tt = w->tile_type[tr_tile_id(w, num96, num97)];
+
+                if (tt == 20 || tt == 590 || tt == 595 || tt == 615) {
+                    if (sim->world.remix_world
+                        && num97 >= (int32_t)sim->world.world_surface - 1
+                        && num97 < sim->world.max_tiles_y - 20) {
+                        rc = tr_tick_attempt_grow_tree_from_sapling(sim, num96, num97, 0);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                    rc = tr_tick_attempt_grow_tree_from_sapling(
+                        sim, num96, num97,
+                        num97 > (int32_t)sim->world.world_surface - 1);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
         }
     }
     return TR_TICK_OK;
@@ -216,16 +238,36 @@ int tr_projectile_ai_style_006(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num90 = 40;
         for (num91 = 0; num91 < num90; num91++) {
             /* Projectile.cs 17889: NewDust(position, w, h, 10 + type, velocity,
-             * alpha 50). Types 10/11 write nothing else (the flag3 arm is
-             * type 1019, not supported). */
+             * alpha 50); 463 uses 231 and 1019 uses dust 0. */
             int32_t ds = 6000;
 
             rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
-                                 proj->height, proj->type == 463 ? 231 : 10 + proj->type,
+                                 proj->height,
+                                 flag3 ? 0 : (proj->type == 463 ? 231 : 10 + proj->type),
                                  proj->velocity.x,
                                  proj->velocity.y, 50, 0, 0, 0, 0, 1.0f, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
+            if (flag3) {
+                /* Projectile.cs 17890-17904. */
+                int ng = (num91 % 3) != 0;
+
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", ng);
+                if (rc == TR_TICK_OK && !ng) {
+                    rc = tr_npc_dust_scale_mul(sim, ds, 1.25f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -2.2f);
+                } else if (rc == TR_TICK_OK) {
+                    rc = tr_npc_dust_scale_mul(sim, ds, 1.75f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.65f,
+                                                      proj->velocity.y * 0.65f);
+                }
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
 
@@ -240,10 +282,12 @@ int tr_projectile_ai_style_006(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
 
-    /* Projectile.cs 18025-18026. Type 1019 slow-kill is unsupported. */
-    if (flag3) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 6 type=1019 Projectile.cs 18025");
+    /* Projectile.cs 18025-18026: Vector2.Length is a float sqrt. */
+    if (flag3 && (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                      + proj->velocity.y * proj->velocity.y)) < 0.5f) {
+        rc = tr_projectile_kill(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

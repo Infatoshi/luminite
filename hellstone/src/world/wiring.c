@@ -1978,7 +1978,8 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
                                  108, 500, 10.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
     }
     case 210: {
-        /* WorldGen.ExplodeMine WorldGen.cs (fromWiring): projectile 164. */
+        /* WorldGen.ExplodeMine WorldGen.cs 19513-19519 (fromWiring): KillTile noItem,
+         * projectile 164. */
         int32_t slot = -1;
         rc = tr_tick_kill_tile_noitem(sim, i, j);
         if (rc != TR_TICK_OK)
