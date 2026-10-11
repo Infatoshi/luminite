@@ -726,16 +726,46 @@ static int be_hurt_by_other_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             hit.damage = 1;
         hit.crit = 0;
         hit.knockback = k2;
-        hit.hit_direction = -num4;
+        num4 *= -1; /* C# mutates num4 in each arm */
+        hit.hit_direction = num4;
         rc = tr_npc_strike_npc_hit(sim, other_index, &hit, 0, 1, &dealt);
         if (rc != TR_TICK_OK)
             return rc;
         other->net_update = 1;
         other->immune[255] = num;
     }
-    if (other->type >= 0 && tr_npc_sets_hurting_bees(other->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented BeHurtByOtherNPC HurtingBees reflect NPC.cs 75420");
+    if (other->type >= 0 && tr_npc_sets_hurting_bees(other->type)) {
+        /* Bees take this NPC's damage back. NPC.cs 75420-75430:
+         * StrikeNPCNoInteraction(damage, 6, -num4), same legacy strike path
+         * as the Dryad's Ward arm above (critters lane). */
+        int32_t num2 = npc->damage;
+        float d2, k2;
+
+        if (num2 == 9999 || other->on_fire2 || other->defense < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HurtingBees strike modifiers NPC.cs 75421");
+        d2 = (float)num2 - (float)other->defense * 0.5f;
+        if (d2 < 1.0f)
+            d2 = 1.0f;
+        d2 *= other->taken_damage_multiplier;
+        k2 = other->knock_back_resist == 0.0f ? 0.0f : 6.0f * other->knock_back_resist;
+        if (k2 < 0.0f)
+            k2 = 0.0f;
+        memset(&hit, 0, sizeof(hit));
+        hit.source_damage = num2;
+        hit.damage = tr_f32_to_i32(d2);
+        if (hit.damage < 1)
+            hit.damage = 1;
+        hit.crit = 0;
+        hit.knockback = k2;
+        num4 *= -1; /* C# mutates num4 in each arm */
+        hit.hit_direction = num4;
+        rc = tr_npc_strike_npc_hit(sim, other_index, &hit, 0, 1, &dealt);
+        if (rc != TR_TICK_OK)
+            return rc;
+        other->net_update = 1;
+        other->immune[255] = num;
+    }
     (void)other_index;
     (void)dealt;
     return TR_TICK_OK;
