@@ -6014,3 +6014,36 @@ records, final sections equal apart from identity. wl-hm-30day-ck
   (TileObjectPreviewData._data, which player-full saw diverge with the digest
   passing). Aux keys need no re-record.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: Lucy cooldowns (0135), warm-recording audit, bestiary reset (0136), downed keys (0137)
+
+- 0135: the tape now runs LucyAxeMessage.UpdateMessageCooldowns after
+  PortalHelper.UpdatePortalPoints (Main.cs:14875). Before, the cooldowns never
+  counted down in a tape. pf-lucy-idle-aux was re-recorded (RNG moves at tick
+  14178) and passes on the port.
+- Audit of the rest of Main.DoUpdate before DoUpdateInWorld. Full mode
+  already runs the client part (BeforeTick). The tape skips these:
+  AmbienceServer.Update (Main.rand: Next(600, 7200) per attempt, sky
+  entities), BackgroundsCache.UpdateFlashValues, LocalGolfState.Update (aux
+  LocalGolfState, golf only), Rain.MakeRain, Main.Ambience (sounds),
+  snowing() and Sandstorm.EmitDust (dust in Main.dust), Star.UpdateStars,
+  Cloud.UpdateClouds and the shimmer star fall (Main.rand), EmoteBubble.UpdateAll
+  (bubble lifetimes only), CheckInvasionProgressDisplay, UpdateAudio and the
+  UI and notification updates. By the stream split (LuminiteClientFrame
+  point 3) the Main.rand users are presentation on the Cosmetic stream. The
+  ones that write compared state are snowing and Sandstorm.EmitDust (dust).
+  None of today's fixtures shows them. Abort tapes also skip
+  UpdateWindyDayState, updateCloudLayer, UpdateWeather and UnpausedUpdateSeed,
+  which a real dedicated server runs. That is the existing abort scope, and
+  changing it would re-record every abort run.
+- Warm audit: 49 runs in runs/ were recorded warm (batch_done in oracle.log).
+  All 49 replay PASS on statelog. Cold references (digest_every = ticks) had
+  the same RNG and the same final sections on all 49. Aux differed on 40, all
+  in BestiaryTracker at tick 0: the kills of earlier tapes in the batch. 0136
+  resets the tracker at restore. The 40 were re-recorded cold and all PASS
+  (tick-0 BestiaryTracker 391da718495393ce, as in cold runs). A cold reference
+  without digest_every runs MeasureCost first and then restores, so it showed
+  the same leak.
+- 0137: scenario keys for the remaining 14 NPC.downed* flags.
+<!-- /ai -->

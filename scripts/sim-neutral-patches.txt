@@ -47,3 +47,6 @@
 0132  NOT sim-neutral for full tapes with held projectiles: PlayerDrawLayers.DrawHeldProj pass (tape.json "draw_writes":2); FORCE; warm sweep 1409 full runs < 20000 ticks: RNG equal on all, collections differ on 16 (re-recorded, port PASS with 9aa89473)
 0133  aux "lucyAxe" (outside the root digest) and warm FreshForWarm clears Main.Map and MapHelper.numUpdateTile (a warm tape could inherit them: rk-760-773 refreshMap at tick 74); gate 4 same
 0134  aux "objectPreview" (TileObjectPreviewData._data, outside the root digest); gate 4 same
+0135  NOT sim-neutral for tapes that hold Lucy the Axe: LucyAxeMessage.UpdateMessageCooldowns before DoUpdateInWorld (Main.cs:14875, both modes); runs naming item 5095 swept: pf-lucy-idle-aux RNG from tick 14178 (re-recorded, port PASS), pf-lucy-idle equal
+0136  Main.BestiaryTracker.Reset at checkpoint restore (aux only; cold tick 0 unchanged at 391da718495393ce; fixes the warm-batch and MeasureCost carry-over); gate 4 same
+0137  scenario keys npc.downedX for the 14 remaining NPC.downed* flags (only scenarios that set them)
