@@ -973,6 +973,10 @@ static int new_doll_player(tr_tick_sim_t *sim, tr_ck_value_t *dst)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "tile object pool");
     if (pool->count < 256 || !pool->objects)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.player[255] missing for new Player()");
+    /* Main.player[255] loads as a raw byte range (tr_tick_player_pool_t);
+     * nothing binds it while the doll is inactive, so decode it here. */
+    if (tr_tick_player_pool_decode(sim->ck, 255) != TR_CK_OK)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.player[255] is not an object");
     elem = &pool->objects[255];
     src = elem->kind == TR_CK_KIND_NULLABLE ? elem->u.inner : elem;
     if (!src || src->kind != TR_CK_KIND_OBJECT)

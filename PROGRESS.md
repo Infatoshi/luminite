@@ -771,6 +771,7 @@ trim = ff94fe5f. Code target after the sweep: the in-memory COW fork
 snapshots for pass 1 (session 21's design, last task item, est. 150-250
 lines in tick_tape.c + ~20 in lane-check.sh).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 26)
 
 Landed the in-memory COW fork snapshots for pass 1 (commit 6b8de047, the
@@ -807,6 +808,84 @@ same way; the queued confirmation sweep (still third on
 /tmp/glm-sweep.lock at session end, log 0 bytes) will pick up 6b8de047
 since run-sweep.sh builds from the tree - default-off makes it
 verdict-neutral by construction.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 27)
+
+Validated and fixed the resume path (commit 0416ffdd). The queued
+confirmation sweep (/tmp/glm-speed-sweep2.log) is STILL queued on
+/tmp/glm-sweep.lock at session end, log 0 bytes. Injected a mid-run
+pass-1 FAIL with a new debug key dbg_fail_draw=T (one extra main_rand
+draw at tick T, default 0, no oracle evidence) on arena-night-ft-50000
+ticks=400: pass 1 FAILs rand_draws at tick 300 with the newest snapshot
+at 256, and lane-check.sh resumes instead of replaying the prefix.
+Three real bugs found and fixed:
+1. tick_tape resume returned immediately with rc=1 (EOF): the frozen
+   child closed the connection after recv_fds, so resume_main never saw
+   the child's exit code and lane-check raced the still-running child.
+   The child now holds the connection and writes its exit code on the
+   OK and fail paths (snap_resume_code).
+2. lane-check.sh's resume branch grepped "^state " in the diff - a
+   prefix only run-sweep.sh's own awk synthesizes, never emitted by
+   sldiff/statelog.py - so even a good resume diff fell back. Now
+   checks for an indented divergent key.
+3. resume2 keys: keep_going=1 (else the child aborts at the failing
+   tick and state.zst ends truncated), rng_trace=1 (+rng_trace_gen when
+   the oracle has it), and the resumed capture logs absolute draws (the
+   old rebase made the differ see 3251 vs 0 per tick).
+Evidence: make -j16 test 462 PASS / 0 FAIL; am-103 PASS (1.01 s),
+am-1006 PASS (1.04 s), xs-wb1 unchanged (documented npc-lane ScaleStats
+UNIMPLEMENTED). NOT yet done: the resumed child's state.zst still ends
+up "truncated" for sldiff - the stream holds 353,471,962 raw bytes
+while statelog.json's bytes_raw says 349,765,789 (+3.7 MB, last record
+cut mid-way) - so the resume diff errors and lane-check falls back to
+the windowed replay (correct verdicts, no speed win yet). Next session:
+find the unaccounted writer (suspect the serve prepack splice not
+counted in bytes_raw; the windowed log from the same run is fine), then
+time resume vs windowed on the injected FAIL and wire run-sweep.sh
+one()'s pass 2 the same way. The queued confirmation sweep still needs
+its verdict comparison (expect identical except xs-wb1 clean -> FAIL;
+known flaky: arena-walk-a/b load-rc, wl-hm-30day-ck detail) when it
+lands; then delete /tmp/glm-speed-sweep2.sh and the PID file.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 28)
+
+Root-caused the resumed run's "truncated state log" to ONE byte and
+characterized it fully (commit 847b06b8 keeps the evidence). The resumed
+child's 353,471,962-byte stream is byte-identical to the clean windowed
+replay's records for ticks 257..300 EXCEPT a single spurious 0x63 inserted
+at absolute offset 353,468,416 (a 4096-byte stream boundary) inside tick
+300's chunk (39,13) record, between cx's 3rd and 4th bytes; the stream
+still ends with a valid END record. statelog.py hits the shifted record
+and raises "truncated state log", so lane-check never sees the divergent
+keys (rn:Main._rand.SeedArray[32]/inext/inextp ARE in the child's c.log
+diff) and falls back. Proven by experiment, each reproducible: raw `cat`
+file instead of zstd is byte-identical to the zstd stream (writer-side,
+not compression); statelog_threads=1 gives the identical stream (not an
+encoder-thread race; encode_ms 775 vs 379 confirms the knob took effect);
+TICK_SERVE_NO_PREPACK=1 gives the identical stream (not the prepack).
+The byte is deterministic across runs. Next session: instrument the
+child's tiles-unit buffer (sl_tiles/sl_flush_unit in
+tick_checkpoint.c) around the record, or diff the child's per-unit
+fwrite() sequence against the windowed replay's, to find which write
+path emits the extra byte; then wire run-sweep.sh one()'s pass 2.
+
+Also landed: lane-check.sh now preserves the resumed run's own artifacts
+on fallback (statelog.resume/, diff-resume.txt) - they were being
+overwritten by the windowed pass 2, which is why this bug was opaque for
+three sessions. Evidence: make -j16 test 462 PASS / 0 FAIL; am-103 PASS
+(wall 0.96 s); resume test arena-night-ft-50000 ticks=400 with
+dbg_fail_draw=300: pass 1 FAILs at 300, resume from 256, child rc=1 with
+correct mismatches. The queued confirmation sweep (PID 1090143 on
+/tmp/glm-sweep.lock) is STILL queued at session end (fourth behind
+glm-npc gap-probe, glm-fuzz and glm-npc --changed sweeps), log 0 bytes;
+it builds from the tree so it will pick up 847b06b8 (scripts-only on top
+of 0416ffdd, verdict-neutral). Verdict comparison against
+/tmp/glm-speed-prev-sweep-table.tsv still pending when it lands
+(expect identical except xs-wb1 clean -> FAIL; known flaky:
+arena-walk-a/b load-rc, wl-hm-30day-ck detail), then delete
+/tmp/glm-speed-sweep2.sh and the PID file.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 29)
@@ -885,4 +964,180 @@ whose cursor rests on a chest tile with a found Main.chest entry
 and a bank4-key probe for the void-bag arm (probe.inv covers slots 0-57
 only; bank4 needs a new key). Then continue: touch.c (42), mount.c (60),
 tile_object.c (34).
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 30)
+
+Wired run-sweep.sh one()'s pass 2 to the resume path (commit 90bf7bfa,
+scripts-only): key-qualifying runs (oracle statelog/state.zst exists and
+ticks <= KEY_MAX_TICKS=20000) now replay pass 1 through the fork server
+(TICK_TAPE_SERVER=1) with --set snap_every=64, and when pass 1 fails
+mid-run the state key comes from `tick_tape --resume` of the newest
+frozen COW state (lane-check.sh's resume2, factored the key awk into
+key_of()); the windowed replay stays for a gone snapshot (rc 4), a
+diff that names no key, or runs that miss the snap guard. Non-
+qualifying runs are byte-for-byte on the old path (TICK_TAPE_SERVER=0,
+no snap_every), so the change is verdict-neutral for them by
+construction; the queued confirmation sweep will judge the rest.
+
+Evidence (all commands replicate one()'s exact invocations on stp-435,
+SNAP_EVERY=8 for a 60-tick run, and am-103): injected
+dbg_fail_draw=50 makes pass 1 FAIL rand_draws at tick 50 with
+"AUX serve_snap tick=48"; the resume (rc=1, keep_going, wall 1.2 s)
+produces a statelog whose statelog.py diff names tick 50's divergence
+(rn:Main._rand.SeedArray[27], matching the windowed replay's key
+"state 50 ... 2 more" from key_of, windowed wall 1.8 s); clean runs
+still PASS through the new path (am-103 0.52 s wall, stp-435 0.40 s,
+snapshots killed on pass). `make -j16 test` 462 PASS / 0 FAIL. Also
+cleaned 59 stale sockets (dead/zombie pids) from
+/tmp/tick-tape-snap-<uid> and killed one orphaned >10 min snapshot
+child of this worktree. NOT done: task items 2 and 3 (thread counts
+default 1-2 under LUMINITE_SLOT/--batch; checkpoint-load decode,
+incremental digest hashing, the 0.2 s --client/--serve poll). The
+confirmation sweep (/tmp/glm-speed-sweep2.log, flock PID 1090143) is
+STILL queued behind glm-fuzz's --changed sweep (1 h 25 m on
+/tmp/glm-sweep.lock at 10:49 am); it builds from the tree, so it picks
+up 90bf7bfa - when it lands, record wall + 20 slowest and run
+`sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
+/tmp/glm-speed-prev-sweep-table.tsv (expect identical except xs-wb1
+clean -> FAIL; known flaky: arena-walk-a/b load-rc, wl-hm-30day-ck
+detail), then delete /tmp/glm-speed-sweep2.sh and the PID file.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 37)
+
+Checked the two queued gates and re-recorded the per-fixture baseline on
+a11f9ecb. Status of the queued work: /tmp/glm-speed-long.sh (from session
+36, holding /tmp/glm-sweep.lock) re-ran all 8 long runs on the final
+binary - 7 PASS logged (v3-2day-172800 67.2 s, v3-cycle-86400 30.1 s,
+v3-full-day-54000 18.2 s, v3-week-604800 251.3 s, v3-week-604800-ck
+246.9 s, wl-gen-day-48200 12.9 s, wl-hm-200k 50.6 s) with wl-hm-30day-ck
+(2,592,000 ticks) still running at ~12:31 MT (ETA ~12:34); the gate
+script (flock PID 162421: seg-resume c) check then the rule-10 sample
+check) was still queued behind it at session end - its logs land at
+/tmp/glm-speed-segresume.log and /tmp/glm-speed-sample.log. Task item 2
+(thread caps) is already landed: 5ef06077 caps statelog+splice encoders
+at 2 threads under LUMINITE_SLOT/LUMINITE_BATCH; task item 3's polling
+step is also gone (serve loop blocks in poll with a SIGCHLD wake pipe),
+and 6b8de047 covers the failing-check pass-1 snapshots.
+
+Baseline (5 interleaved rounds, scripts/tape-replay.sh, TICK_TAPE_TIMING=1,
+machine loaded by the wl-hm-30day-ck replay + glm-cover lane), median
+wall_s: am-103 2.10, am-1006 1.97, arena-walk-a 2.50, pf-te-doll 2.05.
+All 20 replays PASS. Warm checkpoint-load breakdown (5-round avg, the
+cold first round excluded): unpack 0.22-0.31 s (dominated by the 264 MB
+collections zstd frame, which session 34 showed is at the one-shot
+decompress floor), extract ~0.11 s, tiles ~0.10 s, load total ~0.47-0.52 s
+of each ~2 s replay.
+
+NEXT SESSION: first read /tmp/glm-speed-segresume.log and
+/tmp/glm-speed-sample.log (expect 0 FAIL and the two c) runs PASS through
+the segment path) and report the 20-regression fix to the coordinator if
+green. Then the next lever: parallel chunk decode or scattered-write
+batching in load_tiles (~0.10 s warm per replay), or DCtx reuse for the
+collections window (~0.03 s, multi-load processes only) - the collections
+read itself is at the zstd floor.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 37 addendum: the c) gate is still RED on head)
+
+The queued gates landed minutes after the entry above. All 8 long runs
+PASS on a11f9ecb (wl-hm-30day-ck full: 2,592,000 ticks, 835.3 s,
+3103 t/s). But the coordinator's c) segment-resume check
+(RUNS="^(v3-full-day-54000|wl-gen-day-48200)$") FAILS both runs on head
+c4eb0df6 - a11f9ecb did NOT fix the segment path:
+- v3-full-day-54000: every segment replay to make a port snapshot
+  segfaults after the resume attempt ("slot.sh: line 25: Segmentation
+  fault"); the resume from tick-50000 fails with the old signature
+  "FAIL tick=50001 phase-run rc=24 Player.Update needs world tiles".
+- wl-gen-day-48200: same shape.
+- A standalone segment replay (LUMINITE_SLOT=1 tick_tape --conf ...
+  --set ticks=10000 --set player_update=full) PASSes, so the bug is in
+  the --resume-from-port-snapshot path (snapshot taken by binary
+  a838fbd1d741, replayed by d58fcf087805), not in the whole-replay flow
+  that session 36 verified.
+The rule-10 sample check (/tmp/glm-speed-sample.log) was still queued
+behind it at session end. NEXT SESSION: root-cause the resume path
+(why it still misses world tiles binding at tick 50001, and what
+segfaults in the resumed child), or revert the snapshot-store lever if
+unsound; do NOT report the 20 as fixed until this gate is green.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 39: per-fixture profile on head, load/digest decomposed)
+
+The coordinator's c) segment-resume gates (seg pass 1
+/tmp/glm-speed-segresume2.log, pass 2 /tmp/glm-speed-segresume3.log) and the
+rule-10 sample check (/tmp/glm-speed-sample.log) were STILL QUEUED at session
+end behind the glm-cover and glm-npc sample sweeps and the glm-fuzz batch
+(flock PIDs 1946023, 2127905, 2215012, 2778978, 2935877 all waiting on
+/tmp/glm-sweep.lock). NEXT SESSION: read those three logs first - pass 2 green
+means the 20 regressions are fixed on 07bb7498 and the coordinator can be
+told so.
+
+Profiled a whole am-103 replay on head 07bb7498 (out/hellstone/
+tick_tape_profile, TICK_PROFILE build, make -C hellstone tick-tape-profile;
+wall 2.02 s, PASS, matching the session-37 baseline 2.10 median). Breakdown
+(tprof + TICK_TAPE_TIMING): checkpoint_load 0.725 s (collections read 0.407 +
+extract 0.113 + tiles 0.089), sim_load 0.566 s, digest 0.279 s (digest_pack
+splice 0.195, tiles 0.037), store 0.063 s, world 0.084 s, player/dust/npc
+etc. ~0.11 s. Findings:
+
+- NEW: sim_load (tr_tick_sim_load, collections -> live sim extract) is the
+  second-biggest per-fixture cost at 0.566 s, bigger than the digest. It was
+  not on the task's lever list. Next lever candidate after the gates.
+- The 0.407 s collections read span decomposed with a standalone zstd
+  microbench on the real file (scen/am-103/scenario/sections/
+  collections.bin.zst, 111,947 -> 264,511,706 bytes): one-shot decompress
+  0.094-0.102 s (2.6-2.8 GB/s) + the tmp->arena memcpy 0.081-0.088 s (3.0-3.3
+  GB/s). The remaining ~0.2 s is fault/arena overhead under machine load: the
+  replay shows 260k minor faults (1.5 GB RSS) despite the session-34
+  MADV_HUGEPAGE work (93k then). The extra arena copy is load-bearing: the
+  digest fallback hashes the section "from the tree", and a mid-splice failure
+  leaves the pack partially memmoved, so sec->bytes must stay pristine -
+  aliasing pack and tree bytes would corrupt that path.
+- Digest real cost is higher than the tprof digest span: the 264 MB pack
+  SHA-256 in tick_tape's col_hash_submit sits outside every tprof span (~0.1
+  s at the bench's sha rate), i.e. ~0.38 s total, consistent with the task's
+  0.4-0.5 s estimate. Incremental hashing cannot preserve the oracle's
+  SHA-256 over scattered changes; only midstate-resume from the first dirty
+  block would help and its win is data-dependent - deprioritized vs sim_load.
+- Load internals already at or near floors: unpack 0.055 s for the 264 MB
+  frame, verify stamps make section hashing 0.000, retain_init 0.053 ms.
+NEXT SESSION: after the gate verdicts, profile sim_load's extract (0.566 s -
+which extracts dominate; the col index from retain_init already gives slot
+boundaries, so a parallel extract per entity array may be safe), and re-check
+why faults tripled vs session 34 (260k vs 93k; same run, same THP mode).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 40: sim_load decomposed - it is the player tree decode)
+
+The coordinator's c) gates and the rule-10 sample check were STILL QUEUED at
+session end (flock PIDs 162421/2127905/2778978/2935877 all waiting on
+/tmp/glm-sweep.lock; /tmp/glm-speed-segresume2.log, segresume3.log and
+glm-speed-sample.log all 0 bytes). NEXT SESSION: read those three logs first;
+pass 2 green means the 20 regressions are fixed on 07bb7498.
+
+Decomposed the sim_load span (session 39's 0.566 s) with temporary tprof
+sub-spans around the four load_layout calls, pack_fp_fill and the per-slot
+player decode (instrumentation measured, then reverted - the tree is clean at
+1013d9f0). am-103 profile run (TICK_TAPE=tick_tape_profile
+scripts/tape-replay.sh $PWD am-103, PASS, machine loaded by the flock queue):
+- sim_load_players 645-709 ms - the whole sim_load cost.
+- Of that, the raw-bytes-to-tree decode (player_lazy ->
+  tr_tick_player_pool_decode for every slot; a11f9ecb binds all slots so all
+  decode) is 565 ms and the bind loop over the decoded trees only ~80 ms.
+- npcs 3 ms, projectiles 7.6 ms, items 0.7 ms, pack_fp_fill 2.2 ms.
+
+So the next lever is precisely tr_tick_player_pool_decode: ~565 us per slot
+tree (~1000 fields) built at load and then read once by the bind. Design
+direction: skip the tree for slots the digest will not re-encode - bind load
+scalars straight from the retained raw bytes (the layout_index map already
+exists; session 34's ordinal memo shows the raw walk is fast) and patch raw
+in place at store for fixed-width fields, building trees only for dirty
+slots. Constraint to design against: c774568e found a slot's tree does not
+always re-encode to its retained raw bytes, which is why the splice keeps the
+pack bytes for unchanged slots - the raw path must preserve those invariants
+exactly. NOT attempted this session; needs its own session with the
+pack_fp_mark/splice invariants in view.
 <!-- /ai -->

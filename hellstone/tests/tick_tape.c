@@ -2475,9 +2475,10 @@ static int col_hash_submit(tr_tick_checkpoint_t *ck, int32_t tick, const char *w
  *                                     checkpoint_every).
  * resume = D/tick-N loads the checkpoint, overlays sim.bin (pointers and
  * caches rebound from the fresh load) and replays ticks N+1 on with every
- * per-tick check. A layout signature mismatch refuses the snapshot; a
- * different tick_tape binary only warns: the prefix was replayed by other
- * code. The integrator gate still replays from tick 0. */
+ * per-tick check. A layout mismatch refuses the snapshot: another struct
+ * sizes or another tick_tape binary (a different build may write different
+ * sim.bin bytes and checkpoint sections from the same sizes). The
+ * integrator gate still replays from tick 0. */
 static void snap_layout(char *out, size_t cap)
 {
     snprintf(out, cap, "sim=%zu world=%zu player=%zu npc=%zu proj=%zu item=%zu",
@@ -2722,9 +2723,15 @@ static int snap_overlay(tr_tick_sim_t *sim, const char *dir, int32_t *tick, int3
         *aim_y = (int32_t)v;
     snap_exe_sha(exe);
     if (json_find_string_at(json, "tick_tape_sha256", their, sizeof(their)) == 0
-        && strcmp(their, exe) != 0)
-        fprintf(stderr, "WARNING resume: snapshot taken by tick_tape %.12s, this is %.12s; "
-                        "ticks 1-%d were not replayed with this code\n", their, exe, (int)*tick);
+        && strcmp(their, exe) != 0) {
+        /* Refuse, not warn: sim.bin's bytes are this snapshot's whole state
+         * outside the checkpoint, so a set written by another tick_tape is
+         * another code's replay even with equal struct sizes. run-sweep's
+         * refresh path (grep below) rebuilds the set with this binary. */
+        fprintf(stderr, "resume: snapshot by tick_tape %.12s, this is %.12s\n", their, exe);
+        free(json);
+        return -1;
+    }
     if (strstr(json, "\"oracle_checkpoint\":\"equal\"") == NULL)
         fprintf(stderr, "WARNING resume: snapshot tick %d was not checked against an oracle "
                         "checkpoint (record with checkpoint_every)\n", (int)*tick);
@@ -2775,6 +2782,8 @@ static int snap_overlay(tr_tick_sim_t *sim, const char *dir, int32_t *tick, int3
         fclose(f);
     }
     sim->ck = fresh->ck;
+    fprintf(stderr, "DBG snap_overlay fresh->ck=%p world_owned=%d\n", (void *)fresh->ck,
+            fresh->ck ? fresh->ck->world_owned : -1);
     memcpy(sim->world_bind_fp, fresh->world_bind_fp, sizeof(sim->world_bind_fp));
     sim->par_for = fresh->par_for;
     sim->par_ud = fresh->par_ud;

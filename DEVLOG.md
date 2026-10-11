@@ -7145,6 +7145,35 @@ PASS, make -j16 test PASS. Port-only, no oracle evidence: no recording
 reaches a fresh Eventide/CAR/... ammo-conservation shot.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+## 2026-10-11 09:45 (round 3, session: full five-class gap sweep + whip particle arm)
+
+Full five-class gap sweep started on the port alone (27275 probes, 182
+batches, 8 jobs under /tmp/glm-sweep.lock, TICK_TAPE = this lane's
+build). First ~3500 probes: 3540 PASS, 3 stops. New stop ported: whip
+AI_165 case 849 (item 4680) requested BlackLightningSmall particles and
+failed closed (Projectile.cs 34233); now modeled like buffs.c
+spawn_black_lightning_small -- RequestParticleSpawn(clientOnly) is a
+no-op at netMode 2 (ParticleOrchestrator.cs 59), otherwise
+Spawn_BlackLightningSmall consumes NextFloat and Next(1,3)
+(ParticleOrchestrator.cs 1263-1266) and LoadProjectile 916 NREs so the
+per-particle loop never draws. lava-4680 re-probe PASS. The other two
+stops are the blocked 868/869 Kill world-state arms (TreeTops
+Projectile.cs 53423, RandomizeBackground 53426), left fail-closed.
+Port-only, no oracle evidence: the arm fires only in probe lava-4680;
+no recording reaches a whip 849 particle tick.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 11:20 (round 3, session: full sweep finished, report clean)
+
+Full five-class sweep done: 27275 probes, 27264 runs PASS, 11
+unimplemented -> 3 clusters, all accounted for: the blocked 868/869
+Kill world-state arms (TreeTops Projectile.cs 53423,
+RandomizeBackgroundBasedOnPlayer 53426; stay fail-closed) and the stale
+lava-4680 Spawn_BlackLightningSmall hit from the pre-rebuild binary
+(re-run with the current binary: PASS). No new clusters. Round-3 worklist
+is clear; changed-gate (run-sweep --changed, 2102 runs) in progress.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
 ## 2026-10-11: cover round 3 - event-to-completion probes in flight (port-only, no oracle evidence)
 
 Critters' blockers are stale: the Item.PickAnItemSlotToSpawnItemOn eviction
@@ -7416,4 +7445,262 @@ screen-relative (tileTarget = (mouse + screenPosition)/16, screenPosition is
 0 in this boot), TileInteractionsUse only fires while releaseUseTile (press
 must follow a release tick), and probe.tiles' base tile is the player
 center x - all three are now encoded in the probe.
+<!-- /ai --><!-- ai: GLM-5.3 -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 33, speed lane)
+
+Chunk verify stamps in tick_checkpoint load_tiles: the tiles-section chunk
+store is content-addressed (store/<digest hex>) and immutable, and the
+per-chunk work on a cold load is SHA-256 over the chunk bytes plus a per-tile
+encode round-trip (decode into the world arrays, re-encode, memcmp - a codec
+invariant, not a recording check). Both are now skipped when
+TICK_VERIFY_CACHE carries a stamp for the chunk written by the same loader
+binary: the binary's /proc/self/exe stat rides in the stamp file name, so a
+rebuild (or another lane's binary) misses, re-verifies and rewrites instead
+of trusting a stale codec check. Section stamps (verify_stamp_ok) are
+unchanged; ok/write were refactored into _at variants taking the stamp path.
+No oracle evidence needed: the round-trip skip only short-circuits a check
+whose failure mode is a replay divergence, and the stamp hit requires the
+identical chunk file stat plus the identical binary.
+
+Measured on am-103 under full sweep load (TICK_TAPE_TIMING): cold chunks
+sha 0.036 s + decode+round-trip 0.123 s vs warm decode-only 0.082 s; tiles
+stage 0.313 -> 0.191 s. Probe: TICK_VERIFY_CACHE on a scratch dir, two
+consecutive replays (cold writes, warm hits), both PASS.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 35)
+
+Two checkpoint-load levers, both in tick_checkpoint.c. (1) MADV_HUGEPAGE on
+the big load buffers (collections zstd frame, its arena copy, the retain
+pack): THP is in madvise mode on Anvil, so those buffers took 4 kB pages -
+226k of the 385k minor faults per am-103 replay; the hint drops faults to
+93k, bytes unchanged. (2) Ordinal memo for players_slot_scalars_raw: the
+first slot walked records each field ordinal's name bytes and load-scalar
+id, later slots memcmp the raw name bytes against the record instead of
+interning ~1000 names and strcmp-ing the chain; a mismatched slot falls
+back to the per-name path from that field on (first error unchanged).
+Evidence: am-103 A/B interleaved rounds, every new round beat every old
+round; gates am-103, am-1006, wl-hm-30day-ck (ticks=60000), pf-brk-doll,
+pf-te-doll, pf-te-hatrack PASS; xs-wb1 unchanged; make -j16 test 462
+PASS / 0 FAIL. The --changed sweep queued since 11:38 (flock PID 2195739)
+builds from the tree and covers both commits when it lands.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 36)
+
+Root-caused the gate's 20 regressions. The coordinator's bisect named
+a753afda, but on the lane line the first bad is c774568e (inactive slots
+dirty only on tree edits), and head still fails arena-walk-a until ALL
+THREE inactive-slot skips are lifted: the load must bind pending+inactive
+slots (a753afda's load skip leaves the sim slot reset; arena-walk-a's
+Main.dust[11].position diverges at tick 2336), the store must write
+inactive slots back (b15783a8's store skip drops the oracle's
+PinTickIdentity releaseUseItem that reaches inactive players through the
+store-back), and pack_fp_mark must mark inactive slots from the
+fingerprint delta alone (c774568e's gating: an inactive slot's tree does
+not always encode back to its retained raw bytes - it does on
+am-103/am-1006/xs-wb1, which is what the 0660b6d8 probe checked, but not
+in arena-walk-a). Fix a11f9ecb restores the pre-a753afda player flow;
+patch_bool stays and takes the tree path. The pending-stays-raw design is
+unsound as built: no oracle evidence problem, the oracle really does read
+and write inactive players mid-replay.
+<!-- /ai -->
+
+<!-- /ai --><!-- ai: GLM-5.3 -->
+Session 6: pre-run wiring audit of pmoon5/mars10/dd2v7 (all still queued on
+flock /tmp/glm-sweep.lock behind glm-speed's full sweep; load 9-17). tape.json
+"tape" points at each dir's own actions.tape; c.conf probe keys verified
+(pmoon5 probe.inv 1844:1@0;127:1@1 + Meteor armor "0,123;1,124;2,125" in the
+parser's slot,type format; weaken=1 weaken_from=0 so every hostile spawns at
+1 life). tick_tape.c probe.armor parse (set_key 443, loop 4107-4125) would
+reject a bare "0" - pmoon5's conf is already the correct format. No probe
+results this session; the chain runs unattended when the lock frees.
+<!-- ai: GLM-5.3 -->
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Session 7: pre-trace verification while the probe chain stays queued on
+flock /tmp/glm-sweep.lock (glm-speed's 2102-run confirmation sweep, logs
+empty until the table prints at the end; load 8-11, under 40):
+- load_actions (tick_tape.c 1459-1466) HOLDS each row forward: the last
+  mouse_left=1 row persists to the end of the run, so pmoon5 fires the Space
+  Gun (autoReuse, Item.cs 4832-4849, useAnimation 17, ~2350 shots/40k ticks,
+  Meteor set makes it 0 mana) and dd2v7 fires the Solar Eruption (Item.cs
+  case 3473, autoReuse) from their last rows. No rewiring needed.
+- Port downed-Martians site confirmed: invasion_start.c 118-124 sets
+  npc_downed_martians at invasion end (C# Main.cs 55875 area, type=4), so
+  mars10's success signature is invasionSize 200 -> 0 then
+  downedMartians False -> True.
+- trace2.sh extended with all five moon downed flags (downedHalloweenTree /
+  downedHalloweenKing / downedChristmasTree / downedChristmasIceQueen /
+  downedChristmasSantank, NPC.cs 351-371, cleared via SetEventFlagCleared
+  NPC.cs 60427-60443); new trace3.sh drops Main.time per-tick noise.
+- Baseline trace of pmoon2 (trace3.sh): pumpkinMoon False->True +
+  waveNumber 0->1 at tick 3, dawn clear at 32401 - matches session 3.
+No probe results this session; the chain (pmoon5 -> mars10 -> dd2v7) runs
+unattended when glm-speed's sweep releases the lock.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 8 (fmoon2 queued, auto-trace watcher armed)
+
+The lock stayed with glm-speed's 2102-run confirmation sweep (1h42m; its
+remaining workers are multi-minute long-check runs, machine load 1.5-11, under
+40). No probe has run yet; the chain (pmoon5 -> mars10 -> dd2v7, pid 1290638)
+is intact and still queued.
+
+Progress this session:
+- Fixed trace3.sh: was mode 644 (never executable), chmod +x and verified on
+  the pmoon2 baseline - reproduces summon at tick 3 (pumpkinMoon False->True +
+  waveNumber 0->1) and the dawn clear at 32401 exactly.
+- Auto-trace watcher detached (pid 1578343,
+  /tmp/glm-cover-ev/auto-trace.sh, log /tmp/glm-cover-ev/auto-trace.log):
+  waits on the chain pid, then runs trace3.sh over pmoon5/mars10/dd2v7
+  statelogs and drops trace3-<name>.txt plus traces3.done. Results land with
+  no session needed.
+- Frost Moon gap closed: the chain had no snow-moon summon probe (the old
+  fmoon run was a gpe preset, waveNumber-0 blocker). Queued fmoon2
+  (flock /tmp/glm-sweep.lock, pid 1578462): gpe-goblinsum base + Naughty
+  Present 1958@0 + Space Gun 127@1 + Meteor armor (ItemID.cs 3608
+  NaughtyPresent = 1958; port summon site item_check.c 2310-2321 maps
+  1844 -> pumpkin_moon, 1958 -> snow_moon), probe.weaken=1, held-use
+  7-field actions.tape from the pmoon5 recipe, 40000 ticks; traces itself
+  into trace3-fmoon2.txt when it finishes.
+Next session: read trace3-pmoon5/mars10/dd2v7/fmoon2.txt (or wait for
+traces3.done) - pmoon5/fmoon2 waveNumber to 15 + dawn end at 32401, mars10
+invasionSize 200 -> 0 + downedMartians, dd2v7 waveNumber to 5 + WonThisRun;
+record as no oracle evidence, append LANE-DONE if all four events complete.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 9 (probes finally ran: two tooling bugs, DD2 + Mars evidence)
+
+glm-speed's sweep ended and the old chain's first probe ran - and failed
+instantly: its command used "--set ticks 40000" but tick_tape wants
+"--set ticks=40000" (tick_tape.c 825-831), and the probe tape.json copies were
+pretty-printed with ": " while json_find_string_at (tick_tape.c 918-936)
+matches "key":" with no space, and parse_tape_json needs the exact bytes
+"records":[ (tick_tape.c 1000) - three latent wiring bugs the queued-but-never-
+run probes had been carrying. Normalized the JSON, fixed the syntax, killed the
+stale chain/watcher, and ran the four probes in parallel (task gate: 4 at a
+time, load 5-41 on 32 cores; flock queue was hours deep behind glm-npc and
+glm-speed sweeps, so the batch ran load-gated instead).
+
+Results (all no oracle evidence):
+1. dd2v7 PASS 20000 ticks: waves 0->1->2->3 (ticks 21/4424/10004),
+   LostThisRun at 15525, event ends 16124 - byte-identical timings to the
+   session-2 dd2 run, so the Solar Eruption held-fire does not save the
+   crystal; tier 3 needs a stronger defense or different positioning.
+2. mars10 PASS 40000 ticks: invasion NEVER armed (no invasionSize/type
+   transitions). Root cause: probe.weaken_from is a TICK gate (t >=
+   probe_weaken_from, tick_tape.c 4377), and weaken_from=0 drops the Martian
+   Probe to 1 life from tick 0, so the held-fire Space Gun kills it - and a
+   killed Probe never triggers the invasion (it triggers on escaping). The
+   session-3 mars run armed at 262 only because weaken_from=400 let it escape.
+   Next iteration: mars11 with weaken_from=300 (probe escapes ~262, invasion
+   mobs weakened afterward).
+3. pmoon5/fmoon2: first attempts died when /tmp hit its disk quota (EDQUOT;
+   statelogs are ~700 MB each); freed 8 GB of derived show files and relaunched
+   both. Summon verified in the dead runs' traces: pumpkinMoon True +
+   waveNumber 0->1 at tick 3 (pmoon5), snowMoon True + waveNumber 0->1 at
+   tick 3 (fmoon2, Naughty Present 1958, ItemID.cs 3608, item_check.c
+   2310-2321). Full 40000-tick traces land in trace3-pmoon5/fmoon2.txt.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 10 (selected_item root cause, moon reruns PASS, traces pending)
+
+Third wave of moon probes (selected_item fix: the 7th actions.tape column is
+the selected slot per row, tick_tape.c 1235-1246 - the old held-use rows
+re-selected slot 0/the Medallion, so the Space Gun at slot 1 never fired; run
+1 had zero projectileIdentity spawns, while mars10/dd2v7 with the weapon at
+slot 0 fire). Both reruns PASSed 40000 ticks at ~102 t/s. Their final traces
+were still being generated at session end (zstd finalizing ~700 MB statelogs
+under load 76 from other lanes' sweeps); runners 2058280/2058281 finish the
+trace3-pmoon5.txt / trace3-fmoon2.txt regeneration on their own.
+Run-2 traces (on disk now): summon+arm at tick 3, dawn end at exactly 32401
+on both moons, waveNumber stuck at 1 (no kills, pre-fix).
+Next session: read the run-3 traces; if waveNumber still stuck at 1, move the
+weapon to slot 0 and Medallion to slot 1 (hotbar2 summons, hotbar1+held-use
+fires - the slot-0 path mars10/dd2v7 prove works), then mars11 with
+weaken_from=300 and a DD2 crystal-defense loadout.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 11 (BOTH MOONS COMPLETE: waves to 20, downed flags, dawn end 32401)
+
+Traced the run-3 moon probes (selected_item fix verified working):
+- pmoon5 PASS (stopped tick 33057): pumpkinMoon True + waveNumber 0->1 at
+  tick 3; kill points invasionSize 100 -> 0 by tick 1696; waveNumber 15 at
+  tick 9826, internal cap 20 at 14774; downedHalloweenTree (Mourning Wood)
+  True at 4525, downedHalloweenKing (Pumpking) True at 6271; dawn end at
+  exactly 32401 (pumpkinMoon True->False, waveNumber ->0).
+- fmoon2 PASS (stopped tick 35512): snowMoon True + waveNumber 0->1 at 3;
+  invasionSize 100 -> 0 by 1696; waveNumber 15 at 10724, cap 20 at 21072;
+  downedChristmasTree (Everscream) 3397, downedChristmasSantank 5866,
+  downedChristmasIceQueen 7362; dawn end at exactly 32401. Matches the C#
+  dawn path (time_events.c 573 -> 122, Main.cs 56701 -> 10003) and
+  SetEventFlagCleared (NPC.cs 60427-60443). Task item 1 done, no oracle
+  evidence.
+Both runs then stopped fail-closed on October-seasonal gaps past dawn; both
+ported and committed (each with sample sweep 213-214 runs, 0 FAIL):
+- 6259e546: Hoppin' Jack halloween natural spawn, spawn_npc.c, NPC.cs
+  63464-63465 (type 304, aiStyle 1 already in k_style1_types) - was the
+  pmoon5 stop at 33057.
+- 21bda3dd: Item.NewItem seasonal 58/184 remap, item_new.c, Item.cs
+  50486-50517 (halloween 58->1734/184->1735, xMas 58->1867/184->1868,
+  tenthAnniversary NextFromList) - was the fmoon2 stop at 35512 (Frost Moon
+  loot drop).
+Relaunched detached (run-one.sh, ~20 min + trace each): fmoon3 (fmoon2 rerun
+with the loot port, expect clean 40000-tick PASS) and mars11 (weaken_from=300
+so the Martian Probe escapes and arms the invasion; Space Gun held-fire from
+slot 0). Traces land at /tmp/glm-cover-ev/trace3-{fmoon3,mars11}.txt.
+Remaining: mars11 trace (invasionSize 200 -> 0 + downedMartians), DD2 tier-3
+win (needs a crystal-defense loadout that outlives wave 3; waves to 3 +
+LostThisRun handling already verified twice).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 12 (DD2 tier-1 win, Mars arms, firefly spawn ported)
+
+Evidence, all no oracle evidence:
+- dd2t1 (tier 1 from scen/dd2-start, PASS 40000 ticks): waveNumber 0->1 at 21,
+  waves 1->2->3->4->5->6, WonThisRun False->True at 24665, waveNumber ->0 +
+  DownedInvasionT1 False->True + Ongoing True->False at 25263. The session-2/10
+  crystal losses were the loadout: Space Gun 127@0 + Meteor armor 123/124/125
+  (zero-mana held fire, the pmoon5 recipe) defends the crystal; Solar Eruption
+  did not. StartVictoryScene port confirmed live (loot.c 2178, DD2Event.cs
+  370-387); DownedInvasionT1 set at NPC.cs SetEventFlagCleared site via
+  ai_style_105.c 392-396.
+- mars11 (PASS 40000 ticks): Martian Probe escaped and armed the invasion:
+  invasionSize 0->200 + invasionType 4 at tick 262 (ai_style_080.c 264-273,
+  NPC.cs 27880-27882). Player never died (no .dead transitions) but only 27
+  kills by 39129: mars11 has no Meteor armor, so the Space Gun is mana-gated.
+  mars12 (mars11 + probe.armor 0,123;1,124;2,125) running, trace next session.
+- dd2w (tier 3 from scen/dd2-t3-w1): crystal LostThisRun at 1942 with the old
+  Solar Eruption recipe; run stopped fail-closed at 37926 on the night-surface
+  firefly spawn. Ported the firefly block (npc_spawn_tables.c, NPC.cs
+  64091-64108): firefly 355 (jungle grass 358) plus up to four
+  fireFlyMultiple-neighbour spawns, RNG order preserved. make test passes;
+  pre-commit sample sweep queued on flock /tmp/glm-sweep.lock behind
+  glm-speed's gates (commit lands after 0 FAIL).
+- fmoon3 (fmoon2 rerun with the 21bda3dd loot port, PASS 40000 ticks): no
+  seasonal fail-closed stop; clean full-length run.
+- dd2t2 (scen/dd2-t2-w1) and dd2t3 (scen/dd2-t3-w1) prepared with the proven
+  tier-1 recipe; launch when load < 40, trace for WonThisRun +
+  DownedInvasionT2/T3.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 13 (DD2 tiers 2-3 wins)
+
+Probe runs, no oracle evidence: dd2t2 (scen/dd2-t2-w1) and dd2t3
+(scen/dd2-t3-w1) with the dd2t1 recipe (Space Gun 127@0 + Meteor armor
+123/124/125, probe.aim=2, probe.weaken=1 from 0, held fire) both reach the
+win: waves 1->8, DD2Event.WonThisRun (35800 / 31254), then waveNumber->0,
+DownedInvasionT2/T3 True and Ongoing->False (36398 / 31852). C# sites:
+DD2Event.WinInvasion (DownedInvasionT2/T3, Ongoing) and
+Main.DD2InvasionCurrentWave handling in NPC.cs wave logic. Together with
+dd2t1 (session 12) the Old One's Army tier 1-3 win task is complete.
+
+Mars diagnosis (mars12 statelog, no oracle evidence): zero npc life changes
+in sampled windows; hovering Martians stack exactly at the player's x and
+probe.aim=2's nearest-hostile lock targets the stack while beams pass into
+the sky; Martian Probe (383) is skipped by the weaken loop because it is
+dont_take_damage while scanning (tick_tape.c 4373 skip, NPC.cs scan AI).
+mars13 (weaken_from=300, armor kept, 80000 ticks) queued behind load.
 <!-- /ai -->
