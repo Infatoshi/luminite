@@ -829,6 +829,9 @@ static int combat_supported_proj(int32_t type)
         || type == 404 || type == 405
         /* Electrosphere 443: immune 8 (11389), no StatusNPC arm. */
         || type == 443
+        /* Solar Eruption blast 612 and Daybreak blast 953: Daybroken
+         * (9528-9535), direction (10837), immunity (11548). */
+        || type == 612 || type == 953
         /* Spear children: Mushroom spore 131, Chlorophyte Orb 228, North Pole
          * snowflake 343, Ghastly Glaive shot 732: no Damage or StatusNPC arm
          * (Projectile.cs 9427-11400). */
@@ -8293,6 +8296,10 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (proj->type == 706) /* Projectile.cs 9540-9541. */
         return npc_add_buff(sim, npc, 323, 480);
+    if (proj->type == 612 || proj->type == 953) /* Projectile.cs 9528-9535. */
+        return npc_add_buff(sim, npc, 189, 300);
+    if (proj->type == 978) /* Projectile.cs 9531-9532. */
+        return npc_add_buff(sim, npc, 24, 180);
     if (proj->type == 523) /* Projectile.cs 9611-9612. */
         return npc_add_buff(sim, npc, 20,
                             60 * tr_rng_next_range(&sim->main_rand, 10, 30, 9612u));
@@ -8851,6 +8858,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->velocity.y = -5.0f;
             proj->net_update = 1;
         }
+        if (proj->type == 612 || proj->type == 953 || proj->type == 978)
+            proj->direction = pl->direction; /* Projectile.cs 10837-10839. */
         if (proj->ai_style == 16) {
             /* Explosive contact: short fuse, face away. Projectile.cs
              * 10852-10859 (critters lane). */
@@ -9589,6 +9598,13 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj_npc_immunity_array(sim, proj)[i] = 10;
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 0;
+    }
+    if (proj->type == 611 || proj->type == 612) {
+        /* Solar Eruption and its blast. Projectile.cs 11548-11551. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = 6;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 4;
     }
     if (proj->type == 645) {
         /* Lunar Flare: explode on the first hit. Projectile.cs 11552-11559
