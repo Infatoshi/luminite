@@ -1601,6 +1601,47 @@ static int decode_thread_count(void)
     return 8;
 }
 
+/* Slot boundaries collections_index computed for the retained collections
+ * pack, kept so the parallel decode's boundary scan can copy them instead of
+ * skip_value-walking the payload a second time (the retain pack holds the
+ * same bytes as the section, so offsets match once BASE is subtracted).
+ * BASE is the section buffer unpack_section walks; reset at load start. */
+static struct {
+    int valid;
+    const uint8_t *base;
+    size_t base_n;
+    tr_tick_checkpoint_t *ck;
+} g_col_bounds;
+
+/* Fill END with slot boundaries taken from the col index; 0 when no
+ * matching field applies and the caller must scan. Matches the field by
+ * position: the first slot must start at HDR_END and the last one must
+ * end at the payload end, exactly what the scan verifies afterwards. */
+static int col_bounds_copy(const bin_t *pb, size_t hdr_end, int32_t nslots,
+                           size_t *end)
+{
+    const tr_tick_checkpoint_t *ck;
+    size_t rel;
+    int32_t fi, s;
+    if (!g_col_bounds.valid) return 0;
+    if (pb->p < g_col_bounds.base
+        || (size_t)(pb->p - g_col_bounds.base) > g_col_bounds.base_n)
+        return 0;
+    rel = (size_t)(pb->p - g_col_bounds.base);
+    ck = g_col_bounds.ck;
+    for (fi = 0; fi < ck->col_nfields; fi++) {
+        const size_t *off = ck->col_slot_off[fi];
+        const size_t *len = ck->col_slot_len[fi];
+        if (!off || !len || ck->col_nslots[fi] != nslots) continue;
+        if (off[0] < rel || off[0] - rel != hdr_end) continue;
+        if (off[nslots - 1] + len[nslots - 1] != rel + pb->n) continue;
+        for (s = 0; s < nslots; s++)
+            end[s] = off[s] + len[s] - rel;
+        return 1;
+    }
+    return 0;
+}
+
 typedef struct {
     tr_ck_arena_t *arena;
     const uint8_t *p;
@@ -1746,14 +1787,17 @@ static int decode_entity_array_parallel(ck_ctx *ctx, bin_t *pb, tr_ck_value_t *v
     v->u.seq.items = (tr_ck_value_t *)arena_alloc(ctx, (size_t)nslots * sizeof(tr_ck_value_t), 8);
     if (!v->u.seq.items) return 1;
     memset(v->u.seq.items, 0, (size_t)nslots * sizeof(tr_ck_value_t));
-    /* Pass 1: slot boundaries (no allocation, no tree). */
+    /* Pass 1: slot boundaries (no allocation, no tree). The col index
+     * built before the unpack walked this payload already: copy it. */
     end = (size_t *)malloc((size_t)nslots * sizeof(*end));
     if (!end) return 0;
-    for (s = 0; s < nslots; s++) {
-        if (skip_value(&b, depth + 1) != TR_CK_OK) goto fallback;
-        end[s] = b.o;
+    if (!col_bounds_copy(pb, hdr_end, nslots, end)) {
+        for (s = 0; s < nslots; s++) {
+            if (skip_value(&b, depth + 1) != TR_CK_OK) goto fallback;
+            end[s] = b.o;
+        }
+        if (b.o != pb->n) goto fallback;
     }
-    if (b.o != pb->n) goto fallback;
     /* Lazy: keep the slots as raw byte ranges; the pool decodes them on
      * first bind or splice. The arena holds everything, so the handoff is
      * just the pointers. */
@@ -3152,6 +3196,7 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
 {
     ck_ctx ctx;
     g_player_lazy.valid = 0;
+    g_col_bounds.valid = 0;
     free(g_col_adopt);
     g_col_adopt = NULL;
     char manifest_path[4096];
@@ -3385,6 +3430,27 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
                 verify_stamp_write(src, got);
             }
             s2 = tpon ? ck_wall_now() : 0.0;
+            /* Init the retained pack before the unpack: the col index it
+             * builds hands the parallel decode the slot boundaries, so the
+             * payload is walked once, not twice. A failure keeps the load
+             * alive: prepare_digest retries with a plain copy and falls
+             * back to tree hashing, the same path a failed splice takes. */
+            if (sec_id == TR_TICK_SEC_COLLECTIONS) {
+                tr_ck_section_t pre;
+                tprof_begin(TPROF_RETAIN_INIT);
+                memset(&pre, 0, sizeof(pre));
+                pre.bytes = bytes;
+                pre.size = n;
+                memcpy(pre.digest, got, TR_CK_DIGEST_LEN);
+                if (collections_retain_init(&ctx, out, &pre) != TR_CK_OK) {
+                    out->pack_retain_ready = 0;
+                    out->col_idx_ready = 0;
+                    ctx.err_code = TR_CK_OK;
+                    if (ctx.err && ctx.err_cap)
+                        ctx.err[0] = 0;
+                }
+                tprof_end(TPROF_RETAIN_INIT);
+            }
             if (unpack_section(&ctx, bytes, n, sec, i, got) != TR_CK_OK) return ctx.err_code;
             if (tpon)
                 fprintf(stderr, "TIMING ckpt sec: %s read %.3f hash %.3f unpack %.3f (%zu bytes)\n",
@@ -3419,21 +3485,9 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
         if (extract_players(&ctx, out) != TR_CK_OK) return ctx.err_code;
         if (extract_projectiles(&ctx, out) != TR_CK_OK) return ctx.err_code;
         if (extract_items(&ctx, out) != TR_CK_OK) return ctx.err_code;
-        /* Init the retained pack here so the first digest tick only pays
-         * for the splice. A failure keeps the load alive: prepare_digest
-         * retries with a plain copy and falls back to tree hashing, the
-         * same path a failed splice takes. */
-        if (out->loaded_mask & TR_TICK_MASK_BIT(TR_TICK_SEC_COLLECTIONS)) {
-            tr_ck_section_t *csec = &out->bin_section[TR_TICK_SEC_COLLECTIONS - 2];
-            if (csec->bytes && csec->size
-                && collections_retain_init(&ctx, out, csec) != TR_CK_OK) {
-                out->pack_retain_ready = 0;
-                out->col_idx_ready = 0;
-                ctx.err_code = TR_CK_OK;
-                if (ctx.err && ctx.err_cap)
-                    ctx.err[0] = 0;
-            }
-        }
+        /* The retained pack was already initialized before the collections
+         * unpack (its col index feeds the parallel decode's boundary
+         * scan). */
     }
     tp3 = ck_wall_now();
 
@@ -4378,9 +4432,16 @@ static int collections_retain_init(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
     }
     if (collections_index(ctx, ck, sec->digest) != TR_CK_OK) {
         ck->pack_retain_ready = 0;
+        g_col_bounds.valid = 0;
         return ctx->err_code;
     }
     ck->pack_retain_ready = 1;
+    /* The section bytes unpack_section walks are byte-identical to the
+     * retain pack: hand the boundary index to the parallel decode. */
+    g_col_bounds.valid = 1;
+    g_col_bounds.base = sec->bytes;
+    g_col_bounds.base_n = sec->size;
+    g_col_bounds.ck = ck;
     return TR_CK_OK;
 }
 
