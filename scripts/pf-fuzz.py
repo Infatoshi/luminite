@@ -346,9 +346,34 @@ def scens_main(argv):
                  f"\t--set\tprobe.inv={clear};{';'.join(dm['inv'])}"
                  f"\t--set\tprobe.armor={';'.join(dm['armor'])}")
         r = random.Random(seed * 7919)
+        grav_session = False
         if r.random() < 0.5:
-            extra += f"\t--set\tprobe.buffs={r.choice([2, 3, 5, 6, 7, 9, 14, 26])},{r.randint(600, 6000)}"
-        if r.random() < 0.25:
+            bf = r.choice([2, 3, 5, 6, 7, 9, 14, 26, 18, 18])
+            grav_session = bf == 18
+            extra += f"\t--set\tprobe.buffs={bf},{240 if grav_session else r.randint(600, 6000)}"
+        if grav_session:
+            # Gravitation (buff 18 sets gravControl, Player.cs:8236-8238) with
+            # up-press pulses to flip gravDir (Player.cs:22258-22266), under a
+            # cobweb canopy laid overhead: the player rises into the webs and
+            # StickyMovement runs with gravDir == -1 (Player.cs:19094-19100).
+            # Webs hold the player until the buff ends.
+            extra += ("\t--set\tprobe.tiles=" +
+                      ";".join(f"51@{dx},{dy}:0,0"
+                               for dy in range(-3, -9, -1) for dx in range(-5, 6)))
+            used = {int(l.split(",")[0]) for l in tl if not l.startswith("#")}
+            press = 2
+            for _ in range(8):
+                while press in used or press + 2 in used:
+                    press += 1
+                tl.append(f"{press}, up, 0, 0, 0, 0, 0")
+                tl.append(f"{press + 2}, , 0, 0, 0, 0, 0")
+                used.add(press)
+                used.add(press + 2)
+                press += 4
+            tl = [l for l in tl if l.startswith("#")] + sorted(
+                (l for l in tl if not l.startswith("#")),
+                key=lambda l: int(l.split(",")[0]))
+        elif r.random() < 0.25:
             extra += f"\t--set\tprobe.liquid={r.choice([0, 0, 1, 2])}"
         if r.random() < 0.35:
             extra += f"\t--set\tprobe.mount={r.choice(MOUNT_PROBE)}"
@@ -357,11 +382,12 @@ def scens_main(argv):
         # Main.cs 922, rolled at night start, Main.cs 56677-56686).
         if r.random() < 0.2:
             extra += f"\t--set\tprobe.moon={r.choice([1, 1, 2])}"
-        if r.random() < 0.25:
+        if not grav_session and r.random() < 0.25:
             # Dresser interaction (port-only): probe.tiles lays a wood
             # dresser (tile 88, 3x2) at feet +(3..5, -2..-1) and
             # probe.dresser=900 right-clicks its bottom row (clothes window,
-            # Player.cs:26645 / Main.cs:37775).
+            # Player.cs:26645 / Main.cs:37775). Skipped for gravitation
+            # sessions, which use probe.tiles for the cobweb canopy.
             extra += ("\t--set\tprobe.tiles=88@3,-2:0,0;88@4,-2:18,0;88@5,-2:36,0;"
                       "88@3,-1:0,18;88@4,-1:18,18;88@5,-1:36,18"
                       "\t--set\tprobe.dresser=900")
