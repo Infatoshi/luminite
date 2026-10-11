@@ -7173,3 +7173,180 @@ lava-4680 Spawn_BlackLightningSmall hit from the pre-rebuild binary
 (re-run with the current binary: PASS). No new clusters. Round-3 worklist
 is clear; changed-gate (run-sweep --changed, 2102 runs) in progress.
 <!-- /ai -->
+## 2026-10-11: cover round 3 - event-to-completion probes in flight (port-only, no oracle evidence)
+
+Critters' blockers are stale: the Item.PickAnItemSlotToSpawnItemOn eviction
+(Item.cs 50575-50610) has been ported since 68052f71. New facts: the ref-pack
+has no gpe-*/gp-* action tapes under out/cs/statelog-dev/tapes and the gpe-*
+scenario checkpoints are each missing 24 tile chunks from
+out/cs/tick/store (gp-martian-1800 and all dd2-*/hv-* scenarios complete), so
+moon probes run on the hv-shoot-674 base with probe.night=1 and a synthetic
+action tape (hotbar select of the summon item, held use of a weapon). First
+runs: the medallion was only selected, never used - waves never started; the
+fixed tape is in flight. DD2 tier 1 from dd2-start with probe.weaken=1 and
+True Excalibur reaches LostThisRun at tick 4121 (crystal destroyed, single
+target DPS too low); a Solar Eruption (3473) rerun is in flight. Martian
+Madness from gp-martian-1800 with Space Gun + probe.aim=2 + probe.weaken=1
+(weaken_from=400 so the Martian Probe escapes, NPC.cs 27880 site) starts the
+invasion at tick 262 (invasionType 4, invasionSize 200) and kills land
+(invasionSize 197 at 12513, 196 at 24114) but too slowly; a Daedalus
+Stormbow (3029) + Holy Arrows (516) rerun is in flight. Probe logs and
+statelogs under /tmp/glm-cover-ev/*. make -j16 test PASS (462, 0 FAIL).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3 continuation - moon already on in gpe-* scenarios, kill-driven wave recipe
+
+Corrects the in-flight note above: the gpe-mourning scenario already has
+pumpkin_moon = 1 at tick 0. Evidence: a 600-tick no-weapon probe spawns the
+pumpkin-moon table at tick 1-2 (Mourning Wood 325 in
+npcsFoundForCheckActive; Headless Horseman 306, Splinterling 311, 312, 313,
+314 spawn through the moon_spawn_table gate at spawn_npc.c 2598, which
+requires snow_moon || pumpkin_moon at night). So the medallion route was a
+dead end twice over: item_check.c 2318-2320 no-ops the 1844 use when
+pumpkin_moon is already 1, and waves do not need a summon anyway - they
+advance purely on kills (loot.c 1934-1948, waveKills points vs
+k_moon_event_points[wave], including 0 -> 1). Recipe: probe.aim=2 +
+probe.weaken=1 + a held-use weapon; no medallion. Sanity probe pt2
+(gpe-mourning, Space Gun 519@0, 600 ticks) confirms the full chain: probe.inv
+SetDefaults applies (inventory[0].type 426 -> 519), the player fires
+(itemAnimation cycles, projectile[0] spawns), no stop sites.
+
+Four 40-minute detached probes launched (tick_tape --conf, probe=1,
+player_update=full, keep alive across the session): pmoon (gpe-mourning),
+fmoon (gpe-everscream), mars (gp-martian-1800, weaken_from=400 so the
+Martian Probe escapes first), each 40000 ticks with Space Gun 519@0 (mars:
+Daedalus Stormbow 3029@0 + Holy Arrows 516@51), and dd2 (dd2-start, 20000
+ticks, Solar Eruption 3473@0) - all with probe.aim=2 probe.weaken=1
+weaken_from=0. Logs and statelogs under /tmp/glm-cover-ev/<name>/.
+Expected reads: moon waveNumber to 15 and the dawn stop
+(time_events.c 126-138 stop_moon_event, 605-607 wave>=15 flag handoff),
+invasionSize to 0 + downedMartians, DD2 WonThisRun vs the dd2v3
+LostThisRun-at-4121 baseline.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3 - four 40k-tick event probes traced (no oracle evidence)
+
+All four probes finished PASS (18.9-21.0 ticks/s) and were traced with
+statelog.py over Main.pumpkinMoon/snowMoon, NPC.waveNumber/waveKills,
+Main.invasionSize/invasionType, downed* flags and DD2Event.*.
+
+Moon dawn end: VERIFIED. Both moons end exactly at tick 32401
+(pumpkinMoon/snowMoon True -> False, waveKills -> 0) via tr_tick_time_start_day
+(time_events.c 573, Main.cs 56701) -> stop_moon_event (time_events.c 122,
+Main.cs 10003). The fail-closed day-tick site phase_time.c 318 was never hit.
+
+Moon waveNumber: NOT advanced. gpe-mourning / gpe-everscream presets leave
+waveNumber 0, and the advance branch requires need != 0
+(NPC.cs 59873-59877 / 60060-60064 vs MoonEventRequiredPointsPerWaveLookup[0] == 0,
+NPC.cs 733), so kills bank waveKills (pmoon to 158, fmoon to 95 with
+downedHalloweenTree / downedChristmasTree set at ticks 744 / 334) but the wave
+never leaves 0. Corrected probe pmoon2 launched: gpe-goblinsum + Pumpkin Moon
+Medallion 1844@slot0 + the pt1 use tape (select hotbar1 tick 0, use tick 2),
+40000 ticks. The summon is ported (item_check.c 2315-2338, Player.cs
+36584-36595 / Main.cs 10029-10048, sets npc_wave_number = 1) and the C# gate
+has no invasionType condition, so the goblin invasion does not block it.
+
+Martian: invasion arms (tick 262: invasionSize 0 -> 200, invasionType -> 4) but
+no invader dies in 40000 ticks (invasionSize flat, no downedMartians); the
+Stormbow+Holy Arrows loadout got no kills. Needs a different kill path or
+probe.item assistance before invasionSize can drain to 0.
+
+DD2: from dd2-start the port reaches wave 2 at tick 4424 and wave 3 at 10004,
+then LostThisRun True at 15525 (crystal killed) and the event ends at 16124.
+Even with probe.weaken=1 the crystal falls; tier-1 win needs the player parked
+near the crystal (no probe key exists for player positioning).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3, session 4 - probe tooling bugs found, event kill paths diagnosed (no oracle evidence)
+
+Probe-only round, no port changes. Three tooling findings for the record:
+1. tick_tape's json_find_string_at (tick_tape.c 925) matches `"key":"`
+   without a following space; a tape.json synthesized with `"input": "path"`
+   fails with "tape.json missing input". pmoon2's first launch died on this.
+2. A probe dir's tape.json keeps the recording's "tape" path unless cleared;
+   with it set, the probe's actions.tape is ignored and only the recording's
+   1800-tick actions replay, so held-use probes never attack after that
+   (itemAnimation 0 in every late sample). Probes now set "tape": "" and
+   provide actions.tape (hotbar select, use held).
+3. gp-martian-1800 kill-path results (probe=1 aim=2 weaken=1 weaken_from=0,
+   40000 ticks each, all PASS): Cursed Flames 519 alone (mars5) and with
+   Beetle armor 2199/2201/2202 (mars6): invasionSize flat at 200, the player
+   dies ~41x/40k ticks; Sniper Rifle 1254 + Endless Musket Pouch 3104
+   (mars7/8) never fires (no bullet projectiles, no UNIMPLEMENTED stop - the
+   ammo gate in the item-use path silently blocks; next: read
+   player_update/item_check useAmmo handling). The Stormbow 3029 + Holy
+   Arrows 516@51 runs are the only loadouts that fire here. Moon probes:
+   pmoon2 (Medallion 1844@0 summon via item_check.c 2315-2338) sets
+   waveNumber 1 at tick 3 and the moon still ends at dawn 32401
+   (time_events.c 573 -> 122), but slot 0 must switch to a weapon after the
+   summon to kill (pmoon4 = 1844@0 + Space Gun 127@1 + Meteor armor
+   123/124/125, hotbar1->hotbar2 use tape). DD2: crystal is NPC 548, 1000
+   life, 46 px from the parked player; dd2v4 (519) and dd2v5 (Zenith 4956)
+   lose at 4121/4133 with zero waveKills; dd2v6 with a held-use-only tape
+   never starts the event because the crystal placement was part of the
+   original dd2-start recording's actions - the DD2 probe needs those
+   placement actions preserved before the held-use tail.
+Round 2 regression fix (coordinator 08:20 report). tr_tick_sim_init memsets
+the sim, so the round-2 probe field game_mode_override read as 0, which
+identity_game_mode takes as an active Main.GameMode override to 0: every
+session resolved ScaleStats as normal mode. 19 recorded expert fixtures
+stopped at "unimplemented ScaleStats mode=0 NPC.cs 11706" and fk-town-expert
+diverged at tick 207 (expert-spit RNG gated on the wrong mode). Fix: init
+game_mode_override to -1 (= no override, use the checkpoint identity), and
+admit projectile 472 (AI_001 web spit, fired by the AI_003 expert arm; its AI
+and kill visuals were already ported). While replaying, xs-gm2 (master,
+identity game_mode 2) exposed a second bug from 986263ad: the ladder
+1 + (mode == 1) + (mode == 2) gives 2 for master instead of
+NPCStrengthHelper's 3 (NPCStrengthHelper.cs 12-45, GameModeData.cs 20-31),
+so IsMasterMode was false and ScaleStats_ApplyMultiplayerStats ran with
+bossAdjustment 1.0 instead of 0.85 (Servant of Cthulhu lifeMax 18 vs 15,
+statelog diff at its tick-44 spawn). Fix: 1 + (mode == 1 || mode == 2) +
+(mode == 2) + getGood, journey still counts neither term. Oracle evidence:
+xs-gm2 statelog diff (first divergence tick 44, co:Main.npc[6].life 15 vs
+18, cleared after the fix); replays PASS for xs-* (13), rf-*x (5),
+fk-cultist-expert, fk-town-expert, pf-expert-hurt, am-1006, am-103,
+rf-slime1-day; make -j16 test 462 PASS. The 1003-session probe batch
+(/tmp/glm-fuzz-r2-batch) finished 1002 PASS / 1 fail: pf-fz-016-v2 forces
+probe.gamemode=1 (expert) on the normal-mode pf-fz-016 recording, so the
+per-tick rand_draws comparison against the mode-0 oracle diverges by
+construction; the session passes on the fixed build with the recording's own
+mode, and forced-expert (pf-fz-016-v2), forced-master (pf-fz-001-v2) and
+journey (pf-fz-016-v1) probe sessions all PASS 3000 ticks on the fixed
+build.
+tick_tape serve path (no oracle evidence; exercised only by lane-check.sh
+TICK_TAPE_SERVER=1 with --set snap_every and the dbg_fail_draw probe
+arena-night-ft-50000 ticks=400 dbg_fail_draw=300): the request child closed
+g_serve_wake[0..1] but kept the variables and the serve's serve_wake_sig
+SIGCHLD handler, so a stale fd number reused by a later popen (statelog
+state/events/rng) got a stray write(fd, "c", 1) on every child exit - one
+0x63 spliced into the plain-byte state log at a stdio flush boundary
+(resumed run offset 353468416, inside tick 300's chunk (39,13) record),
+which statelog.py read as "truncated state log". Fixed in c59e6972: clear
+both variables and reset SIGCHLD to SIG_DFL in the request child.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3, session 5 - tape-wiring root cause corrects session 4
+
+Correction to session 4 point 2: setting tape.json "tape": "" does not enable
+the probe dir's actions.tape - it loads NO actions at all. Evidence: pmoon4's
+statelog tick 1 input line shows "[input]  mouse 0,0 item 0" (no hotbar1
+token, medallion never used, pumpkinMoon never set, 40k ticks PASS but
+actionless), while moonp (working) shows "[input] hotbar1 mouse 0,0 item 0"
+and its tape.json "tape" points at the dir's actions.tape explicitly. The
+c.conf "tape = <dir>" line selects the dir; tape.json's "tape" field must
+point at <dir>/actions.tape. So mars8's "Sniper ammo gate" conclusion is
+unsupported - mars8 simply never attacked (same for dd2v6).
+
+Relaunched with wiring fixed (all queued on flock /tmp/glm-sweep.lock):
+- pmoon5 = pmoon4 exactly (gpe-goblinsum, 1844@0 + Space Gun 127@1, Meteor
+  armor, hotbar1/use/hotbar2/use 7-field actions.tape), tape wired.
+- mars10 = gp-martian-1800, Space Gun 127@0, pt1 held-use actions, tape wired.
+- dd2v7 = dd2-start, original actions3.tape (interact placement + hotbar1/use
+  at 100/101) with one held-use row appended at tick 102, 3473@0 kept.
+Also traced from session 3's mars run (Stormbow, actions wired): the player
+fires (itemAnimation cycles, ticks 300-1000), dies ~tick 1500 and spends the
+rest of 40000 ticks in respawnTimer (41 deaths); 38 NPC active True->False
+transitions are all despawns, zero kills (no invasionProgress transitions,
+invasionSize flat 200), so the loot.c 2488-2498 invasion decrement never ran.
+Item 127 is Space Gun (ItemID.cs 1777) - held-fire magic, the intended killer.
+<!-- /ai -->

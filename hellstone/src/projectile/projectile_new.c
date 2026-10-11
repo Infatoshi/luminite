@@ -225,6 +225,10 @@ int tr_projectile_new_supported_type(int32_t type)
      * and Ice Elemental-family spit 177 (AI_028). */
     if (type == 290 || type == 293 || type == 129 || type == 177)
         return 1;
+    /* NPC AI_003 expert Corite / Giant Corite / Featherfall spit 472
+     * (AI_001). NPC.cs 44671-44692. */
+    if (type == 472)
+        return 1;
     /* Void Lens 734 (AI_154) from its item (ItemCheck_Shoot). */
     if (tr_projectile_style154_supported_type(type))
         return 1;
