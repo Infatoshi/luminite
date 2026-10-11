@@ -1026,3 +1026,49 @@ behind it at session end. NEXT SESSION: root-cause the resume path
 segfaults in the resumed child), or revert the snapshot-store lever if
 unsound; do NOT report the 20 as fixed until this gate is green.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 39: per-fixture profile on head, load/digest decomposed)
+
+The coordinator's c) segment-resume gates (seg pass 1
+/tmp/glm-speed-segresume2.log, pass 2 /tmp/glm-speed-segresume3.log) and the
+rule-10 sample check (/tmp/glm-speed-sample.log) were STILL QUEUED at session
+end behind the glm-cover and glm-npc sample sweeps and the glm-fuzz batch
+(flock PIDs 1946023, 2127905, 2215012, 2778978, 2935877 all waiting on
+/tmp/glm-sweep.lock). NEXT SESSION: read those three logs first - pass 2 green
+means the 20 regressions are fixed on 07bb7498 and the coordinator can be
+told so.
+
+Profiled a whole am-103 replay on head 07bb7498 (out/hellstone/
+tick_tape_profile, TICK_PROFILE build, make -C hellstone tick-tape-profile;
+wall 2.02 s, PASS, matching the session-37 baseline 2.10 median). Breakdown
+(tprof + TICK_TAPE_TIMING): checkpoint_load 0.725 s (collections read 0.407 +
+extract 0.113 + tiles 0.089), sim_load 0.566 s, digest 0.279 s (digest_pack
+splice 0.195, tiles 0.037), store 0.063 s, world 0.084 s, player/dust/npc
+etc. ~0.11 s. Findings:
+
+- NEW: sim_load (tr_tick_sim_load, collections -> live sim extract) is the
+  second-biggest per-fixture cost at 0.566 s, bigger than the digest. It was
+  not on the task's lever list. Next lever candidate after the gates.
+- The 0.407 s collections read span decomposed with a standalone zstd
+  microbench on the real file (scen/am-103/scenario/sections/
+  collections.bin.zst, 111,947 -> 264,511,706 bytes): one-shot decompress
+  0.094-0.102 s (2.6-2.8 GB/s) + the tmp->arena memcpy 0.081-0.088 s (3.0-3.3
+  GB/s). The remaining ~0.2 s is fault/arena overhead under machine load: the
+  replay shows 260k minor faults (1.5 GB RSS) despite the session-34
+  MADV_HUGEPAGE work (93k then). The extra arena copy is load-bearing: the
+  digest fallback hashes the section "from the tree", and a mid-splice failure
+  leaves the pack partially memmoved, so sec->bytes must stay pristine -
+  aliasing pack and tree bytes would corrupt that path.
+- Digest real cost is higher than the tprof digest span: the 264 MB pack
+  SHA-256 in tick_tape's col_hash_submit sits outside every tprof span (~0.1
+  s at the bench's sha rate), i.e. ~0.38 s total, consistent with the task's
+  0.4-0.5 s estimate. Incremental hashing cannot preserve the oracle's
+  SHA-256 over scattered changes; only midstate-resume from the first dirty
+  block would help and its win is data-dependent - deprioritized vs sim_load.
+- Load internals already at or near floors: unpack 0.055 s for the 264 MB
+  frame, verify stamps make section hashing 0.000, retain_init 0.053 ms.
+NEXT SESSION: after the gate verdicts, profile sim_load's extract (0.566 s -
+which extracts dominate; the col index from retain_init already gives slot
+boundaries, so a parallel extract per entity array may be safe), and re-check
+why faults tripled vs session 34 (260k vs 93k; same run, same THP mode).
+<!-- /ai -->
