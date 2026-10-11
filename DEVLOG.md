@@ -6906,3 +6906,18 @@ culled call returns the 6000 dummy before fill RNG, Dust.cs 146-165, so
 culled-path behavior is unchanged). Port-only: no oracle evidence; no
 existing recording spawns type 27 (grep over runs/*/tape/tape.json).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 07:10: Damage-hit gate extended to the NewProjectile set. Ported
+the vanillaCanDamage early return (Projectile.cs 10188-10195) into the
+apply_hit path: minions, pets and state-gated projectiles (18, 72, 86, 87,
+aiStyle 31/32/138, whip-clause pets via tr_proj_sets_main_proj_pet /
+tr_proj_sets_main_proj_frames) now return before any hit like vanilla.
+Extended the static-scan residue block in combat_supported_proj to 398
+types with no per-type arm in the C# Damage branch (switches 10494-11162,
+11163-11180; inline sites 10310-10494) or swallowed by vanillaCanDamage.
+Kept fail-closed (16): 10 11 31 281 313 315 319 414 463 482 524 537 919
+923 977 978 - all have unported C# Damage arms (10/11/463 post-loop
+transforms 11727-11766). Static scan over types 0..1199: NewProjectile
+gate and Damage gate now agree except those 16. Port-only, no oracle
+evidence; probes of 12 admitted types clean; hv-shoot-674, dd2-t2 PASS.
+<!-- /ai -->
