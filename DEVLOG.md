@@ -7389,3 +7389,31 @@ i.e. the hover's named branch never executes there. Reach work
 is the next step; void-bag arm likewise has no reaching probe yet.
 No oracle evidence (probe sessions only).
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 4)
+
+<!-- ai: GLM-5.3 -->
+Dresser/chest name-edit cluster, commit d9219681 on glm/fuzz, `make -j8
+test` 462 PASS / 0 fail. Ported: dresser lower-row clothes window
+(Player.cs:26645-26656 + OpenClothesWindow Main.cs:37775-37822, incl.
+oldClothesColor/Style save and the already-open CancelClothesWindow
+restore), dresser top-row CancelClothesWindow(quiet:true) + editChest +
+editedChestName clears (Player.cs:26590-26599), and the same
+CloseSign/editChest/editedChestName clears in chest TileInteractionsUse
+(Player.cs:26777-26788, SendData(33) netMode-0 no-op). netMode==1 client
+branches stay fail-closed. chest.c stops 51 -> 37; player/ total 652 -> 622.
+Evidence: new tick_tape probe.dresser=T lays a dresser (tile 88) one tick
+before T and pulses right-clicks on its bottom row (clothes window
+open/cancel cycles) and top row (quiet-cancel branch); pf-fuzz.py --scens
+and derived --probe variants draw it (~25% of sessions). Reach proven on the
+pre-port binary: "UNIMPLEMENTED dresser OpenClothesWindow Player.cs:26638"
+at tick 121; ported binary: 6/6 scen sessions PASS 3000 ticks, tape.json
+md5 identical across A/B. No oracle evidence (probe sessions only).
+Replays PASS on all 8 chest-touching recordings + am-1006 + xs-gm2;
+rule-10 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(/tmp/glm-fuzz-r4-sweep2.log). Debugging notes: the tape mouse is
+screen-relative (tileTarget = (mouse + screenPosition)/16, screenPosition is
+0 in this boot), TileInteractionsUse only fires while releaseUseTile (press
+must follow a release tick), and probe.tiles' base tile is the player
+center x - all three are now encoded in the probe.
+<!-- /ai -->
