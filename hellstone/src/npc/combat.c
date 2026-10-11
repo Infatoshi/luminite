@@ -592,6 +592,8 @@ static int combat_supported_proj(int32_t type)
      * ornaments 335: no StatusNPC or other Damage arm. */
     if (type == 261 || type == 502 || type == 459 || type == 907 || type == 335 || type == 451
         || type == 617 || type == 618 || type == 623
+        /* Town NPC throw 669 (AI_068): only the aiStyle 68 fuse arm (10861). */
+        || type == 669
         /* Laser Drill 445 (AI_075 holdout, ownerHitCheck): no type arm. */
         || type == 445)
         return 1;
@@ -9022,7 +9024,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 53 || proj->type == 185 || proj->type == 196 || proj->type == 450
         || proj->type == 515 || proj->type == 928 || proj->type == 261 || proj->type == 502 || proj->type == 459 || proj->type == 907
         || proj->type == 335 || proj->type == 451 || proj->type == 617 || proj->type == 618
-        || proj->type == 623
+        || proj->type == 623 || proj->type == 669
         || proj->type == 445
         || proj->type == 459
         /* Mechanic wrench 582, golf ball 721: no StatusNPC arm (critters lane). */
