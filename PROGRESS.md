@@ -1141,3 +1141,26 @@ pack bytes for unchanged slots - the raw path must preserve those invariants
 exactly. NOT attempted this session; needs its own session with the
 pack_fp_mark/splice invariants in view.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 5)
+
+<!-- ai: GLM-5.3 -->
+Merged glm-base (commit c40146d9, conflicts kept both sides). Ported the
+touch.c StickyMovement gravDir == -1 arm (faba7f3b, Player.cs:19094-19100);
+touch.c 42 -> 41 stops, player/ total 622 -> 621. Probe: --scens Gravitation
+sessions (buff 18 + up pulses + cobweb canopy) reach the arm - pre-port
+binary stops tick 3 with the UNIMPLEMENTED, ported binary passes 3000 ticks
+x8 sessions, stdout-identical A/B. make test PASS; 8 replays PASS; rule-10
+sample sweep 71 clean / FAIL 0 / no new UNIMPLEMENTED.
+
+Stop classifications for touch.c (37 of 41 remaining, evidence-backed):
+- ~36 FindCollisionTile/TouchedTiles overflow guards: unreachable by game
+  geometry (max 4-8 points per FindCollisionTile call, <= 16 merged, cap
+  64).
+- 2 dust arms (StickyTiles cobweb Collision.cs:2428, honey dust
+  Player.cs:19119): blocked on a Dust.NewDust pool port (Dust.cs dCount /
+  maxDustToDraw rejection draws); fail-closed kept.
+
+Next step: tile_object.c (34) and item_drop.c (34) clusters, then mount.c
+(60, mostly per-mount-type data guards).
+<!-- /ai -->
