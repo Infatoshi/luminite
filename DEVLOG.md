@@ -6661,3 +6661,19 @@ TileObjectData.cs 5005-5060. Map: tick done 95.8% -> 95.9%, not-ported
 2.9% -> 2.8%; AnchorValid reads exercised, ChangeSpawn and
 GetCampfireItemDrop unexercised, both GetTileData units exercised.
 <!-- /ai -->
+
+## 2026-10-11: cover lane round 6 (drifted cites: ItemCheckWrapped, GetDresserItemDrop, AI_108)
+
+Load gate (152 > 40) blocked the cache rebuild, so the round went to triage
+and citation drifts, comments only (commit ac02dbde). Recipe.Clone is a
+mod-API hook with no vanilla caller; PlatformProperSides' only callers sit
+behind SpinSmartPlatform's !Main.SmartCursorIsUsed early return (no oracle
+evidence possible, unreachable like aiStyle 98); OpenFishingCrate /
+OpenBossBag / OpenGoodieBag / OpenPresent are called only from
+UI/ItemSlot.cs (inventory right-click, UI scope). Fixed cites: ItemCheckWrapped
+25624 -> 25631-25672, GetDresserItemDrop 35055 -> 35063-35143, and
+ai_style_108.c's top comment carried the full 49455-49798 range without the
+file prefix so four split units read not-ported. Map: tick not-ported
+2.8% -> 2.7%, done holds 95.9%; all six flipped units read exercised.
+Replay hv-minion-2364 PASS, make -j16 test 463 PASS.
+<!-- /ai -->
