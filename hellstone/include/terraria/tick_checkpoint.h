@@ -363,6 +363,9 @@ tr_tick_statelog_t *tr_tick_statelog_open(const char *dir, const tr_tick_checkpo
                                           char *err, size_t err_cap);
 /* Encode on n threads (default 1) from the second capture on; the
  * stream is the same for any n. Call before the first capture. */
+int tr_tick_statelog_detach(tr_tick_statelog_t *log);
+int tr_tick_statelog_attach(tr_tick_statelog_t *log, const char *dir, const tr_tick_checkpoint_t *ck,
+                            char *err, size_t err_cap);
 void tr_tick_statelog_set_threads(tr_tick_statelog_t *log, int nthreads);
 /* fn(arg, i) for i in [0, n) on the log's threads (log is ud); in order
  * on the caller before the threads start. Fits tr_tick_sim_t.par_for. */

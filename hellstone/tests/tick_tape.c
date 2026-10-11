@@ -147,6 +147,11 @@ typedef struct {
     /* statelog_state = 0: the statelog directory gets only the rng and
      * light logs (no state capture, no store or prepare per tick). */
     int statelog_state;
+    /* statelog_base = 1 (with --serve): the server captures the restored
+     * state once into SOCKET.base; a request's state log is then a delta
+     * against it (DIR/base.txt names the base), so a window costs only the
+     * changes since the restore, not a full snapshot. */
+    int statelog_base;
     /* client_ded_world = 1 (debug, 0083 runs only): run the client frame as
      * a client but the world update with Main.dedServ true, so the frame can
      * be checked while the dedServ-false paths of other lanes are missing. */
@@ -478,6 +483,12 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "rng_trace must be 0 or 1", value);
         c->rng_trace = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "statelog_base") == 0) {
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "statelog_base must be 0 or 1", value);
+        c->statelog_base = value[0] == '1';
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "statelog_state") == 0) {
@@ -2762,8 +2773,11 @@ static void tape_free_sim(tr_tick_sim_t *s)
  * binary's path and mtime into the socket name) and the run keys, starts a
  * server when none listens, and returns the child's exit status. A server
  * exits after SERVE_IDLE_S idle seconds or when its binary changes. */
-#define SERVE_IDLE_S 900
+#define SERVE_IDLE_S 600
+#define SERVE_MAX 8          /* live servers per user; the least recently used one goes */
+#define SERVE_MIN_FREE_KB (16L << 20) /* no new server below 16 GB MemAvailable */
 static const char *g_serve_path;
+static void rm_rf(const char *path);
 /* The server's load-phase output (memfd), replayed to every request. */
 static int g_serve_pre_fd = -1;
 static int g_serve_log_fd = -1;
@@ -2867,6 +2881,16 @@ static int serve_loop(tape_cfg *cfg)
     }
     signal(SIGPIPE, SIG_IGN);
     {
+        char pp[4200];
+        FILE *pf2;
+        snprintf(pp, sizeof(pp), "%s.pid", g_serve_path);
+        pf2 = fopen(pp, "w");
+        if (pf2) {
+            fprintf(pf2, "%d\n", (int)getpid());
+            fclose(pf2);
+        }
+    }
+    {
         /* The load-phase lines (AUX, warnings) go to each request. */
         static char *pre;
         static size_t npre;
@@ -2920,6 +2944,7 @@ static int serve_loop(tape_cfg *cfg)
                 continue;
             }
             buf[n] = 0;
+            (void)utimensat(AT_FDCWD, g_serve_path, NULL, 0); /* LRU stamp */
             pid = fork();
             if (pid == 0) {
                 char *q = buf;
@@ -2961,10 +2986,81 @@ static int serve_loop(tape_cfg *cfg)
             last = time(NULL);
         }
         if (nkids == 0 && (time(NULL) - last > SERVE_IDLE_S || self_mtime() != mt)) {
+            char pp[4200];
             unlink(g_serve_path);
+            snprintf(pp, sizeof(pp), "%s.pid", g_serve_path);
+            unlink(pp);
+            snprintf(pp, sizeof(pp), "%s.base", g_serve_path);
+            rm_rf(pp);
             exit(0);
         }
     }
+}
+
+static long mem_available_kb(void)
+{
+    FILE *f = fopen("/proc/meminfo", "r");
+    char line[256];
+    long v = 1L << 40;
+    if (!f)
+        return v;
+    while (fgets(line, sizeof(line), f))
+        if (sscanf(line, "MemAvailable: %ld kB", &v) == 1)
+            break;
+    fclose(f);
+    return v;
+}
+
+static void rm_rf(const char *path)
+{
+    char cmd[4400];
+    int r;
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", path);
+    r = system(cmd);
+    (void)r;
+}
+
+/* At SERVE_MAX live servers, stop the least recently used one (socket
+ * mtime, stamped per request). */
+static void serve_evict(const char *dir)
+{
+    char cmd[512];
+    FILE *p;
+    char path[4096];
+    int live = 0;
+    pid_t lru_pid = 0;
+    time_t lru_t = 0;
+    snprintf(cmd, sizeof(cmd), "ls '%s' 2>/dev/null | grep '\\.sock\\.pid$'", dir);
+    p = popen(cmd, "r");
+    if (!p)
+        return;
+    while (fgets(path, sizeof(path), p)) {
+        char full[4400], sock[4400];
+        FILE *f;
+        int pid = 0;
+        struct stat st;
+        size_t n = strlen(path);
+        while (n && path[n - 1] == '\n')
+            path[--n] = 0;
+        snprintf(full, sizeof(full), "%s/%s", dir, path);
+        f = fopen(full, "r");
+        if (!f || fscanf(f, "%d", &pid) != 1 || pid <= 0 || kill(pid, 0) != 0) {
+            if (f)
+                fclose(f);
+            unlink(full);
+            continue;
+        }
+        fclose(f);
+        live++;
+        snprintf(sock, sizeof(sock), "%.*s", (int)(strlen(full) - 4), full);
+        if (stat(sock, &st) == 0 && (lru_pid == 0 || st.st_mtime < lru_t)) {
+            lru_t = st.st_mtime;
+            lru_pid = pid;
+        }
+    }
+    pclose(p);
+    if (live >= SERVE_MAX && lru_pid > 0)
+        kill(lru_pid, SIGTERM);
 }
 
 static uint64_t fnv64(uint64_t h, const char *s)
@@ -3035,7 +3131,13 @@ static int client_main(int argc, char **argv)
         sock = -1;
         if (tries == 0) {
             /* Start a server: a detached child exec'ing --serve. */
-            pid_t pid = fork();
+            pid_t pid;
+            if (mem_available_kb() < SERVE_MIN_FREE_KB) {
+                fprintf(stderr, "tick_tape --client: under 16 GB MemAvailable, running here\n");
+                return tape_main(argc, argv);
+            }
+            serve_evict(dir);
+            pid = fork();
             if (pid == 0) {
                 char *a[260];
                 int k = 0, j, fd;
@@ -3426,8 +3528,55 @@ static int tape_main(int argc, char **argv)
     if (g_serve_path) {
         /* Fork server: the parent never returns; a request's child goes on
          * with its run keys. Tick count and cut follow the request. */
+        static char base_dir[TR_TICK_TAPE_PATH];
+        if (cfg.statelog_base) {
+            snprintf(base_dir, sizeof(base_dir), "%s.base", g_serve_path);
+            err[0] = 0;
+            slog = tr_tick_statelog_open(base_dir, &ck, err, sizeof(err));
+            if (!slog) {
+                fprintf(stderr, "FAIL statelog base open %s\n", err);
+                goto fail;
+            }
+            tr_tick_statelog_set_threads(slog, statelog_threads_auto(0));
+            sim->par_for = tr_tick_statelog_par_for;
+            sim->par_ud = slog;
+            draws_origin = sim->main_rand.draw_count;
+            if (statelog_tick(slog, sim, &ck, &arena, resume_tick, 0) != 0
+                || tr_tick_statelog_detach(slog) != 0) {
+                fprintf(stderr, "FAIL statelog base capture\n");
+                goto fail;
+            }
+        }
         if (serve_loop(&cfg) != 0)
             goto fail;
+        if (slog) {
+            if (cfg.statelog_dir[0] && cfg.statelog_state) {
+                FILE *bf;
+                char bp[TR_TICK_TAPE_PATH + 16];
+                err[0] = 0;
+                /* base.txt first: a reader that sees state.zst sees it. */
+                if (mkdir(cfg.statelog_dir, 0755) != 0 && errno != EEXIST) {
+                    fprintf(stderr, "FAIL statelog dir %s\n", cfg.statelog_dir);
+                    goto fail;
+                }
+                snprintf(bp, sizeof(bp), "%s/base.txt", cfg.statelog_dir);
+                bf = fopen(bp, "w");
+                if (!bf) {
+                    fprintf(stderr, "FAIL statelog base.txt\n");
+                    goto fail;
+                }
+                fprintf(bf, "%s\n", base_dir);
+                fclose(bf);
+                if (tr_tick_statelog_attach(slog, cfg.statelog_dir, &ck, err, sizeof(err)) != 0) {
+                    fprintf(stderr, "FAIL statelog attach %s\n", err);
+                    goto fail;
+                }
+            } else {
+                slog = NULL;
+                sim->par_for = NULL;
+                sim->par_ud = NULL;
+            }
+        }
         g_serve_path = NULL;
         load_s = 0.0;
         t0 = wall_seconds(); /* wall_s from the fork, not the server's load */
@@ -3462,7 +3611,7 @@ static int tape_main(int argc, char **argv)
                 fprintf(stderr, "FAIL statelog dir %s\n", cfg.statelog_dir);
                 goto fail;
             }
-        } else {
+        } else if (!slog) {
         slog = tr_tick_statelog_open(cfg.statelog_dir, &ck, err, sizeof(err));
         if (!slog) {
             fprintf(stderr, "FAIL statelog open %s\n", err);

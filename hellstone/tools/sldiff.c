@@ -540,12 +540,47 @@ typedef struct {
 typedef struct {
     stream_t s;
     int32_t width, height, chunk, tile_bytes, cold_period, hot_limit;
+    /* A delta log (tick_tape's fork server): DIR/base.txt names the base
+     * log; the base stream is read first, then this one. */
+    char *next;
+    const char *next_done;
 } log_t;
 
 static void log_open(log_t *l, const char *dir, const char *done)
 {
     char path[4096];
     struct stat st;
+    l->next = NULL;
+    {
+        /* A delta log names its base in base.txt (written before the
+         * stream, so it is there for a followed log too once the
+         * directory is). */
+        char bp[4200], line[4096];
+        FILE *bf;
+        int tries;
+        snprintf(bp, sizeof(bp), "%s/state.zst", dir);
+        /* base.txt is written before state.zst: once state.zst is there,
+         * so is base.txt for a delta log. */
+        for (tries = 0; done && !file_exists(bp) && !file_exists(done) && tries < 1000000; tries++)
+            nap();
+        snprintf(bp, sizeof(bp), "%s/base.txt", dir);
+        bf = fopen(bp, "r");
+        if (bf) {
+            if (fgets(line, sizeof(line), bf)) {
+                size_t n = strlen(line);
+                while (n && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+                    line[--n] = 0;
+                snprintf(path, sizeof(path), "%s/state.zst", dir);
+                l->next = strdup(path);
+                l->next_done = done;
+                fclose(bf);
+                snprintf(path, sizeof(path), "%s/state.zst", line);
+                st_open(&l->s, strdup(path), NULL);
+                goto header;
+            }
+            fclose(bf);
+        }
+    }
     size_t dl = strlen(dir);
     /* A followed log's directory may not exist yet: a path not ending in
      * .zst is a statelog directory. */
@@ -555,6 +590,7 @@ static void log_open(log_t *l, const char *dir, const char *done)
     else
         snprintf(path, sizeof(path), "%s", dir);
     st_open(&l->s, strdup(path), done);
+header:
     if (!st_need(&l->s, 32))
         die("missing LSL1 header");
     {
@@ -600,8 +636,20 @@ static int read_tick(log_t *l, tick_t *t)
     t->ok = 0;
     for (;;) {
         uint8_t op;
-        if (!st_need(s, 1))
+        if (!st_need(s, 1)) {
+            if (l->next && !started) {
+                /* The base is done: the delta log goes on from its state. */
+                ZSTD_freeDStream(s->z);
+                fclose(s->f);
+                st_open(s, l->next, l->next_done);
+                l->next = NULL;
+                if (!st_need(s, 32))
+                    die("delta log without a header");
+                s->p += 32;
+                continue;
+            }
             return 0;
+        }
         op = s->d[s->p];
         if (op == OP_TICK) {
             if (!st_need(s, 5))

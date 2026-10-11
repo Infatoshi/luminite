@@ -6355,6 +6355,59 @@ tr_tick_statelog_t *tr_tick_statelog_open(const char *dir, const tr_tick_checkpo
     return log;
 }
 
+/* Base logs (tick_tape's fork server): detach after the base capture
+ * closes the base stream and stops the encoder threads, keeping every key's
+ * previous encoding; attach (in a forked child) opens a new stream in dir
+ * whose first tick is a delta against the base. A reader takes the base
+ * stream, then the new one (sldiff: DIR/base.txt). */
+int tr_tick_statelog_detach(tr_tick_statelog_t *log)
+{
+    int rc = 0;
+    if (!log)
+        return -1;
+    sl_stop(log);
+    if (log->state && pclose(log->state) != 0)
+        rc = -1;
+    if (log->events && pclose(log->events) != 0)
+        rc = -1;
+    log->state = NULL;
+    log->events = NULL;
+    return rc;
+}
+
+int tr_tick_statelog_attach(tr_tick_statelog_t *log, const char *dir, const tr_tick_checkpoint_t *ck,
+                            char *err, size_t err_cap)
+{
+    if (!log || !dir || !ck || strlen(dir) >= sizeof(log->dir)) {
+        snprintf(err, err_cap, "statelog attach: bad arguments");
+        return -1;
+    }
+    if (mkdir_p(dir) != 0) {
+        snprintf(err, err_cap, "statelog: mkdir %s failed", dir);
+        return -1;
+    }
+    memcpy(log->dir, dir, strlen(dir) + 1);
+    log->state = sl_zstd(dir, "state.zst", "-3");
+    log->events = sl_zstd(dir, "events.zst", "-3");
+    if (!log->state || !log->events) {
+        snprintf(err, err_cap, "statelog: could not start zstd in %s", dir);
+        return -1;
+    }
+    log->failed = 0;
+    log->quit = 0;
+    if (log->nthreads > 1)
+        (void)sl_start(log);
+    sl_fi32(log, 0x314C534C);
+    sl_fi32(log, 1);
+    sl_fi32(log, ck->width);
+    sl_fi32(log, ck->height);
+    sl_fi32(log, ck->chunk_size);
+    sl_fi32(log, TR_CK_TILE_BYTES);
+    sl_fi32(log, 1);
+    sl_fi32(log, 0);
+    return 0;
+}
+
 void tr_tick_statelog_set_threads(tr_tick_statelog_t *log, int nthreads)
 {
     if (!log || !log->first)
