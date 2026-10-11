@@ -6759,3 +6759,17 @@ MinecartDiggerHelper (smart-cursor UI scope). Remaining reached not-ported
 band is presentation, UI, bestiary/achievements, mod-loader tables, and the
 LuminiteTick recording harness. make -j16 test passes (462 PASS).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 9: merged glm-base (clean, 17 files) and re-audited the reached sim
+not-ported band before the fresh cache rebuild. Found one more drifted cite:
+NPC.AI_120_HallowBoss@34799-34840 (Queen Slime attack case 12, projectile
+873 ring) is ported in ai_style_120.c but its cite comment put "(case 2)"
+between the comma and the second range, so the parser's continuation regex
+never matched NPC.cs 34800-34837. Joined the ranges (commit c912a0e7);
+reconfirmed every other reached sim unit is triaged (the 30821-31038
+VanillaAI_Inner chunks are all inside aiStyle 98 unused). Map with the
+existing exec cache (/tmp/glm-cover10.tsv): AI_120@34799-34840 flips
+not-ported -> exercised, tick exercised 68.8% -> 68.9%, done holds 96.1%,
+not-ported holds 2.6%. make -j16 test passes (462 PASS). Fresh-cache
+sweep still load-gated (98 > 40).
+<!-- /ai -->
