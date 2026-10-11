@@ -576,3 +576,41 @@ identical against itself, 2103 rows). Next session: when
 file. Then the failing-check double replay (fork snapshots in pass 1) is
 the last unstarted item on the task list.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 21)
+
+No branch code changes (session 22's design + the confirmation sweep own this
+session). Merged glm-base (90885b6d; brought new projectile ai_style files),
+`make -j16 test` 462 PASS / 0 FAIL at the merge.
+
+Found the session-20 queued sweep dead without running: PID 307839 gone,
+/tmp/glm-speed-sweep2.log 0 bytes (it was launched plain-nohup, so it likely
+died with its session). The lock was free and the machine idle (load 0.00),
+so I requeued the same wrapper /tmp/glm-speed-sweep2.sh (JOBS=8, tree at the
+merge) with setsid so it survives session end: PID in
+/tmp/glm-speed-sweep2.pid, log /tmp/glm-speed-sweep2.log. It is queued third
+on /tmp/glm-sweep.lock behind glm-npc's gap-probe and glm-cover's batch.
+Next session: when the log lands, record wall + 20 slowest, run
+`sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
+/tmp/glm-speed-prev-sweep-table.tsv (expect identical verdicts; known flaky:
+arena-walk-a/b load-rc, wl-hm-30day-ck detail column), then delete
+/tmp/glm-speed-sweep2.sh and the PID file. This will be the first sweep on a
+quiet machine, so its wall is the clean item-1 number (prior: 1083 s and 889 s
+under load).
+
+Scoped the failing-check double replay (last unstarted task item) by reading
+the code; design for next session. The double replay is lane-check.sh pass 2
+and run-sweep.sh one()'s diagnostic reruns (statelog-key + digest_check=1),
+each replaying the 0..F prefix unlogged. Plan: run-key `snap_every` (default
+off) makes the serve request child fork a frozen COW child every 64 ticks
+(ring of 3, oldest killed); on FAIL the child does not exit - it prints
+`AUX serve_snap tick=<T> pid=<P>` and listens on a resume socket (~300 s
+timeout); pass 2 connects with ticks=F, statelog=..., statelog_from=<snapT>
+(the per-tick window gate at tick_tape.c:4642 already supports a mid-run
+statelog_from; the pre-loop statelog open at tick_tape.c:3928 needs
+factoring so a resumed child can open it lazily at tick T, and draws_origin
+must rebase at resume). The snapshot child continues the tape loop from its
+tick with the new keys. Est. 150-250 lines in tick_tape.c + ~20 in
+lane-check.sh; validate with a FAILing fixture (350 in the table) through
+lane-check.sh, then a full sweep.
+<!-- /ai -->
