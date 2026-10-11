@@ -6860,3 +6860,20 @@ longer re-hashed on every replay (0.11-0.13 s each). New TICK_TAPE_TIMING
 line "TIMING ckpt sec" prints per-section read/hash/unpack seconds
 (diagnostic only).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2: ported four fuzz-routed fail-closed sites. npc_shell.c
+SwitchTiles type 210 now runs the WorldGen.ExplodeMine sequence (Collision.cs
+2332, WorldGen.cs 19513-19519: KillTile noItem + projectile 164), same shape
+as wiring.c case 210. ai_style_003.c type 586 now runs the expert-hop
+velocity ladder (NPC.cs 45681-45693). ai_style_024.c owl (611) now calls
+Collision.CanHit between the two NPCs and sets ai[0]=2 on miss (NPC.cs
+17339; Collision.cs 313 raw-rect overload). npc_spawn_tables.c now spawns the
+firefly/snail plus up to four fireFlyMultiple neighbours (NPC.cs
+64094-64107). No oracle recording reaches any of these (probe fuzz only;
+gen: scripts/pf-fuzz.py --probe, 17 scen checkpoints x 3 variants); the
+CanHit owl branch and firefly spawn ran under probe=1 sessions only - "no
+oracle evidence". Remaining from the round-1 routing: NPC.cs 11706
+(ScaleStats journey/getGoodWorld; journey needs the DifficultySliderPower
+strength, which the sim does not model yet) and NPC.cs 52644 (FindFrame
+ai[0]=16/17 talk frames). Session results: /tmp/glm-fuzz-r2-probe/results.log.
+<!-- /ai -->
