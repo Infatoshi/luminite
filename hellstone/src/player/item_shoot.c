@@ -970,6 +970,14 @@ static int shoot_default_type(int32_t t)
     case 506:
     /* Football 4743 (shoot 861): no arm in ItemCheck_Shoot. */
     case 4743:
+    /* Probe set 3: no item or shoot arm in ItemCheck_Shoot (Player.cs
+     * 39260-40910) for Bone 154 (21), 4131 (734), 4760 (866), 4776 (870),
+     * 5118 (969). */
+    case 154:
+    case 4131:
+    case 4760:
+    case 4776:
+    case 5118:
         return 1;
     default:
         return 0;

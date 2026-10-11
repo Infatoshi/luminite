@@ -672,7 +672,7 @@ static void sit_up(tr_tick_player_t *p)
     p->sitting.details.is_a_toilet = 0;
 }
 
-static int try_floating_in_fluid(tr_tick_sim_t *sim, tr_tick_player_t *p)
+int tr_player_try_floating_in_fluid(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     int have_line;
     float water_line_height;
@@ -985,7 +985,7 @@ int tr_player_honey_collision(tr_tick_sim_t *sim, int32_t slot)
         vector2.y = p->velocity.y;
     p->position.x += vector2.x;
     p->position.y += vector2.y;
-    return try_floating_in_fluid(sim, p);
+    return tr_player_try_floating_in_fluid(sim, p);
 }
 
 int tr_player_shimmer_collision(tr_tick_sim_t *sim, int32_t slot, int fall_through,
@@ -1033,7 +1033,7 @@ int tr_player_shimmer_collision(tr_tick_sim_t *sim, int32_t slot, int fall_throu
     p->position.x += vector2.x;
     p->position.y += vector2.y;
     if (p->shimmer_immune && !no_collision)
-        return try_floating_in_fluid(sim, p);
+        return tr_player_try_floating_in_fluid(sim, p);
     return TR_TICK_OK;
 }
 
