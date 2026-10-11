@@ -425,7 +425,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 102
         || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
-        || type == 408 || type == 433 || type == 435 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 461 || type == 537 || type == 539 || type == 574
+        || type == 408 || type == 433 || type == 435 || type == 436 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 461 || type == 537 || type == 539 || type == 574
         || type == 601
         || type == 462
         || type == 593
