@@ -6701,6 +6701,12 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     sim->projectiles[ps].ai[0] = 1.0f;
             }
         }
+    } else if (proj->type == 178) {
+        /* Confetti Gun burst. Projectile.cs 54094-54120. */
+        rc = confetti_kill(sim, proj, 85, proj->velocity.x, proj->velocity.y, 40,
+                           proj->velocity.x, proj->velocity.y);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 289) {
         /* Confetti (Flask of Party imbue). Projectile.cs 54121-54147. */
         rc = confetti_kill(sim, proj, 30, proj->velocity.x, proj->velocity.y, 15,
