@@ -1496,6 +1496,8 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->direction = -1;
         }
     } else if (p->control_right && p->velocity.x < p->max_run_speed) {
+        /* Player.HorizontalMovement Player.cs 16790-16838 (controlRight arm;
+         * the controlLeft arm is the branch above). */
         if (!cart || p->velocity.y == 0.0f) {
             if (p->velocity.x < 0.0f - p->run_slowdown)
                 p->velocity.x += p->run_slowdown;
@@ -1520,6 +1522,7 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     } else if (p->control_left && p->velocity.x > 0.0f - p->acc_run_speed
                && p->dash_delay >= 0) {
+        /* Player.HorizontalMovement Player.cs 16839-16866 (controlLeft arm). */
         if (cart) {
             if (p->velocity.x < 0.0f)
                 p->direction = -1;

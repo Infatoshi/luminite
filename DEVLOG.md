@@ -6505,4 +6505,22 @@ Agents: Claude Code on Anvil, pointed at Tetra's vLLM (GLM-5.3-Flash-NVFP4, Anth
 ## 2026-10-11: arena c32 final (supersedes the "still running" line in the 2512dece entry)
 
 CPU parity of the slim against the port at 5189c725: all 51 configs SUMMARY clean 128/128, including mix-eowdaygod rerun after the 3:06 am OOM (3,284,099 ticks). Fixture replays 25/25 PASS (21 runs/ plus the 4 day EoW fixtures). Forced-sandstorm configs (hunt, mix, random): sandstorm and Wind Pushed 128/128 on both sides, clean over 3.0 to 4.1 M ticks each. No natural sandstorm in any 32,000-tick eowdaygod episode. The fenced gpu_parity set still waits for GPU memory.
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover lane, citation fixes for six ported units the map counted as not-ported
+
+The coverage map (preliminary COVERAGE=1 sweep, /tmp/glm-cover-pre.tsv) ranked
+reached sim-scope units; six turned out ported but cited at the C# method's
+signature line or with a name the citation regex cannot parse, so the split
+unit showed not-ported: Player.AdjTiles (29396-29491), Player.OnHit_Inner
+(4914-5005), the Player.HorizontalMovement controlRight arm (16790-16838),
+WorldGen.GrowSpike (30897-30984), WorldGen.KillTile_GetTreeDrops
+(48718-48795) and NPCLoot_DropHeals (60334-60412), about 482 lines. Comments
+only, e99212ff; make -j16 test passed (472 PASS, exit 0). No oracle evidence
+change: every unit is cited from code existing fixtures already execute.
+Remaining real gaps at the top of the reached list: ShopHelper.ProcessMood
+(89 lines), Player.ToggleInv (81, inventory UI), CombatText.Update (62),
+Star.SpawnStars (61), Rain.MakeRain (58), Item.FindOwner (57),
+WorldGen.MossConversion (57). The full COVERAGE=1 sweep for this tree was
+still replaying at this entry; the exercised classification lands when it
+finishes and the map is rerun.
 <!-- /ai -->
