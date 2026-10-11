@@ -6771,6 +6771,8 @@ spawns either type.
 
 ## 2026-10-11: cover lane round 7 (ProcessMood verdict, 6 more drifted cites, done 96.0%)
 
+<!-- /ai -->
+
 <!-- ai: GLM-5.3 -->
 Load gate blocked the cache rebuild again (68-144 > 40). Verdict on the last
 sizeable reached sim gap: ShopHelper.ProcessMood + its helper chain is
