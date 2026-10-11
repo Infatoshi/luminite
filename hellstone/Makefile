@@ -17,7 +17,7 @@ CC := $(LINK_CC)
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
           -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror
 OUT := ../out/hellstone
-LDLIBS := -lm -lcrypto
+LDLIBS := -lm -lcrypto -lzstd
 TEST_JOBS ?= 6
 
 CK_SRCS := src/checkpoint/checkpoint.c

@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <zstd.h>
 
 enum { TR_TICK_MAX_DEPTH = 64 };
 enum { TR_TICK_MAX_ARRAY = 16 * 1024 * 1024 };
@@ -356,46 +357,67 @@ static void verify_stamp_write(const char *path, const uint8_t *digest)
 }
 
 /* A packed reference copy (scripts/ref-pack.sh) keeps each section as
- * PATH.zst; the plain file wins when both exist. Decompressed through the
- * zstd CLI, as the state log writer already pipes through it. */
+ * PATH.zst; the plain file wins when both exist. Decompressed in process
+ * with libzstd; the recordings were packed by the zstd CLI with --long=31,
+ * so the decoder window limit is raised to match. */
 static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len)
 {
-    char zpath[4096], cmd[4200];
-    FILE *p;
-    size_t cap = 1u << 20, n = 0, got;
+    char zpath[4096];
+    uint8_t inbuf[1 << 16];
+    FILE *f;
+    ZSTD_DCtx *d;
+    size_t cap = 1u << 20, n = 0, got, last = 0;
     uint8_t *tmp, *buf;
+    int started = 0;
     if (snprintf(zpath, sizeof(zpath), "%s.zst", path) >= (int)sizeof(zpath))
         return fail(ctx, TR_CK_ERR_IO, "path too long %s", path);
-    p = fopen(zpath, "rb");
-    if (!p) return fail(ctx, TR_CK_ERR_IO, "cannot open %s", path);
-    fclose(p);
-    if (strchr(zpath, '\'') != NULL)
-        return fail(ctx, TR_CK_ERR_IO, "quote in path %s", zpath);
-    snprintf(cmd, sizeof(cmd), "zstd -dcq --long=31 '%s'", zpath);
-    p = popen(cmd, "r");
-    if (!p) return fail(ctx, TR_CK_ERR_IO, "cannot run zstd for %s", zpath);
+    f = fopen(zpath, "rb");
+    if (!f) return fail(ctx, TR_CK_ERR_IO, "cannot open %s", path);
+    d = ZSTD_createDCtx();
+    if (!d) {
+        fclose(f);
+        return fail(ctx, TR_CK_ERR_IO, "cannot run zstd for %s", zpath);
+    }
+    ZSTD_DCtx_setParameter(d, ZSTD_d_windowLogMax, 31);
     tmp = (uint8_t *)malloc(cap);
     if (!tmp) {
-        pclose(p);
+        ZSTD_freeDCtx(d);
+        fclose(f);
         return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
     }
-    while ((got = fread(tmp + n, 1, cap - n, p)) > 0) {
-        n += got;
-        if (n == cap) {
-            uint8_t *g = (uint8_t *)realloc(tmp, cap * 2u);
-            if (!g) {
+    while ((got = fread(inbuf, 1, sizeof(inbuf), f)) > 0) {
+        ZSTD_inBuffer in = {inbuf, got, 0};
+        while (in.pos < in.size) {
+            ZSTD_outBuffer o = {tmp + n, cap - n, 0};
+            last = ZSTD_decompressStream(d, &o, &in);
+            started = 1;
+            n += o.pos;
+            if (ZSTD_isError(last)) {
                 free(tmp);
-                pclose(p);
-                return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+                ZSTD_freeDCtx(d);
+                fclose(f);
+                return fail(ctx, TR_CK_ERR_IO, "zstd failed on %s", zpath);
             }
-            tmp = g;
-            cap *= 2u;
+            if (n == cap) {
+                uint8_t *g = (uint8_t *)realloc(tmp, cap * 2u);
+                if (!g) {
+                    free(tmp);
+                    ZSTD_freeDCtx(d);
+                    fclose(f);
+                    return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+                }
+                tmp = g;
+                cap *= 2u;
+            }
         }
     }
-    if (pclose(p) != 0) {
+    ZSTD_freeDCtx(d);
+    if (ferror(f) || !started || last != 0) {
         free(tmp);
+        fclose(f);
         return fail(ctx, TR_CK_ERR_IO, "zstd failed on %s", zpath);
     }
+    fclose(f);
     buf = (uint8_t *)arena_alloc(ctx, n + 1u, 1);
     if (!buf) {
         free(tmp);

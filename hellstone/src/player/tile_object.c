@@ -2,7 +2,8 @@
  * Oracle: Player.cs 32869-32888 (CanPlace branch), 33135-33183
  * (PlaceThing_Tiles_PlaceIt), 34140-34180 (BlockPlacementIfOverPlayers);
  * TileObject.cs 24-144 (Place) and 145-685 (CanPlace); TileObjectData.cs
- * GetTileData 4971, CalculatePlacementStyle 1781, LiquidPlace 1658,
+ * GetTileData TileObjectData.cs 5005-5060, CalculatePlacementStyle 1781,
+ * LiquidPlace 1658,
  * CallPostPlacementPlayerHook 5068; TETrainingDummy.cs 93-114 and
  * TELogicSensor.cs 151-320 (placement hooks).
  *

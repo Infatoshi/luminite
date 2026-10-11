@@ -1522,8 +1522,8 @@ int tr_projectile_ai_style_088_trailing_mode1_dust(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
- * VanillaAI dispatch for aiStyle 105 (Spore Sac cloud).
- * Census: SporeCloud 567, SporeCloud2 568.
+ * VanillaAI dispatch for aiStyle 105 (spore minion).
+ * Census: SporeTrap 567, SporeTrap2 568 (Player.SporeSac). Shared arm.
  * Oracle: Projectile.cs 25690-25808.
  */
 int tr_projectile_ai_style_105(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);

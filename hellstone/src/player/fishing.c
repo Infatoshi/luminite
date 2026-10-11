@@ -542,7 +542,7 @@ static int roll_item_drop(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
     static const int32_t lava_hm[] = { 4819, 4820, 4872, 2331 };
     static const int32_t lava_pre[] = { 4819, 4820, 4872 };
 
-    /* Projectile.FishingCheck_RollItemDrop Projectile.cs 15484. */
+    /* Projectile.FishingCheck_RollItemDrop Projectile.cs 15484-15871. */
     flag = zone_bit(pl->zone1, 1);
     flag2 = zone_bit(pl->zone1, 6);
     flag3 = zone_bit(pl->zone1, 4);

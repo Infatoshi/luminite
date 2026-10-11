@@ -2103,7 +2103,8 @@ static int fluid_empty_liquid(tr_tick_sim_t *sim, int32_t x, int32_t y, int *emp
     if (fluid_tile_blocks(sim, x, y))
         return TR_TICK_OK;
     id = tr_tile_id(w, x, y);
-    /* Tile.Clear(TileDataType.Liquid): amount and the liquid type bits. */
+    /* Tile.Clear(TileDataType.Liquid) Tile.cs 617-660: amount and the
+     * liquid type bits. */
     w->liquid[id].amount = 0;
     w->liquid[id].flags = 0;
     *emptied = 1;
@@ -7090,6 +7091,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type == 491 || proj->type == 254) {
         /* Flying Knife and Magnet Sphere: no Kill arm (Projectile.cs 50708-57060). */
+    } else if (tr_projectile_style105_supported_type(proj->type)) {
+        /* SporeTrap 567 / SporeTrap2 568: no Kill visual arm.
+         * Projectile.cs 50708-57404. Sound skipped under dedServ. */
     } else if (tr_projectile_style101_supported_type(proj->type)
                || tr_projectile_style100_supported_type(proj->type)) {
         /* MinecartMechLaser 591, Medusa ray 536 and head 535: no Kill arm. */
@@ -9525,7 +9529,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     * arm (critters lane). */
                    && proj->type != 582 && proj->type != 721
                    && proj->type != 657 && proj->type != 658 && proj->type != 277
-                   && proj->type != 584) {
+                   && proj->type != 584
+                   /* SporeTrap 567 / SporeTrap2 568: no owner-block arm
+                    * (57066-57600). */
+                   && proj->type != 567 && proj->type != 568) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
