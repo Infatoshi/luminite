@@ -780,9 +780,12 @@ static int mouth_position(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     vec_rotated_by(&dx, &dy, num);
     cx = vx + dx + v2x;
     cy = vy + dy + v2y;
-    if (p->sleeping.is_sleeping)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MouthPosition sleeping Player.cs:2954 (no fixture)");
+    if (p->sleeping.is_sleeping) {
+        /* GetSleepingOffsetInfo PlayerSleepingHelper.cs 27-33. */
+        cx += p->sleeping.visual_offset_of_bed_base.x * (float)p->direction;
+        cy += p->sleeping.visual_offset_of_bed_base.y * p->grav_dir
+            + (float)p->sleeping.sleeping_index * p->grav_dir * -4.0f;
+    }
     if (p->sitting.is_sitting) {
         /* GetSittingOffsetInfo PlayerSittingHelper.cs 16-28. */
         float seat = -4.0f + (float)(int32_t)p->sitting.offset_for_seat.y;

@@ -109,7 +109,8 @@ static float get_weapon_knockback(const tr_tick_sim_t *sim, const tr_tick_player
     return kb > 0.0f ? kb : 0.0f;
 }
 
-static int32_t get_mana_cost(const tr_tick_player_t *p, const tr_tick_item_t *it)
+int32_t tr_player_item_get_mana_cost(const tr_tick_player_t *p,
+                                     const tr_tick_item_t *it)
 {
     /* Player.GetManaCost Player.TML.cs 533. */
     float reduce;
@@ -160,7 +161,7 @@ static int check_mana(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     *out = 0;
     if (amount <= -1)
-        amount = get_mana_cost(p, it);
+        amount = tr_player_item_get_mana_cost(p, it);
     if (p->stat_mana >= amount) {
         if (pay)
             p->stat_mana -= amount;
@@ -1155,7 +1156,7 @@ int tr_player_item_apply_mana_regen_delay(tr_tick_sim_t *sim, tr_tick_player_t *
 {
     /* Player.ItemCheck_ApplyManaRegenDelay Player.cs 41749. */
     (void)sim;
-    if (get_mana_cost(p, sitem) > 0)
+    if (tr_player_item_get_mana_cost(p, sitem) > 0)
         p->mana_regen_delay = (float)tr_f32_to_i32(p->max_regen_delay);
     return TR_TICK_OK;
 }
@@ -3062,7 +3063,8 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         vtx = v25x - cx;
         vty = v25y - cy;
         vec_safe_normalize(vtx, vty, 0.0f, 0.0f, &dx, &dy);
-        if (tr_collision_laser_scan(&cq, cx, cy, dx, dy, 4.0f, vec_len_fna(vtx, vty), samples)
+        if (tr_collision_laser_scan(&cq, cx, cy, dx, dy, 4.0f, vec_len_fna(vtx, vty), samples,
+                                    3)
             != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LaserScan Collision.cs");
         for (k = 0; k < 3; k++)

@@ -31,6 +31,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
 #include "terraria/player/player.h"
+#include "terraria/player/melee_hit.h"
 #include "terraria/item/item.h"
 #include "terraria/tick_worldgen.h"
 #include "terraria/projectile/projectile.h"
@@ -215,6 +216,92 @@ typedef struct {
      * movement keys), so a walking-pace arm (velocity.x != 0 with
      * velocity.y == 0, e.g. the boots flame trail) gets real input. */
     int32_t probe_walk;
+    /* probe.dash = N: port-only dash state — player.dash/dashType N with
+     * dashDelay -1 (a dash already started, as KeyDoubleTap leaves it,
+     * Player.cs:47294 callers; the tape has no double-tap), forced every
+     * tick so DashMovement runs its dashDelay < 0 arm. */
+    int32_t probe_dash;
+    /* probe.sleep = 1: port-only sleeping state — isSleeping with a bed
+     * offset (StartSleeping leaves sleepingIndex >= 0 and a nonzero
+     * visualOffsetOfBedBase, PlayerSleepingHelper.cs 125-158) and the
+     * matching fullRotation (SetIsSleepingAndAdjustPlayerRotation,
+     * PlayerSleepingHelper.cs 52-58), forced every tick so the sleeping
+     * arms of RotatedRelativePoint/MouthPosition run with no bed tile. */
+    int32_t probe_sleep;
+    /* probe.guide = type: port-only Main.guideItem.type override (0 = the
+     * scenario checkpoint's identity) so Recipe.CollectGuideRecipes runs in
+     * the FindRecipes callers (Recipe.cs:610). */
+    int32_t probe_guide;
+    /* probe.chest = N: port-only open portable chest, forced every tick so
+     * HandleBeingInChestRange runs its projectile arms (Player.cs:24950):
+     * 2 = chest -2 with a spawned Money Trough (525), 5 = chest -5 with a
+     * spawned Void Lens (734), 6 = chest -2 tracking an inactive slot (the
+     * close arm). */
+    int32_t probe_chest;
+    int32_t probe_chest_proj;
+    /* probe.forbid = 1: port-only Forbidden armor set — setForbidden 1 with
+     * the cooldown unlocked and a held right tap, so the KeyDoubleTap
+     * setForbidden arm (MinionRestTargetAim + CommandForbiddenStorm,
+     * Player.cs:47294-47298) fires every tick. */
+    int32_t probe_forbid;
+    /* probe.frozen = N: port-only frozen/webbed/stoned state forced every
+     * tick (1 = frozen, 2 = webbed, 3 = stoned; no recording carries the
+     * debuff), so the wing block's frozen arm (Player.cs:22321-22329) runs
+     * with no oracle. */
+    int32_t probe_frozen;
+    /* probe.rocket = 1: port-only rocket boots — rocketBoots 1 with
+     * rocketTime re-armed at rocketTimeMax (Player.cs:1936) every tick, so
+     * the rocket-wing time arm (Player.cs:22340-22348) fires while the
+     * player is airborne. Pair with probe.armor="3,492" (Demon Wings,
+     * wingSlot 1 -> wingsLogic 1); a one-shot 3-tile lift makes
+     * velocity.Y != 0 real (the tape spawns the player on the ground). */
+    int32_t probe_rocket;
+    int32_t probe_rocket_lifted;
+    /* probe.shimmer = 1: port-only Shimmering debuff — AddBuff 353 every
+     * tick (no recording carries the debuff; the arm itself DelBuffs it
+     * when the player is airborne over non-solid tiles), so the
+     * UpdateBuffs Shimmering arm (Player.cs:9613-9646) and the
+     * shimmering gates (gravity Player.cs:20278, transparency
+     * Player.cs:15522) run with no oracle. */
+    int32_t probe_shimmer;
+    /* probe.mouth = type: port-only food/drink use — SetDefaults the held
+     * item with itemAnimation armed every tick, then the ItemCheck
+     * food/drink particle emitters fire directly (Player.cs:35783-35789,
+     * 36397, 36413; itemAnimation < 1 returns early). Pair with
+     * probe.mount=52 (wolf) for the WolfMouthPosition arm
+     * (DelegateMethods.cs:123-129, Mount.cs:1976). */
+    int32_t probe_mouth;
+    /* probe.mench = item type: port-only melee-enchant on-hit — SetDefaults
+     * the held item (5094 Tentacle Spike or 795 Blood Butcherer), re-arm the
+     * spawn flag every tick, and call ApplyNPCOnHitEffects directly against
+     * the probe NPC (Player.cs:37031). probe.mench_ench = 1-8 sets
+     * meleeEnchant directly (UpdateBuffs' weapon-imbue arm,
+     * Player.cs:9834-9856, is not in every tape's phase list), so the
+     * spawned javelin's StatusNPC enchant prefix runs
+     * (Projectile.cs:9429-9457). */
+    int32_t probe_mench;
+    int32_t probe_mench_ench;
+    /* probe.qbuff = 1: port-only QuickBuff hotkey (the film quickbuff
+     * action never appears in existing strips; tick_in_world.c strip 0081)
+     * — calls Player.QuickBuff directly every tick. Pair with probe.inv to
+     * seed the buff item. probe.qbuff_mana = N forces inventory slot 0's
+     * item.mana = N each tick so the QuickBuff CheckMana arm runs
+     * (Player.cs:4085-4098; no vanilla non-summon item has mana > 0 and
+     * buffType > 0). */
+    int32_t probe_qbuff;
+    int32_t probe_qbuff_mana;
+    /* probe.hunger = 1: port-only hunger reset — re-adds the Peckish
+     * debuff 332 and calls TryToResetHungerToNeutral directly (the food
+     * use at Player.cs:42607-42616 item_consume.c:1169; UpdateHungerBuffs
+     * clears the stage, Player.cs:9891-9915). */
+    int32_t probe_hunger;
+    /* probe.ejump = N: port-only extra jump N (ExtraJumpLoader order, 0 =
+     * Flipper ... 9 = Cloud) forced Enabled + Available every tick, then
+     * ProcessJumps / UpdateHorizontalSpeeds / JumpVisuals run directly (no
+     * recording carries a santank mount jump; mount 46 only Enables, index
+     * 3, mount.c:2215). Pair N=3 with the santank OnStarted dust+gore tail
+     * (VanillaExtraJumps.cs:109-146). */
+    int32_t probe_ejump;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -376,6 +463,23 @@ static void cfg_init(tape_cfg *c)
     c->probe_invui = 0;
     c->probe_ctrlinv = -1;
     c->probe_walk = -1;
+    c->probe_dash = -1;
+    c->probe_sleep = 0;
+    c->probe_guide = -1;
+    c->probe_chest = 0;
+    c->probe_forbid = 0;
+    c->probe_frozen = 0;
+    c->probe_rocket = 0;
+    c->probe_rocket_lifted = 0;
+    c->probe_shimmer = 0;
+    c->probe_mouth = -1;
+    c->probe_mench = -1;
+    c->probe_mench_ench = 0;
+    c->probe_qbuff = 0;
+    c->probe_qbuff_mana = 0;
+    c->probe_hunger = 0;
+    c->probe_ejump = -1;
+    c->probe_chest_proj = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
@@ -685,6 +789,21 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.ctrlinv") == 0) c->probe_ctrlinv = (int32_t)v;
         else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
         else if (strcmp(key, "probe.walk") == 0) c->probe_walk = (int32_t)v;
+        else if (strcmp(key, "probe.dash") == 0) c->probe_dash = (int32_t)v;
+        else if (strcmp(key, "probe.sleep") == 0) c->probe_sleep = (int32_t)v;
+        else if (strcmp(key, "probe.guide") == 0) c->probe_guide = (int32_t)v;
+        else if (strcmp(key, "probe.chest") == 0) c->probe_chest = (int32_t)v;
+        else if (strcmp(key, "probe.forbid") == 0) c->probe_forbid = (int32_t)v;
+        else if (strcmp(key, "probe.frozen") == 0) c->probe_frozen = (int32_t)v;
+        else if (strcmp(key, "probe.rocket") == 0) c->probe_rocket = (int32_t)v;
+        else if (strcmp(key, "probe.shimmer") == 0) c->probe_shimmer = (int32_t)v;
+        else if (strcmp(key, "probe.mouth") == 0) c->probe_mouth = (int32_t)v;
+        else if (strcmp(key, "probe.mench") == 0) c->probe_mench = (int32_t)v;
+        else if (strcmp(key, "probe.mench_ench") == 0) c->probe_mench_ench = (int32_t)v;
+        else if (strcmp(key, "probe.qbuff") == 0) c->probe_qbuff = (int32_t)v;
+        else if (strcmp(key, "probe.qbuff_mana") == 0) c->probe_qbuff_mana = (int32_t)v;
+        else if (strcmp(key, "probe.hunger") == 0) c->probe_hunger = (int32_t)v;
+        else if (strcmp(key, "probe.ejump") == 0) c->probe_ejump = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5424,6 +5543,295 @@ worker:
              * dead tick (releaseInventory 1 -> Open(), Player.cs:14682). */
             sim->players[sim->world.my_player].control_inv = 1;
             sim->players[sim->world.my_player].release_inventory = 1;
+        }
+        if (cfg.probe && cfg.probe_dash >= 0) {
+            /* Port-only dash state: dashType N with dashDelay -1, a dash
+             * already started (KeyDoubleTap callers, Player.cs:20728). */
+            sim->players[sim->world.my_player].dash = cfg.probe_dash;
+            sim->players[sim->world.my_player].dash_type = cfg.probe_dash;
+            sim->players[sim->world.my_player].dash_delay = -1;
+        }
+        if (cfg.probe && cfg.probe_forbid) {
+            /* Port-only Forbidden armor set: setForbidden 1 with the
+             * cooldown unlocked, the harness film_double_tap switch (strip
+             * 0119, LuminiteTickHarness.ApplyFilmDoubleTap), and a held down
+             * tap with the double-tap timer armed so the m == 0 (down) arm
+             * fires every tick (Player.cs:20728-20772, 47291-47298). The
+             * rest point is seeded at the player's feet center: the tape's
+             * camera sits near world origin, so MinionRestTargetAim's
+             * Distance <= 1000 gate rejects the crosshair and would never
+             * move the rest point (Player.cs:47489). */
+            tr_tick_player_t *fp = &sim->players[sim->world.my_player];
+            sim->film_double_tap = 1;
+            fp->set_forbidden = 1;
+            fp->set_forbidden_cooldown_locked = 0;
+            fp->control_down = 1;
+            fp->release_down = 1;
+            fp->double_tap_cardinal_timer[0] = 15;
+            fp->minion_rest_target_point.x =
+                fp->position.x + (float)fp->width / 2.0f;
+            fp->minion_rest_target_point.y = fp->position.y + (float)fp->height;
+        }
+        if (cfg.probe && cfg.probe_shimmer) {
+            /* Port-only Shimmering debuff, re-added every tick because the
+             * arm itself DelBuffs it when the player is airborne over
+             * non-solid tiles (Player.cs:9642-9645); AddBuff 353/60 as the
+             * shimmer pool leaves it (buffTime 60, Player.cs:9637). */
+            rc = tr_player_add_buff(sim, &sim->players[sim->world.my_player],
+                                    353, 60, 1);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe shimmer %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_mouth >= 0) {
+            /* Port-only food/drink use: SetDefaults the held item with
+             * itemAnimation armed, then the food/drink particle emitters
+             * run directly (they fire on every use tick of ItemCheck;
+             * itemAnimation < 1 returns early, Player.cs:36397/36413). The
+             * probe is the caller, as with probe.chest. */
+            tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            rc = tr_item_set_defaults(&mp->inventory[0], cfg.probe_mouth);
+            if (rc == TR_TICK_OK) {
+                mp->selected_item = 0;
+                mp->item_animation = 20;
+                rc = tr_player_item_emit_food_particles(sim, mp,
+                                                        &mp->inventory[0]);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_player_item_emit_drink_particles(sim, mp,
+                                                         &mp->inventory[0]);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe mouth %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_mench >= 0 && probe_npc_slot >= 0
+            && probe_npc_slot < sim->npc_count
+            && sim->npcs[probe_npc_slot].active) {
+            /* Port-only melee-enchant on-hit: SetDefaults the held item,
+             * re-arm the spawn flag (ItemCheck_OwnerOnlyCode arms it at
+             * itemAnimation max, Player.cs:36252-36256), and call
+             * ApplyNPCOnHitEffects directly against the probe NPC. The
+             * itemRectangle stand-in is the player's hitbox (the 5094/795
+             * arms never read it). The probe is the caller, as with
+             * probe.chest. */
+            tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            rc = tr_item_set_defaults(&mp->inventory[0], cfg.probe_mench);
+            if (rc == TR_TICK_OK) {
+                mp->selected_item = 0;
+                mp->melee_enchant = (uint8_t)cfg.probe_mench_ench;
+                if (cfg.probe_mench == 5094)
+                    mp->spawn_tentacle_spikes = 1;
+                if (cfg.probe_mench == 795)
+                    mp->spawn_blood_butcherer = 1;
+                rc = tr_player_melee_apply_npc_on_hit_effects(
+                    sim, mp, &mp->inventory[0],
+                    (int32_t)mp->position.x, (int32_t)mp->position.y,
+                    mp->width, mp->height, 10, 1.0f, probe_npc_slot, 10, 10);
+                /* Deactivate the spawned javelin (971/975): its aiStyle 113
+                 * update is the npc lane's file and the stuck-dust arm
+                 * (Projectile.cs 26632) is unported there. The probe only
+                 * needs the on-hit side effects. */
+                for (int32_t pi = 0; rc == TR_TICK_OK
+                     && pi < TR_TICK_SIM_PROJECTILE_CAP; pi++) {
+                    if (sim->projectiles[pi].active
+                        && sim->projectiles[pi].owner == mp->who_am_i
+                        && (sim->projectiles[pi].type == 971
+                            || sim->projectiles[pi].type == 975))
+                        sim->projectiles[pi].active = 0;
+                }
+            }
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe mench %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && (cfg.probe_frozen || cfg.probe_rocket)) {
+            /* Port-only wing states for the isolated player.Wings phase (the
+             * full player_update has its own copy of the block,
+             * player_update_full.c): 1 = frozen, 2 = webbed, 3 = stoned
+             * (Player.cs:22321); rocket forces rocketBoots 1 with rocketTime
+             * re-armed at rocketTimeMax (Player.cs:1936) every tick — pair
+             * with probe.armor="3,492" (Demon Wings, wingSlot 1) for
+             * wingsLogic, and the one-shot 3-tile lift makes velocity.Y != 0
+             * real (the tape spawns the player on the ground). The probe is
+             * the caller, as with probe.chest. */
+            tr_tick_player_t *wp = &sim->players[sim->world.my_player];
+            if (cfg.probe_frozen) {
+                wp->frozen = (cfg.probe_frozen == 1);
+                wp->webbed = (cfg.probe_frozen == 2);
+                wp->stoned = (cfg.probe_frozen == 3);
+            }
+            if (cfg.probe_rocket) {
+                wp->rocket_boots = 1;
+                wp->rocket_time = 7;
+                if (!cfg.probe_rocket_lifted) {
+                    cfg.probe_rocket_lifted = 1;
+                    wp->position.y -= 48.0f;
+                }
+            }
+            rc = tr_player_wings(sim, sim->world.my_player);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe wings %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_guide >= 0) {
+            /* Port-only guide hover item (Recipe.FindRecipes Recipe.cs:455).
+             * The crafting window calls FindRecipes every open tick
+             * (Main.DrawInventory), which the tape has no UI for — the probe
+             * calls it directly with the override in place. */
+            sim->guide_item_override = cfg.probe_guide;
+            tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
+        }
+        if (cfg.probe && cfg.probe_qbuff) {
+            /* Port-only QuickBuff hotkey, called directly every tick (the
+             * film quickbuff action, strip 0081, never appears in existing
+             * strips). probe.qbuff_mana forces inventory slot 0's item.mana
+             * so the QuickBuff CheckMana arm runs (Player.cs:4085-4098; no
+             * vanilla non-summon item has mana > 0 and buffType > 0). */
+            tr_tick_player_t *qp = &sim->players[sim->world.my_player];
+            if (cfg.probe_qbuff_mana > 0)
+                qp->inventory[0].mana = cfg.probe_qbuff_mana;
+            rc = tr_tick_player_quick_buff(sim, sim->world.my_player);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe qbuff %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_hunger) {
+            /* Port-only hunger reset: re-add the Peckish debuff (332) and
+             * call TryToResetHungerToNeutral directly (the food-use tail,
+             * item_consume.c:1169 / Player.cs:42607-42616); the probe is
+             * the caller, as with probe.chest. */
+            tr_tick_player_t *hp = &sim->players[sim->world.my_player];
+            rc = tr_player_add_buff(sim, hp, 332, 100, 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_player_try_to_reset_hunger(sim, hp);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe hunger %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_ejump >= 0) {
+            /* Port-only extra jump N: force Enabled + Available every tick
+             * and run the ExtraJumpLoader phases directly (ProcessJumps
+             * ExtraJumpLoader.cs:145, UpdateHorizontalSpeeds :125,
+             * JumpVisuals :134). The probe is the caller, as with
+             * probe.chest; index 3 (SantankMountJump) has no other reach. */
+            tr_tick_player_t *ep = &sim->players[sim->world.my_player];
+            if (cfg.probe_ejump < 0
+                || cfg.probe_ejump >= (int32_t)(sizeof(ep->extra_jumps)
+                                                / sizeof(ep->extra_jumps[0]))) {
+                fprintf(stderr, "FAIL probe.ejump %d out of range\n",
+                        (int)cfg.probe_ejump);
+                goto fail;
+            }
+            ep->extra_jumps[cfg.probe_ejump].enabled = 1;
+            ep->extra_jumps[cfg.probe_ejump].available = 1;
+            ep->extra_jumps[cfg.probe_ejump].active = 0;
+            rc = tr_player_process_extra_jumps(sim, ep);
+            if (rc == TR_TICK_OK)
+                rc = tr_player_extra_jump_horizontal_speeds(sim, ep);
+            if (rc == TR_TICK_OK)
+                rc = tr_player_extra_jump_visuals(sim, ep);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe ejump %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_sleep) {
+            /* Port-only sleeping state, forced every tick (UpdateState may
+             * StopSleeping with no bed tile). Values match StartSleeping on
+             * a real bed: sleepingIndex >= 0, nonzero visualOffsetOfBedBase
+             * (PlayerSleepingHelper.cs 125-158) and the rotation from
+             * SetIsSleepingAndAdjustPlayerRotation (PlayerSleepingHelper.cs
+             * 52-58). */
+            tr_tick_player_t *sl = &sim->players[sim->world.my_player];
+            sl->sleeping.is_sleeping = 1;
+            sl->sleeping.sleeping_index = 1;
+            sl->sleeping.visual_offset_of_bed_base.x = 16.0f;
+            sl->sleeping.visual_offset_of_bed_base.y = 0.0f;
+            sl->full_rotation = 1.5707964f * (float)(-sl->direction);
+            /* Movement keys would StopSleeping (UpdateState
+             * PlayerSleepingHelper.cs 88-92); the probe holds none. */
+            sl->control_left = 0;
+            sl->control_right = 0;
+            sl->control_up = 0;
+            sl->control_down = 0;
+            sl->control_jump = 0;
+            if (sim->ck) {
+                /* UpdateState re-checks GetSleepingTargetInfo at
+                 * (Bottom + (0,-2)) every tick, so the probe keeps a bed
+                 * tile (type 79, a right-facing bed column, frameX 90 /
+                 * frameY 18) under the player's feet: sleeping_target_info
+                 * reads it as variant 1, direction 1. */
+                tr_world_t *tw = &sim->ck->world;
+                int32_t bx = (int32_t)((sl->position.x + (float)(sl->width / 2)) / 16.0f);
+                int32_t by = (int32_t)((sl->position.y + (float)sl->height - 2.0f) / 16.0f);
+                if (bx >= 0 && by >= 0 && bx < tw->width && by < tw->height) {
+                    size_t tid = tr_tile_id(tw, bx, by);
+                    tw->tile_type[tid] = 79;
+                    tw->state[tid].bits |= TR_STATE_ACTIVE;
+                    tw->state[tid].frame_x = 90;
+                    tw->state[tid].frame_y = 18;
+                    tr_tick_dirty_xy(bx, by);
+                }
+            }
+        }
+        if (cfg.probe && cfg.probe_chest) {
+            /* Port-only open portable chest, as Main.TryInteractingWith
+             * MoneyTrough / TryInteractingWithVoidLens leave the player
+             * (chest -2 / -5 with the tracker Set, Main.cs 31690+): forced
+             * every tick so HandleBeingInChestRange runs its projectile
+             * arms (Player.cs:24950). The projectile spawns once, at the
+             * player, as the item use would. */
+            tr_tick_player_t *cp = &sim->players[sim->world.my_player];
+            int32_t forced_chest = (cfg.probe_chest == 5 || cfg.probe_chest == 15) ? -5 : -2;
+            if (cfg.probe_chest != 6 && cfg.probe_chest != 15
+                && cfg.probe_chest_proj == -1) {
+                int32_t pslot = -1;
+                int32_t ptype = (forced_chest == -5) ? 734 : 525;
+                if (tr_projectile_new(sim, cp->position.x + (float)cp->width / 2.0f,
+                                      cp->position.y, 0.0f, 0.0f, ptype, 0, 0.0f,
+                                      sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                                      &pslot) == TR_TICK_OK && pslot >= 0)
+                    cfg.probe_chest_proj = pslot;
+                else
+                    cfg.probe_chest_proj = -2; /* spawn failed, don't retry */
+            }
+            if (cfg.probe_chest == 6 || cfg.probe_chest == 15
+                || cfg.probe_chest_proj == -2) {
+                /* Track an inactive slot: the close arm (Player.cs:24955). */
+                int32_t i;
+                cfg.probe_chest_proj = -2;
+                for (i = 0; i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+                    if (!sim->projectiles[i].active) {
+                        cfg.probe_chest_proj = i;
+                        break;
+                    }
+                }
+            }
+            if (cfg.probe_chest_proj >= 0) {
+                cp->chest = forced_chest;
+                if (forced_chest == -5)
+                    sim->void_lens_index[sim->world.my_player] = cfg.probe_chest_proj;
+                else
+                    sim->piggy_tracker_index[sim->world.my_player] = cfg.probe_chest_proj;
+                /* The full player_update has no HandleBeingInChestRange call
+                 * site (Player.cs:21107 runs it from the census strips); the
+                 * probe is the caller, as with probe.guide. */
+                tr_tick_player_handle_being_in_chest_range(sim,
+                                                           sim->world.my_player);
+            }
         }
         if (rc != TR_TICK_OK) {
             fprintf(stderr, "FAIL tick=%d apply-action %s\n", (int)tick_number,

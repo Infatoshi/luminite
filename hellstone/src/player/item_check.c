@@ -444,16 +444,16 @@ int tr_player_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t 
                                      float *py, int add_gfx_off_y)
 {
     /* Player.RotatedRelativePoint(pos, reverseRotation: false, addGfxOffY)
-     * Player.cs:2941-2965. Sleeping and sitting offsets fail closed. */
+     * Player.cs:2941-2965. */
     float num = p->full_rotation;
     float vx = p->position.x + (float)(p->width / 2);
     float vy = p->position.y + (float)p->height + p->gfx_off_y;
     int32_t num2;
     float v2x = 0.0f, v2y, rx = 0.0f, ry, dx, dy;
+    float dirx, diry;
 
-    if (p->sleeping.is_sleeping || p->sitting.is_sitting)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED RotatedRelativePoint sleeping/sitting offset Player.cs:2954");
+    if (p->sleeping.is_sleeping)
+        num = 0.0f;
     if (p->mount.active && !tr_mount_supported(p->mount.type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED RotatedRelativePoint mount type %d Player.cs:2948",
@@ -471,6 +471,22 @@ int tr_player_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t 
     held_rotate(&dx, &dy, num);
     *px = vx + dx + v2x;
     *py = vy + dy + v2y;
+    dirx = (float)p->direction;
+    diry = p->grav_dir;
+    if (p->sleeping.is_sleeping) {
+        /* GetSleepingOffsetInfo PlayerSleepingHelper.cs 27-33. */
+        *px += p->sleeping.visual_offset_of_bed_base.x * dirx;
+        *py += p->sleeping.visual_offset_of_bed_base.y * diry
+            + (float)p->sleeping.sleeping_index * p->grav_dir * -4.0f;
+    }
+    if (p->sitting.is_sitting) {
+        /* GetSittingOffsetInfo PlayerSittingHelper.cs 16-28. */
+        float seat = -4.0f + (float)(int32_t)p->sitting.offset_for_seat.y;
+        *px += (float)(p->sitting.sitting_index * p->direction * 8)
+            + p->sitting.offset_for_seat.x * dirx;
+        *py += (float)p->sitting.sitting_index * p->grav_dir * -4.0f
+            + p->sitting.offset_for_seat.y * p->grav_dir + seat;
+    }
     return TR_TICK_OK;
 }
 
@@ -2908,17 +2924,19 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t
     int rc;
     const double pi = 3.14159265358979323846;
 
-    if (p->mount.active && p->mount.type == 52)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mouth particles mount Player.cs:36404");
     if (p->full_rotation != 0.0f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED mouth particles fullRotation Player.cs:2889");
-    /* MouthPosition Player.cs 2884. Wolf (type 52) has a MouthPosition
-     * delegate; other mounts fall through. MountedCenter Player.cs 2306.
-     * RotatedRelativePoint identity when fullRotation 0. */
+    /* MouthPosition Player.cs 2884-2897. Wolf (type 52) overrides it with
+     * DelegateMethods.Mount.WolfMouthPosition (DelegateMethods.cs 123-129,
+     * wired at Mount.cs 1976): the spin is (direction * 22, gravDir * -6)
+     * instead of the default (direction * 8, gravDir * -4); other mounts
+     * fall through. MountedCenter Player.cs 2306. RotatedRelativePoint
+     * identity when fullRotation 0. */
     {
         float hitbox;
+        float spin_x;
+        float spin_y;
 
         hitbox = 0.0f;
         if (p->mount.active)
@@ -2926,9 +2944,15 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t
         else if (p->portable_stool_info.is_in_use)
             hitbox = (float)(p->portable_stool_info.height_boost
                              - p->portable_stool_info.visual_y_offset);
-        mouth.x = p->position.x + (float)(p->width / 2)
-            + (float)p->direction * 8.0f;
-        mouth.y = p->position.y + 21.0f + hitbox + p->grav_dir * -4.0f;
+        spin_x = (float)p->direction * 8.0f;
+        spin_y = p->grav_dir * -4.0f;
+        if (p->mount.active && p->mount.type == 52) {
+            /* DelegateMethods.Mount.WolfMouthPosition DelegateMethods.cs 123. */
+            spin_x = (float)p->direction * 22.0f;
+            spin_y = p->grav_dir * -6.0f;
+        }
+        mouth.x = p->position.x + (float)(p->width / 2) + spin_x;
+        mouth.y = p->position.y + 21.0f + hitbox + spin_y;
         if (p->sleeping.is_sleeping) {
             mouth.x += p->sleeping.visual_offset_of_bed_base.x
                 * (float)p->direction;
@@ -2992,7 +3016,7 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t
     return TR_TICK_OK;
 }
 
-static int emit_food_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
+int tr_player_item_emit_food_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                const tr_tick_item_t *it)
 {
     int32_t ncolors;
@@ -3725,7 +3749,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = emit_held_item_light(sim, p, item);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = emit_food_particles(sim, p, item);
+        rc = tr_player_item_emit_food_particles(sim, p, item);
         if (rc != TR_TICK_OK)
             return rc;
         rc = tr_player_item_emit_drink_particles(sim, p, item);

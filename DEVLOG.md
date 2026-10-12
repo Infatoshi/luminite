@@ -9532,4 +9532,400 @@ PASS; standard accept-exact pass 106 still PASS prefix [0,107)
 (foreground JOBS=4) 71 runs 0 FAIL 0 unimpl. All six p2 worlds now
 prefix [0,107) exact.
 LANE-DONE
+## 2026-10-11 (round 5, session 1)
+
+<!-- ai: GLM-5.3 -->
+DashMovement burn-down, commit 78572bce on glm/fuzz, `make test` 462 PASS /
+0 fail. Started with the rule-11 glm-base merge (already up to date). (1)
+dash.c dashDelay<0 arm: the "UNIMPLEMENTED dash StopSleeping" fail-close and
+the local stop_vanity copy are replaced with
+tr_player_stop_vanity_actions (StopPettingAnimal + sitting.SitUp +
+sleeping.StopSleeping, Player.cs:27071; helpers already ported in sitting.c
+and used by death.c). (2) rope.c: the simplified dash_movement_rope copy
+(dash==2 Player.cs:17787, dash==3 17841, dashDelay<0 17904, dash>=1 17999
+fail-closes) is deleted and the pulley path now calls the full
+tr_player_dash_movement - identical behavior for dash==0, which is all any
+recording reaches there. (3) New port-only tick_tape key probe.dash=N: forces
+dash/dashType N with dashDelay -1 (a dash already started, as KeyDoubleTap
+leaves it) every tick. Reach evidence: am-1006 + probe=1 + probe.dash=2 and
+=3 fired the dashDelay<0 arm 300x/session each on the instrumented build;
+probe.dash=1/4/5 also PASS clean (dust arms, door helper, velocity taper).
+Clean build A/B byte-identical over two runs (state.zst 841e273f,
+events.zst e036cd84, rng.zst af1d5e9d; scratch/fuzz/r5-s1-dash). dash.c
+4 -> 2 grep lines (setForbidden 47294 needs MinionRestTargetAim +
+CommandForbiddenStorm, rope.c 2 world-tiles state guards), player/
+UNIMPLEMENTED 500 -> 492. No oracle evidence (probe-only). Checks: rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s1-sweep.log); tape-replay PASS x6 (am-1006,
+pf-death-mediumcore, xs-gm2, pf-hold-frame, pf-te-platter, pf-drop-recipes).
+
+Next step: dash.c setForbidden (MinionRestTargetAim +
+CommandForbiddenStorm), probe.sleep/bed reach for the sleeping offsets, then
+crafting hover (CollectGuideRecipes) and portable chest probe keys.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 2)
+
+Sleeping/sitting offset arms, commit 839c9c21 on glm/fuzz, `make test` 462
+PASS / 0 fail. (1) The "RotatedRelativePoint sitting/sleeping" fail-closes in
+mount.c and item_check.c and the "MouthPosition sleeping (no fixture)"
+fail-close in item_consume.c are replaced with the full offsets:
+fullRotation 0 while sleeping (Player.cs 2954-2956), then
+GetSleepingOffsetInfo (PlayerSleepingHelper.cs 27-33) and
+GetSittingOffsetInfo (PlayerSittingHelper.cs 16-28) added after the rotation
+- the same shape as the existing item_shoot.c copy. (2) New port-only
+tick_tape key probe.sleep=1: forces isSleeping + sleepingIndex +
+visualOffsetOfBedBase + the SetIsSleepingAndAdjustPlayerRotation fullRotation
+every tick, zeroes movement controls (UpdateState stops sleeping on any of
+them, PlayerSleepingHelper.cs 88-92), and writes a bed tile (type 79,
+frameX 90 / frameY 18) under the player's feet every tick so UpdateState's
+GetSleepingTargetInfo re-check passes with no bed placement.
+
+Reach evidence: hv-shoot-674 + probe=1 + probe.sleep=1 + probe.item=8 (torch
+held: damage 0, so the UpdateState weapon clause stays false) fired the
+item_check.c sleeping arm 630x over 600 ticks on the instrumented build.
+Clean build A/B byte-identical over two runs (events.zst dfbdb127,
+state.zst 22104158, rng.zst 4e9fedf0; scratch/fuzz/r5-s2-sleep). The
+item_consume.c MouthPosition sleeping arm (drink particles with a potion)
+and the mount.c arm are ported but not probe-reached yet: mount.Active makes
+UpdateState stop sleeping every tick, so the mount.c sleeping arm is dead in
+real play too (UpdateState runs before the mount offset code); the
+MouthPosition arm needs a potion-use probe input. Both keep the exact C#
+math, fail-closed behavior removed. player/ UNIMPLEMENTED 492 -> 486.
+Checks: rule-10 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s2-sweep.log); tape-replay PASS x7 (pf-sleep, pf-bed-sleep,
+pf-sleep-helmet, am-1006, hv-shoot-674, pf-hold-frame, xs-gm2).
+
+Next step: crafting hover (CollectGuideRecipes) and portable-chest range
+probe keys; then dash.c setForbidden (MinionRestTargetAim +
+CommandForbiddenStorm).
+<!-- /ai -->
+
+## 2026-10-11 (round 5, session 3)
+
+<!-- ai: GLM-5.3 -->
+Crafting hover, commit 0b7af091 on glm/fuzz, `make test` 462 PASS / 0 fail.
+Started with the rule-11 glm-base merge (brought 18 files of upstream
+changes). Ported the Recipe.CollectGuideRecipes fail-close (Recipe.cs
+610-643) in find_recipes.c to the full loop over the extracted recipe
+table: createItem.type==0 break, Disabled skip, and the Recipe.cs:629
+ingredient test - IsTheSameAs (type equality for vanilla items,
+Item.cs:50699), useWood/useSand/useIronBar/useFragment/usePressurePlate
+(Recipe.cs 333/381/367/392/403, each any<Group> + both ids in the group's
+id set, reusing the k_grp_* tables), and AcceptedByItemGroups (Recipe.cs
+115). TryRefocusingRecipe + VisuallyRepositionRecipes (Recipe.cs 655/647)
+moved into a shared tail used by both branches, matching the C# order
+(oldRecipe/focusY/Clear run before the guide check). The old stack-aware
+guide_item_is_air is now guide_item_type (override wins).
+
+New port-only tick_tape key probe.guide=type: sets
+Main.guideItem.type (sim->guide_item_override, port-only field) and calls
+tr_recipe_find_recipes directly every tick - the crafting window runs
+FindRecipes each open tick (Main.DrawInventory) and the tape has no UI;
+none of the ported callers (GetItem, item change, adj-tile delta, chest)
+fire in a plain walking probe, which is why the first instrumented run
+showed 0 reach.
+
+Reach evidence: am-1006 + probe=1 + probe.guide=9 + probe.walk=1 fired the
+branch 600x/600 ticks on the instrumented build (temp fprintf, reverted);
+probe.guide=22 (iron bar, group-substitution arm) also PASS clean. Clean
+build A/B byte-identical over two runs (events.zst 02db6d19, state.zst
+ca551f06; scratch/fuzz/r5-s3-guide). player/ UNIMPLEMENTED count 486 -> 486
+(the CollectGuideRecipes close went away; a defensive AddToAvailableRecipes
+overflow bound mirroring the main branch's took its 2 grep lines - the
+guide branch adds at most one row per recipe, rows 2940 < 3000, so it is
+unreachable). Checks: rule-10 sample sweep foreground 72 clean / FAIL 0 /
+unimpl 0 (scratch/fuzz/r5-s3-sweep.log); tape-replay PASS x4 (pf-drop-
+recipes, pf-te-platter, xs-gm2, pf-sleep) plus the am-1006 probe runs.
+
+Next step: portable-chest range probe keys (piggy bank / safe / forge /
+void vault), then dash.c setForbidden (MinionRestTargetAim is a tile scan;
+CommandForbiddenStorm needs Collision.AimingLaserScan +
+CanSpawnSandstormFriendly + the dust pool + a NewProjectile 656 spawn).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 4)
+
+Portable-chest range, commit 5fb776ee on glm/fuzz, `make test` 462 PASS /
+0 fail. Rule-11 glm-base merge: already up to date. Ported the
+HandleBeingInChestRange projectile arms (Player.cs:24942-25018) in chest.c,
+replacing the "UNIMPLEMENTED portable chest range Player.cs:24950"
+fail-close: piggyBankProjTracker (types 525/960) and voidLensChest (734)
+each either re-point chestX/chestY at the tracked projectile's hitbox
+point closest to the player center (Rectangle.ClosestPointInRect,
+Utils.cs 901-916, on the int hitbox) or close the chest with
+Recipe.FindRecipes; flag returns before the placed-chest tile range.
+New sim field void_lens_index mirrors piggy_tracker_index
+(tick_sim.h). Sound calls are no-ops (Main.cs:31674). New port-only
+probe key probe.chest=N (2 live Money Trough, 5 live Void Lens, 6/15
+dead tracker): forces chest -2/-5 with the tracker Set and calls
+tr_tick_player_handle_being_in_chest_range directly, since full
+player_update has no call site (Player.cs:21107 runs via the census
+strips). Reach evidence: instrumented build fired all four arms 400x/400
+ticks on am-1006 + probe=1 (scratch/fuzz/r5-s4-chest/m2 m5 m6 m15), no
+UNIMPLEMENTED; clean-build A/B byte-identical (a2/b2 state.zst
+48ab0536). No oracle evidence (probe-only). Checks: rule-10 sample
+sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s4-sweep.log); tape-replay PASS x8 (am-1006,
+pf-chest-open, pf-chest2-open, pf-chest-key, pf-voidvault-open,
+wl-chest-unlock, pf-drop-recipes, pf-te-platter). player/
+UNIMPLEMENTED 486 -> 482 (the portable range close had 4 grep lines).
+Next step: dash.c setForbidden (MinionRestTargetAim tile scan;
+CommandForbiddenStorm needs Collision.AimingLaserScan +
+CanSpawnSandstormFriendly + the dust pool + a NewProjectile 656 spawn).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 5)
+
+KeyDoubleTap setForbidden, commit on glm/fuzz, `make test` 462 PASS /
+0 fail. Rule-11 glm-base merge: already up to date. Ported the full
+setForbidden arm (Player.cs:47294-47298) in dash.c, replacing the
+"UNIMPLEMENTED KeyDoubleTap setForbidden" fail-close: MinionRestTargetAim
+(Player.cs:47437-47491, mouse-world tile scan up/down 20,
+SolidTileAllowBottomSlope floor walk WorldGen.cs:51968-51985,
+Distance<=1000 gate) and CommandForbiddenStorm (Player.cs:47342-47435):
+projectile 656 owner scan, StrayMethods.CanSpawnSandstormFriendly
+(StrayMethods.cs:57-70, Collision.ExpandVertically Collision.cs:2946-2983),
+Collision.AimingLaserScan (Collision.cs:3118-3124) with the 269 dust ring
+and line, CheckMana(20, pay) Player.cs:47237-47259, ai[0] 780 re-arm, and
+the NewProjectile 656 spawn at GetTotalDamage(MagicSummonHybrid=8).
+tr_collision_laser_scan gained a sample_count param (was hard-coded 3; 3
+callers updated + collision_query_test). New port-only probe key
+probe.forbid=1: forces setForbidden 1 with the cooldown unlocked, the
+harness film_double_tap switch (strip 0119; am-1006's meta has it 0 so
+the arm never runs there), a held down tap with timer[0]=15 so the m==0
+arm fires every tick, and seeds MinionRestTargetPoint at the player's
+feet (the tape camera sits near world origin, so the aim's Distance gate
+correctly rejects the crosshair; the arena roof blocks the 10-tile
+clearance, so the spawn tail reaches only on open-surface fixtures).
+Reach evidence: aim+storm fired 400x/400 ticks on am-1006 + probe=1; on
+die-respawn the full tail ran (269 dust lines, mana pay, 656 spawn) 4x,
+two runs byte-identical (actual digest 7aa41a82...), instrumented and
+clean builds identical. No oracle evidence (probe-only). Checks: rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s5-sweep.log); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+Next step: shimmer / frozen / tongued / pulley probe keys, then
+sleeping/sitting offsets and rocket-wing time.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 6)
+
+Wings block burn-down, commit 7bed14e6 on glm/fuzz, `make test` 462
+PASS / 0 fail. Rule-11 glm-base merge: already up to date. Ported the
+frozen/webbed/stoned arm (Player.cs:22321-22329: mount.Dismount gate,
+velocity.Y += gravity clamped at maxFallSpeed, sandStorm = false,
+CancelAllJumpVisualEffects Player.cs:30264) and the rocket-wing time
+(Player.cs:22340-22348: wingTime += rocketTime * 6, clamp at
+wingTimeMax + num46, rocketTime = 0) in wings.c, replacing those
+fail-closes; hover_fall (Player.cs:22772) now runs for both arms, as in
+C# after the frozen if/else. pulley (22035), tongued (22089),
+mount.Active (22090) and merman (22090) stay fail-closed (pulley is the
+full rope-physics block; the others need grapple/mount probe reach).
+isCustomWings stays fail-closed but is unreachable (ItemLoader.
+WingUpdate returns false without mods). New port-only probe keys
+probe.frozen=1/2/3 (frozen/webbed/stoned flag forced) and probe.rocket=1
+(rocketBoots 1, rocketTime re-armed at rocketTimeMax Player.cs:1936,
+one-shot 3-tile lift for velocity.Y != 0; pair with
+probe.armor=3,492 Demon Wings wingSlot 1 -> wingsLogic 1); both call the
+isolated player.Wings phase directly, as probe.chest does. Reach
+evidence: frozen arm 400x/400 ticks on am-1006 + probe.frozen=1 (two
+runs byte-identical, actual digest 417a6eed...); rocket arm 51x on
+am-1006 + probe.rocket=1 + probe.armor=3,492 (two runs byte-identical,
+actual digest d1a37f92...); clean build digests identical. No oracle
+evidence (probe-only). Checks: rule-10 sample sweep foreground 72 clean
+/ FAIL 0 / unimpl 0 (scratch/fuzz/r5-s6-sweep.log); tape-replay PASS x6
+(am-1006, die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2,
+pf-chest-open). Note: the composed full player_update already had both
+arms (player_update_full.c 6083/6108); the composed frozen arm returns
+at 6096 and so skips the 22749 maxFallSpeed clamp and 22772 hover block
+that C# still runs - flagged for a later pass.
+
+Next step: sleeping/sitting offsets (probe.sitting), then shimmer
+(buff 160 arm is ported; needs the debuff probe reach), melee-enchant
+items, quick_actions catch-alls.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 7: shimmer reach landed, probe.shimmer)
+
+Shimmer reach, commit cdca1bfe on glm/fuzz, `make test` 462 PASS / 0
+fail. Rule-11 glm-base merge: already up to date. The Shimmering arm
+itself was already ported (debuffs.c case 353, Player.cs:9613-9646) -
+session 6's "buff 160" is buff 353. The gap was reach: probe.buffs
+applies only at tick 0 and the arm DelBuffs the buff on the first tick
+(the tape spawns the player airborne over non-solid tiles, so flag32=0
+-> DelBuff, Player.cs:9642-9645); a tick-0 add fired the arm exactly
+once. New port-only probe key probe.shimmer=1: AddBuff 353/60 every
+tick (quiet, no RNG), which keeps the arm alive and also runs the
+shimmering gravity gate (Player.cs:20278-20287) and the shimmer
+transparency update (reset_effects.c, Player.cs:15522-15531). Reach
+evidence: instrumented build fired the arm 400x/400 ticks on am-1006 +
+probe.shimmer=1 (scratch/fuzz/r5-s7-shimmer/shim-count2.log), then two
+clean runs byte-identical, actual digest 78ec2539..., 0 UNIMPLEMENTED
+(shim-clean1/2.log). No oracle evidence (probe-only). Checks: rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s7-sweep.log); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+
+Next step: MouthPosition mount delegates - only the wolf (mount 52)
+sets a MouthPosition delegate (Mount.cs:1976) and item_consume.c
+already handles it inline; the open piece is the wolf mouth-particles
+fail-close (item_check.c:2926, Player.cs:36404) plus probe.mount=52
+reach evidence. Then melee-enchant items, quick_actions catch-alls,
+coins/extra_jumps allow-lists.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 8: wolf MouthPosition arm ported, probe.mouth)
+
+MouthPosition mount-delegate burn-down, commit 8e13248e on glm/fuzz,
+`make test` 462 PASS / 0 fail. Rule-11 glm-base merge: already up to
+date. Ported the wolf arm in emit_mouth_particles (item_check.c),
+replacing the "UNIMPLEMENTED mouth particles mount Player.cs:36404"
+fail-close with the DelegateMethods.Mount.WolfMouthPosition spin
+(DelegateMethods.cs:123-129, wired at Mount.cs:1976): spin
+(direction * 22, gravDir * -6) instead of the default
+(direction * 8, gravDir * -4); mount 52 is the only mount with a
+MouthPosition delegate, and the inline copy in item_consume.c
+mouth_position already had it. Exposed
+tr_player_item_emit_food_particles (was static) beside the drink
+emitter. New port-only probe key probe.mouth=type: SetDefaults the
+held item with itemAnimation armed every tick and calls the food/drink
+particle emitters directly (they fire on every use tick of ItemCheck,
+Player.cs:35783-35789); pair with probe.mount=52. Reach evidence:
+instrumented build fired the wolf branch 387x on am-1006 + probe=1 +
+probe.mount=52 + probe.mouth=357 (food path) and 800x with
+probe.mouth=28 (drink path, item_consume copy), then clean runs
+byte-identical per pair (only tape_wall_s differs; actual aux digest
+e06b75acc514af85 stable across all runs) — scratch/fuzz/r5-s8-mouth.
+No oracle evidence (probe-only). Checks: rule-10 sample sweep
+foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s8-sweep.log); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+Build note: root `make` does NOT relink out/hellstone/tick_tape;
+`make -C hellstone ../out/hellstone/tick_tape` does — stale-binary
+trap cost a debug loop this session.
+
+Next step: melee-enchant items, quick_actions catch-alls,
+coins/extra_jumps allow-lists (the remaining round-5 stops).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (round 5, session 9: melee-enchant StatusNPC prefix ported, probe.mench)
+
+Tentacle/Blood javelin burn-down, commit 9f472b35 (+ DEVLOG) on glm/fuzz,
+`make test` 462 PASS / 0 fail (scratch/fuzz/r5-s9-test.log). Rule-11
+glm-base merge: already up to date. Ported the Projectile.StatusNPC
+enchant prefix into the melee_hit.c tentacle/blood arms, replacing the
+"UNIMPLEMENTED tentacle/blood StatusNPC Player.cs:36764/36779"
+fail-closes: both javelins spawn melee = true (Projectile.cs
+8606-8615 / 8692-8703) with noEnchantments default, so the StatusNPC
+gate (9429-9431) reduces to the owner's meleeEnchant; the prefix
+(9430-9457, shared helper, seeds 9433-9448 matching npc/combat.c
+status_npc) runs ahead of the 337/344 buff arms; meleeEnchant 7 has no
+StatusNPC arm. New port-only probe keys: probe.mench=item (SetDefaults
+held item 5094/795, spawn flag re-armed every tick,
+ApplyNPCOnHitEffects driven directly against the probe NPC) and
+probe.mench_ench=1-8 (meleeEnchant set directly - am-1006's phase list
+never runs player.UpdateBuffs, so probe.buffs="71,60" alone leaves
+melee_enchant 0; measured). The probe deactivates the spawned javelin
+so the unported aiStyle 113 stuck-dust arm (Projectile.cs 26632,
+npc/projectile lane) stays out of the player lane's probe. Reach
+evidence: instrumented readback shows NPC buffs 70/300 (prefix roll 5,
+then the re-arm ramp) + 337/540 with ench=1, only 337/540 with ench=0,
+400x/400 ticks on am-1006 + probe=1 + probe.npc=3; clean pair
+byte-identical and identical to the instrumented build's state log
+(sha256 ec9577a2...). No oracle evidence (probe-only). Checks: rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s9-sweep.log); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+
+NEXT SESSION: quick_actions catch-alls (hunger/pet/mana 9891/4217/4087,
+QuickMount gate), then coins and extra_jumps allow-lists (remaining
+round-5 stops).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (round 5, session 10: quick_actions catch-alls ported, probe.qbuff/probe.hunger)
+
+QuickBuff/hunger burn-down, commit 5bab049e on glm/fuzz, `make test` 462
+PASS / 0 fail (scratch/fuzz/r5-s10-test.log). Rule-11 glm-base merge:
+already up to date. Ported three fail-closes in quick_actions.c:
+UpdateHungerBuffs stage clears (Player.cs:9891-9915, !dontStarveWorld
+zeroes 332/333/334; the <=2 stage change stays fail-closed on
+EmoteBubble.MakeLocalPlayerEmote, EmoteBubble.cs:323 - a UI entity whose
+CheckForNPCsToReactToEmoteBubble writes town-NPC ai); the QuickBuff
+ShouldBother pet scan (Player.cs:4215-4222, unknown buff types are
+neither light nor vanity pets instead of fail-closed); and the QuickBuff
+CheckMana arm (Player.cs:4085-4098, CheckMana(item, -1, pay,
+blockQuickMana) reduces to GetManaCost vs statMana with pay +
+manaRegenDelay reset). GetManaCost exported from item_shoot.c as
+tr_player_item_get_mana_cost (Player.TML.cs:533). New port-only probe
+keys: probe.qbuff=1 (calls Player.QuickBuff directly each tick - the
+film quickbuff action, strip 0081, never appears in existing strips),
+probe.qbuff_mana=N (forces inventory[0].item.mana; no vanilla
+non-summon item has mana > 0 and buffType > 0), probe.hunger=1 (re-adds
+Peckish 332 and calls TryToResetHungerToNeutral, the food-use tail
+Player.cs:42607-42616). Reach evidence on am-1006 + probe=1: pet-scan j
+loop ran with real same/conflicting-category pet buffs (light 27 vs
+light 19 -> out=0, 129 loop iterations); check-mana fired (cost=10,
+stat=10, paid); the hunger reset path ran 400x/400 ticks PASSing with
+the oracle digest (TryToResetHungerToNeutral zeroes hunger times before
+UpdateHungerBuffs, so the quick_actions copy is a no-op tail there by
+the same C# code path - the clears run in the buffs.c UpdateBuffs
+copy); each probe pair byte-identical (state.zst + events.zst; actual
+digests 6aee4ed0..., dc787810... stable). Checks: rule-10 sample sweep
+foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s10-sweep.log); tape-replay PASS x7 (am-1006, am-103,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+Build note: run table dumps from hellstone/ (../out resolves to the
+shared tree from the worktree root).
+
+NEXT SESSION: coins allow-list (coins.c) and extra_jumps allow-list
+(ExtraJump.OnStarted/ProcessJumps/UpdateHorizontalSpeeds/ShowVisuals,
+ExtraJump.cs:118 etc.) - the last round-5 stops.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (round 5, session 11: SantankMountJump.OnStarted ported, probe.ejump; coins stop classified)
+
+extra_jumps allow-list burn-down, commit ec3206b2 on glm/fuzz, `make
+test` 462 PASS / 0 fail. Rule-11 glm-base merge: already up to date.
+Ported SantankMountJump.OnStarted (VanillaExtraJumps.cs:109-146) in
+extra_jumps.c: 15 iterations of two NewDust calls (type 4 alpha 100
+Color(250,230,230,150) with velocity = velocity*0.5 - player velocity
++ noGravity, then type 6 alpha 20 with velocity.Y -= 1 and fadeIn =
+NextFloat*2 every other iteration), then 3 gores at Bottom.Y - 22
+(Center.X-16 / position.X-36 / Right.X+4, type Main.rand.Next(61,63)),
+each gore_patch_cloud'd then += NextVector2Circular(1,1)*0.5 (new
+next_vec2_circular helper, Utils.cs:763; RNG sites 570-572). SANTANK
+(index 3) joined the ProcessJumps allow-list (ExtraJumpLoader.cs:149);
+UpdateHorizontalSpeeds (3f/1.5f) and GetDurationMultiplier (2f)
+already handled index 3; JumpVisuals needs no arm (no ShowVisuals
+override). New port-only probe key probe.ejump=N: forces
+extra_jumps[N] Enabled+Available every tick and runs ProcessJumps /
+UpdateHorizontalSpeeds / JumpVisuals directly (index 3 has no other
+reach: mount 46's aim effect only Enables, mount.c:2215).
+
+Reach evidence: am-1006 + probe=1 + probe.ejump=3, santank_on_started
+fired 400x/400 ticks on the instrumented build; clean build two runs
+byte-identical (actual digest e06b75ac..., the expected oracle FAIL is
+probe-induced). No oracle evidence (probe-only; no recording carries a
+santank mount jump). Checks: rule-10 sample sweep foreground 71 clean
+/ FAIL 0 / unimpl 0 (scratch/fuzz/r5-s11-sweep.log); tape-replay PASS
+x7 (am-1006, am-103, die-respawn, pf-drop-recipes, pf-te-platter,
+xs-gm2, pf-chest-open).
+
+Coins stop classified, no code change: the coins.c fail-close
+(tr_item_new_coin "non-coin type" Item.cs:50470) has no callers
+anywhere in the tree (rg verified) - the real coins arm, Player.DoCoins
+(Player.cs:32380-32397: stack==100 roll for 71/72/73, SetDefaults
+type+1, 54-slot merge, TurnToAir, recursion), is fully ported in
+coins.c and matches C# line for line; the Item.cs:50401 texture-table
+cap is GetDrawHitbox, which returns Empty on dedServ (client-only).
+Listed unreachable in PROGRESS.md.
+
+NEXT SESSION: verify the equips.c projectile-spawn stops
+(VolatileGelatin 12113 / Stardust 13754) against the round-5 probe
+coverage, then the round-5 finish line (LANE-DONE once every stop is
+ported or listed unreachable/blocked).
 <!-- /ai -->

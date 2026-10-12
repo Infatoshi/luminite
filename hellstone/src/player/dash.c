@@ -20,6 +20,7 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
@@ -224,6 +225,154 @@ static int solid_or_sloped(const tr_world_t *w, int32_t x, int32_t y)
     return 1;
 }
 
+static int platform_proper_top(int16_t frame_x)
+{
+    int num = (int)frame_x / 18;
+
+    /* WorldGen.PlatformProperTopFrame. WorldGen.cs:51950-51964. */
+    if ((num < 0 || num > 7) && (num < 12 || num > 16)) {
+        if (num >= 25)
+            return num <= 26;
+        return 0;
+    }
+    return 1;
+}
+
+static int solid_tile_allow_bottom_slope(const tr_tick_sim_t *sim, int32_t x,
+                                         int32_t y)
+{
+    /* WorldGen.SolidTileAllowBottomSlope. WorldGen.cs:51968-51985. */
+    const tr_world_t *w = sim->ck ? &sim->ck->world : NULL;
+    size_t id;
+    uint32_t bits;
+    int32_t t;
+    int32_t sl;
+
+    if (!w || !w->tile_type || !w->state || x < 0 || y < 0 || x >= w->width
+        || y >= w->height)
+        return 0;
+    id = tr_tile_id(w, x, y);
+    bits = w->state[id].bits;
+    if ((bits & TR_STATE_ACTIVE) == 0)
+        return 0;
+    t = (int32_t)w->tile_type[id];
+    if (!(sim->world.tile_solid[t] || sim->world.tile_solid_top[t]))
+        return 0;
+    sl = (int32_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+    if ((sl == 1 || sl == 2)
+        && !(tr_tile_sets_platforms(t) && platform_proper_top(w->state[id].frame_x)))
+        return 0;
+    if ((bits & TR_STATE_HALF_BLOCK) != 0 || (bits & TR_STATE_ACTUATED) != 0)
+        return 0;
+    return 1;
+}
+
+static int solid_tile3(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile3 as used by Collision.ExpandVertically
+     * (active, not actuated, solid or solid-top). */
+    const tr_world_t *w = sim->ck ? &sim->ck->world : NULL;
+    size_t id;
+    uint32_t bits;
+    int32_t t;
+
+    if (!w || !w->tile_type || !w->state || x < 0 || y < 0 || x >= w->width
+        || y >= w->height)
+        return 0;
+    id = tr_tile_id(w, x, y);
+    bits = w->state[id].bits;
+    if ((bits & TR_STATE_ACTIVE) == 0 || (bits & TR_STATE_ACTUATED) != 0)
+        return 0;
+    t = (int32_t)w->tile_type[id];
+    return sim->world.tile_solid[t] || sim->world.tile_solid_top[t];
+}
+
+static void expand_vertically(const tr_tick_sim_t *sim, int32_t x, int32_t y,
+                              int32_t up, int32_t down, int32_t *top,
+                              int32_t *bot)
+{
+    /* Collision.ExpandVertically. Collision.cs:2946-2983. */
+    int32_t i;
+    *top = y;
+    *bot = y;
+    if (!tr_worldgen_in_world(x, y, 10, sim->world.max_tiles_x,
+                              sim->world.max_tiles_y))
+        return;
+    for (i = 0; i < up; i++) {
+        if (*top <= 0 || *top < 10)
+            break;
+        if (solid_tile3(sim, x, *top))
+            break;
+        (*top)--;
+    }
+    for (i = 0; i < down; i++) {
+        if (*bot >= sim->world.max_tiles_y - 10
+            || *bot > sim->world.max_tiles_y - 10)
+            break;
+        if (solid_tile3(sim, x, *bot))
+            break;
+        (*bot)++;
+    }
+}
+
+static int can_spawn_sandstorm_friendly(tr_tick_sim_t *sim, float px, float py,
+                                        int32_t expand_up, int32_t expand_down)
+{
+    /* StrayMethods.CanSpawnSandstormFriendly. StrayMethods.cs:57-70. */
+    int32_t tx = tr_f32_to_i32(px) / 16;
+    int32_t ty = tr_f32_to_i32(py) / 16;
+    int32_t top;
+    int32_t bot;
+    int32_t i;
+
+    for (i = -1; i <= 1; i++) {
+        expand_vertically(sim, tx + i, ty, expand_up, expand_down, &top, &bot);
+        top++;
+        bot--;
+        if (bot - top < 10)
+            return 0;
+    }
+    return 1;
+}
+
+static void safe_normalize_zero(float x, float y, float *ox, float *oy)
+{
+    /* Vector2.SafeNormalize(Vector2.Zero) XNA Vector2.cs. */
+    float len = (float)sqrt((double)(x * x + y * y));
+
+    if (len < 1.0e-6f) {
+        *ox = 0.0f;
+        *oy = 0.0f;
+    } else {
+        *ox = x / len;
+        *oy = y / len;
+    }
+}
+
+static int storm_check_mana(tr_tick_sim_t *sim, tr_tick_player_t *p, int *ok)
+{
+    /* Player.CheckMana(20, pay: true). Player.cs:47237-47259. */
+    int32_t num = tr_f32_to_i32(20.0f * p->mana_cost);
+    int rc;
+
+    *ok = 0;
+    if (p->stat_mana >= num) {
+        p->stat_mana -= num;
+        *ok = 1;
+        return TR_TICK_OK;
+    }
+    if (p->mana_flower) {
+        rc = tr_tick_player_quick_mana(sim, p->who_am_i);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (p->stat_mana >= num) {
+            p->stat_mana -= num;
+            *ok = 1;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static void init_cq(tr_tick_sim_t *sim, tr_collision_query_t *cq)
 {
     tr_collision_query_init(cq, sim->ck ? &sim->ck->world : NULL);
@@ -296,22 +445,6 @@ static int set_door_helper_time(tr_tick_sim_t *sim, int32_t player_slot, int32_t
                                 "doorHelper._timeWeCanOpenDoorsUsingVelocityAlone");
     f->u.i32 = time;
     return TR_TICK_OK;
-}
-
-static void stop_vanity(tr_tick_player_t *p)
-{
-    /* Player.StopVanityActions Player.cs:27064. SitUp PlayerSittingHelper.cs:69.
-     * NetMessage is netMode 0 no-op. StopSleeping: the caller fails
-     * closed on a sleeping player (no fixture dashes out of a bed). */
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
-    if (p->sitting.is_sitting) {
-        p->sitting.is_sitting = 0;
-        p->sitting.offset_for_seat.x = 0.0f;
-        p->sitting.offset_for_seat.y = 0.0f;
-        p->sitting.sitting_index = -1;
-        p->sitting.details.is_a_toilet = 0;
-    }
 }
 
 static void give_immune(tr_tick_player_t *p, int32_t time)
@@ -1012,6 +1145,234 @@ static int tabi_hit_loop(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static int minion_rest_target_aim(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.MinionRestTargetAim. Player.cs:47437-47491. */
+    const tr_world_t *w;
+    float mwx;
+    float mwy;
+    float vx;
+    float vy;
+    float dist;
+    int32_t tx;
+    int32_t ty;
+    int32_t num3;
+    int32_t num4;
+    int32_t num5;
+    int32_t num7;
+    int32_t num9;
+    int32_t i;
+    int flag;
+
+    if (!sim->ck || !sim->ck->world_owned)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "MinionRestTargetAim world");
+    w = &sim->ck->world;
+    /* Main.MouseWorld Main.cs 2703. */
+    mwx = (float)sim->world.mouse_x + sim->world.screen_position.x;
+    if (p->grav_dir == -1.0f)
+        mwy = sim->world.screen_position.y + (float)sim->world.screen_height
+            - (float)sim->world.mouse_y;
+    else
+        mwy = (float)sim->world.mouse_y + sim->world.screen_position.y;
+    tx = tr_f32_to_i32(mwx) / 16;
+    ty = tr_f32_to_i32(mwy) / 16;
+    num3 = 0;
+    if (solid_tile3(sim, tx, ty) && sim->world.tile_solid[
+            (int32_t)w->tile_type[tr_tile_id(w, tx, ty)]]
+        && !sim->world.tile_solid_top[(int32_t)w->tile_type[tr_tile_id(w, tx, ty)]]) {
+        num4 = 0;
+        num5 = 0;
+        while (num5 > -20 && ty + num5 > 1) {
+            if (solid_tile3(sim, tx, ty + num5)) {
+                num4 = num5;
+                num5--;
+                continue;
+            }
+            num4 = num5;
+            break;
+        }
+        num7 = 0;
+        for (i = 0; i < 20 && ty + i < sim->world.max_tiles_y; i++) {
+            if (solid_tile3(sim, tx, ty + i)) {
+                num7 = i;
+                continue;
+            }
+            num7 = i;
+            break;
+        }
+        num3 = (num7 <= -num4) ? (num7 + 3) : (num4 - 2);
+    }
+    num9 = ty + num3;
+    flag = 0;
+    for (i = num9; i < num9 + 5; i++) {
+        if (solid_tile_allow_bottom_slope(sim, tx, i))
+            flag = 1;
+    }
+    while (!flag) {
+        num9++;
+        for (i = num9; i < num9 + 5; i++) {
+            if (solid_tile_allow_bottom_slope(sim, tx, i))
+                flag = 1;
+        }
+        if (num9 > sim->world.max_tiles_y + 50)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "MinionRestTargetAim floor scan Player.cs:47480");
+    }
+    vx = (float)(tx * 16) + 8.0f;
+    vy = (float)(num9 * 16);
+    /* Entity.Distance. Entity.cs:181. */
+    dist = (float)sqrt((double)(
+        (p->position.x + (float)(p->width / 2) - vx)
+        * (p->position.x + (float)(p->width / 2) - vx)
+        + (p->position.y + (float)(p->height / 2) - vy)
+        * (p->position.y + (float)(p->height / 2) - vy)));
+    if (dist <= 1000.0f) {
+        p->minion_rest_target_point.x = vx;
+        p->minion_rest_target_point.y = vy;
+    }
+    return TR_TICK_OK;
+}
+
+static int command_forbidden_storm(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.CommandForbiddenStorm. Player.cs:47342-47435. */
+    tr_collision_query_t cq;
+    tr_tick_vec2_t rest;
+    float cx;
+    float cy;
+    float ex;
+    float ey;
+    float vx;
+    float vy;
+    float len;
+    float dx;
+    float dy;
+    float num2;
+    float samples[10];
+    float fx;
+    int32_t list[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t list_n = 0;
+    int32_t i;
+    int32_t slot;
+    int32_t dmg;
+    int flag;
+    int flag2;
+    int num;
+    int mana_ok;
+    int rc;
+
+    for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        if (sim->projectiles[i].active && sim->projectiles[i].type == 656
+            && sim->projectiles[i].owner == p->who_am_i)
+            list[list_n++] = i;
+    }
+    rest = p->minion_rest_target_point;
+    flag = can_spawn_sandstorm_friendly(sim, rest.x, rest.y, 30, 30);
+    num = (rest.x == 0.0f && rest.y == 0.0f);
+    cx = p->position.x + (float)(p->width / 2);
+    cy = p->position.y + (float)(p->height / 2);
+    ex = num ? cx : rest.x;
+    ey = num ? cy : rest.y;
+    /* Collision.AimingLaserScan. Collision.cs:3118-3124. */
+    vx = ex - cx;
+    vy = ey - cy;
+    len = (float)sqrt((double)(vx * vx + vy * vy));
+    safe_normalize_zero(vx, vy, &dx, &dy);
+    init_cq(sim, &cq);
+    rc = tr_collision_laser_scan(&cq, cx, cy, dx, dy, 60.0f, len, samples, 10);
+    if (rc != TR_CQ_OK)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LaserScan Collision.cs:3121");
+    flag2 = 0;
+    num2 = 0.0f;
+    for (i = 0; i < 10; i++) {
+        if ((float)fabs((double)(samples[i] - len)) < 10.0f)
+            flag2 = 1;
+        if (samples[i] > num2)
+            num2 = samples[i];
+    }
+    if (list_n <= 1) {
+        int32_t idx = 0;
+        float vec_x = dx * num2;
+        float vec_y = dy * num2;
+        float vec_len = (float)sqrt((double)(vec_x * vec_x + vec_y * vec_y));
+
+        /* Player.cs:47379-47394. vector2 = vector - center = dir * num2. */
+        if (vec_len > 0.0f) {
+            for (fx = 0.0f; fx < vec_len; fx += 15.0f) {
+                float px = cx + vec_x * (fx / vec_len);
+                float py = cy + vec_y * (fx / vec_len);
+
+                rc = new_dust(sim, px, py, 0, 0, 269, 0.0f, 0.0f, 0, 1.0f, &idx);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_vec2(sim, idx, "position", px, py);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_f32(sim, idx, "fadeIn", 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_f32(sim, idx, "scale", 0.7f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_scale_mul(sim, idx, 0.4f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_bool(sim, idx, "noLight", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        for (fx = 0.0f; fx < (float)3.14159265358979323846 * 2.0f;
+             fx += (float)3.14159265358979323846 / 15.0f) {
+            rc = new_dust(sim, rest.x, rest.y, 0, 0, 269, 0.0f, 0.0f, 0, 1.0f, &idx);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_vec2(sim, idx, "position", rest.x, rest.y);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_f32(sim, idx, "fadeIn", 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_f32(sim, idx, "scale", 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_bool(sim, idx, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    flag = flag && list_n <= 1;
+    flag = flag && flag2;
+    if (flag) {
+        rc = storm_check_mana(sim, p, &mana_ok);
+        if (rc != TR_TICK_OK)
+            return rc;
+        flag = mana_ok;
+        if (flag)
+            p->mana_regen_delay = (float)(int32_t)p->max_regen_delay;
+    }
+    if (!flag)
+        return TR_TICK_OK;
+    for (i = 0; i < list_n; i++) {
+        if (!(sim->projectiles[list[i]].ai[0] >= 780.0f)) {
+            sim->projectiles[list[i]].ai[0] =
+                780.0f + (float)fmod((double)sim->projectiles[list[i]].ai[0], 60.0);
+            sim->projectiles[list[i]].net_update = 1;
+        }
+    }
+    /* GetTotalDamage(DamageClass.MagicSummonHybrid).ApplyTo(20f)
+     * (damage class id 8, Player.cs:47429). */
+    dmg = tr_f32_to_i32(tr_player_total_damage_apply(sim, p, 8, 20.0f));
+    rc = tr_projectile_new(sim, rest.x, rest.y, 0.0f, 0.0f, 656, dmg, 0.0f,
+                           sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot < 0 || slot >= TR_TICK_SIM_PROJECTILE_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "forbidden storm proj 656 Player.cs:47432");
+    return TR_TICK_OK;
+}
+
 int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_tick_player_t *p = NULL;
@@ -1064,14 +1425,9 @@ int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot)
     }
 
     if (p->dash_delay < 0) {
-        /* UNREACHABLE from tape controls (scripts/coverage-map.py): the
-         * dash's left/right input stands a seated or sleeping player up in
-         * UpdateSitting / sleeping.UpdateState (Player.cs 21792-21795) before
-         * DashMovement. */
-        if (p->sleeping.is_sleeping)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED dash StopSleeping Player.cs:17905");
-        stop_vanity(p);
+        /* StopVanityActions Player.cs:27071 (StopPettingAnimal, sitting.SitUp,
+         * sleeping.StopSleeping; NetMessage is a netMode 0 no-op). */
+        tr_player_stop_vanity_actions(p);
         num8 = 12.0f;
         num9 = 0.992f;
         num10 = p->acc_run_speed;
@@ -1247,9 +1603,18 @@ int tr_player_double_tap(tr_tick_sim_t *sim, int32_t slot)
                 if (m == num) {
                     if (p->set_vortex && !p->mount.active)
                         p->vortex_stealth_active = p->vortex_stealth_active ? 0 : 1;
-                    if (p->set_forbidden)
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "UNIMPLEMENTED KeyDoubleTap setForbidden Player.cs:47294");
+                    if (p->set_forbidden) {
+                        /* Player.cs:47294-47298. PlayerLoader.
+                         * ArmorSetBonusActivated is a mod hook no-op. */
+                        rc = minion_rest_target_aim(sim, p);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        if (!p->set_forbidden_cooldown_locked) {
+                            rc = command_forbidden_storm(sim, p);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    }
                 }
             } else {
                 p->double_tap_cardinal_timer[m] = 15;

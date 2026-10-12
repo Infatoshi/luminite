@@ -1945,6 +1945,62 @@ int tr_player_melee_on_hit(tr_tick_sim_t *sim, tr_tick_player_t *p, float x,
     return TR_TICK_OK;
 }
 
+/* Projectile.StatusNPC enchant prefix. Both javelins spawn melee = true
+ * (Projectile.cs 8606-8615 for 971, 8692-8703 for 975) with noEnchantments
+ * still at its default, so the (melee || whip) && owner.meleeEnchant > 0 &&
+ * !noEnchantments gate reduces to the owner's meleeEnchant. */
+static int status_npc_enchant_prefix(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                     tr_tick_npc_t *n)
+{
+    int32_t roll;
+    int rc;
+
+    /* Projectile.cs 9429-9457. */
+    if (p->melee_enchant == 1) {
+        roll = tr_rng_next_range(&sim->main_rand, 5, 10, 9433u);
+        rc = tr_npc_add_buff(sim, n, 70, 60 * roll, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->melee_enchant == 2) {
+        roll = tr_rng_next_range(&sim->main_rand, 3, 7, 9436u);
+        rc = tr_npc_add_buff(sim, n, 39, 60 * roll, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->melee_enchant == 3) {
+        roll = tr_rng_next_range(&sim->main_rand, 3, 7, 9439u);
+        rc = tr_npc_add_buff(sim, n, 24, 60 * roll, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->melee_enchant == 5) {
+        roll = tr_rng_next_range(&sim->main_rand, 10, 20, 9442u);
+        rc = tr_npc_add_buff(sim, n, 69, 60 * roll, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->melee_enchant == 6) {
+        roll = tr_rng_next_range(&sim->main_rand, 1, 4, 9445u);
+        rc = tr_npc_add_buff(sim, n, 31, 60 * roll, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->melee_enchant == 8) {
+        roll = tr_rng_next_range(&sim->main_rand, 5, 10, 9448u);
+        rc = tr_npc_add_buff(sim, n, 20, 60 * roll, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->melee_enchant == 4) {
+        rc = tr_npc_add_buff(sim, n, 72, 120, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* meleeEnchant 7 has no StatusNPC arm (Projectile.cs 9430-9457). */
+    return TR_TICK_OK;
+}
+
 static int tentacle_try_spike(tr_tick_sim_t *sim, tr_tick_player_t *p,
                               const tr_tick_item_t *it, tr_tick_npc_t *n,
                               int32_t damage, float knock_back)
@@ -1980,9 +2036,9 @@ static int tentacle_try_spike(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (rc != TR_TICK_OK)
         return rc;
     /* Projectile.StatusNPC Player.cs 36764 / 9519. */
-    if (p->melee_enchant > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED tentacle StatusNPC Player.cs:36764");
+    rc = status_npc_enchant_prefix(sim, p, n);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = tr_npc_add_buff(sim, n, 337, 540, 0);
     if (rc != TR_TICK_OK)
         return rc;
@@ -2039,9 +2095,9 @@ static int blood_try_butcher(tr_tick_sim_t *sim, tr_tick_player_t *p,
                     &slot, it);
     if (rc != TR_TICK_OK)
         return rc;
-    if (p->melee_enchant > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED blood StatusNPC Player.cs:36779");
+    rc = status_npc_enchant_prefix(sim, p, n);
+    if (rc != TR_TICK_OK)
+        return rc;
     /* Projectile.StatusNPC type 975 Player.cs 9522. */
     rc = tr_npc_add_buff(sim, n, 344, 540, 0);
     if (rc != TR_TICK_OK)

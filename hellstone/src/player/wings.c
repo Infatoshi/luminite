@@ -1272,6 +1272,7 @@ int tr_player_wings(tr_tick_sim_t *sim, int32_t slot)
     int rc;
     int flag21;
     int is_custom;
+    int k;
 
     rc = require_slot(sim, slot, &p);
     if (rc != TR_TICK_OK)
@@ -1291,9 +1292,7 @@ int tr_player_wings(tr_tick_sim_t *sim, int32_t slot)
     if (p->merman)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED merman wings Player.cs:22090");
-    if (p->frozen || p->webbed || p->stoned)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED frozen/webbed/stoned wings Player.cs:22321");
+    /* Player.cs:22321. */
 
     /* Player.cs:22090. */
     if (p->wings_logic > 0 && p->velocity.y != 0.0f)
@@ -1318,31 +1317,56 @@ int tr_player_wings(tr_tick_sim_t *sim, int32_t slot)
     if (hover_flag21(p))
         flag21 = 1;
 
-    /* ItemLoader.WingUpdate Player.cs:22333. Vanilla returns false. */
-    is_custom = 0;
-    if (flag21) {
-        rc = wing_air_visuals(sim, p);
+    /* Player.cs:22321-22350. */
+    if (p->frozen || p->webbed || p->stoned) {
+        /* Player.cs:22322-22328. */
+        if (p->mount.active) {
+            rc = tr_mount_dismount(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        p->velocity.y += p->gravity;
+        if (p->velocity.y > p->max_fall_speed)
+            p->velocity.y = p->max_fall_speed;
+        p->sand_storm_logic_enabled = 0;
+        /* CancelAllJumpVisualEffects Player.cs:30264 -> StopActiveJump
+         * ExtraJumpLoader.cs:169; vanilla OnEnded hooks are empty. */
+        for (k = 0; k < 10; k++)
+            p->extra_jumps[k].active = 0;
+    }
+    else {
+        /* ItemLoader.WingUpdate Player.cs:22333. Vanilla returns false. */
+        is_custom = 0;
+        if (flag21) {
+            rc = wing_air_visuals(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = wing_movement(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+
+        rc = wing_frame(sim, p, flag21);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = wing_movement(sim, p);
-        if (rc != TR_TICK_OK)
-            return rc;
+
+        /* Player.cs:22340-22348. */
+        if (p->wings_logic > 0 && p->rocket_boots != 0 && p->velocity.y != 0.0f
+            && p->rocket_time != 0) {
+            int32_t num46 = p->rocket_time * 6;
+            p->wing_time += (float)num46;
+            if (p->wing_time > (float)(p->wing_time_max + num46))
+                p->wing_time = (float)(p->wing_time_max + num46);
+            p->rocket_time = 0;
+        }
+
+        if (is_custom)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED isCustomWings Player.cs:22350");
+        flap_sound(p, flag21);
     }
 
-    rc = wing_frame(sim, p, flag21);
-    if (rc != TR_TICK_OK)
-        return rc;
-
-    if (p->wings_logic > 0 && p->rocket_boots != 0 && p->velocity.y != 0.0f
-        && p->rocket_time != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED rocket-wing time Player.cs:22340");
-
-    if (is_custom)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED isCustomWings Player.cs:22350");
-    flap_sound(p, flag21);
-
+    /* Player.cs:22772 runs for both arms (after the frozen if/else). */
     hover_fall(p);
     return TR_TICK_OK;
 }

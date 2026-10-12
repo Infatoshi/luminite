@@ -1269,20 +1269,139 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                 "slot %d is out of range for player", (int)slot);
     p = &sim->players[slot];
-    /* Player.HandleBeingInChestRange Player.cs:24940.
-     * piggyBankProjTracker / voidLensChest are empty object layouts.
-     * Clear() is a no-op on the checkpoint; after Clear the oracle index
-     * is -1 so the projectile branches are not taken for world chests. */
-    /* piggyBankProjTracker.Clear (Player.cs:24947, 25019); every arm that
-     * keeps chest == -2 fails closed below. */
+    /* Player.HandleBeingInChestRange Player.cs:24942-25018.
+     * piggyBankProjTracker / voidLensChest are empty object layouts. */
+    /* piggyBankProjTracker.Clear (Player.cs:24945, 25017). */
     if (p->chest != -2)
         sim->piggy_tracker_index[slot] = -1;
+    /* voidLensChest.Clear (Player.cs:24948, 25018). */
+    if (p->chest != -5)
+        sim->void_lens_index[slot] = -1;
     if (p->chest != -1) {
-        /* A Money Trough / Void Lens projectile chest (tracker index >= 0)
-         * stays fail-closed; a placed bank tile takes the tile range. */
-        if (p->chest == -2 && sim->piggy_tracker_index[slot] >= 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED portable chest range Player.cs:24950");
+        int flag = 0;
+        /* piggyBankProjTracker.ProjectileLocalIndex (Player.cs:24952). */
+        {
+            int32_t idx = sim->piggy_tracker_index[slot];
+            if (idx >= 0 && idx < TR_TICK_SIM_PROJECTILE_CAP) {
+                const tr_tick_projectile_t *pj = &sim->projectiles[idx];
+                flag = 1;
+                if (!pj->active || (pj->type != 525 && pj->type != 960)) {
+                    /* Main.PlayInteractiveProjectileOpenCloseSound
+                     * (Main.cs 31674): SoundEngine only, no digest state. */
+                    p->chest = -1;
+                    {
+                        int rc = chest_find_recipes(sim);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                } else {
+                    /* Player.cs:24966-24969: chestX/chestY follow the
+                     * projectile hitbox point closest to the player
+                     * center (Rectangle.ClosestPointInRect, Utils.cs
+                     * 901-916). */
+                    int32_t num = (int32_t)(((double)p->position.x
+                                             + (double)p->width * 0.5) / 16.0);
+                    int32_t num2 = (int32_t)(((double)p->position.y
+                                              + (double)p->height * 0.5) / 16.0);
+                    /* Hitbox is Rectangle((int)position.X, (int)position.Y,
+                     * width, height); ClosestPointInRect clamps the player
+                     * center into it (Utils.cs 901-916). */
+                    int32_t hx = (int)pj->position.x;
+                    int32_t hy = (int)pj->position.y;
+                    float fx = (float)p->position.x + (float)p->width * 0.5f;
+                    float fy = (float)p->position.y + (float)p->height * 0.5f;
+                    if (fx < (float)hx)
+                        fx = (float)hx;
+                    if (fx > (float)(hx + pj->width))
+                        fx = (float)(hx + pj->width);
+                    if (fy < (float)hy)
+                        fy = (float)hy;
+                    if (fy > (float)(hy + pj->height))
+                        fy = (float)(hy + pj->height);
+                    p->chest_x = (int32_t)((int)fx / 16);
+                    p->chest_y = (int32_t)((int)fy / 16);
+                    /* Player.cs:24971: player center vs the chest tile
+                     * tileRangeX/tileRangeY window. */
+                    if (num < p->chest_x - sim->world.player_tile_range_x
+                        || num > p->chest_x + sim->world.player_tile_range_x + 1
+                        || num2 < p->chest_y - sim->world.player_tile_range_y
+                        || num2 > p->chest_y + sim->world.player_tile_range_y + 1) {
+                        if (p->chest != -1) {
+                            /* Main.PlayInteractiveProjectileOpenCloseSound
+                             * (Main.cs 31674), sound only. */
+                            p->chest = -1;
+                        }
+                        {
+                            int rc = chest_find_recipes(sim);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    }
+                }
+            }
+        }
+        /* voidLensChest.ProjectileLocalIndex (Player.cs:24981). */
+        {
+            int32_t idx = sim->void_lens_index[slot];
+            if (idx >= 0 && idx < TR_TICK_SIM_PROJECTILE_CAP) {
+                const tr_tick_projectile_t *pj = &sim->projectiles[idx];
+                flag = 1;
+                if (!pj->active || pj->type != 734) {
+                    /* SoundEngine.PlaySound(SoundID.Item130) Player.cs:24984,
+                     * no digest state. */
+                    p->chest = -1;
+                    {
+                        int rc = chest_find_recipes(sim);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                } else {
+                    /* Player.cs:24986-24990. */
+                    int32_t num3 = (int32_t)(((double)p->position.x
+                                              + (double)p->width * 0.5) / 16.0);
+                    int32_t num4 = (int32_t)(((double)p->position.y
+                                              + (double)p->height * 0.5) / 16.0);
+                    /* Hitbox is Rectangle((int)position.X, (int)position.Y,
+                     * width, height); ClosestPointInRect clamps the player
+                     * center into it (Utils.cs 901-916). */
+                    int32_t hx = (int)pj->position.x;
+                    int32_t hy = (int)pj->position.y;
+                    float fx = (float)p->position.x + (float)p->width * 0.5f;
+                    float fy = (float)p->position.y + (float)p->height * 0.5f;
+                    if (fx < (float)hx)
+                        fx = (float)hx;
+                    if (fx > (float)(hx + pj->width))
+                        fx = (float)(hx + pj->width);
+                    if (fy < (float)hy)
+                        fy = (float)hy;
+                    if (fy > (float)(hy + pj->height))
+                        fy = (float)(hy + pj->height);
+                    p->chest_x = (int32_t)((int)fx / 16);
+                    p->chest_y = (int32_t)((int)fy / 16);
+                    /* Player.cs:24992. */
+                    if (num3 < p->chest_x - sim->world.player_tile_range_x
+                        || num3 > p->chest_x + sim->world.player_tile_range_x + 1
+                        || num4 < p->chest_y - sim->world.player_tile_range_y
+                        || num4 > p->chest_y + sim->world.player_tile_range_y + 1) {
+                        if (p->chest != -1) {
+                            /* SoundEngine.PlaySound(SoundID.Item130)
+                             * Player.cs:24997, no digest state. */
+                            p->chest = -1;
+                        }
+                        {
+                            int rc = chest_find_recipes(sim);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    }
+                }
+            }
+        }
+        /* Player.cs:25000: if (flag) return. */
+        if (flag) {
+            /* Player.cs 21108: tileEntityAnchor.GetTileEntity()?.OnPlayerUpdate. */
+            return te_anchor_on_player_update(sim, p, slot);
+        }
         w = &sim->ck->world;
         if (!in_multi_tile_range(sim, p, p->chest_x, p->chest_y)) {
             /* SoundEngine.PlaySound(11) Player.cs:25003. dedServ no-op. */
