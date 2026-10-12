@@ -243,6 +243,19 @@ typedef struct {
      * setForbidden arm (MinionRestTargetAim + CommandForbiddenStorm,
      * Player.cs:47294-47298) fires every tick. */
     int32_t probe_forbid;
+    /* probe.frozen = N: port-only frozen/webbed/stoned state forced every
+     * tick (1 = frozen, 2 = webbed, 3 = stoned; no recording carries the
+     * debuff), so the wing block's frozen arm (Player.cs:22321-22329) runs
+     * with no oracle. */
+    int32_t probe_frozen;
+    /* probe.rocket = 1: port-only rocket boots — rocketBoots 1 with
+     * rocketTime re-armed at rocketTimeMax (Player.cs:1936) every tick, so
+     * the rocket-wing time arm (Player.cs:22340-22348) fires while the
+     * player is airborne. Pair with probe.armor="3,492" (Demon Wings,
+     * wingSlot 1 -> wingsLogic 1); a one-shot 3-tile lift makes
+     * velocity.Y != 0 real (the tape spawns the player on the ground). */
+    int32_t probe_rocket;
+    int32_t probe_rocket_lifted;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -409,6 +422,9 @@ static void cfg_init(tape_cfg *c)
     c->probe_guide = -1;
     c->probe_chest = 0;
     c->probe_forbid = 0;
+    c->probe_frozen = 0;
+    c->probe_rocket = 0;
+    c->probe_rocket_lifted = 0;
     c->probe_chest_proj = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
@@ -724,6 +740,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.guide") == 0) c->probe_guide = (int32_t)v;
         else if (strcmp(key, "probe.chest") == 0) c->probe_chest = (int32_t)v;
         else if (strcmp(key, "probe.forbid") == 0) c->probe_forbid = (int32_t)v;
+        else if (strcmp(key, "probe.frozen") == 0) c->probe_frozen = (int32_t)v;
+        else if (strcmp(key, "probe.rocket") == 0) c->probe_rocket = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5491,6 +5509,37 @@ worker:
             fp->minion_rest_target_point.x =
                 fp->position.x + (float)fp->width / 2.0f;
             fp->minion_rest_target_point.y = fp->position.y + (float)fp->height;
+        }
+        if (cfg.probe && (cfg.probe_frozen || cfg.probe_rocket)) {
+            /* Port-only wing states for the isolated player.Wings phase (the
+             * full player_update has its own copy of the block,
+             * player_update_full.c): 1 = frozen, 2 = webbed, 3 = stoned
+             * (Player.cs:22321); rocket forces rocketBoots 1 with rocketTime
+             * re-armed at rocketTimeMax (Player.cs:1936) every tick — pair
+             * with probe.armor="3,492" (Demon Wings, wingSlot 1) for
+             * wingsLogic, and the one-shot 3-tile lift makes velocity.Y != 0
+             * real (the tape spawns the player on the ground). The probe is
+             * the caller, as with probe.chest. */
+            tr_tick_player_t *wp = &sim->players[sim->world.my_player];
+            if (cfg.probe_frozen) {
+                wp->frozen = (cfg.probe_frozen == 1);
+                wp->webbed = (cfg.probe_frozen == 2);
+                wp->stoned = (cfg.probe_frozen == 3);
+            }
+            if (cfg.probe_rocket) {
+                wp->rocket_boots = 1;
+                wp->rocket_time = 7;
+                if (!cfg.probe_rocket_lifted) {
+                    cfg.probe_rocket_lifted = 1;
+                    wp->position.y -= 48.0f;
+                }
+            }
+            rc = tr_player_wings(sim, sim->world.my_player);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe wings %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
         }
         if (cfg.probe && cfg.probe_guide >= 0) {
             /* Port-only guide hover item (Recipe.FindRecipes Recipe.cs:455).
