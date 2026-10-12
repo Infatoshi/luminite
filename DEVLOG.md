@@ -9516,3 +9516,29 @@ PASS; standard accept-exact pass 106 still PASS prefix [0,107)
 prefix [0,107) exact.
 LANE-DONE
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 6, session 34)
+
+Batch 34, committed 38382332: port-only probes covering the two round-6
+arms from 681e7cf5 (tick_tape.c only, no port behavior change). New
+probe keys: probe.pound=T calls tr_tick_kill_tile_effect_only on the
+probe.tile anchor at ticks T and T+1 (hammer path, WorldGen.cs
+59826/59855); probe.rig=T raw-places a rigged Dead Man's Chest (467,
+frameX 144 per IsChestRigged WorldGen.cs 25914-25918) and calls
+tr_tick_replace_tile(21) over it, so the IsChestRigged ->
+Wiring.HitSwitch arm (45391-45397) runs, with the second call taking
+the not-rigged path. Evidence: each probe run twice, identical state
+digests (pound bde9c771fdbf37a3, rig f102bb212eaf9041); pound differs
+from its no-pose control; statelog shows probe.pound rc=0 x2 /
+probe.rig ok=1 then ok=0; make test 462 PASS 0 FAIL; rule-10 sample
+sweep (foreground, JOBS=4): 71 runs 0 FAIL 0 unimpl. Also classified
+this session: the KillWall/ReplaceWall GetItemDrops stops
+(tick_worldgen.c 3718/3815) are dead code - wall_drop_item delegates to
+tr_world_kill_wall_get_item_drops (tile_drops.c, WorldGen.cs
+43730-44388) which returns only 0 or positive, and drop_wall_item
+no-ops on 0, matching the C# num > 0 check at 43736; and the ShakeTree
+getGoodWorld bomb (45875) is already ported by the cover lane on
+glm/cover (9b644120, same file), so it is left to them per rule 11.
+Batch repro ^(am-|wl-biome|v3-) launched under flock; log
+~/luminite-anvil/scratch/npc/r6-batch-repro.log.
+<!-- /ai -->
