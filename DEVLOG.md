@@ -8777,3 +8777,26 @@ grep lines (mount.c 52). Next step: touch.c 36 / chest.c 33 classification,
 the GetItem port decision for item_drop.c 116/193/199/216, and the LANE-DONE
 summary.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 22)
+
+<!-- ai: GLM-5.3 -->
+touch.c classification pass, commit on glm/fuzz (DEVLOG entry only; no code
+change, no build). Started with the rule-11 glm-base merge (already up to
+date). All 19 sites (36 grep lines) classified, not ports: the 15
+FindCollisionTile overflow guards are fixed-buffer caps mirroring the C#
+growable List<Point> (Collision.cs:1764-1803) - one call adds at most one
+point per 16 px stripe plus the two edge stripes (about 5 for the 42x20
+player), far under the 64-point buffers, so the cap is unreachable;
+TouchedTiles null (Player.cs:47542) fires only on a checkpoint schema
+divergence (port computed points while the checkpoint stored no list - the
+C# just assigns TouchedTiles = list at Player.cs:47562); TouchedTiles overflow
+(Player.cs:47562) and merge overflow (Player.cs:47554) are the same 64-point
+cap over a merged total near 10. The C# has no counterpart for any of these
+because List<Point> grows without bound; they are port-schema backstops, not
+unported arms. Evidence: no build, no probe or sweep needed (recordings
+untouched; fuzz batch already clean against these gates). player/ UNIMPLEMENTED
+stays 526 grep lines (touch.c 36). Next step: chest.c 33 classification, the
+GetItem port decision for item_drop.c 116/193/199/216, and the LANE-DONE
+summary.
+<!-- /ai -->
