@@ -8687,3 +8687,28 @@ per-type VanillaHitEffect port written for the pending types
 code and NOT applied. make test PASS (0 FAIL); rule-10 sample sweep
 71/71 clean, 0 unimplemented. Scratch ~/luminite-anvil/scratch/npc/hfxp/.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 23)
+
+Batch 23, committed 2b4d8058: probe.projectile full sweep (types 0-999,
+hv-shoot-674 base, 600 ticks each, 1000 runs) mapped every
+projectile_update.c Kill catch-all reach. Result: none of the Kill
+catch-alls (50708/57066/56744/54570/54319/57315) is reachable by any
+spawnable type; 980/1000 types run clean, 20 fail at 8 upstream stops,
+all ported: NewProjectile allowlist 184/980 (Wiring dart traps,
+Wiring.cs 1634/1533) and 623 (Stardust Guardian, Player.cs 13757);
+StatusNPC 668 buff arm (Projectile.cs 9507-9508) + no-arm guards for
+321/462/579/935/962/680; ExplodeTiles type 102 getGoodWorld radius-4
+arm (57089-57091); AI_001 275/276 expert seed homing (40834-40849);
+AI_001 table + Kill visual for DD2 Ballista bolt 680 (51518-51539);
+getGoodWorld pot bomb 28 (WorldGen.cs 41161-41164, replaces
+pot_fail). 868/869 stay blocked (TreeTops _variations unknown, already
+noted). VanillaAI dispatch fallback (projectile_update.c 732)
+re-audited: styles 0-195 all dispatched (119 with 118, 143 with 142,
+129/132/133/146 earlier in file), it is port-safety only. Evidence:
+post-port determinism for 102/275/637/680 identical state.zst twice
+each; make test 462 PASS 0 FAIL; tape-replay hv-shoot-674,
+liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample
+sweep 72 runs 0 FAIL 0 unimpl. No oracle evidence (port-only probes).
+Scratch ~/luminite-anvil/scratch/npc/killsw/ (1000 sweep logs, deletable).
+<!-- /ai -->
