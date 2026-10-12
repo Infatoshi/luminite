@@ -9092,3 +9092,35 @@ expertMode knockback 25590 (517), SpawnPassiveShadowHands 32368 (668),
 AI_082 parent index 28266, AI_015 getGoodWorld enrage 15682, AI_008
 13961, AI_108 expert knockback 49591, WoF imp spawn 17568 (113).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 26)
+
+Batch 26, committed 5da0c2c2: ported the last seven sweep-discovered
+live stops. ai_style_074/108 expertMode knockback multiplier
+(NPC.cs 25590-25591, 49591-49592); ai_style_015 getGoodWorld
+num238/num237 enrage (15681-15685); ai_style_008 getGoodWorld imp
+enrage gated on AnyNPCs(113) (13961-13965); ai_style_027 getGoodWorld
+Fire Imp spawn (17568-17594: Next(180) gate, CountNPCS(24)<4,
+scan-down solid-tile search, NewNPC type 24); ai_style_123
+SpawnPassiveShadowHands + Boss_CanShootExtraAt
+(alwaysSkipMainTarget: false) reusing insanity_shadow_hostile
+(32672-32690, 34947-34963). AI_082 parent-index guard re-audited as
+port-safety, no change (ai[0]=0 -> Main.npc[-1] would throw in C#).
+
+Evidence: pre-port fails at exactly these stops from the session-24
+sweep (scratch/npc/nsw/sweep.txt, T=50/113/388/558/668/24 K=2);
+post-port probes PASS twice each with identical state.zst (388
+3920c051d985db71, 558 09580f16c9b3aa76, 50 8f9231e2671e1b47, 668
+bb9338af9f180b67, 113 25571e87c7094e05, 24 256aec30fc073184).
+Instrumented run confirmed the T=113 chain: gate passes, two imps
+spawn, AI_008 enrage arm executes; instrumentation reverted. make test
+462 PASS 0 FAIL; tape-replay hv-shoot-674, liq-gap-800, fk-eow,
+fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground,
+JOBS=4): 72 runs 0 FAIL 0 unimpl. No oracle evidence. Scratch
+~/luminite-anvil/scratch/npc/s26/.
+
+Zero sweep-discovered live stops remain in hellstone/src/npc/. Next:
+re-run the npc (0-687 alive+killed) and projectile (0-999) sweeps on
+this binary to confirm zero, then the static grep burn-down (loot.c 32,
+projectile_update.c ~33, death_events.c residue, ai_style_087/088).
+<!-- /ai -->
