@@ -9487,3 +9487,47 @@ from the no-tileuse base. Scratch: scratch/cover/{shake-bomb,frame-drop}/.
 Count: 190 -> 189 UNIMPLEMENTED line matches (world+tick, minus
 wiring.c). Next: door.c (33 sites).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 5 (door.c: 3 sites closed, 1 dead guard removed; probe evidence partial)
+
+Merged glm-base first (no conflicts). Commit 868c2adc on glm/cover:
+- TileInteractionsUse snowball launcher 212 (Player.cs 25989-26031): the
+  arm now spawns projectile 166 with the four Main.rand draws cited by C#
+  line (26013/26014/26015/26035), sets the 7-tick cooldown (decrement
+  already ported in player_update.c, Player.cs 20417-20418) and
+  tile_interaction_happened (flag2 at Player.cs 26946-26947 is reached
+  with or without releaseUseTile - no later branch matches 212).
+- Locked-door Temple Key from the void bag (Player.cs 26541-26564):
+  useVoidBag gate (Player.cs 19239), bank4 consume loop, SendData(52) is
+  a netMode-0 no-op. Fail-closed stop removed.
+- Deleted the dead 441/468 TileInteractionsMouseOver guard
+  (Player.cs 27461): the chestTypeToIcon block above it always returns.
+- tick_tape: probe.bank4 key; probe.tileuse layouts for door 10 (1x3
+  locked column frames 594/612/630) and launcher 212 (3x3).
+
+Evidence: make test 462 PASS exit 0; rule-10 foreground sample sweep 71
+runs 0 FAIL 0 unimpl (sweep-door.log; tbl-mount-14 shows "stale" in the
+sweep but tape-replay of it PASSes directly - sweep cache artifact, not
+a failure). tape-replay wire-lever-door PASS.
+
+No oracle evidence for the two ported arms yet: the port-only probes do
+not reach TileInteractionsUse. probe.tileuse=212@30 (gp-sand-541 base,
+60 ticks, run twice, digest-identical) shows
+snowBallLauncherInteractionCooldown 0 at ticks 31/33/40 and no 166 in
+proj_dump; the rclick-tape recipe (hv-shoot-674 scenario + probe.tile +
+tape clicks at 2/62/122/182, gap-probe format) also does not fire -
+cooldown stays 0. The dresser probe (probe.dresser=30) uses the same
+click machinery and also shows no visible state change, so the gap is in
+the interaction click path itself, not the new arms; next session
+should debug why controlUseTile pulses do not reach
+LookForTileInteractions (candidate: Main.netMode/mapFullscreen gates or
+releaseUseTile never arming). Dispositions already listed: the 8 weak
+"outside the tick build" stubs in door.c (1195,1203,1219,1227,1236,
+1701,1712,1731) are overridden by strong symbols in the tick build;
+174 is netMode 1 (recordings are identity netMode 0); 1312 modded-door
+and 1439 campfire off-map are unreachable (mouse target must be an
+active on-map tile); 1545 is the intentional unported-type catch-all.
+Count: 189 -> 186 UNIMPLEMENTED line matches (world+tick, minus
+wiring.c). Next: finish the tileuse interaction probe, then
+tile_fall.c (9) and client_frame.c (7).
+<!-- /ai -->
