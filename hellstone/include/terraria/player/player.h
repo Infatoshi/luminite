@@ -58,6 +58,8 @@ int tr_player_item_apply_pet_buffs(tr_tick_sim_t *sim, const tr_tick_player_t *p
                                    const tr_tick_item_t *it);
 int tr_player_item_emit_drink_particles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                         const tr_tick_item_t *it);
+int tr_player_item_emit_food_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       const tr_tick_item_t *it);
 int tr_player_item_apply_life_and_or_mana(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                           const tr_tick_item_t *it);
 int tr_player_item_add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,

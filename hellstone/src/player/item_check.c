@@ -2924,17 +2924,19 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t
     int rc;
     const double pi = 3.14159265358979323846;
 
-    if (p->mount.active && p->mount.type == 52)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mouth particles mount Player.cs:36404");
     if (p->full_rotation != 0.0f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED mouth particles fullRotation Player.cs:2889");
-    /* MouthPosition Player.cs 2884. Wolf (type 52) has a MouthPosition
-     * delegate; other mounts fall through. MountedCenter Player.cs 2306.
-     * RotatedRelativePoint identity when fullRotation 0. */
+    /* MouthPosition Player.cs 2884-2897. Wolf (type 52) overrides it with
+     * DelegateMethods.Mount.WolfMouthPosition (DelegateMethods.cs 123-129,
+     * wired at Mount.cs 1976): the spin is (direction * 22, gravDir * -6)
+     * instead of the default (direction * 8, gravDir * -4); other mounts
+     * fall through. MountedCenter Player.cs 2306. RotatedRelativePoint
+     * identity when fullRotation 0. */
     {
         float hitbox;
+        float spin_x;
+        float spin_y;
 
         hitbox = 0.0f;
         if (p->mount.active)
@@ -2942,9 +2944,15 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t
         else if (p->portable_stool_info.is_in_use)
             hitbox = (float)(p->portable_stool_info.height_boost
                              - p->portable_stool_info.visual_y_offset);
-        mouth.x = p->position.x + (float)(p->width / 2)
-            + (float)p->direction * 8.0f;
-        mouth.y = p->position.y + 21.0f + hitbox + p->grav_dir * -4.0f;
+        spin_x = (float)p->direction * 8.0f;
+        spin_y = p->grav_dir * -4.0f;
+        if (p->mount.active && p->mount.type == 52) {
+            /* DelegateMethods.Mount.WolfMouthPosition DelegateMethods.cs 123. */
+            spin_x = (float)p->direction * 22.0f;
+            spin_y = p->grav_dir * -6.0f;
+        }
+        mouth.x = p->position.x + (float)(p->width / 2) + spin_x;
+        mouth.y = p->position.y + 21.0f + hitbox + spin_y;
         if (p->sleeping.is_sleeping) {
             mouth.x += p->sleeping.visual_offset_of_bed_base.x
                 * (float)p->direction;
@@ -3008,7 +3016,7 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t
     return TR_TICK_OK;
 }
 
-static int emit_food_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
+int tr_player_item_emit_food_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                const tr_tick_item_t *it)
 {
     int32_t ncolors;
@@ -3741,7 +3749,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = emit_held_item_light(sim, p, item);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = emit_food_particles(sim, p, item);
+        rc = tr_player_item_emit_food_particles(sim, p, item);
         if (rc != TR_TICK_OK)
             return rc;
         rc = tr_player_item_emit_drink_particles(sim, p, item);

@@ -263,6 +263,13 @@ typedef struct {
      * shimmering gates (gravity Player.cs:20278, transparency
      * Player.cs:15522) run with no oracle. */
     int32_t probe_shimmer;
+    /* probe.mouth = type: port-only food/drink use — SetDefaults the held
+     * item with itemAnimation armed every tick, then the ItemCheck
+     * food/drink particle emitters fire directly (Player.cs:35783-35789,
+     * 36397, 36413; itemAnimation < 1 returns early). Pair with
+     * probe.mount=52 (wolf) for the WolfMouthPosition arm
+     * (DelegateMethods.cs:123-129, Mount.cs:1976). */
+    int32_t probe_mouth;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -433,6 +440,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_rocket = 0;
     c->probe_rocket_lifted = 0;
     c->probe_shimmer = 0;
+    c->probe_mouth = -1;
     c->probe_chest_proj = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
@@ -751,6 +759,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.frozen") == 0) c->probe_frozen = (int32_t)v;
         else if (strcmp(key, "probe.rocket") == 0) c->probe_rocket = (int32_t)v;
         else if (strcmp(key, "probe.shimmer") == 0) c->probe_shimmer = (int32_t)v;
+        else if (strcmp(key, "probe.mouth") == 0) c->probe_mouth = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5528,6 +5537,29 @@ worker:
                                     353, 60, 1);
             if (rc != TR_TICK_OK) {
                 fprintf(stderr, "FAIL tick=%d probe shimmer %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_mouth >= 0) {
+            /* Port-only food/drink use: SetDefaults the held item with
+             * itemAnimation armed, then the food/drink particle emitters
+             * run directly (they fire on every use tick of ItemCheck;
+             * itemAnimation < 1 returns early, Player.cs:36397/36413). The
+             * probe is the caller, as with probe.chest. */
+            tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            rc = tr_item_set_defaults(&mp->inventory[0], cfg.probe_mouth);
+            if (rc == TR_TICK_OK) {
+                mp->selected_item = 0;
+                mp->item_animation = 20;
+                rc = tr_player_item_emit_food_particles(sim, mp,
+                                                        &mp->inventory[0]);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_player_item_emit_drink_particles(sim, mp,
+                                                         &mp->inventory[0]);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe mouth %s\n",
                         (int)tick_number, sim->err);
                 goto fail;
             }
