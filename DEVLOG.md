@@ -8398,6 +8398,8 @@ hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10
 sample sweep (foreground, JOBS=4): 72 runs, 0 FAIL, 0 unimpl. No oracle
 evidence (port-only probes). Rule 11 checked (git log --all
 -S"MechBossSpawnersDropRule" etc.).
+<!-- /ai -->
+
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (round 4, session 9, fuzz lane)
 
