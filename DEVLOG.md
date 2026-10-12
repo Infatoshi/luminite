@@ -7994,4 +7994,44 @@ session 12 plus the 13050 aiStyle catch-alls. Next: loot.c
 documentation batch, combat.c remaining sites, ai_style_087/088
 clusters, ai_style_005 zenith mech-queen orbit/laser/leash
 (NPC.cs 37903/37993/38189).
+<!-- /ai --><!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 14)
+
+Batch 14, committed 0fae3104: For-the-Worthy star reflect ported in
+combat.c (Projectile.cs 10467-10475). The fail-closed stop at the
+getGoodWorld + ReflectStarShotsInForTheWorthy + type 955/728 site now
+sets the same flag11 as NPC.reflectsProjectiles and falls into the
+already-ported reflect path; CanReflectProjectile (NPC.cs 50307) is the
+hitbox intersect that already happened to enter Damage. Also removed the
+dead NPCtoBanner guard (Item.cs 1897 returns 0 for vanilla types without
+a banner, never negative; tr_item_npc_to_banner matches). combat.c: 21 ->
+19 stops. loot.c's 27 stops re-audited line by line: all are DTO-bound
+guards (den<=0, unknown condition-class strings, chain kinds, drops-row
+bounds), port-safety bounds (banner_id >= 688 vs the 688-entry kill
+count, waveNumber < 21, realLife >= NPC cap), or net_mode != 0
+(unreachable from single-player probes) - no code change, matching the
+session-9 documentation.
+
+Reach took a probe sweep: the probe star spawns at player-center height
+and flies over ground NPCs; base fixture hv-shoot-674's player fires
+True Excalibur (983) at the recorded mouse aim, which kills/pushes
+candidates. Demon 35 (a ReflectStarShotsInForTheWorthy flier) is hit by
+the probe's SuperStar 728 at tick 12: pre-port binary fails with exactly
+"unimplemented ReflectStarShotsInForTheWorthy Projectile.cs 10468";
+post-port passes twice with identical state.zst 18c9a314289d2b11 (600
+ticks). StarCannonStar 955 shares the ported branch but no probe config
+reaches contact (it arcs down and bounces; 35/4/5 clean at 1500 ticks)
+- no oracle evidence, port-only probe (probe.seed=2 = getGoodWorld).
+Note: tick_tape builds via `make -C hellstone ../out/hellstone/tick_tape`
+(the top-level `make out/hellstone/tick_tape` no-ops on an existing
+binary). Probe scripts kept at ~/luminite-anvil/scratch/npc/ftw/.
+make test PASS (462 PASS, 0 FAIL); tape-replay hv-shoot-674, liq-gap-800,
+fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground,
+JOBS=4): 72 runs, 0 FAIL. Rule 11 checked (10468 appears only in
+e16765fc where it was noted fail-closed).
+
+Next step: ai_style_087/088 clusters (14 + 13 stops), ai_style_005
+zenith mech-queen orbit/laser/leash (NPC.cs 37903/37993/38189), combat.c
+per-type residue (Gore 1153 extras, HitEffect 66064 dust loops), then
+projectile_update.c Kill catch-alls.
 <!-- /ai -->
