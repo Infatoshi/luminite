@@ -1846,6 +1846,7 @@ static int gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx,
         tr_ck_value_t *obj = &f->value.u.seq.items[slot];
         ck_set_vec2(obj, "position", x, y);
         ck_set_vec2(obj, "velocity", vx, vy);
+        tr_tick_gore_slot_load(sim, slot);
     }
     if (out_slot)
         *out_slot = slot;
@@ -1880,8 +1881,10 @@ int tr_npc_gore_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name, flo
 {
     tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
 
-    if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n)
+    if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n) {
         ck_set_vec2(&f->value.u.seq.items[slot], name, x, y);
+        tr_tick_gore_slot_load(sim, slot);
+    }
     return TR_TICK_OK;
 }
 
@@ -1896,6 +1899,7 @@ int tr_npc_gore_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name, int3
     if (!fv || fv->kind != TR_CK_KIND_I32)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore[%d].%s", (int)slot, name);
     fv->u.i32 = v;
+    tr_tick_gore_slot_load(sim, slot);
     return TR_TICK_OK;
 }
 
@@ -1926,6 +1930,7 @@ int tr_npc_gore_new_smoke(tr_tick_sim_t *sim, float x, float y, int32_t type,
             v->u.vec2.x = (v->u.vec2.x + avx) * mul;
             v->u.vec2.y = (v->u.vec2.y + avy) * mul;
         }
+        tr_tick_gore_slot_load(sim, slot);
     }
     return TR_TICK_OK;
 }
@@ -1962,6 +1967,7 @@ int tr_npc_gore_new_muladd(tr_tick_sim_t *sim, float x, float y, int32_t type,
             v->u.vec2.x = v->u.vec2.x * mul + dvx;
             v->u.vec2.y = v->u.vec2.y * mul + dvy;
         }
+        tr_tick_gore_slot_load(sim, slot);
     }
     return TR_TICK_OK;
 }
@@ -1985,6 +1991,7 @@ int tr_npc_gore_new_flask(tr_tick_sim_t *sim, float x, float y, int32_t type,
             v->u.vec2.x = (v->u.vec2.x * 0.5f + dvx) * 0.5f;
             v->u.vec2.y = (v->u.vec2.y * 0.5f + dvy) * 0.5f;
         }
+        tr_tick_gore_slot_load(sim, slot);
     }
     return TR_TICK_OK;
 }
@@ -2190,8 +2197,10 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
     if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
         || ty >= sim->world.max_tiles_y) {
         ck_set_bool(obj, "active", 0);
+        tr_tick_gore_slot_load(sim, num);
         return TR_TICK_OK;
     }
+    tr_tick_gore_slot_load(sim, num);
     if (out_slot)
         *out_slot = num;
     return TR_TICK_OK;

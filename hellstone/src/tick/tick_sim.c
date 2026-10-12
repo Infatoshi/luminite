@@ -1405,6 +1405,85 @@ static double sim_wall_now(void)
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+/* Mirror the checkpoint's Main.gore[slot] object into the typed
+ * sim->gores[slot]. tr_tick_sim_load fills the whole pool with this; the gore
+ * creation path calls it after tree writes while the tree is still the live
+ * copy (dual-write step). */
+void tr_tick_gore_slot_load(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *o;
+    tr_tick_gore_t *g;
+    tr_ck_value_t *v;
+
+    if (!sim->ck || slot < 0 || slot > TR_TICK_CS_MAX_GORE)
+        return;
+    f = find_field_mut(&sim->ck->bin_section[3], "Main.gore");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || slot >= f->value.n)
+        return;
+    o = &f->value.u.seq.items[slot];
+    if (o->kind != TR_CK_KIND_OBJECT)
+        return;
+    g = &sim->gores[slot];
+    memset(g, 0, sizeof(*g));
+    if (slot >= sim->gore_count)
+        sim->gore_count = slot + 1;
+    v = obj_field_mut(o, "active");
+    if (v && v->kind == TR_CK_KIND_BOOL) g->active = v->b;
+    v = obj_field_mut(o, "sticky");
+    if (v && v->kind == TR_CK_KIND_BOOL) g->sticky = v->b;
+    v = obj_field_mut(o, "behindTiles");
+    if (v && v->kind == TR_CK_KIND_BOOL) g->behind_tiles = v->b;
+    v = obj_field_mut(o, "frameCounter");
+    if (v && v->kind == TR_CK_KIND_U8) g->frame_counter = v->u8v;
+    v = obj_field_mut(o, "type");
+    if (v && v->kind == TR_CK_KIND_I32) g->type = v->u.i32;
+    v = obj_field_mut(o, "realType");
+    if (v && v->kind == TR_CK_KIND_I32) g->real_type = v->u.i32;
+    v = obj_field_mut(o, "timeLeft");
+    if (v && v->kind == TR_CK_KIND_I32) g->time_left = v->u.i32;
+    v = obj_field_mut(o, "alpha");
+    if (v && v->kind == TR_CK_KIND_I32) g->alpha = v->u.i32;
+    v = obj_field_mut(o, "rotation");
+    if (v && v->kind == TR_CK_KIND_F32) g->rotation = v->u.f32;
+    v = obj_field_mut(o, "scale");
+    if (v && v->kind == TR_CK_KIND_F32) g->scale = v->u.f32;
+    v = obj_field_mut(o, "light");
+    if (v && v->kind == TR_CK_KIND_F32) g->light = v->u.f32;
+    v = obj_field_mut(o, "position");
+    if (v && v->kind == TR_CK_KIND_VEC2) {
+        g->position[0] = v->u.vec2.x;
+        g->position[1] = v->u.vec2.y;
+    }
+    v = obj_field_mut(o, "velocity");
+    if (v && v->kind == TR_CK_KIND_VEC2) {
+        g->velocity[0] = v->u.vec2.x;
+        g->velocity[1] = v->u.vec2.y;
+    }
+    v = obj_field_mut(o, "drawOffset");
+    if (v && v->kind == TR_CK_KIND_VEC2) {
+        g->draw_offset[0] = v->u.vec2.x;
+        g->draw_offset[1] = v->u.vec2.y;
+    }
+    /* Frame is Terraria.DataStructures.SpriteFrame (Gore.cs 33). */
+    v = obj_field_mut(o, "Frame");
+    if (v && v->kind == TR_CK_KIND_OBJECT) {
+        tr_ck_value_t *u;
+        u = obj_field_mut(v, "PaddingX");
+        if (u && u->kind == TR_CK_KIND_I32) g->frame_padding_x = u->u.i32;
+        u = obj_field_mut(v, "PaddingY");
+        if (u && u->kind == TR_CK_KIND_I32) g->frame_padding_y = u->u.i32;
+        u = obj_field_mut(v, "ColumnCount");
+        if (u && u->kind == TR_CK_KIND_U8) g->frame_column_count = u->u8v;
+        u = obj_field_mut(v, "RowCount");
+        if (u && u->kind == TR_CK_KIND_U8) g->frame_row_count = u->u8v;
+        u = obj_field_mut(v, "_currentColumn");
+        if (u && u->kind == TR_CK_KIND_U8) g->frame_current_column = u->u8v;
+        u = obj_field_mut(v, "_currentRow");
+        if (u && u->kind == TR_CK_KIND_U8) g->frame_current_row = u->u8v;
+    }
+}
+
 /* Main.gore (Terraria.Gore[601]) into typed sim->gores. The tree keeps the
  * live copy until every tick-time user reads the typed fields. */
 static void load_gore_pool(tr_tick_sim_t *sim)
@@ -1417,69 +1496,8 @@ static void load_gore_pool(tr_tick_sim_t *sim)
     f = find_field_mut(&sim->ck->bin_section[3], "Main.gore");
     if (!f || f->value.kind != TR_CK_KIND_ARRAY)
         return;
-    for (i = 0; i < f->value.n && i <= TR_TICK_CS_MAX_GORE; i++) {
-        tr_ck_value_t *o = &f->value.u.seq.items[i];
-        tr_tick_gore_t *g = &sim->gores[i];
-        tr_ck_value_t *v;
-
-        if (o->kind != TR_CK_KIND_OBJECT)
-            continue;
-        sim->gore_count = i + 1;
-        v = obj_field_mut(o, "active");
-        if (v && v->kind == TR_CK_KIND_BOOL) g->active = v->b;
-        v = obj_field_mut(o, "sticky");
-        if (v && v->kind == TR_CK_KIND_BOOL) g->sticky = v->b;
-        v = obj_field_mut(o, "behindTiles");
-        if (v && v->kind == TR_CK_KIND_BOOL) g->behind_tiles = v->b;
-        v = obj_field_mut(o, "frameCounter");
-        if (v && v->kind == TR_CK_KIND_U8) g->frame_counter = v->u8v;
-        v = obj_field_mut(o, "type");
-        if (v && v->kind == TR_CK_KIND_I32) g->type = v->u.i32;
-        v = obj_field_mut(o, "realType");
-        if (v && v->kind == TR_CK_KIND_I32) g->real_type = v->u.i32;
-        v = obj_field_mut(o, "timeLeft");
-        if (v && v->kind == TR_CK_KIND_I32) g->time_left = v->u.i32;
-        v = obj_field_mut(o, "alpha");
-        if (v && v->kind == TR_CK_KIND_I32) g->alpha = v->u.i32;
-        v = obj_field_mut(o, "rotation");
-        if (v && v->kind == TR_CK_KIND_F32) g->rotation = v->u.f32;
-        v = obj_field_mut(o, "scale");
-        if (v && v->kind == TR_CK_KIND_F32) g->scale = v->u.f32;
-        v = obj_field_mut(o, "light");
-        if (v && v->kind == TR_CK_KIND_F32) g->light = v->u.f32;
-        v = obj_field_mut(o, "position");
-        if (v && v->kind == TR_CK_KIND_VEC2) {
-            g->position[0] = v->u.vec2.x;
-            g->position[1] = v->u.vec2.y;
-        }
-        v = obj_field_mut(o, "velocity");
-        if (v && v->kind == TR_CK_KIND_VEC2) {
-            g->velocity[0] = v->u.vec2.x;
-            g->velocity[1] = v->u.vec2.y;
-        }
-        v = obj_field_mut(o, "drawOffset");
-        if (v && v->kind == TR_CK_KIND_VEC2) {
-            g->draw_offset[0] = v->u.vec2.x;
-            g->draw_offset[1] = v->u.vec2.y;
-        }
-        /* Frame is Terraria.DataStructures.SpriteFrame (Gore.cs 33). */
-        v = obj_field_mut(o, "Frame");
-        if (v && v->kind == TR_CK_KIND_OBJECT) {
-            tr_ck_value_t *u;
-            u = obj_field_mut(v, "PaddingX");
-            if (u && u->kind == TR_CK_KIND_I32) g->frame_padding_x = u->u.i32;
-            u = obj_field_mut(v, "PaddingY");
-            if (u && u->kind == TR_CK_KIND_I32) g->frame_padding_y = u->u.i32;
-            u = obj_field_mut(v, "ColumnCount");
-            if (u && u->kind == TR_CK_KIND_U8) g->frame_column_count = u->u8v;
-            u = obj_field_mut(v, "RowCount");
-            if (u && u->kind == TR_CK_KIND_U8) g->frame_row_count = u->u8v;
-            u = obj_field_mut(v, "_currentColumn");
-            if (u && u->kind == TR_CK_KIND_U8) g->frame_current_column = u->u8v;
-            u = obj_field_mut(v, "_currentRow");
-            if (u && u->kind == TR_CK_KIND_U8) g->frame_current_row = u->u8v;
-        }
-    }
+    for (i = 0; i < f->value.n && i <= TR_TICK_CS_MAX_GORE; i++)
+        tr_tick_gore_slot_load(sim, i);
 }
 
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)

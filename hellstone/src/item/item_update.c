@@ -1242,6 +1242,7 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         ck_set_f32(obj, "scale", 0.7f);
         ck_set_f32(obj, "light", 1.0f);
     }
+    tr_tick_gore_slot_load(sim, num);
     return TR_TICK_OK;
 }
 

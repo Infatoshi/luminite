@@ -546,6 +546,11 @@ tr_ck_value_t *tr_tick_sim_player_inventory_item(tr_tick_sim_t *sim, int32_t pla
 int tr_tick_sim_load_item_object(tr_tick_sim_t *sim, tr_ck_value_t *obj, tr_tick_item_t *dst);
 int tr_tick_sim_store_item_object(tr_tick_sim_t *sim, const tr_tick_item_t *src, tr_ck_value_t *obj);
 
+/* Mirror the checkpoint's Main.gore[slot] object into the typed sim->gores
+ * slot (tr_tick_sim_load fills the whole pool; the gore creation path calls
+ * this after tree writes while the tree is still the live copy). */
+void tr_tick_gore_slot_load(tr_tick_sim_t *sim, int32_t slot);
+
 int tr_tick_phase_time(tr_tick_sim_t *sim);
 int tr_tick_phase_weather(tr_tick_sim_t *sim);
 
