@@ -10571,5 +10571,15 @@ does not emit it). Build with UV_PYTHON=true, as the gates do, until the
 generator owns that function.
 
 hellstone change: NPC.RevengeManager flattened (typed _gameTime, ticked in
-DoUpdateInWorld). Sample sweep 71/71 clean; full gate running.
+DoUpdateInWorld). Full gate on Anvil: 2102 clean, 0 FAIL, 1030 s.
+
+Later the same day: the -O3 build screened 10 scenarios at 16 envs x 300
+ticks (arena-eoc, arena-eow-day, arena-ks-o, arena-night, hm-hallow-day,
+wl-bloodmoon, fk-golem, dd2-w1, xs-night3, fk-wof): 160 envs, 47,895 ticks
+compared, all identical; two envs went cold (s_ammo_prop_fresh). Backing
+only the touched arena granules (CUDA virtual memory, 41 of 245 for base-v2,
+82 MB per env) lets the 3090 run 72 envs: 690 env-ticks/s, 72/72 x 200
+identical. At 96 envs the launch fails (the 32 KB per-thread stack
+reservation no longer fits); a NULL from the device heap shows as cold site
+3, never as a divergence.
 <!-- /ai -->
