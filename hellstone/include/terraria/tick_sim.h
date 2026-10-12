@@ -118,6 +118,10 @@ typedef struct tr_tick_sim {
     /* probe.gamemode: port-only Main.GameMode override (-1 = the scenario
      * checkpoint's identity). */
     int32_t game_mode_override;
+    /* probe.guide: port-only Main.guideItem.type override (0 = the scenario
+     * checkpoint's identity, which find_recipes reads from the retained
+     * tree; Recipe.FindRecipes Recipe.cs:455). */
+    int32_t guide_item_override;
     /* Player.talkNPC is schema-skipped (compiler-generated backing field).
      * GetUninitializedObject restore leaves the int at 0. tick_accept may
      * override via talk_npc. */

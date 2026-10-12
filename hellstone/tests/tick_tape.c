@@ -227,6 +227,10 @@ typedef struct {
      * PlayerSleepingHelper.cs 52-58), forced every tick so the sleeping
      * arms of RotatedRelativePoint/MouthPosition run with no bed tile. */
     int32_t probe_sleep;
+    /* probe.guide = type: port-only Main.guideItem.type override (0 = the
+     * scenario checkpoint's identity) so Recipe.CollectGuideRecipes runs in
+     * the FindRecipes callers (Recipe.cs:610). */
+    int32_t probe_guide;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -390,6 +394,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_walk = -1;
     c->probe_dash = -1;
     c->probe_sleep = 0;
+    c->probe_guide = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
@@ -701,6 +706,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.walk") == 0) c->probe_walk = (int32_t)v;
         else if (strcmp(key, "probe.dash") == 0) c->probe_dash = (int32_t)v;
         else if (strcmp(key, "probe.sleep") == 0) c->probe_sleep = (int32_t)v;
+        else if (strcmp(key, "probe.guide") == 0) c->probe_guide = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5447,6 +5453,14 @@ worker:
             sim->players[sim->world.my_player].dash = cfg.probe_dash;
             sim->players[sim->world.my_player].dash_type = cfg.probe_dash;
             sim->players[sim->world.my_player].dash_delay = -1;
+        }
+        if (cfg.probe && cfg.probe_guide >= 0) {
+            /* Port-only guide hover item (Recipe.FindRecipes Recipe.cs:455).
+             * The crafting window calls FindRecipes every open tick
+             * (Main.DrawInventory), which the tape has no UI for — the probe
+             * calls it directly with the override in place. */
+            sim->guide_item_override = cfg.probe_guide;
+            tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
         }
         if (cfg.probe && cfg.probe_sleep) {
             /* Port-only sleeping state, forced every tick (UpdateState may
