@@ -128,35 +128,19 @@ static int check_water_death(const tr_tick_sim_t *sim, const tr_world_t *w,
     return 0;
 }
 
-static tr_ck_value_t *lbuf_field(tr_ck_value_t *obj, const char *name)
+static int wu_lbuf_set_xy(tr_worldgen_liquid_buffer_t *obj, int32_t x, int32_t y)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT) return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0
-            && obj->u.object.fields[i].kind == TR_CK_KIND_I32)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int wu_lbuf_set_xy(tr_ck_value_t *obj, int32_t x, int32_t y)
-{
-    tr_ck_value_t *fx = lbuf_field(obj, "x");
-    tr_ck_value_t *fy = lbuf_field(obj, "y");
-    if (!fx || !fy) return -1;
-    fx->u.i32 = x;
-    fy->u.i32 = y;
+    if (!obj) return -1;
+    obj->x = x;
+    obj->y = y;
     return 0;
 }
 
-static int wu_lbuf_get_xy(tr_ck_value_t *obj, int32_t *x, int32_t *y)
+static int wu_lbuf_get_xy(tr_worldgen_liquid_buffer_t *obj, int32_t *x, int32_t *y)
 {
-    tr_ck_value_t *fx = lbuf_field(obj, "x");
-    tr_ck_value_t *fy = lbuf_field(obj, "y");
-    if (!fx || !fy) return -1;
-    *x = fx->u.i32;
-    *y = fy->u.i32;
+    if (!obj) return -1;
+    *x = obj->x;
+    *y = obj->y;
     return 0;
 }
 
@@ -165,7 +149,7 @@ static int liquid_add_buffer(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w = wu_w(sim);
     int32_t nb = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER);
-    tr_ck_value_t *obj;
+    tr_worldgen_liquid_buffer_t *obj;
     if (nb >= 49998 || wu_checking(w, x, y))
         return TR_TICK_OK;
     obj = wu_lbuf_obj(sim, nb);
@@ -185,7 +169,7 @@ int tr_liquid_add_water(tr_tick_sim_t *sim, int32_t x, int32_t y)
     tr_world_t *w;
     int32_t num;
     int32_t cur;
-    tr_ck_value_t *obj;
+    tr_worldgen_liquid_t *obj;
     if (!sim) return TR_TICK_ERR_ARG;
     w = wu_w(sim);
     if (!wu_in_array(w, x, y)) return TR_TICK_OK;
@@ -206,10 +190,10 @@ int tr_liquid_add_water(tr_tick_sim_t *sim, int32_t x, int32_t y)
     obj = wu_liq_obj(sim, num);
     if (!obj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.liquid[%d] missing", num);
-    wu_set_liq_field(obj, TR_WU_LIQ_KILL, 0);
-    wu_set_liq_field(obj, TR_WU_LIQ_X, x);
-    wu_set_liq_field(obj, TR_WU_LIQ_Y, y);
-    wu_set_liq_field(obj, TR_WU_LIQ_DELAY, 0);
+    obj->kill = 0;
+    obj->x = x;
+    obj->y = y;
+    obj->delay = 0;
     if (wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID, num + 1) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "numLiquid store");
     if (sim->world.net_mode == 2) {
@@ -628,7 +612,7 @@ static int add_neighbors_of_type(tr_tick_sim_t *sim, int32_t x, int32_t y, int w
 
 int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
 {
-    tr_ck_value_t *obj;
+    tr_worldgen_liquid_t *obj;
     tr_world_t *w;
     int32_t x, y, kill, delay;
     int quick;
@@ -638,19 +622,19 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
     obj = wu_liq_obj(sim, slot);
     if (!obj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquid slot %d", slot);
-    x = wu_liq_field(obj, TR_WU_LIQ_X);
-    y = wu_liq_field(obj, TR_WU_LIQ_Y);
-    kill = wu_liq_field(obj, TR_WU_LIQ_KILL);
-    delay = wu_liq_field(obj, TR_WU_LIQ_DELAY);
+    x = obj->x;
+    y = obj->y;
+    kill = obj->kill;
+    delay = obj->delay;
     w = wu_w(sim);
     sim->world.tile_solid[379] = 1;
     if (!wu_in_world(w, x, y, 5)) {
-        wu_set_liq_field(obj, TR_WU_LIQ_KILL, 999);
+        obj->kill = 999;
         return TR_TICK_OK;
     }
     if (wu_nactive(w, x, y) && wu_solid(sim, wu_type(w, x, y))
         && !wu_solid_top(sim, wu_type(w, x, y))) {
-        wu_set_liq_field(obj, TR_WU_LIQ_KILL, 999);
+        obj->kill = 999;
         return TR_TICK_OK;
     }
     /* Liquid.cs 339: `liquid` keeps the amount from before evaporation; the
@@ -662,7 +646,7 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
         wu_set_liq(w, x, y, (uint8_t)(liquid - b));
     }
     if (wu_liq(w, x, y) == 0) {
-        wu_set_liq_field(obj, TR_WU_LIQ_KILL, 999);
+        obj->kill = 999;
         return TR_TICK_OK;
     }
     quick = wu_work_bool(sim, TR_WU_FLD_QUICK_FALL);
@@ -671,10 +655,10 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
         if (rc != TR_TICK_OK) return rc;
         if (!quick) {
             if (delay < 5) {
-                wu_set_liq_field(obj, TR_WU_LIQ_DELAY, delay + 1);
+                obj->delay = delay + 1;
                 return TR_TICK_OK;
             }
-            wu_set_liq_field(obj, TR_WU_LIQ_DELAY, 0);
+            obj->delay = 0;
         }
     } else {
         rc = add_neighbors_of_type(sim, x, y, 1);
@@ -684,10 +668,10 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
             if (rc != TR_TICK_OK) return rc;
             if (!quick) {
                 if (delay < 10) {
-                    wu_set_liq_field(obj, TR_WU_LIQ_DELAY, delay + 1);
+                    obj->delay = delay + 1;
                     return TR_TICK_OK;
                 }
-                wu_set_liq_field(obj, TR_WU_LIQ_DELAY, 0);
+                obj->delay = 0;
             }
         } else {
             rc = add_neighbors_of_type(sim, x, y, 2);
@@ -938,14 +922,14 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
     } else {
         kill++;
     }
-    wu_set_liq_field(obj, TR_WU_LIQ_KILL, kill);
+    obj->kill = kill;
     return TR_TICK_OK;
 }
 
 int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t l)
 {
-    tr_ck_value_t *obj;
-    tr_ck_value_t *last;
+    tr_worldgen_liquid_t *obj;
+    tr_worldgen_liquid_t *last;
     tr_world_t *w;
     int32_t x, y, num;
     uint8_t here;
@@ -953,8 +937,8 @@ int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t l)
     obj = wu_liq_obj(sim, l);
     if (!obj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "DelWater slot %d", l);
-    x = wu_liq_field(obj, TR_WU_LIQ_X);
-    y = wu_liq_field(obj, TR_WU_LIQ_Y);
+    x = obj->x;
+    y = obj->y;
     w = wu_w(sim);
     here = wu_liq(w, x, y);
     if (here < 2) {
@@ -989,7 +973,7 @@ int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t l)
             && (!wu_nactive(w, x, y) || !wu_solid(sim, wu_type(w, x, y))
                 || wu_solid_top(sim, wu_type(w, x, y)));
         if (down_open) {
-            wu_set_liq_field(obj, TR_WU_LIQ_KILL, 0);
+            obj->kill = 0;
             return TR_TICK_OK;
         }
     }
@@ -1056,9 +1040,9 @@ int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t l)
     last = wu_liq_obj(sim, num);
     if (!last)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "DelWater last");
-    wu_set_liq_field(obj, TR_WU_LIQ_X, wu_liq_field(last, TR_WU_LIQ_X));
-    wu_set_liq_field(obj, TR_WU_LIQ_Y, wu_liq_field(last, TR_WU_LIQ_Y));
-    wu_set_liq_field(obj, TR_WU_LIQ_KILL, wu_liq_field(last, TR_WU_LIQ_KILL));
+    obj->x = last->x;
+    obj->y = last->y;
+    obj->kill = last->kill;
     if (wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID, num) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "DelWater numLiquid");
     if (wu_alch(sim, wu_type(w, x, y)))
@@ -1143,25 +1127,25 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
     }
     if (wu_work_bool(sim, TR_WU_FLD_QUICK_FALL)) {
         for (m = num5; m < num6; m++) {
-            tr_ck_value_t *obj = wu_liq_obj(sim, m);
+            tr_worldgen_liquid_t *obj = wu_liq_obj(sim, m);
             int32_t lx, ly;
             if (!obj)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquid[%d]", m);
-            wu_set_liq_field(obj, TR_WU_LIQ_DELAY, 10);
+            obj->delay = 10;
             rc = tr_liquid_update(sim, m);
             if (rc != TR_TICK_OK) return rc;
-            lx = wu_liq_field(obj, TR_WU_LIQ_X);
-            ly = wu_liq_field(obj, TR_WU_LIQ_Y);
+            lx = obj->x;
+            ly = obj->y;
             wu_set_skip(wu_w(sim), lx, ly, 0);
         }
     } else {
         for (m = num5; m < num6; m++) {
-            tr_ck_value_t *obj = wu_liq_obj(sim, m);
+            tr_worldgen_liquid_t *obj = wu_liq_obj(sim, m);
             int32_t lx, ly;
             if (!obj)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquid[%d]", m);
-            lx = wu_liq_field(obj, TR_WU_LIQ_X);
-            ly = wu_liq_field(obj, TR_WU_LIQ_Y);
+            lx = obj->x;
+            ly = obj->y;
             if (!wu_skip_liq(wu_w(sim), lx, ly)) {
                 rc = tr_liquid_update(sim, m);
                 if (rc != TR_TICK_OK) return rc;
@@ -1175,14 +1159,14 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
         wu_set_work_i32(sim, TR_WU_FLD_WET_COUNTER, 0);
         num_liquid = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID);
         for (m = num_liquid - 1; m >= 0; m--) {
-            tr_ck_value_t *obj = wu_liq_obj(sim, m);
+            tr_worldgen_liquid_t *obj = wu_liq_obj(sim, m);
             int32_t lx, ly, k;
             if (!obj)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquid[%d]", m);
-            k = wu_liq_field(obj, TR_WU_LIQ_KILL);
+            k = obj->kill;
             if (k >= num) {
-                lx = wu_liq_field(obj, TR_WU_LIQ_X);
-                ly = wu_liq_field(obj, TR_WU_LIQ_Y);
+                lx = obj->x;
+                ly = obj->y;
                 if (wu_liq(wu_w(sim), lx, ly) == 254)
                     wu_set_liq(wu_w(sim), lx, ly, 255);
                 rc = tr_liquid_del_water(sim, m);
@@ -1197,8 +1181,8 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
             if (n8 > nbuf) n8 = nbuf;
             /* Liquid.cs 874-878: re-queue from the front of the buffer. */
             for (m = 0; m < n8; m++) {
-                tr_ck_value_t *b0 = wu_lbuf_obj(sim, 0);
-                tr_ck_value_t *bl;
+                tr_worldgen_liquid_buffer_t *b0 = wu_lbuf_obj(sim, 0);
+                tr_worldgen_liquid_buffer_t *bl;
                 int32_t bx, by, nb;
                 if (!b0 || wu_lbuf_get_xy(b0, &bx, &by) != 0)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquidBuffer[0]");

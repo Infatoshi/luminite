@@ -1099,6 +1099,109 @@ static int load_world(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+/* Main.liquid (field 17) and Main.liquidBuffer (field 18) of the work
+ * section: the schema fixes the order (Liquid.numLiquid .. Main.liquid,
+ * src/world/world_update_priv.h TR_WU_FLD_*), each element an object of
+ * four (Liquid: delay, kill, x, y) or two (LiquidBuffer: x, y) i32 fields
+ * in schema order. Load copies the arrays into sim->liquid_state once; the
+ * tick reads the typed copy (src/world/liquid.c) and store copies it back
+ * before the statelog or digest re-encodes the section. */
+static int load_liquid_state(tr_tick_sim_t *sim)
+{
+    tr_ck_section_t *sec;
+    tr_ck_value_t *la;
+    tr_ck_value_t *ba;
+    int32_t i;
+
+    if (!sim->ck) return TR_TICK_ERR_ARG;
+    sim->liquid_state.n = 0;
+    sim->liquid_state.buf_n = 0;
+    sec = &sim->ck->bin_section[4];
+    if (sec->field_count <= 18)
+        return TR_TICK_OK;
+    la = &sec->fields[17].value;
+    ba = &sec->fields[18].value;
+    if (la->kind != TR_CK_KIND_ARRAY || ba->kind != TR_CK_KIND_ARRAY)
+        return TR_TICK_OK;
+    if (la->n > TR_WG_LIQUID_CAP || ba->n > TR_WG_LIQUID_BUFFER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.liquid array too long");
+    for (i = 0; i < la->n; i++) {
+        tr_ck_value_t *obj = &la->u.seq.items[i];
+        tr_worldgen_liquid_t *dst = &sim->liquid_state.arr[i];
+        memset(dst, 0, sizeof(*dst));
+        if (obj->kind != TR_CK_KIND_OBJECT || obj->n < 4)
+            continue;
+        dst->delay = obj->u.object.fields[0].kind == TR_CK_KIND_I32
+            ? obj->u.object.fields[0].u.i32 : 0;
+        dst->kill = obj->u.object.fields[1].kind == TR_CK_KIND_I32
+            ? obj->u.object.fields[1].u.i32 : 0;
+        dst->x = obj->u.object.fields[2].kind == TR_CK_KIND_I32
+            ? obj->u.object.fields[2].u.i32 : 0;
+        dst->y = obj->u.object.fields[3].kind == TR_CK_KIND_I32
+            ? obj->u.object.fields[3].u.i32 : 0;
+    }
+    for (i = 0; i < ba->n; i++) {
+        tr_ck_value_t *obj = &ba->u.seq.items[i];
+        tr_worldgen_liquid_buffer_t *dst = &sim->liquid_state.buf[i];
+        memset(dst, 0, sizeof(*dst));
+        if (obj->kind != TR_CK_KIND_OBJECT || obj->n < 2)
+            continue;
+        dst->x = obj->u.object.fields[0].kind == TR_CK_KIND_I32
+            ? obj->u.object.fields[0].u.i32 : 0;
+        dst->y = obj->u.object.fields[1].kind == TR_CK_KIND_I32
+            ? obj->u.object.fields[1].u.i32 : 0;
+    }
+    sim->liquid_state.n = la->n;
+    sim->liquid_state.buf_n = ba->n;
+    return TR_TICK_OK;
+}
+
+/* Only [0, n) and [0, buf_n) are written: the arrays keep their load-time
+ * length (nothing rebinds the tree fields), and entries at or past the
+ * counts are unchanged since load. */
+static void store_liquid_state(tr_tick_sim_t *sim)
+{
+    tr_ck_section_t *sec;
+    tr_ck_value_t *la;
+    tr_ck_value_t *ba;
+    int32_t i;
+
+    if (!sim->ck) return;
+    sec = &sim->ck->bin_section[4];
+    if (sec->field_count <= 18)
+        return;
+    la = &sec->fields[17].value;
+    ba = &sec->fields[18].value;
+    if (la->kind != TR_CK_KIND_ARRAY || ba->kind != TR_CK_KIND_ARRAY)
+        return;
+    if (la->n < sim->liquid_state.n || ba->n < sim->liquid_state.buf_n)
+        return;
+    for (i = 0; i < sim->liquid_state.n; i++) {
+        tr_ck_value_t *obj = &la->u.seq.items[i];
+        const tr_worldgen_liquid_t *src = &sim->liquid_state.arr[i];
+        if (obj->kind != TR_CK_KIND_OBJECT || obj->n < 4)
+            continue;
+        if (obj->u.object.fields[0].kind == TR_CK_KIND_I32)
+            obj->u.object.fields[0].u.i32 = src->delay;
+        if (obj->u.object.fields[1].kind == TR_CK_KIND_I32)
+            obj->u.object.fields[1].u.i32 = src->kill;
+        if (obj->u.object.fields[2].kind == TR_CK_KIND_I32)
+            obj->u.object.fields[2].u.i32 = src->x;
+        if (obj->u.object.fields[3].kind == TR_CK_KIND_I32)
+            obj->u.object.fields[3].u.i32 = src->y;
+    }
+    for (i = 0; i < sim->liquid_state.buf_n; i++) {
+        tr_ck_value_t *obj = &ba->u.seq.items[i];
+        const tr_worldgen_liquid_buffer_t *src = &sim->liquid_state.buf[i];
+        if (obj->kind != TR_CK_KIND_OBJECT || obj->n < 2)
+            continue;
+        if (obj->u.object.fields[0].kind == TR_CK_KIND_I32)
+            obj->u.object.fields[0].u.i32 = src->x;
+        if (obj->u.object.fields[1].kind == TR_CK_KIND_I32)
+            obj->u.object.fields[1].u.i32 = src->y;
+    }
+}
+
 static int store_world(tr_tick_sim_t *sim)
 {
     int i;
@@ -1441,6 +1544,8 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 
     rc = load_world(sim);
     if (rc != TR_TICK_OK) return rc;
+    rc = load_liquid_state(sim);
+    if (rc != TR_TICK_OK) return rc;
     t1 = tpon ? sim_wall_now() : 0.0;
     if (checkpoint->players.objects) {
         rc = load_layout(sim, checkpoint->players.objects, sim->player_count, TR_TICK_SIM_PLAYER_CAP,
@@ -1668,6 +1773,7 @@ int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     }
     rc = store_world(sim);
     if (rc != TR_TICK_OK) return rc;
+    store_liquid_state(sim);
     if (checkpoint->players.objects) {
         rc = store_layout(sim, checkpoint->players.objects, sim->player_count,
                           sim->players, sizeof(sim->players[0]),
