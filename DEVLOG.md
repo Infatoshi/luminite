@@ -9722,3 +9722,37 @@ splitting the combined 494/sign stop into sign-only plus the weak link
 stub - the 494 stop itself is gone). Next: door.c signs (26427) or
 tile_fall.c cracked-brick/netMode arms; then tick_worldgen.c's 48.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 12 (tileuse probe evidence completed for arms 335/338/510/511 with player_update=full; tile_fall.c tail dispositioned)
+
+Commit 25e676e9 on glm/cover (tick_tape.c only, no src change):
+- probe.tileuse: types 335 (firework box), 338 (fireworks launcher),
+  510/511 now lay the 2x2 frames-0/18 shape (Player.cs 26130, 26156,
+  26716 all read frameX%36/18 and frameY). New TILEUSE-FINAL exit line
+  prints the clicked tile's type/frameX/frameY so frame-shift arms show
+  their effect directly.
+
+Evidence (gp-sand-541 base, player_update=full, ticks=120, click @100,
+runs twice per arm, snapshot root hashes identical per pair):
+- 335: six Main.rand Next1(4) draws at cite 45074 (LaunchRocketSmall
+  rocket type), one per press, ticks 101-111 (rng.zst).
+- 338: one Next1(4) draw at cite 26171 at tick 101; later presses skip
+  because the arm's own aiStyle-73 rocket marks the (myX, num19) cell -
+  the exact C# one-rocket-per-cell rule (Player.cs 26164-26169).
+- 510: clicked tile frameY 18 -> 90 = six applications of the ported
+  +/-36 shift with the num64==0 wrap (+252 first press -> 270, then
+  -36 per press), TILEUSE-FINAL identical across runs.
+
+Disposition (tile_fall.c remaining stops, keep fail-closed): 142 tick
+null = worldgen-tool build path; 161/224 netMode != 0 guards
+(recordings are identity netMode 0, per session 3); 179/232 defensive
+pass-throughs of tr_projectile_new failures. No actionable ports left
+in tile_fall.c.
+
+Evidence: make test 462 PASS exit 0; rule-10 foreground sample sweep
+(JOBS=4) 72 clean / 0 FAIL / 0 unimpl; tape-replay PASS gp-sand-541,
+wl-logic-sensor. Port-only probes, no oracle evidence (rule 7).
+Scratch: scratch/cover/tileuse2/ (logs + confs, no statelogs kept).
+Next: door.c sign arm 26427 or tick_worldgen.c's remaining direct
+raises; light_tiles.inc 209 portal arms via tools/light/gen_tile_light.py.
+<!-- /ai -->
