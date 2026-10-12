@@ -44,6 +44,8 @@ void tr_tick_sim_init(tr_tick_sim_t *sim)
     tr_rng_stream_init(&sim->main_rand, TR_RNG_STREAM_MAIN);
     tr_rng_stream_init(&sim->gen_rand, TR_RNG_STREAM_GEN);
     sim->starfall_boost = 1.0f;
+    /* -1 = no probe.gamemode override; 0 is a real mode (normal). */
+    sim->game_mode_override = -1;
 }
 
 int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...)
@@ -227,6 +229,18 @@ static uint64_t pack_fp64(const void *p, size_t n)
     return h0 ^ ((h1 << 17) | (h1 >> 47)) ^ ((h2 << 31) | (h2 >> 33)) ^ ((h3 << 47) | (h3 >> 17));
 }
 
+static uint64_t player_fp64(const tr_tick_player_t *pl)
+{
+    /* Slot fingerprint with whoAmI masked out: whoAmI is the slot index, so
+     * it never changes for a slot and the masked value still drives dirty
+     * detection, while equality across slots marks twin state for the store
+     * splice's encode memo. */
+    size_t off = offsetof(tr_tick_player_t, who_am_i);
+    uint64_t h = pack_fp64(pl, off);
+    uint64_t t = pack_fp64((const uint8_t *)pl + off + 4, sizeof(*pl) - off - 4);
+    return h * 0x9e3779b97f4a7c15ull ^ (t + 0x9e3779b97f4a7c15ull);
+}
+
 static void pack_fp_fill(tr_tick_sim_t *sim)
 {
     int32_t i;
@@ -234,7 +248,7 @@ static void pack_fp_fill(tr_tick_sim_t *sim)
     n = sim->player_count;
     if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
     for (i = 0; i < n; i++)
-        sim->pack_fp_player[i] = pack_fp64(&sim->players[i], sizeof(sim->players[i]));
+        sim->pack_fp_player[i] = player_fp64(&sim->players[i]);
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     for (i = 0; i < n; i++)
@@ -257,6 +271,7 @@ enum { PACK_FP_ALL = TR_TICK_SIM_PLAYER_CAP + TR_TICK_SIM_NPC_CAP
  * projectiles and items; task t covers [start[t], start[t + 1]). */
 typedef struct {
     const tr_tick_sim_t *sim;
+    const uint8_t *player_tree_edited;
     int32_t n[4];
     uint64_t *out;
     int32_t start[PACK_FP_ALL + 1];
@@ -267,7 +282,7 @@ static void pack_fp_slot(const pack_fp_job_t *job, int32_t i)
     const tr_tick_sim_t *sim = job->sim;
     int32_t k = i;
     if (k < job->n[0]) {
-        job->out[i] = pack_fp64(&sim->players[k], sizeof(sim->players[k]));
+        job->out[i] = player_fp64(&sim->players[k]);
         return;
     }
     k -= job->n[0];
@@ -324,6 +339,7 @@ static void pack_fp_mark(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
     if (n > (int32_t)sizeof(ck->item_slot_dirty)) n = (int32_t)sizeof(ck->item_slot_dirty);
     job.n[3] = n < 0 ? 0 : n;
     job.sim = sim;
+    job.player_tree_edited = ck->player_tree_edited;
     job.out = fp;
     total = job.n[0] + job.n[1] + job.n[2] + job.n[3];
     /* One task per player (70 KB each), 32 slots per task otherwise. */
@@ -335,8 +351,18 @@ static void pack_fp_mark(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
     else
         for (i = 0; i < total; i++)
             pack_fp_slot(&job, i);
+    if (job.n[0] > 0) {
+        memcpy(ck->player_twin_fp, fp, (size_t)job.n[0] * sizeof(fp[0]));
+        ck->player_twin_fp_ready = 1;
+    }
     at = 0;
     for (i = 0; i < job.n[0]; i++) {
+        /* Every slot whose fingerprint moved is dirty: an inactive slot's
+         * tree does not always encode back to its retained raw bytes (it
+         * does on am-103/am-1006/xs-wb1 but not arena-walk-a, where the
+         * skipped re-encode left stale pack bytes), so the delta must be
+         * able to mark it again. Pending lazy slots are cheap anyway:
+         * collections_splice_pool keeps their raw bytes without a tree. */
         if (!sim->pack_fp_ready || sim->pack_fp_player[i] != fp[at + i])
             ck->player_slot_dirty[i] = 1;
         sim->pack_fp_player[i] = fp[at + i];
@@ -1119,6 +1145,37 @@ static int player_lazy(tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t
     return TR_TICK_OK;
 }
 
+/* Pending and inactive: the load never binds it and nothing may write it,
+ * so its raw bytes stay the live state end to end (no tree, no re-encode).
+ * DISABLED for now: the oracle does read and write inactive players' state
+ * mid-replay (arena-walk-a's dust diverges at tick 2336 when the load
+ * leaves the sim slot reset), so every slot must bind at load and store
+ * back until a raw-slot design reproduces those writes exactly. */
+static int player_pending_inactive(const tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
+{
+    const tr_tick_player_pool_t *p = &sim->ck->players;
+    if (p->objects != objects || !p->lazy_pending || i >= p->count)
+        return 0;
+    (void)i;
+    return 0;
+}
+
+/* Never bound: the load skips pending+inactive slots, so the sim struct
+ * still holds reset values. Storing them back would clobber the slot's
+ * tree (or raw bytes) with defaults; every write the old flow made to
+ * such a slot was the bound value written back unchanged.
+ * DISABLED with player_pending_inactive: the store-back of inactive
+ * slots is load-bearing (the oracle's PinTickIdentity releaseUseItem
+ * reaches inactive players through it; skipping it broke arena-walk-a). */
+static int player_store_skip(const tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
+{
+    const tr_tick_player_pool_t *p = &sim->ck->players;
+    if (p->objects != objects || i >= p->count)
+        return 0;
+    (void)i;
+    return 0;
+}
+
 static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count, int32_t cap,
                        void *base, size_t stride, const tr_tick_sim_bind_row_t *rows, int nrow)
 {
@@ -1129,6 +1186,8 @@ static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count
     for (i = 0; i < count; i++) {
         tr_ck_value_t *obj = &objects[i];
         void *slot = (char *)base + (size_t)i * stride;
+        if (player_pending_inactive(sim, objects, i))
+            continue; /* raw bytes stay the live state; sim slot stays reset */
         if (player_lazy(sim, objects, i) != TR_TICK_OK)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);
         if (obj->kind == TR_CK_KIND_NULL) continue;
@@ -1230,6 +1289,8 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
             if (i >= only_dirty_n || !only_dirty[i])
                 continue;
         }
+        if (player_store_skip(sim, objects, i))
+            continue; /* never bound: the retained raw bytes are the live state */
         if (player_lazy(sim, objects, i) != TR_TICK_OK)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);
         obj = &objects[i];
@@ -1461,6 +1522,9 @@ int tr_tick_sim_poison(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint, int
     int rc = TR_TICK_OK;
 
     if (!sim || !checkpoint || sim->ck != checkpoint) return TR_TICK_ERR_ARG;
+    /* Poisoned stores rewrite sims without refreshing the twin fingerprints;
+     * the next regular store recomputes them. */
+    checkpoint->player_twin_fp_ready = 0;
     s_poison = 1;
     s_poison_skip_items = (mask & TR_CK_POISON_PLAYER_ITEMS) == 0;
     if (mask & TR_CK_POISON_WORLD)

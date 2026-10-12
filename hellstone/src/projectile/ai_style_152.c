@@ -1,9 +1,10 @@
 /* Exact port of Projectile.VanillaAI aiStyle 152 (SuperStarBeam).
  * Oracle: Projectile.cs 28690-28691 dispatch and AI_152_SuperStarSlash at
  * 16509-16591. Kill dust at Projectile.cs 54463-54469. Census types 729,
- * 976, 977. This lane names Super Star Cannon beam (729). Types 976 and
- * 977 fail closed. Dust.NewDust is real; PlaySound is
- * skipped under Main.dedServ.
+ * 976, 977. This lane names Super Star Cannon beam (729). Type 977 runs
+ * the shared alpha clamp, sound flip, ai[0] rotate, velocity *= 0.96 and
+ * the dust 172 arm (Projectile.cs 16547-16556). Dust.NewDust is real;
+ * PlaySound is skipped under Main.dedServ.
  */
 
 #include "terraria/projectile/projectile_ai.h"
@@ -60,6 +61,8 @@ int tr_projectile_ai_style_152_kill_visuals(tr_tick_sim_t *sim,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 152 Kill has no sim");
     if (proj->type == 976)
         return TR_TICK_OK; /* No 976 arm in Projectile.Kill (50708-57404). */
+    if (proj->type == 977)
+        return TR_TICK_OK; /* The 54463 arm is type-729 only. */
     if (proj->type != 729) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill aiStyle 152 type=%d Projectile.cs 54463",
@@ -192,6 +195,66 @@ static int ai152_976(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static int ai152_977(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 16509-16591, type 977 arms. flag is true (alpha clamp
+     * like 729); PlaySound(Item1) skipped under Main.dedServ. */
+    float num, cx, cy;
+    int32_t ds;
+    int rc;
+
+    if (proj->sound_delay == 0)
+        proj->sound_delay = -1;
+    /* Projectile.cs 16516-16521. flag is true for 977. */
+    proj->alpha -= 10;
+    if (proj->alpha < 100)
+        proj->alpha = 100;
+    /* Projectile.cs 16537-16545. 977 takes the else arm. */
+    if (proj->ai[0] != 0.0f) {
+        int32_t num3 = 10 * (proj->extra_updates + 1);
+
+        proj->velocity = vec_rotated_by(proj->velocity,
+                                        (double)(proj->ai[0] / (float)num3));
+    }
+    /* Projectile.cs 16547-16553. */
+    proj->velocity.x *= 0.96f;
+    proj->velocity.y *= 0.96f;
+    if (tr_rng_next_max(&sim->main_rand, 8, 16549u) == 0) {
+        ds = 6000;
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 172, proj->velocity.x * 0.1f,
+                             proj->velocity.y * 0.1f, 100, 0, 0, 0, 0, 0.9f,
+                             &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* NextVector2Circular(1, 1): NextVector2Unit() * (1, 1) * NextFloat.
+         * Utils.cs 754 via (float)NextDouble. Projectile.cs 16553. */
+        {
+            float a = 6.28318548f
+                * (float)tr_rng_next_double(&sim->main_rand, 16553u);
+            float m = (float)tr_rng_next_double(&sim->main_rand, 16553u);
+            float nx = (float)cos((double)a) * m + proj->velocity.x * 0.5f;
+            float ny = (float)sin((double)a) * m + proj->velocity.y * 0.5f;
+
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", nx, ny);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    /* Projectile.cs 16589-16590 with num kept at PI/2 (type != 976). */
+    num = k_pi() / 2.0f;
+    proj->rotation = (float)atan2((double)proj->velocity.y,
+                                  (double)proj->velocity.x)
+        + num;
+    proj->tile_collide = 0;
+    return TR_TICK_OK;
+}
+
 int tr_projectile_ai_style_152(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     float num;
@@ -206,10 +269,8 @@ int tr_projectile_ai_style_152(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     if (proj->type == 976)
         return ai152_976(sim, proj);
-    if (proj->type == 977) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_152 type 977 Projectile.cs 16524");
-    }
+    if (proj->type == 977)
+        return ai152_977(sim, proj);
 
     /* Projectile.cs 16511. Type 729 keeps PI/2. */
     num = k_pi() / 2.0f;

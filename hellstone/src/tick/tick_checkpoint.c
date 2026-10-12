@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE /* madvise, MADV_HUGEPAGE */
 
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tick_profile.h"
@@ -10,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -18,6 +20,14 @@
 enum { TR_TICK_MAX_DEPTH = 64 };
 enum { TR_TICK_MAX_ARRAY = 16 * 1024 * 1024 };
 enum { TR_TICK_KIND_SLOT = 30 };
+
+enum {
+    PACK_POOL_NONE = -1,
+    PACK_POOL_PLAYER = 0,
+    PACK_POOL_NPC = 1,
+    PACK_POOL_PROJ = 2,
+    PACK_POOL_ITEM = 3
+};
 
 static void (*g_col_shift_hook)(void);
 
@@ -236,6 +246,18 @@ int tr_tick_checkpoint_refresh_dirty_tiles(tr_tick_checkpoint_t *ck)
     return TR_CK_OK;
 }
 
+/* MADV_HUGEPAGE on a freshly allocated region: THP sits in madvise mode on
+ * the build host, and the load's 264 MB section buffers otherwise fault in
+ * 4 kB pages (385k minor faults per replay). Page-aligned inside, best
+ * effort - a kernel without THP keeps small pages and the bytes are the
+ * same either way. */
+static void buf_huge(const void *p, size_t n)
+{
+    uintptr_t a = ((uintptr_t)p + 0x1fffff) & ~(uintptr_t)0x1fffff;
+    uintptr_t e = ((uintptr_t)p + n) & ~(uintptr_t)0x1fffff;
+    if (e > a) (void)madvise((void *)a, e - a, MADV_HUGEPAGE);
+}
+
 static int fail(ck_ctx *ctx, int code, const char *fmt, ...)
 {
     if (ctx->err_code != TR_CK_OK) return ctx->err_code;
@@ -320,16 +342,15 @@ static void verify_stamp_line(const char *path, const struct stat *st, const uin
              (unsigned long long)st->st_ino, hex, path);
 }
 
-/* 1 when PATH carries a stamp for DIGEST at its current stat. */
-static int verify_stamp_ok(const char *path, const uint8_t *digest)
+/* 1 when the stamp SP records PATH's current stat against DIGEST. */
+static int verify_stamp_ok_at(const char *sp, const char *path, const uint8_t *digest)
 {
-    char sp[4096];
     char want[4600];
     char have[4600];
     struct stat st;
     FILE *f;
     size_t n;
-    if (verify_stamp_path(path, sp, sizeof(sp)) != 0 || stat(path, &st) != 0)
+    if (stat(path, &st) != 0)
         return 0;
     verify_stamp_line(path, &st, digest, want, sizeof(want));
     f = fopen(sp, "rb");
@@ -341,14 +362,22 @@ static int verify_stamp_ok(const char *path, const uint8_t *digest)
     return strcmp(have, want) == 0;
 }
 
-static void verify_stamp_write(const char *path, const uint8_t *digest)
+/* 1 when PATH carries a stamp for DIGEST at its current stat. */
+static int verify_stamp_ok(const char *path, const uint8_t *digest)
 {
     char sp[4096];
+    if (verify_stamp_path(path, sp, sizeof(sp)) != 0)
+        return 0;
+    return verify_stamp_ok_at(sp, path, digest);
+}
+
+static void verify_stamp_write_at(const char *sp, const char *path, const uint8_t *digest)
+{
     char tmp[4200];
     char line[4600];
     struct stat st;
     FILE *f;
-    if (verify_stamp_path(path, sp, sizeof(sp)) != 0 || stat(path, &st) != 0)
+    if (stat(path, &st) != 0)
         return;
     verify_stamp_line(path, &st, digest, line, sizeof(line));
     snprintf(tmp, sizeof(tmp), "%s.%ld", sp, (long)getpid());
@@ -359,6 +388,53 @@ static void verify_stamp_write(const char *path, const uint8_t *digest)
     fclose(f);
     if (rename(tmp, sp) != 0)
         remove(tmp);
+}
+
+static void verify_stamp_write(const char *path, const uint8_t *digest)
+{
+    char sp[4096];
+    if (verify_stamp_path(path, sp, sizeof(sp)) != 0)
+        return;
+    verify_stamp_write_at(sp, path, digest);
+}
+
+/* The chunk store is content-addressed (store/<digest hex>) and immutable,
+ * so a stamp written by THIS binary proves the file hashed to its digest
+ * and its tiles round-tripped. The loader binary's stat rides in the stamp
+ * name: a rebuild misses, re-verifies and rewrites (other lanes' binaries
+ * get their own stamps instead of thrashing one file). */
+static int chunk_stamp_path(const char *path, char *out, size_t cap)
+{
+    struct stat est;
+    uint64_t h = 1469598103934665603ull;
+    const char *dir = getenv("TICK_VERIFY_CACHE");
+    const char *p;
+    if (!dir || !dir[0] || stat("/proc/self/exe", &est) != 0)
+        return -1;
+    for (p = path; *p; p++) {
+        h ^= (uint8_t)*p;
+        h *= 1099511628211ull;
+    }
+    return snprintf(out, cap, "%s/%016llx-%lld.%09ld-%llu", dir,
+                    (unsigned long long)h, (long long)est.st_mtim.tv_sec,
+                    (long)est.st_mtim.tv_nsec, (unsigned long long)est.st_size)
+           < (int)cap ? 0 : -1;
+}
+
+static int chunk_stamp_ok(const char *path, const uint8_t *digest)
+{
+    char sp[4200];
+    if (chunk_stamp_path(path, sp, sizeof(sp)) != 0)
+        return 0;
+    return verify_stamp_ok_at(sp, path, digest);
+}
+
+static void chunk_stamp_write(const char *path, const uint8_t *digest)
+{
+    char sp[4200];
+    if (chunk_stamp_path(path, sp, sizeof(sp)) != 0)
+        return;
+    verify_stamp_write_at(sp, path, digest);
 }
 
 /* A packed reference copy (scripts/ref-pack.sh) keeps each section as
@@ -393,12 +469,90 @@ static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, siz
         return fail(ctx, TR_CK_ERR_IO, "cannot run zstd for %s", zpath);
     }
     ZSTD_DCtx_setParameter(d, ZSTD_d_windowLogMax, 31);
+    /* The collections .zst is ~112 KB but decompresses to 264 MB: the
+     * streaming loop's doubling realloc recopies the payload ~2x on the
+     * way out. The frame header carries the exact size, so read the file
+     * whole and decompress one shot into a right-sized buffer instead;
+     * the streaming loop stays for frames without a content size. */
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long fsz = ftell(f);
+        size_t cn;
+        unsigned long long fs;
+        uint8_t *cbuf;
+        if (fsz < 0 || fseek(f, 0, SEEK_SET) != 0) {
+            ZSTD_freeDCtx(d);
+            fclose(f);
+            return fail(ctx, TR_CK_ERR_IO, "seek failed %s", zpath);
+        }
+        cn = (size_t)fsz;
+        cbuf = (uint8_t *)malloc(cn ? cn : 1);
+        if (!cbuf) {
+            ZSTD_freeDCtx(d);
+            fclose(f);
+            return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+        }
+        if (fread(cbuf, 1, cn, f) != cn) {
+            free(cbuf);
+            ZSTD_freeDCtx(d);
+            fclose(f);
+            return fail(ctx, TR_CK_ERR_IO, "short read on %s", zpath);
+        }
+        fclose(f);
+        fs = ZSTD_getFrameContentSize(cbuf, cn);
+        if (fs != ZSTD_CONTENTSIZE_ERROR && fs != ZSTD_CONTENTSIZE_UNKNOWN
+            && fs <= 0x7fffffffull) {
+            size_t want = (size_t)fs + 1u;
+            if (adopt) want += (size_t)32 * 1024u * 1024u;
+            tmp = (uint8_t *)malloc(want);
+            if (!tmp) {
+                free(cbuf);
+                ZSTD_freeDCtx(d);
+                return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+            }
+            buf_huge(tmp, want);
+            n = ZSTD_decompressDCtx(d, tmp, fs, cbuf, cn);
+            free(cbuf);
+            ZSTD_freeDCtx(d);
+            if (ZSTD_isError(n) || n != (size_t)fs) {
+                free(tmp);
+                return fail(ctx, TR_CK_ERR_IO, "zstd failed on %s", zpath);
+            }
+            if (adopt) {
+                /* Right-sized for collections_retain_init up front: it
+                 * grows by 32 MiB for splice headroom and keeps the
+                 * section bytes out of a second full copy. On failure
+                 * the plain copy below still runs and retain_init
+                 * memcpys as before. */
+                g_col_adopt = tmp;
+                g_col_adopt_n = n;
+                g_col_adopt_cap = want;
+            }
+            buf = (uint8_t *)arena_alloc(ctx, n + 1u, 1);
+            if (!buf) {
+                free(tmp);
+                return ctx->err_code;
+            }
+            buf_huge(buf, n + 1u);
+            memcpy(buf, tmp, n);
+            if (g_col_adopt != tmp)
+                free(tmp);
+            buf[n] = 0;
+            *out = buf;
+            *len = n;
+            return TR_CK_OK;
+        }
+        /* No usable content size: rewind and take the streaming path. */
+        f = fopen(zpath, "rb");
+        free(cbuf);
+        if (!f) return fail(ctx, TR_CK_ERR_IO, "cannot open %s", zpath);
+    }
     tmp = (uint8_t *)malloc(cap);
     if (!tmp) {
         ZSTD_freeDCtx(d);
         fclose(f);
         return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
     }
+    buf_huge(tmp, cap);
     while ((got = fread(inbuf, 1, sizeof(inbuf), f)) > 0) {
         ZSTD_inBuffer in = {inbuf, got, 0};
         while (in.pos < in.size) {
@@ -538,7 +692,9 @@ static int section_wanted(uint32_t mask, const uint8_t *skip, int sec,
 
 static int need(bin_t *b, size_t n)
 {
-    if (b->ctx->err_code != TR_CK_OK) return b->ctx->err_code;
+    /* No sticky err_code check here: fail() keeps the first error, and no
+     * read advances o past n, so the recorded error is identical without
+     * the per-read ctx chase; post-error decode output is discarded. */
     if (n > b->n - b->o)
         return fail(b->ctx, TR_CK_ERR_TRUNCATED, "checkpoint truncated at offset %zu", b->o);
     return TR_CK_OK;
@@ -612,8 +768,18 @@ static int rd_str_intern(bin_t *b, const char *intern, const char **out, int32_t
     p = rd_raw(b, (size_t)n);
     if (!p && n > 0) return b->ctx->err_code;
     if (intern) {
-        in = strlen(intern);
-        if (in == (size_t)n && memcmp(p, intern, in) == 0) {
+        /* First-byte reject: the expected name is a literal and most decoded
+         * strings are not it, so skip the strlen before the full compare.
+         * Match still returns the intern pointer itself (callers compare
+         * type-name pointers for identity). */
+        if (n > 0 && intern[0] == p[0]) {
+            in = strlen(intern);
+            if (in == (size_t)n && memcmp(p, intern, in) == 0) {
+                *out = intern;
+                *out_len = n;
+                return TR_CK_OK;
+            }
+        } else if (n == 0 && strlen(intern) == 0) {
             *out = intern;
             *out_len = n;
             return TR_CK_OK;
@@ -935,7 +1101,7 @@ static int decode_seq(bin_t *b, tr_ck_value_t *v, uint8_t kind, int depth,
     if (count > 0) {
         v->u.seq.items = (tr_ck_value_t *)arena_alloc(b->ctx, (size_t)count * sizeof(tr_ck_value_t), 8);
         if (!v->u.seq.items) return b->ctx->err_code;
-        memset(v->u.seq.items, 0, (size_t)count * sizeof(tr_ck_value_t));
+        /* decode_value zeroes each element, so no array memset here */
         for (i = 0; i < count; i++) {
             if (decode_value(b, &v->u.seq.items[i], depth + 1,
                              elem ? (int)elem_kind : -1, elem) != TR_CK_OK)
@@ -1104,8 +1270,7 @@ static int decode_value(bin_t *b, tr_ck_value_t *v, int depth,
             v->u.dict.keys = (tr_ck_value_t *)arena_alloc(b->ctx, (size_t)count * sizeof(tr_ck_value_t), 8);
             v->u.dict.vals = (tr_ck_value_t *)arena_alloc(b->ctx, (size_t)count * sizeof(tr_ck_value_t), 8);
             if (!v->u.dict.keys || !v->u.dict.vals) return b->ctx->err_code;
-            memset(v->u.dict.keys, 0, (size_t)count * sizeof(tr_ck_value_t));
-            memset(v->u.dict.vals, 0, (size_t)count * sizeof(tr_ck_value_t));
+            /* decode_value zeroes each element, so no array memsets here */
             for (i = 0; i < count; i++) {
                 if (decode_value(b, &v->u.dict.keys[i], depth + 1, ks ? (int)kkind : -1, ks) != TR_CK_OK)
                     return b->ctx->err_code;
@@ -1138,7 +1303,7 @@ static int decode_value(bin_t *b, tr_ck_value_t *v, int depth,
         v->u.seq.rank = 1;
         v->u.seq.items = (tr_ck_value_t *)arena_alloc(b->ctx, 2 * sizeof(tr_ck_value_t), 8);
         if (!v->u.seq.items) return b->ctx->err_code;
-        memset(v->u.seq.items, 0, 2 * sizeof(tr_ck_value_t));
+        /* decode_value zeroes each element, so no array memset here */
         if (decode_value(b, &v->u.seq.items[0], depth + 1, as ? (int)ak : -1, as) != TR_CK_OK)
             return b->ctx->err_code;
         return decode_value(b, &v->u.seq.items[1], depth + 1, bs ? (int)bk : -1, bs);
@@ -1683,6 +1848,258 @@ static struct {
     const uint8_t *payload; /* arena-adjacent: the Main.player field bytes */
     size_t payload_n;
 } g_player_lazy;
+
+/* The lazy scalar walk (players_slot_scalars_raw) runs once per Main.player
+ * slot: ~1000 fields x 255 slots per load, nearly all of them skipped. Every
+ * slot serializes the same CLR type, so the first slot walked records each
+ * ordinal's name bytes and which load scalar (if any) sits there; later
+ * slots match the raw name bytes against that record instead of copying
+ * every name into the arena and strcmp-ing the chain. A slot whose bytes
+ * disagree with the record falls back to the per-name path from that field
+ * on, so a schema oddity still reports the way the walk always did. */
+static struct {
+    const uint8_t *payload; /* the lazy payload the record was built from */
+    int32_t nfields;
+    const char **name; /* per ordinal: first slot's arena name copy */
+    int32_t *len;      /* per ordinal: name length */
+    int32_t *id;       /* per ordinal: load-scalar id, -1 = skipped */
+} g_pslot_memo;
+
+/* Load-scalar ids for g_pslot_memo.id and the switch in
+ * players_slot_scalars_raw; the order matches the pl-> writes there. */
+enum {
+    PSCAL_POSITION = 0,
+    PSCAL_VELOCITY,
+    PSCAL_ACTIVE,
+    PSCAL_WHOAMI,
+    PSCAL_WIDTH,
+    PSCAL_HEIGHT,
+    PSCAL_DIRECTION,
+    PSCAL_LIFE,
+    PSCAL_LIFEMAX,
+    PSCAL_MANA,
+    PSCAL_SELECTED,
+    PSCAL_N
+};
+
+/* Which load scalar a field name binds, -1 when the walk skips it. */
+static int pslot_scalar_id(const char *name)
+{
+    switch (name[0]) {
+    case 'p': return strcmp(name, "position") == 0 ? PSCAL_POSITION
+                  : strcmp(name, "velocity") == 0 ? PSCAL_VELOCITY : -1;
+    case 'a': return strcmp(name, "active") == 0 ? PSCAL_ACTIVE : -1;
+    case 'w': return strcmp(name, "whoAmI") == 0 ? PSCAL_WHOAMI
+                  : strcmp(name, "width") == 0 ? PSCAL_WIDTH : -1;
+    case 'h': return strcmp(name, "height") == 0 ? PSCAL_HEIGHT : -1;
+    case 'd': return strcmp(name, "direction") == 0 ? PSCAL_DIRECTION : -1;
+    case 's': return strcmp(name, "statLife") == 0 ? PSCAL_LIFE
+                  : strcmp(name, "statLifeMax") == 0 ? PSCAL_LIFEMAX
+                  : strcmp(name, "statMana") == 0 ? PSCAL_MANA
+                  : strcmp(name, "selectedItem") == 0 ? PSCAL_SELECTED : -1;
+    }
+    return -1;
+}
+
+/* TICK_SLOT_DIFF=1 probe: keep the original raw bytes of every decoded
+ * player slot; at splice time the live (post-store) tree is diffed against a
+ * fresh decode of those bytes to name the fields sim/store rewrote. Debug
+ * only, never compiled out paths are gated on the env flag. */
+static uint8_t **g_slotdiff_raw;
+static size_t *g_slotdiff_len;
+static int g_slotdiff_on = -1;
+static int g_encmemo_on = -1;
+static int32_t g_slotdiff_nslots;
+static long g_slotdiff_lines;
+
+static void slotdiff_save(tr_tick_player_pool_t *p, int32_t slot)
+{
+    size_t st, ln;
+    if (g_slotdiff_on < 0)
+        g_slotdiff_on = getenv("TICK_SLOT_DIFF") != NULL;
+    if (!g_slotdiff_on || g_slotdiff_raw) return;
+    g_slotdiff_nslots = p->count;
+    g_slotdiff_raw = (uint8_t **)calloc((size_t)p->count, sizeof(*g_slotdiff_raw));
+    g_slotdiff_len = (size_t *)calloc((size_t)p->count, sizeof(*g_slotdiff_len));
+    if (!g_slotdiff_raw || !g_slotdiff_len) return;
+    st = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
+    ln = p->lazy_end[slot] - st;
+    g_slotdiff_raw[slot] = (uint8_t *)malloc(ln);
+    if (!g_slotdiff_raw[slot]) return;
+    memcpy(g_slotdiff_raw[slot], p->lazy_p + st, ln);
+    g_slotdiff_len[slot] = ln;
+}
+
+static void slotdiff_print(const tr_ck_value_t *a, const tr_ck_value_t *b,
+                           const char *path, int32_t slot);
+
+static void slotdiff_print(const tr_ck_value_t *a, const tr_ck_value_t *b,
+                           const char *path, int32_t slot)
+{
+    char npath[512];
+    if (g_slotdiff_lines > 400) return;
+    if (a->kind != b->kind) {
+        fprintf(stderr, "SLOTDIFF s=%d %s kind %u -> %u\n", (int)slot, path,
+                (unsigned)a->kind, (unsigned)b->kind);
+        g_slotdiff_lines++;
+        return;
+    }
+    switch (a->kind) {
+    case TR_CK_KIND_OBJECT: {
+        int32_t i;
+        if (a->n != b->n) {
+            fprintf(stderr, "SLOTDIFF s=%d %s nfields %d -> %d\n", (int)slot, path,
+                    (int)a->n, (int)b->n);
+            g_slotdiff_lines++;
+            return;
+        }
+        for (i = 0; i < a->n; i++) {
+            const tr_ck_value_t *bf = NULL;
+            int32_t j;
+            for (j = 0; j < b->n; j++) {
+                if (b->u.object.names[j] && a->u.object.names[i]
+                    && strcmp(b->u.object.names[j], a->u.object.names[i]) == 0) {
+                    bf = &b->u.object.fields[j];
+                    break;
+                }
+            }
+            if (snprintf(npath, sizeof(npath), "%s.%s", path,
+                         a->u.object.names[i]) >= (int)sizeof(npath))
+                continue;
+            if (!bf) {
+                fprintf(stderr, "SLOTDIFF s=%d %s field missing in live tree\n",
+                        (int)slot, npath);
+                g_slotdiff_lines++;
+                continue;
+            }
+            slotdiff_print(&a->u.object.fields[i], bf, npath, slot);
+        }
+        break;
+    }
+    case TR_CK_KIND_ARRAY:
+    case TR_CK_KIND_LIST:
+    case TR_CK_KIND_QUEUE:
+    case TR_CK_KIND_HASHSET: {
+        int32_t i;
+        if (a->n != b->n) {
+            fprintf(stderr, "SLOTDIFF s=%d %s count %d -> %d\n", (int)slot, path,
+                    (int)a->n, (int)b->n);
+            g_slotdiff_lines++;
+            return;
+        }
+        for (i = 0; i < a->n; i++) {
+            if (snprintf(npath, sizeof(npath), "%s[%d]", path, (int)i) < (int)sizeof(npath))
+                slotdiff_print(&a->u.seq.items[i], &b->u.seq.items[i], npath, slot);
+        }
+        break;
+    }
+    case TR_CK_KIND_DICT:
+        break;
+    default: {
+        int same = 0;
+        char va[128], vb[128];
+        va[0] = vb[0] = 0;
+        switch (a->kind) {
+        case TR_CK_KIND_BOOL:
+            same = a->b == b->b;
+            snprintf(va, sizeof(va), "%d", (int)a->b);
+            snprintf(vb, sizeof(vb), "%d", (int)b->b);
+            break;
+        case TR_CK_KIND_I8:
+            same = a->i8v == b->i8v;
+            snprintf(va, sizeof(va), "%d", (int)a->i8v);
+            snprintf(vb, sizeof(vb), "%d", (int)b->i8v);
+            break;
+        case TR_CK_KIND_U8:
+            same = a->u8v == b->u8v;
+            snprintf(va, sizeof(va), "%u", (unsigned)a->u8v);
+            snprintf(vb, sizeof(vb), "%u", (unsigned)b->u8v);
+            break;
+        case TR_CK_KIND_I16:
+            same = a->u.i16 == b->u.i16;
+            snprintf(va, sizeof(va), "%d", (int)a->u.i16);
+            snprintf(vb, sizeof(vb), "%d", (int)b->u.i16);
+            break;
+        case TR_CK_KIND_U16:
+            same = a->u.u16 == b->u.u16;
+            snprintf(va, sizeof(va), "%u", (unsigned)a->u.u16);
+            snprintf(vb, sizeof(vb), "%u", (unsigned)b->u.u16);
+            break;
+        case TR_CK_KIND_I32:
+            same = a->u.i32 == b->u.i32;
+            snprintf(va, sizeof(va), "%d", (int)a->u.i32);
+            snprintf(vb, sizeof(vb), "%d", (int)b->u.i32);
+            break;
+        case TR_CK_KIND_U32:
+            same = a->u.u32 == b->u.u32;
+            snprintf(va, sizeof(va), "%u", (unsigned)a->u.u32);
+            snprintf(vb, sizeof(vb), "%u", (unsigned)b->u.u32);
+            break;
+        case TR_CK_KIND_I64:
+            same = a->u.i64 == b->u.i64;
+            snprintf(va, sizeof(va), "%lld", (long long)a->u.i64);
+            snprintf(vb, sizeof(vb), "%lld", (long long)b->u.i64);
+            break;
+        case TR_CK_KIND_U64:
+            same = a->u.u64 == b->u.u64;
+            snprintf(va, sizeof(va), "%llu", (unsigned long long)a->u.u64);
+            snprintf(vb, sizeof(vb), "%llu", (unsigned long long)b->u.u64);
+            break;
+        case TR_CK_KIND_F32:
+            same = a->u.f32 == b->u.f32;
+            snprintf(va, sizeof(va), "%.9g", (double)a->u.f32);
+            snprintf(vb, sizeof(vb), "%.9g", (double)b->u.f32);
+            break;
+        case TR_CK_KIND_F64:
+            same = a->u.f64 == b->u.f64;
+            snprintf(va, sizeof(va), "%.17g", a->u.f64);
+            snprintf(vb, sizeof(vb), "%.17g", b->u.f64);
+            break;
+        case TR_CK_KIND_STRING:
+            same = a->u.str.len == b->u.str.len
+                   && (!a->u.str.ptr || !b->u.str.ptr
+                       ? a->u.str.ptr == b->u.str.ptr
+                       : memcmp(a->u.str.ptr, b->u.str.ptr, (size_t)a->u.str.len) == 0);
+            snprintf(va, sizeof(va), "len %d", (int)a->u.str.len);
+            snprintf(vb, sizeof(vb), "len %d", (int)b->u.str.len);
+            break;
+        default:
+            same = memcmp(&a->u, &b->u, sizeof(a->u)) == 0;
+            break;
+        }
+        if (!same) {
+            fprintf(stderr, "SLOTDIFF s=%d %s : %s -> %s\n", (int)slot, path, va, vb);
+            g_slotdiff_lines++;
+        }
+        break;
+    }
+    }
+}
+
+static void slotdiff_check(tr_tick_checkpoint_t *ck, int32_t slot)
+{
+    tr_tick_player_pool_t *p = &ck->players;
+    tr_ck_value_t a;
+    bin_t sb;
+    ck_ctx c;
+    int rc;
+    if (!g_slotdiff_raw || !g_slotdiff_raw[slot]) return;
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    memset(&sb, 0, sizeof(sb));
+    sb.p = g_slotdiff_raw[slot];
+    sb.n = g_slotdiff_len[slot];
+    sb.ctx = &c;
+    memset(&a, 0, sizeof(a));
+    rc = decode_value(&sb, &a, p->lazy_depth, p->lazy_elem_kind, p->lazy_elem);
+    if (rc != TR_CK_OK || sb.o != g_slotdiff_len[slot]) {
+        fprintf(stderr, "SLOTDIFF s=%d saved-copy decode rc=%d o=%zu n=%zu\n",
+                (int)slot, rc, sb.o, g_slotdiff_len[slot]);
+        g_slotdiff_lines++;
+        return;
+    }
+    slotdiff_print(&a, &p->objects[slot], "player", slot);
+}
 
 static void *par_dec_thread(void *vp)
 {
@@ -2251,6 +2668,7 @@ static size_t players_slot_scalars_raw(ck_ctx *ctx, const uint8_t *p, size_t n, 
     ck_ctx c;
     uint8_t kind;
     int32_t nfields, i;
+    int building, use_memo;
     memset(&c, 0, sizeof(c));
     c.arena = ctx->arena;
     c.err = ctx->err;
@@ -2273,52 +2691,117 @@ static size_t players_slot_scalars_raw(ck_ctx *ctx, const uint8_t *p, size_t n, 
     }
     nfields = rd_i32(&sb);
     if (c.err_code) return 0;
+    building = g_pslot_memo.payload != p;
+    use_memo = !building;
+    if (building) {
+        /* First slot of this payload: record the ordinals as we walk. */
+        g_pslot_memo.payload = NULL; /* valid only once the slot completes */
+        g_pslot_memo.nfields = nfields;
+        g_pslot_memo.name = (const char **)arena_alloc(ctx, (size_t)nfields * sizeof(*g_pslot_memo.name), 8);
+        g_pslot_memo.len = arena_alloc(ctx, (size_t)nfields * sizeof(*g_pslot_memo.len), 8);
+        g_pslot_memo.id = arena_alloc(ctx, (size_t)nfields * sizeof(*g_pslot_memo.id), 8);
+        if (!g_pslot_memo.name || !g_pslot_memo.len || !g_pslot_memo.id) return 0;
+    } else if (g_pslot_memo.nfields != nfields) {
+        use_memo = 0;
+    }
     for (i = 0; i < nfields; i++) {
         const char *name;
         int32_t nlen;
         tr_ck_value_t v;
-        if (rd_str_intern(&sb, NULL, &name, &nlen) != TR_CK_OK) return 0;
-        if (!name) {
-            fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
-            return 0;
+        int id;
+        if (use_memo) {
+            int32_t n2 = rd_i32(&sb);
+            const uint8_t *raw;
+            if (c.err_code) return 0;
+            if (n2 < 0) {
+                /* rd_str_intern's reports, reached the record path's way */
+                if (n2 < -1)
+                    fail(&c, TR_CK_ERR_SCHEMA, "invalid string length %d", (int)n2);
+                else
+                    fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
+                return 0;
+            }
+            raw = rd_raw(&sb, (size_t)n2);
+            if (!raw && n2 > 0) return 0;
+            if (n2 == g_pslot_memo.len[i]
+                && (n2 == 0 || memcmp(raw, g_pslot_memo.name[i], (size_t)n2) == 0)) {
+                id = g_pslot_memo.id[i];
+                name = g_pslot_memo.name[i];
+            } else {
+                /* This slot's field order differs from the record: intern
+                 * and match by name from here on, like the first slot. */
+                name = arena_str(&c, raw, n2);
+                if (!name) {
+                    fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
+                    return 0;
+                }
+                use_memo = 0;
+                id = pslot_scalar_id(name);
+            }
+        } else {
+            if (rd_str_intern(&sb, NULL, &name, &nlen) != TR_CK_OK) return 0;
+            if (!name) {
+                fail(&c, TR_CK_ERR_NAME, "null lazy player field name");
+                return 0;
+            }
+            id = pslot_scalar_id(name);
+            if (building) {
+                g_pslot_memo.name[i] = name;
+                g_pslot_memo.len[i] = nlen;
+                g_pslot_memo.id[i] = id;
+            }
         }
-        if (strcmp(name, "position") == 0 || strcmp(name, "velocity") == 0) {
-            float *x = name[0] == 'p' ? &pl->position_x[idx] : &pl->velocity_x[idx];
-            float *y = name[0] == 'p' ? &pl->position_y[idx] : &pl->velocity_y[idx];
+        switch (id) {
+        case PSCAL_POSITION:
+        case PSCAL_VELOCITY: {
+            float *x = id == PSCAL_POSITION ? &pl->position_x[idx] : &pl->velocity_x[idx];
+            float *y = id == PSCAL_POSITION ? &pl->position_y[idx] : &pl->velocity_y[idx];
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_VEC2) {
                 *x = v.u.vec2.x;
                 *y = v.u.vec2.y;
             }
-        } else if (strcmp(name, "active") == 0) {
+            break;
+        }
+        case PSCAL_ACTIVE:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_BOOL) pl->active[idx] = v.b;
-        } else if (strcmp(name, "whoAmI") == 0) {
+            break;
+        case PSCAL_WHOAMI:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->who_am_i[idx] = v.u.i32;
-        } else if (strcmp(name, "width") == 0) {
+            break;
+        case PSCAL_WIDTH:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->width[idx] = v.u.i32;
-        } else if (strcmp(name, "height") == 0) {
+            break;
+        case PSCAL_HEIGHT:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->height[idx] = v.u.i32;
-        } else if (strcmp(name, "direction") == 0) {
+            break;
+        case PSCAL_DIRECTION:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->direction[idx] = v.u.i32;
-        } else if (strcmp(name, "statLife") == 0) {
+            break;
+        case PSCAL_LIFE:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->stat_life[idx] = v.u.i32;
-        } else if (strcmp(name, "statLifeMax") == 0) {
+            break;
+        case PSCAL_LIFEMAX:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->stat_life_max[idx] = v.u.i32;
-        } else if (strcmp(name, "statMana") == 0) {
+            break;
+        case PSCAL_MANA:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->stat_mana[idx] = v.u.i32;
-        } else if (strcmp(name, "selectedItem") == 0) {
+            break;
+        case PSCAL_SELECTED:
             if (decode_value(&sb, &v, depth + 1, -1, NULL) != TR_CK_OK) return 0;
             if (v.kind == TR_CK_KIND_I32) pl->selected_item[idx] = v.u.i32;
-        } else {
+            break;
+        default:
             if (skip_value(&sb, depth + 1) != TR_CK_OK) return 0;
+            break;
         }
         if (c.err_code) return 0;
     }
@@ -2326,7 +2809,48 @@ static size_t players_slot_scalars_raw(ck_ctx *ctx, const uint8_t *p, size_t n, 
         fail(&c, TR_CK_ERR_SCHEMA, "lazy player slot trailing bytes");
         return 0;
     }
+    if (building) g_pslot_memo.payload = p;
     return sb.o;
+}
+
+/* Offset of the top-level "whoAmI" i32 payload within a slot's raw range,
+ * or (size_t)-1 when the field is missing or not a plain I32. The field
+ * walk mirrors tr_tick_player_pool_patch_bool. */
+static size_t player_whoami_off(const tr_tick_player_pool_t *p, int32_t slot)
+{
+    ck_ctx c;
+    bin_t sb;
+    const char *clr;
+    int32_t clen, nfields, i;
+    size_t base = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
+
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    memset(&sb, 0, sizeof(sb));
+    sb.p = p->lazy_p;
+    sb.n = p->lazy_n;
+    sb.o = base;
+    sb.ctx = &c;
+    if (rd_u8(&sb) != TR_CK_KIND_OBJECT) return (size_t)-1;
+    if (rd_str_intern(&sb, NULL, &clr, &clen) != TR_CK_OK) return (size_t)-1;
+    nfields = rd_i32(&sb);
+    if (c.err_code) return (size_t)-1;
+    for (i = 0; i < nfields; i++) {
+        const char *fname;
+        int32_t nlen;
+        size_t vo;
+        uint8_t kind;
+        if (rd_str_intern(&sb, NULL, &fname, &nlen) != TR_CK_OK) return (size_t)-1;
+        if (!fname) return (size_t)-1;
+        vo = sb.o;
+        kind = rd_u8(&sb);
+        if (c.err_code) return (size_t)-1;
+        if (strcmp(fname, "whoAmI") == 0)
+            return kind == TR_CK_KIND_I32 ? vo + 1 - base : (size_t)-1;
+        sb.o = vo;
+        if (skip_value(&sb, p->lazy_depth + 1) != TR_CK_OK) return (size_t)-1;
+    }
+    return (size_t)-1;
 }
 
 static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
@@ -2369,6 +2893,21 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         p->lazy_arena = g_player_lazy.arena;
         g_player_lazy.valid = 0;
         if (!p->lazy_pending) return ctx->err_code;
+        g_pslot_memo.payload = NULL; /* the record is per load */
+        p->lazy_proto = -1;
+        p->lazy_who_off = zalloc(ctx, (size_t)p->count * sizeof(int32_t), 4);
+        if (!p->lazy_who_off) return ctx->err_code;
+        for (i = 0; i < p->count; i++) {
+            /* The memo keys on each slot's raw range minus its whoAmI
+             * payload: whoAmI is the one field that always differs per
+             * slot (it is the slot index), everything else equal means
+             * the decoded trees are equal but for that one i32. */
+            size_t st = i > 0 ? p->lazy_end[i - 1] : p->lazy_start0;
+            size_t ln = p->lazy_end[i] - st;
+            size_t wo = player_whoami_off(p, i);
+            p->lazy_who_off[i] = (wo != (size_t)-1 && wo + 4 <= ln)
+                                     ? (int32_t)wo : -1;
+        }
         for (i = 0; i < p->count; i++) {
             size_t idx = tr_tick_entity_index(i, p->count);
             size_t o = i > 0 ? p->lazy_end[i - 1] : p->lazy_start0;
@@ -2399,6 +2938,195 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
     return TR_CK_OK;
 }
 
+/* Deep-copy a decoded value tree into the same arena the decode would have
+ * allocated from. Interned strings and enum CLR names are shared (they are
+ * immutable); every owned array (sequence items/lengths, dict keys/vals,
+ * object names/fields, nullable inner) is copied so bind/store writes into
+ * one slot's tree never reach another slot's. */
+static int clone_value(ck_ctx *ctx, tr_ck_value_t *dst, const tr_ck_value_t *src)
+{
+    *dst = *src;
+    switch (src->kind) {
+    case TR_CK_KIND_ARRAY:
+    case TR_CK_KIND_LIST:
+    case TR_CK_KIND_QUEUE:
+    case TR_CK_KIND_HASHSET: {
+        int32_t i;
+        dst->u.seq.lengths = (int32_t *)arena_alloc(
+            ctx, (size_t)src->u.seq.rank * sizeof(int32_t), 4);
+        if (!dst->u.seq.lengths) return ctx->err_code;
+        memcpy(dst->u.seq.lengths, src->u.seq.lengths,
+               (size_t)src->u.seq.rank * sizeof(int32_t));
+        if (!src->u.seq.items) return TR_CK_OK;
+        dst->u.seq.items = (tr_ck_value_t *)arena_alloc(
+            ctx, (size_t)src->n * sizeof(tr_ck_value_t), 8);
+        if (!dst->u.seq.items) return ctx->err_code;
+        for (i = 0; i < src->n; i++)
+            if (clone_value(ctx, &dst->u.seq.items[i], &src->u.seq.items[i]) != TR_CK_OK)
+                return ctx->err_code;
+        return TR_CK_OK;
+    }
+    case TR_CK_KIND_DICT: {
+        int32_t i;
+        if (src->n <= 0 || !src->u.dict.vals) return TR_CK_OK;
+        dst->u.dict.keys = (tr_ck_value_t *)arena_alloc(
+            ctx, (size_t)src->n * sizeof(tr_ck_value_t), 8);
+        if (!dst->u.dict.keys) return ctx->err_code;
+        dst->u.dict.vals = (tr_ck_value_t *)arena_alloc(
+            ctx, (size_t)src->n * sizeof(tr_ck_value_t), 8);
+        if (!dst->u.dict.vals) return ctx->err_code;
+        for (i = 0; i < src->n; i++) {
+            if (clone_value(ctx, &dst->u.dict.keys[i], &src->u.dict.keys[i]) != TR_CK_OK)
+                return ctx->err_code;
+            if (clone_value(ctx, &dst->u.dict.vals[i], &src->u.dict.vals[i]) != TR_CK_OK)
+                return ctx->err_code;
+        }
+        return TR_CK_OK;
+    }
+    case TR_CK_KIND_OBJECT: {
+        int32_t i;
+        if (src->n <= 0 || !src->u.object.fields) return TR_CK_OK;
+        dst->u.object.names = (const char **)arena_alloc(
+            ctx, (size_t)src->n * sizeof(const char *), 8);
+        if (!dst->u.object.names) return ctx->err_code;
+        memcpy(dst->u.object.names, src->u.object.names,
+               (size_t)src->n * sizeof(const char *));
+        dst->u.object.fields = (tr_ck_value_t *)arena_alloc(
+            ctx, (size_t)src->n * sizeof(tr_ck_value_t), 8);
+        if (!dst->u.object.fields) return ctx->err_code;
+        for (i = 0; i < src->n; i++)
+            if (clone_value(ctx, &dst->u.object.fields[i], &src->u.object.fields[i])
+                != TR_CK_OK)
+                return ctx->err_code;
+        return TR_CK_OK;
+    }
+    case TR_CK_KIND_NULLABLE:
+        if (!src->u.inner) return TR_CK_OK;
+        dst->u.inner = (tr_ck_value_t *)arena_alloc(ctx, sizeof(tr_ck_value_t), 8);
+        if (!dst->u.inner) return ctx->err_code;
+        return clone_value(ctx, dst->u.inner, src->u.inner);
+    default:
+        return TR_CK_OK;
+    }
+}
+
+/* Width in raw bytes of a fixed-width scalar kind's payload, 0 for the
+ * variable-width kinds. The pack stores every one of these little-endian
+ * at that fixed width (decode_value). */
+static size_t player_scalar_width(uint8_t kind)
+{
+    switch (kind) {
+    case TR_CK_KIND_BOOL:
+    case TR_CK_KIND_I8:
+    case TR_CK_KIND_U8:
+        return 1;
+    case TR_CK_KIND_I16:
+    case TR_CK_KIND_U16:
+        return 2;
+    case TR_CK_KIND_I32:
+    case TR_CK_KIND_U32:
+    case TR_CK_KIND_F32:
+        return 4;
+    case TR_CK_KIND_I64:
+    case TR_CK_KIND_U64:
+    case TR_CK_KIND_F64:
+        return 8;
+    default:
+        return 0;
+    }
+}
+
+/* Top-level field of the slot at slot_start whose payload contains the
+ * byte range [s, e) (slot-relative), provided the field is a fixed-width
+ * scalar covering the range exactly. Returns the payload offset and sets
+ * *out_fi (tree field index) and *out_kind, or (size_t)-1. The walk
+ * mirrors player_whoami_off. */
+static size_t player_span_field(const tr_tick_player_pool_t *p, size_t slot_start,
+                                size_t s, size_t e, int32_t *out_fi, uint8_t *out_kind)
+{
+    ck_ctx c;
+    bin_t sb;
+    const char *clr;
+    int32_t clen, nfields, i;
+
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    memset(&sb, 0, sizeof(sb));
+    sb.p = p->lazy_p;
+    sb.n = p->lazy_n;
+    sb.o = slot_start;
+    sb.ctx = &c;
+    if (rd_u8(&sb) != TR_CK_KIND_OBJECT) return (size_t)-1;
+    if (rd_str_intern(&sb, NULL, &clr, &clen) != TR_CK_OK) return (size_t)-1;
+    nfields = rd_i32(&sb);
+    if (c.err_code) return (size_t)-1;
+    for (i = 0; i < nfields; i++) {
+        const char *fname;
+        int32_t nlen;
+        size_t vo, ve;
+        uint8_t kind;
+        if (rd_str_intern(&sb, NULL, &fname, &nlen) != TR_CK_OK) return (size_t)-1;
+        if (!fname) return (size_t)-1;
+        vo = sb.o;
+        kind = rd_u8(&sb);
+        if (c.err_code) return (size_t)-1;
+        sb.o = vo; /* skip_value re-reads the kind tag */
+        if (skip_value(&sb, p->lazy_depth + 1) != TR_CK_OK) return (size_t)-1;
+        ve = sb.o;
+        if (s >= vo + 1 && e <= ve) {
+            /* The payload is the kind tag's following bytes only. */
+            size_t w = player_scalar_width(kind);
+            if (w == 0 || ve - vo - 1 != w) return (size_t)-1;
+            *out_fi = i;
+            *out_kind = kind;
+            return vo;
+        }
+    }
+    return (size_t)-1;
+}
+
+/* Overwrite a fixed-width scalar tree value from the slot's own raw
+ * payload bytes (LE, decode_value's encoding). */
+static void player_patch_scalar(tr_ck_value_t *v, uint8_t kind, const uint8_t *q)
+{
+    switch (kind) {
+    case TR_CK_KIND_BOOL:
+        v->b = q[0];
+        break;
+    case TR_CK_KIND_I8:
+        v->i8v = (int8_t)q[0];
+        break;
+    case TR_CK_KIND_U8:
+        v->u8v = q[0];
+        break;
+    case TR_CK_KIND_I16:
+        v->u.i16 = (int16_t)((uint16_t)q[0] | ((uint16_t)q[1] << 8));
+        break;
+    case TR_CK_KIND_U16:
+        v->u.u16 = (uint16_t)((uint16_t)q[0] | ((uint16_t)q[1] << 8));
+        break;
+    case TR_CK_KIND_I32:
+    case TR_CK_KIND_F32:
+    case TR_CK_KIND_U32:
+    case TR_CK_KIND_I64:
+    case TR_CK_KIND_U64:
+    case TR_CK_KIND_F64: {
+        uint64_t w = 0;
+        size_t k, n = player_scalar_width(kind);
+        for (k = 0; k < n; k++) w |= (uint64_t)q[k] << (8 * k);
+        if (kind == TR_CK_KIND_I32) v->u.i32 = (int32_t)(uint32_t)w;
+        else if (kind == TR_CK_KIND_U32) v->u.u32 = (uint32_t)w;
+        else if (kind == TR_CK_KIND_F32) v->u.f32 = bits_f32((uint32_t)w);
+        else if (kind == TR_CK_KIND_I64) v->u.i64 = (int64_t)w;
+        else if (kind == TR_CK_KIND_U64) v->u.u64 = w;
+        else v->u.f64 = bits_f64(w);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
 {
     tr_tick_player_pool_t *p = &ck->players;
@@ -2407,6 +3135,107 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
     if (!p->lazy_pending) return TR_CK_OK;
     if (slot < 0 || slot >= p->count) return TR_CK_ERR_SCHEMA;
     if (!p->lazy_pending[slot]) return TR_CK_OK;
+    slotdiff_save(p, slot);
+    {
+        /* Decode memo: the prototype's already-decoded tree is cloned
+         * instead of decoding this slot's raw bytes. The prototype's raw
+         * range must equal this slot's but for the whoAmI i32 (always the
+         * slot index) and a few fixed-width scalar spans, which are
+         * patched from this slot's own bytes after the clone. Main.player
+         * is largely identical inactive slots, and the clone allocates
+         * strictly less than the decode it replaces, so load-arena sizing
+         * is unchanged. The memcmp against current bytes keeps a stale
+         * match (raw patches to the prototype after its decode) from ever
+         * applying. */
+        size_t st = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
+        size_t ln = p->lazy_end[slot] - st;
+        int32_t wo = p->lazy_who_off ? p->lazy_who_off[slot] : -1;
+        int32_t j = p->lazy_proto;
+        size_t st2 = 0;
+        if (j < 0 || j >= p->count || j == slot || p->lazy_pending[j]) j = -1;
+        if (j >= 0) {
+            st2 = j > 0 ? p->lazy_end[j - 1] : p->lazy_start0;
+            if (p->lazy_end[j] - st2 != ln || p->lazy_who_off[j] != wo) j = -1;
+        }
+        if (j >= 0) {
+            const uint8_t *a = p->lazy_p + st, *b = p->lazy_p + st2;
+            /* Diff spans against the prototype, whoAmI excluded (equal
+             * length implies the same layout, so the offsets coincide). */
+            size_t sp_s[8], sp_e[8], sp_vo[8];
+            uint8_t sp_kind[8];
+            int32_t sp_fi[8];
+            int nsp = 0, spans_ok = 1;
+            size_t k, nd = 0;
+            for (k = 0; k < ln && spans_ok; k++) {
+                if (wo >= 0 && k >= (size_t)wo && k < (size_t)wo + 4) continue;
+                if (a[k] == b[k]) continue;
+                if (++nd > 64) { spans_ok = 0; break; }
+                if (nsp && sp_e[nsp - 1] == k)
+                    sp_e[nsp - 1] = k + 1;
+                else if (nsp < 8) {
+                    sp_s[nsp] = k;
+                    sp_e[nsp] = k + 1;
+                    nsp++;
+                } else {
+                    spans_ok = 0;
+                }
+            }
+            if (spans_ok) {
+                int s;
+                for (s = 0; s < nsp && spans_ok; s++) {
+                    size_t vo = player_span_field(p, st, st + sp_s[s], st + sp_e[s],
+                                                  &sp_fi[s], &sp_kind[s]);
+                    if (vo == (size_t)-1) {
+                        spans_ok = 0;
+                        break;
+                    }
+                    sp_vo[s] = vo;
+                    if (sp_kind[s] == TR_CK_KIND_BOOL) {
+                        uint8_t x = a[sp_s[s]];
+                        if (x > 1) spans_ok = 0;
+                    }
+                }
+            }
+            if (spans_ok) {
+                memset(&c, 0, sizeof(c));
+                c.arena = p->lazy_arena;
+                if (clone_value(&c, &p->objects[slot], &p->objects[j]) != TR_CK_OK)
+                    return c.err_code ? c.err_code : TR_CK_ERR_ARENA;
+                {
+                    tr_ck_value_t *obj = &p->objects[slot];
+                    int s, done = 1;
+                    if (wo >= 0) {
+                        /* Fix up whoAmI from this slot's own 4 raw bytes
+                         * (LE i32). */
+                        const uint8_t *q = p->lazy_p + st + (size_t)wo;
+                        int32_t v = (int32_t)((uint32_t)q[0] | ((uint32_t)q[1] << 8)
+                                              | ((uint32_t)q[2] << 16)
+                                              | ((uint32_t)q[3] << 24));
+                        int32_t f, own = -1;
+                        for (f = 0; f < obj->n; f++) {
+                            if (obj->u.object.names[f]
+                                && strcmp(obj->u.object.names[f], "whoAmI") == 0) {
+                                own = f;
+                                break;
+                            }
+                        }
+                        if (own < 0
+                            || obj->u.object.fields[own].kind != TR_CK_KIND_I32)
+                            done = 0; /* cannot happen: the walk found it */
+                        else
+                            obj->u.object.fields[own].u.i32 = v;
+                    }
+                    if (done) {
+                        for (s = 0; s < nsp; s++)
+                            player_patch_scalar(&obj->u.object.fields[sp_fi[s]],
+                                                sp_kind[s], p->lazy_p + sp_vo[s]);
+                        p->lazy_pending[slot] = 0;
+                        return TR_CK_OK;
+                    }
+                }
+            }
+        }
+    }
     memset(&c, 0, sizeof(c));
     c.arena = p->lazy_arena;
     memset(&sb, 0, sizeof(sb));
@@ -2419,7 +3248,106 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
         return c.err_code ? c.err_code : TR_CK_ERR_SCHEMA;
     if (sb.o != p->lazy_end[slot]) return TR_CK_ERR_SCHEMA;
     p->lazy_pending[slot] = 0;
+    p->lazy_proto = slot;
     return TR_CK_OK;
+}
+
+/* Patch a top-level BOOL field of a still-pending slot in place: the kind
+ * tag plus one value byte is the same length, and the payload is the
+ * retained pack itself, so the patch is live for the next splice. `probe`
+ * (either name may be NULL) reports through *probe_is_null whether that
+ * field is already serialized as TR_CK_KIND_NULL. Returns 1 when the slot
+ * was patched raw, 0 when the slot already has a tree (the caller patches
+ * the tree instead), negative on a malformed range. */
+int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
+                                   const char *name, uint8_t val,
+                                   const char *probe, int *probe_is_null)
+{
+    tr_tick_player_pool_t *p = &ck->players;
+    ck_ctx c;
+    bin_t sb;
+    size_t slot_start;
+    int32_t nfields, i;
+
+    if (probe_is_null) *probe_is_null = 0;
+    if (!p->lazy_pending) return 0;
+    if (slot < 0 || slot >= p->count) return TR_CK_ERR_SCHEMA;
+    if (!p->lazy_pending[slot]) return 0;
+    slot_start = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    memset(&sb, 0, sizeof(sb));
+    sb.p = p->lazy_p;
+    sb.n = p->lazy_n;
+    sb.o = slot_start;
+    sb.ctx = &c;
+    if (rd_u8(&sb) != TR_CK_KIND_OBJECT) return TR_CK_ERR_SCHEMA;
+    {
+        const char *clr;
+        int32_t clen;
+        if (rd_str_intern(&sb, NULL, &clr, &clen) != TR_CK_OK) return TR_CK_ERR_SCHEMA;
+    }
+    nfields = rd_i32(&sb);
+    if (c.err_code) return c.err_code;
+    for (i = 0; i < nfields; i++) {
+        const char *fname;
+        int32_t nlen;
+        size_t val_off;
+        uint8_t kind;
+        if (rd_str_intern(&sb, NULL, &fname, &nlen) != TR_CK_OK) return TR_CK_ERR_SCHEMA;
+        if (!fname) return TR_CK_ERR_SCHEMA;
+        val_off = sb.o;
+        kind = rd_u8(&sb);
+        if (c.err_code) return c.err_code;
+        if (probe && strcmp(fname, probe) == 0) {
+            if (kind == TR_CK_KIND_NULL) {
+                if (probe_is_null) *probe_is_null = 1;
+            } else {
+                sb.o = val_off; /* rewind: skip_value reads its own tag */
+                if (skip_value(&sb, p->lazy_depth + 1) != TR_CK_OK) return TR_CK_ERR_SCHEMA;
+            }
+            continue;
+        }
+        if (name && strcmp(fname, name) == 0 && kind == TR_CK_KIND_BOOL) {
+            uint8_t x = rd_u8(&sb);
+            if (c.err_code) return c.err_code;
+            if (x > 1) return TR_CK_ERR_SCHEMA;
+            if (x != val) {
+                int32_t f;
+                size_t voff = val_off + 1; /* val_off is the kind tag; the
+                                            * BOOL value byte follows it */
+                /* lazy_p is the retained pack (or a copy of it): the bytes
+                 * are mutable state, the const only marks the read path. */
+                ((uint8_t *)p->lazy_p)[voff] = val; /* see const note above */
+                {
+                    /* The payload lives in the arena copy of the section,
+                     * but retain_init adopts the decompressed read buffer
+                     * instead: patch that one too, or the edit is lost
+                     * when the adopt happens after the pin. */
+                    const tr_ck_section_t *sec = &ck->bin_section[3];
+                    size_t pay = (size_t)(p->lazy_p - sec->bytes);
+                    if (g_col_adopt && g_col_adopt_n == sec->size && pay < sec->size)
+                        g_col_adopt[pay + voff] = val;
+                }
+                /* Mirror into the retained pack when the lazy payload is a
+                 * different buffer (non-adopt fallback copy). */
+                for (f = 0; f < ck->col_nfields; f++) {
+                    size_t pack_off;
+                    if (ck->col_pool[f] != PACK_POOL_PLAYER) continue;
+                    if (slot >= ck->col_nslots[f]) continue;
+                    pack_off = ck->col_slot_off[f][slot] + (voff - slot_start);
+                    if (ck->pack_retain && p->lazy_p + voff != ck->pack_retain + pack_off)
+                        ck->pack_retain[pack_off] = val;
+                    break;
+                }
+            }
+            continue;
+        }
+        sb.o = val_off;
+        if (skip_value(&sb, p->lazy_depth + 1) != TR_CK_OK) return TR_CK_ERR_SCHEMA;
+    }
+    if (sb.o != p->lazy_end[slot]) return TR_CK_ERR_SCHEMA;
+    return 1;
 }
 
 static int extract_projectiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
@@ -3094,6 +4022,7 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         size_t n;
         uint8_t dh[32];
         size_t want;
+        int verified;
         int32_t x, y;
         size_t o = 0;
         want = (size_t)ch->width * (size_t)ch->height * (size_t)TR_CK_TILE_BYTES;
@@ -3116,19 +4045,30 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         if (read_file(ctx, path, &data, &n, 0) != TR_CK_OK) return ctx->err_code;
         if (n != want)
             return fail(ctx, TR_CK_ERR_CHUNK, "chunk %s size %zu want %zu", ch->digest_hex, n, want);
-        tr_ck_sha256(data, n, dh);
-        if (!digest_eq(dh, ch->digest))
-            return fail(ctx, TR_CK_ERR_HASH, "chunk content hash mismatch %s", ch->digest_hex);
+        /* A stamp from this binary (see chunk_stamp_ok) covers both the
+         * content hash and the per-tile encode round-trip below; a warm
+         * replay of an already-verified chunk only decodes. */
+        verified = chunk_stamp_ok(path, ch->digest);
+        if (verified) {
+            memcpy(dh, ch->digest, TR_CK_DIGEST_LEN);
+        } else {
+            tr_ck_sha256(data, n, dh);
+            if (!digest_eq(dh, ch->digest))
+                return fail(ctx, TR_CK_ERR_HASH, "chunk content hash mismatch %s", ch->digest_hex);
+            chunk_stamp_write(path, dh);
+        }
         memcpy(cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN, dh, TR_CK_DIGEST_LEN);
         for (x = 0; x < ch->width; x++) {
             for (y = 0; y < ch->height; y++) {
                 size_t id = tr_tile_id(&ck->world, ch->x + x, ch->y + y);
-                uint8_t rec[TR_TILE_RECORD_BYTES];
                 tr_tile_decode(&ck->world, id, data + o);
-                tr_tile_encode(&ck->world, id, rec);
-                if (memcmp(rec, data + o, (size_t)TR_TILE_RECORD_BYTES) != 0)
-                    return fail(ctx, TR_CK_ERR_CHUNK, "tile encode mismatch at %d,%d",
-                                (int)(ch->x + x), (int)(ch->y + y));
+                if (!verified) {
+                    uint8_t rec[TR_TILE_RECORD_BYTES];
+                    tr_tile_encode(&ck->world, id, rec);
+                    if (memcmp(rec, data + o, (size_t)TR_TILE_RECORD_BYTES) != 0)
+                        return fail(ctx, TR_CK_ERR_CHUNK, "tile encode mismatch at %d,%d",
+                                    (int)(ch->x + x), (int)(ch->y + y));
+                }
                 o += (size_t)TR_TILE_RECORD_BYTES;
             }
         }
@@ -3661,6 +4601,15 @@ int tr_tick_checkpoint_rewrite(const tr_tick_checkpoint_t *ck, const char *dest,
 
     if (!ck || !dest || !arena)
         return TR_CK_ERR_ARG;
+    /* The collections section packs from the value trees, so pending lazy
+     * player slots must be decoded first (the splice path does not need
+     * this: it keeps their raw bytes). */
+    if (ck->players.lazy_pending) {
+        int32_t s;
+        for (s = 0; s < ck->players.count; s++)
+            if (tr_tick_player_pool_decode((tr_tick_checkpoint_t *)ck, s) != TR_CK_OK)
+                return TR_CK_ERR_SCHEMA;
+    }
     memset(&ctx, 0, sizeof(ctx));
     ctx.arena = arena;
     ctx.err = err;
@@ -3834,14 +4783,6 @@ int tr_tick_checkpoint_write_mutated(tr_tick_checkpoint_t *ck, const char *dest,
     return TR_CK_OK;
 }
 
-enum {
-    PACK_POOL_NONE = -1,
-    PACK_POOL_PLAYER = 0,
-    PACK_POOL_NPC = 1,
-    PACK_POOL_PROJ = 2,
-    PACK_POOL_ITEM = 3
-};
-
 static void poke_i32(uint8_t *p, int32_t v)
 {
     uint32_t u = (uint32_t)v;
@@ -3865,6 +4806,44 @@ static int skip_str_bytes(bin_t *b)
 }
 
 static int skip_value(bin_t *b, int depth);
+
+/* Byte width of a fixed-size kind's payload (skip_value's advance for it),
+ * or -1 when the kind is variable-length and must skip per element. */
+static int skip_stride(uint8_t kind)
+{
+    switch (kind) {
+    case TR_CK_KIND_BOOL:
+    case TR_CK_KIND_I8:
+    case TR_CK_KIND_U8:
+        return 1;
+    case TR_CK_KIND_I16:
+    case TR_CK_KIND_U16:
+        return 2;
+    case TR_CK_KIND_I32:
+    case TR_CK_KIND_U32:
+    case TR_CK_KIND_F32:
+    case TR_CK_KIND_POINT16:
+    case TR_CK_KIND_COLOR:
+        return 4;
+    case TR_CK_KIND_I64:
+    case TR_CK_KIND_U64:
+    case TR_CK_KIND_F64:
+    case TR_CK_KIND_POINT:
+    case TR_CK_KIND_VEC2:
+        return 8;
+    case TR_CK_KIND_VEC2D:
+    case TR_CK_KIND_RECT:
+        return 16;
+    case TR_CK_KIND_DATETIME:
+        return 12;
+    case TR_CK_KIND_GUID:
+        return 16;
+    case TR_TICK_KIND_SLOT:
+        return 5;
+    default:
+        return -1;
+    }
+}
 
 static int skip_seq(bin_t *b, uint8_t kind, int depth)
 {
@@ -3898,6 +4877,29 @@ static int skip_seq(bin_t *b, uint8_t kind, int depth)
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "negative sequence count");
         if (n > TR_TICK_MAX_ARRAY)
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "sequence too large");
+    }
+    if (n > 0 && b->o < b->n) {
+        /* Fast path: a uniform fixed-size element kind (every element the
+         * same tag) is one bounds check and one advance, not a recursive
+         * skip_value call per scalar. Anything else - a variable-length
+         * first element, a differing tag, a short payload - falls through
+         * to the per-element walk, which reports the same first error the
+         * slow path always did. */
+        int st = skip_stride(b->p[b->o]);
+        if (st >= 0) {
+            size_t step = (size_t)1 + (size_t)st;
+            uint64_t need_n = (uint64_t)n * step;
+            int32_t e;
+            if (need_n <= (uint64_t)(b->n - b->o)) {
+                for (e = 1; e < n; e++)
+                    if (b->p[b->o + (size_t)e * step] != b->p[b->o])
+                        break;
+                if (e == n) {
+                    b->o += (size_t)need_n;
+                    return TR_CK_OK;
+                }
+            }
+        }
     }
     for (i = 0; i < n; i++) {
         if (skip_value(b, depth + 1) != TR_CK_OK)
@@ -4418,6 +5420,7 @@ static int collections_retain_init(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
         ck->pack_retain = (uint8_t *)malloc(cap);
         if (!ck->pack_retain)
             return fail(ctx, TR_CK_ERR_ARENA, "collections retain alloc");
+        buf_huge(ck->pack_retain, cap);
         memcpy(ck->pack_retain, sec->bytes, sec->size);
     }
     ck->pack_retain_n = sec->size;
@@ -4680,6 +5683,7 @@ typedef const uint8_t *(*col_pre_fn)(void *ud, int32_t f, int32_t slot, size_t *
 typedef struct {
     const tr_ck_value_t *objs;
     const int32_t *slots;
+    const int32_t *twin_of; /* dirty indices whose bytes the memo provides */
     int32_t a, b;
     uint8_t *buf;
     size_t cap, n;
@@ -4698,6 +5702,8 @@ static void *par_enc_thread(void *vp)
     c.err_cap = sizeof(err);
     t->rc = TR_CK_OK;
     for (i = t->a; i < t->b; i++) {
+        if (t->twin_of && t->twin_of[i] >= 0)
+            continue;
         for (;;) {
             bout_t enc;
             memset(&enc, 0, sizeof(enc));
@@ -4730,6 +5736,60 @@ static void *par_enc_thread(void *vp)
     return NULL;
 }
 
+/* Encode V into *buf (grown as needed); *len gets the byte count. */
+static int crosscheck_encode(ck_ctx *ctx, uint8_t **buf, size_t *cap,
+                             const tr_ck_value_t *v, size_t *len);
+
+/* Locate the whoAmI window in a player slot's encoding: re-encode the tree
+ * with whoAmI XORed by a sentinel (every byte differs, so the diff is one
+ * 4-byte span) and require that span to read as the slot's own index in the
+ * original bytes and as the sentinel in the re-encoding. Returns the window
+ * start, or -1 when the shape does not match (the memo then stays off). */
+static int player_twin_calibrate(ck_ctx *ctx, const tr_ck_value_t *obj, int32_t slot,
+                                 const uint8_t *enc, size_t enc_n,
+                                 uint8_t **scratch, size_t *scratch_cap)
+{
+    tr_ck_value_t *v = (tr_ck_value_t *)obj;
+    tr_ck_value_t *fw = NULL;
+    size_t pn = 0, k, ds = (size_t)-1, de = 0;
+    int32_t i, own = -1, sent;
+    int spans = 0, rc;
+    for (i = 0; i < v->n; i++) {
+        if (v->u.object.names[i] && strcmp(v->u.object.names[i], "whoAmI") == 0) {
+            own = i;
+            break;
+        }
+    }
+    if (own < 0 || v->u.object.fields[own].kind != TR_CK_KIND_I32)
+        return -1;
+    fw = &v->u.object.fields[own];
+    if (fw->u.i32 != slot)
+        return -1;
+    sent = (int32_t)((uint32_t)slot ^ 0x3a3a3a3au);
+    fw->u.i32 = sent;
+    rc = crosscheck_encode(ctx, scratch, scratch_cap, v, &pn);
+    fw->u.i32 = slot;
+    if (rc != TR_CK_OK || pn != enc_n)
+        return -1;
+    for (k = 0; k < pn; k++) {
+        if (enc[k] != (*scratch)[k]) {
+            if (ds == (size_t)-1) { ds = k; spans = 1; }
+            else if (k > de + 1) spans++;
+            de = k;
+        }
+    }
+    if (spans != 1 || de - ds != 3 || ds + 4 > pn)
+        return -1;
+    if ((int32_t)((uint32_t)enc[ds] | ((uint32_t)enc[ds + 1] << 8)
+                  | ((uint32_t)enc[ds + 2] << 16) | ((uint32_t)enc[ds + 3] << 24)) != slot)
+        return -1;
+    if ((int32_t)((uint32_t)(*scratch)[ds] | ((uint32_t)(*scratch)[ds + 1] << 8)
+                  | ((uint32_t)(*scratch)[ds + 2] << 16)
+                  | ((uint32_t)(*scratch)[ds + 3] << 24)) != sent)
+        return -1;
+    return (int)ds;
+}
+
 static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_t f,
                                    const uint8_t *dirty, int32_t n, const tr_ck_value_t *objs,
                                    col_pre_fn pre, void *ud)
@@ -4747,22 +5807,47 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     size_t stage_n = 0;
     size_t stage_cap = 0;
     uint8_t *tmp = NULL;
+    int32_t *twin_of = NULL;
+    uint8_t *cal_buf = NULL;
+    size_t cal_cap = 0;
+    int twin_woff = -1;
     int32_t nd = 0;
     int32_t i;
     int32_t s;
     int changed = 0;
     int rc = TR_CK_OK;
     int64_t total = 0;
+    if (g_encmemo_on < 0)
+        g_encmemo_on = getenv("TICK_ENC_MEMO") != NULL;
+    /* Still-pending lazy player slots keep their raw bytes: their tree
+     * never existed, so the retained bytes are the live state and no
+     * re-encode is needed (the tape harness raw-patches them in place). */
+    uint8_t *eff = NULL;
+    const uint8_t *eff_dirty = dirty;
+    if (objs == ck->players.objects && ck->players.lazy_pending) {
+        eff = (uint8_t *)malloc((size_t)n);
+        if (!eff)
+            return fail(ctx, TR_CK_ERR_ARENA, "collections splice eff alloc");
+        memcpy(eff, dirty, (size_t)n);
+        for (s = 0; s < n; s++)
+            if (eff[s] && ck->players.lazy_pending[s])
+                eff[s] = 0;
+        eff_dirty = eff;
+    }
+    dirty = eff_dirty;
     for (s = 0; s < n; s++)
         nd += dirty[s] ? 1 : 0;
-    if (nd == 0)
+    if (nd == 0) {
+        free(eff);
         return TR_CK_OK;
-    /* Lazy player slots: decode before the (possibly parallel) encode so
-     * the threads only ever read finished trees. */
-    if (objs == ck->players.objects && ck->players.lazy_pending) {
+    }
+    if (objs == ck->players.objects && g_slotdiff_on && g_slotdiff_raw) {
+        int32_t ndirty = 0;
         for (s = 0; s < n; s++)
-            if (dirty[s] && tr_tick_player_pool_decode(ck, s) != TR_CK_OK)
-                return fail(ctx, TR_CK_ERR_SCHEMA, "lazy player slot %d decode", (int)s);
+            ndirty += dirty[s] ? 1 : 0;
+        fprintf(stderr, "SLOTDIFF splice: %d of %d player slots dirty\n", (int)ndirty, (int)n);
+        for (s = 0; s < n; s++)
+            if (dirty[s]) slotdiff_check(ck, s);
     }
     memset(pt, 0, sizeof(pt));
     slots = (int32_t *)malloc((size_t)nd * sizeof(*slots));
@@ -4772,6 +5857,36 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     if (!slots || !ptr || !off || !len) {
         rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice list alloc");
         goto done;
+    }
+    nd = 0;
+    for (s = 0; s < n; s++)
+        if (dirty[s])
+            slots[nd++] = s;
+    /* Twin encode memo: player slots whose sim state (pack_fp_mark's
+     * whoAmI-masked fingerprint) and retained length match an earlier dirty
+     * slot encode to bytes equal but for the whoAmI window, so one slot of
+     * the group is encoded and the rest copy it with the window patched.
+     * Calibration proves the window's position on the prototype's own tree
+     * before any copy is made. */
+    if (!pre && objs == ck->players.objects && ck->player_twin_fp_ready && nd > 1) {
+        twin_of = (int32_t *)malloc((size_t)nd * sizeof(*twin_of));
+        if (twin_of) {
+            for (i = 0; i < nd; i++)
+                twin_of[i] = -1;
+            for (i = 0; i < nd; i++) {
+                int32_t j;
+                for (j = 0; j < i; j++) {
+                    int32_t sj = slots[j];
+                    if (twin_of[j] >= 0)
+                        continue;
+                    if (ck->player_twin_fp[sj] == ck->player_twin_fp[slots[i]]
+                        && ck->col_slot_len[f][sj] == ck->col_slot_len[f][slots[i]]) {
+                        twin_of[i] = j;
+                        break;
+                    }
+                }
+            }
+        }
     }
     if (!pre && nd >= 16 && !getenv("TICK_SPLICE_SERIAL")) {
         /* Encode the dirty slots on threads first; the loop below takes
@@ -4799,6 +5914,7 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
                 memset(&pt[t], 0, sizeof(pt[t]));
                 pt[t].objs = objs;
                 pt[t].slots = pslot;
+                pt[t].twin_of = twin_of;
                 pt[t].a = (int32_t)((int64_t)nd * t / npt);
                 pt[t].b = (int32_t)((int64_t)nd * (t + 1) / npt);
                 pt[t].off = poff;
@@ -4825,17 +5941,68 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     for (s = 0; s < n; s++) {
         const uint8_t *pb;
         size_t pn = 0;
+        int did_twin = 0;
         if (!dirty[s])
             continue;
         slots[nd] = s;
         pb = pre ? pre(ud, f, s, &pn) : NULL;
-        if (npt > 0) {
-            pb = pt[powner[nd]].buf + poff[nd];
-            pn = plen[nd];
+        if (!pb && twin_of && twin_of[nd] >= 0) {
+            int32_t pj = twin_of[nd];
+            const uint8_t *pb2 = ptr[pj] ? ptr[pj] : stage + off[pj];
+            size_t pn2 = len[pj];
+            if (twin_woff < 0) {
+                twin_woff = player_twin_calibrate(ctx, &objs[slots[pj]], slots[pj],
+                                                  pb2, pn2, &cal_buf, &cal_cap);
+                if (twin_woff < 0) {
+                    /* Refuse the memo for this splice: every remaining slot
+                     * encodes for itself. The parallel encoder skipped the
+                     * twin slots, so their thread bytes do not exist. */
+                    free(twin_of);
+                    twin_of = NULL;
+                    free(cal_buf);
+                    cal_buf = NULL;
+                    cal_cap = 0;
+                    npt = 0;
+                    ctx->err_code = TR_CK_OK;
+                    if (ctx->err && ctx->err_cap)
+                        ctx->err[0] = 0;
+                }
+            }
+            if (twin_of) {
+                for (;;) {
+                    size_t cap;
+                    uint8_t *q;
+                    if (stage && pn2 <= stage_cap - stage_n)
+                        break;
+                    cap = stage_cap ? stage_cap * 2 : (size_t)4 << 20;
+                    q = (uint8_t *)realloc(stage, cap);
+                    if (!q) {
+                        rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice twin stage alloc");
+                        goto done;
+                    }
+                    stage = q;
+                    stage_cap = cap;
+                }
+                memcpy(stage + stage_n, pb2, pn2);
+                stage[stage_n + (size_t)twin_woff] = (uint8_t)(uint32_t)slots[nd];
+                stage[stage_n + (size_t)twin_woff + 1] = (uint8_t)((uint32_t)slots[nd] >> 8);
+                stage[stage_n + (size_t)twin_woff + 2] = (uint8_t)((uint32_t)slots[nd] >> 16);
+                stage[stage_n + (size_t)twin_woff + 3] = (uint8_t)((uint32_t)slots[nd] >> 24);
+                ptr[nd] = NULL;
+                off[nd] = stage_n;
+                len[nd] = pn2;
+                stage_n += pn2;
+                did_twin = 1;
+            }
         }
-        if (pb) {
+        if (did_twin) {
+            /* Bytes staged above. */
+        } else if (pb) {
             ptr[nd] = pb;
             len[nd] = pn;
+        } else if (npt > 0) {
+            ptr[nd] = pt[powner[nd]].buf + poff[nd];
+            len[nd] = plen[nd];
         } else {
             /* Encode at the end of the staging buffer, growing it. */
             for (;;) {
@@ -4875,6 +6042,69 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
             changed = 1;
         total += (int64_t)len[nd] - (int64_t)ck->col_slot_len[f][s];
         nd++;
+    }
+    if (g_encmemo_on && objs == ck->players.objects && nd > 1) {
+        /* TEMP instrumentation: are all dirty players' encodings equal but
+         * for the whoAmI i32 (a 1-4 byte diff inside one 4-byte window
+         * whose LE i32 reads as each slot's own index)? */
+        int32_t ai = -1;
+        size_t alen = 0;
+        const uint8_t *abytes = NULL;
+        size_t woff = (size_t)-1;
+        int32_t twins = 0, mism = 0, idn = 0;
+        for (i = 0; i < nd; i++) {
+            const uint8_t *b = ptr[i] ? ptr[i] : stage + off[i];
+            if (ai < 0 || (ai == 0 && len[i] != alen && i + 1 < nd)) {
+                ai = i;
+                abytes = b;
+                alen = len[i];
+                continue;
+            }
+            if (len[i] != alen) { mism++; continue; }
+            {
+                size_t k, ds = (size_t)-1, de = 0;
+                int spans = 0;
+                for (k = 0; k < alen; k++) {
+                    if (abytes[k] != b[k]) {
+                        if (ds == (size_t)-1) { ds = k; spans = 1; }
+                        else if (k > de) spans++;
+                        de = k;
+                    }
+                }
+                if (ds == (size_t)-1) { idn++; continue; }
+                if (spans == 1) {
+                    /* the differing span must sit inside one 4-byte window
+                     * whose i32 is each slot's own index */
+                    size_t wlo = de >= 3 ? de - 3 : 0;
+                    size_t whi = ds;
+                    size_t w;
+                    int ok = 0;
+                    for (w = wlo; w <= whi; w++) {
+                        int32_t va = (int32_t)((uint32_t)abytes[w]
+                            | ((uint32_t)abytes[w + 1] << 8)
+                            | ((uint32_t)abytes[w + 2] << 16)
+                            | ((uint32_t)abytes[w + 3] << 24));
+                        int32_t vb = (int32_t)((uint32_t)b[w]
+                            | ((uint32_t)b[w + 1] << 8)
+                            | ((uint32_t)b[w + 2] << 16)
+                            | ((uint32_t)b[w + 3] << 24));
+                        if (va == slots[ai] && vb == slots[i]) {
+                            if (woff == (size_t)-1) woff = w;
+                            ok = woff == w && (int32_t)((uint32_t)b[woff]
+                                  | ((uint32_t)b[woff + 1] << 8)
+                                  | ((uint32_t)b[woff + 2] << 16)
+                                  | ((uint32_t)b[woff + 3] << 24)) == slots[i];
+                            break;
+                        }
+                    }
+                    if (ok) { twins++; continue; }
+                }
+                mism++;
+            }
+        }
+        fprintf(stderr, "ENCMEMO nd=%d twins=%d ident=%d mism=%d woff=%d\n",
+                (int)nd, (int)twins, (int)idn, (int)mism,
+                woff == (size_t)-1 ? -1 : (int)woff);
     }
     if (!changed) {
         for (i = 0; i < nd; i++) {
@@ -4953,12 +6183,20 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
                 ck->col_slot_off[i][s] = (size_t)((int64_t)ck->col_slot_off[i][s] + total);
         }
     }
+    /* The splice baked the trees into the pack bytes, so the in-place edit
+     * flag has done its job (a failed splice leaves it set and retries). */
+    if (rc == TR_CK_OK && nd > 0 && slots && objs == ck->players.objects)
+        for (i = 0; i < nd; i++)
+            ck->player_tree_edited[slots[i]] = 0;
 done:
     {
         int32_t t;
         for (t = 0; t < 16; t++)
             free(pt[t].buf);
     }
+    free(eff);
+    free(twin_of);
+    free(cal_buf);
     free(pslot);
     free(poff);
     free(plen);
@@ -4972,7 +6210,6 @@ done:
     return rc;
 }
 
-/* Encode V into *buf (grown as needed); *len gets the byte count. */
 static int crosscheck_encode(ck_ctx *ctx, uint8_t **buf, size_t *cap,
                              const tr_ck_value_t *v, size_t *len)
 {
@@ -5205,7 +6442,7 @@ static int prepare_digest(tr_tick_checkpoint_t *ck, tr_ck_arena_t *arena,
              * reports why the splice failed. */
             ck->pack_retain_ready = 0;
             ck->col_idx_ready = 0;
-            snprintf(ck->col_fallback_err, sizeof(ck->col_fallback_err), "%s",
+            snprintf(ck->col_fallback_err, sizeof(ck->col_fallback_err), "%.159s",
                      (err && err_cap && err[0]) ? err : "collections splice failed");
             if (err && err_cap)
                 err[0] = 0;
@@ -5299,6 +6536,12 @@ int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t 
                 tr_ck_value_t *objs = pool_objects(ck, pool, &obj_n);
                 int32_t n = ck->col_nslots[f] < obj_n ? ck->col_nslots[f] : obj_n;
                 for (sl = 0; objs && sl < n; sl++) {
+                    /* A still-pending lazy player slot has no tree: its
+                     * retained bytes ARE the live state (nothing bound or
+                     * stored it), so the tree crosscheck does not apply. */
+                    if (pool == PACK_POOL_PLAYER && ck->players.lazy_pending
+                        && ck->players.lazy_pending[sl])
+                        continue;
                     rc = crosscheck_encode(&ctx, &buf, &cap, &objs[sl], &len);
                     if (rc != TR_CK_OK)
                         break;

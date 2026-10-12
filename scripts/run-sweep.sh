@@ -145,8 +145,16 @@ done | sort -n > "$O/patches.txt"
 NEWEST=$(tail -1 "$O/patches.txt" | cut -d' ' -f1)
 export W D SLOT O KEY_MAX_TICKS NEWEST COVTT COVOBJ CACHE COVERAGE
 
+# First divergent tick and key from an oracle-vs-port state-log diff: the
+# row's "state ..." fragment (empty when the diff names no key).
+key_of() {
+	(cd "$W" && uv run -q --offline --no-project --with zstandard python scripts/statelog.py diff "$1" "$2" \
+		--max 1 --keys 1 --limit 1 2>&1 \
+		| grep -v '_advancedShadows\[\|SeedArray\[' | awk '/^tick [0-9]+:/ { t = $2; sub(/:$/, "", t) } /^  [^ ]/ && t { sub(/^  /, ""); print "state " t " " $0; exit } /no (observed )?divergence/ { print "state: no divergence before the failing tick"; exit }')
+}
+
 one() {
-	local r=$1 R=$D/runs/$1 mode ticks t0 level line rc first key tick stale res t_start dc
+	local r=$1 R=$D/runs/$1 mode ticks t0 level line rc first key tick stale res t_start dc snap sline spid sres rkeys sextra
 	t_start=$SECONDS
 	mode=$(sed -n 's/^player_update = //p' "$R/run.conf" 2>/dev/null); mode=${mode:-abort}
 	ticks=$(sed -n 's/^ticks = //p' "$R/run.conf" 2>/dev/null); ticks=${ticks:-?}
@@ -169,8 +177,17 @@ one() {
 	else
 		# The plain build checks light in the same replay.
 		lc=0; [ "$COVERAGE" = 1 ] || lc=1
-		LIGHT_CHECK=$lc TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
-			--set digest_check="${DIGEST_CHECK:-1}" > "$O/runs/$r.log" 2>&1
+		# A run whose failure would get a state key (below) leaves frozen COW
+		# states every SNAP_EVERY ticks (lane-check.sh's resume path) and goes
+		# through the fork server, so the pass-2 replay also skips the load.
+		# On a pass the snapshots are killed at the loop's end; on a failure
+		# the newest waits 300 s for pass 2, the ring's older ones die at trim.
+		snap=0
+		case $ticks in *[!0-9]*|"") ;; *) [ "$ticks" -le "$KEY_MAX_TICKS" ] && [ -f "$R/statelog/state.zst" ] \
+			&& grep -q snap_every "$COVTT" && snap=1 ;; esac
+		sextra=(); [ "$snap" = 1 ] && sextra=(--set snap_every="${SNAP_EVERY:-64}")
+		TICK_TAPE_SERVER=$snap LIGHT_CHECK=$lc TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
+			--set digest_check="${DIGEST_CHECK:-1}" "${sextra[@]}" > "$O/runs/$r.log" 2>&1
 		rc=$?
 		if [ "$lc" = 0 ] && [ -f "$R/statelog/light.zst" ] && [ "$rc" -eq 0 ]; then
 			TICK_TAPE="$W/out/hellstone/tick_tape" "$W/scripts/tape-replay.sh" "$W" "$r" >> "$O/runs/$r.log" 2>&1 || rc=1
@@ -190,11 +207,42 @@ one() {
 	key=""
 	tick=$(printf '%s' "$line" | sed -n 's/^FAIL tick=\([0-9]*\).*/\1/p')
 	if [ -n "$tick" ] && [ -f "$R/statelog/state.zst" ] && [ "$tick" -le "$KEY_MAX_TICKS" ]; then
+		# Pass 1 left a frozen COW state: resume the newest one for the key
+		# (lane-check.sh's resume2). The child logs its full capture at its
+		# tick T and the per-tick state from T + 1, so a named key is a real
+		# divergence; no prefix is simulated twice. The windowed replay below
+		# stays for a gone snapshot (rc 4), a digest-only failure or a
+		# diff that names no key.
+		if [ "$snap" = 1 ]; then
+			sline=$(grep -m1 'AUX serve_snap tick=' "$O/runs/$r.log")
+			if [ -n "$sline" ]; then
+				spid=$(printf '%s' "$sline" | sed -n 's/.*pid=\([0-9]*\).*/\1/p')
+				rm -rf "$O/runs/$r.slr"
+				rkeys=(--set statelog="$O/runs/$r.slr" --set ticks="$tick" --set keep_going=1 --set rng_trace=1 --set statelog_threads=1)
+				[ -f "$R/statelog/rng-gen.zst" ] && rkeys+=(--set rng_trace_gen=1)
+				"$COVTT" --resume "/tmp/tick-tape-snap-$(id -u)/$spid.sock" "${rkeys[@]}" > "$O/runs/$r.slr.log" 2>&1
+				[ $? -ne 4 ] && sres=$(key_of "$R/statelog" "$O/runs/$r.slr")
+				case $sres in state*) key=$sres ;; esac
+				rm -rf "$O/runs/$r.slr"
+			fi
+		fi
 		rm -rf "$O/runs/$r.sl"
-		STATELOG="$O/runs/$r.sl" "$W/scripts/tape-replay.sh" "$W" "$r" --set ticks="$tick" > "$O/runs/$r.sl.log" 2>&1
-		key=$(cd "$W" && uv run -q --offline --no-project --with zstandard python scripts/statelog.py diff \
-			"$R/statelog" "$O/runs/$r.sl" --max 1 --keys 1 --limit 1 2>&1 \
-			| grep -v '_advancedShadows\[\|SeedArray\[' | awk '/^tick [0-9]+:/ { t = $2; sub(/:$/, "", t) } /^  [^ ]/ && t { sub(/^  /, ""); print "state " t " " $0; exit } /no (observed )?divergence/ { print "state: no divergence before the failing tick"; exit }')
+		# The window (lane-check.sh's WINDOW) covers the common case: only
+		# KEY_WINDOW ticks log instead of the whole 0..tick prefix (the log
+		# is a full snapshot at statelog_from). If the window is too late
+		# (the per-tick state check is shallower than the capture), rerun
+		# from tick 0, the old whole-prefix replay.
+		keyrun() {
+			local from=$1 wextra=()
+			[ "$from" -gt 0 ] && wextra=(--set statelog_from="$from")
+			STATELOG="$O/runs/$r.sl" "$W/scripts/tape-replay.sh" "$W" "$r" --set ticks="$tick" "${wextra[@]}" > "$O/runs/$r.sl.log" 2>&1
+			key=$(key_of "$R/statelog" "$O/runs/$r.sl")
+		}
+		if [ -z "$key" ]; then
+			keyrun $(( tick > ${KEY_WINDOW:-64} ? tick - ${KEY_WINDOW:-64} : 0 ))
+			case $key in "state "*) ;; *) keyrun 0 ;; esac
+		fi
+		unset -f keyrun
 		rm -rf "$O/runs/$r.sl"
 	elif [ -n "$tick" ] && [ "$tick" -gt "$KEY_MAX_TICKS" ]; then
 		key="state key not computed (tick > KEY_MAX_TICKS=$KEY_MAX_TICKS)"
@@ -227,6 +275,7 @@ stamp() {
 	stat -c '%s.%Y' "$D/runs/$1/run.conf" "$D/runs/$1/tape/tape.json" 2>/dev/null | tr '\n' '_'
 }
 export -f emit stamp
+export -f key_of
 export -f one
 
 # Every run with its recording stamp and ticks.
@@ -393,9 +442,10 @@ wait $!
 # A segmented run's row: its first failing segment's log first (one() reads
 # the first PASS/FAIL line), then the others.
 while read -r r; do
-	# Snapshots from a binary with another tr_tick_sim_t layout are refused
-	# (tick_tape resume): replay the run whole now and refresh them.
-	if grep -qsE '^resume: (snapshot layout|no .*pools.bin)' "$O"/seg/"$r".*.log; then
+	# Snapshots from another binary (different tr_tick_sim_t layout or
+	# tick_tape build) are refused (tick_tape resume): replay the run
+	# whole now and refresh them.
+	if grep -qsE '^resume: (snapshot layout|no .*pools.bin|snapshot by tick_tape)' "$O"/seg/"$r".*.log; then
 		rm -f "$O"/seg/"$r".*.log "$O"/seg/"$r".*.rc
 		snapjob "$r"
 	fi

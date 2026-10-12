@@ -25,6 +25,8 @@
  *   30 DD2 goblin spots / lights (ai_style_105.c)
  *   31 Moonlord death drama lists (ai_style_077.c) */
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
 
@@ -988,9 +990,19 @@ int tr_npc_switch_tiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (flag || !(pos.x + fw > vx) || !(pos.x < vx + 16.0f)
                 || !(pos.y + fh > vy) || !((double)pos.y < (double)vy + 4.01))
                 continue;
-            if (type == 210)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented SwitchTiles ExplodeMine Collision.cs 2332");
+            if (type == 210) {
+                /* Collision.cs 2332: WorldGen.ExplodeMine(i, j, false).
+                 * WorldGen.cs 19513-19519: KillTile noItem, projectile 164
+                 * from GetProjectileSource_PlayerOrWires. Same sequence as
+                 * the wiring path in wiring.c case 210. */
+                int32_t slot = -1;
+                int rc2 = tr_tick_kill_tile_noitem(sim, i, j);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+                return tr_projectile_new(sim, (float)(i * 16 + 8), (float)(j * 16 + 8), 0.0f,
+                                         0.0f, 164, 250, 10.0f, sim->world.my_player,
+                                         0.0f, 0.0f, 0.0f, &slot);
+            }
             if (oldp.x + fw > vx && oldp.x < vx + 16.0f && oldp.y + fh > vy
                 && (double)oldp.y < (double)vy + 16.01)
                 continue;

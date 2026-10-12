@@ -58,12 +58,12 @@ static int style49_can_hit_player(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                 pl->width, pl->height);
 }
 
-/* Item.NPCtoBanner. Item.cs 1897. Type 250 -> 2. */
+/* Item.NPCtoBanner. Item.cs 1897-2640. Full switch lives in loot.c
+ * (tr_item_npc_to_banner): named negative ids, table for vanilla ids,
+ * default 0. */
 static int32_t npc_to_banner(int32_t id)
 {
-    if (id == 250)
-        return 2;
-    return -1;
+    return tr_item_npc_to_banner(id);
 }
 
 static int32_t npc_banner_id(const tr_tick_npc_t *npc)

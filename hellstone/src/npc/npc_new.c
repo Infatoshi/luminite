@@ -10,6 +10,7 @@
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tick_checkpoint.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -651,6 +652,8 @@ static int identity_game_mode(const tr_tick_sim_t *sim)
     const tr_ck_json_t *id;
     int32_t i;
 
+    if (sim && sim->game_mode_override >= 0)
+        return sim->game_mode_override;
     if (!sim || !sim->ck || !sim->ck->identity.json)
         return 0;
     id = sim->ck->identity.json;
@@ -674,14 +677,42 @@ typedef struct {
     float kbr;
     float scale;
     int boss;
+    int is_expert;
 } scale_fields_t;
+
+static int scale_any_npcs(const tr_tick_sim_t *sim, int32_t type)
+{
+    int32_t i;
+    int32_t n;
+
+    /* NPC.AnyNPCs. NPC.cs 73327-73334. */
+    n = sim->npc_count;
+    if (n > TR_TICK_SIM_NPC_CAP)
+        n = TR_TICK_SIM_NPC_CAP;
+    if (n > 200)
+        n = 200;
+    for (i = 0; i < n; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            return 1;
+    }
+    return 0;
+}
 
 static void expert_tweaks(const tr_tick_sim_t *sim, scale_fields_t *f)
 {
-    /* NPC.ScaleStats_ApplyExpertTweaks NPC.cs 11814-11854. getGoodWorld
-     * fails closed before this, so its AnyNPCs arms do not run. */
+    /* NPC.ScaleStats_ApplyExpertTweaks NPC.cs 11814-11854. */
     int flag = f->type >= 0 && tr_npc_sets_projectile_npc(f->type);
     int flag2 = !tr_npc_sets_dont_do_hardmode_scaling(f->type);
+
+    if (sim->world.get_good_world) {
+        /* NPC.cs 11818-11827. */
+        if ((f->type == 24 || f->type == 25) && scale_any_npcs(sim, 113))
+            flag2 = 0;
+        if ((f->type == 32 || f->type == 33) && scale_any_npcs(sim, 35))
+            flag2 = 0;
+        if (f->type == 6 && scale_any_npcs(sim, 13))
+            flag2 = 0;
+    }
 
     if (flag2 && sim->world.hard_mode && !f->boss && f->life_max < 1000) {
         int32_t num = f->damage + f->defense + f->life_max / 4;
@@ -896,36 +927,128 @@ static int multiplayer_stats(tr_tick_sim_t *sim, scale_fields_t *f, int32_t num_
 #undef LM_D
 #undef DM_D
 
+/* Utils.Remap clamped (Utils.cs 224): Lerp(toMin, toMax,
+ * GetLerpValue(fromMin, fromMax, v, clamped)). */
+static float scale_remap_clamped(float v, float from_min, float from_max,
+                                 float to_min, float to_max)
+{
+    float t = (v - from_min) / (from_max - from_min);
+
+    if (t < 0.0f)
+        t = 0.0f;
+    if (t > 1.0f)
+        t = 1.0f;
+    return to_min + (to_max - to_min) * t;
+}
+
+/* DifficultySliderPower.StrengthMultiplierToGiveNPCs
+ * (CreativePowers.cs 897-913): the slider remap rounded to the nearest
+ * 1/20 (Math.Round, banker's rounding, hence nearbyintf). */
+static float scale_difficulty_slider_strength(float slider)
+{
+    float s;
+
+    if (slider <= 0.33f)
+        s = scale_remap_clamped(slider, 0.0f, 0.33f, 0.5f, 1.0f);
+    else
+        s = scale_remap_clamped(slider, 0.33f, 1.0f, 1.0f, 3.0f);
+    return nearbyintf(s * 20.0f) / 20.0f;
+}
+
+/* NPC.ScaleStats NPC.cs 11696-11707: the strength num for this mode,
+ * including the journey getGoodWorld bump. */
+static float scale_strength(const tr_tick_sim_t *sim, int mode)
+{
+    float strength = 1.0f;
+
+    if (mode == 3 && sim->difficulty_slider.unlocked)
+        strength = scale_difficulty_slider_strength(sim->difficulty_slider.value);
+    if (mode == 3 && sim->world.get_good_world)
+        strength += 1.0f;
+    return strength;
+}
+
 static int scale_stats_fields(tr_tick_sim_t *sim, int mode, scale_fields_t *f)
 {
-    /* NPC.ScaleStats NPC.cs 11690-11733 for normal (0), expert (1) and
-     * master (2) with strength 1 and one active player (netMode 0). The
-     * caller handles the early return and the life/def* writes. */
+    /* NPC.ScaleStats NPC.cs 11690-11733 for normal (0), expert (1), master
+     * (2) and journey (3) with one active player (netMode 0). The caller
+     * handles the early return and the life/def* writes. Journey takes the
+     * DifficultySliderPower strength when unlocked (NPC.cs 11699-11703),
+     * else 1. NPCStrengthHelper (NPCStrengthHelper.cs 5-46): difficulty =
+     * 1 + expert + master + getGoodWorld (journey's GameModeData counts as
+     * neither) plus the strength override drives IsExpertMode (>= 2),
+     * IsMasterMode (>= 3) and ExtraDamageForGetGoodWorld (>= 4). */
     static const float life_m[3] = { 1.0f, 2.0f, 3.0f };
     static const float dmg_m[3] = { 1.0f, 2.0f, 3.0f };
     static const float money_m[3] = { 1.0f, 2.5f, 2.5f };
     static const float knock_m[3] = { 1.0f, 0.9f, 0.8f };
-    int projectile_npc = f->type >= 0 && tr_npc_sets_projectile_npc(f->type);
-    int expert = mode >= 1;
+    int get_good = sim->world.get_good_world ? 1 : 0;
+    float strength = scale_strength(sim, mode);
+    int difficulty, projectile_npc, expert, master, extra_gg;
     int rc;
+    /* GameModeData: expert (1) and master (2) both set IsExpertMode,
+     * master alone sets IsMasterMode, journey (3) sets neither
+     * (GameModeData.cs 6-48). */
+    difficulty = 1 + (mode == 1 || mode == 2) + (mode == 2) + get_good;
+    projectile_npc = f->type >= 0 && tr_npc_sets_projectile_npc(f->type);
+    expert = strength >= 2.0f || difficulty >= 2;
+    master = strength >= 3.0f || difficulty >= 3;
+    extra_gg = strength >= 4.0f || difficulty >= 4;
+    f->is_expert = expert;
 
     if (expert)
         expert_tweaks(sim, f);
-    /* ScaleStats_ApplyGameMode NPC.cs 11856-11870 (num2 = 0 without getGoodWorld). */
-    if (!projectile_npc) {
-        f->value = (float)(int32_t)(f->value * (money_m[mode] + 0.0f));
-        f->life_max = (int32_t)((float)f->life_max * (life_m[mode] + 0.0f));
+    /* ScaleStats_ApplyGameMode NPC.cs 11856-11870: num2 = 1 with
+     * getGoodWorld outside journey (NPC.cs 11860-11861). Journey's
+     * GameModeData multipliers are all 1 (GameModeData.cs 44-48), so the
+     * pass is a no-op there. */
+    if (mode != 3) {
+        if (!projectile_npc) {
+            f->value = (float)(int32_t)(f->value * (money_m[mode] + (float)get_good));
+            f->life_max = (int32_t)((float)f->life_max * (life_m[mode] + (float)get_good));
+        }
+        f->damage = (int32_t)((float)f->damage * (dmg_m[mode] + (float)get_good));
+        f->kbr *= knock_m[mode];
     }
-    f->damage = (int32_t)((float)f->damage * (dmg_m[mode] + 0.0f));
-    f->kbr *= knock_m[mode];
+    if (get_good && extra_gg) {
+        /* ExtraDamageForGetGoodWorld. NPC.cs 11714-11715. */
+        f->damage += f->damage / 3;
+    }
     if (expert) {
         /* GetStatScalingFactors(1): balance 1, boost 0.35 (NPC.cs 12131-12145). */
-        rc = multiplayer_stats(sim, f, 1, 1.0f, 0.35f, mode == 2 ? 0.85f : 1.0f);
+        rc = multiplayer_stats(sim, f, 1, 1.0f, 0.35f,
+                               master ? 0.85f : 1.0f);
         if (rc != TR_TICK_OK)
             return rc;
     }
-    /* ScaleStats_UseStrengthMultiplier(1f) returns at once (NPC.cs 11738-11741);
-     * other strengths need journey mode, which apply_live_scale fails closed. */
+    /* ScaleStats_UseStrengthMultiplier NPC.cs 11738-11782: a 1f strength
+     * returns at once (NPC.cs 11738-11741). */
+    if (strength != 1.0f) {
+        if (!projectile_npc)
+            f->life_max = (int32_t)((float)f->life_max * strength);
+        f->damage = (int32_t)((float)f->damage * strength);
+        float m2 = 1.0f, m3 = 2.0f, m4 = 3.0f;
+        if (get_good) {
+            m2 += 1.0f;
+            m3 += 1.0f;
+            m4 += 1.0f;
+        }
+        if (!projectile_npc) {
+            /* Normal/Expert EnemyMoneyDropMultiplier, +1 getGoodWorld
+             * (NPC.cs 11761-11771). */
+            float v5 = 1.0f, v6 = 2.5f;
+            if (get_good) {
+                v5 += 1.0f;
+                v6 += 1.0f;
+            }
+            f->value = (float)(int32_t)(f->value
+                * scale_remap_clamped(strength, m2, m3, v5, v6));
+        }
+        /* Normal/Master KnockbackToEnemiesMultiplier (NPC.cs 11773-11775). */
+        f->kbr *= scale_remap_clamped(strength, m2, m4, 1.0f, 0.8f);
+    }
+    /* strengthMultiplier = num2 (NPC.cs 11731) has no ported reader; the
+     * defaults value set in tr_npc_new stands. */
     if ((f->type < 0 || !projectile_npc) && f->life_max < 6)
         f->life_max = 6;
     return TR_TICK_OK;
@@ -934,8 +1057,9 @@ static int scale_stats_fields(tr_tick_sim_t *sim, int mode, scale_fields_t *f)
 static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* NPC.ScaleStats NPC.cs 11690-11733 with the world's GameModeData:
-     * normal, expert and master. The defaults table is the raw 1x
-     * SetDefaults. Journey and getGoodWorld fail closed. */
+     * normal, expert, master and journey, with and without getGoodWorld.
+     * The defaults table is the raw 1x SetDefaults; journey's strength
+     * comes from the DifficultySliderPower (CreativePowers.cs 897-915). */
     int mode = identity_game_mode(sim);
     scale_fields_t f;
     int rc;
@@ -944,10 +1068,10 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         && (npc->life_max <= 5 || npc->damage == 0 || npc->friendly
             || npc->town_npc))
         return TR_TICK_OK;
-    if (mode < 0 || mode > 2 || sim->world.get_good_world
+    if (mode < 0 || mode > 3
         || (mode == 0 && sim->world.override_for_expert_mode))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented ScaleStats journey/getGoodWorld mode=%d NPC.cs 11706",
+                                "unimplemented ScaleStats mode=%d NPC.cs 11706",
                                 mode);
     if (npc->net_id >= -65 && npc->net_id <= -11
         && (mode >= 1 || (npc->net_id != -14 && npc->net_id != -15))
@@ -984,7 +1108,7 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         npc->value = (float)(int32_t)(f.value * s);
         npc->knock_back_resist = f.kbr * (2.0f - s);
-        if (mode >= 1)
+        if (f.is_expert)
             npc->stats_are_scaled_for_this_many_players = 1;
         npc->life = npc->life_max;
         npc->def_damage = npc->damage;
@@ -1025,6 +1149,20 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             && (tr_npc_defaults_lifeMax(b) <= 5 || tr_npc_defaults_damage(b) == 0
                 || tr_npc_defaults_friendly(b) || tr_npc_defaults_townNPC(b))) {
             /* The base ScaleStats returned early. */
+        } else if (mode == 3) {
+            /* Journey: ApplyGameMode is a no-op (GameModeData.cs 44-48) and
+             * the base strength comes from ScaleStats_UseStrengthMultiplier's
+             * KnockbackToEnemiesMultiplier remap (NPC.cs 11773-11775). */
+            float strength = scale_strength(sim, mode);
+            float m2 = 1.0f, m3 = 2.0f, m4 = 3.0f;
+
+            if (sim->world.get_good_world) {
+                m2 += 1.0f;
+                m3 += 1.0f;
+                m4 += 1.0f;
+            }
+            if (strength != 1.0f)
+                kb *= scale_remap_clamped(strength, m2, m4, 1.0f, 0.8f);
         } else {
             kb *= knock_m[mode];
         }
@@ -1043,7 +1181,7 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->value = f.value;
     npc->knock_back_resist = f.kbr;
     npc->scale = f.scale;
-    if (mode >= 1)
+    if (f.is_expert)
         npc->stats_are_scaled_for_this_many_players = 1;
     npc->life = npc->life_max;
     npc->def_damage = npc->damage;
@@ -1150,8 +1288,14 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
     if (!sim || !out_slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "NPC.NewNPC has no sim");
     if (sim->world.get_good_world) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld NewNPC remap NPC.cs 65245");
+        /* NPC.cs 65255-65261: the Main.rand.Next(3) draws whenever
+         * getGoodWorld is on, remap or not. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 65255u) != 0) {
+            if (type == 46)
+                type = 614;
+            if (type == 62)
+                type = 66;
+        }
     }
     slot = tr_npc_get_available_slot(sim, type, start);
     if (slot < 0) {

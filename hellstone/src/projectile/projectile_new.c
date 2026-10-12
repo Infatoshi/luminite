@@ -225,6 +225,10 @@ int tr_projectile_new_supported_type(int32_t type)
      * and Ice Elemental-family spit 177 (AI_028). */
     if (type == 290 || type == 293 || type == 129 || type == 177)
         return 1;
+    /* NPC AI_003 expert Corite / Giant Corite / Featherfall spit 472
+     * (AI_001). NPC.cs 44671-44692. */
+    if (type == 472)
+        return 1;
     /* Void Lens 734 (AI_154) from its item (ItemCheck_Shoot). */
     if (tr_projectile_style154_supported_type(type))
         return 1;
@@ -636,7 +640,18 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Cool Whip snowflake 917 (AI_177) from the 912 hit (Projectile.cs 11314). */
         || type == 917
         /* Fairy Glowstick 870 (AI_014 then AI_170, ai_style_170.c). */
-        || type == 870)
+        || type == 870
+        /* Trap blade 186 (AI_037), flame trap 187 (AI_038), Magical Harp
+         * 434 (AI_074), Ancient Doom 565 (AI_104), Solar Eruption pillar
+         * 607 (AI_116), Deerclops shadow hand 964 (AI_187). */
+        || tr_projectile_style37_supported_type(type)
+        || tr_projectile_style38_supported_type(type)
+        || tr_projectile_style74_supported_type(type)
+        || tr_projectile_style104_supported_type(type)
+        || tr_projectile_style116_supported_type(type)
+        /* Boss summon portal 490 (AI_089). Projectile.cs 24749. */
+        || tr_projectile_style089_supported_type(type)
+        || tr_projectile_style187_supported_type(type))
         return 1;
     return tr_projectile_style4_supported_type(type);
 }
@@ -999,9 +1014,12 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
             break;
         }
     }
-    if (type == 434)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NewProjectile type 434 Projectile.cs 9227");
+    if (type == 434) {
+        /* Magical Harp seeds its orbit from the spawn position.
+         * Projectile.cs 9225-9228. */
+        proj->ai[0] = proj->position.x;
+        proj->ai[1] = proj->position.y;
+    }
     if (type > 0 && type < TR_PROJ_SETS_COUNT) {
         if (tr_proj_sets_needs_uuid(type))
             proj->proj_u_uid = proj->identity;

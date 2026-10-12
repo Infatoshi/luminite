@@ -151,6 +151,8 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_034.c \
 	src/projectile/ai_style_035.c \
 	src/projectile/ai_style_036.c \
+	src/projectile/ai_style_037.c \
+	src/projectile/ai_style_038.c \
 	src/projectile/ai_style_039.c \
 	src/projectile/ai_style_140.c \
 	src/projectile/ai_style_142.c \
@@ -178,6 +180,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_059.c \
 	src/projectile/ai_style_060.c \
 	src/projectile/ai_style_115.c \
+	src/projectile/ai_style_116.c \
 	src/projectile/ai_style_061.c \
 	src/projectile/ai_style_062.c \
 	src/projectile/ai_style_063.c \
@@ -190,6 +193,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_071.c \
 	src/projectile/ai_style_072.c \
 	src/projectile/ai_style_073.c \
+	src/projectile/ai_style_074.c \
 	src/projectile/ai_style_075.c \
 	src/projectile/ai_style_076.c \
 	src/projectile/ai_style_077.c \
@@ -215,6 +219,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_125.c \
 	src/projectile/ai_style_150.c \
 	src/projectile/ai_style_090.c \
+	src/projectile/ai_style_089.c \
 	src/projectile/ai_style_101.c \
 	src/projectile/ai_style_047.c \
 	src/projectile/ai_style_129.c \
@@ -274,6 +279,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_066.c \
 	src/projectile/ai_style_088.c src/projectile/ai_style_098.c src/projectile/ai_style_107.c src/projectile/ai_style_103.c src/projectile/ai_style_122.c src/projectile/ai_style_082.c src/projectile/ai_style_081.c src/projectile/ai_style_097.c src/projectile/ai_style_118.c \
 	src/projectile/ai_style_102.c \
+	src/projectile/ai_style_104.c \
 	src/projectile/ai_style_105.c \
 	src/projectile/ai_style_106.c \
 	src/projectile/ai_style_108.c \

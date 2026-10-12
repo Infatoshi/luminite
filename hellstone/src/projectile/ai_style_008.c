@@ -3,12 +3,12 @@
  * Census ai_styles.json projectile style=8 types 15, 27, 95, 96, 253, 258, 502.
  *
  * Supported types: 15 (Ball of Fire), 27 (Water Bolt). Other Bounce types
- * fail closed. Dust, lighting, and sound are presentation; dedServ plus the
- * Dust.NewDust screen cull skip them before RNG. Type 27's Main.rand.Next(5)
- * sits before NewDust and still runs.
+ * fail closed. Lighting and sound are presentation; dedServ skips them.
+ * Type 27's dust arms call the real Dust.NewDust: a screen-culled call
+ * returns the 6000 dummy before any fill RNG, and Main.dust[6000] writes
+ * still land. Type 27's Main.rand.Next(5) runs after the fifth NewDust.
  */
 
-#include "terraria/dust_cull.h"
 #include "terraria/light.h"
 #include "terraria/rotate.h"
 #include "terraria/tables/proj_sets.h"
@@ -23,116 +23,68 @@
 
 static const int32_t k_style8_types[] = { 15, 27, 95, 96, 253, 258, 502 };
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-/* Culled Dust.NewDust returns 6000; later field writes still hit that slot. */
-static int dust_dummy(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for dummy write Dust.cs 100");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int dust_dummy_mul_vel(tr_ck_value_t *slot, float scale)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x *= scale;
-    v->u.vec2.y *= scale;
-    return 0;
-}
-
-static int dust_dummy_add_vel(tr_ck_value_t *slot, float ax, float ay)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x += ax;
-    v->u.vec2.y += ay;
-    return 0;
-}
-
-static int dust_dummy_add_pos(tr_ck_value_t *slot, float ax, float ay)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x += ax;
-    v->u.vec2.y += ay;
-    return 0;
-}
-
-static int dust_dummy_nogravity(tr_tick_sim_t *sim)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int rc = dust_dummy(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-    v->b = 1;
-    return TR_TICK_OK;
-}
-
 static int style8_dust_type27(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    tr_ck_value_t *slot;
     int num98;
     int rc;
 
-    {
-        int rc_dc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
-                                                proj->width, proj->height, 128, "ai_style_008.c style8_dust_type27");
-        if (rc_dc != TR_TICK_OK)
-            return rc_dc;
-    }
-    /* Projectile.cs 18042-18064. Five dummy writes, then Next(5), optional sixth. */
+    /* Projectile.cs 18042-18064: five Dust.NewDust(position + (4, 4),
+     * width - 8, height - 8, 172, 0, 0, 100, default, 1.2f), then Next(5),
+     * then an optional sixth at 0.6f scale. A culled call returns the 6000
+     * dummy before any fill RNG (Dust.cs 146-165), so the field writes
+     * still land on Main.dust[6000]. */
     for (num98 = 0; num98 < 5; num98++) {
         float num99 = proj->velocity.x / 3.0f * (float)num98;
         float num100 = proj->velocity.y / 3.0f * (float)num98;
-        rc = dust_dummy(sim, &slot);
+        int32_t ds = 6000;
+        float vx, vy, px, py;
+
+        rc = tr_npc_dust_new(sim, proj->position.x + 4.0f, proj->position.y + 4.0f,
+                             proj->width - 8, proj->height - 8, 172, 0.0f, 0.0f, 100,
+                             0, 0, 0, 0, 1.2f, &ds);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_dummy_nogravity(sim);
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc != TR_TICK_OK)
             return rc;
-        if (dust_dummy_mul_vel(slot, 0.1f) != 0
-            || dust_dummy_add_vel(slot, proj->velocity.x * 0.1f, proj->velocity.y * 0.1f) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-        if (dust_dummy_add_pos(slot, -num99, -num100) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                  vx + proj->velocity.x * 0.1f,
+                                  vy + proj->velocity.y * 0.1f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", px - num99, py - num100);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (tr_rng_next_max(&sim->main_rand, 5, 18057u) == 0) {
-        rc = dust_dummy(sim, &slot);
+        int32_t ds = 6000;
+        float vx, vy;
+
+        rc = tr_npc_dust_new(sim, proj->position.x + 4.0f, proj->position.y + 4.0f,
+                             proj->width - 8, proj->height - 8, 172, 0.0f, 0.0f, 100,
+                             0, 0, 0, 0, 0.6f, &ds);
         if (rc != TR_TICK_OK)
             return rc;
-        if (dust_dummy_mul_vel(slot, 0.25f) != 0
-            || dust_dummy_add_vel(slot, proj->velocity.x * 0.5f, proj->velocity.y * 0.5f) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                  vx + proj->velocity.x * 0.5f,
+                                  vy + proj->velocity.y * 0.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

@@ -6898,6 +6898,49 @@ probe=1 probe.projectile=TYPE on hv-shoot-674 all pass. No existing
 recording spawns any of these types.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+2026-10-11 06:20: cleared the last NewProjectile stops (2 commits on
+glm/npc). 656: AI_127 arms (damage clamp 28220-28226, owner CanHitLine
+column scan 28243-28267) and the Damage apply_hit arm (11531-11535);
+708: AI_142 held branch with the 709 spawn at itemAnimation 2/6/10
+(50168-50240, the NextVector2Square draws happen before the switch
+overwrites vector7) and the dust 226 loop; localAI[0] decrement now
+699-only. New ai_style_037/038/074/104/116.c for 186/187/434/565/607
+(20468-20493, 20494-20505, 23357-23366, 25663-25694, 26742-26766);
+964's AI_187 was already in ai_style_187.c, admitted it. Damage arms:
+607 ai[0] = 1 / friendly = false (11517-11520), 434 numUpdates = 0
+(11353-11355), 607 Colliding velocity shift (12368-12371), 434 spawn
+ai seed (9225-9228, was fail-closed). Port-only: no oracle evidence;
+probes probe=1 probe.projectile=TYPE on hv-shoot-674 all pass. No
+existing recording spawns any of these types.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 06:40: static re-check of the newproj.tsv list plus a port-only
+re-probe sweep. Compiled a one-off scanner over the NewProjectile gate
+(tr_projectile_new_supported_type): all 392 types in newproj.tsv are
+admitted, so the list is fully cleared. Started a sequential re-probe
+(probe=1 probe.projectile=TYPE on hv-shoot-674, 300 ticks; 27/392 done
+this session, all clean but one). The one stop: type 27 (Water Bolt,
+aiStyle 8) hit the on-screen Dust.NewDust fail-closed at tick 1; ported
+the real body (Projectile.cs 18042-18064, five NewDust 172 at
+position + (4,4) / width - 8 with the Next(5) sixth at 0.6f scale; a
+culled call returns the 6000 dummy before fill RNG, Dust.cs 146-165, so
+culled-path behavior is unchanged). Port-only: no oracle evidence; no
+existing recording spawns type 27 (grep over runs/*/tape/tape.json).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 07:10: Damage-hit gate extended to the NewProjectile set. Ported
+the vanillaCanDamage early return (Projectile.cs 10188-10195) into the
+apply_hit path: minions, pets and state-gated projectiles (18, 72, 86, 87,
+aiStyle 31/32/138, whip-clause pets via tr_proj_sets_main_proj_pet /
+tr_proj_sets_main_proj_frames) now return before any hit like vanilla.
+Extended the static-scan residue block in combat_supported_proj to 398
+types with no per-type arm in the C# Damage branch (switches 10494-11162,
+11163-11180; inline sites 10310-10494) or swallowed by vanillaCanDamage.
+Kept fail-closed (16): 10 11 31 281 313 315 319 414 463 482 524 537 919
+923 977 978 - all have unported C# Damage arms (10/11/463 post-loop
+transforms 11727-11766). Static scan over types 0..1199: NewProjectile
+gate and Damage gate now agree except those 16. Port-only, no oracle
+evidence; probes of 12 admitted types clean; hv-shoot-674, dd2-t2 PASS.
 ## 2026-10-11: cover round 2 - aiStyle 89 (Moon Lord's Eye 490) ported
 
 ai_style_089.c: full AI_089 body (Projectile.cs 24749-24848) - alpha/scale
@@ -6911,6 +6954,224 @@ NO ORACLE EVIDENCE: no recording spawns type 490. Evidence: probe=1
 probe.projectile=490 on hv-shoot-674 runs clean 300 ticks; fuzz session
 pf-sc-1002 (was an aiStyle 89 stop) re-runs PASS 3000/3000. make -j16 test
 PASS. Load avg >100 all round: sweep skipped (rule 10).
+fuzz lane round 2: ported four fuzz-routed fail-closed sites. npc_shell.c
+SwitchTiles type 210 now runs the WorldGen.ExplodeMine sequence (Collision.cs
+2332, WorldGen.cs 19513-19519: KillTile noItem + projectile 164), same shape
+as wiring.c case 210. ai_style_003.c type 586 now runs the expert-hop
+velocity ladder (NPC.cs 45681-45693). ai_style_024.c owl (611) now calls
+Collision.CanHit between the two NPCs and sets ai[0]=2 on miss (NPC.cs
+17339; Collision.cs 313 raw-rect overload). npc_spawn_tables.c now spawns the
+firefly/snail plus up to four fireFlyMultiple neighbours (NPC.cs
+64094-64107). No oracle recording reaches any of these (probe fuzz only;
+gen: scripts/pf-fuzz.py --probe, 17 scen checkpoints x 3 variants); the
+CanHit owl branch and firefly spawn ran under probe=1 sessions only - "no
+oracle evidence". Remaining from the round-1 routing: NPC.cs 11706
+(ScaleStats journey/getGoodWorld; journey needs the DifficultySliderPower
+strength, which the sim does not model yet) and NPC.cs 52644 (FindFrame
+ai[0]=16/17 talk frames). Session results: /tmp/glm-fuzz-r2-probe/results.log.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): find_frame_styles.c now ports the FindFrame
+ai[0]=16/17 pair-talk block (NPC.cs 52644-52792): frame ladder, and for
+ai[0]=16 the emote-pair pick (NPC.cs 52701-52788) incl. the Main.rand.Next(2)
+retry loop (site 52726) and Utils.SelectRandom 38/37/36 (site 52747,
+Utils.cs 1441); EmoteBubble.NewBubble is presentation, no RNG. Partner is
+Main.npc[ai[2]] with a bounds check. No oracle evidence (probe fuzz only).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): npc_new.c ScaleStats now ports the getGoodWorld
+path for modes 0-2 (NPC.cs 11706): NPCStrengthHelper difficulty ladder
+1+expert+master+getGood (NPCStrengthHelper.cs 5-46) drives ApplyExpertTweaks
+incl. its getGood AnyNPCs arms (NPC.cs 11818-11827), ApplyGameMode's +1
+multipliers (11860-11861), the ExtraDamageForGetGoodWorld bump (11714-11715)
+and the 0.85 master bossAdjustment. Journey (mode 3) stays fail-closed: it
+needs the DifficultySliderPower strength (CreativePowers.cs 892-915), which
+the sim does not model (probe keys needed). No oracle evidence (probe fuzz
+only; probe.seed=2 sessions currently stop earlier at the getGoodWorld
+biome-light site, Player.cs 14128).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): unblocked the probe.seed=2 (getGoodWorld) probe
+path so ScaleStats is reachable. biomes.c ports the getGoodWorld biome-light
+block (Player.cs 14128-14146: NPC 245 within 2000 px -> 0.6x decay, else
+jungle temple 0.88x, dungeon 0.94x). npc_new.c tr_npc_new ports the
+NewNPC getGoodWorld remap (NPC.cs 65255-65261: rand.Next(3) draw site 65255
+whenever getGoodWorld, then 46->614 and 62->66). Probe session pf-fz-001-v0
+with probe.seed=2 now runs to tick 2180 (was tick 1) and stops at DropTombstone
+getGoodWorld (Player.cs 32273, not ported; player-death path). No oracle
+evidence for either port (no recording sets getGoodWorld).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+fuzz lane round 2 (cont): ported the journey ScaleStats path and the
+AI_003_Fighters expert spit. scale_stats_fields now takes mode 3: strength
+from DifficultySliderPower (CreativePowers.cs 897-913, banker's-rounded
+slider remap) drives IsExpertMode/IsMasterMode/ExtraDamageForGetGoodWorld
+via NPCStrengthHelper (>=2/3/4 on the strength override), ApplyGameMode is a
+no-op under journey (GameModeData.cs 44-48) and ScaleStats_UseStrengthMultiplier
+(NPC.cs 11738-11782) applies life/damage/value/kbr remaps for strength != 1.
+The -1..-10 net-variant prep applies the journey strength's kbr remap to the
+base's surviving write (NPC.cs 11773-11775). Port-only probe state
+(tick_sim.h, not schema backed): difficulty_slider.value/unlocked from
+tick_tape keys probe.difficulty / probe.difficulty_unlocked, and
+probe.gamemode (Main.GameMode override feeding identity_game_mode).
+pf-fuzz.py --probe draws probe.gamemode=3 + a slider value on variant 1 and
+a 0-2 mode on variant 2. ai_style_003.c ports the expert Corite/Giant
+Corite/Featherfall spit (NPC.cs 44671-44692: CanHit-gated localAI[0]
+accumulator, Next(20,60) justHit decay site 44674, Next(180,900) site 44679,
+NewProjectile 472 with GetAttackDamage_ForProjectiles(18,18)). Evidence:
+probe sessions pf-fz-028 v0/v1/v2 (journey slider 0.555, expert) all PASS
+3000 ticks, previously fail-closed at NPC.cs 11706/44671; replays am-1006,
+am-103 PASS. No oracle evidence for either port (probe fuzz only).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 07:20 (round 2, session 11)
+
+Closed the last two static-gate gaps and fixed the one dynamic re-probe
+stop so far (3 commits: 81d2fc0a, 06b655e5, plus the 524 commit folded
+into 81d2fc0a):
+
+- Damage-hit residue re-check: of the 16 types kept fail-closed, 12 are
+  now admitted (31 281 313 315 319 414 482 524 537 919 923 977 978 minus
+  10/11/463): 31/414/482 inline arms already ported (combat.c 11287,
+  11314, 10230), 537/919/923/281 only exist as vanilla_cannot_damage
+  clauses or in the unported hostile-player section (11778-11786, fails
+  closed on its own), 978 shares the ported 612/953 arms, 313/315/319
+  are buff-type case labels in the shared debuff loop (10676-10688), 977
+  num4 += 5 (10561) only feeds the commented-out checkArmorPenetration
+  (11200), dead in tML. 524's ai[0] += 50 arm (10918-10922) ported into
+  apply_hit. 10/11/463 stay fail-closed (AttemptToConvertNPCToEvil,
+  11727-11766, unported).
+- Re-probe stop type 163 (Flare, aiStyle 33): the alpha < 70 trail-dust
+  arm required a screen-culled call; on-screen probes stopped at tick 4.
+  Ported the real Dust.NewDust (Projectile.cs 20113-20148: per-type dust
+  127/187/169/75/66/310, position.Y - 2, 6x6, alpha 100, scale 1.6f,
+  noGravity + num282/num283 shifts; 1010 hslToRgb color, scale * 0.5,
+  velocity * 0.75). Culled calls still land on Main.dust[6000] with no
+  fill RNG (Dust.cs 146-165), so off-screen behavior is unchanged. All
+  six flare types 163/310/1008/1009/1010/1011 probe clean.
+- 392-type dynamic re-probe (/tmp/glm-npc-reprobe.tsv) at 233/392; only
+  stops are 163 and 310, both fixed above. Port-only, no oracle
+  evidence; no existing recording spawns the flare types (grep over
+  runs/*/tape/tape.json, prior sessions). make test 462 PASS, 0 FAIL;
+  hv-shoot-674 (400 ticks), dd2-t2 (1200 ticks) PASS.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 07:45 (round 2, session 12)
+
+Finished the 392-type dynamic re-probe and cleared both new dynamic stops
+(2 commits on glm/npc: the aiStyle 89 commit + the 977 commit):
+
+- 392-type re-probe (/tmp/glm-npc-reprobe.tsv) finished: 388 clean; stops
+  163/310 are the session-11 flare fix (stale sweep rows, verified clean),
+  868/869 stop at Kill tick 31 on TreeTops.RandomizeTreeStyleBasedOnWorld
+  Position (53423) / RandomizeBackgroundBasedOnPlayer (53426) - kept
+  fail-closed: TreeTops._variations and the setBG counters are world state
+  the checkpoint does not flatten, and the reroll loops read it, so they
+  need a checkpoint schema extension before they can be ported.
+- Worklist probe of the 32 projectile types in worklist.tsv not covered by
+  newproj.tsv (/tmp/glm-npc-worklist-probe.tsv): two stops, both fixed.
+  490 (aiStyle 89): new ai_style_089.c porting the boss-summon-portal AI
+  (Projectile.cs 24749-24857: alpha ramp, dust 228 ring/column, NPC.NewNPC
+  454/521 at ai[0] == 300, flag39 Kill) plus the Kill alpha drain
+  (39522-39528), flag3 = false (39828) and the no-owner-drop exclusion
+  (57066). 977 (AI_152): ported the SuperStarSlash 977 arms
+  (16509-16591: shared alpha clamp, ai[0] rotate, velocity *= 0.96, dust
+  172 + NextVector2Circular(1,1)); Kill visual is type-729 only (54463).
+- No existing recording spawns 490 or 977 (grep over runs/*/tape/
+  tape.json, prior sessions). Port-only, no oracle evidence.
+
+Evidence: probe=1 probe.projectile=TYPE on hv-shoot-674, 300 ticks: 490
+and 977 PASS. make -j16 test PASS (462 tests, 0 FAIL). tape-replay
+hv-shoot-674 (400 ticks) and dd2-t2 (1200 ticks) PASS. Load 61-92 all
+session, so no run-sweep was started.
+
+Next step: remaining lane stops are the 868/869 Kill world-state arms
+(needs checkpoint schema extension - flag to coordinator). Then
+run-sweep --changed under the sweep lock when load < 40.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 08:05 (round 2, session 13)
+
+Cleared every remaining projectile row in worklist.tsv for this lane and
+closed the Damage-hit gate to parity with NewProjectile (3 commits: the
+10/11/463 transform arms, the glm-base merge, the 089 reconciliation):
+
+- Stale worklist rows confirmed by probe and by grep: FillWhipControlPoints
+  34373 is already ported in ai_style_165.c (whips 841/847/848/849/912/913
+  probe clean), Kill 50708 type=400 row is covered (Molotov 400-402 have
+  no Kill arm; projectile_new.c:510 admits them), and the AI_001 38211 /
+  aiStyle 79 16716 / AI_002 16721 / aiStyle 14 277 / Flail 31278+31532 /
+  Spear 32885+32890 / AI_075 47515 example types (267 344 357 407 408 447
+  582 584 21 93 520 583 589 277 247 757 130 730 439) all probe clean.
+- Ported the last fail-closed Damage-hit arms: type 10 post-loop NPC
+  scan (534 -> Transform(441); 687 -> Transform(683) +
+  PoofOfSmoke(Center - (20,20)) + the unlockedSlimeYellowSpawn latch,
+  Projectile.cs 11727-11747) and 11/463 AttemptToConvertNPCToEvil
+  (11749-11766; NPC.cs 75004-75026). Admitted into
+  combat_supported_proj; the Damage-hit gate (10385) now matches the
+  NewProjectile gate on every type. Port-only, no oracle evidence: no
+  recording reaches the 534/687/evil-conversion arms.
+- glm-base merge: both lanes had ported aiStyle 89; adopted the
+  coordinator's fa2e8f8c ai_style_089.c and unified the symbol to
+  tr_projectile_style089_supported_type.
+
+Evidence: probe=1 probe.projectile=TYPE on hv-shoot-674, 300 ticks: 10,
+11, 463, 490 (re-probed after the merge) and all worklist types above
+PASS. make -j16 test PASS (462 tests, 0 FAIL) before and after the
+merge. tape-replay hv-shoot-674 (400 ticks) and dd2-t2 (1200 ticks)
+PASS. Load 86-95 all session, so no run-sweep was started.
+
+Next step: the only remaining lane stops are 868/869 Kill world-state
+arms (checkpoint schema extension; already flagged). run-sweep --changed
+under the sweep lock when load < 40.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 08:40 (round 3, session: gap probes item/water/lava/honey/mounted)
+
+Bulk gap probes regenerated for the five classes (27275 probes on
+hv-shoot-674). Load 98-124 and the sweep lock held all session, so a
+1-in-8 sample (3455 probes, 4 jobs) ran instead. Round-2 cluster
+examples all probe clean. One new cluster found and ported:
+IsAmmoFreeThisShot fail-closed for fresh items with the TML
+consumeAmmoOn*ShotOnly properties (Player.cs 44070). SetDefaults sets
+them only for types 506/1910 (first-shot) and 434/779/4953/5134
+(last-shot), so is_ammo_free models the 44070-44089 branches for those.
+ItemUsesThisAnimation moved to sim->player_item_uses_this_animation
+(no checkpoint field; ApplyItemTime ++, ApplyItemAnimation = 0; restores
+0). Note: tick_sim_layout.inc is generated from the oracle schema --
+new player fields go in side arrays in tick_sim.h, not the layout.
+Commit d088357e. Probes of the six types PASS, hv-shoot-674 replay
+PASS, make -j16 test PASS. Port-only, no oracle evidence: no recording
+reaches a fresh Eventide/CAR/... ammo-conservation shot.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 09:45 (round 3, session: full five-class gap sweep + whip particle arm)
+
+Full five-class gap sweep started on the port alone (27275 probes, 182
+batches, 8 jobs under /tmp/glm-sweep.lock, TICK_TAPE = this lane's
+build). First ~3500 probes: 3540 PASS, 3 stops. New stop ported: whip
+AI_165 case 849 (item 4680) requested BlackLightningSmall particles and
+failed closed (Projectile.cs 34233); now modeled like buffs.c
+spawn_black_lightning_small -- RequestParticleSpawn(clientOnly) is a
+no-op at netMode 2 (ParticleOrchestrator.cs 59), otherwise
+Spawn_BlackLightningSmall consumes NextFloat and Next(1,3)
+(ParticleOrchestrator.cs 1263-1266) and LoadProjectile 916 NREs so the
+per-particle loop never draws. lava-4680 re-probe PASS. The other two
+stops are the blocked 868/869 Kill world-state arms (TreeTops
+Projectile.cs 53423, RandomizeBackground 53426), left fail-closed.
+Port-only, no oracle evidence: the arm fires only in probe lava-4680;
+no recording reaches a whip 849 particle tick.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 11:20 (round 3, session: full sweep finished, report clean)
+
+Full five-class sweep done: 27275 probes, 27264 runs PASS, 11
+unimplemented -> 3 clusters, all accounted for: the blocked 868/869
+Kill world-state arms (TreeTops Projectile.cs 53423,
+RandomizeBackgroundBasedOnPlayer 53426; stay fail-closed) and the stale
+lava-4680 Spawn_BlackLightningSmall hit from the pre-rebuild binary
+(re-run with the current binary: PASS). No new clusters. Round-3 worklist
+is clear; changed-gate (run-sweep --changed, 2102 runs) in progress.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11: cover round 3 - event-to-completion probes in flight (port-only, no oracle evidence)
@@ -7026,6 +7287,54 @@ Probe-only round, no port changes. Three tooling findings for the record:
    never starts the event because the crystal placement was part of the
    original dd2-start recording's actions - the DD2 probe needs those
    placement actions preserved before the held-use tail.
+Round 2 regression fix (coordinator 08:20 report). tr_tick_sim_init memsets
+the sim, so the round-2 probe field game_mode_override read as 0, which
+identity_game_mode takes as an active Main.GameMode override to 0: every
+session resolved ScaleStats as normal mode. 19 recorded expert fixtures
+stopped at "unimplemented ScaleStats mode=0 NPC.cs 11706" and fk-town-expert
+diverged at tick 207 (expert-spit RNG gated on the wrong mode). Fix: init
+game_mode_override to -1 (= no override, use the checkpoint identity), and
+admit projectile 472 (AI_001 web spit, fired by the AI_003 expert arm; its AI
+and kill visuals were already ported). While replaying, xs-gm2 (master,
+identity game_mode 2) exposed a second bug from 986263ad: the ladder
+1 + (mode == 1) + (mode == 2) gives 2 for master instead of
+NPCStrengthHelper's 3 (NPCStrengthHelper.cs 12-45, GameModeData.cs 20-31),
+so IsMasterMode was false and ScaleStats_ApplyMultiplayerStats ran with
+bossAdjustment 1.0 instead of 0.85 (Servant of Cthulhu lifeMax 18 vs 15,
+statelog diff at its tick-44 spawn). Fix: 1 + (mode == 1 || mode == 2) +
+(mode == 2) + getGood, journey still counts neither term. Oracle evidence:
+xs-gm2 statelog diff (first divergence tick 44, co:Main.npc[6].life 15 vs
+18, cleared after the fix); replays PASS for xs-* (13), rf-*x (5),
+fk-cultist-expert, fk-town-expert, pf-expert-hurt, am-1006, am-103,
+rf-slime1-day; make -j16 test 462 PASS. The 1003-session probe batch
+(/tmp/glm-fuzz-r2-batch) finished 1002 PASS / 1 fail: pf-fz-016-v2 forces
+probe.gamemode=1 (expert) on the normal-mode pf-fz-016 recording, so the
+per-tick rand_draws comparison against the mode-0 oracle diverges by
+construction; the session passes on the fixed build with the recording's own
+mode, and forced-expert (pf-fz-016-v2), forced-master (pf-fz-001-v2) and
+journey (pf-fz-016-v1) probe sessions all PASS 3000 ticks on the fixed
+build.
+tick_tape serve path (no oracle evidence; exercised only by lane-check.sh
+TICK_TAPE_SERVER=1 with --set snap_every and the dbg_fail_draw probe
+arena-night-ft-50000 ticks=400 dbg_fail_draw=300): the request child closed
+g_serve_wake[0..1] but kept the variables and the serve's serve_wake_sig
+SIGCHLD handler, so a stale fd number reused by a later popen (statelog
+state/events/rng) got a stray write(fd, "c", 1) on every child exit - one
+0x63 spliced into the plain-byte state log at a stdio flush boundary
+(resumed run offset 353468416, inside tick 300's chunk (39,13) record),
+which statelog.py read as "truncated state log". Fixed in c59e6972: clear
+both variables and reset SIGCHLD to SIG_DFL in the request child.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+Round 3 (glm/fuzz, 565eb545): new tick_tape probe key probe.moon (1 = blood
+moon night, 2 = plain night; sets world.day_time=0 / world.blood_moon=1,
+Main.bloodMoon Main.cs 922) and pf-fuzz.py widening: --scens draws from all
+2042 statelog-scen checkpoints, gen() adds rope-climb (ItemID.Rope 965) and
+hotbar-sweep actions, probe_main only forces probe.gamemode when the
+manifest identity.game_mode differs, labeled mode_override. No oracle
+evidence: these paths run in probe sessions only (probe=1, tick_tape.c "no
+oracle records" skips rand_draws).
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11: cover round 3, session 5 - tape-wiring root cause corrects session 4
@@ -7052,7 +7361,238 @@ rest of 40000 ticks in respawnTimer (41 deaths); 38 NPC active True->False
 transitions are all despawns, zero kills (no invasionProgress transitions,
 invasionSize flat 200), so the loot.c 2488-2498 invasion decrement never ran.
 Item 127 is Space Gun (ItemID.cs 1777) - held-fire magic, the intended killer.
-<!-- /ai --><!-- ai: GLM-5.3 -->
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 1)
+
+Merged glm-base (DEVLOG conflict resolved: kept both appended sections).
+Started the round-4 UNIMPLEMENTED burn-down. Batch 1: the 13
+"unimplemented NPCtoBanner id=%d Item.cs 1897" fail-closed sites
+(11 files: ai_style_{019,048,049,060,061,062,073,096,097,111,119}.c).
+Each file had a local npc_to_banner stub handling only its own vanilla
+type and returning -1 otherwise; Item.NPCtoBanner is already ported in
+full as tr_item_npc_to_banner (loot.c, k_npc_to_banner[688] + named
+negative-id cases, unlisted -> 0, Item.cs 1897-2640 incl. default at
+2636-2640), so every stub now delegates to it. combat.c already
+delegated; its banner<0 check is dead code, left as is. Each vanilla
+aiStyle maps to exactly one NPC type (NPC.cs SetDefaults), so for
+probe-spawned NPCs the value is unchanged (own case == table entry);
+the delegation removes the fail-closed stops for cross-type callers
+(modded ids / net_id paths).
+
+Evidence: port-only probes npc-{69,249,250,345,346,347,387,407,420,
+578,628} (probe=1 probe.npc=T, idle 1200 ticks, hv-shoot-674 base) all
+PASS. Reach proven with a throwaway fprintf build: npc-250 (Angry
+Nimbus, AI_049 fire_rain NPC.cs 22517 -> FindBannerToAssociateTo
+Projectile.cs 9381-9388) calls npc_to_banner 24 times per run;
+determinism on the clean binary: two runs, identical rng-trace hash
+09d901d3... and identical final-state hash febf4c57... (statelog
+rng/state zst). make -j16 test PASS (462 PASS lines, exit 0);
+tape-replay hv-shoot-674 PASS (400 ticks). No oracle evidence: no
+recording reaches these NPC types firing their banner arm; probes are
+port-only.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 2)
+
+Batch 2: ported the Projectile.Shimmer aiStyle 2 rainbow-slime arm
+(hellstone/src/projectile/projectile_update.c): type 936 shimmered with
+velocity.y < 0 now clamps timeLeft to 5, sets
+NPC.unlockedSlimeRainbowSpawn, and spawns NPC 681 at
+(int)Center.X + 4 / (int)Center.Y with the projectile's velocity and
+netUpdate (Projectile.cs 16670-16690; NewNPC defaults Start=0,
+Target=255, NPC.cs 65250; same shape as the item-lane spawn,
+Item.cs 49143-49146). SendData(7) and
+WorldGen.CheckAchievement_RealEstateAndTownSlimes are net sync /
+achievement presentation and write no sim state. No oracle evidence: no
+recording shimmers projectile 936. Probe: /tmp/glm-npc-shimmer
+(probe=1, probe.projectile=936, probe.liquid=3, hv-shoot-674 base,
+300 ticks) PASS; reach proven with a throwaway fprintf build (arm fires
+once per run); determinism on the clean binary: two runs identical
+rng.zst bf8ef715..., state.zst 8f574015..., events.zst 03f564f3...
+(also re-verified loot.c table coverage: every rule/condition class in
+the generated npc_drops table is handled; only DropOneByOne.Parameters,
+a nested record not a rule class, is unhandled). make -j16 test PASS
+(exit 0, 462 PASS). tape-replay hv-shoot-674 and liq-gap-800 PASS.
+Rule-10 sample sweep (213 runs) still queued on the machine lock; both
+round-4 batches commit after it reports 0 FAIL.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 3)
+
+Rule-10 pre-commit sample sweep for the banner batch: 213 runs, 0 FAIL,
+no new UNIMPLEMENTED (the xs-hm1 npc_new.c journey-mode site is
+pre-existing). Committed the banner batch (11 files) and the aiStyle 2
+shimmer arm. Continued the burn-down with the loot.c death arms:
+StingerExplosion (Queen Bee 42/176/231-235 FTW, NPC.cs 39760-39775),
+EoW checkDead spawns (type 13 NewNPC -12, type 36 solid-tile scan +
+NewNPC 32, NPC.cs 59416-59441), type 631 FTW death projectile (99,
+NPC.cs 59545), DropTombstoneTownNPC (tombstone projectile 43/201-205
+/527-531 with the num2 velocity-loop RNG, NPC.cs 59591-59615), and the
+style-9 FTW arms (speed num118 remap NPC.cs 14224-14231, dontTakeDamage
+14243-14250) plus BoulderExplosion on projectile 99 Kill (spawns 1005
+x2-4, Projectile.cs 50662-50674). New tick_tape probe keys
+probe.hardcore=1 (my player difficulty 2) and probe.weaken_town=1
+(weaken also clamps friendly NPCs). Evidence: port-only FTW probes
+(hv-shoot-674 base, probe.seed=2, weaken=1, aim=1) ftw-qb42 / ftw-eow36
+/ ftw-631 PASS twice each, deterministic; reach proven by the pre-port
+binary failing at exactly those stops ("getGoodWorld checkDead
+NPC.cs 59412" tick 14, "type 631 death proj NPC.cs 59545" tick 15).
+ftw-eow13 still blocked by the next chain arm (AI_005 getGoodWorld
+type 6, NPC.cs 38198); tombstone arm ported but its probe is blocked
+(no town-NPC death reachable: weaken skips friendly NPCs even with
+probe.weaken_town, arrows never kill the Guide in 1500 ticks). make
+-j16 test PASS (462 PASS). tape-replay fk-eow, hv-shoot-674,
+liq-gap-800, fk-wof-kill, fk-ml-kill all PASS. Rule-10 sample sweep
+(72 runs): 0 FAIL, 0 unimpl. No oracle evidence: no recording runs a
+getGoodWorld death of these types.
+
+<!-- /ai -->
+## 2026-10-11 (round 4, session 2)
+
+<!-- ai: GLM-5.3 -->
+Round-4 burn-down continued (652 stops in hellstone/src/player/ at round
+start; death.c 41 -> 33 after 51df8996):
+1. Death-batch evidence (commit 51df8996): the previous session's probe
+   batch had a runner bug (tick_tape got the whole batch.list line as one
+   quoted arg; "unknown argument: --conf"). Fixed (unquoted $1, same
+   convention as /tmp/glm-fuzz-batch3c.sh) and re-run: 9 kill/pf-death scen
+   sessions x 3000 ticks x 2 runs. 12/18 PASS; tape.json md5 identical
+   across A/B per session and full stdout diff shows only timing. The 6
+   rc=1 hits all cite NPC.cs (AI_004 retransform 13712, Fire Imp spawn
+   17568, AI_015 enrage 15682 - npc lane's files), none cite death.c. No
+   oracle evidence (probe=1 sessions only).
+2. chest.c port, commit 0493bfd8: rigged-chest arm. WorldGen.IsChestRigged
+   (WorldGen.cs:25914, tile 467 + frameX/36 == 4) was already computed as
+   num78 but failed closed; now runs Wiring.HitSwitch + the deadmans-chest
+   achievement frame write (Player.cs:26914-26918), SendData(59) is a
+   netMode-0 no-op. Open/close branches reordered to C# order. Sample
+   sweep 71 clean / 0 FAIL / no new UNIMPLEMENTED.
+Not ported this session: MouseOver_Containers Lang.chestType2 strings
+(Player.cs:28627) - the LegacyChestType2 localization content is not in
+the C# tree (only Town.json), so the exact strings cannot be cited; left
+fail-closed rather than guess.
+Next: chest.c remaining ~57 stops (dresser clothes window, named-chest
+cursor text, void-bag key, minecart TileInteractionsUse), then touch.c.
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 3)
+
+<!-- ai: GLM-5.3 -->
+chest.c port, commit 7dbf3c3c, three arms, each cited:
+1. Named chest cursor text: cursorItemIconText =
+   Main.chest[num3].name with the icon left at -1
+   (Player.cs:28631-28638); was fail-closed.
+2. Named dresser cursor text: same name rule (Player.cs:25939-25945);
+   the near arm overrides frameY > 0 with icon 269 and empty text
+   (Player.cs:27524-27528); was fail-closed.
+3. Void-bag key consume loop: Chest.Unlock gates each bank4 slot,
+   non-shadow-key stacks decrement with new Item() at 0, SendData(52)
+   netMode-0 no-op (Player.cs:26855-26874); the stack>0 guard was
+   ported, the consume arm was fail-closed.
+chest.c:831 minecart stop is dead code: door.c's dispatch handles
+type 314 first (door.c, Player.cs:26927-26938), so it can never fire.
+Evidence: make -j8 test 462 PASS / 0 fail; tape-replay PASS on all 8
+chest-touching recordings; rule-10 sample sweep 71 clean / FAIL 0 /
+no new UNIMPLEMENTED. New tick_tape key probe.chest_name=1 names every
+Main.chest entry "Probe" (port-only). Sessions deterministic (A/B
+digests identical) but the named cursor arms are NOT reached by the
+existing chest tapes: probe=1+name digests match the pre-port binary's,
+i.e. the hover's named branch never executes there. Reach work
+(aim/walk the cursor onto a chest tile with a found Main.chest entry)
+is the next step; void-bag arm likewise has no reaching probe yet.
+No oracle evidence (probe sessions only).
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 4)
+
+<!-- ai: GLM-5.3 -->
+Dresser/chest name-edit cluster, commit d9219681 on glm/fuzz, `make -j8
+test` 462 PASS / 0 fail. Ported: dresser lower-row clothes window
+(Player.cs:26645-26656 + OpenClothesWindow Main.cs:37775-37822, incl.
+oldClothesColor/Style save and the already-open CancelClothesWindow
+restore), dresser top-row CancelClothesWindow(quiet:true) + editChest +
+editedChestName clears (Player.cs:26590-26599), and the same
+CloseSign/editChest/editedChestName clears in chest TileInteractionsUse
+(Player.cs:26777-26788, SendData(33) netMode-0 no-op). netMode==1 client
+branches stay fail-closed. chest.c stops 51 -> 37; player/ total 652 -> 622.
+Evidence: new tick_tape probe.dresser=T lays a dresser (tile 88) one tick
+before T and pulses right-clicks on its bottom row (clothes window
+open/cancel cycles) and top row (quiet-cancel branch); pf-fuzz.py --scens
+and derived --probe variants draw it (~25% of sessions). Reach proven on the
+pre-port binary: "UNIMPLEMENTED dresser OpenClothesWindow Player.cs:26638"
+at tick 121; ported binary: 6/6 scen sessions PASS 3000 ticks, tape.json
+md5 identical across A/B. No oracle evidence (probe sessions only).
+Replays PASS on all 8 chest-touching recordings + am-1006 + xs-gm2;
+rule-10 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(/tmp/glm-fuzz-r4-sweep2.log). Debugging notes: the tape mouse is
+screen-relative (tileTarget = (mouse + screenPosition)/16, screenPosition is
+0 in this boot), TileInteractionsUse only fires while releaseUseTile (press
+must follow a release tick), and probe.tiles' base tile is the player
+center x - all three are now encoded in the probe.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 33, speed lane)
+
+Chunk verify stamps in tick_checkpoint load_tiles: the tiles-section chunk
+store is content-addressed (store/<digest hex>) and immutable, and the
+per-chunk work on a cold load is SHA-256 over the chunk bytes plus a per-tile
+encode round-trip (decode into the world arrays, re-encode, memcmp - a codec
+invariant, not a recording check). Both are now skipped when
+TICK_VERIFY_CACHE carries a stamp for the chunk written by the same loader
+binary: the binary's /proc/self/exe stat rides in the stamp file name, so a
+rebuild (or another lane's binary) misses, re-verifies and rewrites instead
+of trusting a stale codec check. Section stamps (verify_stamp_ok) are
+unchanged; ok/write were refactored into _at variants taking the stamp path.
+No oracle evidence needed: the round-trip skip only short-circuits a check
+whose failure mode is a replay divergence, and the stamp hit requires the
+identical chunk file stat plus the identical binary.
+
+Measured on am-103 under full sweep load (TICK_TAPE_TIMING): cold chunks
+sha 0.036 s + decode+round-trip 0.123 s vs warm decode-only 0.082 s; tiles
+stage 0.313 -> 0.191 s. Probe: TICK_VERIFY_CACHE on a scratch dir, two
+consecutive replays (cold writes, warm hits), both PASS.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 35)
+
+Two checkpoint-load levers, both in tick_checkpoint.c. (1) MADV_HUGEPAGE on
+the big load buffers (collections zstd frame, its arena copy, the retain
+pack): THP is in madvise mode on Anvil, so those buffers took 4 kB pages -
+226k of the 385k minor faults per am-103 replay; the hint drops faults to
+93k, bytes unchanged. (2) Ordinal memo for players_slot_scalars_raw: the
+first slot walked records each field ordinal's name bytes and load-scalar
+id, later slots memcmp the raw name bytes against the record instead of
+interning ~1000 names and strcmp-ing the chain; a mismatched slot falls
+back to the per-name path from that field on (first error unchanged).
+Evidence: am-103 A/B interleaved rounds, every new round beat every old
+round; gates am-103, am-1006, wl-hm-30day-ck (ticks=60000), pf-brk-doll,
+pf-te-doll, pf-te-hatrack PASS; xs-wb1 unchanged; make -j16 test 462
+PASS / 0 FAIL. The --changed sweep queued since 11:38 (flock PID 2195739)
+builds from the tree and covers both commits when it lands.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 36)
+
+Root-caused the gate's 20 regressions. The coordinator's bisect named
+a753afda, but on the lane line the first bad is c774568e (inactive slots
+dirty only on tree edits), and head still fails arena-walk-a until ALL
+THREE inactive-slot skips are lifted: the load must bind pending+inactive
+slots (a753afda's load skip leaves the sim slot reset; arena-walk-a's
+Main.dust[11].position diverges at tick 2336), the store must write
+inactive slots back (b15783a8's store skip drops the oracle's
+PinTickIdentity releaseUseItem that reaches inactive players through the
+store-back), and pack_fp_mark must mark inactive slots from the
+fingerprint delta alone (c774568e's gating: an inactive slot's tree does
+not always encode back to its retained raw bytes - it does on
+am-103/am-1006/xs-wb1, which is what the 0660b6d8 probe checked, but not
+in arena-walk-a). Fix a11f9ecb restores the pre-a753afda player flow;
+patch_bool stays and takes the tree path. The pending-stays-raw design is
+unsound as built: no oracle evidence problem, the oracle really does read
+and write inactive players mid-replay.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
 Session 6: pre-run wiring audit of pmoon5/mars10/dd2v7 (all still queued on
 flock /tmp/glm-sweep.lock behind glm-speed's full sweep; load 9-17). tape.json
 "tape" points at each dir's own actions.tape; c.conf probe keys verified
@@ -7249,6 +7789,297 @@ dont_take_damage while scanning (tick_tape.c 4373 skip, NPC.cs scan AI).
 mars13 (weaken_from=300, armor kept, 80000 ticks) queued behind load.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 4)
+
+AI_005 getGoodWorld type 6 arm ported in hellstone/src/npc/ai_style_005.c:
+with Main.getGoodWorld and an Eater of Worlds alive, a type 6 (Eater of
+Souls) counts localAI[0] to exactly 60 and spawns NPC 666
+(VileSpitEaterOfWorlds) at (int)(pos + width/2 + vel) via NewNPC when
+targetData.Type != 0 and Collision.CanHit (NPC.cs 38198-38209). Local
+any_npcs helper mirrors NPC.AnyNPCs (NPC.cs 73327, same shape as
+spawn_npc.c). New tick_tape probe key probe.npc2 (second NPC 160 px left
+of the player; AnyNPCs arms need a companion). No oracle evidence: no
+recording runs a getGoodWorld type 6 with an EoW in flight. Evidence:
+port-only probe /tmp/glm-npc-ftw6 (probe=1, probe.seed=2, probe.npc=6,
+probe.npc2=13, hv-shoot-674 base, 300 ticks) PASS twice with identical
+statelog sha256s (state bb17b0c0..., events 3d8765ba...); reach proven
+by the pre-port binary failing at exactly "unimplemented AI_005
+getGoodWorld type 6 NPC.cs 38198" on tick 1, and a throwaway fprintf
+build printing the spawn branch ("spawning Vile Spit"). make test PASS
+(462, 0 FAIL). tape-replay fk-eow, hv-shoot-674, liq-gap-800,
+fk-wof-kill, fk-ml-kill all PASS. Rule-10 sample sweep (72 runs, JOBS=4,
+foreground): 0 FAIL, 0 unimpl. Also merged glm-base (DEVLOG conflict,
+kept both sides).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 (round 4, npc lane): projectile_update.c getGoodWorld Kill
+arms. SpawnWebs: type 472 (WebSpit), netMode!=1 + getGoodWorld, cobweb
+tile 51 placed in a radius-6 box around Center/16 with the Next(5) draw
+running for every inactive tile (Projectile.cs 50676-50707; RNG seed
+50699). TryGettingHitByOtherPlayersExplosives for aiStyle 16 /
+Sets.Explosive: owner != myPlayer runs PrepareBombToBlow
+(Projectile.cs 33513-33571, full type ladder via tr_projectile_resize)
+then Damage (Projectile.cs 57440-57446); not probe-reachable (probe
+projectiles are always owned by my_player), no oracle evidence. Type
+1020 TO_INFINITY_AND_BEYOND condition (Projectile.cs 50740-50741)
+treated as presentation (achievement state, no sim effect), matching
+the shimmer precedent; the condition needs position.Y-height <=
+16*offScreenRange (3200 px), not reachable by probes at this scenario's
+spawn height. No oracle evidence for the whole batch: no recording
+kills 472/1020 under getGoodWorld. Evidence: port-only probes
+/tmp/glm-npc-webs/w472 (probe=1 probe.seed=2 probe.projectile=472,
+hv-shoot-674 base, 600 ticks) PASS twice with identical statelogs
+(rng bb7cc80d..., state 7d70074f..., events c8ac8352...); reach proven
+by the pre-port binary failing at exactly "unimplemented Kill
+getGoodWorld Projectile.cs 50732" on tick 60. make -j8 test PASS (462
+PASS, 0 FAIL); tape-replay hv-shoot-674, liq-gap-800, fk-eow,
+fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (72 runs, JOBS=4,
+foreground): 0 FAIL, 0 unimpl. Rule 11 checked (no prior SpawnWebs
+port; 101d32f4 only names it in a comment).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 (round 4, npc lane): StatusNPC exemption for sand ball 32
+(AI_010 falling block) in hellstone/src/npc/combat.c — type 32 has no
+StatusNPC case in Projectile.cs 9427-12400 (only 33/34 do), so it joins
+the no-arm list. No oracle evidence: no recording hits an NPC with a
+sand ball. Evidence: port-only probe (probe=1 probe.seed=1
+probe.projectile=32, hv-shoot-674 base, 600 ticks) failed pre-port at
+exactly "unimplemented StatusNPC type=32 Projectile.cs 9427" tick 126
+(twice, deterministic), PASS twice post-port with identical state.zst
+241ec631... and events.zst c8ac8352...; make test PASS (462 PASS);
+tape-replay hv-shoot-674, fk-eow, fk-wof-kill, fk-ml-kill, liq-gap-800
+PASS; rule-10 sample sweep foreground. Reach mapping from the same
+probe chain: OnTileCollide arms 601/584/851 (Projectile.cs 14237-14410)
+and aiStyle 109 (14959-14990, type 582) are not reachable by idle
+probes (584/582/851 are homing AI 110/109/166, 601 needs
+PortalHelper); the aiStyle 10 tenth-anniversary sand color(7)
+(Projectile.cs 43607 / worldgen_tile_core.c case 53) is not reached
+either — the ball kills with its center inside an active tile and
+drops item 169 instead of placing. Those stay fail-closed. Rule 11
+checked.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+2026-10-11 (round 4, npc lane): Dust.NewDust per-type table in
+hellstone/src/npc/death_events.c dust_fill_slot — replaces the
+"type != 4" fail-closed with the full Dust.cs 235-270 arms (235
+low-tail list, 127/187, 308, 33/52/266/98-105 alpha+drift, 41 zero
+velocity, 80 alpha 50, 34/35/152 shimmer incl. WetCollision), mirroring
+combat.c's ported copy; reached by tr_npc_transform_copper_slime
+(item_update.c 451, Item.cs 49883-49900) via copper_slime_effect dust
+43. New tick_tape probe key probe.screen=1 (follow my-player camera
+every tick, port-only: Main.screenPosition for dust/gore on-screen
+culls). No oracle evidence: no recording transforms a copper slime.
+Evidence: port-only probe (probe=1 probe.screen=1 probe.npc=1
+probe.drop_item=89, hv-shoot-674 base, 600 ticks) failed pre-port at
+exactly "unimplemented Dust.NewDust type 43 Dust.cs 235" tick 1, PASS
+twice post-port with identical events.zst 151aba4a... and state.zst
+c8550c53...; make test PASS (462 PASS); tape-replay hv-shoot-674,
+liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample
+sweep (72 runs, JOBS=4, foreground): 0 FAIL, 0 unimpl. Rule 11
+checked.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 8)
+
+Batch 8, committed c84f2a0d: death_events.c burn-down. (1) roll_luck
+(Player.RollLuck Player.cs 15501-15509) now ports the luck!=0 arms -
+NextFloat draw then Next(Next(range/2,range)) / Next(Next(range,
+range*2)) - mirroring loot.c's verified copy; roll_luck is live via
+summon_dungeon_spirit (NPC.cs 60314). (2) condition_can_drop's
+fail-closed arms ported to mirror loot.c: HalloweenWeapons
+(Conditions.cs 442-450), HalloweenGoodieBagDrop 498-504,
+XmasPresentDrop 512-518, the six key conditions, LivingFlames 526-531,
+PirateMap 233-236, the four yoyo conditions 645-687 and
+SoulOfWhatever 804-829 (local soul_of_whatever_can_drop). New tick_tape
+keys probe.halloween / probe.xmas set Main.halloween / Main.xMas.
+
+Mapping notes: (a) combat.c 8462 ("HitEffect type 420 death") is dead
+code - type 420 is routed to hit_effect_lunar2 case 420
+(combat.c:4573, death gores 782/783/784 per NPC.cs 67620-67630) and
+hit_effect returns on handled, so the duplicate block never runs. (b)
+death_events.c's resolve_rule/condition_can_drop cluster has no
+external entry at HEAD (mutually recursive statics; loot.c's drop_items
+is the live NPCLoot path), so the ported copy is loot.c-mirror only,
+no oracle evidence. (c) The 9521 StatusNPC residual catch-all needs a
+full audit of StatusNPC's ~120 C# type branches vs the port's
+exclusion list - deferred as its own batch.
+
+Evidence: port-only probes (probe=1 probe.npc=3 probe.aim=1
+probe.weaken=1, hv-shoot-674 base, 600 ticks) with probe.halloween=1
+and probe.xmas=1 PASS twice each, identical statelog sha256s per probe
+(state 3f4b6460... halloween, 8fea0ad1... xmas; events 2acadbbd...
+both). make test PASS (462 PASS, exit 0); tape-replay hv-shoot-674,
+liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample
+sweep (foreground, JOBS=4): exit 0, 0 FAIL, 0 unimpl. Rule 11 checked
+(git log -S RollLuck: loot.c only; condition classes: loot.c only).
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 5)
+
+<!-- ai: GLM-5.3 -->
+Round-4 burn-down continued. Merged glm-base (c40146d9; both DEVLOG/PROGRESS
+conflicts kept both sides), `make -j8 test` PASS on the merge.
+
+touch.c port, commit faba7f3b: StickyMovement gravDir == -1 arm
+(Player.cs:19094-19100, mirrored clamp -1..5 and damp x0.96/x0.3) was
+fail-closed; now the gravDir == 1 branch is the else arm
+(Player.cs:19101-19108). touch.c stops 42 -> 41.
+
+Probe reach (no oracle evidence): pf-fuzz.py --scens now draws Gravitation
+(buff 18 sets gravControl, Player.cs:8236-8238) with up-press pulses
+(Player.cs:22258-22266) under a probe.tiles cobweb canopy (tile 51,
+feet-relative dy -3..-8, dx -5..5, within the 1024-byte key buffer). On the
+pre-port binary 2/8 grav sessions stop at tick 3 with "UNIMPLEMENTED
+StickyMovement gravDir -1 Player.cs:19094"; on the ported binary all 8 run
+3000 ticks rc=0, single-session stdout byte-identical across two runs
+(digest_every=0, so determinism is judged on full stdout minus timing
+lines). Gotcha found while wiring: make (without test) does not rebuild
+out/hellstone/tick_tape - use make -C hellstone ../out/hellstone/tick_tape;
+the first reach check ran against a stale binary and showed no reach.
+
+Checks: make -j8 test PASS; tape-replay PASS am-1006, xs-gm2,
+pf-expert-hurt, fk-town-expert, pf-fall-shadow(2), liq-honey-600,
+pf2-honey-192, pf3-acc-honeyballoon-320; rule-10 sample sweep foreground 71
+clean / FAIL 0 / no new UNIMPLEMENTED (/tmp/glm-fuzz-r4s5-sweep.log).
+
+Noted, not ported: mount.c "InAPlaceWithWind off the map" x4 is fail-closed
+by design - Tilemap's indexer throws IndexOutOfRangeException out of bounds
+(Tilemap.cs:14), so no oracle recording can reach it. touch.c
+FindCollisionTile/TouchedTiles overflow guards (~36 stops) are geometry-
+unreachable: one FindCollisionTile call yields at most ceil(width/16)+1
+points (width 42 -> 4, height 114 -> 8), merged <= 16 < TR_PLAYER_TOUCHED_CAP
+64. Remaining touch.c stops: the two StickyTiles/honey dust arms, blocked on
+a Dust.NewDust pool port (Dust.cs dCount/maxDustToDraw rejection logic).
+Next: tile_object.c (34), item_drop.c (34), mount.c data-table guards.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 9)
+
+Batch 9, committed 0ec6ac41: combat.c StatusNPC residual audit. Extracted
+every type arm of the C# StatusNPC if-chain (Projectile.cs 9427-9757, 91
+arm types) and diffed against status_npc's ported arms + both exclusion
+chains: 14 arm types fell through to the fail-closed catch-all (98, 163,
+184, 310, 482, 524, 694-696, 980, 1008, 1009, 1010, 1011) and one type was
+a wrong no-op (611, excluded while C# 9525-9526 gives buff 189/300).
+Ported all 15 with per-branch citations; 694-696 are gated on
+player.setHuntressT2 (pl->set_huntress_t2, already on the tick player)
+and no-op without it. Audit script:
+~/luminite-anvil/scratch/npc/statusnpc_audit.py.
+
+Reach: only 524 is probe-reachable - pre-port binary (throwaway worktree
+at 6dc36023) fails at exactly "unimplemented StatusNPC type=524", post-port
+probe PASS twice deterministic (state 1172d3d9...). 184/980 probes blocked
+upstream ("unimplemented NewProjectile type=184/980 Projectile.cs 9159");
+98, 163, 310, 482, 611, 694-696, 1008-1011 probes run clean pre-port (the
+projectile never reaches StatusNPC). No oracle evidence for the batch.
+make test PASS (462 PASS, exit 0); tape-replay hv-shoot-674, fk-eow,
+fk-wof-kill, fk-ml-kill, liq-gap-800 PASS; rule-10 sample sweep
+(foreground, JOBS=4): 71 runs, 0 FAIL, 0 unimpl. loot.c stop cluster
+re-read: all 27 remaining stops are table-bound guards (den<=0, row/bounds
+checks, banner_id >= 688 kill-count bound, waveNumber 21-entry range,
+unknown-class strings proven unreachable by the round-3 drops-dump diff) -
+documented here, no code change.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 10)
+
+Batch 10, committed 965a6d8c: tenthAnniversaryWorld sand paint
+(WorldGen.PlaceTile default arm WorldGen.cs 43614-43616, color 7 for
+tiles 53/396/397 under tenth_anniversary && !remix) ported into
+tr_worldgen_place_tile - both the case 53 arm and the generic default -
+and the fail-closed guard at the Projectile.Kill aiStyle 10 call site
+(projectile_update.c, "PlaceTile sand color Projectile.cs 43607")
+dropped. Also removed the two aiStyle 10 OOB fail-closed stops
+(Projectile.cs 57273-57276): C# Main.tile[x, y] OOB yields null, so
+nactive()/active() are false, the half-brick shift is skipped, PlaceTile
+no-ops on its bounds check (WorldGen.cs 42879) and the num1025 drop
+still runs; the port's tile_* helpers already return 0 out of world.
+
+Evidence: probe (probe=1 probe.seed=1 probe.tile=53, hv-shoot-674 base,
+300 ticks) PASS twice, identical state.zst 2df95d11558e1d29; pre-port
+binary at bea8fae8 on the same config gives 832d951c86e59ccc - the
+paint is the only behavioral delta, so the color-7 write is
+digest-visible. probe.seed=1 sets tenth_anniversary_world, probe.tile=53
+forces a PlaceTile 3 tiles right of the player. make test PASS (462
+PASS, exit 0); tape-replay hv-shoot-674, liq-gap-800, fk-eow,
+fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground, JOBS=4):
+71 runs, 0 FAIL, 0 unimpl. No oracle evidence (no recording runs a
+celebrationmk10 world). Throwaway pre-port worktree removed.
+
+projectile_update.c now at 25 stops (was 28). Next: 732 VanillaAI
+dispatch (catch-all, document), 9381/9778 Kill catch-alls, 3576/3938
+Kill visual type arms, then npc_update.c (18) and the ai_style_087/088
+clusters.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 11)
+
+Batch 11, committed f898920b: BombsHurtPlayers StatusPlayer stop removed.
+Projectile.StatusPlayer (Projectile.cs 9978-10144) was already fully
+ported in projectile_shell.c for the Damage hostile arm; exposed it as
+tr_projectile_status_player (header decl in projectile.h) and
+bombs_hurt_players (projectile_update.c, Projectile.cs 11929-11930) now
+calls it instead of fail-closing on the exclusion chain. Table diff
+proof: Explosive set (78 types) x StatusPlayer arm types (38) is EMPTY,
+so the call is a no-RNG fall-through for every type that can enter
+BombsHurtPlayers (aiStyle 16 or Explosive, not RocketsSkipDamageForPlayers).
+Also ported the trap arm (trapDebuffSource = 1, Projectile.cs 11931-11934);
+the dead-player HandleSpecialEvent sub-branch stays fail-closed, same as
+the hostile arm's own trap stop. Reach: probes cannot reach the hurt
+site at all - a throwaway fprintf build printed zero BHURT hits for
+explosive probes 75/102/164/303/338-341/681/862/863/903-906/910/911/
+930/1002/28 (probe.projectile spawns at player center, velocity (1,0),
+damage 10; the explosive moves off the player or the hurt is fully
+absorbed). No oracle evidence. make test PASS (462 PASS, exit 0);
+tape-replay hv-shoot-674, fk-eow, fk-wof-kill, fk-ml-kill, liq-gap-800
+PASS; rule-10 sample sweep (foreground, JOBS=4): 71 runs, 0 FAIL,
+0 unimpl. Rule 11 checked (no prior tr_projectile_status_player).
+Pre-port/post-port digests identical on all probed types (behavior
+preserved on reachable paths). Scratch cleaned, throwaway worktree
+removed; probe scripts at ~/luminite-anvil/scratch/npc/bhurt/.
+
+projectile_update.c now at 23 stops. Remaining mapped: 732 VanillaAI
+unsupported-aiStyle catch-all (dispatch, per-style ports), 9381/9778
+Kill catch-alls (per-type C# Kill arms), 765/945 enchantment visuals,
+1035 HitTiles KillTile, 3576/3938 Kill visuals, 7598/7595 TreeTops
+(blocked: checkpoint does not flatten), 10298/10327/10354 (dead-code
+plot cuts to document). Next: npc_update.c (18) and the ai_style_087/
+088 clusters, then combat.c's remaining sites.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 12)
+
+npc_update.c stop map (no code change; audit script kept at
+~/luminite-anvil/scratch/npc/fighter_audit.py). Extracted the C# aiStyle-3
+type set from SetDefaults_ForNetId (190 types, handling range and OR type
+ifs) and diffed against tr_npc_find_frame_style3's case list plus
+tr_npc_find_frame_is_town_like_type: the leftover set is EMPTY - every
+aiStyle-3 type has a ported FindFrame arm. Exhaustive probe sweep
+(scripts in ~/luminite-anvil/scratch/npc/ff3/, 190 types, probe=1
+probe.seed=2 probe.npc=T, hv-shoot-674 base, 300 ticks, pre-port binary):
+187 PASS; 460/461/469 fail at tick 1 in AI_003_Fighters (NPC.cs 43543,
+42553) before FindFrame, and those three have ported style3 cases anyway.
+So the "unimplemented FindFrame fighter type NPC.cs 57903" default is
+unreachable and stays fail-closed. Same analysis: style-65 stop (NPC.cs
+55268) is dead - the four supported types 356/444/653/661 are exactly the
+aiStyle-65 set; style-6 worm stop (NPC.cs 50557) is dead - k_style6_types
+(48) equals the extracted aiStyle-6 set exactly. The seven type>=688
+bound guards (NPC.cs 53839/56263/58430/56348/55920/55945/74024) are
+port-safety for an OOB read C# cannot have (Main.npcFrameCount is 688
+entries, SetDefaults accepts only 0-687); unreachable, kept. net_mode==1
+client stop (NPC.cs 73717) unreachable from probes (netMode 0). The
+NPC.cs 13050 catch-alls are the per-aiStyle dispatch front; the aiStyle-3
+sweep also mapped three new ai_style_003.c AI stops (types 460/461 at
+43543, 461 at 42553 - 469 shares 43543).
+
+Reachable npc_update.c ports found for next session: the style-5 default
+(NPC.cs 58423) is hit by 14 aiStyle-5 types, all with real C# cases -
+23 (56209), 42 (56805), 94 (58405), 176 (56836), 205 (56823), 210/211
+(56741/56742), 231-235 (56806-56810), 252 (55856), 619 (50787); and the
+style-24 default (NPC.cs 55908) is hit by type 611 (C# 55957, frame
+state machine with Main.rand). No prior lane ported these (rule 11
+checked). No oracle evidence (port-only probes only).
 ## 2026-10-11 - cover round 3, session 14 (firefly port committed; Mars stack analysis; mars14 queued)
 
 - Pre-commit sample sweep landed: 213 runs, 0 FAIL, 0 new UNIMPLEMENTED

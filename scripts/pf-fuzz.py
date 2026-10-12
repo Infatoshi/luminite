@@ -130,6 +130,21 @@ HM = {
 }
 HOOKS = [84, 1236, 3572, 437]
 BLOCKS = [9, 3, 2, 94]
+ROPE = 965  # ItemID.Rope (ItemID.cs); Silk 3092 / Vine 3091 / Web 3093 also fine
+
+
+def rec_game_mode(scen):
+    """The checkpoint recording's own Main.GameMode (manifest identity), or
+    None if it cannot be read. Sessions must never force probe.gamemode (or
+    any other world identity field) to a value the source recording does not
+    have: a mode override that differs from the recording makes the per-tick
+    rand_draws comparison meaningless (round-2 finding pf-fz-016-v2)."""
+    import json
+    try:
+        with open(f"{scen}/manifest.json") as fh:
+            return int(json.load(fh).get("identity", {}).get("game_mode", -1))
+    except (OSError, TypeError, ValueError):
+        return None
 
 
 def gen(seed, ticks, variant=0, force_biome=None, meta=None):
@@ -145,19 +160,22 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
     armor = list(r.choice(tier["armor"]))
     weapons = r.sample(tier["weapons"], k=r.randint(3, 6))
     potions = r.sample(tier["potions"], k=2)
-    feats = {f for f in ("mount", "hook", "wings", "liquid", "block", "chest", "summon")
+    feats = {f for f in ("mount", "hook", "wings", "liquid", "block", "chest", "summon", "rope")
              if r.random() < 0.35}
     if pos is None:
         feats -= {"liquid", "block", "chest"}
     inv, ammo, slot = [], {}, 0
+    all_slots = []  # every occupied hotbar slot, for sweep uses
     for w, a in weapons:
         inv.append(f"{w}:{'99' if w in (42, 279, 168) else '1'}@{slot}")
         if a:
             ammo[a[0]] = a[1]
+        all_slots.append(slot)
         slot += 1
     tool = r.choice(tier["tools"])
     tool_slot = slot
     inv.append(f"{tool}:1@{slot}")
+    all_slots.append(slot)
     slot += 1
     pslots = []
     for p in potions:
@@ -167,15 +185,22 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
     # slots 0..8 used at most (6 weapons + tool + 2 potions); 9 is the mirror.
     inv.append("50:1@9")
     extra = 10
-    block_slot = chest_slot = summon_slot = None
+    block_slot = chest_slot = summon_slot = rope_slot = None
     summon = None
     if "block" in feats:
         block_slot = extra
         inv.append(f"{r.choice(BLOCKS)}:99@{extra}")
+        all_slots.append(extra)
         extra += 1
     if "chest" in feats:
         chest_slot = extra
         inv.append(f"48:1@{extra}")
+        all_slots.append(extra)
+        extra += 1
+    if "rope" in feats:
+        rope_slot = extra
+        inv.append(f"{ROPE}:99@{extra}")
+        all_slots.append(extra)
         extra += 1
     if "summon" in feats:
         cands = [s for s in tier["summons"] if s[1] is None or (s[1] == "night") == night]
@@ -183,6 +208,7 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
             summon = r.choice(cands)[0]
             summon_slot = extra
             inv.append(f"{summon}:1@{extra}")
+            all_slots.append(extra)
             extra += 1
     if "mount" in feats:
         inv.append(f"{r.choice(tier['mounts'])}:1@13")
@@ -230,6 +256,17 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
             tl += [f"{t}, use, {m}, 0, 0, {chest_slot}", f"{t + 6}, , {m}, 0, 0, {chest_slot}",
                    f"{t + 20}, interact, {m}, 0, 0, {chest_slot}", f"{t + 24}, , {m}, 0, 0, {chest_slot}"]
             dur = max(dur, 40)
+        elif rope_slot is not None and act < 0.34:
+            # Rope climb: hold the rope item and jump so coils place under the
+            # player and the climb code runs (ItemID.Rope, use while falling).
+            tl += [f"{t}, use+jump, {npc}, {npc}, 0, 0, {rope_slot}",
+                   f"{t + dur - 5}, use+jump, {npc}, {npc}, 0, 0, {rope_slot}"]
+        elif act < 0.37:
+            # Hotbar sweep: a brief use of every occupied slot in order.
+            for k, s in enumerate(all_slots):
+                tl += [f"{t + k * 6}, , {npc}, {npc}, 0, 0, {s}",
+                       f"{t + k * 6 + 2}, use, {npc}, {npc}, 0, 0, {s}"]
+            dur = max(dur, 6 * len(all_slots) + 5)
         elif act < 0.62:
             dirs = r.choice(["", "left", "right", "right+jump", "left+jump", "jump"])
             keys = "use" + (f"+{dirs}" if dirs else "")
@@ -309,12 +346,51 @@ def scens_main(argv):
                  f"\t--set\tprobe.inv={clear};{';'.join(dm['inv'])}"
                  f"\t--set\tprobe.armor={';'.join(dm['armor'])}")
         r = random.Random(seed * 7919)
+        grav_session = False
         if r.random() < 0.5:
-            extra += f"\t--set\tprobe.buffs={r.choice([2, 3, 5, 6, 7, 9, 14, 26])},{r.randint(600, 6000)}"
-        if r.random() < 0.25:
+            bf = r.choice([2, 3, 5, 6, 7, 9, 14, 26, 18, 18])
+            grav_session = bf == 18
+            extra += f"\t--set\tprobe.buffs={bf},{240 if grav_session else r.randint(600, 6000)}"
+        if grav_session:
+            # Gravitation (buff 18 sets gravControl, Player.cs:8236-8238) with
+            # up-press pulses to flip gravDir (Player.cs:22258-22266), under a
+            # cobweb canopy laid overhead: the player rises into the webs and
+            # StickyMovement runs with gravDir == -1 (Player.cs:19094-19100).
+            # Webs hold the player until the buff ends.
+            extra += ("\t--set\tprobe.tiles=" +
+                      ";".join(f"51@{dx},{dy}:0,0"
+                               for dy in range(-3, -9, -1) for dx in range(-5, 6)))
+            used = {int(l.split(",")[0]) for l in tl if not l.startswith("#")}
+            press = 2
+            for _ in range(8):
+                while press in used or press + 2 in used:
+                    press += 1
+                tl.append(f"{press}, up, 0, 0, 0, 0, 0")
+                tl.append(f"{press + 2}, , 0, 0, 0, 0, 0")
+                used.add(press)
+                used.add(press + 2)
+                press += 4
+            tl = [l for l in tl if l.startswith("#")] + sorted(
+                (l for l in tl if not l.startswith("#")),
+                key=lambda l: int(l.split(",")[0]))
+        elif r.random() < 0.25:
             extra += f"\t--set\tprobe.liquid={r.choice([0, 0, 1, 2])}"
         if r.random() < 0.35:
             extra += f"\t--set\tprobe.mount={r.choice(MOUNT_PROBE)}"
+        # Night (2) / blood moon night (1) draws, port-only: no recording
+        # reaches these world states from this checkpoint (Main.bloodMoon,
+        # Main.cs 922, rolled at night start, Main.cs 56677-56686).
+        if r.random() < 0.2:
+            extra += f"\t--set\tprobe.moon={r.choice([1, 1, 2])}"
+        if not grav_session and r.random() < 0.25:
+            # Dresser interaction (port-only): probe.tiles lays a wood
+            # dresser (tile 88, 3x2) at feet +(3..5, -2..-1) and
+            # probe.dresser=900 right-clicks its bottom row (clothes window,
+            # Player.cs:26645 / Main.cs:37775). Skipped for gravitation
+            # sessions, which use probe.tiles for the cobweb canopy.
+            extra += ("\t--set\tprobe.tiles=88@3,-2:0,0;88@4,-2:18,0;88@5,-2:36,0;"
+                      "88@3,-1:0,18;88@4,-1:18,18;88@5,-1:36,18"
+                      "\t--set\tprobe.dresser=900")
         pdir = f"{out}/{name}"
         os.makedirs(pdir, exist_ok=True)
         with open(f"{pdir}/action.tape", "w") as fh:
@@ -346,9 +422,11 @@ def probe_main(argv):
             continue
         bmeta = {}
         gen(seed, ticks, 0, meta=bmeta)
+        rec_mode = rec_game_mode(scen)
         for v in range(variants):
             name = f"{base}-v{v}"
             extra = ""
+            mode_label = None
             if v < 5:
                 tl, _ = gen(seed, ticks, v)
             else:
@@ -365,13 +443,42 @@ def probe_main(argv):
                     extra += f"\t--set\tprobe.buffs={lr2.choice([2, 3, 5, 6, 7, 9, 14, 26])},{lr2.randint(600, 6000)}"
                 if lr2.random() < 0.25:
                     extra += f"\t--set\tprobe.liquid={lr2.choice([0, 0, 1, 2])}"
+                if lr2.random() < 0.25:
+                    # Dresser interaction (port-only), as in --scens above.
+                    extra += ("\t--set\tprobe.tiles=88@3,-2:0,0;88@4,-2:18,0;88@5,-2:36,0;"
+                              "88@3,-1:0,18;88@4,-1:18,18;88@5,-1:36,18"
+                              "\t--set\tprobe.dresser=900")
+            # Game mode / difficulty slider variation (port-only). A draw that
+            # equals the recording's own game mode changes nothing; a draw that
+            # differs forces an identity the recording does not have, so the
+            # session is labeled "mode_override" and excluded from the
+            # rand_draws check (probe sessions skip it, tick_tape.c "no oracle
+            # records"). Round-2 finding pf-fz-016-v2: forcing a mode on a
+            # recording makes that check meaningless. v1 draws journey (3) with
+            # a slider value, v2 draws any mode 0-3.
+            ds = random.Random(seed * 1000 + v)
+            if v == 1:
+                if rec_mode is not None and rec_mode != 3:
+                    mode_label = 3
+                    extra += (f"\t--set\tprobe.gamemode=3"
+                              f"\t--set\tprobe.difficulty={ds.uniform(0, 1):.3f}")
+            elif v == 2:
+                drawn = ds.randrange(4)
+                if rec_mode >= 0 and drawn != rec_mode:
+                    mode_label = drawn
+                    extra += f"\t--set\tprobe.gamemode={drawn}"
             pdir = f"{out}/{name}"
             os.makedirs(pdir, exist_ok=True)
+            if mode_label is not None:
+                tl = [f"# port-only mode_override={mode_label} (recording game_mode={rec_mode}; "
+                      f"excluded from rand_draws)"] + tl
             with open(f"{pdir}/action.tape", "w") as fh:
                 fh.write("\n".join(tl) + "\n")
             meta = {"operation": "probe", "ticks": ticks, "digest_every": 0, "checkpoint_every": 0,
                     "input": scen, "tape": f"{pdir}/action.tape",
                     "records": [{"tick": t} for t in range(1, ticks + 1)]}
+            if mode_label is not None:
+                meta["mode_override"] = mode_label
             with open(f"{pdir}/tape.json", "w") as fh:
                 json.dump(meta, fh, separators=(",", ":"))
             with open(f"{pdir}/c.conf", "w") as fh:

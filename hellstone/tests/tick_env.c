@@ -252,8 +252,11 @@ static void pin_identity(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
             if (!obj->u.object.names[fi])
                 continue;
             if (strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
-                && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL)
+                && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
+                && !obj->u.object.fields[fi].b) {
                 obj->u.object.fields[fi].b = 1;
+                ck->player_tree_edited[pi] = 1;
+            }
         }
     }
     sim->scene_scan_cache = 1;

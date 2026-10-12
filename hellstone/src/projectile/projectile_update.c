@@ -421,6 +421,10 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_035(sim, proj);
     if (proj->ai_style == 36)
         return tr_projectile_ai_style_036(sim, proj);
+    if (proj->ai_style == 37)
+        return tr_projectile_ai_style_037(sim, proj);
+    if (proj->ai_style == 38)
+        return tr_projectile_ai_style_038(sim, proj);
     if (proj->ai_style == 39)
         return tr_projectile_ai_style_039(sim, proj);
     if (proj->ai_style == 141)
@@ -473,6 +477,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_059(sim, proj);
     if (proj->ai_style == 115)
         return tr_projectile_ai_style_115(sim, proj);
+    if (proj->ai_style == 116)
+        return tr_projectile_ai_style_116(sim, proj);
     if (proj->ai_style == 60)
         return tr_projectile_ai_style_060(sim, proj);
     if (proj->ai_style == 61)
@@ -499,6 +505,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_069(sim, proj);
     if (proj->ai_style == 73)
         return tr_projectile_ai_style_073(sim, proj);
+    if (proj->ai_style == 74)
+        return tr_projectile_ai_style_074(sim, proj);
     if (proj->ai_style == 75)
         return tr_projectile_ai_style_075(sim, proj);
     if (proj->ai_style == 76)
@@ -541,6 +549,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_089(sim, proj);
     if (proj->ai_style == 102)
         return tr_projectile_ai_style_102(sim, proj);
+    if (proj->ai_style == 104)
+        return tr_projectile_ai_style_104(sim, proj);
     if (proj->ai_style == 105)
         return tr_projectile_ai_style_105(sim, proj);
     if (proj->ai_style == 106)
@@ -4036,18 +4046,15 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num1025 = 593;
         }
     }
-    if (!tile_in_world(w, num1022, num1023)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill aiStyle 10 OOB Projectile.cs 57276");
-    }
+    /* Projectile.cs 57273-57276: Main.tile[x, y] out of world yields a null
+     * tile, so nactive()/active() are false and the half-brick shift is
+     * skipped; WorldGen.PlaceTile then no-ops on the bounds check
+     * (WorldGen.cs 42879) and the num1025 drop still runs. The tile_*
+     * helpers return 0 out of world, matching the null-tile reads. */
     if (tile_nactive_at(w, num1022, num1023) && tile_half_at(w, num1022, num1023)
         && proj->velocity.y > 0.0f
         && fabsf(proj->velocity.y) > fabsf(proj->velocity.x))
         num1023--;
-    if (!tile_in_world(w, num1022, num1023)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill aiStyle 10 OOB Projectile.cs 57276");
-    }
     if (!tile_active_at(w, num1022, num1023) && num1024 >= 0) {
         flag5 = 0;
         flag6 = 0;
@@ -4060,11 +4067,8 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     flag6 = 1;
             }
         }
-        if (sim->world.tenth_anniversary_world && !sim->world.remix_world
-            && (num1024 == 53 || num1024 == 396 || num1024 == 397)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented PlaceTile sand color Projectile.cs 43607");
-        }
+        /* WorldGen.cs 43614-43616 tenthAnniversaryWorld color(7) for
+         * 53/396/397 is painted inside tr_worldgen_place_tile. */
         if (!flag6) {
             tr_tick_dirty_bind(sim);
             rc = tr_tick_place_tile_result(sim, num1022, num1023, num1024, 0, 1,
@@ -4119,8 +4123,9 @@ static int kill_style195_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->position.y - (float)proj->height
         <= (float)(16 * sim->world.off_screen_range)
         && proj->owner == sim->world.my_player) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill Achievements TO_INFINITY_AND_BEYOND Projectile.cs 50740");
+        /* Achievement condition TO_INFINITY_AND_BEYOND "Do" completes here
+         * (Projectile.cs 50740-50741); achievement state is presentation, no
+         * sim-visible effect. Sound stop/play below is dedServ-guarded too. */
     }
     /* Projectile.cs 50745-50766. NewDustDirect, Color.Transparent. */
     for (n = 0; n < 15; n++) {
@@ -4385,6 +4390,141 @@ static int next_projectile_slot(tr_tick_sim_t *sim)
     return num;
 }
 
+/* Projectile.PrepareBombToBlow. Projectile.cs 33513-33571. ProjectileLoader
+ * hook is empty. */
+static int prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    (void)sim;
+    proj->tile_collide = 0;
+    /* type < ProjectileID.Count. Projectile.cs 33517; Count = 1022. */
+    if (proj_type_ok(proj->type))
+        proj->ai[1] = 0.0f;
+    proj->alpha = 255;
+    if (proj->type == 28 || proj->type == 37 || proj->type == 516
+        || proj->type == 519) {
+        tr_projectile_resize(proj, 128, 128);
+        proj->damage = 100;
+        proj->knock_back = 8.0f;
+    } else if (proj->type == 773) {
+        tr_projectile_resize(proj, 48, 96);
+        proj->damage = 100;
+        proj->knock_back = 8.0f;
+    } else if (proj->type == 29 || proj->type == 470 || proj->type == 637) {
+        tr_projectile_resize(proj, 250, 250);
+        proj->damage = 250;
+        proj->knock_back = 10.0f;
+    } else if (proj->type == 30 || proj->type == 397 || proj->type == 517
+               || proj->type == 588) {
+        tr_projectile_resize(proj, 128, 128);
+        proj->knock_back = 8.0f;
+    } else if (proj->type == 681) {
+        tr_projectile_resize(proj, 80, 80);
+        proj->knock_back = 8.0f;
+    } else if (proj->type == 779 || proj->type == 783 || proj->type == 862
+               || proj->type == 863) {
+        tr_projectile_resize(proj, 48, 48);
+        proj->knock_back = 8.0f;
+    } else if (proj->type == 133 || proj->type == 134 || proj->type == 135
+               || proj->type == 136 || proj->type == 137 || proj->type == 138
+               || proj->type == 338 || proj->type == 339 || proj->type == 930) {
+        tr_projectile_resize(proj, 128, 128);
+        proj->knock_back = 8.0f;
+    } else if (proj->type == 794 || proj->type == 797 || proj->type == 795
+               || proj->type == 798 || proj->type == 793 || proj->type == 796
+               || proj->type == 808) {
+        tr_projectile_resize(proj, 250, 250);
+        proj->knock_back = 12.0f;
+    } else if (proj->type == 776 || proj->type == 780 || proj->type == 777
+               || proj->type == 781 || proj->type == 778 || proj->type == 782
+               || proj->type == 803 || proj->type == 804) {
+        tr_projectile_resize(proj, 128, 128);
+        proj->knock_back = 12.0f;
+    } else if (proj->type == 784 || proj->type == 785 || proj->type == 786
+               || proj->type == 805 || proj->type == 903 || proj->type == 787
+               || proj->type == 788 || proj->type == 789 || proj->type == 806
+               || proj->type == 904 || proj->type == 790 || proj->type == 791
+               || proj->type == 792 || proj->type == 807 || proj->type == 905
+               || proj->type == 799 || proj->type == 800 || proj->type == 801
+               || proj->type == 810 || proj->type == 906 || proj->type == 910
+               || proj->type == 911) {
+        if (proj->type == 903 || proj->type == 904 || proj->type == 905
+            || proj->type == 906 || proj->type == 910 || proj->type == 911)
+            proj->damage = 100;
+        tr_projectile_resize(proj, 48, 48);
+        proj->knock_back = 12.0f;
+    } else if (proj->type == 139 || proj->type == 140 || proj->type == 141
+               || proj->type == 142 || proj->type == 143 || proj->type == 144
+               || proj->type == 340 || proj->type == 341) {
+        tr_projectile_resize(proj, 200, 200);
+        proj->knock_back = 10.0f;
+    }
+    return TR_TICK_OK;
+}
+
+/* Projectile.TryGettingHitByOtherPlayersExplosives.
+ * Projectile.cs 57440-57446. */
+static int try_getting_hit_by_other_players_explosives(
+    tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    if (proj->owner == sim->world.my_player)
+        return TR_TICK_OK;
+    prepare_bomb_to_blow(sim, proj);
+    return projectile_damage(sim, proj);
+}
+
+/* Projectile.SpawnWebs. Projectile.cs 50676-50707. Cobweb tile 51 in a
+ * radius-6 box; the Next(5) draw runs for every inactive tile in range.
+ * netMode 2 SendTileSquare is skipped (sim is single player). */
+static int spawn_webs(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int num = 6;
+    int num2 = tr_f32_to_i32((proj->position.x + (float)(proj->width / 2))
+                             / 16.0f);
+    int num3 = tr_f32_to_i32((proj->position.y + (float)(proj->height / 2))
+                             / 16.0f);
+    int num4 = num2 - num;
+    int num5 = num2 + num;
+    int num6 = num3 - num;
+    int num7 = num3 + num;
+    int i;
+    int j;
+
+    if (num4 < 1)
+        num4 = 1;
+    if (num5 > sim->world.max_tiles_x - 1)
+        num5 = sim->world.max_tiles_x - 1;
+    if (num6 < 1)
+        num6 = 1;
+    if (num7 > sim->world.max_tiles_y - 1)
+        num7 = sim->world.max_tiles_y - 1;
+    for (i = num4; i < num5; i++) {
+        for (j = num6; j < num7; j++) {
+            int di = i - num2;
+            int dj = j - num3;
+
+            if (di < 0)
+                di = -di;
+            if (dj < 0)
+                dj = -dj;
+            if (!tile_active_at(w, i, j)
+                && tr_rng_next_max(&sim->main_rand, 5, 50699u) != 0
+                && di * di + dj * dj < num * num) {
+                int rc;
+                int placed;
+
+                tr_tick_dirty_bind(sim);
+                rc = tr_tick_place_tile_result(sim, i, j, 51, 0, 0, -1, 0,
+                                               &placed);
+                tr_tick_dirty_unbind();
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int flag;
@@ -4412,16 +4552,42 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50728-50736. Non-explosive types skip both arms. */
         if (proj->ai_style == 16
             || (proj_type_ok(proj->type) && tr_proj_sets_explosive(proj->type))) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill getGoodWorld Projectile.cs 50728");
+            rc = try_getting_hit_by_other_players_explosives(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         if (sim->world.net_mode != 1 && proj->type == 472) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill getGoodWorld Projectile.cs 50732");
+            rc = spawn_webs(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         if (sim->world.net_mode != 1 && proj->type == 99) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill getGoodWorld Projectile.cs 50735");
+            /* BoulderExplosion Projectile.cs 50662-50674. */
+            int32_t num = tr_rng_next_range(&sim->main_rand, 2, 5, 50735u);
+            int32_t bi;
+
+            for (bi = 0; bi < num; bi++) {
+                float vx = (float)tr_rng_next_double(&sim->main_rand, 50667u)
+                    - 0.5f;
+                float vy = -(float)tr_rng_next_double(&sim->main_rand, 50667u)
+                    / 2.0f;
+                float len = sqrtf(vx * vx + vy * vy);
+                int32_t num3 = (int32_t)((double)proj->damage * 0.75);
+                int32_t pslot;
+
+                rc = tr_projectile_new(sim,
+                                       proj->position.x
+                                           + (float)(proj->width / 2),
+                                       proj->position.y
+                                           + (float)(proj->height / 2),
+                                       vx / len * 8.0f, vy / len * 8.0f,
+                                       1005, num3, 0.0f,
+                                       sim->world.my_player, 0.0f, 0.0f,
+                                       0.0f, &pslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->projectiles[pslot].time_left = 300;
+            }
         }
     }
     if (proj->type == 14) {
@@ -7140,6 +7306,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* MinecartMechLaser 591, Medusa ray 536 and head 535: no Kill arm. */
     } else if (tr_projectile_style90_supported_type(proj->type)) {
         /* Magic Lantern 492: no Kill arm (Projectile.cs 50708-57060). */
+    } else if (tr_projectile_style089_supported_type(proj->type)) {
+        /* Portal 490: shared switch alpha drain (Projectile.cs 39522-39528).
+         * The second switch clears flag3 (39828-39831), so no ai[0]
+         * increment; no type-490 dust or gore arm. */
+        proj->alpha -= 15;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
     } else if (tr_projectile_style150_supported_type(proj->type)) {
         /* Golf club helper 722: no Kill arm (Projectile.cs 50708-55500 has no
          * type 722 case). */
@@ -7903,10 +8076,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_152_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (tr_projectile_style152_supported_type(proj->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill type=%d Projectile.cs 54463",
-                                (int)proj->type);
+    } else if (proj->type == 977) {
+        /* Projectile.cs 54463 arm is type-729 only; no 977 Kill visual. */
 
     } else if (tr_projectile_style154_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 734 has no Kill visual body. */
@@ -9193,6 +9364,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 657 && proj->type != 656
                    /* Plantera thorn ball 277: no Kill arm (Projectile.cs 50708-57042). */
                    && proj->type != 277
+                   /* Trap blade 186, flame trap 187, Magical Harp 434,
+                    * Ancient Doom 565, Solar Eruption pillar 607: no Kill
+                    * arm (Projectile.cs 50708-57404). */
+                   && proj->type != 186 && proj->type != 187
+                   && proj->type != 434 && proj->type != 565 && proj->type != 607
                    /* AI_174 pets 881-893 etc.: Main.projPet, no Kill arm
                     * (Projectile.cs 54307 skips pets). */
                    && !tr_projectile_style174_supported_type(proj->type)) {
@@ -9584,9 +9760,14 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 656
                    && proj->type != 584
                    /* SporeTrap 567 / SporeTrap2 568: no owner-block arm
-                    * (57066-57600). */
+                    * (57066-57600). Trap blade 186, flame trap 187,
+                    * Magical Harp 434, Ancient Doom 565, Solar Eruption
+                    * pillar 607: none either (57066-57600). Moon Lord's Eye
+                    * 490: no owner-block arm. */
                    && proj->type != 567 && proj->type != 568
-                   /* Moon Lord's Eye 490: no owner-block arm. */
+                   && proj->type != 186 && proj->type != 187
+                   && proj->type != 434 && proj->type != 565 && proj->type != 607
+                   /* Portal 490: no owner-block arm (57066-57600). */
                    && proj->type != 490) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -10428,22 +10609,20 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
         if (hurt > 0.0 && !pl->dead) {
-            /* Projectile.StatusPlayer. Projectile.cs 9978. Type 28/29/37/108
-             * have no StatusPlayer body. */
-            if (proj->type != 28 && proj->type != 29 && proj->type != 37
-                && proj->type != 108 && proj->type != 30 && proj->type != 516
-                && proj->type != 519 && proj->type != 397 && proj->type != 470
-                && proj->type != 517 && proj->type != 588 && proj->type != 637
-                && proj->type != 773 && !(proj->type >= 133 && proj->type <= 144)
-                /* No explosive has a StatusPlayer arm (Projectile.cs 9978-10184). */
-                && !tr_projectile_style16_supported_type(proj->type)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented BombsHurtPlayers Hurt Projectile.cs 11929");
-            }
+            /* Projectile.StatusPlayer. Projectile.cs 9978-10184. Types with
+             * no arm (28/29/37/108, 133-144, explosives) fall through and
+             * consume no RNG. */
+            rc = tr_projectile_status_player(sim, pl, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         if (proj->trap) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented BombsHurtPlayers Hurt Projectile.cs 11929");
+            /* Projectile.cs 11931-11936. HandleSpecialEvent is achievement
+             * state, same fail-closed as the Damage hostile arm. */
+            pl->trap_debuff_source = 1;
+            if (pl->dead)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented trap AchievementsHelper Projectile.cs 11934");
         }
         return TR_TICK_OK;
     }
@@ -12299,8 +12478,29 @@ static int projectile_shimmer(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             && proj->velocity.y < 0.0f) {
             if (proj->time_left > 5)
                 proj->time_left = 5;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Projectile.Shimmer aiStyle 2 Projectile.cs 16675");
+            /* Projectile.cs 16680-16690. SendData(7) is net sync and
+             * CheckAchievement_RealEstateAndTownSlimes is achievement
+             * presentation; neither writes sim state. NewNPC defaults
+             * Start = 0, Target = 255 (NPC.cs 65250). Same shape as the
+             * item lane spawn (Item.cs 49143-49146). */
+            if (sim->world.net_mode != 1) {
+                int32_t slot;
+                sim->world.npc_unlocked_slime_rainbow_spawn = 1;
+                rc = tr_npc_new(sim,
+                                tr_f32_to_i32(proj->position.x
+                                              + (float)(proj->width / 2)) + 4,
+                                tr_f32_to_i32(proj->position.y
+                                              + (float)(proj->height / 2)),
+                                681, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP
+                    && slot < sim->npc_count) {
+                    sim->npcs[slot].velocity = proj->velocity;
+                    sim->npcs[slot].net_update = 1;
+                }
+            }
+            return TR_TICK_OK;
         }
         proj->time_left -= 20;
         return TR_TICK_OK;

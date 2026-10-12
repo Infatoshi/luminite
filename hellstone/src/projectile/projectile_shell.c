@@ -632,8 +632,8 @@ static int can_parry_against(const tr_tick_player_t *p, int32_t px, int32_t py,
     return p->immune ? 0 : 1;
 }
 
-static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
-                         const tr_tick_projectile_t *proj)
+int tr_projectile_status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
+                                const tr_tick_projectile_t *proj)
 {
     /* Projectile.StatusPlayer Projectile.cs 9978-10144. */
     int32_t roll;
@@ -1015,7 +1015,7 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
         if (rc != TR_TICK_OK)
             return rc;
         if (hurt > 0.0 && !pl->dead) {
-            rc = status_player(sim, pl, proj);
+            rc = tr_projectile_status_player(sim, pl, proj);
             if (rc != TR_TICK_OK)
                 return rc;
         }

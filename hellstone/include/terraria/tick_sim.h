@@ -108,6 +108,16 @@ typedef struct tr_tick_sim {
         int32_t hitbox_n;
         int32_t hitbox[TR_TICK_SIM_PLAYER_CAP][4];
     } bestiary;
+    /* CreativePowers.DifficultySliderPower (CreativePowers.cs 892-915):
+     * port-only probe state (tick_tape probe.difficulty), not schema
+     * backed. Unlocked 0 keeps the ScaleStats strength at 1. */
+    struct {
+        float value;
+        uint8_t unlocked;
+    } difficulty_slider;
+    /* probe.gamemode: port-only Main.GameMode override (-1 = the scenario
+     * checkpoint's identity). */
+    int32_t game_mode_override;
     /* Player.talkNPC is schema-skipped (compiler-generated backing field).
      * GetUninitializedObject restore leaves the int at 0. tick_accept may
      * override via talk_npc. */
@@ -236,6 +246,10 @@ typedef struct tr_tick_sim {
      * (Player.cs 15614, 15914). */
     int32_t player_honey_comb_item[TR_TICK_SIM_PLAYER_CAP];
     int32_t player_star_cloak_item[TR_TICK_SIM_PLAYER_CAP];
+    /* Player.ItemUsesThisAnimation (TML Player.TML.cs 609): the TML
+     * auto-property backing field is not in the checkpoint schema, so the
+     * counter lives here and restores 0 (Player.cs 3088, 3147). */
+    int32_t player_item_uses_this_animation[TR_TICK_SIM_PLAYER_CAP];
     /* starCloakItem_{starVeil,beeCloak,manaCloak}OverrideItem types
      * (Player.cs 15915-15917). */
     int32_t player_star_cloak_override[TR_TICK_SIM_PLAYER_CAP][3];
