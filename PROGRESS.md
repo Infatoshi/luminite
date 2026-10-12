@@ -3413,3 +3413,48 @@ world/ scope is closed: each stop is ported (sessions 2-13) or listed
 above with its reason. Nothing blocked remains in cover's scope.
 LANE-DONE
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## chest lane round 1 (2026-10-12)
+
+Task: typed state for Main.chest (and Main.sign, same path) so the tick
+never touches those tree blocks; GPU envs then need less of the 486 MB arena.
+
+Baseline attribution (full_cpu, FC_TOUCH=1 FC_ATTRIB=1, scenario x 1000
+ticks x 8 envs), before any change:
+
+    fk-golem      324 pages 1.27 MB s3 Main.chest   11 pages s3 Main.sign
+    base-v2       272 pages 1.06 MB s3 Main.chest    1 page  s3 Main.sign (packed bytes)
+    arena-eow-day 271 pages 1.06 MB s3 Main.chest    1 page  s3 Main.sign (packed bytes)
+    wl-bloodmoon  272 pages 1.06 MB s3 Main.chest   11 pages s3 Main.sign
+                                                      1 page  s3 Main.sign (packed bytes)
+
+Access inventory (all tick-time reads/writes go through
+find_field(&sim->ck->bin_section[3], "Main.chest") by-name lookup):
+- chest.c 37 sites: chest_find (FindChest, x/y scan), can_destroy
+  (item type/stack), destroy (slot nulling), name_empty (name string,
+  interned for cursorItemIconText), big_mimic_summon + mimic scan
+  (item type/stack, new Item() fill), gas trap + gold transfer
+  (tr_tick_sim_load_item_object/store_item_object on tree Item
+  objects), chest-open animation (frame, frameCounter,
+  eatingAnimationTime, Chest.cs:3418), tr_player_chest_xy,
+  FindEmptyChest, chest create (x, y).
+- find_recipes.c:407 CollectItems (tree item objects through the
+  chest path), ai_style_105.c:311 (DD2Event, chest presence),
+  player_update.c:142 / player_update_full.c:4742 (name interning).
+- tr_tick_collections_touch("Main.chest") marks the field for repack
+  at 6 sites in chest.c, 1 in ai_style_105.c.
+
+Design (next round): hand-written typed table in tr_tick_sim_t next to
+the bestiary struct (not schema-generated: collections fields are not
+in the world/player bind tables). Row: present, x, y, frame trio,
+name via tr_tick_sim_intern slots (no pointers), plus typed item rows
+for the slots the tick touches. Item rows must cover every field
+load_item_object/store_item_object bridge (tr_tick_item_t) or those
+users keep touching the tree - tr_tick_item_t is ~600 B so 8000x40
+inline is 192 MB; pool sized by the tree array length instead. Load in
+tr_tick_sim_load (tick_sim.c:1408), store back into the tree objects
+wherever sim is stored/packed/hashed/logged (tr_tick_sim_store and
+tr_tick_sim_poison paths in tick_sim.c; collections splice encodes
+tree values, so the store must run before checkpoint packing).
+<!-- /ai -->
