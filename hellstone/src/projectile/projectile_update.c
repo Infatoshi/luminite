@@ -9137,6 +9137,63 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 680) {
+        /* DD2 Ballista bolt. Projectile.cs 51518-51539. Sound skipped.
+         * SafeNormalize(Vector2.Zero): zero or NaN gives (0, 0). */
+        float svx = proj->old_velocity.x, svy = proj->old_velocity.y;
+        float dx, dy, cx680, cy680, inv680;
+        int k;
+        if ((svx == 0.0f && svy == 0.0f) || isnan(svx) || isnan(svy)) {
+            svx = 0.0f;
+            svy = 0.0f;
+        } else {
+            inv680 = 1.0f / (float)sqrt((double)(svx * svx + svy * svy));
+            svx *= inv680;
+            svy *= inv680;
+        }
+        dx = proj->position.x + svx * 16.0f;
+        dy = proj->position.y + svy * 16.0f;
+        for (k = 0; k < 16; k++) {
+            int32_t ds = 6000;
+            float dpx, dpy;
+            if (tr_rng_next_max(&sim->main_rand, 2, 51523u) == 0) {
+                dx -= svx * 8.0f;
+                dy -= svy * 8.0f;
+                continue;
+            }
+            rc = tr_npc_dust_new(sim, dx, dy, proj->width, proj->height, 11,
+                                 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &dpx, &dpy);
+            if (rc == TR_TICK_OK) {
+                cx680 = proj->position.x + (float)(proj->width / 2);
+                cy680 = proj->position.y + (float)(proj->height / 2);
+                rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                          (dpx + cx680) * 0.5f, (dpy + cy680) * 0.5f);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, svx * 0.4f, svy * 0.4f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dx -= svx * 8.0f;
+            dy -= svy * 8.0f;
+        }
+        {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                 proj->width, proj->height, 11, 0.0f, 0.0f,
+                                 0, 0, 0, 0, 0, 1.6f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_color(sim, ds, "color", 255, 0, 0, 255);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 275 || proj->type == 276 || proj->type == 195
                || proj->type == 184) {
         /* Plantera seeds. Projectile.cs 53896-53901 (critters lane). Pygmy
@@ -9768,7 +9825,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 186 && proj->type != 187
                    && proj->type != 434 && proj->type != 565 && proj->type != 607
                    /* Portal 490: no owner-block arm (57066-57600). */
-                   && proj->type != 490) {
+                   && proj->type != 490
+                   /* DD2 Ballista bolt 680: no owner-block arm either. */
+                   && proj->type != 680) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);

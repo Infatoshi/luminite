@@ -9553,6 +9553,12 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 60 * tr_rng_next_range(&sim->main_rand, 3, 9, 9505u));
         return TR_TICK_OK;
     }
+    if (proj->type == 668) { /* Ballista pillar shot. Projectile.cs 9507-9508. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9507u) != 0)
+            return npc_add_buff(sim, npc, 323,
+                                60 * tr_rng_next_range(&sim->main_rand, 6, 9, 9508u));
+        return TR_TICK_OK;
+    }
     if (tr_projectile_style161_supported_type(proj->type))
         return TR_TICK_OK;
     /* World lane: StatusNPC has no falling star (12) arm. */
@@ -9667,7 +9673,12 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || tr_projectile_style16_supported_type(proj->type)
         || tr_projectile_style2_supported_type(proj->type)
         /* SporeTrap 567 / SporeTrap2 568 (AI_105): no StatusNPC case. */
-        || proj->type == 567 || proj->type == 568)
+        || proj->type == 567 || proj->type == 568
+        /* Flaming Jack 321, Phantasmal Bolt 462, Vortex Vortex portal 579,
+         * Queen Slime hook 935, Deerclops ranged 962, DD2 Ballista bolt
+         * 680: no StatusNPC arm (Projectile.cs 9427-9756). */
+        || proj->type == 321 || proj->type == 462 || proj->type == 579
+        || proj->type == 935 || proj->type == 962 || proj->type == 680)
         return TR_TICK_OK;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusNPC type=%d Projectile.cs 9427",
