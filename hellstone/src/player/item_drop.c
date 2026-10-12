@@ -145,9 +145,9 @@ static int drop_selected_item_slot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (rc != TR_TICK_OK)
         return rc;
     p->inventory[inv_slot] = empty;
+    /* if (slot == 58) Main.mouseItem = new Item() (Player.cs:3636). */
     if (inv_slot == TR_PLAYER_MOUSE_SLOT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DropSelectedItem mouseItem reset Player.cs:3636");
+        sim->world.mouse_item = empty;
     if (sim->world.net_mode == 0)
         sim->items[num].no_grab_delay = 100;
     sim->items[num].velocity.y = -2.0f;

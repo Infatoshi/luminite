@@ -160,7 +160,8 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
     armor = list(r.choice(tier["armor"]))
     weapons = r.sample(tier["weapons"], k=r.randint(3, 6))
     potions = r.sample(tier["potions"], k=2)
-    feats = {f for f in ("mount", "hook", "wings", "liquid", "block", "chest", "summon", "rope")
+    feats = {f for f in ("mount", "hook", "wings", "liquid", "block", "chest", "summon", "rope",
+                         "throwdrop")
              if r.random() < 0.35}
     if pos is None:
         feats -= {"liquid", "block", "chest"}
@@ -185,7 +186,7 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
     # slots 0..8 used at most (6 weapons + tool + 2 potions); 9 is the mirror.
     inv.append("50:1@9")
     extra = 10
-    block_slot = chest_slot = summon_slot = rope_slot = None
+    block_slot = chest_slot = summon_slot = rope_slot = drop_slot = None
     summon = None
     if "block" in feats:
         block_slot = extra
@@ -202,6 +203,13 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
         inv.append(f"{ROPE}:99@{extra}")
         all_slots.append(extra)
         extra += 1
+    if "throwdrop" in feats:
+        # Throw drop (port-only): throw pulses on an occupied hotbar slot
+        # run DropSelectedItem(slot) (Player.cs:3606-3655).
+        inv.append(f"{r.choice([8, 9, 71, 72, 73])}:1@{slot}")
+        all_slots.append(slot)
+        drop_slot = slot
+        slot += 1
     if "summon" in feats:
         cands = [s for s in tier["summons"] if s[1] is None or (s[1] == "night") == night]
         if cands:
@@ -267,6 +275,19 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
                 tl += [f"{t + k * 6}, , {npc}, {npc}, 0, 0, {s}",
                        f"{t + k * 6 + 2}, use, {npc}, {npc}, 0, 0, {s}"]
             dur = max(dur, 6 * len(all_slots) + 5)
+        elif drop_slot is not None and act < 0.40:
+            # Throw drop (port-only): select the drop item and pulse throw.
+            # The first press after a release drops it
+            # (DropSelectedItem, Player.cs:3606-3655); the rest see an
+            # empty slot.
+            m = f"{npc}, {npc}"
+            tl += [f"{t}, , {m}, 0, 0, {drop_slot}",
+                   f"{t + 4}, throw, {m}, 0, 0, {drop_slot}",
+                   f"{t + 8}, , {m}, 0, 0, {drop_slot}",
+                   f"{t + 12}, throw, {m}, 0, 0, {drop_slot}",
+                   f"{t + 16}, , {m}, 0, 0, {drop_slot}",
+                   f"{t + 24}, throw, {m}, 0, 0, {drop_slot}"]
+            dur = max(dur, 28)
         elif act < 0.62:
             dirs = r.choice(["", "left", "right", "right+jump", "left+jump", "jump"])
             keys = "use" + (f"+{dirs}" if dirs else "")
