@@ -9659,3 +9659,43 @@ NEXT SESSION: quick_actions catch-alls (hunger/pet/mana 9891/4217/4087,
 QuickMount gate), then coins and extra_jumps allow-lists (remaining
 round-5 stops).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (round 5, session 10: quick_actions catch-alls ported, probe.qbuff/probe.hunger)
+
+QuickBuff/hunger burn-down, commit 5bab049e on glm/fuzz, `make test` 462
+PASS / 0 fail (scratch/fuzz/r5-s10-test.log). Rule-11 glm-base merge:
+already up to date. Ported three fail-closes in quick_actions.c:
+UpdateHungerBuffs stage clears (Player.cs:9891-9915, !dontStarveWorld
+zeroes 332/333/334; the <=2 stage change stays fail-closed on
+EmoteBubble.MakeLocalPlayerEmote, EmoteBubble.cs:323 - a UI entity whose
+CheckForNPCsToReactToEmoteBubble writes town-NPC ai); the QuickBuff
+ShouldBother pet scan (Player.cs:4215-4222, unknown buff types are
+neither light nor vanity pets instead of fail-closed); and the QuickBuff
+CheckMana arm (Player.cs:4085-4098, CheckMana(item, -1, pay,
+blockQuickMana) reduces to GetManaCost vs statMana with pay +
+manaRegenDelay reset). GetManaCost exported from item_shoot.c as
+tr_player_item_get_mana_cost (Player.TML.cs:533). New port-only probe
+keys: probe.qbuff=1 (calls Player.QuickBuff directly each tick - the
+film quickbuff action, strip 0081, never appears in existing strips),
+probe.qbuff_mana=N (forces inventory[0].item.mana; no vanilla
+non-summon item has mana > 0 and buffType > 0), probe.hunger=1 (re-adds
+Peckish 332 and calls TryToResetHungerToNeutral, the food-use tail
+Player.cs:42607-42616). Reach evidence on am-1006 + probe=1: pet-scan j
+loop ran with real same/conflicting-category pet buffs (light 27 vs
+light 19 -> out=0, 129 loop iterations); check-mana fired (cost=10,
+stat=10, paid); the hunger reset path ran 400x/400 ticks PASSing with
+the oracle digest (TryToResetHungerToNeutral zeroes hunger times before
+UpdateHungerBuffs, so the quick_actions copy is a no-op tail there by
+the same C# code path - the clears run in the buffs.c UpdateBuffs
+copy); each probe pair byte-identical (state.zst + events.zst; actual
+digests 6aee4ed0..., dc787810... stable). Checks: rule-10 sample sweep
+foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s10-sweep.log); tape-replay PASS x7 (am-1006, am-103,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+Build note: run table dumps from hellstone/ (../out resolves to the
+shared tree from the worktree root).
+
+NEXT SESSION: coins allow-list (coins.c) and extra_jumps allow-list
+(ExtraJump.OnStarted/ProcessJumps/UpdateHorizontalSpeeds/ShowVisuals,
+ExtraJump.cs:118 etc.) - the last round-5 stops.
+<!-- /ai -->
