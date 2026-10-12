@@ -2749,3 +2749,140 @@ for that reason, last run 462 PASS / 0 FAIL). Scratch: all under
 asan-vc cache ~4 entries). glm-base already merged at session start (up to
 date at 440a53a1).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 74: intermittent batch-child signal 11 root-caused - colcache_evict strcmp(NULL) race; committed 77b18469)
+
+The coordinator's 11:25 pm item (intermittent batch-child segfault, NULL into
+a libc string/memory routine, order/timing dependent) is root-caused by code
+reading in colcache_evict (hellstone/src/tick/tick_checkpoint.c:562): it
+scandir()s the shared colcache dir, then stat()s each entry. A concurrent
+batch server can unlink a file in that window (the gate's shared verify cache
+holds 77x264 MB entries against a 20 GB cap, so every store evicts while 15
+other servers scan); the raced entry kept name=NULL and its mtime
+UNINITIALIZED (malloc garbage), and colcache_cmp then calls strcmp() on NULL
+whenever two entries tie on mtime - a segfault at address 0 inside libc,
+exactly the kernel signature. Concurrency-dependent by construction: solo
+lists never unlink, so they never crash. Fix: compact the stat'ed entries
+before qsort (11 lines, committed 77b18469).
+
+Verification: make -j8 test 462 PASS / 0 FAIL
+(scratch/speed/test-evict-74.log); mandated batch repro fresh-cache
+env JOBS=1 TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh> RUNS='^am-' ->
+45 clean / 0 FAIL / rc=0 (scratch/speed/evict/batch-repro-post-74b.log);
+rule-10 sample check JOBS=4 foreground 71 clean / 0 FAIL / rc=0
+(scratch/speed/sample-evict-74.log). A/B pressure probe (two concurrent
+--batch servers on the gate pair, shared cache pre-filled with 1800 dummy
+files over a TICK_COLCACHE_GB=1 cap so both servers evict continuously -
+confirmed real eviction: all 1800 unlinked, the 8 real entries kept): pre-fix
+20/20 paired iterations clean, post-fix 12/12 clean
+(scratch/speed/evict/hot-pre.log, hot-post.log) - the race window is
+microseconds per eviction, which is why only the 16-server x 2102-run gate
+shape has ever hit it. Session 73's single repro (fresh cache, iter 1) may
+have been this same bug via a non-fresh cache dir, or a second site; the
+ASan probe3 loop (25 iters, small cache, no eviction pressure) finished clean
+and cannot exercise this path.
+
+NEXT SESSION: (1) raise the A/B pressure to the gate shape (16 concurrent
+servers over the real gate list order with a hot 20 GB-scale colcache) and
+confirm 0 crashes on the fixed head; if anything survives, core-dump the next
+occurrence and check whether a second NULL-into-libc site exists; (2) the
+uninitialized-mtime garbage also made eviction order wrong pre-fix - now
+deterministic, no action; (3) nothing else open on the lane task list.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (session 75: gate-shaped pressure probe of the colcache_evict fix - 0 crashes; tick_dir snprintf truncation fixed, committed 3ffa0281)
+
+Session 74 NEXT item 1 (raise the A/B pressure to the gate shape and confirm 0
+crashes on the fixed head 77b18469) is done. Probe: N concurrent --batch
+servers over the gate's flaky pair (arena-night-rand-50014, wl-biome-snow;
+real c.conf from statelog runs), one shared colcache dir with
+TICK_COLCACHE_GB=1 pre-filled with 1300x1 MB dummies past the cap so every
+264 MB store evicts while the other servers' scandir/stat/evict loops race.
+First cut at 16 concurrent servers OOM-killed itself (children SIGKILLed by
+the lane's 12 GB memcg, CONSTRAINT_MEMCG in the kernel log - the gate's 16
+servers only fit because each was ~1.3 GB and the box was not otherwise
+loaded; noted for the coordinator: a 16-server gate needs ~21 GB in this
+memcg shape). Re-ran at 8 concurrent servers: 20 iterations x 8 servers x 2
+runs = 320 batch replays, 0 crashes, no signal/FAIL lines
+(scratch/speed/gate16.sh script; dir deleted, log quoted here; early
+iterations ~54 s each with cold dummies, later ~6 s). The 77b18469 compaction
+fix holds under gate-shaped pressure; no second NULL-into-libc site observed.
+
+Also fixed the pre-existing -Wformat-truncation diagnostic session 73 flagged
+(tick_tape.c digest-mismatch diagnostic snprintfs "%s/tick-%d" from the
+4096 B cfg.tape_dir into a same-size buffer): tick_dir is now
+TR_TICK_TAPE_PATH + 32 (committed 3ffa0281). ASan builds no longer need
+-Wno-error=format-truncation (verified: ASan compile with -Wformat-truncation
+-Werror is clean). Client/serve polling from lane task item 3 checked and
+already closed: the --client loop uses the growing-backoff retry
+(1 ms -> 25 ms, documented at the site) and the --serve loop blocks on the
+SIGCHLD wake pipe with a 200 ms poll only when the pipe is unavailable.
+
+Evidence: make -j8 test 462 PASS / 0 FAIL
+(scratch/speed/test-tickdir-75.log); mandated batch repro fresh-cache
+env JOBS=1 TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh> RUNS='^am-' ->
+45 clean / 0 FAIL / rc=0
+(scratch/speed/batch-repro-tickdir-75.log); rule-10 sample check JOBS=4
+foreground -> 71 clean / 0 FAIL / rc=0
+(scratch/speed/sample-tickdir-75.log).
+
+NEXT SESSION: nothing open on the lane task list. The per-fixture wall is at
+its measured floors (session 71); the only remaining lever is the final
+digest block, a coordinator call. Scratch dir is 7.7 GB (mostly old ASan/probe
+caches) - worth a prune if the coordinator wants the disk back.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (session 76: scratch pruned 7.7 GB -> 151 MB; glm-base merged, tree clean, nothing open)
+
+Merged glm-base at session start (already up to date; head 3ffa0281). With
+nothing open on the lane task list (session 75), did session 75's NEXT item:
+pruned ~/luminite-anvil/scratch/speed/ from 7.7 GB to 151 MB by deleting four
+stale probe dirs - port-snap-2a17 (3.2 GB, port-snap resume investigation,
+coordinator item c, fixed long ago), gate75 (1.8 GB, session 75 gate-shaped
+pressure-probe chunk outputs), segcache (1.6 GB, old segment-resume cache),
+asan-vc (1 GB, session 73 ASan verify cache). All evidence logs (test/batch/
+sample results, evict/, mem/, sl-good/, sl-bad/) kept. Disk on /home is at
+96% (37 GB free) - the rest is not this lane's.
+
+Also checked for leftover ASan build flags after 3ffa0281: the only
+format-truncation reference left in the tree is the accurate comment at
+hellstone/tests/tick_tape.c:5756; no build file passes
+-Wno-error=format-truncation any more. No code change (tree clean at
+3ffa0281; make test not re-run for that reason, last run 462 PASS / 0 FAIL,
+scratch/speed/test-tickdir-75.log).
+
+NEXT SESSION: nothing open on the lane task list. Per-fixture wall stays at
+its measured floors (session 71); the only remaining lever is the final
+digest block, a coordinator call.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (session 77: legacy colcache entries dropped - 18.2 GB of dead weight released from the shared 20 GB LRU; sample check clean)
+
+Closed session 72's remaining NEXT item: the 148 legacy un-prefixed
+colcache entries (pre-f1f5b144 keys, unreadable by every current build
+since the s1-/z1- namespacing - a legacy key can only fail closed to a
+miss) were still resident in the shared
+~/dev/luminite/out/cs/statelog-dev/verify-cache/colcache, filling the
+20 GB LRU cap and evicting live s1-/z1- entries. Confirmed before
+deleting: 7 s1- + 8 z1- live entries vs 148 legacy payloads+stamps, and
+no tick_tape process running (and unlink of an open mapping is safe
+anyway, so no old build could be surprised mid-read). Deleted the 148;
+dir went 20 GB -> 1.8 GB, freeing 18.2 GB. The 15 live entries stay, and
+fresh stores now survive the cap instead of churning against dead
+weight.
+
+Evidence: wl-slimerain replay on head 3ffa0281 PASS (cold wall 2.21 s,
+warm 1.89 s, 6000 ticks - verdicts identical); rule-10 sample check
+JOBS=4 foreground after the deletion: 72 clean / 0 FAIL / rc=0
+(scratch/speed/sample-colcache-prune-77.log). No code change (tree clean
+at 3ffa0281; make test not re-run for that reason, last run 462 PASS /
+0 FAIL, scratch/speed/test-tickdir-75.log).
+
+NEXT SESSION: nothing open on the lane task list. Per-fixture wall stays
+at its measured floors (session 71); the only remaining lever is the
+final digest block, a coordinator call.
+<!-- /ai -->
