@@ -10490,3 +10490,23 @@ net-only (Reframe via RefreshStrip/SectionTileFrame, WorldGen.cs
 the npc lane's per the coordinator note. No ports, no probe runs, make
 test untouched. Cover world scope closed.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-12: GLM overnight lanes finished, queue empty (statelog e0d3d3bb)
+
+The four GLM lanes on Anvil (npc, speed, fuzz, cover) each wrote LANE-DONE
+between 12:27 and 12:42 am MT; all their commits are merged. Gate on
+e0d3d3bb (Anvil, JOBS=8, private verify cache): 2102 clean, 0 FAIL,
+0 stale, 0 unimpl, 1246 s; pushed to Tetra statelog. Worldgen accept-exact
+pass 106 gives PASS prefix [0,107) for standard and all six p2 worlds.
+Remaining UNIMPLEMENTED sites (about 2,200) are classified in each lane's
+DEVLOG entries: data guards and dead code, multiplayer- or mod-only arms,
+868/869 (TreeTops not checkpointed), and scope-deferred systems (D4
+wiring activation; D5 crafting, shops, housing, fishing, quests, journey).
+Lessons kept in the lane rules: Anvil /tmp is RAM (scratch on disk), lanes
+and gates run in MemoryMax scopes with OOMPolicy=continue, the shared
+verify cache crashed other builds (gate uses a private one), every speed
+change passes the am- batch repro, diagnostic prints sit behind env vars.
+Next work needs an owner decision: open a deferred system, start RL step 4,
+or stop the vLLM server on Tetra.
+<!-- /ai -->
