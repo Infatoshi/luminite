@@ -5520,9 +5520,11 @@ worker:
             if (t == uticks - 1) {
                 /* 335 firework box, 338 fireworks launcher, 510/511: 2x2
                  * frames 0/18 (Player.cs 26130, 26156, 26716 read
-                 * frameX % 36 / 18 and frameY). */
+                 * frameX % 36 / 18 and frameY). Sign 55 is the same 2x2
+                 * shape (Sign.ReadSign reads frameX/18 % 2, Sign.cs 29). */
                 int wide = (utype == 21 || utype == 467 || utype == 335
-                            || utype == 338 || utype == 510 || utype == 511);
+                            || utype == 338 || utype == 510 || utype == 511
+                            || utype == 55);
                 int locked_door = (utype == 10);
                 int launcher = (utype == 212);
                 int cannon = (utype == 209 || utype == -209);
@@ -6520,6 +6522,17 @@ worker:
                    (int)tx, (int)ty, (unsigned)tw->tile_type[tid],
                    (int)tw->state[tid].frame_x,
                    (int)tw->state[tid].frame_y);
+        }
+        {
+            /* Port-only evidence for the sign arm: the player's open sign
+             * and the chat state the arm writes (Player.cs 26429-26458). */
+            const tr_tick_player_t *smp = &sim->players[sim->world.my_player];
+            printf("SIGN-FINAL player_sign=%d edit_sign=%d npc_chat_text=%d "
+                   "corner=%d inventory=%d\n",
+                   (int)smp->sign, (int)sim->world.edit_sign,
+                   (int)sim->world.npc_chat_text,
+                   (int)sim->world.npc_chat_corner_item,
+                   (int)sim->world.player_inventory);
         }
     }
     if (run_ticks == meta.ticks)

@@ -527,6 +527,9 @@ int tr_player_bed_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                              int32_t my_x, int32_t my_y);
 int tr_player_bed_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
                            int32_t my_x, int32_t my_y, int *flag2);
+/* TileInteractionsUse sign arm Player.cs 26421-26464 (chest.c). */
+int tr_player_sign_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                            int32_t my_x, int32_t my_y, int *flag2);
 /* Player.CheckSpawn Player.cs:44964 (bed_spawn.c; shared by Spawn callers). */
 int tr_player_check_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_player_altar_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
