@@ -1756,3 +1756,36 @@ Next step: dash.c setForbidden (MinionRestTargetAim +
 CommandForbiddenStorm), probe.sleep/bed reach for the sleeping offsets,
 then crafting hover (CollectGuideRecipes) and portable chest probe keys.
 <!-- /ai -->
+
+## 2026-10-11 (round 5, session 2)
+
+<!-- ai: GLM-5.3 -->
+Sleeping/sitting offset arms, commit 839c9c21 on glm/fuzz, `make test` 462
+PASS / 0 fail. Ported the "RotatedRelativePoint sitting/sleeping" fail-closes
+in mount.c and item_check.c and the "MouthPosition sleeping (no fixture)"
+fail-close in item_consume.c to the full offsets (fullRotation 0 while
+sleeping, then GetSleepingOffsetInfo PlayerSleepingHelper.cs 27-33 and
+GetSittingOffsetInfo PlayerSittingHelper.cs 16-28; Player.cs 2954-2962).
+player/ UNIMPLEMENTED 492 -> 486 (492 -> 486: the three fail-close sites had multi-line messages).
+
+New port-only probe key probe.sleep=1: forces the sleeping state every tick
+and keeps a bed tile (type 79) under the player's feet so UpdateState's
+re-check passes; zeroes movement keys (any of them StopSleeping). Reach
+evidence: hv-shoot-674 + probe.sleep=1 + probe.item=8 (torch, damage 0 so
+the weapon clause stays false) fired the item_check.c arm 630x/600 ticks on
+the instrumented build; clean build A/B byte-identical (events.zst dfbdb127,
+state.zst 22104158, rng.zst 4e9fedf0; scratch/fuzz/r5-s2-sleep).
+
+Not yet probe-reached (ported, exact C# math, no fail-close left): the
+item_consume.c MouthPosition sleeping arm needs a potion-use probe input;
+the mount.c arm is dead in real play (UpdateState stops sleeping whenever
+mount.Active, and it runs before the mount offset code). Checks: rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s2-sweep.log); tape-replay PASS x7 (pf-sleep,
+pf-bed-sleep, pf-sleep-helmet, am-1006, hv-shoot-674, pf-hold-frame,
+xs-gm2).
+
+Next step: crafting hover (CollectGuideRecipes) and portable-chest range
+probe keys; then dash.c setForbidden (MinionRestTargetAim +
+CommandForbiddenStorm).
+<!-- /ai -->

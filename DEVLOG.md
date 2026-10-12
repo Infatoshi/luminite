@@ -9255,3 +9255,41 @@ Next step: dash.c setForbidden (MinionRestTargetAim +
 CommandForbiddenStorm), probe.sleep/bed reach for the sleeping offsets, then
 crafting hover (CollectGuideRecipes) and portable chest probe keys.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 2)
+
+Sleeping/sitting offset arms, commit 839c9c21 on glm/fuzz, `make test` 462
+PASS / 0 fail. (1) The "RotatedRelativePoint sitting/sleeping" fail-closes in
+mount.c and item_check.c and the "MouthPosition sleeping (no fixture)"
+fail-close in item_consume.c are replaced with the full offsets:
+fullRotation 0 while sleeping (Player.cs 2954-2956), then
+GetSleepingOffsetInfo (PlayerSleepingHelper.cs 27-33) and
+GetSittingOffsetInfo (PlayerSittingHelper.cs 16-28) added after the rotation
+- the same shape as the existing item_shoot.c copy. (2) New port-only
+tick_tape key probe.sleep=1: forces isSleeping + sleepingIndex +
+visualOffsetOfBedBase + the SetIsSleepingAndAdjustPlayerRotation fullRotation
+every tick, zeroes movement controls (UpdateState stops sleeping on any of
+them, PlayerSleepingHelper.cs 88-92), and writes a bed tile (type 79,
+frameX 90 / frameY 18) under the player's feet every tick so UpdateState's
+GetSleepingTargetInfo re-check passes with no bed placement.
+
+Reach evidence: hv-shoot-674 + probe=1 + probe.sleep=1 + probe.item=8 (torch
+held: damage 0, so the UpdateState weapon clause stays false) fired the
+item_check.c sleeping arm 630x over 600 ticks on the instrumented build.
+Clean build A/B byte-identical over two runs (events.zst dfbdb127,
+state.zst 22104158, rng.zst 4e9fedf0; scratch/fuzz/r5-s2-sleep). The
+item_consume.c MouthPosition sleeping arm (drink particles with a potion)
+and the mount.c arm are ported but not probe-reached yet: mount.Active makes
+UpdateState stop sleeping every tick, so the mount.c sleeping arm is dead in
+real play too (UpdateState runs before the mount offset code); the
+MouthPosition arm needs a potion-use probe input. Both keep the exact C#
+math, fail-closed behavior removed. player/ UNIMPLEMENTED 492 -> 486.
+Checks: rule-10 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s2-sweep.log); tape-replay PASS x7 (pf-sleep, pf-bed-sleep,
+pf-sleep-helmet, am-1006, hv-shoot-674, pf-hold-frame, xs-gm2).
+
+Next step: crafting hover (CollectGuideRecipes) and portable-chest range
+probe keys; then dash.c setForbidden (MinionRestTargetAim +
+CommandForbiddenStorm).
+<!-- /ai -->
