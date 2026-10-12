@@ -8272,3 +8272,41 @@ Next step: probe reach for the four new arms (am-1006 scenario
 difficulty check for AutoFinchStaff), then item_check.c 28,
 player_update.c 26, minions.c 22, item_shoot.c 22, debuffs.c 22.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 13)
+
+<!-- ai: GLM-5.3 -->
+item_check.c burn-down, commit 5fac9706 on glm/fuzz, `make test` 462 PASS /
+0 fail. item_check.c 28 -> 22 grep lines (player/ total 560 -> 554). Ports: (1) ItemCheck_EmitHeldItemLight item 3002 arm: the
+spelunkerTimer >= 10 branch now resets the timer and calls
+SpelunkerProjectileHelper.AddSpotToCheck(base.Center) through a new exported
+tr_projectile_spelunker_helper_add_spot (thin wrapper over the existing
+static spelunker_add_spot in ai_style_033.c; Player.cs 41383-41389). (2)
+ItemCheck_UseBuckets' non-bucket type gate now returns OK like the C# body
+gate (Player.cs 38706) instead of fail-closing. (3) EmitHammush: removed the
+redundant tr_projectile_new_supported_type(131) pre-check (131 is admitted in
+projectile_new.c; tr_projectile_new fail-closes internally). No oracle
+evidence (probe-only). Reach: pf-sc-0000 checkpoint, probe.item=3002 +
+probe.aim=1, 3000 ticks; instrumented build printed REACH 15x/session
+(stripped after); clean A/B statelogs byte-identical (state.zst c5bea3e5,
+events.zst bb9bb7f2). Checks: tape-replay PASS x7 (wire-actuator, wire-boxes,
+wire-logic-gates, wire-lights-a, pf-place-actuate, am-1006, xs-gm2); rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s13-sweep.log).
+
+Remaining item_check.c sites classified: MountedCenter x2 /
+RotatedRelativePoint x2 mount-type guards (all types 0..53 supported,
+session-10 probe sweep), SetDefaults passthrough x2 (unsupported item types
+propagating rc), HandPosition OffsetsPlayerOnhand bounds (bodyFrame.Y/56 is
+0..19 in vanilla), UseWiringTools final backstop (all 8 admitted types
+handled incl. 510 KillActuator/KillWire chain already ported), mouth
+particles mount-52/fullRotation (Mount.MouthPosition delegate and
+gravity-rotate cases). MeleeHitPVP (Player.cs 36671) stays fail-closed: the
+loop body needs a second active hostile player, impossible in single-player
+tapes; a probe.hostile key would reach only the no-op loop.
+
+Next step: chest.c 37 remaining stops (MouseOver text blocked on
+LegacyChestType2 localization, Money Trough portable chest, netMode 1 arms),
+then tile_object.c 30, item_drop.c 28, minions.c 22, item_shoot.c 22,
+debuffs.c 22.
+<!-- /ai -->
