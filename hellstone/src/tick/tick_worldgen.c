@@ -2199,8 +2199,15 @@ static int spawn_things_from_pot(tr_tick_sim_t *sim, int32_t i, int32_t j,
     if (wu_gen(sim, 35, 41146u) == 0 && wu_wall(w, i, j) < 348
         && sim->world.wall_dungeon[wu_wall(w, i, j)] && (double)j > sim->world.world_surface)
         return pot_item(sim, i, j, 327, 1);
-    if (sim->world.get_good_world && wu_gen(sim, 6, 41151u) == 0)
-        return pot_fail(sim, "getGoodWorld bomb", 41152);
+    if (sim->world.get_good_world && wu_gen(sim, 6, 41151u) == 0) {
+        /* GetGoodWorld pot bomb. WorldGen.cs 41161-41164. */
+        int32_t slot = -1;
+        return tr_projectile_new(sim, (float)(i * 16 + 16), (float)(j * 16 + 8),
+                                 (float)tr_rng_next_range(&sim->main_rand, -100, 101,
+                                                          41162u) * 0.002f,
+                                 0.0f, 28, 0, 0.0f, sim->world.my_player,
+                                 16.0f, 16.0f, 0.0f, &slot);
+    }
 
     if (wu_gen(sim, 45, 41201u) == 0 || (wu_main(sim, 45, 41201u) == 0 && expert)) {
         if ((double)j < sim->world.world_surface) {

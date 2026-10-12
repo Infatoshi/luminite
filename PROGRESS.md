@@ -1691,3 +1691,36 @@ unpack span is now the single biggest load component - see if it can
 adopt the retained pack like collections does (session 44's retain_init
 is 0.06 ms).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 60: pack_fp-seeding idea retired with root cause; glm-base merged clean)
+
+Session 59's step 2 (seed pack_fp at sim_load) is moot: pack_fp_fill()
+already runs at load (d32baf7c), and instrumentation (temp FPTRACE, since
+reverted) shows the first store on am-103 marks all 256 player slots dirty
+because the pin path really does move every slot: tick_tape.c:4040 and
+:4106 write sim->players[pi].release_use_item = 1 for all 256 slots
+(oracle PinTickIdentity), exactly one byte at struct offset 64038 per
+slot (bind row releaseUseItem, delta +1). No fingerprint work can save
+pin-mode fixtures; the splice encode memo (94f34cf6) is the right
+mechanism. Session 59's step 1 (twineq -> u64 compare) also closed: slots
+materialize at store (player_shared_store), so a per-slot tag would need
+a proto-generation scheme for a ~0.1 s walk; tried the cheaper half-measure
+first - a memcmp fast path over scalar-kind seq items in twineq_value
+(equal bytes imply equal values; padding mismatch only misses the memo) -
+and it measured NO win on am-103 (interleaved A/B, prepare-minus-store
+delta base 0.30-0.46 s vs fast path 0.35-0.52 s at load ~25), reverted.
+The remaining prepare delta is anchor memcpy (~240 MB) + 2 encodes.
+
+Housekeeping: merged glm-base (1d9fe436, first merge since 908b734a gated
+the TIMING prints). Evidence on the merged head: make -j8 test 462 PASS /
+0 FAIL; rule-10 sample check (JOBS=4, foreground) 72 clean / 0 FAIL / no
+new UNIMPLEMENTED (scratch/speed/sample-merge-60.log); batch repro env
+JOBS=1 TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh> RUNS='^am-' 46
+clean / 0 FAIL / rc=0 (scratch/speed/batch-repro-merge-60.log).
+
+NEXT SESSION: (1) collections read (0.075-0.083 s) + tiles (0.07-0.17 s)
+per checkpoint load - mmap or cached decompress keyed by content hash for
+segment resumes remains the last open item; (2) if the machine quiets,
+clean per-fixture medians to re-base the timing picture (all deltas this
+session are +-0.15 s at load 20-30).
+<!-- /ai -->

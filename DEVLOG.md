@@ -8365,6 +8365,40 @@ projectile_update.c Kill catch-alls, then remaining death_events.c stops
 re-audited for the same dead-duplicate pattern (loot.c is the live
 resolver).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 19)
+
+Batch 19, committed acca6f24: death_events.c's two live stops ported.
+DoDeathEvents case 661 (Empress Butterfly -> Empress of Light summon,
+NPC.cs 60663-60671, GetWereThereAnyInteractions 60909-60915) replaces the
+type-661 fail in the default arm; default is now a plain fall-through.
+DoDeathEvents case 614 (Explosive Bunny -> projectile 281, NPC.cs
+60556-60563) closes what was a silent fall-through. To make the probe
+reach the death, combat.c got the StatusNPC 664/666 arms (A.D.D. debuffs,
+Projectile.cs 9501-9505) and the VanillaHitEffect 661 prismatic dust loop
+(NPC.cs 66235-66277). New tick_tape key probe.kill=N: lethal StrikeNPC +
+ApplyInteraction on the probe NPC at tick N (port-only).
+
+Session-18 follow-up: the dead resolver cluster in death_events.c
+(condition_can_drop/try_common_drop/try_one_from_options/resolve_chains/
+resolve_rule, 11 UNIMPLEMENTED stops) re-verified dead on the current
+tree - fresh -O2 object keeps only DoDeathEvents 60421 and
+TriggerLunarApocalypse 64945 strings; nm shows no cluster symbols. Stops
+noted unreachable dead code. Remaining live death_events.c stops: 0
+(TriggerLunarApocalypse remix guard is port-safety).
+
+Evidence: probe (hv-shoot-674 base, seed 0, probe.kill=5) pre-port fails
+exactly "unimplemented DoDeathEvents type=661 NPC.cs 60421"; post-port
+passes twice, identical state.zst f884680160c5ee19, Empress 636 verified
+alive at t=30/60. getGoodWorld seed hits the next stop in the chain
+(AI_120 expertMode NPC.cs 34084, still fail-closed) - noted, not ported
+this batch. Bunny 614: post digest c9ea77b7011cc82c twice vs pre
+(silent fall-through) 49b5cc716cc4688e. make test 462 PASS; tape-replay
+hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10
+sample sweep (foreground, JOBS=4): 72 runs, 0 FAIL, 0 unimpl. No oracle
+evidence (port-only probes). Rule 11 checked (git log --all
+-S"MechBossSpawnersDropRule" etc.).
+<!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (round 4, session 9, fuzz lane)
@@ -8571,6 +8605,114 @@ debuffs.c 22.
   still grow past 700 MB before it finishes).
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 20)
+
+Batch 20, committed 32892796: ai_style_120.c expertMode stop (NPC.cs
+34084) ported - the last real stop in the file. GetAttackDamage_
+ForProjectiles as file-local attack_damage_for_projectiles (NPC.cs
+1188-1196, journey keeps amount 0), phase-2 expert damage table
+num11-15 (34096-34105), flag2 scheduler slot (34261), dash-override
+(34321); case 11 ethereal lances (34719-34798) were already ported and
+now become reachable. Day enrage forces flag2 (34123) - matches C#.
+tick_tape: new probe.npc_ai3=N (spawn probe.npc with ai[3]=N; 1 =
+IsInPhase2 33941-33947) and probe.night=1 now also sets Main.dayTime
+false standalone for NPC probes (was shake-only).
+
+Evidence: probe (probe.npc=636 probe.gamemode=1 probe.night=1
+probe.npc_ai3=1, hv-shoot-674 base, 3000 ticks) pre-port fails tick 1
+exactly "unimplemented AI_120 expertMode NPC.cs 34084"; post-port passes
+twice per gamemode with identical state.zst (gm0 813e669f4c7d7ad8, gm1
+5b24d437d2ea1c9a, gm2 53ea47951fb7cf4b), digests differ per mode
+(expert damage selection live). Instrumented build confirmed the
+flag2 scheduler slot, the dash-override and case 11 (200 lance ticks)
+each executed. Enrage note: day probe kills the player at tick 348
+(9999 damage) -> fuzz lane's KillMe stop, not mine. make test PASS;
+five tape-replays PASS; rule-10 sample sweep (foreground, JOBS=4):
+72 runs, 0 FAIL, 0 unimpl. No oracle evidence. Rule 11 checked
+(file-local static matches the per-style helper convention). Scratch
+~/luminite-anvil/scratch/npc/s120/.
+
+ai_style_120.c: 7 -> 6 grep stops, all remaining port-safety
+(target>=300 guard, default ai[0], FindFrame type guard, type-636
+dispatch). Next step: combat.c residue (Gore 1153 extras, HitEffect
+66064 per-type arms, Damage 10385), projectile_update.c Kill
+catch-alls, npc_update.c residue.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 21)
+
+Audit batch 21, no code change: combat.c's "unimplemented HitEffect type
+420 death NPC.cs 67620" stop (combat.c ~8492) is unreachable dead code,
+same pattern as the session-18 death_events finding. The type-420 arm in
+hit_effect is shadowed by hit_effect_table's case 420/421 dispatch
+(combat.c ~4603, NPC.cs 67616-67643 incl. the death path: hfx_lunar_dust
+249/242 + gores 782/783/784), which runs first and returns handled.
+Evidence: instrumented build hit_effect entry shows type=420 life=-8883
+dmg=9999 from probe.kill, the 420 arm's own print never fires, and the
+run PASSes with no unimplemented (the table arm did the death work).
+probe.kill=60 probe.npc=420 (hv-shoot-674 base, 600 ticks) passes twice
+with identical state.zst 388dfd5191a3adc4 on the clean tree. Also
+re-audited the Gore.NewGore 1153 fail list (combat.c 2033): types
+825-827 (ChimneySmoke), 907-909, 706-717/943/1147/1160-1162
+(LiquidDroplet), 1202-1204 have no literal NewGore spawn site in the
+tick path (grep over the full C# tree: no NewGore call with those
+literals; SpecialAI 3 leaves are the computed-type sites). They stay
+fail-closed guards; noted unreachable-by-probe for now. make test 462
+PASS, 0 FAIL; tape-replay hv-shoot-674 PASS. Scratch
+~/luminite-anvil/scratch/npc/hfx420/.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 22)
+
+Audit batch 22, committed 63f90728 (tick_tape probe infra only, no
+sim change): the session-21-designated residue at combat.c 8758/8762
+(HitEffect Dust on-screen / type=N for combat_lane_pending_npc types)
+is unreachable for every admitted type. Added probe.hit=<damage> to
+tick_tape (non-lethal ApplyInteraction + StrikeNPC at tick 1, pairing
+with probe.kill) and swept all 67 pending types x {hit, kill} (134
+probe runs over hv-shoot-674, instrumented hit_effect fall-through
+trace): zero runs reach the fall-through. The session-21 gap list
+(26/147/158/159/665) was stale: 26 has a hardcoded arm (combat.c
+7410), 147/184 at 8414, 158/159 in the 82/158/159/250-261/634/635 arm
+at 5506, 665 in the caster arm at 5640, and 47/57/168 are k_hfx
+entries. The seven listed-range types with no k_hfx entry
+(400-402/421/424-426) are handled by hit_effect_lunar2 (combat.c 5756,
+ranges 396-411 + 420-429 + 493/507/517); probes for them PASS clean.
+Types 400/401 deactivate on tick 1 via the C#-mirrored aiStyle 81/82
+self-destructs (ai_style_081.c cites NPC.cs 27898-27902; type 400's
+in-life probe is therefore impossible in this base, matching C#). The
+8758/8762 stops stay as fail-closed guards for unlisted types in
+PENDING>=2 probe builds; noted unreachable-by-probe. A 944-line
+per-type VanillaHitEffect port written for the pending types
+(~/luminite-anvil/scratch/npc/hfxp/pending.patch) was found to be dead
+code and NOT applied. make test PASS (0 FAIL); rule-10 sample sweep
+71/71 clean, 0 unimplemented. Scratch ~/luminite-anvil/scratch/npc/hfxp/.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 23)
+
+Batch 23, committed 2b4d8058: probe.projectile full sweep (types 0-999,
+hv-shoot-674 base, 600 ticks each, 1000 runs) mapped every
+projectile_update.c Kill catch-all reach. Result: none of the Kill
+catch-alls (50708/57066/56744/54570/54319/57315) is reachable by any
+spawnable type; 980/1000 types run clean, 20 fail at 8 upstream stops,
+all ported: NewProjectile allowlist 184/980 (Wiring dart traps,
+Wiring.cs 1634/1533) and 623 (Stardust Guardian, Player.cs 13757);
+StatusNPC 668 buff arm (Projectile.cs 9507-9508) + no-arm guards for
+321/462/579/935/962/680; ExplodeTiles type 102 getGoodWorld radius-4
+arm (57089-57091); AI_001 275/276 expert seed homing (40834-40849);
+AI_001 table + Kill visual for DD2 Ballista bolt 680 (51518-51539);
+getGoodWorld pot bomb 28 (WorldGen.cs 41161-41164, replaces
+pot_fail). 868/869 stay blocked (TreeTops _variations unknown, already
+noted). VanillaAI dispatch fallback (projectile_update.c 732)
+re-audited: styles 0-195 all dispatched (119 with 118, 143 with 142,
+129/132/133/146 earlier in file), it is port-safety only. Evidence:
+post-port determinism for 102/275/637/680 identical state.zst twice
+each; make test 462 PASS 0 FAIL; tape-replay hv-shoot-674,
+liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample
+sweep 72 runs 0 FAIL 0 unimpl. No oracle evidence (port-only probes).
+Scratch ~/luminite-anvil/scratch/npc/killsw/ (1000 sweep logs, deletable).
 Round-4 fuzz lane, session 16 (tile_object platter + item_drop mouseItem):
 (1) tile_object.c TEFoodPlatter arms ported, commit d1900452 - PlaceItemInFrame
 selectedItem-58 mouseItem clone (TEFoodPlatter.cs:203-204) and TryPlacing
@@ -8831,6 +8973,62 @@ needed (recordings untouched). player/ UNIMPLEMENTED stays 526 grep lines
 (chest.c 33). Next step: item_drop.c GetItem port decision (116/193/199/216),
 death.c 19 / tile_object.c 22 / item_check.c 22 spot checks, and the LANE-DONE
 summary.
+## 2026-10-11 - cover round 3, session 20 (mars17 stalled 91/200; mars18 launched)
+
+- mars17 (400k ticks) PASSed but stalled: last kill at tick 131871,
+  invasionSize 200 -> 91. npc-dump at 399999: every near-stack killable NPC
+  (Drone 384, life=1) is paired with a dontTakeDamage Martian Probe (383)
+  2px closer on the beam path, and the frozen walkers at x=32589-32909 are
+  never the nearest non-dtd target - probe weaken/aim skip dtd
+  (tick_tape.c 4849), so zero kills for the last 268k ticks despite the
+  player firing at full life throughout.
+- mars18 launched (gated on load < 40 + flock /tmp/glm-sweep.lock, launcher
+  pid 2648091): same recipe, re-teleport alternates from tick 132300 between
+  x=32450 (unshielded frozen walkers become nearest targets) and the stack at
+  31966. Trace via peek_invasion.py on completion. No oracle evidence. No
+  code changes.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3, session 22 (probe runs need player_update=full; default abort mode never runs Player.UpdateManaRegen)
+
+- mars18 (gp-martian-1800 probe, no oracle evidence) stalled with zero kills:
+  the player fired exactly 3 Space Gun lasers (mana 20 -> 14 -> 8 -> 2), then
+  statMana froze at 2/20 and manaRegenDelay froze at 182.0 from tick 400 on -
+  Player.UpdateManaRegen never runs in the default (abort) mode, so held
+  autoReuse fire can never shoot again. Controlled replay (mars19) of
+  mars17's exact inputs on the same binary: default mode = same freeze,
+  zero kills by 2000; --set player_update=full reproduces mars17's kills at
+  the identical ticks 815/822/834 (invasionSize 200 -> 197).
+  All cover-lane event probes now pass --set player_update=full explicitly.
+- mars18 killed (pid 2793716) and relaunched as mars20 (400k ticks, ETA
+  ~23:20 MT): mars18's alternating re-teleport tape (x=32450 / 31966 from
+  tick 132300) + player_update=full. Sanity 2000-tick run PASSes with
+  arming at 354 and the mars17 kill pattern.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3, session 24 (C# kill-order analysis: the dtd pair is clearable - Drone first, then the Probe loses dontTakeDamage)
+
+- mars20 healthy on the proven recipe (player_update=full): arming at tick
+  354, kills at 815/822/834 (mars17/mars19-identical), invasionSize 182/200
+  by tick ~11k, mirroring mars17's cadence before its stall. Alternating
+  re-teleports (x=32450 / 31966) start at tick 132300, just past mars17's
+  stall point of 91.
+- C# reading closes the "Probes are permanently shielded" question from
+  session 20: a Martian Probe (383) spawns its own Drone (384) and is
+  dontTakeDamage ONLY while that Drone lives (NPC.cs 42727-42759: dtd =
+  Main.npc[ai[2]-1].active && type==384); the Drone in turn self-destructs
+  the tick its Probe dies (NPC.cs 25416-25432, aiStyle 72). So the pair has
+  a kill order: Drone first, then the unshielded Probe (life 300, ~15 Space
+  Gun shots). From the x=32450 teleport side each Drone (x~32000) is closer
+  to the player than its paired Probe (x~31998), so probe.aim=2 targets the
+  Drone first - the alternating tape can in principle drive invasionSize to
+  0 and reach tr_tick_invasion_apply_size_zero_flag (invasion_start.c
+  100-133, Main.cs 55889 SetEventFlagCleared(ref NPC.downedMartians, 3);
+  completion gate invasionSize <= 0, Main.cs 55866-55889). The port
+  implements the same gating faithfully (ai_style_003.c 1757-1798, citing
+  NPC.cs 42727-42749: dont_take_damage while the ai[2] slot holds an active
+  384), so the kill-order lever exists on the port, not just in C#.
+- No code changes this session; nothing to commit. No oracle evidence.
 <!-- /ai -->
 
 ## 2026-10-11 (round 4, session 24)

@@ -28,6 +28,7 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_weather.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/player/player.h"
 #include "terraria/item/item.h"
 #include "terraria/tick_worldgen.h"
@@ -98,6 +99,14 @@ typedef struct {
      * kill their spawns and the waves advance; probe.weaken_from = T starts
      * that at tape tick T (a Martian Probe 399 must live to start its event). */
     int32_t probe_liquid, probe_mount, probe_aim, probe_weaken, probe_weaken_from;
+    /* probe.kill = tick: strike the probe NPC with lethal player damage
+     * through NPC.StrikeNPC (port-only) so death-event arms run with
+     * playerInteraction set. */
+    int32_t probe_kill;
+    /* probe.hit = damage: strike the probe NPC with that (non-lethal) player
+     * damage at tick 1 through NPC.StrikeNPC (port-only), so the living
+     * VanillaHitEffect dust arms run. */
+    int32_t probe_hit;
     /* probe.screen = 1: follow the my-player camera every tick
      * (Main.screenPosition, port-only; dust/gore on-screen culls). */
     int32_t probe_screen;
@@ -130,6 +139,7 @@ typedef struct {
      * with ai[3] = 1, mirroring the zenith spawn at NPC.cs 65182-65187
      * (port-only). */
     int32_t probe_mech_queen;
+    int32_t probe_npc_ai3;
     /* probe.halloween / probe.xmas = 1: set Main.halloween / Main.xMas
      * before the run (port-only; seasonal drop-condition arms). */
     int32_t probe_halloween;
@@ -319,6 +329,8 @@ static void cfg_init(tape_cfg *c)
     memset(c, 0, sizeof(*c));
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
+    c->probe_kill = -1;
+    c->probe_hit = -1;
     c->probe_seed = 0;
     c->probe_eclipse = 0;
     c->probe_hardcore = 0;
@@ -601,6 +613,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.weaken") == 0) c->probe_weaken = (int32_t)v;
         else if (strcmp(key, "probe.weaken_from") == 0) c->probe_weaken_from = (int32_t)v;
         else if (strcmp(key, "probe.drop_item") == 0) c->probe_drop_item = (int32_t)v;
+        else if (strcmp(key, "probe.kill") == 0) c->probe_kill = (int32_t)v;
+        else if (strcmp(key, "probe.hit") == 0) c->probe_hit = (int32_t)v;
         else if (strcmp(key, "probe.convert") == 0) c->probe_convert = (int32_t)v;
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
          * set before the probe spawns (port-only secret-seed probes). */
@@ -609,6 +623,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
         else if (strcmp(key, "probe.npc2") == 0) c->probe_npc2 = (int32_t)v;
         else if (strcmp(key, "probe.mech_queen") == 0) c->probe_mech_queen = (int32_t)v;
+        /* probe.npc_ai3=N: spawn probe.npc with ai[3] = N (e.g. 1 = Empress
+         * phase 2, AI_120_HallowBoss_IsInPhase2 NPC.cs 33941-33947). */
+        else if (strcmp(key, "probe.npc_ai3") == 0) c->probe_npc_ai3 = (int32_t)v;
         else if (strcmp(key, "probe.halloween") == 0) c->probe_halloween = (int32_t)v;
         else if (strcmp(key, "probe.xmas") == 0) c->probe_xmas = (int32_t)v;
         else if (strcmp(key, "probe.eclipse") == 0) c->probe_eclipse = (int32_t)v;
@@ -4621,8 +4638,14 @@ worker:
                 tr_tick_collections_touch(sim->ck, "Main.chest");
             }
         }
+        if (cfg.probe_night && cfg.probe_npc >= 0) {
+            /* Standalone night for NPC probes (Main.dayTime = false; the
+             * 13724 boot time is a valid night value, < 28800). */
+            sim->world.day_time = 0;
+        }
         if (cfg.probe_npc >= 0) {
-            float ai3 = (cfg.probe_mech_queen && cfg.probe_npc == 127) ? 1.0f : 0.0f;
+            float ai3 = (cfg.probe_mech_queen && cfg.probe_npc == 127) ? 1.0f
+                        : (float)cfg.probe_npc_ai3;
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, ai3, 255, &pslot);
             probe_npc_slot = pslot;
         }
@@ -5110,6 +5133,34 @@ worker:
                 - (float)sim->world.screen_width / 2.0f;
             sim->world.screen_position.y = mp->position.y + (float)(mp->height / 2)
                 - (float)sim->world.screen_height / 2.0f;
+        }
+        if (cfg.probe && cfg.probe_kill >= 0 && t == cfg.probe_kill
+            && probe_npc_slot >= 0 && probe_npc_slot < sim->npc_count
+            && sim->npcs[probe_npc_slot].active) {
+            /* Projectile.Damage applies NPC.ApplyInteraction (NPC.cs 61096)
+             * before StrikeNPC; checkDead (and DoDeathEvents) run inside the
+             * strike, so the interaction must land first. */
+            int krc = tr_npc_combat_player_interaction(
+                sim, &sim->npcs[probe_npc_slot], sim->world.my_player);
+            if (krc == TR_TICK_OK)
+                krc = tr_npc_strike_npc(sim, &sim->npcs[probe_npc_slot], 9999,
+                                        1, 0, 0.0f, 0);
+            if (krc != TR_TICK_OK)
+                fprintf(stderr, "probe kill rc=%d %s\n", krc, sim->err);
+        }
+        if (cfg.probe && cfg.probe_hit >= 0 && t == 1
+            && probe_npc_slot >= 0 && probe_npc_slot < sim->npc_count
+            && sim->npcs[probe_npc_slot].active) {
+            /* Same ApplyInteraction-then-StrikeNPC order as probe.kill, but
+             * with probe damage so the NPC survives (living VanillaHitEffect
+             * arms, NPC.cs 66064). */
+            int krc = tr_npc_combat_player_interaction(
+                sim, &sim->npcs[probe_npc_slot], sim->world.my_player);
+            if (krc == TR_TICK_OK)
+                krc = tr_npc_strike_npc(sim, &sim->npcs[probe_npc_slot],
+                                        cfg.probe_hit, 1, 0, 0.0f, 0);
+            if (krc != TR_TICK_OK)
+                fprintf(stderr, "probe hit rc=%d %s\n", krc, sim->err);
         }
         if (cfg.probe && cfg.probe_dresser > 0 && t == cfg.probe_dresser - 1) {
             /* Lay the dresser tiles the tick before the clicks: an earlier

@@ -304,9 +304,6 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "explode tiles has no sim");
     if (proj->owner != sim->world.my_player)
         return TR_TICK_OK;
-    if (proj->type == 102 && sim->world.get_good_world && !sim->world.remix_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented ExplodeTiles type 102 getGoodWorld Projectile.cs 57089");
     if (proj->type == 30 || proj->type == 517 || proj->type == 397
         || proj->type == 588) {
         radius = 4;
@@ -327,8 +324,12 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
         || (proj->type >= 142 && proj->type <= 144) || proj->type == 339
         || proj->type == 341 || proj->type == 780 || proj->type == 781 || proj->type == 782
         || proj->type == 804 || proj->type == 783 || proj->type == 863 || proj->type == 796
-        || proj->type == 797 || proj->type == 798 || proj->type == 809) {
+        || proj->type == 797 || proj->type == 798 || proj->type == 809
+        || (proj->type == 102 && sim->world.get_good_world
+            && !sim->world.remix_world) /* Projectile.cs 57089 */) {
         radius = 3;
+        if (proj->type == 102) /* getGoodWorld FTW arm. Projectile.cs 57090-57091. */
+            radius = 4;
         if ((proj->type >= 142 && proj->type <= 144) || proj->type == 341)
             radius = 5;
         if (proj->type == 28 || proj->type == 37 || proj->type == 516

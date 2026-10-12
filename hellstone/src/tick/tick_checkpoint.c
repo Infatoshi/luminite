@@ -4,7 +4,9 @@
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tick_profile.h"
 
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdarg.h>
@@ -437,6 +439,193 @@ static void chunk_stamp_write(const char *path, const uint8_t *digest)
     verify_stamp_write_at(sp, path, digest);
 }
 
+/* The collections .zst is ~113 KB but decompresses to 264 MB, and a
+ * segment resume reloads the same snapshot from every run that resumes
+ * from it. After a decompress the payload is stored under
+ * $TICK_VERIFY_CACHE/colcache/<sha256 of the .zst bytes> and later loads
+ * mmap it MAP_PRIVATE instead of decompressing. Keyed by the compressed
+ * bytes' digest, so the directory is content-addressed and shared safely
+ * by every build and worktree (unlike the binary-keyed stamps above).
+ * The stamp records the cache file's stat; a missing or stale stamp, a
+ * size mismatch or a mapping failure all fall back to the plain
+ * decompress (fail closed). Cache files are immutable once renamed into
+ * place; the oldest files are unlinked to keep the directory under
+ * TICK_COLCACHE_GB (default 20, 0 disables the cap). Storing is skipped
+ * on a snapshot's first load (no prior stamp for the .zst means nothing
+ * has been seen to re-load it yet), so per-run unique checkpoints never
+ * pay the write. */
+static int colcache_dir(char *out, size_t cap)
+{
+    const char *dir = getenv("TICK_VERIFY_CACHE");
+    if (!dir || !dir[0])
+        return -1;
+    return snprintf(out, cap, "%s/colcache", dir) < (int)cap ? 0 : -1;
+}
+
+/* Fill DIR/PATH/STAMP and DIGEST for the cache entry of the compressed
+ * bytes CBUF/CN; 0 when the cache is usable. */
+static int colcache_key(const uint8_t *cbuf, size_t cn, char *dir, size_t dcap,
+                        char *path, size_t pcap, char *sp, size_t scap,
+                        uint8_t digest[TR_CK_DIGEST_LEN])
+{
+    char hex[2 * TR_CK_DIGEST_LEN + 1];
+    int i;
+    if (colcache_dir(dir, dcap) != 0)
+        return -1;
+    tr_ck_sha256(cbuf, cn, digest);
+    for (i = 0; i < TR_CK_DIGEST_LEN; i++)
+        snprintf(hex + 2 * i, 3, "%02x", digest[i]);
+    if (snprintf(path, pcap, "%s/%s", dir, hex) >= (int)pcap
+        || snprintf(sp, scap, "%s.stamp", path) >= (int)scap)
+        return -1;
+    return 0;
+}
+
+/* 1 when a verify stamp already exists for PATH from any prior load:
+ * the file was hashed before, by this or another build, so the snapshot
+ * it belongs to is known to be re-loaded. The cache only stores payloads
+ * for such snapshots; a checkpoint no other run resumes from never pays
+ * the 264 MB write. */
+static int any_stamp_exists(const char *path)
+{
+    char sp[4096];
+    struct stat st;
+    if (verify_stamp_path(path, sp, sizeof(sp)) != 0)
+        return 0;
+    return stat(sp, &st) == 0;
+}
+
+/* MAP_PRIVATE view of the cached decompressed payload for the compressed
+ * bytes CBUF/CN, or NULL on any miss. EXPECT is the frame's decompressed
+ * size; a cache file of any other size is ignored. */
+static uint8_t *colcache_map(const uint8_t *cbuf, size_t cn, size_t expect)
+{
+    char dir[4096], path[4200], sp[4200];
+    uint8_t digest[TR_CK_DIGEST_LEN];
+    struct stat st;
+    uint8_t *map;
+    int fd;
+    if (colcache_key(cbuf, cn, dir, sizeof(dir), path, sizeof(path), sp,
+                     sizeof(sp), digest) != 0)
+        return NULL;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)
+        || st.st_size != (off_t)expect || !verify_stamp_ok_at(sp, path, digest))
+        return NULL;
+    fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return NULL;
+    map = (uint8_t *)mmap(NULL, expect, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (map == MAP_FAILED)
+        return NULL;
+    return map;
+}
+
+/* Unlink the oldest cache files until the directory fits the byte cap
+ * (TICK_COLCACHE_GB, default 20; 0 or a negative value disables the
+ * cap). KEEP is exempt (the file just stored). */
+struct colcache_ent {
+    const char *name;
+    long long mtime;
+    long long size;
+};
+
+static int colcache_cmp(const void *a, const void *b)
+{
+    const struct colcache_ent *x = (const struct colcache_ent *)a;
+    const struct colcache_ent *y = (const struct colcache_ent *)b;
+    if (x->mtime != y->mtime)
+        return x->mtime < y->mtime ? -1 : 1;
+    return strcmp(x->name, y->name);
+}
+
+static void colcache_evict(const char *keep)
+{
+    char dir[4096];
+    const char *gb = getenv("TICK_COLCACHE_GB");
+    long long cap = 20, total = 0;
+    struct dirent **list;
+    struct colcache_ent *ents;
+    int n, i;
+    if (colcache_dir(dir, sizeof(dir)) != 0)
+        return;
+    if (gb && gb[0]) {
+        cap = (long long)atoll(gb);
+        if (cap <= 0)
+            return;
+    }
+    cap *= 1024ll * 1024ll * 1024ll;
+    n = scandir(dir, &list, NULL, alphasort);
+    if (n <= 0)
+        return;
+    ents = (struct colcache_ent *)malloc((size_t)n * sizeof(*ents));
+    if (!ents) {
+        while (n-- > 0) free(list[n]);
+        free(list);
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        char path[4200];
+        struct stat st;
+        ents[i].name = NULL;
+        if (snprintf(path, sizeof(path), "%s/%s", dir, list[i]->d_name) < (int)sizeof(path)
+            && stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
+            ents[i].name = list[i]->d_name;
+            ents[i].mtime = (long long)st.st_mtim.tv_sec;
+            ents[i].size = (long long)st.st_size;
+            total += ents[i].size;
+        }
+    }
+    qsort(ents, (size_t)n, sizeof(*ents), colcache_cmp);
+    for (i = 0; i < n && total > cap; i++) {
+        char path[4200];
+        if (!ents[i].name || strcmp(ents[i].name, keep) == 0)
+            continue;
+        snprintf(path, sizeof(path), "%s/%s", dir, ents[i].name);
+        if (unlink(path) == 0)
+            total -= ents[i].size;
+    }
+    for (i = 0; i < n; i++)
+        free(list[i]);
+    free(list);
+    free(ents);
+}
+
+/* Store the decompressed payload for the compressed bytes CBUF/CN and
+ * stamp it. Best effort: any failure leaves the next load on the
+ * decompress path. */
+static void colcache_store(const uint8_t *cbuf, size_t cn, const uint8_t *payload,
+                           size_t len)
+{
+    char dir[4096], path[4200], sp[4200], tmp[4200];
+    uint8_t digest[TR_CK_DIGEST_LEN];
+    struct stat st;
+    FILE *f;
+    if (colcache_key(cbuf, cn, dir, sizeof(dir), path, sizeof(path), sp,
+                     sizeof(sp), digest) != 0)
+        return;
+    if (mkdir(dir, 0777) != 0 && errno != EEXIST)
+        return;
+    if (stat(path, &st) == 0 && st.st_size == (off_t)len) {
+        verify_stamp_write_at(sp, path, digest);
+        return;
+    }
+    snprintf(tmp, sizeof(tmp), "%.4096s.tmp.%ld", path, (long)getpid());
+    f = fopen(tmp, "wb");
+    if (!f)
+        return;
+    if (fwrite(payload, 1, len, f) != len || fclose(f) != 0) {
+        remove(tmp);
+        return;
+    }
+    if (rename(tmp, path) != 0) {
+        remove(tmp);
+        return;
+    }
+    verify_stamp_write_at(sp, path, digest);
+    colcache_evict(strrchr(path, '/') + 1);
+}
+
 /* A packed reference copy (scripts/ref-pack.sh) keeps each section as
  * PATH.zst; the plain file wins when both exist. Decompressed in process
  * with libzstd; the recordings were packed by the zstd CLI with --long=31,
@@ -510,7 +699,24 @@ static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, siz
                 return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
             }
             buf_huge(tmp, want);
-            n = ZSTD_decompressDCtx(d, tmp, fs, cbuf, cn);
+            if (adopt) {
+                /* The collections payload: serve a previous decompress
+                 * from the content-addressed cache when one is stored,
+                 * otherwise decompress and (when this snapshot was
+                 * loaded before) store it for the next load. */
+                uint8_t *cmap = colcache_map(cbuf, cn, (size_t)fs);
+                if (cmap) {
+                    memcpy(tmp, cmap, (size_t)fs);
+                    munmap(cmap, (size_t)fs);
+                    n = (size_t)fs;
+                } else {
+                    n = ZSTD_decompressDCtx(d, tmp, fs, cbuf, cn);
+                    if (!ZSTD_isError(n) && n == (size_t)fs && any_stamp_exists(zpath))
+                        colcache_store(cbuf, cn, tmp, (size_t)fs);
+                }
+            } else {
+                n = ZSTD_decompressDCtx(d, tmp, fs, cbuf, cn);
+            }
             free(cbuf);
             ZSTD_freeDCtx(d);
             if (ZSTD_isError(n) || n != (size_t)fs) {
@@ -5895,6 +6101,34 @@ typedef const uint8_t *(*col_pre_fn)(void *ud, int32_t f, int32_t slot, size_t *
  * changes, the bytes from the first dirty slot on are rebuilt in one pass
  * (one copy of the tail instead of one memmove of it per slot: the first
  * store after load can resize all 256 player slots of a 260 MB buffer). */
+/* Encode memo for the splice: the first dirty slot's encoding plus its
+ * whoAmI window offset. A dirty slot whose tree equals the reference tree
+ * but for whoAmI (twineq_value) reuses the reference bytes with its own
+ * index patched into the window, skipping a full re-encode (a final digest
+ * re-encodes every player slot, and on many fixtures all 256 trees are
+ * identical but for whoAmI). */
+typedef struct {
+    int on;                 /* armed: bytes/woff/ref valid */
+    int32_t ref;            /* reference slot index */
+    uint8_t *bytes;         /* reference encoding */
+    size_t len;             /* its byte count */
+    size_t woff;            /* whoAmI window offset in bytes */
+} splice_memo_t;
+
+static int twineq_value(const tr_ck_value_t *a, const tr_ck_value_t *b, int root);
+static int twineq_whoami(const tr_ck_value_t *obj, int32_t *out);
+
+/* Copy the reference encoding into dst with the slot's own index patched
+ * into the whoAmI window (dst has room for m->len bytes). */
+static void splice_memo_patch(const splice_memo_t *m, int32_t slot, uint8_t *dst)
+{
+    memcpy(dst, m->bytes, m->len);
+    dst[m->woff] = (uint8_t)slot;
+    dst[m->woff + 1] = (uint8_t)((uint32_t)slot >> 8);
+    dst[m->woff + 2] = (uint8_t)((uint32_t)slot >> 16);
+    dst[m->woff + 3] = (uint8_t)((uint32_t)slot >> 24);
+}
+
 /* Parallel slot encoding for collections_splice_pool: each thread encodes
  * its share of the dirty slots into its own buffer (encode_value reads the
  * tree only). A final digest after a run re-encodes every player slot (all
@@ -5906,6 +6140,7 @@ typedef struct {
     uint8_t *buf;
     size_t cap, n;
     size_t *off, *len;
+    const splice_memo_t *memo;
     int rc;
 } par_enc_t;
 
@@ -5920,6 +6155,34 @@ static void *par_enc_thread(void *vp)
     c.err_cap = sizeof(err);
     t->rc = TR_CK_OK;
     for (i = t->a; i < t->b; i++) {
+        /* Memo hit: the slot's tree equals the reference tree but for
+         * whoAmI (which must read the slot's own index); reuse the
+         * reference bytes with this slot's index patched in. */
+        if (t->memo->on && t->slots[i] != t->memo->ref) {
+            int32_t w = -1;
+            if (twineq_whoami(&t->objs[t->slots[i]], &w) && w == t->slots[i]
+                && twineq_value(&t->objs[t->slots[i]], &t->objs[t->memo->ref], 1)) {
+                for (;;) {
+                    if (t->buf && t->cap - t->n >= t->memo->len)
+                        break;
+                    {
+                        size_t cap = t->cap ? t->cap * 2 : (size_t)8 << 20;
+                        uint8_t *q = (uint8_t *)realloc(t->buf, cap);
+                        if (!q) {
+                            t->rc = TR_CK_ERR_ARENA;
+                            return NULL;
+                        }
+                        t->buf = q;
+                        t->cap = cap;
+                    }
+                }
+                splice_memo_patch(t->memo, t->slots[i], t->buf + t->n);
+                t->off[i] = t->n;
+                t->len[i] = t->memo->len;
+                t->n += t->memo->len;
+                continue;
+            }
+        }
         for (;;) {
             bout_t enc;
             memset(&enc, 0, sizeof(enc));
@@ -5955,6 +6218,153 @@ static void *par_enc_thread(void *vp)
 /* Encode V into *buf (grown as needed); *len gets the byte count. */
 static int crosscheck_encode(ck_ctx *ctx, uint8_t **buf, size_t *cap,
                              const tr_ck_value_t *v, size_t *len);
+
+/* Exact tree equality for the splice's encode memo: 1 when A and B are
+ * guaranteed to encode to identical bytes (encode_value is a pure function
+ * of the tree). WHEN_ROOT skips the root object's "whoAmI" field in both
+ * trees; the caller patches each side's own value into the reused bytes.
+ * Dict and hashset pairs are compared in insertion order: equal order
+ * implies equal key-sorted bytes, a different order just misses the memo. */
+static int twineq_str(const char *a, int32_t alen, const char *b, int32_t blen)
+{
+    if (alen != blen) return 0;
+    if (alen <= 0) return 1;
+    return !a || !b ? a == b : memcmp(a, b, (size_t)alen) == 0;
+}
+
+static int twineq_value(const tr_ck_value_t *a, const tr_ck_value_t *b, int root)
+{
+    int32_t i;
+    if (a == b) return 1;
+    if (!a || !b || a->kind != b->kind) return 0;
+    switch (a->kind) {
+    case TR_CK_KIND_NULL:
+        return 1;
+    case TR_CK_KIND_BOOL: return a->b == b->b;
+    case TR_CK_KIND_I8: return a->i8v == b->i8v;
+    case TR_CK_KIND_U8: return a->u8v == b->u8v;
+    case TR_CK_KIND_I16: return a->u.i16 == b->u.i16;
+    case TR_CK_KIND_U16: return a->u.u16 == b->u.u16;
+    case TR_CK_KIND_I32: return a->u.i32 == b->u.i32;
+    case TR_CK_KIND_U32: return a->u.u32 == b->u.u32;
+    case TR_CK_KIND_I64: return a->u.i64 == b->u.i64;
+    case TR_CK_KIND_U64: return a->u.u64 == b->u.u64;
+    case TR_CK_KIND_F32: return bits_u32(a->u.f32) == bits_u32(b->u.f32);
+    case TR_CK_KIND_F64: return bits_u64(a->u.f64) == bits_u64(b->u.f64);
+    case TR_CK_KIND_STRING:
+        return twineq_str(a->u.str.ptr, a->u.str.len, b->u.str.ptr, b->u.str.len);
+    case TR_CK_KIND_ENUM:
+        return a->u.enumv.raw == b->u.enumv.raw
+            && twineq_str(a->u.enumv.type_name, a->u.enumv.type_len,
+                          b->u.enumv.type_name, b->u.enumv.type_len);
+    case TR_CK_KIND_GUID:
+        return memcmp(a->u.guid, b->u.guid, 16) == 0;
+    case TR_CK_KIND_DATETIME:
+        return a->u.datetime.ticks == b->u.datetime.ticks
+            && a->u.datetime.kind == b->u.datetime.kind;
+    case TR_CK_KIND_POINT:
+        return a->u.point.x == b->u.point.x && a->u.point.y == b->u.point.y;
+    case TR_CK_KIND_POINT16:
+        return a->u.point16.x == b->u.point16.x && a->u.point16.y == b->u.point16.y;
+    case TR_CK_KIND_RECT:
+        return a->u.rect.x == b->u.rect.x && a->u.rect.y == b->u.rect.y
+            && a->u.rect.w == b->u.rect.w && a->u.rect.h == b->u.rect.h;
+    case TR_CK_KIND_VEC2:
+        return bits_u32(a->u.vec2.x) == bits_u32(b->u.vec2.x)
+            && bits_u32(a->u.vec2.y) == bits_u32(b->u.vec2.y);
+    case TR_CK_KIND_VEC2D:
+        return bits_u64(a->u.vec2d.x) == bits_u64(b->u.vec2d.x)
+            && bits_u64(a->u.vec2d.y) == bits_u64(b->u.vec2d.y);
+    case TR_CK_KIND_COLOR:
+        return memcmp(a->u.guid, b->u.guid, 4) == 0;
+    case TR_CK_KIND_NULLABLE:
+        if (!a->u.inner || !b->u.inner) return a->u.inner == b->u.inner;
+        return twineq_value(a->u.inner, b->u.inner, 0);
+    case TR_CK_KIND_ARRAY:
+    case TR_CK_KIND_LIST:
+    case TR_CK_KIND_QUEUE:
+    case TR_CK_KIND_HASHSET:
+        if (a->n != b->n) return 0;
+        if (!twineq_str(a->u.seq.type_name, a->u.seq.type_len,
+                        b->u.seq.type_name, b->u.seq.type_len))
+            return 0;
+        if (a->kind == TR_CK_KIND_ARRAY) {
+            if (a->u.seq.rank != b->u.seq.rank) return 0;
+            for (i = 0; i < a->u.seq.rank; i++)
+                if (a->u.seq.lengths[i] != b->u.seq.lengths[i]) return 0;
+        }
+        for (i = 0; i < a->n; i++)
+            if (!twineq_value(&a->u.seq.items[i], &b->u.seq.items[i], 0)) return 0;
+        return 1;
+    case TR_CK_KIND_DICT:
+        if (a->n != b->n) return 0;
+        if (!twineq_str(a->u.dict.type_name, a->u.dict.type_len,
+                        b->u.dict.type_name, b->u.dict.type_len))
+            return 0;
+        for (i = 0; i < a->n; i++) {
+            if (!twineq_value(&a->u.dict.keys[i], &b->u.dict.keys[i], 0)) return 0;
+            if (!twineq_value(&a->u.dict.vals[i], &b->u.dict.vals[i], 0)) return 0;
+        }
+        return 1;
+    case TR_CK_KIND_TUPLE2:
+        if (!twineq_str(a->u.seq.type_name, a->u.seq.type_len,
+                        b->u.seq.type_name, b->u.seq.type_len))
+            return 0;
+        for (i = 0; i < 2; i++)
+            if (!twineq_value(&a->u.seq.items[i], &b->u.seq.items[i], 0)) return 0;
+        return 1;
+    case TR_CK_KIND_OBJECT: {
+        int32_t skip = -1;
+        if (a->n != b->n) return 0;
+        if (!twineq_str(a->u.object.type_name, a->u.object.type_len,
+                        b->u.object.type_name, b->u.object.type_len))
+            return 0;
+        if (root) {
+            /* Same schema on both sides (the names are interned), so the
+             * skip index is the same in both trees. */
+            for (i = 0; i < a->n; i++)
+                if (a->u.object.names[i]
+                    && strcmp(a->u.object.names[i], "whoAmI") == 0) { skip = i; break; }
+            if (skip < 0
+                || skip >= b->n
+                || !b->u.object.names[skip]
+                || strcmp(b->u.object.names[skip], "whoAmI") != 0)
+                return 0;
+        }
+        for (i = 0; i < a->n; i++) {
+            if (i == skip) continue;
+            if (a->u.object.names[i] != b->u.object.names[i]
+                && !twineq_str(a->u.object.names[i],
+                               a->u.object.names[i] ? (int32_t)strlen(a->u.object.names[i]) : 0,
+                               b->u.object.names[i],
+                               b->u.object.names[i] ? (int32_t)strlen(b->u.object.names[i]) : 0))
+                return 0;
+            if (!twineq_value(&a->u.object.fields[i], &b->u.object.fields[i], 0)) return 0;
+        }
+        return 1;
+    }
+    case TR_TICK_KIND_SLOT:
+        return a->u8v == b->u8v && a->u.i32 == b->u.i32;
+    default:
+        return 0;
+    }
+}
+
+/* The root's whoAmI i32 of OBJ, or 0 when the field is missing (the caller
+ * then refuses the memo for that slot). */
+static int twineq_whoami(const tr_ck_value_t *obj, int32_t *out)
+{
+    int32_t i;
+    if (obj->kind != TR_CK_KIND_OBJECT) return 0;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], "whoAmI") == 0) {
+            if (obj->u.object.fields[i].kind != TR_CK_KIND_I32) return 0;
+            *out = obj->u.object.fields[i].u.i32;
+            return 1;
+        }
+    }
+    return 0;
+}
 
 /* Locate the whoAmI window in a player slot's encoding: re-encode the tree
  * with whoAmI XORed by a sentinel (every byte differs, so the diff is one
@@ -6022,6 +6432,7 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     uint8_t *stage = NULL;
     size_t stage_n = 0;
     size_t stage_cap = 0;
+    splice_memo_t memo = {0};
     uint8_t *tmp = NULL;
     int32_t nd = 0;
     int32_t i;
@@ -6088,6 +6499,34 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
             }
         }
     }
+    /* Arm the encode memo: encode the first dirty slot once and calibrate
+     * its whoAmI window; slots whose tree is equal but for whoAmI reuse the
+     * bytes with their own index patched in. Any failure leaves the memo
+     * off (every slot encodes in full). */
+    memo.ref = -1;
+    if (objs == ck->players.objects && nd >= 4) {
+        uint8_t *mbytes = NULL;
+        size_t mcap = 0, mlen = 0;
+        uint8_t *cal = NULL;
+        size_t cal_cap = 0;
+        int w = -1;
+        if (crosscheck_encode(ctx, &mbytes, &mcap, &objs[slots[0]], &mlen) == TR_CK_OK)
+            w = player_twin_calibrate(ctx, &objs[slots[0]], slots[0], mbytes, mlen,
+                                      &cal, &cal_cap);
+        free(cal);
+        if (w >= 0 && mlen > (size_t)w + 4) {
+            memo.on = 1;
+            memo.ref = slots[0];
+            memo.bytes = mbytes;
+            memo.len = mlen;
+            memo.woff = (size_t)w;
+        } else {
+            ctx->err_code = TR_CK_OK;
+            if (ctx->err && ctx->err_cap)
+                ctx->err[0] = 0;
+            free(mbytes);
+        }
+    }
     if (!pre && nd >= 16 && !getenv("TICK_SPLICE_SERIAL")) {
         /* Encode the dirty slots on threads first; the loop below takes
          * them as precomputed bytes. */
@@ -6118,6 +6557,7 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
                 pt[t].b = (int32_t)((int64_t)nd * (t + 1) / npt);
                 pt[t].off = poff;
                 pt[t].len = plen;
+                pt[t].memo = &memo;
                 for (k = pt[t].a; k < pt[t].b; k++)
                     powner[k] = t;
             }
@@ -6150,7 +6590,35 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
         } else if (npt > 0) {
             ptr[nd] = pt[powner[nd]].buf + poff[nd];
             len[nd] = plen[nd];
+        } else if (memo.on && s != memo.ref) {
+            /* Memo hit (same test as par_enc_thread): reuse the reference
+             * bytes with this slot's index patched into the whoAmI window. */
+            int32_t w = -1;
+            if (twineq_whoami(&objs[s], &w) && w == s
+                && twineq_value(&objs[s], &objs[memo.ref], 1)) {
+                for (;;) {
+                    if (stage && stage_cap - stage_n >= memo.len)
+                        break;
+                    {
+                        size_t cap = stage_cap ? stage_cap * 2 : (size_t)4 << 20;
+                        uint8_t *q = (uint8_t *)realloc(stage, cap);
+                        if (!q) {
+                            rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice stage alloc");
+                            goto done;
+                        }
+                        stage = q;
+                        stage_cap = cap;
+                    }
+                }
+                splice_memo_patch(&memo, s, stage + stage_n);
+                ptr[nd] = NULL;
+                off[nd] = stage_n;
+                len[nd] = memo.len;
+                stage_n += memo.len;
+            } else
+                goto serial_encode;
         } else {
+serial_encode:
             /* Encode at the end of the staging buffer, growing it. */
             for (;;) {
                 bout_t enc;
@@ -6342,6 +6810,7 @@ done:
             free(pt[t].buf);
     }
     free(eff);
+    free(memo.bytes);
     free(pslot);
     free(poff);
     free(plen);
