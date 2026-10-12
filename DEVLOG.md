@@ -9088,3 +9088,42 @@ target cannot run on Anvil: fixtures world-tile-fall-v1 live on tetra
 Follow-up: direct-call unit probe for the OOB arms; next stops in
 tile_interact_stubs.c (17) and coin_revenge.c (10).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 2 (5 sites closed in tick_worldgen.c: SmashAltar drunk/remix/tenth arms + 3 dead guards)
+
+- tr_worldgen_smash_altar: drunk-world ore tier toggles ported
+  (WorldGen.cs 34141-34145 adamantite pre-switch, 34168-34173 mythril,
+  34194-34199 cobalt), remix ore depth j2 re-draw (34244-34252), and the
+  tenth-anniversary OreRunner strength range 5..10+num4 (34253-34256).
+  Replaces both fail-closed returns (drunk/tenth 34141/34254, remix
+  34244). No oracle evidence for the new arms: probe reach is
+  gp-sand-541 + probe.tile=26 + probe.hardmode=1 + probe.inv=367:1@0
+  (Pwnhammer) 300 ticks - probe.seed=8 (new drunkWorld bit) PASSes twice
+  with identical state.zst 58ded2c1c683dc416ec99af6b8f5bafc, probe.seed=1
+  (tenth) PASSes twice with 2d7aa45721a27d8fbfca24ee7c564c9d, both
+  contain the 34160 RNG citation proving the smash ran; the base
+  hardmode probe (2bbe4267...) and no-hardmode probe (10916d6b...) differ
+  as expected. remix probe blocked one hop earlier by the SetRemixHax
+  stub (tick_in_world.c Main.cs:15272) - the remix arm is unreachable
+  until that stop is ported.
+- KillTile/ReplaceWall: the drop<0 GetItemDrops guards were dead -
+  tr_world_kill_wall_get_item_drops (tile_drops.c, full WorldGen.cs
+  43730-44388 table) returns only positive item ids or 0, and
+  drop_wall_item culls 0 exactly like C# KillWall_DropItems num > 0
+  (WorldGen.cs 43726-43729). 2 sites closed.
+- kill_tile_fail_ex: removed the effectOnly 128/269 guard. The mannequin
+  branches run at the top (kill_tile_mannequin, WorldGen.cs 46247-46276);
+  after them the 470/475 survive test, dust loop and effectOnly return
+  are shared below, matching KillTile 46247-46383. No oracle evidence:
+  no port caller can fire the arm (Collision.HitTiles and the worm/
+  projectile paths require solid tiles, try_pound requires slopeable/
+  solid), but the fail-closed stop is gone and the path is now exact.
+- tick_tape: probe.seed bits 8 = drunkWorld, 16 = remixWorld (port-only).
+
+Count: 202 -> 194 UNIMPLEMENTED line matches in world+tick excluding
+wiring.c (5 fail-closed sites). Gates: make test 462 PASS exit 0;
+gp-sand-541, hv-shoot-674, wl-trapdoor, pf-use-gate, wire-mech-c replays
+PASS (tape-e3 not on Anvil, pre-existing); rule-10 sample sweep
+(foreground, JOBS=4) 72 runs 0 FAIL 0 unimpl after the commit.
+Scratch: ~/luminite-anvil/scratch/cover/altar-probe/ (delete at cleanup).
+<!-- /ai -->
