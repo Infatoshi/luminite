@@ -8744,3 +8744,33 @@ index 28266, AI_015 getGoodWorld enrage 15682, AI_008 13961, AI_108
 expert knockback 49591. Scratch ~/luminite-anvil/scratch/npc/killsw2/
 and nsw/.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 25)
+
+Batch 25, committed 7488aae1: the seven HitEffect death-arm stops
+(combat.c 8763) plus SpawnPlanteraThorns. Audit found types 70/72/328/
+523/547/549 have ZERO occurrences in the VanillaHitEffect body
+(NPC.cs 66074-73305) - a death hit falls to the final else
+(type != 156 -> return, NPC.cs 73294), so C# spawns nothing; ported as
+explicit no-op arms. Type 437 Queen Slime instantKill shards ported (6
+gores 728-733, Center-(10,10), UnitY.RotatedByRandom(2pi)*5, NPC.cs
+66988-66993); instant_kill threaded through hit_effect (NPC.cs 66070).
+New tr_tick_spawn_plantera_thorns (WorldGen.cs 56190-56237) in
+tick_worldgen.c; ai_style_052 getGoodWorld arm (NPC.cs 23005) calls it.
+New tick_tape probe.kinst=N (StrikeNPC HitInfo.InstantKill, port-only).
+
+Evidence: pre-port probe fails exactly "HitEffect type=437
+NPC.cs 66064" (probe.kinst) and "SpawnPlanteraThorns NPC.cs 23005"
+(sweep T=262); post-port types 70/72/328/437/523/547/549 x {K=0,K=2}
+(28 runs) and 262 x both PASS twice each, state.zst sha256 identical
+per config (e.g. 70/K0 7e6c188bd1b4c0ea, 262/K0 3aa3fe0315f623d3).
+make test 462 PASS 0 FAIL; tape-replay hv-shoot-674, liq-gap-800,
+fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground,
+JOBS=4): 71 runs 0 FAIL 0 unimpl. No oracle evidence. Scratch
+~/luminite-anvil/scratch/npc/hfxdeath/.
+
+npc+projectile grep stops ~1273. Remaining sweep-discovered live stops:
+expertMode knockback 25590 (517), SpawnPassiveShadowHands 32368 (668),
+AI_082 parent index 28266, AI_015 getGoodWorld enrage 15682, AI_008
+13961, AI_108 expert knockback 49591, WoF imp spawn 17568 (113).
+<!-- /ai -->
