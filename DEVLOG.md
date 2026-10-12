@@ -8712,3 +8712,35 @@ liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample
 sweep 72 runs 0 FAIL 0 unimpl. No oracle evidence (port-only probes).
 Scratch ~/luminite-anvil/scratch/npc/killsw/ (1000 sweep logs, deletable).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 24)
+
+Batch 24, committed 93c5272f: the getGoodWorld Golem arms found by a new
+1374-run probe.npc sweep (types 0-687 x {alive, kill}, hv-shoot-674 base,
+probe.seed=2 = getGoodWorld, 600 ticks). First re-ran the session-23
+1000-type probe.projectile sweep on the new binary: 1000/1000 clean, 0
+FAIL - the 8 ports hold. The npc sweep: 1321/1374 clean, 53 failures at
+11 distinct stops. Ported 4 of them in one commit: AI_045 body balance
+num += 2f (NPC.cs 12714-12715) + torch-burn tile loop 12757-12765;
+AI_046 head balance num706 += 3f (22074-22076); AI_047 fist balance
+(12495-12496) + extended-fist torch loop 12628-12636; AI_048 balance
+(22264-22266). Tile loops clear TR_STATE_ACTIVE on tile_type 4, netMode
+!= 1, Y-bound uses width bug-compatible per C#.
+
+Evidence: types 245/246/247/248 pre-port fail exactly the four removed
+stops (sweep logs p-245..248-0.log); post-port PASS twice each,
+state.zst sha256 identical per config (245 a22c2f262967f9ad, 246
+f4e65c165d920e62; 247/248 PASS twice, distinct digests 866e1db367c0cd9f
+/ 650c2e84f80d723b). make test 462 PASS 0 FAIL; tape-replay
+hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10
+sample sweep 72 runs 0 FAIL 0 unimpl. No oracle evidence (port-only
+probe).
+
+Remaining live stops from the sweep (next session): WoF imp spawn
+(NPC.cs 17568, type 113), HitEffect death arms 70/72/328/437/523/547/549
+(66064), SpawnPlanteraThorns 23005 (type 262), expertMode knockback
+25590 (type 517), SpawnPassiveShadowHands 32368 (668), AI_082 parent
+index 28266, AI_015 getGoodWorld enrage 15682, AI_008 13961, AI_108
+expert knockback 49591. Scratch ~/luminite-anvil/scratch/npc/killsw2/
+and nsw/.
+<!-- /ai -->
