@@ -5377,7 +5377,7 @@ static int hit_effect_critters(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t h
 }
 
 static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                      int32_t hit_direction, double dmg)
+                      int32_t hit_direction, double dmg, int instant_kill)
 {
     /* VanillaHitEffect. NPC.cs 66064. Dust.NewDust screen-culls before RNG
      * (Dust.cs 161-165). Boss death gore comes from npc-death-events. */
@@ -8751,6 +8751,38 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 437) {
+        /* VanillaHitEffect type 437 Queen Slime shards on instant kill.
+         * NPC.cs 66988-66993: six gores 728-733, position Center-(10,10),
+         * velocity UnitY.RotatedByRandom(2pi)*5. */
+        int32_t i;
+
+        if (instant_kill) {
+            for (i = 0; i < 6; i++) {
+                tr_tick_vec2_t r = tr_rotated_by_random(sim, 0.0f, 1.0f,
+                                                        6.2831854820251465,
+                                                        66989u);
+                int rc = gore_new(sim,
+                                  npc->position.x + (float)(npc->width / 2)
+                                  - 10.0f,
+                                  npc->position.y + (float)(npc->height / 2)
+                                  - 10.0f,
+                                  r.x * 5.0f, r.y * 5.0f, 728 + i, 1.0f);
+
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 70 || npc->type == 72 || npc->type == 328
+        || npc->type == 523 || npc->type == 547 || npc->type == 549) {
+        /* No arm in VanillaHitEffect: these type numbers have zero
+         * occurrences in the function body (NPC.cs 66074-73305); a death
+         * hit falls to the final else (type != 156 -> return, 73294-73298),
+         * so nothing spawns in C#. */
+        return TR_TICK_OK;
+    }
     if (combat_hfx_live_dust_npc(npc->type) && npc->life > 0) {
         /* Living VanillaHitEffect for residue types is Dust.NewDust. Types
          * without a ported dust loop stay fail-closed on-screen. */
@@ -8994,12 +9026,14 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 continue;
             if (sim->npcs[wi].type != 113 && sim->npcs[wi].type != 114)
                 continue;
-            rc = hit_effect(sim, &sim->npcs[wi], hit_direction, num);
+            rc = hit_effect(sim, &sim->npcs[wi], hit_direction, num,
+                            instant_kill);
             if (rc != TR_TICK_OK)
                 return rc;
         }
     } else {
-        rc = hit_effect(sim, npc, hit_direction, (double)damage);
+        rc = hit_effect(sim, npc, hit_direction, (double)damage,
+                        instant_kill);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -13818,13 +13852,14 @@ int tr_npc_combat_hit_effect_dmg(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
         }
         return TR_TICK_OK;
     }
-    return hit_effect(sim, npc, hit_direction, instant ? 1.0 : (double)(int32_t)dmg);
+    return hit_effect(sim, npc, hit_direction, instant ? 1.0 : (double)(int32_t)dmg,
+                      instant);
 }
 
 int tr_npc_combat_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* NPC.HitEffect() defaults: hitDirection 0, dmg 10.0. NPC.cs 66043. */
-    return hit_effect(sim, npc, 0, 10.0);
+    return hit_effect(sim, npc, 0, 10.0, 0);
 }
 
 /* Utils.PoofOfSmoke Utils.cs 644-658: 3-6 smoke gores and 10 dusts. Each

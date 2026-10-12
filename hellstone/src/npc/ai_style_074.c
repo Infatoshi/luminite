@@ -448,9 +448,9 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     num1091 *= num1090;
+    /* NPC.cs 25590-25591. */
     if (expert_mode(sim))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented expertMode knockback NPC.cs 25590");
+        num1077 *= tr_npc_knockback_to_enemies_multiplier(sim);
 
     ti = npc->target;
     pl = player_at(sim, ti);

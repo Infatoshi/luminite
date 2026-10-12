@@ -9031,6 +9031,291 @@ summary.
 - No code changes this session; nothing to commit. No oracle evidence.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 24)
+
+Batch 24, committed 93c5272f: the getGoodWorld Golem arms found by a new
+1374-run probe.npc sweep (types 0-687 x {alive, kill}, hv-shoot-674 base,
+probe.seed=2 = getGoodWorld, 600 ticks). First re-ran the session-23
+1000-type probe.projectile sweep on the new binary: 1000/1000 clean, 0
+FAIL - the 8 ports hold. The npc sweep: 1321/1374 clean, 53 failures at
+11 distinct stops. Ported 4 of them in one commit: AI_045 body balance
+num += 2f (NPC.cs 12714-12715) + torch-burn tile loop 12757-12765;
+AI_046 head balance num706 += 3f (22074-22076); AI_047 fist balance
+(12495-12496) + extended-fist torch loop 12628-12636; AI_048 balance
+(22264-22266). Tile loops clear TR_STATE_ACTIVE on tile_type 4, netMode
+!= 1, Y-bound uses width bug-compatible per C#.
+
+Evidence: types 245/246/247/248 pre-port fail exactly the four removed
+stops (sweep logs p-245..248-0.log); post-port PASS twice each,
+state.zst sha256 identical per config (245 a22c2f262967f9ad, 246
+f4e65c165d920e62; 247/248 PASS twice, distinct digests 866e1db367c0cd9f
+/ 650c2e84f80d723b). make test 462 PASS 0 FAIL; tape-replay
+hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10
+sample sweep 72 runs 0 FAIL 0 unimpl. No oracle evidence (port-only
+probe).
+
+Remaining live stops from the sweep (next session): WoF imp spawn
+(NPC.cs 17568, type 113), HitEffect death arms 70/72/328/437/523/547/549
+(66064), SpawnPlanteraThorns 23005 (type 262), expertMode knockback
+25590 (type 517), SpawnPassiveShadowHands 32368 (668), AI_082 parent
+index 28266, AI_015 getGoodWorld enrage 15682, AI_008 13961, AI_108
+expert knockback 49591. Scratch ~/luminite-anvil/scratch/npc/killsw2/
+and nsw/.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 25)
+
+Batch 25, committed 7488aae1: the seven HitEffect death-arm stops
+(combat.c 8763) plus SpawnPlanteraThorns. Audit found types 70/72/328/
+523/547/549 have ZERO occurrences in the VanillaHitEffect body
+(NPC.cs 66074-73305) - a death hit falls to the final else
+(type != 156 -> return, NPC.cs 73294), so C# spawns nothing; ported as
+explicit no-op arms. Type 437 Queen Slime instantKill shards ported (6
+gores 728-733, Center-(10,10), UnitY.RotatedByRandom(2pi)*5, NPC.cs
+66988-66993); instant_kill threaded through hit_effect (NPC.cs 66070).
+New tr_tick_spawn_plantera_thorns (WorldGen.cs 56190-56237) in
+tick_worldgen.c; ai_style_052 getGoodWorld arm (NPC.cs 23005) calls it.
+New tick_tape probe.kinst=N (StrikeNPC HitInfo.InstantKill, port-only).
+
+Evidence: pre-port probe fails exactly "HitEffect type=437
+NPC.cs 66064" (probe.kinst) and "SpawnPlanteraThorns NPC.cs 23005"
+(sweep T=262); post-port types 70/72/328/437/523/547/549 x {K=0,K=2}
+(28 runs) and 262 x both PASS twice each, state.zst sha256 identical
+per config (e.g. 70/K0 7e6c188bd1b4c0ea, 262/K0 3aa3fe0315f623d3).
+make test 462 PASS 0 FAIL; tape-replay hv-shoot-674, liq-gap-800,
+fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground,
+JOBS=4): 71 runs 0 FAIL 0 unimpl. No oracle evidence. Scratch
+~/luminite-anvil/scratch/npc/hfxdeath/.
+
+npc+projectile grep stops ~1273. Remaining sweep-discovered live stops:
+expertMode knockback 25590 (517), SpawnPassiveShadowHands 32368 (668),
+AI_082 parent index 28266, AI_015 getGoodWorld enrage 15682, AI_008
+13961, AI_108 expert knockback 49591, WoF imp spawn 17568 (113).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 26)
+
+Batch 26, committed 5da0c2c2: ported the last seven sweep-discovered
+live stops. ai_style_074/108 expertMode knockback multiplier
+(NPC.cs 25590-25591, 49591-49592); ai_style_015 getGoodWorld
+num238/num237 enrage (15681-15685); ai_style_008 getGoodWorld imp
+enrage gated on AnyNPCs(113) (13961-13965); ai_style_027 getGoodWorld
+Fire Imp spawn (17568-17594: Next(180) gate, CountNPCS(24)<4,
+scan-down solid-tile search, NewNPC type 24); ai_style_123
+SpawnPassiveShadowHands + Boss_CanShootExtraAt
+(alwaysSkipMainTarget: false) reusing insanity_shadow_hostile
+(32672-32690, 34947-34963). AI_082 parent-index guard re-audited as
+port-safety, no change (ai[0]=0 -> Main.npc[-1] would throw in C#).
+
+Evidence: pre-port fails at exactly these stops from the session-24
+sweep (scratch/npc/nsw/sweep.txt, T=50/113/388/558/668/24 K=2);
+post-port probes PASS twice each with identical state.zst (388
+3920c051d985db71, 558 09580f16c9b3aa76, 50 8f9231e2671e1b47, 668
+bb9338af9f180b67, 113 25571e87c7094e05, 24 256aec30fc073184).
+Instrumented run confirmed the T=113 chain: gate passes, two imps
+spawn, AI_008 enrage arm executes; instrumentation reverted. make test
+462 PASS 0 FAIL; tape-replay hv-shoot-674, liq-gap-800, fk-eow,
+fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground,
+JOBS=4): 72 runs 0 FAIL 0 unimpl. No oracle evidence. Scratch
+~/luminite-anvil/scratch/npc/s26/.
+
+Zero sweep-discovered live stops remain in hellstone/src/npc/. Next:
+re-run the npc (0-687 alive+killed) and projectile (0-999) sweeps on
+this binary to confirm zero, then the static grep burn-down (loot.c 32,
+projectile_update.c ~33, death_events.c residue, ai_style_087/088).
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 24)
+
+<!-- ai: GLM-5.3 -->
+item_drop.c GetItem burn-down, commit 06eecf67 on glm/fuzz, `make test` 462
+PASS / 0 fail. Started with the rule-11 glm-base merge (already up to date).
+Decision: Player.GetItem was already ported (item_pickup.c get_item /
+tr_player_get_item, Player.cs:32482; GetItemInDropItemCheck is NoText true /
+CanGoIntoVoidVault false, GetItemSettings.cs:18 - exactly the default
+tr_player_get_item runs), so the four fail-closed stops wired to it instead of
+a new port. Four arms ported: (1) dropItemCheck guideItem
+(Player.cs:3522-3536) - position at base.Center, GetItem, remainder cloned
+through tr_item_new_item_clone with the spawn position kept, newAndShiny
+cleared, Main.guideItem reset to air; (2) reforgeItem (3537-3548) identical;
+(3) the mouseItem block (3556-3590) - tileTarget from mouseX/screenPosition
+(gravDir flip), selectedItem 58 dance with oldSelectItem, GetItem + drop when
+!playerInventory, mouseItem/inventory[58] cleared; (4) DropSelectedItem
+favorited (3609-3617) - GetItem back into the inventory, flag skips the world
+drop on full fit, remainder falls through; plus the mouse swap (3638-3646:
+theItemWeDrop = Main.mouseItem, delayUseItem/controlUseItem) and the tail
+if/else (3649-3654) with the C# order kept (slot 58 clears mouseItem before
+the tail check). Reach: new port-only tick_tape keys probe.mouse (type into
+Main.mouseItem), probe.fav = slot (58 favors the mouse item - the throw
+clause skips a favorited selected item, so the favorited arm only runs on the
+mouse slot), probe.invui = 1 (Main.playerInventory) + a right-click pulse on
+probe.drop. Instrumented build on am-1006: REACH mouse-getitem 1x/session,
+REACH mouse-swap 1x/session, REACH favorited-getitem 1x/session; clean build
+A/B byte-identical over two runs each (state.zst/events.zst md5 match,
+scratch/fuzz/r4-s24-getitem). guideItem/reforgeItem have no probe key (no
+way to set Main.guideItem) - ported C#-faithfully, dead in every recording
+until reached; classified not-reachable-by-probe. Remaining item_drop.c stops
+are the crash-mirror/contract guards (world-field presence, slot bounds,
+NewItem slot cap, selectedItem bounds, frozen/webbed/stoned gate). player/
+UNIMPLEMENTED 526 -> 522 grep lines (item_drop.c 22). Checks: rule-10 sample
+sweep foreground 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s24-sweep.log); tape-replay PASS x6 (pf-drop-recipes,
+pf-death-mediumcore, pf-hold-frame, am-1006, xs-gm2, pf-te-platter). No
+oracle evidence (probe-only).
+
+Next step: death.c 41 / tile_object.c 34 / item_check.c 22 / item_place.c /
+find_recipes.c / equips.c spot-check classifications, then the LANE-DONE
+summary.
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 25)
+
+<!-- ai: GLM-5.3 -->
+death.c controlInv arms ported, commit 86e8df31 on glm/fuzz, `make test` 462
+PASS / 0 fail. Started with the rule-11 glm-base merge (brought tile_object.c
+34 -> 22 and other lane deltas). Ported Player.TryOpeningInGameOptionsBasedOnInput
+(Player.cs:14682-14694) as try_opening_ingame_options in death.c and wired its
+two callers: UpdateDead (Player.cs:14685, was the "UNIMPLEMENTED UpdateDead
+controlInv" fail-close) and Ghost (Player.cs:4776, was "UNIMPLEMENTED Ghost
+controlInv"). Both IngameOptions branches are full ports: Open
+(IngameOptions.cs:75-101 -> ClosePlayerChat Main.cs:15650-15656, clears
+chatText/playerInventory/editChest/npcChatText, sets ingameOptionsWindow;
+WritingText and the category/scale/hover statics are UI/input plumbing not in
+the tape schema) and Close (IngameOptions.cs:103-112 -> setKey == -1 guard -
+setKey is bound and only set by the options key-rebind prompt, unreachable in
+tapes - then FindRecipes + playerInventory = 1; SaveSettings is IO).
+Main.ingameOptionsWindow and Main.setKey were already bound
+(tick_sim_bind.inc 484/716), so nothing new in the schema. New port-only
+tick_tape probe key probe.ctrlinv = T: from tick T it forces controlInv and
+releaseInventory on the local player after ApplyAction (the tape has no
+inventory key - ApplyAction hardwires controlInv = 0, tick_in_world.c:57), so
+the first UpdateDead tick after a death runs the arm. Evidence: run
+pf-death-mediumcore, instrumented build fired REACH ctrlinv open 44x and
+REACH ctrlinv close 44x per session (the forced releaseInventory makes the
+dead ticks alternate Open/Close; both branches exercised); hacks stripped,
+clean build A/B byte-identical over two runs (state.zst md5 ad8f3790, events
+.zst 25bb218c, scratch/fuzz/r4-s25-ctrlinv). No oracle evidence (probe-only).
+death.c 19 -> 15 grep lines (2 sites ported; the other 8 are NewItem slot-cap
+and netID crash-mirrors, the trashItem checkpoint-schema guard, the
+anniversary/dontStarve world gate, the ByOther death-text allow-list
+backstop, and the netMode 1 site). player/ UNIMPLEMENTED 522 -> 518. Checks:
+rule-10 sample sweep foreground 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s25-sweep.log); tape-replay PASS x4 (pf-death-mediumcore,
+die-respawn, xs-gm2, am-1006).
+
+Next step: tile_object.c 22 / item_check.c 22 / item_place.c 20 /
+find_recipes.c 20 / equips.c 20 spot-check classifications, then the
+LANE-DONE summary.
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 26)
+
+<!-- ai: GLM-5.3 -->
+item_place.c BlockPlacement burn-down, commit 4f2038b2 on glm/fuzz, `make
+test` 462 PASS / 0 fail. Started with the rule-11 glm-base merge (already up
+to date). Ported five BlockPlacementForAssortedThings arms replacing the
+fail-closes: createTile 60/70/661/662 on jungle grass (Player.cs:33909-33912),
+78/98/100/173/174/324 on solid-or-table via tr_tile_sets_main_tile_table
+(33979-33982), 419 bamboo on bamboo/large-bamboo off placeStyle 2 (33983-33987),
+13/29/33/49/50/103 on a table (33988-33991), 275/276/277 anywhere (33992-33994);
+plus the Staff of Regrowth mature-herb harvest with the num10 = frameX/18
+day/night/bloodmoon/moonPhase/rain gates and KillTile (34031-34060) and the
+IsHarvestableHerbWithSeed flag4 via a local helper mirroring WorldGen.cs
+48662-48691 (34063). Evidence: instrumented build fired REACH assorted
+create=60 21x/session on am-1006 (probe.item=195 + probe.place=120); the
+create=78/419/275/13/83 sessions ran but the pulse target drifted off-range
+with those items (probe camera mapping), so positive reach is shown for the
+60 family only - the rest ride the same chain and stay probe-reachable once
+the base tape stops eating slot 0. Clean build A/B byte-identical per family
+(state.zst/events.zst md5, scratch/fuzz/r4-s26-place logs kept). No oracle
+evidence (probe-only). item_place.c 20 -> 6 grep lines (3 sites left:
+block-swap auto accessory multitile, CheckLiquidPlacement, Chlorophyte
+Extractinator); player/ 518 -> 504. Checks: rule-10 sample sweep foreground 72
+clean / FAIL 0 / unimpl 0 (scratch/fuzz/r4-s26-sweep.log); tape-replay PASS x4
+(pf-drop-recipes, pf-te-platter, pf-hold-frame, am-1006).
+
+Next step: item_place.c remaining 3 sites, find_recipes.c 20 / equips.c 20 /
+item_check.c 22 / tile_object.c 22 classifications, then the LANE-DONE
+summary.
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 27)
+
+<!-- ai: GLM-5.3 -->
+SolidTileAllowBottomSlope platform arm ported in both copies, commit 789d8537
+on glm/fuzz, `make test` 462 PASS / 0 fail. Started with the rule-11 glm-base
+merge (already up to date). WorldGen.PlatformProperTopFrame
+(WorldGen.cs:51958-51974, PlatformFrameWidth 18 TileObjectData.cs:4964) wired
+into the equips.c boots_flames inline copy and the player_update_full.c
+wg_solid_allow_bottom_slope copy; a top slope now passes only for a platform
+with a proper top frame, else no flames (the C# fall-through kept). New
+port-only tick_tape keys: probe.walk=T (held controlRight; the tape has no
+movement keys) and probe.tiles' optional 6th slope field (TR_STATE_SLOPE
+encoding). Evidence: am-1006 + probe.armor=3,4822 (Flame Waker Boots) +
+probe.walk=5 + a sloped platform row at feet+1 fired the arm 16x/session
+(instrumented build; a plain platform never enters the branch - the C# arm
+needs topSlope); clean build A/B byte-identical over two runs (state.zst
+221f3429, events.zst 3c31804d, scratch/fuzz/r4-s27-boots). No oracle evidence
+(probe-only). equips.c 20 -> 18 grep lines; player_update_full.c 1 -> 0;
+player/ UNIMPLEMENTED 504 -> 500. Also classified en route in find_recipes.c
+(10 sites): the CollectItems/AddFakeCounts/AddToAvailableRecipes overflow
+guards are fixed-buffer caps mirroring the C#'s unbounded Dictionary/List
+(Recipe.cs:482-596), the chest=%d backstop is unreachable (Player.chest is
+only -5..-1 or >-1), the PlayerMeetsTileRequirements guard needs a required
+tile outside 0..699 (vanilla max is below 699), and the CollectGuideRecipes
+arm needs Main.guideItem non-air with no probe key for the crafting hover.
+Checks: rule-10 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s27-sweep.log); tape-replay PASS x4 (am-1006,
+pf-death-mediumcore, xs-gm2, pf-hold-frame).
+
+Next step: equips.c 18 / item_check.c 22 / tile_object.c 22 /
+find_recipes.c CollectGuideRecipes write-ups, then the LANE-DONE summary.
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 28)
+
+<!-- ai: GLM-5.3 -->
+Final classification pass over every remaining player/ UNIMPLEMENTED stop (502
+grep lines, 40 files; no code change, no build, rule-11 glm-base merge
+already up to date). Files with prior write-ups (sessions 20-27): mount.c 52,
+touch.c 36, chest.c 33, debuffs.c 22 + minions.c 18 + buffs.c 16 (UpdateBuffs
+audit), item_shoot.c 20, player_update.c 18, item_drop.c 22, death.c 15,
+item_check.c 22, tile_object.c 22, find_recipes.c 20, equips.c (platform arm
+ported; remaining classified here). This pass read and classified the rest:
+dyes.c 18 - fixed armor-table caps (TR_ARMOR_BACK/FACE/BALLOON/LEGS/SHOE)
+mirroring the C# mod-growable ArmorIDs sets (Player.cs:7985/8013/8025/
+30435-30511); crafting.c 18 - open-chest/void-bag/alchemy recipe access
+blocked on chest/void-bag schema (Recipe.cs:213/255, Recipe.TML.cs:32),
+CraftItem type/StackItems caps (Main.cs:36415/36421), Prefix(-1) maxStack<=1
+blocked on the prefix-stat table (Item.cs:1028); wings.c 16 - state gates
+(reverse gravity Player.cs:24433, pulley/tongued/mount/merman
+22035-22090, frozen/webbed/stoned 22321, rocket-wing 22340) + isCustomWings
+mod arm (22350); item_tools.c 12 - netMode 1 unreachable (44209),
+hammer/shovel allow-list backstops (38164), altar/dontStarve/TryReplantingTree
+blocked (38180/38220/38244); rope.c 10 - DashMovement dash==2/3 arms blocked
+on a dash probe key + dash item fixture (17787/17841), dashDelay/dash
+catch-alls behind them; extra_jumps.c 8 - vanilla allow-list over the 5
+ported jumps; quick_actions.c 8 - hunger/pet/mana catch-alls
+(9891/4217/4087) + QuickMount gate (unreachable); equips.c 18 remaining -
+GrantPrefixBenefits prefix cap (11551), flame-boots off-map Tilemap mirror
+(11689), SpawnHallucination (11653), Wilson beard SetDefaults cap (13063),
+VolatileGelatin/Stardust projectile spawns (12113/13754), paladin other-player
+AddBuff (12644, multiplayer), music box SetDefaults (12876), mount guard
+(unreachable); biomes.c 6 - SceneMetrics liquid/banner index mirrors
+(158/200) + ORE_LIST_CAP; melee_hit.c 6 - KillOldestJavelin projectile-lane,
+tentacle/blood StatusNPC need the melee-enchant item (36764/36779);
+item_consume.c 6 - MouthPosition mount guard (unreachable) + sleeping
+(blocked), drink-color table cap (36418); fishing.c 6 - index mirrors
+(15888/15875/43008); item_check_boss.c 6 - remix/get_good_world variants
+unreachable + spawn catch-all (36452); use_style.c 4, reset_effects.c 4,
+recall.c 4, lava_honey.c 4, dash.c 4, bug_net.c 4, regen.c 2, movement.c 2,
+jump.c 2, coins.c 2 - texture-table cap (Item.cs:50401), shimmer sound
+blocked on schema (15529), pvpDeath/AutoFinchStaff unreachable (31123/31169),
+water-style bounds (Dust.cs:377), sleeping dash + setForbidden
+(17905/47294), netMode 1 (NPC.cs:60977) + lava-bait hook, MountedCenter mount
+guard (unreachable), GetTilesIn fixed cap (Collision.cs:2937), mount guard
+(unreachable), non-coin allow-list. No oracle evidence (classification pass,
+no code change, recordings untouched).
 ## 2026-10-11: cover round 3, session 26 (MARS MADNESS COMPLETE: invasionSize 200 -> 0 at tick 236,249, downedMartians 0 -> 1, LanternNight armed - task item 2 closed)
 
 - mars20 finished the invasion (no oracle evidence; probe run): alternating

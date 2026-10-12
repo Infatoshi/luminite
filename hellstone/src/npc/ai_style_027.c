@@ -2,8 +2,8 @@
  * Oracle: NPC.cs 17557-17902. Census type 113. Unknown types fail closed.
  * FindFrame shares the type 113/114 case at NPC.cs 55820-55836.
  * Eye (114) and Hungry (115) NewNPC on the first tick; leech, expert
- * Hungry, getGoodWorld Fire Imp, and dead-player despawn stay fail-closed
- * until a fixture reaches them. */
+ * Hungry, and dead-player despawn stay fail-closed until a fixture
+ * reaches them. */
 
 #include "terraria/npc/npc_ai.h"
 
@@ -40,6 +40,34 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
     if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
         return NULL;
     return &sim->players[i];
+}
+
+static float npc_center_x(const tr_tick_npc_t *npc)
+{
+    /* Entity.Center. Entity.cs 75-77. width/2 is integer division. */
+    return npc->position.x + (float)(npc->width / 2);
+}
+
+static float npc_center_y(const tr_tick_npc_t *npc)
+{
+    /* Entity.Center. Entity.cs 75-77. */
+    return npc->position.y + (float)(npc->height / 2);
+}
+
+static int32_t count_npcs_type(const tr_tick_sim_t *sim, int32_t type)
+{
+    /* NPC.CountNPCS. NPC.cs 58955-58965. */
+    int32_t n = 0;
+    int32_t i;
+    int32_t cap = sim->npc_count;
+
+    if (cap > 200)
+        cap = 200;
+    for (i = 0; i < 200 && i < cap && i < TR_TICK_SIM_NPC_CAP; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            n++;
+    }
+    return n;
 }
 
 static int tile_in(const tr_world_t *w, int32_t x, int32_t y)
@@ -305,9 +333,46 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         sim->world.wof_draw_area_top = -1;
     }
 
-    if (sim->world.get_good_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld Fire Imp spawn NPC.cs 17568");
+    /* NPC.cs 17568-17594. For-the-worthy Fire Imp spawn while the Wall
+     * walks. Main.rand gates before the CountNPCS check (short-circuit). */
+    if (sim->world.get_good_world && sim->world.net_mode != 1
+        && tr_rng_next_max(&sim->main_rand, 180, 17568u) == 0
+        && count_npcs_type(sim, 24) < 4) {
+        int32_t num350;
+        for (num350 = 0; num350 < 1; num350++) {
+            int32_t num352;
+            for (num352 = 0; num352 < 1000; num352++) {
+                int32_t num353 = tr_f32_to_i32(npc_center_x(npc) / 16.0f);
+                int32_t num354 = tr_f32_to_i32(npc_center_y(npc) / 16.0f);
+                if (npc->target >= 0) {
+                    tr_tick_player_t *tpl = player_at(sim, npc->target);
+                    if (tpl) {
+                        num353 = tr_f32_to_i32((tpl->position.x
+                                                + (float)(tpl->width / 2)) / 16.0f);
+                        num354 = tr_f32_to_i32((tpl->position.y
+                                                + (float)(tpl->height / 2)) / 16.0f);
+                    }
+                }
+
+                num353 += tr_rng_next_range(&sim->main_rand, -50, 51, 17580u);
+                num354 += tr_rng_next_range(&sim->main_rand, -50, 51, 17581u);
+                while (num354 < max_y - 10
+                       && !worldgen_solid_tile(sim, num353, num354))
+                    num354++;
+
+                num354--;
+                if (!worldgen_solid_tile(sim, num353, num354)) {
+                    int32_t num355 = -1;
+                    int rc2 = tr_npc_new(sim, num353 * 16 + 8, num354 * 16, 24, 0,
+                                         0.0f, 0.0f, 0.0f, 0.0f, 255, &num355);
+                    if (rc2 != TR_TICK_OK)
+                        return rc2;
+                    (void)num355; /* netMode 2 has no send in the tick sim. */
+                    break;
+                }
+            }
+        }
+    }
 
     npc->ai[1] += 1.0f;
     if (npc->ai[2] == 0.0f) {

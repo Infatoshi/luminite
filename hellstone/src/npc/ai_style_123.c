@@ -740,8 +740,64 @@ static int camera_punch_roll(tr_tick_sim_t *sim, tr_tick_npc_t *npc, uint32_t si
 }
 
 
-static void rot_vec(float x, float y, float rad, float *ox, float *oy)
+/* SpawnPassiveShadowHands. NPC.cs 32672-32690. */
+static void insanity_shadow_hostile(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
+                                    float *px, float *py, float *vx, float *vy,
+                                    float *ai0, float *ai1);
+
+static int spawn_passive_shadow_hands(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                      float life_percent,
+                                      int32_t shadow_hand_damage)
 {
+    int32_t num = (int32_t)f32_lerp(80.0f, 40.0f, remap_01(life_percent, 1.0f, 0.0f));
+    int32_t num2;
+    int32_t num3;
+    int32_t i;
+
+    npc->local_ai[2] += 1.0f;
+    num2 = (int32_t)npc->local_ai[2];
+    if (num2 % num != 0)
+        return TR_TICK_OK;
+    num3 = num2 / num;
+    if (num2 / num >= 3)
+        npc->local_ai[2] = 0.0f;
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        float px;
+        float py;
+        float vx;
+        float vy;
+        float a0;
+        float a1;
+        int32_t slot = -1;
+        int rc;
+
+        /* Boss_CanShootExtraAt(i, num3 % 3, 3, 1200f, alwaysSkipMainTarget:
+         * false). NPC.cs 34947-34963: with the skip flag false even the main
+         * target runs the rotation, interaction and distance checks. */
+        if (i % 3 != num3 % 3)
+            continue;
+        if (!sim->players[i].active || sim->players[i].dead
+            || !npc->player_interaction[i])
+            continue;
+        if (vec2_dist(npc_center_x(npc), npc_center_y(npc),
+                      sim->players[i].position.x
+                      + (float)(sim->players[i].width / 2),
+                      sim->players[i].position.y
+                      + (float)(sim->players[i].height / 2)) > 1200.0f)
+            continue;
+        insanity_shadow_hostile(sim, &sim->players[i], &px, &py, &vx, &vy, &a0, &a1);
+        rc = tr_projectile_new(sim, px, py, vx, vy, 965, shadow_hand_damage, 0.0f,
+                               sim->world.my_player, a0, a1, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_projectile_from_npc(sim, npc, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static void rot_vec(float x, float y, float rad, float *ox, float *oy) {
     /* Utils.RotatedBy around (0,0). Utils.cs 966-974. */
     float c = (float)cos((double)rad);
     float sn = (float)sin((double)rad);
@@ -1108,9 +1164,10 @@ int tr_npc_ai_style_123(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!expert_mode(sim))
         npc->local_ai[2] = 0.0f;
     if (expert_mode(sim) && sim->world.net_mode != 1) {
-        (void)life_percent;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented SpawnPassiveShadowHands NPC.cs 32368");
+        /* NPC.cs 32368. shadowHandDamage is 10 (NPC.cs 32338). */
+        rc = spawn_passive_shadow_hands(sim, npc, life_percent, 10);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     ai0 = tr_f32_to_i32(npc->ai[0]);
