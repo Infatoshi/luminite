@@ -25,6 +25,7 @@
 #include <openssl/sha.h>
 
 #include "terraria/tick_driver.h"
+#include "terraria/tile_query.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_weather.h"
 #include "terraria/npc/npc.h"
@@ -186,12 +187,34 @@ typedef struct {
      * Pairs with probe.item and probe.projectile to reach
      * DropSelectedItem_InterruptActionsThatUseAnimations. */
     int32_t probe_drop;
+    /* probe.mouse = type: port-only Main.mouseItem — a SetDefaults'd item of
+     * this type (stack 1) is placed in the mouse slot before tick 1. Pairs
+     * with probe.drop to reach the dropItemCheck mouse-item arms
+     * (Player.cs:3556-3590) and the DropSelectedItem swap (3638). */
+    int32_t probe_mouse;
+    /* probe.fav = slot: port-only favorited flag on that inventory slot.
+     * Pairs with probe.drop to reach the favorited GetItem arm in
+     * DropSelectedItem (Player.cs:3609-3617). */
+    int32_t probe_fav;
+    /* probe.invui = 1: port-only Main.playerInventory = 1. With probe.mouse
+     * and probe.drop the drop condition's mouse-right clause and the
+     * DropSelectedItem mouse swap run (Player.cs:3591, 3638). */
+    int32_t probe_invui;
+    /* probe.ctrlinv = T: from tick T, force controlInv and releaseInventory
+     * on the local player after ApplyAction (the tape has no inventory key),
+     * so the first UpdateDead/Ghost tick after a death runs the ported
+     * TryOpeningInGameOptionsBasedOnInput arms (Player.cs:14682-14694). */
+    int32_t probe_ctrlinv;
     /* probe.place = T: port-only object placement — at T-1 the box feet
      * +(1..4, -4..-1) is cleared and the floor row feet +(1..4, 0) is made
      * dirt; from T through T+5 the input is a left-click pulse on feet
      * +(2, -1) with slot 0 selected (probe.item provides the object item,
      * probe.armor=3,2216 the Paint Sprayer for the auto-paint arm). */
     int32_t probe_place;
+    /* probe.walk = T: from tick T hold controlRight (the tape has no
+     * movement keys), so a walking-pace arm (velocity.x != 0 with
+     * velocity.y == 0, e.g. the boots flame trail) gets real input. */
+    int32_t probe_walk;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -348,6 +371,11 @@ static void cfg_init(tape_cfg *c)
     c->probe_golf = 0;
     c->probe_cam = 0;
     c->probe_drop = -1;
+    c->probe_mouse = -1;
+    c->probe_fav = -1;
+    c->probe_invui = 0;
+    c->probe_ctrlinv = -1;
+    c->probe_walk = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
@@ -651,7 +679,12 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.golf") == 0) c->probe_golf = (int32_t)v;
         else if (strcmp(key, "probe.cam") == 0) c->probe_cam = (int32_t)v;
         else if (strcmp(key, "probe.drop") == 0) c->probe_drop = (int32_t)v;
+        else if (strcmp(key, "probe.mouse") == 0) c->probe_mouse = (int32_t)v;
+        else if (strcmp(key, "probe.fav") == 0) c->probe_fav = (int32_t)v;
+        else if (strcmp(key, "probe.invui") == 0) c->probe_invui = (int32_t)v;
+        else if (strcmp(key, "probe.ctrlinv") == 0) c->probe_ctrlinv = (int32_t)v;
         else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
+        else if (strcmp(key, "probe.walk") == 0) c->probe_walk = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -4732,6 +4765,26 @@ worker:
             prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);
             pp->selected_item = 0;
         }
+        if (prc == TR_TICK_OK && cfg.probe_mouse >= 0) {
+            prc = tr_item_set_defaults(&sim->world.mouse_item, cfg.probe_mouse);
+            if (prc == TR_TICK_OK)
+                sim->world.mouse_item.stack = 1;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_fav >= 0) {
+            if (cfg.probe_fav > 58) {
+                fprintf(stderr, "FAIL tick=0 probe.fav slot %d\n", (int)cfg.probe_fav);
+                goto fail;
+            }
+            /* Slot 58 favors Main.mouseItem (the throw clause skips a
+             * favorited selected item, so the favorited DropSelectedItem arm
+             * only runs on the mouse slot, Player.cs:3591+3609). */
+            if (cfg.probe_fav == 58)
+                sim->world.mouse_item.favorited = 1;
+            else
+                pp->inventory[cfg.probe_fav].favorited = 1;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_invui)
+            sim->world.player_inventory = 1;
         if (prc == TR_TICK_OK && cfg.probe_proj >= 0)
             prc = tr_projectile_new(sim, cx, cy, 1.f, 0.f, cfg.probe_proj, 10, 1.f, sim->world.my_player, 0.f, 0.f, 0.f, &pslot);
         if (prc == TR_TICK_OK && cfg.probe_buff >= 0)
@@ -4791,9 +4844,15 @@ worker:
             int32_t fy0 = (int32_t)((pp->position.y + (float)pp->height - 1.0f) / 16.0f);
             const char *q = cfg.probe_tiles;
             while (*q) {
-                int ty = 0, dx = 0, dy = 0, frx = 0, fry = 0, used = 0;
+                int ty = 0, dx = 0, dy = 0, frx = 0, fry = 0, sl = 0, used = 0;
+                int got;
                 size_t tid;
-                if (sscanf(q, "%d@%d,%d:%d,%d%n", &ty, &dx, &dy, &frx, &fry, &used) != 5
+                got = sscanf(q, "%d@%d,%d:%d,%d,%d%n", &ty, &dx, &dy, &frx,
+                             &fry, &sl, &used);
+                if (got != 6)
+                    got = sscanf(q, "%d@%d,%d:%d,%d%n", &ty, &dx, &dy, &frx,
+                                 &fry, &used);
+                if (got < 5
                     || fx0 + dx < 0 || fy0 + dy < 0 || fx0 + dx >= tw->width || fy0 + dy >= tw->height) {
                     fprintf(stderr, "FAIL tick=0 probe.tiles entry %s\n", q);
                     goto fail;
@@ -4803,6 +4862,10 @@ worker:
                 tw->state[tid].bits |= TR_STATE_ACTIVE;
                 tw->state[tid].frame_x = (int16_t)frx;
                 tw->state[tid].frame_y = (int16_t)fry;
+                /* Optional 6th field: slope (1-4, TR_STATE_SLOPE encoding). */
+                tw->state[tid].bits &= ~(uint32_t)TR_STATE_SLOPE_MASK;
+                if (sl != 0)
+                    tw->state[tid].bits |= (uint32_t)sl << TR_STATE_SLOPE_SHIFT;
                 tr_tick_dirty_xy(fx0 + dx, fy0 + dy);
                 q += used;
                 if (*q == ';')
@@ -5289,6 +5352,10 @@ worker:
             memset(&cur_action, 0, sizeof(cur_action));
             cur_action.selected_item = 0;
             cur_action.throw_key = (uint8_t)(((t - cfg.probe_drop) % 2) == 0);
+            /* With probe.invui the same pulse right-clicks, so the drop
+             * condition's mouse-right clause (Player.cs:3591) runs. */
+            if (cfg.probe_invui)
+                cur_action.mouse_right = cur_action.throw_key;
         }
         if (cfg.probe && cfg.probe_place >= 0 && t == cfg.probe_place - 1) {
             /* Clear the target box and lay a dirt floor the tick before the
@@ -5337,9 +5404,21 @@ worker:
             cur_action.mouse_left = (uint8_t)(((t - cfg.probe_place) % 2) == 0);
             cur_action.selected_item = 0;
         }
+        if (cfg.probe && cfg.probe_walk >= 0 && t >= cfg.probe_walk) {
+            /* Port-only held controlRight so the player walks. */
+            cur_action.right = 1;
+        }
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &cur_action);
         tprof_end(TPROF_APPLY);
+        if (cfg.probe && cfg.probe_ctrlinv >= 0 && t >= cfg.probe_ctrlinv) {
+            /* ApplyAction hardwires controlInv = 0 (the tape has no
+             * inventory key), so poke after it: the forced pair drives the
+             * ported TryOpeningInGameOptionsBasedOnInput arms on the first
+             * dead tick (releaseInventory 1 -> Open(), Player.cs:14682). */
+            sim->players[sim->world.my_player].control_inv = 1;
+            sim->players[sim->world.my_player].release_inventory = 1;
+        }
         if (rc != TR_TICK_OK) {
             fprintf(stderr, "FAIL tick=%d apply-action %s\n", (int)tick_number,
                     sim->err);

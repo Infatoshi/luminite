@@ -1519,6 +1519,50 @@ static int spawn_revive(tr_tick_sim_t *sim, int32_t slot)
     return TR_TICK_OK;
 }
 
+static int try_opening_ingame_options(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.TryOpeningInGameOptionsBasedOnInput Player.cs:14682-14694. */
+    int rc;
+    if (p->control_inv) {
+        if (!p->release_inventory)
+            return TR_TICK_OK;
+        p->release_inventory = 0;
+        if (sim->world.ingame_options_window) {
+            /* IngameOptions.Close IngameOptions.cs:103-112; Main.setKey is
+             * only set by the options key-rebind prompt, unreachable in
+             * tapes. SoundEngine.PlaySound(11) is a no-op on dedServ. */
+            if (sim->world.set_key == -1) {
+                sim->world.ingame_options_window = 0;
+                rc = tr_tick_player_find_recipes(sim, sim->world.my_player);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->world.player_inventory = 1;
+                /* Main.SaveSettings() is IO, not simulated. */
+            }
+        } else {
+            /* IngameOptions.Open IngameOptions.cs:75-101: ClosePlayerChat
+             * (Main.cs:15650-15656; PlayerInput.WritingText is input
+             * plumbing not in the tape schema), then the statics. The
+             * category/scale/hover statics are UI draw state. */
+            sim->world.drawing_player_chat = 0;
+            p->release_hook = 0;
+            p->release_throw = 0;
+            rc = intern_empty(sim, &sim->world.chat_text);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sim->world.player_inventory = 0;
+            sim->world.edit_chest = 0;
+            rc = intern_empty(sim, &sim->world.npc_chat_text);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sim->world.ingame_options_window = 1;
+        }
+    } else {
+        p->release_inventory = 1;
+    }
+    return TR_TICK_OK;
+}
+
 static int update_dead(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_tick_player_t *p = NULL;
@@ -1681,11 +1725,9 @@ static int update_dead(tr_tick_sim_t *sim, int32_t slot)
          * 619-625, critters lane). TryOpeningInGameOptionsBasedOnInput: */
         if (!p->control_use_item)
             sim->world.block_mouse = 0;
-        if (p->control_inv) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateDead controlInv Player.cs:14685");
-        }
-        p->release_inventory = 1;
+        rc = try_opening_ingame_options(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -1716,10 +1758,11 @@ int tr_player_ghost(tr_tick_sim_t *sim, tr_tick_player_t *p)
         } else {
             if (!p->control_use_item)
                 sim->world.block_mouse = 0;
-            if (p->control_inv)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED Ghost controlInv Player.cs:4776");
-            p->release_inventory = 1;
+            {
+                int grc = try_opening_ingame_options(sim, p);
+                if (grc != TR_TICK_OK)
+                    return grc;
+            }
         }
     }
     if (p->control_up || p->control_jump) {
