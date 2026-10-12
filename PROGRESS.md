@@ -2640,3 +2640,53 @@ Clean per-fixture medians (sessions 67/68's caveat) remain the only
 unmeasured item: the box never went quiet this session (load 38-46 all
 evening). Lane task list items 1-3 stay closed with evidence; nothing open.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 70: clean per-fixture medians measured with wall_s, 582613b4; rows.tsv secs column misread corrected; false alarm on collections unpack)
+
+The last open item (clean per-fixture medians, deferred since session 67
+because the box was loaded) is closed with a measurement. The nv2 project ran
+its own fuzz campaign on the box all evening, so true quiet never came; load
+during the passes was 24-29, spiking to 40. To make the numbers load-robust
+the 71-run sample set was replayed 3 times (JOBS=4, no lock, shared cache,
+each pass 71 clean / 0 FAIL / rc=0, 55-79 s per pass) and each run's floor
+taken as the minimum wall_s of the three (wall_s is the replay's own
+PASS-line wall clock, sub-second precision).
+
+Result: median per-fixture wall 2.0 s (p25 1.83, p75 2.17, min 1.50, max
+31.8). The 20 slowest by min wall_s: abort-2day-172800 31.78 (172800 ticks -
+fixture-inherent), wl-slimerain 3.99, v3-biome-jungle 3.37, hm-wyvern 2.88,
+wl-dawn-full 2.67, fk-eow 2.62, arena-eoc-kill-50003 2.47, fk-wof-kill 2.47,
+fk-pil-vortex 2.45, dd2-w2 2.42, sh-antlion5 2.37, fk-cave-critters-s1 2.34,
+pf-sleep 2.32, bs-deer-wall 2.25, eye190-night 2.24, liq-gap-800 2.24,
+am-286 2.22, ux-minion-spider 2.18, pm-w5 2.17, pf-brk-rubble-m 2.16.
+Data: scratch/speed/medians-69b-walls.tsv (3x71), pass summaries
+medians-69b-pass{1,2,3}.log.
+
+Correction to session 67's interpretation: run-sweep's rows.tsv secs column
+(integer) is the slot-row bookkeeping value, not the replay wall - it shows 0
+for replays whose wall_s is 2-28 s. The "0-1 s for 65 of 71 runs" reading in
+session 67 was based on that column; the wall_s-based truth under this load
+is the 2.0 s median above, and a 9-tick fixture (tbl-mount-14) still walls at
+1.6-2.0 s, i.e. the per-fixture cost is fixed overhead, not sim. Phase
+profile of tbl-mount-14 at load 38-41: checkpoint_load 0.685, setup_done
+0.792, digest ~0.63, wall 1.63. The under-one-second goal is NOT met on the
+wall_s basis; the residual is checkpoint load (~0.4-0.7) + digest (~0.6),
+both previously measured at their designed floors (session 67), plus ~0.5 s
+of harness startup/splice outside those phases.
+
+False alarm investigated and cleared: one profile showed collections unpack
+at 2.078 s (vs 0.067 in session 67), suggesting a merge regression in the
+lazy player-slot path (38a185a0). Re-measurement with the box quieter shows
+unpack 0.094 s and ckpt load 0.478 s - identical to session 67's floor; the
+2.078 s was CPU contention from a concurrent 604800-tick replay I had
+launched alongside (and the nv2 load spike to 40). Lazy decode engages
+correctly; no code change (tree untouched at 582613b4, make test not re-run
+for that reason, last run 462 PASS / 0 FAIL).
+
+NEXT SESSION: (1) the only way to a real sub-1 s per-fixture wall is the
+~0.5 s non-ckpt, non-digest remainder (harness startup, tape open, final
+splice) - profile its breakdown before touching anything; (2) if the box
+ever quiets, re-run the 3-pass min for a clean-box median (expect ~1-1.5 s);
+(3) no other lane item is open.
+<!-- /ai -->
