@@ -557,6 +557,7 @@ static int write_ppm(const char *dir, const char *name, const uint8_t *buf,
  * positive rate on PASS, -1 on failure. */
 static int g_worker_fd = -1;
 static double g_loop_t0;
+static double g_loop_end_s;
 static double g_loop_t1;
 
 /* rate, loop start, end of the last tick's simulation (CLOCK_MONOTONIC). */
@@ -5784,6 +5785,9 @@ worker:
         }
     }
     /* The run finished: no pass 2 is coming for a prefix. */
+    g_loop_end_s = wall_seconds();
+    if (getenv("TICK_TAPE_TIMING"))
+        fprintf(stderr, "TIMING loop_total %.3f\n", g_loop_end_s - g_loop_t0);
     while (snap_n > 0) {
         snap_n--;
         kill(snap_pids[snap_n], SIGKILL);
@@ -5824,6 +5828,9 @@ worker:
     }
 
     elapsed = wall_seconds() - t0;
+    if (getenv("TICK_TAPE_TIMING"))
+        fprintf(stderr, "TIMING close_total %.3f\n",
+                wall_seconds() - g_loop_end_s);
     tprof_dump(stderr);
     if (cfg.budget_s > 0.0 && elapsed > cfg.budget_s) {
         fprintf(stderr,
