@@ -7286,3 +7286,25 @@ mars13 (weaken_from=300, armor kept, 80000 ticks) queued behind load.
   3/4 are world coords, tick_tape.c 1205-1230; aim=2 sets Main.mouseX/Y to
   the target, confirmed mars14 tick 340: mouseX 32790 vs npc[0] x 32777).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 16 (mars15/16 traced: teleport works, kill bursts after each re-center; mars17 400k-tick run in flight)
+
+- mars15 (teleport @300 to 32700,3252): PASS 80000 ticks. Teleport verified
+  firing (events.zst "harness player.teleport" at statelog tick 301, player
+  position 32102 -> 32700,3252) but only ONE kill (invasionSize 200 -> 199 at
+  tick 40000) and zero player damage: by tick 5000 the whole invasion
+  re-stacked at Main.invasionX x=31966 (y 3237-3271), 700+ px from the
+  teleport target. All no oracle evidence.
+- mars16 (teleport @300 + re-center every 12000 ticks INTO the stack at
+  31966,3250): PASS 80000 ticks, 53 kills (200 -> 147), ZERO player deaths.
+  Kill bursts follow each re-teleport (ticks 815-834, 13247-13620,
+  25247-29335, ... 73204-79865) then lull while invasion respawn rate limits.
+  All no oracle evidence.
+- mars17 launched detached (pid 3643863, --set ticks=400000 via the probe
+  extension path tick_tape.c 3471-3493, re-teleport every 6000 ticks to
+  396000): expected to reach invasionSize 0 + downedMartians (port path
+  verified: tr_tick_invasion_apply_size_zero_flag, invasion_start.c 100-133,
+  Main.cs 55875). Auto-trace watcher writes
+  ~/luminite-anvil/scratch/cover/mars17/trace-mars17.txt on completion
+  (~2.5 h); next session reads it for task item 2, then LANE-DONE.
+<!-- /ai -->
