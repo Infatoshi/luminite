@@ -647,6 +647,7 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
         || ty >= sim->world.max_tiles_y)
         ck_set_bool(obj, "active", 0);
+    tr_tick_gore_slot_load(sim, num);
     return TR_TICK_OK;
 }
 
@@ -1600,6 +1601,7 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     vel->u.vec2.y = vel->u.vec2.y * 0.4f - 0.6f;
                 }
             }
+            tr_tick_gore_slot_load(sim, gore_i);
         }
     }
     if (npc->stinky) {

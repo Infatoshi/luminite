@@ -178,6 +178,7 @@ static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
     tr_ck_value_t *slot;
     tr_ck_value_t *frame;
     int32_t i;
+    int32_t slot_i = -1;
 
     if (tr_tick_cosmetic_server(sim) || sim->world.game_paused || sim->world.world_gen_gen)
         return TR_TICK_OK;
@@ -204,6 +205,7 @@ static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
         tr_ck_value_t *active = ck_obj_field(&gores->u.seq.items[i], "active");
         if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
             slot = &gores->u.seq.items[i];
+            slot_i = i;
             break;
         }
     }
@@ -233,6 +235,7 @@ static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
     set_i32(slot, "timeLeft", sim->world.gore_gore_time);
     set_i32(slot, "realType", 0);
     set_vec2(slot, "drawOffset", 0.0f, 0.0f);
+    tr_tick_gore_slot_load(sim, slot_i);
     return TR_TICK_OK;
 }
 

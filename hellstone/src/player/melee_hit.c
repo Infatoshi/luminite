@@ -413,6 +413,7 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         ck_set_f32(obj, "scale", 0.7f);
         ck_set_f32(obj, "light", 1.0f);
     }
+    tr_tick_gore_slot_load(sim, num);
     return TR_TICK_OK;
 }
 
@@ -1175,6 +1176,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
                     }
                 }
             }
+            tr_tick_gore_slot_load(sim, slot);
         }
     }
     if (it->type == 190) {
@@ -1570,6 +1572,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
                             vel->u.vec2.y += (float)ryv * 0.05f;
                         }
                     }
+                    tr_tick_gore_slot_load(sim, slot);
                 } else {
                     (void)tr_rng_next_range(&sim->main_rand, -50, 51, 37582u);
                     (void)tr_rng_next_range(&sim->main_rand, -50, 51, 37583u);

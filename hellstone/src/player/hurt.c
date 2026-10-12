@@ -619,6 +619,7 @@ static int ninja_new_gore(tr_tick_sim_t *sim, float x, float y, int32_t type,
     ck_set_f32(obj, "scale", 1.0f);
     if (type == 61 || type == 62 || type == 63)
         ck_set_bool(obj, "sticky", 0);
+    tr_tick_gore_slot_load(sim, num);
     return TR_TICK_OK;
 }
 
@@ -637,6 +638,7 @@ static int ninja_patch_gore(tr_tick_sim_t *sim, int32_t slot, float vx, float vy
     obj = &f->value.u.seq.items[slot];
     ck_set_f32(obj, "scale", 1.5f);
     ck_set_vec2(obj, "velocity", vx * 0.4f, vy * 0.4f);
+    tr_tick_gore_slot_load(sim, slot);
     return TR_TICK_OK;
 }
 

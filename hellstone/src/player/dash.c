@@ -770,6 +770,7 @@ static int dash_start_gore(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         vel->u.vec2.y = (float)tr_rng_next_range(&sim->main_rand, -50, 51, 18022u) * 0.01f;
         vel->u.vec2.x *= 0.4f;
         vel->u.vec2.y *= 0.4f;
+        tr_tick_gore_slot_load(sim, idx);
     }
     return TR_TICK_OK;
 }

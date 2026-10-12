@@ -840,6 +840,7 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     if (type == 61 || type == 62 || type == 63 || type == 11 || type == 12
         || type == 13)
         ck_set_bool(obj, "sticky", 0);
+    tr_tick_gore_slot_load(sim, num);
     return TR_TICK_OK;
 }
 
@@ -877,6 +878,7 @@ static int gore_set_vel_rot(tr_tick_sim_t *sim, int32_t slot, float mul)
      * CreateRotationZ takes (float)Math.Cos / Math.Sin of the float angle. */
     vel->u.vec2.x = (float)cos((double)(float)ang) * mul;
     vel->u.vec2.y = (float)sin((double)(float)ang) * mul;
+    tr_tick_gore_slot_load(sim, slot);
     return TR_TICK_OK;
 }
 
