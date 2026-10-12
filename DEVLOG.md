@@ -9345,3 +9345,22 @@ no code change, recordings untouched).
   earlier, 2 (Martian Madness to completion) closed this session, 3 (DD2
   tiers 1-3 win) banked earlier. Round 3 complete.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-11: standard-world worldgen is exact end to end on Anvil (supersedes "36 / 107 bodies")
+
+Measured 10:55 pm MT on Anvil at statelog 440a53a1, standard small world,
+frozen oracle captures out/cs/schema-v2-20260827/standard/capture-a:
+- accept-fast (isolated, ~1 s each): 107 / 107 passes PASS
+  (pass 0 needed a conf without a duplicate boundary_0 key).
+- accept-exact on pass 106: PASS isolated [106,107), PASS prefix [0,106),
+  PASS prefix [0,107), oracle RNG transcript and draw-count comparison
+  PASS, 19 s.
+The September entries counting 36 of 107 exact pass bodies are stale. The
+222 UNIMPLEMENTED sites left in hellstone/src/worldgen/ guard paths the
+standard world never takes. The six other captured worlds (p2-crimson,
+p2-drunk, p2-large, p2-medium, p2-secret, p2-worthy: capture-a and
+sidecars-a, 16 GB) were copied from Tetra to Anvil and are the npc lane's
+round-5 task. ~/luminite-anvil/glm/wg-conf.sh WORLD PASS writes an accept
+conf, with the oracle identity read from that world's b000 manifest.
+<!-- /ai -->
