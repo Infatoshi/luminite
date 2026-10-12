@@ -1835,9 +1835,10 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
             sim->projectiles[proj_slot].originated_from_activable_tile = 1;
     } else if (type < TR_TILE_SETS_COUNT
                && tr_tile_sets_main_tile_sign((int32_t)type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TileInteractionsUse sign type=%d Player.cs:26427",
-                                (int)type);
+        /* Sign open/close. Player.cs 26421-26464. */
+        rc = tr_player_sign_tile_use(sim, p, my_x, my_y, &flag2);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (type == 334) {
         /* Player.cs 26232-26275: weapon rack (legacy tile 334). */
         flag2 = 1;

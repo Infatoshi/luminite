@@ -63,6 +63,17 @@ __attribute__((weak)) int tr_player_sign_mouse_over(tr_tick_sim_t *sim, tr_tick_
                             "unimplemented sign hover without chest.c");
 }
 
+__attribute__((weak)) int tr_player_sign_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                                  int32_t my_x, int32_t my_y, int *flag2)
+{
+    (void)p;
+    (void)my_x;
+    (void)my_y;
+    (void)flag2;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented sign use without chest.c");
+}
+
 __attribute__((weak)) int tr_player_bed_mouse_over(tr_tick_sim_t *sim,
                                                    tr_tick_player_t *p,
                                                    int32_t my_x, int32_t my_y)

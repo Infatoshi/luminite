@@ -251,9 +251,17 @@ int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *survi
     }
 }
 
-/* Sign.ReadSign(i, j, CreateIfMissing: false). Sign.cs 27-60 (critters
+/* Terraria.Sign object layout (ai_style_017.c creates the same shape). */
+enum { TR_SIGN_LAYOUT_N = 3 };
+static const char k_sign_type[] = "Terraria.Sign";
+static const char *k_sign_names[TR_SIGN_LAYOUT_N] = { "text", "x", "y" };
+
+static int intern_ok(tr_tick_sim_t *sim, int32_t *slot);
+
+/* Sign.ReadSign(i, j, CreateIfMissing). Sign.cs 27-60 (critters
  * lane). The KillSign arm (no sign tile at the origin) fails closed. */
-static int sign_read(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t *out)
+static int sign_read(tr_tick_sim_t *sim, int32_t i, int32_t j, int create,
+                     int32_t *out)
 {
     const tr_world_t *w = &sim->ck->world;
     const tr_ck_field_t *f;
@@ -291,6 +299,123 @@ static int sign_read(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t *out)
             *out = k;
             return TR_TICK_OK;
         }
+    }
+    /* CreateIfMissing: claim the first null slot Sign.cs 46-56. */
+    if (create && arr->n >= 1000) {
+        tr_ck_value_t *objs = arr->u.seq.items;
+        tr_ck_value_t *template = NULL;
+        tr_ck_value_t (*fields_pool)[TR_SIGN_LAYOUT_N] =
+            tr_tick_sim_pool(sim, 27, sizeof(tr_ck_value_t) * 1000 * TR_SIGN_LAYOUT_N);
+        int32_t slot = -1, m;
+        for (k = 0; k < 1000; k++) {
+            if (objs[k].kind == TR_CK_KIND_NULL) {
+                slot = k;
+                break;
+            }
+            if (!template && objs[k].kind == TR_CK_KIND_OBJECT)
+                template = &objs[k];
+        }
+        if (slot < 0 || !fields_pool)
+            return TR_TICK_OK; /* sign limit reached: ReadSign stays -1 */
+        memset(&objs[slot], 0, sizeof(objs[slot]));
+        objs[slot].kind = TR_CK_KIND_OBJECT;
+        objs[slot].n = TR_SIGN_LAYOUT_N;
+        if (template && template->n == TR_SIGN_LAYOUT_N
+            && template->u.object.names) {
+            objs[slot].u.object.type_name = template->u.object.type_name;
+            objs[slot].u.object.type_len = template->u.object.type_len;
+            objs[slot].u.object.names = template->u.object.names;
+        } else {
+            objs[slot].u.object.type_name = k_sign_type;
+            objs[slot].u.object.type_len = (int32_t)(sizeof(k_sign_type) - 1);
+            objs[slot].u.object.names = k_sign_names;
+        }
+        objs[slot].u.object.fields = fields_pool[slot];
+        for (m = 0; m < TR_SIGN_LAYOUT_N; m++) {
+            const char *nm = objs[slot].u.object.names[m];
+            if (nm && strcmp(nm, "text") == 0) {
+                objs[slot].u.object.fields[m].kind = TR_CK_KIND_STRING;
+                objs[slot].u.object.fields[m].u.str.ptr = "";
+                objs[slot].u.object.fields[m].u.str.len = 0;
+            } else if (nm && strcmp(nm, "x") == 0) {
+                objs[slot].u.object.fields[m].kind = TR_CK_KIND_I32;
+                objs[slot].u.object.fields[m].u.i32 = x;
+            } else if (nm && strcmp(nm, "y") == 0) {
+                objs[slot].u.object.fields[m].kind = TR_CK_KIND_I32;
+                objs[slot].u.object.fields[m].u.i32 = y;
+            }
+        }
+        tr_tick_collections_touch(sim->ck, "Main.sign");
+        *out = slot;
+    }
+    return TR_TICK_OK;
+}
+
+/* Main.npcChatText = Main.sign[num].text (Player.cs 26458). */
+static int sign_chat_text(tr_tick_sim_t *sim, int32_t num)
+{
+    const tr_ck_field_t *f = find_field(&sim->ck->bin_section[3], "Main.sign");
+    const tr_ck_value_t *arr;
+    const tr_ck_value_t *obj;
+    const tr_ck_value_t *text;
+
+    if (!f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing Main.sign");
+    arr = &f->value;
+    if (arr->kind != TR_CK_KIND_ARRAY || num < 0 || num >= arr->n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.sign slot missing");
+    obj = unwrap_obj(&arr->u.seq.items[num]);
+    if (!obj)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.sign slot is null");
+    text = obj_field(obj, "text");
+    if (!text || text->kind != TR_CK_KIND_STRING)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.sign text missing");
+    if (text->u.str.len <= 0)
+        return intern_ok(sim, &sim->world.npc_chat_text);
+    if (tr_tick_sim_intern(sim, text->u.str.ptr, text->u.str.len,
+                           &sim->world.npc_chat_text) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "string intern failed for sign text");
+    return TR_TICK_OK;
+}
+
+/* TileInteractionsUse sign arm Player.cs 26421-26464 (netMode 0). */
+int tr_player_sign_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                            int32_t my_x, int32_t my_y, int *flag2)
+{
+    int rc;
+    int flag7 = 1;
+    int32_t num34;
+
+    *flag2 = 1;
+    if (p->sign >= 0) {
+        /* Re-clicking the open sign closes it Player.cs 26429-26434. */
+        rc = sign_read(sim, my_x, my_y, 0, &num34);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (num34 == p->sign) {
+            p->sign = -1;
+            sim->world.edit_sign = 0;
+            rc = tr_tick_sim_intern_empty(sim, &sim->world.npc_chat_text);
+            if (rc != TR_TICK_OK)
+                return rc;
+            flag7 = 0;
+        }
+    }
+    if (flag7) {
+        /* SetTalkNPC(-1): talkNPC is schema-skipped. */
+        sim->world.npc_chat_corner_item = 0;
+        sim->world.player_inventory = 0;
+        sim->world.edit_sign = 0;
+        rc = sign_read(sim, my_x, my_y, 1, &num34);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (num34 < 0)
+            return TR_TICK_OK; /* Player.cs 26452 */
+        p->sign = num34;
+        rc = sign_chat_text(sim, num34);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -1037,7 +1162,7 @@ int tr_player_sign_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t m
     sim->world.sign_bubble = 1;
     sim->world.sign_x = num24 * 16 + 16;
     sim->world.sign_y = num25 * 16;
-    rc = sign_read(sim, num24, num25, &num26);
+    rc = sign_read(sim, num24, num25, 0, &num26);
     if (rc != TR_TICK_OK)
         return rc;
     if (num26 != -1) {
@@ -1087,7 +1212,7 @@ int tr_player_chest_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
         sim->world.sign_bubble = 1;
         sim->world.sign_x = num5 * 16 + 16;
         sim->world.sign_y = num6 * 16;
-        rc = sign_read(sim, num5, num6, &num7);
+        rc = sign_read(sim, num5, num6, 0, &num7);
         if (rc != TR_TICK_OK)
             return rc;
         if (num7 != -1 && tx >= num5 && ty >= num6 && tx <= num5 + 1 && ty <= num6 + 1) {

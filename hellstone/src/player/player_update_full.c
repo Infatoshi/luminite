@@ -6427,9 +6427,50 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                     return rc;
             }
         }
-        if (p->sign >= 0)
-            return fail_line(sim, "sign range Player.cs:22858");
-        if (sim->world.edit_sign || sim->world.edit_chest)
+        if (p->sign >= 0) {
+            /* Player.cs 22856-22877: an open sign closes once it leaves the
+             * tile range or its Sign object is gone. */
+            tr_ck_section_t *sec = &sim->ck->bin_section[3];
+            tr_ck_field_t *sf = tr_ck_section_field_fast(sec, "Main.sign");
+            int rx = tr_f32_to_i32(p->position.x + (float)(p->width / 2)
+                                   - (float)(sim->world.player_tile_range_x * 16));
+            int ry = tr_f32_to_i32(p->position.y + (float)(p->height / 2)
+                                   - (float)(sim->world.player_tile_range_y * 16));
+            int rw = sim->world.player_tile_range_x * 16 * 2;
+            int rh = sim->world.player_tile_range_y * 16 * 2;
+            int flag24 = 1;
+            /* The try/catch (Player.cs 22864-22876) treats an out-of-range
+             * index like a null Sign. */
+            if (sf && sf->value.kind == TR_CK_KIND_ARRAY && p->sign < sf->value.n
+                && sf->value.u.seq.items[p->sign].kind == TR_CK_KIND_OBJECT) {
+                tr_ck_value_t *obj = &sf->value.u.seq.items[p->sign];
+                {
+                    const tr_ck_value_t *sx = tr_ck_obj_field_fast(obj, "x");
+                    const tr_ck_value_t *sy = tr_ck_obj_field_fast(obj, "y");
+                    if (sx && sy && sx->kind == TR_CK_KIND_I32
+                        && sy->kind == TR_CK_KIND_I32
+                        && dust_rect_intersects(rx, ry, rw, rh, sx->u.i32 * 16,
+                                                sy->u.i32 * 16, 32, 32))
+                        flag24 = 0;
+                }
+            }
+            if (flag24) {
+                /* SoundEngine.PlaySound(11) is presentation. */
+                p->sign = -1;
+                sim->world.edit_sign = 0;
+                rc = tr_tick_sim_intern_empty(sim, &sim->world.npc_chat_text);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (sim->world.edit_sign) {
+            /* Player.cs 22884-22888. InputTextSign (text typing) is unbound. */
+            if (p->sign == -1)
+                sim->world.edit_sign = 0;
+            else
+                return fail_line(sim, "editSign InputTextSign Player.cs:22887");
+        }
+        if (sim->world.edit_chest)
             return fail_line(sim, "editSign/editChest Player.cs:22884");
         rc = minecart_hit_npcs(sim, p, i);
         if (rc != TR_TICK_OK)
