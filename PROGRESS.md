@@ -1724,3 +1724,35 @@ segment resumes remains the last open item; (2) if the machine quiets,
 clean per-fixture medians to re-base the timing picture (all deltas this
 session are +-0.15 s at load 20-30).
 <!-- /ai -->
+
+## 2026-10-11 (round 5, session 1)
+
+<!-- ai: GLM-5.3 -->
+DashMovement burn-down, commit 78572bce (+ DEVLOG commit) on glm/fuzz,
+`make test` 462 PASS / 0 fail. Started with the rule-11 glm-base merge
+(already up to date). (1) dash.c dashDelay<0 arm: the "UNIMPLEMENTED dash
+StopSleeping" fail-close and the local stop_vanity copy are replaced with
+tr_player_stop_vanity_actions (StopPettingAnimal + sitting.SitUp +
+sleeping.StopSleeping, Player.cs:27071; helpers already ported in sitting.c
+and used by death.c). (2) rope.c: the simplified dash_movement_rope copy
+(dash==2 Player.cs:17787, dash==3 17841, dashDelay<0 17904, dash>=1 17999
+fail-closes) is deleted and the pulley path now calls the full
+tr_player_dash_movement - identical behavior for dash==0, which is all any
+recording reaches there. (3) New port-only tick_tape key probe.dash=N:
+forces dash/dashType N with dashDelay -1 (a dash already started, as
+KeyDoubleTap leaves it) every tick. Reach evidence: am-1006 + probe=1 +
+probe.dash=2 and =3 fired the dashDelay<0 arm 300x/session each on the
+instrumented build; probe.dash=1/4/5 also PASS clean. Clean build A/B
+byte-identical over two runs (state.zst 841e273f, events.zst e036cd84,
+rng.zst af1d5e9d; scratch/fuzz/r5-s1-dash). dash.c 4 -> 2 grep lines
+(setForbidden Player.cs:47294 needs MinionRestTargetAim +
+CommandForbiddenStorm), rope.c 2 (world-tiles state guards), player/
+UNIMPLEMENTED 500 -> 492. No oracle evidence (probe-only). Checks: rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s1-sweep.log); tape-replay PASS x6 (am-1006,
+pf-death-mediumcore, xs-gm2, pf-hold-frame, pf-te-platter, pf-drop-recipes).
+
+Next step: dash.c setForbidden (MinionRestTargetAim +
+CommandForbiddenStorm), probe.sleep/bed reach for the sleeping offsets,
+then crafting hover (CollectGuideRecipes) and portable chest probe keys.
+<!-- /ai -->
