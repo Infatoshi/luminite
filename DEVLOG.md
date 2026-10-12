@@ -8672,3 +8672,44 @@ mount.c 52 / touch.c 36 / water.c, the mount reach evidence from an
 hv-mount recording host, the GetItem port decision for item_drop.c
 116/193/199/216, and the LANE-DONE summary.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 19)
+
+<!-- ai: GLM-5.3 -->
+item_shoot.c burn-down, commit d631325d on glm/fuzz, `make test` 462 PASS /
+0 fail. One arm ported: golf ball on a tee - TryPlacingAGolfBallNearANearbyTee
+(Player.cs:41038-41095) replaces the fail-close in the ItemCheck_Shoot golf
+arm: 5x5 tee (494) scan around the cursor tile (one tee per column, ties
+earliest, WorldGen.InWorld fluff 1), nearest to the gravDir-adjusted mouse
+wins, Collision.InTileBounds against the tileRange-clamped box (tileRangeX 5
+Player.cs:1708, tileRangeY 4 Player.cs:1710), then the owner's golf-ball
+projectiles are killed (Kill() no-ops on inactive, Projectile.cs:50710) and
+the preferred ball spawns at the tee with ai1=-1: held item shoot, else
+armor 19..0 gated by IsItemSlotUnlockedAndUsable (Player.cs:10252: slots
+8/18 need extraAccessory+expert, 9/19 master), else 721. Reach: new tick_tape
+probe.golf key (port-only: lays a grounded tee 3 tiles right of the centre,
+left-clicks it with the held ball) fired REACH golf tee ball 1x/session on an
+instrumented build; clean-build statelogs byte-identical over two runs
+(state.zst md5 27fb5bab, events.zst 11d16324, scratch/fuzz/r4-s19-golf). No
+oracle evidence (probe-only; no recording holds a golf ball near a tee).
+pf-fuzz.py --scens gained an exclusive 15% probe.item=3989 + probe.golf=60
+draw. Remaining item_shoot.c stops classified, not ports: the seven Main.tile
+OOB sites (3014 x2, sentry 40236, 4952 39973, MysticSnake x2, FindSentryRestingSpot
+43414) are crash-mirrors - Main.tile is a world-sized Tilemap (Main.cs:1258,
+allocated at Main.maxTilesX/Y in LuminiteTickOracle.cs:301), so
+out-of-array indexing is the C# IndexOutOfRangeException, and
+Main.tile[x,y] != null is always true (Tile.TML.cs:287 joke operator), which
+wu_in_array mirrors; MountedCenter/RotatedRelativePoint mount guards are
+backstops (all vanilla types 0..53 supported per the session-10 sweep); the
+ItemCheck_Shoot type catch-all stays the default-arm allow-list backstop.
+item_shoot.c 22 -> 20 grep lines (10 stops, all classified); player/ total
+528 -> 526. Checks: rule-10 sample sweep foreground 72 clean / FAIL 0 /
+unimpl 0 (scratch/fuzz/r4-s19-sweep.log); tape-replay PASS x7 (am-1006,
+xs-gm2, hv-minion-2364, minion-dash-613, pf-ap-minion, pf-drop-recipes,
+pf-hold-frame).
+
+Next step: debuffs.c 22, water.c 22, then mount.c 52 / touch.c 36 /
+chest.c 33 classification; the mount reach evidence from an hv-mount
+recording host, the GetItem port decision for item_drop.c 116/193/199/216,
+and the LANE-DONE summary.
+<!-- /ai -->
