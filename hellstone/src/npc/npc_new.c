@@ -1237,6 +1237,16 @@ float tr_npc_town_damage_multiplier(const tr_tick_sim_t *sim)
     return (mode >= 0 && mode <= 3) ? m[mode] : 1.0f;
 }
 
+float tr_npc_knockback_to_enemies_multiplier(const tr_tick_sim_t *sim)
+{
+    /* Main.GameModeInfo.KnockbackToEnemiesMultiplier (GameModeData.cs 11-45):
+     * normal 1, expert 0.9, master 0.8, journey 1. */
+    static const float m[4] = { 1.0f, 0.9f, 0.8f, 1.0f };
+    int mode = identity_game_mode(sim);
+
+    return (mode >= 0 && mode <= 3) ? m[mode] : 1.0f;
+}
+
 int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who)
 {
     /* NPC.CanReleaseNPCs. NPC.cs 61111-61137. */

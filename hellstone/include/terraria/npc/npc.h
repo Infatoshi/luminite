@@ -434,6 +434,8 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
 /* Main.GameModeInfo.EnemyDamageMultiplier. GameModeData.cs 9-48. */
 float tr_npc_enemy_damage_multiplier(const tr_tick_sim_t *sim);
 float tr_npc_town_damage_multiplier(const tr_tick_sim_t *sim);
+/* Main.GameModeInfo.KnockbackToEnemiesMultiplier. GameModeData.cs 11-45. */
+float tr_npc_knockback_to_enemies_multiplier(const tr_tick_sim_t *sim);
 /* Main.expertMode. Main.cs 2661-2673. */
 int tr_npc_expert_mode(const tr_tick_sim_t *sim);
 /* Main.masterMode (Main.cs 2644-2656): override, getGoodWorld in an expert

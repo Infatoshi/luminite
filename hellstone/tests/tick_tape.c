@@ -107,8 +107,15 @@ typedef struct {
     /* probe.convert: WorldGen.Convert(conversionType) around the player. */
     int32_t probe_convert;
     int32_t probe_seed;
+    /* probe.eclipse = 1: port-only Main.eclipse (Main.cs 933; rolls at
+     * dawn) so eclipse-gated AI arms (Mothron NPC.cs 29278) can run. */
+    int32_t probe_eclipse;
     /* probe.gamemode: port-only Main.GameMode override (0-3). */
     int32_t probe_game_mode;
+    /* probe.hardmode = 1: port-only WorldGen.hardMode with no mech boss
+     * downed; 2 also sets downedMechBoss1 (port-only; the global
+     * MechBossSpawnersDropRule needs a valued death in hard mode). */
+    int32_t probe_hardmode;
     /* probe.hardcore = 1: set my player's difficulty to 2 (hardcore) before
      * the probe spawns (port-only; death arms like DropTombstoneTownNPC). */
     int32_t probe_hardcore;
@@ -118,6 +125,11 @@ typedef struct {
     /* probe.npc2 = ID: a second probe NPC spawned 160 px left of the player
      * (port-only; AnyNPCs(type) arms need a companion NPC alive). */
     int32_t probe_npc2;
+    /* probe.mech_queen = 1: spawn probe.npc (type 127) with ai[3] = 1 so its
+     * own AI sets NPC.mechQueen on the first tick, and one type-139 Probe
+     * with ai[3] = 1, mirroring the zenith spawn at NPC.cs 65182-65187
+     * (port-only). */
+    int32_t probe_mech_queen;
     /* probe.halloween / probe.xmas = 1: set Main.halloween / Main.xMas
      * before the run (port-only; seasonal drop-condition arms). */
     int32_t probe_halloween;
@@ -288,12 +300,15 @@ static void cfg_init(tape_cfg *c)
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
     c->probe_seed = 0;
+    c->probe_eclipse = 0;
     c->probe_hardcore = 0;
     c->probe_weaken_town = 0;
     c->probe_npc2 = -1;
+    c->probe_mech_queen = 0;
     c->probe_halloween = 0;
     c->probe_xmas = 0;
     c->probe_game_mode = -1;
+    c->probe_hardmode = 0;
     c->probe_difficulty = -1.0f;
     c->probe_difficulty_unlocked = 1;
     c->probe_tile_dy = 0;
@@ -569,10 +584,15 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.hardcore") == 0) c->probe_hardcore = (int32_t)v;
         else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
         else if (strcmp(key, "probe.npc2") == 0) c->probe_npc2 = (int32_t)v;
+        else if (strcmp(key, "probe.mech_queen") == 0) c->probe_mech_queen = (int32_t)v;
         else if (strcmp(key, "probe.halloween") == 0) c->probe_halloween = (int32_t)v;
         else if (strcmp(key, "probe.xmas") == 0) c->probe_xmas = (int32_t)v;
+        else if (strcmp(key, "probe.eclipse") == 0) c->probe_eclipse = (int32_t)v;
         /* probe.gamemode: Main.GameMode override (0-3, 3 = journey). */
         else if (strcmp(key, "probe.gamemode") == 0) c->probe_game_mode = (int32_t)v;
+        /* probe.hardmode: WorldGen.hardMode override (1 = no mech downed,
+         * 2 = mech1 downed). */
+        else if (strcmp(key, "probe.hardmode") == 0) c->probe_hardmode = (int32_t)v;
         /* probe.difficulty_unlocked: DifficultySliderPower.GetIsUnlocked. */
         else if (strcmp(key, "probe.difficulty_unlocked") == 0) c->probe_difficulty_unlocked = (int32_t)v;
         /* probe.tile_dy: rows to add to probe.tile's target (negative is up). */
@@ -3811,6 +3831,7 @@ static int tape_main(int argc, char **argv)
     int32_t resume_tick = 0;
     int32_t resume_aim_x = INT32_MIN;
     int32_t probe_npc_slot = -1;
+    int32_t probe_npc2_slot = -1;
     /* probe.dresser: the dresser's aim tile, captured from the feet tile at
      * tick 0 (the player may move before the interaction window). */
     int32_t probe_dresser_x = 0;
@@ -3944,7 +3965,11 @@ static int tape_main(int argc, char **argv)
         return TR_TICK_TAPE_FAIL;
     }
     memset(&sim->bestiary, 0, sizeof(sim->bestiary));
-    aux_load(cfg.tape_dir, sim);
+    {
+        double ta = wall_seconds();
+        aux_load(cfg.tape_dir, sim);
+        fprintf(stderr, "TIMING aux_load %.3f\n", wall_seconds() - ta);
+    }
     g_in_ident = ck.identity;
     /* CaptureCurrent rebuilds identity.json (oracle binary / tick source).
      * Use the tape's captured identity so the root matches that capture. */
@@ -3964,7 +3989,12 @@ static int tape_main(int argc, char **argv)
             tr_ck_hex32(ck.section_digest[0], ck.section_hex[0]);
         }
     }
-    tr_ambient_wind_start(sim);
+    {
+        double tb = wall_seconds();
+        tr_ambient_wind_start(sim);
+        fprintf(stderr, "TIMING wind %.3f\n", wall_seconds() - tb);
+        tb = wall_seconds(); /* marker: after wind */ (void)tb;
+    }
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
     sim->waterfall_lights = cfg.waterfall_lights;
     sim->client_skies = cfg.client_skies;
@@ -4036,8 +4066,33 @@ static int tape_main(int argc, char **argv)
                 }
                 if (pr > 0)
                     continue; /* raw bytes patched; the tree never existed */
+                if (ck.players.shared && ck.players.shared[pi]) {
+                    /* Shared-tree slot: the aliased prototype's tree is
+                     * this slot's tree but for whoAmI, and the pin edit is
+                     * identical for every twin, so edit the prototype once
+                     * through the alias. No per-slot clone: the splice
+                     * materializes group leaders and the twin memo
+                     * rebuilds the retained bytes. */
+                    obj = &ck.players.objects[pi];
+                    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+                        continue;
+                    for (fi = 0; fi < obj->n; fi++) {
+                        if (obj->u.object.names[fi]
+                            && strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
+                            && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
+                            && !obj->u.object.fields[fi].b) {
+                            obj->u.object.fields[fi].b = 1;
+                            ck.player_tree_edited[pi] = 1;
+                        }
+                    }
+                    continue;
+                }
                 if (tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
+                    exit(1);
+                }
+                if (tr_tick_player_pool_materialize(&ck, pi) != TR_CK_OK) {
+                    fprintf(stderr, "lazy player slot %d materialize failed\n", (int)pi);
                     exit(1);
                 }
                 obj = &ck.players.objects[pi];
@@ -4080,8 +4135,40 @@ static int tape_main(int argc, char **argv)
                     continue; /* raw patch is the whole edit for this slot */
                 if (pr > 0)
                     pr = 0; /* the list needs nulling: take the tree path */
+                if (ck.players.shared && ck.players.shared[pi]) {
+                    /* Shared-tree slot: the aliased prototype's tree is
+                     * this slot's tree but for whoAmI, and the pin edit is
+                     * identical for every twin, so edit the prototype once
+                     * through the alias. No per-slot clone: the splice
+                     * materializes group leaders and the twin memo
+                     * rebuilds the retained bytes. */
+                    obj = &ck.players.objects[pi];
+                    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+                        continue;
+                    for (fi = 0; fi < obj->n; fi++) {
+                        if (!obj->u.object.names[fi])
+                            continue;
+                        if (strcmp(obj->u.object.names[fi],
+                                   "_projectilesToInteractWith") == 0
+                            && obj->u.object.fields[fi].kind != TR_CK_KIND_NULL) {
+                            obj->u.object.fields[fi].kind = TR_CK_KIND_NULL;
+                            ck.player_tree_edited[pi] = 1;
+                        }
+                        if (strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
+                            && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
+                            && !obj->u.object.fields[fi].b) {
+                            obj->u.object.fields[fi].b = 1;
+                            ck.player_tree_edited[pi] = 1;
+                        }
+                    }
+                    continue;
+                }
                 if (pr == 0 && tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
+                    exit(1);
+                }
+                if (pr == 0 && tr_tick_player_pool_materialize(&ck, pi) != TR_CK_OK) {
+                    fprintf(stderr, "lazy player slot %d materialize failed\n", (int)pi);
                     exit(1);
                 }
                 obj = &ck.players.objects[pi];
@@ -4106,6 +4193,8 @@ static int tape_main(int argc, char **argv)
             }
         }
     }
+    if (getenv("TICK_TAPE_TIMING"))
+        fprintf(stderr, "TIMING pin_patch %.3f\n", wall_seconds() - t0);
 
     /* Oracle strip 0083: full tapes are recorded as a single-player client,
      * and the captured identity says dedicated_server false. Run the client
@@ -4435,6 +4524,8 @@ worker:
             sim->world.halloween = 1;
         if (cfg.probe_xmas)
             sim->world.x_mas = 1;
+        if (cfg.probe_eclipse)
+            sim->world.eclipse = 1;
         if (cfg.probe_difficulty >= 0.0f) {
             /* DifficultySliderPower slider (CreativePowers.cs 892-915). */
             sim->difficulty_slider.value = cfg.probe_difficulty;
@@ -4443,6 +4534,14 @@ worker:
         }
         if (cfg.probe_game_mode >= 0)
             sim->game_mode_override = cfg.probe_game_mode;
+        if (cfg.probe_hardmode > 0) {
+            /* Port-only world hard mode; downed flags stay 0 (value 2 puts
+             * mech1 down) so the global MechBossSpawnersDropRule CanDrop
+             * arm runs on valued NPC deaths. */
+            sim->world.hard_mode = 1;
+            if (cfg.probe_hardmode >= 2)
+                sim->world.npc_downed_mech_boss1 = 1;
+        }
         if (cfg.probe_moon > 0) {
             /* Port-only night (2) / blood moon night (1): world state no
              * recording reaches from these checkpoints (Main.bloodMoon,
@@ -4491,13 +4590,35 @@ worker:
             }
         }
         if (cfg.probe_npc >= 0) {
-            prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
+            float ai3 = (cfg.probe_mech_queen && cfg.probe_npc == 127) ? 1.0f : 0.0f;
+            prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, ai3, 255, &pslot);
             probe_npc_slot = pslot;
         }
         if (prc == TR_TICK_OK && cfg.probe_npc2 >= 0) {
             int32_t pslot2 = -1;
-            prc = tr_npc_new(sim, (int32_t)cx - 160, (int32_t)cy, cfg.probe_npc2, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot2);
-            (void)pslot2;
+            /* probe.mech_queen lifts the companion NPC above rockLayer so
+             * the Destroyer's below-rockLayer sweep (NPC.cs 37497-37503)
+             * does not deactivate it on tick 1 (port-only). */
+            int32_t y2 = cfg.probe_mech_queen ? (int32_t)cy - 1200 : (int32_t)cy;
+            prc = tr_npc_new(sim, (int32_t)cx - 160, y2, cfg.probe_npc2, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot2);
+            probe_npc2_slot = pslot2;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_mech_queen) {
+            /* Port-only zenith spawn: one orbiting Probe (139, ai[2] = the
+             * probe.npc2 slot, ai[3] = 1), like NPC.cs 65186-65187 where
+             * ai[2] = the Destroyer slot. mode 2 instead spawns the Probe
+             * on its target's position (leash arm needs distance < 120). */
+            int32_t pslot3 = -1;
+            if (cfg.probe_mech_queen >= 2) {
+                const tr_tick_player_t *tp = &sim->players[0];
+                prc = tr_npc_new(sim, (int32_t)tp->position.x, (int32_t)tp->position.y,
+                                 139, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot3);
+            } else {
+                prc = tr_npc_new(sim, (int32_t)cx, (int32_t)cy, 139, 0, 0.f, 0.f,
+                                 (float)(probe_npc2_slot >= 0 ? probe_npc2_slot : 0),
+                                 1.0f, 255, &pslot3);
+            }
+            (void)pslot3;
         }
         if (prc == TR_TICK_OK && cfg.probe_drop_item > 0) {
             float dx = cx, dy = cy;
@@ -5324,6 +5445,7 @@ worker:
                           : (meta.digest_every <= 0
                              || tick_number % meta.digest_every == 0
                              || tick_number == meta.ticks))) {
+            double digest_t0 = wall_seconds();
             tprof_begin(TPROF_STORE);
             rc = tr_tick_sim_store(sim, &ck);
             tprof_end(TPROF_STORE);
@@ -5332,6 +5454,9 @@ worker:
                         (int)tick_number, rc, sim->err);
                 goto fail;
             }
+            if (getenv("TICK_TAPE_TIMING"))
+                fprintf(stderr, "TIMING digest_store %.3f\n",
+                        wall_seconds() - digest_t0);
             if (cfg.ck_poison && tr_tick_sim_poison_residue(sim, &ck) > 0)
                 fprintf(stderr, "ck_poison: the store at tick %d left sentinels\n",
                         (int)tick_number);
@@ -5359,12 +5484,18 @@ worker:
                             (int)tick_number, rc, err);
                     goto fail;
                 }
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_prepare %.3f\n",
+                            wall_seconds() - digest_t0);
                 if (cfg.digest_check > 0
                     && tr_tick_checkpoint_digest_check(&ck, err, sizeof(err)) != TR_CK_OK) {
                     tprof_end(TPROF_DIGEST);
                     fprintf(stderr, "FAIL tick=%d digest_check %s\n", (int)tick_number, err);
                     goto fail;
                 }
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_check %.3f\n",
+                            wall_seconds() - digest_t0);
                 if (g_col_hash_fail || col_hash_submit(&ck, tick_number, rec->digest, stderr) != 0) {
                     tprof_end(TPROF_DIGEST);
                     fprintf(stderr, "FAIL tick=%d collections-hash submit\n",
@@ -5372,6 +5503,9 @@ worker:
                     goto fail;
                 }
                 tprof_end(TPROF_DIGEST);
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_submit %.3f\n",
+                            wall_seconds() - digest_t0);
                 continue;
             }
             if (cfg.dump_dir[0] && cfg.dump_tick == tick_number) {
@@ -5711,7 +5845,6 @@ int main(int argc, char **argv)
     int worst = TR_TICK_TAPE_OK;
     long n = 0;
     int fd;
-    void *zero_view = NULL;
     size_t max_high = 0;
     size_t *shared_high;
 
@@ -5833,6 +5966,10 @@ int main(int argc, char **argv)
 #ifndef MADV_POPULATE_WRITE
 #define MADV_POPULATE_WRITE 23 /* Linux 5.14 */
 #endif
+#ifndef FALLOC_FL_PUNCH_HOLE
+#define FALLOC_FL_PUNCH_HOLE 0x02 /* glibc < 2.18 */
+#define FALLOC_FL_KEEP_SIZE 0x01
+#endif
 #ifdef MADV_POPULATE_WRITE
             /* Map in one pass the pages earlier children used (they stay in
              * the memory file); the rest fault on first touch. */
@@ -5841,6 +5978,11 @@ int main(int argc, char **argv)
 #endif
             g_prealloc_arena = arena;
             rc = tape_main(ac, a);
+            /* TICK_ARENA_TRACE=1: the run's arena high-water (the memfd
+             * pages a run leaves resident; measurement aid). */
+            if (getenv("TICK_ARENA_TRACE") && g_tape_arena_ref)
+                fprintf(stderr, "ARENA used=%.1f MiB\n",
+                        (double)g_tape_arena_ref->used / 1048576.0);
             fflush(stdout);
             fflush(stderr);
             memset(arena, 0, g_arena_high);
@@ -5858,13 +6000,16 @@ int main(int argc, char **argv)
             if (WIFEXITED(status)) {
                 rc = WEXITSTATUS(status);
             } else {
-                /* The child died before re-zeroing: zero the whole arena. */
+                /* The child died before re-zeroing: give the arena's pages
+                 * back instead of memsetting the whole 3 GiB file (a memset
+                 * faults every page resident and a crashed server then sits
+                 * on the full arena; enough servers OOM the box). Punched
+                 * holes read as zero, so the next child starts clean. */
                 rc = TR_TICK_TAPE_FAIL;
                 printf("child killed by signal %d\n", WIFSIGNALED(status) ? WTERMSIG(status) : -1);
-                if (!zero_view)
-                    zero_view = mmap(NULL, TR_TICK_TAPE_ARENA, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-                if (zero_view != MAP_FAILED && zero_view)
-                    memset(zero_view, 0, TR_TICK_TAPE_ARENA);
+                if (fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                              0, (off_t)TR_TICK_TAPE_ARENA) != 0)
+                    perror("arena punch");
             }
         }
         printf("BATCH-END %d %ld\n", rc, n);

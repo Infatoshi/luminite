@@ -8144,6 +8144,227 @@ checked). No oracle evidence (port-only probes only).
   3/4 are world coords, tick_tape.c 1205-1230; aim=2 sets Main.mouseX/Y to
   the target, confirmed mars14 tick 340: mouseX 32790 vs npc[0] x 32777).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 13)
+
+Batch 13, committed a6b10228: KnockbackToEnemiesMultiplier ported and the
+two ai_style_003.c expert-mode fail-closed stops removed. New helper
+tr_npc_knockback_to_enemies_multiplier in npc_new.c (GameModeData.cs
+11-45: normal 1, expert 0.9, master 0.8, journey 1, alongside the
+existing town-damage helper), used at three sites that previously
+hardcoded the NormalMode value: Creature from the Deep non-wet arm
+(NPC.cs 42552-42553, was fail_line 42553), Butcher knockback reset
+(NPC.cs 43540-43545), The Possessed (NPC.cs 43547-43548); the
+(type==460||type==469) && expert_mode guard at 43543 is gone.
+
+Evidence: pre-port probe (probe=1 probe.npc=460 probe.seed=5) failed at
+tick 1 "unimplemented AI_003_Fighters NPC.cs 43543" (session 12's sweep
+showed the same upstream stop for 461/469). Post-port probes pass: 461
+and 469 to 300 ticks in expert (probe.gamemode=1) and master (2), twice
+each with identical state.zst per config (24f60bb2.../726e925a... and
+c063b0d2.../6f14206e...). 460 passes to tick 100 twice per mode
+(69c848cc.../ad272361...) and then dies at the fuzz lane's
+player/death.c KillMe anniversary stop (Player.cs 32111, tick 143
+expert / 102 master) - the Butcher kills the player; that stop is not
+mine. No oracle evidence (port-only probes). make test PASS (462 PASS,
+exit 0); tape-replay hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill,
+fk-ml-kill PASS; rule-10 sample sweep (foreground, JOBS=4): 71 runs,
+0 FAIL, 0 unimpl. Rule 11 checked (no lane had the helper).
+
+Session-12 map resolved: the style-5 default (NPC.cs 58423) 14 types
+and the style-24 type-611 owl arm were already ported
+(find_frame_styles.c owl at 55957-56006); nothing to do there.
+Remaining npc_update.c stops are the documented-unreachable set from
+session 12 plus the 13050 aiStyle catch-alls. Next: loot.c
+documentation batch, combat.c remaining sites, ai_style_087/088
+clusters, ai_style_005 zenith mech-queen orbit/laser/leash
+(NPC.cs 37903/37993/38189).
+<!-- /ai --><!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 14)
+
+Batch 14, committed 0fae3104: For-the-Worthy star reflect ported in
+combat.c (Projectile.cs 10467-10475). The fail-closed stop at the
+getGoodWorld + ReflectStarShotsInForTheWorthy + type 955/728 site now
+sets the same flag11 as NPC.reflectsProjectiles and falls into the
+already-ported reflect path; CanReflectProjectile (NPC.cs 50307) is the
+hitbox intersect that already happened to enter Damage. Also removed the
+dead NPCtoBanner guard (Item.cs 1897 returns 0 for vanilla types without
+a banner, never negative; tr_item_npc_to_banner matches). combat.c: 21 ->
+19 stops. loot.c's 27 stops re-audited line by line: all are DTO-bound
+guards (den<=0, unknown condition-class strings, chain kinds, drops-row
+bounds), port-safety bounds (banner_id >= 688 vs the 688-entry kill
+count, waveNumber < 21, realLife >= NPC cap), or net_mode != 0
+(unreachable from single-player probes) - no code change, matching the
+session-9 documentation.
+
+Reach took a probe sweep: the probe star spawns at player-center height
+and flies over ground NPCs; base fixture hv-shoot-674's player fires
+True Excalibur (983) at the recorded mouse aim, which kills/pushes
+candidates. Demon 35 (a ReflectStarShotsInForTheWorthy flier) is hit by
+the probe's SuperStar 728 at tick 12: pre-port binary fails with exactly
+"unimplemented ReflectStarShotsInForTheWorthy Projectile.cs 10468";
+post-port passes twice with identical state.zst 18c9a314289d2b11 (600
+ticks). StarCannonStar 955 shares the ported branch but no probe config
+reaches contact (it arcs down and bounces; 35/4/5 clean at 1500 ticks)
+- no oracle evidence, port-only probe (probe.seed=2 = getGoodWorld).
+Note: tick_tape builds via `make -C hellstone ../out/hellstone/tick_tape`
+(the top-level `make out/hellstone/tick_tape` no-ops on an existing
+binary). Probe scripts kept at ~/luminite-anvil/scratch/npc/ftw/.
+make test PASS (462 PASS, 0 FAIL); tape-replay hv-shoot-674, liq-gap-800,
+fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground,
+JOBS=4): 72 runs, 0 FAIL. Rule 11 checked (10468 appears only in
+e16765fc where it was noted fail-closed).
+
+Next step: ai_style_087/088 clusters (14 + 13 stops), ai_style_005
+zenith mech-queen orbit/laser/leash (NPC.cs 37903/37993/38189), combat.c
+per-type residue (Gore 1153 extras, HitEffect 66064 dust loops), then
+projectile_update.c Kill catch-alls.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 15)
+
+Batch 15, committed 44928d99: ai_style_087.c both real stops ported.
+NPC.ReflectProjectiles (NPC.cs 50299-50306) exposed as shared
+tr_npc_reflect_projectiles in combat.c (reuses the session-14
+CanBeReflected/ReflectProjectile helpers; CanReflectProjectile is the
+hitbox intersect, its type-618 branch is rotation-only) - the ai[0]==3
+expert arm (NPC.cs 29091-29094) now calls it and sets
+reflectsProjectiles instead of failing closed. Also ported
+AI_87_BigMimic_FireStuffCannonBurst + ShootItem (NPC.cs 33027-33070,
+ItemsForStuffCannon ItemID.cs 178-229, 50-entry table) via
+tr_item_new_item; ai[0]==8 arm (NPC.cs 29267) calls it instead of
+failing closed. The remaining 12 stops in the file are NULL-target
+player_at guards and the type/frame port-safety bounds.
+
+Evidence: 48-config pre-port sweep (types 473-476 x seeds x gamemodes,
+hv-shoot-674 base, 900 ticks) - 19 configs fail at exactly "unimplemented
+AI_087 ReflectProjectiles NPC.cs 29092"; burst path needs
+probe.seed=1 (tenthAnniversaryWorld) + npc=476 + an RNG-perturbing
+probe.npc2=1 (gamemode=2, 3000 ticks): fails at tick 607 with exactly
+"unimplemented AI_87_BigMimic_FireStuffCannonBurst NPC.cs 29267".
+Post-port both configs pass twice, identical state.zst per config
+(866bf2446abc2834, c695917f003f0471). make test PASS; tape-replay
+hv-shoot-674, fk-eow, fk-wof-kill, fk-ml-kill, liq-gap-800 PASS; rule-10
+sample sweep (foreground, JOBS=4): 72 runs, 0 FAIL, 0 unimpl. No oracle
+evidence (port-only probes). Probe scripts +
+tick_tape.pre/post binaries at ~/luminite-anvil/scratch/npc/s87/.
+
+ai_style_087.c: 14 -> 12 stops, all remaining mapped as port-safety.
+Next step: ai_style_088.c (13 stops, same audit method), then
+npc_update.c residue and ai_style_005 zenith mech-queen
+(NPC.cs 37903/37993/38189).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 16)
+
+Batch 16, committed ad4bad32: ai_style_088.c's only real stop ported.
+Mothron egg-laying arm (NPC.cs 29690-29691) now calls tr_npc_new for
+type 478 (Start = whoAmI, Target 255) and sets net_update on the new
+slot; the full-case slot-200 write is in-bounds (SIM cap 201 == C#
+Main.npc[201] dummy). Added tick_tape probe.eclipse (Main.cs 933; same
+port-only pattern as probe.moon) because without Main.eclipse Mothron
+goes to the ai[0]=-1 flee arm and none of the real AI is reachable.
+
+Remaining 11 stops in the file mapped port-safety/dispatch: the
+unsupported-type dispatch (265) and FindFrame type guard (865) have
+exactly one style-88 type (477); the nine player_at NULL guards
+(286-668) sit after target_invalid or TargetClosest, which only return
+in-range live-player targets - unreachable. ai_style_088.c: 12 -> 11
+stops, all port-safety.
+
+Evidence: probe (probe=1 probe.npc=477 probe.eclipse=1, hv-shoot-674
+base, 3000 ticks) pre-port fails tick 620 exactly "unimplemented
+NewNPC mothron egg NPC.cs 29690"; post-port passes twice with identical
+state.zst bb8c5f0e0ebe7fdd. make test PASS (462 PASS, exit 0);
+tape-replay hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill
+PASS; rule-10 sample sweep (foreground, JOBS=4): 71 runs, 0 FAIL,
+0 unimpl. No oracle evidence (port-only probe). Scratch at
+~/luminite-anvil/scratch/npc/s88/ (egg.sh, pre/post binaries, logs).
+Rule 11 checked.
+
+Next step: npc_update.c residue (style-5 default already ported; the
+18-stop list is mostly mapped dead), ai_style_005 zenith mech-queen
+orbit/laser/leash (NPC.cs 37903/37993/38189), combat.c per-type
+residue, projectile_update.c Kill catch-alls.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 17)
+
+Batch 17, committed this session: AI_005 mech-queen orbit/laser/leash
+(NPC.cs 37903/37993/38189) plus the queen-up arms blocking their reach:
+AI_032 Skeletron Prime (rotation AngleLerp at 19276/19349/19412,
+foundForCheckActive 0.6/0.75 ramp at 19392, velocity clamp
+SafeNormalize(Zero) at 19400, hover num502/num500/num501 at 19293,
+ai[1]==3 queen-up despawn+Transform(136) at 19437) and AI_037 Destroyer
+head-under-queen hold (NPC.cs 37688-37702, GetMechQueenCenter
+38303-38309). ai_style_005.c 10 -> 7 stops, ai_style_032.c 8 -> 2,
+ai_style_037.c 5 -> 4; all remaining are type-dispatch guards.
+
+New tick_tape probe.mech_queen key (port-only): 1 = spawn probe.npc
+(127) with ai[3]=1 so its own AI sets NPC.mechQueen, plus a 139 Probe
+with ai[3]=1 and ai[2]=the probe.npc2 slot (zenith spawn shape,
+NPC.cs 65182-65187); 2 = the 139 spawned on its target player instead
+(leash needs distance < 120). probe.npc2 lifts its NPC above rockLayer
+when mech_queen is set because the Destroyer's below-rockLayer sweep
+(NPC.cs 37497-37503) otherwise deactivates it on tick 1.
+
+Evidence: pre-port binary fails tick 1 exactly "unimplemented AI_032
+NPC.cs 19413"; post-port 600-tick runs CLEAN twice with identical
+state.zst per config (A: queen+Destroyer+Probe c642d62e598afc55;
+C: queen+Probe-on-target 59d4cda1fb1436da). Instrumented build showed
+orbit-enter+reset, orbit-snap (cannon slot), laser num10=360 (150
+ticks), and leash write each reached; leash write also exposed and
+fixed a first-draft bug (num4/num5 are aim vectors by 38189 - the clamp
+must use a fresh GetTargetData().Center). No oracle evidence
+(port-only probes). make test PASS; tape-replay hv-shoot-674, fk-eow,
+liq-gap-800, fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep
+(foreground, JOBS=4): 0 FAIL, 0 unimpl. Rule 11 checked. Scratch at
+~/luminite-anvil/scratch/npc/s005/ (mq.sh, mq2.sh, pre/post binaries,
+sweep log); instrumentation removed.
+
+Next step: combat.c per-type residue (Gore 1153 extras, HitEffect
+66064 dust loops), projectile_update.c Kill catch-alls, death_events.c
+13 stops; npc_update.c 18 stops re-audit as port-safety.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## Round 4 session 18: drop-rule stops in death_events.c are dead code
+
+Session 18 (2026-10-11, lane npc). Burned down the two global drop-rule
+stops in death_events.c (MechBossSpawnersDropRule, SlimeBodyItemDropRule)
+and found they are unreachable: resolve_rule/resolve_chains/
+try_common_drop in death_events.c form a static cluster never called
+from the live path. loot.c drop_items (NPCLoot_DropItems NPC.cs 60177)
+calls its own loot.c resolve_rule, which already ports both rules fully
+(Rule 11: 36f2dcd0 "port NPC.checkDead and NPCLoot for Blue Slime death
+loot", 35f77b66 "port remaining NPC loot drop rules"). Proof of the dead
+code: gcc -O2 eliminates the whole cluster - a manual compile of
+death_events.c produces an object whose strings contain none of
+resolve_rule's format strings ("ItemDropResolver.cs 29") while the live
+"INSTR death" print (tr_npc_do_death_events) survives. Instrumented
+preport binary confirmed: valued hardmode deaths reach drop_items
+(type=35 net_id=35) and PASS with zero resolve_rule entries. Reverted
+the duplicate port; the fail-closed arms stay as dead code (noting here
+rather than deleting, since only the cluster owner should remove it).
+
+New tick_tape probe.hardmode key (port-only, kept): 1 = WorldGen.hardMode
+with no mech boss downed, 2 = also downedMechBoss1; it drives the live
+loot.c MechBossSpawnersDropRule.CanDrop branch (hardmode=2 skips the
+556 roll, per MechBossSpawnersDropRule.cs 24-31).
+
+Evidence: probe.hardmode=1 run twice on hv-shoot-674, PASS both, state.zst
+sha256 identical (88fd03785b20c007ab6eb3b7076b892e2456927db815529b8d9d4660
+dc5faaf0); hardmode=0 control differs (84de4629...), so the key is live.
+make test: 462 PASS 0 FAIL. Rule-10 foreground sample sweep (JOBS=4):
+71 runs, 71 clean, 0 FAIL, no new UNIMPLEMENTED. No oracle evidence.
+Scratch trimmed to ~/luminite-anvil/scratch/npc/droprules/ (sweep.sh,
+logs, run digests); preport worktree removed.
+
+Next step: combat.c Gore-gate groups (825-827, 907-909 SpecialAI 4/5),
+projectile_update.c Kill catch-alls, then remaining death_events.c stops
+re-audited for the same dead-duplicate pattern (loot.c is the live
+resolver).
+<!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (round 4, session 9, fuzz lane)
@@ -8309,4 +8530,43 @@ Next step: chest.c 37 remaining stops (MouseOver text blocked on
 LegacyChestType2 localization, Money Trough portable chest, netMode 1 arms),
 then tile_object.c 30, item_drop.c 28, minions.c 22, item_shoot.c 22,
 debuffs.c 22.
+## 2026-10-11 - cover round 3, session 16 (mars15/16 traced: teleport works, kill bursts after each re-center; mars17 400k-tick run in flight)
+
+- mars15 (teleport @300 to 32700,3252): PASS 80000 ticks. Teleport verified
+  firing (events.zst "harness player.teleport" at statelog tick 301, player
+  position 32102 -> 32700,3252) but only ONE kill (invasionSize 200 -> 199 at
+  tick 40000) and zero player damage: by tick 5000 the whole invasion
+  re-stacked at Main.invasionX x=31966 (y 3237-3271), 700+ px from the
+  teleport target. All no oracle evidence.
+- mars16 (teleport @300 + re-center every 12000 ticks INTO the stack at
+  31966,3250): PASS 80000 ticks, 53 kills (200 -> 147), ZERO player deaths.
+  Kill bursts follow each re-teleport (ticks 815-834, 13247-13620,
+  25247-29335, ... 73204-79865) then lull while invasion respawn rate limits.
+  All no oracle evidence.
+- mars17 launched detached (pid 3643863, --set ticks=400000 via the probe
+  extension path tick_tape.c 3471-3493, re-teleport every 6000 ticks to
+  396000): expected to reach invasionSize 0 + downedMartians (port path
+  verified: tr_tick_invasion_apply_size_zero_flag, invasion_start.c 100-133,
+  Main.cs 55875). Auto-trace watcher writes
+  ~/luminite-anvil/scratch/cover/mars17/trace-mars17.txt on completion
+  (~2.5 h); next session reads it for task item 2, then LANE-DONE.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 17 (mars17 mid-run peek: on pace; downedMartians is scenario-preset; scratch cleaned)
+
+- mars17 mid-run peek (tools/peek_invasion.py on the live statelog, last tick
+  parsed 31922 of 400000): invasionSize 200 -> 175 (25 kills). Rate 1 kill /
+  1280 ticks vs the 1 / 2000 needed to finish inside 400k ticks; kill bursts
+  follow each 6000-tick re-teleport as in mars16. Watcher (pid 3639835) alive
+  and will write trace-mars17.txt on completion (~2.5 h ETA); killed a
+  duplicate watcher instance that would have raced the same output file.
+- Baseline finding: NPC.downedMartians = True at tick 0 in every mars run -
+  the gp-martian-1800 scenario world already has the flag set before the probe
+  arms the invasion at tick 354 (invasionType 4, size 0 -> 200). Task item 2
+  evidence is therefore invasionSize 200 -> 0 via
+  tr_tick_invasion_apply_size_zero_flag (invasion_start.c 100-133, Main.cs
+  55875), with downedMartians true throughout. No oracle evidence.
+- Scratch hygiene: deleted the already-traced mars14/15/16 statelogs and
+  mars17-peek (~1 GB; home fs at 96%, 35 GB free - mars17's own statelog will
+  still grow past 700 MB before it finishes).
 <!-- /ai -->
