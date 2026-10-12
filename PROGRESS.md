@@ -1724,3 +1724,33 @@ segment resumes remains the last open item; (2) if the machine quiets,
 clean per-fixture medians to re-base the timing picture (all deltas this
 session are +-0.15 s at load 20-30).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 1 (two stops ported: tile_fall whitelist, door OOB guards)
+
+Round 4 goal: 225 fail-closed stops in hellstone/src/world + tick
+(excluding wiring.c). Session 1 closed two sites, both committed on
+glm/cover:
+
+- tile_fall.c SpawnFallingBlockProjectile type whitelist removed
+  (fa3c03e1). Probe evidence: ebonsand-112 midair probe PASSes twice,
+  identical state digest e86192df316f, projectile 56 spawned (statelog,
+  tick 10). Commands: scripts/tape-replay.sh $PWD hv-shoot-674 --set
+  probe=1 --set probe.seed=1 --set probe.tile=112 --set
+  probe.tile_dy=-2 --set ticks=300 (STATELOG into
+  scratch/cover/tf112/{a,b}).
+- door.c ShiftTrapdoor/ShiftTallGate OOB guards ported to
+  Framing.GetTileSafely semantics (commit after fa3c03e1).
+
+Evidence per stop: make -j8 test exit 0 (462 PASS); replays gp-sand-541,
+wl-trapdoor, wire-mech-c, pf-use-gate PASS; rule-10 foreground sample
+sweep 71 runs 0 FAIL 0 unimpl after each commit. Note:
+tick-accept-world-tile-fall/world-doors fixtures live on tetra only;
+those targets cannot run on Anvil (pre-existing).
+
+Remaining: 218 sites (grep -rn UNIMPLEMENTED hellstone/src/world
+hellstone/src/tick | grep -v wiring.c). Next: tile_interact_stubs.c
+(17), coin_revenge.c (10), pressure_plate.c (6), then tick_worldgen.c
+(59) last. Scratch to delete at cleanup: scratch/cover/tf112,
+tf112-sweep.log, door-oob-sweep.log, mt.log.
+<!-- /ai -->
