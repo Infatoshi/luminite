@@ -1969,9 +1969,6 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
     /* PlaceItemInFrame. */
     if (p->item_time != 0)
         return TR_TICK_OK;
-    if (sel == 58)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED PlaceItemInFrame mouseItem TEItemFrame.cs:204");
     te_origin(sim, rack, &x, &y);
     if (!te_item_slots(sim, x, y, rack, slots))
         return TR_TICK_OK;
@@ -1979,26 +1976,39 @@ int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int
     if (held.stack > 0) {
         TR_TRY(tr_player_te_kill_tile_drop(sim, x, y, &handled));
     }
-    /* TryPlacing: RangeFrame, DropItem if still holding, then
-     * ItemLoader.TransferWithLimit(item, 1) (ItemLoader.cs 1630-1640). */
+    /* TryPlacing (TEItemFrame.cs 117-141): RangeFrame, then Find; with the
+     * TE gone the held item goes back as a drop through the Item.NewItem
+     * clone overload and nothing is stored. */
     TR_TRY(tr_tick_range_frame(sim, x, y, x + (rack ? 3 : 2), y + (rack ? 3 : 2)));
-    TR_TRY(te_item_slots(sim, x, y, rack, slots) ? TR_TICK_OK
-           : tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED TryPlacing Find -1 Item.NewItem TEItemFrame.cs:128"));
-    TR_TRY(te_load_item(sim, slots, &held));
-    if (held.stack > 0)
-        TR_TRY(te_drop_item(sim, x, y, slots, rack == 2 ? 16 : 32));
-    dest = *it;
-    if (it->stack <= 1) {
-        tr_item_construct_new(it);
+    if (te_item_slots(sim, x, y, rack, slots)) {
+        TR_TRY(te_load_item(sim, slots, &held));
+        if (held.stack > 0)
+            TR_TRY(te_drop_item(sim, x, y, slots, rack == 2 ? 16 : 32));
+        /* ItemLoader.TransferWithLimit(item, 1) (ItemLoader.cs 1630-1640). */
+        dest = *it;
+        if (it->stack <= 1) {
+            tr_item_construct_new(it);
+        } else {
+            it->stack -= 1;
+            dest.stack = 1;
+        }
+        TR_TRY(te_store_item(sim, slots, &dest));
+        inv_obj = tr_tick_sim_player_inventory_item(sim, p->who_am_i, sel);
+        if (inv_obj)
+            TR_TRY(tr_tick_sim_store_item_object(sim, it, inv_obj));
     } else {
-        it->stack -= 1;
-        dest.stack = 1;
+        /* Find == -1: Item.NewItem(source, new Rectangle(x * 16, y * 16,
+         * 16, 16), item), then return (TEItemFrame.cs:128). */
+        int32_t drop_slot = 0;
+        TR_TRY(tr_item_new_item_clone(sim, x * 16, y * 16, 16, 16, it,
+                                      &drop_slot));
     }
-    TR_TRY(te_store_item(sim, slots, &dest));
-    inv_obj = tr_tick_sim_player_inventory_item(sim, p->who_am_i, sel);
-    if (inv_obj)
-        TR_TRY(tr_tick_sim_store_item_object(sim, it, inv_obj));
+    /* if (player.selectedItem == 58) Main.mouseItem =
+     * player.inventory[player.selectedItem].Clone() (TEItemFrame.cs:204):
+     * the clone keeps the post-drop slot, before PlayDroppedItemAnimation
+     * empties it. */
+    if (sel == 58)
+        sim->world.mouse_item = p->inventory[58];
     p->release_use_item = 0;
     p->mouse_interface = 1;
     /* Player.PlayDroppedItemAnimation(20) Player.cs 3663-3673. */
