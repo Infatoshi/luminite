@@ -344,9 +344,15 @@ COLD_WORLDGEN = ("/pass_", "buried_chest", "dungeon_furniture", "hive_biome", "c
                  "desert_entrances", "granite_biome", "chasm_runner", "dunes_pass", "minecart_track")
 
 
+# pass_015_support.c is the tick's tile-break support (KillTile checks,
+# signs), not a generation pass.
+HOT_WORLDGEN = ("pass_015_support",)
+
+
 def cold_file(path):
     r = rel(path)
-    return r.startswith("src/worldgen/") and any(c in r for c in COLD_WORLDGEN)
+    return (r.startswith("src/worldgen/") and any(c in r for c in COLD_WORLDGEN)
+            and not any(h in r for h in HOT_WORLDGEN))
 
 
 # Globals that hold per-tick scratch (cleared before use every tick): on
@@ -390,6 +396,9 @@ DEVICE_SHIMS = {
     "strrchr": ("__device__ char *tg_d_strrchr(const char *s, int c);", "tg_d_strrchr"),
     "strncpy": ("__device__ char *tg_d_strncpy(char *d, const char *s, size_t n);", "tg_d_strncpy"),
     "strcpy": ("__device__ char *tg_d_strcpy(char *d, const char *s);", "tg_d_strcpy"),
+    # a NULL from the device heap ends the env (cold site 3): the CPU's
+    # malloc does not fail, so a NULL path would diverge silently
+    "malloc": ("__device__ void *tg_d_malloc(size_t sz);", "tg_d_malloc"),
     "calloc": ("__device__ void *tg_d_calloc(size_t n, size_t sz);", "tg_d_calloc"),
     "strstr": ("__device__ char *tg_d_strstr(const char *h, const char *n);", "tg_d_strstr"),
     # a fatal stop on the CPU: the env ends (cold site 2) on the device

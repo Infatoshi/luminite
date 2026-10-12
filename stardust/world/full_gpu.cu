@@ -181,10 +181,20 @@ __device__ char *tg_d_strcpy(char *d, const char *s)
     return d;
 }
 
-/* malloc and free are the CUDA device heap's (cudaLimitMallocHeapSize). */
+/* The CUDA device heap (cudaLimitMallocHeapSize). The CPU's malloc does
+ * not fail, so a NULL here ends the env (cold site 3) instead of letting
+ * the tick take its NULL path. */
+__device__ void *tg_d_malloc(size_t sz)
+{
+    void *p = malloc(sz);
+    if (!p && sz)
+        tg_cold(3u);
+    return p;
+}
+
 __device__ void *tg_d_calloc(size_t n, size_t sz)
 {
-    void *p = malloc(n * sz);
+    void *p = tg_d_malloc(n * sz);
     if (p)
         memset(p, 0, n * sz);
     return p;
@@ -457,6 +467,21 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
     free(hck);
 }
 
+/* Free the side pools a pass made on the device heap (the heap outlives
+ * kernels; a replay must start from an empty heap). blob_mask: the pools
+ * uploaded from the blob (cudaMalloc, not the heap). */
+__global__ void k_free_pools(tr_tick_sim_t *sims, int n, unsigned long long blob_mask)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++) {
+        if (sims[i].pool_ptr[k] && !((blob_mask >> k) & 1ull))
+            free(sims[i].pool_ptr[k]);
+        sims[i].pool_ptr[k] = nullptr;
+    }
+}
+
 __global__ void k_copy(uint8_t *dst, const uint8_t *src, size_t n)
 {
     for (size_t k = (size_t)blockIdx.x * blockDim.x + threadIdx.x; k < n; k += (size_t)gridDim.x * blockDim.x)
@@ -524,7 +549,10 @@ int main(int argc, char **argv)
      * on it). CUDA reserves it for every resident thread of the GPU. */
     size_t stack_kb = getenv("FP_STACK_KB") ? (size_t)atoi(getenv("FP_STACK_KB")) : 32;
     CK(cudaDeviceSetLimit(cudaLimitStackSize, stack_kb * 1024));
-    CK(cudaDeviceSetLimit(cudaLimitMallocHeapSize, (size_t)256 << 20));
+    /* FP_HEAP_MB: the device heap (tr_tick_sim_pool's pools and the tick's
+     * malloc calls). A NULL from malloc changes the tick's path. */
+    size_t heap_mb = getenv("FP_HEAP_MB") ? (size_t)atoi(getenv("FP_HEAP_MB")) : 256;
+    CK(cudaDeviceSetLimit(cudaLimitMallocHeapSize, heap_mb << 20));
     Dev d;
     int32_t *d_done, *d_rc, *d_cold, *d_fail, *d_limit;
     CK(cudaMalloc(&d_done, sizeof(int32_t) * n));
@@ -537,7 +565,14 @@ int main(int argc, char **argv)
     std::vector<int32_t> done(n), rc(n), cold(n), fail(n);
     CK(cudaMemcpyToSymbol(tg_census_on, &census, sizeof(census)));
 
+    unsigned long long blob_mask = 0;
+    for (auto &pl : bl.pools)
+        blob_mask |= 1ull << pl.first;
     for (int pass = 1; pass <= 2; pass++) {
+        if (pass == 2) {
+            k_free_pools<<<(n + 31) / 32, 32>>>(d.sims, n, blob_mask);
+            CK(cudaDeviceSynchronize());
+        }
         upload(bl, n, seed0, d);
         CK(cudaMemset(d_cold, 0, sizeof(int32_t) * n));
         CK(cudaMemset(d_fail, 0, sizeof(int32_t) * n));

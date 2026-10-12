@@ -416,6 +416,104 @@ static int fc_cmp(const char *path, int jobs)
     }
 }
 
+/* full_cpu writes SCENARIO TICKS ENVS: which pages of the tree arena the
+ * tick writes. The arena is made read-only; each first write to a page
+ * faults, is recorded and unprotects that page. Prints the written 4 KB
+ * pages and 2 MB granules (the CUDA mapping unit) over ENVS seeds. */
+#include <signal.h>
+#include <sys/mman.h>
+static uint8_t *g_wr_lo;
+static size_t g_wr_pages;
+static uint8_t *g_wr_hit;
+
+static void fc_wr_fault(int sig, siginfo_t *si, void *ctx)
+{
+    uintptr_t a = (uintptr_t)si->si_addr;
+    (void)ctx;
+    if (a >= (uintptr_t)g_wr_lo && a < (uintptr_t)g_wr_lo + g_wr_pages * 4096) {
+        size_t pg = (a - (uintptr_t)g_wr_lo) / 4096;
+        g_wr_hit[pg] = 1;
+        mprotect(g_wr_lo + pg * 4096, 4096, PROT_READ | PROT_WRITE);
+        return;
+    }
+    if (0) {
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static int fc_writes(int32_t ticks, int32_t envs)
+{
+    uintptr_t lo = ((uintptr_t)g_fc_arena.base + 4095) & ~(uintptr_t)4095;
+    uintptr_t hi = ((uintptr_t)g_fc_arena.base + g_fc_arena.used) & ~(uintptr_t)4095;
+    struct sigaction sa;
+    int32_t e;
+    size_t k, pages = 0, gran = 0, gtot = 0;
+    uint8_t *gh;
+    g_wr_lo = (uint8_t *)lo;
+    g_wr_pages = (hi - lo) / 4096;
+    g_wr_hit = calloc(g_wr_pages, 1);
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = fc_wr_fault;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &sa, NULL);
+    for (e = 0; e < envs; e++) {
+        pid_t c = fork();
+        if (c == 0) {
+            int32_t t;
+            /* FC_TOUCH=1: no access at all, so reads are recorded too. */
+            mprotect(g_wr_lo, g_wr_pages * 4096, getenv("FC_TOUCH") ? PROT_NONE : PROT_READ);
+            tr_rng_stream_seed(&g_fc_sim->main_rand, 1000 + e);
+            g_fc_sim->main_rand.verify = 0;
+            g_fc_sim->main_rand.calls = NULL;
+            for (t = 0; t < ticks; t++)
+                if (fc_tick(g_fc_sim, e, t))
+                    break;
+            {
+                char path[64];
+                FILE *f;
+                snprintf(path, sizeof(path), "/dev/shm/fc_wr_%d", (int)getpid());
+                f = fopen(path, "wb");
+                fwrite(g_wr_hit, 1, g_wr_pages, f);
+                fclose(f);
+            }
+            _exit(0);
+        }
+        waitpid(c, NULL, 0);
+        {
+            char path[64];
+            FILE *f;
+            uint8_t *h = malloc(g_wr_pages);
+            snprintf(path, sizeof(path), "/dev/shm/fc_wr_%d", (int)c);
+            f = fopen(path, "rb");
+            if (f && fread(h, 1, g_wr_pages, f) == g_wr_pages)
+                for (k = 0; k < g_wr_pages; k++)
+                    g_wr_hit[k] |= h[k];
+            if (f)
+                fclose(f);
+            unlink(path);
+            free(h);
+        }
+    }
+    gtot = (g_wr_pages * 4096 + (2u << 20) - 1) / (2u << 20);
+    gh = calloc(gtot, 1);
+    for (k = 0; k < g_wr_pages; k++)
+        if (g_wr_hit[k]) {
+            pages++;
+            gh[(k * 4096) / (2u << 20)] = 1;
+        }
+    for (k = 0; k < gtot; k++)
+        gran += gh[k];
+    printf("arena %zu pages (%zu MB): written %zu pages (%.1f MB), %zu of %zu 2 MB granules (%zu MB)\n",
+           g_wr_pages, g_wr_pages * 4096 >> 20, pages, pages * 4096.0 / (1 << 20), gran, gtot, gran * 2);
+    printf("written granules:");
+    for (k = 0; k < gtot; k++)
+        if (gh[k])
+            printf(" %zu", k);
+    printf("\n");
+    return 0;
+}
+
 /* full_cpu scan SCENARIO: how the checkpoint arena's 8-byte words point
  * (into the arena, the binary's data, the heap, nowhere). */
 static int fc_scan(void)
@@ -480,7 +578,7 @@ static int fc_scan(void)
 
 int main(int argc, char **argv)
 {
-    if (argc < 3 || (argc < 4 && strcmp(argv[1], "scan"))) {
+    if (argc < 3 || (argc < 4 && strcmp(argv[1], "scan") && strcmp(argv[1], "writes"))) {
         fprintf(stderr, "usage: full_cpu export SCENARIO BLOB | cmp SCENARIO RESULTS [jobs]\n");
         return 2;
     }
@@ -488,6 +586,8 @@ int main(int argc, char **argv)
         return 1;
     if (!strcmp(argv[1], "scan"))
         return fc_scan();
+    if (!strcmp(argv[1], "writes"))
+        return fc_writes(argc > 3 ? atoi(argv[3]) : 200, argc > 4 ? atoi(argv[4]) : 4);
     if (!strcmp(argv[1], "export"))
         return fc_export(argv[3]);
     if (!strcmp(argv[1], "cmp"))

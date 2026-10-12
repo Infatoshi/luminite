@@ -98,3 +98,14 @@ Training may use RL-mode options outside exact parity (for example the
 Journey tile-update rate 0, which skips most of the idle tick); evaluation
 and transfer to the real client run exact.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+Status 2026-10-12 (stardust/world): the whole tick already runs on the GPU
+from hellstone's own source, byte-identical to the CPU, with the checkpoint
+tree relocated per env as a scaffold instead of typed (item 2). The scaffold
+costs about 620 MB per env (tree arena 486 MB, tiles 75 MB, sim 26 MB), so
+it reaches 24 envs on a 3090. The tick touches about 10 MB of the arena, so
+the order of work is: typed state for the touched tree state (each subsystem
+gated by the CPU sweep and full_cpu cmp), paged tiles (item 3), then the
+sim's player slots (255 of 256 are empty in single player).
+<!-- /ai -->

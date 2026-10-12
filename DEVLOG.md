@@ -10510,3 +10510,66 @@ change passes the am- batch repro, diagnostic prints sit behind env vars.
 Next work needs an owner decision: open a deferred system, start RL step 4,
 or stop the vLLM server on Tetra.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-12: the whole C tick runs on the GPU from its own source, byte-identical to the CPU
+
+Owner decision (stardust/SPEC.md "Full-game GPU plan"): the goal is agents
+that solve the whole game, trained curriculum style from checkpoints placed
+through it; the CUDA env is now the priority and hellstone is its reference.
+
+Arena (stardust/arena) builds again on statelog (5307d5ea): drift fixes, the
+SpawnNPC phase lifted from spawn_npc.c instead of the hand copy, and
+gen_device.py 8 s to 3 s and deterministic (set iteration order changed its
+output every run, so -rdc rebuilt units for nothing). gpu_parity 512/512 and
+CPU parity 16/16 on base, night, King Slime and Eye of Cthulhu. The Eater of
+Worlds arena diverges from the current port (genRand at tick 32, a dust type
+near tick 635): the port moved after Oct 9 and the slim's hand-written parts
+did not.
+
+New: stardust/world. gen_full.py makes every hellstone file the tick reaches
+(498 units, 6,413 functions) a host+device CUDA unit with mechanical edits
+only. The checkpoint tree is not ported: full_cpu exports a scenario's tree
+arena, checkpoint struct and the binary's static data, and full_gpu copies
+them per env and rebases every pointer word, so tree code runs on the GPU as
+it is. Per-call scratch globals get per-env device copies; anything else
+host-only is a cold site that ends the env's thread (the env goes to the
+CPU). full_cpu cmp replays each env on the CPU and compares the sim, the
+world tiles and the side pools.
+
+Results on the Anvil 3090 (scripted movement, jumps and item use; every
+compared tick identical, sim plus tiles plus pools):
+
+| scenario | envs x ticks | ran all ticks | compared |
+|---|---|---|---|
+| base-v2 (-O3) | 24 x 200 | 24 | 4,800 identical |
+| arena-eoc | 8 x 200 | 8 | 1,600 identical |
+| arena-night | 8 x 200 | 8 | 1,600 identical |
+| hm-hallow-day | 8 x 200 | 8 | 1,600 identical |
+| wl-bloodmoon | 8 x 200 | 8 | 1,600 identical |
+| fk-golem | 8 x 200 | 8 | 1,600 identical |
+| dd2-w1 | 8 x 200 | 8 | 1,600 identical |
+
+Speed is not the result yet: 258 env-ticks/s at 24 envs (-O3), about 10.7
+ticks/s per env thread. The env count is memory-bound: each env carries the
+relocated tree arena (486 MB), the world tiles (75 MB) and the sim (26 MB).
+Measured on the CPU with page protection over 8 scenarios x 8 seeds x 1,000
+ticks, the tick writes 2.5 to 4.2 MB of the arena and touches (reads or
+writes) about 10 MB of it, spread over 41 to 44 of its 244 2 MB granules.
+Typed state (moving the hot tree state into tr_tick_sim_t) is what lets an
+env drop the arena entirely; granule mapping would only reach about 190 MB.
+
+Bugs found on the way, all in the GPU tooling: units must depend on the
+generated headers (a layout change moved offsets in stale objects); a cold
+stub returning 0 reads as OK, so cold now ends the thread; the device heap
+outlives kernels (pass 2 ran out and diverged silently until the pools were
+freed between passes), and a NULL from device malloc is now cold site 3.
+
+Landmine: make tick-env regenerates src/tables/item_defaults.c and drops a
+hand-written tr_item_defaults_hair_dye in the committed file (the generator
+does not emit it). Build with UV_PYTHON=true, as the gates do, until the
+generator owns that function.
+
+hellstone change: NPC.RevengeManager flattened (typed _gameTime, ticked in
+DoUpdateInWorld). Sample sweep 71/71 clean; full gate running.
+<!-- /ai -->
