@@ -9653,3 +9653,41 @@ gp-sand-541 base, 200 ticks) run twice: snapshot roots identical
 532f37aa, differs from the no-probe base root 0e286030. "No oracle
 evidence" (probe-only reach).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 10 (door.c: TileInteractionsUse arm 209 cannon ported; tileuse probes need player_update=full)
+
+Commit 9b0b6f6e on glm/cover:
+- door.c type 209 -> Player.cs 26649-26700: the 4x3 barrel shift (frameY
+  by num55, then frameX +/-72 for bunny cannons num53 3/4) plus the shot
+  via tr_world_shoot_from_cannon(num50, num51, num52, num53+1, 0, 0,
+  myPlayer) when num53 3/4 and num54 == 2 (Player.cs 26696). Off-map
+  frame shift fails closed (cites 26685). The 494/209/signs stop narrows
+  to 494 + signs.
+- tick_tape probe.tileuse: type 209 lays the 4x3 cannon (plain frames),
+  -209 lays it as a bunny cannon (frameX 216+col*18, aim row 4 = frameY
+  216+row*18), the only interactive variant that fires. CRITICAL for
+  future probes: TileInteractionsUse only runs with player_update=full -
+  gp-sand-541's strip stream never calls player.LookForTileInteractions,
+  so sessions 8-9's dresser/rocket tileuse probes very likely never
+  reached their arms (their root diffs came from the laid tile alone).
+  The 216/335/338/510/511 arms are still reachable via probe.tileuse
+  with player_update=full from now on.
+- Newly exposed, still fail-closed: light_tiles.inc tile 209 portal-arm
+  (frameX 234/252/306/324 -> PortalHelper.GetPortalColor,
+  TileLightScanner.cs:353/359; generated file - fix via
+  tools/light/gen_tile_light.py). Bunny probes therefore stop at tick
+  102; ticks=101 runs pass with the shot already spawned.
+
+Evidence: make test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 71 clean / FAIL 0 / unimpl 0 (cannon-probe/sweep.log);
+tape-replay PASS wl-trapdoor, wl-tallgate, wl-door-locked, wl-door-plant,
+zdoor-night, gdoor26-day, ux-place-door, pf-use-gate, gp-sand-541,
+hv-shoot-674. Port-only probes (gp-sand-541 base, player_update=full):
+plain cannon click shifts the 4x3 frameY +54, root 5a35770b pre-click ->
+69a49f3f post-click, identical over two runs; bunny cannon fires
+projectile 601 at (32480, 3219) vel (0, -3) - the exact ShootFromCannon
+angle-4/ammo-4 signature - identical over two runs (proj_dump of both
+statelogs). "No oracle evidence" (probe-only reach). Scratch:
+scratch/cover/cannon-probe/ (delete statelogs + snapshot dirs at cleanup;
+keep sweep.log + confs).
+<!-- /ai -->
