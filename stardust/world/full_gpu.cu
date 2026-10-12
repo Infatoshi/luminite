@@ -11,6 +11,7 @@
  * `full_cpu cmp`. Prints the stop sites by count.
  */
 #include "tg_full_pre.h"
+#include <cuda.h>
 #include "terraria/tick_sim.h"
 #include "terraria/tick_driver.h"
 #include "terraria/tick_checkpoint.h"
@@ -275,6 +276,8 @@ struct Blob {
     std::vector<uint8_t> ck;       /* the checkpoint struct */
     std::vector<uint8_t> bin;      /* the binary's static data */
     std::vector<uint8_t> arena;    /* the tree arena */
+    uint64_t touch_lo = 0;         /* page-aligned host address of touch[0] */
+    std::vector<uint8_t> touch;    /* arena pages the tick touches (empty: all) */
 };
 
 static void load_blob(const char *path, Blob &bl)
@@ -325,6 +328,15 @@ static void load_blob(const char *path, Blob &bl)
         || fread(bl.bin.data(), 1, bl.bin.size(), f) != bl.bin.size()
         || fread(bl.arena.data(), 1, bl.arena.size(), f) != bl.arena.size())
         exit(1);
+    uint32_t magic = 0;
+    if (fread(&magic, sizeof(magic), 1, f) == 1 && magic == 0x48434f54u) {
+        uint64_t np = 0;
+        if (fread(&bl.touch_lo, 8, 1, f) != 1 || fread(&np, 8, 1, f) != 1)
+            exit(1);
+        bl.touch.resize(np);
+        if (fread(bl.touch.data(), 1, np, f) != np)
+            exit(1);
+    }
     fclose(f);
 }
 
@@ -387,6 +399,74 @@ __global__ void k_reloc(uint64_t *w, size_t n, Reloc r)
         w[k] = reloc_word(r, w[k]);
 }
 
+#define CU(x) do { CUresult e_ = (x); if (e_ != CUDA_SUCCESS) { const char *m_ = ""; \
+    cuGetErrorString(e_, &m_); fprintf(stderr, "%s:%d %s\n", __FILE__, __LINE__, m_); exit(1); } } while (0)
+
+/* The env's tree arena with only its touched 2 MB granules backed (CUDA
+ * virtual memory): the arena's offsets are kept, so pointers rebase as one
+ * range; a granule outside the touch set is unmapped and faults. The host
+ * arena's 2 MB alignment is kept so host granules are device granules. */
+static size_t g_gran;
+static std::vector<std::pair<size_t, size_t>> g_spans; /* mapped [lo, hi) arena offsets */
+
+static uint8_t *vmm_arena(const Blob &bl, Dev &d, int i)
+{
+    (void)d;
+    if (!g_gran) {
+        CUmemAllocationProp prop = {};
+        prop.type = CU_MEM_ALLOCATION_TYPE_PINNED;
+        prop.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+        prop.location.id = 0;
+        CU(cuMemGetAllocationGranularity(&g_gran, &prop, CU_MEM_ALLOC_GRANULARITY_MINIMUM));
+    }
+    uint64_t lo = bl.tree.arena_lo, used = bl.tree.arena_used;
+    uint64_t glo = lo / g_gran * g_gran;                       /* host granule start */
+    uint64_t span = ((lo + used + g_gran - 1) / g_gran * g_gran) - glo;
+    std::vector<uint8_t> need(span / g_gran, 0);
+    for (size_t pg = 0; pg < bl.touch.size(); pg++)
+        if (bl.touch[pg]) {
+            uint64_t a = bl.touch_lo + pg * 4096;
+            need[(a - glo) / g_gran] = 1;
+            need[(a + 4095 - glo) / g_gran] = 1;
+        }
+    CUdeviceptr va;
+    CU(cuMemAddressReserve(&va, span, g_gran, 0, 0));
+    CUmemAllocationProp prop = {};
+    prop.type = CU_MEM_ALLOCATION_TYPE_PINNED;
+    prop.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+    prop.location.id = 0;
+    CUmemAccessDesc acc = {};
+    acc.location = prop.location;
+    acc.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
+    size_t mapped = 0;
+    bool first = g_spans.empty();
+    for (size_t g = 0; g < need.size(); g++) {
+        if (!need[g])
+            continue;
+        CUmemGenericAllocationHandle h;
+        CU(cuMemCreate(&h, g_gran, &prop, 0));
+        CU(cuMemMap(va + g * g_gran, g_gran, 0, h, 0));
+        CU(cuMemSetAccess(va + g * g_gran, g_gran, &acc, 1));
+        CU(cuMemRelease(h));
+        mapped++;
+        if (first) {
+            /* arena offsets this granule covers (for copy and relocation) */
+            int64_t a = (int64_t)(glo + g * g_gran) - (int64_t)lo;
+            int64_t b = a + (int64_t)g_gran;
+            if (a < 0)
+                a = 0;
+            if (b > (int64_t)used)
+                b = (int64_t)used;
+            if (b > a)
+                g_spans.push_back({(size_t)a, (size_t)b});
+        }
+    }
+    if (i == 0)
+        printf("arena: %zu of %zu %zu MB granules backed per env (%zu MB instead of %zu MB)\n", mapped,
+               need.size(), g_gran >> 20, mapped * g_gran >> 20, (size_t)(used >> 20));
+    return (uint8_t *)(va + (lo - glo));
+}
+
 /* Fresh device state for n envs: the blob's sim seeded per env, each env's
  * own checkpoint holding only the world (every other checkpoint member is
  * cold on the GPU) and its own tile arrays. */
@@ -404,7 +484,10 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         for (int i = 0; i < n; i++) {
             for (int k = 0; k < 5; k++)
                 CK(cudaMalloc(&d.arrs[(size_t)i * 5 + k], bl.arr[k].size()));
-            CK(cudaMalloc(&d.arenas[i], bl.arena.size()));
+            if (bl.touch.empty())
+                CK(cudaMalloc(&d.arenas[i], bl.arena.size()));
+            else
+                d.arenas[i] = vmm_arena(bl, d, i);
         }
         CK(cudaMalloc(&d.bin, bl.bin.size()));
         CK(cudaMemcpy(d.bin, bl.bin.data(), bl.bin.size(), cudaMemcpyHostToDevice));
@@ -440,9 +523,17 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         r.d_ck = (uint64_t)&d.cks[i];
         r.d_sim = (uint64_t)&d.sims[i];
         d.relocs[i] = r;
-        CK(cudaMemcpy(d.arenas[i], bl.arena.data(), bl.arena.size(), cudaMemcpyHostToDevice));
         CK(cudaMemcpy(&d.cks[i], bl.ck.data(), bl.ck.size(), cudaMemcpyHostToDevice));
-        k_reloc<<<1024, 256>>>((uint64_t *)d.arenas[i], bl.arena.size() / 8, r);
+        if (bl.touch.empty()) {
+            CK(cudaMemcpy(d.arenas[i], bl.arena.data(), bl.arena.size(), cudaMemcpyHostToDevice));
+            k_reloc<<<1024, 256>>>((uint64_t *)d.arenas[i], bl.arena.size() / 8, r);
+        } else {
+            for (auto &sp : g_spans) {
+                size_t a = sp.first & ~(size_t)7, b = sp.second & ~(size_t)7;
+                CK(cudaMemcpy(d.arenas[i] + a, bl.arena.data() + a, b - a, cudaMemcpyHostToDevice));
+                k_reloc<<<256, 256>>>((uint64_t *)(d.arenas[i] + a), (b - a) / 8, r);
+            }
+        }
         k_reloc<<<64, 256>>>((uint64_t *)&d.cks[i], bl.ck.size() / 8, r);
         CK(cudaGetLastError());
         /* Side pools may hold tree pointers too (rebased the same way). */

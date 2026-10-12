@@ -17,6 +17,11 @@
 
 extern char __executable_start, etext, edata, end;
 
+static int fc_writes(int32_t ticks, int32_t envs);
+static uint8_t *g_wr_lo;
+static size_t g_wr_pages;
+static uint8_t *g_wr_hit;
+static int g_wr_quiet;
 static tr_ck_arena_t g_fc_arena;
 static tr_tick_checkpoint_t g_fc_ck;
 static tr_tick_sim_t *g_fc_sim;
@@ -223,6 +228,32 @@ static int fc_export(const char *out)
         fwrite(bin, 1, bhi - blo, f);
         fwrite(g_fc_arena.base, 1, g_fc_arena.used, f);
         free(bin);
+        /* FP_TOUCH_ENVS=E [FP_TOUCH_TICKS=T]: the arena pages the tick reads
+         * or writes over E scripted envs (page protection on the CPU), so
+         * full_gpu backs only those 2 MB granules. Absent: full_gpu copies
+         * the whole arena. */
+        if (getenv("FP_TOUCH_ENVS")) {
+            uint64_t page_lo, npages;
+            int32_t te = atoi(getenv("FP_TOUCH_ENVS"));
+            int32_t tt = getenv("FP_TOUCH_TICKS") ? atoi(getenv("FP_TOUCH_TICKS")) : 1000;
+            uint32_t magic = 0x48434f54u; /* "TOCH" */
+            setenv("FC_TOUCH", "1", 1);
+            g_wr_quiet = 1;
+            fc_writes(tt, te);
+            page_lo = (uint64_t)(uintptr_t)g_wr_lo;
+            npages = g_wr_pages;
+            fwrite(&magic, sizeof(magic), 1, f);
+            fwrite(&page_lo, sizeof(page_lo), 1, f);
+            fwrite(&npages, sizeof(npages), 1, f);
+            fwrite(g_wr_hit, 1, g_wr_pages, f);
+            {
+                size_t k, nt = 0;
+                for (k = 0; k < g_wr_pages; k++)
+                    nt += g_wr_hit[k] != 0;
+                printf("export: touch set %zu of %zu arena pages (%d envs x %d ticks)\n", nt, g_wr_pages,
+                       te, tt);
+            }
+        }
         printf("export: tree arena %zu bytes, static data %zu bytes, checkpoint struct %zu bytes\n",
                g_fc_arena.used, (size_t)(bhi - blo), sizeof(g_fc_ck));
     }
@@ -422,9 +453,7 @@ static int fc_cmp(const char *path, int jobs)
  * pages and 2 MB granules (the CUDA mapping unit) over ENVS seeds. */
 #include <signal.h>
 #include <sys/mman.h>
-static uint8_t *g_wr_lo;
-static size_t g_wr_pages;
-static uint8_t *g_wr_hit;
+static void fc_attrib(const uint8_t *hit, uintptr_t lo, size_t pages);
 
 static void fc_wr_fault(int sig, siginfo_t *si, void *ctx)
 {
@@ -504,14 +533,182 @@ static int fc_writes(int32_t ticks, int32_t envs)
         }
     for (k = 0; k < gtot; k++)
         gran += gh[k];
+    if (g_wr_quiet)
+        return 0;
     printf("arena %zu pages (%zu MB): written %zu pages (%.1f MB), %zu of %zu 2 MB granules (%zu MB)\n",
            g_wr_pages, g_wr_pages * 4096 >> 20, pages, pages * 4096.0 / (1 << 20), gran, gtot, gran * 2);
+    if (getenv("FC_ATTRIB"))
+        fc_attrib(g_wr_hit, (uintptr_t)g_wr_lo, g_wr_pages);
     printf("written granules:");
     for (k = 0; k < gtot; k++)
         if (gh[k])
             printf(" %zu", k);
     printf("\n");
     return 0;
+}
+
+/* Attribution of touched arena pages to checkpoint-tree paths: every block
+ * the tree points to (object field and name arrays, sequence items, dict
+ * keys and values, strings) labelled with its top-level field. */
+typedef struct {
+    uintptr_t lo, hi;
+    int label;
+} fc_block_t;
+static fc_block_t *g_blk;
+static size_t g_nblk, g_capblk;
+static char g_labels[4096][96];
+static int g_nlabels;
+
+static void fc_blk(const void *p, size_t bytes, int label)
+{
+    if (!p || !bytes)
+        return;
+    if (g_nblk == g_capblk) {
+        g_capblk = g_capblk ? g_capblk * 2 : 1 << 16;
+        g_blk = realloc(g_blk, g_capblk * sizeof(*g_blk));
+    }
+    g_blk[g_nblk].lo = (uintptr_t)p;
+    g_blk[g_nblk].hi = (uintptr_t)p + bytes;
+    g_blk[g_nblk].label = label;
+    g_nblk++;
+}
+
+static void fc_walk(const tr_ck_value_t *v, int label, int depth)
+{
+    int32_t k, n;
+    if (!v || depth > 64)
+        return;
+    n = v->n;
+    switch (v->kind) {
+    case TR_CK_KIND_STRING:
+        fc_blk(v->u.str.ptr, (size_t)(v->u.str.len > 0 ? v->u.str.len : 0), label);
+        break;
+    case TR_CK_KIND_ARRAY:
+    case TR_CK_KIND_LIST:
+    case TR_CK_KIND_QUEUE:
+    case TR_CK_KIND_HASHSET:
+        if (n > 0 && v->u.seq.items) {
+            fc_blk(v->u.seq.items, (size_t)n * sizeof(tr_ck_value_t), label);
+            for (k = 0; k < n; k++)
+                fc_walk(&v->u.seq.items[k], label, depth + 1);
+        }
+        if (v->u.seq.lengths && v->u.seq.rank > 0)
+            fc_blk(v->u.seq.lengths, (size_t)v->u.seq.rank * sizeof(int32_t), label);
+        break;
+    case TR_CK_KIND_DICT:
+        if (n > 0) {
+            fc_blk(v->u.dict.keys, (size_t)n * sizeof(tr_ck_value_t), label);
+            fc_blk(v->u.dict.vals, (size_t)n * sizeof(tr_ck_value_t), label);
+            for (k = 0; k < n; k++) {
+                fc_walk(&v->u.dict.keys[k], label, depth + 1);
+                fc_walk(&v->u.dict.vals[k], label, depth + 1);
+            }
+        }
+        break;
+    case TR_CK_KIND_OBJECT:
+        if (n > 0) {
+            fc_blk(v->u.object.fields, (size_t)n * sizeof(tr_ck_value_t), label);
+            fc_blk(v->u.object.names, (size_t)n * sizeof(char *), label);
+            for (k = 0; k < n; k++)
+                fc_walk(&v->u.object.fields[k], label, depth + 1);
+        }
+        break;
+    case TR_CK_KIND_NULLABLE:
+        if (v->u.inner) {
+            fc_blk(v->u.inner, sizeof(tr_ck_value_t), label);
+            fc_walk(v->u.inner, label, depth + 1);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static int fc_label(const char *fmt, const char *a)
+{
+    snprintf(g_labels[g_nlabels], sizeof(g_labels[0]), fmt, a);
+    return g_nlabels < 4095 ? g_nlabels++ : g_nlabels;
+}
+
+static int fc_blk_cmp(const void *a, const void *b)
+{
+    const fc_block_t *x = a, *y = b;
+    return x->lo < y->lo ? -1 : x->lo > y->lo;
+}
+
+static void fc_attrib(const uint8_t *hit, uintptr_t lo, size_t pages)
+{
+    int s, i, l;
+    size_t k, j;
+    long pages_of[4096];
+    const tr_tick_checkpoint_t *ck = &g_fc_ck;
+    for (s = 0; s < TR_TICK_BIN_SECTION_COUNT; s++) {
+        const tr_ck_section_t *sec = &ck->bin_section[s];
+        char tag[16];
+        snprintf(tag, sizeof(tag), "s%d fields", s);
+        fc_blk(sec->fields, (size_t)sec->field_count * sizeof(tr_ck_field_t), fc_label("%s", tag));
+        for (i = 0; i < sec->field_count; i++) {
+            char nm[80];
+            snprintf(nm, sizeof(nm), "s%d %.60s", s, sec->fields[i].name ? sec->fields[i].name : "?");
+            l = fc_label("%s", nm);
+            fc_walk(&sec->fields[i].value, l, 0);
+            fc_blk(sec->fields[i].bytes, sec->fields[i].size, fc_label("%s (packed bytes)", nm));
+        }
+        fc_blk(sec->bytes, sec->size, fc_label("%s packed bytes", tag));
+    }
+#define FC_POOL(m, name) do { \
+        l = fc_label("%s", name); \
+        if (ck->m.objects) { \
+            fc_blk(ck->m.objects, (size_t)ck->m.count * sizeof(tr_ck_value_t), l); \
+            for (i = 0; i < ck->m.count; i++) \
+                fc_walk(&ck->m.objects[i], l, 0); \
+        } \
+    } while (0)
+    FC_POOL(players, "pool players");
+    FC_POOL(npcs, "pool npcs");
+    FC_POOL(projectiles, "pool projectiles");
+    FC_POOL(items, "pool items");
+#undef FC_POOL
+    qsort(g_blk, g_nblk, sizeof(*g_blk), fc_blk_cmp);
+    memset(pages_of, 0, sizeof(pages_of));
+    {
+        long unattributed = 0;
+        size_t b0 = 0;
+        for (k = 0; k < pages; k++) {
+            uintptr_t plo = lo + k * 4096, phi = plo + 4096;
+            int found = 0;
+            if (!hit[k])
+                continue;
+            while (b0 < g_nblk && g_blk[b0].hi <= plo && b0 + 1 < g_nblk && g_blk[b0 + 1].lo <= plo)
+                b0++;
+            {
+                static int seen_at[4096];
+                static long stamp;
+                stamp++;
+                for (j = b0 > 64 ? b0 - 64 : 0; j < g_nblk && g_blk[j].lo < phi; j++)
+                    if (g_blk[j].hi > plo) {
+                        if (seen_at[g_blk[j].label] != stamp) {
+                            seen_at[g_blk[j].label] = (int)stamp;
+                            pages_of[g_blk[j].label]++;
+                        }
+                        found = 1;
+                    }
+            }
+            unattributed += !found;
+        }
+        printf("touched pages by tree path (a page may count for several):\n");
+        for (;;) {
+            int best = -1;
+            for (l = 0; l < g_nlabels; l++)
+                if (pages_of[l] > 0 && (best < 0 || pages_of[l] > pages_of[best]))
+                    best = l;
+            if (best < 0)
+                break;
+            printf("  %7ld pages %7.2f MB  %s\n", pages_of[best], pages_of[best] * 4096.0 / (1 << 20), g_labels[best]);
+            pages_of[best] = 0;
+        }
+        printf("  %7ld pages not under any tree block\n", unattributed);
+    }
 }
 
 /* full_cpu scan SCENARIO: how the checkpoint arena's 8-byte words point
