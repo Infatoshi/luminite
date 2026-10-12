@@ -21,6 +21,31 @@
 /* Main.dust slots 0..6000 (Main.maxDust + 1). */
 #define TR_TICK_DUST_CUSTOM_N 6001
 
+/* Main.chest typed copy (chest lane). Occupied slots only: recordings place
+ * a handful of chests, the tree array is 8000 slots wide. Cap bounds the
+ * tracked occupied slots; a checkpoint with more fails closed at load. */
+#define TR_TICK_SIM_CHEST_CAP 256       /* occupied slots tracked per sim */
+#define TR_TICK_SIM_CHEST_SLOTS 40      /* Chest.item length (Chest.cs 21) */
+#define TR_TICK_SIM_CHEST_NAME_MAX 64   /* chest name bytes carried */
+
+typedef struct tr_tick_chest_item {
+    uint8_t present; /* slot holds a Terraria.Item object */
+    int32_t type;    /* Item.type (selftest item layout: prefix, stack, type) */
+    int32_t stack;   /* Item.stack */
+    int32_t prefix;  /* Item.prefix */
+    int32_t net_id;  /* Item.netID (Recipe.CollectItems reads it) */
+} tr_tick_chest_item_t;
+
+typedef struct tr_tick_chest {
+    int32_t index; /* slot in Main.chest */
+    int32_t x;     /* Chest.x (tile of the chest's top-left) */
+    int32_t y;     /* Chest.y */
+    uint8_t has_name;             /* name is a non-null string */
+    uint8_t name_len;             /* bytes in name[] when has_name */
+    char name[TR_TICK_SIM_CHEST_NAME_MAX];
+    tr_tick_chest_item_t item[TR_TICK_SIM_CHEST_SLOTS];
+} tr_tick_chest_t;
+
 enum {
     TR_TICK_ERR_UNKNOWN_PHASE = 20,
     TR_TICK_ERR_UNIMPLEMENTED = 21,
@@ -108,6 +133,18 @@ typedef struct tr_tick_sim {
         int32_t hitbox_n;
         int32_t hitbox[TR_TICK_SIM_PLAYER_CAP][4];
     } bestiary;
+    /* Main.chest (Terraria.Chest[]; Chest.cs 8-40). Typed copy of the
+     * occupied slots the tick reads: position, name, and the item slots.
+     * Sparse: slot[i] is the i-th occupied tree index (null slots stay
+     * tree-only until a user needs them). Load fills it from the tree in
+     * tr_tick_sim_chest_load; users set dirty and tr_tick_sim_chest_store
+     * writes the captured leaves back in place before any pack or digest. */
+    struct {
+        int32_t n;       /* Main.chest array length (capped at 8000) */
+        int32_t used;    /* occupied slots tracked (<= TR_TICK_SIM_CHEST_CAP) */
+        uint8_t dirty;   /* typed table changed; store writes back */
+        tr_tick_chest_t slot[TR_TICK_SIM_CHEST_CAP];
+    } chest;
     /* CreativePowers.DifficultySliderPower (CreativePowers.cs 892-915):
      * port-only probe state (tick_tape probe.difficulty), not schema
      * backed. Unlocked 0 keeps the ScaleStats strength at 1. */
@@ -478,6 +515,11 @@ void tr_tick_sim_free_pools(tr_tick_sim_t *sim);
 void tr_tick_sim_repair_projectile_damage_types(tr_tick_sim_t *sim);
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
+/* Main.chest typed copy (chest lane): load fills sim->chest from the
+ * checkpoint tree at the end of tr_tick_sim_load; store writes the captured
+ * leaves back in place before any pack or digest (only when dirty). */
+int tr_tick_sim_chest_load(tr_tick_sim_t *sim);
+int tr_tick_sim_chest_store(tr_tick_sim_t *sim);
 /* Debug: overwrite every typed-backed checkpoint value of the world and the
  * active players, NPCs, projectiles and items with sentinels (ints
  * 0x5A..., floats NaN, bools 0xA5). Code that reads those values from the
