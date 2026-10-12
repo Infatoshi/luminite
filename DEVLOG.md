@@ -8144,3 +8144,32 @@ checked). No oracle evidence (port-only probes only).
   3/4 are world coords, tick_tape.c 1205-1230; aim=2 sets Main.mouseX/Y to
   the target, confirmed mars14 tick 340: mouseX 32790 vs npc[0] x 32777).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 9, fuzz lane)
+
+Merged glm-base (DEVLOG conflict resolved append-only; commit 9652657d),
+then water.c burn-down, commit 9af659d1: player.Water's copy of the
+Player.cs:22995-23276 lava/honey/shimmer/wet block was a second,
+fail-closed duplicate of the body player.LavaHoney already runs
+(lava_honey.c ports the whole stretch; LuminiteTickPhases.cs:1612/1871
+show both phases isolate the same C# code). Exported
+tr_player_lava_honey_flags and tr_player_water now calls it after
+CheckDrowning; deleted the duplicate plus its now-unused splash/dust/
+expert-mode/zone statics (-300 lines). water.c 22 -> 0 stops, player/
+total 614 -> 603. Oracle evidence (no probe needed): the shared body was
+already running in the LavaHoney phase on every recording; behavior
+unchanged, proven by 27/27 PASS on the water-family replays (bs-*-lava,
+fk-eow-lava, fk-shimmer-items, liq-honey-600, liq-shimmer-600, liq-swim-600,
+pf-bee-water, pf-combo-lava, pf-combo-water, pf-lava-mount-death,
+pf-shimmer, pf-shimmer-floor, pf-slime-water, pf-torch-wet-4384,
+pf-trident-wet, pf2-honey-192, pf2-lava-128, pf3-acc-honeyballoon-320,
+pf3-buffs-water-500, sh-lavaslime, ux-shimmer-dirt, ux-shimmer-torch,
+wl-liq-panic, wof-guide-lava;
+~/luminite-anvil/scratch/fuzz/r4-s9-water-replay.log). make -j8 test 462
+PASS / 0 fail; rule-10 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(r4-s9-sweep.log). Next: mount.c stop audit (60; the "type %d" guards look
+like port-safety for type >= 54 since k_mounts covers all MountID.Count 54
+entries - to verify which can fire), touch.c remainder (blocked on Dust
+pool), item_drop.c (30), tile_object.c (32), item_check.c (28).
+<!-- /ai -->
