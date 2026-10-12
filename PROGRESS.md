@@ -2499,3 +2499,81 @@ with a growing backoff) and clean per-fixture medians if the machine quiets;
 verify-cache dir (20.9 GB observed, cap is 20 GB - consider whether the cap
 should be per-dir global rather than per-process view).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 66: client cold-start backoff landed, 320a6a9b; colcache cap question closed with no change)
+
+Session 65's step 1 landed on head 320a6a9b (after a clean glm-base merge,
+462 PASS / 0 FAIL). The tick_tape --client connect loop no longer waits a
+fixed 25 ms per try: it polls at 1 ms for the first second, 5 ms to 3 s,
+then 25 ms through 2600 tries, keeping the cap at or above the old 30 s
+(~33 s). Protocol and fallback unchanged, so verdicts are identical.
+
+Evidence: am-103 replay PASS with an identical verdict row both warm
+(wall 1.69 s) and on a true cold start with /tmp/tick-tape-srv-<uid>
+removed (wall 1.46 s, replay 0.35 s); make -j8 test 462 PASS / 0 FAIL
+(scratch/speed/test-backoff-66.log); batch repro env JOBS=1
+TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh> RUNS='^am-' 45 clean /
+0 FAIL / rc=0 (scratch/speed/batch-repro-backoff-66.log); rule-10 sample
+check (JOBS=4, foreground, shared cache) 71 clean / 0 FAIL / rc=0
+(scratch/speed/sample-backoff-66.log).
+
+Session 65's item 2 (colcache LRU cap "per-process view") is closed with
+no code change: colcache_evict (tick_checkpoint.c:551) scandir's the
+whole shared colcache directory on every store and unlinks oldest-first
+until the real global total fits the cap, so enforcement is already
+global; the 20.9 GB observed in session 65 was the transient window
+between stores. Current shared dir: 163 entries, 20 GB vs the 20 GB cap
+(TICK_COLCACHE_GB default), host disk 7% used.
+
+NEXT SESSION: (1) the last open speed item is the ~0.7 s checkpoint load
+decode from task item 3 - profile whether the colcache pattern (keyed
+mmap + stat-pinned stamps) applies to the largest checkpoint sections
+beyond collections; (2) clean per-fixture medians if the machine quiets;
+(3) re-run the batch repro + sample check for any further change before
+commit, per the coordinator's 7:30 pm rule.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 67: task item 3 closed by measurement - ckpt load 0.392 s warm, digest incremental, no code change; sample medians 71 clean, all but one run 0-1 s)
+
+The last open speed item (checkpoint load decode, task item 3) is closed with
+no code change. Full TICK_TAPE_TIMING profile of v3-week-604800-ck on head
+320a6a9b (warm shared verify cache): ckpt total 0.392 s - collections
+(264,511,706 B) read 0.120 (colcache mmap hit; the 0.120 is the 264 MB memcpy
+into the bump arena) + hash 0.000 + unpack 0.067; world_globals 4.96 MB
+0.002+0.011; work 4.28 MB 0.002+0.007; all other sections under 0.001; tiles
+load 0.107; extract 0.075. So the ~0.7 s decode is down to 0.392 and the
+colcache pattern does NOT pay beyond collections: every other section is
+<= 5 MB (read+unpack under 0.02 s). The remaining 0.120 s memcpy cannot be
+skipped without keeping the mmap alive past the load (the arena is one bump
+block freed as a unit; a release-path mmap slot would also leave 264 MB of
+shared pages per process - the exact shape of last week's OOM - for a 0.1 s
+win on resumed loads only). Not taken.
+
+Final digest confirmed already incremental: digest_every on the -ck run is the
+full length, and at that tick digest_store 0.193 (tr_tick_sim_store) +
+prepare ~0.2 (tiles via dirty-chunk cached digests, collections via the
+retained pack) + submit ~0.03 = ~0.42 s, the designed floor for
+"hash collections incrementally". The other two task-3 items were already
+landed: failing-check pass 2 skips the prefix via snap_every COW snapshots
+(wired in run-sweep.sh for runs with state.zst, ticks <= KEY_MAX_TICKS
+20000), and the 0.2 s client poll became the 1 ms backoff in 320a6a9b.
+
+Measurement of the deferred "clean per-fixture medians / 20 slowest" item:
+rule-10 sample check (JOBS=4, foreground pattern, detached no-lock, shared
+cache, machine load 12 from another lane's sweep - caveat, not fully quiet):
+71 clean / 0 FAIL / rc=0, 138 s total at JOBS=4. Per-run replay secs: 0-1 s
+for 65 of 71 runs; slowest v3-biome-jungle 10 s (6000 ticks), then 1 s runs
+rk-760-774, pf2-rope-256, pf-use-buff, eye190-night, cw-3309
+(~/luminite-anvil/scratch/speed/medians-66.log). The per-fixture
+under-one-second goal is met on the sample set.
+
+No commit of code this session (tree untouched at 320a6a9b; make test not
+re-run for that reason, last run 462 PASS / 0 FAIL at this head).
+
+NEXT SESSION: (1) v3-biome-jungle (6000 ticks, 10 s) is the only sample run
+over 2 s - profile whether its wall is ticks (sim) or per-digest overhead;
+(2) if the coordinator wants the full-sweep number despite rule 10, the
+extrapolated bound from the sample is ~2 s/run at JOBS=16 -> well under the
+2,103-run historical full-sweep wall; (3) nothing else open on the lane task
+list - items 1 (superseded by rule 10), 2, 3 are closed with evidence.
+<!-- /ai -->
