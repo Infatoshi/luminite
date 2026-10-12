@@ -229,18 +229,6 @@ static uint64_t pack_fp64(const void *p, size_t n)
     return h0 ^ ((h1 << 17) | (h1 >> 47)) ^ ((h2 << 31) | (h2 >> 33)) ^ ((h3 << 47) | (h3 >> 17));
 }
 
-static uint64_t player_fp64(const tr_tick_player_t *pl)
-{
-    /* Slot fingerprint with whoAmI masked out: whoAmI is the slot index, so
-     * it never changes for a slot and the masked value still drives dirty
-     * detection, while equality across slots marks twin state for the store
-     * splice's encode memo. */
-    size_t off = offsetof(tr_tick_player_t, who_am_i);
-    uint64_t h = pack_fp64(pl, off);
-    uint64_t t = pack_fp64((const uint8_t *)pl + off + 4, sizeof(*pl) - off - 4);
-    return h * 0x9e3779b97f4a7c15ull ^ (t + 0x9e3779b97f4a7c15ull);
-}
-
 static void pack_fp_fill(tr_tick_sim_t *sim)
 {
     int32_t i;
@@ -248,7 +236,7 @@ static void pack_fp_fill(tr_tick_sim_t *sim)
     n = sim->player_count;
     if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
     for (i = 0; i < n; i++)
-        sim->pack_fp_player[i] = player_fp64(&sim->players[i]);
+        sim->pack_fp_player[i] = pack_fp64(&sim->players[i], sizeof(sim->players[i]));
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     for (i = 0; i < n; i++)
@@ -282,7 +270,7 @@ static void pack_fp_slot(const pack_fp_job_t *job, int32_t i)
     const tr_tick_sim_t *sim = job->sim;
     int32_t k = i;
     if (k < job->n[0]) {
-        job->out[i] = player_fp64(&sim->players[k]);
+        job->out[i] = pack_fp64(&sim->players[k], sizeof(sim->players[k]));
         return;
     }
     k -= job->n[0];
@@ -351,10 +339,6 @@ static void pack_fp_mark(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
     else
         for (i = 0; i < total; i++)
             pack_fp_slot(&job, i);
-    if (job.n[0] > 0) {
-        memcpy(ck->player_twin_fp, fp, (size_t)job.n[0] * sizeof(fp[0]));
-        ck->player_twin_fp_ready = 1;
-    }
     at = 0;
     for (i = 0; i < job.n[0]; i++) {
         /* Every slot whose fingerprint moved is dirty: an inactive slot's
@@ -1522,9 +1506,6 @@ int tr_tick_sim_poison(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint, int
     int rc = TR_TICK_OK;
 
     if (!sim || !checkpoint || sim->ck != checkpoint) return TR_TICK_ERR_ARG;
-    /* Poisoned stores rewrite sims without refreshing the twin fingerprints;
-     * the next regular store recomputes them. */
-    checkpoint->player_twin_fp_ready = 0;
     s_poison = 1;
     s_poison_skip_items = (mask & TR_CK_POISON_PLAYER_ITEMS) == 0;
     if (mask & TR_CK_POISON_WORLD)
