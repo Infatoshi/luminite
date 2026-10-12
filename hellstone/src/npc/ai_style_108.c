@@ -448,9 +448,9 @@ int tr_npc_ai_style_108(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation -= k_pi;
 
     num13 *= num12;
+    /* NPC.cs 49591-49592. */
     if (expert_mode(sim))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_108 expert knockback NPC.cs 49591");
+        num *= tr_npc_knockback_to_enemies_multiplier(sim);
 
     if (npc->ai[0] == 0.0f) {
         float vx;

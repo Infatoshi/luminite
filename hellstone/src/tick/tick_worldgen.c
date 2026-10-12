@@ -4459,6 +4459,82 @@ int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted
     return TR_TICK_OK;
 }
 
+/* WorldGen.SpawnPlanteraThorns. WorldGen.cs 56190-56237. Main.rand draws;
+ * PlaceTile defaults (mute false, forced false, plr -1, style 0). The
+ * netMode == 2 SendTileSquare is presentation only. */
+int tr_tick_spawn_plantera_thorns(tr_tick_sim_t *sim, float pos_x, float pos_y)
+{
+    int32_t num, i;
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    num = (int32_t)tr_rng_next_max(&sim->main_rand, 3, 56193u) + 3;
+    for (i = 0; i < num; i++) {
+        int32_t num2 = (int32_t)tr_rng_next_max(&sim->main_rand, 16, 56196u)
+            + 15;
+        int32_t num3 = (int32_t)(pos_x / 16.0f);
+        int32_t num4 = (int32_t)(pos_y / 16.0f);
+        int32_t num5 = 0;
+        int32_t num6 = 0;
+
+        if (tr_rng_next_max(&sim->main_rand, 2, 56199u) != 0)
+            num6 = tr_rng_next_max(&sim->main_rand, 2, 56199u) == 0 ? 1 : -1;
+        else
+            num5 = tr_rng_next_max(&sim->main_rand, 2, 56199u) == 0 ? 1 : -1;
+        while (num2 > 0) {
+            size_t id;
+
+            num2--;
+            id = tr_tile_id(&sim->ck->world, num3, num4);
+            if (num3 >= 0 && num4 >= 0 && num3 < sim->world.max_tiles_x
+                && num4 < sim->world.max_tiles_y
+                && !(sim->ck->world.state[id].bits & TR_STATE_ACTIVE)) {
+                rc = tr_tick_place_tile(sim, num3, num4, 655, 0, 0, -1, 0);
+                if (rc != TR_TICK_OK) {
+                    if (attached_here)
+                        tr_tick_wg_detach(sim);
+                    return rc;
+                }
+                id = tr_tile_id(&sim->ck->world, num3, num4);
+                /* Main.tile active check + netMode == 2 SendTileSquare. */
+                (void)id;
+            }
+            num3 += num5;
+            num4 += num6;
+            if (!tr_worldgen_in_world(num3, num4, 0, sim->world.max_tiles_x,
+                                      sim->world.max_tiles_y)) {
+                if (attached_here)
+                    tr_tick_wg_detach(sim);
+                return TR_TICK_OK;
+            }
+            if (tr_rng_next_max(&sim->main_rand, 5, 56223u) == 0) {
+                if (num6 == 0) {
+                    num5 = 0;
+                    num6 = tr_rng_next_max(&sim->main_rand, 2, 56199u) == 0
+                        ? 1 : -1;
+                } else {
+                    num6 = 0;
+                    num5 = tr_rng_next_max(&sim->main_rand, 2, 56199u) == 0
+                        ? 1 : -1;
+                }
+            }
+        }
+    }
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return TR_TICK_OK;
+}
+
 /* WorldGen.CheckSeaOat WorldGen.cs 42034-42045 */
 int tr_tick_check_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
 {

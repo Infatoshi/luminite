@@ -10,6 +10,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
@@ -325,9 +326,16 @@ int tr_npc_ai_style_052(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num823 = (float)sqrt((double)(num821 * num821 + num822 * num822));
     if (num823 < 12.0f + num820) {
         if (sim->world.net_mode != 1 && sim->world.get_good_world
-            && npc->local_ai[3] == 1.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented SpawnPlanteraThorns NPC.cs 23005");
+            && npc->local_ai[3] == 1.0f) {
+            /* WorldGen.SpawnPlanteraThorns. WorldGen.cs 56190. */
+            int rc;
+
+            npc->local_ai[3] = 0.0f;
+            rc = tr_tick_spawn_plantera_thorns(sim, npc_center_x(npc),
+                                               npc_center_y(npc));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         npc->velocity.x = num821;
         npc->velocity.y = num822;
     } else {

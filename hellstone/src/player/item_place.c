@@ -1109,6 +1109,31 @@ static int try_replacing_walls(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int is_harvestable_herb_with_seed(const tr_tick_sim_t *sim, int32_t type,
+                                         int32_t style)
+{
+    /* WorldGen.IsHarvestableHerbWithSeed WorldGen.cs 48662-48691. */
+    int result = 0;
+
+    if (type != 83 && type != 84)
+        return 0;
+    if (type == 84)
+        result = 1;
+    if (style == 0 && sim->world.day_time)
+        result = 1;
+    if (style == 1 && !sim->world.day_time)
+        result = 1;
+    if (style == 3 && !sim->world.day_time
+        && (sim->world.blood_moon || sim->world.moon_phase == 0))
+        result = 1;
+    if (style == 4 && (sim->world.raining || sim->world.cloud_alpha > 0.0f))
+        result = 1;
+    if (style == 5 && !sim->world.raining && sim->world.day_time
+        && sim->world.time > 40500.0)
+        result = 1;
+    return result;
+}
+
 static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                     const tr_tick_item_t *it, int can_place,
                                     int *out)
@@ -1152,9 +1177,10 @@ static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
             && !type_solid_top(sim, (int32_t)tile_type(sim, tx, ty - 1)))
             can_place = 1;
     } else if (create == 60 || create == 70 || create == 661 || create == 662) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement createTile %d Player.cs:33909",
-                                (int)create);
+        /* Jungle plants / mushroom grass / ocean coral: only on jungle grass
+         * Player.cs 33909-33912. */
+        if (tile_nactive(sim, tx, ty) && tile_type(sim, tx, ty) == 59)
+            can_place = 1;
     } else if (tr_tile_sets_torch(create) || create == 136) {
         if (tile_wall(sim, tx, ty) > 0) {
             can_place = 1;
@@ -1230,21 +1256,31 @@ static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     } else if (create == 78 || create == 98 || create == 100 || create == 173
                || create == 174 || create == 324) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement createTile %d Player.cs:33979",
-                                (int)create);
+        /* On solid ground or a table Player.cs 33979-33982. */
+        if (tile_nactive(sim, tx, ty + 1)
+            && (type_solid(sim, (int32_t)tile_type(sim, tx, ty + 1))
+                || tr_tile_sets_main_tile_table(
+                    (int32_t)tile_type(sim, tx, ty + 1))))
+            can_place = 1;
     } else if (create == 419) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement createTile 419 Player.cs:33983");
+        /* Bamboo stacks on bamboo (419) or, off placeStyle 2, on large
+         * bamboo (420) Player.cs 33983-33987. */
+        if (tile_active(sim, tx, ty + 1)
+            && ((int32_t)tile_type(sim, tx, ty + 1) == 419
+                || (it->place_style != 2
+                    && (int32_t)tile_type(sim, tx, ty + 1) == 420)))
+            can_place = 1;
     } else if (create == 13 || create == 29 || create == 33 || create == 49
                || create == 50 || create == 103) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement createTile %d Player.cs:33987",
-                                (int)create);
+        /* Chairs, bowls of soup, chandeliers and friends on a table
+         * Player.cs 33988-33991. */
+        if (tile_nactive(sim, tx, ty + 1)
+            && tr_tile_sets_main_tile_table(
+                (int32_t)tile_type(sim, tx, ty + 1)))
+            can_place = 1;
     } else if (create == 275 || create == 276 || create == 277) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement createTile %d Player.cs:33991",
-                                (int)create);
+        /* Compound stairs parts place anywhere Player.cs 33992-33994. */
+        can_place = 1;
     } else if (tr_tile_sets_can_place_next_to_non_solid_tile(create)) {
         if (tile_active(sim, tx + 1, ty) || tile_wall(sim, tx + 1, ty) > 0
             || tile_active(sim, tx - 1, ty) || tile_wall(sim, tx - 1, ty) > 0
@@ -1274,8 +1310,28 @@ static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
             if (rc != TR_TICK_OK)
                 return rc;
         } else if (occ == 83) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Staff of Regrowth herb Player.cs:34031");
+            /* Staff of Regrowth harvests mature herbs by maturity stage
+             * (frameX / 18), time of day and weather Player.cs 34031-34060. */
+            int num10 = (int32_t)sim->ck->world.state[tile_id(sim, tx, ty)].frame_x / 18;
+            int flag2 = 0;
+            if (num10 == 0 && sim->world.day_time)
+                flag2 = 1;
+            if (num10 == 1 && !sim->world.day_time)
+                flag2 = 1;
+            if (num10 == 3 && !sim->world.day_time
+                && (sim->world.blood_moon || sim->world.moon_phase == 0))
+                flag2 = 1;
+            if (num10 == 4
+                && (sim->world.raining || sim->world.cloud_alpha > 0.0f))
+                flag2 = 1;
+            if (num10 == 5 && !sim->world.raining && sim->world.day_time
+                && sim->world.time > 40500.0)
+                flag2 = 1;
+            if (flag2) {
+                rc = tr_tick_kill_tile(sim, tx, ty);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     if (create >= 0 && create < TR_TILE_TABLE_CAP
@@ -1299,9 +1355,14 @@ static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
             flag3 = (tile_type(sim, tx, ty) == 3
                      || tile_type(sim, tx, ty) == 73) ? 1 : 0;
             flag4 = 0;
-            if (sim->world.tile_alch[(int32_t)tile_type(sim, tx, ty)])
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED IsHarvestableHerbWithSeed Player.cs:34063");
+            /* flag4 = tileAlch[type] && IsHarvestableHerbWithSeed(type,
+             * frameX / 18) Player.cs 34063. */
+            if (sim->world.tile_alch[(int32_t)tile_type(sim, tx, ty)]
+                && is_harvestable_herb_with_seed(
+                    sim, (int32_t)tile_type(sim, tx, ty),
+                    (int32_t)sim->ck->world.state[tile_id(sim, tx, ty)].frame_x
+                        / 18))
+                flag4 = 1;
             flag5 = (create >= 0 && create < TR_TILE_TABLE_CAP
                      && sim->world.tile_alch[create]) ? 1 : 0;
             if (num11 || ((flag3 || flag4) && flag5)) {
