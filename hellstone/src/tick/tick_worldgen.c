@@ -20,6 +20,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/tile_query.h"
 #include "terraria/wall_frame.h"
+#include "terraria/world/wiring.h"
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_pass_085_dye_plants.h"
 #include "terraria/worldgen_pass_089_jungle_plants.h"
@@ -5319,9 +5320,12 @@ int tr_tick_replace_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, uint16_t targ
     if (tr_tile_sets_basic_chest((int32_t)target)) {
         if ((int32_t)wu_type(w, x, y) == 467 && w->state[wu_id(w, x, y)].frame_x / 36 == 4
             && sim->world.net_mode != 1) {
-            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                  "UNIMPLEMENTED ReplaceTile rigged chest Wiring.HitSwitch WorldGen.cs:45396");
-            goto out;
+            /* WorldGen.IsChestRigged wired trap: Wiring.HitSwitch
+             * WorldGen.cs 45395-45398. NetMessage.SendData(59) is a
+             * netMode-0 no-op (NetMessage.cs:88-90). */
+            rc = tr_wiring_hit_switch(sim, x, y);
+            if (rc != TR_TICK_OK)
+                goto out;
         }
         rc = rt_area(sim, target, style, x, y, 2, 2);
     } else if (tr_tile_sets_basic_dresser((int32_t)target)
