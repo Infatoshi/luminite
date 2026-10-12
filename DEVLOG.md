@@ -9386,3 +9386,39 @@ no code change, recordings untouched).
   earlier, 2 (Martian Madness to completion) closed this session, 3 (DD2
   tiers 1-3 win) banked earlier. Round 3 complete.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 28)
+
+Batch 28, no code change (audit session): the loot.c data-guard audit
+designated by session 27, plus the 087/088 and NPCtoBanner residue
+classification. (1) loot.c (27 grep stops): audited the generator's
+source of truth (out/cs/tables/dump_world/npc_drops.jsonl, 688 rows)
+against the resolver. All 56 rule classes and all condition classes in
+the dump are handled; FromCertainWaveAndAbove never appears (wave>=21
+guard unreachable); every rule of the den-checking classes
+(CommonDrop, CommonDropWithRerolls, DropLocalPerClient,
+DropPerPlayerOnThePlayer, OneFromRulesRule) has chance_denominator >= 1;
+all chain kinds are the three handled ones; the only empty-options
+OneFromOptionsDropRule (npc 594 Rune Wizard) sits behind
+Conditions.NeverTrue so its TryIfSucceeded chain never fires; the 8
+DropOneByOne rules all carry valid nested Parameters (den=1/num=1);
+banner_id >= 688 can't fire (k_npc_to_banner max 289, out-of-range
+returns 0). Table-shape guards (slime net-id row, drops row id) are
+generation invariants checked by tools/tables/check_npc_drops.py.
+(2) NPCtoBanner guards x12 (ai_style 019/028/048/049/060/061/073/096/
+111/119): all test banner < 0 but every npc_to_banner variant returns
+>= 0 unconditionally (table value or 0), so the guards are dead code.
+(3) ai_style_087/088 residue (25 stops): all player_at(target) null
+guards plus supported-type table guards; unreachable while the tape has
+an active host player (TargetClosest always finds it), kept fail-closed.
+Audit scripts ~/luminite-anvil/scratch/npc/s28/. No oracle evidence
+needed (no behavior change). Totals: all 1262 remaining npc+projectile
+grep stops are now classified as data guards (dump-verified
+unreachable), table guards (sweep-verified: 1000 projectile types +
+1374 NPC runs clean), player_at guards (unreachable with a host
+player), or dispatch catch-alls (swept clean). Next step: spot-audit
+the remaining non-loot message families (Colliding 12151, GetMyBalance,
+TransformVisuals, SolidTile OOB) against the same standard, then
+LANE-DONE.
+<!-- /ai -->
