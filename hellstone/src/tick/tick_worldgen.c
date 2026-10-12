@@ -1476,7 +1476,17 @@ palm_bottom:
 
     /* The drop chain. Each genRand roll runs before its tree type test. */
     if (sim->world.get_good_world && wu_gen(sim, 17, 45874u) == 0) {
-        return shake_fail(sim, "getGoodWorld bomb", 45875);
+        /* Projectile.NewProjectile(GetProjectileSource_ShakeTree(x, y),
+         * x * 16, y * 16, Main.rand.Next(-100, 101) * 0.002f, 0f, 28, 0,
+         * 0f, Main.myPlayer, 16f, 16f). WorldGen.cs 45875-45877. */
+        int32_t slot = -1;
+        float vx = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 45876u)
+                   * 0.002f;
+        rc = tr_projectile_new(sim, (float)(x * 16), (float)(y * 16), vx, 0.0f,
+                               28, 0, 0.0f, sim->world.my_player, 16.0f, 16.0f,
+                               0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (wu_gen(sim, 300, 45878u) == 0 && tt == TT_FOREST) {
         rc = shake_item(sim, x, y, 832, 1);
     } else if (wu_gen(sim, 300, 45881u) == 0 && tt == TT_FOREST) {
@@ -3034,9 +3044,21 @@ static int item_frame_broken(int32_t fx, int32_t fy)
                     return TR_WG_ERR_INVAL;
                 }
                 if (st->u.i32 > 0) {
-                    tr_tick_sim_fail(s_tick, TR_TICK_ERR_UNIMPLEMENTED,
-                                     "unimplemented TEItemFrame.DropItem framed item WorldGen.cs:29460");
-                    return TR_WG_ERR_UNIMPLEMENTED;
+                    /* TEItemFrame.DropItem (TEItemFrame.cs 108-114) and
+                     * Main.LocalPlayer.InterruptItemUsageIfOverTile(395)
+                     * (Player.cs 3191-3196), the same drop the KillTile 395
+                     * arm takes (WorldGen.cs 29461-29463, 46341-46363). */
+                    int handled = 0;
+                    int drc;
+                    s_tick->gen_rand = s_wg.gen_rand;
+                    s_tick->main_rand = s_wg.main_rand;
+                    drc = tr_player_te_kill_tile_drop(s_tick, fx, fy, &handled);
+                    s_wg.gen_rand = s_tick->gen_rand;
+                    s_wg.main_rand = s_tick->main_rand;
+                    if (drc != TR_TICK_OK)
+                        return drc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED
+                                                                : TR_WG_ERR_INVAL;
+                    (void)handled;
                 }
             }
             break;
