@@ -9691,3 +9691,34 @@ statelogs). "No oracle evidence" (probe-only reach). Scratch:
 scratch/cover/cannon-probe/ (delete statelogs + snapshot dirs at cleanup;
 keep sweep.log + confs).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 11 (door.c golf tee arm 494 ported)
+
+Commit 491b43e9 on glm/cover:
+- door.c TileInteractionsUse type 494 (Player.cs 26139-26153): kill every
+  owned golf-ball projectile (tr_projectile_kill; Kill no-ops on inactive,
+  Projectile.cs 50710), then spawn GetPreferredGolfBallToUse (Player.cs
+  41096-41125: held item shoot, then armor 19..0 under
+  IsItemSlotUnlockedAndUsable Player.cs 10252, then inventory 0..49;
+  default 721) at myX*16+8.5, myY*16+6 with ai[1]=-1 via tr_projectile_new.
+  Stop narrows to signs (26427). New weak tr_projectile_kill fallback for
+  worldgen tool links (projectile_update.c not linked there).
+- Evidence (gp-sand-541 base, probe.tileuse=494@100, player_update=full,
+  120 ticks, scratch/cover/tee-probe/): run twice, final states identical
+  (tick 120, 38022 rand draws, state 56964bab76d75698); statelog shows
+  projectile[3] spawned at tick 100 at (32453.0, 3314.5) with aiStyle 149
+  and ai[1]=-1, the exact tee signature. Variant probe.inv=4243 (shoot
+  740) proves the preference branch: projectile 740 spawned, then the
+  second press's kill loop hit the projectile-side fail-closed
+  "Kill type=740 Projectile.cs 50708" (projectile dir, outside
+  world+tick scope).
+- make test PASS (parallel suite); rule-10 foreground sample sweep 71
+  clean / 0 FAIL / 0 unimpl; tape-replay PASS gp-sand-541, hv-shoot-674,
+  wl-trapdoor, pf-use-gate, wire-mech-c, wire-lever-door.
+
+Count: 183 -> 185 line matches (world+tick, minus wiring.c; net +2 from
+splitting the combined 494/sign stop into sign-only plus the weak link
+stub - the 494 stop itself is gone). Next: door.c signs (26427) or
+tile_fall.c cracked-brick/netMode arms; then tick_worldgen.c's 48.
+<!-- /ai -->
