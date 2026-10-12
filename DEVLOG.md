@@ -8601,3 +8601,34 @@ A/B statelogs byte-identical (state.zst md5 49720a60, events.zst md5
 rule-10 sweep 72 clean / FAIL 0 / unimpl 0; tape-replay PASS x7 drop family.
 player/ total 546 -> 542 grep lines.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 17)
+
+player_update.c burn-down, commit b65f072d on glm/fuzz, `make test` 462 PASS /
+0 fail. Started with the rule-11 glm-base merge (tick_tape.c changes, no
+conflicts). Four ports: (1) starCloakCooldown dust (Player.cs:20440-20458):
+decrement, Next(5) gate, 2x NewDustDirect(45) with the Next(20,26) scale drawn
+before each NewDust, noLight/noGravity, velocity *0.5 then X=0 Y-=0.5. Reach
+(probe-only): probe.projectile=723 - the star cloak star sets
+star_cloak_cooldown=60 on death (projectile_update.c:7133) - 60 fires/session.
+(2) UpdateHairDyeDust (Player.cs:20222-20239): the match is hairDye == 9
+(TeamDyeShaderIndex, ContentSamples.cs:24; item 1984 is the 9th hair
+BindShader call, DyeInitializer.cs:170-404, HairShaderDataSet.cs:25). To make
+that reachable, tr_item_defaults_hair_dye now returns the 12 dye shader
+ordinals (Item.cs:48387 fallback; tables/item_defaults.c, no oracle evidence -
+the k_hair_dye table was all -1) while non-dye items stay at -1 fail-closed so
+the ItemCheck use arm does not newly fire on recordings. Reach (probe-only):
+probe.item=1984 + fuzz use tape, 1269 fires/session. Both arms: clean-build
+A/B statelogs byte-identical over two runs each (state.zst/events.zst/rng.zst
+md5 match; scratch/fuzz/r4-s17). (3) NPC.freeCake gift (Player.cs:20335): 
+freeCake=false, netMode != 1 spawns Item.NewItem 3750; no probe reach yet (no
+probe key sets NPC.freeCake/talkNPC). (4) GamepadEnableGrappleCooldown
+(Player.cs:20130, 20321): mapFullscreen sets quickGrappleCooldown = 3 instead
+of decrementing. Remaining player_update.c stops classified: DontStarve
+(blocked: needs a dontStarveWorld world, no recording/probe), remote-player
+x3 (netMode 1), ResizeHitbox mount gate, PurgeDD2 schema guards, phase
+catch-all. Checks: rule-10 sample sweep 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s17-sweep.log); tape-replay PASS x6 (pf-death-mediumcore,
+am-1006, pf-drop-recipes, liq-honey-600, pf-hold-frame, xs-gm2); player/
+total 540 -> 532 grep lines.
+<!-- /ai -->
