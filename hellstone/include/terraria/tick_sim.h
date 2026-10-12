@@ -26,7 +26,9 @@
  * reads and writes sim->dust[] instead of the tree's collections pool.
  * tr_world_dust_typed_load fills the array from the pool at
  * tr_tick_sim_load; the store path writes it back. shader and customData
- * stay outside (presentation; the dust_custom scratch below). */
+ * stay outside (presentation; the dust_custom scratch below). firstFrame
+ * and dustIndex are write-only in the port (no tick-time reader) but are
+ * schema fields, so they round-trip to keep the repacked pool bytes. */
 typedef struct {
     float position_x, position_y; /* Dust.position */
     float velocity_x, velocity_y; /* Dust.velocity */
@@ -41,6 +43,8 @@ typedef struct {
     uint8_t active; /* Dust.active */
     uint8_t color_r, color_g, color_b, color_a; /* Dust.color */
     int32_t frame_x, frame_y, frame_w, frame_h; /* Dust.frame */
+    uint8_t first_frame; /* Dust.firstFrame */
+    int32_t dust_index; /* Dust.dustIndex */
 } tr_tick_dust_t;
 
 enum {

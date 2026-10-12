@@ -151,6 +151,114 @@ int tr_world_dust_typed_load(tr_tick_sim_t *sim)
             t->frame_w = f->u.rect.w;
             t->frame_h = f->u.rect.h;
         }
+        rc = dust_load_field(sim, i, d, "firstFrame", TR_CK_KIND_BOOL, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) t->first_frame = f->b ? 1 : 0;
+        rc = dust_load_field(sim, i, d, "dustIndex", TR_CK_KIND_I32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) t->dust_index = f->u.i32;
+    }
+    return TR_TICK_OK;
+}
+
+/* Typed Main.dust (tick_sim.h): write sim->dust[] back into the tree's
+ * collections pool where the sim is stored, before the collections repack
+ * re-encodes it (tick_checkpoint.c). Only slots the load filled (a bool
+ * active in the pool object) are written, so a defensive-skip slot keeps
+ * its tree bytes; a present field of the wrong kind is a state error, as
+ * at load. NOT yet wired: tr_tick_sim_store calls this only once every
+ * tick-time dust reader and writer is typed, because until then the tree
+ * pool is still the live copy and a write-back would clobber it (a tree
+ * firstFrame=True written by NewDust this tick would revert to the
+ * load-time snapshot). */
+static int dust_store_field(tr_tick_sim_t *sim, int32_t i, tr_ck_value_t *d,
+                            const char *name, int kind, tr_ck_value_t **out)
+{
+    tr_ck_value_t *f = obj_get(d, name);
+
+    if (!f) {
+        *out = NULL;
+        return TR_TICK_OK;
+    }
+    if (f->kind != kind)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].%s store", (int)i,
+                                name);
+    *out = f;
+    return TR_TICK_OK;
+}
+
+int tr_world_dust_typed_store(tr_tick_sim_t *sim)
+{
+    tr_ck_value_t *pool = dust_pool(sim);
+    int32_t i, n;
+
+    if (!pool || pool->kind != TR_CK_KIND_ARRAY)
+        return TR_TICK_OK;
+    n = pool->n < TR_TICK_DUST_N ? pool->n : TR_TICK_DUST_N;
+    for (i = 0; i < n; i++) {
+        tr_ck_value_t *d = &pool->u.seq.items[i];
+        const tr_tick_dust_t *t = &sim->dust[i];
+        tr_ck_value_t *f;
+        int rc;
+
+        if (d->kind != TR_CK_KIND_OBJECT)
+            continue;
+        f = obj_get(d, "active");
+        if (!f || f->kind != TR_CK_KIND_BOOL)
+            continue;
+        f->b = t->active ? 1u : 0u;
+        rc = dust_store_field(sim, i, d, "type", TR_CK_KIND_I32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) f->u.i32 = t->type;
+        rc = dust_store_field(sim, i, d, "position", TR_CK_KIND_VEC2, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) { f->u.vec2.x = t->position_x; f->u.vec2.y = t->position_y; }
+        rc = dust_store_field(sim, i, d, "velocity", TR_CK_KIND_VEC2, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) { f->u.vec2.x = t->velocity_x; f->u.vec2.y = t->velocity_y; }
+        rc = dust_store_field(sim, i, d, "scale", TR_CK_KIND_F32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) f->u.f32 = t->scale;
+        rc = dust_store_field(sim, i, d, "rotation", TR_CK_KIND_F32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) f->u.f32 = t->rotation;
+        rc = dust_store_field(sim, i, d, "fadeIn", TR_CK_KIND_F32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) f->u.f32 = t->fade_in;
+        rc = dust_store_field(sim, i, d, "alpha", TR_CK_KIND_I32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) f->u.i32 = t->alpha;
+        rc = dust_store_field(sim, i, d, "noGravity", TR_CK_KIND_BOOL, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) f->b = t->no_gravity ? 1u : 0u;
+        rc = dust_store_field(sim, i, d, "noLight", TR_CK_KIND_BOOL, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) f->b = t->no_light ? 1u : 0u;
+        rc = dust_store_field(sim, i, d, "noLightEmittence", TR_CK_KIND_BOOL, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) f->b = t->no_light_emittence ? 1u : 0u;
+        rc = dust_store_field(sim, i, d, "color", TR_CK_KIND_COLOR, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) {
+            f->u.color.r = t->color_r;
+            f->u.color.g = t->color_g;
+            f->u.color.b = t->color_b;
+            f->u.color.a = t->color_a;
+        }
+        rc = dust_store_field(sim, i, d, "frame", TR_CK_KIND_RECT, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) {
+            f->u.rect.x = t->frame_x;
+            f->u.rect.y = t->frame_y;
+            f->u.rect.w = t->frame_w;
+            f->u.rect.h = t->frame_h;
+        }
+        rc = dust_store_field(sim, i, d, "firstFrame", TR_CK_KIND_BOOL, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) f->b = t->first_frame ? 1u : 0u;
+        rc = dust_store_field(sim, i, d, "dustIndex", TR_CK_KIND_I32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) f->u.i32 = t->dust_index;
     }
     return TR_TICK_OK;
 }
