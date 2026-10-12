@@ -2615,3 +2615,28 @@ NEXT SESSION: nothing open on the lane task list - items 1-3 closed with
 evidence, v3-biome-jungle profiled and improved. If the coordinator wants
 more, the only measurable remainder on this run is the light scan/blur
 algorithm (~10%) and the digest store encode (~6%), both deep port work.
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 69: glm-base merged, all checks green on ff5ef928; jungle replay 3.5 s PASS)
+
+Merged glm-base into glm/speed (merge commit ff5ef928, no conflicts; other
+lanes' npc AI ports, player item_drop/item_place/equips/death work,
+tick_worldgen, and 108 lines of tick_tape.c probe keys). No speed-lane code
+touched by the merge - the light-log batching (light.c) and the client
+backoff (tick_tape.c:3559) verified intact by inspection.
+
+Evidence on the merged head: make -j8 test rc=0
+(scratch/speed/test-merge-69.log); batch repro env JOBS=1
+TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh> RUNS='^am-' 45 clean /
+FAIL 0 / stale 0 / rc=0 (scratch/speed/batch-repro-merge-69.log); rule-10
+sample check (JOBS=4, foreground) 71 clean / FAIL 0 / stale 0 / unimpl 0 /
+rc=0 (scratch/speed/sample-merge-69.log); v3-biome-jungle replay PASS,
+LIGHT equal (266,485,500 bytes), wall 3.52 s - the fastest observed yet,
+down from the 5.3 s median at session 68, though the box was loaded 44
+during this replay vs ~12 then, so the numbers are not a clean A/B; the
+verdict and light bytes are identical either way.
+
+Clean per-fixture medians (sessions 67/68's caveat) remain the only
+unmeasured item: the box never went quiet this session (load 38-46 all
+evening). Lane task list items 1-3 stay closed with evidence; nothing open.
+<!-- /ai -->
