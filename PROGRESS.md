@@ -2454,3 +2454,31 @@ closed). Next: door.c signs (26427) or tile_fall.c; tick_worldgen.c 48
 is the big tail. Scratch: scratch/cover/tee-probe/ (confs + logs kept,
 statelogs deleted).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 12 (tileuse probe evidence completed for arms 335/338/510/511; tile_fall.c tail dispositioned)
+
+Commit 25e676e9 on glm/cover (tick_tape.c only): probe.tileuse now lays
+the 2x2 frames-0/18 shape for 335/338/510/511 (Player.cs 26130, 26156,
+26716) and prints TILEUSE-FINAL (clicked tile's final type/frames) at
+exit. Completes session 11's "rerun prior tileuse arms with
+player_update=full" step; no new src ports this session.
+
+Evidence (gp-sand-541 base, player_update=full, click @100, two runs
+per arm, snapshot roots identical per pair):
+- 335: 6x Next1(4) draws at cite 45074, one per press, ticks 101-111.
+- 338: 1x Next1(4) draw at cite 26171 at tick 101 (later presses skip:
+  the arm's own aiStyle-73 rocket marks the cell, Player.cs 26164).
+- 510: frameY 18 -> 90, exactly 6 applications of the +/-36 shift with
+  the num64==0 wrap (+252 then -36 x5).
+All port-only (rule 7, no oracle evidence). make test 462 PASS exit 0;
+rule-10 foreground sample sweep (JOBS=4) 72 clean / 0 FAIL / 0 unimpl;
+tape-replay PASS gp-sand-541, wl-logic-sensor.
+
+Disposition: tile_fall.c's remaining UNIMPLEMENTED stops are not
+actionable (142 worldgen-tool build path; 161/224 netMode!=0 guards,
+recordings are identity netMode 0; 179/232 defensive pass-throughs).
+Count unchanged at 185 line matches (world+tick, minus wiring.c).
+Scratch: scratch/cover/tileuse2/. Next: door.c sign arm 26427 or
+tick_worldgen.c's remaining ~47 raises; light_tiles.inc 209 portal
+arms via tools/light/gen_tile_light.py.
+<!-- /ai -->
