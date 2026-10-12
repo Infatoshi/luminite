@@ -3968,7 +3968,8 @@ static int tape_main(int argc, char **argv)
     {
         double ta = wall_seconds();
         aux_load(cfg.tape_dir, sim);
-        fprintf(stderr, "TIMING aux_load %.3f\n", wall_seconds() - ta);
+        if (getenv("TICK_TAPE_TIMING"))
+            fprintf(stderr, "TIMING aux_load %.3f\n", wall_seconds() - ta);
     }
     g_in_ident = ck.identity;
     /* CaptureCurrent rebuilds identity.json (oracle binary / tick source).
@@ -3992,7 +3993,8 @@ static int tape_main(int argc, char **argv)
     {
         double tb = wall_seconds();
         tr_ambient_wind_start(sim);
-        fprintf(stderr, "TIMING wind %.3f\n", wall_seconds() - tb);
+        if (getenv("TICK_TAPE_TIMING"))
+            fprintf(stderr, "TIMING wind %.3f\n", wall_seconds() - tb);
         tb = wall_seconds(); /* marker: after wind */ (void)tb;
     }
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
