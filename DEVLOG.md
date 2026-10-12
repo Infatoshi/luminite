@@ -9523,3 +9523,40 @@ die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
 Next step: shimmer / frozen / tongued / pulley probe keys, then
 sleeping/sitting offsets and rocket-wing time.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 6)
+
+Wings block burn-down, commit 7bed14e6 on glm/fuzz, `make test` 462
+PASS / 0 fail. Rule-11 glm-base merge: already up to date. Ported the
+frozen/webbed/stoned arm (Player.cs:22321-22329: mount.Dismount gate,
+velocity.Y += gravity clamped at maxFallSpeed, sandStorm = false,
+CancelAllJumpVisualEffects Player.cs:30264) and the rocket-wing time
+(Player.cs:22340-22348: wingTime += rocketTime * 6, clamp at
+wingTimeMax + num46, rocketTime = 0) in wings.c, replacing those
+fail-closes; hover_fall (Player.cs:22772) now runs for both arms, as in
+C# after the frozen if/else. pulley (22035), tongued (22089),
+mount.Active (22090) and merman (22090) stay fail-closed (pulley is the
+full rope-physics block; the others need grapple/mount probe reach).
+isCustomWings stays fail-closed but is unreachable (ItemLoader.
+WingUpdate returns false without mods). New port-only probe keys
+probe.frozen=1/2/3 (frozen/webbed/stoned flag forced) and probe.rocket=1
+(rocketBoots 1, rocketTime re-armed at rocketTimeMax Player.cs:1936,
+one-shot 3-tile lift for velocity.Y != 0; pair with
+probe.armor=3,492 Demon Wings wingSlot 1 -> wingsLogic 1); both call the
+isolated player.Wings phase directly, as probe.chest does. Reach
+evidence: frozen arm 400x/400 ticks on am-1006 + probe.frozen=1 (two
+runs byte-identical, actual digest 417a6eed...); rocket arm 51x on
+am-1006 + probe.rocket=1 + probe.armor=3,492 (two runs byte-identical,
+actual digest d1a37f92...); clean build digests identical. No oracle
+evidence (probe-only). Checks: rule-10 sample sweep foreground 72 clean
+/ FAIL 0 / unimpl 0 (scratch/fuzz/r5-s6-sweep.log); tape-replay PASS x6
+(am-1006, die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2,
+pf-chest-open). Note: the composed full player_update already had both
+arms (player_update_full.c 6083/6108); the composed frozen arm returns
+at 6096 and so skips the 22749 maxFallSpeed clamp and 22772 hover block
+that C# still runs - flagged for a later pass.
+
+Next step: sleeping/sitting offsets (probe.sitting), then shimmer
+(buff 160 arm is ported; needs the debuff probe reach), melee-enchant
+items, quick_actions catch-alls.
+<!-- /ai -->
