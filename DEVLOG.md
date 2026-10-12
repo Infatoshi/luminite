@@ -9415,3 +9415,46 @@ Next step: crafting hover (CollectGuideRecipes) and portable-chest range
 probe keys; then dash.c setForbidden (MinionRestTargetAim +
 CommandForbiddenStorm).
 <!-- /ai -->
+
+## 2026-10-11 (round 5, session 3)
+
+<!-- ai: GLM-5.3 -->
+Crafting hover, commit 0b7af091 on glm/fuzz, `make test` 462 PASS / 0 fail.
+Started with the rule-11 glm-base merge (brought 18 files of upstream
+changes). Ported the Recipe.CollectGuideRecipes fail-close (Recipe.cs
+610-643) in find_recipes.c to the full loop over the extracted recipe
+table: createItem.type==0 break, Disabled skip, and the Recipe.cs:629
+ingredient test - IsTheSameAs (type equality for vanilla items,
+Item.cs:50699), useWood/useSand/useIronBar/useFragment/usePressurePlate
+(Recipe.cs 333/381/367/392/403, each any<Group> + both ids in the group's
+id set, reusing the k_grp_* tables), and AcceptedByItemGroups (Recipe.cs
+115). TryRefocusingRecipe + VisuallyRepositionRecipes (Recipe.cs 655/647)
+moved into a shared tail used by both branches, matching the C# order
+(oldRecipe/focusY/Clear run before the guide check). The old stack-aware
+guide_item_is_air is now guide_item_type (override wins).
+
+New port-only tick_tape key probe.guide=type: sets
+Main.guideItem.type (sim->guide_item_override, port-only field) and calls
+tr_recipe_find_recipes directly every tick - the crafting window runs
+FindRecipes each open tick (Main.DrawInventory) and the tape has no UI;
+none of the ported callers (GetItem, item change, adj-tile delta, chest)
+fire in a plain walking probe, which is why the first instrumented run
+showed 0 reach.
+
+Reach evidence: am-1006 + probe=1 + probe.guide=9 + probe.walk=1 fired the
+branch 600x/600 ticks on the instrumented build (temp fprintf, reverted);
+probe.guide=22 (iron bar, group-substitution arm) also PASS clean. Clean
+build A/B byte-identical over two runs (events.zst 02db6d19, state.zst
+ca551f06; scratch/fuzz/r5-s3-guide). player/ UNIMPLEMENTED count 486 -> 486
+(the CollectGuideRecipes close went away; a defensive AddToAvailableRecipes
+overflow bound mirroring the main branch's took its 2 grep lines - the
+guide branch adds at most one row per recipe, rows 2940 < 3000, so it is
+unreachable). Checks: rule-10 sample sweep foreground 72 clean / FAIL 0 /
+unimpl 0 (scratch/fuzz/r5-s3-sweep.log); tape-replay PASS x4 (pf-drop-
+recipes, pf-te-platter, xs-gm2, pf-sleep) plus the am-1006 probe runs.
+
+Next step: portable-chest range probe keys (piggy bank / safe / forge /
+void vault), then dash.c setForbidden (MinionRestTargetAim is a tile scan;
+CommandForbiddenStorm needs Collision.AimingLaserScan +
+CanSpawnSandstormFriendly + the dust pool + a NewProjectile 656 spawn).
+<!-- /ai -->
