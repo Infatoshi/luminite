@@ -2922,3 +2922,36 @@ re-check the colcache and prune un-prefixed entries again if present.
 Nothing else open; the only remaining wall lever is still the final digest
 block (coordinator call, session 71).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-13 00:20 (session 79: colcache re-checked - glm-cover refilling un-prefixed entries live, prune precondition still unmet; fail-closed reader verified against real pollution)
+
+Session 78's NEXT item (re-check the colcache after glm-base carries the
+namespacing) is blocked: f1f5b144 is still NOT in glm-base (glm-base head
+440a53a1, `git merge-base --is-ancestor f1f5b144 glm-base` fails), and
+glm-cover is live on its un-namespaced build right now - the shared
+~/dev/luminite/out/cs/statelog-dev/verify-cache/colcache is back to 163
+entries / 20 GB, of which 82 payloads (253 MB each) are un-prefixed legacy
+keys written 2026-10-13 00:20 (i.e. minutes before this check), PIDs seen
+during session 78. Pruning again now would be immediately undone; still a
+coordinator-side fix (land f1f5b144 in glm-base, lanes merge, then prune).
+
+Did the useful half of the step instead: verified the fail-closed reader
+against the real pollution. Replay of wl-slimerain on head a2f72e1d with the
+shared cache (82 legacy stamps present): PASS, wall_s 1.76, 6000 ticks,
+verdict identical - the build miss-fails-closed on every un-prefixed stamp
+(no crash, no stale hit) and stored fresh namespaced entries
+s1-391d20a5... and z1-509e522f... at 00:22:11. Also re-confirmed lane task
+item 2 is closed in code: statelog_threads_auto returns 2 under
+LUMINITE_SLOT/LUMINITE_BATCH (hellstone/tests/tick_tape.c:3078), --batch/
+--serve set LUMINITE_BATCH before forking (tick_tape.c:6083, 6108).
+
+No code change (tree clean at a2f72e1d after merging glm-base; make test
+not re-run for that reason, last run 462 PASS / 0 FAIL,
+scratch/speed/test-tickdir-75.log).
+
+NEXT SESSION: same trigger as before - once glm-base carries f1f5b144 and
+no pre-namespacing build is running, prune the un-prefixed colcache entries
+(~82 payloads, ~20 GB). Nothing else open; the only remaining wall lever is
+still the final digest block (coordinator call, session 71).
+<!-- /ai -->
