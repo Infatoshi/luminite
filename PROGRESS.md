@@ -1602,3 +1602,46 @@ Stop classifications for touch.c (37 of 41 remaining, evidence-backed):
 Next step: tile_object.c (34) and item_drop.c (34) clusters, then mount.c
 (60, mostly per-mount-type data guards).
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 13)
+
+<!-- ai: GLM-5.3 -->
+Started with the rule-11 glm-base merge (already up to date). Then death.c
+burn-down, commit 2d7fb243 on glm/fuzz, `make test` 462 PASS / 0 fail. Five
+arms ported (death.c 29 -> 19 grep lines, player/ total 572 -> 560):
+(1) CheckSpawn bed — death.c and recall.c had duplicate fail-closed stubs
+while bed_spawn.c already ports the full CheckSpawn_Internal (obstruction
+scan + StartRoomCheck); exported as tr_player_check_spawn (player.h) and
+both Spawn callers use it (Player.cs:44964). Oracle-covered via the
+bed_spawn.c body pf-bed-sleep already runs. (2) Spawn StopVanityActions
+(Player.cs:31041/27071): StopPettingAnimal + tr_player_sit_up +
+tr_player_stop_sleeping. (3) Spawn pvpDeath (Player.cs:31123): pvpDeath=0,
+immuneTime=300, statLife=statLifeMax. (4) Spawn AutoFinchStaff
+(Player.cs:31169/31020-31026): FindItem(4281) netID scan over
+inventory[0..57], AddBuff(item.buffType, 3600, quiet 0). (5) KillMe ByNPC
+givenName (NPC.cs:1605): bound _givenName when non-empty else type name;
+length carried (intern pool is not null-terminated). No oracle evidence
+for arms 2-5; probe reach not yet established (next step).
+
+Blocked (listed for LANE-DONE): ByOther death texts 3 Default, 4/255 Slain,
+6 Stabbed, 11 TriedToEscape, 16 Inferno, 17 DiedInTheDark, 19 Space, 254
+Empty — Main.json is trimmed from the reference repo (only
+Localization/Content/en-US/Town.json survives), strings not recoverable
+without guessing. KillMe tenthAnniversary/dontStarve dust+gore
+(Player.cs:32111) — no recording or probe key sets the world flag.
+Defensive, unchanged: DropItems NewItem slot, large gem slot/netID,
+trashItem missing, get_respawn_time negative, KillMe netMode != 0.
+
+Checks: tape-replay PASS x14 (die-respawn, gp-ghost-662, pf-bed-sleep,
+pf-death-coins, pf-death-gem, pf-death-hardcore, pf-death-mediumcore,
+pf-drown-death, pf-fall-death, pf-fall-stoned-death, pf-ghost,
+pf-lava-mount-death, pf-rod-death, pf-sleep;
+~/luminite-anvil/scratch/fuzz/r4-s13-sweep-replay.log); rule-10 sample
+sweep foreground 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s13-sweep.log).
+
+Next step: item_check.c (28), then player_update.c (26), minions.c (22),
+item_shoot.c (22), debuffs.c (22); probe reach for the four new death.c
+arms when a scenario checkpoint with difficulty 3 / a town-NPC kill is
+available.
+<!-- /ai -->

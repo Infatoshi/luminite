@@ -8230,3 +8230,45 @@ scratch/fuzz/r4-s12-mouse). Checks: make test 462 PASS / 0 fail; rule-10
 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
 (scratch/fuzz/r4-s12-sweep.log).
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 13)
+
+<!-- ai: GLM-5.3 -->
+death.c burn-down, commit 2d7fb243 on glm/fuzz, `make test` 462 PASS /
+0 fail. Five arms ported, death.c 29 -> 19 grep lines, player/ total
+572 -> 560. (1) CheckSpawn bed: death.c and recall.c carried duplicate
+fail-closed stubs while bed_spawn.c already ports the full
+CheckSpawn_Internal (obstruction scan + StartRoomCheck); exported as
+tr_player_check_spawn and both Spawn callers now use it
+(Player.cs:44964). Oracle-covered: the bed_spawn.c body is what
+pf-bed-sleep already runs. (2) Spawn StopVanityActions
+(Player.cs:31041/27071): StopPettingAnimal + sitting.SitUp +
+sleeping.StopSleeping replace the sit/sleep fail-closed. (3) Spawn
+pvpDeath (Player.cs:31123): pvpDeath=0, immuneTime=300,
+statLife=statLifeMax wins over the ReviveFromDeath 180. (4) Spawn
+AutoFinchStaff (Player.cs:31169/31020-31026): FindItem(4281) netID scan
+over inventory[0..57] then AddBuff(item.buffType, 3600, quiet 0).
+(5) KillMe ByNPC givenName (NPC.cs:1605): the bound _givenName string
+when non-empty else the type name; length carried explicitly because
+the intern pool is not null-terminated. No oracle evidence for arms
+2-5 (no recording reaches them; the death/ghost/bed replays pass
+identically before/after). Blocked classification for the remaining
+ByOther death texts (Stabbed 6, TriedToEscape 11, Inferno 16,
+DiedInTheDark 17, Space 19, Default 3, Slain 4/255, Empty 254):
+Main.json is trimmed from the reference repo (only Town.json survives),
+so the exact strings are not recoverable without guessing. The
+tenthAnniversary/dontStarve KillMe dust/gore block (Player.cs:32111)
+stays fail-closed: no recording or probe key sets the world flag.
+
+Checks: tape-replay PASS x14 (die-respawn, gp-ghost-662, pf-bed-sleep,
+pf-death-coins, pf-death-gem, pf-death-hardcore, pf-death-mediumcore,
+pf-drown-death, pf-fall-death, pf-fall-stoned-death, pf-ghost,
+pf-lava-mount-death, pf-rod-death, pf-sleep;
+~/luminite-anvil/scratch/fuzz/r4-s13-sweep-replay.log); rule-10 sample
+sweep foreground 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s13-sweep.log).
+
+Next step: probe reach for the four new arms (am-1006 scenario
+difficulty check for AutoFinchStaff), then item_check.c 28,
+player_update.c 26, minions.c 22, item_shoot.c 22, debuffs.c 22.
+<!-- /ai -->
