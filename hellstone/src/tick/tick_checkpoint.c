@@ -3438,6 +3438,11 @@ int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
     bin_t sb;
     size_t slot_start;
     int32_t nfields, i;
+    /* Both targets resolved: stop walking. The rest of the pack is
+     * skip_value work only, and the tail length check below is the only
+     * thing it feeds - a pin edit does not need it. */
+    int need_name = name != NULL;
+    int need_probe = probe != NULL && probe_is_null != NULL;
 
     if (probe_is_null) *probe_is_null = 0;
     if (!p->lazy_pending) return 0;
@@ -3476,6 +3481,8 @@ int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
                 sb.o = val_off; /* rewind: skip_value reads its own tag */
                 if (skip_value(&sb, p->lazy_depth + 1) != TR_CK_OK) return TR_CK_ERR_SCHEMA;
             }
+            need_probe = 0;
+            if (!need_name && !need_probe) return 1;
             continue;
         }
         if (name && strcmp(fname, name) == 0 && kind == TR_CK_KIND_BOOL) {
@@ -3511,6 +3518,8 @@ int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
                     break;
                 }
             }
+            need_name = 0;
+            if (!need_name && !need_probe) return 1;
             continue;
         }
         sb.o = val_off;
