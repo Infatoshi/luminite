@@ -31,6 +31,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
 #include "terraria/player/player.h"
+#include "terraria/player/melee_hit.h"
 #include "terraria/item/item.h"
 #include "terraria/tick_worldgen.h"
 #include "terraria/projectile/projectile.h"
@@ -270,6 +271,16 @@ typedef struct {
      * probe.mount=52 (wolf) for the WolfMouthPosition arm
      * (DelegateMethods.cs:123-129, Mount.cs:1976). */
     int32_t probe_mouth;
+    /* probe.mench = item type: port-only melee-enchant on-hit — SetDefaults
+     * the held item (5094 Tentacle Spike or 795 Blood Butcherer), re-arm the
+     * spawn flag every tick, and call ApplyNPCOnHitEffects directly against
+     * the probe NPC (Player.cs:37031). probe.mench_ench = 1-8 sets
+     * meleeEnchant directly (UpdateBuffs' weapon-imbue arm,
+     * Player.cs:9834-9856, is not in every tape's phase list), so the
+     * spawned javelin's StatusNPC enchant prefix runs
+     * (Projectile.cs:9429-9457). */
+    int32_t probe_mench;
+    int32_t probe_mench_ench;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -441,6 +452,8 @@ static void cfg_init(tape_cfg *c)
     c->probe_rocket_lifted = 0;
     c->probe_shimmer = 0;
     c->probe_mouth = -1;
+    c->probe_mench = -1;
+    c->probe_mench_ench = 0;
     c->probe_chest_proj = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
@@ -760,6 +773,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.rocket") == 0) c->probe_rocket = (int32_t)v;
         else if (strcmp(key, "probe.shimmer") == 0) c->probe_shimmer = (int32_t)v;
         else if (strcmp(key, "probe.mouth") == 0) c->probe_mouth = (int32_t)v;
+        else if (strcmp(key, "probe.mench") == 0) c->probe_mench = (int32_t)v;
+        else if (strcmp(key, "probe.mench_ench") == 0) c->probe_mench_ench = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5560,6 +5575,48 @@ worker:
                                                          &mp->inventory[0]);
             if (rc != TR_TICK_OK) {
                 fprintf(stderr, "FAIL tick=%d probe mouth %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_mench >= 0 && probe_npc_slot >= 0
+            && probe_npc_slot < sim->npc_count
+            && sim->npcs[probe_npc_slot].active) {
+            /* Port-only melee-enchant on-hit: SetDefaults the held item,
+             * re-arm the spawn flag (ItemCheck_OwnerOnlyCode arms it at
+             * itemAnimation max, Player.cs:36252-36256), and call
+             * ApplyNPCOnHitEffects directly against the probe NPC. The
+             * itemRectangle stand-in is the player's hitbox (the 5094/795
+             * arms never read it). The probe is the caller, as with
+             * probe.chest. */
+            tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            rc = tr_item_set_defaults(&mp->inventory[0], cfg.probe_mench);
+            if (rc == TR_TICK_OK) {
+                mp->selected_item = 0;
+                mp->melee_enchant = (uint8_t)cfg.probe_mench_ench;
+                if (cfg.probe_mench == 5094)
+                    mp->spawn_tentacle_spikes = 1;
+                if (cfg.probe_mench == 795)
+                    mp->spawn_blood_butcherer = 1;
+                rc = tr_player_melee_apply_npc_on_hit_effects(
+                    sim, mp, &mp->inventory[0],
+                    (int32_t)mp->position.x, (int32_t)mp->position.y,
+                    mp->width, mp->height, 10, 1.0f, probe_npc_slot, 10, 10);
+                /* Deactivate the spawned javelin (971/975): its aiStyle 113
+                 * update is the npc lane's file and the stuck-dust arm
+                 * (Projectile.cs 26632) is unported there. The probe only
+                 * needs the on-hit side effects. */
+                for (int32_t pi = 0; rc == TR_TICK_OK
+                     && pi < TR_TICK_SIM_PROJECTILE_CAP; pi++) {
+                    if (sim->projectiles[pi].active
+                        && sim->projectiles[pi].owner == mp->who_am_i
+                        && (sim->projectiles[pi].type == 971
+                            || sim->projectiles[pi].type == 975))
+                        sim->projectiles[pi].active = 0;
+                }
+            }
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe mench %s\n",
                         (int)tick_number, sim->err);
                 goto fail;
             }
