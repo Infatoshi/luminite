@@ -3950,7 +3950,11 @@ static int tape_main(int argc, char **argv)
         return TR_TICK_TAPE_FAIL;
     }
     memset(&sim->bestiary, 0, sizeof(sim->bestiary));
-    aux_load(cfg.tape_dir, sim);
+    {
+        double ta = wall_seconds();
+        aux_load(cfg.tape_dir, sim);
+        fprintf(stderr, "TIMING aux_load %.3f\n", wall_seconds() - ta);
+    }
     g_in_ident = ck.identity;
     /* CaptureCurrent rebuilds identity.json (oracle binary / tick source).
      * Use the tape's captured identity so the root matches that capture. */
@@ -3970,7 +3974,12 @@ static int tape_main(int argc, char **argv)
             tr_ck_hex32(ck.section_digest[0], ck.section_hex[0]);
         }
     }
-    tr_ambient_wind_start(sim);
+    {
+        double tb = wall_seconds();
+        tr_ambient_wind_start(sim);
+        fprintf(stderr, "TIMING wind %.3f\n", wall_seconds() - tb);
+        tb = wall_seconds(); /* marker: after wind */ (void)tb;
+    }
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
     sim->waterfall_lights = cfg.waterfall_lights;
     sim->client_skies = cfg.client_skies;
@@ -4042,8 +4051,33 @@ static int tape_main(int argc, char **argv)
                 }
                 if (pr > 0)
                     continue; /* raw bytes patched; the tree never existed */
+                if (ck.players.shared && ck.players.shared[pi]) {
+                    /* Shared-tree slot: the aliased prototype's tree is
+                     * this slot's tree but for whoAmI, and the pin edit is
+                     * identical for every twin, so edit the prototype once
+                     * through the alias. No per-slot clone: the splice
+                     * materializes group leaders and the twin memo
+                     * rebuilds the retained bytes. */
+                    obj = &ck.players.objects[pi];
+                    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+                        continue;
+                    for (fi = 0; fi < obj->n; fi++) {
+                        if (obj->u.object.names[fi]
+                            && strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
+                            && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
+                            && !obj->u.object.fields[fi].b) {
+                            obj->u.object.fields[fi].b = 1;
+                            ck.player_tree_edited[pi] = 1;
+                        }
+                    }
+                    continue;
+                }
                 if (tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
+                    exit(1);
+                }
+                if (tr_tick_player_pool_materialize(&ck, pi) != TR_CK_OK) {
+                    fprintf(stderr, "lazy player slot %d materialize failed\n", (int)pi);
                     exit(1);
                 }
                 obj = &ck.players.objects[pi];
@@ -4086,8 +4120,40 @@ static int tape_main(int argc, char **argv)
                     continue; /* raw patch is the whole edit for this slot */
                 if (pr > 0)
                     pr = 0; /* the list needs nulling: take the tree path */
+                if (ck.players.shared && ck.players.shared[pi]) {
+                    /* Shared-tree slot: the aliased prototype's tree is
+                     * this slot's tree but for whoAmI, and the pin edit is
+                     * identical for every twin, so edit the prototype once
+                     * through the alias. No per-slot clone: the splice
+                     * materializes group leaders and the twin memo
+                     * rebuilds the retained bytes. */
+                    obj = &ck.players.objects[pi];
+                    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+                        continue;
+                    for (fi = 0; fi < obj->n; fi++) {
+                        if (!obj->u.object.names[fi])
+                            continue;
+                        if (strcmp(obj->u.object.names[fi],
+                                   "_projectilesToInteractWith") == 0
+                            && obj->u.object.fields[fi].kind != TR_CK_KIND_NULL) {
+                            obj->u.object.fields[fi].kind = TR_CK_KIND_NULL;
+                            ck.player_tree_edited[pi] = 1;
+                        }
+                        if (strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
+                            && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
+                            && !obj->u.object.fields[fi].b) {
+                            obj->u.object.fields[fi].b = 1;
+                            ck.player_tree_edited[pi] = 1;
+                        }
+                    }
+                    continue;
+                }
                 if (pr == 0 && tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
+                    exit(1);
+                }
+                if (pr == 0 && tr_tick_player_pool_materialize(&ck, pi) != TR_CK_OK) {
+                    fprintf(stderr, "lazy player slot %d materialize failed\n", (int)pi);
                     exit(1);
                 }
                 obj = &ck.players.objects[pi];
@@ -4112,6 +4178,8 @@ static int tape_main(int argc, char **argv)
             }
         }
     }
+    if (getenv("TICK_TAPE_TIMING"))
+        fprintf(stderr, "TIMING pin_patch %.3f\n", wall_seconds() - t0);
 
     /* Oracle strip 0083: full tapes are recorded as a single-player client,
      * and the captured identity says dedicated_server false. Run the client
@@ -5317,6 +5385,7 @@ worker:
                           : (meta.digest_every <= 0
                              || tick_number % meta.digest_every == 0
                              || tick_number == meta.ticks))) {
+            double digest_t0 = wall_seconds();
             tprof_begin(TPROF_STORE);
             rc = tr_tick_sim_store(sim, &ck);
             tprof_end(TPROF_STORE);
@@ -5325,6 +5394,9 @@ worker:
                         (int)tick_number, rc, sim->err);
                 goto fail;
             }
+            if (getenv("TICK_TAPE_TIMING"))
+                fprintf(stderr, "TIMING digest_store %.3f\n",
+                        wall_seconds() - digest_t0);
             if (cfg.ck_poison && tr_tick_sim_poison_residue(sim, &ck) > 0)
                 fprintf(stderr, "ck_poison: the store at tick %d left sentinels\n",
                         (int)tick_number);
@@ -5352,12 +5424,18 @@ worker:
                             (int)tick_number, rc, err);
                     goto fail;
                 }
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_prepare %.3f\n",
+                            wall_seconds() - digest_t0);
                 if (cfg.digest_check > 0
                     && tr_tick_checkpoint_digest_check(&ck, err, sizeof(err)) != TR_CK_OK) {
                     tprof_end(TPROF_DIGEST);
                     fprintf(stderr, "FAIL tick=%d digest_check %s\n", (int)tick_number, err);
                     goto fail;
                 }
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_check %.3f\n",
+                            wall_seconds() - digest_t0);
                 if (g_col_hash_fail || col_hash_submit(&ck, tick_number, rec->digest, stderr) != 0) {
                     tprof_end(TPROF_DIGEST);
                     fprintf(stderr, "FAIL tick=%d collections-hash submit\n",
@@ -5365,6 +5443,9 @@ worker:
                     goto fail;
                 }
                 tprof_end(TPROF_DIGEST);
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_submit %.3f\n",
+                            wall_seconds() - digest_t0);
                 continue;
             }
             if (cfg.dump_dir[0] && cfg.dump_tick == tick_number) {
@@ -5704,7 +5785,6 @@ int main(int argc, char **argv)
     int worst = TR_TICK_TAPE_OK;
     long n = 0;
     int fd;
-    void *zero_view = NULL;
     size_t max_high = 0;
     size_t *shared_high;
 
@@ -5826,6 +5906,10 @@ int main(int argc, char **argv)
 #ifndef MADV_POPULATE_WRITE
 #define MADV_POPULATE_WRITE 23 /* Linux 5.14 */
 #endif
+#ifndef FALLOC_FL_PUNCH_HOLE
+#define FALLOC_FL_PUNCH_HOLE 0x02 /* glibc < 2.18 */
+#define FALLOC_FL_KEEP_SIZE 0x01
+#endif
 #ifdef MADV_POPULATE_WRITE
             /* Map in one pass the pages earlier children used (they stay in
              * the memory file); the rest fault on first touch. */
@@ -5834,6 +5918,11 @@ int main(int argc, char **argv)
 #endif
             g_prealloc_arena = arena;
             rc = tape_main(ac, a);
+            /* TICK_ARENA_TRACE=1: the run's arena high-water (the memfd
+             * pages a run leaves resident; measurement aid). */
+            if (getenv("TICK_ARENA_TRACE") && g_tape_arena_ref)
+                fprintf(stderr, "ARENA used=%.1f MiB\n",
+                        (double)g_tape_arena_ref->used / 1048576.0);
             fflush(stdout);
             fflush(stderr);
             memset(arena, 0, g_arena_high);
@@ -5851,13 +5940,16 @@ int main(int argc, char **argv)
             if (WIFEXITED(status)) {
                 rc = WEXITSTATUS(status);
             } else {
-                /* The child died before re-zeroing: zero the whole arena. */
+                /* The child died before re-zeroing: give the arena's pages
+                 * back instead of memsetting the whole 3 GiB file (a memset
+                 * faults every page resident and a crashed server then sits
+                 * on the full arena; enough servers OOM the box). Punched
+                 * holes read as zero, so the next child starts clean. */
                 rc = TR_TICK_TAPE_FAIL;
                 printf("child killed by signal %d\n", WIFSIGNALED(status) ? WTERMSIG(status) : -1);
-                if (!zero_view)
-                    zero_view = mmap(NULL, TR_TICK_TAPE_ARENA, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-                if (zero_view != MAP_FAILED && zero_view)
-                    memset(zero_view, 0, TR_TICK_TAPE_ARENA);
+                if (fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                              0, (off_t)TR_TICK_TAPE_ARENA) != 0)
+                    perror("arena punch");
             }
         }
         printf("BATCH-END %d %ld\n", rc, n);

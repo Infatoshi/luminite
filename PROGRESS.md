@@ -1644,4 +1644,50 @@ Next step: item_check.c (28), then player_update.c (26), minions.c (22),
 item_shoot.c (22), debuffs.c (22); probe reach for the four new death.c
 arms when a scenario checkpoint with difficulty 3 / a town-NPC kill is
 available.
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 45: sim_load decomposed for real; fast clone for the decode memo landed)
+
+Decomposed sim_load with temporary sub-spans (instrumented, measured,
+reverted). Key discovery: tick_tape.c's "TIMING sim_load" print is
+CUMULATIVE with checkpoint_load (t0 is set once before the load), so
+session 40/42/44's "sim_load 0.8-1.4 s" readings were load+sim_load.
+Real am-103 breakdown (loaded machine, load avg 40-70): checkpoint_load
+~0.5 s (manifest 0 / unpack 0.216 / extract 0.087 / tiles 0.077;
+collections read 0.126 + unpack 0.049), tr_tick_sim_load 0.615 s of
+which player lazy decode is 0.554 and bind is ~0.03; npcs/proj/items/
+packfp/tailbinds are all < 10 ms. sim_load itself is NOT the mystery
+span I chased; the players decode is the whole cost.
+
+Landed the memcpy+rebase fast clone (355d2157): the prototype's decoded
+tree is one contiguous lazy-arena span (recorded around the fallback
+decode), so each twin clone is one 2.6 MB memcpy plus a pointer-rebase
+walk instead of 55k arena_allocs. Strings never rebased (clone_value
+shares them too). Bug caught during bring-up: the copy's start must be
+congruent mod 8 to the source span (delta multiple of 8), not merely
+8-aligned - the first version aligned absolutely and silently fell back
+on every slot. Any unusable span falls back to clone_value.
+
+Honest measurement caveat: the machine never dropped below load ~40 this
+session, and A/B (TICK_NO_FASTCLONE-style toggle, later removed) showed
+old clone 0.20-0.33 s vs fast clone 0.21-0.30 s for 254 clones - the
+walk dominates both variants and the ~15% delta is within noise. The
+per-slot clone cost is ~1-2 ms either way; the remaining lever is not
+the clone but avoiding the per-slot tree entirely (share the prototype
+tree read-only at bind with a whoAmI fixup, materialize a tree only on
+first store of a slot; the store-side encode memo already proves twin
+slots never need distinct trees).
+
+Evidence: make test 462 PASS / 0 FAIL; rule-10 sample check (JOBS=4,
+sample-runs.re, foreground) 71 clean / 0 FAIL / no new UNIMPLEMENTED;
+replays PASS am-103 (wall 1.45-1.57 s best), arena-walk-a, pf-brk-doll,
+wl-doll-ui.
+
+NEXT SESSION: (1) re-measure am-103 per-fixture medians on a quiet
+machine (load < 4) - every wall number this session is load-noise;
+(2) prototype the shared-tree load (skip per-slot clones; bind reads the
+prototype's tree, whoAmI fixed up post-bind, tree materialized on first
+store) against the arena-walk-a family; (3) the checkpoint_load 0.216 s
+unpack span is now the single biggest load component - see if it can
+adopt the retained pack like collections does (session 44's retain_init
+is 0.06 ms).
 <!-- /ai -->

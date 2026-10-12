@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L /* clock_gettime */
+
 #include "terraria/world/game_mode.h"
 #include "terraria/world/update_world.h"
 #include "terraria/tables/projectile_defaults.h"
@@ -9,6 +11,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "tick_sim_bind.inc"
 
@@ -1160,6 +1163,20 @@ static int player_store_skip(const tr_tick_sim_t *sim, const tr_ck_value_t *obje
     return 0;
 }
 
+/* Shared-tree COW (decode memo): a slot still aliasing the prototype's tree
+ * must not be written - the store-back would corrupt the prototype, so the
+ * slot materializes its own tree first and stores back normally. Returns 1
+ * to skip the slot, 0 to store, negative on error. */
+static int player_shared_store(tr_tick_sim_t *sim, const tr_ck_value_t *objects, int32_t i)
+{
+    tr_tick_checkpoint_t *ck = sim->ck;
+    if (ck->players.objects != objects || !ck->players.shared || !ck->players.shared[i])
+        return 0;
+    if (tr_tick_player_pool_materialize(ck, i) != TR_TICK_OK)
+        return -1;
+    return 0;
+}
+
 static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count, int32_t cap,
                        void *base, size_t stride, const tr_tick_sim_bind_row_t *rows, int nrow)
 {
@@ -1275,6 +1292,11 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
         }
         if (player_store_skip(sim, objects, i))
             continue; /* never bound: the retained raw bytes are the live state */
+        {
+            int sk = player_shared_store(sim, objects, i);
+            if (sk < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot materialize player slot %d", (int)i);
+        }
         if (player_lazy(sim, objects, i) != TR_TICK_OK)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot decode player slot %d", (int)i);
         obj = &objects[i];
@@ -1374,8 +1396,19 @@ __attribute__((weak)) void tr_player_sim_reset(tr_tick_sim_t *sim)
     (void)sim;
 }
 
+/* Wall clock for the TICK_TAPE_TIMING per-stage sim-load breakdown below
+ * (same span style as tick_checkpoint.c's load breakdown). */
+static double sim_wall_now(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
+    int tpon = getenv("TICK_TAPE_TIMING") != NULL;
+    double t0 = tpon ? sim_wall_now() : 0.0, t1, t2, t3, t4, t5, t6;
     tr_item_ammo_prop_fresh_reset();
     tr_player_sim_reset(sim);
     int rc;
@@ -1408,31 +1441,49 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 
     rc = load_world(sim);
     if (rc != TR_TICK_OK) return rc;
+    t1 = tpon ? sim_wall_now() : 0.0;
     if (checkpoint->players.objects) {
         rc = load_layout(sim, checkpoint->players.objects, sim->player_count, TR_TICK_SIM_PLAYER_CAP,
                          sim->players, sizeof(sim->players[0]),
                          k_tick_sim_player_bind, k_tick_sim_player_bind_count);
         if (rc != TR_TICK_OK) return rc;
+        if (checkpoint->players.shared) {
+            /* Shared-tree slots bound the prototype's whoAmI; fix it from
+             * each slot's own raw bytes (the decode memo's clone path would
+             * have patched the same value into the tree). */
+            int32_t k;
+            for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+                if (checkpoint->players.shared[k]) {
+                    int32_t w = tr_tick_player_pool_who_raw(checkpoint, k);
+                    if (w >= 0) sim->players[k].who_am_i = w;
+                }
+            }
+        }
     }
+    t2 = tpon ? sim_wall_now() : 0.0;
     if (checkpoint->npcs.objects) {
         rc = load_layout(sim, checkpoint->npcs.objects, sim->npc_count, TR_TICK_SIM_NPC_CAP,
                          sim->npcs, sizeof(sim->npcs[0]),
                          k_tick_sim_npc_bind, k_tick_sim_npc_bind_count);
         if (rc != TR_TICK_OK) return rc;
     }
+    t3 = tpon ? sim_wall_now() : 0.0;
     if (checkpoint->projectiles.objects) {
         rc = load_layout(sim, checkpoint->projectiles.objects, sim->projectile_count,
                          TR_TICK_SIM_PROJECTILE_CAP, sim->projectiles, sizeof(sim->projectiles[0]),
                          k_tick_sim_proj_bind, k_tick_sim_proj_bind_count);
         if (rc != TR_TICK_OK) return rc;
     }
+    t4 = tpon ? sim_wall_now() : 0.0;
     if (checkpoint->items.objects) {
         rc = load_layout(sim, checkpoint->items.objects, sim->item_count, TR_TICK_SIM_ITEM_CAP,
                          sim->items, sizeof(sim->items[0]),
                          k_tick_sim_item_bind, k_tick_sim_item_bind_count);
         if (rc != TR_TICK_OK) return rc;
     }
+    t5 = tpon ? sim_wall_now() : 0.0;
     pack_fp_fill(sim);
+    t6 = tpon ? sim_wall_now() : 0.0;
     /* Collision.cs reads the live Main.tileSolid / tileSolidTop. */
     tr_collision_set_live_tables(sim->world.tile_solid, sim->world.tile_solid_top);
     /* Main.expertMode / masterMode from the identity's game mode when the
@@ -1458,6 +1509,10 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
             }
         }
     }
+    if (tpon)
+        fprintf(stderr, "TIMING sim: world %.3f players %.3f npcs %.3f proj %.3f items %.3f "
+                        "pack_fp %.3f total %.3f\n",
+                t1 - t0, t2 - t1, t3 - t2, t4 - t3, t5 - t4, t6 - t5, sim_wall_now() - t0);
     return TR_TICK_OK;
 }
 
