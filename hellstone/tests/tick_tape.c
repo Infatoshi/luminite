@@ -196,6 +196,11 @@ typedef struct {
      * and probe.drop the drop condition's mouse-right clause and the
      * DropSelectedItem mouse swap run (Player.cs:3591, 3638). */
     int32_t probe_invui;
+    /* probe.ctrlinv = T: from tick T, force controlInv and releaseInventory
+     * on the local player after ApplyAction (the tape has no inventory key),
+     * so the first UpdateDead/Ghost tick after a death runs the ported
+     * TryOpeningInGameOptionsBasedOnInput arms (Player.cs:14682-14694). */
+    int32_t probe_ctrlinv;
     /* probe.place = T: port-only object placement — at T-1 the box feet
      * +(1..4, -4..-1) is cleared and the floor row feet +(1..4, 0) is made
      * dirt; from T through T+5 the input is a left-click pulse on feet
@@ -360,6 +365,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_mouse = -1;
     c->probe_fav = -1;
     c->probe_invui = 0;
+    c->probe_ctrlinv = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
@@ -665,6 +671,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.mouse") == 0) c->probe_mouse = (int32_t)v;
         else if (strcmp(key, "probe.fav") == 0) c->probe_fav = (int32_t)v;
         else if (strcmp(key, "probe.invui") == 0) c->probe_invui = (int32_t)v;
+        else if (strcmp(key, "probe.ctrlinv") == 0) c->probe_ctrlinv = (int32_t)v;
         else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
@@ -5358,6 +5365,14 @@ worker:
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &cur_action);
         tprof_end(TPROF_APPLY);
+        if (cfg.probe && cfg.probe_ctrlinv >= 0 && t >= cfg.probe_ctrlinv) {
+            /* ApplyAction hardwires controlInv = 0 (the tape has no
+             * inventory key), so poke after it: the forced pair drives the
+             * ported TryOpeningInGameOptionsBasedOnInput arms on the first
+             * dead tick (releaseInventory 1 -> Open(), Player.cs:14682). */
+            sim->players[sim->world.my_player].control_inv = 1;
+            sim->players[sim->world.my_player].release_inventory = 1;
+        }
         if (rc != TR_TICK_OK) {
             fprintf(stderr, "FAIL tick=%d apply-action %s\n", (int)tick_number,
                     sim->err);
