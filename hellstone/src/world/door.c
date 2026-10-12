@@ -3,13 +3,17 @@
  * Unreached arms stay fail-closed. Dedicated-server: SoundEngine is a no-op.
  */
 
+#include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/proj_sets.h"
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/world/door.h"
 #include "terraria/item/item.h"
 #include "terraria/world/wiring.h"
 #include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/world/game_mode.h"
 #include "world_update_priv.h"
 
 #include "terraria/player/player.h"
@@ -21,6 +25,7 @@
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
+#include <math.h>
 #include <string.h>
 
 enum {
@@ -902,11 +907,7 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->cursor_item_icon_id = id;
         return TR_TICK_OK;
     }
-    if (type == 441 || type == 468)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED chest switch TileInteractionsMouseOver Player.cs:27461");
-    if (type == 88)
-        return tr_player_dresser_mouse_over(sim, p, my_x, my_y, 0);
+    if (type == 88)        return tr_player_dresser_mouse_over(sim, p, my_x, my_y, 0);
     if (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))
         return tr_player_sign_mouse_over(sim, p, my_x, my_y);
     if (type == 216) {
@@ -1186,6 +1187,16 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return tr_player_altar_mouse_over(sim, p, my_x, my_y);
 }
 
+/* Worldgen tools link door.c without projectile_update.c; the tick
+ * build's strong definition replaces this one. */
+__attribute__((weak)) int tr_projectile_kill(tr_tick_sim_t *sim,
+                                             tr_tick_projectile_t *proj)
+{
+    (void)proj;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED projectile kill outside the tick build");
+}
+
 /* Worldgen tools link door.c without tile_object.c; the tick build's
  * strong definition replaces this one. */
 __attribute__((weak)) int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
@@ -1258,9 +1269,61 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!tile_in(w, my_x, my_y) || !tile_active(w, my_x, my_y))
         return TR_TICK_OK;
     type = tile_type_at(w, my_x, my_y);
-    if (type == 212)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED snowball launcher TileInteractionsUse Player.cs:25989");
+    if (type == 212 && p->snow_ball_launcher_interaction_cooldown <= 0) {
+        /* Snowball launcher. Player.cs 25989-26031. SoundEngine is a no-op
+         * on dedServ; the cooldown decrement is Player.cs 20417-20418
+         * (player_update.c). */
+        int32_t num = tile_frame_x(w, my_x, my_y) / 18;
+        int32_t num2 = 0;
+        int32_t num3;
+        float num4, num5, num6, num7, num8, num9;
+        float vec_x, vec_y;
+        int32_t proj_slot;
+        int rc2;
+
+        p->snow_ball_launcher_interaction_cooldown = 7;
+        while (num >= 3) {
+            num2++;
+            num -= 3;
+        }
+        num = my_x - num;
+        for (num3 = tile_frame_y(w, my_x, my_y) / 18; num3 >= 3; num3 -= 3)
+            ;
+        num3 = my_y - num3;
+        /* Player.cs 26013-26015. */
+        num4 = 12.0f + (float)tr_rng_next_max(&sim->main_rand, 450, 26013u) * 0.01f;
+        num5 = (float)tr_rng_next_range(&sim->main_rand, 85, 105, 26014u);
+        num6 = (float)tr_rng_next_range(&sim->main_rand, -35, 11, 26015u);
+        vec_x = (float)((num + 2) * 16 - 8);
+        vec_y = (float)((num3 + 2) * 16 - 8 - 4);
+        if (num2 == 0) {
+            num5 *= -1.0f;
+            vec_x -= 14.0f;
+            vec_x -= 2.0f;
+        } else {
+            vec_x += 14.0f;
+        }
+        num7 = num5;
+        num8 = num6;
+        num9 = sqrtf(num7 * num7 + num8 * num8);
+        num9 = num4 / num9;
+        num7 *= num9;
+        num8 *= num9;
+        /* Player.cs 26035: ai[0] = -Main.rand.Next(0, 16). */
+        rc2 = tr_projectile_new(sim, vec_x, vec_y, num7, num8, 166, 35, 3.5f,
+                                sim->world.my_player,
+                                (float)-tr_rng_next_max(&sim->main_rand, 16, 26035u),
+                                0.0f, 0.0f, &proj_slot);
+        if (rc2 != TR_TICK_OK)
+            return rc2;
+        if (proj_slot >= 0)
+            sim->projectiles[proj_slot].originated_from_activable_tile = 1;
+        /* flag2 at Player.cs 25990 -> tileInteractionHappened (26946-26947),
+         * reached with or without releaseUseTile: no later branch matches
+         * type 212 and TileLoader.RightClick is vanilla-false. */
+        p->tile_interaction_happened = 1;
+        return TR_TICK_OK;
+    }
     if (!flag)
         return TR_TICK_OK;
 
@@ -1299,11 +1362,27 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 }
             }
             if (k == 58) {
+                /* Player.cs 26541-26564: no Temple Key in inventory, but
+                 * useVoidBag() (Player.cs 19239) is true - the key can come
+                 * from the void bag. SendData(52) is a netMode-0 no-op
+                 * (NetMessage.cs 88-90). */
                 int32_t v;
+                int void_bag = 0;
                 for (v = 0; v < 58; v++)
                     if (p->inventory[v].stack > 0 && p->inventory[v].type == 4131)
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "UNIMPLEMENTED locked door key from Void Bag Player.cs:26545");
+                        void_bag = 1;
+                if (void_bag) {
+                    for (v = 0; v < 40; v++) {
+                        if (p->bank4_item[v].type == 1141 && p->bank4_item[v].stack > 0) {
+                            p->bank4_item[v].stack--;
+                            if (p->bank4_item[v].stack <= 0)
+                                tr_item_construct_new(&p->bank4_item[v]);
+                            rc = unlock_door(sim, my_x, my_y);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    }
+                }
             }
             p->tile_interaction_happened = 1;
             return TR_TICK_OK;
@@ -1538,18 +1617,227 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return rc;
             p->release_inventory = 0; /* Player.releaseInventory. */
         }
-    } else if (type == 441 || type == 468 || type == 216 || type == 335
-               || type == 494 || type == 338 || type == 209
-               || type == 510 || type == 511
-               || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
+    } else if (type == 216) {
+        /* Firework rocket box. Player.cs 26096-26099 ->
+         * WorldGen.LaunchRocket WorldGen.cs 45042-45063 (fromWiring: false;
+         * SendTileSquare is netMode 1 only). */
+        tr_world_t *mw = &sim->ck->world;
+        int32_t rx = my_x;
+        int32_t ry = my_y;
+        int32_t num = tile_frame_y(w, my_x, my_y);
+        int32_t num2 = 0;
+        int32_t proj_slot = -1;
+        flag2 = 1;
+        while (num >= 40) {
+            num -= 40;
+            num2++;
+        }
+        if (num == 18)
+            ry--;
+        /* vector.Y + 2f: WorldGen.cs 45054/45058. */
+        rc = tr_projectile_new(sim, (float)(rx * 16 + 8), (float)(ry * 16 + 6),
+                               0.0f, -8.0f, 167 + num2, 150, 7.0f,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                               &proj_slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj_slot >= 0)
+            sim->projectiles[proj_slot].originated_from_activable_tile = 1;
+        wu_set_active(mw, rx, ry, 0);
+        wu_set_active(mw, rx, ry + 1, 0);
+    } else if (type == 335) {
+        /* Small firework rocket box. Player.cs 26130-26133 ->
+         * WorldGen.LaunchRocketSmall WorldGen.cs 45065-45079 (fromWiring:
+         * false). Main.rand.Next(4) is WorldGen.cs 45074. */
+        int32_t rx = my_x;
+        int32_t ry = my_y;
+        int32_t proj_slot = -1;
+        flag2 = 1;
+        if (tile_frame_x(w, my_x, my_y) == 18)
+            rx--;
+        if (tile_frame_y(w, my_x, my_y) == 18)
+            ry--;
+        rc = tr_projectile_new(sim, (float)(rx * 16 + 16), (float)(ry * 16 + 2),
+                               0.0f, -8.0f,
+                               415 + tr_rng_next_max(&sim->main_rand, 4, 45074u),
+                               0, 0.0f, sim->world.my_player,
+                               0.0f, 0.0f, 0.0f, &proj_slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj_slot >= 0)
+            sim->projectiles[proj_slot].originated_from_activable_tile = 1;
+    } else if (type == 510 || type == 511) {
+        /* Player.cs 26716-26748: pure 2x2 frameY shift (SendTileSquare is
+         * netMode 1 only). */
+        tr_world_t *mw = &sim->ck->world;
+        int32_t nx = my_x - (int32_t)tile_frame_x(w, my_x, my_y) % 36 / 18;
+        int32_t ny = my_y - (int32_t)tile_frame_y(w, my_x, my_y) % 36 / 18;
+        int32_t num64 = tile_frame_y(w, my_x, my_y) / 36;
+        int32_t num65 = (tile_frame_x(w, my_x, my_y) % 36 / 18) == 0 ? -36 : 36;
+        int32_t i2;
+        int32_t j2;
+        flag2 = 1;
+        if (num64 >= 7 && num65 > 0)
+            num65 = -252;
+        if (num64 == 0 && num65 < 0)
+            num65 = 252;
+        for (i2 = nx; i2 < nx + 2; i2++)
+            for (j2 = ny; j2 < ny + 2; j2++)
+                wu_set_frame_y(mw, i2, j2,
+                               (int16_t)(tile_frame_y(mw, i2, j2) + num65));
+    } else if (type == 338) {
+        /* Fireworks launcher. Player.cs 26156-26173: one rocket per
+         * (myX, num19) cell; aiStyle 73 rockets mark the cell taken. */
+        int32_t num19 = my_y;
+        int32_t l;
+        int taken = 0;
+        int32_t proj_slot = -1;
+        flag2 = 1;
+        if (tile_frame_y(w, my_x, num19) == 18)
+            num19--;
+        for (l = 0; l < 1000 && l < TR_TICK_SIM_PROJECTILE_CAP; l++) {
+            if (sim->projectiles[l].active && sim->projectiles[l].ai_style == 73
+                && sim->projectiles[l].ai[0] == (float)my_x
+                && sim->projectiles[l].ai[1] == (float)num19) {
+                taken = 1;
+                break;
+            }
+        }
+        if (!taken) {
+            /* 419 + Main.rand.Next(4) (Player.cs 26171). */
+            rc = tr_projectile_new(sim, (float)(my_x * 16 + 8),
+                                   (float)(num19 * 16 + 2), 0.0f, 0.0f,
+                                   419 + tr_rng_next_max(&sim->main_rand, 4,
+                                                         26171u),
+                                   0, 0.0f, sim->world.my_player,
+                                   (float)my_x, (float)num19, 0.0f,
+                                   &proj_slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (proj_slot >= 0)
+                sim->projectiles[proj_slot].originated_from_activable_tile = 1;
+        }
+    } else if (type == 209) {
+        /* Player.cs 26649-26700: cannon. Rotate the barrel (4x3 frame
+         * shift); the shot only fires from the bunny cannons
+         * (num53 3/4) on the middle columns' bottom row, via
+         * WorldGen.ShootFromCannon(num50, num51, num52, num53 + 1, 0,
+         * 0f, whoAmI, fromWire: false) (Player.cs 26696). */
+        tr_world_t *mw = &sim->ck->world;
+        int32_t num48 = tile_frame_x(w, my_x, my_y) % 72 / 18;
+        int32_t num49 = tile_frame_y(w, my_x, my_y) % 54 / 18;
+        int32_t num50 = my_x - num48;
+        int32_t num51 = my_y - num49;
+        int32_t num52 = tile_frame_y(w, my_x, my_y) / 54;
+        int32_t num53 = tile_frame_x(w, my_x, my_y) / 72;
+        int32_t num54 = (num48 == 1 || num48 == 2) ? num49 : -1;
+        int32_t num55 = 0;
+        int32_t i, j;
+        int flag10 = 0;
+        flag2 = 1;
+        if (num48 == 3 || (num48 == 2 && num53 != 3 && num53 != 4))
+            num55 = -54;
+        if (num48 == 0 || (num48 == 1 && num53 != 3 && num53 != 4))
+            num55 = 54;
+        if (num52 >= 8 && num55 > 0)
+            num55 = 0;
+        if (num52 == 0 && num55 < 0)
+            num55 = 0;
+        if ((num55 != 0 || ((num53 == 3 || num53 == 4) && (num54 == 1 || num54 == 0)))
+            && (!tile_in(w, num50, num51) || !tile_in(w, num50 + 3, num51 + 2)))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED cannon frame shift off the map Player.cs:26685");
+        if (num55 != 0) {
+            for (i = num50; i < num50 + 4; i++)
+                for (j = num51; j < num51 + 3; j++)
+                    wu_set_frame_y(mw, i, j,
+                                   (int16_t)(tile_frame_y(w, i, j) + num55));
+            flag10 = 1;
+        }
+        if ((num53 == 3 || num53 == 4) && (num54 == 1 || num54 == 0)) {
+            /* Player.cs 26694-26700: num55 = num53 == 3 ? 72 : -72. */
+            int32_t num55b = (num53 == 3) ? 72 : -72;
+            for (i = num50; i < num50 + 4; i++)
+                for (j = num51; j < num51 + 3; j++)
+                    wu_set_frame_x(mw, i, j,
+                                   (int16_t)(tile_frame_x(w, i, j) + num55b));
+            flag10 = 1;
+        }
+        (void)flag10; /* SendTileSquare(…, 4, 3) is netMode 1 only. */
+        if (num54 != -1) {
+            int flag11 = (num53 == 3 || num53 == 4) && num54 == 2;
+            if (flag11) {
+                rc = tr_world_shoot_from_cannon(sim, num50, num51, num52,
+                                                num53 + 1, 0, 0.0f,
+                                                sim->world.my_player);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    } else if (type == 494) {
+        /* Golf tee. Player.cs 26139-26153: kill every golf ball this
+         * player owns, then spawn the preferred ball at the tee. */
+        int32_t proj_type = 721;
+        const tr_tick_item_t *sel = &p->inventory[p->selected_item];
+        int32_t k;
+        int32_t proj_slot = -1;
+        flag2 = 1;
+        /* Projectile.Kill no-ops on inactive slots, Projectile.cs 50710. */
+        for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[k];
+            if (!q->active || q->owner != p->who_am_i
+                || !tr_proj_sets_is_agolf_ball(q->type))
+                continue;
+            rc = tr_projectile_kill(sim, q);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        /* GetPreferredGolfBallToUse Player.cs 41096-41125. */
+        if (!(sel->type == 0 && sel->stack == 0) && sel->shoot > 0
+            && tr_proj_sets_is_agolf_ball(sel->shoot)) {
+            proj_type = sel->shoot;
+        } else {
+            int32_t i2;
+            for (k = 19; k >= 0; k--) {
+                int32_t at = p->armor_type[k];
+                int usable = 1; /* IsItemSlotUnlockedAndUsable Player.cs:10252 */
+                if (k == 8 || k == 18)
+                    usable = p->extra_accessory && tr_main_expert_mode(sim);
+                else if (k == 9 || k == 19)
+                    usable = tr_main_master_mode(sim);
+                if (!usable || at <= 0)
+                    continue;
+                if (tr_item_defaults_shoot((uint32_t)at) > 0
+                    && tr_proj_sets_is_agolf_ball(
+                        tr_item_defaults_shoot((uint32_t)at))) {
+                    proj_type = tr_item_defaults_shoot((uint32_t)at);
+                    break;
+                }
+            }
+            for (i2 = 0; i2 < 50; i2++) {
+                const tr_tick_item_t *it = &p->inventory[i2];
+                if (!(it->type == 0 && it->stack == 0) && it->shoot > 0
+                    && tr_proj_sets_is_agolf_ball(it->shoot)) {
+                    proj_type = it->shoot;
+                    break;
+                }
+            }
+        }
+        /* Projectile.NewProjectile(source, myX*16 + 8.5f, myY*16 + 6,
+         * 0f, 0f, projType, 0, 0f, whoAmI, 0f, -1f) (Player.cs 26153). */
+        rc = tr_projectile_new(sim, (float)(my_x * 16) + 8.5f,
+                               (float)(my_y * 16) + 6.0f, 0.0f, 0.0f,
+                               proj_type, 0, 0.0f, p->who_am_i, 0.0f, -1.0f,
+                               0.0f, &proj_slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj_slot >= 0)
+            sim->projectiles[proj_slot].originated_from_activable_tile = 1;
+    } else if (type < TR_TILE_SETS_COUNT
+               && tr_tile_sets_main_tile_sign((int32_t)type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TileInteractionsUse type=%d Player.cs:%d",
-                                (int)type,
-                                (type == 441 || type == 468) ? 26042
-                                : type == 216 ? 26096 : type == 335 ? 26130
-                                : type == 494 ? 26139 : type == 338 ? 26149
-                                : type == 209 ? 26649 : (type == 510 || type == 511) ? 26709
-                                : 26427);
+                                "UNIMPLEMENTED TileInteractionsUse sign type=%d Player.cs:26427",
+                                (int)type);
     } else if (type == 334) {
         /* Player.cs 26232-26275: weapon rack (legacy tile 334). */
         flag2 = 1;
@@ -1853,10 +2141,11 @@ int tr_world_shift_tall_gate(tr_tick_sim_t *sim, int32_t x, int32_t y,
         }
     }
     /* SoundEngine.PlaySound(8) is a dedServ no-op. */
+    /* Framing.GetTileSafely (Framing.cs 412-423) returns a fresh empty
+     * Tile off the world, so the type write is dropped. */
     for (k = 0; k < height; k++) {
         if (!tile_in(w, x, y + k))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED ShiftTallGate GetTileSafely out of world WorldGen.cs:36780");
+            continue;
         w->tile_type[tid(w, x, y + k)] = type;
         dirty_xy(sim, x, y + k);
     }
@@ -1911,9 +2200,10 @@ int tr_world_shift_trapdoor(tr_tick_sim_t *sim, int32_t x, int32_t y, int player
     if (!sim || !sim->ck)
         return TR_TICK_ERR_ARG;
     w = &sim->ck->world;
+    /* GetTileSafely off the map is a fresh empty Tile (Framing.cs
+     * 412-423): type 0, so neither the 386 nor the 387 arm runs. */
     if (!tile_in(w, x, y))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ShiftTrapdoor GetTileSafely off the map WorldGen.cs:36518");
+        return TR_TICK_OK;
     if (tile_type_at(w, x, y) == 386 && only_close_or_open != 1) {
         int32_t fx0 = tile_frame_x(w, x, y);
         int32_t fy0 = tile_frame_y(w, x, y);
@@ -1936,9 +2226,10 @@ int tr_world_shift_trapdoor(tr_tick_sim_t *sim, int32_t x, int32_t y, int player
                 return TR_TICK_OK;
             for (k = 0; k < 2; k++) {
                 size_t id;
-                if (!tile_in(w, x + k, cy) || !tile_in(w, x + k, ry))
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED ShiftTrapdoor off the map WorldGen.cs:36533");
+                /* GetTileSafely off the map is a throwaway empty Tile
+                 * (Framing.cs 412-423): the ClearTile is dropped. */
+                if (!tile_in(w, x + k, cy))
+                    continue;
                 /* Tile.ClearTile: slope 0, no half brick, inactive, not actuated. */
                 id = tid(w, x + k, cy);
                 w->state[id].bits &= ~(uint32_t)(TR_STATE_SLOPE_MASK | TR_STATE_HALF_BLOCK
@@ -1946,7 +2237,10 @@ int tr_world_shift_trapdoor(tr_tick_sim_t *sim, int32_t x, int32_t y, int player
                 dirty_xy(sim, x + k, cy);
             }
             for (k = 0; k < 2; k++) {
-                size_t id = tid(w, x + k, ry);
+                size_t id;
+                if (!tile_in(w, x + k, ry))
+                    continue; /* same: the 387 write is dropped */
+                id = tid(w, x + k, ry);
                 w->tile_type[id] = 387;
                 w->state[id].frame_x = (int16_t)(k * 18);
                 w->state[id].frame_y = (int16_t)(sy * 18);
@@ -1988,13 +2282,15 @@ int tr_world_shift_trapdoor(tr_tick_sim_t *sim, int32_t x, int32_t y, int player
         }
         for (k = 0; k < 2; k++) {
             tr_tile_color_cache_t cache;
-            if (!tile_in(w, x + k, y) || !tile_in(w, x + k, y - up)
-                || !tile_in(w, x + k, y + 1 - up))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED ShiftTrapdoor off the map WorldGen.cs:36606");
+            /* GetTileSafely off the map is a throwaway empty Tile
+             * (Framing.cs 412-423): the color read is empty and the 386
+             * write is dropped. block_color() already zeroes OOB. */
             cache = block_color(w, x + k, y);
             for (l = 0; l < 2; l++) {
-                size_t id = tid(w, x + k, y + l - up);
+                size_t id;
+                if (!tile_in(w, x + k, y + l - up))
+                    continue;
+                id = tid(w, x + k, y + l - up);
                 w->tile_type[id] = 386;
                 w->state[id].frame_x = (int16_t)(k * 18 + (player_above ? 36 : 0));
                 w->state[id].frame_y = (int16_t)(l * 18);

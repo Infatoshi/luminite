@@ -445,9 +445,12 @@ static int rv_spawn_enemy(tr_tick_sim_t *sim, tr_ck_value_t *list, int32_t i)
     rc = tr_npc_new(sim, (int32_t)lx, (int32_t)ly, net, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
     if (rc != TR_TICK_OK)
         return rc;
-    if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP || slot >= TR_TICK_CS_MAX_NPCS)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SpawnEnemy into Main.npc[200] CoinLossRevengeSystem.cs:139");
+    /* NPC.NewNPC hands back the Main.npc[200] sentinel when the array is
+     * full (NPC.cs 65281); SpawnEnemy keeps writing it and only the
+     * moneyPing is gated on num < 200 (CoinLossRevengeSystem.cs 139-160). */
+    if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP || slot > TR_TICK_CS_MAX_NPCS)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "SpawnEnemy slot %d CoinLossRevengeSystem.cs:139", (int)slot);
     n = &sim->npcs[slot];
     if (net < 0) {
         rc = tr_npc_set_defaults_keep_place(sim, n, net);
@@ -465,7 +468,9 @@ static int rv_spawn_enemy(tr_tick_sim_t *sim, tr_ck_value_t *list, int32_t i)
     n->value = rv_f(list, i, F_BASE_VALUE)->u.f32;
     n->spawned_from_statue = rv_f(list, i, F_STATUE)->b ? 1 : 0;
     n->life = (int32_t)((float)n->life_max * (hp > 0.5f ? hp : 0.5f));
-    if (sim->world.net_mode == 0)
+    /* CoinLossRevengeSystem.cs 148-160: the num < 200 gate skips only the
+     * moneyPing (netMode 0); the NetMessage arms are presentation. */
+    if (sim->world.net_mode == 0 && slot < TR_TICK_CS_MAX_NPCS)
         return tr_npc_money_ping(sim, n, lx, ly);
     return TR_TICK_OK;
 }

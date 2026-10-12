@@ -178,6 +178,13 @@ typedef struct {
      * TryPlacingAGolfBallNearANearbyTee arm (Player.cs:41038, no recording
      * holds a golf ball near a tee). */
     int32_t probe_golf;
+    /* probe.orb = T: port-only orb smash — at tick T-1 lay a 2x2 shadow orb
+     * (31) at +3..+4 columns, on the two rows above the feet, put a Pwnhammer
+     * (367, tile 31 is a hammer tile) in slot 0 (selected), and from tick T
+     * through T+11 left-click pulses on the orb (WorldGen.KillTile fail on
+     * tile 31 reaches the KillTile_MakeTileDust dust and orb-smash drop
+     * arms). */
+    int32_t probe_orb;
     /* probe.cam = 1: port-only camera — at tick 0 Main.screenPosition is
      * centered on the player (the real client follows the player; a bare
      * probe session leaves the restored (0,0), so Dust.NewDust's screen
@@ -307,15 +314,21 @@ typedef struct {
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
      * scenario checkpoint (scripts/pf-fuzz.py --probe). */
     char probe_inv[1024], probe_armor[256], probe_buffs[256];
+    /* probe.bank4 = "type:stack@slot;..." (Player.bank4.item, same shape as
+     * probe.inv): port-only void-bag loadout for the locked-door key arm
+     * (Player.cs 26541-26564). */
+    char probe_bank4[256];
     /* probe.tiles = "type@dx,dy:frameX,frameY;...": raw active tiles
      * written at the player's feet tile plus (dx, dy), frames as given (a
      * multi-tile object laid out by hand, like the scenario "tile" key). */
     char probe_tiles[1024];
     /* probe.tileuse = "type@T": port-only tile right-click — the tile is
      * laid at feet +(3, -1) (chest-family types get the 2x2 at
-     * +(3..4, -2..-1)) the tick before T, then from T through T+11 the
-     * mouse sits on its center and the use-tile key pulses every other
-     * tick (TileInteractionsUse fires on releaseUseTile, Player.cs:25992). */
+     * +(3..4, -2..-1); door 10 a 1x3 locked column frames 594/612/630 at
+     * +(3, -3..-1); launcher 212 the 3x3 at +(3..5, -3..-1)) the tick
+     * before T, then from T through T+11 the mouse sits on its center and
+     * the use-tile key pulses every other tick (TileInteractionsUse fires
+     * on releaseUseTile, Player.cs:25992). */
     char probe_tileuse[64];
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
@@ -456,6 +469,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_chest_name = 0;
     c->probe_dresser = 0;
     c->probe_golf = 0;
+    c->probe_orb = 0;
     c->probe_cam = 0;
     c->probe_drop = -1;
     c->probe_mouse = -1;
@@ -692,14 +706,17 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
 {
     if (strcmp(key, "probe.inv") == 0 || strcmp(key, "probe.armor") == 0
         || strcmp(key, "probe.buffs") == 0 || strcmp(key, "probe.tiles") == 0
+        || strcmp(key, "probe.bank4") == 0
         || strcmp(key, "probe.tileuse") == 0) {
         char *dst = strcmp(key, "probe.inv") == 0 ? c->probe_inv
             : strcmp(key, "probe.armor") == 0 ? c->probe_armor
             : strcmp(key, "probe.tiles") == 0 ? c->probe_tiles
+            : strcmp(key, "probe.bank4") == 0 ? c->probe_bank4
             : strcmp(key, "probe.tileuse") == 0 ? c->probe_tileuse : c->probe_buffs;
         size_t cap = strcmp(key, "probe.inv") == 0 ? sizeof(c->probe_inv)
             : strcmp(key, "probe.armor") == 0 ? sizeof(c->probe_armor)
             : strcmp(key, "probe.tiles") == 0 ? sizeof(c->probe_tiles)
+            : strcmp(key, "probe.bank4") == 0 ? sizeof(c->probe_bank4)
             : strcmp(key, "probe.tileuse") == 0 ? sizeof(c->probe_tileuse)
             : sizeof(c->probe_buffs);
         if (strlen(value) >= cap)
@@ -738,7 +755,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.hit") == 0) c->probe_hit = (int32_t)v;
         else if (strcmp(key, "probe.convert") == 0) c->probe_convert = (int32_t)v;
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
-         * set before the probe spawns (port-only secret-seed probes). */
+         * 8 drunkWorld, 16 remixWorld, set before the probe spawns (port-only
+         * secret-seed probes). */
         else if (strcmp(key, "probe.seed") == 0) c->probe_seed = (int32_t)v;
         else if (strcmp(key, "probe.hardcore") == 0) c->probe_hardcore = (int32_t)v;
         else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
@@ -781,6 +799,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.chest_name") == 0) c->probe_chest_name = (int32_t)v;
         else if (strcmp(key, "probe.dresser") == 0) c->probe_dresser = (int32_t)v;
         else if (strcmp(key, "probe.golf") == 0) c->probe_golf = (int32_t)v;
+        else if (strcmp(key, "probe.orb") == 0) c->probe_orb = (int32_t)v;
         else if (strcmp(key, "probe.cam") == 0) c->probe_cam = (int32_t)v;
         else if (strcmp(key, "probe.drop") == 0) c->probe_drop = (int32_t)v;
         else if (strcmp(key, "probe.mouse") == 0) c->probe_mouse = (int32_t)v;
@@ -4032,6 +4051,8 @@ static int tape_main(int argc, char **argv)
     int32_t probe_tileuse_t = -1;
     int32_t probe_golf_x = 0;
     int32_t probe_golf_y = 0;
+    int32_t probe_orb_x = 0;
+    int32_t probe_orb_y = 0;
     int32_t resume_aim_y = 0;
     tr_tick_statelog_t *slog = NULL;
     FILE *rng_out = NULL;
@@ -4711,6 +4732,10 @@ worker:
             sim->world.get_good_world = 1;
         if (cfg.probe_seed & 4)
             sim->world.zenith_world = 1;
+        if (cfg.probe_seed & 8)
+            sim->world.drunk_world = 1;
+        if (cfg.probe_seed & 16)
+            sim->world.remix_world = 1;
         if (cfg.probe_hardcore)
             pp->difficulty = 2;
         if (cfg.probe_halloween)
@@ -4925,6 +4950,23 @@ worker:
                 prc = tr_item_set_defaults(&pp->inventory[sl], pt);
                 if (prc == TR_TICK_OK && pt > 0)
                     pp->inventory[sl].stack = st;
+                q += used;
+                if (*q == ';')
+                    q++;
+            }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_bank4[0]) {
+            const char *q = cfg.probe_bank4;
+            while (prc == TR_TICK_OK && *q) {
+                int pt = 0, st = 0, sl = 0, used = 0;
+                if (sscanf(q, "%d:%d@%d%n", &pt, &st, &sl, &used) != 3
+                    || sl < 0 || sl >= 40) {
+                    fprintf(stderr, "FAIL tick=0 probe.bank4 entry %s\n", q);
+                    goto fail;
+                }
+                prc = tr_item_set_defaults(&pp->bank4_item[sl], pt);
+                if (prc == TR_TICK_OK && pt > 0)
+                    pp->bank4_item[sl].stack = st;
                 q += used;
                 if (*q == ';')
                     q++;
@@ -5371,10 +5413,11 @@ worker:
              * releaseUseTile (Player.cs 25992), i.e. on the first press
              * tick after a release. */
             memset(&cur_action, 0, sizeof(cur_action));
-            cur_action.mouse_x = (int32_t)((float)probe_dresser_x
-                                           - sim->world.screen_position.x);
-            cur_action.mouse_y = (int32_t)((float)probe_dresser_y
-                                           - sim->world.screen_position.y);
+            /* The action mouse is a world pixel: ApplyAction stores it raw,
+             * client_frame_after_action subtracts screenPosition and the
+             * player update adds it back (Player.cs 14227). */
+            cur_action.mouse_x = probe_dresser_x;
+            cur_action.mouse_y = probe_dresser_y;
             cur_action.interact = (uint8_t)(((t - cfg.probe_dresser) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_dresser > 0 && t >= cfg.probe_dresser + 20
@@ -5382,10 +5425,8 @@ worker:
             /* Top row clicks: the chest-like branch, whose head runs
              * Main.CancelClothesWindow(quiet: true) (Player.cs:26590). */
             memset(&cur_action, 0, sizeof(cur_action));
-            cur_action.mouse_x = (int32_t)((float)probe_dresser_x
-                                           - sim->world.screen_position.x);
-            cur_action.mouse_y = (int32_t)((float)probe_dresser_y
-                                           - 16.0f - sim->world.screen_position.y);
+            cur_action.mouse_x = probe_dresser_x;
+            cur_action.mouse_y = probe_dresser_y - 16;
             cur_action.interact = (uint8_t)(((t - cfg.probe_dresser) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_tileuse[0]) {
@@ -5399,25 +5440,48 @@ worker:
             int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
             int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
             if (sscanf(cfg.probe_tileuse, "%d@%d", &utype, &uticks) != 2 || uticks <= 1
-                || fx0 + 3 < 0 || fy0 - 1 < 0 || fx0 + 3 >= tw->width
+                || fx0 + 3 < 0 || fy0 - 3 < 0 || fx0 + 8 >= tw->width
                 || fy0 - 1 >= tw->height) {
                 fprintf(stderr, "FAIL probe.tileuse entry %s\n", cfg.probe_tileuse);
                 goto fail;
             }
             if (t == uticks - 1) {
-                int wide = (utype == 10 || utype == 21 || utype == 467);
+                /* 335 firework box, 338 fireworks launcher, 510/511: 2x2
+                 * frames 0/18 (Player.cs 26130, 26156, 26716 read
+                 * frameX % 36 / 18 and frameY). */
+                int wide = (utype == 21 || utype == 467 || utype == 335
+                            || utype == 338 || utype == 510 || utype == 511);
+                int locked_door = (utype == 10);
+                int launcher = (utype == 212);
+                int cannon = (utype == 209 || utype == -209);
+                int bunny = (utype == -209);
                 int k;
-                for (k = 0; k < (wide ? 4 : 1); k++) {
-                    int32_t ax = fx0 + 3 + (wide ? k % 2 : 0);
-                    int32_t ay = fy0 - 2 + (wide ? k / 2 : 1);
+                int kn = wide ? 4 : (locked_door ? 3
+                                : launcher ? 9 : cannon ? 12 : 1);
+                for (k = 0; k < kn; k++) {
+                    int32_t ax = fx0 + 3 + (wide ? k % 2
+                                             : launcher ? k % 3
+                                             : cannon ? k % 4 : 0);
+                    int32_t ay = fy0 - 2 + (wide ? k / 2 : 1)
+                        - (locked_door ? 2 - k : 0)
+                        - (launcher ? 2 - k / 3 : 0)
+                        - (cannon ? 2 - k / 4 : 0);
                     size_t tid = tr_tile_id(tw, ax, ay);
-                    tw->tile_type[tid] = (uint16_t)utype;
+                    /* Negative type lays the plain cannon as a bunny cannon
+                     * (frameX/72 = 3) at aim row 4 (frameY/54 = 4): the only
+                     * interactive variant that fires (Player.cs 26693-26699). */
+                    tw->tile_type[tid] = (uint16_t)(bunny ? 209 : utype);
                     tw->state[tid].bits |= TR_STATE_ACTIVE;
-                    tw->state[tid].frame_x = (int16_t)(wide ? k % 2 * 18 : 0);
-                    tw->state[tid].frame_y = (int16_t)(wide ? k / 2 * 18 : 0);
+                    tw->state[tid].frame_x = (int16_t)(wide ? k % 2 * 18
+                                                          : launcher ? k % 3 * 18
+                                                          : cannon ? (bunny ? 216 + k % 4 * 18 : 0) : 0);
+                    tw->state[tid].frame_y = (int16_t)(wide ? k / 2 * 18
+                                                          : locked_door ? 594 + k * 18
+                                                          : launcher ? k / 3 * 18
+                                                          : cannon ? (bunny ? 216 + k / 4 * 18 : k / 4 * 18) : 0);
                     tr_tick_dirty_xy(ax, ay);
                 }
-                probe_tileuse_x = (fx0 + 3) * 16 + 8;
+                probe_tileuse_x = (fx0 + 3 + (cannon ? 1 : 0)) * 16 + 8;
                 probe_tileuse_y = (fy0 - 1) * 16 + 8;
                 probe_tileuse_t = uticks;
             }
@@ -5427,10 +5491,9 @@ worker:
             /* Port-only right-clicks on a probe.tiles object, press pulses
              * every other tick (releaseUseTile, Player.cs:25992). */
             memset(&cur_action, 0, sizeof(cur_action));
-            cur_action.mouse_x = (int32_t)((float)probe_tileuse_x
-                                           - sim->world.screen_position.x);
-            cur_action.mouse_y = (int32_t)((float)probe_tileuse_y
-                                           - sim->world.screen_position.y);
+            /* World-pixel mouse, the dresser pattern (see above). */
+            cur_action.mouse_x = probe_tileuse_x;
+            cur_action.mouse_y = probe_tileuse_y;
             cur_action.interact = (uint8_t)(((t - probe_tileuse_t) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_golf > 0 && t == cfg.probe_golf - 1) {
@@ -5461,11 +5524,58 @@ worker:
             /* Port-only left-clicks on the tee with the mouse parked on it,
              * press pulses every other tick (ItemCheck, Player.cs:24216). */
             memset(&cur_action, 0, sizeof(cur_action));
-            cur_action.mouse_x = (int32_t)((float)probe_golf_x
-                                           - sim->world.screen_position.x);
-            cur_action.mouse_y = (int32_t)((float)probe_golf_y
-                                           - sim->world.screen_position.y);
+            /* World-pixel mouse, the dresser pattern (see above). */
+            cur_action.mouse_x = probe_golf_x;
+            cur_action.mouse_y = probe_golf_y;
             cur_action.mouse_left = (uint8_t)(((t - cfg.probe_golf) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_orb > 0 && t == cfg.probe_orb - 1) {
+            /* Lay a 2x2 shadow orb (31) 3-4 tiles right of the centre, on the
+             * two rows above the feet, grounded on the row below, and put a
+             * Solar Flare Pickaxe in slot 0 (the probe.tile pattern). */
+            tr_world_t *tw = &sim->ck->world;
+            tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            int32_t ax, ay, k;
+            if (fx0 + 4 < 0 || fy0 - 2 < 0 || fx0 + 4 >= tw->width
+                || fy0 - 1 >= tw->height) {
+                fprintf(stderr, "FAIL probe.orb tile (%d,%d)\n", fx0 + 3, fy0 - 2);
+                goto fail;
+            }
+            for (k = 0; k < 4; k++) {
+                size_t tid;
+                ax = fx0 + 3 + k % 2;
+                ay = fy0 - 2 + k / 2;
+                tid = tr_tile_id(tw, ax, ay);
+                tw->tile_type[tid] = 31;
+                tw->state[tid].bits |= TR_STATE_ACTIVE;
+                tw->state[tid].frame_x = (int16_t)(k % 2 * 18);
+                tw->state[tid].frame_y = (int16_t)(k / 2 * 18);
+                tr_tick_dirty_xy(ax, ay);
+            }
+            int orc = tr_item_set_defaults(&mp->inventory[0], 367);
+            if (orc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL probe.orb pickaxe rc=%d %s\n", orc, sim->err);
+                goto fail;
+            }
+            mp->selected_item = 0;
+            probe_orb_x = (fx0 + 3) * 16 + 8;
+            probe_orb_y = (fy0 - 2) * 16 + 8;
+        }
+        if (cfg.probe && cfg.probe_orb > 0 && t >= cfg.probe_orb
+            && t <= cfg.probe_orb + 11) {
+            /* Port-only left-clicks on the orb with the mouse parked on it,
+             * press pulses every other tick (ItemCheck, Player.cs:24216). */
+            memset(&cur_action, 0, sizeof(cur_action));
+            /* The tape mouse is screen-relative (Main.tileTargetX =
+             * (mouseX + screenPosition.X) / 16, Player.cs:14227) and the
+             * screen is the probe.screen player-centered pin above. */
+            cur_action.mouse_x = probe_orb_x
+                - (int32_t)sim->world.screen_position.x;
+            cur_action.mouse_y = probe_orb_y
+                - (int32_t)sim->world.screen_position.y;
+            cur_action.mouse_left = (uint8_t)(((t - cfg.probe_orb) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_drop >= 0 && t >= cfg.probe_drop) {
             /* Port-only throw press: the drop fires on the first press tick
@@ -5522,10 +5632,11 @@ worker:
             sim->world.screen_position.y = mp->position.y
                 + (float)mp->height / 2.0f
                 - (float)sim->world.screen_height / 2.0f;
-            cur_action.mouse_x = (int32_t)((float)((fx0 + 2) * 16 + 8)
-                                           - sim->world.screen_position.x);
-            cur_action.mouse_y = (int32_t)((float)((fy0 - 1) * 16 + 8)
-                                           - sim->world.screen_position.y);
+            /* World-pixel mouse, the dresser pattern (see above); the
+             * camera pin above keeps screenPosition player-centered like
+             * the oracle's per-tick recompute. */
+            cur_action.mouse_x = (int32_t)((float)((fx0 + 2) * 16 + 8));
+            cur_action.mouse_y = (int32_t)((float)((fy0 - 1) * 16 + 8));
             cur_action.mouse_left = (uint8_t)(((t - cfg.probe_place) % 2) == 0);
             cur_action.selected_item = 0;
         }
@@ -6291,6 +6402,21 @@ worker:
     printf("PASS tape=%s ticks=%d wall_s=%.4f ticks_per_second=%.1f\n",
            cfg.tape_dir, (int)run_ticks, elapsed,
            elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0);
+    if (cfg.probe && probe_tileuse_t >= 0) {
+        /* Port-only evidence: the clicked tile's final type and frames, so
+         * tileuse arms that only shift frames (510/511) show their effect. */
+        const tr_world_t *tw = &sim->ck->world;
+        int32_t tx = probe_tileuse_x / 16;
+        int32_t ty = probe_tileuse_y / 16;
+        if (tx >= 0 && ty >= 0 && tx < tw->width && ty < tw->height
+            && tr_worldgen_tile_in_array(tw, tx, ty)) {
+            size_t tid = tr_tile_id(tw, tx, ty);
+            printf("TILEUSE-FINAL tile %d,%d type=%u frameX=%d frameY=%d\n",
+                   (int)tx, (int)ty, (unsigned)tw->tile_type[tid],
+                   (int)tw->state[tid].frame_x,
+                   (int)tw->state[tid].frame_y);
+        }
+    }
     if (run_ticks == meta.ticks)
         (void)aux_report(cfg.tape_dir);
     if (cfg.render_dir[0] && run_ticks == meta.ticks) {

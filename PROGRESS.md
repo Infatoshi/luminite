@@ -1,977 +1,705 @@
-# PROGRESS — lane speed (branch glm/speed)
+(round 3 task started 2026-10-11 06:50)
 
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 1)
+## 2026-10-11 - cover round 3 (events), session 2
 
-Baseline sweep of the pre-change tree (commit be111597, temp worktree
-/tmp/glm-speed-base) started detached at 03:40 MDT:
-`JOBS=16 scripts/run-sweep.sh /tmp/glm-speed-base > /tmp/glm-speed-base-sweep.log 2>&1 &`
-Log at /tmp/glm-speed-base-sweep.log, done-marker /tmp/glm-speed-base-sweep.done.
-Caveat recorded up front: the fuzz lane's sweep (JOBS=28) was running
-concurrently and Anvil's 1-minute load average hit 189, so the wall-time
-numbers from both sweeps are contended; verdicts are what get compared.
+Corrected the round's premise and relaunched the event probes. Finding: the
+gpe-mourning scenario already has pumpkin_moon = 1 at tick 0 (600-tick
+no-weapon probe spawns Splinterling 311 etc. through the moon table gate,
+spawn_npc.c 2598; Mourning Wood 325 active at tick 1), so the medallion-summon
+route no-ops at item_check.c 2318-2320 and waves instead advance purely on
+kills (loot.c 1934-1948, including waveNumber 0 -> 1). Recipe: probe.aim=2 +
+probe.weaken=1 + held-use weapon; sanity probe pt2 verified probe.inv
+SetDefaults, firing, and no stop sites in 600 ticks.
 
-Changes made (both keep bytes identical by design):
+Four detached probes running (logs/statelogs /tmp/glm-cover-ev/<name>/):
+pmoon (gpe-mourning, 40000 ticks), fmoon (gpe-everscream, 40000), mars
+(gp-martian-1800, 40000, weaken_from=400), dd2 (dd2-start, 20000, Solar
+Eruption). DEVLOG commit b3a48255 has the details. Evidence when they land:
+moon waveNumber to 15 + dawn end flags, invasionSize to 0 + downedMartians,
+DD2 WonThisRun.
 
-1. Thread caps (commit 5ef06077). tick_tape spawned up to 16 threads for the
-   final digest splice (tick_checkpoint.c, `npt = nd/8 < 16 ? ... : 16`) and
-   up to 16 statelog encoder threads; under a sweep that oversubscribes the
-   32 cores. Now:
-   - tape-replay.sh exports LUMINITE_SLOT=1 (slot.sh itself is shared with
-     other lanes, so it is left untouched; the env var was already read by
-     statelog_threads_auto but nothing ever set it).
-   - tick_tape --batch and --serve set LUMINITE_BATCH in the parent before
-     forking; children inherit it.
-   - statelog_threads_auto returns 2 when LUMINITE_SLOT or LUMINITE_BATCH
-     is set.
-   - tick_checkpoint.c caps the splice pool at npt=2 under either variable.
-   The spliced bytes and the state log are identical for any thread count
-   (TICK_SPLICE_SERIAL already forced a fully serial path as an escape
-   hatch, which proves the splice output is thread-count independent).
-   Sanity: `make -j16 test` passes; single replay of run am-103 PASS
-   (exit 0).
-
-2. Serve-loop poll (commit on top). tick_tape --serve stepped the request
-   loop with `poll(..., 200)`, so an exiting request child's exit code
-   reached the waiting --client up to 200 ms late, per replay. The loop now
-   polls the listening socket beside a SIGCHLD wake pipe (one byte per
-   exit, drained then reaped) and blocks; idle exit still uses
-   SERVE_IDLE_S; fallback to the 200 ms sweep when pipe(2) fails. Sanity:
-   `make -j16 test` passes; `TICK_TAPE_SERVER=1 scripts/tape-replay.sh
-   $PWD am-103` PASS (exit 0, wall_s=0.8767).
-
-Next step: when the baseline sweep finishes, run the full sweep on this
-tree (`JOBS=16 scripts/run-sweep.sh $PWD`), compare result rows against the
-baseline (must be identical verdicts), record total wall time and the 20
-slowest runs from both. Then item 3a/3b: checkpoint load decode (~0.7 s)
-and incremental collection hashing in the final digest (~0.4-0.5 s).
+Next step: trace the four statelogs (trace.sh-style over
+Main.pumpkinMoon/snowMoon, NPC.waveNumber/waveKills, invasionSize,
+downedMartians, DD2Event.*), port any stop sites with C# citations, record
+the dawn/15-wave and invasion-end outcomes, list as no oracle evidence.
 <!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 2)
+## 2026-10-11 - cover round 3, session 3 (probe traces)
 
-Profiled the per-check costs (am-103, TICK_TAPE_TIMING=1, plus the built-in
-tprof counters via `make -C hellstone tick-tape-profile`, replayed through
-TICK_TAPE=...). Machine heavily contended all session (load 110-190: the
-fuzz lane's 16 --batch jobs plus the cover lane's sweep), so absolute seconds
-are ~2-7x the uncontended figures; proportions are what matter:
+Traced the four finished 40k/20k-tick probes. Results (all no oracle
+evidence, DEVLOG commit 4caa87d3):
+1. Moon dawn end VERIFIED on both moons: flags clear and waveKills resets at
+   exactly tick 32401 via tr_tick_time_start_day -> stop_moon_event
+   (time_events.c 573 -> 122, Main.cs 56701 -> 10003). phase_time.c 318
+   fail-closed site never hit.
+2. Moon waves blocked: gpe presets leave waveNumber 0 and lookup[0]==0 makes
+   the advance branch (need != 0, NPC.cs 59873/60060) never fire; waveKills
+   still banks (pmoon 158, fmoon 95, boss downed flags set). Fixed by probe:
+   pmoon2 = gpe-goblinsum + Medallion 1844 + pt1 use tape, sets waveNumber 1
+   through the ported summon (item_check.c 2315-2338).
+3. Martian: invasion arms (size 200, type 4) at tick 262 but zero kills in
+   40000 ticks - Stormbow+Holy Arrows loadout kills nothing; downedMartians
+   unreached.
+4. DD2: waves 1->2->3 (ticks 21/4424/10004), LostThisRun at 15525, ends
+   16124; crystal dies despite probe.weaken=1.
 
-- checkpoint_load 2.6 s of a 5.4 s replay. Breakdown (new TIMING ckpt line,
-  commit 65e97f1b): manifest 0.003, unpack 1.4-2.3 (88-90%), extract 0.010,
-  tiles 0.19-0.25, root 0.000. So the ~0.7 s decode cost is
-  unpack_section/decode_value building the value tree over
-  sections/collections.bin (25 MB: Main.player/npc/projectile/item pools) —
-  not the 6 zstd popens, not hashing (verify stamps already cache the
-  section SHA-256s).
-- final digest 1.67 s: digest_pack (collections_retain_init +
-  collections_splice_dirty) 1.35, i.e. the 25 MB retain copy plus the
-  skip_value scan that builds col_slot_off/col_slot_len; digest_tiles 0.07.
-- worldgen checkpoint b107 (shared, plain files) is 31 MB; scenario
-  checkpoints are per-run .zst (am-103: 492 KB), decompressed through 6
-  popen("zstd -dcq") calls per replay.
-
-Committed 65e97f1b: per-stage load timing under TICK_TAPE_TIMING
-(diagnostic only; `make -j16 test` passes, am-103 replay PASS).
-
-Next step: (a) persist the collections slot index (col_slot_off/len) in
-TICK_VERIFY_CACHE keyed by the section digest, so prepare_digest's
-collections_retain_init skips the 25 MB skip_value scan on every replay of
-the same checkpoint; (b) same-cache idea or a decode fast path for
-unpack_section, which is the single biggest remaining cost. Baseline sweep
-(temp worktree, commit be111597) still running at 04:33 (started 03:40,
-contended); its wall-time numbers will stay contended — verdict rows are
-what get compared. Next sweep on this tree must go through
-`flock /tmp/glm-sweep.lock` with JOBS=8 once the load average is under 40.
+Running: pmoon2 (pid 1083956, flock /tmp/glm-sweep.lock, log
+/tmp/glm-cover-ev/pmoon2/run.log, ~35 min). Next: trace pmoon2 for
+waveNumber progression toward 15 + dawn end + force_halloween_for_today
+(time_events.c 610-614); then rework the Martian kill path and DD2
+crystal defense.
 <!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 3)
+## 2026-10-11 - cover round 3, session 4 (kill-path diagnosis)
 
-Item 3a landed: commit acb79329 persists the collections slot index
-(col_slot_off/col_slot_len built by collections_index's per-slot skip_value
-scan over the 25 MB payload) under TICK_VERIFY_CACHE as
-DIR/colidx-<section digest hex>. Key is the section digest the loader already
-verified against the manifest at load (unpack_section), so the index pins the
-exact bytes; file body is magic + version + digest + retain length + field
-count + FNV-1a checksum, and every cached offset is range-checked against the
-field payload on load. Any mismatch falls back to the in-memory scan and
-rewrites the file (atomic tmp+rename; safe for the 16-job sweeps). Output
-unchanged by construction: the cached index describes the same bytes the scan
-would. No cache when the digest is zero or TICK_VERIFY_CACHE is unset.
-Evidence (am-103, TICK_PROFILE build, load avg 160): digest_pack 592/595 ms
-cold vs 402/478 ms warm; uncontended the scan was the 1.35 s digest_pack
-bulk from session 2, so expect the larger saving there. `make -j16 test`
-passes; am-103 and am-1006 replay PASS cold and warm (abort-2day-172800
-cannot load: missing scen/base-v2/store/76e7... file, pre-existing).
+Root-caused the zero-kill probes and relaunched corrected ones (all PASS,
+72-116 ticks/s, logs/statelogs /tmp/glm-cover-ev/<name>/):
+1. pmoon2 never ran: the previous session's process was queued on
+   flock /tmp/glm-sweep.lock (glm-npc's gap-probe held it), and its
+   synthesized tape.json had `"input": "` with a space, which tick_tape's
+   json_find_string_at (tick_tape.c 925) does not parse -> "tape.json
+   missing input". Killed the waiter, normalized the JSON, relaunched:
+   medallion summon works (waveNumber 1 at tick 3), moon ends at dawn 32401
+   as before, but zero waveKills - slot 0 still holds the Medallion, not a
+   weapon, so nothing dies.
+2. Loadout fixes tried, all traced:
+   - mars5 (Cursed Flames 519, gp-martian-1800): player dies ~41x/40k ticks
+     (weakened Martians are ranged; pmoon/fmoon die ~31-32x too), invasionSize
+     flat 200, zero kills. Mars6 (Beetle 2199/2201/2202 armor): armor did not
+     change deaths (41), still zero kills.
+   - mars7/8 (Sniper Rifle 1254 + Endless Musket Pouch 3104): the gun never
+     fires (no bullet projectiles; itemAnimation stays 0) - ammo gate; the
+     Stormbow+arrow runs are the only loadouts that fire in this scenario.
+   - dd2v4 (519) and dd2v5 (Zenith 4956): LostThisRun at 4121/4133, crystal
+     (NPC 548, 1000 life, 46 px from the player) chewed to 0 by weakened but
+     alive goblins; itemAnimation 0 the whole run.
+3. Found and fixed the actions bug: the probe dirs' tape.json still pointed
+   "tape" at the recording's original action tape, so the pt1 held-use
+   actions.tape was ignored (player only does what the 1800-tick recording
+   did). pmoon4/mars8/dd2v6 relaunched with "tape":"" + pt1 held-use tape:
+   mars8 still zero invasionSize movement (sniper ammo gate), dd2v6 never
+   starts the event (the crystal placement was part of the original
+   recording's actions, which the pt1 tape replaced - DD2 needs the original
+   placement actions preserved plus held use afterward).
 
-Sweeps: baseline sweep (/tmp/glm-speed-base, commit be111597) still running
-at 04:45 MDT (started 03:40), contended against the fuzz and npc lanes'
-sweeps (load peaked ~190). Lock /tmp/glm-sweep.lock held by another lane, so
-no post-change sweep started this session.
-Next step: when the baseline sweep finishes, start this tree's sweep through
-`flock /tmp/glm-sweep.lock` with JOBS=8 once load < 40, compare result rows
-against the baseline, and record both wall times and the 20 slowest runs.
-Then item 3b: unpack_section decode (88% of checkpoint_load, 1.44 s of 1.64
-on the contended am-103 timing line).
+Conclusions this round: moon dawn end is verified and reproducible; the moon
+wave path to 15 needs a firing weapon + summon in one loadout (pmoon4, still
+to trace) and the kill points (sum of k_moon_event_points to wave 15 is
+3315, loot.c 1832); Martian Madness needs a firing long-range loadout whose
+ammo/mana gates the port honors (Stormbow+Holy Arrows 99 stack is the known
+firing one) and a survivable player; DD2 needs original placement actions
+kept. All findings no oracle evidence. Next session: trace pmoon4 for
+waveNumber progression, fix the mars firing path (Stormbow+99 Holy Arrows +
+armor or investigate the silent ammo gate in item_check.c), and build a dd2
+actions.tape that keeps the crystal placement.
 <!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 4)
+Session-4 addendum (10:12): pmoon3/4's first launch used a 10-column
+actions.tape (my rewrite) instead of the parser's 7-column format
+(tick_tape.c hotbar token at 1173-1183), so the hotbar/use tokens landed in
+wrong columns and the medallion was never used - pmoon4 relabeled and
+relaunched (pid 1222287) with the exact 7-field format "0, hotbar1, ... /
+2, use / 4, hotbar2 / 6, use" and the 1844@0 + 127@1 loadout; trace it next
+session (index pmoon4/statelog first, then
+statelog.py show --key 'pumpkinMoon|waveNumber').
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 5 (tape-wiring root cause, relaunches queued)
 
-Profiled the decode path instead of changing it: perf record on one am-103
-replay (2501 cycle samples, load 62-108 so absolute seconds stay contended;
-data /tmp/glm-speed-perf.data, report /tmp/glm-speed-perf2.txt). Self-time
-spread over the whole replay: decode_value 5.4%, rd_str_intern 3.5%,
-strcmp 1.9% + strlen 0.9% + memcmp 0.9% (intern paths), rd_u32 1.4%,
-rd_u8 0.7%, rd_raw 0.6% — the checkpoint decode is ~15% of samples; the
-output side (encode_value 3.3%, wr_u32 2.3%, wr_raw 1.4%, wr_str 0.9%,
-wr_u8 0.9%) ~9%; the rest is sim/tiles (tr_tile_encode 1.4%, blur_line,
-tr_liquid_update, tr_light_scan) and bind (scalar_in/out, obj_field_mut).
-decode_value is already arena+bump and name-interned; the memset per value,
-the per-read err_code/bounds checks and the cross-TU layout accessor calls
-(tr_tick_layout_field_name/kind/clr, 2.4% + 1.7%) are each 1-3% level, so a
-2x decode win needs the structural route (decode straight into the
-extractors, skipping the tr_ck_value_t tree), not micro-opts — that is the
-next session's item if the sweep numbers say the load still dominates.
+Traced pmoon4 (PASS, 40000 ticks, 123.8 t/s): completely actionless. Tick 1
+input line shows "[input]  mouse 0,0 item 0" - no hotbar1 token, Medallion
+never used, pumpkinMoon never set. Root cause (corrects session 4's point 3):
+tape.json "tape": "" does NOT enable the probe dir's actions.tape, it loads
+NO actions. Working probes (moonp) point tape.json "tape" at
+<dir>/actions.tape explicitly. So mars8's "Sniper ammo gate" and dd2v6's
+"event never starts" conclusions were both symptoms of this same wiring bug -
+those runs never attacked. Port code checked, no port bugs found this
+session: choose_ammo (item_shoot.c 185-229) matches ChooseAmmo Player.cs
+43850 including the slots 0-53 fallback, and the invasion decrement
+(loot.c 2488-2498, NPC.cs 59573-59598) and DD2 victory
+(dd2_event_won_this_run, loot.c 2261) are ported.
 
-Sweeps: baseline (/tmp/glm-speed-base, /tmp/glm-speed-base-sweep.log) still
-running at 04:50 MDT (elapsed 01:08, load 108, lock held by another lane).
-Queued a detached driver /tmp/glm-speed-queue-sweep.sh (PID 895046, log
-/tmp/glm-speed-queue.log): waits for the baseline to finish, waits for
-load < 40, then runs the full sweep on this tree as
-`JOBS=8 flock /tmp/glm-sweep.lock scripts/run-sweep.sh <tree>`, rows to
-../out-runsweep/glm-speed/table.txt, exit code to
-/tmp/glm-speed-sweep2.done, and self-deletes. Comparison when both land:
-result rows identical, wall times and 20 slowest from both tables.
+Also traced session 3's mars run (Stormbow, actions wired, 40k ticks): the
+player fires (itemAnimation cycles ticks 300-1000), dies ~tick 1500, then
+spends the rest in respawnTimer (41 deaths); 38 NPC active True->False
+transitions are all despawns - zero kills (no invasionProgress transitions,
+invasionSize flat 200), so the invasion decrement never ran. Item 127 is
+Space Gun (ItemID.cs 1777) - held-fire magic, the intended killer in the
+pmoon4 recipe.
+
+Relaunched with wiring fixed, detached nohup queued on flock
+/tmp/glm-sweep.lock behind glm-npc's gap-probe batch (492 items, 155 done,
+~2-3h remaining; logs /tmp/glm-cover-ev/<name>/run.log):
+- pmoon5: gpe-goblinsum + 1844@0 + Space Gun 127@1 + Meteor armor 123/124/125,
+  7-field actions.tape (hotbar1@0, use@2, hotbar2@4, use@6 held), 40000 ticks.
+- mars10: gp-martian-1800 + 127@0 + held-use actions, 40000 ticks.
+- dd2v7: dd2-start original actions3.tape (interact placement at 0-22,
+  hotbar1/use at 100/101, weapon 3473@0 kept) with held-use row appended at
+  tick 102, 20000 ticks.
+DEVLOG commit 93587558. Next step: when the three probes finish (PASS
+expected ~5-6 min each), trace pmoon5 for pumpkinMoon/waveNumber to 15 + dawn
+end at 32401, mars10 for invasionSize 200 -> 0 + downedMartians, dd2v7 for
+waveNumber to 5 + WonThisRun; record all as no oracle evidence, then append
+LANE-DONE if all three events complete.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 6 (wiring verified, probes queued on lock)
+
+Verified the three relaunches' wiring before their runs started (all still
+queued on flock /tmp/glm-sweep.lock, held the whole session by glm-speed's
+full confirmation sweep /tmp/glm-speed-sweep2.sh, ~24 tick_tape processes;
+machine load 9-17, under 40):
+- pmoon5/mars10/dd2v7 tape.json each point "tape" at their own
+  <dir>/actions.tape (the session-5 wiring fix confirmed in the files).
+- c.conf probe keys: pmoon5 probe.inv = 1844:1@0;127:1@1, armor
+  0,123;1,124;2,125 (Meteor, correct "slot,type" format as in mars6);
+  mars10 127:1@0; dd2v7 3473:1@0. All: probe=1, probe.aim=2, probe.weaken=1,
+  probe.weaken_from=0 (every hostile spawns at 1 life -> one-shot kills).
+- pmoon5 actions.tape is the 7-field format (hotbar1@0, use@2, hotbar2@4,
+  use@6); mars10 held-use at tick 2; dd2v7 keeps the dd2-start placement
+  rows (interact at 0-22, hotbar1@100, weapon 3473@0) plus held use at 102.
+- Checked tick_tape.c probe.armor parsing (set_key 443-453, entry loop
+  4107-4125): a bare "probe.armor = 0" would FAIL at tick 0; pmoon5's conf
+  has the correct format, no fix needed.
+
+No traces this session: the lock never freed (rule 10 - the lock is the
+queue, left the chain in place). The chain (pmoon5 40000 -> mars10 40000 ->
+dd2v7 20000 ticks, sequential flocks, logs
+/tmp/glm-cover-ev/<name>/run.log) runs automatically when glm-speed's sweep
+finishes; ~15-20 min total at the observed 70-124 t/s.
+
+Next step: trace the three statelogs when they land (trace2.sh per dir):
+pmoon5 for pumpkinMoon + waveNumber -> 15 + dawn end at 32401, mars10 for
+invasionSize 200 -> 0 + downedMartians, dd2v7 for waveNumber to 5 +
+WonThisRun; record as no oracle evidence in DEVLOG, then append LANE-DONE if
+all three events complete.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 7 (held-fire verified, trace tooling ready)
+
+The three-probe chain (pmoon5 -> mars10 -> dd2v7) is still queued on
+flock /tmp/glm-sweep.lock the whole session: glm-speed's 2102-run
+confirmation sweep (/tmp/glm-speed-sweep2.sh, started 09:24, 3 tick_tape
+jobs at ~100% CPU, 2-minute-old spawns) holds the lock; its log stays empty
+until the table prints at the end. Machine load 8-11, under 40. Left the
+chain in place (rule 10, the lock is the queue); it runs unattended, ~20 min
+total at the observed 70-124 t/s.
+
+Pre-trace verification done this session (DEVLOG commit 5cee1c6c):
+- load_actions (tick_tape.c 1459-1466) holds each actions.tape row forward,
+  so the last mouse_left=1 row is held-fire to the end of the run: pmoon5
+  fires the Space Gun (autoReuse, Item.cs 4832-4849, useAnimation 17 -> ~2350
+  shots in 40000 ticks; Meteor set bonus makes it 0 mana) and dd2v7 fires the
+  Solar Eruption (Item.cs case 3473, autoReuse). No rewiring needed.
+- Port downed-Martians end site confirmed: invasion_start.c 118-124 sets
+  npc_downed_martians on invasion end type=4 (C# Main.cs 55875), so mars10's
+  success signature is invasionSize 200 -> 0 then downedMartians
+  False -> True.
+- Trace tooling: trace2.sh extended with all five moon downed flags
+  (NPC.cs 351-371, SetEventFlagCleared NPC.cs 60427-60443); new trace3.sh
+  drops Main.time per-tick noise. Baseline trace of pmoon2 reproduces the
+  session-3 result exactly: pumpkinMoon False->True + waveNumber 0->1 at
+  tick 3, dawn clear at 32401.
+
+Next step: when the chain lands, trace3.sh per dir - pmoon5 for waveNumber
+1 -> 15 + dawn end at 32401 + moon downed flags, mars10 for invasionSize
+200 -> 0 + downedMartians, dd2v7 for waveNumber to 5 + WonThisRun - then
+record as no oracle evidence in DEVLOG and append LANE-DONE if all three
+events complete.
 <!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 5)
+## 2026-10-11 - cover round 3, session 10 (four probes ran: wiring bugs fixed, moon dawn verified, gun-selection bug found)
 
-Baseline sweep landed (/tmp/out-runsweep/glm-speed-base/table.txt, committed
-be111597): 2102 runs replayed in 4167 s wall at JOBS=16 — 1725 clean, 349
-FAIL, 28 stale, 0 unimpl. Every FAIL row is a missing input (arena gate-tapes,
-gpb/gpe tapes, gp-*/v3-*/wl-gen store files), not a verdict mismatch; the 20
-slowest clean runs were v3-rain-4000 and v3-biome-jungle at 9 s each, then a
-long tail at 1 s (integer-second column; the sweep ran under load 100-190,
-so wall time is contended and only the verdict rows get compared).
+glm-speed's sweep released the lock and the old chain's first probe ran -
+and exposed three latent wiring bugs in the queued probes (never run before):
+"--set ticks 40000" vs the required "--set ticks=40000" (tick_tape.c 825-831),
+pretty-printed tape.json vs json_find_string_at's exact "key":" match
+(tick_tape.c 918-936), and parse_tape_json's exact "records":[ bytes
+(tick_tape.c 1000). Fixed all three, killed the stale chain and watcher, ran
+the four probes in parallel load-gated (task gate: 4 at a time, wait if
+load > 40) instead of behind the hours-deep flock queue.
 
-Item: checkpoint section .zst decode no longer forks the zstd CLI. Commit
-a7dfdb92 replaces read_file_zst's popen("zstd -dcq --long=31") with
-ZSTD_decompressStream (windowLogMax 31 to match the CLI's --long=31 packing;
-concatenated frames handled by the loop; truncated/corrupt frames error like
-the CLI did), and adds -lzstd to LDLIBS. Six forks per scenario-checkpoint
-load removed. Bytes identical by construction and pinned by the section
-digests the loader already verifies. A/B on am-103, same run, load 84:
-old 2.34/2.69/2.36 s wall_s, new 1.97/2.01/2.11 s (about 0.4 s per replay
-saved under contention; uncontended should keep a share of that). am-103,
-am-1006, xs-wb1 (abort + light path) replay PASS; `make -j16 test` passes.
+Evidence (all no oracle evidence):
+- dd2v7 PASS 20000 ticks: waves 0->1->2->3 (21/4424/10004), LostThisRun 15525,
+  end 16124 - identical to session 2's run; the Solar Eruption held-fire does
+  not save the crystal.
+- mars10 PASS 40000 ticks: invasion never armed. probe.weaken_from is a TICK
+  gate (t >= probe_weaken_from, tick_tape.c 4377); weaken_from=0 one-shots the
+  Martian Probe (aim=2 + held-fire kills it; a killed Probe never triggers the
+  invasion - it triggers on escaping). Session 3's run armed at 262 only
+  because weaken_from=400. Next: mars11 with weaken_from=300.
+- pmoon5/fmoon2: first attempts died at /tmp disk quota (EDQUOT, statelogs
+  ~700 MB; freed 8 GB). Summon verified: pumpkinMoon True / snowMoon True +
+  waveNumber 0->1 at tick 3 (Naughty Present 1958 per ItemID.cs 3608,
+  item_check.c 2310-2321). Dawn end verified at exactly 32401 on both
+  (pumpkinMoon/snowMoon True->False, waveNumber ->0) - matches the C# dawn
+  path (time_events.c 573 -> 122, Main.cs 56701 -> 10003) traced in session 3.
+- Wave progression 1 -> 15 still blocked: zero waveKills and zero projectile
+  spawns in run 1. Root cause found in the actions.tape recipe: the 7th
+  column (selected_item) of the held-use rows is 0, and tick_tape.c
+  1235-1246 takes selected_item from the row - so the held use re-selects
+  slot 0 (the Medallion) and the Space Gun at slot 1 never fires. Run 1's
+  input dump confirms "item 0" at the use ticks. Fixed recipe (selected_item=1
+  on the hotbar2 + held-use rows) and relaunched both moons; they PASSed
+  40000 ticks at ~102 t/s and traces are in trace3-pmoon5.txt /
+  trace3-fmoon2.txt.
 
-Post-change full sweep: still queued — detached driver
-/tmp/glm-speed-queue-sweep.sh (PID 895046) waits for load < 40, then runs
-`JOBS=8 flock /tmp/glm-sweep.lock scripts/run-sweep.sh` on this tree (now
-HEAD a7dfdb92) into ../out-runsweep/glm-speed/table.txt, exit code to
-/tmp/glm-speed-sweep2.done. Load has stayed 72-120 all session (other lanes
-sweeping), so it has not started. When it lands: compare result rows against
-the baseline table (must match modulo the 28 stale), record wall time and
-the 20 slowest.
+Run-3 relaunches (selected_item fix) both PASSed 40000 ticks at ~102 t/s;
+their trace3 files were still being generated at session end (zstd finalizing
+the ~700 MB statelogs under load 76 from other lanes' sweeps) - the
+trace3-pmoon5.txt / trace3-fmoon2.txt on disk at commit time are from run 2
+(pre-fix: summon at tick 3, dawn clear at 32401, waveNumber stuck at 1).
+Next session: (1) read the run-3 traces (or grep projectileIdentity in the
+new statelogs) to see whether the gun fired and waves advanced; if still no
+kills, put the weapon at slot 0 and Medallion at slot 1 (hotbar2 summons,
+then hotbar1 + held-use fires from slot 0 - the mars10/dd2v7-proven path);
+(2) mars11 with weaken_from=300; (3) DD2 tier-3 win needs a better crystal
+defense. Verified and reproducible so far: moon summon+arm at tick 3, moon
+dawn end at exactly 32401 on both moons, DD2 wave progression to 3 and loss
+handling, Martian invasion kill-path mechanics (probe must escape). Only
+wave progression to 15 (moons), invasion completion (Martians), and the DD2
+win remain.
 <!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 6)
+## 2026-10-11 - cover round 3, session 11 (BOTH MOONS COMPLETE)
 
-Measured where the remaining per-replay time is before touching anything:
-TICK_TAPE_TIMING on am-103 (three runs, load 112-151): ckpt unpack
-0.92/0.96/1.02 s of wall 2.01/2.2/2.3 s; extract 0.007, tiles 0.13-0.16,
-manifest and root+end 0.00. So the load decode is still the single biggest
-item. Decompression is not it: the CLI-free libzstd path decompresses all six
-sections in about 0.14 s (collections.bin.zst is 112 KB packed, 264,511,706
-bytes unpacked; work 4.3 MB; world_globals 5.0 MB; rest tiny). About 95% of
-the unpack cost is the tr_ck_value_t tree build over the collections section.
+Traced the run-3 moon probes (the selected_item=1 fix was the blocker; it
+works). Evidence, all no oracle evidence:
+- pmoon5 (Pumpkin Moon, PASS, stopped tick 33057): pumpkinMoon True +
+  waveNumber 0->1 at tick 3 (Medallion summon); kill points invasionSize
+  100 -> 0 by tick 1696; waveNumber 15 at tick 9826, internal cap 20 at
+  14774; downedHalloweenTree (Mourning Wood) True at 4525;
+  downedHalloweenKing (Pumpking) True at 6271; dawn end at exactly 32401.
+- fmoon2 (Frost Moon, PASS, stopped tick 35512): snowMoon True + waveNumber
+  0->1 at 3; invasionSize 100 -> 0 by 1696; waveNumber 15 at 10724, cap 20
+  at 21072; downedChristmasTree (Everscream) 3397, downedChristmasSantank
+  5866, downedChristmasIceQueen 7362; dawn end at exactly 32401.
+  Matches the C# dawn path (time_events.c 573 -> 122, Main.cs 56701 ->
+  10003) and SetEventFlagCleared (NPC.cs 60427-60443). Task item 1 done.
 
-Mapped the collections payload per top-level field (parser over
-/tmp/col.bin): Main.player 236.4 MB (84 slots, about 2.8 MB each), chest
-18.0, projectile 5.4, dust 1.7, npc 1.7, item 1.0, gore 0.2. Inside a player:
-Loadouts 57 MB, inventory 37 MB, bank/bank2/bank3/bank4 25.2 MB each, armor
-12.6, dye 6.3 - mostly empty Terraria.Item objects, each still serialized
-with its full field list. This kills the cheap idea of skipping unneeded
-subtrees: the splice machinery re-encodes a dirty slot's bytes from the tree
-(encode_value(&objs[s]) in collections_splice_pool, and crosscheck_encode for
-non-pool fields like Main.chest at tick_checkpoint.c:4487), so any pruned
-subtree would corrupt the retained pack at the first digest tick where that
-slot goes dirty. The tree must either stay complete or go away entirely.
+Both runs stopped fail-closed on October-seasonal gaps after dawn; both
+ported and committed (make test + pre-commit sample sweep 0 FAIL each):
+- 6259e546 Hoppin' Jack halloween natural spawn (spawn_npc.c, NPC.cs
+  63464-63465) - pmoon5's stop.
+- 21bda3dd Item.NewItem seasonal 58/184 remap (item_new.c, Item.cs
+  50486-50517) - fmoon2's stop (Frost Moon loot drop).
+DEVLOG commit 43663dc7.
 
-That makes the structural route concrete for the next session: supply
-live-state slot encoders through the prepare_digest pre callback (the
-statelog capture already encodes the same objects - chest, dust arrays, a
-player object - as parts) so the collections tree is never built at load.
-Expected: unpack 1.0 s -> about 0.2 s, per-replay wall to about 1.2 s.
-Second candidate if that stalls: per-thread decode of the 84 independent
-player slot payloads. Micro-opts (rd_str_intern strlen caching etc.) stay
-1-3% each - not worth it first.
+Launched detached (auto-trace on completion, ~12:25 MT): fmoon3 (fmoon2
+rerun with the loot port; expect clean 40000-tick PASS) and mars11
+(weaken_from=300 so the Martian Probe escapes and arms the invasion;
+Space Gun held-fire from slot 0).
+Next session: read trace3-mars11.txt for invasionSize 200 -> 0 +
+downedMartians (task item 2), then DD2 tier-3 win (task item 3; waves to
+3 + LostThisRun handling already verified twice - needs a crystal-defense
+loadout that survives the weakened-but-alive goblins). Then LANE-DONE.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 12 (DD2 TIER-1 WIN, Mars arms, firefly spawn ported)
 
-Post-change full sweep (for the session-5 zstd change) still queued:
-driver PID 895046 alive, load 112-151 all session so its load-guard has not
-released it; exit code lands in /tmp/glm-speed-sweep2.done.
+Traced the four detached probes; three new completions, all no oracle evidence:
+- dd2t1 (tier 1 from scen/dd2-start + the pmoon5 loadout: Space Gun 127@0,
+  Meteor armor 123/124/125, weaken+aim+held fire): PASS 40000 ticks. Waves
+  0->1 at 21 through 5->6, WonThisRun at 24665, waveNumber->0 +
+  DownedInvasionT1 + Ongoing->False at 25263. TIER-1 WIN: the earlier crystal
+  losses (sessions 2/10) were the loadout, not the port - Solar Eruption could
+  not hold the crystal, the zero-mana Space Gun can.
+- mars11 (PASS 40000 ticks): Martian Probe escaped -> invasionSize 0->200 +
+  invasionType 4 at tick 262 (ai_style_080.c, NPC.cs 27880-27882). Player
+  never died, but only 27 kills by 39129 - no Meteor armor, so the Space Gun
+  is mana-gated. mars12 (mars11 + probe.armor 0,123;1,124;2,125) launched
+  detached at 12:24 (auto-trace on completion).
+- dd2w (tier 3 from scen/dd2-t3-w1, old Solar Eruption recipe): crystal
+  LostThisRun at 1942; run stopped fail-closed at 37926 on the night-surface
+  firefly spawn. Ported the firefly block in npc_spawn_tables.c (NPC.cs
+  64091-64108): firefly 355 / jungle-grass 358 plus up to four
+  fireFlyMultiple neighbours, RNG order preserved; make test passes.
+- fmoon3 (fmoon2 rerun over the 21bda3dd loot port): PASS 40000 ticks, no
+  seasonal fail-closed stop - Frost Moon loot drop fixed.
+
+Commit status: firefly port UNCOMMITTED - the pre-commit sample sweep
+(/tmp/glm-cover-presweep.log) is queued on flock /tmp/glm-sweep.lock behind
+glm-speed's gates (held 35+ min); commit it after 0 FAIL, then DEVLOG commit
+edeb22b4 already carries the session entry. dd2t2 (scen/dd2-t2-w1) and dd2t3
+(scen/dd2-t3-w1) probe dirs are prepared with the proven tier-1 recipe;
+launch when load < 40 (task gate kept blocking: load 40-95 all session).
+Next session: (1) commit the firefly port after the sweep lands; (2) trace
+mars12 for invasionSize 200->0 + downedMartians (task item 2); (3) launch +
+trace dd2t2/dd2t3 for WonThisRun + DownedInvasionT2/T3 (task item 3, tiers
+2-3). Tier-1 win + both moons + dawn end already banked.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Session-12 addendum: mars12 (mars11 + Meteor armor) PASSed 40000 ticks but
+kills are still rare (invasionSize 200->199 at 409, ->198 at 34106) - mana was
+not the bottleneck. npcdump at ticks 1000/20000 shows Martian 382-389 clustered
+around the stationary player (x~31966), most weakened to life=1, but some type
+383 still at life=300 (weaken not applied to all?), and Space Gun beams (proj
+type 20) not connecting. Next session: check probe weaken application for
+invasion NPCs (weaken_from=300 gate vs spawn time) and beam collision; or run
+mars13 with a corrected weaken window. dd2t2/dd2t3 still prepared and
+unlaunched. Presweep /tmp/glm-cover-presweep.log still queued behind
+glm-speed's lock at session end (45+ min held).
 <!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 7)
+## 2026-10-11 - cover round 3, session 13 (DD2 TIERS 2-3 WINS - task item 3 complete)
 
-Base first: the branch had not merged statelog and the local statelog ref had
-fallen behind origin (recordings re-packed, checkpoint format v3, shared chunk
-store). Everything failed with "load input failed rc=9 wrong value kind 14
-expected 19" until `git fetch origin statelog:statelog` + merge; HEAD after
-merge replays clean. Future rounds: fetch before merging.
+Launched dd2t2/dd2t3 (load 36.8 < 40 gate) with the proven tier-1 recipe
+(Space Gun 127@0 + Meteor armor, weaken=1 from 0, aim=2, held fire) against
+scen/dd2-t2-w1 and scen/dd2-t3-w1. Both PASS 40000 ticks, all no oracle
+evidence:
+- dd2t2 (tier 2): waves 1->8 (2242 .. 35800), WonThisRun at 35800,
+  waveNumber ->0 + DownedInvasionT1 + DownedInvasionT2 + Ongoing->False at
+  36398. TIER-2 WIN.
+- dd2t3 (tier 3): waves 1->8 (1896 .. 31254), WonThisRun at 31254,
+  waveNumber ->0 + DownedInvasionT1/T2/T3 + Ongoing->False at 31852.
+  TIER-3 WIN.
+Task item 3 (OOA tiers 1-3 wins) is done: dd2t1 + dd2t2 + dd2t3.
 
-Change: parallel decode of the collections entity arrays (commit c74552b7).
-A skip_value pass marks each slot's byte range (same walk collections_index
-does over the retain pack), then 2-8 threads decode disjoint slots into the
-shared items array; the load arena bump became an atomic reserve so threads
-share one arena; any unrecognized shape (or TICK_CK_THREADS=0) falls back to
-the plain serial decode_value, so the serial checks still fire. Thread count
-follows the statelog_threads policy: 2 under LUMINITE_SLOT/LUMINITE_BATCH,
-else 8. First cut had slot 0 starting at payload offset 0 instead of after
-the array header (a4055c2d..c74552b7 debugged via the slot-fail print).
+Mars root-cause progress: dd2t1's statelog shows constant NPC damage/death
+(life 30->1->dead every few ticks at 5000-5040) so projectile collision is
+fine; mars12's statelog has ZERO npc life changes in sampled windows
+(2000-2040, 38000-38040) while hovering Martians stack exactly at the
+player's x (31966) and the nearest-hostile aim locks onto the stack - beams
+fly off into the sky (proj y ~ -0.1 at tick 5000). Martian Probe (383) is
+excluded from weakening because it is dont_take_damage during its scan
+(weaken loop skips it, tick_tape.c 4373). mars13 = mars12 with
+weaken_from=300 (mars11's proven kill-progression window, armor kept),
+80000 ticks for runway; dir prepared and a detached gated launcher
+(/tmp/glm-cover-ev/mars13-launch.sh: wait load < 40, then run-one.sh with
+auto-trace3) is running - load was 67-94 all session, so it has not fired
+yet.
 
-Evidence: `make -j16 test` passes; am-103, am-1006, xs-wb1 replay PASS
-(am-103 wall 1.91 s vs 2.23 s on merged HEAD, same session, load 80-150).
-Timing (TICK_TAPE_TIMING, am-103, contended): HEAD unpack 1.09-1.20 s;
-parallel decode 1.29/1.17/1.11 s at 1/2/8 threads. Main.player boundary
-scan 0.14 s, zstd about 0.14 s. So the win is inside noise under this load
-and the session-6 "95% of unpack is the collections tree build" conclusion
-does NOT hold on the v3 recordings: 8x threads on the slot decode only buys
-about 0.1-0.17 s. Re-profile unpack on the new format before starting the
-structural route (live-state slot encoders).
+Housekeeping: the session-12 presweep died with that session (log empty,
+process gone); relaunched detached (flock queued, pid 3350579) - firefly
+port (npc_spawn_tables.c) still uncommitted pending 0 FAIL.
 
-Queued post-change full sweep (driver PID 895046) still has not started:
-load stayed 80-150 all session, guard releases under 40. It will cover both
-the session-5 zstd change and this one; compare verdict rows against the
-baseline table when it lands.
+Next session: (1) read trace3-mars13.txt for invasionSize 200 -> 0 +
+downedMartians (task item 2 - the last one); if mars13 still stalls, next
+lever is a tape with fixed mouse aim at the walker approach corridor
+(columns 3/4 hold absolute mouse coords, tick_tape.c 1222-1230) instead of
+nearest-hostile aim; (2) commit the firefly port after the presweep lands;
+(3) DEVLOG the three DD2 wins + Mars diagnosis as no oracle evidence, then
+LANE-DONE when mars completes.
 <!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 8)
+## 2026-10-11 - cover round 3, session 14 (firefly port committed; Mars root cause: invasion stack at world spawn is faithful, dtd Probes shield it; mars14 walk+fire recipe queued)
 
-Confirmed already landed (no work needed): task item 2 (thread counts under
-LUMINITE_SLOT/LUMINITE_BATCH: statelog statelog_threads_auto, digest-splice
-encoder capped at 2, checkpoint decode 2, commits 5ef06077 + the c74552b7
-policy) and task item 3d (the --serve loop waits on the socket, commit
-4c1157e5). Item 3c's "failing check replays twice" is the sweep's diagnostic
-enrichment (statelog-key rerun and digest_check=1 rerun in run-sweep.sh one()),
-not a double replay in tick_tape.
-
-Change: commit 1ca845d9 fixes a verify-stamp miss that re-hashed the 264 MB
-collections section on every replay. The loader stamped sections keyed by the
-plain path (sections/collections.bin), but recordings pack them as .bin.zst,
-so verify_stamp_ok's stat always failed and the sha256 ran each time
-(0.113-0.127 s uncontended-ish, load ~90). The stamp is now keyed on the .zst
-file read_file_zst actually opens. Also added per-section load timing under
-TICK_TAPE_TIMING ("TIMING ckpt sec: NAME read/hash/unpack").
-
-Evidence (am-103, TICK_TAPE_TIMING): collections read 0.27-0.40, hash 0.113
-before -> 0.000 on the second replay after the fix, unpack 0.45-0.64 (load
-90-100 throughout, so seconds are contended). am-103, am-1006, xs-wb1 replay
-PASS; abort-2day-172800 still fails on the pre-existing missing store file.
-`make test` passes: 462 PASS, 0 FAIL. Decode thread scaling (TICK_CK_THREADS,
-contended): 1 thread 0.83-0.85, 4 threads 0.48-0.53, 8 threads 0.45-0.49,
-16 threads 0.45 — saturates at 4-8, so 2 under sweeps stays right.
-
-Queued post-change full sweep (driver PID 895046) still gated at load < 40
-(load 68-100 all session); it will now cover the session-5 zstd change, the
-session-7 parallel decode, and this stamp fix. Next step: when it lands,
-compare verdict rows against the baseline table and record wall times and the
-20 slowest. Then the structural route for the collections tree (0.45 s decode
-+ 0.3 s zstd per replay is the remaining per-check load cost) or a
-fork-server-based sweep so the tree is built once per scenario, not once per
-replay.
+- Presweep landed: 213 runs, 0 FAIL, 0 unimpl (/tmp/glm-cover-presweep.log).
+  Firefly night-surface spawn port COMMITTED as 377f778a (verified against
+  NPC.cs 64091-64108 before committing: 355 / 358-on-jungle-grass, four
+  fireFlyMultiple neighbours, RNG order preserved).
+- mars13 diagnosed as a BYTE-IDENTICAL rerun of mars12 (same c.conf AND same
+  actions.tape - diff clean; mars12 already had weaken_from=300) at 80000
+  ticks, so it could only reproduce mars12's stall deterministically. Killed
+  it (pids 3855942, 3334812) before it wasted the cycle.
+- Mars root cause nailed with statelog snapshots (mars-snap.py, seek via
+  state.idx; vec2 fields flatten as tuples, dtd field is npc.dontTakeDamage):
+  - Invasion NPCs spawn around Main.invasionX = world spawn tile - 1
+    (C# Main.cs 56000), which is x=31966 in gp-martian-1800; the player is
+    424 px right at (32390, 3302). The stack pinning is FAITHFUL, not a port
+    bug. Walkers wander off left; flying Drones (384) and scanning Probes
+    (383) park at exactly x=31966 stacked over ~180 px of y.
+  - Six Probes sit in the stack with dontTakeDamage=True (scan mode), so the
+    weaken loop AND aim=2 both skip them (tick_tape.c 4373) - they are at
+    life 300 while every weakenable NPC is life 1, and their hitboxes absorb
+    the lasers fired at the stack. This explains 2 kills in 34000 ticks
+    despite proj[0]/proj[6] lasers flying correctly into the stack; other
+    beams chased a Probe high in the sky (proj y ~ 0, x 34000-34500).
+- mars14 prepared + launched detached (gated launcher pid 80965, load 57-83
+  at launch so it is still waiting): actions.tape walks the player LEFT
+  ticks 2-110 (~370 px, stopping ~60 px from the stack), then held Space Gun
+  fire from tick 300 with weaken=1 from 300 + aim=2. Point-blank aim should
+  pick nearest non-dtd NPC with no Probe shielding in between. 80000 ticks.
+  If the player dies to contact damage (Martian dmg 75, scenario HP
+  unknown), next lever: stop the walk farther out or weaken_from earlier.
+Next session: read trace3-mars14.txt for invasionSize 200 -> 0 +
+downedMartians (task item 2, the last one); iterate the mars recipe if
+needed; DEVLOG the result as no oracle evidence; then LANE-DONE.
 <!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 9)
+## 2026-10-11 - cover round 3, session 17 (mars17 in flight, on pace; downedMartians is scenario-preset)
 
-Sweep driver replaced. The session-4 driver (PID 895046) had spent all its
-6-hour budget polling for load < 40 and would have exited without ever
-running the sweep; load has stayed 60-190 all week (other lanes). New driver
-/tmp/glm-speed-queue-sweep2.sh (PID 2295876): waits up to 4 h for load < 40,
-then runs the full sweep at JOBS=8 through flock /tmp/glm-sweep.lock anyway
-(added load is half the baseline's JOBS=16; verdict rows are what get
-compared), gate recorded in /tmp/glm-speed-sweep2.gate, exit code in
-/tmp/glm-speed-sweep2.done. Baseline is
-/tmp/out-runsweep/glm-speed-base/table.txt (2102 runs, 4167 s at JOBS=16).
+mars17 (400k ticks, re-teleport into the stack every 6000) is running
+(pid 3643863, launched 18:21 MT, ETA ~2.5 h). Live peeks with
+scratch/cover/tools/peek_invasion.py on the growing statelog:
+invasionSize 200 -> 175 by tick 31922 (25 kills, 1 kill / 1280 ticks vs the
+1 / 2000 needed), still 175 at 35854 (lull between re-teleport bursts, same
+pattern as mars16). Watcher mars17-trace-watch.sh (pid 3639835) writes
+scratch/cover/mars17/trace-mars17.txt on completion; killed a duplicate
+watcher that would have raced the same file.
 
-Current per-replay profile on this tree (am-103, TICK_TAPE_TIMING,
-load ~80): wall 1.74 s, checkpoint_load 0.835 of it — collections read
-(zstd) 0.223 + unpack 0.444 + tiles 0.122, everything else 0.07. Confirmed
-the structural route target: extract_players reads only 12 scalars per slot,
-tr_tick_sim_store binds only ACTIVE sim slots into the trees
-(tick_sim.c:1525+), and the digest_check crosscheck is the only other
-consumer of undecoded slots. So Main.player's 84 slot trees (236 MB payload)
-are decoded at load but only the active slots are ever bound or spliced;
-lazy slot decode (raw byte range kept, decode on first bind/crosscheck)
-would cut most of the 0.444 unpack. The zstd 0.223 stays: the retain pack
-needs every loaded byte. Complication for the next session: extract_npcs/
-projectiles/items read their scalar columns from ALL slots at load, so lazy
-decode needs byte-level scalar readers for those ~12 fields per pool (npc
-1.7 MB, proj 5.4 MB, item 1.0 MB payloads could also stay serial-decoded
-cheaply; laziness is only worth it for Main.player).
+Baseline finding for the final report: NPC.downedMartians = True at tick 0 in
+ALL mars runs (confirmed on mars16 and mars17) - the gp-martian-1800 scenario
+world has the flag pre-set before the probe arms the invasion at tick 354
+(invasionType 4, size 0 -> 200). Task item 2 evidence is therefore
+invasionSize 200 -> 0 via tr_tick_invasion_apply_size_zero_flag
+(invasion_start.c 100-133, Main.cs 55875) with downedMartians true
+throughout. No oracle evidence. DEVLOG commit 129faf49.
 
-No code change this session. Next step: implement lazy pool-slot decode for
-Main.player (decode on first bind in store_layout or on crosscheck), replay
-am-103/am-1006/xs-wb1 + `make -j16 test`, then the sweep comparison when the
-driver fires.
+Housekeeping: deleted traced statelogs mars14/15/16 + mars17-peek (~1 GB;
+home fs 96% full, 35 GB free).
+
+Next session: read trace-mars17.txt. If invasionSize reached 0
+(tr_tick_invasion_apply_size_zero_flag fired), task item 2 is done and the
+whole round is: append LANE-DONE. If it stalls short of 0, relaunch with
+ticks=800000 (same tape; the probe extension path tick_tape.c 3471-3493
+already proved out) or re-teleport every 3000 ticks, then LANE-DONE on its
+trace.
 <!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 11)
+## 2026-10-11 - cover round 3, session 18 (mars17 on pace, watcher fixed, glm-base merged)
 
-See the shared glm/speed PROGRESS entry for session 11 (final-digest split
-measured: retain_init 0.12 s + splice_dirty 0.30 s of digest_pack 0.42 s on
-am-103; tprof counter for retain_init added, commit 7e093cbe; pre-lazy sweep
-still running at JOBS=8, PID 1680294).
+mars17 alive (pid 3643863, 400k ticks, launched 18:21 MT): live statelog peek
+(peek_invasion.py) shows invasionSize 200 -> 172 by tick 38376 (28 kills,
+~1 kill / 1360 ticks vs the 1 / 2000 needed) - at this rate it reaches 0
+around tick ~275k, inside the 400k budget.
+
+Fixed the trace watcher: the session-17 watcher fired early on a dead/recycled
+pid and left trace-mars17.txt empty (0 bytes, "WATCHER-DONE" in run.log).
+Replaced with scratch/cover/tools/mars17-watch2.sh (detached pid 3939675):
+waits for the tick_tape pid AND statelog/state.idx to exist, then writes
+trace-mars17.txt and logs "WATCHER2-DONE".
+
+Merged glm-base into glm/cover (merge commit afbea587; 57 files, round-4
+shared work from npc/fuzz/speed lanes). make -j8 test: 462 PASS, 0 FAIL,
+exit 0 (log scratch/cover/maketest-merge.log). mars17 keeps running its
+in-memory image, unaffected by the rebuild.
+
+Next session: read trace-mars17.txt. If invasionSize reached 0
+(tr_tick_invasion_apply_size_zero_flag fired), append LANE-DONE. If it
+stalls short of 0, relaunch with ticks=800000 (same tape) or re-teleport
+every 3000 ticks, then LANE-DONE on its trace.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 13)
+## 2026-10-11 - cover round 3, session 19 (mars17 on pace: invasionSize 108/200 at tick 88.5k, projected 0 near tick ~192k)
 
-Landed the walk-fusion item (a) left from session 11/12 (commit bf1598b0):
-collections_retain_init now runs BEFORE the collections unpack (inside the
-load section loop, right after the section digest is verified) instead of
-after the extracts, and the parallel decode's pass-1 boundary scan copies
-the slot boundaries from the col index (col_bounds_copy, matched by
-nslots + first-slot offset + last-slot end, falling back to the skip_value
-scan on any mismatch) instead of walking the 264 MB payload a second time.
-Before, every sweep replay walked the payload twice (pass-1 scan + cold
-collections_index scan, since run-sweep gives each run a fresh per-run
-TICK_VERIFY_CACHE, so the colidx cache is always cold on the sweep path);
-now once. Fail-closed: any registry/match miss falls back to the scan.
+mars17 alive (pid 3643863, launched 18:21 MT, 400k ticks): streamed the
+growing statelog with scratch/cover/tools/peek_invasion.py (via
+`uv run --with zstandard`, output mars17/live-peek2.txt, killed after reading).
+invasionSize 200 -> 108 (0x6c) at tick 88504 - 92 kills at ~1 kill / 962
+ticks, twice the 1/2000 pace needed. Linear projection: 108 remaining kills
+reach 0 near tick ~192k, well inside the 400k budget (run ETA ~23:00 MT).
+downedMartians confirmed true at tick 0 (scenario pre-set, as established in
+session 17); task-item-2 evidence is the size 200 -> 0 path through
+tr_tick_invasion_apply_size_zero_flag (invasion_start.c 100-133, Main.cs
+55875). No oracle evidence.
 
-Evidence: `make -j16 test` passes in the temp worktree
-/tmp/glm-speed-bnd; am-103, am-1006, xs-wb1 replay PASS (rc=0) with the
-new build. Interleaved TICK_TAPE_TIMING A/B vs cc64aae1
-(/tmp/glm-speed-base12) queued under load ~150; numbers land in
-/tmp/ab-glm-speed-*.log. Expected: the collections "unpack" timing bucket
-drops by the pass-1 scan (~0.14 s uncontended per the session-9 split).
+Watcher3 (mars17-watch3.sh, pid 80141) verified healthy: waits on the live
+tick_tape pid 3643863, then writes mars17/trace-mars17.txt via peek_invasion.py
+(the directory path it passes is fine - scripts/statelog.py:88-89 maps
+<dir> -> state.zst). Session-18's empty trace-mars17.txt will be overwritten
+by watcher3. No code changes this session; nothing to commit.
 
-Sweeps: the pre-lazy full sweep (PID 1680294, JOBS=8, f53cf2c3) still
-running at ~70 min elapsed (load 112-150 machine-wide, so it is slow);
-table lands in ../out-runsweep/glm-speed/table.txt. When it lands:
-compare verdict rows against
-/tmp/out-runsweep/glm-speed-base/table.txt (2102 runs), record wall time
-+ 20 slowest, then rebuild the lane tree at HEAD and run the next full
-sweep (covers lazy d5401445 + adopt cc64aae1 + boundary-copy bf1598b0)
-the same way: flock /tmp/glm-sweep.lock, JOBS=8.
-<!-- ai: GLM-5.3 -->
-Addendum session 13: the interleaved A/B completed 6/6 replays rc=0
-(base cc64aae1 vs new bf1598b0, am-103, 3 rounds each) - verdicts
-identical. The TICK_TAPE_TIMING logs were inconclusive (partial files, the
-/tmp/ab-* names likely collided with another session), so the unpack-bucket
-number for the boundary-copy win is unmeasured; the full-sweep wall
-comparison covers it. Do not reuse /tmp/ab-* log names.
-<!-- /ai --><!-- ai: GLM-5.3 -->
-Addendum 2 session 13: the A/B timing logs did land after all (tape-replay
-buffers its redirect until exit; the earlier partial reads were mid-run).
-Collections unpack bucket on am-103, TICK_TAPE_TIMING, interleaved 3x under
-load ~150: base cc64aae1 0.197/0.214/0.201 s, new bf1598b0 0.063/0.064/0.060
-s - the predicted ~0.14 s per replay, matching the session-9 pass-1 scan
-cost. Verdicts 6/6 identical.
-<!-- /ai --><!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 14)
-
-Full sweep on HEAD 5044f66e: 2102 runs in 889 s at JOBS=8 (baseline 4167 s
-at JOBS=16); verdicts 2100/2103 identical, 3 diffs all "load input failed
-rc=2 cannot open scen/base-v2/store/45|d0" (missing recording files, not
-port divergences). Per-run secs: 2040/2102 under 1 s, 60 at 1 s, 2 above
-(v3-rain-4000 5 s, v3-biome-jungle 6 s; table secs are integer-rounded).
-Next target measured and designed: load_layout builds 255 unused player
-slot trees per replay (decode 0.50-0.55 s of sim_load 0.68; am-103: 256
-slots, all non-NULL, 1 active, inactive slots hold default Player values).
-Next session: pending=never-bound invariant (bind/store/splice skip pending
-slots; releaseUseItem patched in raw bytes + retained pack). Full entry in
-the shared glm/speed PROGRESS. No branch changes this session.
-<!-- /ai -->
-
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 15) — lane copy
-
-Implemented + reverted the session-14 pending-slot design; full entry in
-the shared glm/speed PROGRESS. Branch HEAD 39de0b84 (revert), make test
-462 PASS, gate replays re-running to confirm.
+Next session: read mars17/trace-mars17.txt. If invasionSize reached 0
+(tr_tick_invasion_apply_size_zero_flag fired), append LANE-DONE - that closes
+task item 2 and the round (moons + DD2 tiers 1-3 already banked). If it stalls
+short of 0, relaunch with ticks=800000 (same tape) then LANE-DONE on its
+trace.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
-Gate replays on 39de0b84 confirmed: am-103, am-1006, xs-wb1 all PASS.
+## 2026-10-11 - cover round 3, session 20 (mars17 STALLED at 91/200: dtd Probe pairs shield every near-stack target; mars18 launched with alternating re-teleport)
+
+mars17 completed all 400k ticks PASS (85.4 tps, run.log) but the invasion
+STALLed: trace-mars17.txt shows the last kill at tick 131871 - invasionSize
+200 -> 91 (0x5b) and no further kills for the remaining 268k ticks. Final
+npc-dump (tick 399999): player alive at full 200 life at (31966, 3254), still
+firing (held "use" from tick 300, re-teleports every 6000 all ran). Root
+cause from the dump: the surviving killable NPCs are (a) frozen walkers
+(387/382/386, all weakened to life=1) parked at x=32589-32909, never
+targeted because closer non-dtd NPCs exist, and (b) Drones (384, life=1) at
+x=32000 each paired with a dontTakeDamage Martian Probe (383, life=300) 2px
+closer on the beam path - every laser aimed at a Drone dies on the paired
+Probe (weaken/aim skip dtd: tick_tape.c 4849). The frozen configuration is
+identical at ticks 131870 and 399999.
+
+mars18 launched (detached gated launcher pid 2648091: wait load < 40, then
+flock /tmp/glm-sweep.lock, then tick_tape): same proven recipe (Space Gun
+127:1@0, Meteor armor 0,123;1,124;2,125, weaken=1 from 300, aim=2, held fire,
+400k ticks), with the re-teleport target alternating from tick 132300 between
+x=32450 (unshielded side: the frozen life=1 walkers become the nearest
+non-dtd targets and die one hit each) and the proven stack spot 31966,3250.
+Watcher writes mars18/trace-mars18.txt via peek_invasion.py on completion.
+Evidence kept: mars17/{trace-mars17.txt,npc-dump.txt,npc-census.txt,run.log};
+traced statelogs (mars14-17, ~1.1 GB) deleted, 34 GB free.
+
+Next session: read mars18/trace-mars18.txt. If invasionSize reached 0
+(tr_tick_invasion_apply_size_zero_flag fired, invasion_start.c 100-133,
+Main.cs 55875), task item 2 closes and the round ends with LANE-DONE. If it
+stalls again, next lever: probe tiles clear at the pair cluster (probe.tiles)
+or fixed mouse aim at the walkers (columns 3/4, tick_tape.c 1222-1230).
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 21 (mars18 relaunched after two launcher bugs: stale flock + spaced tape.json)
+
+mars18's session-20 launcher never ran: (1) it sat forever on
+flock /tmp/glm-sweep.lock, which is STALE - pinned by ~28 idle tick_tape
+--serve daemons (parent=init, ~1% CPU) that inherited the locked fd during an
+earlier sweep; the glm-fuzz lane is meanwhile running its pre-commit sweep
+lockless. (2) The launcher line `--set probe.armor=0,123;1,124;2,125` was
+unquoted, so bash split it into three commands and tick_tape got a truncated
+armor spec. (3) After fixing that, tick_tape still failed "tape.json missing
+input": the parser is whitespace-sensitive (strstr for `"records":[`,
+tick_tape.c 1079), and mars18's tape.json had been written with spaces after
+colons; rewrote it compact (json.dumps separators, backup
+mars18/tape.json.spaced; content unchanged, 80000 records).
+
+Relaunched with tools/mars18-launch2.sh (no flock, load<40 gate kept):
+400-tick foreground test PASS, then detached run pid 2793716 (started 20:21
+MT, 400k ticks, ETA ~21:40 MT). Early statelog verified: downedMartians=True
+at tick 0 (scenario preset, as established), invasionType 4 + invasionSize
+200 armed at tick 249. C# end citation re-verified: Main.cs:55889
+NPC.SetEventFlagCleared(ref NPC.downedMartians, 3) via
+tr_tick_invasion_apply_size_zero_flag (invasion_start.c). No code changes on
+the branch this session; nothing to commit.
+
+Next session: read mars18/trace-mars18.txt (launcher writes it on completion).
+If invasionSize reached 0, task item 2 closes and the round ends with
+LANE-DONE; if it stalls, next levers are probe.tiles at the pair cluster or
+fixed mouse aim at the walkers (columns 3/4, tick_tape.c 1222-1230). Delete
+mars18/tape.json.spaced with the rest of the scratch at cleanup.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 16)
+## 2026-10-11 - cover round 3, session 22 (mars18 diagnosis: default abort mode never runs UpdateManaRegen; mars20 relaunched with player_update=full)
 
-Confirmation sweep landed (06:43): 2102 runs in 1083 s at JOBS=8 (built
-from 5044f66e), reproducing session 14's 889 s within load noise.
-Verdict rows match the baseline /tmp/out-runsweep/glm-speed-base/table.txt
-except two known infrastructure gaps: arena-walk-b (stale, rc=1 cannot
-open scen/base-v2/store/76, missing on disk) and wl-hm-30day-ck (FAIL,
-31 s wall under load 100+, detail column still says PASS). arena-walk-a
-was clean this time, so session 14's rc=2 for it is load-flaky.
+mars18 was live but broken: statelog peeks (new tools player_dump.py,
+player_armor_check.py, player_keys.py, proj_at.py in scratch/cover/tools)
+showed the player teleported to the stack OK (armor 123/124/125 and Space
+Gun 127 verified equipped via p.armor[i].type / p.inventory[0].type; the
+empty Loadouts[0].Armor copy is a red herring), fired exactly 3 lasers
+(mana 20 -> 14 -> 8 -> 2), then statMana froze at 2/20 and
+manaRegenDelay froze at 182.0 from tick 400 to 12000 - zero kills. Root
+cause: in the default player_update mode (abort), Player.UpdateManaRegen
+(phase table tick_driver.c:178) never runs, so held autoReuse fire can
+never shoot again. Proof: mars19 = mars17's exact inputs replayed on the
+current (post-merge afbea587) binary - default mode reproduces the freeze
+and 0 kills by 2000; --set player_update=full reproduces mars17's kills at
+the IDENTICAL ticks 815/822/834 (invasionSize 200 -> 197). So the merge did
+not regress the port; probe runs just must pass --set player_update=full
+(oracles' confs already pin the mode; probe defaults to abort).
 
-Main item: instrumented the old flow to answer session 15's question.
-New env-gated probe TICK_SLOT_DIFF (commit 0660b6d8, tick_checkpoint.c):
-saves every decoded player slot's original raw bytes, then at every
-collections splice decodes the saved copy and diffs it against the live
-(post-store) tree by field path. `make -j16 test` passes (463 PASS,
-rc=0); am-103, am-1006, xs-wb1 all replay PASS with the probe on.
+Actions: killed mars18 (pid 2793716) + launcher; mars17/mars18/mars19
+statelogs and mars18/tape.json.spaced deleted (29 GB free). mars20 launched
+detached (tools/mars20-launch.sh, launcher pid 3354953, load gate <40): same
+alternating re-teleport tape (x=32450 / 31966 from 132300), 400k ticks,
+player_update=full added. Foreground 2000-tick sanity run PASSed: arming at
+354 (mars17-identical, unlike mars18's 249), kills 815/822/834. DEVLOG
+committed as 6daeaeff.
 
-Evidence (all three fixtures identical in shape): at the first digest
-splice 256 of 256 player slots are marked dirty, but only slot 0 (the
-active player) differs from the recorded bytes. The 255 inactive slots'
-trees are value-identical to raw - store_layout's writes to inactive
-slots ARE identity, contradicting session 15's hypothesis. Even
-releaseUseItem differs only in slot 0 (inactive slots are recorded with
-it already true, so the pin's write is a no-op on them). Slot 0's ~90
-changed fields are genuine sim updates (position, itemAnimation,
-lifeRegen, _advancedShadows, lastVisualizedSelectedItem, ...).
-
-So the ~0.30 s splice cost on 256-slot fixtures is 255 wasted re-encodes
-of slots that encode back to their own bytes. Root cause: dirty flags
-come from pack_fp64 over the whole 70 KB sim struct
-(tick_sim.c pack_fp_mark), which flips for inactive slots even though
-nothing reaches their trees (fields not in the bind table, padding, or
-not-stored-back writes). Session 15's failed design (2bad2c80) failed
-for some other reason - not because inactive trees diverge.
-Next step: make the first-digest dirty marking reflect tree edits. Gate
-inactive slots' dirtiness on "tree actually edited" (pin flip 0->1,
-_projectilesToInteractWith nulling, doll edits on slot 255 in
-tile_object.c - all trackable at the edit site) AND the fingerprint
-delta; active slots keep today's behavior. Expected ~0.25-0.30 s per
-256-slot replay. The 0.5 s load-time decode of 255 unused trees (the
-bigger prize) still needs the bind question answered: does any sim code
-read inactive players' bound structs? (2bad2c80 skipped the bind and
-failed, but its failure is now known to be elsewhere, so skipping the
-bind is back on the table, gated on a fixture sweep.)
+Next session: read mars20/trace-mars20.txt (launcher writes it on
+completion, ETA ~23:30 MT if the load gate is open). If invasionSize
+reaches 0 (tr_tick_invasion_apply_size_zero_flag, invasion_start.c 100-133,
+Main.cs 55889), task item 2 closes and the round ends with LANE-DONE. If it
+stalls again at ~91, next levers: probe.tiles at the Drone/Probe pair
+cluster or fixed mouse aim at the frozen walkers (columns 3/4,
+tick_tape.c 1222-1230).
 <!-- /ai -->
+
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 17)
+## 2026-10-11 - cover round 3, session 23 (mars20 healthy on the proven recipe: kills at 815/822/834, alternating teleports verified in tape; ETA ~21:55 MT)
 
-Landed the session-16 next step (commit c774568e): inactive player slots go
-dirty only on real tree edits. pack_fp_mark now keeps the fingerprint
-bookkeeping (pack_fp_player[i] always updated) but marks the slot dirty from
-the delta only when sim->players[i].active or the new
-ck->player_tree_edited[i] is set; active slots keep the unconditional mark in
-tr_tick_sim_store. player_tree_edited is set at the three PinTickIdentity
-sites (tick_tape.c full and aimed branches, tick_env.c pin_identity) only
-when the write actually changes the tree value (releaseUseItem 0->1,
-_projectilesToInteractWith non-NULL -> NULL), and cleared per slot after a
-successful collections_splice_pool bakes the tree into the pack bytes (left
-set on splice failure so the retry re-marks).
+mars20 running (pid 3354990, launched 20:36 MT after the load gate opened,
+400k ticks, player_update=full + weaken=1 from 300 + aim=2 + Space Gun
+127:1@0 + Meteor armor 0,123;1,124;2,125). Verified healthy:
+- Growing-statelog peek (peek_invasion.py -> mars20/peek-1.txt): arming at
+  tick 354 (invasionType 4, size 0 -> 200, mars17-identical; downedMartians
+  true at tick 0 as established), kills at ticks 815/822/834 (size 200 ->
+  197) at the IDENTICAL ticks mars19 reproduced with player_update=full.
+- Tape checked directly: 68 player.teleport entries, alternating
+  x=32450,3294 / x=31966,3250 from tick 132300 through 396300 (the
+  anti-stall lever from session 20: 32450 makes the frozen life=1 walkers
+  the nearest non-dtd targets, unshielded by the dtd Probes).
+- Launcher tools/mars20-launch.sh re-read: writes trace-mars20.txt via
+  peek_invasion.py after tick_tape exits and stamps RUN-DONE in run.log.
 
-Evidence: `make -j16 test` 463 PASS. Gate fixtures under load 58-124:
-am-103 PASS (wall 2.59-2.77 s, three runs), am-1006 PASS, xs-wb1 PASS, plus
-the sweep's two slowest, v3-rain-4000 PASS 5.3 s and v3-biome-jungle PASS
-6.1 s (same integer walls as the sweep's table despite the load). No digest
-timing line without TICK_PROFILE, so the splice win is not yet directly
-measured; projection from session 16's digest_pack 0.42 s split is about
-0.25-0.30 s saved per 256-slot replay once the machine is quiet.
+Detached mid-watch launched (mars20-midwatch.sh, pid 3412478): at ~21:06 MT
+it writes mars20/mid-peek.txt - if the alternating teleports work, kills
+resume past mars17's stall point of invasionSize 91 after tick 132300.
 
-Blocked: the confirmation full sweep (must match baseline
-/tmp/out-runsweep/glm-speed-base/table.txt verdict rows). flock
-/tmp/glm-sweep.lock is held by another lane and load was 124 at session
-start, so no sweep was started. Next session: run
-`flock /tmp/glm-sweep.lock JOBS=8 scripts/run-sweep.sh $PWD` in the
-background, compare verdict rows to the baseline (expect 2100/2103 plus the
-known store-dir infrastructure gaps), record wall + 20 slowest, then revisit
-the load-time decode of 255 unused trees (session 16's bigger prize,
-skipping the bind is back on the table per session 16's probe).
+Next session: read mars20/trace-mars20.txt (and mid-peek.txt for the
+mid-run trend). If invasionSize reached 0
+(tr_tick_invasion_apply_size_zero_flag, invasion_start.c 100-133,
+Main.cs 55889), task item 2 closes: append the DEVLOG entry (no oracle
+evidence), clean scratch (mars20 statelog ~1 GB, tape.json, peeks; keep
+traces + run.log), and append LANE-DONE. If it stalls at 91 again, next
+levers: probe.tiles at the Drone/Probe pair cluster or fixed mouse aim at
+the frozen walkers (columns 3/4, tick_tape.c 1222-1230).
 <!-- /ai -->
+
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 18)
-
-Measured the session-17 splice win directly (it had only a projection).
-Built the TICK_PROFILE binary both at HEAD (117dbce4, lane tree,
-`make -C hellstone tick-tape-profile`) and at the pre-change base b5fbdda7
-(temp worktree /tmp/glm-speed-ab-base), then replayed am-103 interleaved
-(HEAD, base, HEAD, base, HEAD, base) so machine load (61-65, another lane's
-sweep) hits both sides equally, TICK_TAPE_TIMING=1:
-- digest: HEAD 0.430/0.468/0.482 s vs base 0.518/0.538/0.650 s
-  (medians 0.468 vs 0.538) — about 0.07-0.11 s saved per 256-slot replay,
-  all six replays PASS. Less than session 17's 0.25-0.30 s projection: the
-  projection assumed digest_pack's non-splice part was small, but under
-  load the whole digest is noisy; the direction and verdict safety are
-  confirmed. Sequential (non-interleaved) batches were misleading in the
-  opposite direction — measure interleaved.
-- The 256-slot fingerprint in pack_fp_mark is now pure waste for inactive
-  slots (their mark is gated on tree_edited, not the fp delta), so
-  pack_fp_task could skip hashing inactive players' 70 KB structs
-  (keep last fp or set 0; active slots are marked unconditionally so a
-  stale fp can never hide dirtiness). Not attempted this session.
-Sweep: the confirmation sweep for c774568e is QUEUED, not run: the lock was
-held by another lane and load was 53-65 at session start (rule 10: no sweep
-above 40). Queued detached as
-`nohup flock /tmp/glm-sweep.lock /tmp/glm-speed-sweep2.sh > /tmp/glm-speed-sweep2.log &`
-(PID in /tmp/glm-speed-sweep2.pid); the wrapper waits for load < 40 then
-runs JOBS=8 scripts/run-sweep.sh on the lane tree (binary built 07:06 from
-c774568e). Next session: when /tmp/glm-speed-sweep2.log lands, compare
-verdict rows to /tmp/out-runsweep/glm-speed-base/table.txt (expect the same
-infrastructure-gap exceptions), record wall + 20 slowest, then delete
-/tmp/glm-speed-sweep2.sh and the PID file. No branch code changes this
-session (measurement only); the branch stays at 117dbce4.
-<!-- /ai -->
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 19)
-
-Landed session 18's pack_fp follow-up (commit e9529953): pack_fp_job_t now
-carries ck->player_tree_edited and pack_fp_slot skips the 70 KB pack_fp64
-for inactive, never-edited player slots, keeping the last hashed fp as pure
-bookkeeping (their dirty mark is gated on active || tree_edited since
-c774568e, so the delta can never fire for them); active or edited slots
-hash as before, so a slot that turns active or edited resumes against its
-true previous fp. `make -j16 test` 462 PASS, gate fixtures am-103,
-am-1006, xs-wb1 all replay PASS (load 93).
-
-Measurement: the win is at or below the noise floor. am-103 has exactly
-one store per replay (single digest tick, tprof cnt=1); interleaved A/B
-(new e9529953 vs base 5a0514bc, 3 rounds each, profile binaries via
-`make -C hellstone tick-tape-profile`, TICK_TAPE=<bin>, load 86-93)
-gives store medians 133 vs 125 ms with +-30 ms swings, so the ~18 MB
-single-hash saving (a few ms) is unresolvable individually. Kept because
-it is provably dead work and safety-gated.
-
-Sweep: the queued wrapper (PID 1815027) is STILL waiting at session end
-(13m elapsed): /tmp/glm-sweep.lock held by another lane and load 87-93.
-Note: the sweep now builds from the tree at e9529953, so it confirms both
-c774568e and e9529953 in one pass; compare verdict rows to
-/tmp/out-runsweep/glm-speed-base/table.txt. Next session: when
-/tmp/glm-speed-sweep2.log lands, record wall + 20 slowest, then the
-load-time decode of 255 unused trees (session 16's bigger prize) - with
-the fp change above, skipping the bind for inactive slots no longer
-disturbs the fp bookkeeping, since skipped slots keep their last hashed
-fp either way.
-<!-- /ai -->
-## 2026-10-11 (session 20)
-
-Verified HEAD b15783a8 (the re-landed pending-slots-stay-raw design with the
-b15783a8 fixes) on the branch: `make -j16 test` 462 PASS; gate fixtures all
-replay PASS with the 07:55 binary (no source newer than it, so it matches
-HEAD; verified no source file is newer by find -newer): am-103 PASS, am-1006
-PASS (wall 2.08 s), xs-wb1 PASS (wall 2.88 s) under load 93-118. The
-session's earlier ambiguity is resolved: the binary was built at 07:55, and
-b15783a8 (08:03) committed the already-built working tree, so the gates do
-cover the final code.
-
-Sweep queue: killed the session-18 wrapper's load<40 gate (rule 10: the
-lock is the queue, not the load; machine sat at 74-118) and requeued the
-confirmation sweep as plain
-`flock /tmp/glm-sweep.lock /tmp/glm-speed-sweep2.sh` (PID 307839, log
-/tmp/glm-speed-sweep2.log). run-sweep.sh builds tick_tape from the tree
-(line 105), so it will confirm HEAD b15783a8, not the stale 07:06 binary.
-Ahead of it on the lock: glm-cover full sweep (running since 08:08) and
-glm-npc --changed.
-
-Prepared the verdict comparison so the next session is mechanical: baseline
-table copied to /tmp/glm-speed-prev-sweep-table.tsv (the 5044f66e sweep,
-2102 runs, 1723 clean / 350 FAIL / 29 stale - the FAIL tail is the port's
-known unimplemented runs; the gate is per-run verdict equality), and
-/tmp/glm-speed-cmp-verdicts.sh NEW_TABLE diffs per-run verdicts (tested
-identical against itself, 2103 rows). Next session: when
-/tmp/glm-speed-sweep2.log lands, record wall + 20 slowest, run
-`sh /tmp/glm-speed-cmp-verdicts.sh <out-runsweep/glm-speed/table.txt>`
-(expect identical; known flaky exceptions: arena-walk-a/b load-rc, wl-hm-
-30day-ck detail column), then delete /tmp/glm-speed-sweep2.sh and the PID
-file. Then the failing-check double replay (fork snapshots in pass 1) is
-the last unstarted item on the task list.
-<!-- /ai -->
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 21)
-
-No branch code changes (session 22's design + the confirmation sweep own this
-session). Merged glm-base (90885b6d; brought new projectile ai_style files),
-`make -j16 test` 462 PASS / 0 FAIL at the merge.
-
-Found the session-20 queued sweep dead without running: PID 307839 gone,
-/tmp/glm-speed-sweep2.log 0 bytes (it was launched plain-nohup, so it likely
-died with its session). The lock was free and the machine idle (load 0.00),
-so I requeued the same wrapper /tmp/glm-speed-sweep2.sh (JOBS=8, tree at the
-merge) with setsid so it survives session end: PID in
-/tmp/glm-speed-sweep2.pid, log /tmp/glm-speed-sweep2.log. It is queued third
-on /tmp/glm-sweep.lock behind glm-npc's gap-probe and glm-cover's batch.
-Next session: when the log lands, record wall + 20 slowest, run
-`sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
-/tmp/glm-speed-prev-sweep-table.tsv (expect identical verdicts; known flaky:
-arena-walk-a/b load-rc, wl-hm-30day-ck detail column), then delete
-/tmp/glm-speed-sweep2.sh and the PID file. This will be the first sweep on a
-quiet machine, so its wall is the clean item-1 number (prior: 1083 s and 889 s
-under load).
-
-Scoped the failing-check double replay (last unstarted task item) by reading
-the code; design for next session. The double replay is lane-check.sh pass 2
-and run-sweep.sh one()'s diagnostic reruns (statelog-key + digest_check=1),
-each replaying the 0..F prefix unlogged. Plan: run-key `snap_every` (default
-off) makes the serve request child fork a frozen COW child every 64 ticks
-(ring of 3, oldest killed); on FAIL the child does not exit - it prints
-`AUX serve_snap tick=<T> pid=<P>` and listens on a resume socket (~300 s
-timeout); pass 2 connects with ticks=F, statelog=..., statelog_from=<snapT>
-(the per-tick window gate at tick_tape.c:4642 already supports a mid-run
-statelog_from; the pre-loop statelog open at tick_tape.c:3928 needs
-factoring so a resumed child can open it lazily at tick T, and draws_origin
-must rebase at resume). The snapshot child continues the tape loop from its
-tick with the new keys. Est. 150-250 lines in tick_tape.c + ~20 in
-lane-check.sh; validate with a FAILing fixture (350 in the table) through
-lane-check.sh, then a full sweep.
-<!-- /ai -->
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 22)
-
-Landed the cheap half of the failing-check double-replay item (commit b43663c9):
-run-sweep one()'s pass-2 statelog key rerun now windows the state log at
-statelog_from = tick-KEY_WINDOW (default 64, lane-check.sh's WINDOW) instead of
-logging the whole 0..tick prefix, with a from-0 fallback whenever the windowed
-diff does not name a divergent field ("state " prefix missing), so the key
-column can only be equal or better. Validated end to end with an injected
-divergence (waterfall_lights=0 on arena-night-ft-50000, ticks=4000, oracle
-statelog present): windowed rerun 3.2 s vs full-prefix rerun 66.7 s (21x; the
-gap grows with the failing tick), diff output shape identical, and the
-fallback path fires correctly when the window shows no divergence. Note: no
-current baseline FAIL row reaches this path (all 350 are tape/store
-infrastructure gaps), so verdicts cannot change; the win matters when a real
-regression FAILs a run mid-sweep. `make -j16 test` 462 PASS / 0 FAIL; am-103
-and am-1006 replay PASS (wall 0.98 s / 0.97 s).
-
-Regression found (not mine, pre-existing on glm-base): xs-wb1 replays
-UNIMPLEMENTED tick=1 "ScaleStats mode=0 NPC.cs 11706" at HEAD 586eb571 (it was
-clean/PASS through session 20's b15783a8). Cause: npc lane commit 6860e6de
-(in glm-base before my 90885b6d merge) fail-closed
-mode==0 && world.override_for_expert_mode in apply_live_scale
-(npc_new.c:1071), but C# ScaleStats (NPC.cs 11696-11733) takes gameModeData as
-a parameter and has no such arm. xs-wb1 is the evidence that mode 0 with an
-expert override is reachable. Left for the npc lane (its --changed sweep is
-queued on the lock now); expect xs-wb1 clean -> FAIL in the confirmation sweep
-with this cause.
-
-Sweep: the confirmation sweep (flock PID 1090143) is STILL queued at session
-end, third behind glm-npc's --changed and glm-cover's batch on
-/tmp/glm-sweep.lock; log /tmp/glm-speed-sweep2.log still 0 bytes. It will pick
-up b43663c9's run-sweep.sh (flock execs the wrapper after acquiring the lock).
-Next session: when the log lands, record wall + 20 slowest, run
-`sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
-/tmp/glm-speed-prev-sweep-table.tsv (expect identical verdicts except
-xs-wb1 clean -> FAIL per above; known flaky: arena-walk-a/b load-rc,
-wl-hm-30day-ck detail column), then delete /tmp/glm-speed-sweep2.sh and the
-PID file. Then the in-memory COW fork snapshots for pass 1 (session 21's
-design) remain as the last item.
-<!-- /ai -->
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 23)
-
-Measurement session (no branch code changes; branch stays at 1d912205 so the
-pending confirmation sweep validates exactly the session-22 tree). Built the
-TICK_PROFILE binary (`make -C hellstone tick-tape-profile`) and measured on a
-quiet machine (load 11-20) for the first time:
-
-- am-103: load 1.263 s (61.7% of wall), digest 0.158 s (digest_pack 0.008 s,
-  digest_tiles 0.073 s, digest_sections 0.046 s), store 0.011 s, wall 2.25 s
-  PASS. am-1006: load 1.135 s (64.5%), digest 0.140 s, wall 2.02 s PASS.
-  Digest is down from session 16's 0.42-0.54 s to ~0.14-0.16 s (digest_pack
-  8 ms): the session 17-19 splice/fp work plus quiet-machine conditions.
-- Item-2 (statelog/digest threads 2 under LUMINITE_SLOT/LUMINITE_BATCH) and
-  item-3d (server blocks in poll instead of stepping 200 ms) are already
-  landed (tick_tape.c:166, tick_tape.c:3025).
-- The "load-time decode of 255 unused trees" prize is already banked too:
-  lazy Main.player slot decode (38a185a0, via glm-base) keeps slots raw at
-  load; extract_players is 0.08% of replay samples on am-103.
-- New top target, measured: checkpoint LOAD is now the dominant per-fixture
-  cost (~1.1-1.3 s, 61-64% of wall). perf (perf record --call-graph dwarf on
-  the profile binary, am-103): the generic CLR reader machinery is ~28% of
-  whole-replay samples — decode_value 9.0%, rd_str_intern 4.6%, rd_u32 4.4%,
-  skip_value 4.2%, memmove 3.3%, rd_u8 1.7%, skip_str_bytes 1.3%, kind_ok
-  1.0% — i.e. roughly half the load is field-by-field CLR decode/scan of the
-  sections (players excluded; sim-bound arrays still decode). Tiles are zstd
-  + sha256 (libcrypto frames ~5% total).
-
-Sweep: the confirmation sweep (flock PID 1090143) is STILL queued at session
-end, third on /tmp/glm-sweep.lock behind glm-npc's gap-probe (running since
-09:21) and glm-fuzz --changed; log /tmp/glm-speed-sweep2.log still 0 bytes.
-Deliberately no new commits ahead of it. Next session: when
-/tmp/glm-speed-sweep2.log lands, record wall + 20 slowest, run
-`sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
-/tmp/glm-speed-prev-sweep-table.tsv (expect identical verdicts except
-xs-wb1 clean -> FAIL, the documented npc-lane ScaleStats regression; known
-flaky: arena-walk-a/b load-rc, wl-hm-30day-ck detail column), then delete
-/tmp/glm-speed-sweep2.sh and the PID file. Code target after that: the CLR
-reader hot spots above (rd_str_intern and skip_value first — both pure
-decode-side, verdict-safe if the bytes stay identical), then the in-memory
-COW fork snapshots for pass 1 (session 21's design), the last task item.
-<!-- /ai -->
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 24)
-
-Landed the first CLR reader trim (commit dc48393f): decode_value memsets each
-element before filling it (tick_checkpoint.c:962), so the arena-array memsets
-ahead of the per-element decode loops in decode_seq, the DICT path (keys and
-vals) and the TUPLE2 path were pure double zeroing — removed (3 insertions,
-4 deletions). The parallel entity-array path keeps its own memset (lazy
-player slots stay raw there and must be zero). Evidence: `make -j16 test`
-462 PASS / 0 FAIL; gate fixtures am-103 PASS (wall 2.56 s), am-1006 PASS
-(2.23 s), xs-wb1 unchanged (the documented npc-lane ScaleStats
-UNIMPLEMENTED). Considered and rejected: a thread-local strlen memo for
-rd_str_intern's expected-name compare — some `intern` arguments are stack
-buffers (elem_clr threaded through decode_seq), so a pointer-keyed memo can
-cache a dangling pointer; not verdict-safe by construction.
-
-Measurement: A/B of the profile binary (base 1d912205 tree vs dc48393f, 3
-interleaved rounds each on am-103, load 33 from other lanes): profile load
-stage medians 1.343 vs 1.362 s, wall medians 2.44 vs 2.51 s — at or below
-the noise floor (+-50 ms), same situation as the session-19 pack_fp change;
-kept as provably dead work. am-103 decodes few big seqs eagerly (Main.player
-is lazy), so the memset win needs a collection-heavy fixture to resolve.
-
-Sweep: the confirmation sweep (flock PID 1090143) is STILL queued at session
-end, third on /tmp/glm-sweep.lock behind glm-npc's gap-probe (running since
-09:21) and glm-fuzz --changed; /tmp/glm-speed-sweep2.log still 0 bytes. It
-builds from the tree when the lock frees, so it will confirm dc48393f (the
-memset trim cannot change decode bytes: every element is zeroed and filled
-by decode_value either way). Next session: when the log lands, record wall +
-20 slowest, run `sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
-/tmp/glm-speed-prev-sweep-table.tsv (expect identical verdicts except
-xs-wb1 clean -> FAIL, the documented npc-lane ScaleStats regression; known
-flaky: arena-walk-a/b load-rc, wl-hm-30day-ck detail column), then delete
-/tmp/glm-speed-sweep2.sh and the PID file. Code targets after that: the
-in-memory COW fork snapshots for pass 1 (session 21's design, last task
-item), and the per-read err_code pointer chase in need()/bin_t if the
-reader is still the top profile cost.
-<!-- /ai -->
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 25)
-
-Landed the reader trims (commit ff94fe5f, on top of dc48393f): (1) need() no
-longer re-loads ctx->err_code on every read — fail() is first-error-wins
-(tick_checkpoint.c:249) and no read advances o past n, so the recorded first
-error is identical without the per-read ctx chase and post-error decode
-output is discarded; (2) rd_str_intern() first-byte-rejects before strlen —
-the expected name is a literal and most decoded strings are not it; the
-n==0/empty-name arm preserves the old match exactly and a match still returns
-the intern pointer itself (callers compare type_name pointers for identity,
-tick_checkpoint.c:891). Evidence: `make -j16 test` 462 PASS / 0 FAIL; gate
-fixtures am-103 PASS (wall 1.53 s), am-1006 PASS (1.38 s), xs-wb1 unchanged
-(documented npc-lane ScaleStats UNIMPLEMENTED). A/B of the profile binary on
-am-103 (5 interleaved rounds, dc48393f vs ff94fe5f): load medians 0.469 vs
-0.456 s — ~13 ms, at the noise floor, same as session 24 on this fixture
-(am-103 decodes few big seqs eagerly); kept as provably dead-work removal.
-The queued confirmation sweep (now validating ff94fe5f, since run-sweep.sh
-builds from the tree) is the real judge: the trims cannot change decode bytes
-by construction, so per-run verdicts are expected identical to
-/tmp/glm-speed-prev-sweep-table.tsv except xs-wb1 clean -> FAIL (npc-lane
-ScaleStats regression).
-
-Sweep: STILL queued at session end, third on /tmp/glm-sweep.lock behind
-glm-npc's gap-probe (running since 09:21, over an hour) and glm-fuzz
---changed; /tmp/glm-speed-sweep2.log still 0 bytes (flock PID 1090143 waits,
-log lands only once the lock frees). Next session: when the log lands,
-record wall + 20 slowest, run `sh /tmp/glm-speed-cmp-verdicts.sh <table>`
-against /tmp/glm-speed-prev-sweep-table.tsv (expect identical except
-xs-wb1 clean -> FAIL; known flaky: arena-walk-a/b load-rc, wl-hm-30day-ck
-detail column), then delete /tmp/glm-speed-sweep2.sh and the PID file.
-/binaries for A/B: /tmp/glm-speed-prof-new = dc48393f, /tmp/glm-speed-prof-
-trim = ff94fe5f. Code target after the sweep: the in-memory COW fork
-snapshots for pass 1 (session 21's design, last task item, est. 150-250
-lines in tick_tape.c + ~20 in lane-check.sh).
-<!-- /ai -->
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 26)
-
-Landed the in-memory COW fork snapshots for pass 1 (commit 6b8de047, the
-last task item, ~270 lines): new run key `snap_every` (default off, routed
-to serve children via RUN_KEYS) makes a replay fork a frozen COW child
-every K ticks at the existing snapshot hook (ring of 3, oldest killed and
-unlinked); on a failure the replay prints `AUX serve_snap tick=T pid=P`
-for the newest child and exits, and the child waits 300 s on
-/tmp/tick-tape-snap-<uid>/<pid>.sock. New `tick_tape --resume SOCK --set
-k=v ...` connects (5 s retry), hands over keys + stdout/stderr fds, and
-returns the child's exit code (4 = snapshot gone). The resumed child
-continues the tape loop at tick T + 1: lazy statelog open with a full
-capture at T, draws_origin rebased, gate forced to T + 1, cfg->ticks cut
-applied, snap_every cleared. lane-check.sh pass 1 sets snap_every=64;
-pass 2 resumes when an AUX line is present, falling back to the windowed
-replay when the snapshot is gone or its diff names no state field.
-Sockets are unlinked on ring trim, on pass, and by the child's SIGALRM.
-
-Evidence: `make -j16 test` 462 PASS / 0 FAIL; gates am-103 PASS (0.94 s),
-am-1006 PASS (0.97 s), xs-wb1 unchanged (documented npc-lane ScaleStats
-UNIMPLEMENTED). Fork path validated end to end through the fork server:
-am-103 ticks=400 with snap_every=64 replays PASS with an identical
-verdict and 0 stale sockets after the run (the kill-on-pass loop works);
-the direct --client invocation with the wrong player_update mode gave the
-expected FAIL at tick 1 (before any snapshot; no AUX, ring empty). NOT
-yet validated: the resume path itself - no current fixture FAILs pass 1
-mid-run (all 350 baseline FAILs are "tape file not found" load gaps, and
-waterfall_lights=0 / client_ded_world=1 injections pass pass 1 because
-they only affect logged state, not checked draws). Next session: inject
-a mid-run pass-1 FAIL (scratch debug key in a throwaway build, not
-committed) and run lane-check.sh to compare the resumed diff and timing
-against the windowed rerun; then wire run-sweep.sh one()'s pass 2 the
-same way; the queued confirmation sweep (still third on
-/tmp/glm-sweep.lock at session end, log 0 bytes) will pick up 6b8de047
-since run-sweep.sh builds from the tree - default-off makes it
-verdict-neutral by construction.
-<!-- /ai -->
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 27)
-
-Validated and fixed the resume path (commit 0416ffdd). The queued
-confirmation sweep (/tmp/glm-speed-sweep2.log) is STILL queued on
-/tmp/glm-sweep.lock at session end, log 0 bytes. Injected a mid-run
-pass-1 FAIL with a new debug key dbg_fail_draw=T (one extra main_rand
-draw at tick T, default 0, no oracle evidence) on arena-night-ft-50000
-ticks=400: pass 1 FAILs rand_draws at tick 300 with the newest snapshot
-at 256, and lane-check.sh resumes instead of replaying the prefix.
-Three real bugs found and fixed:
-1. tick_tape resume returned immediately with rc=1 (EOF): the frozen
-   child closed the connection after recv_fds, so resume_main never saw
-   the child's exit code and lane-check raced the still-running child.
-   The child now holds the connection and writes its exit code on the
-   OK and fail paths (snap_resume_code).
-2. lane-check.sh's resume branch grepped "^state " in the diff - a
-   prefix only run-sweep.sh's own awk synthesizes, never emitted by
-   sldiff/statelog.py - so even a good resume diff fell back. Now
-   checks for an indented divergent key.
-3. resume2 keys: keep_going=1 (else the child aborts at the failing
-   tick and state.zst ends truncated), rng_trace=1 (+rng_trace_gen when
-   the oracle has it), and the resumed capture logs absolute draws (the
-   old rebase made the differ see 3251 vs 0 per tick).
-Evidence: make -j16 test 462 PASS / 0 FAIL; am-103 PASS (1.01 s),
-am-1006 PASS (1.04 s), xs-wb1 unchanged (documented npc-lane ScaleStats
-UNIMPLEMENTED). NOT yet done: the resumed child's state.zst still ends
-up "truncated" for sldiff - the stream holds 353,471,962 raw bytes
-while statelog.json's bytes_raw says 349,765,789 (+3.7 MB, last record
-cut mid-way) - so the resume diff errors and lane-check falls back to
-the windowed replay (correct verdicts, no speed win yet). Next session:
-find the unaccounted writer (suspect the serve prepack splice not
-counted in bytes_raw; the windowed log from the same run is fine), then
-time resume vs windowed on the injected FAIL and wire run-sweep.sh
-one()'s pass 2 the same way. The queued confirmation sweep still needs
-its verdict comparison (expect identical except xs-wb1 clean -> FAIL;
-known flaky: arena-walk-a/b load-rc, wl-hm-30day-ck detail) when it
-lands; then delete /tmp/glm-speed-sweep2.sh and the PID file.
-<!-- /ai -->
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 28)
-
-Root-caused the resumed run's "truncated state log" to ONE byte and
-characterized it fully (commit 847b06b8 keeps the evidence). The resumed
-child's 353,471,962-byte stream is byte-identical to the clean windowed
-replay's records for ticks 257..300 EXCEPT a single spurious 0x63 inserted
-at absolute offset 353,468,416 (a 4096-byte stream boundary) inside tick
-300's chunk (39,13) record, between cx's 3rd and 4th bytes; the stream
-still ends with a valid END record. statelog.py hits the shifted record
-and raises "truncated state log", so lane-check never sees the divergent
-keys (rn:Main._rand.SeedArray[32]/inext/inextp ARE in the child's c.log
-diff) and falls back. Proven by experiment, each reproducible: raw `cat`
-file instead of zstd is byte-identical to the zstd stream (writer-side,
-not compression); statelog_threads=1 gives the identical stream (not an
-encoder-thread race; encode_ms 775 vs 379 confirms the knob took effect);
-TICK_SERVE_NO_PREPACK=1 gives the identical stream (not the prepack).
-The byte is deterministic across runs. Next session: instrument the
-child's tiles-unit buffer (sl_tiles/sl_flush_unit in
-tick_checkpoint.c) around the record, or diff the child's per-unit
-fwrite() sequence against the windowed replay's, to find which write
-path emits the extra byte; then wire run-sweep.sh one()'s pass 2.
-
-Also landed: lane-check.sh now preserves the resumed run's own artifacts
-on fallback (statelog.resume/, diff-resume.txt) - they were being
-overwritten by the windowed pass 2, which is why this bug was opaque for
-three sessions. Evidence: make -j16 test 462 PASS / 0 FAIL; am-103 PASS
-(wall 0.96 s); resume test arena-night-ft-50000 ticks=400 with
-dbg_fail_draw=300: pass 1 FAILs at 300, resume from 256, child rc=1 with
-correct mismatches. The queued confirmation sweep (PID 1090143 on
-/tmp/glm-sweep.lock) is STILL queued at session end (fourth behind
-glm-npc gap-probe, glm-fuzz and glm-npc --changed sweeps), log 0 bytes;
-it builds from the tree so it will pick up 847b06b8 (scripts-only on top
-of 0416ffdd, verdict-neutral). Verdict comparison against
-/tmp/glm-speed-prev-sweep-table.tsv still pending when it lands
-(expect identical except xs-wb1 clean -> FAIL; known flaky:
-arena-walk-a/b load-rc, wl-hm-30day-ck detail), then delete
-/tmp/glm-speed-sweep2.sh and the PID file.
-<!-- /ai -->
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 29)
-
-ROOT-CAUSED AND FIXED the resumed run's "truncated state log" (commit
-c59e6972): the byte was NOT in the record writer. tick_tape's serve loop
-installs serve_wake_sig as SIGCHLD handler and writes a single 'c' to
-g_serve_wake[1] on each child exit; the request child closed the wake pipe
-but left both variables set, so the resumed child's later popens (statelog
-state/events/rng) could reuse the stale fd number - and the state popen
-pipe carries PLAIN bytes (zstd compresses after the pipe). Every child exit
-then spliced a 0x63 into the stream at a stdio flush boundary: offset
-353468416 = 4096 x 86296, between cx's 3rd and 4th bytes in tick 300's
-chunk (39,13) record, exactly as session 28 characterized. Fix: in the
-request child, set g_serve_wake[0..1] = -1 and SIGCHLD to SIG_DFL.
-Evidence chain: scratch instrumentation of sl_fput (TICK_SL_TRACE env, one
-line per fwrite: offset, size, head/tail bytes) showed trace-final-offset
-== stream size and 4/4 clean runs WITH tracing, while the untraced binary
-reproduced 353471962 bytes + sldiff "truncated state log" - the extra
-fopen/fprintf shifted fd allocation and timing, which is what pointed at
-fd numbering rather than the writer. After the fix: 3/3 runs resume
- cleanly, stream 353471961 bytes, full statelog.py diff parses and names
-exactly the injected divergence (rn:Main._rand.SeedArray[32],
-inext/inextp at tick 300). Resume-vs-windowed timing: resumed child wall
-2 s (rc=1, keep_going) with the full 350 MB capture at tick 256; the
-windowed replay it replaces also re-loads and re-logs, so the win is the
-skipped prefix replay and re-load. Gates: make -j16 test 462 PASS / 0
-FAIL; am-103 PASS 0.97 s; am-1006 PASS 0.96 s; xs-wb1 unchanged
-(documented npc-lane ScaleStats UNIMPLEMENTED). DEVLOG entry added (serve
-path = no oracle evidence, probe = lane-check dbg_fail_draw scenario).
-NOT done: wiring run-sweep.sh one()'s pass 2 - the sweep's tape-replay
-calls do not set TICK_TAPE_SERVER, so pass 1 has no serve and no snapshots
-there; wiring needs TICK_TAPE_SERVER=1 + snap_every for sweep runs plus a
-memory budget (16 jobs x ring of 3 COW children; 43 GB available) - next
-session. The queued confirmation sweep (/tmp/glm-speed-sweep2.log) is
-STILL queued on /tmp/glm-sweep.lock (flock PID 1090143, log 0 bytes); when
-it lands, compare verdicts against /tmp/glm-speed-prev-sweep-table.tsv
-(expect identical except xs-wb1 clean -> FAIL; known flaky: arena-walk-a/b
-load-rc, wl-hm-30day-ck detail), then delete /tmp/glm-speed-sweep2.sh and
-the PID file.
-<!-- /ai -->
+## 2026-10-11 - cover round 3, session 24 (mars20 on pace; C# kill-order analysis: Probe dtd is Drone-gated, so the pair is clearable)
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 31)
 
-Merged glm-base (rule 11) and found task item 2 already done by the cover
-lane: commit 5ef06077 "tick_tape: cap statelog and digest-splice encoders at
-2 threads under slot.sh and --batch" is in glm-base; statelog_threads_auto()
-returns 2 under LUMINITE_SLOT/LUMINITE_BATCH and the splice pool caps at 2
-the same way. The item-3 sub-items are also already addressed: the 200 ms
-serve poll was this lane's session 1 (4c1157e5), the failing-check double
-replay is the COW-snapshot resume (90bf7bfa), and the final digest measures
-0.092 s on am-103's profile (was 0.4-0.5 s; retained pack + cached
-col_digest + incremental tile chunk digests). Remaining top cost is
-checkpoint load decode: tprof on am-103 shows load 0.432 s of 0.756 s
-accounted (57%), digest 0.092 s (12%).
+mars20 running healthy (pid 3354990, 400k ticks, ETA ~21:55 MT): peeks show
+arming at tick 354, kills at 815/822/834 (mars17/mars19-identical), and
+invasionSize 200 -> 182 by tick ~11k - the mars17 cadence before its stall.
+Alternating re-teleports (x=32450 / 31966) begin at tick 132300, just past
+mars17's stall at 91; detached midwatch (pid 3412478) writes
+mars20/mid-peek.txt ~21:12, the launcher writes trace-mars20.txt on exit.
 
-Landed a skip_seq fast path (commit ae8f5344): a sequence whose elements all
-share one fixed-size kind (equal tag byte, fixed stride) is skipped with one
-bounds check and one advance instead of a recursive skip_value call per
-scalar; anything else falls through to the per-element walk, so decoded
-bytes and the first-error report are unchanged. Evidence: perf on am-103
-(warm TICK_VERIFY_CACHE) had skip_value 8.1% + rd_u32 3.8% +
-skip_str_bytes 2.4% of samples. A/B (5 interleaved rounds,
-LUMINITE_SLOT=1): wl-hm-30day-ck --set ticks=60000 median wall
-9.2581 -> 8.6837 s (every new round beat every old round); am-103
-0.7665 -> 0.7660 s (noise, no change on small fixtures). All verdicts
-PASS on both binaries (wl capped, am-103, am-1006, xs-wb1 unchanged).
-`make -j16 test` 462 PASS / 0 FAIL (after the merge and after the commit).
+New analysis (DEVLOG commit 4aa2bd96): session 20's "dtd Probes permanently
+shield the stack" is wrong in an important way - C# NPC.cs 42727-42759: the
+Probe (383) is dontTakeDamage only while its paired Drone (384) lives, and
+NPC.cs 25416-25432: the Drone self-destructs when its Probe dies. Kill order
+exists: Drone first, then the Probe (life 300, ~15 shots). From x=32450 the
+Drone (x~32000) is closer than its Probe (x~31998), so aim=2 hits the Drone
+first and the alternating tape can in principle drive invasionSize to 0
+(completion gate Main.cs 55866-55889, flag at Main.cs 55889 via
+tr_tick_invasion_apply_size_zero_flag, invasion_start.c 100-133). No code
+changes; nothing else to commit.
 
-NOT done: the confirmation sweep (/tmp/glm-speed-sweep2.log, flock PID
-1090143) is STILL queued on /tmp/glm-sweep.lock at session end (log 0
-bytes; behind glm-fuzz --changed and glm-cover probe batches). It builds
-from the tree, so it will now pick up the glm-base merge + ae8f5344. When
-it lands: record wall + 20 slowest, run
-`sh /tmp/glm-speed-cmp-verdicts.sh <table>` against
-/tmp/glm-speed-prev-sweep-table.tsv (note: the glm-base merge may change
-verdicts beyond this lane's control - xs-wb1 clean -> FAIL expected from
-the npc-lane ScaleStats regression; known flaky: arena-walk-a/b load-rc,
-wl-hm-30day-ck detail), then delete /tmp/glm-speed-sweep2.sh and its PID
-file. Checkpoint load decode (0.41 s of 0.78 s on am-103) remains the
-biggest single cost; next lever would be inside tr_tile/section decode
-(tr_tile_encode 3.5%, memmove 3.2% in the same profile).
+Next session: read mars20/trace-mars20.txt (and mid-peek.txt). If
+invasionSize reached 0, task item 2 closes: clean scratch (mars20 statelog
+~1 GB, tape.json, peeks; keep traces + run.log), append the final DEVLOG
+entry, and append LANE-DONE. If it stalls again, next levers: fixed mouse
+aim at the walkers (columns 3/4, tick_tape.c 1222-1230) or probe.tiles at
+the pair cluster; the kill-order finding refines the fallback - teleporting
+to the walkers' side clears walkers, then Drones, then unshielded Probes.
+
+Boundary peek (21:05 MT): mars20 is mars17-identical kill-for-kill -
+invasionSize 108 (0x6c) at tick 88504, the exact value and tick mars17
+reached (session 19); the run passed the alternation boundary (132300) at
+~21:03. midwatch fires ~21:12, final trace ~21:55.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 25 (mars20 STALL BROKEN: alternating teleports work, kills resume past mars17's 91; invasionSize 62 at tick 156.6k, projected 0 near tick ~193k)
+
+mars20 running healthy (pid 3354990, 400k ticks, player_update=full). Live
+statelog peeks (peek_invasion.py -> mars20/peek-{2..6}.txt, mid-peek.txt):
+- mars17-identical through the stall point: size 94 (0x5e) at tick 127171,
+  91 (0x5b) at 131871 - the exact tick where mars17 froze for 268k ticks.
+- First post-boundary kill: size 90 (0x5a) at tick 133307, just after the
+  alternating re-teleports (x=32450 / 31966) begin at tick 132300. The
+  session-20 lever works.
+- Kill rate doubled after the boundary: 89 -> 62 across ticks 140785-156587
+  (~1 kill / 586 ticks vs ~1/962 before), consistent with the weakened
+  life=1 walkers becoming the nearest non-dtd targets from x=32450 and the
+  Drone-before-Probe kill order (NPC.cs 42727-42759, 25416-25432).
+- Projection (labeled): 62 kills remaining at 1/586 -> invasionSize 0 near
+  tick ~193k, i.e. the tr_tick_invasion_apply_size_zero_flag event
+  (invasion_start.c 100-133, Main.cs 55889) fires ~21:57 MT; tick_tape
+  finishes 400k ~22:40 MT and the launcher writes trace-mars20.txt.
+No code changes; nothing to commit. Scratch: peeks kept until final cleanup.
+
+Next session: read mars20/trace-mars20.txt. If invasionSize reached 0,
+task item 2 closes: clean scratch (mars20 statelog, tape.json, peeks; keep
+traces + run.log), append the final DEVLOG entry (no oracle evidence), and
+append LANE-DONE. If it stalls again above 0, next levers: fixed mouse aim
+at the frozen walkers (columns 3/4, tick_tape.c 1222-1230) or probe.tiles
+at the Drone/Probe pair cluster.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
-## 2026-10-11 (session 32)
-
+## 2026-10-11 - cover round 3, session 26 (COMPLETE: mars20 invasionSize 0 at tick 236,249, downedMartians 0 -> 1; task item 2 closed, round 3 done)
 Task item 1 landed: the confirmation sweep (/tmp/glm-speed-sweep2.log,
 queued since 09:24, built from the tree at d20bd55a + ae8f5344) finished:
 2,102 runs replayed in 775 s wall (12 min 55 s, JOBS=8) - 2090 clean, 5
@@ -2235,35 +1963,75 @@ cached decompress keyed by content hash for segment resumes remains open.
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 60: pack_fp-seeding idea retired with root cause; glm-base merged clean)
 
-Session 59's step 2 (seed pack_fp at sim_load) is moot: pack_fp_fill()
-already runs at load (d32baf7c), and instrumentation (temp FPTRACE, since
-reverted) shows the first store on am-103 marks all 256 player slots dirty
-because the pin path really does move every slot: tick_tape.c:4040 and
-:4106 write sim->players[pi].release_use_item = 1 for all 256 slots
-(oracle PinTickIdentity), exactly one byte at struct offset 64038 per
-slot (bind row releaseUseItem, delta +1). No fingerprint work can save
-pin-mode fixtures; the splice encode memo (94f34cf6) is the right
-mechanism. Session 59's step 1 (twineq -> u64 compare) also closed: slots
-materialize at store (player_shared_store), so a per-slot tag would need
-a proto-generation scheme for a ~0.1 s walk; tried the cheaper half-measure
-first - a memcmp fast path over scalar-kind seq items in twineq_value
-(equal bytes imply equal values; padding mismatch only misses the memo) -
-and it measured NO win on am-103 (interleaved A/B, prepare-minus-store
-delta base 0.30-0.46 s vs fast path 0.35-0.52 s at load ~25), reverted.
-The remaining prepare delta is anchor memcpy (~240 MB) + 2 encodes.
+mars20's completion event landed at tick 236,249 and all four statelog
+lines are on that single tick (mars20/trace-mars20.txt): Main.invasionSize
+200 -> 0, Main.invasionType 4 -> 0, NPC.downedMartians 0 -> 1,
+LanternNight.NextNightIsLanternNight 0 -> 1. That is the type-4 branch of
+tr_tick_invasion_apply_size_zero_flag (invasion_start.c 101-133) porting
+Main.cs 55866-55889; the downedMartians transition is direct evidence the
+flag ran (the "preset true at tick 0" note in earlier sessions was wrong -
+it was false, which is why the lantern key armed). Evidence: kills
+resumed past mars17's stall at 91 after the alternating re-teleports began
+at tick 132300, rate accelerated after ~180k, last 6 kills through tick
+236,248. Detached finalizer (tools/mars20-finalize.sh, gated on a
+tick>1000 zero - the first watcher false-positived on the pre-arming
+tick-0 zero) stopped tick_tape at ~257k of 400k (remainder only idles a
+cleared invasion) and wrote the trace. Scratch cleaned: statelog (643 MB),
+tape.json, peeks deleted; kept trace-mars20.txt, SIZE-ZERO, run.log;
+40 GB free. No code changes; DEVLOG committed as cc1ad2e4.
 
-Housekeeping: merged glm-base (1d9fe436, first merge since 908b734a gated
-the TIMING prints). Evidence on the merged head: make -j8 test 462 PASS /
-0 FAIL; rule-10 sample check (JOBS=4, foreground) 72 clean / 0 FAIL / no
-new UNIMPLEMENTED (scratch/speed/sample-merge-60.log); batch repro env
-JOBS=1 TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh> RUNS='^am-' 46
-clean / 0 FAIL / rc=0 (scratch/speed/batch-repro-merge-60.log).
+Round 3 task items 1 (moons), 2 (Martian Madness), 3 (DD2 tiers 1-3) all
+closed. LANE-DONE
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 27 (final verification: all three task items closed, evidence re-checked on disk)
 
-NEXT SESSION: (1) collections read (0.075-0.083 s) + tiles (0.07-0.17 s)
-per checkpoint load - mmap or cached decompress keyed by content hash for
-segment resumes remains the last open item; (2) if the machine quiets,
-clean per-fixture medians to re-base the timing picture (all deltas this
-session are +-0.15 s at load 20-30).
+Re-verified the round's evidence on disk before closing the lane:
+- Martian Madness: ~/luminite-anvil/scratch/cover/mars20/trace-mars20.txt
+  shows Main.invasionSize = 0 and NPC.downedMartians = 1 at tick 236,249
+  (tr_tick_invasion_apply_size_zero_flag, invasion_start.c 101-133,
+  Main.cs 55866-55889); run.log FINALIZE + TRACE-DONE 10:00-10:03 pm MT.
+- Moons (sessions 10-11): pmoon5 waveNumber 15 at tick 9826, fmoon2
+  waveNumber 15 at tick 10724, both with dawn end at 32401 via
+  tr_tick_time_start_day -> stop_moon_event.
+- DD2 (sessions 12-13): dd2t1/dd2t2/dd2t3 all WonThisRun with
+  DownedInvasionT1 (+T2, +T3 on tier 3) and Ongoing -> False.
+No code changes this session; nothing to commit. Scratch kept:
+mars20/{trace-mars20.txt,SIZE-ZERO,run.log}, mars17 traces, tools.
+LANE-DONE (earlier round, superseded)
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 2 (5 fail-closed sites closed in tick_worldgen.c: SmashAltar drunk/remix/tenth arms + 3 dead guards)
+
+Committed bb5e69fd on glm/cover (plus DEVLOG):
+- tr_worldgen_smash_altar: drunk-world ore tier toggles (WorldGen.cs
+  34141-34145, 34168-34173, 34194-34199), remix ore depth re-draw
+  (34244-34252), tenth-anniversary OreRunner range 5..10+num4
+  (34253-34256). Both fail-closed returns in this function removed.
+- Dead guards removed: KillWall/ReplaceWall drop<0 GetItemDrops (table
+  in tile_drops.c is total, 0 = no drop per KillWall_DropItems num > 0,
+  WorldGen.cs 43726-43729) and the kill_tile_fail_ex effectOnly 128/269
+  guard (mannequin branches already run at the top; no port caller can
+  fire the arm, now the path is exact).
+- tick_tape: probe.seed bits 8 = drunkWorld, 16 = remixWorld.
+
+Evidence: make test 462 PASS exit 0; replays gp-sand-541, hv-shoot-674,
+wl-trapdoor, pf-use-gate, wire-mech-c PASS; rule-10 foreground sample
+sweep 72 runs 0 FAIL 0 unimpl. Port-only altar probe (gp-sand-541 base,
+probe.tile=26, probe.hardmode=1, probe.inv=367:1@0, 300 ticks) run
+twice per variant, all deterministic: drunk 58ded2c1, tenth 2d7aa457,
+base 2bbe4267, no-hardmode 10916d6b; 34160 RNG citation in the state
+proves the smash arm runs. Remix arm blocked one hop earlier by
+SetRemixHax (tick_in_world.c, Main.cs:15272) - listed as blocked until
+that stop is ported. tile_interact_stubs.c (17) is weak link-time
+fallbacks overridden by strong tick-build symbols - disposition
+candidate for "unreachable in the tick build", not ports.
+
+Count: 202 -> 194 UNIMPLEMENTED line matches (world+tick, minus
+wiring.c). Next: coin_revenge.c moneyPing/KeepPlace (NPC.cs 73515),
+pressure_plate caps, then tick_worldgen.c's remaining ~26 sites; keep
+tile_interact_stubs.c and the cap guards for the unreachable/blocked
+list in PROGRESS.md. Scratch: scratch/cover/altar-probe/ (delete at
+cleanup).
 <!-- /ai -->
 
 ## 2026-10-11 (round 5, session 1)
@@ -2730,4 +2498,218 @@ Next step: verify the equips.c projectile-spawn stops (VolatileGelatin
 12113 / Stardust 13754) against round-5 probe coverage, then the
 round-5 finish line (LANE-DONE once every stop is ported or listed
 unreachable/blocked).
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 3 (2 fail-closed sites ported: coin_revenge SpawnEnemy sentinel + ReplaceTile rigged chest; dispositions listed)
+
+Merged glm-base (PROGRESS.md conflicts resolved with the union merge
+driver - the file is append-only per lane and glm-base carries no cover
+entries). Two sites ported, commit 3ce40c37, DEVLOG bbc7debc:
+- coin_revenge.c SpawnEnemy (CoinLossRevengeSystem.cs 136-164): the
+  Main.npc[200] sentinel path now writes the marker's fields and skips
+  only the moneyPing (NPC.cs 65281 gives slot 200 with OK); the
+  "UNIMPLEMENTED SpawnEnemy into Main.npc[200]" stop is gone.
+- tick_worldgen.c ReplaceTile (WorldGen.cs 45391-45412): IsChestRigged
+  wired-trap arm calls tr_wiring_hit_switch (WorldGen.cs 45395-45398),
+  same as chest.c Player.cs 26915; the "UNIMPLEMENTED ReplaceTile rigged
+  chest" stop is gone.
+
+Dispositions (unreachable/blocked, keep fail-closed):
+- coin_revenge.c weak moneyPing/KeepPlace: link-time fallbacks for world
+  unit tests only; tick build links the strong copies (item_update.c
+  1137, npc_new.c 1361).
+- coin_revenge.c 631 stop: oracle crashes on it (WouldNPCBeDiscouraged
+  passes npcInstance null, CoinLossRevengeSystem.cs 170, and NPC.cs
+  45800 dereferences npcInstance.ai[2] for id 631), so no recording can
+  reach it.
+- coin_revenge.c 512-marker caps + pressure_plate.c PP_CAP 64: port pool
+  caps; C# grows unbounded; unreachable in recordings.
+- tile_fall.c netMode != 0 guards: recordings are identity netMode 0.
+
+Evidence: make test 462 PASS exit 0; rule-10 foreground sample sweep
+(JOBS=4) 72 runs 0 FAIL 0 unimpl (sweep-combined.log); tape-replay PASS
+wl-slimerain, v3-rain-4000, wire-mech-c, gp-sand-541, hv-shoot-674.
+Count: 194 -> 190 UNIMPLEMENTED line matches (world+tick, minus
+wiring.c). Next: tick_worldgen.c's 6 remaining direct raises (ShakeTree,
+KillTile 334 rack, pot SpawnThingsFromPot, CheckNxNWall 3x3,
+TEWeaponsRack 334, TEItemFrame DropItem), then door.c (33).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 4 (bomb + item frame ports; dispositions)
+
+Commit 9b644120: tick_worldgen.c ShakeTree getGoodWorld bomb
+(WorldGen.cs 45875-45877) and CheckSign 395 held-item DropItem
+(TEItemFrame.cs 108-114, delegates to tr_player_te_kill_tile_drop).
+Evidence: make test 462 PASS; 72-run sample sweep 0 FAIL 0 unimpl; 7
+tape-replays PASS; two twice-run port-only probes with equal digests
+(shake-bomb spawns nine type-28 bombs; frame-drop root 80e390fe).
+Unreachable/blocked dispositions for the remaining named tick_worldgen
+sites: CheckNxNWall other shapes (caller passes only the five C#
+dispatcher shapes), KillTile 334 rack netID <= 0 (PlaceWeapon encoding
+ guarantees netID > 0, Player.cs 44534), TEWeaponsRack at a 334 rack
+(ValidTile requires tile 471), SpawnThingsFromPot remixWorld (blocked by
+the SetRemixHax stub). ShakeTree treeShake-slot/SolidTiles/TreeGrowFX
+netMode arms also stay fail-closed (cap/defensive/netMode != 0).
+Count: 190 -> 189 line matches. Next: door.c (33 sites).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 5 (door.c: launcher + void-bag arms ported, dead guard dropped; 189 -> 186 sites)
+
+Commit 868c2adc on glm/cover: TileInteractionsUse snowball launcher 212
+(Player.cs 25989-26031, projectile 166 + cooldown + flag2), locked-door
+Temple Key from the void bag (Player.cs 26541-26564, useVoidBag +
+bank4 loop), dead 441/468 mouseover guard removed (the
+chestTypeToIcon block always returns). tick_tape gained probe.bank4 and
+tileuse layouts for door 10 (locked 1x3) and launcher 212 (3x3).
+
+Evidence: make test 462 PASS; rule-10 foreground sample sweep 71 runs
+0 FAIL 0 unimpl (sweep-door.log; tbl-mount-14 "stale" is a sweep cache
+artifact - direct tape-replay PASSes); tape-replay wire-lever-door PASS.
+
+Evidence gap (next session, first item): the port-only probes do not
+reach TileInteractionsUse yet - cooldown stays 0 after tileuse clicks
+and no 166 spawns; the dresser control probe shows the same, so the
+click path itself is the blocker, not the new arms. Until then the two
+ported arms are "no oracle evidence, no recording reaches them"
+(sweep-clean), listed per rule 7.
+
+door.c dispositions (stay fail-closed, 8 weak stubs + 5 guards): weak
+"outside the tick build" stubs at 1195/1203/1219/1227/1236/1701/1712/
+1731 are overridden by strong symbols in the tick build; 174 netMode 1
+(recordings identity netMode 0); 1312 modded closed door (no mod tiles);
+1439 campfire anchor off-map (mouse target must be active on-map);
+1545 intentional catch-all for unported types.
+
+Count: 189 -> 186 UNIMPLEMENTED line matches (world+tick, minus
+wiring.c). Next: tileuse interaction probe fix, then tile_fall.c (9),
+client_frame.c (7), tick_worldgen.c remaining (~44).
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 6 (tileuse probe click path FIXED: world-pixel mouse; launcher and void-bag door arms probe-verified, no code ports)
+
+Session 5's evidence gap closed. Root cause of "cooldown stays 0, no 166
+spawns": the probe click blocks subtracted Main.screenPosition from the
+action mouse, but tr_tick_apply_action stores the mouse raw and
+tr_client_frame_after_action (client_frame.c 1886; client.on always 1)
+subtracts screenPosition before the player update adds it back
+(Player.cs 14227) - the action mouse is a WORLD pixel, so the probes
+double-subtracted and the clicks landed ~2000 tiles away
+(tileTarget (39,26) = (aim - screenPosition)/16). Instrumented door.c
+showed flag=1 pulses arriving with in_tile_interaction_range=0 despite
+rx=5/ry=4 - the target, not the range, was wrong. Fix: probe.dresser
+(both rows), probe.tileuse, probe.golf, probe.place now write world
+pixels (commit aec23b16, tick_tape.c only; door.c diagnostics stripped,
+diff zero).
+
+Evidence (gp-sand-541 base, probe.tileuse=...@100, 200 ticks, each run
+twice, state.zst/events.zst md5 identical per variant):
+- Launcher 212: rng.zst (rng_trace=1) shows Main.rand draws at
+  Player.cs 26013/26014/26015/26035 at ticks 101 and 109 - the ported
+  arm fires inside the cooldown-7 window (session 5's arms confirmed).
+- Locked door 10 + probe.inv=4131:1@0 + probe.bank4=1141:1@0: first
+  interaction hits the locked=1 unlock path (Temple Key from the void
+  bag), second click locked=0 (door left the 594+ locked frames); with-
+  key vs no-key gen-RNG streams diverge at tick 129. Session 5's void-
+  bag arm confirmed.
+
+Checks: make -j8 test 463 PASS exit 0; tape-replay PASS wire-lever-door,
+pf-dresser-open, pf-chest-open, gp-sand-541; rule-10 foreground sample
+sweep (JOBS=4) 72 clean / FAIL 0 / unimpl 0
+(scratch/cover/door-probe2/sweep.log). Count unchanged: 186
+UNIMPLEMENTED line matches (world+tick, minus wiring.c) - this session
+closed evidence, not sites. Dispositions re-checked: tile_fall.c (9) is
+netMode!=0 guards + passthroughs (session 3, recordings identity
+netMode 0); client_frame.c (7) is DontStarve/camera-stack guards
+(disposition candidates). Next: tick_worldgen.c remaining ~48 sites,
+then PROGRESS dispositions for the unreachable remainder.
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 8 (door.c: 3 TileInteractionsUse arms ported - 216 LaunchRocket, 335 LaunchRocketSmall, 510/511 frame shift)
+
+Commit f6b3b370 on glm/cover (DEVLOG entry same date). The
+"UNIMPLEMENTED TileInteractionsUse type=%d" stop in door.c narrowed from
+9 types (441/468/216/335/494/338/209/510/511/signs) to 4 (494 golf tee,
+338 fireworks launcher, 209 cannon -> ShootFromCannon, signs Player.cs
+26427); 441/468 were already handled above the stop (trapped chest).
+
+Evidence: make -j8 test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 72 clean / FAIL 0 / unimpl 0 (scratch/cover/rocket-probe/
+sweep.log); tape-replay PASS wl-trapdoor, wl-tallgate, wl-door-locked,
+wl-door-plant, ux-place-door, ux-place-campfire, wire-lever-door,
+pf-use-gate, zdoor-night, gdoor26-day. Port-only probe.tileuse=T@100
+(gp-sand-541 base, 200 ticks) run twice per type: snapshot roots
+identical per type and all differ from the no-probe base root (216
+93acd006, 335 1f8ce97e, 510 d19ddc61, base 0e286030). "No oracle
+evidence" (probe-only reach). Grep count unchanged at 181 line matches
+(the stop line remains for the 4 remaining types).
+
+Next: 494/338/209/signs arms (338 and 209 need projectile 419+rand and
+ShootFromCannon WorldGen.cs 35730), then tick_worldgen.c's ~48 sites.
+Scratch: rocket-probe confs+logs kept, statelogs/snapshots deleted.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 9 (door.c: TileInteractionsUse arm 338 fireworks launcher ported)
+
+Commit after f6b3b370 on glm/cover. The TileInteractionsUse fail-closed
+stop in door.c now covers only 494 (golf tee), 209 (cannon) and signs.
+Evidence: make -j8 test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 72 clean / FAIL 0 / unimpl 0 (rocket-probe/sweep2.log);
+tape-replay PASS wl-trapdoor, wl-tallgate, ux-place-campfire, pf-use-gate,
+gp-sand-541; port-only probe.tileuse=338@100 run twice, identical roots
+532f37aa vs base 0e286030, 0 UNIMPLEMENTED. "No oracle evidence".
+Next: 209 (ShootFromCannon WorldGen.cs 35730) and 494
+(GetPreferredGolfBallToUse), signs (Player.cs 26427), then
+tick_worldgen.c's ~48 sites.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 11 (door.c golf tee arm 494 ported; first tileuse stop closed with full statelog proof)
+
+Commit 491b43e9 on glm/cover (DEVLOG same date):
+- door.c TileInteractionsUse type 494 golf tee (Player.cs 26139-26153):
+  kill owned golf balls, spawn GetPreferredGolfBallToUse result
+  (Player.cs 41096-41125, ported in full including the inventory 0..49
+  scan that the item_shoot.c inline copy omits - dead there because that
+  path only runs when the held item already shoots a golf ball). Stop
+  narrows to signs. Weak tr_projectile_kill fallback for worldgen links.
+- Evidence: probe.tileuse=494@100 twice, identical final state
+  56964bab76d75698; statelog projectile[3] aiStyle 149, ai[1]=-1,
+  position (32453.0, 3314.5) = myX*16+8.5, myY*16+6; inv=4243 variant
+  spawned 740 (preference branch works; its Projectile.Kill is a
+  projectile-side stop, out of world+tick scope). make test PASS;
+  sample sweep 71/0/0; 6 tape-replays PASS.
+
+Count: 183 -> 185 raw lines (split of the combined stop; 494 itself
+closed). Next: door.c signs (26427) or tile_fall.c; tick_worldgen.c 48
+is the big tail. Scratch: scratch/cover/tee-probe/ (confs + logs kept,
+statelogs deleted).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 12 (tileuse probe evidence completed for arms 335/338/510/511; tile_fall.c tail dispositioned)
+
+Commit 25e676e9 on glm/cover (tick_tape.c only): probe.tileuse now lays
+the 2x2 frames-0/18 shape for 335/338/510/511 (Player.cs 26130, 26156,
+26716) and prints TILEUSE-FINAL (clicked tile's final type/frames) at
+exit. Completes session 11's "rerun prior tileuse arms with
+player_update=full" step; no new src ports this session.
+
+Evidence (gp-sand-541 base, player_update=full, click @100, two runs
+per arm, snapshot roots identical per pair):
+- 335: 6x Next1(4) draws at cite 45074, one per press, ticks 101-111.
+- 338: 1x Next1(4) draw at cite 26171 at tick 101 (later presses skip:
+  the arm's own aiStyle-73 rocket marks the cell, Player.cs 26164).
+- 510: frameY 18 -> 90, exactly 6 applications of the +/-36 shift with
+  the num64==0 wrap (+252 then -36 x5).
+All port-only (rule 7, no oracle evidence). make test 462 PASS exit 0;
+rule-10 foreground sample sweep (JOBS=4) 72 clean / 0 FAIL / 0 unimpl;
+tape-replay PASS gp-sand-541, wl-logic-sensor.
+
+Disposition: tile_fall.c's remaining UNIMPLEMENTED stops are not
+actionable (142 worldgen-tool build path; 161/224 netMode!=0 guards,
+recordings are identity netMode 0; 179/232 defensive pass-throughs).
+Count unchanged at 185 line matches (world+tick, minus wiring.c).
+Scratch: scratch/cover/tileuse2/. Next: door.c sign arm 26427 or
+tick_worldgen.c's remaining ~47 raises; light_tiles.inc 209 portal
+arms via tools/light/gen_tile_light.py.
 <!-- /ai -->

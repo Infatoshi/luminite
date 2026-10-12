@@ -112,12 +112,6 @@ static void get_sandfall_proj_data(int32_t type, int32_t *proj_type,
     }
 }
 
-static int falling_type_supported(int32_t type)
-{
-    return type == TR_TILE_SAND || type == TR_TILE_SILT
-        || type == TR_TILE_SLUSH || type == TR_TILE_PEARLSAND;
-}
-
 /* Tile.ClearTile. Tile.cs:141-147. Does not clear type or frames. */
 static void clear_tile(tr_world_t *w, size_t id)
 {
@@ -159,13 +153,10 @@ int tr_worldgen_spawn_falling_block_projectile(tr_worldgen_sim_t *sim,
         return TR_WG_OK;
     if (!allows_sandfall(w, i, j))
         return TR_WG_OK;
-    if (!falling_type_supported(type)) {
-        tr_tick_sim_fail(tick, TR_TICK_ERR_UNIMPLEMENTED,
-                         "UNIMPLEMENTED WorldGen.cs:64430 "
-                         "SpawnFallingBlockProjectile type=%d at %d,%d",
-                         (int)type, (int)i, (int)j);
-        return TR_WG_ERR_UNIMPLEMENTED;
-    }
+    /* WorldGen.cs 64451-64453: no type gate here — the caller checks
+     * TileID.Sets.Falling[num] (WorldGen.cs 64377-64379) and
+     * GetSandfallProjData (WorldGen.cs 64831-64880) defaults to proj 31,
+     * dmg 10 when FallingBlockProjectile[type] is null. */
     if (tick->world.net_mode != 0) {
         tr_tick_sim_fail(tick, TR_TICK_ERR_UNIMPLEMENTED,
                          "UNIMPLEMENTED WorldGen.cs:64452 "

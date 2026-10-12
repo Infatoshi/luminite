@@ -9166,6 +9166,7 @@ Totals: npc+projectile grep stops 1285 -> 1262. Next step: loot.c data
 guards audit (which of den<=0 / banner>=688 / wave>=21 arms can fire
 with the generated tables), projectile_update.c Kill drop/visual arms
 (1875, 3576, 3818, 3938, 9432), npc_update.c residue, ai_style_087/088.
+<!-- /ai -->
 ## 2026-10-11 (round 4, session 24)
 
 <!-- ai: GLM-5.3 -->
@@ -9388,6 +9389,7 @@ no code change, recordings untouched).
 <!-- /ai -->
 
 <!-- ai: Claude -->
+<!-- /ai -->
 ## 2026-10-11: standard-world worldgen is exact end to end on Anvil (supersedes "36 / 107 bodies")
 
 Measured 10:55 pm MT on Anvil at statelog 440a53a1, standard small world,
@@ -9532,6 +9534,7 @@ PASS; standard accept-exact pass 106 still PASS prefix [0,107)
 (foreground JOBS=4) 71 runs 0 FAIL 0 unimpl. All six p2 worlds now
 prefix [0,107) exact.
 LANE-DONE
+<!-- /ai -->
 ## 2026-10-11 (round 5, session 1)
 
 <!-- ai: GLM-5.3 -->
@@ -9886,6 +9889,7 @@ NEXT SESSION: coins allow-list (coins.c) and extra_jumps allow-list
 ExtraJump.cs:118 etc.) - the last round-5 stops.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+<!-- /ai -->
 ## 2026-10-12 (round 5, session 11: SantankMountJump.OnStarted ported, probe.ejump; coins stop classified)
 
 extra_jumps allow-list burn-down, commit ec3206b2 on glm/fuzz, `make
@@ -9928,4 +9932,414 @@ NEXT SESSION: verify the equips.c projectile-spawn stops
 (VolatileGelatin 12113 / Stardust 13754) against the round-5 probe
 coverage, then the round-5 finish line (LANE-DONE once every stop is
 ported or listed unreachable/blocked).
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 1 (tile_fall whitelist dropped: ebonsand probe spawns proj 56; door.c trapdoor/tall-gate OOB guards ported to GetTileSafely semantics; 225 stops -> 218)
+
+Round 4 stop burn-down started (225 UNIMPLEMENTED sites in world/ + tick/
+excluding wiring.c). Two stops ported and committed:
+
+- fa3c03e1 tile_fall.c: dropped the 4-type falling whitelist in
+  SpawnFallingBlockProjectile (WorldGen.cs 64451-64453 has no type gate;
+  GetSandfallProjData 64831-64880 defaults proj 31/dmg 10; the caller's
+  TileID.Sets.Falling check is already in worldgen_tile_core.c 12342).
+  Evidence (port-only, no oracle evidence): probe.tile=112 midair
+  (probe.tile_dy=-2, probe.seed=1, hv-shoot-674 base, 300 ticks) PASSes
+  twice with identical state e86192df316f and the statelog shows
+  projectile 56 dmg 10 at tick 10 falling with the tile cleared.
+- (this commit) door.c: the four ShiftTrapdoor/ShiftTallGate OOB guards
+  now follow Framing.GetTileSafely (Framing.cs 412-423) - OOB reads are
+  an empty tile, OOB writes dropped (WorldGen.cs 36518, 36533, 36606,
+  36780). No oracle evidence (no recording frames a gate off the edge).
+
+Gates both commits: make test 462 PASS exit 0; gp-sand-541, wl-trapdoor,
+wire-mech-c, pf-use-gate replays PASS; rule-10 sample sweep (foreground,
+JOBS=4) 71 runs 0 FAIL 0 unimpl, twice. The tick-accept-world-tile-fall
+target cannot run on Anvil: fixtures world-tile-fall-v1 live on tetra
+(sidecar missing) - pre-existing environment gap, not a port mismatch.
+
+Follow-up: direct-call unit probe for the OOB arms; next stops in
+tile_interact_stubs.c (17) and coin_revenge.c (10).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 2 (5 sites closed in tick_worldgen.c: SmashAltar drunk/remix/tenth arms + 3 dead guards)
+
+- tr_worldgen_smash_altar: drunk-world ore tier toggles ported
+  (WorldGen.cs 34141-34145 adamantite pre-switch, 34168-34173 mythril,
+  34194-34199 cobalt), remix ore depth j2 re-draw (34244-34252), and the
+  tenth-anniversary OreRunner strength range 5..10+num4 (34253-34256).
+  Replaces both fail-closed returns (drunk/tenth 34141/34254, remix
+  34244). No oracle evidence for the new arms: probe reach is
+  gp-sand-541 + probe.tile=26 + probe.hardmode=1 + probe.inv=367:1@0
+  (Pwnhammer) 300 ticks - probe.seed=8 (new drunkWorld bit) PASSes twice
+  with identical state.zst 58ded2c1c683dc416ec99af6b8f5bafc, probe.seed=1
+  (tenth) PASSes twice with 2d7aa45721a27d8fbfca24ee7c564c9d, both
+  contain the 34160 RNG citation proving the smash ran; the base
+  hardmode probe (2bbe4267...) and no-hardmode probe (10916d6b...) differ
+  as expected. remix probe blocked one hop earlier by the SetRemixHax
+  stub (tick_in_world.c Main.cs:15272) - the remix arm is unreachable
+  until that stop is ported.
+- KillTile/ReplaceWall: the drop<0 GetItemDrops guards were dead -
+  tr_world_kill_wall_get_item_drops (tile_drops.c, full WorldGen.cs
+  43730-44388 table) returns only positive item ids or 0, and
+  drop_wall_item culls 0 exactly like C# KillWall_DropItems num > 0
+  (WorldGen.cs 43726-43729). 2 sites closed.
+- kill_tile_fail_ex: removed the effectOnly 128/269 guard. The mannequin
+  branches run at the top (kill_tile_mannequin, WorldGen.cs 46247-46276);
+  after them the 470/475 survive test, dust loop and effectOnly return
+  are shared below, matching KillTile 46247-46383. No oracle evidence:
+  no port caller can fire the arm (Collision.HitTiles and the worm/
+  projectile paths require solid tiles, try_pound requires slopeable/
+  solid), but the fail-closed stop is gone and the path is now exact.
+- tick_tape: probe.seed bits 8 = drunkWorld, 16 = remixWorld (port-only).
+
+Count: 202 -> 194 UNIMPLEMENTED line matches in world+tick excluding
+wiring.c (5 fail-closed sites). Gates: make test 462 PASS exit 0;
+gp-sand-541, hv-shoot-674, wl-trapdoor, pf-use-gate, wire-mech-c replays
+PASS (tape-e3 not on Anvil, pre-existing); rule-10 sample sweep
+(foreground, JOBS=4) 72 runs 0 FAIL 0 unimpl after the commit.
+Scratch: ~/luminite-anvil/scratch/cover/altar-probe/ (delete at cleanup).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 3 (coin_revenge SpawnEnemy sentinel + ReplaceTile rigged chest HitSwitch ported; coin_revenge dispositions)
+
+Merged glm-base (union merge driver for PROGRESS.md, whose conflicts were
+append-only lane entries; make test 462 PASS exit 0 after the merge). Two
+fail-closed sites ported, commit 3ce40c37:
+- RevengeMarker.SpawnEnemy (CoinLossRevengeSystem.cs 136-164): NPC.NewNPC
+  returns the Main.npc[200] sentinel when full (NPC.cs 65281, port already
+  returns TR_TICK_CS_MAX_NPCS with TR_TICK_OK); the marker's field writes
+  now run on the sentinel and only the moneyPing is gated on num < 200
+  (netMode 0). Removed the "SpawnEnemy into Main.npc[200]" stop.
+- ReplaceTIle_DoActualReplacement (WorldGen.cs 45391-45412): the
+  IsChestRigged (WorldGen.cs 25914-25919) wired-trap arm calls
+  tr_wiring_hit_switch (45395-45398), the same pattern chest.c already
+  uses for Player.cs 26915; SendData(59) is a netMode-0 no-op. Removed
+  the "ReplaceTile rigged chest" stop.
+
+Dispositions (listed in PROGRESS.md, not ports):
+- coin_revenge.c weak tr_npc_money_ping / tr_npc_set_defaults_keep_place:
+  link-time fallbacks for world unit tests; the tick build links the
+  strong copies (item_update.c 1137, npc_new.c 1361), unreachable.
+- coin_revenge.c 631 stop: WouldNPCBeDiscouraged passes npcInstance null
+  (CoinLossRevengeSystem.cs 170) and NPC.cs 45800 would dereference
+  npcInstance.ai[2] for id 631 - the oracle itself crashes, so no
+  recording can carry a type-631 AI-style-3 marker. Keep fail-closed.
+- coin_revenge.c 512-marker caps and pressure_plate.c PP_CAP 64: port
+  pool caps; C# grows unbounded, unreachable in recordings.
+- tile_fall.c netMode != 0 guards: recordings are identity netMode 0.
+
+Evidence: make test 462 PASS exit 0; rule-10 sample sweep (foreground,
+JOBS=4) 72 runs 0 FAIL 0 unimpl; tape-replay PASS wl-slimerain,
+v3-rain-4000, wire-mech-c, gp-sand-541, hv-shoot-674. tick_worldgen
+direct UNIMPLEMENTED raises left: 6 (ShakeTree, KillTile 334 rack,
+pot SpawnThingsFromPot, CheckNxNWall 3x3, TEWeaponsRack 334, TEItemFrame
+DropItem) plus propagation. Scratch: sweep logs under
+~/luminite-anvil/scratch/cover/.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 4 (2 fail-closed sites ported: ShakeTree getGoodWorld bomb + TEItemFrame DropItem at CheckSign; 4 of 6 named sites disposed as unreachable)
+
+Commit 9b644120 on glm/cover:
+- ShakeTree getGoodWorld bomb (WorldGen.cs 45875-45877):
+  Projectile.NewProjectile(type 28, velocity Main.rand.Next(-100,101) *
+  0.002f, ai0/ai1 = 16f) via tr_projectile_new; the Main.rand draw is
+  tr_rng_next_range(&sim->main_rand, -100, 101, site 45876). Remaining
+  shake_fail arms stay fail-closed: treeShake slot cap (C# list grows
+  unbounded), SolidTiles internal error, TreeGrowFX netMode != 0.
+- CheckSign 395 held-item arm (WorldGen.cs 29457-29463): replaced the
+  fail-closed raise with tr_player_te_kill_tile_drop (TEItemFrame.cs
+  108-114 + InterruptItemUsageIfOverTile, Player.cs 3191-3196) - the same
+  oracle-covered helper the KillTile 395 arm takes (46341-46363); the run
+  continues to the 3270 drop and TEItemFrame.Kill as before. No oracle
+  evidence for the exact branch (no recording breaks a frame holding an
+  item); probe below reaches the frame TE interaction.
+
+Dispositions for the other 4 named sites (stay fail-closed, listed in
+PROGRESS.md): CheckNxNWall other shapes (tick_worldgen 2652) - the only
+caller passes exactly the five shapes C# dispatches (30790-60802);
+KillTile 334 rack netID <= 0 (1829) - PlaceWeapon writes netID + 5000 +
+100 with netID > 0 (Player.cs 44534); TEWeaponsRack at a 334 rack (2997)
+- ValidTile requires tile 471 at the TE position; SpawnThingsFromPot
+remixWorld (2133) - blocked one hop earlier by SetRemixHax (session 2).
+
+Evidence: make test 462 PASS exit 0; rule-10 foreground sample sweep
+(JOBS=4) 72 runs 0 FAIL 0 unimpl (sweep-r4s4.log); tape-replay PASS
+wl-slimerain, v3-rain-4000, wire-mech-c, gp-sand-541, hv-shoot-674,
+wl-trapdoor, pf-use-gate. Port-only probes, run twice each, manifest
+digests equal: shake-bomb (chop-448 base, probe.seed=2 getGoodWorld,
+probe.shake=150, 301 ticks) spawns nine type-28 bombs ("projs: 28 ..." x9)
+- only the ported branch creates those; frame-drop (chop-448 base,
+probe.tileuse=395@30, 120 ticks) root 80e390fe10f2bc6d, state differs
+from the no-tileuse base. Scratch: scratch/cover/{shake-bomb,frame-drop}/.
+Count: 190 -> 189 UNIMPLEMENTED line matches (world+tick, minus
+wiring.c). Next: door.c (33 sites).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 5 (door.c: 3 sites closed, 1 dead guard removed; probe evidence partial)
+
+Merged glm-base first (no conflicts). Commit 868c2adc on glm/cover:
+- TileInteractionsUse snowball launcher 212 (Player.cs 25989-26031): the
+  arm now spawns projectile 166 with the four Main.rand draws cited by C#
+  line (26013/26014/26015/26035), sets the 7-tick cooldown (decrement
+  already ported in player_update.c, Player.cs 20417-20418) and
+  tile_interaction_happened (flag2 at Player.cs 26946-26947 is reached
+  with or without releaseUseTile - no later branch matches 212).
+- Locked-door Temple Key from the void bag (Player.cs 26541-26564):
+  useVoidBag gate (Player.cs 19239), bank4 consume loop, SendData(52) is
+  a netMode-0 no-op. Fail-closed stop removed.
+- Deleted the dead 441/468 TileInteractionsMouseOver guard
+  (Player.cs 27461): the chestTypeToIcon block above it always returns.
+- tick_tape: probe.bank4 key; probe.tileuse layouts for door 10 (1x3
+  locked column frames 594/612/630) and launcher 212 (3x3).
+
+Evidence: make test 462 PASS exit 0; rule-10 foreground sample sweep 71
+runs 0 FAIL 0 unimpl (sweep-door.log; tbl-mount-14 shows "stale" in the
+sweep but tape-replay of it PASSes directly - sweep cache artifact, not
+a failure). tape-replay wire-lever-door PASS.
+
+No oracle evidence for the two ported arms yet: the port-only probes do
+not reach TileInteractionsUse. probe.tileuse=212@30 (gp-sand-541 base,
+60 ticks, run twice, digest-identical) shows
+snowBallLauncherInteractionCooldown 0 at ticks 31/33/40 and no 166 in
+proj_dump; the rclick-tape recipe (hv-shoot-674 scenario + probe.tile +
+tape clicks at 2/62/122/182, gap-probe format) also does not fire -
+cooldown stays 0. The dresser probe (probe.dresser=30) uses the same
+click machinery and also shows no visible state change, so the gap is in
+the interaction click path itself, not the new arms; next session
+should debug why controlUseTile pulses do not reach
+LookForTileInteractions (candidate: Main.netMode/mapFullscreen gates or
+releaseUseTile never arming). Dispositions already listed: the 8 weak
+"outside the tick build" stubs in door.c (1195,1203,1219,1227,1236,
+1701,1712,1731) are overridden by strong symbols in the tick build;
+174 is netMode 1 (recordings are identity netMode 0); 1312 modded-door
+and 1439 campfire off-map are unreachable (mouse target must be an
+active on-map tile); 1545 is the intentional unported-type catch-all.
+Count: 189 -> 186 UNIMPLEMENTED line matches (world+tick, minus
+wiring.c). Next: finish the tileuse interaction probe, then
+tile_fall.c (9) and client_frame.c (7).
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 8)
+
+tileuse click path FIXED, both door.c arms now probe-verified (no oracle
+evidence; commit is tick_tape.c-only). Root cause: the probe click blocks
+subtracted Main.screenPosition from the action mouse, but ApplyAction
+stores the mouse raw and tr_client_frame_after_action (client_frame.c
+1886, client.on is always 1) subtracts screenPosition before the player
+update adds it back (Player.cs 14227) - net effect the action mouse is a
+WORLD pixel and the probes double-subtracted, landing the clicks ~2000
+tiles away (tileTarget (39,26) = (aim - screenPosition)/16, clamped).
+Fix: probe.dresser (both rows), probe.tileuse, probe.golf and probe.place
+now write world pixels directly (place keeps its camera pin). Diagnostic
+path: instrumented door.c showed flag=1 clicks arriving with
+in_tile_interaction_range=0 despite rx=5/ry=4 - the target itself was off.
+
+Evidence per arm (gp-sand-541 base, probe.tileuse=...@100, 200 ticks, run
+twice each, state.zst/events.zst md5 identical per variant):
+- Launcher 212: rng.zst draws at Player.cs 26013/26014/26015/26035 at
+  ticks 101 and 109 (the cooldown-7 window) - the ported arm fires.
+- Locked door 10 + probe.inv=4131:1@0 + probe.bank4=1141:1@0: first
+  interaction hits locked=1 (unlock path, key from the void bag), second
+  hits locked=0 (door left the 594+ locked frames); with-key vs no-key
+  gen-RNG streams diverge (extra draws at tick 129, frame-change
+  downstream). Both session-5 arms are now probe-reached.
+
+Checks: make -j8 test 463 PASS exit 0; tape-replay PASS wire-lever-door,
+pf-dresser-open, pf-chest-open, gp-sand-541; rule-10 foreground sample
+sweep (JOBS=4) 72 clean / FAIL 0 / unimpl 0 (door-probe2/sweep.log).
+door.c diff is zero (diagnostics stripped). Scratch: door-probe2 logs
+kept, statelogs deleted. Count: 186 (no new ports - this session closed
+the evidence gap). Next: tile_fall.c (9), client_frame.c (7),
+tick_worldgen.c remaining ~44.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 7 (orb_smash KillTile_MakeTileDust dust arm ported; probe.orb reaches it)
+
+orb_smash.c: the fail-closed "UNIMPLEMENTED KillTile_MakeTileDust
+Dust.NewDust WorldGen.cs:51011" stop is gone. The per-dust loop now calls
+tr_npc_dust_new (combat.c, Dust.NewDust Dust.cs 144-273) directly - the
+local dust_on_screen cull was dead weight because the screen cull and the
+Main.rand draws live inside tr_npc_dust_new. Dust type per WorldGen.cs
+50923-50924: crimson (frameX >= 36) is 5 with no genRand draw; corruption
+draws Next(2) -> 1 or 14 (cite 50924 on the draw).
+
+tick_tape.c: new probe.orb = T. At tick T-1 it lays a 2x2 tile-31 orb at
++3..+4 columns on the two rows above the feet (floating tiles get torn
+out by the world tick) and puts Pwnhammer 367 in slot 0 selected (tile 31
+is a hammer tile - item_tools.c actually_use_tool has an explicit
+"Type 31 is world-orb-smash" branch, Player.cs 38164-38201; pickaxe 2786
+does NOT break it). Ticks T..T+11 left-click pulse on the orb. The click
+mouse is written screen-relative: orb world px minus
+sim->world.screen_position (probe.screen re-centers per tick;
+tileTarget = (mouseX + screenPosition.X)/16, Player.cs 14227 - world
+pixels double-add).
+
+Evidence (gp-sand-541 base, probe.orb=100, probe.screen=1, 200 ticks,
+rng_trace_gen=1; confs scratch/cover/orb-dust/{a,b}.conf): run twice +
+variant b, all three snapshot.json root hashes identical
+e0644fc3c53e6c5b634273f92c201bd0f0af945e211a7d1638c93bbbe69380ba. The
+rng-gen trace shows exactly 3 draws at genRand cite 50924 at tick 101
+(indexes 516-518) - the fail=3 dust loop of
+tr_tick_orb_kill_tile_dust. Runs PASS, no UNIMPLEMENTED.
+
+Checks: make -j8 test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 71 clean / FAIL 0 / unimpl 0; tape-replay PASS gp-sand-541,
+hv-shoot-674. Count: 179 -> 177 UNIMPLEMENTED line matches (world+tick,
+minus wiring.c). Dispositions for PROGRESS: orb_smash.c weak
+tr_item_new_item/tr_npc_spawn_on_player are overridden by strong
+tick-build copies (item_new.c, spawn_boss.c) - unreachable in the tick
+build. Scratch: orb-dust logs and confs kept, statelogs deleted.
+Next: tick_worldgen.c remaining ~47 sites; invasion_start.c:127 and
+waterfall.c world-edge stops as dispositions.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 8 (3 TileInteractionsUse arms ported in door.c: 216 LaunchRocket, 335 LaunchRocketSmall, 510/511 frame shift)
+
+Commit f6b3b370 on glm/cover:
+- door.c TileInteractionsUse (Player.cs 25773-26942): type 216 firework
+  box -> WorldGen.LaunchRocket (WorldGen.cs 45042-45063; projectile
+  167+frameY/40, then the 1x2 tile deactivation), type 335 small firework
+  box -> WorldGen.LaunchRocketSmall (45065-45079; 415 + Main.rand.Next(4),
+  cite 45074 on the draw), type 510/511 -> the pure 2x2 frameY shift
+  (Player.cs 26716-26748, including the num64 0/7 row wraps). The
+  fail-closed stop narrows to 494 (golf tee), 338 (fireworks launcher),
+  209 (cannon -> ShootFromCannon) and signs (26427).
+- tick_tape: no new probe keys; probe.tileuse reaches all three arms
+  (216/335 lay as single plain tiles at feet +(3,-1), frame 0 hits the
+  num==18/frameX==18 no-shift branches).
+
+Evidence: make test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 72 clean / FAIL 0 / unimpl 0 (rocket-probe/sweep.log);
+tape-replay PASS wl-trapdoor, wl-tallgate, wl-door-locked, wl-door-plant,
+ux-place-door, ux-place-campfire, wire-lever-door, pf-use-gate,
+zdoor-night, gdoor26-day. Port-only probes (gp-sand-541 base,
+probe.tileuse=T@100, 200 ticks) run twice per type, snapshot roots
+identical per type and all four differ from the no-probe base root:
+216 93acd006, 335 1f8ce97e, 510 d19ddc61, base 0e286030. "No oracle
+evidence" (probe-only reach). Scratch: rocket-probe confs+logs kept,
+statelogs/snapshots deleted.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 9 (door.c: TileInteractionsUse arm 338 fireworks launcher ported)
+
+Commit (same session as f6b3b370, follows it):
+- door.c type 338 -> Player.cs 26156-26173: frameY==18 row walk-up, the
+  1000-projectile aiStyle-73 / ai[0]==myX / ai[1]==num19 cell scan, then
+  projectile 419 + Main.rand.Next(4) (draw cite Player.cs 26171) with
+  ai[0]=myX, ai[1]=num19 and originatedFromActivableTile. The
+  fail-closed stop narrows to 494 (golf tee, needs
+  GetPreferredGolfBallToUse), 209 (cannon -> ShootFromCannon
+  WorldGen.cs 35730) and signs (Player.cs 26427).
+
+Evidence: make test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 72 clean / FAIL 0 / unimpl 0 (rocket-probe/sweep2.log);
+tape-replay PASS wl-trapdoor, wl-tallgate, ux-place-campfire,
+pf-use-gate, gp-sand-541. Port-only probe (probe.tileuse=338@100,
+gp-sand-541 base, 200 ticks) run twice: snapshot roots identical
+532f37aa, differs from the no-probe base root 0e286030. "No oracle
+evidence" (probe-only reach).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 10 (door.c: TileInteractionsUse arm 209 cannon ported; tileuse probes need player_update=full)
+
+Commit 9b0b6f6e on glm/cover:
+- door.c type 209 -> Player.cs 26649-26700: the 4x3 barrel shift (frameY
+  by num55, then frameX +/-72 for bunny cannons num53 3/4) plus the shot
+  via tr_world_shoot_from_cannon(num50, num51, num52, num53+1, 0, 0,
+  myPlayer) when num53 3/4 and num54 == 2 (Player.cs 26696). Off-map
+  frame shift fails closed (cites 26685). The 494/209/signs stop narrows
+  to 494 + signs.
+- tick_tape probe.tileuse: type 209 lays the 4x3 cannon (plain frames),
+  -209 lays it as a bunny cannon (frameX 216+col*18, aim row 4 = frameY
+  216+row*18), the only interactive variant that fires. CRITICAL for
+  future probes: TileInteractionsUse only runs with player_update=full -
+  gp-sand-541's strip stream never calls player.LookForTileInteractions,
+  so sessions 8-9's dresser/rocket tileuse probes very likely never
+  reached their arms (their root diffs came from the laid tile alone).
+  The 216/335/338/510/511 arms are still reachable via probe.tileuse
+  with player_update=full from now on.
+- Newly exposed, still fail-closed: light_tiles.inc tile 209 portal-arm
+  (frameX 234/252/306/324 -> PortalHelper.GetPortalColor,
+  TileLightScanner.cs:353/359; generated file - fix via
+  tools/light/gen_tile_light.py). Bunny probes therefore stop at tick
+  102; ticks=101 runs pass with the shot already spawned.
+
+Evidence: make test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 71 clean / FAIL 0 / unimpl 0 (cannon-probe/sweep.log);
+tape-replay PASS wl-trapdoor, wl-tallgate, wl-door-locked, wl-door-plant,
+zdoor-night, gdoor26-day, ux-place-door, pf-use-gate, gp-sand-541,
+hv-shoot-674. Port-only probes (gp-sand-541 base, player_update=full):
+plain cannon click shifts the 4x3 frameY +54, root 5a35770b pre-click ->
+69a49f3f post-click, identical over two runs; bunny cannon fires
+projectile 601 at (32480, 3219) vel (0, -3) - the exact ShootFromCannon
+angle-4/ammo-4 signature - identical over two runs (proj_dump of both
+statelogs). "No oracle evidence" (probe-only reach). Scratch:
+scratch/cover/cannon-probe/ (delete statelogs + snapshot dirs at cleanup;
+keep sweep.log + confs).
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 11 (door.c golf tee arm 494 ported)
+
+Commit 491b43e9 on glm/cover:
+- door.c TileInteractionsUse type 494 (Player.cs 26139-26153): kill every
+  owned golf-ball projectile (tr_projectile_kill; Kill no-ops on inactive,
+  Projectile.cs 50710), then spawn GetPreferredGolfBallToUse (Player.cs
+  41096-41125: held item shoot, then armor 19..0 under
+  IsItemSlotUnlockedAndUsable Player.cs 10252, then inventory 0..49;
+  default 721) at myX*16+8.5, myY*16+6 with ai[1]=-1 via tr_projectile_new.
+  Stop narrows to signs (26427). New weak tr_projectile_kill fallback for
+  worldgen tool links (projectile_update.c not linked there).
+- Evidence (gp-sand-541 base, probe.tileuse=494@100, player_update=full,
+  120 ticks, scratch/cover/tee-probe/): run twice, final states identical
+  (tick 120, 38022 rand draws, state 56964bab76d75698); statelog shows
+  projectile[3] spawned at tick 100 at (32453.0, 3314.5) with aiStyle 149
+  and ai[1]=-1, the exact tee signature. Variant probe.inv=4243 (shoot
+  740) proves the preference branch: projectile 740 spawned, then the
+  second press's kill loop hit the projectile-side fail-closed
+  "Kill type=740 Projectile.cs 50708" (projectile dir, outside
+  world+tick scope).
+- make test PASS (parallel suite); rule-10 foreground sample sweep 71
+  clean / 0 FAIL / 0 unimpl; tape-replay PASS gp-sand-541, hv-shoot-674,
+  wl-trapdoor, pf-use-gate, wire-mech-c, wire-lever-door.
+
+Count: 183 -> 185 line matches (world+tick, minus wiring.c; net +2 from
+splitting the combined 494/sign stop into sign-only plus the weak link
+stub - the 494 stop itself is gone). Next: door.c signs (26427) or
+tile_fall.c cracked-brick/netMode arms; then tick_worldgen.c's 48.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 12 (tileuse probe evidence completed for arms 335/338/510/511 with player_update=full; tile_fall.c tail dispositioned)
+
+Commit 25e676e9 on glm/cover (tick_tape.c only, no src change):
+- probe.tileuse: types 335 (firework box), 338 (fireworks launcher),
+  510/511 now lay the 2x2 frames-0/18 shape (Player.cs 26130, 26156,
+  26716 all read frameX%36/18 and frameY). New TILEUSE-FINAL exit line
+  prints the clicked tile's type/frameX/frameY so frame-shift arms show
+  their effect directly.
+
+Evidence (gp-sand-541 base, player_update=full, ticks=120, click @100,
+runs twice per arm, snapshot root hashes identical per pair):
+- 335: six Main.rand Next1(4) draws at cite 45074 (LaunchRocketSmall
+  rocket type), one per press, ticks 101-111 (rng.zst).
+- 338: one Next1(4) draw at cite 26171 at tick 101; later presses skip
+  because the arm's own aiStyle-73 rocket marks the (myX, num19) cell -
+  the exact C# one-rocket-per-cell rule (Player.cs 26164-26169).
+- 510: clicked tile frameY 18 -> 90 = six applications of the ported
+  +/-36 shift with the num64==0 wrap (+252 first press -> 270, then
+  -36 per press), TILEUSE-FINAL identical across runs.
+
+Disposition (tile_fall.c remaining stops, keep fail-closed): 142 tick
+null = worldgen-tool build path; 161/224 netMode != 0 guards
+(recordings are identity netMode 0, per session 3); 179/232 defensive
+pass-throughs of tr_projectile_new failures. No actionable ports left
+in tile_fall.c.
+
+Evidence: make test 462 PASS exit 0; rule-10 foreground sample sweep
+(JOBS=4) 72 clean / 0 FAIL / 0 unimpl; tape-replay PASS gp-sand-541,
+wl-logic-sensor. Port-only probes, no oracle evidence (rule 7).
+Scratch: scratch/cover/tileuse2/ (logs + confs, no statelogs kept).
+Next: door.c sign arm 26427 or tick_worldgen.c's remaining direct
+raises; light_tiles.inc 209 portal arms via tools/light/gen_tile_light.py.
 <!-- /ai -->
