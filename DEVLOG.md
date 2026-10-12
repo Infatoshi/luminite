@@ -8971,4 +8971,60 @@ needed (recordings untouched). player/ UNIMPLEMENTED stays 526 grep lines
 (chest.c 33). Next step: item_drop.c GetItem port decision (116/193/199/216),
 death.c 19 / tile_object.c 22 / item_check.c 22 spot checks, and the LANE-DONE
 summary.
+## 2026-10-11 - cover round 3, session 20 (mars17 stalled 91/200; mars18 launched)
+
+- mars17 (400k ticks) PASSed but stalled: last kill at tick 131871,
+  invasionSize 200 -> 91. npc-dump at 399999: every near-stack killable NPC
+  (Drone 384, life=1) is paired with a dontTakeDamage Martian Probe (383)
+  2px closer on the beam path, and the frozen walkers at x=32589-32909 are
+  never the nearest non-dtd target - probe weaken/aim skip dtd
+  (tick_tape.c 4849), so zero kills for the last 268k ticks despite the
+  player firing at full life throughout.
+- mars18 launched (gated on load < 40 + flock /tmp/glm-sweep.lock, launcher
+  pid 2648091): same recipe, re-teleport alternates from tick 132300 between
+  x=32450 (unshielded frozen walkers become nearest targets) and the stack at
+  31966. Trace via peek_invasion.py on completion. No oracle evidence. No
+  code changes.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3, session 22 (probe runs need player_update=full; default abort mode never runs Player.UpdateManaRegen)
+
+- mars18 (gp-martian-1800 probe, no oracle evidence) stalled with zero kills:
+  the player fired exactly 3 Space Gun lasers (mana 20 -> 14 -> 8 -> 2), then
+  statMana froze at 2/20 and manaRegenDelay froze at 182.0 from tick 400 on -
+  Player.UpdateManaRegen never runs in the default (abort) mode, so held
+  autoReuse fire can never shoot again. Controlled replay (mars19) of
+  mars17's exact inputs on the same binary: default mode = same freeze,
+  zero kills by 2000; --set player_update=full reproduces mars17's kills at
+  the identical ticks 815/822/834 (invasionSize 200 -> 197).
+  All cover-lane event probes now pass --set player_update=full explicitly.
+- mars18 killed (pid 2793716) and relaunched as mars20 (400k ticks, ETA
+  ~23:20 MT): mars18's alternating re-teleport tape (x=32450 / 31966 from
+  tick 132300) + player_update=full. Sanity 2000-tick run PASSes with
+  arming at 354 and the mars17 kill pattern.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3, session 24 (C# kill-order analysis: the dtd pair is clearable - Drone first, then the Probe loses dontTakeDamage)
+
+- mars20 healthy on the proven recipe (player_update=full): arming at tick
+  354, kills at 815/822/834 (mars17/mars19-identical), invasionSize 182/200
+  by tick ~11k, mirroring mars17's cadence before its stall. Alternating
+  re-teleports (x=32450 / 31966) start at tick 132300, just past mars17's
+  stall point of 91.
+- C# reading closes the "Probes are permanently shielded" question from
+  session 20: a Martian Probe (383) spawns its own Drone (384) and is
+  dontTakeDamage ONLY while that Drone lives (NPC.cs 42727-42759: dtd =
+  Main.npc[ai[2]-1].active && type==384); the Drone in turn self-destructs
+  the tick its Probe dies (NPC.cs 25416-25432, aiStyle 72). So the pair has
+  a kill order: Drone first, then the unshielded Probe (life 300, ~15 Space
+  Gun shots). From the x=32450 teleport side each Drone (x~32000) is closer
+  to the player than its paired Probe (x~31998), so probe.aim=2 targets the
+  Drone first - the alternating tape can in principle drive invasionSize to
+  0 and reach tr_tick_invasion_apply_size_zero_flag (invasion_start.c
+  100-133, Main.cs 55889 SetEventFlagCleared(ref NPC.downedMartians, 3);
+  completion gate invasionSize <= 0, Main.cs 55866-55889). The port
+  implements the same gating faithfully (ai_style_003.c 1757-1798, citing
+  NPC.cs 42727-42749: dont_take_damage while the ai[2] slot holds an active
+  384), so the kill-order lever exists on the port, not just in C#.
+- No code changes this session; nothing to commit. No oracle evidence.
 <!-- /ai -->
