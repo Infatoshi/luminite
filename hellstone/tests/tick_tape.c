@@ -25,6 +25,7 @@
 #include <openssl/sha.h>
 
 #include "terraria/tick_driver.h"
+#include "terraria/tile_query.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_weather.h"
 #include "terraria/npc/npc.h"
@@ -207,6 +208,10 @@ typedef struct {
      * +(2, -1) with slot 0 selected (probe.item provides the object item,
      * probe.armor=3,2216 the Paint Sprayer for the auto-paint arm). */
     int32_t probe_place;
+    /* probe.walk = T: from tick T hold controlRight (the tape has no
+     * movement keys), so a walking-pace arm (velocity.x != 0 with
+     * velocity.y == 0, e.g. the boots flame trail) gets real input. */
+    int32_t probe_walk;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -366,6 +371,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_fav = -1;
     c->probe_invui = 0;
     c->probe_ctrlinv = -1;
+    c->probe_walk = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
@@ -673,6 +679,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.invui") == 0) c->probe_invui = (int32_t)v;
         else if (strcmp(key, "probe.ctrlinv") == 0) c->probe_ctrlinv = (int32_t)v;
         else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
+        else if (strcmp(key, "probe.walk") == 0) c->probe_walk = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -4832,9 +4839,15 @@ worker:
             int32_t fy0 = (int32_t)((pp->position.y + (float)pp->height - 1.0f) / 16.0f);
             const char *q = cfg.probe_tiles;
             while (*q) {
-                int ty = 0, dx = 0, dy = 0, frx = 0, fry = 0, used = 0;
+                int ty = 0, dx = 0, dy = 0, frx = 0, fry = 0, sl = 0, used = 0;
+                int got;
                 size_t tid;
-                if (sscanf(q, "%d@%d,%d:%d,%d%n", &ty, &dx, &dy, &frx, &fry, &used) != 5
+                got = sscanf(q, "%d@%d,%d:%d,%d,%d%n", &ty, &dx, &dy, &frx,
+                             &fry, &sl, &used);
+                if (got != 6)
+                    got = sscanf(q, "%d@%d,%d:%d,%d%n", &ty, &dx, &dy, &frx,
+                                 &fry, &used);
+                if (got < 5
                     || fx0 + dx < 0 || fy0 + dy < 0 || fx0 + dx >= tw->width || fy0 + dy >= tw->height) {
                     fprintf(stderr, "FAIL tick=0 probe.tiles entry %s\n", q);
                     goto fail;
@@ -4844,6 +4857,10 @@ worker:
                 tw->state[tid].bits |= TR_STATE_ACTIVE;
                 tw->state[tid].frame_x = (int16_t)frx;
                 tw->state[tid].frame_y = (int16_t)fry;
+                /* Optional 6th field: slope (1-4, TR_STATE_SLOPE encoding). */
+                tw->state[tid].bits &= ~(uint32_t)TR_STATE_SLOPE_MASK;
+                if (sl != 0)
+                    tw->state[tid].bits |= (uint32_t)sl << TR_STATE_SLOPE_SHIFT;
                 tr_tick_dirty_xy(fx0 + dx, fy0 + dy);
                 q += used;
                 if (*q == ';')
@@ -5361,6 +5378,10 @@ worker:
                                            - sim->world.screen_position.y);
             cur_action.mouse_left = (uint8_t)(((t - cfg.probe_place) % 2) == 0);
             cur_action.selected_item = 0;
+        }
+        if (cfg.probe && cfg.probe_walk >= 0 && t >= cfg.probe_walk) {
+            /* Port-only held controlRight so the player walks. */
+            cur_action.right = 1;
         }
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &cur_action);
