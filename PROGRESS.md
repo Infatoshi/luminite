@@ -2955,3 +2955,41 @@ no pre-namespacing build is running, prune the un-prefixed colcache entries
 (~82 payloads, ~20 GB). Nothing else open; the only remaining wall lever is
 still the final digest block (coordinator call, session 71).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 00:40 (session 80: un-prefixed colcache entries pruned again - 20.9 GB freed; refills will recur until glm-base carries f1f5b144)
+
+Session 79's NEXT trigger fired half-way: f1f5b144 is still NOT in glm-base
+(glm-base head 440a53a1, `git merge-base --is-ancestor f1f5b144 glm-base`
+fails), but no pre-namespacing build is running any more - `pgrep -a
+tick_tape` is empty, and the newest un-prefixed writes stopped at 00:21-00:22
+(glm-cover's sweep finished minutes before this check). Pruned the shared
+~/dev/luminite/out/cs/statelog-dev/verify-cache/colcache: deleted the 159
+un-prefixed files (payloads+stamps, 20.9 GB), kept the 4 live namespaced
+entries (s1-391d20a5..., z1-509e522f... from session 79). Dir went 20 GB /
+163 files -> 505 MB / 4 files. Deleting while no writer is live is safe even
+in the worst case (unlink of an open mapping is safe; a stale build only
+fail-closes to a miss and re-stores, verified session 79).
+
+Verification: wl-slimerain replay on head 4383a1a8 after the prune: PASS,
+wall_s 1.83, 6000 ticks, verdict identical - and it was a warm hit on the
+surviving s1-/z1- entries (no new stores, cache still 4 files, so the pruned
+cache did not cost a re-store). glm-base merge at session start: already up
+to date.
+
+Note for the coordinator: this is the second prune of the same pollution
+(session 77: 148 legacy, session 80: 159 glm-cover-era). It will refill on
+the next glm-cover sweep until f1f5b144 (s1-/z1- key namespacing) lands in
+glm-base and every lane's build carries it. The one-line prune, safe to re-run
+whenever no pre-namespacing tick_tape is live:
+  cd <statelog-dev>/verify-cache/colcache && ls | grep -v '^[sz]1-' | xargs -d '\n' -- rm -f --
+
+No code change (tree clean at 4383a1a8; make test not re-run for that
+reason, last run 462 PASS / 0 FAIL, scratch/speed/test-tickdir-75.log).
+
+NEXT SESSION: same trigger - if the colcache is refilled with un-prefixed
+entries again, prune once no pre-namespacing build is live; the recurring
+fix remains coordinator-side (land f1f5b144 in glm-base). Nothing else open;
+the only remaining wall lever is still the final digest block (coordinator
+call, session 71).
+<!-- /ai -->
