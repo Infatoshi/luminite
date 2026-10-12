@@ -8200,3 +8200,33 @@ PASS x8 (liq-honey-600, pf2-honey-192, pf3-acc-honeyballoon-320,
 pf3-hook-webslinger-300, wl-cobweb, wl-cobweb-2web, pf-combo-water,
 pf-slime-water).
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 12)
+
+<!-- ai: GLM-5.3 -->
+Item.NewItem clone overload ported (Item.cs 50513-50539), commit cd316163
+on glm/fuzz: new tr_item_new_item_clone wraps the NewItem_Inner core with
+itemToClone != NULL - the spawn-cache branch is skipped, SetDefaults and
+Prefix are skipped, and the local Type is reset to the clone's type after
+the halloween/xMas/anniversary swaps (Item.cs 50536). The three
+fail-closed "clone vs cache" pre-checks are gone: death.c
+TryDroppingSingleItem, item_drop.c DropSelectedItem and tile_object.c
+te_drop_item now spawn through the clone path exactly as the C# does
+(death.c 33 -> 29 lines, item_drop.c 30 -> 28, tile_object.c 32 -> 30;
+player/ total 580 -> 572). Also ported the DropCoins i==58 arm
+(Player.cs:44682): Main.mouseItem = inventory[58].Clone() of the
+post-drop slot. probe.inv now reaches slot 58 (the C# mouse-mirror slot;
+tick_tape.c, probe-only).
+
+Oracle evidence: the clone path runs in existing recordings - tape-replay
+PASS x10 (pf-death-coins, pf-death-gem, pf-death-mediumcore,
+pf-fall-stoned-death, pf-brk-rack, pf-hold-rack, pf-drop-recipes,
+pf-lava-mount-death, pf-drown-death, pf-fall-death). No oracle evidence
+for the mouseItem arm: probe-only (lava death with coins in
+inventory[58]; reach proven by a reverted build FAILing at tick 241
+"REVERT DropCoins mouseItem" while the ported build PASSes 1500 ticks;
+A/B state.zst md5 0a739466, events.zst 8d7f11f8,
+scratch/fuzz/r4-s12-mouse). Checks: make test 462 PASS / 0 fail; rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s12-sweep.log).
+<!-- /ai -->
