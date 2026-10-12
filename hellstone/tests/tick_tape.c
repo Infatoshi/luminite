@@ -156,6 +156,13 @@ typedef struct {
      * dresser probe.tiles places at feet +(3..5, -2..-1) (no recording
      * reaches the clothes-window arm, Player.cs:26645 / Main.cs:37775). */
     int32_t probe_dresser;
+    /* probe.golf = T: port-only golf tee placement — at tick T-1 a golf tee
+     * (494) is laid 3 tiles right of the centre, one row above the feet, and
+     * from tick T through T+11 the mouse sits on the tee with left-click
+     * pulses, so the held golf ball (probe.item) runs the
+     * TryPlacingAGolfBallNearANearbyTee arm (Player.cs:41038, no recording
+     * holds a golf ball near a tee). */
+    int32_t probe_golf;
     /* probe.cam = 1: port-only camera — at tick 0 Main.screenPosition is
      * centered on the player (the real client follows the player; a bare
      * probe session leaves the restored (0,0), so Dust.NewDust's screen
@@ -322,6 +329,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_moon = 0;
     c->probe_chest_name = 0;
     c->probe_dresser = 0;
+    c->probe_golf = 0;
     c->probe_cam = 0;
     c->probe_drop = -1;
     c->probe_place = -1;
@@ -618,6 +626,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.moon") == 0) c->probe_moon = (int32_t)v;
         else if (strcmp(key, "probe.chest_name") == 0) c->probe_chest_name = (int32_t)v;
         else if (strcmp(key, "probe.dresser") == 0) c->probe_dresser = (int32_t)v;
+        else if (strcmp(key, "probe.golf") == 0) c->probe_golf = (int32_t)v;
         else if (strcmp(key, "probe.cam") == 0) c->probe_cam = (int32_t)v;
         else if (strcmp(key, "probe.drop") == 0) c->probe_drop = (int32_t)v;
         else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
@@ -3841,6 +3850,8 @@ static int tape_main(int argc, char **argv)
     int32_t probe_tileuse_x = 0;
     int32_t probe_tileuse_y = 0;
     int32_t probe_tileuse_t = -1;
+    int32_t probe_golf_x = 0;
+    int32_t probe_golf_y = 0;
     int32_t resume_aim_y = 0;
     tr_tick_statelog_t *slog = NULL;
     FILE *rng_out = NULL;
@@ -5157,6 +5168,40 @@ worker:
             cur_action.mouse_y = (int32_t)((float)probe_tileuse_y
                                            - sim->world.screen_position.y);
             cur_action.interact = (uint8_t)(((t - probe_tileuse_t) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_golf > 0 && t == cfg.probe_golf - 1) {
+            /* Lay a golf tee (494) 3 tiles right of the centre, one row above
+             * the feet, grounded on the row below (494 needs support; a
+             * floating tile is torn out by the world tick). */
+            tr_world_t *tw = &sim->ck->world;
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            int32_t ax = fx0 + 3, ay = fy0 - 1;
+            size_t tid;
+            if (ax < 0 || ay < 0 || ax >= tw->width || ay >= tw->height) {
+                fprintf(stderr, "FAIL probe.golf tile (%d,%d)\n", ax, ay);
+                goto fail;
+            }
+            tid = tr_tile_id(tw, ax, ay);
+            tw->tile_type[tid] = 494;
+            tw->state[tid].bits |= TR_STATE_ACTIVE;
+            tw->state[tid].frame_x = 0;
+            tw->state[tid].frame_y = 0;
+            tr_tick_dirty_xy(ax, ay);
+            probe_golf_x = ax * 16 + 8;
+            probe_golf_y = ay * 16 + 8;
+        }
+        if (cfg.probe && cfg.probe_golf > 0 && t >= cfg.probe_golf
+            && t <= cfg.probe_golf + 11) {
+            /* Port-only left-clicks on the tee with the mouse parked on it,
+             * press pulses every other tick (ItemCheck, Player.cs:24216). */
+            memset(&cur_action, 0, sizeof(cur_action));
+            cur_action.mouse_x = (int32_t)((float)probe_golf_x
+                                           - sim->world.screen_position.x);
+            cur_action.mouse_y = (int32_t)((float)probe_golf_y
+                                           - sim->world.screen_position.y);
+            cur_action.mouse_left = (uint8_t)(((t - cfg.probe_golf) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_drop >= 0 && t >= cfg.probe_drop) {
             /* Port-only throw press: the drop fires on the first press tick

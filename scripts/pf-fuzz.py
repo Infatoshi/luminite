@@ -429,6 +429,13 @@ def scens_main(argv):
             # (Player.cs:8803-8810). probe.item replaces slot 0 after the
             # probe.inv loadout, so the draw is independent of it.
             extra += "\t--set\tprobe.item=4281\t--set\tprobe.buff=216"
+        elif r.random() < 0.18:
+            # Golf tee placement (port-only): probe.golf lays a tee (494)
+            # beside the player and left-clicks it with the held golf ball
+            # 3989 (shoot 721), running TryPlacingAGolfBallNearANearbyTee
+            # (Player.cs:41038) and the golf kill loop. probe.item replaces
+            # slot 0 after the probe.inv loadout.
+            extra += "\t--set\tprobe.item=3989\t--set\tprobe.golf=60"
         pdir = f"{out}/{name}"
         os.makedirs(pdir, exist_ok=True)
         with open(f"{pdir}/action.tape", "w") as fh:
