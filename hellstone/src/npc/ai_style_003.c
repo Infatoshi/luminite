@@ -1156,9 +1156,8 @@ static int creature_from_deep(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_do
         *ai_done = 1;
         return TR_TICK_OK;
     }
-    if (expert_mode(sim))
-        return fail_line(sim, 42553);
-    npc->knock_back_resist = 0.4f;
+    /* NPC.cs 42552-42553: 0.4f * GameModeInfo.KnockbackToEnemiesMultiplier. */
+    npc->knock_back_resist = 0.4f * tr_npc_knockback_to_enemies_multiplier(sim);
     npc->no_gravity = 0;
     npc->width = 18;
     npc->height = 40;
@@ -4554,20 +4553,19 @@ int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (nrc != TR_TICK_OK)
             return nrc;
     }
-    if ((type == 460 || type == 469) && expert_mode(sim))
-        return fail_line(sim, 43543);
     if (type == 460) {
-        /* Butcher: no knockback mid-air. NPC.cs 43540-43545 (NormalMode
-         * knockback multiplier 1). */
+        /* Butcher: no knockback mid-air. NPC.cs 43540-43545: 0.25f *
+         * GameModeInfo.KnockbackToEnemiesMultiplier. */
         float g = npc->vanilla_gravity;
 
         if (npc->velocity.y < 0.0f - g || npc->velocity.y > g)
             npc->knock_back_resist = 0.0f;
         else
-            npc->knock_back_resist = 0.25f;
+            npc->knock_back_resist = 0.25f * tr_npc_knockback_to_enemies_multiplier(sim);
     }
     if (type == 469) {
-        /* The Possessed climbs walls toward the target. NPC.cs 43547-43590. */
+        /* The Possessed climbs walls toward the target. NPC.cs 43547-43590:
+         * 0.45f * GameModeInfo.KnockbackToEnemiesMultiplier. */
         const tr_world_t *w = &sim->ck->world;
         const tr_tick_player_t *tp;
         int flag11 = 0;
@@ -4575,7 +4573,7 @@ int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         int32_t cyi = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)) / 16;
         int32_t ix, iy;
 
-        npc->knock_back_resist = 0.45f;
+        npc->knock_back_resist = 0.45f * tr_npc_knockback_to_enemies_multiplier(sim);
         if (npc->ai[2] == 1.0f)
             npc->knock_back_resist = 0.0f;
         for (ix = cxi - 1; ix <= cxi + 1 && !flag11; ix++) {

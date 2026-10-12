@@ -1602,3 +1602,125 @@ Stop classifications for touch.c (37 of 41 remaining, evidence-backed):
 Next step: tile_object.c (34) and item_drop.c (34) clusters, then mount.c
 (60, mostly per-mount-type data guards).
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 13)
+
+<!-- ai: GLM-5.3 -->
+Started with the rule-11 glm-base merge (already up to date). Then death.c
+burn-down, commit 2d7fb243 on glm/fuzz, `make test` 462 PASS / 0 fail. Five
+arms ported (death.c 29 -> 19 grep lines, player/ total 572 -> 560):
+(1) CheckSpawn bed — death.c and recall.c had duplicate fail-closed stubs
+while bed_spawn.c already ports the full CheckSpawn_Internal (obstruction
+scan + StartRoomCheck); exported as tr_player_check_spawn (player.h) and
+both Spawn callers use it (Player.cs:44964). Oracle-covered via the
+bed_spawn.c body pf-bed-sleep already runs. (2) Spawn StopVanityActions
+(Player.cs:31041/27071): StopPettingAnimal + tr_player_sit_up +
+tr_player_stop_sleeping. (3) Spawn pvpDeath (Player.cs:31123): pvpDeath=0,
+immuneTime=300, statLife=statLifeMax. (4) Spawn AutoFinchStaff
+(Player.cs:31169/31020-31026): FindItem(4281) netID scan over
+inventory[0..57], AddBuff(item.buffType, 3600, quiet 0). (5) KillMe ByNPC
+givenName (NPC.cs:1605): bound _givenName when non-empty else type name;
+length carried (intern pool is not null-terminated). No oracle evidence
+for arms 2-5; probe reach not yet established (next step).
+
+Blocked (listed for LANE-DONE): ByOther death texts 3 Default, 4/255 Slain,
+6 Stabbed, 11 TriedToEscape, 16 Inferno, 17 DiedInTheDark, 19 Space, 254
+Empty — Main.json is trimmed from the reference repo (only
+Localization/Content/en-US/Town.json survives), strings not recoverable
+without guessing. KillMe tenthAnniversary/dontStarve dust+gore
+(Player.cs:32111) — no recording or probe key sets the world flag.
+Defensive, unchanged: DropItems NewItem slot, large gem slot/netID,
+trashItem missing, get_respawn_time negative, KillMe netMode != 0.
+
+Checks: tape-replay PASS x14 (die-respawn, gp-ghost-662, pf-bed-sleep,
+pf-death-coins, pf-death-gem, pf-death-hardcore, pf-death-mediumcore,
+pf-drown-death, pf-fall-death, pf-fall-stoned-death, pf-ghost,
+pf-lava-mount-death, pf-rod-death, pf-sleep;
+~/luminite-anvil/scratch/fuzz/r4-s13-sweep-replay.log); rule-10 sample
+sweep foreground 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s13-sweep.log).
+
+Next step: item_check.c (28), then player_update.c (26), minions.c (22),
+item_shoot.c (22), debuffs.c (22); probe reach for the four new death.c
+arms when a scenario checkpoint with difficulty 3 / a town-NPC kill is
+available.
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 45: sim_load decomposed for real; fast clone for the decode memo landed)
+
+Decomposed sim_load with temporary sub-spans (instrumented, measured,
+reverted). Key discovery: tick_tape.c's "TIMING sim_load" print is
+CUMULATIVE with checkpoint_load (t0 is set once before the load), so
+session 40/42/44's "sim_load 0.8-1.4 s" readings were load+sim_load.
+Real am-103 breakdown (loaded machine, load avg 40-70): checkpoint_load
+~0.5 s (manifest 0 / unpack 0.216 / extract 0.087 / tiles 0.077;
+collections read 0.126 + unpack 0.049), tr_tick_sim_load 0.615 s of
+which player lazy decode is 0.554 and bind is ~0.03; npcs/proj/items/
+packfp/tailbinds are all < 10 ms. sim_load itself is NOT the mystery
+span I chased; the players decode is the whole cost.
+
+Landed the memcpy+rebase fast clone (355d2157): the prototype's decoded
+tree is one contiguous lazy-arena span (recorded around the fallback
+decode), so each twin clone is one 2.6 MB memcpy plus a pointer-rebase
+walk instead of 55k arena_allocs. Strings never rebased (clone_value
+shares them too). Bug caught during bring-up: the copy's start must be
+congruent mod 8 to the source span (delta multiple of 8), not merely
+8-aligned - the first version aligned absolutely and silently fell back
+on every slot. Any unusable span falls back to clone_value.
+
+Honest measurement caveat: the machine never dropped below load ~40 this
+session, and A/B (TICK_NO_FASTCLONE-style toggle, later removed) showed
+old clone 0.20-0.33 s vs fast clone 0.21-0.30 s for 254 clones - the
+walk dominates both variants and the ~15% delta is within noise. The
+per-slot clone cost is ~1-2 ms either way; the remaining lever is not
+the clone but avoiding the per-slot tree entirely (share the prototype
+tree read-only at bind with a whoAmI fixup, materialize a tree only on
+first store of a slot; the store-side encode memo already proves twin
+slots never need distinct trees).
+
+Evidence: make test 462 PASS / 0 FAIL; rule-10 sample check (JOBS=4,
+sample-runs.re, foreground) 71 clean / 0 FAIL / no new UNIMPLEMENTED;
+replays PASS am-103 (wall 1.45-1.57 s best), arena-walk-a, pf-brk-doll,
+wl-doll-ui.
+
+NEXT SESSION: (1) re-measure am-103 per-fixture medians on a quiet
+machine (load < 4) - every wall number this session is load-noise;
+(2) prototype the shared-tree load (skip per-slot clones; bind reads the
+prototype's tree, whoAmI fixed up post-bind, tree materialized on first
+store) against the arena-walk-a family; (3) the checkpoint_load 0.216 s
+unpack span is now the single biggest load component - see if it can
+adopt the retained pack like collections does (session 44's retain_init
+is 0.06 ms).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 60: pack_fp-seeding idea retired with root cause; glm-base merged clean)
+
+Session 59's step 2 (seed pack_fp at sim_load) is moot: pack_fp_fill()
+already runs at load (d32baf7c), and instrumentation (temp FPTRACE, since
+reverted) shows the first store on am-103 marks all 256 player slots dirty
+because the pin path really does move every slot: tick_tape.c:4040 and
+:4106 write sim->players[pi].release_use_item = 1 for all 256 slots
+(oracle PinTickIdentity), exactly one byte at struct offset 64038 per
+slot (bind row releaseUseItem, delta +1). No fingerprint work can save
+pin-mode fixtures; the splice encode memo (94f34cf6) is the right
+mechanism. Session 59's step 1 (twineq -> u64 compare) also closed: slots
+materialize at store (player_shared_store), so a per-slot tag would need
+a proto-generation scheme for a ~0.1 s walk; tried the cheaper half-measure
+first - a memcmp fast path over scalar-kind seq items in twineq_value
+(equal bytes imply equal values; padding mismatch only misses the memo) -
+and it measured NO win on am-103 (interleaved A/B, prepare-minus-store
+delta base 0.30-0.46 s vs fast path 0.35-0.52 s at load ~25), reverted.
+The remaining prepare delta is anchor memcpy (~240 MB) + 2 encodes.
+
+Housekeeping: merged glm-base (1d9fe436, first merge since 908b734a gated
+the TIMING prints). Evidence on the merged head: make -j8 test 462 PASS /
+0 FAIL; rule-10 sample check (JOBS=4, foreground) 72 clean / 0 FAIL / no
+new UNIMPLEMENTED (scratch/speed/sample-merge-60.log); batch repro env
+JOBS=1 TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh> RUNS='^am-' 46
+clean / 0 FAIL / rc=0 (scratch/speed/batch-repro-merge-60.log).
+
+NEXT SESSION: (1) collections read (0.075-0.083 s) + tiles (0.07-0.17 s)
+per checkpoint load - mmap or cached decompress keyed by content hash for
+segment resumes remains the last open item; (2) if the machine quiets,
+clean per-fixture medians to re-base the timing picture (all deltas this
+session are +-0.15 s at load 20-30).
+<!-- /ai -->

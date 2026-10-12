@@ -3,8 +3,8 @@
  * Types: 636 Empress of Light. Unknown types fail closed.
  * Classic mode, night (critters lane): spawn-in, hover, every phase-1 and
  * phase-2 attack, the phase switch (10) and despawn (13). expertMode
- * (case 11 and the expert variants), the daytime enrage and remixWorld
- * fail closed. */
+ * (case 11 and the expert variants) ported; the daytime enrage and
+ * remixWorld fail closed. */
 
 #include "terraria/npc/npc_ai.h"
 
@@ -37,6 +37,17 @@ static int expert_mode(const tr_tick_sim_t *sim)
 {
     /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
     return tr_npc_expert_mode(sim);
+}
+
+static int32_t attack_damage_for_projectiles(const tr_tick_sim_t *sim,
+                                             float normal_damage,
+                                             float expert_damage)
+{
+    /* NPC.GetAttackDamage_ForProjectiles. NPC.cs 1188-1196.
+     * GameModeInfo is unbound; journey keeps amount 0. */
+    float amount = expert_mode(sim) ? 1.0f : 0.0f;
+    float v = normal_damage + (expert_damage - normal_damage) * amount;
+    return tr_f32_to_i32(v);
 }
 
 static float npc_center_x(const tr_tick_npc_t *npc)
@@ -722,8 +733,6 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     flag = is_phase2(npc);
     flag2 = expert_mode(sim);
-    if (flag2)
-        return fail120(sim, 34084, "expertMode");
     enrage = should_empress_be_enraged(sim);
     if (enrage < 0)
         return fail120(sim, 34042, "remix ShouldEmpressBeEnraged");
@@ -734,10 +743,20 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* NPC.cs 34087-34088. */
     if (npc->life == npc->life_max && flag4 && !is_genuinely_enraged(npc))
         npc->ai[3] += 2.0f;
-    if (flag) {
-        num6 = 60; num8 = 50; num9 = 50; num10 = 60; num7 = 65;
+    /* NPC.cs 34096-34105. */
+    {
+        int32_t num11 = 30, num12 = 30, num13 = 30, num14 = 35, num15 = 65;
+        if (flag) {
+            num6 = 60; num8 = 50; num9 = 50; num10 = 60; num7 = 65;
+            num11 = 35; num12 = 35; num13 = 35; num14 = 40; num15 = 30;
+        }
+        /* GetAttackDamage_ForProjectiles. NPC.cs 34109-34113. */
+        num6 = attack_damage_for_projectiles(sim, (float)num6, (float)num11);
+        num8 = attack_damage_for_projectiles(sim, (float)num8, (float)num12);
+        num9 = attack_damage_for_projectiles(sim, (float)num9, (float)num13);
+        num10 = attack_damage_for_projectiles(sim, (float)num10, (float)num14);
+        num7 = attack_damage_for_projectiles(sim, (float)num7, (float)num15);
     }
-    /* GetAttackDamage_ForProjectiles classic = normal. NPC.cs 34109-34113. */
     if (flag4) {
         /* Day enrage. NPC.cs 34114-34121. */
         num6 = 9999; num8 = 9999; num9 = 9999; num10 = 9999; num7 = 9999;

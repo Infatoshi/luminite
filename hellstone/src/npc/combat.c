@@ -2949,6 +2949,36 @@ static int reflect_projectile(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+int tr_npc_reflect_projectiles(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* NPC.ReflectProjectiles. NPC.cs 50299-50306. CanReflectProjectile
+     * (NPC.cs 50308-50315) is the hitbox intersect; its type-618 branch
+     * only computes a rotation, no state change. Main.projectile slots
+     * past the active bound are inactive. */
+    int32_t ax = tr_f32_to_i32(npc->position.x);
+    int32_t ay = tr_f32_to_i32(npc->position.y);
+    int32_t i;
+    int rc;
+
+    for (i = 0; i < sim->projectile_count; i++) {
+        tr_tick_projectile_t *proj = &sim->projectiles[i];
+        int32_t bx = tr_f32_to_i32(proj->position.x);
+        int32_t by = tr_f32_to_i32(proj->position.y);
+
+        if (!proj->active || !can_be_reflected(proj))
+            continue;
+        /* Entity.Hitbox is (int)position, width, height.
+         * Rectangle.Intersects. */
+        if (!(bx < ax + npc->width && ax < bx + proj->width
+              && by < ay + npc->height && ay < by + proj->height))
+            continue;
+        rc = reflect_projectile(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 /* Projectile.perIDStaticNPCImmunity lives in the world-globals binary
  * section (statelog key wg:); look it up in every section. */
 static tr_ck_field_t *id_static_field(tr_tick_sim_t *sim)
@@ -8638,6 +8668,89 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (mrc != TR_TICK_OK || more)
             return mrc;
     }
+    if (npc->type == 661) {
+        /* Prismatic Lacewing sparkle dust. NPC.cs 66235-66277. */
+        float cx = npc->position.x + (float)(npc->width / 2);
+        float cy = npc->position.y + (float)(npc->height / 2);
+        int32_t num6;
+        int n;
+
+        if (npc->life > 0)
+            n = (int)((double)dmg / (double)npc->life_max * 100.0);
+        else
+            n = 100;
+        for (num6 = 0; num6 < n; num6++) {
+            uint8_t r, g, b;
+            int32_t ds = 6000;
+            float rot, ux, uy, f, fx, fy;
+            int rc;
+
+            if (tr_rng_next_max(&sim->main_rand, 5, 66238u) != 0)
+                continue;
+            tr_projectile_hsl_to_rgb(fmodf((float)num6 / 100.0f, 1.0f), 1.0f, 0.5f,
+                                     &r, &g, &b);
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y,
+                                 npc->width, npc->height, 267, 0.0f, 0.0f, 0,
+                                 (uint8_t)(int32_t)((float)r * 0.5f),
+                                 (uint8_t)(int32_t)((float)g * 0.5f),
+                                 (uint8_t)(int32_t)((float)b * 0.5f), 127,
+                                 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* position = Center + NextVector2Circular(width, height). */
+            rot = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 66242u);
+            ux = (float)cos((double)rot);
+            uy = (float)sin((double)rot);
+            f = (float)tr_rng_next_double(&sim->main_rand, 66242u);
+            fx = ux * (float)npc->width * f;
+            fy = uy * (float)npc->height * f;
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + fx, cy + fy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* velocity = position - Center, x0.6 when dead. */
+            rc = tr_npc_dust_add_velocity(sim, ds,
+                                          fx * (npc->life > 0 ? 1.0f : 0.6f),
+                                          fy * (npc->life > 0 ? 1.0f : 0.6f));
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (npc->life > 0)
+                f = 0.6f + (float)tr_rng_next_double(&sim->main_rand, 66245u)
+                    * 0.7f;
+            else
+                f = 0.7f + (float)tr_rng_next_double(&sim->main_rand, 66267u)
+                    * 1.1f;
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.35f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ds != 6000) {
+                /* Dust.CloneDust; scale / 2, fadeIn * 0.85, White * 0.5. */
+                int32_t cl = ds;
+                struct tr_ck_value *o;
+                rc = tr_npc_dust_clone(sim, ds, &cl);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                o = tr_npc_dust_obj(sim, cl);
+                if (o) {
+                    tr_ck_value_t *v = tr_ck_obj_field_fast(o, "scale");
+                    if (v && v->kind == TR_CK_KIND_F32)
+                        v->u.f32 /= 2.0f;
+                    v = tr_ck_obj_field_fast(o, "fadeIn");
+                    if (v && v->kind == TR_CK_KIND_F32)
+                        v->u.f32 *= 0.85f;
+                }
+                rc = tr_npc_dust_set_color(sim, cl, "color", 127, 127, 127, 127);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (combat_hfx_live_dust_npc(npc->type) && npc->life > 0) {
         /* Living VanillaHitEffect for residue types is Dust.NewDust. Types
          * without a ported dust loop stay fail-closed on-screen. */
@@ -9428,6 +9541,24 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return npc_add_buff(sim, npc, 20, 1800);
     if (proj->type == 355)
         return npc_add_buff(sim, npc, 70, 1800);
+    if (proj->type == 664) { /* A.D.D. Projectile.cs 9501-9502. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9501u) == 0)
+            return npc_add_buff(sim, npc, 24,
+                                60 * tr_rng_next_range(&sim->main_rand, 3, 6, 9502u));
+        return TR_TICK_OK;
+    }
+    if (proj->type == 666) { /* A.D.D.2. Projectile.cs 9504-9505. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 9504u) == 0)
+            return npc_add_buff(sim, npc, 323,
+                                60 * tr_rng_next_range(&sim->main_rand, 3, 9, 9505u));
+        return TR_TICK_OK;
+    }
+    if (proj->type == 668) { /* Ballista pillar shot. Projectile.cs 9507-9508. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9507u) != 0)
+            return npc_add_buff(sim, npc, 323,
+                                60 * tr_rng_next_range(&sim->main_rand, 6, 9, 9508u));
+        return TR_TICK_OK;
+    }
     if (tr_projectile_style161_supported_type(proj->type))
         return TR_TICK_OK;
     /* World lane: StatusNPC has no falling star (12) arm. */
@@ -9542,7 +9673,12 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || tr_projectile_style16_supported_type(proj->type)
         || tr_projectile_style2_supported_type(proj->type)
         /* SporeTrap 567 / SporeTrap2 568 (AI_105): no StatusNPC case. */
-        || proj->type == 567 || proj->type == 568)
+        || proj->type == 567 || proj->type == 568
+        /* Flaming Jack 321, Phantasmal Bolt 462, Vortex Vortex portal 579,
+         * Queen Slime hook 935, Deerclops ranged 962, DD2 Ballista bolt
+         * 680: no StatusNPC arm (Projectile.cs 9427-9756). */
+        || proj->type == 321 || proj->type == 462 || proj->type == 579
+        || proj->type == 935 || proj->type == 962 || proj->type == 680)
         return TR_TICK_OK;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusNPC type=%d Projectile.cs 9427",
@@ -9767,23 +9903,32 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
      * destroyer resistances, Cultist resistance, vampires, werewolf, Ghost
      * reflect, Horseman pumpkin) and StrikeNPC (NPC.cs 65709-65945) are
      * ported; the per-type HitEffect, checkDead and NPCLoot paths fail
-     * closed on their own. Only the For-the-Worthy star reflect is not. */
+     * closed on their own. */
     if (proj->type == 876) { /* Before the reflect check (10466). */
         rc = zapinator_scramble(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (sim->world.get_good_world && (proj->type == 955 || proj->type == 728)
-        && npc->type >= 0 && tr_npc_sets_reflect_star_shots_in_for_the_worthy(npc->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented ReflectStarShotsInForTheWorthy Projectile.cs 10468");
-    if (npc->reflects_projectiles && can_be_reflected(proj)) {
-        /* Projectile.cs 10471-10475. Reflect then return from Damage. */
-        rc = reflect_projectile(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
-        *flag4 = 0;
-        return TR_TICK_OK;
+    {
+        /* Projectile.cs 10467-10469: For the Worthy reflects falling stars
+         * (SuperStar 728, StarCannonStar 955) off set NPCs. */
+        int flag11 = npc->reflects_projectiles != 0;
+
+        if (sim->world.get_good_world
+            && (proj->type == 955 || proj->type == 728)
+            && npc->type >= 0
+            && tr_npc_sets_reflect_star_shots_in_for_the_worthy(npc->type))
+            flag11 = 1;
+        /* Projectile.cs 10471-10475. Reflect then return from Damage.
+         * CanReflectProjectile (NPC.cs 50307) is the hitbox intersect that
+         * already happened to enter Damage. */
+        if (flag11 && can_be_reflected(proj)) {
+            rc = reflect_projectile(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            *flag4 = 0;
+            return TR_TICK_OK;
+        }
     }
     if (proj->type == 442) {
         /* Electrosphere missile: flag13, Kill() and return from Damage.
@@ -10195,12 +10340,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             }
         }
 
+        /* Item.NPCtoBanner (Item.cs 1897) never returns negative: named
+         * cases and the table are >= 0, the vanilla default is 0. */
         banner = npc_to_banner(npc_banner_id(npc));
-        if (banner < 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NPCtoBanner id=%d Item.cs 1897",
-                                    (int)npc_banner_id(npc));
-        }
         if (flag && banner >= 0) {
             int32_t my = sim->world.my_player;
             if (my >= 0 && my < TR_TICK_SIM_PLAYER_CAP)

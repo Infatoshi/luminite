@@ -385,9 +385,10 @@ int tr_item_net_defaults(tr_tick_item_t *it, int32_t type)
     return tr_item_set_defaults(it, type);
 }
 
-int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
-                     int32_t width, int32_t height, int32_t type,
-                     int32_t stack, int32_t pfix, int32_t *out_slot)
+static int new_item_inner(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                          int32_t width, int32_t height, int32_t type,
+                          int32_t stack, int32_t pfix, int32_t *out_slot,
+                          const tr_tick_item_t *clone)
 {
     tr_tick_item_t *it;
     tr_collision_ctx_t ctx;
@@ -447,7 +448,8 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
         if (type == 184)
             type = 1868;
     }
-    if (sim->world.item_cached_item_spawns_by_type[type] != -1) {
+    /* Item.cs 50513: the clone overload never takes the spawn cache. */
+    if (!clone && sim->world.item_cached_item_spawns_by_type[type] != -1) {
         sim->world.item_cached_item_spawns_by_type[type] += stack;
         if (out_slot)
             *out_slot = TR_ITEM_WORLD_MAX;
@@ -460,16 +462,24 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (rc != TR_TICK_OK)
         return rc;
     sim->world.time_item_slot_cannot_be_reused_for[slot] = 0;
-    /* Item.cs 50531: Main.item[num] = new Item() then SetDefaults. */
+    /* Item.cs 50531: Main.item[num] = new Item() then SetDefaults, or
+     * Item.cs 50532-50539: Main.item[num] = itemToClone.Clone() (the clone
+     * keeps its own prefix, so SetDefaults and Prefix are skipped). */
     it = &sim->items[slot];
-    tr_item_apply_defaults(it, (uint32_t)type);
-    /* Item.Prefix Item.cs 50542. Owned by prefix.c. */
-    {
-        int prc = tr_item_prefix(sim, it, pfix);
-        if (prc != TR_TICK_OK)
-            return prc;
+    if (clone) {
+        *it = *clone;
+        /* Item.cs 50536: Type = itemToClone.type undoes the season swaps. */
+        type = clone->type;
+    } else {
+        tr_item_apply_defaults(it, (uint32_t)type);
+        /* Item.Prefix Item.cs 50542. Owned by prefix.c. */
+        {
+            int prc = tr_item_prefix(sim, it, pfix);
+            if (prc != TR_TICK_OK)
+                return prc;
+        }
+        it->stack = stack;
     }
-    it->stack = stack;
     it->position.x = (float)(x + width / 2 - it->width / 2);
     it->position.y = (float)(y + height / 2 - it->height / 2);
     fill_ctx(sim, &ctx);
@@ -508,4 +518,20 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (out_slot)
         *out_slot = slot;
     return TR_TICK_OK;
+}
+
+int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                     int32_t width, int32_t height, int32_t type,
+                     int32_t stack, int32_t pfix, int32_t *out_slot)
+{
+    return new_item_inner(sim, x, y, width, height, type, stack, pfix,
+                          out_slot, NULL);
+}
+
+int tr_item_new_item_clone(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                           int32_t width, int32_t height,
+                           const tr_tick_item_t *clone, int32_t *out_slot)
+{
+    return new_item_inner(sim, x, y, width, height, clone ? clone->type : 0,
+                          clone ? clone->stack : 0, 0, out_slot, clone);
 }

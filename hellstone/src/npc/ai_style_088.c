@@ -1,7 +1,7 @@
 /* Exact port of the inline aiStyle 88 body (Mothron).
  * Oracle: NPC.cs 29271-29717. Census ai_styles.json style=88 type 477.
- * Egg spawn NewNPC type 478 at NPC.cs 29690 stays fail-closed unless a
- * fixture reaches that timer. Unknown types fail closed. */
+ * Egg spawn NewNPC type 478 at NPC.cs 29690 is ported over tr_npc_new.
+ * Unknown types fail closed. */
 
 #include "terraria/npc/npc_ai.h"
 
@@ -810,8 +810,20 @@ int tr_npc_ai_style_088(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 num1425 = (int32_t)((double)num1425 * 0.75);
             npc->ai[3] += 1.0f;
             if (npc->ai[3] == (float)num1425) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented NewNPC mothron egg NPC.cs 29690");
+                /* NPC.NewNPC(spawnSource, x, y, 478, whoAmI): Start =
+                 * whoAmI, Target defaults to 255. NPC.cs 29690. */
+                int32_t egg_slot = -1;
+                rc = tr_npc_new(sim, num1421 * 16 + 8, num1422 * 16, 478,
+                                npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255,
+                                &egg_slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (egg_slot < 0 || egg_slot >= TR_TICK_SIM_NPC_CAP)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                            "AI_88 NewNPC 478 slot %d NPC.cs 29690",
+                                            (int)egg_slot);
+                /* Main.npc[num1426].netUpdate = true. NPC.cs 29691. */
+                sim->npcs[egg_slot].net_update = 1;
             }
             if (npc->ai[3] == (float)(num1425 * 2)) {
                 npc->ai[0] = 0.0f;
