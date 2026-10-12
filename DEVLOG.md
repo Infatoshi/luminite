@@ -9461,3 +9461,15 @@ dead code, dispatch catch-alls, and fail-closed port-safety guards for
 states no recording or probe can produce. Blocked/unreachable list with
 reasons lives in PROGRESS.md. LANE-DONE.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 30)
+
+Branch close-out, no code change. glm-base fully merged (HEAD..glm-base
+empty), HEAD 6c52ff58, worktree clean: removed stray untracked scratch/
+and scratch_tmp.jsonl from the worktree root (unique s28 audit-script
+variants preserved at ~/luminite-anvil/scratch/npc/s28-wt/; canonical
+s28 from session 28 untouched). Round 4 complete, all 1262 npc+projectile
+stops ported or classified; blocked/unreachable list with reasons in
+PROGRESS.md. LANE-DONE.
+<!-- /ai -->
