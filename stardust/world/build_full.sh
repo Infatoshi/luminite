@@ -35,6 +35,6 @@ echo "units: $(ls "$obj"/*.log | wc -l) logs, $(grep -l ' error' "$obj"/*.log | 
 if [ $# -ge 2 ]; then
     $nv $inc -dc "$1" -o "$obj/main.o"
     objs="$(sed "s#^#$obj/#; s#\$#.o#" "$gen/units.txt" | while read -r o; do [ -f "$o" ] && echo "$o"; done)"
-    nvcc -arch="$arch" -rdc=true "$obj/main.o" $objs -o "$2" -lcrypto -lzstd -lm -lpthread
+    nvcc -arch="$arch" -rdc=true "$obj/main.o" $objs -o "$2" -lcrypto -lzstd -lm -lpthread -Xlinker --unresolved-symbols=ignore-in-object-files
     echo "built $2"
 fi

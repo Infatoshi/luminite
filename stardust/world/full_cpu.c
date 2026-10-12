@@ -15,6 +15,8 @@
 #include <stddef.h>
 #include "fp_action.h"
 
+extern char __executable_start, etext, edata, end;
+
 static tr_ck_arena_t g_fc_arena;
 static tr_tick_checkpoint_t g_fc_ck;
 static tr_tick_sim_t *g_fc_sim;
@@ -139,8 +141,15 @@ static int fc_export(const char *out)
     fp_blob_t b;
     FILE *f;
 
+    /* The sim keeps its pointers: full_gpu rebases ck and world_bind_fp
+     * into the env's relocated checkpoint. */
     memcpy(s, g_fc_sim, sizeof(*s));
-    fc_mask(s);
+    s->par_for = NULL;
+    s->par_ud = NULL;
+    s->main_rand.calls = NULL;
+    s->main_rand.blocks = NULL;
+    s->gen_rand.calls = NULL;
+    s->gen_rand.blocks = NULL;
     memset(&b, 0, sizeof(b));
     b.magic = FP_MAGIC;
     b.sim_bytes = (uint32_t)sizeof(*s);
@@ -176,6 +185,47 @@ static int fc_export(const char *out)
             }
         printf("export: %d side pools\n", np);
     }
+    {
+        /* The relocatable checkpoint (fp_tree_t). The binary's static data
+         * is read piece by piece from /proc/self/maps (holes are zeros). */
+        fp_tree_t t;
+        uintptr_t blo = (uintptr_t)&etext, bhi = (uintptr_t)&end;
+        uint8_t *bin = calloc(1, bhi - blo);
+        FILE *m = fopen("/proc/self/maps", "r");
+        char line[512];
+        while (m && fgets(line, sizeof(line), m)) {
+            unsigned long a, z;
+            if (sscanf(line, "%lx-%lx", &a, &z) != 2 || z <= blo || a >= bhi || !strstr(line, " r"))
+                continue;
+            if (a < blo)
+                a = blo;
+            if (z > bhi)
+                z = bhi;
+            memcpy(bin + (a - blo), (const void *)a, z - a);
+        }
+        if (m)
+            fclose(m);
+        memset(&t, 0, sizeof(t));
+        t.arena_lo = (uintptr_t)g_fc_arena.base;
+        t.arena_used = g_fc_arena.used;
+        t.bin_lo = blo;
+        t.bin_hi = bhi;
+        t.ck_addr = (uintptr_t)&g_fc_ck;
+        t.ck_bytes = sizeof(g_fc_ck);
+        t.sim_addr = (uintptr_t)g_fc_sim;
+        t.world[0] = (uintptr_t)w->tile_type;
+        t.world[1] = (uintptr_t)w->wall_type;
+        t.world[2] = (uintptr_t)w->liquid;
+        t.world[3] = (uintptr_t)w->visibility;
+        t.world[4] = (uintptr_t)w->state;
+        fwrite(&t, sizeof(t), 1, f);
+        fwrite(&g_fc_ck, sizeof(g_fc_ck), 1, f);
+        fwrite(bin, 1, bhi - blo, f);
+        fwrite(g_fc_arena.base, 1, g_fc_arena.used, f);
+        free(bin);
+        printf("export: tree arena %zu bytes, static data %zu bytes, checkpoint struct %zu bytes\n",
+               g_fc_arena.used, (size_t)(bhi - blo), sizeof(g_fc_ck));
+    }
     fclose(f);
     if (getenv("FP_DEBUG"))
         printf("cpu: player_count %d my_player %d npc_count %d off(player_count) %zu\n",
@@ -183,6 +233,33 @@ static int fc_export(const char *out)
     printf("export %s: sim %zu bytes, world %dx%d, world hash %016llx\n", out, sizeof(*s),
            w->width, w->height, (unsigned long long)fc_world_hash(w));
     return 0;
+}
+
+/* Side pools hold checkpoint-tree values whose pointers differ between
+ * processes (address randomization, device copies): a word that is a
+ * pointer on both sides counts as equal, every other byte must match. */
+static int fc_is_ptr(uint64_t v)
+{
+    return v >= 0x100000000ull && v < 0x800000000000ull; /* host or device address */
+}
+
+static long g_fc_pool_off;
+
+static int fc_pool_differs(const void *cpu, const void *gpu, size_t n)
+{
+    const uint8_t *a = cpu, *b = gpu;
+    size_t q;
+    for (q = 0; q + 8 <= n; q += 8) {
+        uint64_t x, y;
+        memcpy(&x, a + q, 8);
+        memcpy(&y, b + q, 8);
+        if (x != y && !(fc_is_ptr(x) && fc_is_ptr(y))) {
+            g_fc_pool_off = (long)q;
+            return 1;
+        }
+    }
+    g_fc_pool_off = (long)q;
+    return memcmp(a + q, b + q, n - q) != 0;
 }
 
 /* RESULTS: int32 n, ticks, seed0, sim_bytes, then per env fp_result_t and
@@ -283,11 +360,17 @@ static int fc_cmp(const char *path, int jobs)
                 int32_t id;
                 for (id = 0; id < TR_TICK_SIM_POOL_IDS; id++) {
                     uint64_t cs = s->pool_ptr[id] ? s->pool_size[id] : 0;
-                    if (cs != pools[i].size[id]
-                        || (cs && memcmp(s->pool_ptr[id], pools[i].data[id], cs))) {
+                    if (cs != pools[i].size[id] || (cs && fc_pool_differs(s->pool_ptr[id], pools[i].data[id], cs))) {
+                        size_t q = cs == pools[i].size[id] ? (size_t)g_fc_pool_off : 0;
+                        uint64_t a = 0, g8 = 0;
+                        if (q < cs) {
+                            memcpy(&a, (uint8_t *)s->pool_ptr[id] + (q & ~(size_t)7), 8);
+                            memcpy(&g8, pools[i].data[id] + (q & ~(size_t)7), 8);
+                        }
                         snprintf(lines[i], sizeof(lines[i]),
-                                 "env %d POOL %d differs after %d ticks (cpu %llu bytes, gpu %llu)", i, id,
-                                 r->ticks, (unsigned long long)cs, (unsigned long long)pools[i].size[id]);
+                                 "env %d POOL %d differs after %d ticks at +%zu (cpu %016llx gpu %016llx, %llu bytes)",
+                                 i, id, r->ticks, q, (unsigned long long)a, (unsigned long long)g8,
+                                 (unsigned long long)cs);
                         status[i] = 6;
                         _exit(0);
                     }
@@ -333,14 +416,78 @@ static int fc_cmp(const char *path, int jobs)
     }
 }
 
+/* full_cpu scan SCENARIO: how the checkpoint arena's 8-byte words point
+ * (into the arena, the binary's data, the heap, nowhere). */
+static int fc_scan(void)
+{
+    const uint8_t *b = g_fc_arena.base;
+    size_t used = g_fc_arena.used, k;
+    size_t in_arena = 0, in_bin = 0, in_heap = 0, in_world = 0, words = used / 8;
+    uintptr_t lo = (uintptr_t)b, hi = lo + used;
+    uintptr_t blo = (uintptr_t)&__executable_start, bhi = (uintptr_t)&end;
+    const tr_world_t *w = &g_fc_ck.world;
+    uintptr_t wlo[5] = {(uintptr_t)w->tile_type, (uintptr_t)w->wall_type, (uintptr_t)w->liquid,
+                        (uintptr_t)w->visibility, (uintptr_t)w->state};
+    for (k = 0; k + 8 <= used; k += 8) {
+        uintptr_t v;
+        int q;
+        memcpy(&v, b + k, 8);
+        if (v >= lo && v < hi) {
+            in_arena++;
+            continue;
+        }
+        if (v >= blo && v < bhi) {
+            in_bin++;
+            continue;
+        }
+        for (q = 0; q < 5; q++)
+            if (v == wlo[q])
+                break;
+        if (q < 5) {
+            in_world++;
+            continue;
+        }
+        if (v > 0x500000000000ull && v < 0x800000000000ull) {
+            static uintptr_t seen[64];
+            static int ns;
+            int z;
+            in_heap++;
+            for (z = 0; z < ns && (v < seen[z] || v > seen[z] + 4096); z++)
+                ;
+            if (z == ns && ns < 12) {
+                seen[ns++] = v;
+                printf("heap ptr %#lx at arena+%zu (sim %p..+%zu, ck %p)\n", (unsigned long)v, k,
+                       (void *)g_fc_sim, sizeof(*g_fc_sim), (void *)&g_fc_ck);
+            }
+        }
+    }
+    {
+        int b2 = 0;
+        for (k = 0; k + 8 <= used; k += 8) {
+            uintptr_t v;
+            memcpy(&v, b + k, 8);
+            if (v >= blo && v < (uintptr_t)&etext)
+                b2++;
+        }
+        printf("binary pointers into .text: %d (etext %p, edata %p, end %p)\n", b2, (void *)&etext,
+               (void *)&edata, (void *)&end);
+    }
+    printf("arena used %zu bytes (%zu words): -> arena %zu, -> binary %zu, -> world arrays %zu, -> other heap %zu\n",
+           used, words, in_arena, in_bin, in_world, in_heap);
+    printf("world arrays inside arena: %d\n", wlo[0] >= lo && wlo[0] < hi);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc < 4) {
+    if (argc < 3 || (argc < 4 && strcmp(argv[1], "scan"))) {
         fprintf(stderr, "usage: full_cpu export SCENARIO BLOB | cmp SCENARIO RESULTS [jobs]\n");
         return 2;
     }
     if (fc_load(argv[2]))
         return 1;
+    if (!strcmp(argv[1], "scan"))
+        return fc_scan();
     if (!strcmp(argv[1], "export"))
         return fc_export(argv[3]);
     if (!strcmp(argv[1], "cmp"))

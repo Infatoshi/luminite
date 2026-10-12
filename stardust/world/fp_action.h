@@ -24,6 +24,18 @@ typedef struct {
 } fp_blob_t;
 #define FP_MAGIC 0x31504646u
 
+/* The relocatable checkpoint after the pools: host addresses of the tree
+ * arena, the binary's static data, the checkpoint struct, the sim and the
+ * world arrays, then the struct, the static data and the arena bytes.
+ * full_gpu rebases every pointer word that falls in one of these ranges. */
+typedef struct {
+    uint64_t arena_lo, arena_used;
+    uint64_t bin_lo, bin_hi;
+    uint64_t ck_addr, ck_bytes;
+    uint64_t sim_addr;
+    uint64_t world[5];
+} fp_tree_t;
+
 /* Per env result of full_gpu (followed by the env's sim bytes). */
 typedef struct {
     int32_t ticks;      /* complete ticks before the stop */

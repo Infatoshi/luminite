@@ -15,6 +15,7 @@
 #include "terraria/tick_driver.h"
 #include "terraria/tick_checkpoint.h"
 #include "terraria/client_frame.h"
+#include "terraria/collision_tile.h"
 #include "fp_action.h"
 #include <cstdio>
 #include <cstdlib>
@@ -127,6 +128,73 @@ __device__ int tg_d_atoi(const char *s)
     return (int)tg_d_strtol(s, nullptr, 10);
 }
 
+__device__ void *tg_d_memmove(void *d, const void *s, size_t n)
+{
+    unsigned char *a = (unsigned char *)d;
+    const unsigned char *b = (const unsigned char *)s;
+    if (a < b)
+        for (size_t k = 0; k < n; k++)
+            a[k] = b[k];
+    else
+        for (size_t k = n; k > 0; k--)
+            a[k - 1] = b[k - 1];
+    return d;
+}
+
+__device__ char *tg_d_strchr(const char *s, int c)
+{
+    for (;; s++) {
+        if (*s == (char)c)
+            return (char *)s;
+        if (!*s)
+            return nullptr;
+    }
+}
+
+__device__ char *tg_d_strrchr(const char *s, int c)
+{
+    const char *r = nullptr;
+    for (;; s++) {
+        if (*s == (char)c)
+            r = s;
+        if (!*s)
+            return (char *)r;
+    }
+}
+
+__device__ char *tg_d_strncpy(char *d, const char *s, size_t n)
+{
+    size_t k = 0;
+    for (; k < n && s[k]; k++)
+        d[k] = s[k];
+    for (; k < n; k++)
+        d[k] = 0;
+    return d;
+}
+
+__device__ char *tg_d_strcpy(char *d, const char *s)
+{
+    size_t k = 0;
+    for (; s[k]; k++)
+        d[k] = s[k];
+    d[k] = 0;
+    return d;
+}
+
+/* malloc and free are the CUDA device heap's (cudaLimitMallocHeapSize). */
+__device__ void *tg_d_calloc(size_t n, size_t sz)
+{
+    void *p = malloc(n * sz);
+    if (p)
+        memset(p, 0, n * sz);
+    return p;
+}
+
+__device__ void tg_d_abort(void)
+{
+    tg_cold(2u);
+}
+
 __global__ void k_run(tr_tick_sim_t *sims, int n, int ticks, const int32_t *limit, int32_t *done,
                       int32_t *stop_rc)
 {
@@ -177,6 +245,10 @@ struct Blob {
     std::vector<uint8_t> sim;
     std::vector<uint8_t> arr[5];
     std::vector<std::pair<int32_t, std::vector<uint8_t>>> pools; /* side pools after setup */
+    fp_tree_t tree;                /* the relocatable checkpoint */
+    std::vector<uint8_t> ck;       /* the checkpoint struct */
+    std::vector<uint8_t> bin;      /* the binary's static data */
+    std::vector<uint8_t> arena;    /* the tree arena */
 };
 
 static void load_blob(const char *path, Blob &bl)
@@ -211,14 +283,83 @@ static void load_blob(const char *path, Blob &bl)
         if (fread(bl.pools.back().second.data(), 1, sz, f) != sz)
             exit(1);
     }
+    if (fread(&bl.tree, sizeof(bl.tree), 1, f) != 1) {
+        fprintf(stderr, "blob has no checkpoint tree (old full_cpu export)\n");
+        exit(1);
+    }
+    if (bl.tree.ck_bytes != sizeof(tr_tick_checkpoint_t)) {
+        fprintf(stderr, "checkpoint size: blob %llu, units %zu\n", (unsigned long long)bl.tree.ck_bytes,
+                sizeof(tr_tick_checkpoint_t));
+        exit(1);
+    }
+    bl.ck.resize(bl.tree.ck_bytes);
+    bl.bin.resize(bl.tree.bin_hi - bl.tree.bin_lo);
+    bl.arena.resize(bl.tree.arena_used);
+    if (fread(bl.ck.data(), 1, bl.ck.size(), f) != bl.ck.size()
+        || fread(bl.bin.data(), 1, bl.bin.size(), f) != bl.bin.size()
+        || fread(bl.arena.data(), 1, bl.arena.size(), f) != bl.arena.size())
+        exit(1);
     fclose(f);
 }
+
+/* Where an env's host pointers go on the device. */
+struct Reloc {
+    uint64_t arena_lo, arena_hi, bin_lo, bin_hi, ck_lo, ck_hi, sim;
+    uint64_t world[5];
+    uint64_t d_arena, d_bin, d_ck, d_sim;
+    uint64_t d_world[5];
+};
 
 struct Dev {
     tr_tick_sim_t *sims = nullptr;
     tr_tick_checkpoint_t *cks = nullptr;
     std::vector<void *> arrs;
+    std::vector<uint8_t *> arenas; /* per env tree arena */
+    std::vector<Reloc> relocs;     /* per env: host ranges to device copies */
+    uint8_t *bin = nullptr;        /* the binary's static data, shared */
 };
+
+/* The inverse: a device copy's address back to the host address it
+ * stands for (a dumped pool compares with the CPU's). */
+static inline uint64_t unreloc_word(const Reloc &r, uint64_t v, uint64_t arena_bytes, uint64_t bin_bytes)
+{
+    if (v >= r.d_ck && v < r.d_ck + (r.ck_hi - r.ck_lo))
+        return v - r.d_ck + r.ck_lo;
+    if (v >= r.d_arena && v < r.d_arena + arena_bytes)
+        return v - r.d_arena + r.arena_lo;
+    if (v >= r.d_bin && v < r.d_bin + bin_bytes)
+        return v - r.d_bin + r.bin_lo;
+    for (int k = 0; k < 5; k++)
+        if (v == r.d_world[k])
+            return r.world[k];
+    if (v == r.d_sim)
+        return r.sim;
+    return v;
+}
+
+__host__ __device__ static inline uint64_t reloc_word(const Reloc &r, uint64_t v)
+{
+    if (v >= r.ck_lo && v < r.ck_hi)
+        return v - r.ck_lo + r.d_ck;
+    if (v >= r.arena_lo && v < r.arena_hi)
+        return v - r.arena_lo + r.d_arena;
+    if (v >= r.bin_lo && v < r.bin_hi)
+        return v - r.bin_lo + r.d_bin;
+    for (int k = 0; k < 5; k++)
+        if (v == r.world[k])
+            return r.d_world[k];
+    if (v == r.sim)
+        return r.d_sim;
+    return v;
+}
+
+/* Rebase every 8-byte word of a relocated block (the tree arena, the
+ * checkpoint struct) that points into a host range. */
+__global__ void k_reloc(uint64_t *w, size_t n, Reloc r)
+{
+    for (size_t k = (size_t)blockIdx.x * blockDim.x + threadIdx.x; k < n; k += (size_t)gridDim.x * blockDim.x)
+        w[k] = reloc_word(r, w[k]);
+}
 
 /* Fresh device state for n envs: the blob's sim seeded per env, each env's
  * own checkpoint holding only the world (every other checkpoint member is
@@ -232,14 +373,19 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         CK(cudaMalloc(&d.sims, sizeof(tr_tick_sim_t) * (size_t)n));
         CK(cudaMalloc(&d.cks, sizeof(tr_tick_checkpoint_t) * (size_t)n));
         d.arrs.resize((size_t)n * 5);
-        for (int i = 0; i < n; i++)
+        d.arenas.resize((size_t)n);
+        d.relocs.resize((size_t)n);
+        for (int i = 0; i < n; i++) {
             for (int k = 0; k < 5; k++)
                 CK(cudaMalloc(&d.arrs[(size_t)i * 5 + k], bl.arr[k].size()));
+            CK(cudaMalloc(&d.arenas[i], bl.arena.size()));
+        }
+        CK(cudaMalloc(&d.bin, bl.bin.size()));
+        CK(cudaMemcpy(d.bin, bl.bin.data(), bl.bin.size(), cudaMemcpyHostToDevice));
     }
     for (int i = 0; i < n; i++) {
         tr_tick_sim_t *s = (tr_tick_sim_t *)host.data();
         memcpy(host.data(), bl.sim.data(), host.size());
-        s->ck = &d.cks[i];
         /* The scene scan cache (biomes.c) is a CPU speed cache kept in the
          * checkpoint's chunk generations; the uncached scan gives the same
          * metrics. */
@@ -248,25 +394,44 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
          * made later come from the device heap, tr_tick_sim_pool). */
         for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++)
             s->pool_ptr[k] = nullptr;
+        /* The env's checkpoint: the CPU's struct and tree arena, every pointer
+         * into them, the static data or the world rebased to this env's
+         * device copies. */
+        Reloc r;
+        r.arena_lo = bl.tree.arena_lo;
+        r.arena_hi = bl.tree.arena_lo + bl.tree.arena_used;
+        r.bin_lo = bl.tree.bin_lo;
+        r.bin_hi = bl.tree.bin_hi;
+        r.ck_lo = bl.tree.ck_addr;
+        r.ck_hi = bl.tree.ck_addr + bl.tree.ck_bytes;
+        r.sim = bl.tree.sim_addr;
+        for (int k = 0; k < 5; k++) {
+            r.world[k] = bl.tree.world[k];
+            r.d_world[k] = (uint64_t)d.arrs[(size_t)i * 5 + k];
+        }
+        r.d_arena = (uint64_t)d.arenas[i];
+        r.d_bin = (uint64_t)d.bin;
+        r.d_ck = (uint64_t)&d.cks[i];
+        r.d_sim = (uint64_t)&d.sims[i];
+        d.relocs[i] = r;
+        CK(cudaMemcpy(d.arenas[i], bl.arena.data(), bl.arena.size(), cudaMemcpyHostToDevice));
+        CK(cudaMemcpy(&d.cks[i], bl.ck.data(), bl.ck.size(), cudaMemcpyHostToDevice));
+        k_reloc<<<1024, 256>>>((uint64_t *)d.arenas[i], bl.arena.size() / 8, r);
+        k_reloc<<<64, 256>>>((uint64_t *)&d.cks[i], bl.ck.size() / 8, r);
+        CK(cudaGetLastError());
+        /* Side pools may hold tree pointers too (rebased the same way). */
         for (auto &pl : bl.pools) {
             void *dp;
             CK(cudaMalloc(&dp, pl.second.size()));
             CK(cudaMemcpy(dp, pl.second.data(), pl.second.size(), cudaMemcpyHostToDevice));
+            k_reloc<<<64, 256>>>((uint64_t *)dp, pl.second.size() / 8, r);
             s->pool_ptr[pl.first] = dp;
         }
-        /* tr_rng_stream_seed: UnifiedRandom(seed), draw count 0 (the
-         * host-side seed runs on the device below, k_seed). */
+        /* The sim's pointers into the checkpoint, rebased on the host. */
+        s->ck = (tr_tick_checkpoint_t *)reloc_word(r, (uint64_t)s->ck);
+        for (size_t q = 0; q < sizeof(s->world_bind_fp) / sizeof(s->world_bind_fp[0]); q++)
+            s->world_bind_fp[q] = (tr_ck_field_t *)reloc_word(r, (uint64_t)s->world_bind_fp[q]);
         CK(cudaMemcpy(&d.sims[i], host.data(), host.size(), cudaMemcpyHostToDevice));
-        memset(hck, 0, sizeof(*hck));
-        hck->world_owned = 1;
-        hck->world.width = bl.b.width;
-        hck->world.height = bl.b.height;
-        hck->world.tile_type = (uint16_t *)d.arrs[(size_t)i * 5 + 0];
-        hck->world.wall_type = (uint16_t *)d.arrs[(size_t)i * 5 + 1];
-        hck->world.liquid = (tr_liquid_t *)d.arrs[(size_t)i * 5 + 2];
-        hck->world.visibility = (uint8_t *)d.arrs[(size_t)i * 5 + 3];
-        hck->world.state = (tr_tile_state_t *)d.arrs[(size_t)i * 5 + 4];
-        CK(cudaMemcpy(&d.cks[i], hck, sizeof(*hck), cudaMemcpyHostToDevice));
         for (int k = 0; k < 5; k++)
             CK(cudaMemcpy(d.arrs[(size_t)i * 5 + k], bl.arr[k].data(), bl.arr[k].size(),
                           cudaMemcpyHostToDevice));
@@ -282,11 +447,18 @@ __global__ void k_copy(uint8_t *dst, const uint8_t *src, size_t n)
         dst[k] = src[k];
 }
 
+__device__ void tg_envinit_all(int t);
+
 __global__ void k_seed(tr_tick_sim_t *sims, int n, int seed0)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
+    tg_envinit_all(i);
+    /* What tr_tick_sim_load does to process state after binding the sim:
+     * the live Main.tileSolid tables (collision_tile.c), and the per-call
+     * statics it resets (0, the device copies' start). */
+    tr_collision_set_live_tables(sims[i].world.tile_solid, sims[i].world.tile_solid_top);
     tr_rng_stream_seed(&sims[i].main_rand, seed0 + i);
     sims[i].main_rand.verify = 0;
     sims[i].main_rand.calls = nullptr;
@@ -336,7 +508,7 @@ int main(int argc, char **argv)
      * on it). CUDA reserves it for every resident thread of the GPU. */
     size_t stack_kb = getenv("FP_STACK_KB") ? (size_t)atoi(getenv("FP_STACK_KB")) : 32;
     CK(cudaDeviceSetLimit(cudaLimitStackSize, stack_kb * 1024));
-    CK(cudaDeviceSetLimit(cudaLimitMallocHeapSize, (size_t)2 << 30));
+    CK(cudaDeviceSetLimit(cudaLimitMallocHeapSize, (size_t)256 << 20));
     Dev d;
     int32_t *d_done, *d_rc, *d_cold, *d_fail, *d_limit;
     CK(cudaMalloc(&d_done, sizeof(int32_t) * n));
@@ -465,6 +637,12 @@ int main(int argc, char **argv)
             k_copy<<<64, 256>>>(stage, (const uint8_t *)hs->pool_ptr[k], sz);
             CK(cudaMemcpy(hp.data(), stage, sz, cudaMemcpyDeviceToHost));
             CK(cudaFree(stage));
+            for (size_t q = 0; q + 8 <= sz; q += 8) {
+                uint64_t v;
+                memcpy(&v, hp.data() + q, 8);
+                v = unreloc_word(d.relocs[i], v, bl.arena.size(), bl.bin.size());
+                memcpy(hp.data() + q, &v, 8);
+            }
             fwrite(&k, sizeof(k), 1, f);
             fwrite(&sz, sizeof(sz), 1, f);
             fwrite(hp.data(), 1, sz, f);

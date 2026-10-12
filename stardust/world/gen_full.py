@@ -40,14 +40,18 @@ SKIP_DIRS = ("fuzz",)
 
 IDENT = re.compile(r"[A-Za-z_]\w*")
 CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+# The device gets each env's whole checkpoint (tree arena relocated, see
+# full_gpu.cu), so tree code runs there as it is. Off: tree code is cold.
+RELOCATED_TREE = True
+
 # Checkpoint members the device checkpoint carries (world tiles, the
 # world_owned flag); any other member, or the tree API, is host only.
 CK_TREE = re.compile(r"\btr_ck_\w+|\bck_obj_field\w*|\bck_find_field\w*"
                      r"|(?:->|\b)ck\s*->\s*(?!(?:world|world_owned)\b)\w+")
-HOST_ONLY = {"malloc", "calloc", "realloc", "free", "qsort", "bsearch", "fopen", "fclose",
-             "fread", "fwrite", "fseek", "ftell", "fflush", "fputs", "fputc", "exit", "abort",
+HOST_ONLY = {"realloc", "qsort", "bsearch", "fopen", "fclose",
+             "fread", "fwrite", "fseek", "ftell", "fflush", "fputs", "fputc", "exit",
              "time", "clock", "clock_gettime", "strtoul", "strtod", "sscanf",
-             "strchr", "strrchr", "strstr", "strncpy", "strcpy", "strcat", "memmove", "strdup",
+             "strstr", "strcat", "strdup",
              "vsnprintf", "va_start", "mmap", "munmap", "open", "close", "read", "write",
              "pthread_mutex_lock", "pthread_once", "__atomic_load_n", "__atomic_store_n",
              "__sync_fetch_and_add", "atomic_fetch_add", "atomic_load", "atomic_store", "qsort_r", "memfd_create", "sysconf"}
@@ -313,6 +317,17 @@ OVERRIDES = {
     "tr_tick_dirty_bind": "(void)sim; return;",
     "tr_tick_dirty_unbind": "return;",
     "tr_tick_dirty_xy": "(void)x; (void)y; return;",
+    # checkpoint.c: the name-lookup caches are thread-local accelerators
+    # checked by name; the device takes the scan they fall back to (the same
+    # first match).
+    "tr_ck_obj_field_fast": "int32_t i; if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL; "
+                            "for (i = 0; i < obj->n; i++) if (obj->u.object.names[i] "
+                            "&& strcmp(obj->u.object.names[i], name) == 0) return &obj->u.object.fields[i]; "
+                            "return NULL;",
+    "tr_ck_section_field_fast": "int32_t i; if (!sec || !name) return NULL; "
+                                "for (i = 0; i < sec->field_count; i++) if (sec->fields[i].name "
+                                "&& strcmp(sec->fields[i].name, name) == 0) return &sec->fields[i]; "
+                                "return NULL;",
     # tick_sim.c: the per-sim side pools, from the device heap (calloc on
     # the host). The same lookup and size check.
     "tr_tick_sim_pool": "if (!sim || id < 0 || id >= TR_TICK_SIM_POOL_IDS || size == 0) return NULL; "
@@ -322,15 +337,16 @@ OVERRIDES = {
                         "memset(sim->pool_ptr[id], 0, size); sim->pool_size[id] = size; return sim->pool_ptr[id];",
 }
 
-# World generation reached from the tick (meteors, orbs, tree tops) runs on
-# the CPU for now: whole files of cold stubs, so they also compile in
-# seconds. Tile placement, framing, conversion and tree growth stay.
-HOT_WORLDGEN = ("worldgen_tile_core", "grow_tree", "worldgen_convert")
+# World generation passes reached from the tick (meteors, orbs, chests,
+# dungeons) run on the CPU for now: whole files of cold stubs, which also
+# compile in seconds (buried_chest.c alone took over 15 minutes at -O0).
+COLD_WORLDGEN = ("/pass_", "buried_chest", "dungeon_furniture", "hive_biome", "cave_house",
+                 "desert_entrances", "granite_biome", "chasm_runner", "dunes_pass", "minecart_track")
 
 
 def cold_file(path):
     r = rel(path)
-    return r.startswith("src/worldgen/") and not any(h in r for h in HOT_WORLDGEN)
+    return r.startswith("src/worldgen/") and any(c in r for c in COLD_WORLDGEN)
 
 
 # Globals that hold per-tick scratch (cleared before use every tick): on
@@ -338,13 +354,38 @@ def cold_file(path):
 # global. The name must be reset within the tick before it is read.
 ENV_GLOBALS = {
     "s_players", "s_npcs", "s_sleepers",  # sitting.c anchors, cleared in DoUpdate
+    # hurt.c: the Hurt call's context, set by the caller and reset to these
+    # initial values after every Hurt
+    "s_hurt_incoming_mul", "s_hurt_source_mul", "s_hurt_pvp", "s_hurt_death_player",
+    "s_hurt_npc", "s_hurt_proj_type",
+    # collision_query.c: the query of the current call, set on entry
+    "s_cq",
+    # tick_worldgen.c: the worldgen view and liquid buffers of one attach /
+    # detach bracket (built on attach, written back on detach)
+    "s_wg", "s_liquids", "s_lbuf", "s_tick", "s_attached",
+    # collision_tile.c: Main.tileSolid / tileSolidTop copied at sim load
+    # (full_gpu's k_seed makes the same tr_collision_set_live_tables call)
+    "s_live_solid", "s_live_solid_top", "s_live_set",
+    # per-call statics that sim load resets to 0 (tr_world_reset_process_state)
+    "s_logic_trip_n", "s_logic_trip_x", "s_logic_trip_y", "s_logic_trip_pa", "g_merge_up", "g_merge_down", "g_merge_left", "g_merge_right",
+    "g_tile_reframe_count", "g_no_liquid_check", "g_kill_dust_done", "g_fossil_break",
+    "s_tile_reframe_count",
 }
-ENV_MAX = 8192
+ENV_INITS = []  # (unit id, [(name, initializer)])
+ENV_MAX = 256  # envs per launch that may use these copies
 
 # Device versions of libc calls, injected only into units that call them.
 DEVICE_SHIMS = {
     "strtol": ("__device__ long tg_d_strtol(const char *s, char **end, int base);", "tg_d_strtol"),
     "atoi": ("__device__ int tg_d_atoi(const char *s);", "tg_d_atoi"),
+    "memmove": ("__device__ void *tg_d_memmove(void *d, const void *s, size_t n);", "tg_d_memmove"),
+    "strchr": ("__device__ char *tg_d_strchr(const char *s, int c);", "tg_d_strchr"),
+    "strrchr": ("__device__ char *tg_d_strrchr(const char *s, int c);", "tg_d_strrchr"),
+    "strncpy": ("__device__ char *tg_d_strncpy(char *d, const char *s, size_t n);", "tg_d_strncpy"),
+    "strcpy": ("__device__ char *tg_d_strcpy(char *d, const char *s);", "tg_d_strcpy"),
+    "calloc": ("__device__ void *tg_d_calloc(size_t n, size_t sz);", "tg_d_calloc"),
+    # a fatal stop on the CPU: the env ends (cold site 2) on the device
+    "abort": ("__device__ void tg_d_abort(void);", "tg_d_abort"),
 }
 
 REDIRECTED = {"tr_tick_sim_fail", "wu_unimp", "wu_unimp_liq", "pp_unimp_col", "wr_unimp"}
@@ -359,14 +400,16 @@ def cold_reason(name, text):
     mut = sorted((ids & mutable) - ENV_GLOBALS)
     if mut:
         return "global " + mut[0]
-    if CK_TREE.search(body):
+    if not RELOCATED_TREE and CK_TREE.search(body):
         return "checkpoint tree"
     host = sorted(set(CALL.findall(body)) & HOST_ONLY)
     if host:
         return "host call " + host[0]
-    if re.search(r"\bstatic\b(?![^;=]*\bconst\b)[^;(]*;", body) or \
-            re.search(r"\bstatic\s+(?!const\b)[\w\s\*]+\w\s*(\[[^\]]*\])*\s*=", body):
-        return "local static"
+    for m in re.finditer(r"\bstatic\s+(?!const\b)([^;(]*);", body):
+        names = [re.sub(r"\[.*", "", x.split("=")[0]).strip(" *\t\n") for x in m.group(1).split(",")]
+        names = [n.split()[-1] if n.split() else n for n in names]
+        if any("hint" not in n for n in names):
+            return "local static"
     return None
 
 
@@ -384,11 +427,17 @@ def tg_t(text, tables):
     return pat.sub(lambda m: "TG_T(%s)" % m.group(1), text)
 
 
+HINT_STATIC = re.compile(r"\bstatic(\s+(?!const\b)[\w\s\*]*?\b\w*hint\w*\b[^;(]*;)")
+
+
 def drop_local_static_const(body):
+    # Function-local name-lookup hints (checked by name before use) are
+    # plain locals on the device: every call scans, with the same result.
+    body = HINT_STATIC.sub(r"TG_HINT_STATIC\1", body)
     return re.sub(r"\bstatic\s+(const\b)", r"\1", body)
 
 
-VOIDP_CALLS = ("tr_tick_sim_pool",)
+VOIDP_CALLS = ("tr_tick_sim_pool", "malloc", "calloc", "realloc")
 
 
 def wrap_voidp(body):
@@ -467,6 +516,7 @@ def tg_t_twin(text, tables):
 
 
 def emit_file(path, its, is_header):
+    env_inits = []
     local_tables = set(file_tables.get(path, set()))
     tables = (local_tables | set(tables_ext)) - {"__func__"}
     out = ["#include \"tg_full_pre.h\""] if not is_header else []
@@ -488,10 +538,13 @@ def emit_file(path, its, is_header):
         v = classify_var(t) if kind in ("data", "decl") else None
         if v and not v[1] and set(v[0]) & ENV_GLOBALS:
             out.append(t)
+            init = re.search(r"=\s*([^;]+);\s*$", t)
             for nm in v[0]:
                 if nm in ENV_GLOBALS:
                     out.append("#ifdef __CUDACC__\n__device__ static decltype(%s) %s_dv[%d];\n#endif"
                                % (nm, nm, ENV_MAX))
+                    if init and len(v[0]) == 1:
+                        env_inits.append((nm, init.group(1).strip()))
             continue
         if v and v[1] and "=" in t:
             out.append(emit_table(v[0][0], t, v[2], tables))
@@ -505,9 +558,18 @@ def emit_file(path, its, is_header):
         if kind == "data" and "=" in t:
             t = gd.undesignate(t)
         out.append(t)
+    if env_inits:
+        # this env's copies of the initialized scratch globals, from
+        # tg_envinit_all (gen/hs/envinit.cu) before the first tick
+        uid = len(units) + 1
+        out.append("#ifdef __CUDACC__\n__device__ void tg_envinit_%d(int t)\n{\n%s\n}\n#endif" % (
+            uid, "\n".join("    %s_dv[t] = %s;" % (nm, val) for nm, val in env_inits)))
+        ENV_INITS.append(uid)
     if not is_header and last_inc >= 0:
         body = "\n".join(out)
         extra = ["#include \"tg_full_post.h\""]
+        if "TG_HINT_STATIC" in body:
+            extra.append("#ifdef __CUDA_ARCH__\n#define TG_HINT_STATIC\n#else\n#define TG_HINT_STATIC static\n#endif")
         if "TG_G(" in body:
             extra.append("#ifdef __CUDA_ARCH__\n#define TG_G(g_) (g_##_dv[blockIdx.x * blockDim.x + threadIdx.x])"
                          "\n#else\n#define TG_G(x) x\n#endif")
@@ -535,6 +597,13 @@ for root in (os.path.join(HS, "src"), os.path.join(HS, "include")):
             if f.endswith(".inc"):
                 p = os.path.join(dp, f)
                 write_if_changed(os.path.join(OUT, "hs", rel(p)), open(p, errors="replace").read())
+# The per-env initializer of every unit with initialized scratch globals.
+write_if_changed(os.path.join(OUT, "hs", "envinit.cu"),
+                 "/* Generated by gen_full.py. */\n#include \"tg_full_pre.h\"\n"
+                 + "".join("__device__ void tg_envinit_%d(int t);\n" % u for u in ENV_INITS)
+                 + "__device__ void tg_envinit_all(int t)\n{\n"
+                 + "".join("    tg_envinit_%d(t);\n" % u for u in ENV_INITS) + "}\n")
+units.append("envinit")
 write_if_changed(os.path.join(OUT, "units.txt"), "\n".join(units) + "\n")
 write_if_changed(os.path.join(OUT, "cold_sites.txt"),
                  "".join("%d %s %s\n" % c for c in cold_sites))
