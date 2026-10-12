@@ -9590,3 +9590,38 @@ fail-close (item_check.c:2926, Player.cs:36404) plus probe.mount=52
 reach evidence. Then melee-enchant items, quick_actions catch-alls,
 coins/extra_jumps allow-lists.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 8: wolf MouthPosition arm ported, probe.mouth)
+
+MouthPosition mount-delegate burn-down, commit 8e13248e on glm/fuzz,
+`make test` 462 PASS / 0 fail. Rule-11 glm-base merge: already up to
+date. Ported the wolf arm in emit_mouth_particles (item_check.c),
+replacing the "UNIMPLEMENTED mouth particles mount Player.cs:36404"
+fail-close with the DelegateMethods.Mount.WolfMouthPosition spin
+(DelegateMethods.cs:123-129, wired at Mount.cs:1976): spin
+(direction * 22, gravDir * -6) instead of the default
+(direction * 8, gravDir * -4); mount 52 is the only mount with a
+MouthPosition delegate, and the inline copy in item_consume.c
+mouth_position already had it. Exposed
+tr_player_item_emit_food_particles (was static) beside the drink
+emitter. New port-only probe key probe.mouth=type: SetDefaults the
+held item with itemAnimation armed every tick and calls the food/drink
+particle emitters directly (they fire on every use tick of ItemCheck,
+Player.cs:35783-35789); pair with probe.mount=52. Reach evidence:
+instrumented build fired the wolf branch 387x on am-1006 + probe=1 +
+probe.mount=52 + probe.mouth=357 (food path) and 800x with
+probe.mouth=28 (drink path, item_consume copy), then clean runs
+byte-identical per pair (only tape_wall_s differs; actual aux digest
+e06b75acc514af85 stable across all runs) — scratch/fuzz/r5-s8-mouth.
+No oracle evidence (probe-only). Checks: rule-10 sample sweep
+foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s8-sweep.log); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+Build note: root `make` does NOT relink out/hellstone/tick_tape;
+`make -C hellstone ../out/hellstone/tick_tape` does — stale-binary
+trap cost a debug loop this session.
+
+Next step: melee-enchant items, quick_actions catch-alls,
+coins/extra_jumps allow-lists (the remaining round-5 stops).
+<!-- /ai -->
