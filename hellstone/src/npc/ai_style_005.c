@@ -506,13 +506,62 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     if (type == 139 && npc->ai[3] != 0.0f) {
         /* NPC.cs 37902-37945. Orbiting the mech queen is zenith-only. */
-        if (mech_queen_up(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_005 type 139 mech queen orbit NPC.cs 37903");
-        npc->dont_take_damage = 0;
-        if (npc->ai[3] > 0.0f)
-            npc->net_update = 1;
-        npc->ai[3] = 0.0f;
+        if (mech_queen_up(sim)) {
+            /* NPC.cs 37904-37927. */
+            float spin_x = 26.0f * npc->ai[3];
+            float spin_y = 0.0f;
+            int32_t num9 = tr_f32_to_i32(npc->ai[2]);
+            if (num9 < 0 || num9 >= 200) {
+                /* NPC.FindFirstNPC(134). NPC.cs 73352-73360. */
+                int32_t i;
+                num9 = -1;
+                for (i = 0; i < 200 && i < TR_TICK_SIM_NPC_CAP; i++) {
+                    if (sim->npcs[i].active && sim->npcs[i].type == 134) {
+                        num9 = i;
+                        break;
+                    }
+                }
+                npc->ai[2] = (float)num9;
+                npc->net_update = 1;
+            }
+            if (num9 > -1) {
+                const tr_tick_npc_t *q = &sim->npcs[num9];
+                if (!q->active || q->type != 134) {
+                    /* NPC.cs 37914-37918. */
+                    npc->dont_take_damage = 0;
+                    if (npc->ai[3] > 0.0f)
+                        npc->net_update = 1;
+                    npc->ai[3] = 0.0f;
+                } else {
+                    /* spinningpoint.RotatedBy(queen.rotation, queen.Center).
+                     * Utils.cs 966-974. */
+                    float qx = q->position.x + (float)(q->width / 2);
+                    float qy = q->position.y + (float)(q->height / 2);
+                    float cr = (float)cos((double)q->rotation);
+                    float sr = (float)sin((double)q->rotation);
+                    float vc = spin_x * cr - spin_y * sr;
+                    float vs = spin_x * sr + spin_y * cr;
+                    /* Entity.Center setter: position = value - (w/2, h/2). */
+                    npc->position.x = qx + vc - (float)(npc->width / 2);
+                    npc->position.y = qy + vs - (float)(npc->height / 2);
+                    npc->velocity.x = q->velocity.x;
+                    npc->velocity.y = q->velocity.y;
+                    npc->dont_take_damage = 1;
+                }
+            } else {
+                /* NPC.cs 37930-37936. */
+                npc->dont_take_damage = 0;
+                if (npc->ai[3] > 0.0f)
+                    npc->net_update = 1;
+                npc->ai[3] = 0.0f;
+            }
+        } else {
+            /* NPC.cs 37929-37937. */
+            npc->dont_take_damage = 0;
+            if (npc->ai[3] > 0.0f)
+                npc->net_update = 1;
+            npc->ai[3] = 0.0f;
+        }
     } else {
     if (type == 139)
         npc->dont_take_damage = 0;
@@ -554,9 +603,9 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->local_ai[0] += 2.0f;
         if (npc->just_hit)
             npc->local_ai[0] = 0.0f;
-        if (mech_queen_up(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_005 type 139 mech queen laser NPC.cs 37993");
+        if (mech_queen_up(sim)) {
+            num10 = 360.0f; /* NPC.cs 37993-37994. */
+        }
         if (sim->world.net_mode != 1 && npc->local_ai[0] >= num10) {
             npc->local_ai[0] = 0.0f;
             if (td_type != 0) {
@@ -815,9 +864,28 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->velocity.x *= 0.9f;
         }
     }
-    if (type == 139 && npc->ai[2] == 0.0f && mech_queen_up(sim))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 139 mech queen leash NPC.cs 38189");
+    if (type == 139 && npc->ai[2] == 0.0f && mech_queen_up(sim)) {
+        /* NPC.cs 38189-38196. Fresh GetTargetData().Center (num4/num5 are
+         * the aim vectors by this point). */
+        float tcx = td_x + (float)td_w / 2.0f;
+        float tcy = td_y + (float)td_h / 2.0f;
+        float v2x = tcx - (npc->position.x + (float)(npc->width / 2));
+        float v2y = tcy - (npc->position.y + (float)(npc->height / 2));
+        float len = (float)sqrt((double)(v2x * v2x + v2y * v2y));
+        if (len < 120.0f) {
+            /* SafeNormalize(UnitY): zero/NaN falls back to (0, 1).
+             * Utils.cs 1046-1052. */
+            float nx = 0.0f;
+            float ny = 1.0f;
+            if (len > 0.0f) {
+                nx = v2x / len;
+                ny = v2y / len;
+            }
+            /* Entity.Center setter: position = value - (w/2, h/2). */
+            npc->position.x = tcx - nx * 120.0f - (float)(npc->width / 2);
+            npc->position.y = tcy - ny * 120.0f - (float)(npc->height / 2);
+        }
+    }
 
     if (sim->world.net_mode != 1) {
         if (sim->world.get_good_world && type == 6 && any_npcs(sim, 13)) {
