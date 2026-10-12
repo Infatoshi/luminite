@@ -5327,7 +5327,11 @@ worker:
                 goto fail;
             }
             if (t == uticks - 1) {
-                int wide = (utype == 21 || utype == 467);
+                /* 335 firework box, 338 fireworks launcher, 510/511: 2x2
+                 * frames 0/18 (Player.cs 26130, 26156, 26716 read
+                 * frameX % 36 / 18 and frameY). */
+                int wide = (utype == 21 || utype == 467 || utype == 335
+                            || utype == 338 || utype == 510 || utype == 511);
                 int locked_door = (utype == 10);
                 int launcher = (utype == 212);
                 int cannon = (utype == 209 || utype == -209);
@@ -5990,6 +5994,21 @@ worker:
     printf("PASS tape=%s ticks=%d wall_s=%.4f ticks_per_second=%.1f\n",
            cfg.tape_dir, (int)run_ticks, elapsed,
            elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0);
+    if (cfg.probe && probe_tileuse_t >= 0) {
+        /* Port-only evidence: the clicked tile's final type and frames, so
+         * tileuse arms that only shift frames (510/511) show their effect. */
+        const tr_world_t *tw = &sim->ck->world;
+        int32_t tx = probe_tileuse_x / 16;
+        int32_t ty = probe_tileuse_y / 16;
+        if (tx >= 0 && ty >= 0 && tx < tw->width && ty < tw->height
+            && tr_worldgen_tile_in_array(tw, tx, ty)) {
+            size_t tid = tr_tile_id(tw, tx, ty);
+            printf("TILEUSE-FINAL tile %d,%d type=%u frameX=%d frameY=%d\n",
+                   (int)tx, (int)ty, (unsigned)tw->tile_type[tid],
+                   (int)tw->state[tid].frame_x,
+                   (int)tw->state[tid].frame_y);
+        }
+    }
     if (run_ticks == meta.ticks)
         (void)aux_report(cfg.tape_dir);
     if (cfg.render_dir[0] && run_ticks == meta.ticks) {
