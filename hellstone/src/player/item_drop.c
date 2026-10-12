@@ -15,6 +15,7 @@
 
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
+#include "terraria/projectile/projectile.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -56,29 +57,33 @@ int tr_player_drop_interrupt_animations(tr_tick_sim_t *sim, const tr_tick_player
 {
     int32_t i;
     int32_t n;
-    const tr_tick_projectile_t *pr;
+    int rc;
 
     /* DropSelectedItem_InterruptActionsThatUseAnimations Player.cs:3675. */
     if (p->held_proj >= 0) {
         if (p->held_proj >= sim->projectile_count
             || p->held_proj >= TR_TICK_SIM_PROJECTILE_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED heldProj Kill Player.cs:3677");
-        pr = &sim->projectiles[p->held_proj];
-        if (pr->active && pr->owner == p->who_am_i)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED heldProj Kill Player.cs:3679");
+                                    "UNIMPLEMENTED heldProj out of range %d",
+                                    (int)p->held_proj);
+        if (sim->projectiles[p->held_proj].active
+            && sim->projectiles[p->held_proj].owner == p->who_am_i) {
+            rc = tr_projectile_kill(sim, &sim->projectiles[p->held_proj]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     n = sim->projectile_count;
     if (n > TR_PROJ_WORLD_MAX)
         n = TR_PROJ_WORLD_MAX;
     for (i = 0; i < n; i++) {
-        pr = &sim->projectiles[i];
+        tr_tick_projectile_t *pr = &sim->projectiles[i];
         if (pr->active && pr->owner == p->who_am_i
-            && (pr->ai_style == 61 || pr->ai_style == 160))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED drop Kill aiStyle %d Player.cs:3685",
-                                    (int)pr->ai_style);
+            && (pr->ai_style == 61 || pr->ai_style == 160)) {
+            rc = tr_projectile_kill(sim, pr);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }

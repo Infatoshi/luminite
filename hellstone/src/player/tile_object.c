@@ -1387,11 +1387,74 @@ static int block_placement(tr_tick_sim_t *sim, const tile_object_t *o, int *can)
     return TR_TICK_OK;
 }
 
+/* PlaceThing_Tiles_GetAutoAccessoryCache Player.cs:33362-33384: the tile
+ * types under the object's top-left, -1 where inactive. Snapshotted before
+ * TileObject.Place runs. */
+static void snapshot_auto_accessory_cache(tr_tick_sim_t *sim, const tile_object_t *o,
+                                          const tr_tod_t *d, int32_t *caches)
+{
+    int32_t i;
+    int32_t j;
+
+    for (i = 0; i < d->width; i++)
+        for (j = 0; j < d->height; j++)
+            caches[i * d->height + j] = t_active(sim, o->x + i, o->y + j)
+                ? (int32_t)t_type(sim, o->x + i, o->y + j) : -1;
+}
+
+/* PlaceThing_Tiles_PlaceIt_AutoPaintAndActuate Player.cs:33469-33521 over the
+ * object's typeCaches grid. The TML override at 33489-33492 walks the full
+ * grid; flag2 still reads the target tile, not topLeft (Player.cs:33473). */
+static int auto_paint_actuate_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                     const tile_object_t *o, int32_t tile_to_create,
+                                     const tr_tod_t *d, const int32_t *caches)
+{
+    int32_t i;
+    int32_t j;
+    int flag2;
+    int rc;
+
+    if (!p->auto_paint && !p->auto_actuator)
+        return TR_TICK_OK;
+    if (!d)
+        return TR_TICK_OK;
+    fprintf(stderr, "REACH auto-paint-actuate object w=%d h=%d\n", (int)d->width, (int)d->height);
+    flag2 = (tr_tile_sets_platforms((int32_t)t_type(sim,
+                sim->world.player_tile_target_x, sim->world.player_tile_target_y))
+             && tr_tile_sets_platforms(tile_to_create)) ? 1 : 0;
+    for (i = 0; i < d->width; i++) {
+        for (j = 0; j < d->height; j++) {
+            int32_t cx = o->x + i;
+            int32_t cy = o->y + j;
+            int32_t cache = caches[i * d->height + j];
+            int active = t_active(sim, cx, cy);
+            int32_t t = active ? (int32_t)t_type(sim, cx, cy) : 0;
+            if ((!active && cache == -1)
+                || (active && !flag2
+                    && (cache == (int32_t)t || t != tile_to_create)))
+                continue;
+            if (p->auto_paint && p->builder_acc_status[3] == 0) {
+                rc = tr_player_try_painting(sim, p, cx, cy, 0, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (!p->auto_actuator || p->builder_acc_status[2] != 0)
+                continue;
+            rc = tr_player_place_actuator(sim, p, cx, cy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 const tr_tick_item_t *it, int32_t tile_to_create,
                                 int32_t style, int *flag_out)
 {
     tile_object_t o;
+    const tr_tod_t *pd;
+    int32_t caches[PV_CAP];
     int ok = 0;
     int placed = 0;
     int32_t tx = sim->world.player_tile_target_x;
@@ -1408,10 +1471,15 @@ int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return rc;
     if (!ok)
         return TR_TICK_OK;
+    pd = tod_get(o.type, o.style, o.alternate);
+    if ((p->auto_paint || p->auto_actuator) && pd) {
+        if (pd->width < 0 || pd->height < 0 || pd->width * pd->height > PV_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED auto accessory cache %dx%d",
+                                    (int)pd->width, (int)pd->height);
+        snapshot_auto_accessory_cache(sim, &o, pd, caches);
+    }
     /* PlaceThing_Tiles_PlaceIt Player.cs 33135-33183, newObjectType. */
-    if (p->auto_paint || p->auto_actuator)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AutoPaintAndActuate object Player.cs:33469");
     rc = place_object(sim, &o, &placed);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1421,11 +1489,12 @@ int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!placed)
         return TR_TICK_OK;
     *flag_out = 1;
-    return post_place_hook(sim, &o, tx, ty, tile_to_create, it->place_style);
+    rc = post_place_hook(sim, &o, tx, ty, tile_to_create, it->place_style);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* PlaceThing_Tiles_PlaceIt_AutoPaintAndActuate Player.cs:33181. */
+    return auto_paint_actuate_object(sim, p, &o, tile_to_create, pd, caches);
 }
-
-/* Chest.CreateChest Chest.cs 858-877 with id -1: FindEmptyChest, then a
- * new Chest of 40 new Item(). *index is -1 when no slot is free. */
 int tr_world_chest_create_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *index)
 {
     int32_t num;
@@ -2054,9 +2123,9 @@ static int place_weapon(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int3
         TR_TRY(item_air(sim, it));
         TR_TRY(item_air(sim, &sim->world.mouse_item));
     }
+    /* Player.cs:44546. */
     if (sel == 58)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED PlaceWeapon mouseItem clone Player.cs:44546");
+        sim->world.mouse_item = *it;
     p->release_use_item = 0;
     p->mouse_interface = 1;
     return TR_TICK_OK;

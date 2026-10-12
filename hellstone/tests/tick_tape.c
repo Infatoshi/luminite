@@ -128,6 +128,22 @@ typedef struct {
      * dresser probe.tiles places at feet +(3..5, -2..-1) (no recording
      * reaches the clothes-window arm, Player.cs:26645 / Main.cs:37775). */
     int32_t probe_dresser;
+    /* probe.cam = 1: port-only camera — at tick 0 Main.screenPosition is
+     * centered on the player (the real client follows the player; a bare
+     * probe session leaves the restored (0,0), so Dust.NewDust's screen
+     * cull, Dust.cs:161-165, culls everything). */
+    int32_t probe_cam;
+    /* probe.drop = T: port-only throw press pulses from tick T (every other
+     * tick; dropItemCheck throws on the first press tick after a release).
+     * Pairs with probe.item and probe.projectile to reach
+     * DropSelectedItem_InterruptActionsThatUseAnimations. */
+    int32_t probe_drop;
+    /* probe.place = T: port-only object placement — at T-1 the box feet
+     * +(1..4, -4..-1) is cleared and the floor row feet +(1..4, 0) is made
+     * dirt; from T through T+5 the input is a left-click pulse on feet
+     * +(2, -1) with slot 0 selected (probe.item provides the object item,
+     * probe.armor=3,2216 the Paint Sprayer for the auto-paint arm). */
+    int32_t probe_place;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -264,6 +280,9 @@ static void cfg_init(tape_cfg *c)
     c->probe_moon = 0;
     c->probe_chest_name = 0;
     c->probe_dresser = 0;
+    c->probe_cam = 0;
+    c->probe_drop = -1;
+    c->probe_place = -1;
     c->probe_aim = 0;
     c->statelog_state = 1;
     c->statelog_threads = 0;
@@ -541,6 +560,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.moon") == 0) c->probe_moon = (int32_t)v;
         else if (strcmp(key, "probe.chest_name") == 0) c->probe_chest_name = (int32_t)v;
         else if (strcmp(key, "probe.dresser") == 0) c->probe_dresser = (int32_t)v;
+        else if (strcmp(key, "probe.cam") == 0) c->probe_cam = (int32_t)v;
+        else if (strcmp(key, "probe.drop") == 0) c->probe_drop = (int32_t)v;
+        else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -4534,6 +4556,19 @@ worker:
                     q++;
             }
         }
+        if (prc == TR_TICK_OK && cfg.probe_cam && sim->ck) {
+            /* Main.screenPosition centered on the player (Main.cs
+             * ScreenPosition follows myPlayer; a bare probe session leaves
+             * the restored (0,0)). One-shot: the dust probes interact with
+             * tiles at the spawn, so the cull rectangle Dust.cs:161-165
+             * covers them. */
+            sim->world.screen_position.x = pp->position.x
+                + (float)pp->width / 2.0f
+                - (float)sim->world.screen_width / 2.0f;
+            sim->world.screen_position.y = pp->position.y
+                + (float)pp->height / 2.0f
+                - (float)sim->world.screen_height / 2.0f;
+        }
         if (prc == TR_TICK_OK && cfg.probe_tiles[0] && sim->ck) {
             tr_world_t *tw = &sim->ck->world;
             int32_t fx0 = (int32_t)(cx / 16.0f);
@@ -4892,6 +4927,64 @@ worker:
             cur_action.mouse_y = (int32_t)((float)probe_dresser_y
                                            - 16.0f - sim->world.screen_position.y);
             cur_action.interact = (uint8_t)(((t - cfg.probe_dresser) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_drop >= 0 && t >= cfg.probe_drop) {
+            /* Port-only throw press: the drop fires on the first press tick
+             * after a release (releaseThrow, Player.cs:21067-21070). The
+             * throw key also enables the FilmQuickKeys strip, which is what
+             * runs dropItemCheck in the full update. Slot 0 stays selected
+             * so a probe bobber (aiStyle 61 needs a held pole) survives. */
+            sim->film_quick_keys = 1;
+            memset(&cur_action, 0, sizeof(cur_action));
+            cur_action.selected_item = 0;
+            cur_action.throw_key = (uint8_t)(((t - cfg.probe_drop) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_place >= 0 && t == cfg.probe_place - 1) {
+            /* Clear the target box and lay a dirt floor the tick before the
+             * clicks (the tape's own tool swings mine earlier placements). */
+            tr_world_t *tw = &sim->ck->world;
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            int32_t ax;
+            int32_t ay;
+            for (ax = fx0 + 1; ax <= fx0 + 4; ax++) {
+                for (ay = fy0 - 4; ay <= fy0 - 1; ay++) {
+                    size_t tid = tr_tile_id(tw, ax, ay);
+                    tw->state[tid].bits &= ~(uint32_t)1;
+                    tw->state[tid].frame_x = 0;
+                    tw->state[tid].frame_y = 0;
+                    tr_tick_dirty_xy(ax, ay);
+                }
+                ay = fy0;
+                tw->tile_type[tr_tile_id(tw, ax, ay)] = 1;
+                tw->state[tr_tile_id(tw, ax, ay)].bits |= 1;
+                tr_tick_dirty_xy(ax, ay);
+            }
+        }
+        if (cfg.probe && cfg.probe_place >= 0 && t >= cfg.probe_place
+            && t <= cfg.probe_place + 40) {
+            /* Left-click pulses on feet +(2, -1); the tape mouse is
+             * screen-relative (Main.tileTargetX = (mouseX +
+             * screenPosition.X) / 16, Player.cs:14227). */
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            memset(&cur_action, 0, sizeof(cur_action));
+            /* Camera follows the player (probe.cam's Main.screenPosition
+             * centering, recomputed per tick). */
+            sim->world.screen_position.x = mp->position.x
+                + (float)mp->width / 2.0f
+                - (float)sim->world.screen_width / 2.0f;
+            sim->world.screen_position.y = mp->position.y
+                + (float)mp->height / 2.0f
+                - (float)sim->world.screen_height / 2.0f;
+            cur_action.mouse_x = (int32_t)((float)((fx0 + 2) * 16 + 8)
+                                           - sim->world.screen_position.x);
+            cur_action.mouse_y = (int32_t)((float)((fy0 - 1) * 16 + 8)
+                                           - sim->world.screen_position.y);
+            cur_action.mouse_left = (uint8_t)(((t - cfg.probe_place) % 2) == 0);
+            cur_action.selected_item = 0;
         }
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &cur_action);
