@@ -8659,3 +8659,31 @@ fail-closed guards; noted unreachable-by-probe for now. make test 462
 PASS, 0 FAIL; tape-replay hv-shoot-674 PASS. Scratch
 ~/luminite-anvil/scratch/npc/hfx420/.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 22)
+
+Audit batch 22, committed 63f90728 (tick_tape probe infra only, no
+sim change): the session-21-designated residue at combat.c 8758/8762
+(HitEffect Dust on-screen / type=N for combat_lane_pending_npc types)
+is unreachable for every admitted type. Added probe.hit=<damage> to
+tick_tape (non-lethal ApplyInteraction + StrikeNPC at tick 1, pairing
+with probe.kill) and swept all 67 pending types x {hit, kill} (134
+probe runs over hv-shoot-674, instrumented hit_effect fall-through
+trace): zero runs reach the fall-through. The session-21 gap list
+(26/147/158/159/665) was stale: 26 has a hardcoded arm (combat.c
+7410), 147/184 at 8414, 158/159 in the 82/158/159/250-261/634/635 arm
+at 5506, 665 in the caster arm at 5640, and 47/57/168 are k_hfx
+entries. The seven listed-range types with no k_hfx entry
+(400-402/421/424-426) are handled by hit_effect_lunar2 (combat.c 5756,
+ranges 396-411 + 420-429 + 493/507/517); probes for them PASS clean.
+Types 400/401 deactivate on tick 1 via the C#-mirrored aiStyle 81/82
+self-destructs (ai_style_081.c cites NPC.cs 27898-27902; type 400's
+in-life probe is therefore impossible in this base, matching C#). The
+8758/8762 stops stay as fail-closed guards for unlisted types in
+PENDING>=2 probe builds; noted unreachable-by-probe. A 944-line
+per-type VanillaHitEffect port written for the pending types
+(~/luminite-anvil/scratch/npc/hfxp/pending.patch) was found to be dead
+code and NOT applied. make test PASS (0 FAIL); rule-10 sample sweep
+71/71 clean, 0 unimplemented. Scratch ~/luminite-anvil/scratch/npc/hfxp/.
+<!-- /ai -->
