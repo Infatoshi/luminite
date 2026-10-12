@@ -2949,6 +2949,36 @@ static int reflect_projectile(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+int tr_npc_reflect_projectiles(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* NPC.ReflectProjectiles. NPC.cs 50299-50306. CanReflectProjectile
+     * (NPC.cs 50308-50315) is the hitbox intersect; its type-618 branch
+     * only computes a rotation, no state change. Main.projectile slots
+     * past the active bound are inactive. */
+    int32_t ax = tr_f32_to_i32(npc->position.x);
+    int32_t ay = tr_f32_to_i32(npc->position.y);
+    int32_t i;
+    int rc;
+
+    for (i = 0; i < sim->projectile_count; i++) {
+        tr_tick_projectile_t *proj = &sim->projectiles[i];
+        int32_t bx = tr_f32_to_i32(proj->position.x);
+        int32_t by = tr_f32_to_i32(proj->position.y);
+
+        if (!proj->active || !can_be_reflected(proj))
+            continue;
+        /* Entity.Hitbox is (int)position, width, height.
+         * Rectangle.Intersects. */
+        if (!(bx < ax + npc->width && ax < bx + proj->width
+              && by < ay + npc->height && ay < by + proj->height))
+            continue;
+        rc = reflect_projectile(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 /* Projectile.perIDStaticNPCImmunity lives in the world-globals binary
  * section (statelog key wg:); look it up in every section. */
 static tr_ck_field_t *id_static_field(tr_tick_sim_t *sim)
