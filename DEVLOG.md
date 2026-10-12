@@ -8193,3 +8193,37 @@ zenith mech-queen orbit/laser/leash (NPC.cs 37903/37993/38189), combat.c
 per-type residue (Gore 1153 extras, HitEffect 66064 dust loops), then
 projectile_update.c Kill catch-alls.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 15)
+
+Batch 15, committed 44928d99: ai_style_087.c both real stops ported.
+NPC.ReflectProjectiles (NPC.cs 50299-50306) exposed as shared
+tr_npc_reflect_projectiles in combat.c (reuses the session-14
+CanBeReflected/ReflectProjectile helpers; CanReflectProjectile is the
+hitbox intersect, its type-618 branch is rotation-only) - the ai[0]==3
+expert arm (NPC.cs 29091-29094) now calls it and sets
+reflectsProjectiles instead of failing closed. Also ported
+AI_87_BigMimic_FireStuffCannonBurst + ShootItem (NPC.cs 33027-33070,
+ItemsForStuffCannon ItemID.cs 178-229, 50-entry table) via
+tr_item_new_item; ai[0]==8 arm (NPC.cs 29267) calls it instead of
+failing closed. The remaining 12 stops in the file are NULL-target
+player_at guards and the type/frame port-safety bounds.
+
+Evidence: 48-config pre-port sweep (types 473-476 x seeds x gamemodes,
+hv-shoot-674 base, 900 ticks) - 19 configs fail at exactly "unimplemented
+AI_087 ReflectProjectiles NPC.cs 29092"; burst path needs
+probe.seed=1 (tenthAnniversaryWorld) + npc=476 + an RNG-perturbing
+probe.npc2=1 (gamemode=2, 3000 ticks): fails at tick 607 with exactly
+"unimplemented AI_87_BigMimic_FireStuffCannonBurst NPC.cs 29267".
+Post-port both configs pass twice, identical state.zst per config
+(866bf2446abc2834, c695917f003f0471). make test PASS; tape-replay
+hv-shoot-674, fk-eow, fk-wof-kill, fk-ml-kill, liq-gap-800 PASS; rule-10
+sample sweep (foreground, JOBS=4): 72 runs, 0 FAIL, 0 unimpl. No oracle
+evidence (port-only probes). Probe scripts +
+tick_tape.pre/post binaries at ~/luminite-anvil/scratch/npc/s87/.
+
+ai_style_087.c: 14 -> 12 stops, all remaining mapped as port-safety.
+Next step: ai_style_088.c (13 stops, same audit method), then
+npc_update.c residue and ai_style_005 zenith mech-queen
+(NPC.cs 37903/37993/38189).
+<!-- /ai -->
