@@ -9606,3 +9606,30 @@ build. Scratch: orb-dust logs and confs kept, statelogs deleted.
 Next: tick_worldgen.c remaining ~47 sites; invasion_start.c:127 and
 waterfall.c world-edge stops as dispositions.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 8 (3 TileInteractionsUse arms ported in door.c: 216 LaunchRocket, 335 LaunchRocketSmall, 510/511 frame shift)
+
+Commit f6b3b370 on glm/cover:
+- door.c TileInteractionsUse (Player.cs 25773-26942): type 216 firework
+  box -> WorldGen.LaunchRocket (WorldGen.cs 45042-45063; projectile
+  167+frameY/40, then the 1x2 tile deactivation), type 335 small firework
+  box -> WorldGen.LaunchRocketSmall (45065-45079; 415 + Main.rand.Next(4),
+  cite 45074 on the draw), type 510/511 -> the pure 2x2 frameY shift
+  (Player.cs 26716-26748, including the num64 0/7 row wraps). The
+  fail-closed stop narrows to 494 (golf tee), 338 (fireworks launcher),
+  209 (cannon -> ShootFromCannon) and signs (26427).
+- tick_tape: no new probe keys; probe.tileuse reaches all three arms
+  (216/335 lay as single plain tiles at feet +(3,-1), frame 0 hits the
+  num==18/frameX==18 no-shift branches).
+
+Evidence: make test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 72 clean / FAIL 0 / unimpl 0 (rocket-probe/sweep.log);
+tape-replay PASS wl-trapdoor, wl-tallgate, wl-door-locked, wl-door-plant,
+ux-place-door, ux-place-campfire, wire-lever-door, pf-use-gate,
+zdoor-night, gdoor26-day. Port-only probes (gp-sand-541 base,
+probe.tileuse=T@100, 200 ticks) run twice per type, snapshot roots
+identical per type and all four differ from the no-probe base root:
+216 93acd006, 335 1f8ce97e, 510 d19ddc61, base 0e286030. "No oracle
+evidence" (probe-only reach). Scratch: rocket-probe confs+logs kept,
+statelogs/snapshots deleted.
+<!-- /ai -->
