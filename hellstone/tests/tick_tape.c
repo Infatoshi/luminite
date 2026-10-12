@@ -295,6 +295,13 @@ typedef struct {
      * use at Player.cs:42607-42616 item_consume.c:1169; UpdateHungerBuffs
      * clears the stage, Player.cs:9891-9915). */
     int32_t probe_hunger;
+    /* probe.ejump = N: port-only extra jump N (ExtraJumpLoader order, 0 =
+     * Flipper ... 9 = Cloud) forced Enabled + Available every tick, then
+     * ProcessJumps / UpdateHorizontalSpeeds / JumpVisuals run directly (no
+     * recording carries a santank mount jump; mount 46 only Enables, index
+     * 3, mount.c:2215). Pair N=3 with the santank OnStarted dust+gore tail
+     * (VanillaExtraJumps.cs:109-146). */
+    int32_t probe_ejump;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -471,6 +478,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_qbuff = 0;
     c->probe_qbuff_mana = 0;
     c->probe_hunger = 0;
+    c->probe_ejump = -1;
     c->probe_chest_proj = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
@@ -795,6 +803,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.qbuff") == 0) c->probe_qbuff = (int32_t)v;
         else if (strcmp(key, "probe.qbuff_mana") == 0) c->probe_qbuff_mana = (int32_t)v;
         else if (strcmp(key, "probe.hunger") == 0) c->probe_hunger = (int32_t)v;
+        else if (strcmp(key, "probe.ejump") == 0) c->probe_ejump = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5707,6 +5716,34 @@ worker:
                 rc = tr_player_try_to_reset_hunger(sim, hp);
             if (rc != TR_TICK_OK) {
                 fprintf(stderr, "FAIL tick=%d probe hunger %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_ejump >= 0) {
+            /* Port-only extra jump N: force Enabled + Available every tick
+             * and run the ExtraJumpLoader phases directly (ProcessJumps
+             * ExtraJumpLoader.cs:145, UpdateHorizontalSpeeds :125,
+             * JumpVisuals :134). The probe is the caller, as with
+             * probe.chest; index 3 (SantankMountJump) has no other reach. */
+            tr_tick_player_t *ep = &sim->players[sim->world.my_player];
+            if (cfg.probe_ejump < 0
+                || cfg.probe_ejump >= (int32_t)(sizeof(ep->extra_jumps)
+                                                / sizeof(ep->extra_jumps[0]))) {
+                fprintf(stderr, "FAIL probe.ejump %d out of range\n",
+                        (int)cfg.probe_ejump);
+                goto fail;
+            }
+            ep->extra_jumps[cfg.probe_ejump].enabled = 1;
+            ep->extra_jumps[cfg.probe_ejump].available = 1;
+            ep->extra_jumps[cfg.probe_ejump].active = 0;
+            rc = tr_player_process_extra_jumps(sim, ep);
+            if (rc == TR_TICK_OK)
+                rc = tr_player_extra_jump_horizontal_speeds(sim, ep);
+            if (rc == TR_TICK_OK)
+                rc = tr_player_extra_jump_visuals(sim, ep);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe ejump %s\n",
                         (int)tick_number, sim->err);
                 goto fail;
             }
