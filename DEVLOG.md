@@ -9743,3 +9743,39 @@ NEXT SESSION: verify the equips.c projectile-spawn stops
 coverage, then the round-5 finish line (LANE-DONE once every stop is
 ported or listed unreachable/blocked).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (round 5, session 12: VolatileGelatin + Stardust 623 spawns ported, probe.equips)
+
+equips projectile-spawn burn-down, commit f2aa7344 (+ DEVLOG commit) on
+glm/fuzz, `make test` 462 PASS / 0 fail. Rule-11 glm-base merge: already
+up to date. Ported both equips.c fail-closes: VolatileGelatin
+(Player.cs:35460-35491, call site 12113 - the Main.myPlayer gate, the
+volatileGelatinCounter 41-tick re-arm, the 200-slot
+CanBeChasedBy+Collision.CanHit nearest-target scan within 640 px, and
+the NewProjectile 937 spawn: 65 dmg / 7 kb, SafeNormalize(Vector2.Zero)
+*12, v.Y -= 1.3) and the Stardust set-bonus guardian spawn
+(Player.cs:13754-13758 - NewProjectile 623 at Center, velocity (0,-1),
+30 dmg / 10 kb, originalDamage = 30). Both projectile types (937 AI_001
+arm, 623 AI_120) were already supported by the npc lane's projectile
+code, so no projectile/ change was needed. New port-only probe key
+probe.equips=1: isolated UpdateEquips + UpdateArmorSets phase calls
+every tick with the UpdateArmorType head/body/legs sync
+(player_update_full.c:5651) - no existing recording's phase list
+reaches the equips phases, so the probe is the caller (probe.chest
+pattern); pair with probe.armor (4,4987 gelatin; 0,3381;1,3382;2,3383
+stardust - item IDs, not equip-slot IDs). Reach evidence on am-1006 +
+probe=1 + probe.equips=1: gelatin spawn fired (instrumented build,
+1x/400 ticks - the 41-tick re-arm needs the probe NPC chaseable and
+CanHit at the boundary tick), stardust guardian spawn fired 400x/400
+ticks (the owned-counts update lives in the projectile phase the
+isolated call does not run, so it respawns every tick - probe artifact);
+clean builds two runs byte-identical each (actual digests 4a8e57bb... /
+4a8e57bb...). No oracle evidence (probe-only). Checks: rule-10 sample
+sweep foreground 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s12-sweep.log); tape-replay PASS x7 (am-1006, am-103,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+
+Round-5 stop list now fully dispositioned: every player/ stop ported,
+listed unreachable, or blocked (multiplayer/mod-only arms stay
+fail-closed). PROGRESS.md updated.
+<!-- /ai -->
