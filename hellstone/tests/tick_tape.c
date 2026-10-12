@@ -161,6 +161,22 @@ typedef struct {
      * dresser probe.tiles places at feet +(3..5, -2..-1) (no recording
      * reaches the clothes-window arm, Player.cs:26645 / Main.cs:37775). */
     int32_t probe_dresser;
+    /* probe.cam = 1: port-only camera — at tick 0 Main.screenPosition is
+     * centered on the player (the real client follows the player; a bare
+     * probe session leaves the restored (0,0), so Dust.NewDust's screen
+     * cull, Dust.cs:161-165, culls everything). */
+    int32_t probe_cam;
+    /* probe.drop = T: port-only throw press pulses from tick T (every other
+     * tick; dropItemCheck throws on the first press tick after a release).
+     * Pairs with probe.item and probe.projectile to reach
+     * DropSelectedItem_InterruptActionsThatUseAnimations. */
+    int32_t probe_drop;
+    /* probe.place = T: port-only object placement — at T-1 the box feet
+     * +(1..4, -4..-1) is cleared and the floor row feet +(1..4, 0) is made
+     * dirt; from T through T+5 the input is a left-click pulse on feet
+     * +(2, -1) with slot 0 selected (probe.item provides the object item,
+     * probe.armor=3,2216 the Paint Sprayer for the auto-paint arm). */
+    int32_t probe_place;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -306,6 +322,9 @@ static void cfg_init(tape_cfg *c)
     c->probe_moon = 0;
     c->probe_chest_name = 0;
     c->probe_dresser = 0;
+    c->probe_cam = 0;
+    c->probe_drop = -1;
+    c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
     c->statelog_state = 1;
@@ -596,6 +615,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.moon") == 0) c->probe_moon = (int32_t)v;
         else if (strcmp(key, "probe.chest_name") == 0) c->probe_chest_name = (int32_t)v;
         else if (strcmp(key, "probe.dresser") == 0) c->probe_dresser = (int32_t)v;
+        else if (strcmp(key, "probe.cam") == 0) c->probe_cam = (int32_t)v;
+        else if (strcmp(key, "probe.drop") == 0) c->probe_drop = (int32_t)v;
+        else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3935,7 +3957,11 @@ static int tape_main(int argc, char **argv)
         return TR_TICK_TAPE_FAIL;
     }
     memset(&sim->bestiary, 0, sizeof(sim->bestiary));
-    aux_load(cfg.tape_dir, sim);
+    {
+        double ta = wall_seconds();
+        aux_load(cfg.tape_dir, sim);
+        fprintf(stderr, "TIMING aux_load %.3f\n", wall_seconds() - ta);
+    }
     g_in_ident = ck.identity;
     /* CaptureCurrent rebuilds identity.json (oracle binary / tick source).
      * Use the tape's captured identity so the root matches that capture. */
@@ -3955,7 +3981,12 @@ static int tape_main(int argc, char **argv)
             tr_ck_hex32(ck.section_digest[0], ck.section_hex[0]);
         }
     }
-    tr_ambient_wind_start(sim);
+    {
+        double tb = wall_seconds();
+        tr_ambient_wind_start(sim);
+        fprintf(stderr, "TIMING wind %.3f\n", wall_seconds() - tb);
+        tb = wall_seconds(); /* marker: after wind */ (void)tb;
+    }
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
     sim->waterfall_lights = cfg.waterfall_lights;
     sim->client_skies = cfg.client_skies;
@@ -4027,8 +4058,33 @@ static int tape_main(int argc, char **argv)
                 }
                 if (pr > 0)
                     continue; /* raw bytes patched; the tree never existed */
+                if (ck.players.shared && ck.players.shared[pi]) {
+                    /* Shared-tree slot: the aliased prototype's tree is
+                     * this slot's tree but for whoAmI, and the pin edit is
+                     * identical for every twin, so edit the prototype once
+                     * through the alias. No per-slot clone: the splice
+                     * materializes group leaders and the twin memo
+                     * rebuilds the retained bytes. */
+                    obj = &ck.players.objects[pi];
+                    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+                        continue;
+                    for (fi = 0; fi < obj->n; fi++) {
+                        if (obj->u.object.names[fi]
+                            && strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
+                            && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
+                            && !obj->u.object.fields[fi].b) {
+                            obj->u.object.fields[fi].b = 1;
+                            ck.player_tree_edited[pi] = 1;
+                        }
+                    }
+                    continue;
+                }
                 if (tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
+                    exit(1);
+                }
+                if (tr_tick_player_pool_materialize(&ck, pi) != TR_CK_OK) {
+                    fprintf(stderr, "lazy player slot %d materialize failed\n", (int)pi);
                     exit(1);
                 }
                 obj = &ck.players.objects[pi];
@@ -4071,8 +4127,40 @@ static int tape_main(int argc, char **argv)
                     continue; /* raw patch is the whole edit for this slot */
                 if (pr > 0)
                     pr = 0; /* the list needs nulling: take the tree path */
+                if (ck.players.shared && ck.players.shared[pi]) {
+                    /* Shared-tree slot: the aliased prototype's tree is
+                     * this slot's tree but for whoAmI, and the pin edit is
+                     * identical for every twin, so edit the prototype once
+                     * through the alias. No per-slot clone: the splice
+                     * materializes group leaders and the twin memo
+                     * rebuilds the retained bytes. */
+                    obj = &ck.players.objects[pi];
+                    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+                        continue;
+                    for (fi = 0; fi < obj->n; fi++) {
+                        if (!obj->u.object.names[fi])
+                            continue;
+                        if (strcmp(obj->u.object.names[fi],
+                                   "_projectilesToInteractWith") == 0
+                            && obj->u.object.fields[fi].kind != TR_CK_KIND_NULL) {
+                            obj->u.object.fields[fi].kind = TR_CK_KIND_NULL;
+                            ck.player_tree_edited[pi] = 1;
+                        }
+                        if (strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
+                            && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
+                            && !obj->u.object.fields[fi].b) {
+                            obj->u.object.fields[fi].b = 1;
+                            ck.player_tree_edited[pi] = 1;
+                        }
+                    }
+                    continue;
+                }
                 if (pr == 0 && tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
+                    exit(1);
+                }
+                if (pr == 0 && tr_tick_player_pool_materialize(&ck, pi) != TR_CK_OK) {
+                    fprintf(stderr, "lazy player slot %d materialize failed\n", (int)pi);
                     exit(1);
                 }
                 obj = &ck.players.objects[pi];
@@ -4097,6 +4185,8 @@ static int tape_main(int argc, char **argv)
             }
         }
     }
+    if (getenv("TICK_TAPE_TIMING"))
+        fprintf(stderr, "TIMING pin_patch %.3f\n", wall_seconds() - t0);
 
     /* Oracle strip 0083: full tapes are recorded as a single-player client,
      * and the captured identity says dedicated_server false. Run the client
@@ -4601,7 +4691,7 @@ worker:
             const char *q = cfg.probe_inv;
             while (prc == TR_TICK_OK && *q) {
                 int pt = 0, st = 0, sl = 0, used = 0;
-                if (sscanf(q, "%d:%d@%d%n", &pt, &st, &sl, &used) != 3 || sl < 0 || sl >= 58) {
+                if (sscanf(q, "%d:%d@%d%n", &pt, &st, &sl, &used) != 3 || sl < 0 || sl >= 59) {
                     fprintf(stderr, "FAIL tick=0 probe.inv entry %s\n", q);
                     goto fail;
                 }
@@ -4632,6 +4722,19 @@ worker:
                 if (*q == ';')
                     q++;
             }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_cam && sim->ck) {
+            /* Main.screenPosition centered on the player (Main.cs
+             * ScreenPosition follows myPlayer; a bare probe session leaves
+             * the restored (0,0)). One-shot: the dust probes interact with
+             * tiles at the spawn, so the cull rectangle Dust.cs:161-165
+             * covers them. */
+            sim->world.screen_position.x = pp->position.x
+                + (float)pp->width / 2.0f
+                - (float)sim->world.screen_width / 2.0f;
+            sim->world.screen_position.y = pp->position.y
+                + (float)pp->height / 2.0f
+                - (float)sim->world.screen_height / 2.0f;
         }
         if (prc == TR_TICK_OK && cfg.probe_tiles[0] && sim->ck) {
             tr_world_t *tw = &sim->ck->world;
@@ -5014,6 +5117,64 @@ worker:
                                            - 16.0f - sim->world.screen_position.y);
             cur_action.interact = (uint8_t)(((t - cfg.probe_dresser) % 2) == 0);
         }
+        if (cfg.probe && cfg.probe_drop >= 0 && t >= cfg.probe_drop) {
+            /* Port-only throw press: the drop fires on the first press tick
+             * after a release (releaseThrow, Player.cs:21067-21070). The
+             * throw key also enables the FilmQuickKeys strip, which is what
+             * runs dropItemCheck in the full update. Slot 0 stays selected
+             * so a probe bobber (aiStyle 61 needs a held pole) survives. */
+            sim->film_quick_keys = 1;
+            memset(&cur_action, 0, sizeof(cur_action));
+            cur_action.selected_item = 0;
+            cur_action.throw_key = (uint8_t)(((t - cfg.probe_drop) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_place >= 0 && t == cfg.probe_place - 1) {
+            /* Clear the target box and lay a dirt floor the tick before the
+             * clicks (the tape's own tool swings mine earlier placements). */
+            tr_world_t *tw = &sim->ck->world;
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            int32_t ax;
+            int32_t ay;
+            for (ax = fx0 + 1; ax <= fx0 + 4; ax++) {
+                for (ay = fy0 - 4; ay <= fy0 - 1; ay++) {
+                    size_t tid = tr_tile_id(tw, ax, ay);
+                    tw->state[tid].bits &= ~(uint32_t)1;
+                    tw->state[tid].frame_x = 0;
+                    tw->state[tid].frame_y = 0;
+                    tr_tick_dirty_xy(ax, ay);
+                }
+                ay = fy0;
+                tw->tile_type[tr_tile_id(tw, ax, ay)] = 1;
+                tw->state[tr_tile_id(tw, ax, ay)].bits |= 1;
+                tr_tick_dirty_xy(ax, ay);
+            }
+        }
+        if (cfg.probe && cfg.probe_place >= 0 && t >= cfg.probe_place
+            && t <= cfg.probe_place + 40) {
+            /* Left-click pulses on feet +(2, -1); the tape mouse is
+             * screen-relative (Main.tileTargetX = (mouseX +
+             * screenPosition.X) / 16, Player.cs:14227). */
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            memset(&cur_action, 0, sizeof(cur_action));
+            /* Camera follows the player (probe.cam's Main.screenPosition
+             * centering, recomputed per tick). */
+            sim->world.screen_position.x = mp->position.x
+                + (float)mp->width / 2.0f
+                - (float)sim->world.screen_width / 2.0f;
+            sim->world.screen_position.y = mp->position.y
+                + (float)mp->height / 2.0f
+                - (float)sim->world.screen_height / 2.0f;
+            cur_action.mouse_x = (int32_t)((float)((fx0 + 2) * 16 + 8)
+                                           - sim->world.screen_position.x);
+            cur_action.mouse_y = (int32_t)((float)((fy0 - 1) * 16 + 8)
+                                           - sim->world.screen_position.y);
+            cur_action.mouse_left = (uint8_t)(((t - cfg.probe_place) % 2) == 0);
+            cur_action.selected_item = 0;
+        }
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &cur_action);
         tprof_end(TPROF_APPLY);
@@ -5245,6 +5406,7 @@ worker:
                           : (meta.digest_every <= 0
                              || tick_number % meta.digest_every == 0
                              || tick_number == meta.ticks))) {
+            double digest_t0 = wall_seconds();
             tprof_begin(TPROF_STORE);
             rc = tr_tick_sim_store(sim, &ck);
             tprof_end(TPROF_STORE);
@@ -5253,6 +5415,9 @@ worker:
                         (int)tick_number, rc, sim->err);
                 goto fail;
             }
+            if (getenv("TICK_TAPE_TIMING"))
+                fprintf(stderr, "TIMING digest_store %.3f\n",
+                        wall_seconds() - digest_t0);
             if (cfg.ck_poison && tr_tick_sim_poison_residue(sim, &ck) > 0)
                 fprintf(stderr, "ck_poison: the store at tick %d left sentinels\n",
                         (int)tick_number);
@@ -5280,12 +5445,18 @@ worker:
                             (int)tick_number, rc, err);
                     goto fail;
                 }
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_prepare %.3f\n",
+                            wall_seconds() - digest_t0);
                 if (cfg.digest_check > 0
                     && tr_tick_checkpoint_digest_check(&ck, err, sizeof(err)) != TR_CK_OK) {
                     tprof_end(TPROF_DIGEST);
                     fprintf(stderr, "FAIL tick=%d digest_check %s\n", (int)tick_number, err);
                     goto fail;
                 }
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_check %.3f\n",
+                            wall_seconds() - digest_t0);
                 if (g_col_hash_fail || col_hash_submit(&ck, tick_number, rec->digest, stderr) != 0) {
                     tprof_end(TPROF_DIGEST);
                     fprintf(stderr, "FAIL tick=%d collections-hash submit\n",
@@ -5293,6 +5464,9 @@ worker:
                     goto fail;
                 }
                 tprof_end(TPROF_DIGEST);
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_submit %.3f\n",
+                            wall_seconds() - digest_t0);
                 continue;
             }
             if (cfg.dump_dir[0] && cfg.dump_tick == tick_number) {
@@ -5632,7 +5806,6 @@ int main(int argc, char **argv)
     int worst = TR_TICK_TAPE_OK;
     long n = 0;
     int fd;
-    void *zero_view = NULL;
     size_t max_high = 0;
     size_t *shared_high;
 
@@ -5754,6 +5927,10 @@ int main(int argc, char **argv)
 #ifndef MADV_POPULATE_WRITE
 #define MADV_POPULATE_WRITE 23 /* Linux 5.14 */
 #endif
+#ifndef FALLOC_FL_PUNCH_HOLE
+#define FALLOC_FL_PUNCH_HOLE 0x02 /* glibc < 2.18 */
+#define FALLOC_FL_KEEP_SIZE 0x01
+#endif
 #ifdef MADV_POPULATE_WRITE
             /* Map in one pass the pages earlier children used (they stay in
              * the memory file); the rest fault on first touch. */
@@ -5762,6 +5939,11 @@ int main(int argc, char **argv)
 #endif
             g_prealloc_arena = arena;
             rc = tape_main(ac, a);
+            /* TICK_ARENA_TRACE=1: the run's arena high-water (the memfd
+             * pages a run leaves resident; measurement aid). */
+            if (getenv("TICK_ARENA_TRACE") && g_tape_arena_ref)
+                fprintf(stderr, "ARENA used=%.1f MiB\n",
+                        (double)g_tape_arena_ref->used / 1048576.0);
             fflush(stdout);
             fflush(stderr);
             memset(arena, 0, g_arena_high);
@@ -5779,13 +5961,16 @@ int main(int argc, char **argv)
             if (WIFEXITED(status)) {
                 rc = WEXITSTATUS(status);
             } else {
-                /* The child died before re-zeroing: zero the whole arena. */
+                /* The child died before re-zeroing: give the arena's pages
+                 * back instead of memsetting the whole 3 GiB file (a memset
+                 * faults every page resident and a crashed server then sits
+                 * on the full arena; enough servers OOM the box). Punched
+                 * holes read as zero, so the next child starts clean. */
                 rc = TR_TICK_TAPE_FAIL;
                 printf("child killed by signal %d\n", WIFSIGNALED(status) ? WTERMSIG(status) : -1);
-                if (!zero_view)
-                    zero_view = mmap(NULL, TR_TICK_TAPE_ARENA, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-                if (zero_view != MAP_FAILED && zero_view)
-                    memset(zero_view, 0, TR_TICK_TAPE_ARENA);
+                if (fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                              0, (off_t)TR_TICK_TAPE_ARENA) != 0)
+                    perror("arena punch");
             }
         }
         printf("BATCH-END %d %ld\n", rc, n);

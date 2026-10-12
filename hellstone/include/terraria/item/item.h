@@ -64,6 +64,13 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t width, int32_t height, int32_t type,
                      int32_t stack, int32_t pfix, int32_t *out_slot);
 
+/* Item.NewItem(source, ..., itemToClone) Item.TML.cs:234 / Item.cs 50513:
+ * the clone overload never touches cachedItemSpawnsByType and keeps the
+ * clone's own prefix (SetDefaults and Prefix are skipped). */
+int tr_item_new_item_clone(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                           int32_t width, int32_t height,
+                           const tr_tick_item_t *clone, int32_t *out_slot);
+
 /* Item.ShimmerEffect Item.cs 49263-49284: twenty shimmer dusts. */
 int tr_item_shimmer_effect(tr_tick_sim_t *sim, float cx, float cy);
 

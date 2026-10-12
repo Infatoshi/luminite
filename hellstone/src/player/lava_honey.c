@@ -716,8 +716,8 @@ int tr_player_try_floating_in_fluid(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
-static int player_lava_honey_flags(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                   int32_t i)
+int tr_player_lava_honey_flags(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               int32_t i)
 {
     tr_collision_ctx_t ctx;
     tr_vec2_t pos;
@@ -940,7 +940,7 @@ int tr_player_lava_honey(tr_tick_sim_t *sim, int32_t slot)
     rc = require_slot(sim, slot, &p);
     if (rc != TR_TICK_OK)
         return rc;
-    return player_lava_honey_flags(sim, p, slot);
+    return tr_player_lava_honey_flags(sim, p, slot);
 }
 
 int tr_player_honey_collision(tr_tick_sim_t *sim, int32_t slot)

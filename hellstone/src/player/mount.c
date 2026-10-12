@@ -21,6 +21,7 @@
 #include "terraria/projectile/projectile.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/tile_collision.h"
 #include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
 #include "terraria/world/dust_update.h"
@@ -720,9 +721,19 @@ static int new_dust(tr_tick_sim_t *sim, float px, float py, int32_t width,
                 if (vel && vel->kind == TR_CK_KIND_VEC2)
                     vel->u.vec2.y = -0.5f;
             }
-            if (type == 34)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED NewDust type 34 WetCollision Dust.cs:268");
+            if (type == 34) {
+                /* Collision.WetCollision(position - 8y, 4, 4) Dust.cs:268;
+                 * the dust deactivates when it is not in liquid. */
+                tr_ck_value_t *pos = ck_obj_field(dust, "position");
+                tr_vec2_t wpos;
+                if (!pos || pos->kind != TR_CK_KIND_VEC2)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "dust position missing Dust.cs:268");
+                wpos.x = pos->u.vec2.x;
+                wpos.y = pos->u.vec2.y - 8.0f;
+                if (!tr_tick_wet_collision(sim, wpos, 4, 4))
+                    ck_set_bool(dust, "active", 0);
+            }
         }
         if (dust_out)
             *dust_out = dust;
@@ -2261,9 +2272,11 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
         extra_jump_enable(p, TR_EXTRA_JUMP_UNICORN, 0);
         if (fabsf(p->velocity.x) > tr_mount_dash_speed(p) - mount_rs(p) / 2.0f)
             p->no_knockback = 1;
-        if (p->item_animation > 0 && p->inventory[p->selected_item].type == 1260)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Unicorn achievement Mount.cs:3778");
+        if (p->item_animation > 0 && p->inventory[p->selected_item].type == 1260) {
+            /* AchievementsHelper.HandleSpecialEvent(this, 5) Mount.cs:3778
+             * completes the RAINBOWS_AND_UNICORNS condition
+             * (AchievementsHelper.cs:245); no sim state. */
+        }
         break;
     case 47:
         extra_jump_enable(p, TR_EXTRA_JUMP_GOAT, 0);
@@ -2709,6 +2722,20 @@ static int speed_burst(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+/* WorldGen.PlatformProperTopFrame WorldGen.cs 51959-51970
+ * (TileObjectData.PlatformFrameWidth 18). */
+static int platform_proper_top_frame(int16_t frame_x)
+{
+    int num = (int)frame_x / 18;
+
+    if ((num < 0 || num > 7) && (num < 12 || num > 16)) {
+        if (num >= 25)
+            return num <= 26;
+        return 0;
+    }
+    return 1;
+}
+
 static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
 {
     const tr_mount_data_t *d;
@@ -3076,9 +3103,14 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
                     && (sim->world.tile_solid[t] || sim->world.tile_solid_top[t])) {
                     int32_t sl = (int32_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
                     if (sl == 1 || sl == 2) {
-                        if (tr_tile_sets_platforms(t))
-                            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                    "UNIMPLEMENTED SolidTileAllowBottomSlope platform frame WorldGen.cs:51975");
+                        /* WorldGen.SolidTileAllowBottomSlope WorldGen.cs:51975:
+                         * a top-sloped tile still anchors when it is a
+                         * platform with a proper top frame (PlatformFrameWidth
+                         * 18, PlatformProperTopFrame WorldGen.cs:51959). */
+                        if (tr_tile_sets_platforms(t)
+                            && platform_proper_top_frame(w->state[id].frame_x)
+                            && !(bits & TR_STATE_ACTUATED))
+                            ok = 1;
                     } else if (!(bits & TR_STATE_HALF_BLOCK) && !(bits & TR_STATE_ACTUATED)) {
                         ok = 1;
                     }
@@ -4142,9 +4174,17 @@ int tr_mount_use_drill(tr_tick_sim_t *sim, tr_tick_player_t *p)
                         int ok = 1;
                         if (tx >= 0 && ty >= 0 && tx < wd->width && ty < wd->height
                             && wd->tile_type[tr_tile_id(wd, tx, ty)] == 26
-                            && !sim->world.hard_mode)
-                            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                    "UNIMPLEMENTED drill demon altar Hurt Mount.cs:2374");
+                            && !sim->world.hard_mode) {
+                            /* mountedPlayer.Hurt(PlayerDeathReason.ByOther(4),
+                             * statLife / 2, -direction) Mount.cs:2374;
+                             * cooldownCounter -1 / dodgeable true are the C#
+                             * defaults, ByOther(4) is death-text only. */
+                            ok = 0;
+                            rc = tr_player_hurt(sim, p, p->stat_life / 2,
+                                                -p->direction, -1, 1, NULL);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
                         if (p->no_building)
                             ok = 0;
                         if (ok) {

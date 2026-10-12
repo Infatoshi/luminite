@@ -7953,6 +7953,33 @@ a Dust.NewDust pool port (Dust.cs dCount/maxDustToDraw rejection logic).
 Next: tile_object.c (34), item_drop.c (34), mount.c data-table guards.
 <!-- /ai -->
 
+## 2026-10-11 (round 4, session 7)
+
+<!-- ai: GLM-5.3 -->
+AutoPaintAndActuate probe reach closed (commit 7ddceb9b, strip of a stray
+REACH fprintf that had leaked into 2744e575). The session-6 place probe
+never entered tr_player_place_tile_object because the held item was a Life
+Crystal (ItemID 29, not custom-place) and later item 330; the object path
+gates on TileObjectData.CustomPlace, which the oracle dump limits to tiles
+21/88/467 (Chest.FindEmptyChest), 442 (projectile pressure pad) and 597
+(pylon). With Chest item 48 held and Paint Sprayer 2216 equipped
+(probe.inv=48:1@0, probe.armor=3,2216, probe.place=120 on the pf-sc-0000/0001
+checkpoints) the arm is reached: instrumented build printed
+"REACH auto-paint-actuate object w=2 h=2" (no oracle evidence, probe
+sessions). Determinism: clean-build A/B statelogs byte-identical
+(state.zst 9b36b2bd, events.zst 1a95823a for pf-sc-0000; run A and B rc=0,
+1500 ticks). Note: the earlier "tape.json md5 identical across A/B" evidence
+hashed the INPUT spec (pf-fuzz.py output, constant per scen); the statelog
+zst hashes are the real determinism proof. pf-sc-0001 also PASS 1500 x2.
+
+Checks: make -j8 test 462 PASS / 0 fail
+(~/luminite-anvil/scratch/fuzz/r4-s8/make-test.log); tape-replay PASS on
+pf-chest-open, pf-chest2-open, pf-chest-key, pf-dresser-open, pf-lock-shadow,
+ux-chest-mine-empty, am-1006, xs-gm2; rule-10 sample sweep foreground 72
+clean / FAIL 0 / unimpl 0 (r4-s8/sweep.log). Next: mount.c (60), touch.c
+(40), item_drop.c (31), tile_object.c (32), item_check.c (28).
+<!-- /ai -->
+
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (round 4, session 9)
 
@@ -8371,4 +8398,207 @@ hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10
 sample sweep (foreground, JOBS=4): 72 runs, 0 FAIL, 0 unimpl. No oracle
 evidence (port-only probes). Rule 11 checked (git log --all
 -S"MechBossSpawnersDropRule" etc.).
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 9, fuzz lane)
+
+Merged glm-base (DEVLOG conflict resolved append-only; commit 9652657d),
+then water.c burn-down, commit 9af659d1: player.Water's copy of the
+Player.cs:22995-23276 lava/honey/shimmer/wet block was a second,
+fail-closed duplicate of the body player.LavaHoney already runs
+(lava_honey.c ports the whole stretch; LuminiteTickPhases.cs:1612/1871
+show both phases isolate the same C# code). Exported
+tr_player_lava_honey_flags and tr_player_water now calls it after
+CheckDrowning; deleted the duplicate plus its now-unused splash/dust/
+expert-mode/zone statics (-300 lines). water.c 22 -> 0 stops, player/
+total 614 -> 603. Oracle evidence (no probe needed): the shared body was
+already running in the LavaHoney phase on every recording; behavior
+unchanged, proven by 27/27 PASS on the water-family replays (bs-*-lava,
+fk-eow-lava, fk-shimmer-items, liq-honey-600, liq-shimmer-600, liq-swim-600,
+pf-bee-water, pf-combo-lava, pf-combo-water, pf-lava-mount-death,
+pf-shimmer, pf-shimmer-floor, pf-slime-water, pf-torch-wet-4384,
+pf-trident-wet, pf2-honey-192, pf2-lava-128, pf3-acc-honeyballoon-320,
+pf3-buffs-water-500, sh-lavaslime, ux-shimmer-dirt, ux-shimmer-torch,
+wl-liq-panic, wof-guide-lava;
+~/luminite-anvil/scratch/fuzz/r4-s9-water-replay.log). make -j8 test 462
+PASS / 0 fail; rule-10 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(r4-s9-sweep.log). Next: mount.c stop audit (60; the "type %d" guards look
+like port-safety for type >= 54 since k_mounts covers all MountID.Count 54
+entries - to verify which can fire), touch.c remainder (blocked on Dust
+pool), item_drop.c (30), tile_object.c (32), item_check.c (28).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round-4 touch.c dust arms, commit 8d95f7dc on glm/fuzz, `make test` 462
+PASS / 0 fail. Ported the two real fail-closed arms: StickyTiles cobweb
+Dust.NewDust(pos,16,16,30) after the Next(30) roll (Collision.cs:2428)
+and StickyMovement honey Dust.NewDust(pos,4,16,153,0,0,50) with
+scale += Next(0,6)*0.1 / velocity *= 0.1 / noGravity (Player.cs:19119-19129);
+screen cull / netMode 2 return dummy slot 6000 and the writes hit
+Main.dust[6000] as the C# does (Main.dust is 6001 slots). touch.c 40 ->
+36 grep lines. Remaining 36 lines classified: TouchedTiles null-list
+guard (Player.cs:47542) is a checkpoint-schema limitation (C# initializes
+`new List<Point>()` at declaration, Player.cs:2102 - never null), and the
+FindCollisionTile / TouchedTiles "overflow" guards are stack caps against
+C#'s unbounded lists (cap 64; a player body cannot touch 64+ tiles in one
+tick) - defensive, not C# branches.
+
+Evidence (no oracle evidence, probe sessions): reach needs the player
+OVERLAPPING the tile, not resting on top - a honey slab at feet level
+(dy 0,1) gives 124 sticky-honey ticks and 2 dust fires per 1500-tick
+session; a cobweb canopy (dy -1..1) with the pf-fuzz jump tape gives 9
+web-dust fires. Clean-build A/B statelogs byte-identical across two runs
+(web s1 78463f4c, s2 80caabcb; wade w1 ed147275, w2 b5bf1403). Lists
+kept in scratch/fuzz/r4-s11/{wade,web}.list. Checks: rule-10 sample sweep
+foreground 71 clean / FAIL 0 / unimpl 0 (r4-s11-sweep.log); tape-replay
+PASS x8 (liq-honey-600, pf2-honey-192, pf3-acc-honeyballoon-320,
+pf3-hook-webslinger-300, wl-cobweb, wl-cobweb-2web, pf-combo-water,
+pf-slime-water).
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 12)
+
+<!-- ai: GLM-5.3 -->
+Item.NewItem clone overload ported (Item.cs 50513-50539), commit cd316163
+on glm/fuzz: new tr_item_new_item_clone wraps the NewItem_Inner core with
+itemToClone != NULL - the spawn-cache branch is skipped, SetDefaults and
+Prefix are skipped, and the local Type is reset to the clone's type after
+the halloween/xMas/anniversary swaps (Item.cs 50536). The three
+fail-closed "clone vs cache" pre-checks are gone: death.c
+TryDroppingSingleItem, item_drop.c DropSelectedItem and tile_object.c
+te_drop_item now spawn through the clone path exactly as the C# does
+(death.c 33 -> 29 lines, item_drop.c 30 -> 28, tile_object.c 32 -> 30;
+player/ total 580 -> 572). Also ported the DropCoins i==58 arm
+(Player.cs:44682): Main.mouseItem = inventory[58].Clone() of the
+post-drop slot. probe.inv now reaches slot 58 (the C# mouse-mirror slot;
+tick_tape.c, probe-only).
+
+Oracle evidence: the clone path runs in existing recordings - tape-replay
+PASS x10 (pf-death-coins, pf-death-gem, pf-death-mediumcore,
+pf-fall-stoned-death, pf-brk-rack, pf-hold-rack, pf-drop-recipes,
+pf-lava-mount-death, pf-drown-death, pf-fall-death). No oracle evidence
+for the mouseItem arm: probe-only (lava death with coins in
+inventory[58]; reach proven by a reverted build FAILing at tick 241
+"REVERT DropCoins mouseItem" while the ported build PASSes 1500 ticks;
+A/B state.zst md5 0a739466, events.zst 8d7f11f8,
+scratch/fuzz/r4-s12-mouse). Checks: make test 462 PASS / 0 fail; rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s12-sweep.log).
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 13)
+
+<!-- ai: GLM-5.3 -->
+death.c burn-down, commit 2d7fb243 on glm/fuzz, `make test` 462 PASS /
+0 fail. Five arms ported, death.c 29 -> 19 grep lines, player/ total
+572 -> 560. (1) CheckSpawn bed: death.c and recall.c carried duplicate
+fail-closed stubs while bed_spawn.c already ports the full
+CheckSpawn_Internal (obstruction scan + StartRoomCheck); exported as
+tr_player_check_spawn and both Spawn callers now use it
+(Player.cs:44964). Oracle-covered: the bed_spawn.c body is what
+pf-bed-sleep already runs. (2) Spawn StopVanityActions
+(Player.cs:31041/27071): StopPettingAnimal + sitting.SitUp +
+sleeping.StopSleeping replace the sit/sleep fail-closed. (3) Spawn
+pvpDeath (Player.cs:31123): pvpDeath=0, immuneTime=300,
+statLife=statLifeMax wins over the ReviveFromDeath 180. (4) Spawn
+AutoFinchStaff (Player.cs:31169/31020-31026): FindItem(4281) netID scan
+over inventory[0..57] then AddBuff(item.buffType, 3600, quiet 0).
+(5) KillMe ByNPC givenName (NPC.cs:1605): the bound _givenName string
+when non-empty else the type name; length carried explicitly because
+the intern pool is not null-terminated. No oracle evidence for arms
+2-5 (no recording reaches them; the death/ghost/bed replays pass
+identically before/after). Blocked classification for the remaining
+ByOther death texts (Stabbed 6, TriedToEscape 11, Inferno 16,
+DiedInTheDark 17, Space 19, Default 3, Slain 4/255, Empty 254):
+Main.json is trimmed from the reference repo (only Town.json survives),
+so the exact strings are not recoverable without guessing. The
+tenthAnniversary/dontStarve KillMe dust/gore block (Player.cs:32111)
+stays fail-closed: no recording or probe key sets the world flag.
+
+Checks: tape-replay PASS x14 (die-respawn, gp-ghost-662, pf-bed-sleep,
+pf-death-coins, pf-death-gem, pf-death-hardcore, pf-death-mediumcore,
+pf-drown-death, pf-fall-death, pf-fall-stoned-death, pf-ghost,
+pf-lava-mount-death, pf-rod-death, pf-sleep;
+~/luminite-anvil/scratch/fuzz/r4-s13-sweep-replay.log); rule-10 sample
+sweep foreground 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s13-sweep.log).
+
+Next step: probe reach for the four new arms (am-1006 scenario
+difficulty check for AutoFinchStaff), then item_check.c 28,
+player_update.c 26, minions.c 22, item_shoot.c 22, debuffs.c 22.
+<!-- /ai -->
+
+## 2026-10-11 (round 4, session 13)
+
+<!-- ai: GLM-5.3 -->
+item_check.c burn-down, commit 5fac9706 on glm/fuzz, `make test` 462 PASS /
+0 fail. item_check.c 28 -> 22 grep lines (player/ total 560 -> 554). Ports: (1) ItemCheck_EmitHeldItemLight item 3002 arm: the
+spelunkerTimer >= 10 branch now resets the timer and calls
+SpelunkerProjectileHelper.AddSpotToCheck(base.Center) through a new exported
+tr_projectile_spelunker_helper_add_spot (thin wrapper over the existing
+static spelunker_add_spot in ai_style_033.c; Player.cs 41383-41389). (2)
+ItemCheck_UseBuckets' non-bucket type gate now returns OK like the C# body
+gate (Player.cs 38706) instead of fail-closing. (3) EmitHammush: removed the
+redundant tr_projectile_new_supported_type(131) pre-check (131 is admitted in
+projectile_new.c; tr_projectile_new fail-closes internally). No oracle
+evidence (probe-only). Reach: pf-sc-0000 checkpoint, probe.item=3002 +
+probe.aim=1, 3000 ticks; instrumented build printed REACH 15x/session
+(stripped after); clean A/B statelogs byte-identical (state.zst c5bea3e5,
+events.zst bb9bb7f2). Checks: tape-replay PASS x7 (wire-actuator, wire-boxes,
+wire-logic-gates, wire-lights-a, pf-place-actuate, am-1006, xs-gm2); rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s13-sweep.log).
+
+Remaining item_check.c sites classified: MountedCenter x2 /
+RotatedRelativePoint x2 mount-type guards (all types 0..53 supported,
+session-10 probe sweep), SetDefaults passthrough x2 (unsupported item types
+propagating rc), HandPosition OffsetsPlayerOnhand bounds (bodyFrame.Y/56 is
+0..19 in vanilla), UseWiringTools final backstop (all 8 admitted types
+handled incl. 510 KillActuator/KillWire chain already ported), mouth
+particles mount-52/fullRotation (Mount.MouthPosition delegate and
+gravity-rotate cases). MeleeHitPVP (Player.cs 36671) stays fail-closed: the
+loop body needs a second active hostile player, impossible in single-player
+tapes; a probe.hostile key would reach only the no-op loop.
+
+Next step: chest.c 37 remaining stops (MouseOver text blocked on
+LegacyChestType2 localization, Money Trough portable chest, netMode 1 arms),
+then tile_object.c 30, item_drop.c 28, minions.c 22, item_shoot.c 22,
+debuffs.c 22.
+## 2026-10-11 - cover round 3, session 16 (mars15/16 traced: teleport works, kill bursts after each re-center; mars17 400k-tick run in flight)
+
+- mars15 (teleport @300 to 32700,3252): PASS 80000 ticks. Teleport verified
+  firing (events.zst "harness player.teleport" at statelog tick 301, player
+  position 32102 -> 32700,3252) but only ONE kill (invasionSize 200 -> 199 at
+  tick 40000) and zero player damage: by tick 5000 the whole invasion
+  re-stacked at Main.invasionX x=31966 (y 3237-3271), 700+ px from the
+  teleport target. All no oracle evidence.
+- mars16 (teleport @300 + re-center every 12000 ticks INTO the stack at
+  31966,3250): PASS 80000 ticks, 53 kills (200 -> 147), ZERO player deaths.
+  Kill bursts follow each re-teleport (ticks 815-834, 13247-13620,
+  25247-29335, ... 73204-79865) then lull while invasion respawn rate limits.
+  All no oracle evidence.
+- mars17 launched detached (pid 3643863, --set ticks=400000 via the probe
+  extension path tick_tape.c 3471-3493, re-teleport every 6000 ticks to
+  396000): expected to reach invasionSize 0 + downedMartians (port path
+  verified: tr_tick_invasion_apply_size_zero_flag, invasion_start.c 100-133,
+  Main.cs 55875). Auto-trace watcher writes
+  ~/luminite-anvil/scratch/cover/mars17/trace-mars17.txt on completion
+  (~2.5 h); next session reads it for task item 2, then LANE-DONE.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 17 (mars17 mid-run peek: on pace; downedMartians is scenario-preset; scratch cleaned)
+
+- mars17 mid-run peek (tools/peek_invasion.py on the live statelog, last tick
+  parsed 31922 of 400000): invasionSize 200 -> 175 (25 kills). Rate 1 kill /
+  1280 ticks vs the 1 / 2000 needed to finish inside 400k ticks; kill bursts
+  follow each 6000-tick re-teleport as in mars16. Watcher (pid 3639835) alive
+  and will write trace-mars17.txt on completion (~2.5 h ETA); killed a
+  duplicate watcher instance that would have raced the same output file.
+- Baseline finding: NPC.downedMartians = True at tick 0 in every mars run -
+  the gp-martian-1800 scenario world already has the flag set before the probe
+  arms the invasion at tick 354 (invasionType 4, size 0 -> 200). Task item 2
+  evidence is therefore invasionSize 200 -> 0 via
+  tr_tick_invasion_apply_size_zero_flag (invasion_start.c 100-133, Main.cs
+  55875), with downedMartians true throughout. No oracle evidence.
+- Scratch hygiene: deleted the already-traced mars14/15/16 statelogs and
+  mars17-peek (~1 GB; home fs at 96%, 35 GB free - mars17's own statelog will
+  still grow past 700 MB before it finishes).
 <!-- /ai -->

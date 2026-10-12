@@ -382,7 +382,8 @@ def scens_main(argv):
         # Main.cs 922, rolled at night start, Main.cs 56677-56686).
         if r.random() < 0.2:
             extra += f"\t--set\tprobe.moon={r.choice([1, 1, 2])}"
-        if not grav_session and r.random() < 0.25:
+        draw = r.random() if not grav_session else 1.0
+        if draw < 0.25:
             # Dresser interaction (port-only): probe.tiles lays a wood
             # dresser (tile 88, 3x2) at feet +(3..5, -2..-1) and
             # probe.dresser=900 right-clicks its bottom row (clothes window,
@@ -391,6 +392,16 @@ def scens_main(argv):
             extra += ("\t--set\tprobe.tiles=88@3,-2:0,0;88@4,-2:18,0;88@5,-2:36,0;"
                       "88@3,-1:0,18;88@4,-1:18,18;88@5,-1:36,18"
                       "\t--set\tprobe.dresser=900")
+        elif draw < 0.5:
+            # Honey-block slab (tile 229) two rows under the feet: every
+            # jump's landing tick runs StickyMovement with velocity.Y > 0.15,
+            # so the honey dust arms fire (Player.cs:19124-19158; the
+            # StickyTiles web dust Collision.cs:2428 needs webs, not honey).
+            # Also skipped for gravitation sessions (cobweb canopy uses
+            # probe.tiles).
+            extra += ("\t--set\tprobe.tiles=" +
+                      ";".join(f"229@{dx},{dy}:0,0"
+                               for dy in (1, 2) for dx in range(-5, 6)))
         pdir = f"{out}/{name}"
         os.makedirs(pdir, exist_ok=True)
         with open(f"{pdir}/action.tape", "w") as fh:

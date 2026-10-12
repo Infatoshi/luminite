@@ -250,6 +250,15 @@ int tr_projectile_spelunker_helper_pre_update(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+int tr_projectile_spelunker_helper_add_spot(tr_tick_sim_t *sim, float center_x,
+                                            float center_y)
+{
+    /* Exported for Player.cs 41388 (held Spelunker Glowstick 3002). */
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    return spelunker_add_spot(sim, center_x, center_y);
+}
+
 int tr_projectile_ai_style_033(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     float num281;

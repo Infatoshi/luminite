@@ -10,6 +10,7 @@
 #include "terraria/player/player.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_worldgen.h"
@@ -765,33 +766,6 @@ static int get_hurt_tile(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs:161-165. Screen cull before NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static int player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                        int32_t hit_direction, int32_t cooldown_counter)
 {
@@ -924,13 +898,15 @@ static int sticky_tiles(tr_tick_sim_t *sim, tr_vec2_t position, tr_vec2_t veloci
                         roll = tr_rng_next_max(&sim->main_rand, 30,
                                               TR_PLAYER_STICKY_DUST_SITE);
                         if (roll == 0) {
-                            tr_tick_vec2_t dpos;
-
-                            dpos.x = (float)(i * 16);
-                            dpos.y = (float)(j * 16);
-                            if (sim->world.net_mode != 2 && dust_on_screen(sim, dpos))
-                                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                        "UNIMPLEMENTED StickyTiles Dust.NewDust Collision.cs:2428");
+                            int32_t d;
+                            /* Dust.NewDust((i*16, j*16), 16, 16, 30)
+                             * Collision.cs:2428. Defaults SpeedX/Y 0, Alpha 0,
+                             * Scale 1; cull/netMode handled inside. */
+                            int rc = tr_npc_dust_new(sim, (float)(i * 16), (float)(j * 16),
+                                                     16, 16, 30, 0.0f, 0.0f, 0,
+                                                     0, 0, 0, 0, 1.0f, &d);
+                            if (rc != TR_TICK_OK)
+                                return rc;
                         }
                     }
                     out->x = (float)i;
@@ -1064,6 +1040,8 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
         tr_tick_vec2_t dpos;
         int32_t num3 = tr_f32_to_i32(hit.x);
         int32_t num4 = tr_f32_to_i32(hit.y);
+        int32_t d;
+        int drc;
 
         if ((float)(num3 * 16) < p->position.x + (float)(p->width / 2)) {
             dpos.x = p->position.x - 4.0f;
@@ -1072,13 +1050,27 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
             dpos.x = p->position.x + (float)p->width - 2.0f;
             dpos.y = (float)(num4 * 16);
         }
-        /* Dust.NewDust Dust.cs:161-165. Screen cull before NewDust RNG.
-         * Main.dust is 6001 slots so a culled index 6000 is in range;
-         * Next(0,6) still runs. Player.cs:19124. */
-        if (sim->world.net_mode != 2 && dust_on_screen(sim, dpos))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED StickyMovement honey dust Player.cs:19119");
-        (void)tr_rng_next_range(&sim->main_rand, 0, 6, TR_PLAYER_HONEY_DUST_SCALE_SITE);
+        /* Dust.NewDust(pos, 4, 16, 153, 0, 0, 50) Player.cs:19119/19124.
+         * Screen cull / netMode 2 return the dummy slot 6000 before
+         * NewDust RNG (Dust.cs:158-165); Main.dust is 6001 slots so the
+         * scale/velocity/noGravity writes below still hit Main.dust[6000]
+         * exactly as the C# does on a cull. Next(0,6) runs on both paths. */
+        drc = tr_npc_dust_new(sim, dpos.x, dpos.y, 4, 16, 153, 0.0f, 0.0f, 50,
+                             0, 0, 0, 0, 1.0f, &d);
+        if (drc != TR_TICK_OK)
+            return drc;
+        drc = tr_npc_dust_scale_plus(sim, d,
+                                    (float)tr_rng_next_range(&sim->main_rand, 0, 6,
+                                                             TR_PLAYER_HONEY_DUST_SCALE_SITE)
+                                        * 0.1f);
+        if (drc != TR_TICK_OK)
+            return drc;
+        drc = tr_npc_dust_scale_velocity(sim, d, 0.1f, 0.1f);
+        if (drc != TR_TICK_OK)
+            return drc;
+        drc = tr_npc_dust_set_bool(sim, d, "noGravity", 1);
+        if (drc != TR_TICK_OK)
+            return drc;
     }
     return TR_TICK_OK;
 }

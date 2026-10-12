@@ -565,27 +565,6 @@ static void find_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
 }
 
-static int check_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y)
-{
-    uint16_t t;
-    size_t id;
-    int active;
-
-    /* Player.CheckSpawn_Internal Player.cs:44973. */
-    if (x < 10 || x > sim->world.max_tiles_x - 10 || y < 10
-        || y > sim->world.max_tiles_x - 10)
-        return 0;
-    if (!tile_in_world(sim, x, y - 1))
-        return 0;
-    id = tr_tile_id(&sim->ck->world, x, y - 1);
-    active = (sim->ck->world.state[id].bits & TR_STATE_ACTIVE) != 0;
-    t = sim->ck->world.tile_type[id];
-    if (!active || !tr_tile_sets_is_valid_spawn_point(t))
-        return 0;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED CheckSpawn bed Player.cs:44984");
-}
-
 static int32_t get_respawn_time(tr_tick_sim_t *sim, const tr_tick_player_t *p, int pvp)
 {
     int32_t num = 600;
@@ -744,8 +723,10 @@ static int drop_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
         it->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 44676u) * 0.2f;
         it->no_grab_delay = 100;
         if (i == 58) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED DropCoins mouseItem Player.cs:44682");
+            /* Main.mouseItem = inventory[58].Clone() Player.cs:44682: the
+             * clone is of the post-drop slot (an emptied Item when the
+             * stack ran out). */
+            sim->world.mouse_item = p->inventory[i];
         }
     }
     p->lost_coins = num;
@@ -875,37 +856,23 @@ static int try_dropping_single_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * item to clone (Item.TML.cs:234, NewItem_Inner Item.cs 50475), then
      * the drop velocity; theItem.TurnToAir(fullReset: true). */
     if (it->stack > 0) {
-        size_t cache_n = sizeof(sim->world.item_cached_item_spawns_by_type)
-            / sizeof(sim->world.item_cached_item_spawns_by_type[0]);
         int32_t num = -1;
-        tr_tick_item_t spawned;
         int rc;
-        if (it->type >= 0 && (size_t)it->type < cache_n
-            && sim->world.item_cached_item_spawns_by_type[it->type] != -1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED NewItem clone vs cache type=%d Item.cs:50520",
-                                    (int)it->type);
-        rc = tr_item_new_item(sim, (int32_t)p->position.x, (int32_t)p->position.y, p->width,
-                              p->height, it->type, it->stack, 0, &num);
+        /* Item.NewItem(source, ..., theItem) Item.TML.cs:234: the clone
+         * overload skips cachedItemSpawnsByType (Item.cs 50513) and
+         * NewItem_Inner writes position, wet, velocity, active,
+         * timeSinceItemSpawned and the reservation on the clone. */
+        rc = tr_item_new_item_clone(sim, (int32_t)p->position.x,
+                                    (int32_t)p->position.y, p->width, p->height,
+                                    it, &num);
         if (rc != TR_TICK_OK)
             return rc;
         if (num < 0 || num >= TR_TICK_SIM_ITEM_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED DropItems NewItem slot %d Player.cs:44787",
                                     (int)num);
-        /* The clone replaces the new Item; NewItem_Inner then writes
-         * position, wet, velocity, active, timeSinceItemSpawned and the
-         * reservation on it. */
-        spawned = sim->items[num];
-        sim->items[num] = *it;
-        sim->items[num].position = spawned.position;
-        sim->items[num].wet = spawned.wet;
-        sim->items[num].velocity = spawned.velocity;
-        sim->items[num].active = spawned.active;
-        sim->items[num].time_since_item_spawned = spawned.time_since_item_spawned;
-        sim->items[num].new_and_shiny = spawned.new_and_shiny;
-        sim->items[num].player_index_the_item_is_reserved_for =
-            spawned.player_index_the_item_is_reserved_for;
+        /* Player.cs:44791-44797: the drop velocity, noGrabDelay 100,
+         * newAndShiny = false; SendData(21) is a netMode-0 no-op. */
         sim->items[num].velocity.y =
             (float)tr_rng_next_range(&sim->main_rand, -20, 1, 44791u) * 0.2f;
         sim->items[num].velocity.x =
@@ -1287,6 +1254,7 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         /* DeathSource.NPC "{0} by {1}." Lang.cs:973. */
         int32_t ni = sim->death_npc_plus1 - 1;
         const char *npc_name;
+        int32_t nnl;
         const char *g = k_generic[generic_i];
         const char *w1 = strstr(g, "{1}");
         int32_t wl = 0;
@@ -1295,19 +1263,26 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         sim->death_other_reason_plus1 = 0;
         if (ni < 0 || ni >= sim->npc_count || ni >= TR_TICK_SIM_NPC_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "KillMe ByNPC slot");
-        /* NPC.GetGivenOrTypeNetName Lang.cs:921: town NPC givenName unbound. */
+        /* NPC.GetGivenOrTypeNetName NPC.cs:1605: the given name when
+         * _givenName is non-empty, else the type name (Lang.cs:921). */
         npc_name = npc_type_name(sim->npcs[ni].net_id);
-        if (sim->npcs[ni].town_npc)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED KillMe givenName netID %d Lang.cs:921",
-                                    (int)sim->npcs[ni].net_id);
+        nnl = (int32_t)strlen(npc_name);
+        if (sim->npcs[ni].town_npc) {
+            int32_t gl = 0;
+            const char *gn = sim_str(sim, sim->npcs[ni].given_name, &gl);
+            if (gl > 0) {
+                /* The intern pool is not null-terminated; carry the length. */
+                npc_name = gn;
+                nnl = gl;
+            }
+        }
         if (w1)
-            death_n = snprintf(death_line, sizeof(death_line), "%.*s%.*s%.*s%s by %s.",
+            death_n = snprintf(death_line, sizeof(death_line), "%.*s%.*s%.*s%s by %.*s.",
                                (int)name_len, name, (int)(w1 - g), g, (int)wl, wname,
-                               w1 + 3, npc_name);
+                               w1 + 3, (int)nnl, npc_name);
         else
-            death_n = snprintf(death_line, sizeof(death_line), "%.*s%s by %s.",
-                               (int)name_len, name, g, npc_name);
+            death_n = snprintf(death_line, sizeof(death_line), "%.*s%s by %.*s.",
+                               (int)name_len, name, g, (int)nnl, npc_name);
     } else {
         /* Lang.CreateDeathMessage Lang.cs:979 by ByOther index. */
         int32_t other = sim->death_other_reason_plus1 - 1;
@@ -1398,12 +1373,13 @@ static int spawn_revive(tr_tick_sim_t *sim, int32_t slot)
     /* Player.Spawn(ReviveFromDeath) Player.cs:31022. */
     p->creative_interface = 0;
     p->funkytown_achievement_check_cooldown = 100;
-    if (p->sitting.is_sitting || p->sleeping.is_sleeping) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Spawn StopVanityActions Player.cs:31041");
-    }
+    /* StopVanityActions Player.cs:31041 / 27071: StopPettingAnimal, then
+     * sitting.SitUp and sleeping.StopSleeping (NetMessage is a netMode 0
+     * no-op; helpers in sitting.c / sleeping arms). */
     p->is_petting_animal = 0;
     p->is_the_animal_being_pet_small = 0;
+    tr_player_sit_up(p);
+    tr_player_stop_sleeping(p);
     if (p->who_am_i == sim->world.my_player) {
         if (sim->world.map_time < 5)
             sim->world.map_time = 5;
@@ -1411,7 +1387,7 @@ static int spawn_revive(tr_tick_sim_t *sim, int32_t slot)
         sim->client.instant_bg_counter = 10;
         find_spawn(sim, p);
         if (p->spawn_x >= 0 && p->spawn_y >= 0) {
-            rc = check_spawn(sim, p->spawn_x, p->spawn_y);
+            rc = tr_player_check_spawn(sim, p->spawn_x, p->spawn_y);
             if (rc != 0)
                 return rc;
             p->spawn_x = -1;
@@ -1476,10 +1452,14 @@ static int spawn_revive(tr_tick_sim_t *sim, int32_t slot)
     if (p->who_am_i == sim->world.my_player)
         sim->world.npc_chat_corner_item = 0;
     if (p->pvp_death) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Spawn pvpDeath Player.cs:31123");
+        /* Player.cs:31123: pvpDeath wins over the ReviveFromDeath 180. */
+        p->pvp_death = 0;
+        p->immune_time = 300;
+        p->stat_life = p->stat_life_max;
+    } else {
+        /* context == ReviveFromDeath Player.cs:31127. */
+        p->immune_time = 180;
     }
-    p->immune_time = 180;
     if (p->immune_time > 0 && !p->hostile)
         p->immune_no_blink = 1;
     if (p->who_am_i == sim->world.my_player) {
@@ -1522,8 +1502,19 @@ static int spawn_revive(tr_tick_sim_t *sim, int32_t slot)
      * exported SceneMetrics.GraveyardTileCount (src/player/biomes.c). */
     tr_player_update_graveyard_now(sim, p);
     if (p->who_am_i == sim->world.my_player && p->difficulty == 3) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Spawn AutoFinchStaff Player.cs:31169");
+        /* AutoFinchStaff Player.cs:31020-31026: FindItem(4281) scans
+         * inventory[0..57] on netID (Player.cs:46276-46284), then
+         * AddBuff(item.buffType, 3600, quiet: false). */
+        int32_t fi;
+        int rc2 = TR_TICK_OK;
+        for (fi = 0; fi < 58; fi++) {
+            if (p->inventory[fi].stack > 0 && p->inventory[fi].net_id == 4281)
+                break;
+        }
+        if (fi < 58)
+            rc2 = tr_player_add_buff(sim, p, p->inventory[fi].buff_type, 3600, 0);
+        if (rc2 != TR_TICK_OK)
+            return rc2;
     }
     return TR_TICK_OK;
 }

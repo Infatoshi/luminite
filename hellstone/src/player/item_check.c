@@ -19,6 +19,7 @@
 #include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/item_defaults.h"
@@ -757,9 +758,16 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
         rc = held_simple_light(sim, p, 1.05f, 0.95f, 0.55f);
         if (rc == TR_TICK_OK) {
             p->spelunker_timer++;
-            if (p->spelunker_timer >= 10)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED SpelunkerProjectileHelper.AddSpotToCheck Player.cs:41383");
+            if (p->spelunker_timer >= 10) {
+                /* Player.cs 41385-41389. base.Center is the hitbox center
+                 * (Player.cs 1057). */
+                p->spelunker_timer = 0;
+                rc = tr_projectile_spelunker_helper_add_spot(
+                    sim, p->position.x + (float)(p->width / 2),
+                    p->position.y + (float)(p->height / 2));
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     } else if (t == 286 && !p->pulley)
         rc = held_simple_light(sim, p, 0.7f, 0.8f, 1.0f);
@@ -1463,14 +1471,14 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
     int rc;
     tr_world_t *w;
 
-    /* Player.ItemCheck_UseBuckets Player.cs 38698. */
+    /* Player.ItemCheck_UseBuckets Player.cs 38698. The type list is the C#
+     * body gate (Player.cs 38706): a non-bucket item returns, it does not
+     * fail. The ItemCheck call site (Player.cs 36309) has no gate. */
     if (it->type != 205 && it->type != 206 && it->type != 207 && it->type != 1128
         && it->type != 3031 && it->type != 3032 && it->type != 4820
         && it->type != 4872 && it->type != 5302 && it->type != 5303
         && it->type != 5304 && it->type != 5364)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseBuckets type %d Player.cs:38698",
-                                (int)it->type);
+        return TR_TICK_OK;
     if (p->no_building)
         return TR_TICK_OK;
     if (!tile_in_item_range(sim, p, it))
@@ -2449,9 +2457,9 @@ static int emit_hammush(tr_tick_sim_t *sim, tr_tick_player_t *p,
     num4 *= p->grav_dir;
     x = (float)(rx + rw / 2) + num5;
     y = (float)(ry + rh / 2) + num4;
-    if (!tr_projectile_new_supported_type(131))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED EmitHammush NewProjectile 131 Player.cs:37189");
+    /* Projectile 131 is admitted by tr_projectile_new_supported_type
+     * (projectile_new.c: "Mushroom spore 131"); SetDefaults inside
+     * tr_projectile_new fails closed if a type loses support. */
     rc = tr_projectile_new(sim, x, y, (float)p->direction * num3, num2 * p->grav_dir, 131,
                            damage / 2, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
     if (rc != TR_TICK_OK)

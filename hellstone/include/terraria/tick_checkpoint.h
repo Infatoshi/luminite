@@ -111,6 +111,11 @@ typedef struct {
     tr_ck_arena_t *lazy_arena;
     int32_t lazy_proto;         /* decode-memo prototype slot, -1 = none */
     int32_t *lazy_who_off;      /* per slot: "whoAmI" payload offset, -1 = none */
+    /* Per slot: 1 = objects[slot] aliases the prototype's tree (decode
+     * memo, raw diff was exactly the whoAmI i32). The alias is read-only:
+     * a store-back or tree edit must materialize first (see
+     * tr_tick_player_pool_materialize). All arena-owned. */
+    uint8_t *shared;
 } tr_tick_player_pool_t;
 
 typedef struct {
@@ -217,13 +222,6 @@ typedef struct tr_tick_checkpoint {
     /* Why prepare_digest last dropped the retained pack (empty: never). */
     char col_fallback_err[160];
     uint8_t player_slot_dirty[256];
-    /* Per-slot sim fingerprints with whoAmI masked out, refreshed by every
-     * tr_tick_sim_store (pack_fp_mark). Equal fingerprints pair slots whose
-     * stored encodings can differ only in the whoAmI window, so the splice
-     * encodes one slot of the group and patches the rest. Cleared by the
-     * poison store path, which rewrites sims without refreshing them. */
-    uint64_t player_twin_fp[256];
-    int player_twin_fp_ready;
     /* Player slots whose tree was edited in place (PinTickIdentity's
      * releaseUseItem / _projectilesToInteractWith writes) since the last
      * splice. Inactive slots are otherwise never marked dirty: their sim
@@ -271,6 +269,17 @@ void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck);
  * objects[slot] on first use. No-op when the pool was not loaded lazily or
  * the slot is already decoded. Returns TR_CK_OK or the error code. */
 int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot);
+
+/* Give a shared-tree slot (see tr_tick_player_pool_t.shared) its own tree:
+ * fast-clone of the prototype's tree plus the whoAmI fixup from the slot's
+ * own raw bytes. No-op when the slot is not shared or has no tree yet.
+ * Returns TR_CK_OK or the error code. */
+int tr_tick_player_pool_materialize(tr_tick_checkpoint_t *ck, int32_t slot);
+
+/* The whoAmI i32 of a lazily-kept slot, read from its own raw bytes (LE).
+ * who_am_i is the slot index, but the raw value is the truth the decode
+ * memo's tree path would have patched in. -1 when unavailable. */
+int32_t tr_tick_player_pool_who_raw(const tr_tick_checkpoint_t *ck, int32_t slot);
 
 /* Patch a top-level BOOL field of a still-pending slot in its raw bytes
  * (same length). Returns 1 when patched, 0 when the slot already has a

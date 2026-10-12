@@ -2853,6 +2853,11 @@ static size_t player_whoami_off(const tr_tick_player_pool_t *p, int32_t slot)
     return (size_t)-1;
 }
 
+/* Arena span of the prototype's decoded tree [lo, hi), offsets into
+ * lazy_arena; valid only while no other allocation interleaved. */
+static size_t s_proto_lo, s_proto_hi;
+static int s_proto_ok;
+
 static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
 {
     tr_tick_player_pool_t *p = &ck->players;
@@ -2895,8 +2900,11 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         if (!p->lazy_pending) return ctx->err_code;
         g_pslot_memo.payload = NULL; /* the record is per load */
         p->lazy_proto = -1;
+        s_proto_ok = 0;
         p->lazy_who_off = zalloc(ctx, (size_t)p->count * sizeof(int32_t), 4);
         if (!p->lazy_who_off) return ctx->err_code;
+        p->shared = zalloc(ctx, (size_t)p->count, 1);
+        if (!p->shared) return ctx->err_code;
         for (i = 0; i < p->count; i++) {
             /* The memo keys on each slot's raw range minus its whoAmI
              * payload: whoAmI is the one field that always differs per
@@ -3008,6 +3016,84 @@ static int clone_value(ck_ctx *ctx, tr_ck_value_t *dst, const tr_ck_value_t *src
     default:
         return TR_CK_OK;
     }
+}
+
+/* Fast clone of the prototype's tree: the decode allocated every node of
+ * that tree into one contiguous arena span, so a clone is a memcpy of the
+ * span plus a walk that rebases the container pointers into the copy,
+ * instead of an arena_alloc per node. Same sharing semantics as
+ * clone_value: str/type_name point outside the span (interned, immutable)
+ * or into the span itself (also immutable), so neither is rebased. */
+static void player_rebase_value(tr_ck_value_t *v, ptrdiff_t delta)
+{
+    int32_t i;
+    switch (v->kind) {
+    case TR_CK_KIND_ARRAY:
+    case TR_CK_KIND_LIST:
+    case TR_CK_KIND_QUEUE:
+    case TR_CK_KIND_HASHSET:
+        if (v->u.seq.lengths) v->u.seq.lengths = (int32_t *)((uint8_t *)v->u.seq.lengths + delta);
+        if (v->u.seq.items) {
+            v->u.seq.items = (tr_ck_value_t *)((uint8_t *)v->u.seq.items + delta);
+            for (i = 0; i < v->n; i++)
+                player_rebase_value(&v->u.seq.items[i], delta);
+        }
+        break;
+    case TR_CK_KIND_DICT:
+        if (v->n <= 0 || !v->u.dict.vals) break;
+        v->u.dict.keys = (tr_ck_value_t *)((uint8_t *)v->u.dict.keys + delta);
+        v->u.dict.vals = (tr_ck_value_t *)((uint8_t *)v->u.dict.vals + delta);
+        for (i = 0; i < v->n; i++) {
+            player_rebase_value(&v->u.dict.keys[i], delta);
+            player_rebase_value(&v->u.dict.vals[i], delta);
+        }
+        break;
+    case TR_CK_KIND_OBJECT:
+        if (v->n <= 0 || !v->u.object.fields) break;
+        v->u.object.names = (const char **)((uint8_t *)v->u.object.names + delta);
+        v->u.object.fields = (tr_ck_value_t *)((uint8_t *)v->u.object.fields + delta);
+        for (i = 0; i < v->n; i++)
+            player_rebase_value(&v->u.object.fields[i], delta);
+        break;
+    case TR_CK_KIND_NULLABLE:
+        if (v->u.inner) {
+            v->u.inner = (tr_ck_value_t *)((uint8_t *)v->u.inner + delta);
+            player_rebase_value(v->u.inner, delta);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+/* Clone the prototype's tree by memcpy + rebase (see player_rebase_value).
+ * Returns 1 on success, 0 when the span is not usable and the caller must
+ * fall back to clone_value. */
+static int player_clone_fast(tr_tick_player_pool_t *p, int32_t proto, int32_t slot)
+{
+    size_t len = s_proto_hi - s_proto_lo;
+    uint8_t *raw;
+    uint8_t *dst;
+    uintptr_t oreg_a, a;
+    ptrdiff_t delta;
+    ck_ctx c;
+    if (!s_proto_ok || s_proto_hi <= s_proto_lo || s_proto_hi > p->lazy_arena->used)
+        return 0;
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    raw = (uint8_t *)arena_alloc(&c, len + 8u, 1);
+    if (!raw) return 0;
+    oreg_a = (uintptr_t)p->lazy_arena->base + s_proto_lo;
+    /* Match the source span's alignment mod 8 so every 8-aligned pointer
+     * inside the tree stays 8-aligned after the rebase. */
+    a = (uintptr_t)raw + ((oreg_a - (uintptr_t)raw) & 7u);
+    if (a + len > (uintptr_t)raw + len + 8u) return 0;
+    memcpy((void *)a, (const void *)oreg_a, len);
+    dst = (uint8_t *)a;
+    delta = dst - (uint8_t *)oreg_a;
+    p->objects[slot] = p->objects[proto];
+    player_rebase_value(&p->objects[slot], delta);
+    return 1;
 }
 
 /* Width in raw bytes of a fixed-width scalar kind's payload, 0 for the
@@ -3160,24 +3246,55 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
         if (j >= 0) {
             const uint8_t *a = p->lazy_p + st, *b = p->lazy_p + st2;
             /* Diff spans against the prototype, whoAmI excluded (equal
-             * length implies the same layout, so the offsets coincide). */
+             * length implies the same layout, so the offsets coincide).
+             * Equal 4 KiB chunks are skipped with memcmp (SIMD): the
+             * shared-alias case proves whole ~1 MB slots equal and the
+             * byte-at-a-time walk over all 256 slots was most of the
+             * sim-load cost. Chunks overlapping the whoAmI window byte-
+             * walk with the exclusion, so the span bookkeeping (max 64
+             * diffs, max 8 spans) sees the same order as before. */
+            enum { SPAN_CHUNK = 4096 };
             size_t sp_s[8], sp_e[8], sp_vo[8];
             uint8_t sp_kind[8];
             int32_t sp_fi[8];
             int nsp = 0, spans_ok = 1;
             size_t k, nd = 0;
-            for (k = 0; k < ln && spans_ok; k++) {
-                if (wo >= 0 && k >= (size_t)wo && k < (size_t)wo + 4) continue;
-                if (a[k] == b[k]) continue;
-                if (++nd > 64) { spans_ok = 0; break; }
-                if (nsp && sp_e[nsp - 1] == k)
-                    sp_e[nsp - 1] = k + 1;
-                else if (nsp < 8) {
-                    sp_s[nsp] = k;
-                    sp_e[nsp] = k + 1;
-                    nsp++;
-                } else {
-                    spans_ok = 0;
+            k = 0;
+            while (k < ln && spans_ok) {
+                size_t e = k + SPAN_CHUNK <= ln ? k + SPAN_CHUNK : ln;
+                if (wo >= 0 && (size_t)wo < e && k < (size_t)wo + 4) {
+                    for (; k < e && spans_ok; k++) {
+                        if (wo >= 0 && k >= (size_t)wo && k < (size_t)wo + 4) continue;
+                        if (a[k] == b[k]) continue;
+                        if (++nd > 64) { spans_ok = 0; break; }
+                        if (nsp && sp_e[nsp - 1] == k)
+                            sp_e[nsp - 1] = k + 1;
+                        else if (nsp < 8) {
+                            sp_s[nsp] = k;
+                            sp_e[nsp] = k + 1;
+                            nsp++;
+                        } else {
+                            spans_ok = 0;
+                        }
+                    }
+                    continue;
+                }
+                if (memcmp(a + k, b + k, e - k) == 0) {
+                    k = e;
+                    continue;
+                }
+                for (; k < e && spans_ok; k++) {
+                    if (a[k] == b[k]) continue;
+                    if (++nd > 64) { spans_ok = 0; break; }
+                    if (nsp && sp_e[nsp - 1] == k)
+                        sp_e[nsp - 1] = k + 1;
+                    else if (nsp < 8) {
+                        sp_s[nsp] = k;
+                        sp_e[nsp] = k + 1;
+                        nsp++;
+                    } else {
+                        spans_ok = 0;
+                    }
                 }
             }
             if (spans_ok) {
@@ -3196,10 +3313,26 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
                     }
                 }
             }
+            if (spans_ok && getenv("TICK_SHARED_TRACE"))
+                fprintf(stderr, "SHARED_TRACE slot=%d proto=%d nsp=%d\n", slot, j,
+                        nsp);
+            if (spans_ok && nsp == 0) {
+                /* Shared-tree decode: the raw diff is exactly the whoAmI
+                 * i32, so the prototype's tree IS this slot's tree but for
+                 * that one field, which the bind fixes up from the slot's
+                 * own raw bytes. No per-slot clone at all; the alias is
+                 * broken by tr_tick_player_pool_materialize on the first
+                 * write (store-back, tree edit, memo refusal). */
+                p->objects[slot] = p->objects[j];
+                p->shared[slot] = 1;
+                p->lazy_pending[slot] = 0;
+                return TR_CK_OK;
+            }
             if (spans_ok) {
                 memset(&c, 0, sizeof(c));
                 c.arena = p->lazy_arena;
-                if (clone_value(&c, &p->objects[slot], &p->objects[j]) != TR_CK_OK)
+                if (!player_clone_fast(p, j, slot)
+                    && clone_value(&c, &p->objects[slot], &p->objects[j]) != TR_CK_OK)
                     return c.err_code ? c.err_code : TR_CK_ERR_ARENA;
                 {
                     tr_ck_value_t *obj = &p->objects[slot];
@@ -3243,12 +3376,80 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
     sb.n = p->lazy_n;
     sb.o = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
     sb.ctx = &c;
-    if (decode_value(&sb, &p->objects[slot], p->lazy_depth, p->lazy_elem_kind,
-                     p->lazy_elem) != TR_CK_OK)
-        return c.err_code ? c.err_code : TR_CK_ERR_SCHEMA;
-    if (sb.o != p->lazy_end[slot]) return TR_CK_ERR_SCHEMA;
-    p->lazy_pending[slot] = 0;
-    p->lazy_proto = slot;
+    {
+        size_t lo = p->lazy_arena->used;
+        if (getenv("TICK_SHARED_TRACE"))
+            fprintf(stderr, "SHARED_TRACE slot=%d proto=%d nsp=-1\n", slot, -1);
+        if (decode_value(&sb, &p->objects[slot], p->lazy_depth, p->lazy_elem_kind,
+                         p->lazy_elem) != TR_CK_OK)
+            return c.err_code ? c.err_code : TR_CK_ERR_SCHEMA;
+        if (sb.o != p->lazy_end[slot]) return TR_CK_ERR_SCHEMA;
+        p->lazy_pending[slot] = 0;
+        p->lazy_proto = slot;
+        /* The tree just decoded occupies one contiguous arena span; the
+         * fast clone memcpy's it (player_clone_fast). */
+        s_proto_lo = lo;
+        s_proto_hi = p->lazy_arena->used;
+        s_proto_ok = 1;
+        return TR_CK_OK;
+    }
+}
+
+int32_t tr_tick_player_pool_who_raw(const tr_tick_checkpoint_t *ck, int32_t slot)
+{
+    const tr_tick_player_pool_t *p;
+    size_t st;
+    const uint8_t *q;
+    int32_t wo;
+    if (!ck || slot < 0 || slot >= ck->players.count || !ck->players.lazy_p)
+        return -1;
+    p = &ck->players;
+    wo = p->lazy_who_off ? p->lazy_who_off[slot] : -1;
+    if (wo < 0) return -1;
+    st = slot > 0 ? p->lazy_end[slot - 1] : p->lazy_start0;
+    q = p->lazy_p + st + (size_t)wo;
+    return (int32_t)((uint32_t)q[0] | ((uint32_t)q[1] << 8)
+                     | ((uint32_t)q[2] << 16) | ((uint32_t)q[3] << 24));
+}
+
+int tr_tick_player_pool_materialize(tr_tick_checkpoint_t *ck, int32_t slot)
+{
+    tr_tick_player_pool_t *p;
+    ck_ctx c;
+    tr_ck_value_t own_tree;
+    tr_ck_value_t *tree;
+    int32_t wo, own, f;
+    if (!ck || slot < 0 || slot >= ck->players.count || !ck->players.shared)
+        return TR_CK_OK;
+    p = &ck->players;
+    if (!p->shared[slot]) return TR_CK_OK;
+    if (p->lazy_pending[slot] || p->lazy_proto < 0 || p->lazy_pending[p->lazy_proto])
+        return TR_CK_ERR_SCHEMA;
+    memset(&c, 0, sizeof(c));
+    c.arena = p->lazy_arena;
+    if (!player_clone_fast(p, p->lazy_proto, slot)) {
+        /* Rare path (unusable span): deep-copy the prototype's tree. */
+        memset(&own_tree, 0, sizeof(own_tree));
+        if (clone_value(&c, &own_tree, &p->objects[p->lazy_proto]) != TR_CK_OK)
+            return c.err_code ? c.err_code : TR_CK_ERR_ARENA;
+        p->objects[slot] = own_tree;
+    }
+    tree = &p->objects[slot];
+    wo = p->lazy_who_off ? p->lazy_who_off[slot] : -1;
+    own = -1;
+    if (wo >= 0) {
+        for (f = 0; f < tree->n; f++) {
+            if (tree->u.object.names[f]
+                && strcmp(tree->u.object.names[f], "whoAmI") == 0) {
+                own = f;
+                break;
+            }
+        }
+        if (own < 0 || tree->u.object.fields[own].kind != TR_CK_KIND_I32)
+            return TR_CK_ERR_SCHEMA;
+        tree->u.object.fields[own].u.i32 = tr_tick_player_pool_who_raw(ck, slot);
+    }
+    p->shared[slot] = 0;
     return TR_CK_OK;
 }
 
@@ -3268,6 +3469,11 @@ int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
     bin_t sb;
     size_t slot_start;
     int32_t nfields, i;
+    /* Both targets resolved: stop walking. The rest of the pack is
+     * skip_value work only, and the tail length check below is the only
+     * thing it feeds - a pin edit does not need it. */
+    int need_name = name != NULL;
+    int need_probe = probe != NULL && probe_is_null != NULL;
 
     if (probe_is_null) *probe_is_null = 0;
     if (!p->lazy_pending) return 0;
@@ -3306,6 +3512,8 @@ int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
                 sb.o = val_off; /* rewind: skip_value reads its own tag */
                 if (skip_value(&sb, p->lazy_depth + 1) != TR_CK_OK) return TR_CK_ERR_SCHEMA;
             }
+            need_probe = 0;
+            if (!need_name && !need_probe) return 1;
             continue;
         }
         if (name && strcmp(fname, name) == 0 && kind == TR_CK_KIND_BOOL) {
@@ -3341,6 +3549,8 @@ int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
                     break;
                 }
             }
+            need_name = 0;
+            if (!need_name && !need_probe) return 1;
             continue;
         }
         sb.o = val_off;
@@ -4610,6 +4820,15 @@ int tr_tick_checkpoint_rewrite(const tr_tick_checkpoint_t *ck, const char *dest,
             if (tr_tick_player_pool_decode((tr_tick_checkpoint_t *)ck, s) != TR_CK_OK)
                 return TR_CK_ERR_SCHEMA;
     }
+    if (ck->players.shared) {
+        /* The pack below walks the value trees, so a slot still aliasing
+         * the prototype's tree (whoAmI is the prototype's) needs its own
+         * tree or its bytes carry the wrong index. */
+        int32_t s;
+        for (s = 0; s < ck->players.count; s++)
+            if (tr_tick_player_pool_materialize((tr_tick_checkpoint_t *)ck, s) != TR_CK_OK)
+                return TR_CK_ERR_SCHEMA;
+    }
     memset(&ctx, 0, sizeof(ctx));
     ctx.arena = arena;
     ctx.err = err;
@@ -5683,7 +5902,6 @@ typedef const uint8_t *(*col_pre_fn)(void *ud, int32_t f, int32_t slot, size_t *
 typedef struct {
     const tr_ck_value_t *objs;
     const int32_t *slots;
-    const int32_t *twin_of; /* dirty indices whose bytes the memo provides */
     int32_t a, b;
     uint8_t *buf;
     size_t cap, n;
@@ -5702,8 +5920,6 @@ static void *par_enc_thread(void *vp)
     c.err_cap = sizeof(err);
     t->rc = TR_CK_OK;
     for (i = t->a; i < t->b; i++) {
-        if (t->twin_of && t->twin_of[i] >= 0)
-            continue;
         for (;;) {
             bout_t enc;
             memset(&enc, 0, sizeof(enc));
@@ -5807,10 +6023,6 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     size_t stage_n = 0;
     size_t stage_cap = 0;
     uint8_t *tmp = NULL;
-    int32_t *twin_of = NULL;
-    uint8_t *cal_buf = NULL;
-    size_t cal_cap = 0;
-    int twin_woff = -1;
     int32_t nd = 0;
     int32_t i;
     int32_t s;
@@ -5862,29 +6074,17 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     for (s = 0; s < n; s++)
         if (dirty[s])
             slots[nd++] = s;
-    /* Twin encode memo: player slots whose sim state (pack_fp_mark's
-     * whoAmI-masked fingerprint) and retained length match an earlier dirty
-     * slot encode to bytes equal but for the whoAmI window, so one slot of
-     * the group is encoded and the rest copy it with the window patched.
-     * Calibration proves the window's position on the prototype's own tree
-     * before any copy is made. */
-    if (!pre && objs == ck->players.objects && ck->player_twin_fp_ready && nd > 1) {
-        twin_of = (int32_t *)malloc((size_t)nd * sizeof(*twin_of));
-        if (twin_of) {
-            for (i = 0; i < nd; i++)
-                twin_of[i] = -1;
-            for (i = 0; i < nd; i++) {
-                int32_t j;
-                for (j = 0; j < i; j++) {
-                    int32_t sj = slots[j];
-                    if (twin_of[j] >= 0)
-                        continue;
-                    if (ck->player_twin_fp[sj] == ck->player_twin_fp[slots[i]]
-                        && ck->col_slot_len[f][sj] == ck->col_slot_len[f][slots[i]]) {
-                        twin_of[i] = j;
-                        break;
-                    }
-                }
+    /* A dirty still-shared slot encodes from the aliased prototype tree,
+     * whose whoAmI is the prototype's, so its rebuilt retained bytes would
+     * carry the wrong index. Materialize every dirty still-shared slot
+     * before any encode. */
+    if (objs == ck->players.objects && ck->players.shared) {
+        for (i = 0; i < nd; i++) {
+            if (!ck->players.shared[slots[i]])
+                continue;
+            if (tr_tick_player_pool_materialize(ck, slots[i]) != TR_CK_OK) {
+                rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice leader materialize");
+                goto done;
             }
         }
     }
@@ -5914,7 +6114,6 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
                 memset(&pt[t], 0, sizeof(pt[t]));
                 pt[t].objs = objs;
                 pt[t].slots = pslot;
-                pt[t].twin_of = twin_of;
                 pt[t].a = (int32_t)((int64_t)nd * t / npt);
                 pt[t].b = (int32_t)((int64_t)nd * (t + 1) / npt);
                 pt[t].off = poff;
@@ -5941,63 +6140,11 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     for (s = 0; s < n; s++) {
         const uint8_t *pb;
         size_t pn = 0;
-        int did_twin = 0;
         if (!dirty[s])
             continue;
         slots[nd] = s;
         pb = pre ? pre(ud, f, s, &pn) : NULL;
-        if (!pb && twin_of && twin_of[nd] >= 0) {
-            int32_t pj = twin_of[nd];
-            const uint8_t *pb2 = ptr[pj] ? ptr[pj] : stage + off[pj];
-            size_t pn2 = len[pj];
-            if (twin_woff < 0) {
-                twin_woff = player_twin_calibrate(ctx, &objs[slots[pj]], slots[pj],
-                                                  pb2, pn2, &cal_buf, &cal_cap);
-                if (twin_woff < 0) {
-                    /* Refuse the memo for this splice: every remaining slot
-                     * encodes for itself. The parallel encoder skipped the
-                     * twin slots, so their thread bytes do not exist. */
-                    free(twin_of);
-                    twin_of = NULL;
-                    free(cal_buf);
-                    cal_buf = NULL;
-                    cal_cap = 0;
-                    npt = 0;
-                    ctx->err_code = TR_CK_OK;
-                    if (ctx->err && ctx->err_cap)
-                        ctx->err[0] = 0;
-                }
-            }
-            if (twin_of) {
-                for (;;) {
-                    size_t cap;
-                    uint8_t *q;
-                    if (stage && pn2 <= stage_cap - stage_n)
-                        break;
-                    cap = stage_cap ? stage_cap * 2 : (size_t)4 << 20;
-                    q = (uint8_t *)realloc(stage, cap);
-                    if (!q) {
-                        rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice twin stage alloc");
-                        goto done;
-                    }
-                    stage = q;
-                    stage_cap = cap;
-                }
-                memcpy(stage + stage_n, pb2, pn2);
-                stage[stage_n + (size_t)twin_woff] = (uint8_t)(uint32_t)slots[nd];
-                stage[stage_n + (size_t)twin_woff + 1] = (uint8_t)((uint32_t)slots[nd] >> 8);
-                stage[stage_n + (size_t)twin_woff + 2] = (uint8_t)((uint32_t)slots[nd] >> 16);
-                stage[stage_n + (size_t)twin_woff + 3] = (uint8_t)((uint32_t)slots[nd] >> 24);
-                ptr[nd] = NULL;
-                off[nd] = stage_n;
-                len[nd] = pn2;
-                stage_n += pn2;
-                did_twin = 1;
-            }
-        }
-        if (did_twin) {
-            /* Bytes staged above. */
-        } else if (pb) {
+        if (pb) {
             ptr[nd] = pb;
             len[nd] = pn;
         } else if (npt > 0) {
@@ -6195,8 +6342,6 @@ done:
             free(pt[t].buf);
     }
     free(eff);
-    free(twin_of);
-    free(cal_buf);
     free(pslot);
     free(poff);
     free(plen);
@@ -6535,6 +6680,14 @@ int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t 
                 int32_t sl;
                 tr_ck_value_t *objs = pool_objects(ck, pool, &obj_n);
                 int32_t n = ck->col_nslots[f] < obj_n ? ck->col_nslots[f] : obj_n;
+                /* Shared-tree crosscheck state: the prototype's encoding
+                 * plus its whoAmI window offset, computed once. */
+                uint8_t *cal = NULL;
+                size_t cal_cap = 0;
+                size_t woff = (size_t)-1;
+                size_t proto_len = 0;
+                int32_t proto = (pool == PACK_POOL_PLAYER) ? ck->players.lazy_proto : -1;
+                int proto_enc = 0;
                 for (sl = 0; objs && sl < n; sl++) {
                     /* A still-pending lazy player slot has no tree: its
                      * retained bytes ARE the live state (nothing bound or
@@ -6542,6 +6695,60 @@ int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t 
                     if (pool == PACK_POOL_PLAYER && ck->players.lazy_pending
                         && ck->players.lazy_pending[sl])
                         continue;
+                    if (pool == PACK_POOL_PLAYER && ck->players.shared
+                        && ck->players.shared[sl]) {
+                        /* A still-shared slot aliases the prototype's tree
+                         * (its whoAmI is the prototype's), so encoding the
+                         * slot's tree directly would read the wrong index.
+                         * Crosscheck against the prototype's encoding with
+                         * only the whoAmI window replaced by the slot's own
+                         * raw index, and never materialize here: the
+                         * prototype's tree evolves with the sim, so a late
+                         * clone would bake the wrong state into idle
+                         * twins' trees. */
+                        size_t sl_len = ck->col_slot_len[f][sl];
+                        const uint8_t *sl_bytes =
+                            ck->pack_retain + ck->col_slot_off[f][sl];
+                        if (!proto_enc) {
+                            if (proto < 0 || proto >= obj_n) {
+                                rc = fail(&ctx, TR_CK_ERR_HASH,
+                                          "collections %s[%d]: shared slot has no prototype",
+                                          name ? name : "?", (int)sl);
+                                break;
+                            }
+                            rc = crosscheck_encode(&ctx, &buf, &cap, &objs[proto],
+                                                   &len);
+                            if (rc != TR_CK_OK)
+                                break;
+                            woff = (size_t)player_twin_calibrate(&ctx, &objs[proto],
+                                                                 proto, buf, len,
+                                                                 &cal, &cal_cap);
+                            if (woff == (size_t)-1) {
+                                rc = fail(&ctx, TR_CK_ERR_HASH,
+                                          "collections %s[%d]: shared slot whoAmI window not calibratable",
+                                          name ? name : "?", (int)sl);
+                                break;
+                            }
+                            proto_len = len;
+                            proto_enc = 1;
+                        }
+                        if (sl_len != proto_len
+                            || (size_t)woff + 4 > sl_len
+                            || memcmp(buf, sl_bytes, woff) != 0
+                            || memcmp(buf + woff + 4, sl_bytes + woff + 4,
+                                      sl_len - woff - 4) != 0
+                            || tr_tick_player_pool_who_raw(ck, sl)
+                                   != (int32_t)((uint32_t)sl_bytes[woff]
+                                                | ((uint32_t)sl_bytes[woff + 1] << 8)
+                                                | ((uint32_t)sl_bytes[woff + 2] << 16)
+                                                | ((uint32_t)sl_bytes[woff + 3] << 24))) {
+                            rc = fail(&ctx, TR_CK_ERR_HASH,
+                                      "collections %s[%d]: retained slot is stale; its change did not mark the slot dirty",
+                                      name ? name : "?", (int)sl);
+                            break;
+                        }
+                        continue;
+                    }
                     rc = crosscheck_encode(&ctx, &buf, &cap, &objs[sl], &len);
                     if (rc != TR_CK_OK)
                         break;
@@ -6553,6 +6760,7 @@ int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t 
                         break;
                     }
                 }
+                free(cal);
             }
         }
     }
