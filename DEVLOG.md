@@ -9113,3 +9113,34 @@ Next step: tile_object.c 22 / item_check.c 22 / item_place.c 20 /
 find_recipes.c 20 / equips.c 20 spot-check classifications, then the
 LANE-DONE summary.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 26)
+
+<!-- ai: GLM-5.3 -->
+item_place.c BlockPlacement burn-down, commit 4f2038b2 on glm/fuzz, `make
+test` 462 PASS / 0 fail. Started with the rule-11 glm-base merge (already up
+to date). Ported five BlockPlacementForAssortedThings arms replacing the
+fail-closes: createTile 60/70/661/662 on jungle grass (Player.cs:33909-33912),
+78/98/100/173/174/324 on solid-or-table via tr_tile_sets_main_tile_table
+(33979-33982), 419 bamboo on bamboo/large-bamboo off placeStyle 2 (33983-33987),
+13/29/33/49/50/103 on a table (33988-33991), 275/276/277 anywhere (33992-33994);
+plus the Staff of Regrowth mature-herb harvest with the num10 = frameX/18
+day/night/bloodmoon/moonPhase/rain gates and KillTile (34031-34060) and the
+IsHarvestableHerbWithSeed flag4 via a local helper mirroring WorldGen.cs
+48662-48691 (34063). Evidence: instrumented build fired REACH assorted
+create=60 21x/session on am-1006 (probe.item=195 + probe.place=120); the
+create=78/419/275/13/83 sessions ran but the pulse target drifted off-range
+with those items (probe camera mapping), so positive reach is shown for the
+60 family only - the rest ride the same chain and stay probe-reachable once
+the base tape stops eating slot 0. Clean build A/B byte-identical per family
+(state.zst/events.zst md5, scratch/fuzz/r4-s26-place logs kept). No oracle
+evidence (probe-only). item_place.c 20 -> 6 grep lines (3 sites left:
+block-swap auto accessory multitile, CheckLiquidPlacement, Chlorophyte
+Extractinator); player/ 518 -> 504. Checks: rule-10 sample sweep foreground 72
+clean / FAIL 0 / unimpl 0 (scratch/fuzz/r4-s26-sweep.log); tape-replay PASS x4
+(pf-drop-recipes, pf-te-platter, pf-hold-frame, am-1006).
+
+Next step: item_place.c remaining 3 sites, find_recipes.c 20 / equips.c 20 /
+item_check.c 22 / tile_object.c 22 classifications, then the LANE-DONE
+summary.
+<!-- /ai -->
