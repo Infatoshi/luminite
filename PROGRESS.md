@@ -2692,3 +2692,42 @@ die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
 NEXT SESSION: quick_actions catch-alls, then coins and extra_jumps
 allow-lists (remaining round-5 stops).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (round 5, session 11: SantankMountJump.OnStarted ported, probe.ejump; coins stop classified)
+
+extra_jumps allow-list burn-down, commit ec3206b2 (+ DEVLOG commit) on
+glm/fuzz, `make test` 462 PASS / 0 fail. Rule-11 glm-base merge:
+already up to date. Ported SantankMountJump.OnStarted
+(VanillaExtraJumps.cs:109-146) in extra_jumps.c: 15x two NewDust calls
+(type 4 alpha 100 Color(250,230,230,150), velocity*0.5 - player
+velocity, noGravity; type 6 alpha 20, velocity.Y -= 1, fadeIn every
+other iteration) and 3 gores at Bottom.Y - 22 (Center.X-16 / X-36 /
+Right.X+4, type Next(61,63)), gore_patch + NextVector2Circular(1,1)*0.5
+(new next_vec2_circular helper, Utils.cs:763; RNG sites 570-572).
+SANTANK (index 3) joined the ProcessJumps allow-list
+(ExtraJumpLoader.cs:149); UpdateHorizontalSpeeds and
+GetDurationMultiplier already handled it; JumpVisuals needs no arm (no
+ShowVisuals override). New port-only probe key probe.ejump=N: forces
+extra_jumps[N] Enabled+Available every tick and runs ProcessJumps /
+UpdateHorizontalSpeeds / JumpVisuals directly (index 3 has no other
+reach: mount 46's aim effect only Enables, mount.c:2215). Reach
+evidence: am-1006 + probe=1 + probe.ejump=3, santank_on_started fired
+400x/400 ticks (instrumented build); clean build two runs
+byte-identical (actual digest e06b75ac...). No oracle evidence
+(probe-only). Checks: rule-10 sample sweep foreground 71 clean / FAIL 0
+/ unimpl 0 (scratch/fuzz/r5-s11-sweep.log); tape-replay PASS x7
+(am-1006, am-103, die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2,
+pf-chest-open).
+
+Coins stop classified, no code change: the coins.c fail-close
+(tr_item_new_coin non-coin, Item.cs:50470) has no callers in the tree
+(rg verified); the real coins arm, Player.DoCoins
+(Player.cs:32380-32397), is fully ported in coins.c and matches C#
+line for line; the Item.cs:50401 texture-table cap is GetDrawHitbox,
+which returns Empty on dedServ (client-only). Listed unreachable.
+
+Next step: verify the equips.c projectile-spawn stops (VolatileGelatin
+12113 / Stardust 13754) against round-5 probe coverage, then the
+round-5 finish line (LANE-DONE once every stop is ported or listed
+unreachable/blocked).
+<!-- /ai -->
