@@ -9449,3 +9449,41 @@ pot SpawnThingsFromPot, CheckNxNWall 3x3, TEWeaponsRack 334, TEItemFrame
 DropItem) plus propagation. Scratch: sweep logs under
 ~/luminite-anvil/scratch/cover/.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 4 (2 fail-closed sites ported: ShakeTree getGoodWorld bomb + TEItemFrame DropItem at CheckSign; 4 of 6 named sites disposed as unreachable)
+
+Commit 9b644120 on glm/cover:
+- ShakeTree getGoodWorld bomb (WorldGen.cs 45875-45877):
+  Projectile.NewProjectile(type 28, velocity Main.rand.Next(-100,101) *
+  0.002f, ai0/ai1 = 16f) via tr_projectile_new; the Main.rand draw is
+  tr_rng_next_range(&sim->main_rand, -100, 101, site 45876). Remaining
+  shake_fail arms stay fail-closed: treeShake slot cap (C# list grows
+  unbounded), SolidTiles internal error, TreeGrowFX netMode != 0.
+- CheckSign 395 held-item arm (WorldGen.cs 29457-29463): replaced the
+  fail-closed raise with tr_player_te_kill_tile_drop (TEItemFrame.cs
+  108-114 + InterruptItemUsageIfOverTile, Player.cs 3191-3196) - the same
+  oracle-covered helper the KillTile 395 arm takes (46341-46363); the run
+  continues to the 3270 drop and TEItemFrame.Kill as before. No oracle
+  evidence for the exact branch (no recording breaks a frame holding an
+  item); probe below reaches the frame TE interaction.
+
+Dispositions for the other 4 named sites (stay fail-closed, listed in
+PROGRESS.md): CheckNxNWall other shapes (tick_worldgen 2652) - the only
+caller passes exactly the five shapes C# dispatches (30790-60802);
+KillTile 334 rack netID <= 0 (1829) - PlaceWeapon writes netID + 5000 +
+100 with netID > 0 (Player.cs 44534); TEWeaponsRack at a 334 rack (2997)
+- ValidTile requires tile 471 at the TE position; SpawnThingsFromPot
+remixWorld (2133) - blocked one hop earlier by SetRemixHax (session 2).
+
+Evidence: make test 462 PASS exit 0; rule-10 foreground sample sweep
+(JOBS=4) 72 runs 0 FAIL 0 unimpl (sweep-r4s4.log); tape-replay PASS
+wl-slimerain, v3-rain-4000, wire-mech-c, gp-sand-541, hv-shoot-674,
+wl-trapdoor, pf-use-gate. Port-only probes, run twice each, manifest
+digests equal: shake-bomb (chop-448 base, probe.seed=2 getGoodWorld,
+probe.shake=150, 301 ticks) spawns nine type-28 bombs ("projs: 28 ..." x9)
+- only the ported branch creates those; frame-drop (chop-448 base,
+probe.tileuse=395@30, 120 ticks) root 80e390fe10f2bc6d, state differs
+from the no-tileuse base. Scratch: scratch/cover/{shake-bomb,frame-drop}/.
+Count: 190 -> 189 UNIMPLEMENTED line matches (world+tick, minus
+wiring.c). Next: door.c (33 sites).
+<!-- /ai -->
