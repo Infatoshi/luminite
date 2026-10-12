@@ -3,7 +3,9 @@
  * Unreached arms stay fail-closed. Dedicated-server: SoundEngine is a no-op.
  */
 
+#include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/proj_sets.h"
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/world/door.h"
@@ -11,6 +13,7 @@
 #include "terraria/world/wiring.h"
 #include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/world/game_mode.h"
 #include "world_update_priv.h"
 
 #include "terraria/player/player.h"
@@ -1184,6 +1187,16 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return tr_player_altar_mouse_over(sim, p, my_x, my_y);
 }
 
+/* Worldgen tools link door.c without projectile_update.c; the tick
+ * build's strong definition replaces this one. */
+__attribute__((weak)) int tr_projectile_kill(tr_tick_sim_t *sim,
+                                             tr_tick_projectile_t *proj)
+{
+    (void)proj;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED projectile kill outside the tick build");
+}
+
 /* Worldgen tools link door.c without tile_object.c; the tick build's
  * strong definition replaces this one. */
 __attribute__((weak)) int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
@@ -1761,13 +1774,70 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                     return rc;
             }
         }
-    } else if (type == 494
-               || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
+    } else if (type == 494) {
+        /* Golf tee. Player.cs 26139-26153: kill every golf ball this
+         * player owns, then spawn the preferred ball at the tee. */
+        int32_t proj_type = 721;
+        const tr_tick_item_t *sel = &p->inventory[p->selected_item];
+        int32_t k;
+        int32_t proj_slot = -1;
+        flag2 = 1;
+        /* Projectile.Kill no-ops on inactive slots, Projectile.cs 50710. */
+        for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[k];
+            if (!q->active || q->owner != p->who_am_i
+                || !tr_proj_sets_is_agolf_ball(q->type))
+                continue;
+            rc = tr_projectile_kill(sim, q);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        /* GetPreferredGolfBallToUse Player.cs 41096-41125. */
+        if (!(sel->type == 0 && sel->stack == 0) && sel->shoot > 0
+            && tr_proj_sets_is_agolf_ball(sel->shoot)) {
+            proj_type = sel->shoot;
+        } else {
+            int32_t i2;
+            for (k = 19; k >= 0; k--) {
+                int32_t at = p->armor_type[k];
+                int usable = 1; /* IsItemSlotUnlockedAndUsable Player.cs:10252 */
+                if (k == 8 || k == 18)
+                    usable = p->extra_accessory && tr_main_expert_mode(sim);
+                else if (k == 9 || k == 19)
+                    usable = tr_main_master_mode(sim);
+                if (!usable || at <= 0)
+                    continue;
+                if (tr_item_defaults_shoot((uint32_t)at) > 0
+                    && tr_proj_sets_is_agolf_ball(
+                        tr_item_defaults_shoot((uint32_t)at))) {
+                    proj_type = tr_item_defaults_shoot((uint32_t)at);
+                    break;
+                }
+            }
+            for (i2 = 0; i2 < 50; i2++) {
+                const tr_tick_item_t *it = &p->inventory[i2];
+                if (!(it->type == 0 && it->stack == 0) && it->shoot > 0
+                    && tr_proj_sets_is_agolf_ball(it->shoot)) {
+                    proj_type = it->shoot;
+                    break;
+                }
+            }
+        }
+        /* Projectile.NewProjectile(source, myX*16 + 8.5f, myY*16 + 6,
+         * 0f, 0f, projType, 0, 0f, whoAmI, 0f, -1f) (Player.cs 26153). */
+        rc = tr_projectile_new(sim, (float)(my_x * 16) + 8.5f,
+                               (float)(my_y * 16) + 6.0f, 0.0f, 0.0f,
+                               proj_type, 0, 0.0f, p->who_am_i, 0.0f, -1.0f,
+                               0.0f, &proj_slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj_slot >= 0)
+            sim->projectiles[proj_slot].originated_from_activable_tile = 1;
+    } else if (type < TR_TILE_SETS_COUNT
+               && tr_tile_sets_main_tile_sign((int32_t)type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TileInteractionsUse type=%d Player.cs:%d",
-                                (int)type,
-                                type == 494 ? 26139
-                                : 26427);
+                                "UNIMPLEMENTED TileInteractionsUse sign type=%d Player.cs:26427",
+                                (int)type);
     } else if (type == 334) {
         /* Player.cs 26232-26275: weapon rack (legacy tile 334). */
         flag2 = 1;
