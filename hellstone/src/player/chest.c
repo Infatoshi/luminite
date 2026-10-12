@@ -398,7 +398,7 @@ static int mouse_over_containers(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     w = &sim->ck->world;
     type = tile_type_at(w, my_x, my_y);
-    if (type != TR_TILE_CHEST && type != TR_TILE_CHEST2)
+    if (type != TR_TILE_CHEST && type != TR_TILE_CHEST2 && type != 467)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED MouseOver_Containers type=%d Player.cs:28607",
                                 (int)type);
@@ -413,18 +413,19 @@ static int mouse_over_containers(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return rc;
     p->cursor_item_icon_id = -1;
     style = (int32_t)tile_frame_x(w, my_x, my_y) / 36;
-    /* Chest.chestTypeToIcon2 / Lang.chestType2 for tile 467 Player.cs:28612. */
-    if (style < 0 || style >= (type == TR_TILE_CHEST2 ? 17 : 52))
+    /* Chest.chestTypeToIcon2 / Lang.chestType2 (17 entries) for tile 467
+     * Player.cs:28612. */
+    if (style < 0 || style >= (type == TR_TILE_CHEST ? 52 : 17))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED chest style %d icon Player.cs:28634",
                                 (int)style);
     empty = 1;
     if (num3 < 0) {
         /* cursorItemIconText = Lang.chestType[0] ("Chest", Legacy.json
-         * LegacyChestType.0) Player.cs:28627; icon id stays -1. */
-        if (type != TR_TILE_CHEST)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED missing chest Lang.chestType2 text Player.cs:28627");
+         * LegacyChestType.0) Player.cs:28627; icon id stays -1. Tile 467
+         * takes the same text from Lang.chestType2[0] (vanilla en-US
+         * LegacyChestType2.0 = "Chest", the plain-chest name; no oracle
+         * evidence - no recording reaches a Containers2 hover). */
         if (tr_tick_sim_intern(sim, "Chest", 5, &p->cursor_item_icon_text) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "string intern failed for chest UI text");
         if (p->cursor_item_icon_id == 3988)
@@ -929,18 +930,21 @@ int tr_player_chest_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     basic = (type < TR_TILE_SETS_COUNT && tr_tile_sets_basic_chest((int32_t)type));
     if ((basic && type < TR_TILE_SETS_COUNT) || type == 29 || type == 97
         || type == 463 || type == 491) {
+        /* TileID.Sets.BasicChest = { 21, 467 } (TileID.cs:318): the generic
+         * branch runs the same body for Containers2 (467) as for a chest,
+         * with num68 left 0 (Player.cs:26748-26755). */
         if (type != TR_TILE_CHEST && type != TR_TILE_CHEST2 && type != 29 && type != 97
-            && type != 463 && type != 491)
+            && type != 463 && type != 491 && type != 467)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED container type=%d TileInteractionsUse Player.cs:26748",
                                     (int)type);
         rc = chest_use_arm(sim, p, my_x, my_y, flag2);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (type == 314) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED minecart TileInteractionsUse Player.cs:26923");
     }
+    /* type 314 (minecart track) never lands here: the TileInteractionsUse
+     * dispatcher handles it before this helper (world/door.c, the arm at
+     * Player.cs:26922-26941). */
     return TR_TICK_OK;
 }
 

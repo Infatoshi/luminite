@@ -8,6 +8,7 @@
 #include "terraria/player/player.h"
 
 #include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -156,10 +157,36 @@ int tr_tick_player_update_minion_target(tr_tick_sim_t *sim, int32_t slot)
     if (p->stardust_guardian
         && (p->minion_rest_target_point.x != 0.0f
             || p->minion_rest_target_point.y != 0.0f)) {
-        /* Dust.NewDust is netMode==2 suppressed, but identity netMode is 0.
-         * Fixtures do not reach this arm. Player.cs:47498. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateMinionTarget stardustGuardian dust Player.cs:47498");
+        /* Player.cs:47498-47517. Three dust 135 at MinionRestTargetPoint,
+         * evenly phased by miscCounter. The trailing
+         * shader = GameShaders.Armor.GetSecondaryShader(cPet, this) is
+         * presentation and has no dust schema field. */
+        float num = (float)p->misc_counter / 150.0f;
+        float num2 = 3.14159274f * 2.0f / 3.0f;
+        int i;
+        for (i = 0; i < 3; i++) {
+            float theta = num * (3.14159274f * 2.0f) + num2 * (float)i;
+            int32_t dslot = 6000;
+            rc = tr_npc_dust_new(sim, p->minion_rest_target_point.x,
+                                 p->minion_rest_target_point.y, 0, 0, 135, 0.0f,
+                                 0.0f, 100, 0, 0, 0, 0, 1.5f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_vec2(sim, dslot, "velocity", 0.0f, 0.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_bool(sim, dslot, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_vec2(sim, dslot, "position",
+                                      p->minion_rest_target_point.x + cosf(theta) * 4.0f,
+                                      p->minion_rest_target_point.y + sinf(theta) * 4.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
@@ -259,11 +286,27 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
             p->baby_bird = 1;
         } else if (p->who_am_i == sim->world.my_player) {
             if (p->num_minions < p->max_minions) {
+                /* FindItem(4281) scans inventory[0..57] on netID
+                 * (Player.cs:46276-46284); the found staff respawns the baby
+                 * bird at base.Top with its shoot/damage/knockBack
+                 * (Player.cs:8803-8810). */
                 int32_t k;
                 for (k = 0; k < 58; k++) {
-                    if (p->inventory[k].type == 4281 && p->inventory[k].stack > 0)
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "UNIMPLEMENTED UpdateBuffs 216 Bird Staff respawn Player.cs:8803");
+                    if (p->inventory[k].net_id == 4281 && p->inventory[k].stack > 0)
+                        break;
+                }
+                if (k < 58) {
+                    const tr_tick_item_t *item = &p->inventory[k];
+                    int32_t pslot = -1;
+                    rc = tr_projectile_new(sim,
+                                           p->position.x + (float)(p->width / 2),
+                                           p->position.y, 0.0f, 0.0f, item->shoot,
+                                           item->damage, item->knock_back,
+                                           p->who_am_i, 0.0f, 0.0f, 0.0f, &pslot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    sim->projectiles[pslot].original_damage = item->damage;
+                    p->baby_bird = 1;
                 }
             }
             if (!p->baby_bird) {

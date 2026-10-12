@@ -16,6 +16,7 @@
  */
 
 #include "terraria/checkpoint.h"
+#include "terraria/npc/combat.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -26,6 +27,11 @@
 #include "terraria/world/pressure_plate.h"
 
 #include <string.h>
+
+enum {
+    TR_PLAYER_HAIR_DYE_SITE = 20225u,
+    TR_PLAYER_STAR_CLOAK_SITE = 20444u
+};
 
 
 /* Item.TurnToAir(fullReset: false). Item.cs:50735. */
@@ -179,11 +185,55 @@ static void bits_set(tr_tick_bits_byte_t *b, int bit, int on)
 
 static int update_hair_dye_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* Player.UpdateHairDyeDust Player.cs:20222. Team dye draws Main.rand. */
+    /* Player.UpdateHairDyeDust Player.cs:20222-20239. TeamDyeShaderIndex is
+     * ContentSamples.cs:24 GetShaderIdFromItemId(1984): hair shaders bind in
+     * DyeInitializer.cs:170-380 order and 1984 is the 9th BindShader call
+     * (HairShaderDataSet.cs:25 assigns ++_shaderDataCount), so the match is
+     * hairDye == 9. */
     if (sim->world.net_mode != 2 && !sim->world.game_paused && !p->dead
-        && !p->ghost && !p->stoned && !p->frozen && p->hair_dye > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateHairDyeDust hairDye Player.cs:20224");
+        && !p->ghost && !p->stoned && !p->frozen && p->hair_dye == 9) {
+        int rc;
+        if (tr_rng_next_max(&sim->main_rand, 45, TR_PLAYER_HAIR_DYE_SITE) == 0) {
+            int32_t type = tr_rng_next_range(&sim->main_rand, 139, 143,
+                                             TR_PLAYER_HAIR_DYE_SITE);
+            int32_t dslot = 6000;
+            float fx;
+            float fy;
+            rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, 8,
+                                 type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.2f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* Player.cs:20230-20238. */
+            fx = 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51,
+                                                 TR_PLAYER_HAIR_DYE_SITE) * 0.01f;
+            rc = tr_npc_dust_scale_velocity(sim, dslot, fx, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            fy = 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51,
+                                                 TR_PLAYER_HAIR_DYE_SITE) * 0.01f;
+            rc = tr_npc_dust_scale_velocity(sim, dslot, 1.0f, fy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            fx = (float)tr_rng_next_range(&sim->main_rand, -50, 51,
+                                          TR_PLAYER_HAIR_DYE_SITE) * 0.01f;
+            fy = (float)tr_rng_next_range(&sim->main_rand, -50, 51,
+                                          TR_PLAYER_HAIR_DYE_SITE) * 0.01f;
+            rc = tr_npc_dust_add_velocity(sim, dslot, fx, fy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_add_velocity(sim, dslot, 0.0f, -1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_scale_mul(sim, dslot, 0.7f
+                + (float)tr_rng_next_range(&sim->main_rand, -30, 31,
+                                           TR_PLAYER_HAIR_DYE_SITE) * 0.01f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_add_velocity(sim, dslot, p->velocity.x * 0.2f,
+                                          p->velocity.y * 0.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
@@ -305,11 +355,9 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     p->max_fall_speed += 0.01f;
 
     if (sim->world.my_player == i) {
-        if (sim->world.map_fullscreen) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED GamepadEnableGrappleCooldown Player.cs:20323");
-        }
-        if (p->quick_grapple_cooldown > 0)
+        if (sim->world.map_fullscreen)
+            p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown Player.cs:20130. */
+        else if (p->quick_grapple_cooldown > 0)
             p->quick_grapple_cooldown--;
 
         /* TileObject.objectPreview.Reset Player.cs:20327
@@ -327,13 +375,22 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     }
 
     if (sim->world.npc_free_cake) {
-        /* Player.cs 20334-20338: a talk with the Party Girl hands out cake.
-         * talkNPC lives in sim->player_talk_npc (schema-skipped). */
+        /* Player.cs 20334-20338: a talk with the Party Girl hands out a
+         * Slice of Cake (3750). talkNPC lives in sim->player_talk_npc
+         * (schema-skipped). */
         int32_t who = p->who_am_i >= 0 && p->who_am_i < TR_TICK_SIM_PLAYER_CAP
             ? sim->player_talk_npc[p->who_am_i] : -1;
-        if (who >= 0 && who < TR_TICK_SIM_NPC_CAP && sim->npcs[who].type == 208)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED NPC.freeCake gift Player.cs:20336");
+        if (who >= 0 && who < TR_TICK_SIM_NPC_CAP && sim->npcs[who].type == 208) {
+            int32_t new_slot = 400;
+            sim->world.npc_free_cake = 0;
+            if (sim->world.net_mode != 1) {
+                rc = tr_item_new_item(sim, (int32_t)p->position.x,
+                                      (int32_t)p->position.y, p->width, p->height,
+                                      3750, 1, 0, &new_slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     }
 
     if (p->emote_time > 0)
@@ -457,8 +514,42 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
         p->titanium_storm_cooldown--;
 
     if (p->star_cloak_cooldown > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED starCloakCooldown Main.rand Player.cs:20444");
+        /* Player.cs:20440-20458. The Next(5) dust gate and the two
+         * NewDustDirect calls (Next(20,26) scale before each NewDust). The
+         * trailing PlaySound(25) is presentation. */
+        p->star_cloak_cooldown--;
+        if (tr_rng_next_max(&sim->main_rand, 5, TR_PLAYER_STAR_CLOAK_SITE) == 0) {
+            int k;
+            for (k = 0; k < 2; k++) {
+                float scale = (float)tr_rng_next_range(&sim->main_rand, 20, 26,
+                                                       TR_PLAYER_STAR_CLOAK_SITE) * 0.1f;
+                float vx;
+                float vy;
+                int32_t dslot = 6000;
+                rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width,
+                                     p->height, 45, 0.0f, 0.0f, 255, 0, 0, 0, 0,
+                                     scale, &dslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                /* NewDustDirect velocity NaN guard never fires. */
+                rc = tr_npc_dust_set_bool(sim, dslot, "noLight", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_scale_velocity(sim, dslot, 0.5f, 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                /* velocity.X = 0f; velocity.Y -= 0.5f. */
+                rc = tr_npc_dust_get_vec2(sim, dslot, "velocity", &vx, &vy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_vec2(sim, dslot, "velocity", 0.0f, vy - 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     }
 
     p->time_since_last_immune_get++;
