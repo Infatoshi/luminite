@@ -9073,3 +9073,43 @@ Next step: death.c 41 / tile_object.c 34 / item_check.c 22 / item_place.c /
 find_recipes.c / equips.c spot-check classifications, then the LANE-DONE
 summary.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 25)
+
+<!-- ai: GLM-5.3 -->
+death.c controlInv arms ported, commit 86e8df31 on glm/fuzz, `make test` 462
+PASS / 0 fail. Started with the rule-11 glm-base merge (brought tile_object.c
+34 -> 22 and other lane deltas). Ported Player.TryOpeningInGameOptionsBasedOnInput
+(Player.cs:14682-14694) as try_opening_ingame_options in death.c and wired its
+two callers: UpdateDead (Player.cs:14685, was the "UNIMPLEMENTED UpdateDead
+controlInv" fail-close) and Ghost (Player.cs:4776, was "UNIMPLEMENTED Ghost
+controlInv"). Both IngameOptions branches are full ports: Open
+(IngameOptions.cs:75-101 -> ClosePlayerChat Main.cs:15650-15656, clears
+chatText/playerInventory/editChest/npcChatText, sets ingameOptionsWindow;
+WritingText and the category/scale/hover statics are UI/input plumbing not in
+the tape schema) and Close (IngameOptions.cs:103-112 -> setKey == -1 guard -
+setKey is bound and only set by the options key-rebind prompt, unreachable in
+tapes - then FindRecipes + playerInventory = 1; SaveSettings is IO).
+Main.ingameOptionsWindow and Main.setKey were already bound
+(tick_sim_bind.inc 484/716), so nothing new in the schema. New port-only
+tick_tape probe key probe.ctrlinv = T: from tick T it forces controlInv and
+releaseInventory on the local player after ApplyAction (the tape has no
+inventory key - ApplyAction hardwires controlInv = 0, tick_in_world.c:57), so
+the first UpdateDead tick after a death runs the arm. Evidence: run
+pf-death-mediumcore, instrumented build fired REACH ctrlinv open 44x and
+REACH ctrlinv close 44x per session (the forced releaseInventory makes the
+dead ticks alternate Open/Close; both branches exercised); hacks stripped,
+clean build A/B byte-identical over two runs (state.zst md5 ad8f3790, events
+.zst 25bb218c, scratch/fuzz/r4-s25-ctrlinv). No oracle evidence (probe-only).
+death.c 19 -> 15 grep lines (2 sites ported; the other 8 are NewItem slot-cap
+and netID crash-mirrors, the trashItem checkpoint-schema guard, the
+anniversary/dontStarve world gate, the ByOther death-text allow-list
+backstop, and the netMode 1 site). player/ UNIMPLEMENTED 522 -> 518. Checks:
+rule-10 sample sweep foreground 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s25-sweep.log); tape-replay PASS x4 (pf-death-mediumcore,
+die-respawn, xs-gm2, am-1006).
+
+Next step: tile_object.c 22 / item_check.c 22 / item_place.c 20 /
+find_recipes.c 20 / equips.c 20 spot-check classifications, then the
+LANE-DONE summary.
+<!-- /ai -->
