@@ -2482,3 +2482,28 @@ Scratch: scratch/cover/tileuse2/. Next: door.c sign arm 26427 or
 tick_worldgen.c's remaining ~47 raises; light_tiles.inc 209 portal
 arms via tools/light/gen_tile_light.py.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 13 (door.c sign arm ported with its Update-side gate; count 185 -> 184)
+
+Commit 051c6250 on glm/cover (DEVLOG same date):
+- door.c TileInteractionsUse sign stop (Player.cs 26427) ported as
+  tr_player_sign_tile_use (chest.c): re-click close (26429-26434) and
+  open via Sign.ReadSign CreateIfMissing=true (Sign.cs 27-60, create arm
+  included) + npcChatText = sign text (26458).
+- player_update_full.c "sign range Player.cs:22858" fail-closed stop
+  replaced by the real block (Player.cs 22856-22898): null/missing Sign
+  or out-of-tile-range closes the sign; InputTextSign stays fail-closed.
+- tick_tape: probe.tileuse type 55 lays a 2x2 sign; SIGN-FINAL dump.
+
+Evidence: probe.tileuse=55@100 (gp-sand-541 base, player_update=full)
+run twice per variant, snapshot roots identical; 1 press -> player_sign=0,
+6 presses -> player_sign=-1. Port-only (rule 7). make test 462 PASS;
+sample sweep 72/0/0; 7 tape-replays PASS (gp-sand-541, wl-trapdoor,
+wl-tallgate, ux-place-campfire, pf-use-gate, wire-mech-c, hv-shoot-674).
+
+Next: door.c remaining stops are disposition candidates (1391 mod door
+type needs a modded tile, 1449 not-closed/open needs type > 520ish,
+1518/1748 off-map guards); then the unreachable/blocked disposition list
+for the whole world/ tail in PROGRESS.md. Scratch:
+scratch/cover/sign-probe/.
+<!-- /ai -->

@@ -9756,3 +9756,41 @@ Scratch: scratch/cover/tileuse2/ (logs + confs, no statelogs kept).
 Next: door.c sign arm 26427 or tick_worldgen.c's remaining direct
 raises; light_tiles.inc 209 portal arms via tools/light/gen_tile_light.py.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 13 (door.c sign arm 26421-26464 ported + the Update-side sign range block it unblocked)
+
+Commit 051c6250 on glm/cover:
+- door.c TileInteractionsUse sign stop (Player.cs 26427) ->
+  tr_player_sign_tile_use (chest.c): re-click closes (Player.cs
+  26429-26434); open path sets npcChatCornerItem=0, playerInventory=0,
+  editSign=0, then Sign.ReadSign CreateIfMissing=true (Sign.cs 27-60;
+  create arm claims the first null Main.sign slot, same object shape and
+  pool 27 as ai_style_017.c) and npcChatText = Main.sign[num].text
+  (Player.cs 26458).
+- player_update_full.c: the "sign range Player.cs:22858" fail-closed stop
+  became the real block (Player.cs 22856-22898): null/out-of-range Sign
+  object or the sign rect (x*16,y*16,32,32) leaving the tile-range rect
+  closes the sign; editSign with sign==-1 clears; InputTextSign (typing)
+  stays fail-closed (no recording can type).
+- tick_tape: probe.tileuse type 55 lays a proper 2x2 sign; new SIGN-FINAL
+  dump (player_sign/edit_sign/npc_chat_text/corner/inventory).
+
+Evidence: port-only probe.tileuse=55@100 on gp-sand-541 base,
+player_update=full, run twice per variant, snapshot roots identical
+(open/1-press 5a35770b..., close/6-press 39cfe0d9...). One press ends
+player_sign=0 (slot created, in-range pass through the 22858 block);
+six presses end player_sign=-1 (re-click close arm). No oracle
+recording clicks a sign: "no oracle evidence". make test 462 PASS exit
+0; rule-10 foreground sample sweep (JOBS=4) 72 clean / 0 FAIL / 0
+unimpl; tape-replay PASS gp-sand-541, wl-trapdoor, wl-tallgate,
+ux-place-campfire, pf-use-gate, wire-mech-c, hv-shoot-674.
+
+Count: 185 -> 184 UNIMPLEMENTED line matches (world+tick, minus
+wiring.c). Next: door.c 1391/1449 (mod door / not-closed-open door,
+both need a non-vanilla tile type - disposition candidates), the
+off-map 1518/1748 guards, then the remaining world/ tail
+(tile_interact_stubs.c link fallbacks, update_world.c, pylon_system.c,
+housing.c, ...) for the unreachable/blocked list in PROGRESS.md.
+Scratch: scratch/cover/sign-probe/ (confs + logs kept, snapshots
+deleted).
+<!-- /ai -->
