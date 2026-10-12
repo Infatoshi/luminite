@@ -5239,6 +5239,7 @@ worker:
                           : (meta.digest_every <= 0
                              || tick_number % meta.digest_every == 0
                              || tick_number == meta.ticks))) {
+            double digest_t0 = wall_seconds();
             tprof_begin(TPROF_STORE);
             rc = tr_tick_sim_store(sim, &ck);
             tprof_end(TPROF_STORE);
@@ -5247,6 +5248,9 @@ worker:
                         (int)tick_number, rc, sim->err);
                 goto fail;
             }
+            if (getenv("TICK_TAPE_TIMING"))
+                fprintf(stderr, "TIMING digest_store %.3f\n",
+                        wall_seconds() - digest_t0);
             if (cfg.ck_poison && tr_tick_sim_poison_residue(sim, &ck) > 0)
                 fprintf(stderr, "ck_poison: the store at tick %d left sentinels\n",
                         (int)tick_number);
@@ -5274,12 +5278,18 @@ worker:
                             (int)tick_number, rc, err);
                     goto fail;
                 }
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_prepare %.3f\n",
+                            wall_seconds() - digest_t0);
                 if (cfg.digest_check > 0
                     && tr_tick_checkpoint_digest_check(&ck, err, sizeof(err)) != TR_CK_OK) {
                     tprof_end(TPROF_DIGEST);
                     fprintf(stderr, "FAIL tick=%d digest_check %s\n", (int)tick_number, err);
                     goto fail;
                 }
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_check %.3f\n",
+                            wall_seconds() - digest_t0);
                 if (g_col_hash_fail || col_hash_submit(&ck, tick_number, rec->digest, stderr) != 0) {
                     tprof_end(TPROF_DIGEST);
                     fprintf(stderr, "FAIL tick=%d collections-hash submit\n",
@@ -5287,6 +5297,9 @@ worker:
                     goto fail;
                 }
                 tprof_end(TPROF_DIGEST);
+                if (getenv("TICK_TAPE_TIMING"))
+                    fprintf(stderr, "TIMING digest_submit %.3f\n",
+                            wall_seconds() - digest_t0);
                 continue;
             }
             if (cfg.dump_dir[0] && cfg.dump_tick == tick_number) {
