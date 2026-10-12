@@ -281,6 +281,20 @@ typedef struct {
      * (Projectile.cs:9429-9457). */
     int32_t probe_mench;
     int32_t probe_mench_ench;
+    /* probe.qbuff = 1: port-only QuickBuff hotkey (the film quickbuff
+     * action never appears in existing strips; tick_in_world.c strip 0081)
+     * — calls Player.QuickBuff directly every tick. Pair with probe.inv to
+     * seed the buff item. probe.qbuff_mana = N forces inventory slot 0's
+     * item.mana = N each tick so the QuickBuff CheckMana arm runs
+     * (Player.cs:4085-4098; no vanilla non-summon item has mana > 0 and
+     * buffType > 0). */
+    int32_t probe_qbuff;
+    int32_t probe_qbuff_mana;
+    /* probe.hunger = 1: port-only hunger reset — re-adds the Peckish
+     * debuff 332 and calls TryToResetHungerToNeutral directly (the food
+     * use at Player.cs:42607-42616 item_consume.c:1169; UpdateHungerBuffs
+     * clears the stage, Player.cs:9891-9915). */
+    int32_t probe_hunger;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -454,6 +468,9 @@ static void cfg_init(tape_cfg *c)
     c->probe_mouth = -1;
     c->probe_mench = -1;
     c->probe_mench_ench = 0;
+    c->probe_qbuff = 0;
+    c->probe_qbuff_mana = 0;
+    c->probe_hunger = 0;
     c->probe_chest_proj = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
@@ -775,6 +792,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.mouth") == 0) c->probe_mouth = (int32_t)v;
         else if (strcmp(key, "probe.mench") == 0) c->probe_mench = (int32_t)v;
         else if (strcmp(key, "probe.mench_ench") == 0) c->probe_mench_ench = (int32_t)v;
+        else if (strcmp(key, "probe.qbuff") == 0) c->probe_qbuff = (int32_t)v;
+        else if (strcmp(key, "probe.qbuff_mana") == 0) c->probe_qbuff_mana = (int32_t)v;
+        else if (strcmp(key, "probe.hunger") == 0) c->probe_hunger = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5659,6 +5679,37 @@ worker:
              * calls it directly with the override in place. */
             sim->guide_item_override = cfg.probe_guide;
             tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
+        }
+        if (cfg.probe && cfg.probe_qbuff) {
+            /* Port-only QuickBuff hotkey, called directly every tick (the
+             * film quickbuff action, strip 0081, never appears in existing
+             * strips). probe.qbuff_mana forces inventory slot 0's item.mana
+             * so the QuickBuff CheckMana arm runs (Player.cs:4085-4098; no
+             * vanilla non-summon item has mana > 0 and buffType > 0). */
+            tr_tick_player_t *qp = &sim->players[sim->world.my_player];
+            if (cfg.probe_qbuff_mana > 0)
+                qp->inventory[0].mana = cfg.probe_qbuff_mana;
+            rc = tr_tick_player_quick_buff(sim, sim->world.my_player);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe qbuff %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_hunger) {
+            /* Port-only hunger reset: re-add the Peckish debuff (332) and
+             * call TryToResetHungerToNeutral directly (the food-use tail,
+             * item_consume.c:1169 / Player.cs:42607-42616); the probe is
+             * the caller, as with probe.chest. */
+            tr_tick_player_t *hp = &sim->players[sim->world.my_player];
+            rc = tr_player_add_buff(sim, hp, 332, 100, 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_player_try_to_reset_hunger(sim, hp);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe hunger %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
         }
         if (cfg.probe && cfg.probe_sleep) {
             /* Port-only sleeping state, forced every tick (UpdateState may

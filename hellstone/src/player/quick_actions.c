@@ -152,17 +152,28 @@ static int update_hunger_buffs(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     int32_t i;
 
-    /* Player.UpdateHungerBuffs Player.cs:9885. TryToResetHungerToNeutral
-     * zeros hunger times first, so this loop only continues. */
+    /* Player.UpdateHungerBuffs Player.cs:9885. */
     for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
         if (p->buff_type[i] <= 0 || p->buff_time[i] <= 0)
             continue;
         if (p->buff_type[i] == TR_BUFF_HUNGER
-            || p->buff_type[i] == TR_BUFF_STARVING
-            || p->buff_type[i] == TR_BUFF_PECKISH)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateHungerBuffs type %d Player.cs:9891",
-                                    (int)p->buff_type[i]);
+            || p->buff_type[i] == TR_BUFF_STARVING) {
+            /* Player.cs 9891-9910. The stage change comes with
+             * EmoteBubble.MakeLocalPlayerEmote (EmoteBubble.cs:323, a UI
+             * entity whose CheckForNPCsToReactToEmoteBubble writes
+             * town-NPC ai), which stays fail-closed. */
+            if (p->buff_time[i] <= 2 && p->who_am_i == sim->world.my_player)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED UpdateHungerBuffs stage change emote Player.cs:9897");
+            /* Player.cs 9899/9909: !Main.dontStarveWorld clears the stage. */
+            if (!sim->world.dont_starve_world) {
+                p->buff_time[i] = 0;
+            }
+        } else if (p->buff_type[i] == TR_BUFF_PECKISH
+                   && !sim->world.dont_starve_world) {
+            /* Player.cs 9912-9915. */
+            p->buff_time[i] = 0;
+        }
     }
     return TR_TICK_OK;
 }
@@ -224,13 +235,10 @@ static int should_bother_using_buff(tr_tick_sim_t *sim, const tr_tick_player_t *
     row_a = tr_buff_find(attempted);
     if (row_a >= 0 && (tr_buff_main_light_pet(row_a)
                        || tr_buff_main_vanity_pet(row_a))) {
-        /* Player.cs:4215. */
+        /* Player.cs:4215. Main.lightPet/vanityPet default false and every
+         * vanilla buff has a table row, so an unknown type is neither. */
         for (j = 0; j < TR_PLAYER_MAX_BUFFS; j++) {
             row_b = tr_buff_find(p->buff_type[j]);
-            if (p->buff_type[j] > 0 && row_b < 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED QuickBuff pet scan type %d Player.cs:4217",
-                                        (int)p->buff_type[j]);
             if (row_b >= 0 && tr_buff_main_light_pet(row_b)
                 && tr_buff_main_light_pet(row_a))
                 *out = 0;
@@ -513,9 +521,19 @@ static int player_quick_buff(tr_tick_sim_t *sim, tr_tick_player_t *p)
             rc = should_bother_using_buff(sim, p, num3, &flag);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (item2->mana > 0 && flag)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED QuickBuff CheckMana Player.cs:4087");
+            if (item2->mana > 0 && flag) {
+                /* Player.cs 4085-4098: CheckMana(item2, -1, pay: true,
+                 * blockQuickMana: true) reduces to GetManaCost vs statMana
+                 * (Player.TML.cs 559); the pay runs on success together
+                 * with manaRegenDelay = (int)maxRegenDelay. */
+                int32_t cost = tr_player_item_get_mana_cost(p, item2);
+                if (p->stat_mana >= cost) {
+                    p->stat_mana -= cost;
+                    p->mana_regen_delay = (float)(int32_t)p->max_regen_delay;
+                } else {
+                    flag = 0;
+                }
+            }
             if (p->who_am_i == sim->world.my_player && item2->type == TR_ITEM_CARROT
                 && !sim->world.running_collectors_edition)
                 flag = 0;
