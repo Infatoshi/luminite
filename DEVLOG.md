@@ -7743,3 +7743,30 @@ points (width 42 -> 4, height 114 -> 8), merged <= 16 < TR_PLAYER_TOUCHED_CAP
 a Dust.NewDust pool port (Dust.cs dCount/maxDustToDraw rejection logic).
 Next: tile_object.c (34), item_drop.c (34), mount.c data-table guards.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 7)
+
+<!-- ai: GLM-5.3 -->
+AutoPaintAndActuate probe reach closed (commit 7ddceb9b, strip of a stray
+REACH fprintf that had leaked into 2744e575). The session-6 place probe
+never entered tr_player_place_tile_object because the held item was a Life
+Crystal (ItemID 29, not custom-place) and later item 330; the object path
+gates on TileObjectData.CustomPlace, which the oracle dump limits to tiles
+21/88/467 (Chest.FindEmptyChest), 442 (projectile pressure pad) and 597
+(pylon). With Chest item 48 held and Paint Sprayer 2216 equipped
+(probe.inv=48:1@0, probe.armor=3,2216, probe.place=120 on the pf-sc-0000/0001
+checkpoints) the arm is reached: instrumented build printed
+"REACH auto-paint-actuate object w=2 h=2" (no oracle evidence, probe
+sessions). Determinism: clean-build A/B statelogs byte-identical
+(state.zst 9b36b2bd, events.zst 1a95823a for pf-sc-0000; run A and B rc=0,
+1500 ticks). Note: the earlier "tape.json md5 identical across A/B" evidence
+hashed the INPUT spec (pf-fuzz.py output, constant per scen); the statelog
+zst hashes are the real determinism proof. pf-sc-0001 also PASS 1500 x2.
+
+Checks: make -j8 test 462 PASS / 0 fail
+(~/luminite-anvil/scratch/fuzz/r4-s8/make-test.log); tape-replay PASS on
+pf-chest-open, pf-chest2-open, pf-chest-key, pf-dresser-open, pf-lock-shadow,
+ux-chest-mine-empty, am-1006, xs-gm2; rule-10 sample sweep foreground 72
+clean / FAIL 0 / unimpl 0 (r4-s8/sweep.log). Next: mount.c (60), touch.c
+(40), item_drop.c (31), tile_object.c (32), item_check.c (28).
+<!-- /ai -->
