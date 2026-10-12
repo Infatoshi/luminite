@@ -2352,3 +2352,42 @@ Count: 189 -> 186 UNIMPLEMENTED line matches (world+tick, minus
 wiring.c). Next: tileuse interaction probe fix, then tile_fall.c (9),
 client_frame.c (7), tick_worldgen.c remaining (~44).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 6 (tileuse probe click path FIXED: world-pixel mouse; launcher and void-bag door arms probe-verified, no code ports)
+
+Session 5's evidence gap closed. Root cause of "cooldown stays 0, no 166
+spawns": the probe click blocks subtracted Main.screenPosition from the
+action mouse, but tr_tick_apply_action stores the mouse raw and
+tr_client_frame_after_action (client_frame.c 1886; client.on always 1)
+subtracts screenPosition before the player update adds it back
+(Player.cs 14227) - the action mouse is a WORLD pixel, so the probes
+double-subtracted and the clicks landed ~2000 tiles away
+(tileTarget (39,26) = (aim - screenPosition)/16). Instrumented door.c
+showed flag=1 pulses arriving with in_tile_interaction_range=0 despite
+rx=5/ry=4 - the target, not the range, was wrong. Fix: probe.dresser
+(both rows), probe.tileuse, probe.golf, probe.place now write world
+pixels (commit aec23b16, tick_tape.c only; door.c diagnostics stripped,
+diff zero).
+
+Evidence (gp-sand-541 base, probe.tileuse=...@100, 200 ticks, each run
+twice, state.zst/events.zst md5 identical per variant):
+- Launcher 212: rng.zst (rng_trace=1) shows Main.rand draws at
+  Player.cs 26013/26014/26015/26035 at ticks 101 and 109 - the ported
+  arm fires inside the cooldown-7 window (session 5's arms confirmed).
+- Locked door 10 + probe.inv=4131:1@0 + probe.bank4=1141:1@0: first
+  interaction hits the locked=1 unlock path (Temple Key from the void
+  bag), second click locked=0 (door left the 594+ locked frames); with-
+  key vs no-key gen-RNG streams diverge at tick 129. Session 5's void-
+  bag arm confirmed.
+
+Checks: make -j8 test 463 PASS exit 0; tape-replay PASS wire-lever-door,
+pf-dresser-open, pf-chest-open, gp-sand-541; rule-10 foreground sample
+sweep (JOBS=4) 72 clean / FAIL 0 / unimpl 0
+(scratch/cover/door-probe2/sweep.log). Count unchanged: 186
+UNIMPLEMENTED line matches (world+tick, minus wiring.c) - this session
+closed evidence, not sites. Dispositions re-checked: tile_fall.c (9) is
+netMode!=0 guards + passthroughs (session 3, recordings identity
+netMode 0); client_frame.c (7) is DontStarve/camera-stack guards
+(disposition candidates). Next: tick_worldgen.c remaining ~48 sites,
+then PROGRESS dispositions for the unreachable remainder.
