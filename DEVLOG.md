@@ -9123,6 +9123,7 @@ Zero sweep-discovered live stops remain in hellstone/src/npc/. Next:
 re-run the npc (0-687 alive+killed) and projectile (0-999) sweeps on
 this binary to confirm zero, then the static grep burn-down (loot.c 32,
 projectile_update.c ~33, death_events.c residue, ai_style_087/088).
+<!-- /ai -->
 
 ## 2026-10-11 (round 4, session 24)
 
