@@ -9124,3 +9124,46 @@ re-run the npc (0-687 alive+killed) and projectile (0-999) sweeps on
 this binary to confirm zero, then the static grep burn-down (loot.c 32,
 projectile_update.c ~33, death_events.c residue, ai_style_087/088).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 27)
+
+Batch 27, committed 2090d7de: confirmation sweeps + two OnTileCollide
+ports + the death_events.c dead-resolver removal. Confirmation sweeps on
+the post-session-26 binary: projectile types 0-999 (1000 runs) and NPC
+types 0-687 alive+killed (1374 runs), hv-shoot-674 base, probe.seed=2,
+600 ticks - 2374/2374 PASS, zero unimplemented: zero live
+sweep-reachable stops remain in hellstone/src/npc/ and
+hellstone/src/projectile/. Then the static burn-down: death_events.c's
+stale drop-resolver block (condition_can_drop, try_common_drop,
+try_one_from_options, resolve_chains, resolve_rule + helpers, ~500
+lines) has no callers - loot.c holds the live mirror (c84f2a0d already
+called it stale) - deleted; death_events.c 13 -> 2 grep stops, both
+live guards (remix TriggerLunarApocalypse WorldGen.cs 64945, realLife
+butterfly NPC.cs 60911). projectile_update.c: OnTileCollide type 584
+bounce 0.75 + penetrate-- (Projectile.cs 14236-14256; 601 and 851 were
+already handled earlier in the chain, so the old fail-closed
+601/584/851 arm reduced to 584), and aiStyle 109 (MechanicWrench 582)
+joins the existing aiStyle 3 arm per the C# single arm
+3/13/69/109 (Projectile.cs 14959-14983).
+
+Evidence: pre-port probe fails tick 3 "unimplemented OnTileCollide
+aiStyle=109" (probe.projectile=582 + probe.tiles dirt wall at feet
++(1..3, -12..6), new probe geometry: projectiles fly free in the old
+probe.projectile-only sweep and never touch tiles); post-port PASS
+twice, state.zst sha256 2e9412fadec7bdb9 identical. Type 584: no probe
+reaches it - AI_110 Kill (no town NPC at ai[0]) precedes any tile
+contact; instrumented build confirmed OnTileCollide chain entry fires
+for 582 with the wall and never for 584; port is by inspection, noted
+no oracle evidence. make test 462 PASS 0 FAIL; rule-10 sample sweep
+(foreground, JOBS=4): 72 runs 0 FAIL 0 unimpl; tape-replay
+hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS. Also
+audited loot.c: all 55 Conditions.* classes in tables/npc_drops.c are
+handled in loot.c (comm diff empty), so loot.c's remaining stops are
+data guards. Scratch ~/luminite-anvil/scratch/npc/s27/.
+
+Totals: npc+projectile grep stops 1285 -> 1262. Next step: loot.c data
+guards audit (which of den<=0 / banner>=688 / wave>=21 arms can fire
+with the generated tables), projectile_update.c Kill drop/visual arms
+(1875, 3576, 3818, 3938, 9432), npc_update.c residue, ai_style_087/088.
+<!-- /ai -->
