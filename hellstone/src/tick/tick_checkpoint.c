@@ -4,7 +4,9 @@
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tick_profile.h"
 
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdarg.h>
@@ -437,6 +439,193 @@ static void chunk_stamp_write(const char *path, const uint8_t *digest)
     verify_stamp_write_at(sp, path, digest);
 }
 
+/* The collections .zst is ~113 KB but decompresses to 264 MB, and a
+ * segment resume reloads the same snapshot from every run that resumes
+ * from it. After a decompress the payload is stored under
+ * $TICK_VERIFY_CACHE/colcache/<sha256 of the .zst bytes> and later loads
+ * mmap it MAP_PRIVATE instead of decompressing. Keyed by the compressed
+ * bytes' digest, so the directory is content-addressed and shared safely
+ * by every build and worktree (unlike the binary-keyed stamps above).
+ * The stamp records the cache file's stat; a missing or stale stamp, a
+ * size mismatch or a mapping failure all fall back to the plain
+ * decompress (fail closed). Cache files are immutable once renamed into
+ * place; the oldest files are unlinked to keep the directory under
+ * TICK_COLCACHE_GB (default 20, 0 disables the cap). Storing is skipped
+ * on a snapshot's first load (no prior stamp for the .zst means nothing
+ * has been seen to re-load it yet), so per-run unique checkpoints never
+ * pay the write. */
+static int colcache_dir(char *out, size_t cap)
+{
+    const char *dir = getenv("TICK_VERIFY_CACHE");
+    if (!dir || !dir[0])
+        return -1;
+    return snprintf(out, cap, "%s/colcache", dir) < (int)cap ? 0 : -1;
+}
+
+/* Fill DIR/PATH/STAMP and DIGEST for the cache entry of the compressed
+ * bytes CBUF/CN; 0 when the cache is usable. */
+static int colcache_key(const uint8_t *cbuf, size_t cn, char *dir, size_t dcap,
+                        char *path, size_t pcap, char *sp, size_t scap,
+                        uint8_t digest[TR_CK_DIGEST_LEN])
+{
+    char hex[2 * TR_CK_DIGEST_LEN + 1];
+    int i;
+    if (colcache_dir(dir, dcap) != 0)
+        return -1;
+    tr_ck_sha256(cbuf, cn, digest);
+    for (i = 0; i < TR_CK_DIGEST_LEN; i++)
+        snprintf(hex + 2 * i, 3, "%02x", digest[i]);
+    if (snprintf(path, pcap, "%s/%s", dir, hex) >= (int)pcap
+        || snprintf(sp, scap, "%s.stamp", path) >= (int)scap)
+        return -1;
+    return 0;
+}
+
+/* 1 when a verify stamp already exists for PATH from any prior load:
+ * the file was hashed before, by this or another build, so the snapshot
+ * it belongs to is known to be re-loaded. The cache only stores payloads
+ * for such snapshots; a checkpoint no other run resumes from never pays
+ * the 264 MB write. */
+static int any_stamp_exists(const char *path)
+{
+    char sp[4096];
+    struct stat st;
+    if (verify_stamp_path(path, sp, sizeof(sp)) != 0)
+        return 0;
+    return stat(sp, &st) == 0;
+}
+
+/* MAP_PRIVATE view of the cached decompressed payload for the compressed
+ * bytes CBUF/CN, or NULL on any miss. EXPECT is the frame's decompressed
+ * size; a cache file of any other size is ignored. */
+static uint8_t *colcache_map(const uint8_t *cbuf, size_t cn, size_t expect)
+{
+    char dir[4096], path[4200], sp[4200];
+    uint8_t digest[TR_CK_DIGEST_LEN];
+    struct stat st;
+    uint8_t *map;
+    int fd;
+    if (colcache_key(cbuf, cn, dir, sizeof(dir), path, sizeof(path), sp,
+                     sizeof(sp), digest) != 0)
+        return NULL;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)
+        || st.st_size != (off_t)expect || !verify_stamp_ok_at(sp, path, digest))
+        return NULL;
+    fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return NULL;
+    map = (uint8_t *)mmap(NULL, expect, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (map == MAP_FAILED)
+        return NULL;
+    return map;
+}
+
+/* Unlink the oldest cache files until the directory fits the byte cap
+ * (TICK_COLCACHE_GB, default 20; 0 or a negative value disables the
+ * cap). KEEP is exempt (the file just stored). */
+struct colcache_ent {
+    const char *name;
+    long long mtime;
+    long long size;
+};
+
+static int colcache_cmp(const void *a, const void *b)
+{
+    const struct colcache_ent *x = (const struct colcache_ent *)a;
+    const struct colcache_ent *y = (const struct colcache_ent *)b;
+    if (x->mtime != y->mtime)
+        return x->mtime < y->mtime ? -1 : 1;
+    return strcmp(x->name, y->name);
+}
+
+static void colcache_evict(const char *keep)
+{
+    char dir[4096];
+    const char *gb = getenv("TICK_COLCACHE_GB");
+    long long cap = 20, total = 0;
+    struct dirent **list;
+    struct colcache_ent *ents;
+    int n, i;
+    if (colcache_dir(dir, sizeof(dir)) != 0)
+        return;
+    if (gb && gb[0]) {
+        cap = (long long)atoll(gb);
+        if (cap <= 0)
+            return;
+    }
+    cap *= 1024ll * 1024ll * 1024ll;
+    n = scandir(dir, &list, NULL, alphasort);
+    if (n <= 0)
+        return;
+    ents = (struct colcache_ent *)malloc((size_t)n * sizeof(*ents));
+    if (!ents) {
+        while (n-- > 0) free(list[n]);
+        free(list);
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        char path[4200];
+        struct stat st;
+        ents[i].name = NULL;
+        if (snprintf(path, sizeof(path), "%s/%s", dir, list[i]->d_name) < (int)sizeof(path)
+            && stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
+            ents[i].name = list[i]->d_name;
+            ents[i].mtime = (long long)st.st_mtim.tv_sec;
+            ents[i].size = (long long)st.st_size;
+            total += ents[i].size;
+        }
+    }
+    qsort(ents, (size_t)n, sizeof(*ents), colcache_cmp);
+    for (i = 0; i < n && total > cap; i++) {
+        char path[4200];
+        if (!ents[i].name || strcmp(ents[i].name, keep) == 0)
+            continue;
+        snprintf(path, sizeof(path), "%s/%s", dir, ents[i].name);
+        if (unlink(path) == 0)
+            total -= ents[i].size;
+    }
+    for (i = 0; i < n; i++)
+        free(list[i]);
+    free(list);
+    free(ents);
+}
+
+/* Store the decompressed payload for the compressed bytes CBUF/CN and
+ * stamp it. Best effort: any failure leaves the next load on the
+ * decompress path. */
+static void colcache_store(const uint8_t *cbuf, size_t cn, const uint8_t *payload,
+                           size_t len)
+{
+    char dir[4096], path[4200], sp[4200], tmp[4200];
+    uint8_t digest[TR_CK_DIGEST_LEN];
+    struct stat st;
+    FILE *f;
+    if (colcache_key(cbuf, cn, dir, sizeof(dir), path, sizeof(path), sp,
+                     sizeof(sp), digest) != 0)
+        return;
+    if (mkdir(dir, 0777) != 0 && errno != EEXIST)
+        return;
+    if (stat(path, &st) == 0 && st.st_size == (off_t)len) {
+        verify_stamp_write_at(sp, path, digest);
+        return;
+    }
+    snprintf(tmp, sizeof(tmp), "%.4096s.tmp.%ld", path, (long)getpid());
+    f = fopen(tmp, "wb");
+    if (!f)
+        return;
+    if (fwrite(payload, 1, len, f) != len || fclose(f) != 0) {
+        remove(tmp);
+        return;
+    }
+    if (rename(tmp, path) != 0) {
+        remove(tmp);
+        return;
+    }
+    verify_stamp_write_at(sp, path, digest);
+    colcache_evict(strrchr(path, '/') + 1);
+}
+
 /* A packed reference copy (scripts/ref-pack.sh) keeps each section as
  * PATH.zst; the plain file wins when both exist. Decompressed in process
  * with libzstd; the recordings were packed by the zstd CLI with --long=31,
@@ -510,7 +699,24 @@ static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, siz
                 return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
             }
             buf_huge(tmp, want);
-            n = ZSTD_decompressDCtx(d, tmp, fs, cbuf, cn);
+            if (adopt) {
+                /* The collections payload: serve a previous decompress
+                 * from the content-addressed cache when one is stored,
+                 * otherwise decompress and (when this snapshot was
+                 * loaded before) store it for the next load. */
+                uint8_t *cmap = colcache_map(cbuf, cn, (size_t)fs);
+                if (cmap) {
+                    memcpy(tmp, cmap, (size_t)fs);
+                    munmap(cmap, (size_t)fs);
+                    n = (size_t)fs;
+                } else {
+                    n = ZSTD_decompressDCtx(d, tmp, fs, cbuf, cn);
+                    if (!ZSTD_isError(n) && n == (size_t)fs && any_stamp_exists(zpath))
+                        colcache_store(cbuf, cn, tmp, (size_t)fs);
+                }
+            } else {
+                n = ZSTD_decompressDCtx(d, tmp, fs, cbuf, cn);
+            }
             free(cbuf);
             ZSTD_freeDCtx(d);
             if (ZSTD_isError(n) || n != (size_t)fs) {
