@@ -8632,3 +8632,43 @@ catch-all. Checks: rule-10 sample sweep 72 clean / FAIL 0 / unimpl 0
 am-1006, pf-drop-recipes, liq-honey-600, pf-hold-frame, xs-gm2); player/
 total 540 -> 532 grep lines.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 18)
+
+minions.c burn-down, commit 737cdab7 on glm/fuzz, `make test` 462 PASS /
+0 fail. Two ports: (1) UpdateBuffs 216 Bird Staff respawn (Player.cs:8803-8810):
+FindItem(4281) scans inventory[0..57] on netID (Player.cs:46276-46284), the
+found staff spawns baby bird 759 at base.Top with item.shoot/damage/knockBack
+and originalDamage = item.damage, babyBird = 1. Reach (no oracle evidence,
+probe-only): probe.item=4281 + probe.buff=216 on the am-1006 scenario
+checkpoint, instrumented build fired REACH bird respawn 1x/session;
+clean-build A/B statelogs byte-identical over two runs (state.zst md5
+840f6b0f, events.zst 861510ea). pf-fuzz.py --scens gained a 15% draw of that
+probe pair so fuzz sessions reach the arm. (2) UpdateMinionTarget
+stardustGuardian dust (Player.cs:47498-47517): three dust 135 at
+MinionRestTargetPoint phased by miscCounter, noGravity/noLight, velocity zero,
+position on the 4 px ring; the C# trailing GetSecondaryShader(cPet) dust write
+has no field in the port's dust schema. Reach (no oracle evidence, probe-only):
+instrumented build with a temp hack forcing stardust_guardian=1 and
+MinionRestTargetPoint fired REACH stardust dust 1500x/session, A/B
+byte-identical (state.zst 5c7a15ce, events.zst 861510ea); hacks stripped.
+Clean-probe reach blocked: projectile 623 is not admitted at projectile_new
+(npc lane's file) so a probe cannot own a stardust guardian, and
+MinionRestTargetPoint has no probe key - its only writer is
+MinionRestTargetAim via the Forbidden armor set bonus (Player.cs:47302),
+itself unported. Remaining minions.c 18 grep lines classified defensive: the
+seven owned_count < 0 fail-closes mirror the C# IndexOutOfRange on
+ownedProjectileCounts = new int[ProjectileID.Count] (Player.cs:2086), the
+MinionAttackTargetNPC index guard mirrors the Main.npc[] throw
+(Player.cs:47495). Checks: rule-10 sample sweep foreground 71 clean /
+FAIL 0 / unimpl 0 (scratch/fuzz/r4-s18-sweep.log); tape-replay PASS x8
+(hv-minion-2364, minion-dash-613, pf-ap-minion, am-1006, xs-gm2,
+pf-death-mediumcore, pf-drop-recipes, pf-hold-frame); rule-11 glm-base merge
+was already up to date. player/ total 532 -> 528 grep lines
+(minions.c 22 -> 18).
+
+Next step: item_shoot.c 22, debuffs.c 22, then the classification of
+mount.c 52 / touch.c 36 / water.c, the mount reach evidence from an
+hv-mount recording host, the GetItem port decision for item_drop.c
+116/193/199/216, and the LANE-DONE summary.
+<!-- /ai -->
