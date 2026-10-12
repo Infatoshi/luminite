@@ -596,6 +596,17 @@ static void colcache_evict(const char *keep)
             total += ents[i].size;
         }
     }
+    /* A concurrent server can unlink a cache file between scandir and the
+     * stat above; those entries keep a NULL name. Compact them out so the
+     * comparator below only ever compares stat'ed entries. */
+    {
+        int w = 0;
+        for (i = 0; i < n; i++) {
+            if (ents[i].name)
+                ents[w++] = ents[i];
+        }
+        n = w;
+    }
     qsort(ents, (size_t)n, sizeof(*ents), colcache_cmp);
     for (i = 0; i < n && total > cap; i++) {
         char path[4200];
