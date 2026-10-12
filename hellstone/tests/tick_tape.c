@@ -111,6 +111,14 @@ typedef struct {
     /* probe.kinst = tick: strike the probe NPC with HitInfo.InstantKill set
      * (port-only), so instantKill-only VanillaHitEffect arms run. */
     int32_t probe_kinst;
+    /* probe.pound = tick: KillTile(fail: true, effectOnly: true) on the
+     * probe.tile at that tick and the next one (port-only), the hammer
+     * path (SlopeTile/PoundTile, WorldGen.cs 59826/59855). */
+    int32_t probe_pound;
+    /* probe.rig = tick: ReplaceTile(target 21) on the probe.tile 467 with
+     * frameX forced to 144 so IsChestRigged trips HitSwitch (port-only,
+     * WorldGen.cs 45391-45397). */
+    int32_t probe_rig;
     /* probe.screen = 1: follow the my-player camera every tick
      * (Main.screenPosition, port-only; dust/gore on-screen culls). */
     int32_t probe_screen;
@@ -345,6 +353,8 @@ static void cfg_init(tape_cfg *c)
     c->probe_kill = -1;
     c->probe_hit = -1;
     c->probe_kinst = -1;
+    c->probe_pound = -1;
+    c->probe_rig = -1;
     c->probe_seed = 0;
     c->probe_eclipse = 0;
     c->probe_hardcore = 0;
@@ -632,6 +642,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.kill") == 0) c->probe_kill = (int32_t)v;
         else if (strcmp(key, "probe.kinst") == 0) c->probe_kinst = (int32_t)v;
         else if (strcmp(key, "probe.hit") == 0) c->probe_hit = (int32_t)v;
+        else if (strcmp(key, "probe.pound") == 0) c->probe_pound = (int32_t)v;
+        else if (strcmp(key, "probe.rig") == 0) c->probe_rig = (int32_t)v;
         else if (strcmp(key, "probe.convert") == 0) c->probe_convert = (int32_t)v;
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
          * set before the probe spawns (port-only secret-seed probes). */
@@ -3906,6 +3918,10 @@ static int tape_main(int argc, char **argv)
      * tick 0 (the player may move before the interaction window). */
     int32_t probe_dresser_x = 0;
     int32_t probe_dresser_y = 0;
+    /* probe.pound / probe.rig target: the probe.tile anchor, captured at
+     * tick 0 (the placement block below owns the coordinates). */
+    int32_t probe_ptile_x = -1;
+    int32_t probe_ptile_y = -1;
     /* probe.tileuse: the target tile's center pixel and first click tick,
      * resolved from the probe.tiles feet base at tick 0. */
     int32_t probe_tileuse_x = 0;
@@ -4929,10 +4945,26 @@ worker:
                         tr_tick_mark_tile_dirty(sim->ck, qx, qy);
                     }
             }
-            if (cfg.probe_tile >= 0) {
+            if (cfg.probe_rig >= 0 && cfg.probe_tile == 467 && sim->ck) {
+                /* Raw-place the rigged chest: PlaceTile would validate
+                 * support and framing, the replace arm only reads
+                 * type + frameX (IsChestRigged: frameX / 36 == 4,
+                 * WorldGen.cs 25914-25918). */
+                tr_world_t *cw = &sim->ck->world;
+                size_t rid = tr_tile_id(cw, tx, ty);
+                cw->tile_type[rid] = 467;
+                cw->state[rid].bits |= TR_STATE_ACTIVE;
+                cw->state[rid].frame_x = 36 * 4;
+                cw->state[rid].frame_y = 0;
+                probe_ptile_x = tx;
+                probe_ptile_y = ty;
+            } else if (cfg.probe_tile >= 0) {
                 prc = tr_tick_place_tile(sim, tx, ty, cfg.probe_tile, 1, 1, sim->world.my_player, 0);
-                if (prc == TR_TICK_OK)
+                if (prc == TR_TICK_OK) {
+                    probe_ptile_x = tx;
+                    probe_ptile_y = ty;
                     prc = tr_item_set_defaults(&pp->inventory[0], 2786);
+                }
             } else {
                 prc = tr_tick_place_wall(sim, tx, ty - 2, cfg.probe_wall, 1);
                 if (prc == TR_TICK_OK)
@@ -5196,6 +5228,35 @@ worker:
                                         cfg.probe_hit, 1, 0, 0.0f, 0);
             if (krc != TR_TICK_OK)
                 fprintf(stderr, "probe hit rc=%d %s\n", krc, sim->err);
+        }
+        if (cfg.probe && cfg.probe_pound >= 0 && probe_ptile_x >= 0
+            && (t == cfg.probe_pound || t == cfg.probe_pound + 1)) {
+            /* Port-only KillTile(fail: true, effectOnly: true) on the probe
+             * tile, the hammer path (SlopeTile/PoundTile, WorldGen.cs
+             * 59826/59855); two calls so the mannequin arms run twice. */
+            int lrc = tr_tick_kill_tile_effect_only(sim, probe_ptile_x, probe_ptile_y);
+            if (slog) {
+                char dn[96];
+                snprintf(dn, sizeof(dn), "probe.pound rc=%d", lrc);
+                tr_tick_statelog_text(slog, tick_number, "harness", dn);
+            }
+            if (lrc != TR_TICK_OK)
+                fprintf(stderr, "probe pound rc=%d %s\n", lrc, sim->err);
+        }
+        if (cfg.probe && cfg.probe_rig >= 0 && probe_ptile_x >= 0
+            && (t == cfg.probe_rig || t == cfg.probe_rig + 1)) {
+            /* Port-only ReplaceTile(21) over the rigged 467 (WorldGen.cs
+             * 45391-45397); the second call sees the already-replaced tile
+             * and takes the not-rigged path. */
+            int ok = 0;
+            int lrc = tr_tick_replace_tile(sim, probe_ptile_x, probe_ptile_y, 21, 0, &ok);
+            if (slog) {
+                char dn[96];
+                snprintf(dn, sizeof(dn), "probe.rig rc=%d ok=%d", lrc, ok);
+                tr_tick_statelog_text(slog, tick_number, "harness", dn);
+            }
+            if (lrc != TR_TICK_OK)
+                fprintf(stderr, "probe rig rc=%d %s\n", lrc, sim->err);
         }
         if (cfg.probe && cfg.probe_kinst >= 0 && t == cfg.probe_kinst
             && probe_npc_slot >= 0 && probe_npc_slot < sim->npc_count
