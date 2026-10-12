@@ -3278,3 +3278,52 @@ am-286, wl-biome-jungle PASS; rule-10 pre-commit sample sweep
 remains in tick/; every stop is ported or classified unreachable.
 LANE-DONE (round 6)
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (round 5, session 12: VolatileGelatin + Stardust 623 spawns ported, probe.equips; round-5 stop list complete)
+
+equips projectile-spawn burn-down, commit f2aa7344 (+ DEVLOG commit) on
+glm/fuzz, `make test` 462 PASS / 0 fail. Rule-11 glm-base merge: already
+up to date. Ported both remaining equips.c fail-closes: VolatileGelatin
+(Player.cs:35460-35491, call site 12113 - Main.myPlayer gate,
+volatileGelatinCounter 41-tick re-arm, 200-slot
+CanBeChasedBy+Collision.CanHit nearest-target scan within 640 px,
+NewProjectile 937 spawn: 65 dmg / 7 kb, SafeNormalize(Vector2.Zero)*12,
+v.Y -= 1.3) and the Stardust set-bonus guardian spawn
+(Player.cs:13754-13758 - NewProjectile 623 at Center, velocity (0,-1),
+30 dmg / 10 kb, originalDamage = 30). Projectile types 937 (AI_001 arm)
+and 623 (AI_120) were already supported by the npc lane's projectile
+code; no projectile/ change needed. New port-only probe key
+probe.equips=1: isolated UpdateEquips + UpdateArmorSets phase calls
+every tick with the UpdateArmorType head/body/legs sync
+(player_update_full.c:5651) - no existing recording's phase list
+reaches the equips phases, so the probe is the caller (probe.chest
+pattern); pair with probe.armor (4,4987 gelatin;
+0,3381;1,3382;2,3383 stardust - item IDs, not equip-slot IDs). Reach
+evidence on am-1006 + probe=1 + probe.equips=1: gelatin spawn fired
+1x/400 ticks (instrumented build; the 41-tick re-arm needs the probe
+NPC chaseable + CanHit at the boundary tick), stardust guardian spawn
+fired 400x/400 ticks (owned-counts update lives in the projectile phase
+the isolated call does not run, so it respawns each tick - probe
+artifact); clean builds two runs byte-identical each (actual digest
+4a8e57bb...). No oracle evidence (probe-only). Checks: rule-10 sample
+sweep foreground 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s12-sweep.log); tape-replay PASS x7 (am-1006, am-103,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+
+Round-5 stop list, final dispositions:
+- rope DashMovement (78572bce, probe.dash), sleeping/sitting offsets
+  (839c9c21, probe.sleep), find_recipes CollectGuideRecipes (0b7af091,
+  probe.guide), dash.c setForbidden (068116da, probe.forbid), wings
+  frozen/rocket (7bed14e6, probe.frozen/probe.rocket), MouthPosition
+  wolf arm (8e13248e, probe.mouth), melee_hit StatusNPC (probe.mench),
+  quick_actions catch-alls (5bab049e, probe.qbuff/probe.hunger),
+  extra_jumps SantankMountJump (ec3206b2, probe.ejump): ported.
+- coins allow-list: unreachable (no callers; DoCoins fully ported).
+- equips projectile spawns (this session): ported, probe.equips.
+Remaining player/ UNIMPLEMENTED sites are out-of-list gates
+(multiplayer netMode 1, journey mode, unknown buff/accessory types,
+mount-type offsets, tile-OOB scans) - fail-closed pending type-specific
+probe reach, listed for a future round.
+<!-- /ai -->
+
+LANE-DONE
