@@ -330,6 +330,8 @@ int tr_player_add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
 int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 int32_t *j);
 int tr_player_lava_honey(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_lava_honey_flags(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               int32_t i);
 int tr_player_honey_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_lava_honey(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_honey_collision(tr_tick_sim_t *sim, int32_t slot);
