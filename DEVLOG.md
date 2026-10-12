@@ -9625,3 +9625,37 @@ trap cost a debug loop this session.
 Next step: melee-enchant items, quick_actions catch-alls,
 coins/extra_jumps allow-lists (the remaining round-5 stops).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (round 5, session 9: melee-enchant StatusNPC prefix ported, probe.mench)
+
+Tentacle/Blood javelin burn-down, commit 9f472b35 (+ DEVLOG) on glm/fuzz,
+`make test` 462 PASS / 0 fail (scratch/fuzz/r5-s9-test.log). Rule-11
+glm-base merge: already up to date. Ported the Projectile.StatusNPC
+enchant prefix into the melee_hit.c tentacle/blood arms, replacing the
+"UNIMPLEMENTED tentacle/blood StatusNPC Player.cs:36764/36779"
+fail-closes: both javelins spawn melee = true (Projectile.cs
+8606-8615 / 8692-8703) with noEnchantments default, so the StatusNPC
+gate (9429-9431) reduces to the owner's meleeEnchant; the prefix
+(9430-9457, shared helper, seeds 9433-9448 matching npc/combat.c
+status_npc) runs ahead of the 337/344 buff arms; meleeEnchant 7 has no
+StatusNPC arm. New port-only probe keys: probe.mench=item (SetDefaults
+held item 5094/795, spawn flag re-armed every tick,
+ApplyNPCOnHitEffects driven directly against the probe NPC) and
+probe.mench_ench=1-8 (meleeEnchant set directly - am-1006's phase list
+never runs player.UpdateBuffs, so probe.buffs="71,60" alone leaves
+melee_enchant 0; measured). The probe deactivates the spawned javelin
+so the unported aiStyle 113 stuck-dust arm (Projectile.cs 26632,
+npc/projectile lane) stays out of the player lane's probe. Reach
+evidence: instrumented readback shows NPC buffs 70/300 (prefix roll 5,
+then the re-arm ramp) + 337/540 with ench=1, only 337/540 with ench=0,
+400x/400 ticks on am-1006 + probe=1 + probe.npc=3; clean pair
+byte-identical and identical to the instrumented build's state log
+(sha256 ec9577a2...). No oracle evidence (probe-only). Checks: rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s9-sweep.log); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+
+NEXT SESSION: quick_actions catch-alls (hunger/pet/mana 9891/4217/4087,
+QuickMount gate), then coins and extra_jumps allow-lists (remaining
+round-5 stops).
+<!-- /ai -->
