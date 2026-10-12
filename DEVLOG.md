@@ -8173,3 +8173,30 @@ like port-safety for type >= 54 since k_mounts covers all MountID.Count 54
 entries - to verify which can fire), touch.c remainder (blocked on Dust
 pool), item_drop.c (30), tile_object.c (32), item_check.c (28).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round-4 touch.c dust arms, commit 8d95f7dc on glm/fuzz, `make test` 462
+PASS / 0 fail. Ported the two real fail-closed arms: StickyTiles cobweb
+Dust.NewDust(pos,16,16,30) after the Next(30) roll (Collision.cs:2428)
+and StickyMovement honey Dust.NewDust(pos,4,16,153,0,0,50) with
+scale += Next(0,6)*0.1 / velocity *= 0.1 / noGravity (Player.cs:19119-19129);
+screen cull / netMode 2 return dummy slot 6000 and the writes hit
+Main.dust[6000] as the C# does (Main.dust is 6001 slots). touch.c 40 ->
+36 grep lines. Remaining 36 lines classified: TouchedTiles null-list
+guard (Player.cs:47542) is a checkpoint-schema limitation (C# initializes
+`new List<Point>()` at declaration, Player.cs:2102 - never null), and the
+FindCollisionTile / TouchedTiles "overflow" guards are stack caps against
+C#'s unbounded lists (cap 64; a player body cannot touch 64+ tiles in one
+tick) - defensive, not C# branches.
+
+Evidence (no oracle evidence, probe sessions): reach needs the player
+OVERLAPPING the tile, not resting on top - a honey slab at feet level
+(dy 0,1) gives 124 sticky-honey ticks and 2 dust fires per 1500-tick
+session; a cobweb canopy (dy -1..1) with the pf-fuzz jump tape gives 9
+web-dust fires. Clean-build A/B statelogs byte-identical across two runs
+(web s1 78463f4c, s2 80caabcb; wade w1 ed147275, w2 b5bf1403). Lists
+kept in scratch/fuzz/r4-s11/{wade,web}.list. Checks: rule-10 sample sweep
+foreground 71 clean / FAIL 0 / unimpl 0 (r4-s11-sweep.log); tape-replay
+PASS x8 (liq-honey-600, pf2-honey-192, pf3-acc-honeyballoon-320,
+pf3-hook-webslinger-300, wl-cobweb, wl-cobweb-2web, pf-combo-water,
+pf-slime-water).
+<!-- /ai -->
