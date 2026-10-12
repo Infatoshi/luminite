@@ -2507,3 +2507,64 @@ type needs a modded tile, 1449 not-closed/open needs type > 520ish,
 for the whole world/ tail in PROGRESS.md. Scratch:
 scratch/cover/sign-probe/.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 14 (world/ tail fully dispositioned: no actionable port remains; world scope closed)
+
+No code changes this session. Per the coordinator note (12:00 am) the
+npc lane owns hellstone/src/tick/; cover keeps hellstone/src/world/
+(minus wiring.c, D4). Every remaining world/ stop (104 grep line
+matches) was re-checked against the C# and classifies as unreachable or
+blocked:
+
+1. Weak link-time stand-ins - overridden by strong tick-build symbols,
+   unreachable in the tick build:
+   - tile_interact_stubs.c (18): chest/bed/etc. stand-ins so
+     libhellstone.a (worldgen) links door.c; strong copies in chest.c /
+     bed_spawn.c (file header says so).
+   - door.c 1196/1206/1214/1230/1238/1247/1990/2001/2020: projectile
+     kill, SitDown, AddBuff, TE holder, weapon rack, food platter,
+     Mount.Dismount, LaunchMinecartHook, TileFrame weak stubs ("outside
+     the tick build" in the message).
+   - update_world.c 208, housing.c 1054, town_npc.c 1339: weak
+     tr_npc_new/NPC.NewNPC; strong npc_new.c.
+   - meteor.c 451, update_world.c 1170: weak "tick worldgen adapter"
+     stubs; tick-accept objects override (comment at meteor.c 447).
+   - update_world.c 1517: weak tr_world_update_lunar_apocalypse.
+2. Generic fail helpers, helper definitions not call sites:
+   world_update_priv.h 73/85 (wu_unimp/wu_unimp_liq),
+   hardmode_start.c 164, pressure_plate.c 18 (pp_unimp_col).
+3. netMode guards - recordings are identity netMode 0:
+   door.c 179 (BasicOpenCloseInteraction netMode 1, TileEntity.cs 192),
+   sandstorm.c 51 (netMode 2 SendData arm).
+4. C# crash sites - the oracle itself faults, so no recording reaches
+   them: tile_drops.c 1115 (GetTrackItem indexes _trackType[frameX]
+   with array length 36 and no bounds check, Minecart.cs 1334-1345;
+   frameX outside 0..35 throws IndexOutOfRangeException at
+   WorldGen.cs 47203), door.c 1518/1748 (off-map Main.tile access,
+   Player.cs 26070/26685).
+5. Port pool caps (C# grows unbounded): pylon_system.c 269,
+   time_events.c 404 (stump cap, MysticLogFairiesEvent.cs 144),
+   pressure_plate.c 310/420.
+6. Modded or blocked state:
+   - door.c 1391: TileLoader.IsClosedDoor arm needs a modded tile type.
+   - door.c 1449: type 10/11 frame that is neither closed nor open - no
+     vanilla placement produces it; C# OpenDoor returns false silently
+     for unknown states (TileLoader.OpenDoorID < 0, WorldGen.cs 27233).
+   - pylon_system.c 259/278: modded IPylonTileEntity / non-dict
+     ByPosition kind - needs modded TE state.
+   - boss_night_spawn.c 147/220: simultaneous remix && getGoodWorld -
+     no recording combines the seed bits.
+7. tile_frame.c 29 (noBreak): the only C# producers of noBreak=true
+   are Reframe (WorldGen.cs 59508) via RefreshStrip/SectionTileFrame -
+   network section-framing paths that never run at netMode 0; every
+   port caller passes no_break=0 (SquareTileFrame matches C#
+   SquareTileFrame, which passes noBreak false).
+
+Dispositions already on record: coin_revenge.c 8 (session 3),
+orb_smash.c 4 + invasion_start.c 2 (session 7), tile_fall.c 9
+(session 12). tick/ stops (80 matches) hand to the npc lane.
+
+world/ scope is closed: each stop is ported (sessions 2-13) or listed
+above with its reason. Nothing blocked remains in cover's scope.
+LANE-DONE
+<!-- /ai -->

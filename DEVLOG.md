@@ -9794,3 +9794,18 @@ housing.c, ...) for the unreachable/blocked list in PROGRESS.md.
 Scratch: scratch/cover/sign-probe/ (confs + logs kept, snapshots
 deleted).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 14 (world/ tail dispositioned; no code changes)
+
+Re-checked every remaining hellstone/src/world UNIMPLEMENTED stop
+(minus wiring.c, 104 line matches) against the C#; all are
+unreachable/blocked and are listed in PROGRESS.md with reasons. Key
+verifications: Minecart.GetTrackItem indexes _trackType[frameX]
+(length 36, no bounds check - Minecart.cs 1334) so the tile_drops.c
+1115 guard mirrors an oracle crash; tile_frame.c noBreak producers are
+net-only (Reframe via RefreshStrip/SectionTileFrame, WorldGen.cs
+59508); door.c 1449 needs a frame no vanilla placement produces
+(OpenDoor returns false silently, WorldGen.cs 27233). tick/ stops are
+the npc lane's per the coordinator note. No ports, no probe runs, make
+test untouched. Cover world scope closed.
+<!-- /ai -->
