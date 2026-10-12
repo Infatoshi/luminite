@@ -2632,3 +2632,35 @@ the real open piece is the wolf mouth-particles fail-close
 evidence. Then melee-enchant items, quick_actions catch-alls,
 coins/extra_jumps allow-lists.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 8: wolf MouthPosition arm ported, probe.mouth)
+
+Wolf MouthPosition burn-down, commit 8e13248e (+ DEVLOG 3ac1f2e9) on
+glm/fuzz, `make test` 462 PASS / 0 fail (scratch/fuzz/r5-s8-test.log).
+Rule-11 glm-base merge: already up to date. Ported the wolf arm in
+emit_mouth_particles (item_check.c), replacing the "UNIMPLEMENTED
+mouth particles mount Player.cs:36404" fail-close with
+DelegateMethods.Mount.WolfMouthPosition (DelegateMethods.cs:123-129,
+wired at Mount.cs:1976): spin (direction * 22, gravDir * -6) instead
+of the default (direction * 8, gravDir * -4); mount 52 is the only
+mount with a MouthPosition delegate. The drink-path copy in
+item_consume.c mouth_position already had the arm. Exposed
+tr_player_item_emit_food_particles (was static) beside the drink
+emitter. New port-only probe key probe.mouth=type (held item
+SetDefaults + itemAnimation armed every tick, food/drink emitters
+called directly; pair with probe.mount=52). Reach evidence:
+instrumented build fired the wolf branch 387x on am-1006 + probe=1 +
+probe.mount=52 + probe.mouth=357 (food) and 800x with probe.mouth=28
+(drink), clean pairs byte-identical (only tape_wall_s differs; aux
+digest e06b75acc514af85 stable) — scratch/fuzz/r5-s8-mouth. No oracle
+evidence (probe-only). Checks: rule-10 sample sweep foreground
+71 clean / FAIL 0 / unimpl 0 (scratch/fuzz/r5-s8-sweep.log);
+tape-replay PASS x6 (am-1006, die-respawn, pf-drop-recipes,
+pf-te-platter, xs-gm2, pf-chest-open). Build note: root `make` does
+not relink out/hellstone/tick_tape; use `make -C hellstone
+../out/hellstone/tick_tape`.
+
+NEXT SESSION: melee-enchant items, then quick_actions catch-alls and
+coins/extra_jumps allow-lists (remaining round-5 stops).
+<!-- /ai -->
