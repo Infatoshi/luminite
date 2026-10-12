@@ -1604,17 +1604,81 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return rc;
             p->release_inventory = 0; /* Player.releaseInventory. */
         }
-    } else if (type == 441 || type == 468 || type == 216 || type == 335
-               || type == 494 || type == 338 || type == 209
-               || type == 510 || type == 511
+    } else if (type == 216) {
+        /* Firework rocket box. Player.cs 26096-26099 ->
+         * WorldGen.LaunchRocket WorldGen.cs 45042-45063 (fromWiring: false;
+         * SendTileSquare is netMode 1 only). */
+        tr_world_t *mw = &sim->ck->world;
+        int32_t rx = my_x;
+        int32_t ry = my_y;
+        int32_t num = tile_frame_y(w, my_x, my_y);
+        int32_t num2 = 0;
+        int32_t proj_slot = -1;
+        flag2 = 1;
+        while (num >= 40) {
+            num -= 40;
+            num2++;
+        }
+        if (num == 18)
+            ry--;
+        /* vector.Y + 2f: WorldGen.cs 45054/45058. */
+        rc = tr_projectile_new(sim, (float)(rx * 16 + 8), (float)(ry * 16 + 6),
+                               0.0f, -8.0f, 167 + num2, 150, 7.0f,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                               &proj_slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj_slot >= 0)
+            sim->projectiles[proj_slot].originated_from_activable_tile = 1;
+        wu_set_active(mw, rx, ry, 0);
+        wu_set_active(mw, rx, ry + 1, 0);
+    } else if (type == 335) {
+        /* Small firework rocket box. Player.cs 26130-26133 ->
+         * WorldGen.LaunchRocketSmall WorldGen.cs 45065-45079 (fromWiring:
+         * false). Main.rand.Next(4) is WorldGen.cs 45074. */
+        int32_t rx = my_x;
+        int32_t ry = my_y;
+        int32_t proj_slot = -1;
+        flag2 = 1;
+        if (tile_frame_x(w, my_x, my_y) == 18)
+            rx--;
+        if (tile_frame_y(w, my_x, my_y) == 18)
+            ry--;
+        rc = tr_projectile_new(sim, (float)(rx * 16 + 16), (float)(ry * 16 + 2),
+                               0.0f, -8.0f,
+                               415 + tr_rng_next_max(&sim->main_rand, 4, 45074u),
+                               0, 0.0f, sim->world.my_player,
+                               0.0f, 0.0f, 0.0f, &proj_slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj_slot >= 0)
+            sim->projectiles[proj_slot].originated_from_activable_tile = 1;
+    } else if (type == 510 || type == 511) {
+        /* Player.cs 26716-26748: pure 2x2 frameY shift (SendTileSquare is
+         * netMode 1 only). */
+        tr_world_t *mw = &sim->ck->world;
+        int32_t nx = my_x - (int32_t)tile_frame_x(w, my_x, my_y) % 36 / 18;
+        int32_t ny = my_y - (int32_t)tile_frame_y(w, my_x, my_y) % 36 / 18;
+        int32_t num64 = tile_frame_y(w, my_x, my_y) / 36;
+        int32_t num65 = (tile_frame_x(w, my_x, my_y) % 36 / 18) == 0 ? -36 : 36;
+        int32_t i2;
+        int32_t j2;
+        flag2 = 1;
+        if (num64 >= 7 && num65 > 0)
+            num65 = -252;
+        if (num64 == 0 && num65 < 0)
+            num65 = 252;
+        for (i2 = nx; i2 < nx + 2; i2++)
+            for (j2 = ny; j2 < ny + 2; j2++)
+                wu_set_frame_y(mw, i2, j2,
+                               (int16_t)(tile_frame_y(mw, i2, j2) + num65));
+    } else if (type == 494 || type == 338 || type == 209
                || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED TileInteractionsUse type=%d Player.cs:%d",
                                 (int)type,
-                                (type == 441 || type == 468) ? 26042
-                                : type == 216 ? 26096 : type == 335 ? 26130
-                                : type == 494 ? 26139 : type == 338 ? 26149
-                                : type == 209 ? 26649 : (type == 510 || type == 511) ? 26709
+                                type == 494 ? 26139 : type == 338 ? 26149
+                                : type == 209 ? 26649
                                 : 26427);
     } else if (type == 334) {
         /* Player.cs 26232-26275: weapon rack (legacy tile 334). */
