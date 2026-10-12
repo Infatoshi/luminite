@@ -2302,3 +2302,21 @@ wiring.c). Next: tick_worldgen.c's 6 remaining direct raises (ShakeTree,
 KillTile 334 rack, pot SpawnThingsFromPot, CheckNxNWall 3x3,
 TEWeaponsRack 334, TEItemFrame DropItem), then door.c (33).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 4 (bomb + item frame ports; dispositions)
+
+Commit 9b644120: tick_worldgen.c ShakeTree getGoodWorld bomb
+(WorldGen.cs 45875-45877) and CheckSign 395 held-item DropItem
+(TEItemFrame.cs 108-114, delegates to tr_player_te_kill_tile_drop).
+Evidence: make test 462 PASS; 72-run sample sweep 0 FAIL 0 unimpl; 7
+tape-replays PASS; two twice-run port-only probes with equal digests
+(shake-bomb spawns nine type-28 bombs; frame-drop root 80e390fe).
+Unreachable/blocked dispositions for the remaining named tick_worldgen
+sites: CheckNxNWall other shapes (caller passes only the five C#
+dispatcher shapes), KillTile 334 rack netID <= 0 (PlaceWeapon encoding
+ guarantees netID > 0, Player.cs 44534), TEWeaponsRack at a 334 rack
+(ValidTile requires tile 471), SpawnThingsFromPot remixWorld (blocked by
+the SetRemixHax stub). ShakeTree treeShake-slot/SolidTiles/TreeGrowFX
+netMode arms also stay fail-closed (cap/defensive/netMode != 0).
+Count: 190 -> 189 line matches. Next: door.c (33 sites).
+<!-- /ai -->
