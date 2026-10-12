@@ -8338,3 +8338,37 @@ projectile_update.c Kill catch-alls, then remaining death_events.c stops
 re-audited for the same dead-duplicate pattern (loot.c is the live
 resolver).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 19)
+
+Batch 19, committed acca6f24: death_events.c's two live stops ported.
+DoDeathEvents case 661 (Empress Butterfly -> Empress of Light summon,
+NPC.cs 60663-60671, GetWereThereAnyInteractions 60909-60915) replaces the
+type-661 fail in the default arm; default is now a plain fall-through.
+DoDeathEvents case 614 (Explosive Bunny -> projectile 281, NPC.cs
+60556-60563) closes what was a silent fall-through. To make the probe
+reach the death, combat.c got the StatusNPC 664/666 arms (A.D.D. debuffs,
+Projectile.cs 9501-9505) and the VanillaHitEffect 661 prismatic dust loop
+(NPC.cs 66235-66277). New tick_tape key probe.kill=N: lethal StrikeNPC +
+ApplyInteraction on the probe NPC at tick N (port-only).
+
+Session-18 follow-up: the dead resolver cluster in death_events.c
+(condition_can_drop/try_common_drop/try_one_from_options/resolve_chains/
+resolve_rule, 11 UNIMPLEMENTED stops) re-verified dead on the current
+tree - fresh -O2 object keeps only DoDeathEvents 60421 and
+TriggerLunarApocalypse 64945 strings; nm shows no cluster symbols. Stops
+noted unreachable dead code. Remaining live death_events.c stops: 0
+(TriggerLunarApocalypse remix guard is port-safety).
+
+Evidence: probe (hv-shoot-674 base, seed 0, probe.kill=5) pre-port fails
+exactly "unimplemented DoDeathEvents type=661 NPC.cs 60421"; post-port
+passes twice, identical state.zst f884680160c5ee19, Empress 636 verified
+alive at t=30/60. getGoodWorld seed hits the next stop in the chain
+(AI_120 expertMode NPC.cs 34084, still fail-closed) - noted, not ported
+this batch. Bunny 614: post digest c9ea77b7011cc82c twice vs pre
+(silent fall-through) 49b5cc716cc4688e. make test 462 PASS; tape-replay
+hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10
+sample sweep (foreground, JOBS=4): 72 runs, 0 FAIL, 0 unimpl. No oracle
+evidence (port-only probes). Rule 11 checked (git log --all
+-S"MechBossSpawnersDropRule" etc.).
+<!-- /ai -->
