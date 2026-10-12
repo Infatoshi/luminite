@@ -8570,3 +8570,34 @@ debuffs.c 22.
   mars17-peek (~1 GB; home fs at 96%, 35 GB free - mars17's own statelog will
   still grow past 700 MB before it finishes).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round-4 fuzz lane, session 16 (tile_object platter + item_drop mouseItem):
+(1) tile_object.c TEFoodPlatter arms ported, commit d1900452 - PlaceItemInFrame
+selectedItem-58 mouseItem clone (TEFoodPlatter.cs:203-204) and TryPlacing
+Find==-1 drop through the Item.NewItem clone overload (TEFoodPlatter.cs
+128-131), mirroring the session-15 ItemFrame arms; the
+releaseUseItem/mouseInterface/final RangeFrame tail now runs on both
+TryPlacing paths. tile_object.c 26 -> 22 grep lines; all 11 remaining sites
+classified (pool caps PV_CAP/DOLL_CAP/TE_CAP, netMode-1 hook sends, post-hook
+default backstop - all 9 vanilla HookPostPlaceMyPlayer hooks verified covered
+via TileObjectData.cs HookPostPlaceMyPlayer grep, PlaceWeapon/rack off-map
+C#-throw guards, preview _data rank cap). No oracle evidence for the two new
+arms; a probe cannot create tile entities (same blocked reach as the
+ItemFrame arms). tape-replay PASS x9 platter/TE family; rule-10 sweep 72
+clean.
+(2) item_drop.c DropSelectedItem mouseItem reset arm ported, commit following
+the platter one (Player.cs:3636, Main.mouseItem = new Item() after the
+NewItem store). Reach analysis: the arm's only caller path (dropItemCheck
+slot-58 throw) requires Main.mouseItem.type > 0 because dropItemCheck itself
+mirrors inventory[58] = Main.mouseItem.Clone() (Player.cs:3553) before the
+throw check, so the arm is blocked until the mouseItem GetItem path
+(Player.cs:3556) is ported; fail-closed sites 116/193/199/216 all sit behind
+that GetItem port (Player.GetItem, GetItemSettings.GetItemInDropItemCheck).
+pf-fuzz.py throwdrop feature: derived probe sessions pulse throw on an
+occupied hotbar slot, reaching DropSelectedItem(slot) (no fuzz session
+pressed throw before); instrumented build fired it once per session, clean
+A/B statelogs byte-identical (state.zst md5 49720a60, events.zst md5
+922128d9), batch 6/6 PASS 1500 ticks 0 stops. make test 462 PASS / 0 fail;
+rule-10 sweep 72 clean / FAIL 0 / unimpl 0; tape-replay PASS x7 drop family.
+player/ total 546 -> 542 grep lines.
+<!-- /ai -->
