@@ -720,8 +720,12 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (npc->ai[0] >= 540.0f)
             npc->ai[0] = 700.0f;
     } else {
-        if (sim->world.get_good_world && type == 24)
-            return fail_line(sim, 13961);
+        /* NPC.cs 13961-13965. For-the-worthy imp enrage while WoF lives. */
+        if (sim->world.get_good_world && type == 24 && any_npcs(sim, 113)) {
+            npc->ai[0] += 1.0f;
+            if (fmodf(npc->ai[0], 2.0f) == 1.0f)
+                npc->ai[0] -= 1.0f;
+        }
         if (npc->ai[0] == 100.0f || npc->ai[0] == 200.0f || npc->ai[0] == 300.0f) {
             npc->ai[1] = 30.0f;
             npc->net_update = 1;

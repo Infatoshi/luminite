@@ -266,6 +266,7 @@ int tr_npc_ai_style_015(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     float num236 = 1.0f;
     float num237 = 1.0f;
+    float num238;
     int flag6 = 0;
     int flag7 = 0;
     int flag8 = 0;
@@ -292,10 +293,11 @@ int tr_npc_ai_style_015(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=15 NPC.cs 15674",
                                 (int)type);
 
-    /* NPC.cs 15682-15685. For-the-worthy scale/speed enrage. */
-    if (sim->world.get_good_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_015 getGoodWorld enrage NPC.cs 15682");
+    /* NPC.cs 15681-15685. For-the-worthy scale/speed enrage. */
+    if (sim->world.get_good_world) {
+        num238 = 2.0f - (1.0f - (float)npc->life / (float)npc->life_max);
+        num237 *= num238;
+    }
 
     npc->ai_action = 0;
     if (npc->ai[3] == 0.0f && npc->life > 0)
