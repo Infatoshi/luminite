@@ -121,6 +121,11 @@ typedef struct {
     /* probe.npc2 = ID: a second probe NPC spawned 160 px left of the player
      * (port-only; AnyNPCs(type) arms need a companion NPC alive). */
     int32_t probe_npc2;
+    /* probe.mech_queen = 1: spawn probe.npc (type 127) with ai[3] = 1 so its
+     * own AI sets NPC.mechQueen on the first tick, and one type-139 Probe
+     * with ai[3] = 1, mirroring the zenith spawn at NPC.cs 65182-65187
+     * (port-only). */
+    int32_t probe_mech_queen;
     /* probe.halloween / probe.xmas = 1: set Main.halloween / Main.xMas
      * before the run (port-only; seasonal drop-condition arms). */
     int32_t probe_halloween;
@@ -273,6 +278,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_hardcore = 0;
     c->probe_weaken_town = 0;
     c->probe_npc2 = -1;
+    c->probe_mech_queen = 0;
     c->probe_halloween = 0;
     c->probe_xmas = 0;
     c->probe_game_mode = -1;
@@ -544,6 +550,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.hardcore") == 0) c->probe_hardcore = (int32_t)v;
         else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
         else if (strcmp(key, "probe.npc2") == 0) c->probe_npc2 = (int32_t)v;
+        else if (strcmp(key, "probe.mech_queen") == 0) c->probe_mech_queen = (int32_t)v;
         else if (strcmp(key, "probe.halloween") == 0) c->probe_halloween = (int32_t)v;
         else if (strcmp(key, "probe.xmas") == 0) c->probe_xmas = (int32_t)v;
         else if (strcmp(key, "probe.eclipse") == 0) c->probe_eclipse = (int32_t)v;
@@ -3784,6 +3791,7 @@ static int tape_main(int argc, char **argv)
     int32_t resume_tick = 0;
     int32_t resume_aim_x = INT32_MIN;
     int32_t probe_npc_slot = -1;
+    int32_t probe_npc2_slot = -1;
     /* probe.dresser: the dresser's aim tile, captured from the feet tile at
      * tick 0 (the player may move before the interaction window). */
     int32_t probe_dresser_x = 0;
@@ -4461,13 +4469,35 @@ worker:
             }
         }
         if (cfg.probe_npc >= 0) {
-            prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
+            float ai3 = (cfg.probe_mech_queen && cfg.probe_npc == 127) ? 1.0f : 0.0f;
+            prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, ai3, 255, &pslot);
             probe_npc_slot = pslot;
         }
         if (prc == TR_TICK_OK && cfg.probe_npc2 >= 0) {
             int32_t pslot2 = -1;
-            prc = tr_npc_new(sim, (int32_t)cx - 160, (int32_t)cy, cfg.probe_npc2, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot2);
-            (void)pslot2;
+            /* probe.mech_queen lifts the companion NPC above rockLayer so
+             * the Destroyer's below-rockLayer sweep (NPC.cs 37497-37503)
+             * does not deactivate it on tick 1 (port-only). */
+            int32_t y2 = cfg.probe_mech_queen ? (int32_t)cy - 1200 : (int32_t)cy;
+            prc = tr_npc_new(sim, (int32_t)cx - 160, y2, cfg.probe_npc2, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot2);
+            probe_npc2_slot = pslot2;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_mech_queen) {
+            /* Port-only zenith spawn: one orbiting Probe (139, ai[2] = the
+             * probe.npc2 slot, ai[3] = 1), like NPC.cs 65186-65187 where
+             * ai[2] = the Destroyer slot. mode 2 instead spawns the Probe
+             * on its target's position (leash arm needs distance < 120). */
+            int32_t pslot3 = -1;
+            if (cfg.probe_mech_queen >= 2) {
+                const tr_tick_player_t *tp = &sim->players[0];
+                prc = tr_npc_new(sim, (int32_t)tp->position.x, (int32_t)tp->position.y,
+                                 139, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot3);
+            } else {
+                prc = tr_npc_new(sim, (int32_t)cx, (int32_t)cy, 139, 0, 0.f, 0.f,
+                                 (float)(probe_npc2_slot >= 0 ? probe_npc2_slot : 0),
+                                 1.0f, 255, &pslot3);
+            }
+            (void)pslot3;
         }
         if (prc == TR_TICK_OK && cfg.probe_drop_item > 0) {
             float dx = cx, dy = cy;

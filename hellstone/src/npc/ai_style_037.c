@@ -680,8 +680,29 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->net_update = 1;
     }
 
-    if (is_mech_queen_up(sim) && type == 134)
-        return fail_line(sim, 37688);
+    if (is_mech_queen_up(sim) && type == 134) {
+        /* Head-under-the-queen hold. NPC.cs 37688-37702. */
+        const tr_tick_npc_t *q = npc_at(sim, sim->world.npc_mech_queen);
+        float mqx, mqy, c, s, spx, spy, num30;
+        if (!q)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "AI_037 missing mech queen NPC.cs 37689");
+        /* GetMechQueenCenter: Center + (0, -14) for the queen. NPC.cs 38303-38309. */
+        mqx = q->position.x + (float)(q->width / 2);
+        mqy = q->position.y + (float)(q->height / 2) - 14.0f;
+        num30 = q->velocity.x * 0.025f;
+        /* spinningpoint.RotatedBy(num30, mechQueenCenter). Utils.cs 966-974. */
+        c = (float)cos((double)num30);
+        s = (float)sin((double)num30);
+        spx = mqx + (0.0f * c - 100.0f * s);
+        spy = mqy + (0.0f * s + 100.0f * c);
+        /* position = spinningpoint - Size / 2f + queen.velocity (float div). */
+        npc->position.x = spx - (float)npc->width / 2.0f + q->velocity.x;
+        npc->position.y = spy - (float)npc->height / 2.0f + q->velocity.y;
+        npc->velocity.x = 0.0f;
+        npc->velocity.y = 0.0f;
+        npc->rotation = num30 * 0.75f + 3.14159265358979323846f;
+    }
     return TR_TICK_OK;
 }
 

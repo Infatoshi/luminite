@@ -8260,3 +8260,42 @@ Next step: npc_update.c residue (style-5 default already ported; the
 orbit/laser/leash (NPC.cs 37903/37993/38189), combat.c per-type
 residue, projectile_update.c Kill catch-alls.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 17)
+
+Batch 17, committed this session: AI_005 mech-queen orbit/laser/leash
+(NPC.cs 37903/37993/38189) plus the queen-up arms blocking their reach:
+AI_032 Skeletron Prime (rotation AngleLerp at 19276/19349/19412,
+foundForCheckActive 0.6/0.75 ramp at 19392, velocity clamp
+SafeNormalize(Zero) at 19400, hover num502/num500/num501 at 19293,
+ai[1]==3 queen-up despawn+Transform(136) at 19437) and AI_037 Destroyer
+head-under-queen hold (NPC.cs 37688-37702, GetMechQueenCenter
+38303-38309). ai_style_005.c 10 -> 7 stops, ai_style_032.c 8 -> 2,
+ai_style_037.c 5 -> 4; all remaining are type-dispatch guards.
+
+New tick_tape probe.mech_queen key (port-only): 1 = spawn probe.npc
+(127) with ai[3]=1 so its own AI sets NPC.mechQueen, plus a 139 Probe
+with ai[3]=1 and ai[2]=the probe.npc2 slot (zenith spawn shape,
+NPC.cs 65182-65187); 2 = the 139 spawned on its target player instead
+(leash needs distance < 120). probe.npc2 lifts its NPC above rockLayer
+when mech_queen is set because the Destroyer's below-rockLayer sweep
+(NPC.cs 37497-37503) otherwise deactivates it on tick 1.
+
+Evidence: pre-port binary fails tick 1 exactly "unimplemented AI_032
+NPC.cs 19413"; post-port 600-tick runs CLEAN twice with identical
+state.zst per config (A: queen+Destroyer+Probe c642d62e598afc55;
+C: queen+Probe-on-target 59d4cda1fb1436da). Instrumented build showed
+orbit-enter+reset, orbit-snap (cannon slot), laser num10=360 (150
+ticks), and leash write each reached; leash write also exposed and
+fixed a first-draft bug (num4/num5 are aim vectors by 38189 - the clamp
+must use a fresh GetTargetData().Center). No oracle evidence
+(port-only probes). make test PASS; tape-replay hv-shoot-674, fk-eow,
+liq-gap-800, fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep
+(foreground, JOBS=4): 0 FAIL, 0 unimpl. Rule 11 checked. Scratch at
+~/luminite-anvil/scratch/npc/s005/ (mq.sh, mq2.sh, pre/post binaries,
+sweep log); instrumentation removed.
+
+Next step: combat.c per-type residue (Gore 1153 extras, HitEffect
+66064 dust loops), projectile_update.c Kill catch-alls, death_events.c
+13 stops; npc_update.c 18 stops re-audit as port-safety.
+<!-- /ai -->
