@@ -28,6 +28,7 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_weather.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/player/player.h"
 #include "terraria/item/item.h"
 #include "terraria/tick_worldgen.h"
@@ -98,6 +99,14 @@ typedef struct {
      * kill their spawns and the waves advance; probe.weaken_from = T starts
      * that at tape tick T (a Martian Probe 399 must live to start its event). */
     int32_t probe_liquid, probe_mount, probe_aim, probe_weaken, probe_weaken_from;
+    /* probe.kill = tick: strike the probe NPC with lethal player damage
+     * through NPC.StrikeNPC (port-only) so death-event arms run with
+     * playerInteraction set. */
+    int32_t probe_kill;
+    /* probe.hit = damage: strike the probe NPC with that (non-lethal) player
+     * damage at tick 1 through NPC.StrikeNPC (port-only), so the living
+     * VanillaHitEffect dust arms run. */
+    int32_t probe_hit;
     /* probe.screen = 1: follow the my-player camera every tick
      * (Main.screenPosition, port-only; dust/gore on-screen culls). */
     int32_t probe_screen;
@@ -130,6 +139,7 @@ typedef struct {
      * with ai[3] = 1, mirroring the zenith spawn at NPC.cs 65182-65187
      * (port-only). */
     int32_t probe_mech_queen;
+    int32_t probe_npc_ai3;
     /* probe.halloween / probe.xmas = 1: set Main.halloween / Main.xMas
      * before the run (port-only; seasonal drop-condition arms). */
     int32_t probe_halloween;
@@ -156,6 +166,13 @@ typedef struct {
      * dresser probe.tiles places at feet +(3..5, -2..-1) (no recording
      * reaches the clothes-window arm, Player.cs:26645 / Main.cs:37775). */
     int32_t probe_dresser;
+    /* probe.golf = T: port-only golf tee placement — at tick T-1 a golf tee
+     * (494) is laid 3 tiles right of the centre, one row above the feet, and
+     * from tick T through T+11 the mouse sits on the tee with left-click
+     * pulses, so the held golf ball (probe.item) runs the
+     * TryPlacingAGolfBallNearANearbyTee arm (Player.cs:41038, no recording
+     * holds a golf ball near a tee). */
+    int32_t probe_golf;
     /* probe.cam = 1: port-only camera — at tick 0 Main.screenPosition is
      * centered on the player (the real client follows the player; a bare
      * probe session leaves the restored (0,0), so Dust.NewDust's screen
@@ -181,6 +198,12 @@ typedef struct {
      * written at the player's feet tile plus (dx, dy), frames as given (a
      * multi-tile object laid out by hand, like the scenario "tile" key). */
     char probe_tiles[1024];
+    /* probe.tileuse = "type@T": port-only tile right-click — the tile is
+     * laid at feet +(3, -1) (chest-family types get the 2x2 at
+     * +(3..4, -2..-1)) the tick before T, then from T through T+11 the
+     * mouse sits on its center and the use-tile key pulses every other
+     * tick (TileInteractionsUse fires on releaseUseTile, Player.cs:25992). */
+    char probe_tileuse[64];
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -293,6 +316,8 @@ static void cfg_init(tape_cfg *c)
     memset(c, 0, sizeof(*c));
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
+    c->probe_kill = -1;
+    c->probe_hit = -1;
     c->probe_seed = 0;
     c->probe_eclipse = 0;
     c->probe_hardcore = 0;
@@ -316,6 +341,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_moon = 0;
     c->probe_chest_name = 0;
     c->probe_dresser = 0;
+    c->probe_golf = 0;
     c->probe_cam = 0;
     c->probe_drop = -1;
     c->probe_place = -1;
@@ -529,13 +555,17 @@ static int fail_cfg(FILE *err, const char *msg, const char *detail)
 static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
 {
     if (strcmp(key, "probe.inv") == 0 || strcmp(key, "probe.armor") == 0
-        || strcmp(key, "probe.buffs") == 0 || strcmp(key, "probe.tiles") == 0) {
+        || strcmp(key, "probe.buffs") == 0 || strcmp(key, "probe.tiles") == 0
+        || strcmp(key, "probe.tileuse") == 0) {
         char *dst = strcmp(key, "probe.inv") == 0 ? c->probe_inv
             : strcmp(key, "probe.armor") == 0 ? c->probe_armor
-            : strcmp(key, "probe.tiles") == 0 ? c->probe_tiles : c->probe_buffs;
+            : strcmp(key, "probe.tiles") == 0 ? c->probe_tiles
+            : strcmp(key, "probe.tileuse") == 0 ? c->probe_tileuse : c->probe_buffs;
         size_t cap = strcmp(key, "probe.inv") == 0 ? sizeof(c->probe_inv)
             : strcmp(key, "probe.armor") == 0 ? sizeof(c->probe_armor)
-            : strcmp(key, "probe.tiles") == 0 ? sizeof(c->probe_tiles) : sizeof(c->probe_buffs);
+            : strcmp(key, "probe.tiles") == 0 ? sizeof(c->probe_tiles)
+            : strcmp(key, "probe.tileuse") == 0 ? sizeof(c->probe_tileuse)
+            : sizeof(c->probe_buffs);
         if (strlen(value) >= cap)
             return fail_cfg(err, "probe list too long", key);
         memcpy(dst, value, strlen(value) + 1);
@@ -567,6 +597,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.weaken") == 0) c->probe_weaken = (int32_t)v;
         else if (strcmp(key, "probe.weaken_from") == 0) c->probe_weaken_from = (int32_t)v;
         else if (strcmp(key, "probe.drop_item") == 0) c->probe_drop_item = (int32_t)v;
+        else if (strcmp(key, "probe.kill") == 0) c->probe_kill = (int32_t)v;
+        else if (strcmp(key, "probe.hit") == 0) c->probe_hit = (int32_t)v;
         else if (strcmp(key, "probe.convert") == 0) c->probe_convert = (int32_t)v;
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
          * set before the probe spawns (port-only secret-seed probes). */
@@ -575,6 +607,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
         else if (strcmp(key, "probe.npc2") == 0) c->probe_npc2 = (int32_t)v;
         else if (strcmp(key, "probe.mech_queen") == 0) c->probe_mech_queen = (int32_t)v;
+        /* probe.npc_ai3=N: spawn probe.npc with ai[3] = N (e.g. 1 = Empress
+         * phase 2, AI_120_HallowBoss_IsInPhase2 NPC.cs 33941-33947). */
+        else if (strcmp(key, "probe.npc_ai3") == 0) c->probe_npc_ai3 = (int32_t)v;
         else if (strcmp(key, "probe.halloween") == 0) c->probe_halloween = (int32_t)v;
         else if (strcmp(key, "probe.xmas") == 0) c->probe_xmas = (int32_t)v;
         else if (strcmp(key, "probe.eclipse") == 0) c->probe_eclipse = (int32_t)v;
@@ -608,6 +643,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.moon") == 0) c->probe_moon = (int32_t)v;
         else if (strcmp(key, "probe.chest_name") == 0) c->probe_chest_name = (int32_t)v;
         else if (strcmp(key, "probe.dresser") == 0) c->probe_dresser = (int32_t)v;
+        else if (strcmp(key, "probe.golf") == 0) c->probe_golf = (int32_t)v;
         else if (strcmp(key, "probe.cam") == 0) c->probe_cam = (int32_t)v;
         else if (strcmp(key, "probe.drop") == 0) c->probe_drop = (int32_t)v;
         else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
@@ -3826,6 +3862,13 @@ static int tape_main(int argc, char **argv)
      * tick 0 (the player may move before the interaction window). */
     int32_t probe_dresser_x = 0;
     int32_t probe_dresser_y = 0;
+    /* probe.tileuse: the target tile's center pixel and first click tick,
+     * resolved from the probe.tiles feet base at tick 0. */
+    int32_t probe_tileuse_x = 0;
+    int32_t probe_tileuse_y = 0;
+    int32_t probe_tileuse_t = -1;
+    int32_t probe_golf_x = 0;
+    int32_t probe_golf_y = 0;
     int32_t resume_aim_y = 0;
     tr_tick_statelog_t *slog = NULL;
     FILE *rng_out = NULL;
@@ -4576,8 +4619,14 @@ worker:
                 tr_tick_collections_touch(sim->ck, "Main.chest");
             }
         }
+        if (cfg.probe_night && cfg.probe_npc >= 0) {
+            /* Standalone night for NPC probes (Main.dayTime = false; the
+             * 13724 boot time is a valid night value, < 28800). */
+            sim->world.day_time = 0;
+        }
         if (cfg.probe_npc >= 0) {
-            float ai3 = (cfg.probe_mech_queen && cfg.probe_npc == 127) ? 1.0f : 0.0f;
+            float ai3 = (cfg.probe_mech_queen && cfg.probe_npc == 127) ? 1.0f
+                        : (float)cfg.probe_npc_ai3;
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, ai3, 255, &pslot);
             probe_npc_slot = pslot;
         }
@@ -5046,6 +5095,34 @@ worker:
             sim->world.screen_position.y = mp->position.y + (float)(mp->height / 2)
                 - (float)sim->world.screen_height / 2.0f;
         }
+        if (cfg.probe && cfg.probe_kill >= 0 && t == cfg.probe_kill
+            && probe_npc_slot >= 0 && probe_npc_slot < sim->npc_count
+            && sim->npcs[probe_npc_slot].active) {
+            /* Projectile.Damage applies NPC.ApplyInteraction (NPC.cs 61096)
+             * before StrikeNPC; checkDead (and DoDeathEvents) run inside the
+             * strike, so the interaction must land first. */
+            int krc = tr_npc_combat_player_interaction(
+                sim, &sim->npcs[probe_npc_slot], sim->world.my_player);
+            if (krc == TR_TICK_OK)
+                krc = tr_npc_strike_npc(sim, &sim->npcs[probe_npc_slot], 9999,
+                                        1, 0, 0.0f, 0);
+            if (krc != TR_TICK_OK)
+                fprintf(stderr, "probe kill rc=%d %s\n", krc, sim->err);
+        }
+        if (cfg.probe && cfg.probe_hit >= 0 && t == 1
+            && probe_npc_slot >= 0 && probe_npc_slot < sim->npc_count
+            && sim->npcs[probe_npc_slot].active) {
+            /* Same ApplyInteraction-then-StrikeNPC order as probe.kill, but
+             * with probe damage so the NPC survives (living VanillaHitEffect
+             * arms, NPC.cs 66064). */
+            int krc = tr_npc_combat_player_interaction(
+                sim, &sim->npcs[probe_npc_slot], sim->world.my_player);
+            if (krc == TR_TICK_OK)
+                krc = tr_npc_strike_npc(sim, &sim->npcs[probe_npc_slot],
+                                        cfg.probe_hit, 1, 0, 0.0f, 0);
+            if (krc != TR_TICK_OK)
+                fprintf(stderr, "probe hit rc=%d %s\n", krc, sim->err);
+        }
         if (cfg.probe && cfg.probe_dresser > 0 && t == cfg.probe_dresser - 1) {
             /* Lay the dresser tiles the tick before the clicks: an earlier
              * placement gets mined by the tape's own tool swings. The aim
@@ -5097,6 +5174,85 @@ worker:
             cur_action.mouse_y = (int32_t)((float)probe_dresser_y
                                            - 16.0f - sim->world.screen_position.y);
             cur_action.interact = (uint8_t)(((t - cfg.probe_dresser) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_tileuse[0]) {
+            /* Port-only tile right-click, the dresser pattern: the tile is
+             * laid the tick before the clicks so the tape's own tool swings
+             * cannot mine it. Chest-family types get the 2x2 with frames
+             * 0/18, everything else a single plain tile. */
+            int utype = 0, uticks = 0;
+            tr_world_t *tw = &sim->ck->world;
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            if (sscanf(cfg.probe_tileuse, "%d@%d", &utype, &uticks) != 2 || uticks <= 1
+                || fx0 + 3 < 0 || fy0 - 1 < 0 || fx0 + 3 >= tw->width
+                || fy0 - 1 >= tw->height) {
+                fprintf(stderr, "FAIL probe.tileuse entry %s\n", cfg.probe_tileuse);
+                goto fail;
+            }
+            if (t == uticks - 1) {
+                int wide = (utype == 10 || utype == 21 || utype == 467);
+                int k;
+                for (k = 0; k < (wide ? 4 : 1); k++) {
+                    int32_t ax = fx0 + 3 + (wide ? k % 2 : 0);
+                    int32_t ay = fy0 - 2 + (wide ? k / 2 : 1);
+                    size_t tid = tr_tile_id(tw, ax, ay);
+                    tw->tile_type[tid] = (uint16_t)utype;
+                    tw->state[tid].bits |= TR_STATE_ACTIVE;
+                    tw->state[tid].frame_x = (int16_t)(wide ? k % 2 * 18 : 0);
+                    tw->state[tid].frame_y = (int16_t)(wide ? k / 2 * 18 : 0);
+                    tr_tick_dirty_xy(ax, ay);
+                }
+                probe_tileuse_x = (fx0 + 3) * 16 + 8;
+                probe_tileuse_y = (fy0 - 1) * 16 + 8;
+                probe_tileuse_t = uticks;
+            }
+        }
+        if (cfg.probe && probe_tileuse_t >= 0 && t >= probe_tileuse_t
+            && t <= probe_tileuse_t + 11) {
+            /* Port-only right-clicks on a probe.tiles object, press pulses
+             * every other tick (releaseUseTile, Player.cs:25992). */
+            memset(&cur_action, 0, sizeof(cur_action));
+            cur_action.mouse_x = (int32_t)((float)probe_tileuse_x
+                                           - sim->world.screen_position.x);
+            cur_action.mouse_y = (int32_t)((float)probe_tileuse_y
+                                           - sim->world.screen_position.y);
+            cur_action.interact = (uint8_t)(((t - probe_tileuse_t) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_golf > 0 && t == cfg.probe_golf - 1) {
+            /* Lay a golf tee (494) 3 tiles right of the centre, one row above
+             * the feet, grounded on the row below (494 needs support; a
+             * floating tile is torn out by the world tick). */
+            tr_world_t *tw = &sim->ck->world;
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            int32_t ax = fx0 + 3, ay = fy0 - 1;
+            size_t tid;
+            if (ax < 0 || ay < 0 || ax >= tw->width || ay >= tw->height) {
+                fprintf(stderr, "FAIL probe.golf tile (%d,%d)\n", ax, ay);
+                goto fail;
+            }
+            tid = tr_tile_id(tw, ax, ay);
+            tw->tile_type[tid] = 494;
+            tw->state[tid].bits |= TR_STATE_ACTIVE;
+            tw->state[tid].frame_x = 0;
+            tw->state[tid].frame_y = 0;
+            tr_tick_dirty_xy(ax, ay);
+            probe_golf_x = ax * 16 + 8;
+            probe_golf_y = ay * 16 + 8;
+        }
+        if (cfg.probe && cfg.probe_golf > 0 && t >= cfg.probe_golf
+            && t <= cfg.probe_golf + 11) {
+            /* Port-only left-clicks on the tee with the mouse parked on it,
+             * press pulses every other tick (ItemCheck, Player.cs:24216). */
+            memset(&cur_action, 0, sizeof(cur_action));
+            cur_action.mouse_x = (int32_t)((float)probe_golf_x
+                                           - sim->world.screen_position.x);
+            cur_action.mouse_y = (int32_t)((float)probe_golf_y
+                                           - sim->world.screen_position.y);
+            cur_action.mouse_left = (uint8_t)(((t - cfg.probe_golf) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_drop >= 0 && t >= cfg.probe_drop) {
             /* Port-only throw press: the drop fires on the first press tick

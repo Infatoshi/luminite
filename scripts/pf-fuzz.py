@@ -160,7 +160,8 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
     armor = list(r.choice(tier["armor"]))
     weapons = r.sample(tier["weapons"], k=r.randint(3, 6))
     potions = r.sample(tier["potions"], k=2)
-    feats = {f for f in ("mount", "hook", "wings", "liquid", "block", "chest", "summon", "rope")
+    feats = {f for f in ("mount", "hook", "wings", "liquid", "block", "chest", "summon", "rope",
+                         "throwdrop")
              if r.random() < 0.35}
     if pos is None:
         feats -= {"liquid", "block", "chest"}
@@ -185,7 +186,7 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
     # slots 0..8 used at most (6 weapons + tool + 2 potions); 9 is the mirror.
     inv.append("50:1@9")
     extra = 10
-    block_slot = chest_slot = summon_slot = rope_slot = None
+    block_slot = chest_slot = summon_slot = rope_slot = drop_slot = None
     summon = None
     if "block" in feats:
         block_slot = extra
@@ -202,6 +203,13 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
         inv.append(f"{ROPE}:99@{extra}")
         all_slots.append(extra)
         extra += 1
+    if "throwdrop" in feats:
+        # Throw drop (port-only): throw pulses on an occupied hotbar slot
+        # run DropSelectedItem(slot) (Player.cs:3606-3655).
+        inv.append(f"{r.choice([8, 9, 71, 72, 73])}:1@{slot}")
+        all_slots.append(slot)
+        drop_slot = slot
+        slot += 1
     if "summon" in feats:
         cands = [s for s in tier["summons"] if s[1] is None or (s[1] == "night") == night]
         if cands:
@@ -267,6 +275,19 @@ def gen(seed, ticks, variant=0, force_biome=None, meta=None):
                 tl += [f"{t + k * 6}, , {npc}, {npc}, 0, 0, {s}",
                        f"{t + k * 6 + 2}, use, {npc}, {npc}, 0, 0, {s}"]
             dur = max(dur, 6 * len(all_slots) + 5)
+        elif drop_slot is not None and act < 0.40:
+            # Throw drop (port-only): select the drop item and pulse throw.
+            # The first press after a release drops it
+            # (DropSelectedItem, Player.cs:3606-3655); the rest see an
+            # empty slot.
+            m = f"{npc}, {npc}"
+            tl += [f"{t}, , {m}, 0, 0, {drop_slot}",
+                   f"{t + 4}, throw, {m}, 0, 0, {drop_slot}",
+                   f"{t + 8}, , {m}, 0, 0, {drop_slot}",
+                   f"{t + 12}, throw, {m}, 0, 0, {drop_slot}",
+                   f"{t + 16}, , {m}, 0, 0, {drop_slot}",
+                   f"{t + 24}, throw, {m}, 0, 0, {drop_slot}"]
+            dur = max(dur, 28)
         elif act < 0.62:
             dirs = r.choice(["", "left", "right", "right+jump", "left+jump", "jump"])
             keys = "use" + (f"+{dirs}" if dirs else "")
@@ -402,6 +423,19 @@ def scens_main(argv):
             extra += ("\t--set\tprobe.tiles=" +
                       ";".join(f"229@{dx},{dy}:0,0"
                                for dy in (1, 2) for dx in range(-5, 6)))
+        if r.random() < 0.15:
+            # Baby Bird Staff respawn (port-only): buff 216 with the staff
+            # in slot 0 respawns baby bird 759 when numMinions < maxMinions
+            # (Player.cs:8803-8810). probe.item replaces slot 0 after the
+            # probe.inv loadout, so the draw is independent of it.
+            extra += "\t--set\tprobe.item=4281\t--set\tprobe.buff=216"
+        elif r.random() < 0.18:
+            # Golf tee placement (port-only): probe.golf lays a tee (494)
+            # beside the player and left-clicks it with the held golf ball
+            # 3989 (shoot 721), running TryPlacingAGolfBallNearANearbyTee
+            # (Player.cs:41038) and the golf kill loop. probe.item replaces
+            # slot 0 after the probe.inv loadout.
+            extra += "\t--set\tprobe.item=3989\t--set\tprobe.golf=60"
         pdir = f"{out}/{name}"
         os.makedirs(pdir, exist_ok=True)
         with open(f"{pdir}/action.tape", "w") as fh:
@@ -459,6 +493,14 @@ def probe_main(argv):
                     extra += ("\t--set\tprobe.tiles=88@3,-2:0,0;88@4,-2:18,0;88@5,-2:36,0;"
                               "88@3,-1:0,18;88@4,-1:18,18;88@5,-1:36,18"
                               "\t--set\tprobe.dresser=900")
+                elif lr2.random() < 0.5:
+                    # Containers2 (467) chest right-click (port-only): the
+                    # generic BasicChest branch Player.cs:26748.
+                    extra += "\t--set\tprobe.tileuse=467@5"
+                elif lr2.random() < 0.5:
+                    # Minecart-track (314) right-click (port-only): the
+                    # LaunchMinecartHook arm Player.cs:26922-26941.
+                    extra += "\t--set\tprobe.tileuse=314@5"
             # Game mode / difficulty slider variation (port-only). A draw that
             # equals the recording's own game mode changes nothing; a draw that
             # differs forces an identity the recording does not have, so the

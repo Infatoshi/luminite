@@ -51,7 +51,10 @@ static int light_center(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, fl
 static const int32_t k_style1_types[] = { 442, 684, 438, 449, 357, 267, 344, 246, 311, 312, 477, 478, 479, 1, 2, 14, 408, 88, 248, 302, 323, 389, 484, 592, 601, 811, 814, 616, 634, 661, 706, 710, 711, 587, 660, 242, 265, 336, 337, 355, 424, 425, 426, 645, 819, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 195, 606, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462, 622, 593, 184, 980, 299, 435, 436, 437, 472, 4, 5, 20, 36, 51, 117, 172, 41, 289, 474, 507, 981, 469, 485, 1006, 103, 104, 120, 278, 279, 282, 283, 284, 287, 495, 91, 89, 207, 225, 285, 286, 837, 158, 159, 160, 161, 605, 763, 772, 585, 270, 876, 178, 712, 635, 459, 440,
     /* Moon Lord bullets/arrows, Bone Glove skull, Sky Dragon's Fury shot,
      * Volatile Gelatin Ball (npc lane, gap probes). */
-    532, 638, 639, 640, 709, 937 };
+    532, 638, 639, 640, 709, 937,
+    /* DD2 Ballista bolt 680 from the ballista rods (AI_137 child spawn):
+     * no AI_001 type arm, runs the generic default. */
+    680 };
 
 static int32_t p587_round_even(double x)
 {
@@ -3469,9 +3472,49 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->ai[0] = 35.0f;
             proj->velocity.y += 0.025f;
         }
-        if (tr_npc_expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_001 expert seed homing Projectile.cs 40834");
+        if (tr_npc_expert_mode(sim)) {
+            /* Projectile.cs 40834-40849. */
+            tr_tick_vec2_t pc;
+            int32_t num217;
+            float vx, vy, inv, len2;
+            float num216 = 18.0f;
+            int num218 = 70;
+
+            /* Player.FindClosest(Center, 1, 1). */
+            pc.x = proj->position.x + (float)(proj->width / 2);
+            pc.y = proj->position.y + (float)(proj->height / 2);
+            num217 = tr_projectile_find_closest_player(sim, pc, 1, 1);
+            if (num217 < 0 || num217 >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AI_001 expert seed homing player Projectile.cs 40835");
+            vx = sim->players[num217].position.x
+                + (float)(sim->players[num217].width / 2) - pc.x;
+            vy = sim->players[num217].position.y
+                + (float)(sim->players[num217].height / 2) - pc.y;
+            inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+            vx *= inv;
+            vy *= inv;
+            vx *= num216;
+            vy *= num216;
+            /* (velocity * (num218 - 1) + vector30) / num218: Vector2 / float
+             * is * (1 / num218). */
+            proj->velocity.x = (proj->velocity.x * (float)(num218 - 1) + vx)
+                * (1.0f / (float)num218);
+            proj->velocity.y = (proj->velocity.y * (float)(num218 - 1) + vy)
+                * (1.0f / (float)num218);
+            len2 = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                        + proj->velocity.y * proj->velocity.y));
+            if (len2 < 14.0f) {
+                inv = 1.0f / len2;
+                proj->velocity.x *= inv;
+                proj->velocity.y *= inv;
+                proj->velocity.x *= 14.0f;
+                proj->velocity.y *= 14.0f;
+            }
+            proj->tile_collide = 0;
+            if (proj->time_left > 180)
+                proj->time_left = 180;
+        }
     } else if (proj->type == 408) {
         /* Mini Sharkron. Projectile.cs 40937-40942. */
         if (proj->ai[0] >= 45.0f) {

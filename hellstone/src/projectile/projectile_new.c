@@ -413,6 +413,19 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Dart trap (Wiring.HitWireSingle 137, Wiring.cs:1697): PoisonDartTrap. */
     if (type == 98)
         return 1;
+    /* Super dart trap (Wiring.HitWireSingle case -9, Wiring.cs 1634-1644):
+     * PoisonDartTrap 184. AI_001 and the 184/195 Kill dust arm are ported. */
+    if (type == 184)
+        return 1;
+    /* Venom dart trap (Wiring.HitWireSingle tile 137, frameY row 5,
+     * Wiring.cs 1529-1536): VenomDartTrap 980. AI_001 trap arm, StatusNPC
+     * 9750 and the Kill dust arm at 53890's 98/980 dispatch are ported. */
+    if (type == 980)
+        return 1;
+    /* Stardust Guardian (Player.SetBonus step 7, Player.cs 13753-13759):
+     * AI_120 minion, StatusNPC/Kill arms ported. */
+    if (type == 623)
+        return 1;
     if (type == 12)
         return 1;
     /* Star Cloak / Bee Cloak / Star Veil stars from Player.Hurt

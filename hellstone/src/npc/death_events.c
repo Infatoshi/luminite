@@ -1878,6 +1878,23 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         break;
     }
+    case 614: {
+        /* Explosive Bunny leaves an explosion blast. Projectile.NewProjectile
+         * passes ai[0]=-2, ai[1]=releaseOwner+1. NPC.cs 60556-60563. */
+        int32_t dmg = 175;
+        int32_t ps;
+
+        if (npc->spawned_from_statue)
+            dmg = 0;
+        rc = tr_projectile_new(sim,
+                               npc->position.x + (float)(npc->width / 2),
+                               npc->position.y + (float)(npc->height / 2),
+                               0.0f, 0.0f, 281, dmg, 0.0f, sim->world.my_player,
+                               -2.0f, (float)npc->release_owner + 1.0f, 0.0f, &ps);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    }
     case 109:
         /* Clown. NPC.cs 60564-60570. */
         sim->world.npc_downed_clown = 1;
@@ -1898,13 +1915,43 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         break;
     }
+    case 661: {
+        /* Empress Butterfly summons the Empress of Light. GetWereThereAnyInteractions
+         * NPC.cs 60909-60915 (realLife >= 0 reads the host slot). NPC.cs 60663-60671. */
+        const tr_tick_npc_t *src = npc;
+        tr_tick_vec2_t off;
+        int32_t bs = 200;
+        int32_t vx;
+        int32_t vy;
+
+        if (sim->world.net_mode == 1)
+            break;
+        if (npc->real_life >= 0) {
+            if (npc->real_life >= TR_TICK_SIM_NPC_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented realLife butterfly NPC.cs 60911");
+            src = &sim->npcs[npc->real_life];
+        }
+        if (!any_interactions(src, sim->world.my_player))
+            break;
+        if (any_npcs_type(sim, 636))
+            break;
+        off = next_vector2_circular(sim, 50.0f, 50.0f, 60667u);
+        vx = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2) + off.x);
+        vy = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2) - 200.0f
+                           + off.y);
+        rc = tr_npc_new(sim, vx, vy, 636, 1, 0.0f, 0.0f, 0.0f, 0.0f,
+                        pl->who_am_i, &bs);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (bs >= 0 && bs < 200 && bs < sim->npc_count) {
+            sim->npcs[bs].target = pl->who_am_i;
+            sim->npcs[bs].time_left *= 20;
+        }
+        break;
+    }
     default:
-        /* Unreached switch arms stay fail-closed. Types with no case
-         * (Blue Slime 1) fall through. */
-        if (npc->type == 661)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DoDeathEvents type=%d NPC.cs 60421",
-                                    (int)npc->type);
+        /* Types with no case (Blue Slime 1) fall through. NPC.cs 60421. */
         break;
     }
     if (npc->boss) {
