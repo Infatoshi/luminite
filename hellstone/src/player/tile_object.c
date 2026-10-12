@@ -2209,41 +2209,51 @@ int tr_player_te_food_platter_interaction(tr_tick_sim_t *sim, tr_tick_player_t *
     p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown */
     /* PlaceItemInFrame. */
     if (p->item_time == 0 && te_item_slots(sim, x, y, 2, slots)) {
-        if (sel == 58)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED platter PlaceItemInFrame mouseItem TEFoodPlatter.cs:203");
         TR_TRY(te_load_item(sim, slots, &held));
         if (held.stack > 0)
             TR_TRY(tr_player_te_kill_tile_drop(sim, x, y, &handled));
-        /* TryPlacing: RangeFrame, DropItem if still holding, then
-         * ItemLoader.TransferWithLimit(item, 1). */
+        /* TryPlacing (TEFoodPlatter.cs 116-146): RangeFrame, then Find; with
+         * the TE gone the held item goes back as a drop through the
+         * Item.NewItem clone overload and nothing is stored. */
         TR_TRY(tr_tick_range_frame(sim, x, y, x + 1, y + 1));
-        if (!te_item_slots(sim, x, y, 2, slots))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED platter TryPlacing without TE TEFoodPlatter.cs:120");
-        TR_TRY(te_load_item(sim, slots, &held));
-        if (held.stack > 0)
-            TR_TRY(te_drop_item(sim, x, y, slots, 16));
-        dest = *it;
-        if (it->stack <= 1) {
-            /* ItemLoader.TransferWithLimit ModLoader/ItemLoader.cs 1630-1640:
-             * source.TurnToAir() (Item.cs 50735-50753, fullReset false). */
-            it->type = 0;
-            it->stack = 0;
-            it->prefix = 0;
-            it->net_id = 0;
-            it->dye = 0;
-            it->shoot = 0;
-            it->mount_type = -1;
-            it->active = 0;
+        if (te_item_slots(sim, x, y, 2, slots)) {
+            TR_TRY(te_load_item(sim, slots, &held));
+            if (held.stack > 0)
+                TR_TRY(te_drop_item(sim, x, y, slots, 16));
+            /* ItemLoader.TransferWithLimit(item, 1)
+             * ModLoader/ItemLoader.cs 1630-1640. */
+            dest = *it;
+            if (it->stack <= 1) {
+                /* source.TurnToAir() (Item.cs 50735-50753, fullReset false). */
+                it->type = 0;
+                it->stack = 0;
+                it->prefix = 0;
+                it->net_id = 0;
+                it->dye = 0;
+                it->shoot = 0;
+                it->mount_type = -1;
+                it->active = 0;
+            } else {
+                it->stack -= 1;
+                dest.stack = 1;
+            }
+            TR_TRY(te_store_item(sim, slots, &dest));
+            inv_obj = tr_tick_sim_player_inventory_item(sim, p->who_am_i, sel);
+            if (inv_obj)
+                TR_TRY(tr_tick_sim_store_item_object(sim, it, inv_obj));
         } else {
-            it->stack -= 1;
-            dest.stack = 1;
+            /* Find == -1: Item.NewItem(source, new Rectangle(x * 16, y * 16,
+             * 16, 16), item), then return (TEFoodPlatter.cs:128-131). */
+            int32_t drop_slot = 0;
+            TR_TRY(tr_item_new_item_clone(sim, x * 16, y * 16, 16, 16, it,
+                                          &drop_slot));
         }
-        TR_TRY(te_store_item(sim, slots, &dest));
-        inv_obj = tr_tick_sim_player_inventory_item(sim, p->who_am_i, sel);
-        if (inv_obj)
-            TR_TRY(tr_tick_sim_store_item_object(sim, it, inv_obj));
+        /* if (player.selectedItem == 58) Main.mouseItem =
+         * player.inventory[player.selectedItem].Clone()
+         * (TEFoodPlatter.cs:203-204): the clone keeps the post-drop slot,
+         * before PlayDroppedItemAnimation empties it. */
+        if (sel == 58)
+            sim->world.mouse_item = p->inventory[58];
         p->release_use_item = 0;
         p->mouse_interface = 1;
         TR_TRY(tr_tick_range_frame(sim, x, y, x + 1, y + 1));
