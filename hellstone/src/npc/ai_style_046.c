@@ -160,9 +160,9 @@ int tr_npc_ai_style_046(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     rc = style46_get_my_balance(sim, npc, &num706);
     if (rc != TR_TICK_OK)
         return rc;
+    /* NPC.cs 22074-22076. */
     if (sim->world.get_good_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld AI_046 NPC.cs 22076");
+        num706 += 3.0f;
 
     ti = npc->target;
     pl = player_at(sim, ti);

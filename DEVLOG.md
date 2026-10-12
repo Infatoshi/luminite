@@ -9030,6 +9030,100 @@ summary.
   384), so the kill-order lever exists on the port, not just in C#.
 - No code changes this session; nothing to commit. No oracle evidence.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 24)
+
+Batch 24, committed 93c5272f: the getGoodWorld Golem arms found by a new
+1374-run probe.npc sweep (types 0-687 x {alive, kill}, hv-shoot-674 base,
+probe.seed=2 = getGoodWorld, 600 ticks). First re-ran the session-23
+1000-type probe.projectile sweep on the new binary: 1000/1000 clean, 0
+FAIL - the 8 ports hold. The npc sweep: 1321/1374 clean, 53 failures at
+11 distinct stops. Ported 4 of them in one commit: AI_045 body balance
+num += 2f (NPC.cs 12714-12715) + torch-burn tile loop 12757-12765;
+AI_046 head balance num706 += 3f (22074-22076); AI_047 fist balance
+(12495-12496) + extended-fist torch loop 12628-12636; AI_048 balance
+(22264-22266). Tile loops clear TR_STATE_ACTIVE on tile_type 4, netMode
+!= 1, Y-bound uses width bug-compatible per C#.
+
+Evidence: types 245/246/247/248 pre-port fail exactly the four removed
+stops (sweep logs p-245..248-0.log); post-port PASS twice each,
+state.zst sha256 identical per config (245 a22c2f262967f9ad, 246
+f4e65c165d920e62; 247/248 PASS twice, distinct digests 866e1db367c0cd9f
+/ 650c2e84f80d723b). make test 462 PASS 0 FAIL; tape-replay
+hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10
+sample sweep 72 runs 0 FAIL 0 unimpl. No oracle evidence (port-only
+probe).
+
+Remaining live stops from the sweep (next session): WoF imp spawn
+(NPC.cs 17568, type 113), HitEffect death arms 70/72/328/437/523/547/549
+(66064), SpawnPlanteraThorns 23005 (type 262), expertMode knockback
+25590 (type 517), SpawnPassiveShadowHands 32368 (668), AI_082 parent
+index 28266, AI_015 getGoodWorld enrage 15682, AI_008 13961, AI_108
+expert knockback 49591. Scratch ~/luminite-anvil/scratch/npc/killsw2/
+and nsw/.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 25)
+
+Batch 25, committed 7488aae1: the seven HitEffect death-arm stops
+(combat.c 8763) plus SpawnPlanteraThorns. Audit found types 70/72/328/
+523/547/549 have ZERO occurrences in the VanillaHitEffect body
+(NPC.cs 66074-73305) - a death hit falls to the final else
+(type != 156 -> return, NPC.cs 73294), so C# spawns nothing; ported as
+explicit no-op arms. Type 437 Queen Slime instantKill shards ported (6
+gores 728-733, Center-(10,10), UnitY.RotatedByRandom(2pi)*5, NPC.cs
+66988-66993); instant_kill threaded through hit_effect (NPC.cs 66070).
+New tr_tick_spawn_plantera_thorns (WorldGen.cs 56190-56237) in
+tick_worldgen.c; ai_style_052 getGoodWorld arm (NPC.cs 23005) calls it.
+New tick_tape probe.kinst=N (StrikeNPC HitInfo.InstantKill, port-only).
+
+Evidence: pre-port probe fails exactly "HitEffect type=437
+NPC.cs 66064" (probe.kinst) and "SpawnPlanteraThorns NPC.cs 23005"
+(sweep T=262); post-port types 70/72/328/437/523/547/549 x {K=0,K=2}
+(28 runs) and 262 x both PASS twice each, state.zst sha256 identical
+per config (e.g. 70/K0 7e6c188bd1b4c0ea, 262/K0 3aa3fe0315f623d3).
+make test 462 PASS 0 FAIL; tape-replay hv-shoot-674, liq-gap-800,
+fk-eow, fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground,
+JOBS=4): 71 runs 0 FAIL 0 unimpl. No oracle evidence. Scratch
+~/luminite-anvil/scratch/npc/hfxdeath/.
+
+npc+projectile grep stops ~1273. Remaining sweep-discovered live stops:
+expertMode knockback 25590 (517), SpawnPassiveShadowHands 32368 (668),
+AI_082 parent index 28266, AI_015 getGoodWorld enrage 15682, AI_008
+13961, AI_108 expert knockback 49591, WoF imp spawn 17568 (113).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 26)
+
+Batch 26, committed 5da0c2c2: ported the last seven sweep-discovered
+live stops. ai_style_074/108 expertMode knockback multiplier
+(NPC.cs 25590-25591, 49591-49592); ai_style_015 getGoodWorld
+num238/num237 enrage (15681-15685); ai_style_008 getGoodWorld imp
+enrage gated on AnyNPCs(113) (13961-13965); ai_style_027 getGoodWorld
+Fire Imp spawn (17568-17594: Next(180) gate, CountNPCS(24)<4,
+scan-down solid-tile search, NewNPC type 24); ai_style_123
+SpawnPassiveShadowHands + Boss_CanShootExtraAt
+(alwaysSkipMainTarget: false) reusing insanity_shadow_hostile
+(32672-32690, 34947-34963). AI_082 parent-index guard re-audited as
+port-safety, no change (ai[0]=0 -> Main.npc[-1] would throw in C#).
+
+Evidence: pre-port fails at exactly these stops from the session-24
+sweep (scratch/npc/nsw/sweep.txt, T=50/113/388/558/668/24 K=2);
+post-port probes PASS twice each with identical state.zst (388
+3920c051d985db71, 558 09580f16c9b3aa76, 50 8f9231e2671e1b47, 668
+bb9338af9f180b67, 113 25571e87c7094e05, 24 256aec30fc073184).
+Instrumented run confirmed the T=113 chain: gate passes, two imps
+spawn, AI_008 enrage arm executes; instrumentation reverted. make test
+462 PASS 0 FAIL; tape-replay hv-shoot-674, liq-gap-800, fk-eow,
+fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground,
+JOBS=4): 72 runs 0 FAIL 0 unimpl. No oracle evidence. Scratch
+~/luminite-anvil/scratch/npc/s26/.
+
+Zero sweep-discovered live stops remain in hellstone/src/npc/. Next:
+re-run the npc (0-687 alive+killed) and projectile (0-999) sweeps on
+this binary to confirm zero, then the static grep burn-down (loot.c 32,
+projectile_update.c ~33, death_events.c residue, ai_style_087/088).
+<!-- /ai -->
 
 ## 2026-10-11 (round 4, session 24)
 
@@ -9222,6 +9316,34 @@ water-style bounds (Dust.cs:377), sleeping dash + setForbidden
 guard (unreachable), GetTilesIn fixed cap (Collision.cs:2937), mount guard
 (unreachable), non-coin allow-list. No oracle evidence (classification pass,
 no code change, recordings untouched).
+## 2026-10-11: cover round 3, session 26 (MARS MADNESS COMPLETE: invasionSize 200 -> 0 at tick 236,249, downedMartians 0 -> 1, LanternNight armed - task item 2 closed)
+
+- mars20 finished the invasion (no oracle evidence; probe run): alternating
+  re-teleports (x=32450 / x=31966 from tick 132300) broke mars17's stall at
+  91; kill rate accelerated after tick ~180k and the last 6 kills ran
+  through tick 236,248. At tick 236,249 the completion event fired, all
+  four statelog lines on one tick (trace-mars20.txt):
+    Main.invasionSize 200 -> 0
+    Main.invasionType 4 -> 0
+    NPC.downedMartians 0 -> 1
+    LanternNight.NextNightIsLanternNight 0 -> 1
+  This is tr_tick_invasion_apply_size_zero_flag's type-4 branch
+  (invasion_start.c 101-133: lantern arm because downed_martians was still
+  false, then npc_downed_martians = 1) porting Main.cs 55866-55889
+  (SetEventFlagCleared(ref NPC.downedMartians, 3)). The downedMartians
+  0 -> 1 transition in the statelog is direct evidence the flag ran - the
+  earlier "preset true at tick 0" note was wrong; the preset had it false,
+  which is why the lantern key armed too.
+- Run stopped by the gated finalizer once the event was on disk (tick_tape
+  had reached tick ~257k of 400k; the remaining tape only idles a cleared
+  invasion). Receipts kept: scratch/cover/mars20/{trace-mars20.txt,
+  SIZE-ZERO,run.log}; statelog (643 MB), tape.json and peeks deleted,
+  40 GB free. Session-25 note correction: that entry's "downedMartians
+  true at tick 0" inherited session 18's claim; mars20's trace shows the
+  flag transition at 236,249.
+- Round task items: 1 (moons to wave 15 + dawn/downed flags) banked
+  earlier, 2 (Martian Madness to completion) closed this session, 3 (DD2
+  tiers 1-3 win) banked earlier. Round 3 complete.
 <!-- /ai -->
 
 ## 2026-10-11 (round 5, session 1)

@@ -85,6 +85,9 @@ int tr_tick_plant_dye(tr_tick_sim_t *sim, int32_t i, int32_t j, int exotic);
 int tr_tick_place_tile(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type,
                        int mute, int forced, int32_t plr, int32_t style);
 
+/* WorldGen.SpawnPlanteraThorns. WorldGen.cs 56190-56237. */
+int tr_tick_spawn_plantera_thorns(tr_tick_sim_t *sim, float pos_x, float pos_y);
+
 /* WorldGen.PlaceWall. WorldGen.cs:55437. mute false, dedicated-server. */
 int tr_tick_place_wall(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type,
                        int mute);

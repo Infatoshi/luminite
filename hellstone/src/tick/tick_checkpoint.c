@@ -462,23 +462,32 @@ static int colcache_dir(char *out, size_t cap)
     return snprintf(out, cap, "%s/colcache", dir) < (int)cap ? 0 : -1;
 }
 
-/* Fill DIR/PATH/STAMP and DIGEST for the cache entry of the compressed
- * bytes CBUF/CN; 0 when the cache is usable. */
-static int colcache_key(const uint8_t *cbuf, size_t cn, char *dir, size_t dcap,
-                        char *path, size_t pcap, char *sp, size_t scap,
-                        uint8_t digest[TR_CK_DIGEST_LEN])
+/* Fill DIR/PATH/STAMP for the cache entry keyed by the already-known
+ * DIGEST; 0 when the cache is usable. */
+static int colcache_key_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
+                               char *dir, size_t dcap,
+                               char *path, size_t pcap, char *sp, size_t scap)
 {
     char hex[2 * TR_CK_DIGEST_LEN + 1];
     int i;
     if (colcache_dir(dir, dcap) != 0)
         return -1;
-    tr_ck_sha256(cbuf, cn, digest);
     for (i = 0; i < TR_CK_DIGEST_LEN; i++)
         snprintf(hex + 2 * i, 3, "%02x", digest[i]);
     if (snprintf(path, pcap, "%s/%s", dir, hex) >= (int)pcap
         || snprintf(sp, scap, "%s.stamp", path) >= (int)scap)
         return -1;
     return 0;
+}
+
+/* Fill DIR/PATH/STAMP and DIGEST for the cache entry of the compressed
+ * bytes CBUF/CN; 0 when the cache is usable. */
+static int colcache_key(const uint8_t *cbuf, size_t cn, char *dir, size_t dcap,
+                        char *path, size_t pcap, char *sp, size_t scap,
+                        uint8_t digest[TR_CK_DIGEST_LEN])
+{
+    tr_ck_sha256(cbuf, cn, digest);
+    return colcache_key_digest(digest, dir, dcap, path, pcap, sp, scap);
 }
 
 /* 1 when a verify stamp already exists for PATH from any prior load:
@@ -603,6 +612,70 @@ static void colcache_store(const uint8_t *cbuf, size_t cn, const uint8_t *payloa
     FILE *f;
     if (colcache_key(cbuf, cn, dir, sizeof(dir), path, sizeof(path), sp,
                      sizeof(sp), digest) != 0)
+        return;
+    if (mkdir(dir, 0777) != 0 && errno != EEXIST)
+        return;
+    if (stat(path, &st) == 0 && st.st_size == (off_t)len) {
+        verify_stamp_write_at(sp, path, digest);
+        return;
+    }
+    snprintf(tmp, sizeof(tmp), "%.4096s.tmp.%ld", path, (long)getpid());
+    f = fopen(tmp, "wb");
+    if (!f)
+        return;
+    if (fwrite(payload, 1, len, f) != len || fclose(f) != 0) {
+        remove(tmp);
+        return;
+    }
+    if (rename(tmp, path) != 0) {
+        remove(tmp);
+        return;
+    }
+    verify_stamp_write_at(sp, path, digest);
+    colcache_evict(strrchr(path, '/') + 1);
+}
+
+/* MAP_PRIVATE view of the cached payload for an already-known expected
+ * DIGEST (the manifest's section digest), or NULL on any miss. There is
+ * no frame size to expect on this path: the stamp pins the cache file's
+ * stat, and the stamp is validated against the expected digest, so a
+ * validating stamp proves the payload hashes to it (fail closed to the
+ * plain read otherwise). */
+static uint8_t *colcache_map_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
+                                    size_t *len)
+{
+    char dir[4096], path[4200], sp[4200];
+    struct stat st;
+    uint8_t *map;
+    int fd;
+    if (colcache_key_digest(digest, dir, sizeof(dir), path, sizeof(path), sp,
+                            sizeof(sp)) != 0)
+        return NULL;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)
+        || !verify_stamp_ok_at(sp, path, digest))
+        return NULL;
+    fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return NULL;
+    map = (uint8_t *)mmap(NULL, (size_t)st.st_size, PROT_READ | PROT_WRITE,
+                          MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (map == MAP_FAILED)
+        return NULL;
+    *len = (size_t)st.st_size;
+    return map;
+}
+
+/* Store the payload under an already-verified section DIGEST (no re-hash
+ * of the 264 MB here). Same best-effort contract as colcache_store. */
+static void colcache_store_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
+                                  const uint8_t *payload, size_t len)
+{
+    char dir[4096], path[4200], sp[4200], tmp[4200];
+    struct stat st;
+    FILE *f;
+    if (colcache_key_digest(digest, dir, sizeof(dir), path, sizeof(path), sp,
+                            sizeof(sp)) != 0)
         return;
     if (mkdir(dir, 0777) != 0 && errno != EEXIST)
         return;
@@ -4774,16 +4847,55 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
                 && snprintf(zbuf, sizeof(zbuf), "%s.zst", secpath) >= 0
                 && stat(zbuf, &zst) == 0)
                 src = zbuf;
-            if (read_file(&ctx, secpath, &bytes, &n, sec_id == TR_TICK_SEC_COLLECTIONS)
-                != TR_CK_OK) return ctx.err_code;
-            s1 = tpon ? ck_wall_now() : 0.0;
-            if (verify_stamp_ok(src, out->section_digest[sec_id])) {
-                memcpy(got, out->section_digest[sec_id], TR_CK_DIGEST_LEN);
-            } else {
-                tr_ck_sha256(bytes, n, got);
-                if (!digest_eq(got, out->section_digest[sec_id]))
-                    return fail(&ctx, TR_CK_ERR_HASH, "%s digest mismatch", k_bin_names[i]);
-                verify_stamp_write(src, got);
+            {
+                /* Port snaps store the collections section uncompressed, so
+                 * the 264 MB read dominates a resumed load. Serve it from
+                 * the content-addressed cache keyed by the manifest's
+                 * section digest: on a hit the payload is copied into the
+                 * arena exactly as read_file would leave it and the hash
+                 * step is skipped (the stamp proved the digest); a miss
+                 * reads, hashes and, when this section was loaded before,
+                 * stores the payload for the next load. */
+                uint8_t *cmap = NULL;
+                size_t cmap_n = 0;
+                if (sec_id == TR_TICK_SEC_COLLECTIONS)
+                    cmap = colcache_map_digest(out->section_digest[sec_id], &cmap_n);
+                if (cmap) {
+                    uint8_t *buf = (uint8_t *)arena_alloc(&ctx, cmap_n + 1u, 1);
+                    if (!buf) {
+                        munmap(cmap, cmap_n);
+                        return ctx.err_code;
+                    }
+                    memcpy(buf, cmap, cmap_n);
+                    munmap(cmap, cmap_n);
+                    buf[cmap_n] = 0;
+                    bytes = buf;
+                    n = cmap_n;
+                    s1 = tpon ? ck_wall_now() : 0.0;
+                    memcpy(got, out->section_digest[sec_id], TR_CK_DIGEST_LEN);
+                } else {
+                    /* any_stamp_exists must be read BEFORE the verify branch
+                     * below: verify_stamp_write would make a first-ever load
+                     * look re-loaded and pay the 264 MB store for a snapshot
+                     * nothing resumes from twice. */
+                    int had_stamp = sec_id == TR_TICK_SEC_COLLECTIONS
+                                        ? any_stamp_exists(src) : 0;
+                    if (read_file(&ctx, secpath, &bytes, &n,
+                                  sec_id == TR_TICK_SEC_COLLECTIONS) != TR_CK_OK)
+                        return ctx.err_code;
+                    s1 = tpon ? ck_wall_now() : 0.0;
+                    if (verify_stamp_ok(src, out->section_digest[sec_id])) {
+                        memcpy(got, out->section_digest[sec_id], TR_CK_DIGEST_LEN);
+                    } else {
+                        tr_ck_sha256(bytes, n, got);
+                        if (!digest_eq(got, out->section_digest[sec_id]))
+                            return fail(&ctx, TR_CK_ERR_HASH, "%s digest mismatch",
+                                        k_bin_names[i]);
+                        verify_stamp_write(src, got);
+                    }
+                    if (sec_id == TR_TICK_SEC_COLLECTIONS && had_stamp)
+                        colcache_store_digest(out->section_digest[sec_id], bytes, n);
+                }
             }
             s2 = tpon ? ck_wall_now() : 0.0;
             /* Init the retained pack before the unpack: the col index it

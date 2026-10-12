@@ -108,6 +108,9 @@ typedef struct {
      * damage at tick 1 through NPC.StrikeNPC (port-only), so the living
      * VanillaHitEffect dust arms run. */
     int32_t probe_hit;
+    /* probe.kinst = tick: strike the probe NPC with HitInfo.InstantKill set
+     * (port-only), so instantKill-only VanillaHitEffect arms run. */
+    int32_t probe_kinst;
     /* probe.screen = 1: follow the my-player camera every tick
      * (Main.screenPosition, port-only; dust/gore on-screen culls). */
     int32_t probe_screen;
@@ -353,6 +356,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
     c->probe_kill = -1;
     c->probe_hit = -1;
+    c->probe_kinst = -1;
     c->probe_seed = 0;
     c->probe_eclipse = 0;
     c->probe_hardcore = 0;
@@ -640,6 +644,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.weaken_from") == 0) c->probe_weaken_from = (int32_t)v;
         else if (strcmp(key, "probe.drop_item") == 0) c->probe_drop_item = (int32_t)v;
         else if (strcmp(key, "probe.kill") == 0) c->probe_kill = (int32_t)v;
+        else if (strcmp(key, "probe.kinst") == 0) c->probe_kinst = (int32_t)v;
         else if (strcmp(key, "probe.hit") == 0) c->probe_hit = (int32_t)v;
         else if (strcmp(key, "probe.convert") == 0) c->probe_convert = (int32_t)v;
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
@@ -3567,7 +3572,13 @@ static int client_main(int argc, char **argv)
     if (strlen(path) >= sizeof(sa.sun_path))
         return tape_main(argc, argv);
     memcpy(sa.sun_path, path, strlen(path) + 1);
-    for (tries = 0; tries < 1200; tries++) {
+    /* Growing backoff: poll at 1 ms while the server starts, then back off
+       to 25 ms; the total cap stays ~30 s (1 s at 1 ms, 2 s at 5 ms, then
+       25 ms to the end of 2600 tries).  The old loop waited a fixed 25 ms
+       per try, adding ~12 ms of average latency after the server began
+       listening. */
+    for (tries = 0; tries < 2600; tries++) {
+        long us = tries < 1000 ? 1000 : (tries < 1400 ? 5000 : 25000);
         sock = socket(AF_UNIX, SOCK_STREAM, 0);
         if (sock >= 0 && connect(sock, (struct sockaddr *)&sa, sizeof(sa)) == 0)
             break;
@@ -3615,7 +3626,7 @@ static int client_main(int argc, char **argv)
                 (void)waitpid(pid, NULL, 0);
         }
         {
-            struct timespec ts = { 0, 25000000 };
+            struct timespec ts = { 0, us * 1000 };
             nanosleep(&ts, NULL);
         }
     }
@@ -5201,6 +5212,26 @@ worker:
                                         cfg.probe_hit, 1, 0, 0.0f, 0);
             if (krc != TR_TICK_OK)
                 fprintf(stderr, "probe hit rc=%d %s\n", krc, sim->err);
+        }
+        if (cfg.probe && cfg.probe_kinst >= 0 && t == cfg.probe_kinst
+            && probe_npc_slot >= 0 && probe_npc_slot < sim->npc_count
+            && sim->npcs[probe_npc_slot].active) {
+            /* Same ApplyInteraction-then-StrikeNPC order as probe.kill, but
+             * through StrikeNPC(HitInfo) with InstantKill set so the
+             * instantKill-only VanillaHitEffect arms run. */
+            tr_npc_hit_info_t hi;
+
+            memset(&hi, 0, sizeof(hi));
+            hi.damage = 9999;
+            hi.hit_direction = 1;
+            hi.instant_kill = 1;
+            int krc = tr_npc_combat_player_interaction(
+                sim, &sim->npcs[probe_npc_slot], sim->world.my_player);
+            if (krc == TR_TICK_OK)
+                krc = tr_npc_strike_npc_hit(sim, probe_npc_slot, &hi, 0, 0,
+                                            NULL);
+            if (krc != TR_TICK_OK)
+                fprintf(stderr, "probe kinst rc=%d %s\n", krc, sim->err);
         }
         if (cfg.probe && cfg.probe_dresser > 0 && t == cfg.probe_dresser - 1) {
             /* Lay the dresser tiles the tick before the clicks: an earlier
