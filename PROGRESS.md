@@ -2664,3 +2664,31 @@ not relink out/hellstone/tick_tape; use `make -C hellstone
 NEXT SESSION: melee-enchant items, then quick_actions catch-alls and
 coins/extra_jumps allow-lists (remaining round-5 stops).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (round 5, session 9: melee-enchant StatusNPC prefix ported, probe.mench)
+
+Melee-enchant items stop closed, commit 9f472b35 (+ DEVLOG) on glm/fuzz,
+`make test` 462 PASS / 0 fail (scratch/fuzz/r5-s9-test.log). Rule-11
+glm-base merge: already up to date. Ported the Projectile.StatusNPC
+enchant prefix (Projectile.cs 9429-9457) into the melee_hit.c
+tentacle/blood arms, replacing the "UNIMPLEMENTED tentacle/blood
+StatusNPC Player.cs:36764/36779" fail-closes; both javelins spawn
+melee = true with noEnchantments default, so the StatusNPC gate reduces
+to the owner's meleeEnchant; meleeEnchant 7 has no arm. New port-only
+probe keys probe.mench=item / probe.mench_ench=1-8 (ApplyNPCOnHitEffects
+driven directly; spawned javelin deactivated so the unported aiStyle 113
+stuck-dust arm stays in the npc lane). Finding: am-1006's phase list
+never runs player.UpdateBuffs, so probe.buffs alone cannot set
+melee_enchant - the probe sets it directly. Reach evidence: instrumented
+readback NPC buffs 70/300 + 337/540 with ench=1 vs 337/540 with ench=0,
+400x/400 ticks on am-1006 + probe=1 + probe.npc=3; clean pair
+byte-identical (state log sha256 ec9577a2...), identical to the
+instrumented build. No oracle evidence (probe-only). Checks: rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s9-sweep.log); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+
+NEXT SESSION: quick_actions catch-alls, then coins and extra_jumps
+allow-lists (remaining round-5 stops).
+<!-- /ai -->
