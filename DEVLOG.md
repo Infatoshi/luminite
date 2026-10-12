@@ -8191,3 +8191,28 @@ checked). No oracle evidence (port-only probes only).
   tick 132300) + player_update=full. Sanity 2000-tick run PASSes with
   arming at 354 and the mars17 kill pattern.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3, session 24 (C# kill-order analysis: the dtd pair is clearable - Drone first, then the Probe loses dontTakeDamage)
+
+- mars20 healthy on the proven recipe (player_update=full): arming at tick
+  354, kills at 815/822/834 (mars17/mars19-identical), invasionSize 182/200
+  by tick ~11k, mirroring mars17's cadence before its stall. Alternating
+  re-teleports (x=32450 / 31966) start at tick 132300, just past mars17's
+  stall point of 91.
+- C# reading closes the "Probes are permanently shielded" question from
+  session 20: a Martian Probe (383) spawns its own Drone (384) and is
+  dontTakeDamage ONLY while that Drone lives (NPC.cs 42727-42759: dtd =
+  Main.npc[ai[2]-1].active && type==384); the Drone in turn self-destructs
+  the tick its Probe dies (NPC.cs 25416-25432, aiStyle 72). So the pair has
+  a kill order: Drone first, then the unshielded Probe (life 300, ~15 Space
+  Gun shots). From the x=32450 teleport side each Drone (x~32000) is closer
+  to the player than its paired Probe (x~31998), so probe.aim=2 targets the
+  Drone first - the alternating tape can in principle drive invasionSize to
+  0 and reach tr_tick_invasion_apply_size_zero_flag (invasion_start.c
+  100-133, Main.cs 55889 SetEventFlagCleared(ref NPC.downedMartians, 3);
+  completion gate invasionSize <= 0, Main.cs 55866-55889). The port
+  implements the same gating faithfully (ai_style_003.c 1757-1798, citing
+  NPC.cs 42727-42749: dont_take_damage while the ai[2] slot holds an active
+  384), so the kill-order lever exists on the port, not just in C#.
+- No code changes this session; nothing to commit. No oracle evidence.
+<!-- /ai -->
