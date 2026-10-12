@@ -135,6 +135,7 @@ typedef struct {
      * with ai[3] = 1, mirroring the zenith spawn at NPC.cs 65182-65187
      * (port-only). */
     int32_t probe_mech_queen;
+    int32_t probe_npc_ai3;
     /* probe.halloween / probe.xmas = 1: set Main.halloween / Main.xMas
      * before the run (port-only; seasonal drop-condition arms). */
     int32_t probe_halloween;
@@ -582,6 +583,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
         else if (strcmp(key, "probe.npc2") == 0) c->probe_npc2 = (int32_t)v;
         else if (strcmp(key, "probe.mech_queen") == 0) c->probe_mech_queen = (int32_t)v;
+        /* probe.npc_ai3=N: spawn probe.npc with ai[3] = N (e.g. 1 = Empress
+         * phase 2, AI_120_HallowBoss_IsInPhase2 NPC.cs 33941-33947). */
+        else if (strcmp(key, "probe.npc_ai3") == 0) c->probe_npc_ai3 = (int32_t)v;
         else if (strcmp(key, "probe.halloween") == 0) c->probe_halloween = (int32_t)v;
         else if (strcmp(key, "probe.xmas") == 0) c->probe_xmas = (int32_t)v;
         else if (strcmp(key, "probe.eclipse") == 0) c->probe_eclipse = (int32_t)v;
@@ -4581,8 +4585,14 @@ worker:
                 tr_tick_collections_touch(sim->ck, "Main.chest");
             }
         }
+        if (cfg.probe_night && cfg.probe_npc >= 0) {
+            /* Standalone night for NPC probes (Main.dayTime = false; the
+             * 13724 boot time is a valid night value, < 28800). */
+            sim->world.day_time = 0;
+        }
         if (cfg.probe_npc >= 0) {
-            float ai3 = (cfg.probe_mech_queen && cfg.probe_npc == 127) ? 1.0f : 0.0f;
+            float ai3 = (cfg.probe_mech_queen && cfg.probe_npc == 127) ? 1.0f
+                        : (float)cfg.probe_npc_ai3;
             prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, ai3, 255, &pslot);
             probe_npc_slot = pslot;
         }
