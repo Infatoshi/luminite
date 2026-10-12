@@ -9566,3 +9566,43 @@ kept, statelogs deleted. Count: 186 (no new ports - this session closed
 the evidence gap). Next: tile_fall.c (9), client_frame.c (7),
 tick_worldgen.c remaining ~44.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 7 (orb_smash KillTile_MakeTileDust dust arm ported; probe.orb reaches it)
+
+orb_smash.c: the fail-closed "UNIMPLEMENTED KillTile_MakeTileDust
+Dust.NewDust WorldGen.cs:51011" stop is gone. The per-dust loop now calls
+tr_npc_dust_new (combat.c, Dust.NewDust Dust.cs 144-273) directly - the
+local dust_on_screen cull was dead weight because the screen cull and the
+Main.rand draws live inside tr_npc_dust_new. Dust type per WorldGen.cs
+50923-50924: crimson (frameX >= 36) is 5 with no genRand draw; corruption
+draws Next(2) -> 1 or 14 (cite 50924 on the draw).
+
+tick_tape.c: new probe.orb = T. At tick T-1 it lays a 2x2 tile-31 orb at
++3..+4 columns on the two rows above the feet (floating tiles get torn
+out by the world tick) and puts Pwnhammer 367 in slot 0 selected (tile 31
+is a hammer tile - item_tools.c actually_use_tool has an explicit
+"Type 31 is world-orb-smash" branch, Player.cs 38164-38201; pickaxe 2786
+does NOT break it). Ticks T..T+11 left-click pulse on the orb. The click
+mouse is written screen-relative: orb world px minus
+sim->world.screen_position (probe.screen re-centers per tick;
+tileTarget = (mouseX + screenPosition.X)/16, Player.cs 14227 - world
+pixels double-add).
+
+Evidence (gp-sand-541 base, probe.orb=100, probe.screen=1, 200 ticks,
+rng_trace_gen=1; confs scratch/cover/orb-dust/{a,b}.conf): run twice +
+variant b, all three snapshot.json root hashes identical
+e0644fc3c53e6c5b634273f92c201bd0f0af945e211a7d1638c93bbbe69380ba. The
+rng-gen trace shows exactly 3 draws at genRand cite 50924 at tick 101
+(indexes 516-518) - the fail=3 dust loop of
+tr_tick_orb_kill_tile_dust. Runs PASS, no UNIMPLEMENTED.
+
+Checks: make -j8 test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 71 clean / FAIL 0 / unimpl 0; tape-replay PASS gp-sand-541,
+hv-shoot-674. Count: 179 -> 177 UNIMPLEMENTED line matches (world+tick,
+minus wiring.c). Dispositions for PROGRESS: orb_smash.c weak
+tr_item_new_item/tr_npc_spawn_on_player are overridden by strong
+tick-build copies (item_new.c, spawn_boss.c) - unreachable in the tick
+build. Scratch: orb-dust logs and confs kept, statelogs deleted.
+Next: tick_worldgen.c remaining ~47 sites; invasion_start.c:127 and
+waterfall.c world-edge stops as dispositions.
+<!-- /ai -->
