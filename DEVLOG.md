@@ -9412,3 +9412,40 @@ PASS (tape-e3 not on Anvil, pre-existing); rule-10 sample sweep
 (foreground, JOBS=4) 72 runs 0 FAIL 0 unimpl after the commit.
 Scratch: ~/luminite-anvil/scratch/cover/altar-probe/ (delete at cleanup).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 3 (coin_revenge SpawnEnemy sentinel + ReplaceTile rigged chest HitSwitch ported; coin_revenge dispositions)
+
+Merged glm-base (union merge driver for PROGRESS.md, whose conflicts were
+append-only lane entries; make test 462 PASS exit 0 after the merge). Two
+fail-closed sites ported, commit 3ce40c37:
+- RevengeMarker.SpawnEnemy (CoinLossRevengeSystem.cs 136-164): NPC.NewNPC
+  returns the Main.npc[200] sentinel when full (NPC.cs 65281, port already
+  returns TR_TICK_CS_MAX_NPCS with TR_TICK_OK); the marker's field writes
+  now run on the sentinel and only the moneyPing is gated on num < 200
+  (netMode 0). Removed the "SpawnEnemy into Main.npc[200]" stop.
+- ReplaceTIle_DoActualReplacement (WorldGen.cs 45391-45412): the
+  IsChestRigged (WorldGen.cs 25914-25919) wired-trap arm calls
+  tr_wiring_hit_switch (45395-45398), the same pattern chest.c already
+  uses for Player.cs 26915; SendData(59) is a netMode-0 no-op. Removed
+  the "ReplaceTile rigged chest" stop.
+
+Dispositions (listed in PROGRESS.md, not ports):
+- coin_revenge.c weak tr_npc_money_ping / tr_npc_set_defaults_keep_place:
+  link-time fallbacks for world unit tests; the tick build links the
+  strong copies (item_update.c 1137, npc_new.c 1361), unreachable.
+- coin_revenge.c 631 stop: WouldNPCBeDiscouraged passes npcInstance null
+  (CoinLossRevengeSystem.cs 170) and NPC.cs 45800 would dereference
+  npcInstance.ai[2] for id 631 - the oracle itself crashes, so no
+  recording can carry a type-631 AI-style-3 marker. Keep fail-closed.
+- coin_revenge.c 512-marker caps and pressure_plate.c PP_CAP 64: port
+  pool caps; C# grows unbounded, unreachable in recordings.
+- tile_fall.c netMode != 0 guards: recordings are identity netMode 0.
+
+Evidence: make test 462 PASS exit 0; rule-10 sample sweep (foreground,
+JOBS=4) 72 runs 0 FAIL 0 unimpl; tape-replay PASS wl-slimerain,
+v3-rain-4000, wire-mech-c, gp-sand-541, hv-shoot-674. tick_worldgen
+direct UNIMPLEMENTED raises left: 6 (ShakeTree, KillTile 334 rack,
+pot SpawnThingsFromPot, CheckNxNWall 3x3, TEWeaponsRack 334, TEItemFrame
+DropItem) plus propagation. Scratch: sweep logs under
+~/luminite-anvil/scratch/cover/.
+<!-- /ai -->
