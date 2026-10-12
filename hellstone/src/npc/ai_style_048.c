@@ -358,9 +358,9 @@ int tr_npc_ai_style_048(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (num741 < 0.0f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented GetMyBalance scaled NPC.cs 11795");
+    /* NPC.cs 22264-22266. */
     if (sim->world.get_good_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld AI_048 NPC.cs 22266");
+        num741 += 3.0f;
     ti = npc->target;
     pl = player_at(sim, ti);
     if (!pl)

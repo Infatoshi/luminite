@@ -203,16 +203,15 @@ int tr_npc_ai_style_045(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_045 type=%d NPC.cs 12711",
                                 (int)npc->type);
-    if (sim->world.get_good_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld AI_045 NPC.cs 12715");
-
     /* NPC.cs 12713. */
     sim->world.npc_golem_boss = npc->who_am_i;
 
     rc = style45_get_my_balance(sim, npc, &num);
     if (rc != TR_TICK_OK)
         return rc;
+    /* NPC.cs 12714-12715. */
+    if (sim->world.get_good_world)
+        num += 2.0f;
 
     ti = npc->target;
     pl = player_at(sim, ti);
@@ -285,6 +284,27 @@ int tr_npc_ai_style_045(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             flag3 = 1;
     }
     npc->dont_take_damage = flag ? 1 : 0;
+
+    /* NPC.cs 12757-12765. getGoodWorld: Golem burns torches it passes over
+     * (netMode != 1; SendTileSquare is netMode 2 only). Inner bound uses
+     * width for Y in the C#, kept bug-compatible. */
+    if (sim->world.net_mode != 1 && sim->world.get_good_world
+        && npc->velocity.y > 0.0f) {
+        int32_t j, k;
+        for (j = (int32_t)(npc->position.x / 16.0f);
+             (float)j < (npc->position.x + (float)npc->width) / 16.0f; j++) {
+            for (k = (int32_t)(npc->position.y / 16.0f);
+                 (float)k < (npc->position.y + (float)npc->width) / 16.0f; k++) {
+                size_t id;
+                if (j < 0 || k < 0 || j >= sim->world.max_tiles_x
+                    || k >= sim->world.max_tiles_y)
+                    continue;
+                id = tr_tile_id(&sim->ck->world, j, k);
+                if (sim->ck->world.tile_type[id] == 4)
+                    sim->ck->world.state[id].bits &= ~TR_STATE_ACTIVE;
+            }
+        }
+    }
 
     /* NPC.cs 12770-12805. netOffset add/subtract cancels. Dust.NewDust
      * still draws Main.rand when a fist is missing; fixtures spawn both. */

@@ -159,13 +159,12 @@ int tr_npc_ai_style_047(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_047 type=%d NPC.cs 12493",
                                 (int)npc->type);
-    if (sim->world.get_good_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld AI_047 NPC.cs 12496");
-
     rc = style47_get_my_balance(sim, npc, &num);
     if (rc != TR_TICK_OK)
         return rc;
+    /* NPC.cs 12495-12496. */
+    if (sim->world.get_good_world)
+        num += 3.0f;
 
     ti = npc->target;
     pl = player_at(sim, ti);
@@ -354,8 +353,30 @@ int tr_npc_ai_style_047(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             float abs_vx;
             float abs_vy;
 
-            /* NPC.cs 12627-12668. getGoodWorld tile loop is behind the
-             * earlier getGoodWorld fail-closed. PlaySound is presentation. */
+            /* NPC.cs 12628-12636. getGoodWorld: extended fists burn torches
+             * (netMode != 1; SendTileSquare is netMode 2 only). Inner bound
+             * uses width for Y in the C#, kept bug-compatible. PlaySound is
+             * presentation. */
+            if (sim->world.net_mode != 1 && sim->world.get_good_world) {
+                int32_t j, k;
+                for (j = (int32_t)(npc->position.x / 16.0f) - 1;
+                     (float)j
+                     < (npc->position.x + (float)npc->width) / 16.0f + 1.0f;
+                     j++) {
+                    for (k = (int32_t)(npc->position.y / 16.0f) - 1;
+                         (float)k
+                         < (npc->position.y + (float)npc->width) / 16.0f + 1.0f;
+                         k++) {
+                        size_t id;
+                        if (j < 0 || k < 0 || j >= sim->world.max_tiles_x
+                            || k >= sim->world.max_tiles_y)
+                            continue;
+                        id = tr_tile_id(&sim->ck->world, j, k);
+                        if (sim->ck->world.tile_type[id] == 4)
+                            sim->ck->world.state[id].bits &= ~TR_STATE_ACTIVE;
+                    }
+                }
+            }
             npc->ai[1] += 1.0f;
             if (tr_rng_next_max(&sim->main_rand, 2, 12644u) == 0) {
                 float v7x;
