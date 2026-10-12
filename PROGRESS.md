@@ -2886,3 +2886,39 @@ NEXT SESSION: nothing open on the lane task list. Per-fixture wall stays
 at its measured floors (session 71); the only remaining lever is the
 final digest block, a coordinator call.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (session 78: post-prune floors re-measured across six fixtures - all PASS, matches session 71; TIMING audit clean; shared colcache refilled to 20 GB by glm-cover's un-prefixed entries - coordinator item)
+
+Re-measured the per-fixture walls on head 640cee8b after session 77's
+colcache prune, across a size spread (tape-replay.sh, LUMINITE_SLOT path, all
+PASS, verdicts identical): tbl-mount-14 wall_s 1.17 (9 ticks), am-1006 1.38
+(400), hv-shoot-190 1.36 (400), wl-slimerain 2.31 (6000), v3-full-day-54000
+11.97 (54000), abort-2day-172800 19.64 (172800) - the two designed floors
+(checkpoint load, final digest) and the sim-bound large tapes are unchanged
+from session 71, and these ran while another lane's batch sweep was loading
+the box. Logs: scratch/speed/floor-<run>.{log,time}. Also audited the
+coordinator's 8:30 pm rule on my head: all 12 TIMING prints in tick_tape.c
+are gated behind getenv("TICK_TAPE_TIMING") (12 prints / 12 gates), no new
+unconditional diagnostics.
+
+Coordinator item found during the colcache health check: the shared
+~/dev/luminite/out/cs/statelog-dev/verify-cache/colcache is back to 20 GB /
+163 entries, of which ~82 payloads (253 MB each) are un-prefixed legacy-format
+keys written 2026-10-12 00:20 by glm-cover's build
+(/home/infatoshi/dev/luminite-lanes/glm-cover/out/hellstone/tick_tape --batch,
+PIDs observed 1443045 et al) - f1f5b144's s1-/z1- namespacing is not in that
+build, so each lane's entries are dead weight to the other and the 20 GB LRU
+cap churns live s1-/z1- entries again (session 77's prune gets undone).
+Did not delete them: the glm-cover sweep is live and they are its working
+set. Fix is coordinator-side: land f1f5b144 in glm-base and have every lane
+merge, then drop un-prefixed entries once no pre-namespacing build runs.
+
+No code change (tree clean at 640cee8b; make test not re-run for that reason,
+last run 462 PASS / 0 FAIL, scratch/speed/test-tickdir-75.log).
+
+NEXT SESSION: after glm-base carries the namespacing and the lanes merge,
+re-check the colcache and prune un-prefixed entries again if present.
+Nothing else open; the only remaining wall lever is still the final digest
+block (coordinator call, session 71).
+<!-- /ai -->
