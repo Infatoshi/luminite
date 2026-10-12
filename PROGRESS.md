@@ -2431,3 +2431,26 @@ Next: 209 (ShootFromCannon WorldGen.cs 35730) and 494
 (GetPreferredGolfBallToUse), signs (Player.cs 26427), then
 tick_worldgen.c's ~48 sites.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 - cover round 4, session 11 (door.c golf tee arm 494 ported; first tileuse stop closed with full statelog proof)
+
+Commit 491b43e9 on glm/cover (DEVLOG same date):
+- door.c TileInteractionsUse type 494 golf tee (Player.cs 26139-26153):
+  kill owned golf balls, spawn GetPreferredGolfBallToUse result
+  (Player.cs 41096-41125, ported in full including the inventory 0..49
+  scan that the item_shoot.c inline copy omits - dead there because that
+  path only runs when the held item already shoots a golf ball). Stop
+  narrows to signs. Weak tr_projectile_kill fallback for worldgen links.
+- Evidence: probe.tileuse=494@100 twice, identical final state
+  56964bab76d75698; statelog projectile[3] aiStyle 149, ai[1]=-1,
+  position (32453.0, 3314.5) = myX*16+8.5, myY*16+6; inv=4243 variant
+  spawned 740 (preference branch works; its Projectile.Kill is a
+  projectile-side stop, out of world+tick scope). make test PASS;
+  sample sweep 71/0/0; 6 tape-replays PASS.
+
+Count: 183 -> 185 raw lines (split of the combined stop; 494 itself
+closed). Next: door.c signs (26427) or tile_fall.c; tick_worldgen.c 48
+is the big tail. Scratch: scratch/cover/tee-probe/ (confs + logs kept,
+statelogs deleted).
+<!-- /ai -->
