@@ -3907,7 +3907,11 @@ static int tape_main(int argc, char **argv)
         return TR_TICK_TAPE_FAIL;
     }
     memset(&sim->bestiary, 0, sizeof(sim->bestiary));
-    aux_load(cfg.tape_dir, sim);
+    {
+        double ta = wall_seconds();
+        aux_load(cfg.tape_dir, sim);
+        fprintf(stderr, "TIMING aux_load %.3f\n", wall_seconds() - ta);
+    }
     g_in_ident = ck.identity;
     /* CaptureCurrent rebuilds identity.json (oracle binary / tick source).
      * Use the tape's captured identity so the root matches that capture. */
@@ -3927,7 +3931,12 @@ static int tape_main(int argc, char **argv)
             tr_ck_hex32(ck.section_digest[0], ck.section_hex[0]);
         }
     }
-    tr_ambient_wind_start(sim);
+    {
+        double tb = wall_seconds();
+        tr_ambient_wind_start(sim);
+        fprintf(stderr, "TIMING wind %.3f\n", wall_seconds() - tb);
+        tb = wall_seconds(); /* marker: after wind */ (void)tb;
+    }
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
     sim->waterfall_lights = cfg.waterfall_lights;
     sim->client_skies = cfg.client_skies;
@@ -4077,6 +4086,8 @@ static int tape_main(int argc, char **argv)
             }
         }
     }
+    if (getenv("TICK_TAPE_TIMING"))
+        fprintf(stderr, "TIMING pin_patch %.3f\n", wall_seconds() - t0);
 
     /* Oracle strip 0083: full tapes are recorded as a single-player client,
      * and the captured identity says dedicated_server false. Run the client
