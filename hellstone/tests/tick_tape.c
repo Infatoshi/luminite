@@ -107,6 +107,9 @@ typedef struct {
     /* probe.convert: WorldGen.Convert(conversionType) around the player. */
     int32_t probe_convert;
     int32_t probe_seed;
+    /* probe.eclipse = 1: port-only Main.eclipse (Main.cs 933; rolls at
+     * dawn) so eclipse-gated AI arms (Mothron NPC.cs 29278) can run. */
+    int32_t probe_eclipse;
     /* probe.gamemode: port-only Main.GameMode override (0-3). */
     int32_t probe_game_mode;
     /* probe.hardcore = 1: set my player's difficulty to 2 (hardcore) before
@@ -266,6 +269,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
     c->probe_seed = 0;
+    c->probe_eclipse = 0;
     c->probe_hardcore = 0;
     c->probe_weaken_town = 0;
     c->probe_npc2 = -1;
@@ -542,6 +546,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.npc2") == 0) c->probe_npc2 = (int32_t)v;
         else if (strcmp(key, "probe.halloween") == 0) c->probe_halloween = (int32_t)v;
         else if (strcmp(key, "probe.xmas") == 0) c->probe_xmas = (int32_t)v;
+        else if (strcmp(key, "probe.eclipse") == 0) c->probe_eclipse = (int32_t)v;
         /* probe.gamemode: Main.GameMode override (0-3, 3 = journey). */
         else if (strcmp(key, "probe.gamemode") == 0) c->probe_game_mode = (int32_t)v;
         /* probe.difficulty_unlocked: DifficultySliderPower.GetIsUnlocked. */
@@ -4398,6 +4403,8 @@ worker:
             sim->world.halloween = 1;
         if (cfg.probe_xmas)
             sim->world.x_mas = 1;
+        if (cfg.probe_eclipse)
+            sim->world.eclipse = 1;
         if (cfg.probe_difficulty >= 0.0f) {
             /* DifficultySliderPower slider (CreativePowers.cs 892-915). */
             sim->difficulty_slider.value = cfg.probe_difficulty;
