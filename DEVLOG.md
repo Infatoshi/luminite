@@ -9144,3 +9144,36 @@ Next step: item_place.c remaining 3 sites, find_recipes.c 20 / equips.c 20 /
 item_check.c 22 / tile_object.c 22 classifications, then the LANE-DONE
 summary.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 27)
+
+<!-- ai: GLM-5.3 -->
+SolidTileAllowBottomSlope platform arm ported in both copies, commit 789d8537
+on glm/fuzz, `make test` 462 PASS / 0 fail. Started with the rule-11 glm-base
+merge (already up to date). WorldGen.PlatformProperTopFrame
+(WorldGen.cs:51958-51974, PlatformFrameWidth 18 TileObjectData.cs:4964) wired
+into the equips.c boots_flames inline copy and the player_update_full.c
+wg_solid_allow_bottom_slope copy; a top slope now passes only for a platform
+with a proper top frame, else no flames (the C# fall-through kept). New
+port-only tick_tape keys: probe.walk=T (held controlRight; the tape has no
+movement keys) and probe.tiles' optional 6th slope field (TR_STATE_SLOPE
+encoding). Evidence: am-1006 + probe.armor=3,4822 (Flame Waker Boots) +
+probe.walk=5 + a sloped platform row at feet+1 fired the arm 16x/session
+(instrumented build; a plain platform never enters the branch - the C# arm
+needs topSlope); clean build A/B byte-identical over two runs (state.zst
+221f3429, events.zst 3c31804d, scratch/fuzz/r4-s27-boots). No oracle evidence
+(probe-only). equips.c 20 -> 18 grep lines; player_update_full.c 1 -> 0;
+player/ UNIMPLEMENTED 504 -> 500. Also classified en route in find_recipes.c
+(10 sites): the CollectItems/AddFakeCounts/AddToAvailableRecipes overflow
+guards are fixed-buffer caps mirroring the C#'s unbounded Dictionary/List
+(Recipe.cs:482-596), the chest=%d backstop is unreachable (Player.chest is
+only -5..-1 or >-1), the PlayerMeetsTileRequirements guard needs a required
+tile outside 0..699 (vanilla max is below 699), and the CollectGuideRecipes
+arm needs Main.guideItem non-air with no probe key for the crafting hover.
+Checks: rule-10 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s27-sweep.log); tape-replay PASS x4 (am-1006,
+pf-death-mediumcore, xs-gm2, pf-hold-frame).
+
+Next step: equips.c 18 / item_check.c 22 / tile_object.c 22 /
+find_recipes.c CollectGuideRecipes write-ups, then the LANE-DONE summary.
+<!-- /ai -->
