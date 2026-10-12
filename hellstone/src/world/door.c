@@ -1672,12 +1672,44 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
             for (j2 = ny; j2 < ny + 2; j2++)
                 wu_set_frame_y(mw, i2, j2,
                                (int16_t)(tile_frame_y(mw, i2, j2) + num65));
-    } else if (type == 494 || type == 338 || type == 209
+    } else if (type == 338) {
+        /* Fireworks launcher. Player.cs 26156-26173: one rocket per
+         * (myX, num19) cell; aiStyle 73 rockets mark the cell taken. */
+        int32_t num19 = my_y;
+        int32_t l;
+        int taken = 0;
+        int32_t proj_slot = -1;
+        flag2 = 1;
+        if (tile_frame_y(w, my_x, num19) == 18)
+            num19--;
+        for (l = 0; l < 1000 && l < TR_TICK_SIM_PROJECTILE_CAP; l++) {
+            if (sim->projectiles[l].active && sim->projectiles[l].ai_style == 73
+                && sim->projectiles[l].ai[0] == (float)my_x
+                && sim->projectiles[l].ai[1] == (float)num19) {
+                taken = 1;
+                break;
+            }
+        }
+        if (!taken) {
+            /* 419 + Main.rand.Next(4) (Player.cs 26171). */
+            rc = tr_projectile_new(sim, (float)(my_x * 16 + 8),
+                                   (float)(num19 * 16 + 2), 0.0f, 0.0f,
+                                   419 + tr_rng_next_max(&sim->main_rand, 4,
+                                                         26171u),
+                                   0, 0.0f, sim->world.my_player,
+                                   (float)my_x, (float)num19, 0.0f,
+                                   &proj_slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (proj_slot >= 0)
+                sim->projectiles[proj_slot].originated_from_activable_tile = 1;
+        }
+    } else if (type == 494 || type == 209
                || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED TileInteractionsUse type=%d Player.cs:%d",
                                 (int)type,
-                                type == 494 ? 26139 : type == 338 ? 26149
+                                type == 494 ? 26139
                                 : type == 209 ? 26649
                                 : 26427);
     } else if (type == 334) {
