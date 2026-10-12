@@ -5751,7 +5751,10 @@ worker:
                         (int)tick_number, cfg.dump_dir, ck.root_hex);
             }
             if (strcmp(ck.root_hex, rec->digest) != 0) {
-                char tick_dir[TR_TICK_TAPE_PATH];
+                /* Sized for the "/tick-%d" suffix snprintf appends to the
+                 * up-to-TR_TICK_TAPE_PATH tape_dir (would otherwise warn
+                 * with -Wformat-truncation and silently truncate). */
+                char tick_dir[TR_TICK_TAPE_PATH + 32];
                 int sec;
                 static const char *sec_names[8] = {
                     "identity", "tiles", "world_globals", "generation_globals",
