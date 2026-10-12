@@ -7,6 +7,7 @@
 #include "terraria/world/orb_smash.h"
 
 #include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -68,34 +69,6 @@ static int32_t closest_player(const tr_tick_sim_t *sim, float num5, float num6)
     return plr;
 }
 
-static int dust_on_screen(tr_tick_sim_t *sim, int32_t x, int32_t y, int *hit)
-{
-    int32_t pad;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t px;
-    int32_t py;
-
-    /* Dust.NewDust Dust.cs 144-165. Screen cull before any Main.rand. */
-    *hit = 0;
-    if (sim->world.game_menu || sim->world.game_paused
-        || sim->world.world_gen_gen || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    pad = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x) - pad;
-    ry = tr_f32_to_i32(sim->world.screen_position.y) - pad;
-    rw = sim->world.screen_width + pad * 2;
-    rh = sim->world.screen_height + pad * 2;
-    px = x * 16;
-    py = y * 16;
-    if (px + 10 <= rx || py + 10 <= ry || px >= rx + rw || py >= ry + rh)
-        return TR_TICK_OK;
-    *hit = 1;
-    return TR_TICK_OK;
-}
-
 int tr_tick_orb_kill_tile_dust(tr_tick_sim_t *sim, int32_t x, int32_t y,
                                int fail)
 {
@@ -105,7 +78,6 @@ int tr_tick_orb_kill_tile_dust(tr_tick_sim_t *sim, int32_t x, int32_t y,
     int32_t frame_x;
     int32_t n;
     int32_t k;
-    int on_screen;
     int rc;
 
     if (!sim || !sim->ck || !sim->ck->world_owned)
@@ -133,13 +105,13 @@ int tr_tick_orb_kill_tile_dust(tr_tick_sim_t *sim, int32_t x, int32_t y,
             num = 5;
         else
             num = (tr_rng_next_max(&sim->gen_rand, 2, 50924u) != 0) ? 1 : 14;
-        (void)num;
-        rc = dust_on_screen(sim, x, y, &on_screen);
+        /* Dust.NewDust(i*16, j*16, 16, 16, num) WorldGen.cs 51093: default
+         * SpeedX/SpeedY 0, Alpha 0, Scale 1f. The screen cull and the
+         * Main.rand draws live inside (Dust.cs 144-273, combat.c). */
+        rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16, num,
+                             0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, NULL);
         if (rc != TR_TICK_OK)
             return rc;
-        if (on_screen)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED KillTile_MakeTileDust Dust.NewDust WorldGen.cs:51011");
     }
     return TR_TICK_OK;
 }

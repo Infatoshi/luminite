@@ -177,6 +177,13 @@ typedef struct {
      * TryPlacingAGolfBallNearANearbyTee arm (Player.cs:41038, no recording
      * holds a golf ball near a tee). */
     int32_t probe_golf;
+    /* probe.orb = T: port-only orb smash — at tick T-1 lay a 2x2 shadow orb
+     * (31) at +3..+4 columns, on the two rows above the feet, put a Pwnhammer
+     * (367, tile 31 is a hammer tile) in slot 0 (selected), and from tick T
+     * through T+11 left-click pulses on the orb (WorldGen.KillTile fail on
+     * tile 31 reaches the KillTile_MakeTileDust dust and orb-smash drop
+     * arms). */
+    int32_t probe_orb;
     /* probe.cam = 1: port-only camera — at tick 0 Main.screenPosition is
      * centered on the player (the real client follows the player; a bare
      * probe session leaves the restored (0,0), so Dust.NewDust's screen
@@ -375,6 +382,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_chest_name = 0;
     c->probe_dresser = 0;
     c->probe_golf = 0;
+    c->probe_orb = 0;
     c->probe_cam = 0;
     c->probe_drop = -1;
     c->probe_mouse = -1;
@@ -687,6 +695,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.chest_name") == 0) c->probe_chest_name = (int32_t)v;
         else if (strcmp(key, "probe.dresser") == 0) c->probe_dresser = (int32_t)v;
         else if (strcmp(key, "probe.golf") == 0) c->probe_golf = (int32_t)v;
+        else if (strcmp(key, "probe.orb") == 0) c->probe_orb = (int32_t)v;
         else if (strcmp(key, "probe.cam") == 0) c->probe_cam = (int32_t)v;
         else if (strcmp(key, "probe.drop") == 0) c->probe_drop = (int32_t)v;
         else if (strcmp(key, "probe.mouse") == 0) c->probe_mouse = (int32_t)v;
@@ -3923,6 +3932,8 @@ static int tape_main(int argc, char **argv)
     int32_t probe_tileuse_t = -1;
     int32_t probe_golf_x = 0;
     int32_t probe_golf_y = 0;
+    int32_t probe_orb_x = 0;
+    int32_t probe_orb_y = 0;
     int32_t resume_aim_y = 0;
     tr_tick_statelog_t *slog = NULL;
     FILE *rng_out = NULL;
@@ -5383,6 +5394,54 @@ worker:
             cur_action.mouse_x = probe_golf_x;
             cur_action.mouse_y = probe_golf_y;
             cur_action.mouse_left = (uint8_t)(((t - cfg.probe_golf) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_orb > 0 && t == cfg.probe_orb - 1) {
+            /* Lay a 2x2 shadow orb (31) 3-4 tiles right of the centre, on the
+             * two rows above the feet, grounded on the row below, and put a
+             * Solar Flare Pickaxe in slot 0 (the probe.tile pattern). */
+            tr_world_t *tw = &sim->ck->world;
+            tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            int32_t ax, ay, k;
+            if (fx0 + 4 < 0 || fy0 - 2 < 0 || fx0 + 4 >= tw->width
+                || fy0 - 1 >= tw->height) {
+                fprintf(stderr, "FAIL probe.orb tile (%d,%d)\n", fx0 + 3, fy0 - 2);
+                goto fail;
+            }
+            for (k = 0; k < 4; k++) {
+                size_t tid;
+                ax = fx0 + 3 + k % 2;
+                ay = fy0 - 2 + k / 2;
+                tid = tr_tile_id(tw, ax, ay);
+                tw->tile_type[tid] = 31;
+                tw->state[tid].bits |= TR_STATE_ACTIVE;
+                tw->state[tid].frame_x = (int16_t)(k % 2 * 18);
+                tw->state[tid].frame_y = (int16_t)(k / 2 * 18);
+                tr_tick_dirty_xy(ax, ay);
+            }
+            int orc = tr_item_set_defaults(&mp->inventory[0], 367);
+            if (orc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL probe.orb pickaxe rc=%d %s\n", orc, sim->err);
+                goto fail;
+            }
+            mp->selected_item = 0;
+            probe_orb_x = (fx0 + 3) * 16 + 8;
+            probe_orb_y = (fy0 - 2) * 16 + 8;
+        }
+        if (cfg.probe && cfg.probe_orb > 0 && t >= cfg.probe_orb
+            && t <= cfg.probe_orb + 11) {
+            /* Port-only left-clicks on the orb with the mouse parked on it,
+             * press pulses every other tick (ItemCheck, Player.cs:24216). */
+            memset(&cur_action, 0, sizeof(cur_action));
+            /* The tape mouse is screen-relative (Main.tileTargetX =
+             * (mouseX + screenPosition.X) / 16, Player.cs:14227) and the
+             * screen is the probe.screen player-centered pin above. */
+            cur_action.mouse_x = probe_orb_x
+                - (int32_t)sim->world.screen_position.x;
+            cur_action.mouse_y = probe_orb_y
+                - (int32_t)sim->world.screen_position.y;
+            cur_action.mouse_left = (uint8_t)(((t - cfg.probe_orb) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_drop >= 0 && t >= cfg.probe_drop) {
             /* Port-only throw press: the drop fires on the first press tick
