@@ -9473,3 +9473,23 @@ s28 from session 28 untouched). Round 4 complete, all 1262 npc+projectile
 stops ported or classified; blocked/unreachable list with reasons in
 PROGRESS.md. LANE-DONE.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 31)
+
+Round 5 (worldgen beyond standard), no port code change needed. Blocker
+found and fixed: the six p2-* oracle captures were copied without their
+content-addressed tile chunk stores (<world>/store/chunks), so every
+accept-fast failed at checkpoint load; pulled all six store/ dirs
+read-only from tetra (~14 GB; 24043 chunks for crimson, count and
+sample hashes verified). Results: accept-fast 107/107 PASS for
+p2-crimson, p2-drunk, p2-medium, p2-large, p2-secret; p2-worthy
+106/107 (pass 32 dungeon: "oracle rng main.calls expected=1 actual=2",
+one extra Main.rand draw in the port, gen_draws equal). accept-exact
+pass 106: PASS prefix [0,107) for crimson (RNG transcript + draw counts
+equal), drunk, secret, medium, large. The existing worldgen port already
+handles the evil/drunk/size/celebration/worthy identity axes. Open:
+p2-worthy pass 32 extra-main-draw debug (accept-exact pass 32 sidecar
+transcript to locate the site). No repo code change, so no
+re-verification of standard or make test needed.
+<!-- /ai -->
