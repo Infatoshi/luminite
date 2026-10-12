@@ -212,6 +212,11 @@ typedef struct {
      * movement keys), so a walking-pace arm (velocity.x != 0 with
      * velocity.y == 0, e.g. the boots flame trail) gets real input. */
     int32_t probe_walk;
+    /* probe.dash = N: port-only dash state — player.dash/dashType N with
+     * dashDelay -1 (a dash already started, as KeyDoubleTap leaves it,
+     * Player.cs:47294 callers; the tape has no double-tap), forced every
+     * tick so DashMovement runs its dashDelay < 0 arm. */
+    int32_t probe_dash;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -372,6 +377,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_invui = 0;
     c->probe_ctrlinv = -1;
     c->probe_walk = -1;
+    c->probe_dash = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
@@ -680,6 +686,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.ctrlinv") == 0) c->probe_ctrlinv = (int32_t)v;
         else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
         else if (strcmp(key, "probe.walk") == 0) c->probe_walk = (int32_t)v;
+        else if (strcmp(key, "probe.dash") == 0) c->probe_dash = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5393,6 +5400,13 @@ worker:
              * dead tick (releaseInventory 1 -> Open(), Player.cs:14682). */
             sim->players[sim->world.my_player].control_inv = 1;
             sim->players[sim->world.my_player].release_inventory = 1;
+        }
+        if (cfg.probe && cfg.probe_dash >= 0) {
+            /* Port-only dash state: dashType N with dashDelay -1, a dash
+             * already started (KeyDoubleTap callers, Player.cs:20728). */
+            sim->players[sim->world.my_player].dash = cfg.probe_dash;
+            sim->players[sim->world.my_player].dash_type = cfg.probe_dash;
+            sim->players[sim->world.my_player].dash_delay = -1;
         }
         if (rc != TR_TICK_OK) {
             fprintf(stderr, "FAIL tick=%d apply-action %s\n", (int)tick_number,

@@ -246,38 +246,6 @@ static int can_move_forward_on_rope(tr_tick_sim_t *sim, const tr_tick_player_t *
     return 1;
 }
 
-/* DashMovement Player.cs:17777 on a clean copper loadout (dashType 0). */
-static int dash_movement_rope(tr_tick_sim_t *sim, tr_tick_player_t *p)
-{
-    if (p->dash_delay == 0)
-        p->dash = p->dash_type;
-    if (p->dash == 0) {
-        p->dash_time = 0;
-        p->dash_delay = 0;
-    }
-    if (p->dash == 2 && p->eoc_dash > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DashMovement dash==2 Player.cs:17787");
-    if (p->dash == 3 && p->dash_delay < 0 && p->who_am_i == sim->world.my_player)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DashMovement dash==3 Player.cs:17841");
-    if (p->dash_delay > 0) {
-        if (p->eoc_dash > 0)
-            p->eoc_dash--;
-        if (p->eoc_dash == 0)
-            p->eoc_hit = -1;
-        p->dash_delay--;
-        return TR_TICK_OK;
-    }
-    if (p->dash_delay < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DashMovement dashDelay<0 Player.cs:17904");
-    if (p->dash <= 0 || p->mount.active)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED DashMovement dash=%d Player.cs:17999",
-                            (int)p->dash);
-}
 
 /* Player.UpdateControlHolds Player.cs:23724. */
 void tr_player_update_control_holds(tr_tick_sim_t *sim, tr_tick_player_t *p)
@@ -653,7 +621,7 @@ int tr_player_rope_pulley(tr_tick_sim_t *sim, int32_t slot, int *took_pulley_arm
         p->rocket_frame = 0;
         p->can_rocket = 0;
         p->rocket_release = 0;
-        rc = dash_movement_rope(sim, p);
+        rc = tr_player_dash_movement(sim, slot);
         if (rc != TR_TICK_OK)
             return rc;
         tr_player_update_control_holds(sim, p);

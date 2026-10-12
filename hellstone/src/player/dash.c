@@ -298,22 +298,6 @@ static int set_door_helper_time(tr_tick_sim_t *sim, int32_t player_slot, int32_t
     return TR_TICK_OK;
 }
 
-static void stop_vanity(tr_tick_player_t *p)
-{
-    /* Player.StopVanityActions Player.cs:27064. SitUp PlayerSittingHelper.cs:69.
-     * NetMessage is netMode 0 no-op. StopSleeping: the caller fails
-     * closed on a sleeping player (no fixture dashes out of a bed). */
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
-    if (p->sitting.is_sitting) {
-        p->sitting.is_sitting = 0;
-        p->sitting.offset_for_seat.x = 0.0f;
-        p->sitting.offset_for_seat.y = 0.0f;
-        p->sitting.sitting_index = -1;
-        p->sitting.details.is_a_toilet = 0;
-    }
-}
-
 static void give_immune(tr_tick_player_t *p, int32_t time)
 {
     /* Player.GiveImmuneTimeForCollisionAttack Player.cs:17344. */
@@ -1064,14 +1048,9 @@ int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot)
     }
 
     if (p->dash_delay < 0) {
-        /* UNREACHABLE from tape controls (scripts/coverage-map.py): the
-         * dash's left/right input stands a seated or sleeping player up in
-         * UpdateSitting / sleeping.UpdateState (Player.cs 21792-21795) before
-         * DashMovement. */
-        if (p->sleeping.is_sleeping)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED dash StopSleeping Player.cs:17905");
-        stop_vanity(p);
+        /* StopVanityActions Player.cs:27071 (StopPettingAnimal, sitting.SitUp,
+         * sleeping.StopSleeping; NetMessage is a netMode 0 no-op). */
+        tr_player_stop_vanity_actions(p);
         num8 = 12.0f;
         num9 = 0.992f;
         num10 = p->acc_run_speed;
