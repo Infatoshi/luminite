@@ -115,12 +115,12 @@ static int worldgen_solid_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 1;
 }
 
-/* Item.NPCtoBanner. Item.cs 1897. Type 345 is not in the switch; default 0. */
+/* Item.NPCtoBanner. Item.cs 1897-2640. Full switch lives in loot.c
+ * (tr_item_npc_to_banner): named negative ids, table for vanilla ids,
+ * default 0. */
 static int32_t npc_to_banner(int32_t id)
 {
-    if (id == 345)
-        return 0;
-    return -1;
+    return tr_item_npc_to_banner(id);
 }
 
 static int32_t npc_banner_id(const tr_tick_npc_t *npc)

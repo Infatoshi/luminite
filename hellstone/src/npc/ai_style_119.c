@@ -73,12 +73,12 @@ static int32_t npc_banner_id(const tr_tick_npc_t *npc)
     return npc->type;
 }
 
+/* Item.NPCtoBanner. Item.cs 1897-2640. Full switch lives in loot.c
+ * (tr_item_npc_to_banner): named negative ids, table for vanilla ids,
+ * default 0. */
 static int32_t npc_to_banner(int32_t id)
 {
-    /* Item.NPCtoBanner. Item.cs 1897 / 2603-2604. Type 628 -> 274. */
-    if (id == 628)
-        return 274;
-    return -1;
+    return tr_item_npc_to_banner(id);
 }
 
 static int player_downwind(const tr_tick_npc_t *npc, const tr_tick_player_t *pl,

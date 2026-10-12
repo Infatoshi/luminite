@@ -145,12 +145,12 @@ static void rect_union(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     *oh = y2 - y1;
 }
 
-/* Item.NPCtoBanner. Item.cs 2497. Type 420 -> 230. */
+/* Item.NPCtoBanner. Item.cs 1897-2640. Full switch lives in loot.c
+ * (tr_item_npc_to_banner): named negative ids, table for vanilla ids,
+ * default 0. */
 static int32_t npc_to_banner(int32_t id)
 {
-    if (id == 420)
-        return 230;
-    return -1;
+    return tr_item_npc_to_banner(id);
 }
 
 static int32_t npc_banner_id(const tr_tick_npc_t *npc)
