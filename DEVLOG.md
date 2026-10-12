@@ -9458,3 +9458,34 @@ void vault), then dash.c setForbidden (MinionRestTargetAim is a tile scan;
 CommandForbiddenStorm needs Collision.AimingLaserScan +
 CanSpawnSandstormFriendly + the dust pool + a NewProjectile 656 spawn).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 4)
+
+Portable-chest range, commit 5fb776ee on glm/fuzz, `make test` 462 PASS /
+0 fail. Rule-11 glm-base merge: already up to date. Ported the
+HandleBeingInChestRange projectile arms (Player.cs:24942-25018) in chest.c,
+replacing the "UNIMPLEMENTED portable chest range Player.cs:24950"
+fail-close: piggyBankProjTracker (types 525/960) and voidLensChest (734)
+each either re-point chestX/chestY at the tracked projectile's hitbox
+point closest to the player center (Rectangle.ClosestPointInRect,
+Utils.cs 901-916, on the int hitbox) or close the chest with
+Recipe.FindRecipes; flag returns before the placed-chest tile range.
+New sim field void_lens_index mirrors piggy_tracker_index
+(tick_sim.h). Sound calls are no-ops (Main.cs:31674). New port-only
+probe key probe.chest=N (2 live Money Trough, 5 live Void Lens, 6/15
+dead tracker): forces chest -2/-5 with the tracker Set and calls
+tr_tick_player_handle_being_in_chest_range directly, since full
+player_update has no call site (Player.cs:21107 runs via the census
+strips). Reach evidence: instrumented build fired all four arms 400x/400
+ticks on am-1006 + probe=1 (scratch/fuzz/r5-s4-chest/m2 m5 m6 m15), no
+UNIMPLEMENTED; clean-build A/B byte-identical (a2/b2 state.zst
+48ab0536). No oracle evidence (probe-only). Checks: rule-10 sample
+sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s4-sweep.log); tape-replay PASS x8 (am-1006,
+pf-chest-open, pf-chest2-open, pf-chest-key, pf-voidvault-open,
+wl-chest-unlock, pf-drop-recipes, pf-te-platter). player/
+UNIMPLEMENTED 486 -> 482 (the portable range close had 4 grep lines).
+Next step: dash.c setForbidden (MinionRestTargetAim tile scan;
+CommandForbiddenStorm needs Collision.AimingLaserScan +
+CanSpawnSandstormFriendly + the dust pool + a NewProjectile 656 spawn).
+<!-- /ai -->
