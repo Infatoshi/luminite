@@ -173,6 +173,19 @@ typedef struct {
      * Pairs with probe.item and probe.projectile to reach
      * DropSelectedItem_InterruptActionsThatUseAnimations. */
     int32_t probe_drop;
+    /* probe.mouse = type: port-only Main.mouseItem — a SetDefaults'd item of
+     * this type (stack 1) is placed in the mouse slot before tick 1. Pairs
+     * with probe.drop to reach the dropItemCheck mouse-item arms
+     * (Player.cs:3556-3590) and the DropSelectedItem swap (3638). */
+    int32_t probe_mouse;
+    /* probe.fav = slot: port-only favorited flag on that inventory slot.
+     * Pairs with probe.drop to reach the favorited GetItem arm in
+     * DropSelectedItem (Player.cs:3609-3617). */
+    int32_t probe_fav;
+    /* probe.invui = 1: port-only Main.playerInventory = 1. With probe.mouse
+     * and probe.drop the drop condition's mouse-right clause and the
+     * DropSelectedItem mouse swap run (Player.cs:3591, 3638). */
+    int32_t probe_invui;
     /* probe.place = T: port-only object placement — at T-1 the box feet
      * +(1..4, -4..-1) is cleared and the floor row feet +(1..4, 0) is made
      * dirt; from T through T+5 the input is a left-click pulse on feet
@@ -332,6 +345,9 @@ static void cfg_init(tape_cfg *c)
     c->probe_golf = 0;
     c->probe_cam = 0;
     c->probe_drop = -1;
+    c->probe_mouse = -1;
+    c->probe_fav = -1;
+    c->probe_invui = 0;
     c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
@@ -629,6 +645,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.golf") == 0) c->probe_golf = (int32_t)v;
         else if (strcmp(key, "probe.cam") == 0) c->probe_cam = (int32_t)v;
         else if (strcmp(key, "probe.drop") == 0) c->probe_drop = (int32_t)v;
+        else if (strcmp(key, "probe.mouse") == 0) c->probe_mouse = (int32_t)v;
+        else if (strcmp(key, "probe.fav") == 0) c->probe_fav = (int32_t)v;
+        else if (strcmp(key, "probe.invui") == 0) c->probe_invui = (int32_t)v;
         else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
@@ -4704,6 +4723,26 @@ worker:
             prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);
             pp->selected_item = 0;
         }
+        if (prc == TR_TICK_OK && cfg.probe_mouse >= 0) {
+            prc = tr_item_set_defaults(&sim->world.mouse_item, cfg.probe_mouse);
+            if (prc == TR_TICK_OK)
+                sim->world.mouse_item.stack = 1;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_fav >= 0) {
+            if (cfg.probe_fav > 58) {
+                fprintf(stderr, "FAIL tick=0 probe.fav slot %d\n", (int)cfg.probe_fav);
+                goto fail;
+            }
+            /* Slot 58 favors Main.mouseItem (the throw clause skips a
+             * favorited selected item, so the favorited DropSelectedItem arm
+             * only runs on the mouse slot, Player.cs:3591+3609). */
+            if (cfg.probe_fav == 58)
+                sim->world.mouse_item.favorited = 1;
+            else
+                pp->inventory[cfg.probe_fav].favorited = 1;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_invui)
+            sim->world.player_inventory = 1;
         if (prc == TR_TICK_OK && cfg.probe_proj >= 0)
             prc = tr_projectile_new(sim, cx, cy, 1.f, 0.f, cfg.probe_proj, 10, 1.f, sim->world.my_player, 0.f, 0.f, 0.f, &pslot);
         if (prc == TR_TICK_OK && cfg.probe_buff >= 0)
@@ -5213,6 +5252,10 @@ worker:
             memset(&cur_action, 0, sizeof(cur_action));
             cur_action.selected_item = 0;
             cur_action.throw_key = (uint8_t)(((t - cfg.probe_drop) % 2) == 0);
+            /* With probe.invui the same pulse right-clicks, so the drop
+             * condition's mouse-right clause (Player.cs:3591) runs. */
+            if (cfg.probe_invui)
+                cur_action.mouse_right = cur_action.throw_key;
         }
         if (cfg.probe && cfg.probe_place >= 0 && t == cfg.probe_place - 1) {
             /* Clear the target box and lay a dirt floor the tick before the
