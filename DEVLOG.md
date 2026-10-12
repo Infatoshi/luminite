@@ -8800,3 +8800,35 @@ stays 526 grep lines (touch.c 36). Next step: chest.c 33 classification, the
 GetItem port decision for item_drop.c 116/193/199/216, and the LANE-DONE
 summary.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 23)
+
+<!-- ai: GLM-5.3 -->
+chest.c classification pass, commit on glm/fuzz (DEVLOG entry only; no code
+change, no build). Started with the rule-11 glm-base merge (already up to
+date). All 16 sites (33 grep lines) classified, not ports: (a) the two icon
+style gates mirror the C#'s unchecked array indexes - chestTypeToIcon
+[frameX/36] (Player.cs:28634) and dresserTypeToIcon[frameX/54]
+(Player.cs:25944) - so an out-of-table style is the C# IndexOutOfRangeException
+(vanilla styles 0..51 chest / dresser covered by the generated tables);
+(b) ReadSign non-sign tile and the MouseOver_Containers type gate
+(Player.cs:28607) are caller-contract backstops (callers only pass sign /
+chest / chest2 / 467 origins); (c) Chest.Unlock mod chest fires only for
+type2 >= TR_TILE_SETS_COUNT (Chest.cs:513), impossible with vanilla tile
+types; (d) the client dresser/chest net sites (Player.cs:26602, 26791) are
+netMode 1, impossible in single-player recordings; (e) the TileInteractionsUse
+container backstop enumerates the same set as the C# else-if
+(BasicChest < TileID.Count, 29, 97, 463, 491, 467 - Player.cs:26748);
+(f) portable chest range (Player.cs:24950, Money Trough / Void Lens
+projectile-opened storage) is blocked: no probe key sets the piggy tracker,
+no recording reaches it; (g) the new-chest / new-Item sites (no template, no
+empty item template, unknown field, item fields > 320, NPC spawn index >= 200,
+Main.chest[i].item[j] = new Item() unwrap) are checkpoint schema guards
+(NPC.cs:58845); (h) the NEW_CHEST_CAP 8 / TE_ITEM_CAP / TE_ARR_CAP pool caps
+are port-memory pools over C# arrays of 1000 (Main.chest = new Chest[1000]),
+unreachable within one recorded session. Evidence: no build, no probe or sweep
+needed (recordings untouched). player/ UNIMPLEMENTED stays 526 grep lines
+(chest.c 33). Next step: item_drop.c GetItem port decision (116/193/199/216),
+death.c 19 / tile_object.c 22 / item_check.c 22 spot checks, and the LANE-DONE
+summary.
+<!-- /ai -->
