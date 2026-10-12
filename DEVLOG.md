@@ -8602,3 +8602,37 @@ debuffs.c 22.
   mars17-peek (~1 GB; home fs at 96%, 35 GB free - mars17's own statelog will
   still grow past 700 MB before it finishes).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 20)
+
+Batch 20, committed 32892796: ai_style_120.c expertMode stop (NPC.cs
+34084) ported - the last real stop in the file. GetAttackDamage_
+ForProjectiles as file-local attack_damage_for_projectiles (NPC.cs
+1188-1196, journey keeps amount 0), phase-2 expert damage table
+num11-15 (34096-34105), flag2 scheduler slot (34261), dash-override
+(34321); case 11 ethereal lances (34719-34798) were already ported and
+now become reachable. Day enrage forces flag2 (34123) - matches C#.
+tick_tape: new probe.npc_ai3=N (spawn probe.npc with ai[3]=N; 1 =
+IsInPhase2 33941-33947) and probe.night=1 now also sets Main.dayTime
+false standalone for NPC probes (was shake-only).
+
+Evidence: probe (probe.npc=636 probe.gamemode=1 probe.night=1
+probe.npc_ai3=1, hv-shoot-674 base, 3000 ticks) pre-port fails tick 1
+exactly "unimplemented AI_120 expertMode NPC.cs 34084"; post-port passes
+twice per gamemode with identical state.zst (gm0 813e669f4c7d7ad8, gm1
+5b24d437d2ea1c9a, gm2 53ea47951fb7cf4b), digests differ per mode
+(expert damage selection live). Instrumented build confirmed the
+flag2 scheduler slot, the dash-override and case 11 (200 lance ticks)
+each executed. Enrage note: day probe kills the player at tick 348
+(9999 damage) -> fuzz lane's KillMe stop, not mine. make test PASS;
+five tape-replays PASS; rule-10 sample sweep (foreground, JOBS=4):
+72 runs, 0 FAIL, 0 unimpl. No oracle evidence. Rule 11 checked
+(file-local static matches the per-style helper convention). Scratch
+~/luminite-anvil/scratch/npc/s120/.
+
+ai_style_120.c: 7 -> 6 grep stops, all remaining port-safety
+(target>=300 guard, default ai[0], FindFrame type guard, type-636
+dispatch). Next step: combat.c residue (Gore 1153 extras, HitEffect
+66064 per-type arms, Damage 10385), projectile_update.c Kill
+catch-alls, npc_update.c residue.
+<!-- /ai -->
