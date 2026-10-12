@@ -7959,3 +7959,39 @@ style-24 default (NPC.cs 55908) is hit by type 611 (C# 55957, frame
 state machine with Main.rand). No prior lane ported these (rule 11
 checked). No oracle evidence (port-only probes only).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 13)
+
+Batch 13, committed a6b10228: KnockbackToEnemiesMultiplier ported and the
+two ai_style_003.c expert-mode fail-closed stops removed. New helper
+tr_npc_knockback_to_enemies_multiplier in npc_new.c (GameModeData.cs
+11-45: normal 1, expert 0.9, master 0.8, journey 1, alongside the
+existing town-damage helper), used at three sites that previously
+hardcoded the NormalMode value: Creature from the Deep non-wet arm
+(NPC.cs 42552-42553, was fail_line 42553), Butcher knockback reset
+(NPC.cs 43540-43545), The Possessed (NPC.cs 43547-43548); the
+(type==460||type==469) && expert_mode guard at 43543 is gone.
+
+Evidence: pre-port probe (probe=1 probe.npc=460 probe.seed=5) failed at
+tick 1 "unimplemented AI_003_Fighters NPC.cs 43543" (session 12's sweep
+showed the same upstream stop for 461/469). Post-port probes pass: 461
+and 469 to 300 ticks in expert (probe.gamemode=1) and master (2), twice
+each with identical state.zst per config (24f60bb2.../726e925a... and
+c063b0d2.../6f14206e...). 460 passes to tick 100 twice per mode
+(69c848cc.../ad272361...) and then dies at the fuzz lane's
+player/death.c KillMe anniversary stop (Player.cs 32111, tick 143
+expert / 102 master) - the Butcher kills the player; that stop is not
+mine. No oracle evidence (port-only probes). make test PASS (462 PASS,
+exit 0); tape-replay hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill,
+fk-ml-kill PASS; rule-10 sample sweep (foreground, JOBS=4): 71 runs,
+0 FAIL, 0 unimpl. Rule 11 checked (no lane had the helper).
+
+Session-12 map resolved: the style-5 default (NPC.cs 58423) 14 types
+and the style-24 type-611 owl arm were already ported
+(find_frame_styles.c owl at 55957-56006); nothing to do there.
+Remaining npc_update.c stops are the documented-unreachable set from
+session 12 plus the 13050 aiStyle catch-alls. Next: loot.c
+documentation batch, combat.c remaining sites, ai_style_087/088
+clusters, ai_style_005 zenith mech-queen orbit/laser/leash
+(NPC.cs 37903/37993/38189).
+<!-- /ai -->
