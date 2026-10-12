@@ -10583,3 +10583,14 @@ identical. At 96 envs the launch fails (the 32 KB per-thread stack
 reservation no longer fits); a NULL from the device heap shows as cold site
 3, never as a divergence.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+Liquid lane: Main.liquid/liquidBuffer are typed copies in tr_tick_sim_t
+(liquid_state, loaded once in tr_tick_sim_load, written back in
+tr_tick_sim_store before the statelog/pack re-encodes). Liquid.UpdateLiquid
+and friends touch no tree arrays; wu_liq_obj/wu_lbuf_obj return typed
+pointers. Tree-path attribution for s4 Main.liquid drops 692 pages
+(2.7 MB) -> gone (fk-golem, base-v2) or a constant 1 page that is the
+statelog encode path, not tick access (arena-eow-day, wl-bloodmoon).
+71-run sample sweep clean; liq-gap-800 replays PASS.
+<!-- /ai -->
