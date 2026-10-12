@@ -231,6 +231,13 @@ typedef struct {
      * scenario checkpoint's identity) so Recipe.CollectGuideRecipes runs in
      * the FindRecipes callers (Recipe.cs:610). */
     int32_t probe_guide;
+    /* probe.chest = N: port-only open portable chest, forced every tick so
+     * HandleBeingInChestRange runs its projectile arms (Player.cs:24950):
+     * 2 = chest -2 with a spawned Money Trough (525), 5 = chest -5 with a
+     * spawned Void Lens (734), 6 = chest -2 tracking an inactive slot (the
+     * close arm). */
+    int32_t probe_chest;
+    int32_t probe_chest_proj;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -395,6 +402,8 @@ static void cfg_init(tape_cfg *c)
     c->probe_dash = -1;
     c->probe_sleep = 0;
     c->probe_guide = -1;
+    c->probe_chest = 0;
+    c->probe_chest_proj = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
@@ -707,6 +716,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.dash") == 0) c->probe_dash = (int32_t)v;
         else if (strcmp(key, "probe.sleep") == 0) c->probe_sleep = (int32_t)v;
         else if (strcmp(key, "probe.guide") == 0) c->probe_guide = (int32_t)v;
+        else if (strcmp(key, "probe.chest") == 0) c->probe_chest = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5499,6 +5509,52 @@ worker:
                     tw->state[tid].frame_y = 18;
                     tr_tick_dirty_xy(bx, by);
                 }
+            }
+        }
+        if (cfg.probe && cfg.probe_chest) {
+            /* Port-only open portable chest, as Main.TryInteractingWith
+             * MoneyTrough / TryInteractingWithVoidLens leave the player
+             * (chest -2 / -5 with the tracker Set, Main.cs 31690+): forced
+             * every tick so HandleBeingInChestRange runs its projectile
+             * arms (Player.cs:24950). The projectile spawns once, at the
+             * player, as the item use would. */
+            tr_tick_player_t *cp = &sim->players[sim->world.my_player];
+            int32_t forced_chest = (cfg.probe_chest == 5 || cfg.probe_chest == 15) ? -5 : -2;
+            if (cfg.probe_chest != 6 && cfg.probe_chest != 15
+                && cfg.probe_chest_proj == -1) {
+                int32_t pslot = -1;
+                int32_t ptype = (forced_chest == -5) ? 734 : 525;
+                if (tr_projectile_new(sim, cp->position.x + (float)cp->width / 2.0f,
+                                      cp->position.y, 0.0f, 0.0f, ptype, 0, 0.0f,
+                                      sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                                      &pslot) == TR_TICK_OK && pslot >= 0)
+                    cfg.probe_chest_proj = pslot;
+                else
+                    cfg.probe_chest_proj = -2; /* spawn failed, don't retry */
+            }
+            if (cfg.probe_chest == 6 || cfg.probe_chest == 15
+                || cfg.probe_chest_proj == -2) {
+                /* Track an inactive slot: the close arm (Player.cs:24955). */
+                int32_t i;
+                cfg.probe_chest_proj = -2;
+                for (i = 0; i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+                    if (!sim->projectiles[i].active) {
+                        cfg.probe_chest_proj = i;
+                        break;
+                    }
+                }
+            }
+            if (cfg.probe_chest_proj >= 0) {
+                cp->chest = forced_chest;
+                if (forced_chest == -5)
+                    sim->void_lens_index[sim->world.my_player] = cfg.probe_chest_proj;
+                else
+                    sim->piggy_tracker_index[sim->world.my_player] = cfg.probe_chest_proj;
+                /* The full player_update has no HandleBeingInChestRange call
+                 * site (Player.cs:21107 runs it from the census strips); the
+                 * probe is the caller, as with probe.guide. */
+                tr_tick_player_handle_being_in_chest_range(sim,
+                                                           sim->world.my_player);
             }
         }
         if (rc != TR_TICK_OK) {

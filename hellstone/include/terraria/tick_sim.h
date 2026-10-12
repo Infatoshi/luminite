@@ -155,6 +155,12 @@ typedef struct tr_tick_sim {
      * Set only in Main.TryInteractingWithMoneyTrough (a right-click on the
      * pet while drawing). Zero-initialised with the sim. */
     int32_t piggy_tracker_index[TR_TICK_SIM_PLAYER_CAP];
+    /* Player.voidLensChest.ProjectileLocalIndex per player, mirroring
+     * piggyBankProjTracker above (TrackedProjectileReference, schema "empty
+     * object layout"). Clear (index -1) runs in HandleBeingInChestRange and
+     * in the dresser arm of TileInteractionsUse; Set only in
+     * Main.TryInteractingWithVoidLens. Zero-initialised with the sim. */
+    int32_t void_lens_index[TR_TICK_SIM_PLAYER_CAP];
     /* Projectile.DamageType (TML class, schema-skipped) as the vanilla
      * DamageClass type id, and OriginalCritChance / OriginalArmorPenetration
      * (Projectile.TML.cs 93, 119-137). A restored projectile reads 0, the
