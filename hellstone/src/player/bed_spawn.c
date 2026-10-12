@@ -310,7 +310,8 @@ static int check_spawn_internal(tr_tick_sim_t *sim, int32_t x, int32_t y)
 }
 
 /* Player.CheckSpawn Player.cs:44964. */
-static int check_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y)
+/* Player.CheckSpawn Player.cs:44964. Shared with death.c / recall.c Spawn. */
+int tr_player_check_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     uint8_t flag;
     int result;
@@ -571,7 +572,7 @@ static int bed_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
     if (p->spawn_x == num30 && p->spawn_y == num31) {
         remove_spawn(sim, p, slot);
         /* Main.NewText SpawnPointRemoved Player.cs:26419. dedServ no-op. */
-    } else if (check_spawn(sim, num30, num31)) {
+    } else if (tr_player_check_spawn(sim, num30, num31)) {
         change_spawn(sim, p, num30, num31);
         /* Main.NewText SpawnPointSet Player.cs:26423. dedServ no-op. */
     }

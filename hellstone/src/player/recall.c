@@ -302,27 +302,6 @@ static void find_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
 }
 
-static int check_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y)
-{
-    uint16_t t;
-    size_t id;
-    int active;
-
-    /* Player.CheckSpawn_Internal Player.cs:44973. */
-    if (x < 10 || x > sim->world.max_tiles_x - 10 || y < 10
-        || y > sim->world.max_tiles_x - 10)
-        return 0;
-    if (!tile_in_world(sim, x, y - 1))
-        return 0;
-    id = tr_tile_id(&sim->ck->world, x, y - 1);
-    active = (sim->ck->world.state[id].bits & TR_STATE_ACTIVE) != 0;
-    t = sim->ck->world.tile_type[id];
-    if (!active || !tr_tile_sets_is_valid_spawn_point(t))
-        return 0;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED CheckSpawn bed Player.cs:44984");
-}
-
 static void update_social_shadow(tr_tick_player_t *p)
 {
     /* Player.UpdateSocialShadow Player.cs:13842. */
@@ -392,7 +371,7 @@ static int spawn_recall(tr_tick_sim_t *sim, int32_t slot)
         sim->client.instant_bg_counter = 10;
         find_spawn(sim, p);
         if (p->spawn_x >= 0 && p->spawn_y >= 0) {
-            rc = check_spawn(sim, p->spawn_x, p->spawn_y);
+            rc = tr_player_check_spawn(sim, p->spawn_x, p->spawn_y);
             if (rc != 0)
                 return rc;
             p->spawn_x = -1;

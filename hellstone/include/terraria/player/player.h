@@ -313,6 +313,12 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
 void tr_player_del_buff(tr_tick_player_t *p, int32_t b);
 /* Player.PlaceThing. Player.cs 32716. Owned by item_place.c. */
 int tr_player_place_thing(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Player.TryPainting Player.cs:34546. */
+int tr_player_try_painting(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
+                           int32_t y, int painting_a_wall, int apply_anim);
+/* PlaceThing_Tiles_PlaceIt_AutoPaintAndActuate actuator cell Player.cs:33502. */
+int tr_player_place_actuator(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                             int32_t tx, int32_t ty);
 int tr_tick_player_update_dyes(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_visible_accessories(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_reset_visible_accessories(tr_tick_sim_t *sim, int32_t slot);
@@ -324,6 +330,8 @@ int tr_player_add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
 int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 int32_t *j);
 int tr_player_lava_honey(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_lava_honey_flags(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               int32_t i);
 int tr_player_honey_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_lava_honey(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_honey_collision(tr_tick_sim_t *sim, int32_t slot);
@@ -515,6 +523,8 @@ int tr_player_bed_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                              int32_t my_x, int32_t my_y);
 int tr_player_bed_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
                            int32_t my_x, int32_t my_y, int *flag2);
+/* Player.CheckSpawn Player.cs:44964 (bed_spawn.c; shared by Spawn callers). */
+int tr_player_check_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_player_altar_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t my_x, int32_t my_y);
 /* Eternia Crystal Stand (tile 466) use. Player.cs 26190 (npc/ai_style_105.c). */
