@@ -222,13 +222,6 @@ typedef struct tr_tick_checkpoint {
     /* Why prepare_digest last dropped the retained pack (empty: never). */
     char col_fallback_err[160];
     uint8_t player_slot_dirty[256];
-    /* Per-slot sim fingerprints with whoAmI masked out, refreshed by every
-     * tr_tick_sim_store (pack_fp_mark). Equal fingerprints pair slots whose
-     * stored encodings can differ only in the whoAmI window, so the splice
-     * encodes one slot of the group and patches the rest. Cleared by the
-     * poison store path, which rewrites sims without refreshing them. */
-    uint64_t player_twin_fp[256];
-    int player_twin_fp_ready;
     /* Player slots whose tree was edited in place (PinTickIdentity's
      * releaseUseItem / _projectilesToInteractWith writes) since the last
      * splice. Inactive slots are otherwise never marked dirty: their sim
