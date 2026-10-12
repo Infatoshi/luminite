@@ -1788,6 +1788,96 @@ static int player_spore_sac(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+/* FNA Vector2.Normalize. Vector2.cs 198 (local copy; item_shoot.c keeps its
+ * own). */
+static void gelatin_normalize_fna(float *x, float *y)
+{
+    float val;
+
+    val = 1.0f / (float)sqrt((double)(*x * *x + *y * *y));
+    *x *= val;
+    *y *= val;
+}
+
+/* Utils.SafeNormalize. Utils.cs 1046 (local copy; item_shoot.c keeps its
+ * own). */
+static void gelatin_safe_normalize(float x, float y, float defx, float defy,
+                                   float *ox, float *oy)
+{
+    if ((x == 0.0f && y == 0.0f) || (x != x) || (y != y)) {
+        *ox = defx;
+        *oy = defy;
+        return;
+    }
+    gelatin_normalize_fna(&x, &y);
+    *ox = x;
+    *oy = y;
+}
+
+/* Player.VolatileGelatin Player.cs 35460-35491. GetProjectileSource_Accessory
+ * (35489) has no ported-side effect: Projectile.NewProjectile ignores the
+ * source without mods. */
+static int player_volatile_gelatin(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    float num = 640.0f;
+    float cx, cy;
+    int32_t target = -1;
+    int i;
+
+    /* Player.cs 35462-35466. */
+    if (sim->world.my_player != p->who_am_i)
+        return TR_TICK_OK;
+    p->volatile_gelatin_counter++;
+    if (p->volatile_gelatin_counter <= 40)
+        return TR_TICK_OK;
+    p->volatile_gelatin_counter = 0;
+    cx = p->position.x + (float)(p->width / 2);
+    cy = p->position.y + (float)(p->height / 2);
+    /* Player.cs 35468-35479: nearest chaseable NPC the player can hit. */
+    for (i = 0; i < 200 && i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        float ncx, ncy, dx, dy, dist;
+        tr_collision_query_t cq;
+        /* NPC.CanBeChasedBy NPC.cs 73489-73494. */
+        if (!n->active || !n->chaseable || n->life_max <= 5 || n->dont_take_damage
+            || n->friendly || n->immortal)
+            continue;
+        spore_sac_can_hit_init(sim, &cq);
+        /* Collision.CanHit(this, nPC2), the Entity overload. Collision.cs 313. */
+        if (!tr_collision_can_hit(&cq, p->position.x, p->position.y, p->width,
+                                  p->height, n->position.x, n->position.y,
+                                  n->width, n->height))
+            continue;
+        ncx = n->position.x + (float)(n->width / 2);
+        ncy = n->position.y + (float)(n->height / 2);
+        dx = ncx - cx;
+        dy = ncy - cy;
+        /* Vector2.Distance. Vector2.cs 265. */
+        dist = (float)sqrt((double)(dx * dx + dy * dy));
+        if (dist < num) {
+            num = dist;
+            target = i;
+        }
+    }
+    if (target >= 0) {
+        const tr_tick_npc_t *n = &sim->npcs[target];
+        float vx, vy;
+        int32_t pslot = -1;
+        int rc;
+        gelatin_safe_normalize(n->position.x + (float)(n->width / 2) - cx,
+                               n->position.y + (float)(n->height / 2) - cy,
+                               0.0f, 0.0f, &vx, &vy);
+        vx *= 12.0f;
+        vy *= 12.0f;
+        vy -= 1.3f;
+        rc = tr_projectile_new(sim, cx, cy, vx, vy, 937, 65, 7.0f, p->who_am_i,
+                               0.0f, 0.0f, 0.0f, &pslot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                   int32_t slot, tr_ck_value_t *item, int hide)
 {
@@ -2074,8 +2164,11 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->spore_sac = 1;
     }
     if (type == 4987) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED VolatileGelatin Player.cs:12113");
+        /* VolatileGelatin(currentItem) then volatileGelatin = true
+         * (Player.cs 12112-12114). */
+        rc = player_volatile_gelatin(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
         p->volatile_gelatin = 1;
     }
     switch (type) {
@@ -3867,9 +3960,20 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            if (p->owned_projectile_counts[623] < 1)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED Stardust NewProjectile 623 Player.cs:13754");
+            if (p->owned_projectile_counts[623] < 1) {
+                /* Player.cs 13754-13758: num14 = 10 knockback, num15 = 30
+                 * damage, velocity (0, -1), then originalDamage = num15. */
+                int32_t gslot = -1;
+                rc = tr_projectile_new(sim,
+                                       p->position.x + (float)(p->width / 2),
+                                       p->position.y + (float)(p->height / 2),
+                                       0.0f, -1.0f, 623, 30, 10.0f,
+                                       sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                                       &gslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->projectiles[gslot].original_damage = 30;
+            }
         }
     } else if (find_buff_index(p, 187) != -1) {
         tr_player_del_buff(p, find_buff_index(p, 187));

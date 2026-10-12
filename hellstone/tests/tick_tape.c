@@ -302,6 +302,14 @@ typedef struct {
      * 3, mount.c:2215). Pair N=3 with the santank OnStarted dust+gore tail
      * (VanillaExtraJumps.cs:109-146). */
     int32_t probe_ejump;
+    /* probe.equips = 1: port-only UpdateEquips/UpdateArmorSets phase calls
+     * (no existing recording's phase list reaches the equips phases; the
+     * probe is the caller, as with probe.chest). Pair with probe.armor —
+     * e.g. "4,4987" (Volatile Gelatin, Player.cs:12113) or
+     * "0,189;1,190;2,130" (Stardust set, NewProjectile 623
+     * Player.cs:13754) — so ApplyEquipFunctional and the set-bonus arms
+     * run every tick. */
+    int32_t probe_equips;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -479,6 +487,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_qbuff_mana = 0;
     c->probe_hunger = 0;
     c->probe_ejump = -1;
+    c->probe_equips = 0;
     c->probe_chest_proj = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
@@ -804,6 +813,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.qbuff_mana") == 0) c->probe_qbuff_mana = (int32_t)v;
         else if (strcmp(key, "probe.hunger") == 0) c->probe_hunger = (int32_t)v;
         else if (strcmp(key, "probe.ejump") == 0) c->probe_ejump = (int32_t)v;
+        else if (strcmp(key, "probe.equips") == 0) c->probe_equips = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5716,6 +5726,30 @@ worker:
                 rc = tr_player_try_to_reset_hunger(sim, hp);
             if (rc != TR_TICK_OK) {
                 fprintf(stderr, "FAIL tick=%d probe hunger %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+        }
+        if (cfg.probe && cfg.probe_equips) {
+            /* Port-only UpdateEquips / UpdateArmorSets phase calls (no
+             * existing recording's phase list reaches the equips phases).
+             * The probe is the caller, as with probe.chest; pair with
+             * probe.armor for the equipped arms (Player.cs:10500). The
+             * head/body/legs sync mirrors UpdateArmorType
+             * (player_update_full.c:5651, Player.cs:10461). */
+            tr_tick_player_t *xp = &sim->players[sim->world.my_player];
+            xp->head = xp->armor_head_slot[0];
+            xp->body = xp->armor_body_slot[1];
+            xp->legs = xp->armor_leg_slot[2];
+            rc = tr_tick_player_update_equips(sim, sim->world.my_player);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe equips %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
+            rc = tr_tick_player_update_armor_sets(sim, sim->world.my_player);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe armor sets %s\n",
                         (int)tick_number, sim->err);
                 goto fail;
             }
