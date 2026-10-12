@@ -356,7 +356,7 @@ PLAYER += ["builder_acc_status", "unlocked_biome_torches"]
 PLAYER += ["eye_color", "shadow_direction", "under_shirt_color"]
 # The night surface (demon eyes, zombies; arena-eoc with natural spawns).
 NPC += ["old_pos"]
-WORLD += ["npc_fire_fly_chance"]
+WORLD += ["npc_fire_fly_chance", "npc_fire_fly_multiple"]
 NPC += ["old_rot"]
 NPC += ["home_tile_y"]
 
@@ -384,3 +384,17 @@ WORLD += ["npc_mech_queen"]
 
 # statelog 491b4943: Main.moonType, rerolled by a lifted projectile path.
 WORLD += ["moon_type"]
+
+# statelog e0d3d3bb: Main.ProjectileUpdateLoopIndex (projectile_update.c).
+WORLD += ["projectile_update_loop_index"]
+
+# NPC.SpawnNPC lifted whole (spawn_npc.c, 2026-10-12): the world fields its
+# tables read.
+WORLD += ["invasion_size_start", "npc_unlocked_slime_yellow_spawn",
+          "npc_unlocked_slime_purple_spawn", "npc_unlocked_slime_old_spawn",
+          "npc_saved_wizard", "npc_saved_tax_collector", "npc_saved_stylist",
+          "npc_saved_mech", "npc_saved_golfer", "npc_saved_goblin",
+          "npc_moon_lord_fighting_distance", "npc_fire_fly_friendly",
+          "npc_downed_mech_boss1", "npc_downed_mech_boss2", "npc_downed_mech_boss3",
+          "npc_downed_martians", "logic_check_screen_height", "dungeon_y",
+          "npc_cavern_monster_type"]

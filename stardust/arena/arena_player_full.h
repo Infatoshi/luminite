@@ -35,6 +35,7 @@
 #define TR_TICK_SIM_ITEM_CAP TG_ITEM_CAP
 #define TR_TICK_CS_MAX_PLAYERS 255
 #define TR_TICK_CS_MAX_PROJECTILES 1000
+#define TR_TICK_CS_MAX_NPCS 200
 #define TR_TICK_BIN_SECTION_COUNT 6
 
 /* tr_tick_sim_fail on a lifted fail-closed site: record the hellstone
@@ -1821,6 +1822,14 @@ TG_HD static inline float tr_npc_enemy_damage_multiplier(const tg_sim_t *sim)
 {
     int32_t mode = sim->tgs_game_mode;
     return mode == 1 ? 2.0f : (mode == 2 ? 3.0f : 1.0f);
+}
+
+/* npc_new.c tr_npc_knockback_to_enemies_multiplier: GameModeData
+ * KnockbackToEnemiesMultiplier (normal 1, expert 0.9, master 0.8, journey 1). */
+TG_HD static inline float tr_npc_knockback_to_enemies_multiplier(const tg_sim_t *sim)
+{
+    int32_t mode = sim->tgs_game_mode;
+    return mode == 1 ? 0.9f : (mode == 2 ? 0.8f : 1.0f);
 }
 
 /* biomes.c tr_tick_ocean_depths: arena_world_player.h tg_ocean_depths. */

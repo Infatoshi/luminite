@@ -32,7 +32,12 @@ TG_HD static TG_FN int tg_phase_player(tg_sim_t *sim) { return tg_world_phase_pl
 TG_HD static TG_FN int tg_phase_after_player(tg_sim_t *sim) { return tg_world_phase_after_player(sim); }
 
 /* tr_tick_phase_run(sim, "spawn_npc"): NPC.SpawnNPC. */
-TG_HD static TG_FN int tg_phase_spawn(tg_sim_t *sim) { return tg_world_phase_spawn(sim); }
+/* The lifted spawn_npc.c (gen_device.py) is included later; its root is
+ * declared here in the lift's namespace. */
+namespace tgl_spawn_npc {
+TG_HD TG_LIFT_PUB int tr_tick_phase_spawn_npc(tg_sim_t *sim, int32_t slot);
+}
+TG_HD static TG_FN int tg_phase_spawn(tg_sim_t *sim) { return tgl_spawn_npc::tr_tick_phase_spawn_npc(sim, 0); }
 
 /* tick_in_world.c between spawn_npc and the NPC slots (nearby counts,
  * boss indexes, found-active NPC flags, offset delay). */

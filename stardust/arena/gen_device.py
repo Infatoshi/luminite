@@ -92,7 +92,8 @@ DEVICE_ROOTS = [
         # WorldGen tile framing (statelog e6b68da8)
         "tr_tile_sets_main_tile_brick", "tr_tile_sets_gemspark_framing_types",
     ], "tsets_"),
-    ("src/tables/npc_sets.c", [
+    ("src/tables/npc_sets.c", ["tr_npc_sets_danger_that_prevents_other_dangers",
+        "tr_npc_sets_special_spawning_rules", "tr_npc_sets_special_spawning_rules_is_null",
         "tr_npc_sets_counts_as_critter", "tr_npc_sets_can_hit_past_shimmer",
         "tr_npc_sets_belongs_to_invasion_pirate", "tr_npc_sets_belongs_to_invasion_martian_madness",
         "tr_npc_sets_belongs_to_invasion_goblin_army", "tr_npc_sets_belongs_to_invasion_frost_legion",
@@ -313,13 +314,13 @@ def lift(path, roots, prefix=""):
         seen.add(nm)
         kind, text = by_name[nm]
         want.append(nm)
-        for ident in set(IDENT.findall(text)):
+        for ident in dict.fromkeys(IDENT.findall(text)):
             if ident in by_name and ident not in seen:
                 todo.append(ident)
     tables = [nm for nm in want if by_name[nm][0] == "data"]
     used_macros = []
     for nm in want:
-        for ident in set(IDENT.findall(by_name[nm][1])):
+        for ident in dict.fromkeys(IDENT.findall(by_name[nm][1])):
             if ident in macros and ident not in used_macros:
                 used_macros.append(ident)
     order = [name for kind, name, _ in items if name in seen and kind in ("fn", "data")]
@@ -429,6 +430,14 @@ SIM_LIFT = [
     # Player.BiomeTorchHoldStyle (Player.Update's body frame for a held torch).
     ("src/player/item_check.c", ["tr_player_biome_torch_hold_style"], [], {}, None,
      {"ns": "tgl_item_check_bt"}),
+    # NPC.SpawnNPC (the spawn_npc phase), lifted whole in place of the hand
+    # copy in arena_world_spawn.h.
+    ("src/npc/spawn_npc.c", ["tr_tick_phase_spawn_npc", "tr_npc_spawn_solid_tile"], [], {}, None, {"ns": "tgl_spawn_npc"}),
+    ("src/npc/npc_spawn_tables.c", ["tr_npc_spawn_underground", "tr_npc_spawn_cavern"], [], {}, None,
+     {"ns": "tgl_npc_spawn_tables"}),
+    # Player.RotatedRelativePoint (projectile AI styles 20 and 160).
+    ("src/player/item_check.c", ["tr_player_rotated_relative_point"], [], {}, None,
+     {"ns": "tgl_item_check_rrp"}),
     ("src/player/fall.c", ["tr_player_fall"], []),
     ("src/player/regen.c", ["tr_tick_player_update_life_regen", "tr_tick_player_update_mana_regen"],
      []),
@@ -632,7 +641,7 @@ SIM_LIFT = [
     # versions in arena_player_full.h.
     ("src/npc/ai_style_006.c", ["tr_npc_ai_style_006"], ["worm_die", "worm_retype", "copy_interactions"], {}, None,
      {"ns": "tgl_npc_ai006", "players_ext": True,
-      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1"), ("TR_TICK_CS_MAX_NPCS", "200", None)]}),
+      "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1"), ("TR_TICK_CS_MAX_NPCS", "200", "200")]}),
     ("src/npc/ai_style_009.c", ["tr_npc_ai_style_009", "tr_npc_find_frame_style9"], [], {}, None,
      {"ns": "tgl_npc_ai009", "players_ext": True,
       "remap": [("TR_TICK_SIM_PLAYER_CAP", "256", "1")]}),
@@ -704,7 +713,7 @@ def sim_lift(path, roots, skip, statics=None, opts=None):
         if nm in seen or nm not in by_name or nm in skip:
             continue
         seen.append(nm)
-        for ident in set(IDENT.findall(by_name[nm][1])):
+        for ident in dict.fromkeys(IDENT.findall(by_name[nm][1])):
             if ident in by_name and ident not in seen and ident not in skip:
                 todo.append(ident)
     order = [name for kind, name, _ in items if name in seen and name in by_name]
@@ -712,7 +721,7 @@ def sim_lift(path, roots, skip, statics=None, opts=None):
     ns = opts.get("ns") or "tgl_" + re.sub(r"[^a-z0-9]", "_", os.path.splitext(os.path.basename(path))[0])
     used_macros = []
     for nm in order:
-        for ident in set(IDENT.findall(by_name[nm][1])):
+        for ident in dict.fromkeys(IDENT.findall(by_name[nm][1])):
             if ident in macros and ident not in used_macros:
                 used_macros.append(ident)
     head = ["/* ---- %s (namespace %s) ---- */" % (path, ns)]
@@ -856,6 +865,9 @@ STUB_RULES = [
     # statelog 491b4943: Main.CoinRevenge's enemy cache when an NPC carrying
     # picked-up coins despawns (coin_revenge.c); no arena NPC holds coins.
     (r"tr_world_revenge_cache_enemy", "FAIL:990253"),
+    # RevengeManager.CheckRespawns: its markers live in the checkpoint tree.
+    # Nothing to respawn is a no-op; any marker fails closed.
+    (r"tr_world_revenge_check_respawns", "return sim->tgs_revenge_pending ? tg_sim_fail_at(sim, 990255u) : TG_OK;"),
     (r"tr_player_gas_trap_check", "FAIL:990243"),
     (r"set_celebrating", "FAIL:283"),
     (r"tr_world_(open_door|shift_tall_gate)", "FAIL:990241"),
@@ -886,6 +898,56 @@ STUB_HEADERS = ["include/terraria/projectile/projectile.h",
     for f in fs if f.startswith("worldgen") and f.endswith(".h"))
 
 
+_PROTO_IDX = {}
+_SRC_IDX = []
+
+
+def proto_index(text, end):
+    """name -> match of the first `RET name(PARAMS)` followed by END in text.
+
+    One pass per text instead of one regex search per stub name (the
+    per-name search was most of the generator's run time)."""
+    key = (id(text), end)
+    if key not in _PROTO_IDX:
+        idx = {}
+        pat = re.compile(r"(?:^|\n)\s*([A-Za-z_][\w \t*]*?)\b(\w+)\s*\(([^;{]*)\)\s*" + re.escape(end))
+        pos = 0
+        while True:
+            m = pat.search(text, pos)
+            if not m:
+                break
+            idx.setdefault(m.group(2), _Head(m.group(1), m.group(3)))
+            # resume just past this name so overlapping heads are still seen
+            pos = m.start(2) + 1
+        _PROTO_IDX[key] = (text, idx)
+    return _PROTO_IDX[key][1]
+
+
+class _Head:
+    """The two groups the stub writer reads (return type, parameters)."""
+
+    def __init__(self, ret, params):
+        self._g = (None, ret, params)
+
+    def group(self, i):
+        return self._g[i]
+
+
+def src_def_index():
+    """name -> head of its first definition in hellstone/src (walk order)."""
+    if not _SRC_IDX:
+        idx = {}
+        for dp, _, fs in os.walk(os.path.join(HS, "src")):
+            for f in fs:
+                if f.endswith(".c"):
+                    txt = strip_comments(open(os.path.join(dp, f)).read())
+                    txt = re.sub(r"__attribute__\s*\(\(\s*weak\s*\)\)", "", txt)
+                    for k, v in proto_index(txt, "{").items():
+                        idx.setdefault(k, v)
+        _SRC_IDX.append(idx)
+    return _SRC_IDX[0]
+
+
 def stubs(bodies, protos):
     lifted = set(re.findall(r"TG_HD (?:static|TG_LIFT_PUB) [^;(]*?\b(\w+)\s*\(",
                             "\n".join(protos + bodies)))
@@ -897,19 +959,10 @@ def stubs(bodies, protos):
             m = re.fullmatch(pat, name)
             if not m:
                 continue
-            pm = re.search(r"(?:^|\n)\s*([A-Za-z_][\w \t*]*?)\b%s\s*\(([^;{]*)\)\s*;" % name, hdr)
+            pm = proto_index(hdr, ";").get(name)
             if not pm:
                 # No header prototype: the definition's head in the sources.
-                for dp, _, fs in os.walk(os.path.join(HS, "src")):
-                    for f in fs:
-                        if f.endswith(".c"):
-                            txt = strip_comments(open(os.path.join(dp, f)).read())
-                            txt = re.sub(r"__attribute__\s*\(\(\s*weak\s*\)\)", "", txt)
-                            pm = re.search(r"(?:^|\n)\s*([A-Za-z_][\w \t*]*?)\b%s\s*\(([^;{]*)\)\s*\{" % name, txt)
-                            if pm:
-                                break
-                    if pm:
-                        break
+                pm = src_def_index().get(name)
             if not pm:
                 raise SystemExit("stub %s: no prototype in %s" % (name, STUB_HEADERS))
             ret = re.sub(r"\bstatic\s+", "", pm.group(1)).strip()

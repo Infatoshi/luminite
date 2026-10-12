@@ -44,6 +44,8 @@ static const int32_t k_ids[] = {
                                        /* the fairy / underground critters */
     55, 592, 362, 364, 616, 608, 607,  /* SpawnNPC water chain: critters, */
     57, 465, 58, 63,                   /* corrupt / crimson goldfish, piranha, jellyfish */
+    6, -11, -12, 7, 8, 9,              /* corruption surface: Eater of Souls (and its */
+                                       /* net ids), Devourer head / body / tail */
 };
 
 static const char *k_names[512];

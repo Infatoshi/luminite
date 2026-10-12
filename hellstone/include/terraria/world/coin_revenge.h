@@ -6,6 +6,7 @@
 /* NPC.RevengeManager (GameContent/CoinLossRevengeSystem.cs). */
 int tr_world_revenge_cache_enemy(tr_tick_sim_t *sim, const tr_tick_npc_t *npc);
 int tr_world_revenge_check_respawns(tr_tick_sim_t *sim);
+int32_t tr_world_revenge_pending(tr_tick_sim_t *sim);
 void tr_world_revenge_sim_reset(tr_tick_sim_t *sim);
 
 /* NPC.GetNPCInvasionGroup NPC.cs 59625 (npc/loot.c). */

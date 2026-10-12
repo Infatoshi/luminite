@@ -477,6 +477,19 @@ static int rv_spawn_enemy(tr_tick_sim_t *sim, tr_ck_value_t *list, int32_t i)
 
 /* RevengeManager.CheckRespawns CoinLossRevengeSystem.cs 327-384, from
  * NPC.SpawnNPC NPC.cs 61376. */
+int32_t tr_world_revenge_pending(tr_tick_sim_t *sim)
+{
+    /* The RevengeManager marker count (the GPU arena fails closed when it is
+     * not 0, since the markers live in the checkpoint tree); -1 when the
+     * manager cannot be read. */
+    tr_ck_value_t *gt;
+    tr_ck_value_t *list;
+
+    if (rv_manager(sim, &gt, &list) != TR_TICK_OK || !list)
+        return -1;
+    return list->n;
+}
+
 int tr_world_revenge_check_respawns(tr_tick_sim_t *sim)
 {
     rv_pool_t *p;

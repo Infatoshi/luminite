@@ -7,7 +7,8 @@
 # gpu_parity.cu, ...) for the hand-written slim and the kernels, compiled
 # with -rdc and device-linked. make rebuilds only the units whose sources
 # changed, in parallel; ccache keeps units across builds. Run gen_slim.py
-# and gen_device.py first (out/arena/qb.sh does). Run on Tetra.
+# and gen_device.py first (out/arena/qb.sh does). NVCC_ARCH picks the
+# GPU (default sm_120, Tetra; sm_86 on Anvil).
 #   build_rdc.sh ../puffer/terraria/bench_env.cu ../../out/arena/bench_env_rdc -O3
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -17,11 +18,12 @@ out="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
 shift 2
 flags="$*"
 pl="${PUFFERLIB:-$HOME/dev/pufferlib-lum}"
-key="$(echo "$main $flags" | md5sum | cut -c1-10)"
+arch="${NVCC_ARCH:-sm_120}"
+key="$(echo "$main $flags $arch" | md5sum | cut -c1-10)"
 dir="$repo/out/arena/rdc/$key"
 mkdir -p "$dir"
 export PATH=/usr/local/cuda/bin:$PATH
-nv="ccache nvcc -std=c++17 -fmad=false -arch=sm_120 -rdc=true -DPRECISION_FLOAT -DTG_RDC -Xptxas -w"
+nv="ccache nvcc -std=c++17 -fmad=false -arch=$arch -rdc=true -DPRECISION_FLOAT -DTG_RDC -Xptxas -w"
 inc="-I$here -I$repo/stardust/puffer/terraria -I$pl -I$pl/src -I$pl/vendor -I$pl/raylib-5.5_linux_amd64/include"
 units="$(cat "$here/gen_lift/units.txt")"
 {
@@ -43,7 +45,7 @@ units="$(cat "$here/gen_lift/units.txt")"
     echo "$dir/main.o: $main $here/*.h $here/*.inc $repo/stardust/puffer/terraria/terraria.cu"
     echo "	@/usr/bin/time -f '%e s main' $nv $flags -DTG_RDC_MAIN $inc -dc $main -o $dir/main.o"
     echo "$out: $dir/main.o$objs"
-    echo "	@/usr/bin/time -f '%e s link' nvcc -arch=sm_120 -rdc=true $dir/main.o$objs -o $out -lcurand"
+    echo "	@/usr/bin/time -f '%e s link' nvcc -arch=$arch -rdc=true $dir/main.o$objs -o $out -lcurand"
 } > "$dir/Makefile"
 # UNITS_ONLY=1: compile the lift units only and print their objects (the
 # rdc trainer build, stardust/puffer/build_rdc_trainer.sh, links them).

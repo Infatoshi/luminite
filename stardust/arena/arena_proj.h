@@ -59,6 +59,12 @@ TG_HD static inline int tr_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, in
 {
     return tg_item_new_item(sim, x, y, width, height, type, stack, pfix, out_slot);
 }
+/* Mount.PlayerOffset (mount.c): the arena player never mounts. */
+TG_HD static inline int32_t tr_mount_player_offset(const tg_player_t *p)
+{
+    (void)p;
+    return 0;
+}
 /* Mount.PlayerOffsetHitbox (mount.c): the arena player never mounts. */
 TG_HD static inline int32_t tr_mount_player_offset_hitbox(const tg_player_t *p)
 {

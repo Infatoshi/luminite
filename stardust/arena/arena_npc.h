@@ -1083,6 +1083,10 @@ TG_HD static TG_FN int tg_npc_supported(int32_t type, int32_t ai_style)
         return 1; /* Vile Spit (step 4), ai_style_009.c lifted */
     if (ai_style == 5 && type == 5)
         return 1; /* Servant of Cthulhu, ai_style_005.c lifted */
+    if (ai_style == 5 && type == 6)
+        return 1; /* Eater of Souls (corruption surface spawn), ai_style_005.c */
+    if (ai_style == 6 && type >= 7 && type <= 9)
+        return 1; /* Devourer head / body / tail (corruption), ai_style_006.c */
     return 0;
 }
 
