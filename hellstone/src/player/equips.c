@@ -520,6 +520,20 @@ static void copy_paint_coating(tr_world_t *w, size_t dst, size_t src)
 }
 
 
+/* WorldGen.PlatformProperTopFrame WorldGen.cs 51958-51974 (PlatformFrameWidth
+ * 18, TileObjectData.cs:4964). */
+static int platform_proper_top(int16_t frame_x)
+{
+    int num = (int)frame_x / 18;
+
+    if ((num < 0 || num > 7) && (num < 12 || num > 16)) {
+        if (num >= 25)
+            return num <= 26;
+        return 0;
+    }
+    return 1;
+}
+
 /* Player.DoBootsEffect(DoBootsEffect_PlaceFlamesOnTile) Player.cs 11678-11698:
  * netMode 0 spawns the FlameWaders particles directly, whose RNG and dust
  * are sim state (tr_particle_flames). */
@@ -550,11 +564,12 @@ static int boots_flames(tr_tick_sim_t *sim, tr_tick_player_t *p)
     {
         int32_t sl = (int32_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
         if (sl == 1 || sl == 2) {
-            if (tr_tile_sets_platforms(t))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED SolidTileAllowBottomSlope platform frame WorldGen.cs:51975");
-            return TR_TICK_OK;
-        }
+            /* topSlope() only passes for a platform with a proper top
+             * frame (WorldGen.cs:51975). */
+            if (!tr_tile_sets_platforms(t)
+                || !platform_proper_top(w->state[id].frame_x))
+                return TR_TICK_OK;
+                }
     }
     if ((bits & TR_STATE_HALF_BLOCK) || (bits & TR_STATE_ACTUATED))
         return TR_TICK_OK;

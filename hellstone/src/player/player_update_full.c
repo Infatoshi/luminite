@@ -542,6 +542,20 @@ static int top_slope(int s) { return s == 1 || s == 2; }
 static int left_slope(int s) { return s == 2 || s == 4; }
 static int right_slope(int s) { return s == 1 || s == 3; }
 
+/* WorldGen.PlatformProperTopFrame WorldGen.cs 51958-51974 (PlatformFrameWidth
+ * 18, TileObjectData.cs:4964). */
+static int platform_proper_top(int16_t frame_x)
+{
+    int num = (int)frame_x / 18;
+
+    if ((num < 0 || num > 7) && (num < 12 || num > 16)) {
+        if (num >= 25)
+            return num <= 26;
+        return 0;
+    }
+    return 1;
+}
+
 static int wg_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     /* WorldGen.SolidTile WorldGen.cs:51917, noDoors false. Out of range
@@ -570,9 +584,12 @@ static int wg_solid_allow_bottom_slope(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (!m_solid(sim, type) && !m_solid_top(sim, type))
         return TR_TICK_OK;
     if (top_slope(t_slope(sim, x, y))) {
-        if (tr_tile_sets_platforms(type))
-            return fail_line(sim, "SolidTileAllowBottomSlope platform frame WorldGen.cs:51975");
-        return TR_TICK_OK;
+        /* WorldGen.PlatformProperTopFrame WorldGen.cs:51958-51974
+         * (PlatformFrameWidth 18, TileObjectData.cs:4964): a top slope
+         * only passes for a platform with a proper top frame. */
+        if (!tr_tile_sets_platforms(type)
+            || !platform_proper_top(t_frame_x(sim, x, y)))
+            return TR_TICK_OK;
     }
     if (t_half(sim, x, y) || (t_bits(sim, x, y) & TR_STATE_ACTUATED) != 0)
         return TR_TICK_OK;
