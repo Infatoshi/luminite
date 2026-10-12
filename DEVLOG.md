@@ -9422,3 +9422,42 @@ the remaining non-loot message families (Colliding 12151, GetMyBalance,
 TransformVisuals, SolidTile OOB) against the same standard, then
 LANE-DONE.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 29)
+
+Batch 29, no code change (final audit session). Spot-audited the four
+remaining message families against the dump/sweep standard, completing
+the classification of all 1262 grep stops in hellstone/src/npc and
+hellstone/src/projectile. (1) Colliding Projectile.cs 12151 x7
+(projectile_shell.c 319-496): fail-closed arms for hostile-hit special
+hitboxes (973, 85, 985, aiStyle 190, 623, 933, and the 927/974/598/614/
+963/758/636/607/661/137/19-non-joust/461/697/707/whip list); verified
+1:1 against the C# special branches (cones, trails, lances, whips,
+Projectile.cs 12156-12416). Reachable only from the hostile-damage path
+(projectile_shell.c 904-952 requires proj->hostile + active player);
+probe sweeps spawn friendly projectiles and every recording replays
+PASS, so no fixture reaches them. (2) GetMyBalance NPC.cs 11795 x4
+(ai_style_045/046/047/048): statsAreScaledForThisManyPlayers only
+exceeds 1 via ScaleStats' expert path with GetActivePlayerCount()
+(NPC.cs 11719); every fixture has one player and the port only ever
+assigns 1 (npc_new.c 1112/1185), so the guard is unreachable.
+(3) TransformVisuals NPC.cs 65385 x4 + Dust.NewDust 65399 x1: the
+guarded pairs (any visual pair other than the ported 158/159-class
+no-visual Census pairs, 195->196, spider pairs, 478->479) fire only via
+NPC.Transform (shimmer); no fixture shimmers any other type (2374-run
+sweep clean, recordings pass). (4) SolidTile type/OOB x9 (068 x3, 114,
+060, 058, 080, 027, 083): worldgen_solid_tile returns -1 only for a
+tile type >= 699 (main_tile_solid bounds check); real recordings and
+the probe world can only write valid tile ids (the oracle's own
+Main.tileSolid has that fixed size), and coordinate OOB returns false
+matching the C# catch (WorldGen.cs 51934-51941). Sampled per-style
+stops (ai_style_005 NPC-target arms, ai_style_093 slot guards) match
+the session-27/28 port-safety classification. Evidence: reads of the
+C# sites + the session-24/27 confirmation sweeps (2374/2374 PASS) +
+all recordings PASS; no behavior change, no new sweep needed. Every
+stop in hellstone/src/npc and hellstone/src/projectile is now ported
+or classified: sweep-reachable stops zero; the residue is data guards,
+dead code, dispatch catch-alls, and fail-closed port-safety guards for
+states no recording or probe can produce. Blocked/unreachable list with
+reasons lives in PROGRESS.md. LANE-DONE.
+<!-- /ai -->
