@@ -5321,7 +5321,7 @@ worker:
             int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
             int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
             if (sscanf(cfg.probe_tileuse, "%d@%d", &utype, &uticks) != 2 || uticks <= 1
-                || fx0 + 3 < 0 || fy0 - 3 < 0 || fx0 + 5 >= tw->width
+                || fx0 + 3 < 0 || fy0 - 3 < 0 || fx0 + 8 >= tw->width
                 || fy0 - 1 >= tw->height) {
                 fprintf(stderr, "FAIL probe.tileuse entry %s\n", cfg.probe_tileuse);
                 goto fail;
@@ -5330,24 +5330,35 @@ worker:
                 int wide = (utype == 21 || utype == 467);
                 int locked_door = (utype == 10);
                 int launcher = (utype == 212);
+                int cannon = (utype == 209 || utype == -209);
+                int bunny = (utype == -209);
                 int k;
-                int kn = wide ? 4 : (locked_door ? 3 : launcher ? 9 : 1);
+                int kn = wide ? 4 : (locked_door ? 3
+                                : launcher ? 9 : cannon ? 12 : 1);
                 for (k = 0; k < kn; k++) {
-                    int32_t ax = fx0 + 3 + (wide ? k % 2 : launcher ? k % 3 : 0);
+                    int32_t ax = fx0 + 3 + (wide ? k % 2
+                                             : launcher ? k % 3
+                                             : cannon ? k % 4 : 0);
                     int32_t ay = fy0 - 2 + (wide ? k / 2 : 1)
                         - (locked_door ? 2 - k : 0)
-                        - (launcher ? 2 - k / 3 : 0);
+                        - (launcher ? 2 - k / 3 : 0)
+                        - (cannon ? 2 - k / 4 : 0);
                     size_t tid = tr_tile_id(tw, ax, ay);
-                    tw->tile_type[tid] = (uint16_t)utype;
+                    /* Negative type lays the plain cannon as a bunny cannon
+                     * (frameX/72 = 3) at aim row 4 (frameY/54 = 4): the only
+                     * interactive variant that fires (Player.cs 26693-26699). */
+                    tw->tile_type[tid] = (uint16_t)(bunny ? 209 : utype);
                     tw->state[tid].bits |= TR_STATE_ACTIVE;
                     tw->state[tid].frame_x = (int16_t)(wide ? k % 2 * 18
-                                                          : launcher ? k % 3 * 18 : 0);
+                                                          : launcher ? k % 3 * 18
+                                                          : cannon ? (bunny ? 216 + k % 4 * 18 : 0) : 0);
                     tw->state[tid].frame_y = (int16_t)(wide ? k / 2 * 18
                                                           : locked_door ? 594 + k * 18
-                                                          : launcher ? k / 3 * 18 : 0);
+                                                          : launcher ? k / 3 * 18
+                                                          : cannon ? (bunny ? 216 + k / 4 * 18 : k / 4 * 18) : 0);
                     tr_tick_dirty_xy(ax, ay);
                 }
-                probe_tileuse_x = (fx0 + 3) * 16 + 8;
+                probe_tileuse_x = (fx0 + 3 + (cannon ? 1 : 0)) * 16 + 8;
                 probe_tileuse_y = (fy0 - 1) * 16 + 8;
                 probe_tileuse_t = uticks;
             }

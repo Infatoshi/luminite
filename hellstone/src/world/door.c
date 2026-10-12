@@ -1704,13 +1704,69 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
             if (proj_slot >= 0)
                 sim->projectiles[proj_slot].originated_from_activable_tile = 1;
         }
-    } else if (type == 494 || type == 209
+    } else if (type == 209) {
+        /* Player.cs 26649-26700: cannon. Rotate the barrel (4x3 frame
+         * shift); the shot only fires from the bunny cannons
+         * (num53 3/4) on the middle columns' bottom row, via
+         * WorldGen.ShootFromCannon(num50, num51, num52, num53 + 1, 0,
+         * 0f, whoAmI, fromWire: false) (Player.cs 26696). */
+        tr_world_t *mw = &sim->ck->world;
+        int32_t num48 = tile_frame_x(w, my_x, my_y) % 72 / 18;
+        int32_t num49 = tile_frame_y(w, my_x, my_y) % 54 / 18;
+        int32_t num50 = my_x - num48;
+        int32_t num51 = my_y - num49;
+        int32_t num52 = tile_frame_y(w, my_x, my_y) / 54;
+        int32_t num53 = tile_frame_x(w, my_x, my_y) / 72;
+        int32_t num54 = (num48 == 1 || num48 == 2) ? num49 : -1;
+        int32_t num55 = 0;
+        int32_t i, j;
+        int flag10 = 0;
+        flag2 = 1;
+        if (num48 == 3 || (num48 == 2 && num53 != 3 && num53 != 4))
+            num55 = -54;
+        if (num48 == 0 || (num48 == 1 && num53 != 3 && num53 != 4))
+            num55 = 54;
+        if (num52 >= 8 && num55 > 0)
+            num55 = 0;
+        if (num52 == 0 && num55 < 0)
+            num55 = 0;
+        if ((num55 != 0 || ((num53 == 3 || num53 == 4) && (num54 == 1 || num54 == 0)))
+            && (!tile_in(w, num50, num51) || !tile_in(w, num50 + 3, num51 + 2)))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED cannon frame shift off the map Player.cs:26685");
+        if (num55 != 0) {
+            for (i = num50; i < num50 + 4; i++)
+                for (j = num51; j < num51 + 3; j++)
+                    wu_set_frame_y(mw, i, j,
+                                   (int16_t)(tile_frame_y(w, i, j) + num55));
+            flag10 = 1;
+        }
+        if ((num53 == 3 || num53 == 4) && (num54 == 1 || num54 == 0)) {
+            /* Player.cs 26694-26700: num55 = num53 == 3 ? 72 : -72. */
+            int32_t num55b = (num53 == 3) ? 72 : -72;
+            for (i = num50; i < num50 + 4; i++)
+                for (j = num51; j < num51 + 3; j++)
+                    wu_set_frame_x(mw, i, j,
+                                   (int16_t)(tile_frame_x(w, i, j) + num55b));
+            flag10 = 1;
+        }
+        (void)flag10; /* SendTileSquare(…, 4, 3) is netMode 1 only. */
+        if (num54 != -1) {
+            int flag11 = (num53 == 3 || num53 == 4) && num54 == 2;
+            if (flag11) {
+                rc = tr_world_shoot_from_cannon(sim, num50, num51, num52,
+                                                num53 + 1, 0, 0.0f,
+                                                sim->world.my_player);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    } else if (type == 494
                || (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED TileInteractionsUse type=%d Player.cs:%d",
                                 (int)type,
                                 type == 494 ? 26139
-                                : type == 209 ? 26649
                                 : 26427);
     } else if (type == 334) {
         /* Player.cs 26232-26275: weapon rack (legacy tile 334). */
