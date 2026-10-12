@@ -276,7 +276,8 @@ int tr_world_revenge_cache_enemy(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
     p->fields[i][F_HITBOX].u.rect.y = hb[1];
     p->fields[i][F_HITBOX].u.rect.w = hb[2];
     p->fields[i][F_HITBOX].u.rect.h = hb[3];
-    p->fields[i][F_EXPIRATION].u.i32 = rv_expiration(gt->u.i32, npc->extra_value);
+    p->fields[i][F_EXPIRATION].u.i32 = rv_expiration(sim->world.npc_revenge_manager.game_time,
+                                                       npc->extra_value);
     p->fields[i][F_UNIQUE_ID].u.i32 = p->unique_counter++;
     list->n = i + 1;
     return TR_TICK_OK;
@@ -527,7 +528,7 @@ int tr_world_revenge_check_respawns(tr_tick_sim_t *sim)
     }
     if (np == 0)
         return TR_TICK_OK;
-    rv_remove_expired_or_invalid(sim, list, gt->u.i32);
+    rv_remove_expired_or_invalid(sim, list, sim->world.npc_revenge_manager.game_time);
     memset(spawned, 0, sizeof(spawned));
     for (j = 0; j < list->n; j++) {
         const tr_ck_value_t *hb = rv_f(list, j, F_HITBOX);

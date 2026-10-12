@@ -1,0 +1,542 @@
+"""gen_full.py: the whole hellstone tick as host+device CUDA units.
+
+Every hellstone source file the tick reaches becomes one CUDA unit
+(gen/hs/src/<dir>/<file>.cu, compiled with -rdc) and every header a copy
+(gen/hs/include, gen/hs/src), with mechanical edits only:
+  - every function declaration and definition gets TG_HD
+    (__host__ __device__), except variadic ones, which stay host only
+    (device calls to tr_tick_sim_fail and the *_unimp helpers are macros in
+    tg_full_post.h);
+  - every file-scope const table gets a __device__ twin (name_d) and
+    function bodies read it through TG_T(name);
+  - a function that reads or writes a mutable global, the checkpoint tree
+    (tr_ck_*, ck-> other than ck->world) or calls host-only libc keeps its
+    body for the host and gets a cold device body: it records the function
+    as the env's cold site (the env goes to the CPU) and returns 0;
+  - C99 designated array initializers become positional (C++ has none).
+The host side of every unit is the hellstone text, so CPU results do not
+change; the device side runs the same text wherever it is not cold.
+
+Writes gen/ next to this file: the units, units.txt and cold_sites.txt (the
+cold site number of each cold function). Output files are rewritten only
+when their text changes, so make rebuilds only what changed.
+Usage: python3 gen_full.py HELLSTONE_DIR [OUT_DIR]
+"""
+import os
+import re
+import sys
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "arena"))
+HS = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "..", "hellstone"))
+OUT = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "gen"))
+sys.argv = [sys.argv[0], HS]
+import gen_device as gd  # noqa: E402  (top_items, strip_comments, undesignate, expand_includes)
+
+ROOTS = ["tr_tick_run_in_world", "tr_tick_apply_action", "tr_client_frame_before_tick",
+         "tr_client_frame_after_action", "tr_tick_action_idle"]
+SKIP_DIRS = ("fuzz",)
+
+IDENT = re.compile(r"[A-Za-z_]\w*")
+CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+# Checkpoint members the device checkpoint carries (world tiles, the
+# world_owned flag); any other member, or the tree API, is host only.
+CK_TREE = re.compile(r"\btr_ck_\w+|\bck_obj_field\w*|\bck_find_field\w*"
+                     r"|(?:->|\b)ck\s*->\s*(?!(?:world|world_owned)\b)\w+")
+HOST_ONLY = {"malloc", "calloc", "realloc", "free", "qsort", "bsearch", "fopen", "fclose",
+             "fread", "fwrite", "fseek", "ftell", "fflush", "fputs", "fputc", "exit", "abort",
+             "time", "clock", "clock_gettime", "strtoul", "strtod", "sscanf",
+             "strchr", "strrchr", "strstr", "strncpy", "strcpy", "strcat", "memmove", "strdup",
+             "vsnprintf", "va_start", "mmap", "munmap", "open", "close", "read", "write",
+             "pthread_mutex_lock", "pthread_once", "__atomic_load_n", "__atomic_store_n",
+             "__sync_fetch_and_add", "atomic_fetch_add", "atomic_load", "atomic_store", "qsort_r", "memfd_create", "sysconf"}
+KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "do", "else", "case",
+            "defined", "__attribute__", "typeof", "_Static_assert", "static_assert"}
+
+
+def write_if_changed(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        if open(path).read() == text:
+            return
+    except OSError:
+        pass
+    open(path, "w").write(text)
+
+
+def rel(p):
+    return os.path.relpath(p, HS)
+
+
+def fn_head(text):
+    return text[:text.find("{")]
+
+
+def is_variadic(head):
+    return re.search(r"\.\.\.\s*\)", head) is not None
+
+
+FN_DECL = re.compile(r"^(?!typedef\b)(?!.*\(\s*\*)[^=;{}]*?\b([A-Za-z_]\w*)\s*\(([^;{}]*)\)\s*"
+                     r"(?:__attribute__\s*\(\(.*?\)\)\s*)*;$", re.S)
+VAR_NAME = re.compile(r"([A-Za-z_]\w*)\s*(\[[^\]]*\])*\s*(=|;)")
+
+
+def collapse(t):
+    """Replace every balanced {...} with {} (struct bodies, initializers)."""
+    out, depth = [], 0
+    for ch in t:
+        if ch == "{":
+            if depth == 0:
+                out.append("{")
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                out.append("}")
+        elif depth == 0:
+            out.append(ch)
+    return "".join(out)
+
+
+def classify_var(text):
+    """(names, is_const, is_static, is_extern) of a file-scope variable item, or None."""
+    t = text.strip()
+    if t.startswith("typedef") or t.startswith("#"):
+        return None
+    tc = collapse(t)
+    if re.fullmatch(r"(struct|union|enum)\b[^;]*\{\}\s*;?", tc):
+        return None
+    head = tc.split("=")[0].rstrip().rstrip(";")
+    fp = re.search(r"\(\s*\*\s*(const\s+)?([A-Za-z_]\w*)\s*(\[[^\]]*\])*\s*\)\s*\(", head)
+    if fp and "(" not in head[:fp.start()]:
+        # a function pointer variable: void (*name)(void)
+        return ([fp.group(2)], bool(fp.group(1)), bool(re.match(r"\s*static\b", t)),
+                bool(re.match(r"\s*extern\b", t)))
+    k = head.find("(")
+    if k >= 0 and re.search(r"[A-Za-z_0-9]\s*$", head[:k]):
+        return None  # a function declaration (or an attribute)
+    parts = [x for x in head.split(",") if x.strip()]
+    names = []
+    for x in parts:
+        m = re.search(r"([A-Za-z_]\w*)\s*(\[[^\]]*\])*\s*$", x)
+        if not m:
+            return None
+        names.append(m.group(1))
+    if not names or names[0] in ("struct", "union", "enum", "const", "static", "extern"):
+        return None
+    m = re.search(r"([A-Za-z_]\w*)\s*(\[[^\]]*\])*\s*$", parts[0])
+    prefix = parts[0][:m.start(1)]
+    star = prefix.rfind("*")
+    is_array = "[" in parts[0][m.start(1):]
+    is_const = ("const" in prefix[star + 1:]) or (is_array and "=" in tc and "const" in prefix)
+    return (names, is_const, bool(re.match(r"\s*static\b", t)), bool(re.match(r"\s*extern\b", t)))
+
+
+def merge_tails(its):
+    """Join `struct {...}` items with the declarators after them."""
+    out = []
+    for it in its:
+        kind, name, text = it
+        if (out and kind in ("decl", "data") and out[-1][0] == "data"
+                and out[-1][2].rstrip().endswith("}")
+                and re.search(r"\b(struct|union|enum)\b", out[-1][2][:out[-1][2].find("{")])
+                and not re.match(r"\s*(static|extern|typedef|const|struct|union|enum|#)\b", text)
+                and not re.match(r"\s*\w+\s+[\w\*]", text)):
+            out[-1] = ("data", name, out[-1][2] + " " + text.strip())
+        else:
+            out.append(it)
+    return out
+
+
+CXX_KW = {"template", "new", "delete", "class", "this", "private", "public", "protected",
+          "operator", "namespace", "typename", "virtual", "friend", "try", "catch", "throw",
+          "explicit", "export", "mutable", "using", "typeid", "and", "or", "not", "xor",
+          "bitand", "bitor", "compl", "and_eq", "or_eq", "not_eq", "xor_eq", "nullptr"}
+CXX_KW_RE = re.compile(r"\b(%s)\b" % "|".join(sorted(CXX_KW)))
+STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+
+
+def cxx_names(text):
+    """Rename C identifiers that are C++ keywords (name_), outside literals."""
+    out, pos = [], 0
+    for m in STRING_RE.finditer(text):
+        out.append(CXX_KW_RE.sub(r"\1_", text[pos:m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(CXX_KW_RE.sub(r"\1_", text[pos:]))
+    return "".join(out)
+
+
+INC_DIRS = [os.path.join(HS, "..", "out", "hellstone", "gen")]
+
+
+def expand_includes(path, seen=None):
+    """Inline `#include "x.inc"` (generated tables) from the file's directory
+    or out/hellstone/gen, so their tables get device twins."""
+    seen = seen or set()
+    out = []
+    for line in open(path, errors="replace").read().splitlines():
+        m = re.match(r'\s*#include\s+"([^"]+\.inc)"', line)
+        if m:
+            for d in [os.path.dirname(path)] + INC_DIRS:
+                q = os.path.join(d, m.group(1))
+                if os.path.exists(q) and q not in seen:
+                    seen.add(q)
+                    out.append(expand_includes(q, seen))
+                    break
+            else:
+                out.append(line)
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
+def parse(path, expand=False):
+    raw = expand_includes(path) if expand else open(path, errors="replace").read()
+    its = merge_tails(gd.top_items(gd.strip_comments(raw)))
+    return [(k, n, t if k == "pp" else cxx_names(t)) for k, n, t in its]
+
+
+# ---- pass 1: index every source and header -------------------------------
+srcs = []
+hdrs = []
+for root in (os.path.join(HS, "src"), os.path.join(HS, "include")):
+    for dp, dns, fs in os.walk(root):
+        dns[:] = sorted(d for d in dns if d not in SKIP_DIRS)
+        for f in sorted(fs):
+            p = os.path.join(dp, f)
+            if f.endswith(".c") and "/src/" in p:
+                srcs.append(p)
+            elif f.endswith(".h"):
+                hdrs.append(p)
+
+items = {p: parse(p, expand=True) for p in srcs}
+hitems = {p: parse(p) for p in hdrs}
+
+defs = {}        # function name -> (path, text)  (first definition)
+tables_ext = {}  # extern const table name -> header path
+mutable = set()  # mutable global names (file-scope, any file)
+file_tables = {}
+for p, its in list(items.items()) + list(hitems.items()):
+    ft = set()
+    for kind, name, text in its:
+        if kind == "fn" and name:
+            defs.setdefault(name, (p, text))
+        elif kind in ("data", "decl"):
+            if kind == "decl" and FN_DECL.match(text.strip()):
+                continue
+            v = classify_var(text)
+            if not v:
+                continue
+            vnames, is_const, is_static, is_extern = v
+            for vname in vnames:
+                if is_const:
+                    ft.add(vname)
+                    if is_extern or (not is_static and p.endswith(".c")):
+                        tables_ext.setdefault(vname, p)
+                else:
+                    mutable.add(vname)
+    file_tables[p] = ft
+
+WEAK_RE = re.compile(r"__attribute__\s*\(\(\s*weak\s*\)\)")
+STRONG = set()
+for p, its in items.items():
+    for kind, name, text in its:
+        if kind == "fn" and name and not WEAK_RE.search(fn_head(text)):
+            STRONG.add(name)
+VARIADIC = {n for n, (p, t) in defs.items() if is_variadic(fn_head(t))}
+for p, its in hitems.items():
+    for kind, name, text in its:
+        if kind == "fn" and name and is_variadic(fn_head(text)):
+            VARIADIC.add(name)
+
+# Reachable functions and the files that define them.
+seen = set()
+todo = list(ROOTS)
+while todo:
+    n = todo.pop()
+    if n in seen or n not in defs:
+        continue
+    seen.add(n)
+    for c in CALL.findall(defs[n][1]):
+        if c not in seen and c not in KEYWORDS:
+            todo.append(c)
+    # function names taken by address (phase tables) are reachable too
+    for c in IDENT.findall(defs[n][1]):
+        if c in defs and c not in seen:
+            todo.append(c)
+# Functions named in the reached files' tables (phase tables) are reachable
+# too; repeat until no file is added.
+while True:
+    unit_files = sorted({defs[n][0] for n in seen if defs[n][0].endswith(".c")})
+    more = []
+    for p in unit_files:
+        for kind, name, text in items[p]:
+            if kind == "data":
+                more += [c for c in IDENT.findall(text) if c in defs and c not in seen]
+    if not more:
+        break
+    todo = more
+    while todo:
+        n = todo.pop()
+        if n in seen or n not in defs:
+            continue
+        seen.add(n)
+        for c in IDENT.findall(defs[n][1]):
+            if c in defs and c not in seen:
+                todo.append(c)
+# Files defining the extern tables the reached code reads.
+used_ids = set()
+for n in seen:
+    used_ids.update(IDENT.findall(defs[n][1]))
+for t, p in tables_ext.items():
+    if t in used_ids and p.endswith(".c") and p not in unit_files:
+        unit_files.append(p)
+unit_files.sort()
+
+
+# ---- pass 2: emit ----------------------------------------------------------
+cold_sites = []
+
+
+# Device bodies for functions whose host body touches host-only state but
+# has no effect on the sim in the env's configuration. Each is exact for
+# the condition in its comment; the host keeps the hellstone body.
+OVERRIDES = {
+    # rng_stream.c: with s->verify off (the env clears it) and no detail log
+    # (TICK_RNG_DETAIL unset) a draw records nothing.
+    "record_call": "(void)s; (void)site; (void)op; (void)arg0; (void)arg1; (void)result_i32; "
+                   "(void)result_bits; (void)draws; return;",
+    # tick_worldgen.c: chunk dirty marks are the CPU's store and scene-cache
+    # bookkeeping (in the checkpoint), not tick state; the GPU skips them.
+    "tr_tick_dirty_bind": "(void)sim; return;",
+    "tr_tick_dirty_unbind": "return;",
+    "tr_tick_dirty_xy": "(void)x; (void)y; return;",
+    # tick_sim.c: the per-sim side pools, from the device heap (calloc on
+    # the host). The same lookup and size check.
+    "tr_tick_sim_pool": "if (!sim || id < 0 || id >= TR_TICK_SIM_POOL_IDS || size == 0) return NULL; "
+                        "if (sim->pool_ptr[id]) return sim->pool_size[id] == size ? sim->pool_ptr[id] : NULL; "
+                        "sim->pool_ptr[id] = malloc(size); "
+                        "if (!sim->pool_ptr[id]) { tg_cold(1u); return NULL; } "
+                        "memset(sim->pool_ptr[id], 0, size); sim->pool_size[id] = size; return sim->pool_ptr[id];",
+}
+
+# World generation reached from the tick (meteors, orbs, tree tops) runs on
+# the CPU for now: whole files of cold stubs, so they also compile in
+# seconds. Tile placement, framing, conversion and tree growth stay.
+HOT_WORLDGEN = ("worldgen_tile_core", "grow_tree", "worldgen_convert")
+
+
+def cold_file(path):
+    r = rel(path)
+    return r.startswith("src/worldgen/") and not any(h in r for h in HOT_WORLDGEN)
+
+
+# Globals that hold per-tick scratch (cleared before use every tick): on
+# the device each env gets its own copy (name_dv[env]); the host keeps the
+# global. The name must be reset within the tick before it is read.
+ENV_GLOBALS = {
+    "s_players", "s_npcs", "s_sleepers",  # sitting.c anchors, cleared in DoUpdate
+}
+ENV_MAX = 8192
+
+# Device versions of libc calls, injected only into units that call them.
+DEVICE_SHIMS = {
+    "strtol": ("__device__ long tg_d_strtol(const char *s, char **end, int base);", "tg_d_strtol"),
+    "atoi": ("__device__ int tg_d_atoi(const char *s);", "tg_d_atoi"),
+}
+
+REDIRECTED = {"tr_tick_sim_fail", "wu_unimp", "wu_unimp_liq", "pp_unimp_col", "wr_unimp"}
+
+
+def cold_reason(name, text):
+    body = text[text.find("{"):]
+    ids = set(IDENT.findall(body))
+    var = sorted((set(CALL.findall(body)) & VARIADIC) - REDIRECTED)
+    if var:
+        return "variadic call " + var[0]
+    mut = sorted((ids & mutable) - ENV_GLOBALS)
+    if mut:
+        return "global " + mut[0]
+    if CK_TREE.search(body):
+        return "checkpoint tree"
+    host = sorted(set(CALL.findall(body)) & HOST_ONLY)
+    if host:
+        return "host call " + host[0]
+    if re.search(r"\bstatic\b(?![^;=]*\bconst\b)[^;(]*;", body) or \
+            re.search(r"\bstatic\s+(?!const\b)[\w\s\*]+\w\s*(\[[^\]]*\])*\s*=", body):
+        return "local static"
+    return None
+
+
+def tg_g(text):
+    pat = re.compile(r"(?<![\w.>])(%s)\b" % "|".join(sorted(ENV_GLOBALS)))
+    return pat.sub(lambda m: "TG_G(%s)" % m.group(1), text)
+
+
+def tg_t(text, tables):
+    text = tg_g(text)
+    if not tables:
+        return text
+    pat = re.compile(r"(?<![\w.>])(%s)\b" % "|".join(sorted(map(re.escape, tables), key=len,
+                                                            reverse=True)))
+    return pat.sub(lambda m: "TG_T(%s)" % m.group(1), text)
+
+
+def drop_local_static_const(body):
+    return re.sub(r"\bstatic\s+(const\b)", r"\1", body)
+
+
+VOIDP_CALLS = ("tr_tick_sim_pool",)
+
+
+def wrap_voidp(body):
+    """`= f(...)` / `return f(...)` for a void * returning f: tg_vp(f(...))."""
+    for fn in VOIDP_CALLS:
+        pat = re.compile(r"((?<![=!<>])=(?!=)|\breturn)(\s*)(%s\s*\()" % fn)
+        pos = 0
+        out = []
+        while True:
+            m = pat.search(body, pos)
+            if not m:
+                break
+            k = m.end()
+            depth = 1
+            while depth:
+                depth += {"(": 1, ")": -1}.get(body[k], 0)
+                k += 1
+            out.append(body[pos:m.start()] + m.group(1) + m.group(2) + "tg_vp(" + body[m.start(3):k] + ")")
+            pos = k
+        out.append(body[pos:])
+        body = "".join(out)
+    return body
+
+
+def emit_fn(name, text, tables, cold_ok=True, whole_cold=False):
+    head = fn_head(text)
+    if WEAK_RE.search(head):
+        if name in STRONG:
+            # the strong definition is in another unit: keep a prototype
+            proto = WEAK_RE.sub("", head).strip() + ";"
+            return "#ifndef __CUDA_ARCH__\n%s\n#endif" % proto if is_variadic(head) else "TG_HD " + proto
+        head = WEAK_RE.sub("", head)
+        text = head + text[len(fn_head(text)):]
+    body = text[len(head):]
+    if is_variadic(head):
+        return "#ifndef __CUDA_ARCH__\n%s\n#endif" % text
+    head_hd = "TG_HD " + head.strip()
+    if name in OVERRIDES:
+        inner = drop_local_static_const(tg_t(body, tables)).strip()[1:-1]
+        return "%s {\n#ifdef __CUDA_ARCH__\n%s\n#else\n%s\n#endif\n}" % (head_hd, OVERRIDES[name], inner)
+    reason = ("cold file" if whole_cold else cold_reason(name, text)) if cold_ok else None
+    body = wrap_voidp(drop_local_static_const(tg_t(body, tables)))
+    if not reason:
+        return head_hd + " " + body
+    # A stable number per function (CRC of its name), so a change to one
+    # function's cold status rewrites only its own unit.
+    site = zlib.crc32(name.encode()) & 0x7fffffff
+    cold_sites.append((site, name, reason))
+    m = re.search(r"\b%s\s*\(" % re.escape(name), head)
+    ret = re.sub(r"\b(static|inline|extern|__attribute__\s*\(\(.*?\)\))\s*", "",
+                 head[:m.start()]).strip()
+    if ret == "void":
+        dev = "tg_cold(%du); return;" % site
+    else:
+        dev = "return tg_cold_value<%s>(%du);" % (ret, site)
+    # The host never runs the units (the CPU side is the hellstone build), so
+    # a cold function is the stub on both sides.
+    return "%s { %s }" % (head_hd, dev)
+
+
+def emit_table(name, text, static, tables):
+    text = gd.undesignate(text) if "=" in text else text
+    dev = re.sub(r"\b%s\b" % re.escape(name), name + "_d", text, count=1)
+    dev = re.sub(r"^\s*(static|extern)\s+", "", dev)
+    dev = tg_t_twin(dev, tables)
+    link = "static" if static else "extern"
+    return "%s\n#ifdef __CUDACC__\n%s __device__ %s\n#endif" % (text, link, dev)
+
+
+def tg_t_twin(text, tables):
+    if not tables:
+        return text
+    pat = re.compile(r"(?<![\w.>])(%s)\b" % "|".join(sorted(map(re.escape, tables), key=len,
+                                                            reverse=True)))
+    return pat.sub(lambda m: m.group(1) + "_d", text)
+
+
+def emit_file(path, its, is_header):
+    local_tables = set(file_tables.get(path, set()))
+    tables = (local_tables | set(tables_ext)) - {"__func__"}
+    out = ["#include \"tg_full_pre.h\""] if not is_header else []
+    last_inc = -1
+    for kind, name, text in its:
+        if kind == "pp":
+            out.append(text)
+            if re.match(r"\s*#\s*include\b", text):
+                last_inc = len(out)
+            continue
+        if kind == "fn":
+            out.append(emit_fn(name, text, tables, whole_cold=not is_header and cold_file(path)))
+            continue
+        t = text.strip()
+        if kind == "decl" and FN_DECL.match(t):
+            # a variadic prototype stays host only (device calls are macros)
+            out.append("#ifndef __CUDA_ARCH__\n%s\n#endif" % t if is_variadic(t) else "TG_HD " + t)
+            continue
+        v = classify_var(t) if kind in ("data", "decl") else None
+        if v and not v[1] and set(v[0]) & ENV_GLOBALS:
+            out.append(t)
+            for nm in v[0]:
+                if nm in ENV_GLOBALS:
+                    out.append("#ifdef __CUDACC__\n__device__ static decltype(%s) %s_dv[%d];\n#endif"
+                               % (nm, nm, ENV_MAX))
+            continue
+        if v and v[1] and "=" in t:
+            out.append(emit_table(v[0][0], t, v[2], tables))
+            continue
+        if v and v[1] and v[3] and "=" not in t:
+            # extern const declaration: declare the device twin too
+            dev = re.sub(r"\b%s\b" % re.escape(v[0][0]), v[0][0] + "_d", t, count=1)
+            dev = re.sub(r"^\s*extern\s+", "", dev)
+            out.append("%s\n#ifdef __CUDACC__\nextern __device__ %s\n#endif" % (t, dev))
+            continue
+        if kind == "data" and "=" in t:
+            t = gd.undesignate(t)
+        out.append(t)
+    if not is_header and last_inc >= 0:
+        body = "\n".join(out)
+        extra = ["#include \"tg_full_post.h\""]
+        if "TG_G(" in body:
+            extra.append("#ifdef __CUDA_ARCH__\n#define TG_G(g_) (g_##_dv[blockIdx.x * blockDim.x + threadIdx.x])"
+                         "\n#else\n#define TG_G(x) x\n#endif")
+        for fn, (proto, dev) in sorted(DEVICE_SHIMS.items()):
+            if re.search(r"\b%s\s*\(" % fn, body):
+                extra.append("#ifdef __CUDA_ARCH__\n%s\n#define %s %s\n#endif" % (proto, fn, dev))
+        out.insert(last_inc, "\n".join(extra))
+    return "\n".join(out) + "\n"
+
+
+units = []
+for p in unit_files:
+    r = rel(p)
+    dst = os.path.join(OUT, "hs", r[:-2] + ".cu")
+    write_if_changed(dst, "/* Generated by gen_full.py from %s. Do not hand-edit. */\n#define TG_UNIT_ID %d\n"
+                     % (r, len(units) + 1) + emit_file(p, items[p], False))
+    units.append(r[:-2])
+for p in hdrs:
+    r = rel(p)
+    write_if_changed(os.path.join(OUT, "hs", r), "/* Generated by gen_full.py. */\n" + emit_file(p, hitems[p], True))
+# .inc files included by headers (layouts) are copied as they are.
+for root in (os.path.join(HS, "src"), os.path.join(HS, "include")):
+    for dp, _, fs in os.walk(root):
+        for f in fs:
+            if f.endswith(".inc"):
+                p = os.path.join(dp, f)
+                write_if_changed(os.path.join(OUT, "hs", rel(p)), open(p, errors="replace").read())
+write_if_changed(os.path.join(OUT, "units.txt"), "\n".join(units) + "\n")
+write_if_changed(os.path.join(OUT, "cold_sites.txt"),
+                 "".join("%d %s %s\n" % c for c in cold_sites))
+print("gen_full: %d units, %d reachable functions, %d cold, %d extern tables"
+      % (len(units), len(seen), len(cold_sites), len(tables_ext)))

@@ -458,38 +458,10 @@ static int run_in_world(tr_tick_sim_t *sim)
 
     sim->world.game_update_count++;
 
-    /* NPC.RevengeManager.Update CoinLossRevengeSystem.cs:321. Markers stay
-     * unbound; _gameTime is packed on world_globals. */
-    if (sim->ck) {
-        /* Remembered index, checked by name before use. */
-        static int32_t fi_hint = -1;
-        tr_ck_section_t *sec = &sim->ck->bin_section[0];
-        int32_t fi = 0;
-        if (fi_hint >= 0 && fi_hint < sec->field_count
-            && sec->fields[fi_hint].name
-            && strcmp(sec->fields[fi_hint].name, "NPC.RevengeManager") == 0)
-            fi = fi_hint;
-        for (; fi < sec->field_count; fi++) {
-            tr_ck_value_t *obj;
-            int32_t gi;
-            if (!sec->fields[fi].name
-                || strcmp(sec->fields[fi].name, "NPC.RevengeManager") != 0)
-                continue;
-            fi_hint = fi;
-            obj = &sec->fields[fi].value;
-            if (obj->kind != TR_CK_KIND_OBJECT)
-                break;
-            for (gi = 0; gi < obj->n; gi++) {
-                if (obj->u.object.names[gi]
-                    && strcmp(obj->u.object.names[gi], "_gameTime") == 0
-                    && obj->u.object.fields[gi].kind == TR_CK_KIND_I32) {
-                    obj->u.object.fields[gi].u.i32++;
-                    break;
-                }
-            }
-            break;
-        }
-    }
+    /* NPC.RevengeManager.Update CoinLossRevengeSystem.cs:321. _gameTime is
+     * a typed world field (CoinLossRevengeSystem flattened); the markers
+     * stay in the checkpoint tree. */
+    sim->world.npc_revenge_manager.game_time++;
 
     if (sim->world.net_mode != 1) {
         if (sim->world.remix_world)

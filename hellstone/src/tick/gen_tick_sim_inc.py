@@ -42,6 +42,10 @@ ENTITY_CLR = {
 }
 
 WORLD_FLATTEN_CLR = {
+    # NPC.RevengeManager: _gameTime is ticked by DoUpdateInWorld every tick;
+    # flattened so the tick (and the GPU env) read a typed field. _markers
+    # stays in the checkpoint tree.
+    "Terraria.GameContent.CoinLossRevengeSystem",
     "Terraria.GameContent.TeleportPylonsSystem",
     "Terraria.GameContent.Events.MysticLogFairiesEvent",
     "Terraria.DataStructures.TileObjectPreviewData",
