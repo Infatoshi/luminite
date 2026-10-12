@@ -8529,4 +8529,43 @@ Next step: chest.c 37 remaining stops (MouseOver text blocked on
 LegacyChestType2 localization, Money Trough portable chest, netMode 1 arms),
 then tile_object.c 30, item_drop.c 28, minions.c 22, item_shoot.c 22,
 debuffs.c 22.
+## 2026-10-11 - cover round 3, session 16 (mars15/16 traced: teleport works, kill bursts after each re-center; mars17 400k-tick run in flight)
+
+- mars15 (teleport @300 to 32700,3252): PASS 80000 ticks. Teleport verified
+  firing (events.zst "harness player.teleport" at statelog tick 301, player
+  position 32102 -> 32700,3252) but only ONE kill (invasionSize 200 -> 199 at
+  tick 40000) and zero player damage: by tick 5000 the whole invasion
+  re-stacked at Main.invasionX x=31966 (y 3237-3271), 700+ px from the
+  teleport target. All no oracle evidence.
+- mars16 (teleport @300 + re-center every 12000 ticks INTO the stack at
+  31966,3250): PASS 80000 ticks, 53 kills (200 -> 147), ZERO player deaths.
+  Kill bursts follow each re-teleport (ticks 815-834, 13247-13620,
+  25247-29335, ... 73204-79865) then lull while invasion respawn rate limits.
+  All no oracle evidence.
+- mars17 launched detached (pid 3643863, --set ticks=400000 via the probe
+  extension path tick_tape.c 3471-3493, re-teleport every 6000 ticks to
+  396000): expected to reach invasionSize 0 + downedMartians (port path
+  verified: tr_tick_invasion_apply_size_zero_flag, invasion_start.c 100-133,
+  Main.cs 55875). Auto-trace watcher writes
+  ~/luminite-anvil/scratch/cover/mars17/trace-mars17.txt on completion
+  (~2.5 h); next session reads it for task item 2, then LANE-DONE.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 17 (mars17 mid-run peek: on pace; downedMartians is scenario-preset; scratch cleaned)
+
+- mars17 mid-run peek (tools/peek_invasion.py on the live statelog, last tick
+  parsed 31922 of 400000): invasionSize 200 -> 175 (25 kills). Rate 1 kill /
+  1280 ticks vs the 1 / 2000 needed to finish inside 400k ticks; kill bursts
+  follow each 6000-tick re-teleport as in mars16. Watcher (pid 3639835) alive
+  and will write trace-mars17.txt on completion (~2.5 h ETA); killed a
+  duplicate watcher instance that would have raced the same output file.
+- Baseline finding: NPC.downedMartians = True at tick 0 in every mars run -
+  the gp-martian-1800 scenario world already has the flag set before the probe
+  arms the invasion at tick 354 (invasionType 4, size 0 -> 200). Task item 2
+  evidence is therefore invasionSize 200 -> 0 via
+  tr_tick_invasion_apply_size_zero_flag (invasion_start.c 100-133, Main.cs
+  55875), with downedMartians true throughout. No oracle evidence.
+- Scratch hygiene: deleted the already-traced mars14/15/16 statelogs and
+  mars17-peek (~1 GB; home fs at 96%, 35 GB free - mars17's own statelog will
+  still grow past 700 MB before it finishes).
 <!-- /ai -->
