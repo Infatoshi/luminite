@@ -6067,23 +6067,6 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
             }
         }
     }
-    /* A dirty still-shared slot that leads its fingerprint group encodes
-     * from the aliased prototype tree, whose whoAmI is the prototype's, so
-     * its rebuilt retained bytes would carry the wrong index. Materialize
-     * the leaders before any encode; twins (twin_of >= 0) copy the
-     * leader's bytes with the window patched and stay shared. */
-    if (objs == ck->players.objects && ck->players.shared) {
-        for (i = 0; i < nd; i++) {
-            if (!ck->players.shared[slots[i]])
-                continue;
-            if (twin_of && twin_of[i] >= 0)
-                continue;
-            if (tr_tick_player_pool_materialize(ck, slots[i]) != TR_CK_OK) {
-                rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice leader materialize");
-                goto done;
-            }
-        }
-    }
     if (!pre && nd >= 16 && !getenv("TICK_SPLICE_SERIAL")) {
         /* Encode the dirty slots on threads first; the loop below takes
          * them as precomputed bytes. */
@@ -6745,14 +6728,6 @@ int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t 
                 int32_t sl;
                 tr_ck_value_t *objs = pool_objects(ck, pool, &obj_n);
                 int32_t n = ck->col_nslots[f] < obj_n ? ck->col_nslots[f] : obj_n;
-                /* Shared-tree crosscheck state: the prototype's encoding
-                 * plus its whoAmI window offset, computed once. */
-                uint8_t *cal = NULL;
-                size_t cal_cap = 0;
-                size_t woff = (size_t)-1;
-                size_t proto_len = 0;
-                int32_t proto = (pool == PACK_POOL_PLAYER) ? ck->players.lazy_proto : -1;
-                int proto_enc = 0;
                 for (sl = 0; objs && sl < n; sl++) {
                     /* A still-pending lazy player slot has no tree: its
                      * retained bytes ARE the live state (nothing bound or
@@ -6760,60 +6735,6 @@ int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t 
                     if (pool == PACK_POOL_PLAYER && ck->players.lazy_pending
                         && ck->players.lazy_pending[sl])
                         continue;
-                    if (pool == PACK_POOL_PLAYER && ck->players.shared
-                        && ck->players.shared[sl]) {
-                        /* A still-shared slot aliases the prototype's tree
-                         * (its whoAmI is the prototype's), so encoding the
-                         * slot's tree directly would read the wrong index.
-                         * Crosscheck against the prototype's encoding with
-                         * only the whoAmI window replaced by the slot's own
-                         * raw index, and never materialize here: the
-                         * prototype's tree evolves with the sim, so a late
-                         * clone would bake the wrong state into idle
-                         * twins' trees. */
-                        size_t sl_len = ck->col_slot_len[f][sl];
-                        const uint8_t *sl_bytes =
-                            ck->pack_retain + ck->col_slot_off[f][sl];
-                        if (!proto_enc) {
-                            if (proto < 0 || proto >= obj_n) {
-                                rc = fail(&ctx, TR_CK_ERR_HASH,
-                                          "collections %s[%d]: shared slot has no prototype",
-                                          name ? name : "?", (int)sl);
-                                break;
-                            }
-                            rc = crosscheck_encode(&ctx, &buf, &cap, &objs[proto],
-                                                   &len);
-                            if (rc != TR_CK_OK)
-                                break;
-                            woff = (size_t)player_twin_calibrate(&ctx, &objs[proto],
-                                                                 proto, buf, len,
-                                                                 &cal, &cal_cap);
-                            if (woff == (size_t)-1) {
-                                rc = fail(&ctx, TR_CK_ERR_HASH,
-                                          "collections %s[%d]: shared slot whoAmI window not calibratable",
-                                          name ? name : "?", (int)sl);
-                                break;
-                            }
-                            proto_len = len;
-                            proto_enc = 1;
-                        }
-                        if (sl_len != proto_len
-                            || (size_t)woff + 4 > sl_len
-                            || memcmp(buf, sl_bytes, woff) != 0
-                            || memcmp(buf + woff + 4, sl_bytes + woff + 4,
-                                      sl_len - woff - 4) != 0
-                            || tr_tick_player_pool_who_raw(ck, sl)
-                                   != (int32_t)((uint32_t)sl_bytes[woff]
-                                                | ((uint32_t)sl_bytes[woff + 1] << 8)
-                                                | ((uint32_t)sl_bytes[woff + 2] << 16)
-                                                | ((uint32_t)sl_bytes[woff + 3] << 24))) {
-                            rc = fail(&ctx, TR_CK_ERR_HASH,
-                                      "collections %s[%d]: retained slot is stale; its change did not mark the slot dirty",
-                                      name ? name : "?", (int)sl);
-                            break;
-                        }
-                        continue;
-                    }
                     rc = crosscheck_encode(&ctx, &buf, &cap, &objs[sl], &len);
                     if (rc != TR_CK_OK)
                         break;
@@ -6825,7 +6746,6 @@ int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t 
                         break;
                     }
                 }
-                free(cal);
             }
         }
     }

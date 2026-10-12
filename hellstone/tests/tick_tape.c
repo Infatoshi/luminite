@@ -4008,27 +4008,6 @@ static int tape_main(int argc, char **argv)
                 }
                 if (pr > 0)
                     continue; /* raw bytes patched; the tree never existed */
-                if (ck.players.shared && ck.players.shared[pi]) {
-                    /* Shared-tree slot: the aliased prototype's tree is
-                     * this slot's tree but for whoAmI, and the pin edit is
-                     * identical for every twin, so edit the prototype once
-                     * through the alias. No per-slot clone: the splice
-                     * materializes group leaders and the twin memo
-                     * rebuilds the retained bytes. */
-                    obj = &ck.players.objects[pi];
-                    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
-                        continue;
-                    for (fi = 0; fi < obj->n; fi++) {
-                        if (obj->u.object.names[fi]
-                            && strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
-                            && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
-                            && !obj->u.object.fields[fi].b) {
-                            obj->u.object.fields[fi].b = 1;
-                            ck.player_tree_edited[pi] = 1;
-                        }
-                    }
-                    continue;
-                }
                 if (tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
                     exit(1);
@@ -4077,34 +4056,6 @@ static int tape_main(int argc, char **argv)
                     continue; /* raw patch is the whole edit for this slot */
                 if (pr > 0)
                     pr = 0; /* the list needs nulling: take the tree path */
-                if (ck.players.shared && ck.players.shared[pi]) {
-                    /* Shared-tree slot: the aliased prototype's tree is
-                     * this slot's tree but for whoAmI, and the pin edit is
-                     * identical for every twin, so edit the prototype once
-                     * through the alias. No per-slot clone: the splice
-                     * materializes group leaders and the twin memo
-                     * rebuilds the retained bytes. */
-                    obj = &ck.players.objects[pi];
-                    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
-                        continue;
-                    for (fi = 0; fi < obj->n; fi++) {
-                        if (!obj->u.object.names[fi])
-                            continue;
-                        if (strcmp(obj->u.object.names[fi],
-                                   "_projectilesToInteractWith") == 0
-                            && obj->u.object.fields[fi].kind != TR_CK_KIND_NULL) {
-                            obj->u.object.fields[fi].kind = TR_CK_KIND_NULL;
-                            ck.player_tree_edited[pi] = 1;
-                        }
-                        if (strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
-                            && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL
-                            && !obj->u.object.fields[fi].b) {
-                            obj->u.object.fields[fi].b = 1;
-                            ck.player_tree_edited[pi] = 1;
-                        }
-                    }
-                    continue;
-                }
                 if (pr == 0 && tr_tick_player_pool_decode(&ck, pi) != TR_CK_OK) {
                     fprintf(stderr, "lazy player slot %d decode failed\n", (int)pi);
                     exit(1);
