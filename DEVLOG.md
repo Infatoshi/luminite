@@ -9493,3 +9493,26 @@ p2-worthy pass 32 extra-main-draw debug (accept-exact pass 32 sidecar
 transcript to locate the site). No repo code change, so no
 re-verification of standard or make test needed.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 32)
+
+p2-worthy pass 32 fixed, committed 8edd6d05. Root cause: pass_032_body
+called tr_worldgen_dungeon_place_old_man a second time after
+tr_worldgen_make_dungeon had already spawned the Old Man inside
+tr_worldgen_dungeon_ent (dungeon.c, C# WorldGen.cs 25766-25769: one
+NPC.NewNPC(37) per dungeon). Each call draws Main.rand.Next(3) under
+for_the_worthy (NPC.cs 65245 NewNPC getGoodWorld gate), so the port made
+one extra Main.rand draw; non-worthy worlds draw nothing from
+place_old_man, which is why standard and the other five p2 worlds were
+exact. The second call wrote identical ws->old_man/sim->npcs[0] state
+and no tiles, so removing it is a pure RNG fix. Evidence: p2-worthy
+pass 32 accept-fast PASS (main_draws=1, gen_draws=359153 unchanged),
+accept-exact pass 32 PASS prefix [0,33)
+(oracle_rng_transcript_comparison=PASS), accept-exact pass 106 PASS
+prefix [0,107) (gen_draws=572969); all 107 p2-worthy passes accept-fast
+PASS; standard accept-exact pass 106 still PASS prefix [0,107)
+(gen_draws=116258); make test 462 PASS 0 FAIL; rule-10 sample sweep
+(foreground JOBS=4) 71 runs 0 FAIL 0 unimpl. All six p2 worlds now
+prefix [0,107) exact.
+LANE-DONE
+<!-- /ai -->
