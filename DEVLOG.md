@@ -10310,6 +10310,7 @@ stub - the 494 stop itself is gone). Next: door.c signs (26427) or
 tile_fall.c cracked-brick/netMode arms; then tick_worldgen.c's 48.
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+<!-- /ai -->
 ## 2026-10-12 - cover round 4, session 12 (tileuse probe evidence completed for arms 335/338/510/511 with player_update=full; tile_fall.c tail dispositioned)
 
 Commit 25e676e9 on glm/cover (tick_tape.c only, no src change):
