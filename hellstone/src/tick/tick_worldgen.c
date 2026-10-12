@@ -31,6 +31,7 @@
 #include "terraria/wall_frame.h"
 #include "terraria/worldgen_place_wall.h"
 #include "terraria/world/orb_smash.h"
+#include "terraria/world/wiring.h"
 #include "terraria/world/tile_drops.h"
 #include "terraria/world/tile_dust.h"
 #include "terraria/world/pylon_system.h"
@@ -1941,16 +1942,10 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
         return rc;
     }
     type = (int32_t)wu_type(w, x, y);
-    if (effect_only && (type == 128 || type == 269)) {
-        /* Mannequin 128/269 head/body branches (WorldGen.cs 46248) and the
-         * 470/475 survive test (46373) run before the effectOnly return. */
-        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED KillTile effectOnly type=%d WorldGen.cs:46248",
-                              (int)type);
-        if (attached_here)
-            tr_tick_wg_detach(sim);
-        return rc;
-    }
+    /* 128/269: the head/body branches (WorldGen.cs 46256-46291) already ran
+     * in kill_tile_mannequin above and run for effectOnly kills too; the
+     * 470/475 survive test (46373) does not apply, so the flow below reaches
+     * the dust rolls and the effectOnly return (46377-46383) unchanged. */
     if (type == 395 || type == 471) {
         /* WorldGen.cs 46341-46363: a held item drops and KillTile returns. */
         int handled = 0;
@@ -5301,11 +5296,14 @@ int tr_tick_replace_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, uint16_t targ
     }
     /* ReplaceTIle_DoActualReplacement WorldGen.cs 45391-45412. */
     if (tr_tile_sets_basic_chest((int32_t)target)) {
+        /* IsChestRigged WorldGen.cs 25914-25918: a wired trap chest trips.
+         * NetMessage.SendData(59) is a netMode-0/2 no-op
+         * (NetMessage.cs:88-90). */
         if ((int32_t)wu_type(w, x, y) == 467 && w->state[wu_id(w, x, y)].frame_x / 36 == 4
             && sim->world.net_mode != 1) {
-            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                  "UNIMPLEMENTED ReplaceTile rigged chest Wiring.HitSwitch WorldGen.cs:45396");
-            goto out;
+            rc = tr_wiring_hit_switch(sim, x, y);
+            if (rc != TR_TICK_OK)
+                goto out;
         }
         rc = rt_area(sim, target, style, x, y, 2, 2);
     } else if (tr_tile_sets_basic_dresser((int32_t)target)

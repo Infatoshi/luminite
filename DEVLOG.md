@@ -9125,6 +9125,47 @@ this binary to confirm zero, then the static grep burn-down (loot.c 32,
 projectile_update.c ~33, death_events.c residue, ai_style_087/088).
 <!-- /ai -->
 
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 27)
+
+Batch 27, committed 2090d7de: confirmation sweeps + two OnTileCollide
+ports + the death_events.c dead-resolver removal. Confirmation sweeps on
+the post-session-26 binary: projectile types 0-999 (1000 runs) and NPC
+types 0-687 alive+killed (1374 runs), hv-shoot-674 base, probe.seed=2,
+600 ticks - 2374/2374 PASS, zero unimplemented: zero live
+sweep-reachable stops remain in hellstone/src/npc/ and
+hellstone/src/projectile/. Then the static burn-down: death_events.c's
+stale drop-resolver block (condition_can_drop, try_common_drop,
+try_one_from_options, resolve_chains, resolve_rule + helpers, ~500
+lines) has no callers - loot.c holds the live mirror (c84f2a0d already
+called it stale) - deleted; death_events.c 13 -> 2 grep stops, both
+live guards (remix TriggerLunarApocalypse WorldGen.cs 64945, realLife
+butterfly NPC.cs 60911). projectile_update.c: OnTileCollide type 584
+bounce 0.75 + penetrate-- (Projectile.cs 14236-14256; 601 and 851 were
+already handled earlier in the chain, so the old fail-closed
+601/584/851 arm reduced to 584), and aiStyle 109 (MechanicWrench 582)
+joins the existing aiStyle 3 arm per the C# single arm
+3/13/69/109 (Projectile.cs 14959-14983).
+
+Evidence: pre-port probe fails tick 3 "unimplemented OnTileCollide
+aiStyle=109" (probe.projectile=582 + probe.tiles dirt wall at feet
++(1..3, -12..6), new probe geometry: projectiles fly free in the old
+probe.projectile-only sweep and never touch tiles); post-port PASS
+twice, state.zst sha256 2e9412fadec7bdb9 identical. Type 584: no probe
+reaches it - AI_110 Kill (no town NPC at ai[0]) precedes any tile
+contact; instrumented build confirmed OnTileCollide chain entry fires
+for 582 with the wall and never for 584; port is by inspection, noted
+no oracle evidence. make test 462 PASS 0 FAIL; rule-10 sample sweep
+(foreground, JOBS=4): 72 runs 0 FAIL 0 unimpl; tape-replay
+hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill PASS. Also
+audited loot.c: all 55 Conditions.* classes in tables/npc_drops.c are
+handled in loot.c (comm diff empty), so loot.c's remaining stops are
+data guards. Scratch ~/luminite-anvil/scratch/npc/s27/.
+
+Totals: npc+projectile grep stops 1285 -> 1262. Next step: loot.c data
+guards audit (which of den<=0 / banner>=688 / wave>=21 arms can fire
+with the generated tables), projectile_update.c Kill drop/visual arms
+(1875, 3576, 3818, 3938, 9432), npc_update.c residue, ai_style_087/088.
 ## 2026-10-11 (round 4, session 24)
 
 <!-- ai: GLM-5.3 -->
@@ -9363,4 +9404,132 @@ p2-drunk, p2-large, p2-medium, p2-secret, p2-worthy: capture-a and
 sidecars-a, 16 GB) were copied from Tetra to Anvil and are the npc lane's
 round-5 task. ~/luminite-anvil/glm/wg-conf.sh WORLD PASS writes an accept
 conf, with the oracle identity read from that world's b000 manifest.
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 28)
+
+Batch 28, no code change (audit session): the loot.c data-guard audit
+designated by session 27, plus the 087/088 and NPCtoBanner residue
+classification. (1) loot.c (27 grep stops): audited the generator's
+source of truth (out/cs/tables/dump_world/npc_drops.jsonl, 688 rows)
+against the resolver. All 56 rule classes and all condition classes in
+the dump are handled; FromCertainWaveAndAbove never appears (wave>=21
+guard unreachable); every rule of the den-checking classes
+(CommonDrop, CommonDropWithRerolls, DropLocalPerClient,
+DropPerPlayerOnThePlayer, OneFromRulesRule) has chance_denominator >= 1;
+all chain kinds are the three handled ones; the only empty-options
+OneFromOptionsDropRule (npc 594 Rune Wizard) sits behind
+Conditions.NeverTrue so its TryIfSucceeded chain never fires; the 8
+DropOneByOne rules all carry valid nested Parameters (den=1/num=1);
+banner_id >= 688 can't fire (k_npc_to_banner max 289, out-of-range
+returns 0). Table-shape guards (slime net-id row, drops row id) are
+generation invariants checked by tools/tables/check_npc_drops.py.
+(2) NPCtoBanner guards x12 (ai_style 019/028/048/049/060/061/073/096/
+111/119): all test banner < 0 but every npc_to_banner variant returns
+>= 0 unconditionally (table value or 0), so the guards are dead code.
+(3) ai_style_087/088 residue (25 stops): all player_at(target) null
+guards plus supported-type table guards; unreachable while the tape has
+an active host player (TargetClosest always finds it), kept fail-closed.
+Audit scripts ~/luminite-anvil/scratch/npc/s28/. No oracle evidence
+needed (no behavior change). Totals: all 1262 remaining npc+projectile
+grep stops are now classified as data guards (dump-verified
+unreachable), table guards (sweep-verified: 1000 projectile types +
+1374 NPC runs clean), player_at guards (unreachable with a host
+player), or dispatch catch-alls (swept clean). Next step: spot-audit
+the remaining non-loot message families (Colliding 12151, GetMyBalance,
+TransformVisuals, SolidTile OOB) against the same standard, then
+LANE-DONE.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 29)
+
+Batch 29, no code change (final audit session). Spot-audited the four
+remaining message families against the dump/sweep standard, completing
+the classification of all 1262 grep stops in hellstone/src/npc and
+hellstone/src/projectile. (1) Colliding Projectile.cs 12151 x7
+(projectile_shell.c 319-496): fail-closed arms for hostile-hit special
+hitboxes (973, 85, 985, aiStyle 190, 623, 933, and the 927/974/598/614/
+963/758/636/607/661/137/19-non-joust/461/697/707/whip list); verified
+1:1 against the C# special branches (cones, trails, lances, whips,
+Projectile.cs 12156-12416). Reachable only from the hostile-damage path
+(projectile_shell.c 904-952 requires proj->hostile + active player);
+probe sweeps spawn friendly projectiles and every recording replays
+PASS, so no fixture reaches them. (2) GetMyBalance NPC.cs 11795 x4
+(ai_style_045/046/047/048): statsAreScaledForThisManyPlayers only
+exceeds 1 via ScaleStats' expert path with GetActivePlayerCount()
+(NPC.cs 11719); every fixture has one player and the port only ever
+assigns 1 (npc_new.c 1112/1185), so the guard is unreachable.
+(3) TransformVisuals NPC.cs 65385 x4 + Dust.NewDust 65399 x1: the
+guarded pairs (any visual pair other than the ported 158/159-class
+no-visual Census pairs, 195->196, spider pairs, 478->479) fire only via
+NPC.Transform (shimmer); no fixture shimmers any other type (2374-run
+sweep clean, recordings pass). (4) SolidTile type/OOB x9 (068 x3, 114,
+060, 058, 080, 027, 083): worldgen_solid_tile returns -1 only for a
+tile type >= 699 (main_tile_solid bounds check); real recordings and
+the probe world can only write valid tile ids (the oracle's own
+Main.tileSolid has that fixed size), and coordinate OOB returns false
+matching the C# catch (WorldGen.cs 51934-51941). Sampled per-style
+stops (ai_style_005 NPC-target arms, ai_style_093 slot guards) match
+the session-27/28 port-safety classification. Evidence: reads of the
+C# sites + the session-24/27 confirmation sweeps (2374/2374 PASS) +
+all recordings PASS; no behavior change, no new sweep needed. Every
+stop in hellstone/src/npc and hellstone/src/projectile is now ported
+or classified: sweep-reachable stops zero; the residue is data guards,
+dead code, dispatch catch-alls, and fail-closed port-safety guards for
+states no recording or probe can produce. Blocked/unreachable list with
+reasons lives in PROGRESS.md. LANE-DONE.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 30)
+
+Branch close-out, no code change. glm-base fully merged (HEAD..glm-base
+empty), HEAD 6c52ff58, worktree clean: removed stray untracked scratch/
+and scratch_tmp.jsonl from the worktree root (unique s28 audit-script
+variants preserved at ~/luminite-anvil/scratch/npc/s28-wt/; canonical
+s28 from session 28 untouched). Round 4 complete, all 1262 npc+projectile
+stops ported or classified; blocked/unreachable list with reasons in
+PROGRESS.md. LANE-DONE.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 31)
+
+Round 5 (worldgen beyond standard), no port code change needed. Blocker
+found and fixed: the six p2-* oracle captures were copied without their
+content-addressed tile chunk stores (<world>/store/chunks), so every
+accept-fast failed at checkpoint load; pulled all six store/ dirs
+read-only from tetra (~14 GB; 24043 chunks for crimson, count and
+sample hashes verified). Results: accept-fast 107/107 PASS for
+p2-crimson, p2-drunk, p2-medium, p2-large, p2-secret; p2-worthy
+106/107 (pass 32 dungeon: "oracle rng main.calls expected=1 actual=2",
+one extra Main.rand draw in the port, gen_draws equal). accept-exact
+pass 106: PASS prefix [0,107) for crimson (RNG transcript + draw counts
+equal), drunk, secret, medium, large. The existing worldgen port already
+handles the evil/drunk/size/celebration/worthy identity axes. Open:
+p2-worthy pass 32 extra-main-draw debug (accept-exact pass 32 sidecar
+transcript to locate the site). No repo code change, so no
+re-verification of standard or make test needed.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 32)
+
+p2-worthy pass 32 fixed, committed 8edd6d05. Root cause: pass_032_body
+called tr_worldgen_dungeon_place_old_man a second time after
+tr_worldgen_make_dungeon had already spawned the Old Man inside
+tr_worldgen_dungeon_ent (dungeon.c, C# WorldGen.cs 25766-25769: one
+NPC.NewNPC(37) per dungeon). Each call draws Main.rand.Next(3) under
+for_the_worthy (NPC.cs 65245 NewNPC getGoodWorld gate), so the port made
+one extra Main.rand draw; non-worthy worlds draw nothing from
+place_old_man, which is why standard and the other five p2 worlds were
+exact. The second call wrote identical ws->old_man/sim->npcs[0] state
+and no tiles, so removing it is a pure RNG fix. Evidence: p2-worthy
+pass 32 accept-fast PASS (main_draws=1, gen_draws=359153 unchanged),
+accept-exact pass 32 PASS prefix [0,33)
+(oracle_rng_transcript_comparison=PASS), accept-exact pass 106 PASS
+prefix [0,107) (gen_draws=572969); all 107 p2-worthy passes accept-fast
+PASS; standard accept-exact pass 106 still PASS prefix [0,107)
+(gen_draws=116258); make test 462 PASS 0 FAIL; rule-10 sample sweep
+(foreground JOBS=4) 71 runs 0 FAIL 0 unimpl. All six p2 worlds now
+prefix [0,107) exact.
+LANE-DONE
 <!-- /ai -->
