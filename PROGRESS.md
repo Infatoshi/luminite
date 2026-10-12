@@ -2320,3 +2320,35 @@ the SetRemixHax stub). ShakeTree treeShake-slot/SolidTiles/TreeGrowFX
 netMode arms also stay fail-closed (cap/defensive/netMode != 0).
 Count: 190 -> 189 line matches. Next: door.c (33 sites).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 5 (door.c: launcher + void-bag arms ported, dead guard dropped; 189 -> 186 sites)
+
+Commit 868c2adc on glm/cover: TileInteractionsUse snowball launcher 212
+(Player.cs 25989-26031, projectile 166 + cooldown + flag2), locked-door
+Temple Key from the void bag (Player.cs 26541-26564, useVoidBag +
+bank4 loop), dead 441/468 mouseover guard removed (the
+chestTypeToIcon block always returns). tick_tape gained probe.bank4 and
+tileuse layouts for door 10 (locked 1x3) and launcher 212 (3x3).
+
+Evidence: make test 462 PASS; rule-10 foreground sample sweep 71 runs
+0 FAIL 0 unimpl (sweep-door.log; tbl-mount-14 "stale" is a sweep cache
+artifact - direct tape-replay PASSes); tape-replay wire-lever-door PASS.
+
+Evidence gap (next session, first item): the port-only probes do not
+reach TileInteractionsUse yet - cooldown stays 0 after tileuse clicks
+and no 166 spawns; the dresser control probe shows the same, so the
+click path itself is the blocker, not the new arms. Until then the two
+ported arms are "no oracle evidence, no recording reaches them"
+(sweep-clean), listed per rule 7.
+
+door.c dispositions (stay fail-closed, 8 weak stubs + 5 guards): weak
+"outside the tick build" stubs at 1195/1203/1219/1227/1236/1701/1712/
+1731 are overridden by strong symbols in the tick build; 174 netMode 1
+(recordings identity netMode 0); 1312 modded closed door (no mod tiles);
+1439 campfire anchor off-map (mouse target must be active on-map);
+1545 intentional catch-all for unported types.
+
+Count: 189 -> 186 UNIMPLEMENTED line matches (world+tick, minus
+wiring.c). Next: tileuse interaction probe fix, then tile_fall.c (9),
+client_frame.c (7), tick_worldgen.c remaining (~44).
+<!-- /ai -->
