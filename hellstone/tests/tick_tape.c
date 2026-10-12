@@ -220,15 +220,21 @@ typedef struct {
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
      * scenario checkpoint (scripts/pf-fuzz.py --probe). */
     char probe_inv[1024], probe_armor[256], probe_buffs[256];
+    /* probe.bank4 = "type:stack@slot;..." (Player.bank4.item, same shape as
+     * probe.inv): port-only void-bag loadout for the locked-door key arm
+     * (Player.cs 26541-26564). */
+    char probe_bank4[256];
     /* probe.tiles = "type@dx,dy:frameX,frameY;...": raw active tiles
      * written at the player's feet tile plus (dx, dy), frames as given (a
      * multi-tile object laid out by hand, like the scenario "tile" key). */
     char probe_tiles[1024];
     /* probe.tileuse = "type@T": port-only tile right-click — the tile is
      * laid at feet +(3, -1) (chest-family types get the 2x2 at
-     * +(3..4, -2..-1)) the tick before T, then from T through T+11 the
-     * mouse sits on its center and the use-tile key pulses every other
-     * tick (TileInteractionsUse fires on releaseUseTile, Player.cs:25992). */
+     * +(3..4, -2..-1); door 10 a 1x3 locked column frames 594/612/630 at
+     * +(3, -3..-1); launcher 212 the 3x3 at +(3..5, -3..-1)) the tick
+     * before T, then from T through T+11 the mouse sits on its center and
+     * the use-tile key pulses every other tick (TileInteractionsUse fires
+     * on releaseUseTile, Player.cs:25992). */
     char probe_tileuse[64];
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
@@ -588,14 +594,17 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
 {
     if (strcmp(key, "probe.inv") == 0 || strcmp(key, "probe.armor") == 0
         || strcmp(key, "probe.buffs") == 0 || strcmp(key, "probe.tiles") == 0
+        || strcmp(key, "probe.bank4") == 0
         || strcmp(key, "probe.tileuse") == 0) {
         char *dst = strcmp(key, "probe.inv") == 0 ? c->probe_inv
             : strcmp(key, "probe.armor") == 0 ? c->probe_armor
             : strcmp(key, "probe.tiles") == 0 ? c->probe_tiles
+            : strcmp(key, "probe.bank4") == 0 ? c->probe_bank4
             : strcmp(key, "probe.tileuse") == 0 ? c->probe_tileuse : c->probe_buffs;
         size_t cap = strcmp(key, "probe.inv") == 0 ? sizeof(c->probe_inv)
             : strcmp(key, "probe.armor") == 0 ? sizeof(c->probe_armor)
             : strcmp(key, "probe.tiles") == 0 ? sizeof(c->probe_tiles)
+            : strcmp(key, "probe.bank4") == 0 ? sizeof(c->probe_bank4)
             : strcmp(key, "probe.tileuse") == 0 ? sizeof(c->probe_tileuse)
             : sizeof(c->probe_buffs);
         if (strlen(value) >= cap)
@@ -4816,6 +4825,23 @@ worker:
                     q++;
             }
         }
+        if (prc == TR_TICK_OK && cfg.probe_bank4[0]) {
+            const char *q = cfg.probe_bank4;
+            while (prc == TR_TICK_OK && *q) {
+                int pt = 0, st = 0, sl = 0, used = 0;
+                if (sscanf(q, "%d:%d@%d%n", &pt, &st, &sl, &used) != 3
+                    || sl < 0 || sl >= 40) {
+                    fprintf(stderr, "FAIL tick=0 probe.bank4 entry %s\n", q);
+                    goto fail;
+                }
+                prc = tr_item_set_defaults(&pp->bank4_item[sl], pt);
+                if (prc == TR_TICK_OK && pt > 0)
+                    pp->bank4_item[sl].stack = st;
+                q += used;
+                if (*q == ';')
+                    q++;
+            }
+        }
         if (prc == TR_TICK_OK && cfg.probe_armor[0]) {
             const char *q = cfg.probe_armor;
             while (prc == TR_TICK_OK && *q) {
@@ -5285,22 +5311,30 @@ worker:
             int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
             int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
             if (sscanf(cfg.probe_tileuse, "%d@%d", &utype, &uticks) != 2 || uticks <= 1
-                || fx0 + 3 < 0 || fy0 - 1 < 0 || fx0 + 3 >= tw->width
+                || fx0 + 3 < 0 || fy0 - 3 < 0 || fx0 + 5 >= tw->width
                 || fy0 - 1 >= tw->height) {
                 fprintf(stderr, "FAIL probe.tileuse entry %s\n", cfg.probe_tileuse);
                 goto fail;
             }
             if (t == uticks - 1) {
-                int wide = (utype == 10 || utype == 21 || utype == 467);
+                int wide = (utype == 21 || utype == 467);
+                int locked_door = (utype == 10);
+                int launcher = (utype == 212);
                 int k;
-                for (k = 0; k < (wide ? 4 : 1); k++) {
-                    int32_t ax = fx0 + 3 + (wide ? k % 2 : 0);
-                    int32_t ay = fy0 - 2 + (wide ? k / 2 : 1);
+                int kn = wide ? 4 : (locked_door ? 3 : launcher ? 9 : 1);
+                for (k = 0; k < kn; k++) {
+                    int32_t ax = fx0 + 3 + (wide ? k % 2 : launcher ? k % 3 : 0);
+                    int32_t ay = fy0 - 2 + (wide ? k / 2 : 1)
+                        - (locked_door ? 2 - k : 0)
+                        - (launcher ? 2 - k / 3 : 0);
                     size_t tid = tr_tile_id(tw, ax, ay);
                     tw->tile_type[tid] = (uint16_t)utype;
                     tw->state[tid].bits |= TR_STATE_ACTIVE;
-                    tw->state[tid].frame_x = (int16_t)(wide ? k % 2 * 18 : 0);
-                    tw->state[tid].frame_y = (int16_t)(wide ? k / 2 * 18 : 0);
+                    tw->state[tid].frame_x = (int16_t)(wide ? k % 2 * 18
+                                                          : launcher ? k % 3 * 18 : 0);
+                    tw->state[tid].frame_y = (int16_t)(wide ? k / 2 * 18
+                                                          : locked_door ? 594 + k * 18
+                                                          : launcher ? k / 3 * 18 : 0);
                     tr_tick_dirty_xy(ax, ay);
                 }
                 probe_tileuse_x = (fx0 + 3) * 16 + 8;

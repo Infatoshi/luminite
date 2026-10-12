@@ -10,6 +10,7 @@
 #include "terraria/item/item.h"
 #include "terraria/world/wiring.h"
 #include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
 #include "world_update_priv.h"
 
 #include "terraria/player/player.h"
@@ -21,6 +22,7 @@
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
+#include <math.h>
 #include <string.h>
 
 enum {
@@ -902,11 +904,7 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->cursor_item_icon_id = id;
         return TR_TICK_OK;
     }
-    if (type == 441 || type == 468)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED chest switch TileInteractionsMouseOver Player.cs:27461");
-    if (type == 88)
-        return tr_player_dresser_mouse_over(sim, p, my_x, my_y, 0);
+    if (type == 88)        return tr_player_dresser_mouse_over(sim, p, my_x, my_y, 0);
     if (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))
         return tr_player_sign_mouse_over(sim, p, my_x, my_y);
     if (type == 216) {
@@ -1258,9 +1256,61 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!tile_in(w, my_x, my_y) || !tile_active(w, my_x, my_y))
         return TR_TICK_OK;
     type = tile_type_at(w, my_x, my_y);
-    if (type == 212)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED snowball launcher TileInteractionsUse Player.cs:25989");
+    if (type == 212 && p->snow_ball_launcher_interaction_cooldown <= 0) {
+        /* Snowball launcher. Player.cs 25989-26031. SoundEngine is a no-op
+         * on dedServ; the cooldown decrement is Player.cs 20417-20418
+         * (player_update.c). */
+        int32_t num = tile_frame_x(w, my_x, my_y) / 18;
+        int32_t num2 = 0;
+        int32_t num3;
+        float num4, num5, num6, num7, num8, num9;
+        float vec_x, vec_y;
+        int32_t proj_slot;
+        int rc2;
+
+        p->snow_ball_launcher_interaction_cooldown = 7;
+        while (num >= 3) {
+            num2++;
+            num -= 3;
+        }
+        num = my_x - num;
+        for (num3 = tile_frame_y(w, my_x, my_y) / 18; num3 >= 3; num3 -= 3)
+            ;
+        num3 = my_y - num3;
+        /* Player.cs 26013-26015. */
+        num4 = 12.0f + (float)tr_rng_next_max(&sim->main_rand, 450, 26013u) * 0.01f;
+        num5 = (float)tr_rng_next_range(&sim->main_rand, 85, 105, 26014u);
+        num6 = (float)tr_rng_next_range(&sim->main_rand, -35, 11, 26015u);
+        vec_x = (float)((num + 2) * 16 - 8);
+        vec_y = (float)((num3 + 2) * 16 - 8 - 4);
+        if (num2 == 0) {
+            num5 *= -1.0f;
+            vec_x -= 14.0f;
+            vec_x -= 2.0f;
+        } else {
+            vec_x += 14.0f;
+        }
+        num7 = num5;
+        num8 = num6;
+        num9 = sqrtf(num7 * num7 + num8 * num8);
+        num9 = num4 / num9;
+        num7 *= num9;
+        num8 *= num9;
+        /* Player.cs 26035: ai[0] = -Main.rand.Next(0, 16). */
+        rc2 = tr_projectile_new(sim, vec_x, vec_y, num7, num8, 166, 35, 3.5f,
+                                sim->world.my_player,
+                                (float)-tr_rng_next_max(&sim->main_rand, 16, 26035u),
+                                0.0f, 0.0f, &proj_slot);
+        if (rc2 != TR_TICK_OK)
+            return rc2;
+        if (proj_slot >= 0)
+            sim->projectiles[proj_slot].originated_from_activable_tile = 1;
+        /* flag2 at Player.cs 25990 -> tileInteractionHappened (26946-26947),
+         * reached with or without releaseUseTile: no later branch matches
+         * type 212 and TileLoader.RightClick is vanilla-false. */
+        p->tile_interaction_happened = 1;
+        return TR_TICK_OK;
+    }
     if (!flag)
         return TR_TICK_OK;
 
@@ -1299,11 +1349,27 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 }
             }
             if (k == 58) {
+                /* Player.cs 26541-26564: no Temple Key in inventory, but
+                 * useVoidBag() (Player.cs 19239) is true - the key can come
+                 * from the void bag. SendData(52) is a netMode-0 no-op
+                 * (NetMessage.cs 88-90). */
                 int32_t v;
+                int void_bag = 0;
                 for (v = 0; v < 58; v++)
                     if (p->inventory[v].stack > 0 && p->inventory[v].type == 4131)
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "UNIMPLEMENTED locked door key from Void Bag Player.cs:26545");
+                        void_bag = 1;
+                if (void_bag) {
+                    for (v = 0; v < 40; v++) {
+                        if (p->bank4_item[v].type == 1141 && p->bank4_item[v].stack > 0) {
+                            p->bank4_item[v].stack--;
+                            if (p->bank4_item[v].stack <= 0)
+                                tr_item_construct_new(&p->bank4_item[v]);
+                            rc = unlock_door(sim, my_x, my_y);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    }
+                }
             }
             p->tile_interaction_happened = 1;
             return TR_TICK_OK;
