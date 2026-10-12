@@ -62,6 +62,99 @@ static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
     return NULL;
 }
 
+/* Typed Main.dust (tick_sim.h): fill sim->dust[] from the tree's
+ * collections pool. tr_tick_sim_load calls this once, so tick-time readers
+ * stop touching the tree. A slot the pool lacks (or one without a bool
+ * active, which UpdateDust skips, Dust.cs 416-424) loads inactive with
+ * zero fields; a present field of the wrong kind is a state error, since a
+ * silent zero would hide a divergence. */
+static int dust_load_field(tr_tick_sim_t *sim, int32_t i, tr_ck_value_t *d,
+                           const char *name, int kind, tr_ck_value_t **out)
+{
+    tr_ck_value_t *f = obj_get(d, name);
+
+    if (!f) {
+        *out = NULL;
+        return TR_TICK_OK;
+    }
+    if (f->kind != kind)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].%s load", (int)i,
+                                name);
+    *out = f;
+    return TR_TICK_OK;
+}
+
+int tr_world_dust_typed_load(tr_tick_sim_t *sim)
+{
+    tr_ck_value_t *pool = dust_pool(sim);
+    int32_t i, n;
+
+    memset(sim->dust, 0, sizeof(sim->dust));
+    if (!pool || pool->kind != TR_CK_KIND_ARRAY)
+        return TR_TICK_OK;
+    n = pool->n < TR_TICK_DUST_N ? pool->n : TR_TICK_DUST_N;
+    for (i = 0; i < n; i++) {
+        tr_ck_value_t *d = &pool->u.seq.items[i];
+        tr_tick_dust_t *t = &sim->dust[i];
+        tr_ck_value_t *f;
+        int rc;
+
+        if (d->kind != TR_CK_KIND_OBJECT)
+            continue;
+        f = obj_get(d, "active");
+        if (!f || f->kind != TR_CK_KIND_BOOL)
+            continue;
+        t->active = f->b ? 1 : 0;
+        rc = dust_load_field(sim, i, d, "type", TR_CK_KIND_I32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) t->type = f->u.i32;
+        rc = dust_load_field(sim, i, d, "position", TR_CK_KIND_VEC2, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) { t->position_x = f->u.vec2.x; t->position_y = f->u.vec2.y; }
+        rc = dust_load_field(sim, i, d, "velocity", TR_CK_KIND_VEC2, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) { t->velocity_x = f->u.vec2.x; t->velocity_y = f->u.vec2.y; }
+        rc = dust_load_field(sim, i, d, "scale", TR_CK_KIND_F32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) t->scale = f->u.f32;
+        rc = dust_load_field(sim, i, d, "rotation", TR_CK_KIND_F32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) t->rotation = f->u.f32;
+        rc = dust_load_field(sim, i, d, "fadeIn", TR_CK_KIND_F32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) t->fade_in = f->u.f32;
+        rc = dust_load_field(sim, i, d, "alpha", TR_CK_KIND_I32, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) t->alpha = f->u.i32;
+        rc = dust_load_field(sim, i, d, "noGravity", TR_CK_KIND_BOOL, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) t->no_gravity = f->b ? 1 : 0;
+        rc = dust_load_field(sim, i, d, "noLight", TR_CK_KIND_BOOL, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) t->no_light = f->b ? 1 : 0;
+        rc = dust_load_field(sim, i, d, "noLightEmittence", TR_CK_KIND_BOOL, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) t->no_light_emittence = f->b ? 1 : 0;
+        rc = dust_load_field(sim, i, d, "color", TR_CK_KIND_COLOR, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) {
+            t->color_r = f->u.color.r;
+            t->color_g = f->u.color.g;
+            t->color_b = f->u.color.b;
+            t->color_a = f->u.color.a;
+        }
+        rc = dust_load_field(sim, i, d, "frame", TR_CK_KIND_RECT, &f);
+        if (rc != TR_TICK_OK) return rc;
+        if (f) {
+            t->frame_x = f->u.rect.x;
+            t->frame_y = f->u.rect.y;
+            t->frame_w = f->u.rect.w;
+            t->frame_h = f->u.rect.h;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 /* Dust.customData is not in the state schema. Spawn sites that set it
  * record its kind here (TR_DUST_CUSTOM_*); a slot seen inactive is reset,
  * as NewDust only reuses inactive slots and nulls customData (Dust.cs 220).

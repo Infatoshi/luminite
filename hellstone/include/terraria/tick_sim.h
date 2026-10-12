@@ -20,6 +20,28 @@
 
 /* Main.dust slots 0..6000 (Main.maxDust + 1). */
 #define TR_TICK_DUST_CUSTOM_N 6001
+#define TR_TICK_DUST_N 6001
+
+/* One Main.dust slot (Terraria.Dust, Dust.cs 19-79), typed so the tick
+ * reads and writes sim->dust[] instead of the tree's collections pool.
+ * tr_world_dust_typed_load fills the array from the pool at
+ * tr_tick_sim_load; the store path writes it back. shader and customData
+ * stay outside (presentation; the dust_custom scratch below). */
+typedef struct {
+    float position_x, position_y; /* Dust.position */
+    float velocity_x, velocity_y; /* Dust.velocity */
+    float fade_in; /* Dust.fadeIn */
+    float scale; /* Dust.scale */
+    float rotation; /* Dust.rotation */
+    int32_t type; /* Dust.type */
+    int32_t alpha; /* Dust.alpha */
+    uint8_t no_gravity; /* Dust.noGravity */
+    uint8_t no_light; /* Dust.noLight */
+    uint8_t no_light_emittence; /* Dust.noLightEmittence */
+    uint8_t active; /* Dust.active */
+    uint8_t color_r, color_g, color_b, color_a; /* Dust.color */
+    int32_t frame_x, frame_y, frame_w, frame_h; /* Dust.frame */
+} tr_tick_dust_t;
 
 enum {
     TR_TICK_ERR_UNKNOWN_PHASE = 20,
@@ -428,6 +450,9 @@ typedef struct tr_tick_sim {
         float f[TR_TICK_DUST_CUSTOM_N];
         float v[TR_TICK_DUST_CUSTOM_N][2];
     } dust_custom;
+    /* Typed Main.dust (tr_tick_dust_t above): loaded from the tree's
+     * collections pool by tr_world_dust_typed_load, written back at store. */
+    tr_tick_dust_t dust[TR_TICK_DUST_N];
     /* Whether the last GrowTree / GrowPalmTree / TryGrowingTreeByType grew a
      * tree (AttemptToGrowTreeFromSapling's flag; WorldGen.cs 53801). */
     int32_t tree_grown;

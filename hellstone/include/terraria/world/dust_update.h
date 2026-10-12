@@ -7,6 +7,9 @@
 #include "terraria/tick_checkpoint.h"
 
 int tr_world_update_dust(tr_tick_sim_t *sim);
+/* Typed Main.dust (tick_sim.h): sim->dust[] from the tree's collections
+ * pool; tr_tick_sim_load calls it, the store path writes the pool back. */
+int tr_world_dust_typed_load(tr_tick_sim_t *sim);
 /* Main.DrawDust's deactivations (Main.cs 32484-32632, strip 0125), behind
  * sim->draw_dust_kill. */
 int tr_world_draw_dust_kill(tr_tick_sim_t *sim);
