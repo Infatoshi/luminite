@@ -8227,3 +8227,36 @@ Next step: ai_style_088.c (13 stops, same audit method), then
 npc_update.c residue and ai_style_005 zenith mech-queen
 (NPC.cs 37903/37993/38189).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 16)
+
+Batch 16, committed ad4bad32: ai_style_088.c's only real stop ported.
+Mothron egg-laying arm (NPC.cs 29690-29691) now calls tr_npc_new for
+type 478 (Start = whoAmI, Target 255) and sets net_update on the new
+slot; the full-case slot-200 write is in-bounds (SIM cap 201 == C#
+Main.npc[201] dummy). Added tick_tape probe.eclipse (Main.cs 933; same
+port-only pattern as probe.moon) because without Main.eclipse Mothron
+goes to the ai[0]=-1 flee arm and none of the real AI is reachable.
+
+Remaining 11 stops in the file mapped port-safety/dispatch: the
+unsupported-type dispatch (265) and FindFrame type guard (865) have
+exactly one style-88 type (477); the nine player_at NULL guards
+(286-668) sit after target_invalid or TargetClosest, which only return
+in-range live-player targets - unreachable. ai_style_088.c: 12 -> 11
+stops, all port-safety.
+
+Evidence: probe (probe=1 probe.npc=477 probe.eclipse=1, hv-shoot-674
+base, 3000 ticks) pre-port fails tick 620 exactly "unimplemented
+NewNPC mothron egg NPC.cs 29690"; post-port passes twice with identical
+state.zst bb8c5f0e0ebe7fdd. make test PASS (462 PASS, exit 0);
+tape-replay hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill
+PASS; rule-10 sample sweep (foreground, JOBS=4): 71 runs, 0 FAIL,
+0 unimpl. No oracle evidence (port-only probe). Scratch at
+~/luminite-anvil/scratch/npc/s88/ (egg.sh, pre/post binaries, logs).
+Rule 11 checked.
+
+Next step: npc_update.c residue (style-5 default already ported; the
+18-stop list is mostly mapped dead), ai_style_005 zenith mech-queen
+orbit/laser/leash (NPC.cs 37903/37993/38189), combat.c per-type
+residue, projectile_update.c Kill catch-alls.
+<!-- /ai -->
