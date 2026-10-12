@@ -51,7 +51,7 @@ CK_TREE = re.compile(r"\btr_ck_\w+|\bck_obj_field\w*|\bck_find_field\w*"
 HOST_ONLY = {"realloc", "qsort", "bsearch", "fopen", "fclose",
              "fread", "fwrite", "fseek", "ftell", "fflush", "fputs", "fputc", "exit",
              "time", "clock", "clock_gettime", "strtoul", "strtod", "sscanf",
-             "strstr", "strcat", "strdup",
+             "strcat", "strdup",
              "vsnprintf", "va_start", "mmap", "munmap", "open", "close", "read", "write",
              "pthread_mutex_lock", "pthread_once", "__atomic_load_n", "__atomic_store_n",
              "__sync_fetch_and_add", "atomic_fetch_add", "atomic_load", "atomic_store", "qsort_r", "memfd_create", "sysconf"}
@@ -370,6 +370,13 @@ ENV_GLOBALS = {
     "s_logic_trip_n", "s_logic_trip_x", "s_logic_trip_y", "s_logic_trip_pa", "g_merge_up", "g_merge_down", "g_merge_left", "g_merge_right",
     "g_tile_reframe_count", "g_no_liquid_check", "g_kill_dust_done", "g_fossil_break",
     "s_tile_reframe_count",
+    # per-call flags and cursors, set or reset by their caller every call
+    "s_trail_pos_only", "s_ht_pool", "s_release_slot", "s_flag13", "s_dust_cur", "s_damage_num",
+    "s_ai075_ds", "ai16_returned", "s_walk_flag2", "s_186_ds",
+    # a file-scope name-lookup hint (checked before use)
+    "s_conveyor_hint",
+    # minecart.c tables, filled on first use (mc_ready) the same in every env
+    "mc_left", "mc_right", "mc_tile_height", "mc_track_type", "mc_boost_left", "mc_ready",
 }
 ENV_INITS = []  # (unit id, [(name, initializer)])
 ENV_MAX = 256  # envs per launch that may use these copies
@@ -384,6 +391,7 @@ DEVICE_SHIMS = {
     "strncpy": ("__device__ char *tg_d_strncpy(char *d, const char *s, size_t n);", "tg_d_strncpy"),
     "strcpy": ("__device__ char *tg_d_strcpy(char *d, const char *s);", "tg_d_strcpy"),
     "calloc": ("__device__ void *tg_d_calloc(size_t n, size_t sz);", "tg_d_calloc"),
+    "strstr": ("__device__ char *tg_d_strstr(const char *h, const char *n);", "tg_d_strstr"),
     # a fatal stop on the CPU: the env ends (cold site 2) on the device
     "abort": ("__device__ void tg_d_abort(void);", "tg_d_abort"),
 }
@@ -408,7 +416,7 @@ def cold_reason(name, text):
     for m in re.finditer(r"\bstatic\s+(?!const\b)([^;(]*);", body):
         names = [re.sub(r"\[.*", "", x.split("=")[0]).strip(" *\t\n") for x in m.group(1).split(",")]
         names = [n.split()[-1] if n.split() else n for n in names]
-        if any("hint" not in n for n in names):
+        if any("hint" not in n and n not in LOCAL_SCRATCH for n in names):
             return "local static"
     return None
 
@@ -427,7 +435,11 @@ def tg_t(text, tables):
     return pat.sub(lambda m: "TG_T(%s)" % m.group(1), text)
 
 
-HINT_STATIC = re.compile(r"\bstatic(\s+(?!const\b)[\w\s\*]*?\b\w*hint\w*\b[^;(]*;)")
+# Function-local statics that are per-call scratch (filled before they are
+# read in the same call): plain locals on the device, like the hints.
+LOCAL_SCRATCH = {"gh_list"}
+HINT_STATIC = re.compile(r"\bstatic(\s+(?!const\b)[\w\s\*]*?\b(?:\w*hint\w*|%s)\b[^;(]*;)"
+                         % "|".join(sorted(LOCAL_SCRATCH)))
 
 
 def drop_local_static_const(body):

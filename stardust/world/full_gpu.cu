@@ -190,6 +190,22 @@ __device__ void *tg_d_calloc(size_t n, size_t sz)
     return p;
 }
 
+__device__ char *tg_d_strstr(const char *h, const char *n)
+{
+    if (!*n)
+        return (char *)h;
+    for (; *h; h++) {
+        const char *a = h, *b = n;
+        while (*a && *b && *a == *b) {
+            a++;
+            b++;
+        }
+        if (!*b)
+            return (char *)h;
+    }
+    return nullptr;
+}
+
 __device__ void tg_d_abort(void)
 {
     tg_cold(2u);
