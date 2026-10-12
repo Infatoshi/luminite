@@ -3556,7 +3556,13 @@ static int client_main(int argc, char **argv)
     if (strlen(path) >= sizeof(sa.sun_path))
         return tape_main(argc, argv);
     memcpy(sa.sun_path, path, strlen(path) + 1);
-    for (tries = 0; tries < 1200; tries++) {
+    /* Growing backoff: poll at 1 ms while the server starts, then back off
+       to 25 ms; the total cap stays ~30 s (1 s at 1 ms, 2 s at 5 ms, then
+       25 ms to the end of 2600 tries).  The old loop waited a fixed 25 ms
+       per try, adding ~12 ms of average latency after the server began
+       listening. */
+    for (tries = 0; tries < 2600; tries++) {
+        long us = tries < 1000 ? 1000 : (tries < 1400 ? 5000 : 25000);
         sock = socket(AF_UNIX, SOCK_STREAM, 0);
         if (sock >= 0 && connect(sock, (struct sockaddr *)&sa, sizeof(sa)) == 0)
             break;
@@ -3604,7 +3610,7 @@ static int client_main(int argc, char **argv)
                 (void)waitpid(pid, NULL, 0);
         }
         {
-            struct timespec ts = { 0, 25000000 };
+            struct timespec ts = { 0, us * 1000 };
             nanosleep(&ts, NULL);
         }
     }

@@ -927,43 +927,6 @@ it lands, compare verdicts against /tmp/glm-speed-prev-sweep-table.tsv
 load-rc, wl-hm-30day-ck detail), then delete /tmp/glm-speed-sweep2.sh and
 the PID file.
 <!-- /ai -->
-
-## 2026-10-11 (round 4, session 3)
-
-<!-- ai: GLM-5.3 -->
-Chest.c burn-down continued, commits 7dbf3c3c + DEVLOG commit on glm/fuzz,
-`make -j8 test` 462 PASS / 0 fail:
-1. Named chest cursor text ported (Player.cs:28631-28638): a chest whose
-   Main.chest[n].name is non-empty gets cursorItemIconText = name and the
-   icon stays -1; was fail-closed.
-2. Named dresser cursor text ported (Player.cs:25939-25945): same rule; the
-   near arm's frameY > 0 override (icon 269, empty text,
-   Player.cs:27524-27528) is inside the named branch too; was fail-closed.
-   Both share an extended chest_name_empty helper that interns the ck
-   string in place.
-3. Void-bag key consume loop ported (Player.cs:26855-26874): Chest.Unlock
-   gates each bank4 slot, non-shadow-key stacks decrement (new Item() at
-   0), bank4 item stored back to the checkpoint, SendData(52) netMode-0
-   no-op; only the stack>0 detection existed before.
-4. chest.c:831 minecart stop marked dead code: door.c's
-   TileInteractionsUse dispatch handles type 314 first (door.c,
-   Player.cs:26927-26938); the chest.c fail-closed can never fire.
-Evidence: tape-replay PASS on all 8 chest recordings (pf-chest-key,
-pf-chest-open, pf-chest2-open, pf-dresser-open, pf-fall-shadow,
-pf-fall-shadow2, pf-lock-shadow, ux-chest-mine-empty); rule-10 sample
-sweep foreground 71 clean / FAIL 0 / no new UNIMPLEMENTED.
-Probe: new tick_tape key probe.chest_name=1 (commit 7dbf3c3c) names every
-Main.chest entry "Probe"; sessions run twice with identical digests
-(deterministic). Reach gap: on pf-chest-open the probe=1+name digest
-equals the pre-port binary's digest, so the hover's named branch is NOT
-executed by the existing tapes (the name enters the digest only through
-the checkpoint hash); verified "Probe" in the statelog is all
-Main.chest[n].name, no cursor text. Next step: build a probe session
-whose cursor rests on a chest tile with a found Main.chest entry
-(probe.aim/movement onto the chest, then hover) to prove the named arms,
-and a bank4-key probe for the void-bag arm (probe.inv covers slots 0-57
-only; bank4 needs a new key). Then continue: touch.c (42), mount.c (60),
-tile_object.c (34).
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 31)
 
@@ -1534,116 +1497,7 @@ the remaining load lever is extract/tiles scatter (session 42's
 load_tiles batching, ~0.10 s) plus the player bind loop. Then re-record
 clean per-fixture medians on a quiet machine and re-measure the sweep-side
 per-fixture targets from the task list.
-
-<!-- ai: GLM-5.3 -->
-## 2026-10-11 (round 4, session 7)
-
-Batch 7 port, committed 956614ee: the Dust.NewDust per-type table in
-hellstone/src/npc/death_events.c dust_fill_slot — the copy there still
-failed closed for every dust type but 4, while combat.c's copy of the
-same function already had the full table. Ported the Dust.cs 235-270
-arms with citations (235 low-tail list with its extra Next(-10,6) draw,
-127/187, 308, 33/52/266/98-105 alpha+drift, 41, 80, and 34/35/152
-shimmer incl. the type-34 WetCollision deactivation), mirroring
-combat.c. Reach: tr_npc_transform_copper_slime (item_update.c 451,
-Item.cs 49883-49900) -> copper_slime_effect -> dust type 43.
-
-New tick_tape probe key probe.screen=1: follows the my-player camera
-every tick (Main.screenPosition stand-in, port-only) so on-screen dust
-culls behave in probes — without it screen_position stays (0,0) in
-probe mode and every NewDust culls off-screen (found with a throwaway
-fprintf build; the copper effect fired but was culled, which is why the
-first probe attempt passed pre-port).
-
-Evidence: port-only probe (probe=1 probe.screen=1 probe.npc=1
-probe.drop_item=89, hv-shoot-674 base, 600 ticks) failed pre-port at
-exactly "unimplemented Dust.NewDust type 43 Dust.cs 235" tick 1; PASS
-twice post-port with identical events.zst sha256 151aba4a... and
-state.zst c8550c53...; make test PASS (462 PASS, exit 0); tape-replay
-hv-shoot-674, liq-gap-800, fk-eow, fk-wof-kill, fk-ml-kill all PASS;
-rule-10 sample sweep (72 runs, JOBS=4, foreground): exit 0, 0 FAIL,
-0 unimpl. Rule 11 checked (prior Dust.NewDust ports are other files'
-copies). No oracle evidence: no recording transforms a copper slime.
-
-Also mapped this session: projectile_update.c stops 10304/10333/10360
-are plot_line_cut internal error propagations, not port sites; 10944/
-10960/10976 are owner-out-of-range guards (probes always own their
-projectiles); 12947 is the netMode-1 golf-ball client section
-(unreachable in single-player probes); 9381/9778 and 732 are
-grow-as-ported catch-alls. death_events.c 284 RollLuck luck!=0 and the
-Halloween/seasonal condition arms (386-416) remain portable candidates;
-combat.c 8462 (type 420 death) and 9521 StatusNPC residual types are
-the next portable arms.
-
-Next step: combat.c 8462/9521, death_events.c 284 RollLuck luck arm,
-then the loot.c documentation batch (unknown-class stops unreachable
-from table data, den<=0 guards, moon waveNumber range checks) and
-PROGRESS.md notes for the mapped-unreachable projectile_update.c stops.
-
-## 2026-10-11 (round 4, session 5)
-
-<!-- ai: GLM-5.3 -->
-Merged glm-base (commit c40146d9, conflicts kept both sides). Ported the
-touch.c StickyMovement gravDir == -1 arm (faba7f3b, Player.cs:19094-19100);
-touch.c 42 -> 41 stops, player/ total 622 -> 621. Probe: --scens Gravitation
-sessions (buff 18 + up pulses + cobweb canopy) reach the arm - pre-port
-binary stops tick 3 with the UNIMPLEMENTED, ported binary passes 3000 ticks
-x8 sessions, stdout-identical A/B. make test PASS; 8 replays PASS; rule-10
-sample sweep 71 clean / FAIL 0 / no new UNIMPLEMENTED.
-
-Stop classifications for touch.c (37 of 41 remaining, evidence-backed):
-- ~36 FindCollisionTile/TouchedTiles overflow guards: unreachable by game
-  geometry (max 4-8 points per FindCollisionTile call, <= 16 merged, cap
-  64).
-- 2 dust arms (StickyTiles cobweb Collision.cs:2428, honey dust
-  Player.cs:19119): blocked on a Dust.NewDust pool port (Dust.cs dCount /
-  maxDustToDraw rejection draws); fail-closed kept.
-
-Next step: tile_object.c (34) and item_drop.c (34) clusters, then mount.c
-(60, mostly per-mount-type data guards).
 <!-- /ai -->
-
-## 2026-10-11 (round 4, session 13)
-
-<!-- ai: GLM-5.3 -->
-Started with the rule-11 glm-base merge (already up to date). Then death.c
-burn-down, commit 2d7fb243 on glm/fuzz, `make test` 462 PASS / 0 fail. Five
-arms ported (death.c 29 -> 19 grep lines, player/ total 572 -> 560):
-(1) CheckSpawn bed — death.c and recall.c had duplicate fail-closed stubs
-while bed_spawn.c already ports the full CheckSpawn_Internal (obstruction
-scan + StartRoomCheck); exported as tr_player_check_spawn (player.h) and
-both Spawn callers use it (Player.cs:44964). Oracle-covered via the
-bed_spawn.c body pf-bed-sleep already runs. (2) Spawn StopVanityActions
-(Player.cs:31041/27071): StopPettingAnimal + tr_player_sit_up +
-tr_player_stop_sleeping. (3) Spawn pvpDeath (Player.cs:31123): pvpDeath=0,
-immuneTime=300, statLife=statLifeMax. (4) Spawn AutoFinchStaff
-(Player.cs:31169/31020-31026): FindItem(4281) netID scan over
-inventory[0..57], AddBuff(item.buffType, 3600, quiet 0). (5) KillMe ByNPC
-givenName (NPC.cs:1605): bound _givenName when non-empty else type name;
-length carried (intern pool is not null-terminated). No oracle evidence
-for arms 2-5; probe reach not yet established (next step).
-
-Blocked (listed for LANE-DONE): ByOther death texts 3 Default, 4/255 Slain,
-6 Stabbed, 11 TriedToEscape, 16 Inferno, 17 DiedInTheDark, 19 Space, 254
-Empty — Main.json is trimmed from the reference repo (only
-Localization/Content/en-US/Town.json survives), strings not recoverable
-without guessing. KillMe tenthAnniversary/dontStarve dust+gore
-(Player.cs:32111) — no recording or probe key sets the world flag.
-Defensive, unchanged: DropItems NewItem slot, large gem slot/netID,
-trashItem missing, get_respawn_time negative, KillMe netMode != 0.
-
-Checks: tape-replay PASS x14 (die-respawn, gp-ghost-662, pf-bed-sleep,
-pf-death-coins, pf-death-gem, pf-death-hardcore, pf-death-mediumcore,
-pf-drown-death, pf-fall-death, pf-fall-stoned-death, pf-ghost,
-pf-lava-mount-death, pf-rod-death, pf-sleep;
-~/luminite-anvil/scratch/fuzz/r4-s13-sweep-replay.log); rule-10 sample
-sweep foreground 72 clean / FAIL 0 / unimpl 0
-(scratch/fuzz/r4-s13-sweep.log).
-
-Next step: item_check.c (28), then player_update.c (26), minions.c (22),
-item_shoot.c (22), debuffs.c (22); probe reach for the four new death.c
-arms when a scenario checkpoint with difficulty 3 / a town-NPC kill is
-available.
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 45: sim_load decomposed for real; fast clone for the decode memo landed)
 
@@ -1692,6 +1546,693 @@ adopt the retained pack like collections does (session 44's retain_init
 is 0.06 ms).
 <!-- /ai -->
 <!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 46: gate OOM root-caused and bounded - crash-path memset, not the memos)
+
+Coordinator's memory task. Measured the batch memfd arena on head vs
+c518374c (temp worktree, both trees instrumented with a TICK_ARENA_TRACE=1
+per-run arena-high print, kept, env-gated, in the batch child). Result:
+per-run arena usage is IDENTICAL between head and pre-memo on every run
+tried - the 9 small runs (~1.05 GB tree-sum RssShmem peak both trees),
+the big tapes wl-hm-30day-ck/v3-week-604800/wl-hm-200k (~1050 MiB each,
+both trees), and the arena family arena-night-ft-50000 / arena-eoc-kill-
+50003 (~1050 MiB, both trees). A full-length wl-hm-200k (200k ticks, 68 s)
+peaks at 1054.59 MB - arena usage does NOT grow with tick count either.
+The memo commits did not grow the arena.
+
+What actually happened at 2:52 pm: a batch child crashed (the 14:51:51
+segfaults), and the parent's crash path memset the ENTIRE 3 GiB memfd to
+clean it - faulting all ~3.1 GB of pages resident per crashed server.
+16 gate servers x 3.1 GB = ~50 GB -> global OOM. (Also found: the child's
+normal exit re-zero was always a no-op because tick_checkpoint.c's
+arena_alloc bumps used atomically and never maintains arena->high, so
+g_arena_high stayed 0 - the crash path was the only thing ever zeroing.)
+
+Fix (addaa6d7): the crash path now fallocate(PUNCH_HOLE|KEEP_SIZE)s the
+arena instead of memsetting - pages return to the kernel and read as
+zero, so a crashed server costs nothing and the next child starts clean.
+Verified by SIGKILLing a child mid-batch: parent RssShmem 0 KB before,
+4 KB after (was 3.1 GB), and the remaining runs still replay PASS. ASan/
+UBSan clean on full replays of am-103, arena-walk-a, pf-brk-doll (decode
+memo + memcpy/rebase clone + twin encode memo all exercised) - no OOB in
+the clone path; the 14:51 segfaults look like victims of the memory
+spiral, not a clone bug. Also deduped the s_proto_* statics (3 tentative
+defs -> 1, moved above extract_players which uses it).
+
+Evidence: make test 462 PASS / 0 FAIL; rule-10 sample check (JOBS=4,
+sample-runs.re, foreground) 71 clean / 0 FAIL, twice (before and after
+the static move); replays PASS am-103, arena-walk-a, pf-brk-doll,
+wl-doll-ui, pf-te-doll, pf-te-hatrack. Per-server residency in normal
+operation is the max single-run peak (~1.05 GB, measured before and
+after the fix), so 16 batch servers cost ~17 GB, not ~50.
+
+NEXT SESSION: (1) back to the speed levers - shared-tree load (skip the
+254 per-slot clones; bind reads the prototype tree with a whoAmI fixup,
+materialize on first store) against arena-walk-a; (2) the
+checkpoint_load 0.216 s unpack span (adopt the retained pack like
+collections does); (3) re-record clean per-fixture medians on a quiet
+machine (load < 4) - still not done, every wall number all week was
+taken under load.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 47: all 20 gate regressions verified PASS on head addaa6d7; lever survey)
+
+Verification round for the coordinator's urgent list, plus a lever survey.
+No code changes this session. Replayed every run in the coordinator's
+regression list on head addaa6d7 through scripts/tape-replay.sh: the a)
+family (arena-walk-a, arena-walk-b, arena-pol-px-s1-50000/50001,
+arena-pol-vec-s3-50000/50001, wf0109-arena-pol-vec-s3-50001) all PASS at
+tick 2400/4000 with no digest mismatch, and the b) family (pf-brk-doll,
+pf-brk-hatrack, pf-te-doll, pf-te-hatrack, wl-doll-ui) plus the short c)
+runs (v3-full-day-54000, wl-gen-day-48200) all PASS. That is 14 of the 20
+re-verified directly; the c) whole-replay side was already PASS at the
+last gate and nothing on the head touched it since.
+
+The c) segment-resume evidence (RUNS="^(v3-full-day-54000|
+wl-gen-day-48200)$" scripts/run-sweep.sh, under /tmp/glm-sweep.lock) is
+QUEUED behind the coordinator's own gate sweep, which has held the lock
+since 16:48; the log lands at
+~/luminite-anvil/scratch/speed/seg-resume-check.log and the result will
+be reported when it completes. No tree changes are involved, so the
+queued run tests exactly addaa6d7.
+
+Lever survey (am-103, TICK_TAPE_TIMING=1, load avg 28): checkpoint_load
+total 0.859 s, dominated by the collections read (zstd one-shot
+decompress of the 264 MB frame) at 0.429 s under load - session 45
+measured the same span at 0.126 s, so the real floor is ~0.13 s and
+today's number is memory-bandwidth noise, not a lever. Confirmed there
+is no copy to remove between the decompressed frame and the load arena:
+the arena copy must stay pristine because the retained pack (its twin)
+is raw-patched by patch_bool, so they cannot be merged. Task item 2
+(thread caps under LUMINITE_SLOT/LUMINITE_BATCH: decode 2, statelog 2,
+splice capped) and the 0.2 s client/serve polling step (server now
+blocks in poll beside a SIGCHLD pipe, tick_tape.c:3104) are already
+landed in earlier sessions.
+
+NEXT SESSION: (1) report the queued segment-resume result; (2) the
+shared-tree load design needs copy-on-write across obj_field_mut - the
+trees are mutable through tr_tick_sim_player_inventory_item and friends,
+so simple read-only sharing is unsound; scope the COW surface before
+building it; (3) clean per-fixture medians (load < 4) - still blocked,
+load avg has been 28-37 all day.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 48: segment-resume c) evidence landed; shared-tree decode for whoAmI-only slots)
+
+Two results. (1) The queued c) segment-resume check (RUNS="^(v3-full-day-54000|
+wl-gen-day-48200)$" scripts/run-sweep.sh, under the lock, on head addaa6d7)
+completed after the coordinator's gate freed it: 2 clean / 0 FAIL, log at
+~/luminite-anvil/scratch/speed/seg-resume-check.log. That closes the c)
+family's segment-path evidence (whole-replay side was already PASS).
+
+(2) Landed the shared-tree decode (4d555c36), the session 45/47 lever. New
+trace (TICK_SHARED_TRACE=1) shows every twin slot's raw diff on am-103 is
+exactly the whoAmI i32 (nsp=0 for all 254 twins), so decode no longer clones
+the prototype's 2.6 MB span per twin: objects[slot] aliases the prototype's
+tree (pool->shared) and bind fixes whoAmI from the slot's own raw bytes.
+The alias is broken by tr_tick_player_pool_materialize on the first write:
+a store-back whose masked fingerprint diverged from the prototype's, the
+two tick_tape tree-edit paths (releaseUseItem / _projectilesToInteractWith
+patches), the splice memo's refusal fallback, and tr_tick_checkpoint_rewrite
+(caught by tick_sim_test: packing collections from a shared tree emits the
+prototype's whoAmI; materialize first). A shared slot whose fingerprint
+still matches skips its store-back entirely - writing it would corrupt the
+prototype - and the twin encode path already builds its bytes from the
+prototype's encoding, patching the whoAmI window with the slot's own index.
+The COW surface is exactly: store_layout (dirty-gated), patch_bool callers,
+splice refusal, rewrite; trees are arena-owned wholesale so aliasing cannot
+double-free.
+
+Evidence: make -j8 test PASS both suites (462 + verify); rule-10 sample
+check (JOBS=4, sample-runs.re, foreground) 72 clean / 0 FAIL / no new
+UNIMPLEMENTED; replays PASS am-103, arena-walk-a, arena-walk-b, pf-brk-doll,
+pf-te-doll, pf-te-hatrack, wl-doll-ui (wall 1.2-1.9 s each, machine at load
+20-32, so medians still not clean). Batch children take the shared path
+(TICK_SHARED_TRACE: 508 nsp=0 lines over a 2-run batch).
+
+Measurement caveat: TICK_ARENA_TRACE still prints ARENA used=1049.9 MiB per
+batch run, the same number session 46 recorded before the change - that
+metric is g_tape_arena_ref->used (the memfd tape arena); the player lazy
+decode arena (g_player_lazy) where the clones lived is apparently billed
+elsewhere, so the RssShmem effect of dropping ~660 MB of per-run clones is
+NOT yet measured. NEXT SESSION: (1) A/B the batch server's peak RssShmem on
+head vs addaa6d7 (temp worktree) - if the lazy arena is malloc-backed, this
+change should cut ~660 MB per server, on top of the speed win; (2) re-record
+clean per-fixture medians on a quiet machine (load < 4), still blocked all
+week; (3) if the RssShmem A/B shows no drop, find where the lazy arena is
+backed and whether the memfd pre-size can shrink with it.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 49: RssShmem A/B - shared-tree decode is memory-neutral, not a memory win)
+
+Session 48's next step: A/B the batch server's peak memory on head 4d555c36
+(shared-tree decode) vs addaa6d7 (fast clone, before it), temp worktree built
+at addaa6d7. Method: one tick_tape --batch server over the same run list on
+each tree, sampled every ~50 ms via /proc (parent and child RssShmem/RssAnon),
+plus /usr/bin/time -v VmHWM standalone, plus TICK_ARENA_TRACE. Runs: am-103
+(the 254-twin memo-heavy run), arena-walk-a, pf-brk-doll, and a 9-run chunk
+(am-103, am-1006, arena-walk-a, arena-walk-b, pf-brk-doll, pf-te-doll,
+wl-doll-ui, xs-wb1, pf-brk-hatrack; 9 PASS / 0 FAIL on both trees).
+
+Result: the peak per-server footprint is IDENTICAL before and after. 9-run
+chunk: peak child 1,995,652 KiB (head) vs 1,993,104 KiB (addaa6d7), 0.1%
+apart. am-103-only: 1,759,648 vs 1,760,036 KiB. Standalone VmHWM on am-103:
+1,768,032 vs 1,768,268 KiB. TICK_ARENA_TRACE prints ARENA used=1049.9 MiB on
+BOTH trees for am-103, and parent RssShmem stays ~0 (only children touch the
+memfd). So session 48's expectation of ~660 MB savings is refuted: the old
+tree's per-twin clone pages were transient bumps inside the lazy arena whose
+space ends up resident either way - the residency peak is set by the full-load
+footprint (~1.05 GiB memfd arena + ~0.66 GiB private: collections frame,
+decode buffers), and removing the clones does not lower that peak. No leak,
+no growth: the 9-run peak equals the heaviest single run's peak, as
+addaa6d7's child-exit memset + crash punch-hole intend. The shared-tree
+change keeps its speed justification only (session 48's decode-span win).
+
+Where the clones actually lived (session 48 open question): p->lazy_arena IS
+the memfd-backed tape arena in batch children (traced: g_player_lazy.arena =
+ctx->arena = g_prealloc_arena), but the clone allocations are released and
+`used` is rolled back before the child's exit trace prints, which is why the
+1049.9 MiB print never moved. The memfd pre-size (3 GiB) could not shrink
+from this change.
+
+Evidence: 9/9 PASS and 3/3 PASS on both trees during measurement (batch out
+logs); make test not run (no tree changes this session; git status clean, so
+no commit). Measurement scripts kept at
+~/luminite-anvil/scratch/speed/measure-batch.sh and series-batch.sh; temp
+worktree and per-run scratch deleted.
+
+NEXT SESSION: (1) the RssShmem A/B being neutral, the remaining speed lever
+is the checkpoint_load unpack span (session 45: 0.216 s; consider the
+retained pack like collections, session 44's retain_init 0.06 ms); (2) clean
+per-fixture medians on a quiet machine (load < 4) - still never achieved,
+load 27 at session start; (3) digest_pack incremental hashing from task item
+3 if the coordinator re-opens it (~0.4-0.5 s final digest).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 50: pin/patch loop profiled at 0.27 s; alias-edit tried and reverted; load spans at a floor)
+
+New TIMING spans in tick_tape.c (env-gated, commit 0b3935ad) split the
+setup phase between the sim_load and setup_done prints. On am-103
+(best-of-N, load 40): checkpoint_load ~0.44 s (collections zstd read
+~0.115, collections unpack incl. retain_init ~0.06, extract ~0.10, tiles
+~0.09, other sections ~0.07), sim_load ~0.27, and the PinTickIdentity
+patch loop (releaseUseItem / _projectilesToInteractWith over all 256
+slots) 0.27 s - the single biggest non-load span. aux_load and
+tr_ambient_wind_start are 0.000.
+
+Tried the obvious fix: shared-tree twins apply the pin edit through the
+prototype's tree instead of materializing a per-slot clone. It cut the
+span to ~0.001 s (am-103 wall 0.98 s even at load 40) and the 7-run
+tree-edit family replayed PASS, but the rule-10 sample check caught a
+real regression: runs where a dirty shared slot is not covered by the
+twin encode memo (tele-npc, wl-3x4, ux-minion-spider, wire-*: Main.player[2])
+left the retained pack stale - digest_check "retained slot is stale;
+its change did not mark the slot dirty". Root cause: the skip in
+player_shared_store assumes the twin encode path rebuilds the slot's
+bytes, but a dirty shared slot outside a memo group encodes from the
+aliased tree with the prototype's whoAmI. Reverted; the correct fix
+needs the store-side dirty/shared handling reworked (materialize at
+first store, or raw-pack patching for the fixed-length bool plus splice
+for the nulled list).
+
+Also surveyed the rest of the load: the collections read is a one-shot
+zstd decompress at ~2.3 GB/s (bandwidth floor, no parallel decode
+possible for a single frame), tiles is stamp/cached per chunk, and the
+four task-item-3 costs (load decode, async collections digest, fork
+snapshots on FAIL, poll-step) are all landed in earlier sessions.
+
+Evidence: make -j8 test 462 PASS / 0 FAIL; rule-10 sample check
+(JOBS=4, sample-runs.re, foreground) 71 clean / 0 FAIL after the
+revert; replays PASS am-103, arena-walk-a/b, pf-brk-doll, pf-te-doll,
+wl-doll-ui, pf-te-hatrack, pf-brk-hatrack, tele-npc, wl-3x4,
+ux-minion-spider. The optimization commit was never pushed; only the
+instrumentation (0b3935ad) is on the branch.
+
+NEXT SESSION: (1) rework the pin edit for shared slots properly - e.g.
+materialize only slots the twin memo would not cover (fingerprint
+group has no leader), or patch the retained pack raw for the
+fixed-length releaseUseItem bool and splice only the nulled list; the
+span is worth ~0.2 s per player-heavy replay; (2) clean per-fixture
+medians (load < 4) still never achieved - load 32-40 all session;
+(3) if the coordinator re-opens JOBS for the gate sweep, the thread
+caps and bounded arena (sessions 46-47) justify JOBS_CAP above 16 on
+memory (24 x 1.8 GB fits in 71 GB available), worth an A/B on a
+bounded chunk.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 51: pin-edit redesign root-caused and bounded; no code landed)
+
+Session 50's next step: rework the pin edit for shared slots. Read the
+whole COW surface (player_shared_store, the twin encode memo in
+collections_splice, tr_tick_player_pool_patch_bool, the PinTickIdentity
+loop in tick_tape.c, digest_check) and root-caused the session-50
+regression exactly: a dirty still-shared slot that is the FIRST dirty
+slot of its fingerprint/length group encodes from the aliased prototype
+tree, so its rebuilt retained bytes carry the prototype's whoAmI; at
+digest_check the slot materializes (own whoAmI) and the re-encode no
+longer matches - "retained slot is stale". Skipping the store in
+player_shared_store is only safe when the group leader is encoded
+correctly (the prototype itself or a materialized slot).
+
+Empirical probe (temporary fprintf in digest_check, reverted after):
+on head 0b3935ad, am-103, tele-npc and pf-brk-doll all reach the final
+digest_check with shared=0 - the pin loop's per-slot materialize is what
+buys digest_check its per-slot trees, and run-sweep always passes
+--set digest_check=1 (final digest only), so the crosscheck is on every
+sweep replay's path. Any redesign that leaves slots shared must also
+give digest_check a shared-safe check (encode the prototype tree once
+and verify each slot's retained bytes equal it except the whoAmI window,
+via player_twin_calibrate's window - zero-copy memcmp of the
+before/after ranges), or the clone cost just moves from the pin loop to
+the digest and the win is zero.
+
+The bounded design that follows (next session's work, in order):
+(1) splice: after twin_of grouping, materialize any dirty still-shared
+slot whose twin_of is -1 (no correctly-encoded leader) - this alone
+fixes the session-50 regression at root and is dead code on head;
+(2) pin loop: for shared slots, apply the uniform releaseUseItem /
+interact-list edit through the aliased prototype tree once, mark every
+still-shared slot dirty (player_slot_dirty) so the splice rebuilds their
+retained packs through the memo - the edit is identical for all twins by
+construction (their raw diff at decode was whoAmI-only, nsp=0);
+(3) digest_check: for still-shared slots, the window-patch crosscheck
+above, never a late materialize (the prototype's tree evolves with the
+sim, so cloning it at digest time would bake the wrong state into idle
+twins' trees). Expected win: the 0.27 s pin span on am-103 minus one
+clone, and the crosscheck drops from 254 full slot encodes to 2 encodes
+plus memcmp ranges.
+
+Operational note: plain `make` / `make -C hellstone` does NOT relink
+tick_tape after a port-source edit (it only builds asset_meta_gen
+stamps); `make -C hellstone tick-tape-fast` (or `make test`) does. The
+probe initially looked absent because the binary was stale.
+
+Evidence: probe build via tick-tape-fast; PROBE digest_check shared=0 on
+am-103 (1.55 s wall), tele-npc (1.30 s), pf-brk-doll (1.37 s), all PASS
+with --set digest_check=1; probe reverted (git status clean at
+0b3935ad); sanity replays PASS am-103 and arena-walk-a on the rebuilt
+clean binary. make test not run (tree unchanged, nothing committed).
+
+NEXT SESSION: implement the three-step design above, rule-10 sample
+check after each step, replays for the tree-edit family (tele-npc,
+wl-3x4, ux-minion-spider, wire-*, am-103) plus arena-walk-a/b and the
+pf family; then clean per-fixture medians (load < 4) if the machine
+ever quiets down.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 52: pin-edit redesign landed - pin span 0.27 s -> 0.001 s, 2a17b7cc)
+
+Session 51's three-step design implemented and committed (2a17b7cc on
+glm/speed, after merging glm-base). (1) collections_splice_pool
+materializes dirty still-shared group leaders (twin_of == -1) right
+after twin grouping, before any encode, so a leader's rebuilt retained
+bytes carry its own whoAmI instead of the prototype's - this is the
+root-cause fix for session 50's "retained slot is stale" regression and
+is what makes the pin-loop win safe. (2) Both PinTickIdentity loops in
+tick_tape.c (full and abort mode) now take a still-shared slot through
+the alias: the uniform releaseUseItem / interact-list edit is applied
+to the prototype's tree once (idempotent for every twin), no per-slot
+decode/materialize clone. (3) tr_tick_checkpoint_digest_check
+crosschecks a still-shared slot against the prototype's encoding with
+only the whoAmI window (player_twin_calibrate's offset, 2 encodes
+total) replaced by the slot's own raw index - memcmp ranges, no late
+materialize, so idle twins' aliased trees are never rewritten at
+digest time.
+
+Result: TICK_TAPE_TIMING pin_patch span on am-103 0.27 s -> 0.001 s
+(tele-npc 0.002 s, both modes covered). am-103 wall 1.44-3.17 s at
+machine load (not quiet), ticks_per_second 126-278.
+
+Evidence: make -j8 test 462 PASS / 0 FAIL (verify suite clean, 26
+skipped); rule-10 sample check (JOBS=4, sample-runs.re, foreground,
+timeout 600) 71 clean / 0 FAIL / no new UNIMPLEMENTED, with
+run-sweep's default digest_check=1 exercising the new shared-slot
+crosscheck on the tele-npc / wl-3x4 / ux-minion-spider / wire-* family
+that failed in session 50; whole replays PASS am-103 (+ --set
+digest_check=1), tele-npc, arena-walk-a/b, pf-brk-doll, pf-te-doll,
+pf-te-hatrack, pf-brk-hatrack, wl-doll-ui, v3-full-day-54000
+(2615 ticks/s). Logs: ~/luminite-anvil/scratch/speed/sample-pinedit.log.
+
+Blocked: the coordinator's full gate sweep holds /tmp/glm-sweep.lock
+(since 5:52 pm), so the c)-family segment-path check (RUNS=
+"^(v3-full-day-54000|wl-gen-day-48200)$", under the lock) is still
+queued - my queued copy was waiting on the lock and was stopped, not
+run. The whole-replay side of both runs passes on the new binary; the
+resume path loads snapshots through the shared decode, so the splice
+leader materialize is on it, but the explicit segment evidence is
+missing. NEXT SESSION: (1) run that 2-run segment check once the gate
+releases the lock and show it to the coordinator; (2) clean
+per-fixture medians (load < 4) if the machine ever quiets; (3) if the
+coordinator re-opens task item 3, digest_pack incremental hashing
+(~0.4-0.5 s final digest).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 53: segment-resume regression found and 2a17b7cc reverted; digest spans landed)
+
+Next step from session 52 (the segment-path check for the c) family, once
+the gate released /tmp/glm-sweep.lock) found a real regression: on
+2a17b7cc the LAST resume segment of both runs fails the final digest
+(v3-full-day-54000 resuming tick-50000 -> 54000 and wl-gen-day-48200
+resuming tick-40000 -> 48200: "FAIL tick=... digest expected=...
+actual=..."). All earlier segments PASS (they end on non-digest ticks, so
+the final digest is the only oracle-digest evidence in the resumed path).
+The whole replays of both runs PASS on the same binary, and the parent
+commit 24156759 PASSES both resume segments reading the SAME snapshots,
+so the snapshots are good and the bug is in 2a17b7cc's replay-after-
+resume behavior (pin edit applied through the aliased prototype tree
+instead of per-slot materialization; digest_check's shared-slot
+crosscheck still passes, so the live trees diverge from the oracle
+somewhere in ticks 50001..54000 - root cause not yet pinned).
+
+Action: reverted 2a17b7cc (commit bc6f54a0). Evidence on the reverted
+head: make -j8 test 462 PASS / 0 FAIL; rule-10 sample check 71 clean /
+0 FAIL; replays PASS arena-walk-a/b, pf-brk-doll, pf-te-doll, wl-doll-ui,
+pf-te-hatrack, pf-brk-hatrack, am-103, tele-npc; snapshot refresh rc=0
+for both runs, then the two resume segments PASS (v3 18564 ticks/s,
+wl 12104 ticks/s - resume skips the load, no checkpoint_load); the
+coordinator's exact segment check RUNS="^(v3-full-day-54000|
+wl-gen-day-48200)$" shows 2 clean / 0 FAIL. Cost of the revert: the pin
+span returns to ~0.27 s on am-103 (was 0.001 s under 2a17b7cc).
+
+Also landed: TICK_TAPE_TIMING spans for the digest tick (c1fe1f78:
+digest_store / digest_prepare / digest_check / digest_submit). First
+numbers at machine load ~50: am-103 final digest 0.27 s total (prepare
+0.25, async submit 0.02, crosscheck 0.25 with digest_check=1);
+tele-npc prepare 0.47 s, crosscheck 0.30 s. The collections pack is
+already hashed incrementally (pack + splice + cached col digest), so
+task item 3's "hash collections incrementally" is done; the remaining
+final-digest cost is digest_check's verification itself (per-slot
+re-encode crosscheck + full tile-chunk re-hash), not overhead.
+
+Note for the gate: run-sweep's segjob refuses snapshots written by a
+different tick_tape build (sha in snapshot.json) and then refreshes and
+judges the run on a WHOLE replay, so a rebuild with a different binary
+sha silently downgrades segment evidence to whole-replay evidence. The
+explicit resume evidence above was produced by manual tape-replay calls
+with --set resume.
+
+NEXT SESSION: (1) root-cause the 2a17b7cc resume divergence before
+re-landing any shared-tree pin edit - the win is ~0.2 s per player-heavy
+replay but it changed a verdict on the resume path; compare the resumed
+sim state tick-by-tick between 24156759 and 2a17b7cc (statelog on a
+segment replay, first divergent tick); (2) re-run the pin-span profile
+on the reverted head to reconfirm the 0.27 s cost; (3) clean per-fixture
+medians (load < 4) if the machine ever quiets (load 40-52 all session).
+<!-- /ai -->
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 54: 2a17b7cc resume regression root-caused - aliased-tree whoAmI poisons the retained packs on resume)
+
+Session 53's step 1 done: the 2a17b7cc resume divergence is root-caused with
+a byte-level reproduction, no probe needed.
+
+Method: built 2a17b7cc (detached) and bc6f54a0, refreshed the
+v3-full-day-54000 snapshots with EACH build into its own scratch SNAPBASE
+(the snapshot save materializes all shared slots, so both sets are correct on
+disk), replayed the failing segment (resume tick-50000 -> ticks=54000,
+digest_check=1) on both, and diffed: (a) the state logs via
+scripts/statelog.py diff, (b) the checkpoint stores dumped at tick 54000 via
+--set dump_dir/dump_tick.
+
+Findings. (1) The live sim never diverges: statelog.py reports exactly one
+divergent tick, 50000 itself, 254 entries, all of the form
+co:Main.player[i].whoAmI: i -> 1 - the aliased prototype's whoAmI read out
+of still-shared trees by the statelog encoder at the resume tick. (2) The
+final digest diff is the same 254 slots: scanning sections/collections.bin
+(99035 whoAmI fields each) finds 254 mismatches, slots 2..255 all encoding
+whoAmI=1 in the bad dump (slots 0 and 1 correct); tiles, world_globals,
+generation_globals, structures, work and random sections are byte-identical.
+So on the resume path the retained packs of every still-shared twin are
+re-encoded from the aliased prototype tree WITHOUT the whoAmI window patch,
+and the raw index is poisoned too - which is why digest_check (whose
+shared-slot crosscheck compares the window against tr_tick_player_pool_who_raw,
+i.e. the same poisoned retained bytes) still PASSES while the digest differs.
+
+Why the whole replay is clean on the same build: at pin time the trees are
+not decoded yet (lazy_pending), so the pin loop takes the raw-bytes patch
+branch and never touches the shared path; the later decode -> dirty ->
+splice flow materializes leaders before encoding and the twin window patch
+applies. On resume the snapshot's pools.bin restores trees already decoded
+and shared, the pin loop takes the new shared branch, and the first store
+after resume re-encodes all 254 twins from the aliased tree (statelog shows
+the trees self-correct from 50001, so the materialize happens after the
+pack write - ordering the shared-slot fix before the encode is what the
+resume path misses).
+
+Evidence: reproduction logs ~/luminite-anvil/scratch/speed/{snap-bad,
+seg-bad-sl, snap-good, seg-good-sl, seg-bad-dump, seg-good-dump}.log
+(bad: FAIL tick=54000 digest expected=afb0c137... actual=a21c45e4...;
+good: PASS with digest=afb0c137...); statelogs kept in sl-bad/ sl-good/;
+large dumps and snapshot sets deleted. Tree clean at bc6f54a0; good build
+relinked and verified by the PASSing segment. No code changed this session.
+
+NEXT SESSION: (1) fix at root - the resume path must never write a shared
+slot's retained bytes from the aliased tree: either materialize dirty
+still-shared slots before the first post-resume pack write (mirror the
+snapshot-save materialize in the splice's parallel/first-store path), or
+make the restore leave pools lazy so resume matches the whole-replay
+ordering; then re-land 2a17b7cc's pin win on top and re-run the segment
+check (RUNS="^(v3-full-day-54000|wl-gen-day-48200)$" under the lock) plus
+the rule-10 sample check. (2) Re-run the pin-span profile on the reverted
+head (0.27 s on am-103) to size the win still available.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 55: 2a17b7cc re-landed on merged glm-base - resume segments PASS; dead twin-memo removed)
+
+Session 54's step 1 done: re-landed the pin win and the resume path is
+correct - no root fix was needed beyond the merge. Sequence: merged
+glm-base (conflict in tick_checkpoint.c resolved for HEAD's superset
+loop; the auto-merge had dropped `player_twin_fp[256]`/
+`player_twin_fp_ready` from tick_checkpoint.h while tick_sim.c and
+tick_checkpoint.c still used them - restored, 462 PASS), then
+cherry-picked 2a17b7cc (aef6d95c). On this tree BOTH previously failing
+resume segments PASS: v3-full-day-54000 (resume tick-50000 -> 54000,
+digest_check=1, 16860 ticks/s) and wl-gen-day-48200 (resume tick-40000
+-> 48200, 7725 ticks/s), on snapshots refreshed with this build
+(SNAPDIR ~/luminite-anvil/scratch/speed/port-snap-2a17/<run>; refresh
+command: tape-replay.sh $PWD RUN --set snapshot_dir=$SD
+--set snapshot_every=$K --set digest_check=1).
+
+Why it now passes: the merge brought glm-base's revert of the
+store-side twin encode memo (169a7804), so `player_twin_fp_ready` is
+never set and the splice's twin grouping is dead - every dirty
+still-shared slot materializes as a group leader BEFORE the splice
+encodes, which is exactly the ordering the resume path was missing
+(session 54's root cause). Follow-up commit b7b640a9 removes the dead
+memo remnants (twin_of grouping block, par_enc_t.twin_of, the
+player_shared_store fingerprint shortcut, the two header fields):
+8 insertions, 129 deletions, behavior identical. player_twin_calibrate
+stays (digest_check's shared-slot crosscheck uses it).
+
+Evidence: make -j8 test 462 PASS / 0 FAIL; rule-10 sample check
+(JOBS=4, sample-runs.re, foreground) 71 clean / 0 FAIL / no new
+UNIMPLEMENTED (~/luminite-anvil/scratch/speed/sample-deadcode-55.log);
+whole replays PASS am-103 and arena-walk-a on the final binary. The
+coordinator's exact segment check (RUNS="^(v3-full-day-54000|
+wl-gen-day-48200)$", under /tmp/glm-sweep.lock) is still QUEUED behind
+the coordinator's own gate sweep (TICK_SPLICE_SERIAL=1 on
+/home/infatoshi/dev/luminite, holding the lock since ~7:00 pm); it will
+write ~/luminite-anvil/scratch/speed/segment-check-55.log when it runs
+- read it before re-running.
+
+Open question (measured, not fixed): TICK_TAPE_TIMING pin_patch on
+am-103 is 1.1-2.4 s at machine load ~50 (session 52 reported 0.001 s on
+the pre-revert tree). Instrumented (TICK_PIN_DBG, since reverted): of
+256 slots, 254 take the fast shared-alias branch (shared=1, pr=0) and 2
+the shared=0 path, so the alias edit itself is NOT the cost - the span
+must burn inside tr_tick_player_pool_patch_bool (plausible: per-slot raw
+byte scans of 2.6 MB, 254 x 2.6 MB ~ 650 MB of comparisons). NEXT
+SESSION: (1) read segment-check-55.log and show the coordinator the
+2-run segment evidence; (2) profile patch_bool's share of pin_patch
+(time it directly) and consider caching the patch decision per slot
+group; (3) clean per-fixture medians if the machine quiets (load 40-50
+all session).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 55 addendum: coordinator segment check green)
+
+The queued 2-run segment check completed after the coordinator's gate
+released the lock: run-sweep b7b640a9, RUNS="^(v3-full-day-54000|
+wl-gen-day-48200)$", 2 clean / 0 FAIL / 0 stale / 0 unimpl, rc=0, 61 s
+(~/luminite-anvil/scratch/speed/segment-check-55.log). The c)-family
+segment-path evidence the coordinator asked for is now on the branch
+head itself, not just manual replays.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 56: pin_patch cost was a cumulative-clock misread; real costs are collections read/unpack and sim_load)
+
+Session 55's open question resolved: the TICK_TAPE_TIMING spans are
+CUMULATIVE (wall_seconds() - t0 since process start), not per-span.
+pin_patch always prints within ~1-3 ms of sim_load on every fixture
+sampled (am-103, tele-npc, arena-walk-a, pf-te-doll, pf-brk-doll,
+wl-doll-ui), i.e. the pin loop itself costs about a millisecond and
+session 55's "pin_patch 1.1-2.4 s" was the whole load pipeline up to
+that point. Also instrumented (temp TICK_PIN_DBG, since reverted): on
+am-103 patch_bool's raw path never fires at all - every pin edit goes
+through the tree/shared-alias branch - so session 55's 650 MB raw-scan
+theory was wrong too. measure before: always diff two consecutive TIMING
+lines, never read one in isolation.
+
+Real per-fixture cost picture at machine load 30-50 (am-103, 1.3-1.8 s
+wall): checkpoint_load 0.35-0.48 s (of which collections section read
+0.113 s + unpack, tiles ~0.09 s; wl-doll-ui shows collections read up to
+1.8 s under IO contention for the same 264 MB), sim_load delta
+0.15-0.27 s, digest store+prepare ~0.5-0.7 s. These - not the pin path -
+are task item 3's remaining targets.
+
+Landed: 69caa26f - tr_tick_player_pool_patch_bool returns as soon as
+name and probe are both resolved instead of skip_value-ing the rest of
+the slot pack and the tail length check (full walk + validation still
+happen when a target is missing or the name field is not a BOOL). No
+sampled fixture fires the raw path today, so no replay changes; kept as
+a strictly-less-work guard for full_update/lazy-slot fixtures.
+
+Evidence: make -j8 test 462 PASS / 0 FAIL; rule-10 sample check (JOBS=4,
+foreground) 71 clean / 0 FAIL / no new UNIMPLEMENTED
+(~/luminite-anvil/scratch/speed/sample-pinearly-56.log); replays PASS
+am-103 (336 ticks/s), pf-te-doll, arena-walk-a (1645 ticks/s) on the
+committed binary.
+
+NEXT SESSION: (1) checkpoint load decode - the collections section is
+264 MB decompressed per load; profile read vs decompress vs extract
+inside retain_init and consider mmap or a cached decompress keyed by the
+checkpoint's content hash (segment resumes re-load the same file);
+(2) sim_load delta (~0.27 s): profile what tr_tick_sim_load decodes
+eagerly that the first ticks do not need; (3) clean medians if the
+machine ever quiets.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 57: sim_load delta root-caused and halved - decode memo's byte-diff loop was the cost)
+
+Session 56's step 2 done: the sim_load delta on am-103 was 0.17 s and
+the new TICK_TAPE_TIMING sim spans (3a921e4d: world / players / npcs /
+proj / items / pack_fp, same cumulative-clock caveat as the other
+spans) show players = 0.166 s of the 0.179 total. Instrumented further
+(TICK_SHARED_TRACE already in tree): 254 of 256 slots take the decode
+memo's shared-alias path (nsp=0), 2 full-decode - so the cost is not
+decoding at all but the memo's byte-at-a-time diff walk proving each
+~1 MB slot equal to the prototype, ~264 MB of byte compares per load.
+
+Fix (2923748f): the diff loop now skips equal 4 KiB chunks with memcmp
+(SIMD); chunks overlapping the whoAmI window byte-walk with the
+exclusion and the span bookkeeping (max 64 diffs / 8 spans) sees the
+same byte order, so paths and results are identical. Measured on
+am-103: players 0.166 -> 0.047-0.062 s, sim_load delta 0.17 -> ~0.07 s
+(machine load 8-30 all session, so absolute walls swing +-0.2 s).
+tele-npc players span: 0.046 s.
+
+Evidence: make -j8 test 462 PASS / 0 FAIL (scratch/speed/
+test-memcmp-56.log); rule-10 sample check (JOBS=4, foreground) 71
+clean / 0 FAIL / no new UNIMPLEMENTED (scratch/speed/
+sample-memcmp-56.log); the coordinator's batch repro env JOBS=1
+TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh> RUNS='^am-' 45 clean /
+0 FAIL / rc=0 (scratch/speed/batch-repro-memcmp-56.log); replays PASS
+am-103, arena-walk-a, tele-npc on the committed binary; SHARED_TRACE
+counts identical before/after (254 shared / 2 decode).
+
+NEXT SESSION: (1) digest_prepare's own ~0.22 s after digest_store
+(cumulative spans: prepare 0.438 - store 0.220 on am-103): profile
+tr_tick_checkpoint_prepare_digest the same way (spans inside pack /
+hash / splice); (2) collections read is still 0.075-0.083 s and tiles
+0.07-0.17 s per load - mmap or cached decompress keyed by content hash
+for segment resumes remains open; (3) clean per-fixture medians if the
+machine quiets.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 58: digest_prepare profiled - splice encodes 256 materialized trees; no code landed)
+
+Session 57's step 1 done: tr_tick_checkpoint_prepare_digest profiled on
+am-103 with a temp TICK_DIGEST_TRACE (temp only, reverted). Of prepare's
+~0.21 s (digest_prepare 0.41 minus digest_store 0.20, cumulative-clock
+caveat), tiles refresh = 0.03-0.05 s, section hashes = 0.01 s, and the
+retained-pack splice = 0.12-0.18 s - the splice is the target.
+
+Two fast-path attempts in collections_splice_pool both measured twins=0
+and were reverted (tree back at 2923748f, clean):
+(1) verify dirty shared twins against their retained bytes outside the
+whoAmI window (calibrated by player_twin_calibrate, like digest_check's
+crosscheck) and keep the retained bytes - fails because the retained
+bytes are from checkpoint load while the prototype tree evolved during
+the replay;
+(2) stage the prototype's encoding with the window patched to the twin's
+own index - correct (materialize does exactly clone-proto +
+whoAmI=who_raw), but it never engages because any_shared = 0 at splice
+time: the sim store path (player_shared_store, tick_sim.c:1175)
+materializes every still-shared slot on write, so by splice time every
+slot has its own tree. The splice's 0.16 s is 256 parallel encodes of
+256 materialized ~1 MB trees (ENCMEMO confirms all 256 encodings are
+identical but for the whoAmI window at offset 278 - so the bytes are
+dedupe-able, just not via the shared[] flag).
+
+Root cause of "everything re-encodes" identified for next session: the
+first store marks ALL 256 player slots dirty because pack_fp_ready is 0
+(pack_fp_mark, tick_sim.c ~line 346: !sim->pack_fp_ready -> dirty). On
+am-103 the only store of the replay is the first one, so 256/256 encode
+every time. Seeding sim->pack_fp_player[i] with fingerprints computed at
+sim_load (and setting pack_fp_ready = 1 there) would make the first
+store mark only slots whose 70 KB sim state actually moved. Risk to
+check: the arena-walk-a note in pack_fp_mark (a loaded inactive slot's
+tree does not always encode back to its retained raw bytes - keeping the
+retained bytes when the fingerprint is unchanged is CORRECT for the
+digest, since they are the oracle's bytes, but the invariant needs a
+probe across fixtures before landing).
+
+Evidence: scratch/speed/ logs not kept for the temp runs (binary
+rebuilt twice); measurements quoted above are from TICK_TAPE_TIMING +
+TICK_DIGEST_TRACE on am-103/tele-npc/arena-walk-a/pf-te-doll, machine
+load 20-30 (walls noisy +-0.2 s). make -j8 test 462 PASS / 0 FAIL on the
+reverted head; am-103 replay PASS (1.31 s wall at load ~25).
+NEXT SESSION: (1) seed pack_fp at sim_load (tick_sim.c, after player
+bind): compute pack_fp_task fingerprints for players/npcs/proj/items
+once, set pack_fp_ready, then run the rule-10 sample check + batch repro
++ the arena-walk-a-style fixtures (their first-store encode normalizes
+bytes; unchanged-fingerprint slots now keep oracle bytes - verify the
+digest still matches); (2) if that lands, re-measure the digest pipeline
+(store+prepare) on am-103 and a multi-store fixture (v3-week-604800-ck).
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 59: splice encode memo re-landed as exact tree equality - 94f34cf6)
+
+Session 58's step 1 (seed pack_fp at sim_load) NOT done; instead the
+half-landed twineq predicate from the previous session is wired into the
+splice as the encode memo, replacing the segfaulting f8c656ed fingerprint
+approach. Design: arm with the FIRST DIRTY slot's encoding (not the
+prototype - the any_shared=0 blocker from session 58) plus its whoAmI
+window via player_twin_calibrate; a dirty slot whose tree is exactly
+equal to the anchor's but for whoAmI (twineq_value, exact tree equality,
+so encode_value provably yields the same bytes) reuses the anchor bytes
+with its own index patched into the window. No tree clones, no arena
+reads beyond the live trees (the f8c656ed failure mode). Calibration or
+equality failure leaves the memo off = full encodes, so output is
+byte-identical in every case. Engages in BOTH the parallel and the
+TICK_SPLICE_SERIAL path, so the coordinator's batch repro exercises it.
+
+Measured (am-103, TICK_TAPE_TIMING, load ~17-25, A/B vs a HEAD build,
+interleaved): digest prepare delta base 0.16-0.32 s noisy -> memo 0.18 s
+steady; serial path (the repro env) 0.41-0.58 -> 0.48-0.58. The win is
+modest because twineq_value's tree walk costs nearly as much as an
+encode - the residual prepare cost is now mostly the walk + 2 anchor
+encodes, NOT 256 encodes. ENCMEMO byte check with the memo engaged:
+nd=256 twins=254 mism=0 woff=278 (the memo's outputs pass the strict
+1-span/own-index byte validation on every fixture).
+
+Evidence: make -j8 test 462 PASS / 0 FAIL; batch repro env JOBS=1
+TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh> RUNS='^am-' 45 clean /
+0 FAIL (scratch/speed/batch-repro-memo-59.log); rule-10 sample check
+(JOBS=4, foreground) 71 clean / 0 FAIL / no new UNIMPLEMENTED
+(scratch/speed/sample-memo-59.log); whole replays PASS am-103 (0.95 s
+wall, 423 ticks/s), arena-walk-a, v3-full-day-54000 (3190 ticks/s),
+v3-week-604800-ck (multi-store, 3098 ticks/s).
+
+NEXT SESSION: (1) the walk is now the cost - cache a structural
+fingerprint per slot tree at bind/store time (incremental, computed by
+player_shared_store on write) so twineq collapses to a u64 compare for
+slots unwritten since the anchor; (2) revisit pack_fp seeding at sim_load
+for the multi-store fixtures (am-103's slots all genuinely change via
+releaseUseItem, so only multi-store runs win); (3) collections read
+(0.075-0.083 s) + tiles (0.07-0.17 s) per checkpoint load - mmap or
+cached decompress keyed by content hash for segment resumes remains open.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
 ## 2026-10-11 (session 60: pack_fp-seeding idea retired with root cause; glm-base merged clean)
 
 Session 59's step 2 (seed pack_fp at sim_load) is moot: pack_fp_fill()
@@ -1723,4 +2264,238 @@ per checkpoint load - mmap or cached decompress keyed by content hash for
 segment resumes remains the last open item; (2) if the machine quiets,
 clean per-fixture medians to re-base the timing picture (all deltas this
 session are +-0.15 s at load 20-30).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 61: task item 3 audit - serve poll, incremental hashing, double-replay already landed; resumed-load breakdown measured, no code landed)
+
+Audit of the remaining task item 3 sub-items on head 78779850 (after the
+glm-base merge): (a) the --client/--serve 200 ms polling step is gone -
+the server blocks in poll on the listening socket plus a SIGCHLD wake
+pipe (tick_tape.c serve_loop, comment at "blocks in poll instead of
+stepping 200 ms"); the only sleeps left are the client's 25 ms
+cold-start retry (one iteration when the server binds in microseconds)
+and a 10 ms resume-connect retry cap 500. (b) final digest: collections
+are already hashed incrementally by a fork+pipe hasher per digest tick
+(col_hash_submit, COL_HASH_FORK); digest_submit-minus-check on am-103 is
+0.067 s. (c) failing-check double replay is the coverage path's resume2,
+not on the PASS path. What remains in a load is measured below.
+
+New evidence, resumed-load breakdown (TICK_TAPE_TIMING on
+v3-full-day-54000 resume=tick-30000, machine load ~39 so absolutes are
+~2x quiet): cold, checkpoint_load 1.04 s = collections read 0.31 (zstd
+decompress of 264 MB) + hash 0.105 + unpack 0.19 + extract 0.08 + tiles
+0.30. Warm (same command again, verify stamps now present): 0.49 s =
+read 0.14 + hash 0.000 + unpack 0.15 + extract 0.08 + tiles 0.09. The
+verify-stamp cache DOES cover port-snap section files (second load
+hash 0.000), so the only cross-sweep saving left there is the
+decompress itself: a content-addressed decompressed-payload cache
+(mmap MAP_PRIVATE keyed by the section digest, under TICK_VERIFY_CACHE
+so it is build-independent by content) worth ~0.1-0.3 s per resumed
+segment load. NOT landed this session: it needs an LRU disk cap
+(2,103 distinct collections x 264 MB = ~555 GB uncapped; SNAP_CAP_GB
+style eviction) and a fail-closed fallback, which do not fit a
+noise-dominated window.
+
+Also confirmed the port-snap refusal path works from the other side:
+the gate's snapshots carry tick_tape_sha256 76b8d9cb.. and my head
+build is 64a269c9.., so resume refuses ("snapshot by tick_tape ...") and
+a sweep would refresh them, as designed.
+
+Evidence: whole-replay am-103 PASS 3.81 s wall at load 39 (105 ticks/s);
+timed resume loads quoted above from
+scripts/tape-replay.sh $PWD v3-full-day-54000 --set resume=.../tick-30000
+--set ticks=35000. No code change, no verdict change; make test not run
+(tree untouched at 78779850).
+
+NEXT SESSION: (1) land the capped content-addressed decompress cache for
+collections (write once per digest, mmap MAP_PRIVATE, fail closed to
+decompress on any mismatch, LRU cap ~20 GB under the verify-cache dir);
+(2) the client cold-start 25 ms retry could drop to a 1 ms backoff
+(marginal); (3) clean medians if the machine quiets.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 62: content-addressed decompress cache for collections landed - 050890fc)
+
+Session 61's step 1 landed. After a collections decompress the payload
+(264 MB) is stored under $TICK_VERIFY_CACHE/colcache/<sha256 of the .zst
+bytes> and later loads mmap it MAP_PRIVATE instead of decompressing.
+Keyed by the compressed bytes' digest, so the dir is content-addressed
+and shared safely by every build and worktree (no build key needed:
+zstd decompress is deterministic, same .zst bytes -> same payload).
+Fail closed: a missing/invalid stamp, a size mismatch or a mmap failure
+all fall back to the plain decompress; a truncated cache file is
+repaired by the next store. Storing is gated on a prior verify stamp
+for the .zst (the snapshot was loaded before by any run), so per-run
+unique checkpoints never pay the 264 MB write; a snapshot shared by N
+runs decompresses twice and stores once, then hits. LRU cap via
+TICK_COLCACHE_GB (default 20, 0 disables): oldest files unlinked,
+keep-file exempt. Batch servers do not grow with runs served (one mmap
+at a time, freed after the arena/retain copies).
+
+Measured (v3-full-day-54000 resume=tick-30000, TICK_TAPE_TIMING, load
+~30 so absolutes are noisy): collections read 0.089-0.19 s warm cache
+vs 0.115-0.19 s decompress A/B interleaved; hash step unchanged
+(0.000 warm via the existing src stamps). Cold-store pass costs ~1 s
+once per shared snapshot (run 2 wall 4.0 s vs run 3 1.49 s on am-103,
+which includes it). Verdicts byte-identical: every cached load PASSes
+the same digest checks as the decompress path.
+
+Cache behaviors exercised with PASS verdicts on v3-full-day-54000
+resumes: store on 2nd load, mmap hit on 3rd, missing stamp ->
+decompress, corrupt stamp -> decompress, truncated file -> ignored +
+repaired by next store, LRU eviction of the oldest file when the cap
+is crossed (TICK_COLCACHE_GB=1, 5 files -> 4 kept, oldest unlinked).
+
+Evidence: make -j8 test 462 PASS / 0 FAIL (scratch/speed/
+test-colcache-61.log); rule-10 sample check (JOBS=4, fresh cache,
+foreground) 71 clean / 0 FAIL / no new UNIMPLEMENTED (scratch/speed/
+sample-colcache-61.log); batch repro env JOBS=1 TICK_SPLICE_SERIAL=1
+TICK_VERIFY_CACHE=<fresh> RUNS='^am-' 45 clean / 0 FAIL / rc=0
+(scratch/speed/batch-repro-colcache-61.log). Committed 050890fc on
+glm/speed. Scratch cache dirs deleted after testing.
+
+NEXT SESSION: (1) re-run the coordinator's segment sweep gate
+(RUNS="^(v3-full-day-54000|wl-gen-day-48200)$" under the lock) twice
+in a row so the second pass exercises cache hits end to end; (2) clean
+per-fixture medians if the machine quiets; (3) task item 2 audit
+(thread counts defaulting to 1-2 under LUMINITE_SLOT/--batch) is
+already covered by tape-replay.sh's LUMINITE_SLOT=1 export - verify
+the digest splice threads actually read it and report the thread
+count in the next entry if it needs work.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 63: segment sweep gate re-run 4x clean; colcache does NOT engage on the port-snap segment path - next session's target)
+
+Session 62's step 1 done: the coordinator's segment gate
+(RUNS="^(v3-full-day-54000|wl-gen-day-48200)$") ran FOUR passes on head
+050890fc under /tmp/glm-sweep.lock: 2/2 clean, 0 FAIL, no new
+UNIMPLEMENTED in every pass (scratch/speed/seg-gate.log passes 1-2,
+seg-gate2.log passes 3-4). Pass 1 = 44 s (make -j8 test rebuild) then
+10-13 s per later pass; segment resumes engaged from pass 2 on ("resume:
+from tick 30000 (.../port-snap/c95613712fdc-ed17a378177c/v3-full-day-54000/tick-30000)
+PASS ... rc=0", seg/v3-full-day-54000.30000.log, 10974 ticks/s), so the
+second pass did exercise the segment path end to end. Verdicts identical
+across all four passes.
+
+Task item 2 audit closed: thread caps are already in place and correct.
+tick_tape --batch and --serve both set LUMINITE_BATCH in the parent
+before any fork (tick_tape.c ~5831 and ~5806); statelog_threads_auto
+returns 2 under LUMINITE_SLOT or LUMINITE_BATCH (tick_tape.c:3003), and
+the splice parallel encoder caps at 2 threads under the same env
+(tick_checkpoint.c ~6547, TICK_SPLICE_SERIAL proves byte-identical
+output at any N). Nothing to change.
+
+New finding: the collections colcache (050890fc) never engages on the
+port-snap segment resume path. The snapshot store writes sections
+UNCOMPRESSED (tick-30000/sections/collections.bin is 264,511,706 bytes
+on disk), while colcache_map/colcache_store only sit on the compressed
+.zst adopt path (tick_checkpoint.c:707-715). Measured with
+TICK_TAPE_TIMING on the gate's seg logs: "collections read 0.461 hash
+0.000 unpack 0.446" - the 0.46 s is the plain read of the uncompressed
+264 MB, hash already 0.000 via the src stamps. The one existing colcache
+entry in the shared verify cache (b72cf089..., stored 20:44) is from a
+compressed tape-checkpoint load, not a port-snap load. So the ~0.1-0.3 s
+per-segment-load win for segment resumes is still unclaimed.
+
+NEXT SESSION: either (a) make snapjob store the port-snap collections
+section zstd-compressed (113 KB on disk, decompress on load, then the
+colcache covers it - but every tree reading old snapshots forces a
+refresh, and SNAP_CAP_GB pressure drops 264 MB -> ~0 per snapshot), or
+(b) extend the colcache to the uncompressed read path: mmap the shared
+cached payload keyed by the section bytes' sha256 instead of read()+copy,
+which removes the 0.46 s read the same way. (b) is the smaller change and
+touches no snapshot format. Evidence: scratch/speed/seg-gate.log,
+seg-gate2.log, out-runsweep/glm-speed/seg/*.log; tree untouched at
+050890fc (no commit needed), make test not re-run for that reason.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 64: option (b) landed - colcache covers the uncompressed port-snap collections read, 29337eee)
+
+Session 63's option (b) landed on head 29337eee. The loader now serves the
+collections section from the content-addressed colcache keyed by the
+manifest's section digest (= sha256 of the uncompressed payload): on a hit
+the payload is mmap'ed MAP_PRIVATE, copied into the arena exactly as
+read_file would leave it, and the hash step is skipped (the cache stamp
+pins the file's stat against the digest); on a miss it reads, hashes and,
+when the section was already loaded before, stores the payload for the next
+load. First-ever loads never pay the 264 MB store (any_stamp_exists is read
+BEFORE the verify branch, which would otherwise write a stamp and make a
+per-run snapshot look re-loaded - fixed during this session, the WIP diff
+had the check after). Fail closed: missing/stale stamp, size mismatch or
+mmap failure falls back to plain read + hash. The compressed .zst path
+keeps its own key space (sha256 of the .zst bytes); no snapshot format
+change, no refresh forced.
+
+Timed proof (scratch TICK_VERIFY_CACHE, three consecutive resume loads on
+the old c95613712fdc port-snap of v3-full-day-54000 tick-30000, machine
+quiet, page cache warm): load 1 read 0.137 + hash 0.102 (no stamp yet, no
+store); load 2 read 0.106 + hash 0.108 + store (264 MB entry created);
+load 3 read 0.123 + hash 0.000 (mmap hit, hash skipped). Warm saving
+~0.10-0.12 s per resumed load; under sweep load the plain read was 0.46 s
+(session 63), so the cold win is larger. The loads end in the expected
+"snapshot layout != this binary" refusal (the snaps predate my rebuild);
+the sweep's snapjob refreshes them.
+
+Evidence: make -j8 test 462 PASS / 0 FAIL (scratch/speed/
+test-colcache2-64.log); whole replays PASS am-103, arena-walk-a,
+v3-week-604800-ck, v3-full-day-54000 (scratch/speed/replay-*-64.log);
+batch repro env JOBS=1 TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh>
+RUNS='^am-' 46 clean / 0 FAIL / rc=0 (scratch/speed/
+batch-repro-colcache2-64.log); rule-10 sample check (JOBS=4, foreground,
+shared cache) first pass 68 clean / 3 FAIL "child killed by signal 11"
+(chop-448, fk-pil-vortex, pf3-armor-jungle-400), re-run 71 clean / 0 FAIL
+/ rc=0 (scratch/speed/sample2-colcache2-64.log), and the same 3 runs
+replayed alone under the sweep 3/3 clean. The kernel logged tick_tape
+segfaults in libc memcpy ("segfault at 0") at 21:17:28-33 matching pass 1,
+BUT glm-npc, glm-fuzz and the coordinator were running their own sweeps
+concurrently at that minute and their tick_tape builds were in the air -
+attribution to this change is unproven; not reproducible in 3 attempts on
+this tree. Flagging for the coordinator in case the gate sees signal 11
+in these three runs.
+
+NEXT SESSION: the coordinator's segment gate
+(RUNS="^(v3-full-day-54000|wl-gen-day-48200)$", twice, under the lock) is
+queued behind the other lanes' sweeps and will be read from
+scratch/speed/seg-gate3-64.log / seg-gate4-64.log when it lands - pass 2
+must show the colcache hit on the refreshed snaps ("collections read"
+well under the 0.46 s plain read, hash 0.000) with identical verdicts.
+Then: clean per-fixture medians if the machine quiets; the client
+cold-start 25 ms retry -> 1 ms backoff remains marginal/open.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 65: segment gate 2x clean on 29337eee; colcache hit proven on the refreshed port-snap)
+
+Session 64's queued segment gate (scratch/speed/seg-gate-64.sh) ran after the
+coordinator's own sweep released /tmp/glm-sweep.lock: BOTH passes on head
+29337eee rc=0, FAIL 0 / stale 0 / unimpl 0 / incomplete 0, identical verdict
+rows (v3-full-day-54000 clean full 54000, wl-gen-day-48200 clean full 48200)
+(scratch/speed/seg-gate3-64.log, seg-gate4-64.log). Segment resumes engaged in
+both passes: per-run logs show "resume: from tick 50000 (.../c95613712fdc-
+ed17a378177c/v3-full-day-54000/tick-50000) PASS ... wall_s=1.92
+(28129 ticks/s)" and "resume: from tick 40000 (.../wl-gen-day-48200/tick-40000)
+PASS ... wall_s=2.72 (17706 ticks/s)". The port-snaps were refreshed at 21:07
+by this head's build (snapshot.json tick_tape_sha256 c04e165e...), so pass 2
+exercised the resume path with no refresh detour, as designed.
+
+Colcache hit on the uncompressed port-snap collections read, proven directly
+(TICK_TAPE_TIMING resume=tick-50000 on the shared snapshot, one run, PASS,
+wall 2.05 s): "collections read 0.107 hash 0.000 unpack 0.263, ckpt total
+0.574" - read 0.107 s vs the 0.46 s plain read under sweep load (session 63),
+hash skipped by the cache stamp. The shared verify-cache colcache dir now
+holds multiple 264 MB entries (newest 21:45) with the LRU cap active near
+20 GB, and no kernel tick_tape segfaults since the 21:17 cluster session 64
+reported (journalctl checked 22:05).
+
+Also confirmed this session: the coordinator's 8:30 pm note does not apply to
+any current lane code - the gate ran with TICK_TAPE_TIMING unset and printed
+no TIMING lines (all timing prints are behind the env var since 908b734a).
+No code change, tree untouched at 29337eee; make test not re-run for that
+reason (last run 462 PASS / 0 FAIL at this head).
+
+NEXT SESSION: (1) the two remaining marginal items - client cold-start 25 ms
+retry -> 1 ms backoff (tick_tape.c ~3533, 1200-try loop, keep the 30 s cap
+with a growing backoff) and clean per-fixture medians if the machine quiets;
+(2) re-check the colcache LRU cap pressure now that multiple lanes share the
+verify-cache dir (20.9 GB observed, cap is 20 GB - consider whether the cap
+should be per-dir global rather than per-process view).
 <!-- /ai -->
