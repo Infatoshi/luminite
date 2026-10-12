@@ -1418,7 +1418,6 @@ static int auto_paint_actuate_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     if (!d)
         return TR_TICK_OK;
-    fprintf(stderr, "REACH auto-paint-actuate object w=%d h=%d\n", (int)d->width, (int)d->height);
     flag2 = (tr_tile_sets_platforms((int32_t)t_type(sim,
                 sim->world.player_tile_target_x, sim->world.player_tile_target_y))
              && tr_tile_sets_platforms(tile_to_create)) ? 1 : 0;
