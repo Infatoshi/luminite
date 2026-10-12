@@ -4563,7 +4563,7 @@ worker:
             const char *q = cfg.probe_inv;
             while (prc == TR_TICK_OK && *q) {
                 int pt = 0, st = 0, sl = 0, used = 0;
-                if (sscanf(q, "%d:%d@%d%n", &pt, &st, &sl, &used) != 3 || sl < 0 || sl >= 58) {
+                if (sscanf(q, "%d:%d@%d%n", &pt, &st, &sl, &used) != 3 || sl < 0 || sl >= 59) {
                     fprintf(stderr, "FAIL tick=0 probe.inv entry %s\n", q);
                     goto fail;
                 }

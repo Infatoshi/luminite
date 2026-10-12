@@ -1844,26 +1844,17 @@ static int te_drop_item(tr_tick_sim_t *sim, int32_t x, int32_t y, tr_ck_value_t 
 {
     /* TEItemFrame.DropItem TEItemFrame.cs 108-114 / TEWeaponsRack.DropItem
      * TEWeaponsRack.cs 155-161: Item.NewItem(Position * 16, 32, 32, item)
-     * (NewItem_Inner with itemToClone, Item.cs 50475: no spawn cache), then
-     * item = new Item(). The clone is SetDefaults + Prefix of the held item
-     * here; the held stack is one. TEFoodPlatter.DropItem
+     * (NewItem_Inner with itemToClone, Item.cs 50475: the clone overload
+     * skips the spawn cache and Prefix, Item.cs 50513), then
+     * item = new Item(). TEFoodPlatter.DropItem
      * GameContent/Tile_Entities/TEFoodPlatter.cs 108-114 drops into 16 x 16. */
     tr_tick_item_t held;
     tr_tick_item_t empty;
     int32_t slot = -1;
 
     TR_TRY(te_load_item(sim, slots, &held));
-    if (sim->world.net_mode != 1 && held.type > 0) {
-        size_t cache_n = sizeof(sim->world.item_cached_item_spawns_by_type)
-            / sizeof(sim->world.item_cached_item_spawns_by_type[0]);
-        if ((size_t)held.type < cache_n
-            && sim->world.item_cached_item_spawns_by_type[held.type] != -1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED NewItem clone vs cache type=%d Item.cs:50520",
-                                    (int)held.type);
-        TR_TRY(tr_item_new_item(sim, x * 16, y * 16, size, size, held.type, held.stack,
-                                held.prefix, &slot));
-    }
+    if (sim->world.net_mode != 1 && held.type > 0)
+        TR_TRY(tr_item_new_item_clone(sim, x * 16, y * 16, size, size, &held, &slot));
     tr_item_construct_new(&empty);
     return te_store_item(sim, slots, &empty);
 }

@@ -744,8 +744,10 @@ static int drop_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
         it->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 44676u) * 0.2f;
         it->no_grab_delay = 100;
         if (i == 58) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED DropCoins mouseItem Player.cs:44682");
+            /* Main.mouseItem = inventory[58].Clone() Player.cs:44682: the
+             * clone is of the post-drop slot (an emptied Item when the
+             * stack ran out). */
+            sim->world.mouse_item = p->inventory[i];
         }
     }
     p->lost_coins = num;
@@ -875,37 +877,23 @@ static int try_dropping_single_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * item to clone (Item.TML.cs:234, NewItem_Inner Item.cs 50475), then
      * the drop velocity; theItem.TurnToAir(fullReset: true). */
     if (it->stack > 0) {
-        size_t cache_n = sizeof(sim->world.item_cached_item_spawns_by_type)
-            / sizeof(sim->world.item_cached_item_spawns_by_type[0]);
         int32_t num = -1;
-        tr_tick_item_t spawned;
         int rc;
-        if (it->type >= 0 && (size_t)it->type < cache_n
-            && sim->world.item_cached_item_spawns_by_type[it->type] != -1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED NewItem clone vs cache type=%d Item.cs:50520",
-                                    (int)it->type);
-        rc = tr_item_new_item(sim, (int32_t)p->position.x, (int32_t)p->position.y, p->width,
-                              p->height, it->type, it->stack, 0, &num);
+        /* Item.NewItem(source, ..., theItem) Item.TML.cs:234: the clone
+         * overload skips cachedItemSpawnsByType (Item.cs 50513) and
+         * NewItem_Inner writes position, wet, velocity, active,
+         * timeSinceItemSpawned and the reservation on the clone. */
+        rc = tr_item_new_item_clone(sim, (int32_t)p->position.x,
+                                    (int32_t)p->position.y, p->width, p->height,
+                                    it, &num);
         if (rc != TR_TICK_OK)
             return rc;
         if (num < 0 || num >= TR_TICK_SIM_ITEM_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED DropItems NewItem slot %d Player.cs:44787",
                                     (int)num);
-        /* The clone replaces the new Item; NewItem_Inner then writes
-         * position, wet, velocity, active, timeSinceItemSpawned and the
-         * reservation on it. */
-        spawned = sim->items[num];
-        sim->items[num] = *it;
-        sim->items[num].position = spawned.position;
-        sim->items[num].wet = spawned.wet;
-        sim->items[num].velocity = spawned.velocity;
-        sim->items[num].active = spawned.active;
-        sim->items[num].time_since_item_spawned = spawned.time_since_item_spawned;
-        sim->items[num].new_and_shiny = spawned.new_and_shiny;
-        sim->items[num].player_index_the_item_is_reserved_for =
-            spawned.player_index_the_item_is_reserved_for;
+        /* Player.cs:44791-44797: the drop velocity, noGrabDelay 100,
+         * newAndShiny = false; SendData(21) is a netMode-0 no-op. */
         sim->items[num].velocity.y =
             (float)tr_rng_next_range(&sim->main_rand, -20, 1, 44791u) * 0.2f;
         sim->items[num].velocity.x =

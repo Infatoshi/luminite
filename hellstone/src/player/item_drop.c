@@ -99,7 +99,6 @@ static int drop_selected_item_slot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t x;
     int32_t y;
     int rc;
-    size_t cache_n;
 
     /* DropSelectedItem(int, ref Item) Player.cs:3606. */
     if (inv_slot < 0 || inv_slot >= TR_PLAYER_INVENTORY_SLOTS)
@@ -129,19 +128,10 @@ static int drop_selected_item_slot(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     x = tr_f32_to_i32(p->position.x);
     y = tr_f32_to_i32(p->position.y);
-    /* Clone path skips cachedItemSpawnsByType. Item.TML.cs:235 / Item.cs:50520. */
-    cache_n = sizeof(sim->world.item_cached_item_spawns_by_type)
-        / sizeof(sim->world.item_cached_item_spawns_by_type[0]);
-    if (dropped.type >= 0 && (size_t)dropped.type < cache_n
-        && sim->world.item_cached_item_spawns_by_type[dropped.type] != -1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED NewItem clone vs cache type=%d Item.cs:50520",
-                                (int)dropped.type);
-
-    /* Item.NewItem(source, position, width, height, theItemWeDrop) Item.TML.cs:252.
-     * Clone then overwrite with the inventory object. Player.cs:3632-3635. */
-    rc = tr_item_new_item(sim, x, y, p->width, p->height, dropped.type,
-                          dropped.stack, 0, &num);
+    /* Item.NewItem(source, position, width, height, theItemWeDrop) Item.TML.cs:252:
+     * the clone overload skips cachedItemSpawnsByType (Item.cs 50513), then
+     * Player.cs:3632-3635 keeps only the spawn position on the clone. */
+    rc = tr_item_new_item_clone(sim, x, y, p->width, p->height, &dropped, &num);
     if (rc != TR_TICK_OK)
         return rc;
     if (num < 0 || num >= TR_ITEM_WORLD_MAX)
