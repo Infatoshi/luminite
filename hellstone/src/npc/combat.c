@@ -9767,23 +9767,32 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
      * destroyer resistances, Cultist resistance, vampires, werewolf, Ghost
      * reflect, Horseman pumpkin) and StrikeNPC (NPC.cs 65709-65945) are
      * ported; the per-type HitEffect, checkDead and NPCLoot paths fail
-     * closed on their own. Only the For-the-Worthy star reflect is not. */
+     * closed on their own. */
     if (proj->type == 876) { /* Before the reflect check (10466). */
         rc = zapinator_scramble(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (sim->world.get_good_world && (proj->type == 955 || proj->type == 728)
-        && npc->type >= 0 && tr_npc_sets_reflect_star_shots_in_for_the_worthy(npc->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented ReflectStarShotsInForTheWorthy Projectile.cs 10468");
-    if (npc->reflects_projectiles && can_be_reflected(proj)) {
-        /* Projectile.cs 10471-10475. Reflect then return from Damage. */
-        rc = reflect_projectile(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
-        *flag4 = 0;
-        return TR_TICK_OK;
+    {
+        /* Projectile.cs 10467-10469: For the Worthy reflects falling stars
+         * (SuperStar 728, StarCannonStar 955) off set NPCs. */
+        int flag11 = npc->reflects_projectiles != 0;
+
+        if (sim->world.get_good_world
+            && (proj->type == 955 || proj->type == 728)
+            && npc->type >= 0
+            && tr_npc_sets_reflect_star_shots_in_for_the_worthy(npc->type))
+            flag11 = 1;
+        /* Projectile.cs 10471-10475. Reflect then return from Damage.
+         * CanReflectProjectile (NPC.cs 50307) is the hitbox intersect that
+         * already happened to enter Damage. */
+        if (flag11 && can_be_reflected(proj)) {
+            rc = reflect_projectile(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            *flag4 = 0;
+            return TR_TICK_OK;
+        }
     }
     if (proj->type == 442) {
         /* Electrosphere missile: flag13, Kill() and return from Damage.
@@ -10195,12 +10204,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             }
         }
 
+        /* Item.NPCtoBanner (Item.cs 1897) never returns negative: named
+         * cases and the table are >= 0, the vanilla default is 0. */
         banner = npc_to_banner(npc_banner_id(npc));
-        if (banner < 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NPCtoBanner id=%d Item.cs 1897",
-                                    (int)npc_banner_id(npc));
-        }
         if (flag && banner >= 0) {
             int32_t my = sim->world.my_player;
             if (my >= 0 && my < TR_TICK_SIM_PLAYER_CAP)
