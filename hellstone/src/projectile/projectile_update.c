@@ -4046,18 +4046,15 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             num1025 = 593;
         }
     }
-    if (!tile_in_world(w, num1022, num1023)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill aiStyle 10 OOB Projectile.cs 57276");
-    }
+    /* Projectile.cs 57273-57276: Main.tile[x, y] out of world yields a null
+     * tile, so nactive()/active() are false and the half-brick shift is
+     * skipped; WorldGen.PlaceTile then no-ops on the bounds check
+     * (WorldGen.cs 42879) and the num1025 drop still runs. The tile_*
+     * helpers return 0 out of world, matching the null-tile reads. */
     if (tile_nactive_at(w, num1022, num1023) && tile_half_at(w, num1022, num1023)
         && proj->velocity.y > 0.0f
         && fabsf(proj->velocity.y) > fabsf(proj->velocity.x))
         num1023--;
-    if (!tile_in_world(w, num1022, num1023)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill aiStyle 10 OOB Projectile.cs 57276");
-    }
     if (!tile_active_at(w, num1022, num1023) && num1024 >= 0) {
         flag5 = 0;
         flag6 = 0;
@@ -4070,11 +4067,8 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     flag6 = 1;
             }
         }
-        if (sim->world.tenth_anniversary_world && !sim->world.remix_world
-            && (num1024 == 53 || num1024 == 396 || num1024 == 397)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented PlaceTile sand color Projectile.cs 43607");
-        }
+        /* WorldGen.cs 43614-43616 tenthAnniversaryWorld color(7) for
+         * 53/396/397 is painted inside tr_worldgen_place_tile. */
         if (!flag6) {
             tr_tick_dirty_bind(sim);
             rc = tr_tick_place_tile_result(sim, num1022, num1023, num1024, 0, 1,
@@ -10615,22 +10609,20 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
         if (hurt > 0.0 && !pl->dead) {
-            /* Projectile.StatusPlayer. Projectile.cs 9978. Type 28/29/37/108
-             * have no StatusPlayer body. */
-            if (proj->type != 28 && proj->type != 29 && proj->type != 37
-                && proj->type != 108 && proj->type != 30 && proj->type != 516
-                && proj->type != 519 && proj->type != 397 && proj->type != 470
-                && proj->type != 517 && proj->type != 588 && proj->type != 637
-                && proj->type != 773 && !(proj->type >= 133 && proj->type <= 144)
-                /* No explosive has a StatusPlayer arm (Projectile.cs 9978-10184). */
-                && !tr_projectile_style16_supported_type(proj->type)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented BombsHurtPlayers Hurt Projectile.cs 11929");
-            }
+            /* Projectile.StatusPlayer. Projectile.cs 9978-10184. Types with
+             * no arm (28/29/37/108, 133-144, explosives) fall through and
+             * consume no RNG. */
+            rc = tr_projectile_status_player(sim, pl, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         if (proj->trap) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented BombsHurtPlayers Hurt Projectile.cs 11929");
+            /* Projectile.cs 11931-11936. HandleSpecialEvent is achievement
+             * state, same fail-closed as the Damage hostile arm. */
+            pl->trap_debuff_source = 1;
+            if (pl->dead)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented trap AchievementsHelper Projectile.cs 11934");
         }
         return TR_TICK_OK;
     }

@@ -7952,3 +7952,168 @@ points (width 42 -> 4, height 114 -> 8), merged <= 16 < TR_PLAYER_TOUCHED_CAP
 a Dust.NewDust pool port (Dust.cs dCount/maxDustToDraw rejection logic).
 Next: tile_object.c (34), item_drop.c (34), mount.c data-table guards.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 9)
+
+Batch 9, committed 0ec6ac41: combat.c StatusNPC residual audit. Extracted
+every type arm of the C# StatusNPC if-chain (Projectile.cs 9427-9757, 91
+arm types) and diffed against status_npc's ported arms + both exclusion
+chains: 14 arm types fell through to the fail-closed catch-all (98, 163,
+184, 310, 482, 524, 694-696, 980, 1008, 1009, 1010, 1011) and one type was
+a wrong no-op (611, excluded while C# 9525-9526 gives buff 189/300).
+Ported all 15 with per-branch citations; 694-696 are gated on
+player.setHuntressT2 (pl->set_huntress_t2, already on the tick player)
+and no-op without it. Audit script:
+~/luminite-anvil/scratch/npc/statusnpc_audit.py.
+
+Reach: only 524 is probe-reachable - pre-port binary (throwaway worktree
+at 6dc36023) fails at exactly "unimplemented StatusNPC type=524", post-port
+probe PASS twice deterministic (state 1172d3d9...). 184/980 probes blocked
+upstream ("unimplemented NewProjectile type=184/980 Projectile.cs 9159");
+98, 163, 310, 482, 611, 694-696, 1008-1011 probes run clean pre-port (the
+projectile never reaches StatusNPC). No oracle evidence for the batch.
+make test PASS (462 PASS, exit 0); tape-replay hv-shoot-674, fk-eow,
+fk-wof-kill, fk-ml-kill, liq-gap-800 PASS; rule-10 sample sweep
+(foreground, JOBS=4): 71 runs, 0 FAIL, 0 unimpl. loot.c stop cluster
+re-read: all 27 remaining stops are table-bound guards (den<=0, row/bounds
+checks, banner_id >= 688 kill-count bound, waveNumber 21-entry range,
+unknown-class strings proven unreachable by the round-3 drops-dump diff) -
+documented here, no code change.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 10)
+
+Batch 10, committed 965a6d8c: tenthAnniversaryWorld sand paint
+(WorldGen.PlaceTile default arm WorldGen.cs 43614-43616, color 7 for
+tiles 53/396/397 under tenth_anniversary && !remix) ported into
+tr_worldgen_place_tile - both the case 53 arm and the generic default -
+and the fail-closed guard at the Projectile.Kill aiStyle 10 call site
+(projectile_update.c, "PlaceTile sand color Projectile.cs 43607")
+dropped. Also removed the two aiStyle 10 OOB fail-closed stops
+(Projectile.cs 57273-57276): C# Main.tile[x, y] OOB yields null, so
+nactive()/active() are false, the half-brick shift is skipped, PlaceTile
+no-ops on its bounds check (WorldGen.cs 42879) and the num1025 drop
+still runs; the port's tile_* helpers already return 0 out of world.
+
+Evidence: probe (probe=1 probe.seed=1 probe.tile=53, hv-shoot-674 base,
+300 ticks) PASS twice, identical state.zst 2df95d11558e1d29; pre-port
+binary at bea8fae8 on the same config gives 832d951c86e59ccc - the
+paint is the only behavioral delta, so the color-7 write is
+digest-visible. probe.seed=1 sets tenth_anniversary_world, probe.tile=53
+forces a PlaceTile 3 tiles right of the player. make test PASS (462
+PASS, exit 0); tape-replay hv-shoot-674, liq-gap-800, fk-eow,
+fk-wof-kill, fk-ml-kill PASS; rule-10 sample sweep (foreground, JOBS=4):
+71 runs, 0 FAIL, 0 unimpl. No oracle evidence (no recording runs a
+celebrationmk10 world). Throwaway pre-port worktree removed.
+
+projectile_update.c now at 25 stops (was 28). Next: 732 VanillaAI
+dispatch (catch-all, document), 9381/9778 Kill catch-alls, 3576/3938
+Kill visual type arms, then npc_update.c (18) and the ai_style_087/088
+clusters.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 11)
+
+Batch 11, committed f898920b: BombsHurtPlayers StatusPlayer stop removed.
+Projectile.StatusPlayer (Projectile.cs 9978-10144) was already fully
+ported in projectile_shell.c for the Damage hostile arm; exposed it as
+tr_projectile_status_player (header decl in projectile.h) and
+bombs_hurt_players (projectile_update.c, Projectile.cs 11929-11930) now
+calls it instead of fail-closing on the exclusion chain. Table diff
+proof: Explosive set (78 types) x StatusPlayer arm types (38) is EMPTY,
+so the call is a no-RNG fall-through for every type that can enter
+BombsHurtPlayers (aiStyle 16 or Explosive, not RocketsSkipDamageForPlayers).
+Also ported the trap arm (trapDebuffSource = 1, Projectile.cs 11931-11934);
+the dead-player HandleSpecialEvent sub-branch stays fail-closed, same as
+the hostile arm's own trap stop. Reach: probes cannot reach the hurt
+site at all - a throwaway fprintf build printed zero BHURT hits for
+explosive probes 75/102/164/303/338-341/681/862/863/903-906/910/911/
+930/1002/28 (probe.projectile spawns at player center, velocity (1,0),
+damage 10; the explosive moves off the player or the hurt is fully
+absorbed). No oracle evidence. make test PASS (462 PASS, exit 0);
+tape-replay hv-shoot-674, fk-eow, fk-wof-kill, fk-ml-kill, liq-gap-800
+PASS; rule-10 sample sweep (foreground, JOBS=4): 71 runs, 0 FAIL,
+0 unimpl. Rule 11 checked (no prior tr_projectile_status_player).
+Pre-port/post-port digests identical on all probed types (behavior
+preserved on reachable paths). Scratch cleaned, throwaway worktree
+removed; probe scripts at ~/luminite-anvil/scratch/npc/bhurt/.
+
+projectile_update.c now at 23 stops. Remaining mapped: 732 VanillaAI
+unsupported-aiStyle catch-all (dispatch, per-style ports), 9381/9778
+Kill catch-alls (per-type C# Kill arms), 765/945 enchantment visuals,
+1035 HitTiles KillTile, 3576/3938 Kill visuals, 7598/7595 TreeTops
+(blocked: checkpoint does not flatten), 10298/10327/10354 (dead-code
+plot cuts to document). Next: npc_update.c (18) and the ai_style_087/
+088 clusters, then combat.c's remaining sites.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 12)
+
+npc_update.c stop map (no code change; audit script kept at
+~/luminite-anvil/scratch/npc/fighter_audit.py). Extracted the C# aiStyle-3
+type set from SetDefaults_ForNetId (190 types, handling range and OR type
+ifs) and diffed against tr_npc_find_frame_style3's case list plus
+tr_npc_find_frame_is_town_like_type: the leftover set is EMPTY - every
+aiStyle-3 type has a ported FindFrame arm. Exhaustive probe sweep
+(scripts in ~/luminite-anvil/scratch/npc/ff3/, 190 types, probe=1
+probe.seed=2 probe.npc=T, hv-shoot-674 base, 300 ticks, pre-port binary):
+187 PASS; 460/461/469 fail at tick 1 in AI_003_Fighters (NPC.cs 43543,
+42553) before FindFrame, and those three have ported style3 cases anyway.
+So the "unimplemented FindFrame fighter type NPC.cs 57903" default is
+unreachable and stays fail-closed. Same analysis: style-65 stop (NPC.cs
+55268) is dead - the four supported types 356/444/653/661 are exactly the
+aiStyle-65 set; style-6 worm stop (NPC.cs 50557) is dead - k_style6_types
+(48) equals the extracted aiStyle-6 set exactly. The seven type>=688
+bound guards (NPC.cs 53839/56263/58430/56348/55920/55945/74024) are
+port-safety for an OOB read C# cannot have (Main.npcFrameCount is 688
+entries, SetDefaults accepts only 0-687); unreachable, kept. net_mode==1
+client stop (NPC.cs 73717) unreachable from probes (netMode 0). The
+NPC.cs 13050 catch-alls are the per-aiStyle dispatch front; the aiStyle-3
+sweep also mapped three new ai_style_003.c AI stops (types 460/461 at
+43543, 461 at 42553 - 469 shares 43543).
+
+Reachable npc_update.c ports found for next session: the style-5 default
+(NPC.cs 58423) is hit by 14 aiStyle-5 types, all with real C# cases -
+23 (56209), 42 (56805), 94 (58405), 176 (56836), 205 (56823), 210/211
+(56741/56742), 231-235 (56806-56810), 252 (55856), 619 (50787); and the
+style-24 default (NPC.cs 55908) is hit by type 611 (C# 55957, frame
+state machine with Main.rand). No prior lane ported these (rule 11
+checked). No oracle evidence (port-only probes only).
+## 2026-10-11 - cover round 3, session 14 (firefly port committed; Mars stack analysis; mars14 queued)
+
+- Pre-commit sample sweep landed: 213 runs, 0 FAIL, 0 new UNIMPLEMENTED
+  (/tmp/glm-cover-presweep.log). Firefly night-surface natural spawn port
+  COMMITTED as 377f778a (npc_spawn_tables.c, NPC.cs 64091-64108; verified
+  before committing).
+- Mars root cause from mars12 statelog snapshots (mars-snap.py, no oracle
+  evidence): invasion NPCs spawn around Main.invasionX = world spawn tile - 1
+  (C# Main.cs 56000, x=31966 in gp-martian-1800) while the player sits 424 px
+  away, so the stack pinning is faithful. Six scanning Probes (383) sit in the
+  stack with dontTakeDamage=True (NPC.cs scan AI), so both the probe.weaken
+  loop and probe.aim=2 skip them (tick_tape.c 4373) and their hitboxes absorb
+  the lasers aimed at the stack - 2 kills in 34000 ticks.
+- mars14 prepared: walk player LEFT ticks 2-110 (~370 px, stops ~60 px from
+  the stack), then held Space Gun fire from tick 300 with weaken=1 from 300 +
+  aim=2, 80000 ticks. Point-blank nearest-hostile aim should pick a weakenable
+  NPC with no Probe shielding in between.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 15 (mars14 traced: walk helps little, player dies at 1618; mars15 teleport run in flight)
+
+- mars14 PASSed 80000 ticks (41 t/s, statelog indexed). Evidence (no oracle
+  evidence): invasion armed 0->200 at 262 as before; kills at ticks 443, 528,
+  568, 3763 only - invasionSize 200 -> 196 by tick 3763, then flat for 76k
+  ticks. Player took Martian contact damage from tick 1155 (statLife
+  200->160->90), bled to 0 and died at 1618, respawned 2218 (600 ticks out).
+  Walking to ~60 px of the stack is not enough: weakened walkers park
+  x 32777-33438 at ground y~3294 while the player stops at x~32115, and
+  lasers at 10 px/tick still rarely connect; dtd Probes at x=31966 no longer
+  shield at this range but the gap does.
+- mars15 launched (same recipe + "@300 player.teleport = 32700,3252,0,0" -
+  77 px left of the nearest parked walker, feet at ground line): point-blank
+  aim=2 with no Probe in between. 80000 ticks, ETA ~32 min.
+- Fallback if mars15 stalls: fixed mouse aim instead of probe.aim (tape cols
+  3/4 are world coords, tick_tape.c 1205-1230; aim=2 sets Main.mouseX/Y to
+  the target, confirmed mars14 tick 340: mouseX 32790 vs npc[0] x 32777).
+<!-- /ai -->
