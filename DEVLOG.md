@@ -8158,3 +8158,19 @@ checked). No oracle evidence (port-only probes only).
   mars17-peek (~1 GB; home fs at 96%, 35 GB free - mars17's own statelog will
   still grow past 700 MB before it finishes).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 20 (mars17 stalled 91/200; mars18 launched)
+
+- mars17 (400k ticks) PASSed but stalled: last kill at tick 131871,
+  invasionSize 200 -> 91. npc-dump at 399999: every near-stack killable NPC
+  (Drone 384, life=1) is paired with a dontTakeDamage Martian Probe (383)
+  2px closer on the beam path, and the frozen walkers at x=32589-32909 are
+  never the nearest non-dtd target - probe weaken/aim skip dtd
+  (tick_tape.c 4849), so zero kills for the last 268k ticks despite the
+  player firing at full life throughout.
+- mars18 launched (gated on load < 40 + flock /tmp/glm-sweep.lock, launcher
+  pid 2648091): same recipe, re-teleport alternates from tick 132300 between
+  x=32450 (unshielded frozen walkers become nearest targets) and the stack at
+  31966. Trace via peek_invasion.py on completion. No oracle evidence. No
+  code changes.
+<!-- /ai -->
