@@ -9177,3 +9177,49 @@ pf-death-mediumcore, xs-gm2, pf-hold-frame).
 Next step: equips.c 18 / item_check.c 22 / tile_object.c 22 /
 find_recipes.c CollectGuideRecipes write-ups, then the LANE-DONE summary.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 28)
+
+<!-- ai: GLM-5.3 -->
+Final classification pass over every remaining player/ UNIMPLEMENTED stop (502
+grep lines, 40 files; no code change, no build, rule-11 glm-base merge
+already up to date). Files with prior write-ups (sessions 20-27): mount.c 52,
+touch.c 36, chest.c 33, debuffs.c 22 + minions.c 18 + buffs.c 16 (UpdateBuffs
+audit), item_shoot.c 20, player_update.c 18, item_drop.c 22, death.c 15,
+item_check.c 22, tile_object.c 22, find_recipes.c 20, equips.c (platform arm
+ported; remaining classified here). This pass read and classified the rest:
+dyes.c 18 - fixed armor-table caps (TR_ARMOR_BACK/FACE/BALLOON/LEGS/SHOE)
+mirroring the C# mod-growable ArmorIDs sets (Player.cs:7985/8013/8025/
+30435-30511); crafting.c 18 - open-chest/void-bag/alchemy recipe access
+blocked on chest/void-bag schema (Recipe.cs:213/255, Recipe.TML.cs:32),
+CraftItem type/StackItems caps (Main.cs:36415/36421), Prefix(-1) maxStack<=1
+blocked on the prefix-stat table (Item.cs:1028); wings.c 16 - state gates
+(reverse gravity Player.cs:24433, pulley/tongued/mount/merman
+22035-22090, frozen/webbed/stoned 22321, rocket-wing 22340) + isCustomWings
+mod arm (22350); item_tools.c 12 - netMode 1 unreachable (44209),
+hammer/shovel allow-list backstops (38164), altar/dontStarve/TryReplantingTree
+blocked (38180/38220/38244); rope.c 10 - DashMovement dash==2/3 arms blocked
+on a dash probe key + dash item fixture (17787/17841), dashDelay/dash
+catch-alls behind them; extra_jumps.c 8 - vanilla allow-list over the 5
+ported jumps; quick_actions.c 8 - hunger/pet/mana catch-alls
+(9891/4217/4087) + QuickMount gate (unreachable); equips.c 18 remaining -
+GrantPrefixBenefits prefix cap (11551), flame-boots off-map Tilemap mirror
+(11689), SpawnHallucination (11653), Wilson beard SetDefaults cap (13063),
+VolatileGelatin/Stardust projectile spawns (12113/13754), paladin other-player
+AddBuff (12644, multiplayer), music box SetDefaults (12876), mount guard
+(unreachable); biomes.c 6 - SceneMetrics liquid/banner index mirrors
+(158/200) + ORE_LIST_CAP; melee_hit.c 6 - KillOldestJavelin projectile-lane,
+tentacle/blood StatusNPC need the melee-enchant item (36764/36779);
+item_consume.c 6 - MouthPosition mount guard (unreachable) + sleeping
+(blocked), drink-color table cap (36418); fishing.c 6 - index mirrors
+(15888/15875/43008); item_check_boss.c 6 - remix/get_good_world variants
+unreachable + spawn catch-all (36452); use_style.c 4, reset_effects.c 4,
+recall.c 4, lava_honey.c 4, dash.c 4, bug_net.c 4, regen.c 2, movement.c 2,
+jump.c 2, coins.c 2 - texture-table cap (Item.cs:50401), shimmer sound
+blocked on schema (15529), pvpDeath/AutoFinchStaff unreachable (31123/31169),
+water-style bounds (Dust.cs:377), sleeping dash + setForbidden
+(17905/47294), netMode 1 (NPC.cs:60977) + lava-bait hook, MountedCenter mount
+guard (unreachable), GetTilesIn fixed cap (Collision.cs:2937), mount guard
+(unreachable), non-coin allow-list. No oracle evidence (classification pass,
+no code change, recordings untouched).
+<!-- /ai -->
