@@ -18,6 +18,7 @@
 #include "terraria/light.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "terraria/tick_sim.h"
@@ -767,6 +768,8 @@ int tr_light_log_open(tr_tick_sim_t *sim, const char *dir, int32_t level)
     sim->light.log = popen(cmd, "w");
     if (!sim->light.log)
         return -1;
+    /* One MB of stdio buffer: the pipe sees whole records, not 4-byte fwrites. */
+    setvbuf(sim->light.log, NULL, _IOFBF, 1 << 20);
     sim->light.log_level = level;
     return 0;
 }
@@ -782,6 +785,9 @@ void tr_light_log_close(tr_tick_sim_t *sim)
         pclose(sim->light.log);
         sim->light.log = NULL;
     }
+    free(sim->light.log_buf);
+    sim->light.log_buf = NULL;
+    sim->light.log_buf_cap = 0;
 }
 
 static void put_i32(FILE *f, int32_t v)
@@ -800,19 +806,47 @@ static void put_f32(FILE *f, float v)
 static int light_log_map(tr_tick_sim_t *sim, char stage, const tr_client_rect_t *a,
                          const tr_light_map_t *m, int with_mask)
 {
-    FILE *f = sim->light.log;
+    tr_light_t *L = &sim->light;
+    FILE *f = L->log;
     int32_t n = a->w * a->h, i;
+    uint8_t *buf;
     fputc(stage, f);
-    put_i32(f, sim->light.log_tick);
+    put_i32(f, L->log_tick);
     put_i32(f, a->x);
     put_i32(f, a->y);
     put_i32(f, a->w);
     put_i32(f, a->h);
-    for (i = 0; i < n; i++) {
-        put_f32(f, m->colors[i].x);
-        put_f32(f, m->colors[i].y);
-        put_f32(f, m->colors[i].z);
+    /* Same bytes as per-pixel put_f32 calls, batched into one fwrite: the
+     * light log went through stdio as 4-byte calls (266 MB on a 6000-tick
+     * light_log=2 run), ~10% of that replay in _IO_fwrite alone. */
+    if (n > 0 && (size_t)n * 12 > L->log_buf_cap) {
+        uint8_t *nb = realloc(L->log_buf, (size_t)n * 12);
+        if (!nb)
+            return -1;
+        L->log_buf = nb;
+        L->log_buf_cap = (size_t)n * 12;
     }
+    buf = L->log_buf;
+    for (i = 0; i < n; i++) {
+        uint32_t u;
+        memcpy(&u, &m->colors[i].x, 4);
+        *buf++ = (uint8_t)u;
+        *buf++ = (uint8_t)(u >> 8);
+        *buf++ = (uint8_t)(u >> 16);
+        *buf++ = (uint8_t)(u >> 24);
+        memcpy(&u, &m->colors[i].y, 4);
+        *buf++ = (uint8_t)u;
+        *buf++ = (uint8_t)(u >> 8);
+        *buf++ = (uint8_t)(u >> 16);
+        *buf++ = (uint8_t)(u >> 24);
+        memcpy(&u, &m->colors[i].z, 4);
+        *buf++ = (uint8_t)u;
+        *buf++ = (uint8_t)(u >> 8);
+        *buf++ = (uint8_t)(u >> 16);
+        *buf++ = (uint8_t)(u >> 24);
+    }
+    if (n > 0 && fwrite(L->log_buf, 1, (size_t)n * 12, f) != (size_t)n * 12)
+        return -1;
     if (with_mask)
         fwrite(m->mask, 1, (size_t)n, f);
     return TR_TICK_OK;

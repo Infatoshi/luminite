@@ -463,10 +463,13 @@ static int colcache_dir(char *out, size_t cap)
 }
 
 /* Fill DIR/PATH/STAMP for the cache entry keyed by the already-known
- * DIGEST; 0 when the cache is usable. */
-static int colcache_key_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
-                               char *dir, size_t dcap,
-                               char *path, size_t pcap, char *sp, size_t scap)
+ * DIGEST; 0 when the cache is usable. TAG namespaces the file layout:
+ * "s1" entries carry one trailing zero sentinel byte, so entries written
+ * by older builds (plain payload, no sentinel) never match. */
+static int colcache_key_digest_tag(const uint8_t digest[TR_CK_DIGEST_LEN],
+                                   const char *tag,
+                                   char *dir, size_t dcap,
+                                   char *path, size_t pcap, char *sp, size_t scap)
 {
     char hex[2 * TR_CK_DIGEST_LEN + 1];
     int i;
@@ -474,20 +477,28 @@ static int colcache_key_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
         return -1;
     for (i = 0; i < TR_CK_DIGEST_LEN; i++)
         snprintf(hex + 2 * i, 3, "%02x", digest[i]);
-    if (snprintf(path, pcap, "%s/%s", dir, hex) >= (int)pcap
+    if (snprintf(path, pcap, "%s/%s-%s", dir, tag, hex) >= (int)pcap
         || snprintf(sp, scap, "%s.stamp", path) >= (int)scap)
         return -1;
     return 0;
 }
 
+static int colcache_key_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
+                               char *dir, size_t dcap,
+                               char *path, size_t pcap, char *sp, size_t scap)
+{
+    return colcache_key_digest_tag(digest, "s1", dir, dcap, path, pcap, sp, scap);
+}
+
 /* Fill DIR/PATH/STAMP and DIGEST for the cache entry of the compressed
- * bytes CBUF/CN; 0 when the cache is usable. */
+ * bytes CBUF/CN; 0 when the cache is usable. Its file layout is the
+ * plain payload (no sentinel), namespaced under "z1". */
 static int colcache_key(const uint8_t *cbuf, size_t cn, char *dir, size_t dcap,
                         char *path, size_t pcap, char *sp, size_t scap,
                         uint8_t digest[TR_CK_DIGEST_LEN])
 {
     tr_ck_sha256(cbuf, cn, digest);
-    return colcache_key_digest(digest, dir, dcap, path, pcap, sp, scap);
+    return colcache_key_digest_tag(digest, "z1", dir, dcap, path, pcap, sp, scap);
 }
 
 /* 1 when a verify stamp already exists for PATH from any prior load:
@@ -585,6 +596,17 @@ static void colcache_evict(const char *keep)
             total += ents[i].size;
         }
     }
+    /* A concurrent server can unlink a cache file between scandir and the
+     * stat above; those entries keep a NULL name. Compact them out so the
+     * comparator below only ever compares stat'ed entries. */
+    {
+        int w = 0;
+        for (i = 0; i < n; i++) {
+            if (ents[i].name)
+                ents[w++] = ents[i];
+        }
+        n = w;
+    }
     qsort(ents, (size_t)n, sizeof(*ents), colcache_cmp);
     for (i = 0; i < n && total > cap; i++) {
         char path[4200];
@@ -640,7 +662,8 @@ static void colcache_store(const uint8_t *cbuf, size_t cn, const uint8_t *payloa
  * no frame size to expect on this path: the stamp pins the cache file's
  * stat, and the stamp is validated against the expected digest, so a
  * validating stamp proves the payload hashes to it (fail closed to the
- * plain read otherwise). */
+ * plain read otherwise). The file carries one trailing zero sentinel
+ * byte after the payload; entries without it (legacy layout) miss. */
 static uint8_t *colcache_map_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
                                     size_t *len)
 {
@@ -651,7 +674,7 @@ static uint8_t *colcache_map_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
     if (colcache_key_digest(digest, dir, sizeof(dir), path, sizeof(path), sp,
                             sizeof(sp)) != 0)
         return NULL;
-    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 1
         || !verify_stamp_ok_at(sp, path, digest))
         return NULL;
     fd = open(path, O_RDONLY | O_CLOEXEC);
@@ -662,12 +685,20 @@ static uint8_t *colcache_map_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
     close(fd);
     if (map == MAP_FAILED)
         return NULL;
-    *len = (size_t)st.st_size;
+    if (map[st.st_size - 1] != 0) {
+        /* Legacy file without the sentinel byte: fail closed to a miss
+         * rather than hand out a payload whose size reads one short. */
+        munmap(map, (size_t)st.st_size);
+        return NULL;
+    }
+    *len = (size_t)st.st_size - 1u;
     return map;
 }
 
 /* Store the payload under an already-verified section DIGEST (no re-hash
- * of the 264 MB here). Same best-effort contract as colcache_store. */
+ * of the 264 MB here). Same best-effort contract as colcache_store. The
+ * file is the payload plus one trailing zero sentinel byte (see
+ * colcache_map_digest); a legacy sentinel-less file is overwritten. */
 static void colcache_store_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
                                   const uint8_t *payload, size_t len)
 {
@@ -679,7 +710,7 @@ static void colcache_store_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
         return;
     if (mkdir(dir, 0777) != 0 && errno != EEXIST)
         return;
-    if (stat(path, &st) == 0 && st.st_size == (off_t)len) {
+    if (stat(path, &st) == 0 && st.st_size == (off_t)len + 1) {
         verify_stamp_write_at(sp, path, digest);
         return;
     }
@@ -687,7 +718,7 @@ static void colcache_store_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
     f = fopen(tmp, "wb");
     if (!f)
         return;
-    if (fwrite(payload, 1, len, f) != len || fclose(f) != 0) {
+    if (fwrite(payload, 1, len, f) != len || fputc(0, f) == EOF || fclose(f) != 0) {
         remove(tmp);
         return;
     }
@@ -710,6 +741,15 @@ static void colcache_store_digest(const uint8_t digest[TR_CK_DIGEST_LEN],
 static uint8_t *g_col_adopt;
 static size_t g_col_adopt_n;
 static size_t g_col_adopt_cap;
+
+/* Kept-alive MAP_PRIVATE colcache view serving the collections section
+ * bytes for this load: sec->bytes and the lazy player payload point into
+ * it for the checkpoint's lifetime, so the 264 MB arena copy is skipped.
+ * Munmapped at the start of the next load, the same contract as
+ * g_col_adopt. The mapping is file-backed and clean pages are evictable,
+ * so unlike an anonymous copy it shrinks under memory pressure. */
+static uint8_t *g_col_mmap;
+static size_t g_col_mmap_n;
 
 static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len,
                          int adopt)
@@ -4628,6 +4668,11 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
     g_col_bounds.valid = 0;
     free(g_col_adopt);
     g_col_adopt = NULL;
+    if (g_col_mmap) {
+        munmap(g_col_mmap, g_col_mmap_n);
+        g_col_mmap = NULL;
+        g_col_mmap_n = 0;
+    }
     char manifest_path[4096];
     char dir[4096];
     char secpath[4096];
@@ -4861,15 +4906,21 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
                 if (sec_id == TR_TICK_SEC_COLLECTIONS)
                     cmap = colcache_map_digest(out->section_digest[sec_id], &cmap_n);
                 if (cmap) {
-                    uint8_t *buf = (uint8_t *)arena_alloc(&ctx, cmap_n + 1u, 1);
-                    if (!buf) {
-                        munmap(cmap, cmap_n);
-                        return ctx.err_code;
+                    /* Keep the mapping as the section bytes instead of
+                     * copying 264 MB into the arena: the cache file ends
+                     * in a zero sentinel byte, so the payload read here
+                     * still satisfies the bytes[n] == 0 contract, and
+                     * sec->bytes / the lazy player payload stay valid for
+                     * the checkpoint's lifetime. Munmapped at the start of
+                     * the next load (g_col_mmap), not here. */
+                    if (g_col_mmap) {
+                        munmap(g_col_mmap, g_col_mmap_n);
+                        g_col_mmap = NULL;
+                        g_col_mmap_n = 0;
                     }
-                    memcpy(buf, cmap, cmap_n);
-                    munmap(cmap, cmap_n);
-                    buf[cmap_n] = 0;
-                    bytes = buf;
+                    g_col_mmap = cmap;
+                    g_col_mmap_n = cmap_n + 1u;
+                    bytes = cmap;
                     n = cmap_n;
                     s1 = tpon ? ck_wall_now() : 0.0;
                     memcpy(got, out->section_digest[sec_id], TR_CK_DIGEST_LEN);

@@ -61,6 +61,10 @@ typedef struct {
     int32_t log_level;
     FILE *log;
     int32_t log_tick;
+    /* Scratch batching a map record's per-pixel colors into one fwrite
+     * (grown on demand, freed in tr_light_log_close). */
+    uint8_t *log_buf;
+    size_t log_buf_cap;
 } tr_light_t;
 
 struct tr_tick_sim;
