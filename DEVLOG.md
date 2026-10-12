@@ -9060,3 +9060,31 @@ summary.
   earlier, 2 (Martian Madness to completion) closed this session, 3 (DD2
   tiers 1-3 win) banked earlier. Round 3 complete.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 1 (tile_fall whitelist dropped: ebonsand probe spawns proj 56; door.c trapdoor/tall-gate OOB guards ported to GetTileSafely semantics; 225 stops -> 218)
+
+Round 4 stop burn-down started (225 UNIMPLEMENTED sites in world/ + tick/
+excluding wiring.c). Two stops ported and committed:
+
+- fa3c03e1 tile_fall.c: dropped the 4-type falling whitelist in
+  SpawnFallingBlockProjectile (WorldGen.cs 64451-64453 has no type gate;
+  GetSandfallProjData 64831-64880 defaults proj 31/dmg 10; the caller's
+  TileID.Sets.Falling check is already in worldgen_tile_core.c 12342).
+  Evidence (port-only, no oracle evidence): probe.tile=112 midair
+  (probe.tile_dy=-2, probe.seed=1, hv-shoot-674 base, 300 ticks) PASSes
+  twice with identical state e86192df316f and the statelog shows
+  projectile 56 dmg 10 at tick 10 falling with the tile cleared.
+- (this commit) door.c: the four ShiftTrapdoor/ShiftTallGate OOB guards
+  now follow Framing.GetTileSafely (Framing.cs 412-423) - OOB reads are
+  an empty tile, OOB writes dropped (WorldGen.cs 36518, 36533, 36606,
+  36780). No oracle evidence (no recording frames a gate off the edge).
+
+Gates both commits: make test 462 PASS exit 0; gp-sand-541, wl-trapdoor,
+wire-mech-c, pf-use-gate replays PASS; rule-10 sample sweep (foreground,
+JOBS=4) 71 runs 0 FAIL 0 unimpl, twice. The tick-accept-world-tile-fall
+target cannot run on Anvil: fixtures world-tile-fall-v1 live on tetra
+(sidecar missing) - pre-existing environment gap, not a port mismatch.
+
+Follow-up: direct-call unit probe for the OOB arms; next stops in
+tile_interact_stubs.c (17) and coin_revenge.c (10).
+<!-- /ai -->
