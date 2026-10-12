@@ -65,6 +65,32 @@ typedef struct {
                         / sizeof(int32_t)];
 } tr_tick_scene_cache_t;
 
+/* One Main.gore slot (Terraria.Gore). Fields are the checkpoint's gore slot
+ * object (schema instance fields of Terraria.Gore, all "include"); Frame is
+ * Terraria.DataStructures.SpriteFrame. Slot 600 is NewGore's spare entry. */
+typedef struct {
+    uint8_t active; /* Terraria.Gore.active */
+    uint8_t sticky; /* Terraria.Gore.sticky */
+    uint8_t behind_tiles; /* Terraria.Gore.behindTiles */
+    uint8_t frame_counter; /* Terraria.Gore.frameCounter */
+    int32_t type; /* Terraria.Gore.type */
+    int32_t real_type; /* Terraria.Gore.realType */
+    int32_t time_left; /* Terraria.Gore.timeLeft */
+    int32_t alpha; /* Terraria.Gore.alpha */
+    float rotation; /* Terraria.Gore.rotation */
+    float scale; /* Terraria.Gore.scale */
+    float light; /* Terraria.Gore.light */
+    float position[2]; /* Terraria.Gore.position (x, y) */
+    float velocity[2]; /* Terraria.Gore.velocity (x, y) */
+    float draw_offset[2]; /* Terraria.Gore.drawOffset (x, y) */
+    int32_t frame_padding_x; /* Terraria.Gore.Frame.PaddingX */
+    int32_t frame_padding_y; /* Terraria.Gore.Frame.PaddingY */
+    uint8_t frame_column_count; /* Terraria.Gore.Frame.ColumnCount */
+    uint8_t frame_row_count; /* Terraria.Gore.Frame.RowCount */
+    uint8_t frame_current_column; /* Terraria.Gore.Frame._currentColumn */
+    uint8_t frame_current_row; /* Terraria.Gore.Frame._currentRow */
+} tr_tick_gore_t;
+
 typedef struct tr_tick_sim {
     tr_tick_checkpoint_t *ck;
     tr_tick_world_t world;
@@ -72,6 +98,10 @@ typedef struct tr_tick_sim {
     tr_tick_npc_t npcs[TR_TICK_SIM_NPC_CAP];
     tr_tick_projectile_t projectiles[TR_TICK_SIM_PROJECTILE_CAP];
     tr_tick_item_t items[TR_TICK_SIM_ITEM_CAP];
+    /* Main.gore (Terraria.Gore[601], Main.maxGore + 1 spare slot 600),
+     * loaded once per tr_tick_sim_load from the checkpoint tree. */
+    tr_tick_gore_t gores[TR_TICK_CS_MAX_GORE + 1];
+    int32_t gore_count;
     int32_t player_count;
     int32_t npc_count;
     int32_t projectile_count;
