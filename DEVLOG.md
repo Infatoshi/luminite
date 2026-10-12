@@ -9531,3 +9531,38 @@ Count: 189 -> 186 UNIMPLEMENTED line matches (world+tick, minus
 wiring.c). Next: finish the tileuse interaction probe, then
 tile_fall.c (9) and client_frame.c (7).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 8)
+
+tileuse click path FIXED, both door.c arms now probe-verified (no oracle
+evidence; commit is tick_tape.c-only). Root cause: the probe click blocks
+subtracted Main.screenPosition from the action mouse, but ApplyAction
+stores the mouse raw and tr_client_frame_after_action (client_frame.c
+1886, client.on is always 1) subtracts screenPosition before the player
+update adds it back (Player.cs 14227) - net effect the action mouse is a
+WORLD pixel and the probes double-subtracted, landing the clicks ~2000
+tiles away (tileTarget (39,26) = (aim - screenPosition)/16, clamped).
+Fix: probe.dresser (both rows), probe.tileuse, probe.golf and probe.place
+now write world pixels directly (place keeps its camera pin). Diagnostic
+path: instrumented door.c showed flag=1 clicks arriving with
+in_tile_interaction_range=0 despite rx=5/ry=4 - the target itself was off.
+
+Evidence per arm (gp-sand-541 base, probe.tileuse=...@100, 200 ticks, run
+twice each, state.zst/events.zst md5 identical per variant):
+- Launcher 212: rng.zst draws at Player.cs 26013/26014/26015/26035 at
+  ticks 101 and 109 (the cooldown-7 window) - the ported arm fires.
+- Locked door 10 + probe.inv=4131:1@0 + probe.bank4=1141:1@0: first
+  interaction hits locked=1 (unlock path, key from the void bag), second
+  hits locked=0 (door left the 594+ locked frames); with-key vs no-key
+  gen-RNG streams diverge (extra draws at tick 129, frame-change
+  downstream). Both session-5 arms are now probe-reached.
+
+Checks: make -j8 test 463 PASS exit 0; tape-replay PASS wire-lever-door,
+pf-dresser-open, pf-chest-open, gp-sand-541; rule-10 foreground sample
+sweep (JOBS=4) 72 clean / FAIL 0 / unimpl 0 (door-probe2/sweep.log).
+door.c diff is zero (diagnostics stripped). Scratch: door-probe2 logs
+kept, statelogs deleted. Count: 186 (no new ports - this session closed
+the evidence gap). Next: tile_fall.c (9), client_frame.c (7),
+tick_worldgen.c remaining ~44.
+<!-- /ai -->

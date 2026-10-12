@@ -5283,10 +5283,11 @@ worker:
              * releaseUseTile (Player.cs 25992), i.e. on the first press
              * tick after a release. */
             memset(&cur_action, 0, sizeof(cur_action));
-            cur_action.mouse_x = (int32_t)((float)probe_dresser_x
-                                           - sim->world.screen_position.x);
-            cur_action.mouse_y = (int32_t)((float)probe_dresser_y
-                                           - sim->world.screen_position.y);
+            /* The action mouse is a world pixel: ApplyAction stores it raw,
+             * client_frame_after_action subtracts screenPosition and the
+             * player update adds it back (Player.cs 14227). */
+            cur_action.mouse_x = probe_dresser_x;
+            cur_action.mouse_y = probe_dresser_y;
             cur_action.interact = (uint8_t)(((t - cfg.probe_dresser) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_dresser > 0 && t >= cfg.probe_dresser + 20
@@ -5294,10 +5295,8 @@ worker:
             /* Top row clicks: the chest-like branch, whose head runs
              * Main.CancelClothesWindow(quiet: true) (Player.cs:26590). */
             memset(&cur_action, 0, sizeof(cur_action));
-            cur_action.mouse_x = (int32_t)((float)probe_dresser_x
-                                           - sim->world.screen_position.x);
-            cur_action.mouse_y = (int32_t)((float)probe_dresser_y
-                                           - 16.0f - sim->world.screen_position.y);
+            cur_action.mouse_x = probe_dresser_x;
+            cur_action.mouse_y = probe_dresser_y - 16;
             cur_action.interact = (uint8_t)(((t - cfg.probe_dresser) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_tileuse[0]) {
@@ -5347,10 +5346,9 @@ worker:
             /* Port-only right-clicks on a probe.tiles object, press pulses
              * every other tick (releaseUseTile, Player.cs:25992). */
             memset(&cur_action, 0, sizeof(cur_action));
-            cur_action.mouse_x = (int32_t)((float)probe_tileuse_x
-                                           - sim->world.screen_position.x);
-            cur_action.mouse_y = (int32_t)((float)probe_tileuse_y
-                                           - sim->world.screen_position.y);
+            /* World-pixel mouse, the dresser pattern (see above). */
+            cur_action.mouse_x = probe_tileuse_x;
+            cur_action.mouse_y = probe_tileuse_y;
             cur_action.interact = (uint8_t)(((t - probe_tileuse_t) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_golf > 0 && t == cfg.probe_golf - 1) {
@@ -5381,10 +5379,9 @@ worker:
             /* Port-only left-clicks on the tee with the mouse parked on it,
              * press pulses every other tick (ItemCheck, Player.cs:24216). */
             memset(&cur_action, 0, sizeof(cur_action));
-            cur_action.mouse_x = (int32_t)((float)probe_golf_x
-                                           - sim->world.screen_position.x);
-            cur_action.mouse_y = (int32_t)((float)probe_golf_y
-                                           - sim->world.screen_position.y);
+            /* World-pixel mouse, the dresser pattern (see above). */
+            cur_action.mouse_x = probe_golf_x;
+            cur_action.mouse_y = probe_golf_y;
             cur_action.mouse_left = (uint8_t)(((t - cfg.probe_golf) % 2) == 0);
         }
         if (cfg.probe && cfg.probe_drop >= 0 && t >= cfg.probe_drop) {
@@ -5442,10 +5439,11 @@ worker:
             sim->world.screen_position.y = mp->position.y
                 + (float)mp->height / 2.0f
                 - (float)sim->world.screen_height / 2.0f;
-            cur_action.mouse_x = (int32_t)((float)((fx0 + 2) * 16 + 8)
-                                           - sim->world.screen_position.x);
-            cur_action.mouse_y = (int32_t)((float)((fy0 - 1) * 16 + 8)
-                                           - sim->world.screen_position.y);
+            /* World-pixel mouse, the dresser pattern (see above); the
+             * camera pin above keeps screenPosition player-centered like
+             * the oracle's per-tick recompute. */
+            cur_action.mouse_x = (int32_t)((float)((fx0 + 2) * 16 + 8));
+            cur_action.mouse_y = (int32_t)((float)((fy0 - 1) * 16 + 8));
             cur_action.mouse_left = (uint8_t)(((t - cfg.probe_place) % 2) == 0);
             cur_action.selected_item = 0;
         }
