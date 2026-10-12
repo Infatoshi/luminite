@@ -9560,3 +9560,33 @@ Next step: sleeping/sitting offsets (probe.sitting), then shimmer
 (buff 160 arm is ported; needs the debuff probe reach), melee-enchant
 items, quick_actions catch-alls.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 7: shimmer reach landed, probe.shimmer)
+
+Shimmer reach, commit cdca1bfe on glm/fuzz, `make test` 462 PASS / 0
+fail. Rule-11 glm-base merge: already up to date. The Shimmering arm
+itself was already ported (debuffs.c case 353, Player.cs:9613-9646) -
+session 6's "buff 160" is buff 353. The gap was reach: probe.buffs
+applies only at tick 0 and the arm DelBuffs the buff on the first tick
+(the tape spawns the player airborne over non-solid tiles, so flag32=0
+-> DelBuff, Player.cs:9642-9645); a tick-0 add fired the arm exactly
+once. New port-only probe key probe.shimmer=1: AddBuff 353/60 every
+tick (quiet, no RNG), which keeps the arm alive and also runs the
+shimmering gravity gate (Player.cs:20278-20287) and the shimmer
+transparency update (reset_effects.c, Player.cs:15522-15531). Reach
+evidence: instrumented build fired the arm 400x/400 ticks on am-1006 +
+probe.shimmer=1 (scratch/fuzz/r5-s7-shimmer/shim-count2.log), then two
+clean runs byte-identical, actual digest 78ec2539..., 0 UNIMPLEMENTED
+(shim-clean1/2.log). No oracle evidence (probe-only). Checks: rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s7-sweep.log); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+
+Next step: MouthPosition mount delegates - only the wolf (mount 52)
+sets a MouthPosition delegate (Mount.cs:1976) and item_consume.c
+already handles it inline; the open piece is the wolf mouth-particles
+fail-close (item_check.c:2926, Player.cs:36404) plus probe.mount=52
+reach evidence. Then melee-enchant items, quick_actions catch-alls,
+coins/extra_jumps allow-lists.
+<!-- /ai -->

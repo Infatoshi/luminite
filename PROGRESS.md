@@ -2597,3 +2597,38 @@ die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
 Next step: shimmer / frozen / tongued / pulley probe keys, then
 sleeping/sitting offsets and rocket-wing time.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 7: shimmer reach landed, probe.shimmer, cdca1bfe)
+
+Shimmer stop closed. The Shimmering arm was already ported (debuffs.c
+case 353, Player.cs:9613-9646; session 6's "buff 160" is buff 353) but
+unreachable: probe.buffs applies at tick 0 only and the arm DelBuffs
+the buff on tick 1 (player spawns airborne over non-solid tiles, so
+flag32=0 -> DelBuff, Player.cs:9642-9645) - measured 1 firing. Added
+port-only probe.shimmer=1 (tick_tape.c, +22 lines): AddBuff 353/60
+every tick, quiet, no RNG. No port source changed (debuffs.c untouched
+in the final diff), no oracle evidence (probe-only).
+
+Evidence: instrumented build fired the arm 400x/400 ticks on am-1006 +
+probe.shimmer=1 (scratch/fuzz/r5-s7-shimmer/shim-count2.log); two
+clean runs byte-identical, actual digest 78ec2539..., 0 UNIMPLEMENTED
+(shim-clean1/2.log); make -j8 test 462 PASS / 0 FAIL (test.log);
+rule-10 sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s7-sweep.log, 47 s); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+The probe also exercises the shimmering gravity gate
+(Player.cs:20278-20287) and the shimmer transparency update
+(Player.cs:15522-15531). Note: the shimmer decay path can reach the
+"UNIMPLEMENTED PlaySound shimmer Player.cs:15529" fail-close when
+shimmer_transparency hits exactly 0.8 and then drops (SoundEngine
+PlaySound); porting it means confirming the dedServ no-op, left open.
+
+NEXT SESSION: MouthPosition mount delegates - scoped this session:
+only the wolf (mount 52) assigns a MouthPosition delegate
+(Mount.cs:1976) and item_consume.c:743 already handles it inline, so
+the real open piece is the wolf mouth-particles fail-close
+(item_check.c:2926, Player.cs:36404) with probe.mount=52 reach
+evidence. Then melee-enchant items, quick_actions catch-alls,
+coins/extra_jumps allow-lists.
+<!-- /ai -->
