@@ -2577,3 +2577,41 @@ extrapolated bound from the sample is ~2 s/run at JOBS=16 -> well under the
 2,103-run historical full-sweep wall; (3) nothing else open on the lane task
 list - items 1 (superseded by rule 10), 2, 3 are closed with evidence.
 <!-- /ai -->
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 68: v3-biome-jungle profiled and cut 7.8 -> 5.3 s median - light-log fwrite batching, 47813d31)
+
+Session 67's step 1 landed on head 47813d31. perf on the v3-biome-jungle
+replay (30K cycles samples) showed NO sim hotspot: the top tick_tape symbols
+were _IO_fwrite 8.1% + _IO_file_xsputn 2.1% (the light log), blur_line 4.6% +
+tr_light_scan 4.5% (the light algorithm), then the final-digest encode
+(encode_value/strcmp/obj_get_hint/wr_*), with sim spread thin (dust, dust
+draw, infection, overground tiles, chest frames each ~1%). The digest was
+already known to be at its floor (session 67). So the fixable cost was the
+light-log write path: 266 MB per replay through stdio as 4-byte put_f32
+calls into a zstd -3 pipe. light_log_map now batches each record's colors
+into one fwrite (bytes and order identical) and the pipe gets a 1 MB stdio
+buffer (47813d31). The re-profile shows _IO_fwrite/_IO_file_xsputn gone
+entirely; both light.zst recordings (v3-biome-jungle, v3-rain-4000 - the
+only two in the corpus) replay PASS with LIGHT equal.
+
+Wall on v3-biome-jungle: 7.80 s pre-change (TICK_TAPE_TIMING run), 5.32 s
+median post-change (5.78/5.27/5.32) - caveat, the box was loaded ~12 by
+another lane's sweep for all of these, so the win is directional, not a
+clean A/B. v3-rain-4000: PASS, wall 3.43 s. The remaining 5.3 s is the
+inherent cost of a 6000-tick full-world replay with a level-2 light log
+(scan+blur ~10%, per-tick sim spread thin, final digest ~1.3 s, setup ~1 s);
+no single-symbol fix left - taking more would mean algorithmic changes to
+tr_light_scan/blur, which is verdict-risky port work, not a speed-lane tweak.
+
+Evidence: make -j8 test rc=0 (scratch/speed/test-lightbuf-68.log); batch
+repro env JOBS=1 TICK_SPLICE_SERIAL=1 TICK_VERIFY_CACHE=<fresh> RUNS='^am-'
+45 clean / 0 FAIL / rc=0 (scratch/speed/batch-repro-lightbuf-68.log);
+rule-10 sample check (JOBS=4, foreground, shared cache) 71 clean / 0 FAIL /
+rc=0 (scratch/speed/sample-lightbuf-68.log). perf data in
+scratch/speed/perf-jungle*.data.
+
+NEXT SESSION: nothing open on the lane task list - items 1-3 closed with
+evidence, v3-biome-jungle profiled and improved. If the coordinator wants
+more, the only measurable remainder on this run is the light scan/blur
+algorithm (~10%) and the digest store encode (~6%), both deep port work.
