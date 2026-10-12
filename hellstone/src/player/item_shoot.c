@@ -11,6 +11,7 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
+#include "terraria/world/game_mode.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -3654,22 +3655,97 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         float dy = gy - (p->position.y + (float)p->height * 0.5f);
         float len = (float)sqrt((double)(dx * dx + dy * dy));
         if (len < 100.0f) {
-            /* TryPlacingAGolfBallNearANearbyTee Player.cs:41031: a golf tee
-             * (494) within two tiles of the cursor places the ball. */
-            int32_t tx = (int32_t)(gx / 16.0f), ty = (int32_t)(gy / 16.0f), a, b;
+            /* TryPlacingAGolfBallNearANearbyTee Player.cs:41038-41095: a golf
+             * tee (494) within two tiles of the cursor places the ball. */
+            int32_t tx = (int32_t)(gx / 16.0f), ty = (int32_t)(gy / 16.0f);
+            int32_t lox = tx - 5 + 1, hix = tx + 5 - 1; /* tileRangeX 5, Player.cs:1708 */
+            int32_t loy = ty - 4 + 1, hiy = ty + 4 - 2; /* tileRangeY 4, Player.cs:1710 */
+            float wy5 = (p->grav_dir == -1.0f)
+                ? sim->world.screen_position.y + (float)sim->world.screen_height
+                      - (float)sim->world.mouse_y
+                : gy; /* value5 Player.cs:41047-41049 */
+            int32_t lox2 = lox, hix2 = hix, loy2 = loy, hiy2 = hiy;
+            float best = -1.0f;
+            int32_t bx = 0, by = 0, a, b, k2, found = 0;
             const tr_world_t *w = &sim->ck->world;
+            /* Utils.Clamp(., 10, maxTiles - 10), Player.cs:41043-41046. */
+            lox2 = lox < 10 ? 10 : (lox > sim->world.max_tiles_x - 10
+                                        ? sim->world.max_tiles_x - 10
+                                        : lox);
+            hix2 = hix < 10 ? 10 : (hix > sim->world.max_tiles_x - 10
+                                        ? sim->world.max_tiles_x - 10
+                                        : hix);
+            loy2 = loy < 10 ? 10 : (loy > sim->world.max_tiles_y - 10
+                                        ? sim->world.max_tiles_y - 10
+                                        : loy);
+            hiy2 = hiy < 10 ? 10 : (hiy > sim->world.max_tiles_y - 10
+                                        ? sim->world.max_tiles_y - 10
+                                        : hiy);
             for (a = -2; a <= 2; a++) {
                 for (b = -2; b <= 2; b++) {
                     int32_t x = tx + a, y = ty + b;
                     size_t id;
-                    if (x < 1 || y < 1 || x >= sim->world.max_tiles_x - 1
-                        || y >= sim->world.max_tiles_y - 1 || x >= w->width || y >= w->height)
+                    if (!wu_in_world(w, x, y, 1)) /* WorldGen.InWorld Player.cs:41056 */
                         continue;
                     id = tr_tile_id(w, x, y);
-                    if ((w->state[id].bits & TR_STATE_ACTIVE) && w->tile_type[id] == 494)
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "UNIMPLEMENTED golf ball on a tee Player.cs:41054");
+                    if ((w->state[id].bits & TR_STATE_ACTIVE) && w->tile_type[id] == 494) {
+                        float ddx = (float)(x * 16) + 8.0f - gx;
+                        float ddy = (float)(y * 16) + 8.0f - wy5;
+                        float d = (float)sqrt((double)(ddx * ddx + ddy * ddy));
+                        /* Nearest tee wins, ties keep the earliest. Player.cs:41070-41076 */
+                        if (!found || d < best) {
+                            found = 1;
+                            best = d;
+                            bx = x;
+                            by = y;
+                        }
+                        break; /* one tee per column, Player.cs:41061 */
+                    }
                 }
+            }
+            if (found && bx >= lox2 && bx <= hix2 && by >= loy2 && by <= hiy2) {
+                /* Collision.InTileBounds Player.cs:41078/2707. */
+                int32_t ball = 721;
+                for (k2 = 0; k2 < sim->projectile_count
+                     && k2 < TR_TICK_SIM_PROJECTILE_CAP;
+                     k2++) {
+                    tr_tick_projectile_t *q = &sim->projectiles[k2];
+                    if (!q->active || q->owner != p->who_am_i
+                        || !tr_proj_sets_is_agolf_ball(q->type))
+                        continue; /* Kill() no-ops on inactive, Projectile.cs:50710 */
+                    rc = tr_projectile_kill(sim, q);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                /* GetPreferredGolfBallToUse Player.cs:41097-41124. */
+                if (!(sitem->type == 0 && sitem->stack == 0) && sitem->shoot > 0
+                    && tr_proj_sets_is_agolf_ball(sitem->shoot)) {
+                    ball = sitem->shoot;
+                } else {
+                    for (k2 = 19; k2 >= 0; k2--) {
+                        int32_t at = p->armor_type[k2];
+                        int usable = 1; /* IsItemSlotUnlockedAndUsable Player.cs:10252 */
+                        if (k2 == 8 || k2 == 18)
+                            usable = p->extra_accessory && tr_main_expert_mode(sim);
+                        else if (k2 == 9 || k2 == 19)
+                            usable = tr_main_master_mode(sim);
+                        if (!usable || at <= 0)
+                            continue;
+                        if (tr_item_defaults_shoot((uint32_t)at) > 0
+                            && tr_proj_sets_is_agolf_ball(
+                                tr_item_defaults_shoot((uint32_t)at))) {
+                            ball = tr_item_defaults_shoot((uint32_t)at);
+                            break;
+                        }
+                    }
+                }
+                /* Player.cs:41088-41089: ai1 = -1. */
+                rc = spawn_one(sim, p, sitem, (float)(bx * 16) + 8.5f,
+                               (float)(by * 16) + 6.0f, 0.0f, 0.0f, ball, 0, 0.0f,
+                               0.0f, -1.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                return post_spawn(sim, p, sitem, ball, slot);
             }
         }
         if (!has_cq)
