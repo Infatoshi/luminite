@@ -256,6 +256,13 @@ typedef struct {
      * velocity.Y != 0 real (the tape spawns the player on the ground). */
     int32_t probe_rocket;
     int32_t probe_rocket_lifted;
+    /* probe.shimmer = 1: port-only Shimmering debuff — AddBuff 353 every
+     * tick (no recording carries the debuff; the arm itself DelBuffs it
+     * when the player is airborne over non-solid tiles), so the
+     * UpdateBuffs Shimmering arm (Player.cs:9613-9646) and the
+     * shimmering gates (gravity Player.cs:20278, transparency
+     * Player.cs:15522) run with no oracle. */
+    int32_t probe_shimmer;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -425,6 +432,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_frozen = 0;
     c->probe_rocket = 0;
     c->probe_rocket_lifted = 0;
+    c->probe_shimmer = 0;
     c->probe_chest_proj = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
@@ -742,6 +750,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.forbid") == 0) c->probe_forbid = (int32_t)v;
         else if (strcmp(key, "probe.frozen") == 0) c->probe_frozen = (int32_t)v;
         else if (strcmp(key, "probe.rocket") == 0) c->probe_rocket = (int32_t)v;
+        else if (strcmp(key, "probe.shimmer") == 0) c->probe_shimmer = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5509,6 +5518,19 @@ worker:
             fp->minion_rest_target_point.x =
                 fp->position.x + (float)fp->width / 2.0f;
             fp->minion_rest_target_point.y = fp->position.y + (float)fp->height;
+        }
+        if (cfg.probe && cfg.probe_shimmer) {
+            /* Port-only Shimmering debuff, re-added every tick because the
+             * arm itself DelBuffs it when the player is airborne over
+             * non-solid tiles (Player.cs:9642-9645); AddBuff 353/60 as the
+             * shimmer pool leaves it (buffTime 60, Player.cs:9637). */
+            rc = tr_player_add_buff(sim, &sim->players[sim->world.my_player],
+                                    353, 60, 1);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d probe shimmer %s\n",
+                        (int)tick_number, sim->err);
+                goto fail;
+            }
         }
         if (cfg.probe && (cfg.probe_frozen || cfg.probe_rocket)) {
             /* Port-only wing states for the isolated player.Wings phase (the
