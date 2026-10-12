@@ -103,6 +103,10 @@ typedef struct {
      * through NPC.StrikeNPC (port-only) so death-event arms run with
      * playerInteraction set. */
     int32_t probe_kill;
+    /* probe.hit = damage: strike the probe NPC with that (non-lethal) player
+     * damage at tick 1 through NPC.StrikeNPC (port-only), so the living
+     * VanillaHitEffect dust arms run. */
+    int32_t probe_hit;
     /* probe.screen = 1: follow the my-player camera every tick
      * (Main.screenPosition, port-only; dust/gore on-screen culls). */
     int32_t probe_screen;
@@ -300,6 +304,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
     c->probe_kill = -1;
+    c->probe_hit = -1;
     c->probe_seed = 0;
     c->probe_eclipse = 0;
     c->probe_hardcore = 0;
@@ -575,6 +580,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.weaken_from") == 0) c->probe_weaken_from = (int32_t)v;
         else if (strcmp(key, "probe.drop_item") == 0) c->probe_drop_item = (int32_t)v;
         else if (strcmp(key, "probe.kill") == 0) c->probe_kill = (int32_t)v;
+        else if (strcmp(key, "probe.hit") == 0) c->probe_hit = (int32_t)v;
         else if (strcmp(key, "probe.convert") == 0) c->probe_convert = (int32_t)v;
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
          * set before the probe spawns (port-only secret-seed probes). */
@@ -5074,6 +5080,20 @@ worker:
                                         1, 0, 0.0f, 0);
             if (krc != TR_TICK_OK)
                 fprintf(stderr, "probe kill rc=%d %s\n", krc, sim->err);
+        }
+        if (cfg.probe && cfg.probe_hit >= 0 && t == 1
+            && probe_npc_slot >= 0 && probe_npc_slot < sim->npc_count
+            && sim->npcs[probe_npc_slot].active) {
+            /* Same ApplyInteraction-then-StrikeNPC order as probe.kill, but
+             * with probe damage so the NPC survives (living VanillaHitEffect
+             * arms, NPC.cs 66064). */
+            int krc = tr_npc_combat_player_interaction(
+                sim, &sim->npcs[probe_npc_slot], sim->world.my_player);
+            if (krc == TR_TICK_OK)
+                krc = tr_npc_strike_npc(sim, &sim->npcs[probe_npc_slot],
+                                        cfg.probe_hit, 1, 0, 0.0f, 0);
+            if (krc != TR_TICK_OK)
+                fprintf(stderr, "probe hit rc=%d %s\n", krc, sim->err);
         }
         if (cfg.probe && cfg.probe_dresser > 0 && t == cfg.probe_dresser - 1) {
             /* Lay the dresser tiles the tick before the clicks: an earlier
