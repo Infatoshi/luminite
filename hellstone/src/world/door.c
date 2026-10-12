@@ -1853,10 +1853,11 @@ int tr_world_shift_tall_gate(tr_tick_sim_t *sim, int32_t x, int32_t y,
         }
     }
     /* SoundEngine.PlaySound(8) is a dedServ no-op. */
+    /* Framing.GetTileSafely (Framing.cs 412-423) returns a fresh empty
+     * Tile off the world, so the type write is dropped. */
     for (k = 0; k < height; k++) {
         if (!tile_in(w, x, y + k))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED ShiftTallGate GetTileSafely out of world WorldGen.cs:36780");
+            continue;
         w->tile_type[tid(w, x, y + k)] = type;
         dirty_xy(sim, x, y + k);
     }
@@ -1911,9 +1912,10 @@ int tr_world_shift_trapdoor(tr_tick_sim_t *sim, int32_t x, int32_t y, int player
     if (!sim || !sim->ck)
         return TR_TICK_ERR_ARG;
     w = &sim->ck->world;
+    /* GetTileSafely off the map is a fresh empty Tile (Framing.cs
+     * 412-423): type 0, so neither the 386 nor the 387 arm runs. */
     if (!tile_in(w, x, y))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ShiftTrapdoor GetTileSafely off the map WorldGen.cs:36518");
+        return TR_TICK_OK;
     if (tile_type_at(w, x, y) == 386 && only_close_or_open != 1) {
         int32_t fx0 = tile_frame_x(w, x, y);
         int32_t fy0 = tile_frame_y(w, x, y);
@@ -1936,9 +1938,10 @@ int tr_world_shift_trapdoor(tr_tick_sim_t *sim, int32_t x, int32_t y, int player
                 return TR_TICK_OK;
             for (k = 0; k < 2; k++) {
                 size_t id;
-                if (!tile_in(w, x + k, cy) || !tile_in(w, x + k, ry))
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED ShiftTrapdoor off the map WorldGen.cs:36533");
+                /* GetTileSafely off the map is a throwaway empty Tile
+                 * (Framing.cs 412-423): the ClearTile is dropped. */
+                if (!tile_in(w, x + k, cy))
+                    continue;
                 /* Tile.ClearTile: slope 0, no half brick, inactive, not actuated. */
                 id = tid(w, x + k, cy);
                 w->state[id].bits &= ~(uint32_t)(TR_STATE_SLOPE_MASK | TR_STATE_HALF_BLOCK
@@ -1946,7 +1949,10 @@ int tr_world_shift_trapdoor(tr_tick_sim_t *sim, int32_t x, int32_t y, int player
                 dirty_xy(sim, x + k, cy);
             }
             for (k = 0; k < 2; k++) {
-                size_t id = tid(w, x + k, ry);
+                size_t id;
+                if (!tile_in(w, x + k, ry))
+                    continue; /* same: the 387 write is dropped */
+                id = tid(w, x + k, ry);
                 w->tile_type[id] = 387;
                 w->state[id].frame_x = (int16_t)(k * 18);
                 w->state[id].frame_y = (int16_t)(sy * 18);
@@ -1988,13 +1994,15 @@ int tr_world_shift_trapdoor(tr_tick_sim_t *sim, int32_t x, int32_t y, int player
         }
         for (k = 0; k < 2; k++) {
             tr_tile_color_cache_t cache;
-            if (!tile_in(w, x + k, y) || !tile_in(w, x + k, y - up)
-                || !tile_in(w, x + k, y + 1 - up))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED ShiftTrapdoor off the map WorldGen.cs:36606");
+            /* GetTileSafely off the map is a throwaway empty Tile
+             * (Framing.cs 412-423): the color read is empty and the 386
+             * write is dropped. block_color() already zeroes OOB. */
             cache = block_color(w, x + k, y);
             for (l = 0; l < 2; l++) {
-                size_t id = tid(w, x + k, y + l - up);
+                size_t id;
+                if (!tile_in(w, x + k, y + l - up))
+                    continue;
+                id = tid(w, x + k, y + l - up);
                 w->tile_type[id] = 386;
                 w->state[id].frame_x = (int16_t)(k * 18 + (player_above ? 36 : 0));
                 w->state[id].frame_y = (int16_t)(l * 18);
