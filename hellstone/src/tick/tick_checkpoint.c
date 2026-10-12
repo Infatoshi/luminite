@@ -3246,24 +3246,55 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
         if (j >= 0) {
             const uint8_t *a = p->lazy_p + st, *b = p->lazy_p + st2;
             /* Diff spans against the prototype, whoAmI excluded (equal
-             * length implies the same layout, so the offsets coincide). */
+             * length implies the same layout, so the offsets coincide).
+             * Equal 4 KiB chunks are skipped with memcmp (SIMD): the
+             * shared-alias case proves whole ~1 MB slots equal and the
+             * byte-at-a-time walk over all 256 slots was most of the
+             * sim-load cost. Chunks overlapping the whoAmI window byte-
+             * walk with the exclusion, so the span bookkeeping (max 64
+             * diffs, max 8 spans) sees the same order as before. */
+            enum { SPAN_CHUNK = 4096 };
             size_t sp_s[8], sp_e[8], sp_vo[8];
             uint8_t sp_kind[8];
             int32_t sp_fi[8];
             int nsp = 0, spans_ok = 1;
             size_t k, nd = 0;
-            for (k = 0; k < ln && spans_ok; k++) {
-                if (wo >= 0 && k >= (size_t)wo && k < (size_t)wo + 4) continue;
-                if (a[k] == b[k]) continue;
-                if (++nd > 64) { spans_ok = 0; break; }
-                if (nsp && sp_e[nsp - 1] == k)
-                    sp_e[nsp - 1] = k + 1;
-                else if (nsp < 8) {
-                    sp_s[nsp] = k;
-                    sp_e[nsp] = k + 1;
-                    nsp++;
-                } else {
-                    spans_ok = 0;
+            k = 0;
+            while (k < ln && spans_ok) {
+                size_t e = k + SPAN_CHUNK <= ln ? k + SPAN_CHUNK : ln;
+                if (wo >= 0 && (size_t)wo < e && k < (size_t)wo + 4) {
+                    for (; k < e && spans_ok; k++) {
+                        if (wo >= 0 && k >= (size_t)wo && k < (size_t)wo + 4) continue;
+                        if (a[k] == b[k]) continue;
+                        if (++nd > 64) { spans_ok = 0; break; }
+                        if (nsp && sp_e[nsp - 1] == k)
+                            sp_e[nsp - 1] = k + 1;
+                        else if (nsp < 8) {
+                            sp_s[nsp] = k;
+                            sp_e[nsp] = k + 1;
+                            nsp++;
+                        } else {
+                            spans_ok = 0;
+                        }
+                    }
+                    continue;
+                }
+                if (memcmp(a + k, b + k, e - k) == 0) {
+                    k = e;
+                    continue;
+                }
+                for (; k < e && spans_ok; k++) {
+                    if (a[k] == b[k]) continue;
+                    if (++nd > 64) { spans_ok = 0; break; }
+                    if (nsp && sp_e[nsp - 1] == k)
+                        sp_e[nsp - 1] = k + 1;
+                    else if (nsp < 8) {
+                        sp_s[nsp] = k;
+                        sp_e[nsp] = k + 1;
+                        nsp++;
+                    } else {
+                        spans_ok = 0;
+                    }
                 }
             }
             if (spans_ok) {
