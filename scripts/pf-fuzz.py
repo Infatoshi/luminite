@@ -459,6 +459,14 @@ def probe_main(argv):
                     extra += ("\t--set\tprobe.tiles=88@3,-2:0,0;88@4,-2:18,0;88@5,-2:36,0;"
                               "88@3,-1:0,18;88@4,-1:18,18;88@5,-1:36,18"
                               "\t--set\tprobe.dresser=900")
+                elif lr2.random() < 0.5:
+                    # Containers2 (467) chest right-click (port-only): the
+                    # generic BasicChest branch Player.cs:26748.
+                    extra += "\t--set\tprobe.tileuse=467@5"
+                elif lr2.random() < 0.5:
+                    # Minecart-track (314) right-click (port-only): the
+                    # LaunchMinecartHook arm Player.cs:26922-26941.
+                    extra += "\t--set\tprobe.tileuse=314@5"
             # Game mode / difficulty slider variation (port-only). A draw that
             # equals the recording's own game mode changes nothing; a draw that
             # differs forces an identity the recording does not have, so the
