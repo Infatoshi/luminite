@@ -9633,3 +9633,23 @@ identical per type and all four differ from the no-probe base root:
 evidence" (probe-only reach). Scratch: rocket-probe confs+logs kept,
 statelogs/snapshots deleted.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 9 (door.c: TileInteractionsUse arm 338 fireworks launcher ported)
+
+Commit (same session as f6b3b370, follows it):
+- door.c type 338 -> Player.cs 26156-26173: frameY==18 row walk-up, the
+  1000-projectile aiStyle-73 / ai[0]==myX / ai[1]==num19 cell scan, then
+  projectile 419 + Main.rand.Next(4) (draw cite Player.cs 26171) with
+  ai[0]=myX, ai[1]=num19 and originatedFromActivableTile. The
+  fail-closed stop narrows to 494 (golf tee, needs
+  GetPreferredGolfBallToUse), 209 (cannon -> ShootFromCannon
+  WorldGen.cs 35730) and signs (Player.cs 26427).
+
+Evidence: make test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 72 clean / FAIL 0 / unimpl 0 (rocket-probe/sweep2.log);
+tape-replay PASS wl-trapdoor, wl-tallgate, ux-place-campfire,
+pf-use-gate, gp-sand-541. Port-only probe (probe.tileuse=338@100,
+gp-sand-541 base, 200 ticks) run twice: snapshot roots identical
+532f37aa, differs from the no-probe base root 0e286030. "No oracle
+evidence" (probe-only reach).
+<!-- /ai -->
