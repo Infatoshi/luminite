@@ -2267,3 +2267,38 @@ with a growing backoff) and clean per-fixture medians if the machine quiets;
 verify-cache dir (20.9 GB observed, cap is 20 GB - consider whether the cap
 should be per-dir global rather than per-process view).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 3 (2 fail-closed sites ported: coin_revenge SpawnEnemy sentinel + ReplaceTile rigged chest; dispositions listed)
+
+Merged glm-base (PROGRESS.md conflicts resolved with the union merge
+driver - the file is append-only per lane and glm-base carries no cover
+entries). Two sites ported, commit 3ce40c37, DEVLOG bbc7debc:
+- coin_revenge.c SpawnEnemy (CoinLossRevengeSystem.cs 136-164): the
+  Main.npc[200] sentinel path now writes the marker's fields and skips
+  only the moneyPing (NPC.cs 65281 gives slot 200 with OK); the
+  "UNIMPLEMENTED SpawnEnemy into Main.npc[200]" stop is gone.
+- tick_worldgen.c ReplaceTile (WorldGen.cs 45391-45412): IsChestRigged
+  wired-trap arm calls tr_wiring_hit_switch (WorldGen.cs 45395-45398),
+  same as chest.c Player.cs 26915; the "UNIMPLEMENTED ReplaceTile rigged
+  chest" stop is gone.
+
+Dispositions (unreachable/blocked, keep fail-closed):
+- coin_revenge.c weak moneyPing/KeepPlace: link-time fallbacks for world
+  unit tests only; tick build links the strong copies (item_update.c
+  1137, npc_new.c 1361).
+- coin_revenge.c 631 stop: oracle crashes on it (WouldNPCBeDiscouraged
+  passes npcInstance null, CoinLossRevengeSystem.cs 170, and NPC.cs
+  45800 dereferences npcInstance.ai[2] for id 631), so no recording can
+  reach it.
+- coin_revenge.c 512-marker caps + pressure_plate.c PP_CAP 64: port pool
+  caps; C# grows unbounded; unreachable in recordings.
+- tile_fall.c netMode != 0 guards: recordings are identity netMode 0.
+
+Evidence: make test 462 PASS exit 0; rule-10 foreground sample sweep
+(JOBS=4) 72 runs 0 FAIL 0 unimpl (sweep-combined.log); tape-replay PASS
+wl-slimerain, v3-rain-4000, wire-mech-c, gp-sand-541, hv-shoot-674.
+Count: 194 -> 190 UNIMPLEMENTED line matches (world+tick, minus
+wiring.c). Next: tick_worldgen.c's 6 remaining direct raises (ShakeTree,
+KillTile 334 rack, pot SpawnThingsFromPot, CheckNxNWall 3x3,
+TEWeaponsRack 334, TEItemFrame DropItem), then door.c (33).
+<!-- /ai -->
