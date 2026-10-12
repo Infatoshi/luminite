@@ -11598,12 +11598,30 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     if (rc != TR_TICK_OK)
                         return rc;
                 }
-            } else if (proj->type == 601
-                       || proj->type == 584
-                       || proj->type == 851) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented OnTileCollide type=%d Projectile.cs 14189",
-                                        (int)proj->type);
+            } else if (proj->type == 584) {
+                /* Projectile.cs 14236-14256. Bounce 0.75 on the hit axis,
+                 * then renormalize to the incoming speed. */
+                int flag7 = 0;
+                if (proj->velocity.x != last_velocity.x) {
+                    proj->velocity.x = last_velocity.x * -0.75f;
+                    flag7 = 1;
+                }
+                if ((proj->velocity.y != last_velocity.y && last_velocity.y > 2.0f)
+                    || proj->velocity.y == 0.0f) {
+                    proj->velocity.y = last_velocity.y * -0.75f;
+                    flag7 = 1;
+                }
+                if (flag7) {
+                    float num17 = sqrtf(last_velocity.x * last_velocity.x
+                                        + last_velocity.y * last_velocity.y)
+                        / (sqrtf(proj->velocity.x * proj->velocity.x
+                                 + proj->velocity.y * proj->velocity.y));
+                    if (num17 == 0.0f)
+                        num17 = 1.0f;
+                    proj->velocity.x /= num17;
+                    proj->velocity.y /= num17;
+                    proj->penetrate--;
+                }
             } else if (proj->ai_style == 54) {
                 /* Projectile.cs 14401-14407, before the projPet skip at 14427. */
                 rc = tr_projectile_ai_style_054_on_tile_collide(sim, proj,
@@ -11670,7 +11688,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->ai[0] = 1.0f;
                 }
                 proj->net_update = 1;
-            } else if (proj->ai_style == 3) {
+            } else if (proj->ai_style == 3 || proj->ai_style == 109) {
                 /* Projectile.cs 14959-14983. Sound skipped under dedServ. */
                 if (proj->type == 106) {
                     /* Projectile.LightDisc_Bounce. Projectile.cs 15147-15157.
@@ -12004,10 +12022,6 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
-            } else if (proj->ai_style == 109) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",
-                                        (int)proj->ai_style);
             } else if (proj->type == 921 || proj->type == 926 || proj->type == 937) {
                 /* Projectile.cs 14484-14491 (critters lane; 937 npc lane). */
                 if (proj->velocity.x != last_velocity.x && fabsf(last_velocity.x) > 1.0f)
