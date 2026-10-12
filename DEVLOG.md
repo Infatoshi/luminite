@@ -8636,3 +8636,26 @@ dispatch). Next step: combat.c residue (Gore 1153 extras, HitEffect
 66064 per-type arms, Damage 10385), projectile_update.c Kill
 catch-alls, npc_update.c residue.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 4, session 21)
+
+Audit batch 21, no code change: combat.c's "unimplemented HitEffect type
+420 death NPC.cs 67620" stop (combat.c ~8492) is unreachable dead code,
+same pattern as the session-18 death_events finding. The type-420 arm in
+hit_effect is shadowed by hit_effect_table's case 420/421 dispatch
+(combat.c ~4603, NPC.cs 67616-67643 incl. the death path: hfx_lunar_dust
+249/242 + gores 782/783/784), which runs first and returns handled.
+Evidence: instrumented build hit_effect entry shows type=420 life=-8883
+dmg=9999 from probe.kill, the 420 arm's own print never fires, and the
+run PASSes with no unimplemented (the table arm did the death work).
+probe.kill=60 probe.npc=420 (hv-shoot-674 base, 600 ticks) passes twice
+with identical state.zst 388dfd5191a3adc4 on the clean tree. Also
+re-audited the Gore.NewGore 1153 fail list (combat.c 2033): types
+825-827 (ChimneySmoke), 907-909, 706-717/943/1147/1160-1162
+(LiquidDroplet), 1202-1204 have no literal NewGore spawn site in the
+tick path (grep over the full C# tree: no NewGore call with those
+literals; SpecialAI 3 leaves are the computed-type sites). They stay
+fail-closed guards; noted unreachable-by-probe for now. make test 462
+PASS, 0 FAIL; tape-replay hv-shoot-674 PASS. Scratch
+~/luminite-anvil/scratch/npc/hfx420/.
+<!-- /ai -->
