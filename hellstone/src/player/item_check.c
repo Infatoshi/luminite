@@ -444,16 +444,16 @@ int tr_player_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t 
                                      float *py, int add_gfx_off_y)
 {
     /* Player.RotatedRelativePoint(pos, reverseRotation: false, addGfxOffY)
-     * Player.cs:2941-2965. Sleeping and sitting offsets fail closed. */
+     * Player.cs:2941-2965. */
     float num = p->full_rotation;
     float vx = p->position.x + (float)(p->width / 2);
     float vy = p->position.y + (float)p->height + p->gfx_off_y;
     int32_t num2;
     float v2x = 0.0f, v2y, rx = 0.0f, ry, dx, dy;
+    float dirx, diry;
 
-    if (p->sleeping.is_sleeping || p->sitting.is_sitting)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED RotatedRelativePoint sleeping/sitting offset Player.cs:2954");
+    if (p->sleeping.is_sleeping)
+        num = 0.0f;
     if (p->mount.active && !tr_mount_supported(p->mount.type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED RotatedRelativePoint mount type %d Player.cs:2948",
@@ -471,6 +471,22 @@ int tr_player_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t 
     held_rotate(&dx, &dy, num);
     *px = vx + dx + v2x;
     *py = vy + dy + v2y;
+    dirx = (float)p->direction;
+    diry = p->grav_dir;
+    if (p->sleeping.is_sleeping) {
+        /* GetSleepingOffsetInfo PlayerSleepingHelper.cs 27-33. */
+        *px += p->sleeping.visual_offset_of_bed_base.x * dirx;
+        *py += p->sleeping.visual_offset_of_bed_base.y * diry
+            + (float)p->sleeping.sleeping_index * p->grav_dir * -4.0f;
+    }
+    if (p->sitting.is_sitting) {
+        /* GetSittingOffsetInfo PlayerSittingHelper.cs 16-28. */
+        float seat = -4.0f + (float)(int32_t)p->sitting.offset_for_seat.y;
+        *px += (float)(p->sitting.sitting_index * p->direction * 8)
+            + p->sitting.offset_for_seat.x * dirx;
+        *py += (float)p->sitting.sitting_index * p->grav_dir * -4.0f
+            + p->sitting.offset_for_seat.y * p->grav_dir + seat;
+    }
     return TR_TICK_OK;
 }
 

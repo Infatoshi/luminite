@@ -1489,10 +1489,11 @@ static int rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     tr_tick_vec2_t vb;
     tr_tick_vec2_t v2;
     tr_tick_vec2_t d;
+    float dirx;
+    float diry;
     int32_t num2;
-    if (p->sleeping.is_sleeping || p->sitting.is_sitting)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED RotatedRelativePoint sitting/sleeping Player.cs:2950");
+    if (p->sleeping.is_sleeping)
+        num = 0.0f;
     vb.x = p->position.x + (float)(p->width / 2);
     vb.y = p->position.y + (float)p->height + p->gfx_off_y;
     num2 = tr_mount_player_offset(p) / 2 + 4;
@@ -1507,6 +1508,22 @@ static int rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     d = v2_rot(d, (double)num);
     out->x = vb.x + d.x + v2.x;
     out->y = vb.y + d.y + v2.y;
+    dirx = (float)p->direction;
+    diry = p->grav_dir;
+    if (p->sleeping.is_sleeping) {
+        /* GetSleepingOffsetInfo PlayerSleepingHelper.cs 27-33. */
+        out->x += p->sleeping.visual_offset_of_bed_base.x * dirx;
+        out->y += p->sleeping.visual_offset_of_bed_base.y * diry
+            + (float)p->sleeping.sleeping_index * p->grav_dir * -4.0f;
+    }
+    if (p->sitting.is_sitting) {
+        /* GetSittingOffsetInfo PlayerSittingHelper.cs 16-28. */
+        float seat = -4.0f + (float)(int32_t)p->sitting.offset_for_seat.y;
+        out->x += (float)(p->sitting.sitting_index * p->direction * 8)
+            + p->sitting.offset_for_seat.x * dirx;
+        out->y += (float)p->sitting.sitting_index * p->grav_dir * -4.0f
+            + p->sitting.offset_for_seat.y * p->grav_dir + seat;
+    }
     return TR_TICK_OK;
 }
 

@@ -217,6 +217,13 @@ typedef struct {
      * Player.cs:47294 callers; the tape has no double-tap), forced every
      * tick so DashMovement runs its dashDelay < 0 arm. */
     int32_t probe_dash;
+    /* probe.sleep = 1: port-only sleeping state — isSleeping with a bed
+     * offset (StartSleeping leaves sleepingIndex >= 0 and a nonzero
+     * visualOffsetOfBedBase, PlayerSleepingHelper.cs 125-158) and the
+     * matching fullRotation (SetIsSleepingAndAdjustPlayerRotation,
+     * PlayerSleepingHelper.cs 52-58), forced every tick so the sleeping
+     * arms of RotatedRelativePoint/MouthPosition run with no bed tile. */
+    int32_t probe_sleep;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -378,6 +385,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_ctrlinv = -1;
     c->probe_walk = -1;
     c->probe_dash = -1;
+    c->probe_sleep = 0;
     c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
@@ -687,6 +695,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
         else if (strcmp(key, "probe.walk") == 0) c->probe_walk = (int32_t)v;
         else if (strcmp(key, "probe.dash") == 0) c->probe_dash = (int32_t)v;
+        else if (strcmp(key, "probe.sleep") == 0) c->probe_sleep = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5407,6 +5416,45 @@ worker:
             sim->players[sim->world.my_player].dash = cfg.probe_dash;
             sim->players[sim->world.my_player].dash_type = cfg.probe_dash;
             sim->players[sim->world.my_player].dash_delay = -1;
+        }
+        if (cfg.probe && cfg.probe_sleep) {
+            /* Port-only sleeping state, forced every tick (UpdateState may
+             * StopSleeping with no bed tile). Values match StartSleeping on
+             * a real bed: sleepingIndex >= 0, nonzero visualOffsetOfBedBase
+             * (PlayerSleepingHelper.cs 125-158) and the rotation from
+             * SetIsSleepingAndAdjustPlayerRotation (PlayerSleepingHelper.cs
+             * 52-58). */
+            tr_tick_player_t *sl = &sim->players[sim->world.my_player];
+            sl->sleeping.is_sleeping = 1;
+            sl->sleeping.sleeping_index = 1;
+            sl->sleeping.visual_offset_of_bed_base.x = 16.0f;
+            sl->sleeping.visual_offset_of_bed_base.y = 0.0f;
+            sl->full_rotation = 1.5707964f * (float)(-sl->direction);
+            /* Movement keys would StopSleeping (UpdateState
+             * PlayerSleepingHelper.cs 88-92); the probe holds none. */
+            sl->control_left = 0;
+            sl->control_right = 0;
+            sl->control_up = 0;
+            sl->control_down = 0;
+            sl->control_jump = 0;
+            if (sim->ck) {
+                /* UpdateState re-checks GetSleepingTargetInfo at
+                 * (Bottom + (0,-2)) every tick, so the probe keeps a bed
+                 * tile (type 79, a right-facing bed column, frameX 90 /
+                 * frameY 18) under the player's feet: sleeping_target_info
+                 * reads it as variant 1, direction 1. */
+                tr_world_t *tw = &sim->ck->world;
+                int32_t bx = (int32_t)((sl->position.x + (float)(sl->width / 2)) / 16.0f);
+                int32_t by = (int32_t)((sl->position.y + (float)sl->height - 2.0f) / 16.0f);
+                if (bx >= 0 && by >= 0 && bx < tw->width && by < tw->height) {
+                    size_t tid = tr_tile_id(tw, bx, by);
+                    tw->tile_type[tid] = 79;
+                    tw->state[tid].bits |= TR_STATE_ACTIVE;
+                    tw->state[tid].frame_x = 90;
+                    tw->state[tid].frame_y = 18;
+                    tr_tick_dirty_xy(bx, by);
+                }
+            }
         }
         if (rc != TR_TICK_OK) {
             fprintf(stderr, "FAIL tick=%d apply-action %s\n", (int)tick_number,
