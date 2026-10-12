@@ -1730,7 +1730,9 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
                 ck_set_bool(dust, "active", 0);
         }
     }
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the filled slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, index);
 }
 
 static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
@@ -2795,7 +2797,7 @@ static int dust_mul_vel(tr_tick_sim_t *sim, int32_t slot, float mul)
                                 "Main.dust velocity Dust.cs 165");
     v->u.vec2.x *= mul;
     v->u.vec2.y *= mul;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 static int dust_set_no_gravity(tr_tick_sim_t *sim, int32_t slot)
@@ -2805,7 +2807,7 @@ static int dust_set_no_gravity(tr_tick_sim_t *sim, int32_t slot)
     if (!obj)
         return TR_TICK_OK;
     ck_set_bool(obj, "noGravity", 1);
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 static int dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name, float v)
@@ -2815,11 +2817,10 @@ static int dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name, floa
     if (!obj)
         return TR_TICK_OK;
     ck_set_f32(obj, name, v);
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
-static int dust_add_vel(tr_tick_sim_t *sim, int32_t slot, float ax, float ay)
-{
+static int dust_add_vel(tr_tick_sim_t *sim, int32_t slot, float ax, float ay){
     tr_ck_value_t *obj;
     tr_ck_value_t *v;
 
@@ -2832,7 +2833,7 @@ static int dust_add_vel(tr_tick_sim_t *sim, int32_t slot, float ax, float ay)
                                 "Main.dust velocity Dust.cs 165");
     v->u.vec2.x += ax;
     v->u.vec2.y += ay;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 static int dust_daybreak_post(tr_tick_sim_t *sim, int32_t slot)
@@ -2855,7 +2856,7 @@ static int dust_daybreak_post(tr_tick_sim_t *sim, int32_t slot)
         v->u.f32 += (float)tr_rng_next_double(&sim->main_rand, 66151u);
     else
         (void)tr_rng_next_double(&sim->main_rand, 66151u);
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 static int can_be_reflected(const tr_tick_projectile_t *proj)
@@ -12313,7 +12314,7 @@ int tr_npc_dust_scale_velocity(tr_tick_sim_t *sim, int32_t slot, float mx,
                                 "Main.dust velocity Dust.cs 165");
     v->u.vec2.x *= mx;
     v->u.vec2.y *= my;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_projectile_from_npc(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
@@ -12348,7 +12349,7 @@ int tr_npc_dust_mid_center(tr_tick_sim_t *sim, int32_t slot, float cx,
                                 "Main.dust position Dust.cs 165");
     v->u.vec2.x = (v->u.vec2.x + cx) / 2.0f;
     v->u.vec2.y = (v->u.vec2.y + cy) / 2.0f;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_dust_get_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
@@ -12376,7 +12377,7 @@ int tr_npc_dust_set_color(tr_tick_sim_t *sim, int32_t slot, const char *name,
     f->u.color.g = g;
     f->u.color.b = b;
     f->u.color.a = a;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_dust_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
@@ -12389,7 +12390,7 @@ int tr_npc_dust_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
         return rc;
     f->u.vec2.x = x;
     f->u.vec2.y = y;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
@@ -12401,7 +12402,7 @@ int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
     if (rc != TR_TICK_OK || !f)
         return rc;
     f->u.f32 = v;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_dust_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name,
@@ -12413,7 +12414,7 @@ int tr_npc_dust_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name,
     if (rc != TR_TICK_OK || !f)
         return rc;
     f->u.i32 = v;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_dust_set_frame_y(tr_tick_sim_t *sim, int32_t slot, int32_t y)
@@ -12425,7 +12426,7 @@ int tr_npc_dust_set_frame_y(tr_tick_sim_t *sim, int32_t slot, int32_t y)
     if (rc != TR_TICK_OK || !f)
         return rc;
     f->u.rect.y = y;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 /* Main.dust[slot].scale; 0 when the slot has no object (culled dummy). */
@@ -12502,7 +12503,7 @@ int tr_npc_dust_clone(tr_tick_sim_t *sim, int32_t src, int32_t *out)
         *b = *a;
     }
     /* shader is presentation; customData is null on both (NewDust nulls it). */
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, num);
 }
 
 int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul)
@@ -12513,7 +12514,7 @@ int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul)
     if (rc != TR_TICK_OK || !f)
         return rc;
     f->u.f32 *= mul;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_dust_get_no_gravity(tr_tick_sim_t *sim, int32_t slot)
@@ -12535,7 +12536,7 @@ int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add)
     if (rc != TR_TICK_OK || !f)
         return rc;
     f->u.f32 += add;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
@@ -12553,7 +12554,7 @@ int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
                                 "Main.dust velocity Dust.cs 165");
     v->u.vec2.x += ax;
     v->u.vec2.y += ay;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_dust_add_position(tr_tick_sim_t *sim, int32_t slot, float ax,
@@ -12571,7 +12572,7 @@ int tr_npc_dust_add_position(tr_tick_sim_t *sim, int32_t slot, float ax,
                                 "Main.dust position Dust.cs 165");
     v->u.vec2.x += ax;
     v->u.vec2.y += ay;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
@@ -12583,7 +12584,7 @@ int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
     if (rc != TR_TICK_OK || !f)
         return rc;
     f->b = v ? 1u : 0u;
-    return TR_TICK_OK;
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 int tr_npc_gore_new_scaled_vel(tr_tick_sim_t *sim, float x, float y, float vx,
