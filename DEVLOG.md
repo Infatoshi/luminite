@@ -8740,3 +8740,40 @@ Next step: mount.c 52 / touch.c 36 / chest.c 33 classification, the mount
 reach evidence from an hv-mount recording host, the GetItem port decision
 for item_drop.c 116/193/199/216, and the LANE-DONE summary.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 21)
+
+<!-- ai: GLM-5.3 -->
+mount.c classification pass, commit on glm/fuzz (DEVLOG entry only; no code
+change, no build). Started with the rule-11 glm-base merge (already up to
+date). All 26 sites (52 grep lines) classified, not ports: (a) the 12
+supported-type gates (`CanMount`/`Dismount`/`SetMount`/`CheckMountBuff`/
+`RunSpeed`/`UpdateEffects`/`UpdateFrame`/`MountRunSpeeds`/`UpdateJumpHeight`/
+`Hover type %d`) fire only outside 0..53 - the generated table covers every
+MountID (MountID.cs max is 53 TerraFartMinecart, table read off the
+tbl-mount-N oracle runs), so no item or projectile can produce an unsupported
+type; (b) the 6 off-map sites (InAPlaceWithWind x5, drill cursor) mirror the
+Tilemap indexer throw (Tilemap.cs:16 IndexOutOfRangeException); the on-map
+behavior is already implemented in place_with_wind (WorldGen.cs:65141
+DoesWindBlowAtThisHeight checked before the tile scan, liquid/wall rules
+ported); (c) the 3 drill null-guards (UpdateDrill/UseDrill/Hover
+_mountSpecificData) mirror the C#'s unguarded `(DrillMountData)
+_mountSpecificData` cast (Mount.cs:2331/2353/2722 = NRE crash-mirror);
+(d) UpdateFrame state default fires for states outside 0..5, but the C#
+callers pass only 0..5 (Player.cs:29934/29938/29942/29947 and
+GetIntendedGroundedFrame Mount.cs:3425 returning 0/1) and the C# switch has
+no default; (e) the super-cart backstop is a redundant gate over an already
+ported arm - tr_mount_run_speed returns the exact MountData default
+MinecartUpgradeRunSpeed 20f (MountData.cs:165, never overridden in
+Mount.Initialize); (f) PlotTileLine zero length mirrors a C# double division
+by zero with NaN propagation (Utils.cs:1338) - no defined sim behavior;
+(g) crosshairPosition remote is netMode 1, impossible in single-player
+recordings; (h) RotatedRelativePoint sitting/sleeping is blocked: it needs
+GetSleepingOffsetInfo/GetSittingOffsetInfo ports and no probe key sets
+sitting/sleeping (tick_tape set_key list checked), no recording reaches it.
+Evidence: no build, no probe or sweep needed; fuzz batch and hv-mount
+recordings stay clean against these gates. player/ UNIMPLEMENTED stays 526
+grep lines (mount.c 52). Next step: touch.c 36 / chest.c 33 classification,
+the GetItem port decision for item_drop.c 116/193/199/216, and the LANE-DONE
+summary.
+<!-- /ai -->
