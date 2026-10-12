@@ -8364,6 +8364,7 @@ Next step: combat.c Gore-gate groups (825-827, 907-909 SpecialAI 4/5),
 projectile_update.c Kill catch-alls, then remaining death_events.c stops
 re-audited for the same dead-duplicate pattern (loot.c is the live
 resolver).
+<!-- /ai -->
 
 <!-- ai: GLM-5.3 -->
 ## 2026-10-11 (round 4, session 9, fuzz lane)
