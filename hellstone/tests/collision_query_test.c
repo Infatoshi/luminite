@@ -160,7 +160,7 @@ static void test_laser_scan_writes(void)
 	samples[1] = 1.0f;
 	samples[2] = 1.0f;
 	check_i32(tr_collision_laser_scan(&cq, 64.0f, 64.0f, 1.0f, 0.0f, 16.0f,
-					  160.0f, samples),
+					  160.0f, samples, 3),
 		  TR_CQ_OK, "laser rc");
 	check(samples[0] == samples[0], "s0 not nan-only-fail");
 	(void)samples;

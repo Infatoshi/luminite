@@ -1091,7 +1091,7 @@ int tr_cq_tile_collision(tr_collision_query_t *cq, float pos_x,
 int tr_collision_laser_scan(const tr_collision_query_t *cq, float origin_x,
 			    float origin_y, float dir_x, float dir_y,
 			    float sampling_width, float max_distance,
-			    float samples[3])
+			    float *samples, int32_t sample_count)
 {
 	s_cq = cq;
 	int i;
@@ -1106,8 +1106,8 @@ int tr_collision_laser_scan(const tr_collision_query_t *cq, float origin_x,
 	sinv = (float)sin(1.5707963705062866);
 	rx = dir_x * cosv - dir_y * sinv;
 	ry = dir_x * sinv + dir_y * cosv;
-	for (i = 0; i < 3; i++) {
-		float num = (float)i / (float)(3 - 1);
+	for (i = 0; i < sample_count; i++) {
+		float num = (float)i / (float)(sample_count - 1);
 		float k1 = num - 0.5f;
 		float px = rx;
 		float py = ry;

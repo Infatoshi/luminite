@@ -748,7 +748,7 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     fill_cq(sim, &cq);
     if (tr_collision_laser_scan(&cq, sampling_point_x, sampling_point_y,
                                 proj->velocity.x, proj->velocity.y,
-                                num717 * proj->scale, 2400.0f, samples)
+                                num717 * proj->scale, 2400.0f, samples, 3)
         != TR_CQ_OK) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "LaserScan threw Projectile.cs 24149");

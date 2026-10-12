@@ -238,6 +238,11 @@ typedef struct {
      * close arm). */
     int32_t probe_chest;
     int32_t probe_chest_proj;
+    /* probe.forbid = 1: port-only Forbidden armor set — setForbidden 1 with
+     * the cooldown unlocked and a held right tap, so the KeyDoubleTap
+     * setForbidden arm (MinionRestTargetAim + CommandForbiddenStorm,
+     * Player.cs:47294-47298) fires every tick. */
+    int32_t probe_forbid;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -403,6 +408,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_sleep = 0;
     c->probe_guide = -1;
     c->probe_chest = 0;
+    c->probe_forbid = 0;
     c->probe_chest_proj = -1;
     c->probe_place = -1;
     c->probe_aim = 0;
@@ -717,6 +723,7 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.sleep") == 0) c->probe_sleep = (int32_t)v;
         else if (strcmp(key, "probe.guide") == 0) c->probe_guide = (int32_t)v;
         else if (strcmp(key, "probe.chest") == 0) c->probe_chest = (int32_t)v;
+        else if (strcmp(key, "probe.forbid") == 0) c->probe_forbid = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -5463,6 +5470,27 @@ worker:
             sim->players[sim->world.my_player].dash = cfg.probe_dash;
             sim->players[sim->world.my_player].dash_type = cfg.probe_dash;
             sim->players[sim->world.my_player].dash_delay = -1;
+        }
+        if (cfg.probe && cfg.probe_forbid) {
+            /* Port-only Forbidden armor set: setForbidden 1 with the
+             * cooldown unlocked, the harness film_double_tap switch (strip
+             * 0119, LuminiteTickHarness.ApplyFilmDoubleTap), and a held down
+             * tap with the double-tap timer armed so the m == 0 (down) arm
+             * fires every tick (Player.cs:20728-20772, 47291-47298). The
+             * rest point is seeded at the player's feet center: the tape's
+             * camera sits near world origin, so MinionRestTargetAim's
+             * Distance <= 1000 gate rejects the crosshair and would never
+             * move the rest point (Player.cs:47489). */
+            tr_tick_player_t *fp = &sim->players[sim->world.my_player];
+            sim->film_double_tap = 1;
+            fp->set_forbidden = 1;
+            fp->set_forbidden_cooldown_locked = 0;
+            fp->control_down = 1;
+            fp->release_down = 1;
+            fp->double_tap_cardinal_timer[0] = 15;
+            fp->minion_rest_target_point.x =
+                fp->position.x + (float)fp->width / 2.0f;
+            fp->minion_rest_target_point.y = fp->position.y + (float)fp->height;
         }
         if (cfg.probe && cfg.probe_guide >= 0) {
             /* Port-only guide hover item (Recipe.FindRecipes Recipe.cs:455).

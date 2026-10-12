@@ -226,7 +226,7 @@ void tr_fuzz_collision_query_eval(const tr_fuzz_ctx_t *ctx, const uint8_t *in,
 		ldy *= factor;
 	}
 	if (tr_collision_laser_scan(&cq, ax, ay, ldx, ldy, laser_width,
-				    laser_max, samples)
+				    laser_max, samples, 3)
 	    != TR_CQ_OK) {
 		out[7] = 1;
 		return;

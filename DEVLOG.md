@@ -9489,3 +9489,37 @@ Next step: dash.c setForbidden (MinionRestTargetAim tile scan;
 CommandForbiddenStorm needs Collision.AimingLaserScan +
 CanSpawnSandstormFriendly + the dust pool + a NewProjectile 656 spawn).
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 5)
+
+KeyDoubleTap setForbidden, commit on glm/fuzz, `make test` 462 PASS /
+0 fail. Rule-11 glm-base merge: already up to date. Ported the full
+setForbidden arm (Player.cs:47294-47298) in dash.c, replacing the
+"UNIMPLEMENTED KeyDoubleTap setForbidden" fail-close: MinionRestTargetAim
+(Player.cs:47437-47491, mouse-world tile scan up/down 20,
+SolidTileAllowBottomSlope floor walk WorldGen.cs:51968-51985,
+Distance<=1000 gate) and CommandForbiddenStorm (Player.cs:47342-47435):
+projectile 656 owner scan, StrayMethods.CanSpawnSandstormFriendly
+(StrayMethods.cs:57-70, Collision.ExpandVertically Collision.cs:2946-2983),
+Collision.AimingLaserScan (Collision.cs:3118-3124) with the 269 dust ring
+and line, CheckMana(20, pay) Player.cs:47237-47259, ai[0] 780 re-arm, and
+the NewProjectile 656 spawn at GetTotalDamage(MagicSummonHybrid=8).
+tr_collision_laser_scan gained a sample_count param (was hard-coded 3; 3
+callers updated + collision_query_test). New port-only probe key
+probe.forbid=1: forces setForbidden 1 with the cooldown unlocked, the
+harness film_double_tap switch (strip 0119; am-1006's meta has it 0 so
+the arm never runs there), a held down tap with timer[0]=15 so the m==0
+arm fires every tick, and seeds MinionRestTargetPoint at the player's
+feet (the tape camera sits near world origin, so the aim's Distance gate
+correctly rejects the crosshair; the arena roof blocks the 10-tile
+clearance, so the spawn tail reaches only on open-surface fixtures).
+Reach evidence: aim+storm fired 400x/400 ticks on am-1006 + probe=1; on
+die-respawn the full tail ran (269 dust lines, mana pay, 656 spawn) 4x,
+two runs byte-identical (actual digest 7aa41a82...), instrumented and
+clean builds identical. No oracle evidence (probe-only). Checks: rule-10
+sample sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s5-sweep.log); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+Next step: shimmer / frozen / tongued / pulley probe keys, then
+sleeping/sitting offsets and rocket-wing time.
+<!-- /ai -->

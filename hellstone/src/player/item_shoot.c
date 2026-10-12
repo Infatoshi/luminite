@@ -3062,7 +3062,8 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         vtx = v25x - cx;
         vty = v25y - cy;
         vec_safe_normalize(vtx, vty, 0.0f, 0.0f, &dx, &dy);
-        if (tr_collision_laser_scan(&cq, cx, cy, dx, dy, 4.0f, vec_len_fna(vtx, vty), samples)
+        if (tr_collision_laser_scan(&cq, cx, cy, dx, dy, 4.0f, vec_len_fna(vtx, vty), samples,
+                                    3)
             != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LaserScan Collision.cs");
         for (k = 0; k < 3; k++)
