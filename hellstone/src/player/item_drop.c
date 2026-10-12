@@ -15,6 +15,7 @@
 
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
+#include "terraria/projectile/projectile.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -56,29 +57,33 @@ int tr_player_drop_interrupt_animations(tr_tick_sim_t *sim, const tr_tick_player
 {
     int32_t i;
     int32_t n;
-    const tr_tick_projectile_t *pr;
+    int rc;
 
     /* DropSelectedItem_InterruptActionsThatUseAnimations Player.cs:3675. */
     if (p->held_proj >= 0) {
         if (p->held_proj >= sim->projectile_count
             || p->held_proj >= TR_TICK_SIM_PROJECTILE_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED heldProj Kill Player.cs:3677");
-        pr = &sim->projectiles[p->held_proj];
-        if (pr->active && pr->owner == p->who_am_i)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED heldProj Kill Player.cs:3679");
+                                    "UNIMPLEMENTED heldProj out of range %d",
+                                    (int)p->held_proj);
+        if (sim->projectiles[p->held_proj].active
+            && sim->projectiles[p->held_proj].owner == p->who_am_i) {
+            rc = tr_projectile_kill(sim, &sim->projectiles[p->held_proj]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     n = sim->projectile_count;
     if (n > TR_PROJ_WORLD_MAX)
         n = TR_PROJ_WORLD_MAX;
     for (i = 0; i < n; i++) {
-        pr = &sim->projectiles[i];
+        tr_tick_projectile_t *pr = &sim->projectiles[i];
         if (pr->active && pr->owner == p->who_am_i
-            && (pr->ai_style == 61 || pr->ai_style == 160))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED drop Kill aiStyle %d Player.cs:3685",
-                                    (int)pr->ai_style);
+            && (pr->ai_style == 61 || pr->ai_style == 160)) {
+            rc = tr_projectile_kill(sim, pr);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
@@ -94,7 +99,6 @@ static int drop_selected_item_slot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t x;
     int32_t y;
     int rc;
-    size_t cache_n;
 
     /* DropSelectedItem(int, ref Item) Player.cs:3606. */
     if (inv_slot < 0 || inv_slot >= TR_PLAYER_INVENTORY_SLOTS)
@@ -124,19 +128,10 @@ static int drop_selected_item_slot(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     x = tr_f32_to_i32(p->position.x);
     y = tr_f32_to_i32(p->position.y);
-    /* Clone path skips cachedItemSpawnsByType. Item.TML.cs:235 / Item.cs:50520. */
-    cache_n = sizeof(sim->world.item_cached_item_spawns_by_type)
-        / sizeof(sim->world.item_cached_item_spawns_by_type[0]);
-    if (dropped.type >= 0 && (size_t)dropped.type < cache_n
-        && sim->world.item_cached_item_spawns_by_type[dropped.type] != -1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED NewItem clone vs cache type=%d Item.cs:50520",
-                                (int)dropped.type);
-
-    /* Item.NewItem(source, position, width, height, theItemWeDrop) Item.TML.cs:252.
-     * Clone then overwrite with the inventory object. Player.cs:3632-3635. */
-    rc = tr_item_new_item(sim, x, y, p->width, p->height, dropped.type,
-                          dropped.stack, 0, &num);
+    /* Item.NewItem(source, position, width, height, theItemWeDrop) Item.TML.cs:252:
+     * the clone overload skips cachedItemSpawnsByType (Item.cs 50513), then
+     * Player.cs:3632-3635 keeps only the spawn position on the clone. */
+    rc = tr_item_new_item_clone(sim, x, y, p->width, p->height, &dropped, &num);
     if (rc != TR_TICK_OK)
         return rc;
     if (num < 0 || num >= TR_ITEM_WORLD_MAX)

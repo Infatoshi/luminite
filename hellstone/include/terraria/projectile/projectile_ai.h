@@ -352,6 +352,10 @@ int tr_projectile_ai_style_033_on_tile_collide(tr_tick_sim_t *sim,
  * (SpelunkerProjectileHelper.cs 15-22), from Main.PreUpdateAllProjectiles
  * (Main.cs 15068) before the projectile loop. */
 int tr_projectile_spelunker_helper_pre_update(tr_tick_sim_t *sim);
+/* AddSpotToCheck (SpelunkerProjectileHelper.cs 24-53), also from
+ * Player.cs 41388 while a Spelunker Glowstick (3002) is held. */
+int tr_projectile_spelunker_helper_add_spot(tr_tick_sim_t *sim, float center_x,
+                                            float center_y);
 
 /*
  * VanillaAI dispatch for aiStyle 34 (ProjAIStyleID.FireWork).

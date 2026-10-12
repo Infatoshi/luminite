@@ -2,10 +2,12 @@
  * Oracle: NPC.cs 28974-29271. Census types 473, 474, 475, 476.
  * FindFrame: VanillaFindFrame cases 473-476 at NPC.cs 54080-54207.
  * Unknown types fail closed. Dust/sound/presentation is culled under
- * Main.dedServ. AI_87_BigMimic_FireStuffCannonBurst and expert
- * ReflectProjectiles stay fail-closed. */
+ * Main.dedServ. */
 
 #include "terraria/npc/npc_ai.h"
+
+#include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
@@ -121,6 +123,86 @@ static int style87_solid(tr_tick_sim_t *sim, float x, float y,
     pos.x = x;
     pos.y = y;
     return tr_collision_solid_collision(&ctx, pos, width, height);
+}
+
+/* ItemID.Sets.ItemsForStuffCannon. ItemID.cs 178-229. */
+static const int32_t k_items_for_stuff_cannon[50] = {
+    2, 3, 61, 836, 409, 593, 664, 169, 370, 1246,
+    408, 3271, 3277, 3339, 3276, 3272, 3274, 3275, 3338, 176,
+    172, 424, 1103, 3087, 3066, 9, 2503, 2504, 619, 911,
+    621, 620, 1727, 276, 4564, 751, 1124, 1125, 824, 129,
+    131, 607, 594, 883, 414, 413, 609, 4050, 192, 412
+};
+
+static int stuff_cannon_shoot_item(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                   int32_t item_id)
+{
+    /* AI_87_BigMimic_ShootItem. NPC.cs 33037-33070. */
+    tr_tick_player_t *pl;
+    tr_tick_item_t *it;
+    int32_t slot = 0;
+    int rc;
+    float num2;
+    float num3;
+    float num4;
+    float num5;
+
+    /* Item.NewItem(GetItemSource_Loot(), (int)position.X, (int)position.Y,
+     * width, height, itemID, 1, noBroadcast: false, -1, noGrabDelay: true).
+     * NPC.cs 33038. */
+    rc = tr_item_new_item(sim, tr_f32_to_i32(npc->position.x),
+                          tr_f32_to_i32(npc->position.y), npc->width,
+                          npc->height, item_id, 1, -1, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    num2 = (float)tr_rng_next_range(&sim->main_rand, 10, 26, 33039u);
+    pl = player_at(sim, npc->target);
+    if (!pl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_87 ShootItem target NPC.cs 33041");
+    /* vector is the npc centre, vector2 the player centre - (0, 120).
+     * NPC.cs 33040-33043. */
+    num3 = (pl->position.x + (float)(pl->width / 2))
+        - (npc->position.x + (float)npc->width * 0.5f);
+    num4 = (pl->position.y + (float)(pl->height / 2) - 120.0f)
+        - (npc->position.y + (float)npc->height * 0.5f);
+    num3 += (float)tr_rng_next_range(&sim->main_rand, -50, 51, 33044u) * 0.1f;
+    num4 += (float)tr_rng_next_range(&sim->main_rand, -50, 51, 33045u) * 0.1f;
+    num5 = (float)sqrt((double)(num3 * num3 + num4 * num4));
+    num5 = num2 / num5;
+    num3 *= num5;
+    num4 *= num5;
+    num3 += (float)tr_rng_next_range(&sim->main_rand, -50, 51, 33050u) * 0.1f;
+    num4 += (float)tr_rng_next_range(&sim->main_rand, -50, 51, 33051u) * 0.1f;
+    /* Main.item[num] is the transient slot 400 on a cache merge. */
+    if (slot >= 0 && slot < TR_TICK_SIM_ITEM_CAP) {
+        it = &sim->items[slot];
+        it->velocity.x = num3;
+        it->velocity.y = num4;
+        it->no_grab_delay = 100;
+    }
+    return TR_TICK_OK;
+}
+
+static int stuff_cannon_burst(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* AI_87_BigMimic_FireStuffCannonBurst. NPC.cs 33027-33035.
+     * NetMessage.SendData is netMode != 0 only. */
+    int i;
+    int rc;
+
+    for (i = 0; i < 10; i++) {
+        int32_t pick = tr_rng_next_max(&sim->main_rand, 50, 33031u);
+        int32_t item_id;
+
+        if (pick < 0)
+            return (int)pick;
+        item_id = k_items_for_stuff_cannon[pick];
+        rc = stuff_cannon_shoot_item(sim, npc, item_id);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_ai_style_087(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -306,9 +388,11 @@ int tr_npc_ai_style_087(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->ai[1] = 0.0f;
             npc->net_update = 1;
         }
+        /* NPC.cs 29091-29094. */
         if (expert_mode(sim)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_087 ReflectProjectiles NPC.cs 29092");
+            rc = tr_npc_reflect_projectiles(sim, npc);
+            if (rc != TR_TICK_OK) return rc;
+            npc->reflects_projectiles = 1;
         }
     } else if (npc->ai[0] == 4.0f) {
         /* Fly above the player. NPC.cs 29096-29135. */
@@ -518,8 +602,9 @@ int tr_npc_ai_style_087(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->ai[1] = 0.0f;
                 npc->net_update = 1;
             } else if (fmodf(npc->ai[1], 20.0f) == 0.0f) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_87_BigMimic_FireStuffCannonBurst NPC.cs 29267");
+                /* NPC.cs 29267. */
+                rc = stuff_cannon_burst(sim, npc);
+                if (rc != TR_TICK_OK) return rc;
             }
         }
     }

@@ -107,8 +107,15 @@ typedef struct {
     /* probe.convert: WorldGen.Convert(conversionType) around the player. */
     int32_t probe_convert;
     int32_t probe_seed;
+    /* probe.eclipse = 1: port-only Main.eclipse (Main.cs 933; rolls at
+     * dawn) so eclipse-gated AI arms (Mothron NPC.cs 29278) can run. */
+    int32_t probe_eclipse;
     /* probe.gamemode: port-only Main.GameMode override (0-3). */
     int32_t probe_game_mode;
+    /* probe.hardmode = 1: port-only WorldGen.hardMode with no mech boss
+     * downed; 2 also sets downedMechBoss1 (port-only; the global
+     * MechBossSpawnersDropRule needs a valued death in hard mode). */
+    int32_t probe_hardmode;
     /* probe.hardcore = 1: set my player's difficulty to 2 (hardcore) before
      * the probe spawns (port-only; death arms like DropTombstoneTownNPC). */
     int32_t probe_hardcore;
@@ -118,6 +125,11 @@ typedef struct {
     /* probe.npc2 = ID: a second probe NPC spawned 160 px left of the player
      * (port-only; AnyNPCs(type) arms need a companion NPC alive). */
     int32_t probe_npc2;
+    /* probe.mech_queen = 1: spawn probe.npc (type 127) with ai[3] = 1 so its
+     * own AI sets NPC.mechQueen on the first tick, and one type-139 Probe
+     * with ai[3] = 1, mirroring the zenith spawn at NPC.cs 65182-65187
+     * (port-only). */
+    int32_t probe_mech_queen;
     /* probe.halloween / probe.xmas = 1: set Main.halloween / Main.xMas
      * before the run (port-only; seasonal drop-condition arms). */
     int32_t probe_halloween;
@@ -144,6 +156,22 @@ typedef struct {
      * dresser probe.tiles places at feet +(3..5, -2..-1) (no recording
      * reaches the clothes-window arm, Player.cs:26645 / Main.cs:37775). */
     int32_t probe_dresser;
+    /* probe.cam = 1: port-only camera — at tick 0 Main.screenPosition is
+     * centered on the player (the real client follows the player; a bare
+     * probe session leaves the restored (0,0), so Dust.NewDust's screen
+     * cull, Dust.cs:161-165, culls everything). */
+    int32_t probe_cam;
+    /* probe.drop = T: port-only throw press pulses from tick T (every other
+     * tick; dropItemCheck throws on the first press tick after a release).
+     * Pairs with probe.item and probe.projectile to reach
+     * DropSelectedItem_InterruptActionsThatUseAnimations. */
+    int32_t probe_drop;
+    /* probe.place = T: port-only object placement — at T-1 the box feet
+     * +(1..4, -4..-1) is cleared and the floor row feet +(1..4, 0) is made
+     * dirt; from T through T+5 the input is a left-click pulse on feet
+     * +(2, -1) with slot 0 selected (probe.item provides the object item,
+     * probe.armor=3,2216 the Paint Sprayer for the auto-paint arm). */
+    int32_t probe_place;
     /* probe.inv = "type:stack@slot;..." (inventory slots SetDefaults'd),
      * probe.armor = "slot,type;..." (Player.armor), probe.buffs =
      * "type,time;..." (AddBuff): port-only loadout changes on an existing
@@ -266,12 +294,15 @@ static void cfg_init(tape_cfg *c)
     c->probe_npc = c->probe_item = c->probe_proj = c->probe_buff = c->probe_tile = c->probe_wall = -1;
     c->probe_liquid = c->probe_mount = c->probe_drop_item = c->probe_convert = -1;
     c->probe_seed = 0;
+    c->probe_eclipse = 0;
     c->probe_hardcore = 0;
     c->probe_weaken_town = 0;
     c->probe_npc2 = -1;
+    c->probe_mech_queen = 0;
     c->probe_halloween = 0;
     c->probe_xmas = 0;
     c->probe_game_mode = -1;
+    c->probe_hardmode = 0;
     c->probe_difficulty = -1.0f;
     c->probe_difficulty_unlocked = 1;
     c->probe_tile_dy = 0;
@@ -285,6 +316,9 @@ static void cfg_init(tape_cfg *c)
     c->probe_moon = 0;
     c->probe_chest_name = 0;
     c->probe_dresser = 0;
+    c->probe_cam = 0;
+    c->probe_drop = -1;
+    c->probe_place = -1;
     c->probe_aim = 0;
     c->probe_screen = 0;
     c->statelog_state = 1;
@@ -540,10 +574,15 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.hardcore") == 0) c->probe_hardcore = (int32_t)v;
         else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
         else if (strcmp(key, "probe.npc2") == 0) c->probe_npc2 = (int32_t)v;
+        else if (strcmp(key, "probe.mech_queen") == 0) c->probe_mech_queen = (int32_t)v;
         else if (strcmp(key, "probe.halloween") == 0) c->probe_halloween = (int32_t)v;
         else if (strcmp(key, "probe.xmas") == 0) c->probe_xmas = (int32_t)v;
+        else if (strcmp(key, "probe.eclipse") == 0) c->probe_eclipse = (int32_t)v;
         /* probe.gamemode: Main.GameMode override (0-3, 3 = journey). */
         else if (strcmp(key, "probe.gamemode") == 0) c->probe_game_mode = (int32_t)v;
+        /* probe.hardmode: WorldGen.hardMode override (1 = no mech downed,
+         * 2 = mech1 downed). */
+        else if (strcmp(key, "probe.hardmode") == 0) c->probe_hardmode = (int32_t)v;
         /* probe.difficulty_unlocked: DifficultySliderPower.GetIsUnlocked. */
         else if (strcmp(key, "probe.difficulty_unlocked") == 0) c->probe_difficulty_unlocked = (int32_t)v;
         /* probe.tile_dy: rows to add to probe.tile's target (negative is up). */
@@ -569,6 +608,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.moon") == 0) c->probe_moon = (int32_t)v;
         else if (strcmp(key, "probe.chest_name") == 0) c->probe_chest_name = (int32_t)v;
         else if (strcmp(key, "probe.dresser") == 0) c->probe_dresser = (int32_t)v;
+        else if (strcmp(key, "probe.cam") == 0) c->probe_cam = (int32_t)v;
+        else if (strcmp(key, "probe.drop") == 0) c->probe_drop = (int32_t)v;
+        else if (strcmp(key, "probe.place") == 0) c->probe_place = (int32_t)v;
         else return fail_cfg(err, "unknown probe key", key);
         return TR_TICK_TAPE_OK;
     }
@@ -3779,6 +3821,7 @@ static int tape_main(int argc, char **argv)
     int32_t resume_tick = 0;
     int32_t resume_aim_x = INT32_MIN;
     int32_t probe_npc_slot = -1;
+    int32_t probe_npc2_slot = -1;
     /* probe.dresser: the dresser's aim tile, captured from the feet tile at
      * tick 0 (the player may move before the interaction window). */
     int32_t probe_dresser_x = 0;
@@ -3910,7 +3953,8 @@ static int tape_main(int argc, char **argv)
     {
         double ta = wall_seconds();
         aux_load(cfg.tape_dir, sim);
-        fprintf(stderr, "TIMING aux_load %.3f\n", wall_seconds() - ta);
+        if (getenv("TICK_TAPE_TIMING"))
+            fprintf(stderr, "TIMING aux_load %.3f\n", wall_seconds() - ta);
     }
     g_in_ident = ck.identity;
     /* CaptureCurrent rebuilds identity.json (oracle binary / tick source).
@@ -3934,7 +3978,8 @@ static int tape_main(int argc, char **argv)
     {
         double tb = wall_seconds();
         tr_ambient_wind_start(sim);
-        fprintf(stderr, "TIMING wind %.3f\n", wall_seconds() - tb);
+        if (getenv("TICK_TAPE_TIMING"))
+            fprintf(stderr, "TIMING wind %.3f\n", wall_seconds() - tb);
         tb = wall_seconds(); /* marker: after wind */ (void)tb;
     }
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
@@ -4466,6 +4511,8 @@ worker:
             sim->world.halloween = 1;
         if (cfg.probe_xmas)
             sim->world.x_mas = 1;
+        if (cfg.probe_eclipse)
+            sim->world.eclipse = 1;
         if (cfg.probe_difficulty >= 0.0f) {
             /* DifficultySliderPower slider (CreativePowers.cs 892-915). */
             sim->difficulty_slider.value = cfg.probe_difficulty;
@@ -4474,6 +4521,14 @@ worker:
         }
         if (cfg.probe_game_mode >= 0)
             sim->game_mode_override = cfg.probe_game_mode;
+        if (cfg.probe_hardmode > 0) {
+            /* Port-only world hard mode; downed flags stay 0 (value 2 puts
+             * mech1 down) so the global MechBossSpawnersDropRule CanDrop
+             * arm runs on valued NPC deaths. */
+            sim->world.hard_mode = 1;
+            if (cfg.probe_hardmode >= 2)
+                sim->world.npc_downed_mech_boss1 = 1;
+        }
         if (cfg.probe_moon > 0) {
             /* Port-only night (2) / blood moon night (1): world state no
              * recording reaches from these checkpoints (Main.bloodMoon,
@@ -4522,13 +4577,35 @@ worker:
             }
         }
         if (cfg.probe_npc >= 0) {
-            prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot);
+            float ai3 = (cfg.probe_mech_queen && cfg.probe_npc == 127) ? 1.0f : 0.0f;
+            prc = tr_npc_new(sim, (int32_t)cx + 160, (int32_t)cy, cfg.probe_npc, 0, 0.f, 0.f, 0.f, ai3, 255, &pslot);
             probe_npc_slot = pslot;
         }
         if (prc == TR_TICK_OK && cfg.probe_npc2 >= 0) {
             int32_t pslot2 = -1;
-            prc = tr_npc_new(sim, (int32_t)cx - 160, (int32_t)cy, cfg.probe_npc2, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot2);
-            (void)pslot2;
+            /* probe.mech_queen lifts the companion NPC above rockLayer so
+             * the Destroyer's below-rockLayer sweep (NPC.cs 37497-37503)
+             * does not deactivate it on tick 1 (port-only). */
+            int32_t y2 = cfg.probe_mech_queen ? (int32_t)cy - 1200 : (int32_t)cy;
+            prc = tr_npc_new(sim, (int32_t)cx - 160, y2, cfg.probe_npc2, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot2);
+            probe_npc2_slot = pslot2;
+        }
+        if (prc == TR_TICK_OK && cfg.probe_mech_queen) {
+            /* Port-only zenith spawn: one orbiting Probe (139, ai[2] = the
+             * probe.npc2 slot, ai[3] = 1), like NPC.cs 65186-65187 where
+             * ai[2] = the Destroyer slot. mode 2 instead spawns the Probe
+             * on its target's position (leash arm needs distance < 120). */
+            int32_t pslot3 = -1;
+            if (cfg.probe_mech_queen >= 2) {
+                const tr_tick_player_t *tp = &sim->players[0];
+                prc = tr_npc_new(sim, (int32_t)tp->position.x, (int32_t)tp->position.y,
+                                 139, 0, 0.f, 0.f, 0.f, 0.f, 255, &pslot3);
+            } else {
+                prc = tr_npc_new(sim, (int32_t)cx, (int32_t)cy, 139, 0, 0.f, 0.f,
+                                 (float)(probe_npc2_slot >= 0 ? probe_npc2_slot : 0),
+                                 1.0f, 255, &pslot3);
+            }
+            (void)pslot3;
         }
         if (prc == TR_TICK_OK && cfg.probe_drop_item > 0) {
             float dx = cx, dy = cy;
@@ -4609,7 +4686,7 @@ worker:
             const char *q = cfg.probe_inv;
             while (prc == TR_TICK_OK && *q) {
                 int pt = 0, st = 0, sl = 0, used = 0;
-                if (sscanf(q, "%d:%d@%d%n", &pt, &st, &sl, &used) != 3 || sl < 0 || sl >= 58) {
+                if (sscanf(q, "%d:%d@%d%n", &pt, &st, &sl, &used) != 3 || sl < 0 || sl >= 59) {
                     fprintf(stderr, "FAIL tick=0 probe.inv entry %s\n", q);
                     goto fail;
                 }
@@ -4640,6 +4717,19 @@ worker:
                 if (*q == ';')
                     q++;
             }
+        }
+        if (prc == TR_TICK_OK && cfg.probe_cam && sim->ck) {
+            /* Main.screenPosition centered on the player (Main.cs
+             * ScreenPosition follows myPlayer; a bare probe session leaves
+             * the restored (0,0)). One-shot: the dust probes interact with
+             * tiles at the spawn, so the cull rectangle Dust.cs:161-165
+             * covers them. */
+            sim->world.screen_position.x = pp->position.x
+                + (float)pp->width / 2.0f
+                - (float)sim->world.screen_width / 2.0f;
+            sim->world.screen_position.y = pp->position.y
+                + (float)pp->height / 2.0f
+                - (float)sim->world.screen_height / 2.0f;
         }
         if (prc == TR_TICK_OK && cfg.probe_tiles[0] && sim->ck) {
             tr_world_t *tw = &sim->ck->world;
@@ -5007,6 +5097,64 @@ worker:
             cur_action.mouse_y = (int32_t)((float)probe_dresser_y
                                            - 16.0f - sim->world.screen_position.y);
             cur_action.interact = (uint8_t)(((t - cfg.probe_dresser) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_drop >= 0 && t >= cfg.probe_drop) {
+            /* Port-only throw press: the drop fires on the first press tick
+             * after a release (releaseThrow, Player.cs:21067-21070). The
+             * throw key also enables the FilmQuickKeys strip, which is what
+             * runs dropItemCheck in the full update. Slot 0 stays selected
+             * so a probe bobber (aiStyle 61 needs a held pole) survives. */
+            sim->film_quick_keys = 1;
+            memset(&cur_action, 0, sizeof(cur_action));
+            cur_action.selected_item = 0;
+            cur_action.throw_key = (uint8_t)(((t - cfg.probe_drop) % 2) == 0);
+        }
+        if (cfg.probe && cfg.probe_place >= 0 && t == cfg.probe_place - 1) {
+            /* Clear the target box and lay a dirt floor the tick before the
+             * clicks (the tape's own tool swings mine earlier placements). */
+            tr_world_t *tw = &sim->ck->world;
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            int32_t ax;
+            int32_t ay;
+            for (ax = fx0 + 1; ax <= fx0 + 4; ax++) {
+                for (ay = fy0 - 4; ay <= fy0 - 1; ay++) {
+                    size_t tid = tr_tile_id(tw, ax, ay);
+                    tw->state[tid].bits &= ~(uint32_t)1;
+                    tw->state[tid].frame_x = 0;
+                    tw->state[tid].frame_y = 0;
+                    tr_tick_dirty_xy(ax, ay);
+                }
+                ay = fy0;
+                tw->tile_type[tr_tile_id(tw, ax, ay)] = 1;
+                tw->state[tr_tile_id(tw, ax, ay)].bits |= 1;
+                tr_tick_dirty_xy(ax, ay);
+            }
+        }
+        if (cfg.probe && cfg.probe_place >= 0 && t >= cfg.probe_place
+            && t <= cfg.probe_place + 40) {
+            /* Left-click pulses on feet +(2, -1); the tape mouse is
+             * screen-relative (Main.tileTargetX = (mouseX +
+             * screenPosition.X) / 16, Player.cs:14227). */
+            const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+            int32_t fx0 = (int32_t)((mp->position.x + (float)(mp->width / 2)) / 16.0f);
+            int32_t fy0 = (int32_t)((mp->position.y + (float)mp->height - 1.0f) / 16.0f);
+            memset(&cur_action, 0, sizeof(cur_action));
+            /* Camera follows the player (probe.cam's Main.screenPosition
+             * centering, recomputed per tick). */
+            sim->world.screen_position.x = mp->position.x
+                + (float)mp->width / 2.0f
+                - (float)sim->world.screen_width / 2.0f;
+            sim->world.screen_position.y = mp->position.y
+                + (float)mp->height / 2.0f
+                - (float)sim->world.screen_height / 2.0f;
+            cur_action.mouse_x = (int32_t)((float)((fx0 + 2) * 16 + 8)
+                                           - sim->world.screen_position.x);
+            cur_action.mouse_y = (int32_t)((float)((fy0 - 1) * 16 + 8)
+                                           - sim->world.screen_position.y);
+            cur_action.mouse_left = (uint8_t)(((t - cfg.probe_place) % 2) == 0);
+            cur_action.selected_item = 0;
         }
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &cur_action);
