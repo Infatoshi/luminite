@@ -423,6 +423,12 @@ def scens_main(argv):
             extra += ("\t--set\tprobe.tiles=" +
                       ";".join(f"229@{dx},{dy}:0,0"
                                for dy in (1, 2) for dx in range(-5, 6)))
+        if r.random() < 0.15:
+            # Baby Bird Staff respawn (port-only): buff 216 with the staff
+            # in slot 0 respawns baby bird 759 when numMinions < maxMinions
+            # (Player.cs:8803-8810). probe.item replaces slot 0 after the
+            # probe.inv loadout, so the draw is independent of it.
+            extra += "\t--set\tprobe.item=4281\t--set\tprobe.buff=216"
         pdir = f"{out}/{name}"
         os.makedirs(pdir, exist_ok=True)
         with open(f"{pdir}/action.tape", "w") as fh:
