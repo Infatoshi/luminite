@@ -8174,3 +8174,20 @@ checked). No oracle evidence (port-only probes only).
   31966. Trace via peek_invasion.py on completion. No oracle evidence. No
   code changes.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11: cover round 3, session 22 (probe runs need player_update=full; default abort mode never runs Player.UpdateManaRegen)
+
+- mars18 (gp-martian-1800 probe, no oracle evidence) stalled with zero kills:
+  the player fired exactly 3 Space Gun lasers (mana 20 -> 14 -> 8 -> 2), then
+  statMana froze at 2/20 and manaRegenDelay froze at 182.0 from tick 400 on -
+  Player.UpdateManaRegen never runs in the default (abort) mode, so held
+  autoReuse fire can never shoot again. Controlled replay (mars19) of
+  mars17's exact inputs on the same binary: default mode = same freeze,
+  zero kills by 2000; --set player_update=full reproduces mars17's kills at
+  the identical ticks 815/822/834 (invasionSize 200 -> 197).
+  All cover-lane event probes now pass --set player_update=full explicitly.
+- mars18 killed (pid 2793716) and relaunched as mars20 (400k ticks, ETA
+  ~23:20 MT): mars18's alternating re-teleport tape (x=32450 / 31966 from
+  tick 132300) + player_update=full. Sanity 2000-tick run PASSes with
+  arming at 354 and the mars17 kill pattern.
+<!-- /ai -->
