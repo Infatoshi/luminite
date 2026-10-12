@@ -18530,38 +18530,6 @@ int32_t tr_item_defaults_glow_mask(uint32_t id)
 
 int32_t tr_item_defaults_hair_dye(uint32_t id)
 {
-	/* Item.cs:48387 fallback: hairDye = GameShaders.Hair.GetShaderIdFromItemId
-	 * (type). The hair shaders bind in DyeInitializer.cs:170-404 order
-	 * (HairShaderDataSet.cs:25 assigns ++_shaderDataCount): 3259 = 1, then
-	 * 1977..1986 = 2..11 and 2863 = 12. Non-dye types map to shader id 0 in
-	 * the C#; the port keeps those at the table's -1 (fail-closed) so the
-	 * ItemCheck use arm does not newly fire on recordings. */
-	switch (id) {
-	case 3259:
-		return 1;
-	case 1977:
-		return 2;
-	case 1978:
-		return 3;
-	case 1979:
-		return 4;
-	case 1980:
-		return 5;
-	case 1981:
-		return 6;
-	case 1982:
-		return 7;
-	case 1983:
-		return 8;
-	case 1984:
-		return 9;
-	case 1985:
-		return 10;
-	case 1986:
-		return 11;
-	case 2863:
-		return 12;
-	}
 	tr_item_defaults_require(id);
 	uint32_t u = id;
 	return (int32_t)(k_hair_dye[u]);

@@ -135,6 +135,24 @@ int tr_item_ammo_prop_fresh(int32_t type)
     return s_ammo_prop_fresh[type];
 }
 
+static int32_t item_hair_dye(uint32_t id)
+{
+    /* Item.cs:48387 fallback: hairDye = GameShaders.Hair.GetShaderIdFromItemId
+     * (type). The hair shaders bind in DyeInitializer.cs:170-404 order
+     * (HairShaderDataSet.cs:25 assigns ++_shaderDataCount): 3259 = 1, then
+     * 1977..1986 = 2..11 and 2863 = 12. Non-dye types map to shader id 0 in
+     * the C#; the port keeps those at the table's -1 (fail-closed) so the
+     * ItemCheck use arm does not newly fire on recordings. Kept here, not in
+     * the generated src/tables/item_defaults.c, which the generator rewrites. */
+    if (id == 3259)
+        return 1;
+    if (id >= 1977 && id <= 1986)
+        return (int32_t)(id - 1977) + 2;
+    if (id == 2863)
+        return 12;
+    return tr_item_defaults_hair_dye(id);
+}
+
 int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id)
 {
     if (id < TR_ITEM_DEFAULTS_COUNT
@@ -212,7 +230,7 @@ int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id)
     it->flame = tr_item_defaults_flame(id) ? 1 : 0;
     it->front_slot = tr_item_defaults_front_slot(id);
     it->glow_mask = tr_i32_to_i16(tr_item_defaults_glow_mask(id));
-    it->hair_dye = tr_item_defaults_hair_dye(id);
+    it->hair_dye = item_hair_dye(id);
     it->hammer = tr_item_defaults_hammer(id);
     it->hand_off_slot = tr_item_defaults_hand_off_slot(id);
     it->hand_on_slot = tr_item_defaults_hand_on_slot(id);
